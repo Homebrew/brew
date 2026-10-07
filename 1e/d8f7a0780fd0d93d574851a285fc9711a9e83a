@@ -1,0 +1,21 @@
+Library/Homebrew/test/unpack_strategy/dmg_spec.rb
+  s_87e9a83978736d::t_3881edd7b1c48e 7-28
+Library/Homebrew/unpack_strategy/dmg.rb
+  s_87e9a83978736d::t_b800fbb62a996b 49-50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1ed8f7a0780fd0d93d574851a285fc9711a9e83a",
+  "prompts": {},
+  "sessions": {
+    "s_87e9a83978736d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a10d3b-5cdd-76d0-b05d-4b2d5929cf4c",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
