@@ -3,11 +3,13 @@
 
 require "yaml"
 require "rubocops/unreferenced_let"
+require "rubydex"
 
-RSpec.describe RuboCop::Cop::Homebrew::UnreferencedLet, :config do
-  # `RSpec::Base#on_new_investigation` reads `config["RSpec"]["Language"]` to drive the RSpec DSL
-  # matchers (`shared_group?`, `include?`). A full `brew style` run merges that from rubocop-rspec's
-  # plugin config, but the isolated cop spec does not, so supply it from the gem's `default.yml`.
+RSpec.describe RuboCop::Cop::Homebrew::UnreferencedLet do
+  subject(:cop) { described_class.new(RuboCop::Config.new(other_cops)) }
+
+  # `brew style` merges rubocop-rspec's RSpec `Language` config but an isolated cop spec does
+  # not, so load it from the gem's `default.yml`.
   let(:other_cops) do
     language_matcher_source, = RuboCop::RSpec::Language.instance_method(:include?).source_location
     language = YAML.safe_load_file(
@@ -82,8 +84,6 @@ RSpec.describe RuboCop::Cop::Homebrew::UnreferencedLet, :config do
       end
     RUBY
 
-    # The comment + let are removed, and the now-duplicate trailing blank is consumed so no
-    # stray blank is left behind.
     expect_correction(<<~RUBY)
       RSpec.describe Thing do
         let(:kept) { 1 }
@@ -104,7 +104,6 @@ RSpec.describe RuboCop::Cop::Homebrew::UnreferencedLet, :config do
       end
     RUBY
 
-    # `let(:kept)` precedes the removal, so the blank after it (the final-let separator) stays.
     expect_correction(<<~RUBY)
       RSpec.describe Thing do
         let(:kept) { 1 }
@@ -132,6 +131,50 @@ RSpec.describe RuboCop::Cop::Homebrew::UnreferencedLet, :config do
     RUBY
   end
 
+  it "does not absorb a trailing comment on the code line above the let" do
+    expect_offense(<<~RUBY)
+      RSpec.describe Thing do
+        let(:kept) { 1 } # note
+        let(:unused) { 2 }
+        ^^^ Remove unreferenced `let(:unused)` -- its name is never used, so the block never runs.
+
+        it { expect(kept).to eq(1) }
+      end
+    RUBY
+
+    expect_correction(<<~RUBY)
+      RSpec.describe Thing do
+        let(:kept) { 1 } # note
+
+        it { expect(kept).to eq(1) }
+      end
+    RUBY
+  end
+
+  it "keeps the blank after a multi-line let that becomes the final let" do
+    expect_offense(<<~RUBY)
+      RSpec.describe Thing do
+        let(:kept) do
+          1
+        end
+        let(:unused) { 2 }
+        ^^^ Remove unreferenced `let(:unused)` -- its name is never used, so the block never runs.
+
+        it { expect(kept).to eq(1) }
+      end
+    RUBY
+
+    expect_correction(<<~RUBY)
+      RSpec.describe Thing do
+        let(:kept) do
+          1
+        end
+
+        it { expect(kept).to eq(1) }
+      end
+    RUBY
+  end
+
   it "does not flag an eager let! (out of scope)" do
     expect_no_offenses(<<~RUBY)
       RSpec.describe Thing do
@@ -148,6 +191,16 @@ RSpec.describe RuboCop::Cop::Homebrew::UnreferencedLet, :config do
         let(:thing) { create(:thing) }
 
         it { expect(thing).to be_present }
+      end
+    RUBY
+  end
+
+  it "does not flag a let read through `self`" do
+    expect_no_offenses(<<~RUBY)
+      RSpec.describe Thing do
+        let(:thing) { create(:thing) }
+
+        it { expect(self.thing).to be_present }
       end
     RUBY
   end
@@ -297,12 +350,345 @@ RSpec.describe RuboCop::Cop::Homebrew::UnreferencedLet, :config do
     RUBY
   end
 
-  it "skips every let in a file that consumes shared examples" do
+  it "does not flag a let in a group that includes shared examples" do
     expect_no_offenses(<<~RUBY)
       RSpec.describe Thing do
         let(:unused) { create(:thing) }
 
         it_behaves_like "a thing"
+      end
+    RUBY
+  end
+
+  it "does not flag a let in a group enclosing an include" do
+    expect_no_offenses(<<~RUBY)
+      RSpec.describe Thing do
+        let(:unused) { create(:thing) }
+
+        context "nested" do
+          include_context "a thing"
+        end
+      end
+    RUBY
+  end
+
+  it "does not flag a let in a group nested below an include" do
+    expect_no_offenses(<<~RUBY)
+      RSpec.describe Thing do
+        include_context "a thing"
+
+        context "nested" do
+          let(:unused) { create(:thing) }
+
+          it { expect(1).to eq(1) }
+        end
+      end
+    RUBY
+  end
+
+  it "does not flag a let beside an include whose name is not a literal" do
+    expect_no_offenses(<<~RUBY)
+      RSpec.describe Thing do
+        let(:unused) { create(:thing) }
+
+        it_behaves_like shared_name
+      end
+    RUBY
+  end
+
+  it "flags a let in a group the include cannot reach" do
+    expect_offense(<<~RUBY)
+      RSpec.describe Thing do
+        context "including" do
+          it_behaves_like "a thing"
+        end
+
+        context "sibling" do
+          let(:unused) { create(:thing) }
+          ^^^ Remove unreferenced `let(:unused)` -- its name is never used, so the block never runs.
+
+          it { expect(1).to eq(1) }
+        end
+      end
+    RUBY
+
+    expect_correction(<<~RUBY)
+      RSpec.describe Thing do
+        context "including" do
+          it_behaves_like "a thing"
+        end
+
+        context "sibling" do
+          it { expect(1).to eq(1) }
+        end
+      end
+    RUBY
+  end
+
+  it "does not flag a let read by a shared group defined in the same file" do
+    expect_no_offenses(<<~RUBY)
+      RSpec.describe Thing do
+        let(:thing) { create(:thing) }
+
+        shared_examples "a thing" do
+          it { expect(thing).to be_present }
+        end
+
+        it_behaves_like "a thing"
+      end
+    RUBY
+  end
+
+  context "with a project index" do
+    def index(sources)
+      graph = Rubydex::Graph.new
+      sources.each { |uri, source| graph.index_source(uri, source, "ruby") }
+      graph.resolve
+    end
+
+    it "flags a let beside an include of a shared group that does not call it" do
+      cop.project_index = index("file:///test/support/shared_examples.rb" => <<~RUBY)
+        RSpec.shared_examples "a thing" do
+          it { expect(1).to eq(1) }
+        end
+      RUBY
+
+      expect_offense(<<~RUBY)
+        RSpec.describe Thing do
+          let(:unused) { create(:thing) }
+          ^^^ Remove unreferenced `let(:unused)` -- its name is never used, so the block never runs.
+
+          it_behaves_like "a thing"
+        end
+      RUBY
+
+      expect_correction(<<~RUBY)
+        RSpec.describe Thing do
+          it_behaves_like "a thing"
+        end
+      RUBY
+    end
+
+    it "does not flag a let that a shared group in another spec calls" do
+      cop.project_index = index("file:///test/other_spec.rb" => <<~RUBY)
+        RSpec.shared_examples "a thing" do
+          it { expect(widget).to be_present }
+        end
+      RUBY
+
+      expect_no_offenses(<<~RUBY)
+        RSpec.describe Thing do
+          let(:widget) { Widget.new }
+
+          it_behaves_like "a thing"
+        end
+      RUBY
+    end
+
+    it "does not flag a let beside an include that a test helper calls" do
+      cop.project_index = index("file:///test/support/helper.rb" => <<~RUBY)
+        module Helper
+          def built_widget = widget.build
+        end
+      RUBY
+
+      expect_no_offenses(<<~RUBY)
+        RSpec.describe Thing do
+          let(:widget) { Widget.new }
+
+          it_behaves_like "a thing"
+        end
+      RUBY
+    end
+
+    it "flags a let beside an include of a shared group defined in the same file that does not read it" do
+      cop.project_index = index({})
+
+      expect_offense(<<~RUBY)
+        RSpec.describe Thing do
+          let(:unused) { create(:thing) }
+          ^^^ Remove unreferenced `let(:unused)` -- its name is never used, so the block never runs.
+
+          shared_examples "a thing" do
+            it { expect(1).to eq(1) }
+          end
+
+          it_behaves_like "a thing"
+        end
+      RUBY
+
+      expect_correction(<<~RUBY)
+        RSpec.describe Thing do
+          shared_examples "a thing" do
+            it { expect(1).to eq(1) }
+          end
+
+          it_behaves_like "a thing"
+        end
+      RUBY
+    end
+
+    it "does not flag a let beside an include of a same-file shared group that a test helper calls" do
+      cop.project_index = index("file:///test/support/helper.rb" => <<~RUBY)
+        module Helper
+          def built_widget = widget.build
+        end
+      RUBY
+
+      expect_no_offenses(<<~RUBY)
+        RSpec.describe Thing do
+          let(:widget) { Widget.new }
+
+          shared_examples "a thing" do
+            it { expect(built_widget).to be_present }
+          end
+
+          it_behaves_like "a thing"
+        end
+      RUBY
+    end
+
+    it "ignores calls from other specs and from code outside the tests" do
+      cop.project_index = index(
+        "file:///test/other_spec.rb" => "RSpec.describe(Other) { it { expect(widget).to be_present } }\n",
+        "file:///widget.rb"          => "widget\n",
+      )
+
+      expect_offense(<<~RUBY)
+        RSpec.describe Thing do
+          let(:widget) { Widget.new }
+          ^^^ Remove unreferenced `let(:widget)` -- its name is never used, so the block never runs.
+
+          it_behaves_like "a thing"
+        end
+      RUBY
+    end
+
+    it "ignores the inspected file's stale index entry" do
+      cop.project_index = index("file:///test/a%20thing_spec.rb" => <<~RUBY)
+        RSpec.shared_examples "a thing" do
+          it { expect(widget).to be_present }
+        end
+      RUBY
+
+      expect_offense(<<~RUBY, "/test/a thing_spec.rb")
+        RSpec.describe Thing do
+          let(:widget) { Widget.new }
+          ^^^ Remove unreferenced `let(:widget)` -- its name is never used, so the block never runs.
+
+          it_behaves_like "a thing"
+        end
+      RUBY
+    end
+  end
+
+  it "flags a let that is only referenced in a sibling example group" do
+    expect_offense(<<~RUBY)
+      RSpec.describe Thing do
+        context "when first" do
+          let(:value) { 1 }
+          ^^^ Remove unreferenced `let(:value)` -- its name is never used, so the block never runs.
+
+          it { expect(1).to eq(1) }
+        end
+
+        context "when second" do
+          let(:value) { 2 }
+
+          it { expect(value).to eq(2) }
+        end
+      end
+    RUBY
+
+    expect_correction(<<~RUBY)
+      RSpec.describe Thing do
+        context "when first" do
+          it { expect(1).to eq(1) }
+        end
+
+        context "when second" do
+          let(:value) { 2 }
+
+          it { expect(value).to eq(2) }
+        end
+      end
+    RUBY
+  end
+
+  it "does not flag a let referenced in a nested example group" do
+    expect_no_offenses(<<~RUBY)
+      RSpec.describe Thing do
+        let(:value) { 1 }
+
+        context "nested" do
+          it { expect(value).to eq(1) }
+        end
+      end
+    RUBY
+  end
+
+  it "does not flag a let referenced from a hook in an enclosing example group" do
+    expect_no_offenses(<<~RUBY)
+      RSpec.describe Thing do
+        before { value }
+
+        context "nested" do
+          let(:value) { 1 }
+
+          it { expect(1).to eq(1) }
+        end
+      end
+    RUBY
+  end
+
+  it "does not flag a let referenced only from another let" do
+    expect_no_offenses(<<~RUBY)
+      RSpec.describe Thing do
+        let(:base) { 1 }
+        let(:derived) { base + 1 }
+
+        it { expect(derived).to eq(2) }
+      end
+    RUBY
+  end
+
+  it "flags every definition of an overridden name that nothing reads" do
+    expect_offense(<<~RUBY)
+      RSpec.describe Thing do
+        let(:value) { 1 }
+        ^^^ Remove unreferenced `let(:value)` -- its name is never used, so the block never runs.
+
+        context "nested" do
+          let(:value) { 2 }
+          ^^^ Remove unreferenced `let(:value)` -- its name is never used, so the block never runs.
+
+          it { expect(1).to eq(1) }
+        end
+      end
+    RUBY
+
+    expect_correction(<<~RUBY)
+      RSpec.describe Thing do
+        context "nested" do
+          it { expect(1).to eq(1) }
+        end
+      end
+    RUBY
+  end
+
+  it "flags a let whose name only appears inside its own block" do
+    expect_offense(<<~RUBY)
+      RSpec.describe Thing do
+        let(:tahoe) { Tag.from_symbol(:tahoe) }
+        ^^^ Remove unreferenced `let(:tahoe)` -- its name is never used, so the block never runs.
+
+        it { expect(1).to eq(1) }
+      end
+    RUBY
+
+    expect_correction(<<~RUBY)
+      RSpec.describe Thing do
+        it { expect(1).to eq(1) }
       end
     RUBY
   end

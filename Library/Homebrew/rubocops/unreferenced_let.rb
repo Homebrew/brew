@@ -7,43 +7,30 @@ module RuboCop
   module Cop
     module Homebrew
       # Flags lazy `let` declarations whose name is never referenced. A lazy `let(:name) { ... }`
-      # is only evaluated when `name` is called, so an unreferenced one is dead code -- its block
-      # never runs -- and is deleted.
+      # only runs when `name` is called, so an unreferenced one is dead code and is deleted.
+      # Eager `let!` is out of scope: it runs for its side effect, so it cannot simply be deleted.
       #
-      # Eager `let!` is intentionally out of scope: it runs its block before every example for its
-      # side effect even when unreferenced, so it cannot simply be deleted. Only plain `let` is
-      # handled here.
+      # Detection is per example group: a reference keeps a `let` alive only in its own, an enclosing
+      # or a nested group, not a sibling. A name counts as referenced if it is called bare, appears as
+      # a symbol other than the `let`'s own name argument or appears as a token inside a string. A
+      # `let!` of the same name also counts, but a name inside the `let`'s own block does not.
       #
-      # Detection is file-scoped: a `let` referenced only from another file (through a shared
-      # example or an included test harness) cannot be seen, so the cop stays conservative and
-      # prefers false negatives over false positives:
-      # - a name defined more than once in the file by `let`/`let!`/`subject` (an override /
-      #   `super` chain, including a `subject` that overrides a `let` of the same name) is never
-      #   flagged;
-      # - a `let` declared lexically inside a `shared_examples` / `shared_examples_for` /
-      #   `shared_context` block is skipped (its consumers live in other files);
-      # - every `let` in a file that uses `it_behaves_like` / `it_should_behave_like` /
-      #   `include_examples` / `include_context` is skipped, because an included shared block may
-      #   reference the binding by a name we cannot follow statically;
-      # - `let(:cop_config)` is skipped: it is a rubocop-rspec contract consumed by the `:config`
-      #   shared context, not by a reference in the spec file; and
-      # - every `let` in a file that reflectively dispatches through a name we cannot resolve
-      #   statically (e.g. `send("expected_#{type}")`) is skipped, since any `let` could be the
-      #   target.
-      # A name counts as referenced if it is called bare (`foo`), appears as a symbol (`:foo`)
-      # anywhere but the let's own name argument, or appears as an identifier-shaped token inside
-      # any string/heredoc literal -- covering dynamic dispatch, `:foo` entries in data tables the
-      # spec later dispatches on, and bindings named only inside raw SQL/GraphQL text.
+      # The cop prefers false negatives, so it never flags:
+      # - a name also defined by a `subject` in the file
+      # - a `let` inside a `shared_examples` or `shared_context` block
+      # - a `let` in the lineage of an include such as `it_behaves_like` or `include_context`, if the
+      #   project index shows a shared group or test helper in another file calling its name, or
+      #   always without the project index
+      # - a `let` the `:config` shared context reads by name, such as `cop_config`
+      # - any `let` in a file that dispatches through a name it cannot resolve, e.g. `send("a_#{b}")`
       #
-      # Because a bare `:foo` symbol anywhere counts as a reference, commonly-named lets
-      # (`let(:formula)`, `let(:cask)`, `let(:id)`) are essentially never flagged. This conservative
-      # bias means the cop realistically only deletes distinctively-named dead lets; it is not a
-      # complete dead-`let` finder.
+      # Commonly-named lets such as `let(:formula)` are rarely flagged, so this is not a complete
+      # dead-`let` finder.
       #
       # ### Example
       #
       # ```ruby
-      # # bad (name never referenced -- deleted, the block never runs)
+      # # bad
       # let(:unused) { create(:thing) }
       #
       # # good
@@ -52,76 +39,74 @@ module RuboCop
       # ```
       class UnreferencedLet < ::RuboCop::Cop::RSpec::Base
         extend AutoCorrector
+        include ProjectIndexHelp
         include RangeHelp
 
-        DEFINITION_METHODS = [:let, :let!, :subject].freeze
-        # `let`s consumed by a test framework rather than by a reference in the spec file. RuboCop's
-        # own `:config` shared context (used by every cop spec) reads `cop_config`, `other_cops`,
-        # `cop_options` and `gem_versions` by name from inside the framework, so they are live even
-        # though the spec never names them.
         FRAMEWORK_RESERVED_NAMES = [:cop_config, :other_cops, :cop_options, :gem_versions].freeze
-        # Reflective dispatch methods whose target is the first argument. When that argument is not
-        # a statically-resolvable name (a `sym` or plain `str`) -- e.g. `send("expected_#{type}")` --
-        # the called name cannot be known, so the whole file is left untouched.
         DYNAMIC_DISPATCH_METHODS = [:send, :public_send, :__send__, :try, :try!, :method, :public_method,
                                     :respond_to?].freeze
-        # Identifier-shaped tokens inside a string/heredoc literal. A `let` whose name appears only
-        # inside string text -- e.g. a binding or column referenced in raw SQL/GraphQL the spec
-        # later executes -- counts as referenced, so it is not deleted.
         IDENTIFIER_IN_STRING = /[A-Za-z_]\w*[!?]?/
         MSG = "Remove unreferenced `let(:%<name>s)` -- its name is never used, so the block never runs."
         RESTRICT_ON_SEND = [:let].freeze
 
-        method_names = DEFINITION_METHODS.map(&:inspect).join(" ")
-        # The name symbol of any definition (`let`/`let!`/`subject`) in any block form -- used to
-        # count how many times a name is defined, so override / `super` chains (including a
-        # `subject` that overrides a `let` of the same name) are never flagged.
-        # @!method definition_name(node)
-        def_node_matcher :definition_name, <<~PATTERN
-          (any_block (send nil? {#{method_names}} (sym $_) ...) ...)
-        PATTERN
+        class << self
+          # Scanned once per project index, not once per inspected file.
+          sig { returns(T.nilable([Rubydex::Graph, T::Hash[String, T::Array[String]]])) }
+          attr_accessor :cached_shared_code_call_paths
+        end
+
+        # @!method let_name(node)
+        def_node_matcher :let_name, "(send nil? :let (sym $_) ...)"
+
+        # @!method subject_name(node)
+        def_node_matcher :subject_name, "(any_block (send nil? :subject (sym $_) ...) ...)"
+
+        # @!method lazy_definition_argument?(node)
+        def_node_matcher :lazy_definition_argument?, "^(send nil? {:let :subject} ...)"
+
+        # Autocorrect re-inspects with the same cop instance, so drop the nodes of the previous parse.
+        sig { void }
+        def on_new_investigation
+          super
+
+          @dynamic_dispatch = @references = @subject_names = @include_calls = nil
+        end
 
         sig { params(node: RuboCop::AST::SendNode).void }
         def on_send(node)
-          return unless node.receiver.nil?
-
-          name_argument = node.first_argument
-          return unless name_argument&.sym_type?
-
+          name = let_name(node)
           block = node.block_node
-          return unless block
-
-          name = name_argument.value
-          # A lazy `let` is exempt from deletion whenever file-scoped analysis cannot prove its name
-          # is dead: its name is a framework-reserved contract (e.g. `cop_config`), the file
-          # dispatches through a name we cannot resolve statically, it consumes shared examples, the
-          # `let` is lexically inside a shared-example definition, it is overridden by another
-          # definition of the same name, or it is referenced somewhere in the file.
+          return if name.nil? || block.nil?
           return if FRAMEWORK_RESERVED_NAMES.include?(name) ||
                     dynamic_dispatch? ||
-                    consumes_shared_examples? ||
-                    block.each_ancestor(:any_block).any? { |ancestor| shared_group?(ancestor) } ||
-                    definitions_by_name.fetch(name, 0) > 1 ||
-                    referenced_names.include?(name)
+                    subject_names.include?(name) ||
+                    block.each_ancestor(:any_block).any? { |ancestor| shared_group?(ancestor) }
+
+          group = example_group_of(block)
+          return if references.fetch(name, []).any? do |reference|
+            reference.each_ancestor.none? { |ancestor| ancestor.equal?(block) } &&
+            same_lineage?(example_group_of(reference), group)
+          end
+          return if called_from_included_group?(name, group)
 
           add_offense(node.loc.selector, message: format(MSG, name:)) do |corrector|
-            # Delete the `let` block, plus:
-            # - an immediately-preceding `sig { ... }` (so a Sorbet signature is not left dangling),
-            # - explanatory comment lines attached directly above it (so they are not orphaned), and
-            # - a single trailing blank line where removal would otherwise leave a stray/duplicate
-            #   blank -- unless the line above is a `let`/`subject`, where that blank is the required
-            #   separator after the now-final let and must stay.
-            lines = processed_source.lines
-            start_line = block.source_range.first_line
-            end_line = block.source_range.last_line
+            sig_block = block.left_sibling
+            first_node = if sig_block.is_a?(::RuboCop::AST::BlockNode) && sig_block.method?(:sig)
+              sig_block
+            else
+              block
+            end
+            start_line = first_node.first_line
+            while (comment = processed_source.comment_at_line(start_line - 1)) &&
+                  begins_its_line?(comment.source_range) && !DirectiveComment.new(comment).start_with_marker?
+              start_line -= 1
+            end
 
-            sig = preceding_sig(block)
-            start_line = sig.source_range.first_line if sig
-
-            start_line -= 1 while start_line > 1 && absorbable_comment?(lines[start_line - 2])
-
-            if end_line < lines.size && blank_line?(lines[end_line]) &&
-               !(start_line > 1 && let_or_subject_line?(lines[start_line - 2]))
+            end_line = block.last_line
+            above = first_node.left_sibling
+            # Absorb the trailing blank unless it separates a now-final `let` or `subject` from what follows.
+            if processed_source[end_line]&.blank? &&
+               !((let?(above) || subject?(above)) && above.last_line == start_line - 1)
               end_line += 1
             end
 
@@ -135,50 +120,73 @@ module RuboCop
 
         private
 
-        sig { params(source_line: T.nilable(String)).returns(T::Boolean) }
-        def absorbable_comment?(source_line)
-          return false if source_line.nil?
+        # `nil` is file-wide: outside any group, or inside a shared group, which runs wherever included.
+        sig { params(node: RuboCop::AST::Node).returns(T.nilable(RuboCop::AST::Node)) }
+        def example_group_of(node)
+          ancestors = node.each_ancestor(:any_block).to_a
+          return if ancestors.any? { |ancestor| shared_group?(ancestor) }
 
-          stripped = source_line.strip
-          stripped.start_with?("#") && !stripped.start_with?("# rubocop:")
+          ancestors.find { |ancestor| example_group?(ancestor) }
         end
 
-        sig { params(source_line: T.nilable(String)).returns(T::Boolean) }
-        def blank_line?(source_line)
-          return false if source_line.nil?
+        sig { params(group: T.nilable(RuboCop::AST::Node), other: T.nilable(RuboCop::AST::Node)).returns(T::Boolean) }
+        def same_lineage?(group, other)
+          return true if group.nil? || other.nil? || group.equal?(other)
 
-          source_line.strip.empty?
+          group.each_ancestor.any? { |ancestor| ancestor.equal?(other) } ||
+            other.each_ancestor.any? { |ancestor| ancestor.equal?(group) }
         end
 
-        sig { params(source_line: T.nilable(String)).returns(T::Boolean) }
-        def let_or_subject_line?(source_line)
-          return false if source_line.nil?
+        sig { params(name: Symbol, group: T.nilable(RuboCop::AST::Node)).returns(T::Boolean) }
+        def called_from_included_group?(name, group)
+          return false if include_calls.none? do |include_call|
+            same_lineage?(example_group_of(include_call), group)
+          end
+          return true unless project_index
 
-          source_line.match?(/\A\s*(?:let!?|subject)\b/)
+          # The inspected file's index entries go stale as autocorrect edits it, so only its AST counts.
+          shared_code_call_paths.fetch(name.to_s, []).any? { |path| !same_file?(path, processed_source.file_path) }
         end
 
-        sig { params(node: RuboCop::AST::BlockNode).returns(T.nilable(RuboCop::AST::BlockNode)) }
-        def preceding_sig(node)
-          sibling = node.left_sibling
-          return unless sibling.is_a?(::RuboCop::AST::BlockNode)
-          return unless sibling.method?(:sig)
+        # Files of shared groups and `test/` helpers, the code that can call a `let`, by the names they call.
+        sig { returns(T::Hash[String, T::Array[String]]) }
+        def shared_code_call_paths
+          cached = self.class.cached_shared_code_call_paths
+          return cached[1] if cached && cached[0].equal?(project_index)
 
-          sibling
+          call_paths = Hash.new { |hash, name| hash[name] = [] }
+          project_index.documents.each do |document|
+            calls = document.method_references.to_a
+            path = calls.first&.location&.to_file_path
+            names = calls.map(&:name).uniq
+            next if path.nil? ||
+                    ((path.end_with?("_spec.rb") || !path.include?("/test/")) &&
+                     names.none? { |name| SharedGroups.all(name) })
+
+            names.each { |name| call_paths[name] << path }
+          end
+          self.class.cached_shared_code_call_paths = [project_index, call_paths]
+          call_paths
         end
 
-        sig { returns(T::Boolean) }
-        def consumes_shared_examples?
-          @consumes_shared_examples = T.let(@consumes_shared_examples, T.nilable(T::Boolean))
-          return @consumes_shared_examples unless @consumes_shared_examples.nil?
+        sig { returns(T::Array[RuboCop::AST::Node]) }
+        def include_calls
+          return @include_calls if @include_calls
 
-          ast = processed_source.ast
-          @consumes_shared_examples = !ast.nil? && ast.each_node(:call).any? { |send_node| include?(send_node) }
+          calls = processed_source.ast&.each_node(:call)&.select { |node| include?(node) } || []
+          @include_calls = T.let(calls, T.nilable(T::Array[RuboCop::AST::Node]))
+          calls
         end
 
-        # True when the file reflectively dispatches through a name we cannot resolve statically --
-        # `send`/`public_send`/`method`/etc. called with anything other than a `sym` or plain `str`
-        # first argument (most commonly an interpolated string, `send("expected_#{type}")`). In
-        # that case any `let` in the file could be the dispatch target, so none are deleted.
+        sig { returns(T::Set[Symbol]) }
+        def subject_names
+          return @subject_names if @subject_names
+
+          names = Set.new(processed_source.ast&.each_node(:any_block)&.filter_map { |node| subject_name(node) })
+          @subject_names = T.let(names, T.nilable(T::Set[Symbol]))
+          names
+        end
+
         sig { returns(T::Boolean) }
         def dynamic_dispatch?
           @dynamic_dispatch = T.let(@dynamic_dispatch, T.nilable(T::Boolean))
@@ -186,67 +194,32 @@ module RuboCop
 
           ast = processed_source.ast
           @dynamic_dispatch = !ast.nil? && ast.each_node(:call).any? do |send_node|
-            next false unless DYNAMIC_DISPATCH_METHODS.include?(send_node.method_name)
-
             target = send_node.first_argument
-            !target.nil? && !target.sym_type? && !target.str_type?
+            DYNAMIC_DISPATCH_METHODS.include?(send_node.method_name) && !target.nil? && !target.type?(:sym, :str)
           end
         end
 
-        sig { returns(T::Hash[Symbol, Integer]) }
-        def definitions_by_name
-          return @definitions_by_name if @definitions_by_name
+        sig { returns(T::Hash[Symbol, T::Array[RuboCop::AST::Node]]) }
+        def references
+          return @references if @references
 
-          ast = processed_source.ast
-          counts = Hash.new(0)
-          ast&.each_node(:any_block) do |node|
-            name = definition_name(node)
-            counts[name] += 1 if name
-          end
-          @definitions_by_name = T.let(counts, T.nilable(T::Hash[Symbol, Integer]))
-          counts
-        end
-
-        # A name is "referenced" if it is called as a bare method (`foo`), appears as a symbol
-        # literal (`:foo`) other than the let/subject's own name argument, or appears as an
-        # identifier-shaped token inside any string/heredoc literal. The symbol and string cases
-        # cover indirect invocation -- `send(:foo)` / `send("foo")`, a `:foo`/`"foo"` listed in a
-        # data table the spec later dispatches on, or a binding named only inside raw SQL/GraphQL
-        # text the spec executes -- which file-scoped analysis cannot otherwise follow. (Tokenizing
-        # string bodies, rather than matching the whole string, keeps a `let` referenced only from
-        # inside a multi-word heredoc from being deleted.) Interpolated-string *dispatch* is handled
-        # separately by `dynamic_dispatch?`, which exempts the whole file.
-        sig { returns(T::Set[Symbol]) }
-        def referenced_names
-          return @referenced_names if @referenced_names
-
-          ast = processed_source.ast
-          names = Set.new
-          ast&.each_node(:sym, :str, :call) do |node|
+          by_name = Hash.new { |hash, name| hash[name] = [] }
+          processed_source.ast&.each_node(:sym, :str, :call) do |node|
             if node.sym_type?
-              names << node.value unless definition_name_argument?(node)
+              by_name[node.value] << node unless lazy_definition_argument?(node)
             elsif node.str_type?
-              # A string with invalid encoding (e.g. a deliberate bad-UTF-8 test fixture) cannot
-              # contain an identifier-shaped reference and would raise on `scan`, so skip it.
+              # `scan` raises on invalid encoding, e.g. a deliberate bad-UTF-8 test fixture.
               if node.value.valid_encoding?
                 node.value.scan(IDENTIFIER_IN_STRING) do |token|
-                  names << token.to_sym
+                  by_name[token.to_sym] << node
                 end
               end
-            elsif node.receiver.nil? && node.arguments.empty?
-              names << node.method_name
+            elsif (!node.receiver || node.receiver.self_type?) && !node.arguments?
+              by_name[node.method_name] << node
             end
           end
-          @referenced_names = T.let(names, T.nilable(T::Set[Symbol]))
-          names
-        end
-
-        sig { params(sym_node: RuboCop::AST::Node).returns(T::Boolean) }
-        def definition_name_argument?(sym_node)
-          parent = sym_node.parent
-          return false if parent.nil? || !parent.send_type? || !parent.receiver.nil?
-
-          DEFINITION_METHODS.include?(parent.method_name)
+          @references = T.let(by_name, T.nilable(T::Hash[Symbol, T::Array[RuboCop::AST::Node]]))
+          by_name
         end
       end
     end

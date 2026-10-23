@@ -7,5 +7,11 @@
 
 class RuboCop::Cop::Homebrew::UnreferencedLet
   sig { params(node: RuboCop::AST::Node, kwargs: T.untyped, block: T.untyped).returns(T.untyped) }
-  def definition_name(node, **kwargs, &block); end
+  def lazy_definition_argument?(node, **kwargs, &block); end
+
+  sig { params(node: RuboCop::AST::Node, kwargs: T.untyped, block: T.untyped).returns(T.untyped) }
+  def let_name(node, **kwargs, &block); end
+
+  sig { params(node: RuboCop::AST::Node, kwargs: T.untyped, block: T.untyped).returns(T.untyped) }
+  def subject_name(node, **kwargs, &block); end
 end
