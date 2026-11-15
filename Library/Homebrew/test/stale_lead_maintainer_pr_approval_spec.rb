@@ -2,7 +2,7 @@
 # frozen_string_literal: true
 
 require "open3"
-require_relative "../../../.github/scripts/approve_stale_lead_maintainer_prs"
+require "stale_lead_maintainer_pr_approval"
 
 RSpec.describe StaleLeadMaintainerPrApproval do
   subject(:approval) { described_class.new }
@@ -109,7 +109,7 @@ RSpec.describe StaleLeadMaintainerPrApproval do
       { "RUBYOPT" => nil, "RUBYLIB" => nil, "GITHUB_REPOSITORY" => nil },
       RbConfig.ruby, "-I", "#{sorbet_runtime_path}/lib",
       "-e", "require ARGV.fetch(0); puts defined?(Homebrew).inspect",
-      File.expand_path("../../../.github/scripts/approve_stale_lead_maintainer_prs.rb", __dir__)
+      File.expand_path("../stale_lead_maintainer_pr_approval.rb", __dir__)
     )
 
     expect([status.success?, stdout, stderr]).to eq([true, "nil\n", ""])
@@ -119,7 +119,7 @@ RSpec.describe StaleLeadMaintainerPrApproval do
     stdout, stderr, status = Open3.capture3(
       { "RUBYOPT" => nil, "RUBYLIB" => nil },
       RbConfig.ruby, "-I", "#{sorbet_runtime_path}/lib",
-      File.expand_path("../../../.github/scripts/approve_stale_lead_maintainer_prs.rb", __dir__)
+      File.expand_path("../stale_lead_maintainer_pr_approval.rb", __dir__)
     )
 
     expect([status.success?, stdout, stderr])
@@ -148,7 +148,7 @@ RSpec.describe StaleLeadMaintainerPrApproval do
     stdout, stderr, status = Open3.capture3(
       { "RUBYOPT" => nil, "RUBYLIB" => nil },
       RbConfig.ruby, "-I", "#{sorbet_runtime_path}/lib",
-      "-r", "./clock.rb", File.expand_path("../../../.github/scripts/approve_stale_lead_maintainer_prs.rb", __dir__)
+      "-r", "./clock.rb", File.expand_path("../stale_lead_maintainer_pr_approval.rb", __dir__)
     )
 
     expect([status.success?, stdout, stderr, JSON.parse(File.read(ENV.fetch("GH_TEST_INPUT")))])
@@ -170,7 +170,7 @@ RSpec.describe StaleLeadMaintainerPrApproval do
       { "RUBYOPT" => nil, "RUBYLIB" => nil, "LC_ALL" => "C", "LANG" => "C",
         "GH_TEST_RESPONSES" => File.expand_path("responses.json") },
       RbConfig.ruby, "-I", "#{sorbet_runtime_path}/lib",
-      "-r", "./clock.rb", File.expand_path("../../../.github/scripts/approve_stale_lead_maintainer_prs.rb", __dir__)
+      "-r", "./clock.rb", File.expand_path("../stale_lead_maintainer_pr_approval.rb", __dir__)
     )
 
     expect([status.success?, stdout, stderr]).to match([true, include("\u{1F37A}"), ""])
@@ -181,7 +181,7 @@ RSpec.describe StaleLeadMaintainerPrApproval do
       { "RUBYOPT" => nil, "RUBYLIB" => nil, "LC_ALL" => "C", "LANG" => "C",
         "GH_TEST_ERROR" => "gh: not found \u{1F37A}", "GH_TEST_EXIT" => "1" },
       RbConfig.ruby, "-I", "#{sorbet_runtime_path}/lib",
-      File.expand_path("../../../.github/scripts/approve_stale_lead_maintainer_prs.rb", __dir__)
+      File.expand_path("../stale_lead_maintainer_pr_approval.rb", __dir__)
     )
 
     expect([status.success?, stdout, stderr])
@@ -284,7 +284,7 @@ RSpec.describe StaleLeadMaintainerPrApproval do
   end
 
   it "rejects a change to its own script" do
-    files << { "filename" => ".github/scripts/approve_stale_lead_maintainer_prs.rb" }
+    files << { "filename" => "Library/Homebrew/stale_lead_maintainer_pr_approval.rb" }
     approval.run
 
     expect(approvals).to be_empty
