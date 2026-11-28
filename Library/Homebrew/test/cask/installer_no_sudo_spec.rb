@@ -12,6 +12,22 @@ RSpec.describe Cask::Installer, :cask do
       .to raise_error(Cask::CaskError, /pkg artifact requires sudo/)
   end
 
+  it "reports an unmet macOS requirement before missing sudo" do
+    ENV["HOMEBREW_NO_SUDO"] = "1"
+    cask = Cask::Cask.new("macos-only-pkg") do
+      version "1.0"
+      sha256 :no_check
+      url "https://brew.sh/x.zip"
+      depends_on macos: :big_sur
+      pkg "Example.pkg"
+    end
+    macos_requirement = cask.depends_on.macos
+    allow(macos_requirement).to receive(:satisfied?).and_return(false)
+
+    expect { described_class.new(cask).check_requirements }
+      .to raise_error(Cask::CaskError, "macos-only-pkg: #{macos_requirement.message(type: :cask)}")
+  end
+
   it "preserves pkg casks when sudo is enabled" do
     ENV.delete("HOMEBREW_NO_SUDO")
     cask = Cask::CaskLoader.from_path(cask_path("with-installable"))

@@ -405,15 +405,15 @@ module Cask
 
     sig { void }
     def check_requirements
-      if (artifact = @cask.artifacts.find(&:requires_sudo?)) && !SystemCommand.sudo_available?
-        raise CaskError,
-              "#{@cask}: The #{artifact.class.dsl_key} artifact requires sudo, but HOMEBREW_NO_SUDO is set."
-      end
-
       check_stanza_os_requirements
       check_supported_system
       check_macos_requirements
       check_arch_requirements
+
+      return if (artifact = @cask.artifacts.find(&:requires_sudo?)).nil? || SystemCommand.sudo_available?
+
+      raise CaskError, "#{@cask}: The #{artifact.class.dsl_key} artifact requires sudo, " \
+                       "but sudo is unavailable or HOMEBREW_NO_SUDO is set."
     end
 
     sig { void }
