@@ -424,25 +424,6 @@ module Cask
       bundle_version&.version
     end
 
-    # The installed version to show to users. An app that updates itself gets
-    # ahead of its receipt, so its own version is shown when it lies between
-    # the receipt's version and the cask's.
-    sig { returns(T.nilable(String)) }
-    def displayed_version
-      installed = installed_version
-      return installed if installed.nil? || !auto_updates_app?
-
-      app_version = bundle_short_version
-      if [installed, app_version, version.to_s].all?(/\A\d+(?:\.\d+)*\z/) &&
-         Version.new(app_version.to_s).between?(Version.new(installed), Version.new(version))
-        app_version
-      else
-        installed
-      end
-    rescue ErrorDuringExecution
-      installed
-    end
-
     sig { returns(Tab) }
     def tab
       Tab.for_cask(self)
@@ -538,8 +519,10 @@ module Cask
       return if installed.nil? || installed == version
 
       if auto_updates_app?
-        return if !greedy && !greedy_auto_updates && !Homebrew::EnvConfig.upgrade_auto_updates_casks?
-        return installed if auto_updates_bundle_outdated?(installed, &on_self_update)
+        upgrade = greedy || greedy_auto_updates || Homebrew::EnvConfig.upgrade_auto_updates_casks?
+        # A self-update is still recorded for a cask that must not be upgraded.
+        return if !upgrade && on_self_update.nil?
+        return installed if auto_updates_bundle_outdated?(installed, &on_self_update) && upgrade
       elsif !auto_updates || greedy || greedy_auto_updates
         return installed
       end
@@ -573,7 +556,7 @@ module Cask
       else
         pinned = " [pinned at #{pinned_version}]" if pinned?
 
-        "#{token} (#{displayed_version}) != #{version}#{pinned}"
+        "#{token} (#{installed_version}) != #{version}#{pinned}"
       end
     end
 
