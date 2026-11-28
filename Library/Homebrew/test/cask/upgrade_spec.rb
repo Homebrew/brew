@@ -117,6 +117,13 @@ RSpec.describe Cask::Upgrade, :cask do
         .to change(auto_updates, :installed_version).from("2.57").to("2.61")
     end
 
+    it "records the cask version when the app is newer than the cask" do
+      stub_cask_bundle_version(auto_updates_path, short_version: "2.62", bundle_version: "2062")
+
+      expect { described_class.upgrade_casks!(args:) }
+        .to change(auto_updates, :installed_version).from("2.57").to("2.61")
+    end
+
     it "keeps the installed definition when an install artifact changes" do
       auto_updates.pkg "new.pkg"
       described_class.upgrade_casks!(args:)
@@ -162,7 +169,7 @@ RSpec.describe Cask::Upgrade, :cask do
 
     it "rechecks the app version after an upgrade preview" do
       described_class.upgrade_casks!(args:, dry_run: true)
-      stub_cask_bundle_version(auto_updates_path, short_version: "2.62", bundle_version: "2062")
+      stub_cask_bundle_version(auto_updates_path, short_version: "0.0")
 
       expect { described_class.upgrade_casks!(args:) }.not_to change(auto_updates, :installed_version)
     end

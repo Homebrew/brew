@@ -500,7 +500,7 @@ module Cask
       auto_updates == true && version.present? && !version.latest? && artifacts.one?(Artifact::App)
     end
 
-    # Upgrade callers can handle an exact bundle match without reinstalling the app.
+    # Upgrade callers can record a current or newer app without reinstalling it.
     sig {
       params(greedy: T::Boolean, greedy_latest: T.nilable(T::Boolean), greedy_auto_updates: T.nilable(T::Boolean),
              on_self_update: T.nilable(T.proc.params(cask: Cask, installed: Cask).void)).returns(T.nilable(String))
@@ -925,10 +925,9 @@ module Cask
         exact_versions << [installed_short_version, installed_bundle_version].compact.join(",") if tap_builds.one?
       end
 
+      refresh = on_self_update && !pinned? && Version.new(installed_version) < Version.new(version)
       if exact_versions.include?(version)
-        return false if !on_self_update || pinned?
-
-        yield self, installed_cask if Version.new(installed_version) < Version.new(version)
+        yield self, installed_cask if refresh
         return false
       end
 
@@ -946,6 +945,9 @@ module Cask
          [raw_bundle_version, installed_bundle_version].include?(recorded_build)
         return Version.new(installed_version) < Version.new(version)
       end
+
+      # An app ahead of the tap is recorded at the newest version Homebrew knows.
+      yield self, installed_cask if refresh && short_comparison&.positive?
 
       # Some apps split a cask version like 2.61-2057 across the short
       # version and bundle version fields.
