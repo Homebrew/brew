@@ -18,6 +18,7 @@ RSpec.describe Homebrew::DevCmd::Ruby do
 
       abort if T::Utils.signature_for_method(SorbetRuntimeTest.instance_method(:check))
       abort if ENV.key?("BUNDLER_VERSION")
+      abort if HOMEBREW_MACOS_ARM_DEFAULT_PREFIX.nil? || HOMEBREW_LINUX_DEFAULT_PREFIX.nil?
     RUBY
     env = {
       "HOMEBREW_DEV_CMD_RUN"             => "1",

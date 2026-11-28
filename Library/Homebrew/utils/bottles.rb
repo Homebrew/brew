@@ -302,16 +302,13 @@ module Utils
 
       sig { returns(String) }
       def default_prefix
-        prefix = if linux?
+        if linux?
           HOMEBREW_LINUX_DEFAULT_PREFIX
         elsif standardized_arch == :arm64
           HOMEBREW_MACOS_ARM_DEFAULT_PREFIX
         else
           HOMEBREW_DEFAULT_PREFIX
         end
-        raise "No default prefix is known for #{self}: HOMEBREW_*_DEFAULT_PREFIX is unset" if prefix.nil?
-
-        prefix
       end
 
       sig { returns(String) }
