@@ -379,11 +379,9 @@ module Cask
 
     sig { void }
     def audit_description
-      # Fonts seldom benefit from descriptions and requiring them disproportionately
-      # increases the maintenance burden.
-      return if cask.tap == "homebrew/cask" && cask.token.include?("font-")
+      return if cask.desc.present?
 
-      add_error("Cask should have a description. Please add a `desc` stanza.", strict_only: true) if cask.desc.blank?
+      add_error "Cask should have a description. Please add a `desc` stanza.", strict_only: !cask.tap&.core_cask_tap?
     end
 
     sig { void }
