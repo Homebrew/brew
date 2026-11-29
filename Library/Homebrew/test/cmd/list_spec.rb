@@ -359,6 +359,31 @@ RSpec.describe Homebrew::Cmd::List do
       .and not_to_output.to_stderr
   end
 
+  context "when an installed cask is no longer available", :cask, :no_api do
+    before do
+      path = CoreCaskTap.instance.cask_dir/"removed-cask.rb"
+      path.dirname.mkpath
+      path.write <<~RUBY
+        cask "removed-cask" do
+          version "1.0"
+          sha256 :no_check
+          url "https://example.com/removed-cask-1.0.zip"
+          homepage "https://example.com/"
+        end
+      RUBY
+      InstallHelper.stub_cask_installation(Cask::CaskLoader.load("removed-cask"))
+      path.unlink
+      CoreCaskTap.instance.clear_cache
+    end
+
+    test_each([[], ["removed-cask"]]) do |names|
+      it "lists the installed cask version with #{names.inspect}" do
+        expect { described_class.new(["--cask", "--versions", *names]).run }
+          .to output("removed-cask 1.0\n").to_stdout
+      end
+    end
+  end
+
   it "warns about broken Caskroom symlinks" do
     Cask::Caskroom.path.mkpath
     FileUtils.ln_s "missing-cask", Cask::Caskroom.path/"dangling-alias"

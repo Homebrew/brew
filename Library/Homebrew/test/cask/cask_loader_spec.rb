@@ -293,6 +293,22 @@ RSpec.describe Cask::CaskLoader, :cask do
       expect(described_class.load_prefer_installed("test-cask").tap).to eq(foo_tap)
     end
 
+    it "returns the correct cask when no tap is specified and the tab is unreadable" do
+      allow_any_instance_of(Cask::Cask).to receive(:tab).and_raise(JSON::ParserError)
+      expect(described_class).to receive(:load).with("test-cask", load_args)
+
+      expect(described_class.load_prefer_installed("test-cask").tap).to eq(foo_tap)
+    end
+
+    it "returns the correct cask when no tap is specified and the tab's tap is invalid" do
+      invalid_tab = instance_double(Cask::Tab)
+      allow(invalid_tab).to receive(:tap).and_raise(Tap::InvalidNameError)
+      allow_any_instance_of(Cask::Cask).to receive(:tab).and_return(invalid_tab)
+      expect(described_class).to receive(:load).with("test-cask", load_args)
+
+      expect(described_class.load_prefer_installed("test-cask").tap).to eq(foo_tap)
+    end
+
     it "returns the correct cask when no tap is specified but a tab exists" do
       allow_any_instance_of(Cask::Cask).to receive(:tab).and_return(installed_tab)
       expect(described_class).to receive(:load).with("user/bar/test-cask", load_args)
