@@ -42,7 +42,7 @@ RSpec.describe SystemCommand do
     ENV["HOMEBREW_NO_SUDO"] = "1"
 
     expect { described_class.new("true", sudo: true).command }
-      .to raise_error(ErrorDuringExecution, /sudo is disabled by HOMEBREW_NO_SUDO/)
+      .to raise_error(ErrorDuringExecution, /sudo is unavailable or disabled by HOMEBREW_NO_SUDO/)
   end
 
   it "preserves sudo commands when sudo is enabled" do

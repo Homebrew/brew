@@ -363,7 +363,7 @@ class SystemCommand
     prefix = if sudo?
       unless self.class.sudo_available?
         raise ErrorDuringExecution.new([executable.to_s, *expanded_args], status: 1, secrets: @secrets,
-                                       output: [[:stderr, "sudo is disabled by HOMEBREW_NO_SUDO.\n"]])
+                                       output: [[:stderr, "sudo is unavailable or disabled by HOMEBREW_NO_SUDO.\n"]])
       end
 
       askpass_flags = ENV.key?("SUDO_ASKPASS") ? ["-A"] : []
