@@ -409,7 +409,9 @@ module Homebrew
 
         github_event = JSON.parse(File.read(github_event_path))
         repository = github_event.dig("repository", "full_name")
-        pull_request_number = github_event.dig("pull_request", "number")
+        # `brew pr-pull` runs from `workflow_dispatch`, which passes the PR as an input.
+        pull_request_number = github_event.dig("pull_request", "number") ||
+                              github_event.dig("inputs", "pull_request")
         return if repository.blank? || pull_request_number.blank?
 
         GitHub.create_issue_comment(repository, pull_request_number, <<~MARKDOWN)
