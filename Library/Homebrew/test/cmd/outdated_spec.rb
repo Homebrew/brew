@@ -156,6 +156,29 @@ RSpec.describe Homebrew::Cmd::Outdated do
     end
   end
 
+  context "when an installed cask is no longer available", :cask, :no_api do
+    before do
+      path = CoreCaskTap.instance.cask_dir/"removed-cask.rb"
+      path.dirname.mkpath
+      path.write <<~RUBY
+        cask "removed-cask" do
+          version "1.0"
+          sha256 :no_check
+          url "https://example.com/removed-cask-1.0.zip"
+          homepage "https://example.com/"
+        end
+      RUBY
+      InstallHelper.stub_cask_installation(Cask::CaskLoader.load("removed-cask"))
+      path.unlink
+      CoreCaskTap.instance.clear_cache
+    end
+
+    it "does not fail for the named cask" do
+      expect { described_class.new(["--cask", "removed-cask"]).run }
+        .not_to output.to_stdout
+    end
+  end
+
   it "outputs JSON for outdated formulae and casks", :cask, :integration_test do
     setup_test_formula "testball"
     (HOMEBREW_CELLAR/"testball/0.0.1/foo").mkpath

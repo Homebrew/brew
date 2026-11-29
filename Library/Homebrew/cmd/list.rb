@@ -340,14 +340,14 @@ module Homebrew
               path.basename.to_s
             end
           end.uniq.sort
-          cask_paths.map { |name| Cask::CaskLoader.load(name) }
+          cask_paths.map { |name| Cask::CaskLoader.load_prefer_installed(name) }
         else
           filtered_args = args.named.dup.delete_if do |n|
             Homebrew.failed = true unless Cask::Caskroom.path.join(n).exist?
             !Cask::Caskroom.path.join(n).exist?
           end
           # NamedAargs subclasses array
-          T.cast(filtered_args, Homebrew::CLI::NamedArgs).to_formulae_and_casks(only: :cask)
+          T.cast(filtered_args, Homebrew::CLI::NamedArgs).to_formulae_and_casks(only: :cask, method: :resolve)
         end
         return if casks.blank?
 

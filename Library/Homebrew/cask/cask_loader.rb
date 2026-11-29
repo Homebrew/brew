@@ -726,7 +726,11 @@ module Cask
       tap, token = Tap.with_cask_token(ref)
       token ||= ref
       installed_cask = Cask.new(token)
-      installed_tap = installed_cask.tab.tap
+      installed_tap = begin
+        load_installed_tab(installed_cask).tap
+      rescue Tap::InvalidNameError
+        nil
+      end
       tap ||= installed_tap
 
       begin

@@ -257,7 +257,7 @@ module Homebrew
       sig { returns(T::Array[Cask::Cask]) }
       def outdated_casks
         outdated = if args.named.present?
-          select_outdated(args.named.to_casks)
+          select_outdated(args.named.to_resolved_formulae_to_casks(only: :cask).last)
         else
           select_outdated(Cask::Caskroom.casks)
         end
