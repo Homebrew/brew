@@ -68,10 +68,8 @@ module Homebrew
           raise Cask::CaskError, "#{cask} is already installed." if cask.installed?
 
           installer = Cask::Installer.new(cask, verbose: args.verbose?)
-          # Download (and verify) the cask before reporting it; installing reuses the download.
-          installer.prelude
-          installer.download
-          Utils::Analytics.report_cask_installs([installer])
+          installer.download_with_checks
+          Utils::Analytics.report_installs(casks: [installer])
           installer.install
           Homebrew.messages.display_messages(force_caveats: true)
         when "snapshot"

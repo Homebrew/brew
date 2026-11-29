@@ -860,31 +860,23 @@ RSpec.describe FormulaInstaller do
     end
   end
 
-  describe "#install_fetch_deps" do
-    it "reports an implicit dependency once its download is verified, before installing it" do
+  describe "#verified_dependency_installers" do
+    it "skips corrupt receipts and failed downloads while keeping verified dependencies" do
       installer = described_class.new(Testball.new)
-      dependency = instance_double(Dependency, implicit?: true, to_formula: instance_double(Formula))
-      allow(installer).to receive_messages(expand_dependencies: [dependency], expand_requirements: {},
-                                           pour_bottle?: false)
-      allow(installer).to receive(:check_requirements)
-      installer.compute_dependencies
-      dependency_installer = instance_double(described_class, downloadable: instance_double(Downloadable))
-      installer.download_queue = instance_double(Homebrew::DownloadQueue)
-      allow(installer.download_queue).to receive(:downloaded_and_verified?)
-        .with(dependency_installer.downloadable)
-        .and_return(true)
-      allow(installer).to receive(:fetch_dependencies)
-      allow(installer).to receive(:dependency_installer).with(dependency, dependency.to_formula)
-                                                        .and_return(dependency_installer)
-      calls = []
-      allow(dependency_installer).to receive(:download_queue=).with(installer.download_queue) { calls << :queue }
-      allow(dependency_installer).to receive(:determine_bottle_tab_attributes) { calls << :tab }
-      allow(Utils::Analytics).to receive(:report_formula_installs).with([dependency_installer]) { calls << :report }
-      allow(installer).to receive(:install_dependency).with(dependency) { calls << :install }
+      broken, failed, good = Array.new(3) { instance_double(Dependency, to_formula: instance_double(Formula)) }
+      allow(installer).to receive(:compute_dependencies).with(use_cache: false).and_return([broken, failed, good])
+      allow(installer).to receive(:prepare_dependency).with(broken, broken.to_formula).and_raise(JSON::ParserError)
+      failed_installer, good_installer = [failed, good].map do |dep|
+        child = instance_double(described_class, downloadable: instance_double(Downloadable))
+        allow(installer).to receive(:prepare_dependency).with(dep, dep.to_formula).and_return([child, nil, nil])
+        child
+      end
+      allow(installer.download_queue).to receive(:downloaded_and_verified?).with(failed_installer.downloadable)
+                                                                           .and_return(false)
+      allow(installer.download_queue).to receive(:downloaded_and_verified?).with(good_installer.downloadable)
+                                                                           .and_return(true)
 
-      installer.install_fetch_deps
-
-      expect(calls).to eq([:queue, :tab, :report, :install])
+      expect(installer.verified_dependency_installers).to eq([good_installer])
     end
   end
 
@@ -915,6 +907,31 @@ RSpec.describe FormulaInstaller do
 
         allow(instance).to receive_messages(prelude: true, install: true, finish: true)
         instance
+      end
+    end
+
+    test_each([true, false]) do |verified|
+      it "installs the implicit dependency when analytics can verify its download: #{verified}" do
+        allow(dependency).to receive(:implicit?).and_return(true)
+        allow(installer).to receive_messages(expand_dependencies: [dependency], expand_requirements: {},
+                                             pour_bottle?: false)
+        allow(installer).to receive(:check_requirements)
+        installer.compute_dependencies
+        allow(installer).to receive(:fetch_dependencies)
+        child = described_class.new(dependency_formula)
+        allow(installer).to receive(:prepare_dependency).and_return([child, nil, nil])
+        allow(installer.download_queue).to receive(:downloaded_and_verified?) do
+          raise IOError unless verified
+
+          true
+        end
+        calls = []
+        allow(Utils::Analytics).to receive(:report_installs).with(formulae: [child]) { calls << :report }
+        allow(child).to receive(:install) { calls << :install }
+
+        installer.install_fetch_deps
+
+        expect(calls).to eq(verified ? [:report, :install] : [:install])
       end
     end
 

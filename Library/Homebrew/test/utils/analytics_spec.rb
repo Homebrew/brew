@@ -118,16 +118,25 @@ RSpec.describe Utils::Analytics do
       ENV.delete("HOMEBREW_NO_ANALYTICS")
       ENV["HOMEBREW_ANALYTICS_DEBUG"] = "true"
       expect(described_class).to receive(:write_influx).with(
-        [a_string_including("install,", "on_request=#{on_request}", "package=\"#{package_name}\"")],
+        a_string_including("install,", "on_request=#{on_request}", "package=\"#{package_name}\""),
       ).once
       described_class.report_package_event(:install, package_name:, tap_name:,
           on_request:, options:)
     end
   end
 
-  describe "::report_package_events" do
-    def cask_event(name)
-      { package_name: name, tap_name: "homebrew/cask", on_request: true, options: "" }
+  describe "::report_installs" do
+    def formula_installer(name, dependencies: [], on_request: true)
+      tap = instance_double(Tap, name: "homebrew/core", should_report_analytics?: true)
+      formula = instance_double(Formula, name:, full_name: name, tap:)
+      instance_double(FormulaInstaller, formula:, installed_on_request?: on_request, display_options: [],
+                                        only_deps?: false, verified_dependency_installers: dependencies)
+    end
+
+    def cask_installer(token, download_failed: false, public_tap: true)
+      tap = instance_double(Tap, name: "homebrew/cask", should_report_analytics?: public_tap)
+      instance_double(Cask::Installer, cask:             instance_double(Cask::Cask, token:, tap:),
+                                       download_failed?: download_failed)
     end
 
     before do
@@ -137,113 +146,59 @@ RSpec.describe Utils::Analytics do
       allow(described_class).to receive_messages(default_package_tags: { ci: false }, default_package_fields: {})
     end
 
-    it "reports all the packages in a single request" do
-      expect(described_class).to receive(:write_influx).with([
-        "cask_install,ci=false,on_request=true package=\"foo\",tap_name=\"homebrew/cask\" 123",
-        "cask_install,ci=false,on_request=true package=\"bar\",tap_name=\"homebrew/cask\" 124",
-      ])
+    it "sends verified formulae and casks in the same request" do
+      expect(described_class).to receive(:deferred_curl).with(anything, array_including(<<~BODY.chomp))
+        formula_install,ci=false,on_request=true package="foo",tap_name="homebrew/core" 123
+        cask_install,ci=false,on_request=true package="bar",tap_name="homebrew/cask" 124
+      BODY
 
-      described_class.report_package_events(:cask_install, [cask_event("foo"), cask_event("bar")])
+      described_class.report_installs(formulae: [formula_installer("foo")], casks: [cask_installer("bar")])
     end
 
-    it "gives packages in separate reports within the same second different timestamps" do
-      lines = []
-      allow(described_class).to receive(:write_influx) { |report_lines| lines.concat(report_lines) }
+    it "starts a new request when the next line and its newline would exceed the byte limit" do
+      line = 'cask_install,ci=false,on_request=true package="foo",tap_name="homebrew/cask" 123'
+      stub_const("Utils::Analytics::INFLUX_MAX_BATCH_BYTES", (2 * line.bytesize) + 1)
+      bodies = []
+      allow(described_class).to receive(:write_influx) { |body| bodies << body }
 
-      described_class.report_package_events(:cask_install, [cask_event("foo")])
-      described_class.report_package_events(:cask_install, [cask_event("bar")])
+      described_class.report_installs(casks: %w[foo bar baz].map { |token| cask_installer(token) })
+
+      expect(bodies.map { |body| body.lines.size }).to eq([2, 1])
+    end
+
+    it "gives separate reports within the same second different timestamps" do
+      lines = []
+      allow(described_class).to receive(:write_influx) { |body| lines << body }
+
+      2.times { described_class.report_installs(casks: [cask_installer("foo")]) }
 
       expect(lines.map { |line| line.split.last }).to eq(["123", "124"])
     end
-  end
 
-  describe "::report_formula_installs" do
-    def package_event(name, on_request: false)
-      { package_name: name, tap_name: "homebrew/core", on_request:, options: "" }
-    end
+    it "reports shared dependencies once and preserves a requested formula's own options" do
+      shared = formula_installer("shared", on_request: false)
+      bar = formula_installer("bar", dependencies: [shared])
+      foo = formula_installer("foo", dependencies: [shared, formula_installer("bar", on_request: false)])
+      allow(bar).to receive(:display_options).and_return(["--HEAD"])
 
-    def installer_for(name, on_request: false)
-      tap = instance_double(Tap, name: "homebrew/core", should_report_analytics?: true)
-      instance_double(FormulaInstaller, formula: instance_double(Formula, name:, tap:), display_options: [],
-                                        installed_on_request?: on_request, ignore_deps?: false, only_deps?: false)
-    end
-
-    # An installer for the formula `name` that installs the `dependencies` (names) first.
-    def formula_installer(name, dependencies: [])
-      installer = installer_for(name, on_request: true)
-      deps = dependencies.map do |dependency_name|
-        dep = instance_double(Dependency, to_formula: instance_double(Formula, name: dependency_name))
-        dependency_installer = installer_for(dependency_name)
-        allow(dependency_installer).to receive(:downloadable).and_return(instance_double(Bottle))
-        allow(installer).to receive(:dependency_installer).with(dep, dep.to_formula).and_return(dependency_installer)
-        dep
+      expect(described_class).to receive(:write_influx) do |body|
+        expect(body.lines).to contain_exactly(
+          a_string_including("on_request=true", 'package="foo"'),
+          a_string_including("on_request=true", 'package="bar"', 'options="--HEAD"'),
+          a_string_including("on_request=false", 'package="shared"'),
+        )
       end
-      allow(installer).to receive_messages(
-        compute_dependencies: deps,
-        download_queue:       instance_double(Homebrew::DownloadQueue, downloaded_and_verified?: true),
+      described_class.report_installs(formulae: [foo, bar])
+    end
+
+    it "leaves out failed downloads and private casks" do
+      expect(described_class).to receive(:write_influx).with(
+        'cask_install,ci=false,on_request=true package="foo",tap_name="homebrew/cask" 123',
       )
-      installer
-    end
-
-    before do
-      ENV.delete("HOMEBREW_NO_ANALYTICS_THIS_RUN")
-      ENV.delete("HOMEBREW_NO_ANALYTICS")
-    end
-
-    it "reports the dependencies each formula installs and then the formula, each once" do
-      expect(described_class).to receive(:report_package_events).with(:formula_install, [
-        package_event("shared"), package_event("foo", on_request: true),
-        package_event("baz"), package_event("bar", on_request: true)
-      ])
-
-      described_class.report_formula_installs([
-        formula_installer("foo", dependencies: ["shared"]),
-        formula_installer("bar", dependencies: ["shared", "baz"]),
-      ])
-    end
-
-    it "keeps the details of a requested formula that another requested formula depends on" do
-      expect(described_class).to receive(:report_package_events).with(:formula_install, [
-        package_event("foo", on_request: true), package_event("bar", on_request: true)
-      ])
-
-      described_class.report_formula_installs([
-        formula_installer("foo", dependencies: ["bar"]),
-        formula_installer("bar"),
-      ])
-    end
-
-    it "leaves out a dependency whose install receipt can't be read" do
-      installer = formula_installer("foo", dependencies: ["broken"])
-      allow(installer).to receive(:dependency_installer).and_raise(JSON::ParserError, "corrupt INSTALL_RECEIPT.json")
-
-      expect(described_class).to receive(:report_package_events)
-        .with(:formula_install, [package_event("foo", on_request: true)])
-
-      described_class.report_formula_installs([installer])
-    end
-  end
-
-  describe "::report_cask_installs" do
-    def cask_installer(token, tap:, download_failed: false)
-      instance_double(Cask::Installer, cask:             instance_double(Cask::Cask, token:, tap:),
-                                       download_failed?: download_failed)
-    end
-
-    it "only reports downloaded casks from taps that report analytics" do
-      ENV.delete("HOMEBREW_NO_ANALYTICS_THIS_RUN")
-      ENV.delete("HOMEBREW_NO_ANALYTICS")
-      reporting_tap = instance_double(Tap, name: "homebrew/cask", should_report_analytics?: true)
-
-      expect(described_class).to receive(:report_package_events).with(
-        :cask_install,
-        [{ package_name: "foo", tap_name: "homebrew/cask", on_request: true, options: "" }],
-      )
-
-      described_class.report_cask_installs([
-        cask_installer("foo", tap: reporting_tap),
-        cask_installer("failed-download", tap: reporting_tap, download_failed: true),
-        cask_installer("private", tap: instance_double(Tap, should_report_analytics?: false)),
+      described_class.report_installs(casks: [
+        cask_installer("foo"),
+        cask_installer("failed", download_failed: true),
+        cask_installer("private", public_tap: false),
       ])
     end
   end
@@ -285,22 +240,6 @@ RSpec.describe Utils::Analytics do
         { os: "Linux#{Utils::Analytics::WSL_SUFFIX}" },
         { os_name_and_version: "Ubuntu 24.04 LTS#{Utils::Analytics::WSL_SUFFIX}" },
       )
-    end
-  end
-
-  describe "::write_influx" do
-    it "splits lines larger than INFLUX_MAX_BATCH_BYTES into multiple requests" do
-      # Exactly enough room for two lines and the newline between them.
-      stub_const("Utils::Analytics::INFLUX_MAX_BATCH_BYTES", ("a,t=1 f=\"1\" 123".bytesize * 2) + 1)
-      requests = []
-      allow(described_class).to receive(:deferred_curl) { |_url, args| requests << args }
-
-      described_class.write_influx(["a,t=1 f=\"1\" 123", "b,t=2 f=\"2\" 123", "c,t=3 f=\"3\" 123"])
-
-      expect(requests.map { |args| args[args.index("--data-binary") + 1] }).to eq([
-        "a,t=1 f=\"1\" 123\nb,t=2 f=\"2\" 123",
-        "c,t=3 f=\"3\" 123",
-      ])
     end
   end
 

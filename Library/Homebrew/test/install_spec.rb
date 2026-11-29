@@ -67,6 +67,7 @@ RSpec.describe Homebrew::Install do
       allow(good_fi).to receive(:enqueue_fetch)
       allow(bad_fi).to receive(:enqueue_fetch).and_raise("unexpected failure")
 
+      expect(Utils::Analytics).to receive(:report_installs).with(formulae: [good_fi])
       expect do
         expect(described_class.fetch_formulae([good_fi, bad_fi])).to eq([good_fi])
       end.to output(/Error: bad-bottle: unexpected failure/).to_stderr

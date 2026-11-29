@@ -172,6 +172,7 @@ module Homebrew
               end
               download_queue.fetch(heading:)
               valid_formula_installers = reject_failed_downloads(valid_formula_installers, download_queue:)
+              Utils::Analytics.report_installs(formulae: valid_formula_installers)
             end
           end
         ensure
@@ -300,9 +301,7 @@ module Homebrew
           # A dependant cask keeps this installer, so stop it before it reports or installs this cask.
           cask_installer.download_failed!
           failed_casks << cask_installer.cask if e.is_a?(Cask::CaskError)
-          ofail(
-            e.message.start_with?("#{cask_installer.cask}: ") ? e : "#{cask_installer.cask}: #{e}",
-          )
+          ofail(e.message.start_with?("#{cask_installer.cask}: ") ? e : "#{cask_installer.cask}: #{e}")
           false
         end
       end

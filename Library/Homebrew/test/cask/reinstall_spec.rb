@@ -144,6 +144,12 @@ RSpec.describe Cask::Reinstall, :cask do
       .to output(/local-caffeine: reinstall failed/).to_stderr
   end
 
+  it "skips all casks when none of the supplied installers survived prefetch" do
+    cask = Cask::CaskLoader.from_path(cask_path("local-caffeine"))
+
+    expect(described_class.reinstall_casks(cask, skip_prefetch: true, cask_installers: [])).to be_empty
+  end
+
   it "returns reinstalled casks without a caveat mode option" do
     cask = Cask::CaskLoader.from_path(cask_path("local-caffeine"))
     installer = instance_double(Cask::Installer, cask:, install: nil)

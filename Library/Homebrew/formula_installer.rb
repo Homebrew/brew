@@ -34,6 +34,7 @@ require "utils/fork"
 require "utils/output"
 require "utils/path"
 require "utils/attestation"
+require "utils/analytics"
 
 # Installer for a formula.
 # Installation phases share locks, rollback state and dependency bookkeeping.
@@ -536,22 +537,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
       next false unless dep.implicit?
 
       fetch_dependencies
-      # It's installed before the batch report could see it, so report it once its download is verified.
-      begin
-        fi = dependency_installer(dep, dep.to_formula)
-        # Check its own dependencies against the queue that verified their downloads.
-        fi.download_queue = download_queue
-        if download_queue.downloaded_and_verified?(fi.downloadable)
-          # Use the bottle's minimum dependency versions, as installing it does.
-          fi.determine_bottle_tab_attributes
-          require "utils/analytics"
-          Utils::Analytics.report_formula_installs([fi])
-        end
-      rescue
-        # Installing it reports the error instead.
-        nil
-      end
-      install_dependency(dep)
+      install_dependency(dep, report_analytics: true)
       true
     end
   end
@@ -969,37 +955,46 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
     fi.enqueue_fetch
   end
 
-  # The installed version of a dependency: its linked keg, the tab of the keg it's
-  # installed in and whether that linked keg is linked.
-  sig { params(dep_formula: Formula).returns([T.nilable(Keg), T.nilable(Tab), T::Boolean]) }
-  def installed_dependency(dep_formula)
-    if dep_formula.linked_keg.directory?
-      linked_keg = Keg.new(resolved_path(dep_formula.linked_keg))
-      tab = linked_keg.tab
+  # Dependencies still needed after fetching, with the options used to install them.
+  sig { returns(T::Array[FormulaInstaller]) }
+  def verified_dependency_installers
+    return [] if ignore_deps?
+
+    compute_dependencies(use_cache: false).filter_map do |dep|
+      installer, = prepare_dependency(dep, dep.to_formula)
+      installer if verified_dependency?(installer)
+    rescue
+      # Installation will report an unreadable receipt or unavailable download.
+      nil
     end
-    tab ||= Keg.new(dep_formula.prefix).tab if dep_formula.latest_version_installed?
-    [linked_keg, tab, linked_keg&.linked? || false]
+  rescue
+    []
   end
 
-  # The installer for a dependency, keeping the options and `installed_on_request`
-  # of the version of it that's already installed.
-  sig { params(dep: Dependency, dep_formula: Formula).returns(FormulaInstaller) }
-  def dependency_installer(dep, dep_formula)
-    _, tab, keg_was_linked = installed_dependency(dep_formula)
+  sig { params(installer: FormulaInstaller).returns(T::Boolean) }
+  def verified_dependency?(installer)
+    download_queue.downloaded_and_verified?(installer.downloadable)
+  rescue
+    false
+  end
+
+  # Read the dependency's receipt before installation unlinks or moves its keg.
+  sig { params(dep: Dependency, dep_formula: Formula).returns([FormulaInstaller, T.nilable(Keg), T.nilable(Tab)]) }
+  def prepare_dependency(dep, dep_formula)
+    linked_keg = Keg.new(resolved_path(dep_formula.linked_keg)) if dep_formula.linked_keg.directory?
+    tab = linked_keg&.tab
+    tab ||= Keg.new(dep_formula.prefix).tab if dep_formula.latest_version_installed?
 
     options = Options.new
     options |= tab.used_options if tab.present?
     options |= Tab.remap_deprecated_options(dep_formula.deprecated_options, dep.options)
     options &= dep_formula.options
 
-    installed_on_request = dep_formula.any_version_installed? && tab.present? && tab.installed_on_request
-    installed_on_request ||= false
-
-    FormulaInstaller.new(
+    fi = FormulaInstaller.new(
       dep_formula,
       options:,
-      link_keg:                   keg_was_linked || nil,
-      installed_on_request:,
+      link_keg:                   linked_keg&.linked? || nil,
+      installed_on_request:       dep_formula.any_version_installed? && tab&.installed_on_request == true,
       force_bottle:               false,
       include_test_formulae:      @include_test_formulae,
       build_from_source_formulae: @build_from_source_formulae,
@@ -1010,19 +1005,19 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
       quiet:                      quiet?,
       verbose:                    verbose?,
     )
+    [fi, linked_keg, tab]
   end
 
-  sig { params(dep: Dependency, dep_formula: Formula).void }
-  def install_dependency(dep, dep_formula = dep.to_formula)
+  sig { params(dep: Dependency, dep_formula: Formula, report_analytics: T::Boolean).void }
+  def install_dependency(dep, dep_formula = dep.to_formula, report_analytics: false)
     upgrading = dep_formula.outdated?
     if upgrading && dep_formula.optlinked?
       installed_version = Keg.new(dep_formula.opt_prefix).version
       upgrade_from = "#{installed_version} -> "
     end
 
-    # Before the installed kegs it reads from are unlinked and renamed below.
-    fi = dependency_installer(dep, dep_formula)
-    linked_keg, tab, keg_was_linked = installed_dependency(dep_formula)
+    fi, linked_keg, tab = prepare_dependency(dep, dep_formula)
+    keg_was_linked = linked_keg&.linked?
     linked_keg&.unlink
 
     if dep_formula.latest_version_installed?
@@ -1043,14 +1038,16 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
     oh1 "#{action} #{formula.full_name} dependency: #{Formatter.identifier(dep.name)} " \
         "(#{upgrade_from}#{dep_formula.pkg_version})"
     # prelude only needed to populate bottle_tab_runtime_dependencies, fetching has already been done.
+    fi.download_queue = download_queue if report_analytics
     fi.prelude
+    Utils::Analytics.report_installs(formulae: [fi]) if report_analytics && verified_dependency?(fi)
     fi.install
     fi.finish
   # Handle all possible exceptions installing deps.
   rescue Exception => e # rubocop:disable Lint/RescueException
     Utils::Interrupts.ignore do
       tmp_keg.rename(installed_keg.to_path) if tmp_keg && !installed_keg.directory?
-      linked_keg&.link(verbose: verbose?) if keg_was_linked
+      linked_keg.link(verbose: verbose?) if keg_was_linked
     end
     raise unless e.is_a? FormulaInstallationAlreadyAttemptedError
 

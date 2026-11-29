@@ -108,11 +108,8 @@ RSpec.describe FormulaInstaller do
     bottle = formula.bottle
     stub_formula_loader formula
 
-    # Simulate a GitHub Packages bottle blob, which is trusted by its name
-    # alone, so the download queue checks its contents and downloads it again.
     bottle.cached_download.dirname.mkpath
     bottle.cached_download.write("corrupt" * 1000)
-    allow(bottle).to receive(:downloaded_and_valid?).and_return(true)
 
     formula_installer = described_class.new(formula)
     begin

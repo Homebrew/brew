@@ -294,32 +294,22 @@ module Cask
 
       download_queue ||= Homebrew::DownloadQueue.default
 
-      # Report every cask once it has been downloaded and verified. A cask whose prefetch couldn't be
-      # enqueued gets the installer `upgrade_cask` would fall back to and is downloaded now instead.
-      fallback_cask_installers = T.let([], T::Array[Installer])
-      new_cask_installers = upgradable_casks.map do |(old_cask, new_cask)|
-        prefetched_cask_installers.find { |installer| installer.cask.equal?(new_cask) } ||
-          begin
-            # Its download can depend on the config, which `upgrade_cask` only sets later.
-            new_cask.config = new_cask.default_config.merge(old_cask.config)
-            installer = fallback_installer(new_cask, binaries:, force:, require_sha:, skip_cask_deps:, verbose:,
-                                           download_queue:)
-            installer.prelude
-            installer.download
-            fallback_cask_installers << installer
-            installer
-          rescue
-            # `upgrade_cask` retries it and reports it if that download succeeds.
-            nil
-          end
+      fallbacks = upgradable_casks.filter_map do |old_cask, new_cask|
+        next if prefetched_cask_installers.any? { |installer| installer.cask.equal?(new_cask) }
+
+        new_cask.config = new_cask.default_config.merge(old_cask.config)
+        fallback_installer(new_cask, binaries:, force:, require_sha:, skip_cask_deps:, verbose:,
+                           download_queue:).tap(&:download_with_checks)
+      rescue
+        # upgrade_cask retries a failed fallback and reports a successful retry.
+        nil
       end
-      # Callers that prefetched the casks have already reported them.
-      ::Utils::Analytics.report_cask_installs(skip_prefetch ? fallback_cask_installers : new_cask_installers.compact)
+      installers = prefetched_cask_installers + fallbacks
+      ::Utils::Analytics.report_installs(casks: skip_prefetch ? fallbacks : installers)
 
       upgradable_casks.each_with_index do |(old_cask, new_cask), index|
-        new_cask_installer = new_cask_installers.fetch(index)
-        # A fallback's prelude ran before any upgrade, which may have since installed a conflicting cask.
-        new_cask_installer&.check_conflicts if fallback_cask_installers.include?(new_cask_installer)
+        new_cask_installer = installers.find { |installer| installer.cask.equal?(new_cask) }
+        new_cask_installer&.check_conflicts if fallbacks.include?(new_cask_installer)
         upgrade_cask(
           old_cask, new_cask,
           binaries:, force:, skip_cask_deps:, verbose:,
@@ -401,30 +391,14 @@ module Cask
     end
     private_class_method :reopen_apps_after_upgrade
 
-    # The installer `upgrade_cask` uses for a cask that wasn't prefetched.
     sig {
-      params(
-        new_cask:       Cask,
-        binaries:       T.nilable(T::Boolean),
-        force:          T.nilable(T::Boolean),
-        require_sha:    T.nilable(T::Boolean),
-        skip_cask_deps: T.nilable(T::Boolean),
-        verbose:        T.nilable(T::Boolean),
-        download_queue: Homebrew::DownloadQueue,
-      ).returns(Installer)
+      params(new_cask: Cask, binaries: T.nilable(T::Boolean), force: T.nilable(T::Boolean),
+             require_sha: T.nilable(T::Boolean), skip_cask_deps: T.nilable(T::Boolean),
+             verbose: T.nilable(T::Boolean), download_queue: Homebrew::DownloadQueue).returns(Installer)
     }
     def self.fallback_installer(new_cask, binaries:, force:, require_sha:, skip_cask_deps:, verbose:, download_queue:)
-      new_options = {
-        binaries:,
-        verbose:,
-        force:,
-        skip_cask_deps:,
-        require_sha:,
-        upgrade:        true,
-        download_queue:,
-      }.compact
-
-      Installer.new(new_cask, **new_options, defer_fetch: true)
+      Installer.new(new_cask, **{ binaries:, force:, require_sha:, skip_cask_deps:, verbose: }.compact,
+                    upgrade: true, defer_fetch: true, download_queue:)
     end
     private_class_method :fallback_installer
 
@@ -465,7 +439,7 @@ module Cask
 
       new_cask.config = new_cask.default_config.merge(old_config)
 
-      built_fallback_installer = new_cask_installer.nil?
+      report_after_staging = new_cask_installer.nil?
       new_cask_installer ||= fallback_installer(new_cask, binaries:, force:, require_sha:, skip_cask_deps:,
                                                 verbose:, download_queue:)
       raise CaskError, "Download failed for #{new_cask}." if new_cask_installer.download_failed?
@@ -512,8 +486,7 @@ module Cask
 
         # Install the new cask
         new_cask_installer.stage
-        # Staging downloaded (and verified) a fallback built here, which nothing has reported yet.
-        ::Utils::Analytics.report_cask_installs([new_cask_installer]) if built_fallback_installer
+        ::Utils::Analytics.report_installs(casks: [new_cask_installer]) if report_after_staging
 
         new_cask_installer.install_artifacts(predecessor: old_cask)
         new_artifacts_installed = true

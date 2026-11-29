@@ -895,10 +895,6 @@ RSpec.describe Cask::Upgrade, :cask do
   end
 
   context "when reporting upgrade analytics" do
-    let(:upgrade_event) do
-      { package_name: "local-caffeine", tap_name: "homebrew/cask", on_request: true, options: "" }
-    end
-
     before do
       Cask::Installer.new(Cask::CaskLoader.from_path(cask_path("outdated/local-caffeine"))).install
       allow(CoreCaskTap.instance).to receive(:should_report_analytics?).and_return(true)
@@ -907,7 +903,9 @@ RSpec.describe Cask::Upgrade, :cask do
     end
 
     it "reports a successful upgrade as one cask install" do
-      expect(Utils::Analytics).to receive(:report_package_events).with(:cask_install, [upgrade_event]).once
+      expect(Utils::Analytics).to receive(:deferred_curl)
+        .with(anything, array_including(a_string_including("cask_install,", 'package="local-caffeine"')))
+        .once
 
       described_class.upgrade_casks!(local_caffeine, args:)
     end
@@ -915,7 +913,7 @@ RSpec.describe Cask::Upgrade, :cask do
     it "does not report upgrades from private taps" do
       allow(CoreCaskTap.instance).to receive(:should_report_analytics?).and_return(false)
 
-      expect(Utils::Analytics).to receive(:report_package_events).with(:cask_install, [])
+      expect(Utils::Analytics).not_to receive(:deferred_curl)
 
       described_class.upgrade_casks!(local_caffeine, args:)
     end
@@ -923,7 +921,9 @@ RSpec.describe Cask::Upgrade, :cask do
     it "reports a cask whose download couldn't be enqueued for prefetching" do
       allow(Homebrew::Install).to receive(:enqueue_cask_installers).and_return([])
 
-      expect(Utils::Analytics).to receive(:report_package_events).with(:cask_install, [upgrade_event]).once
+      expect(Utils::Analytics).to receive(:deferred_curl)
+        .with(anything, array_including(a_string_including("cask_install,", 'package="local-caffeine"')))
+        .once
 
       described_class.upgrade_casks!(local_caffeine, args:)
     end
@@ -936,9 +936,10 @@ RSpec.describe Cask::Upgrade, :cask do
 
         original.call(*args, **kwargs)
       end
-      allow(Utils::Analytics).to receive(:report_package_events)
 
-      expect(Utils::Analytics).to receive(:report_package_events).with(:cask_install, [upgrade_event]).once
+      expect(Utils::Analytics).to receive(:deferred_curl)
+        .with(anything, array_including(a_string_including("cask_install,", 'package="local-caffeine"')))
+        .once
 
       described_class.upgrade_casks!(local_caffeine, args:, skip_prefetch: true)
     end

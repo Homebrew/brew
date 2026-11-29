@@ -1153,7 +1153,7 @@ RSpec.describe Cask::Installer, :cask do
         allow(dependency).to receive(:installed?).and_return(false)
         dependency_installer = instance_double(described_class, cask: dependency, download_failed?: false,
                                                                 prelude: nil)
-        allow(dependency_installer).to receive(:download) { calls << :"download_#{token}" }
+        allow(dependency_installer).to receive(:download_with_checks) { calls << :"download_#{token}" }
         allow(dependency_installer).to receive(:check_conflicts) { calls << :"check_#{token}" }
         allow(dependency_installer).to receive(:install) { calls << :"install_#{token}" }
         dependency_installer
@@ -1162,7 +1162,7 @@ RSpec.describe Cask::Installer, :cask do
       allow(installer).to receive_messages(cask_and_formula_dependencies:         dependencies,
                                            missing_cask_and_formula_dependencies: dependencies,
                                            dependency_installers:                 [dependency_installers, []])
-      allow(Utils::Analytics).to receive(:report_cask_installs).with(dependency_installers) { calls << :report }
+      allow(Utils::Analytics).to receive(:report_installs).with(casks: dependency_installers) { calls << :report }
 
       installer.satisfy_cask_and_formula_dependencies
 

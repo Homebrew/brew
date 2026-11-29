@@ -469,6 +469,26 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
     end.to raise_error("enqueue failed")
   end
 
+  it "keeps failed formula downloads out of a mixed install after fetching cask dependencies" do
+    cmd = described_class.new(["testball", "local-caffeine"])
+    formula = formula("testball") do
+      T.bind(self, T.class_of(Formula))
+      url "https://brew.sh/testball-1.0.tar.gz"
+    end
+    installer = FormulaInstaller.new(formula)
+    queue = instance_double(Homebrew::DownloadQueue, fetch: nil, shutdown: nil, failed_downloads: [formula.resource])
+    cask = Cask::Cask.new("local-caffeine")
+    allow(Homebrew::Install).to receive(:enqueue_formulae).and_return([installer])
+    allow(Homebrew::Install).to receive(:enqueue_cask_installers) { |installers, **| installers }
+    allow(Homebrew::Install).to receive(:fetch_cask_dependencies) do
+      allow(queue).to receive(:failed_downloads).and_return([])
+    end
+
+    result = cmd.fetch_installers([installer], [], [cask], [], [], download_queue: queue, installed_on_request: true)
+
+    expect(result.formula_installers).to be_empty
+  end
+
   it "does not search unrelated packages for a missing qualified name" do
     cmd = described_class.new(["user/repo/missing"])
     allow(Homebrew::MissingFormula).to receive(:reason).and_return(nil)
@@ -620,10 +640,9 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
     allow(Cask::Installer).to receive(:new).and_return(prefetch_installer, installer)
     allow(prefetch_installer).to receive(:enqueue_downloads).and_raise(URI::InvalidURIError, "bad URI")
     allow(Homebrew::Install).to receive(:ofail)
-    allow(installer).to receive(:prelude) { calls << :prelude }
-    allow(installer).to receive(:download) { calls << :download }
-    allow(Utils::Analytics).to receive(:report_cask_installs)
-    allow(Utils::Analytics).to receive(:report_cask_installs).with([installer]) { calls << :report }
+    allow(installer).to receive(:download_with_checks) { calls << :download }
+    allow(Utils::Analytics).to receive(:report_installs)
+    allow(Utils::Analytics).to receive(:report_installs).with(casks: [installer]) { calls << :report }
     allow(installer).to receive(:install) { calls << :install }
     allow(Homebrew::DownloadQueue).to receive(:new).and_return(download_queue)
     allow(Homebrew::Install).to receive(:perform_preinstall_checks_once)
@@ -634,7 +653,7 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
 
     cmd.run
 
-    expect(calls).to eq([:prelude, :download, :report, :install])
+    expect(calls).to eq([:download, :report, :install])
   end
 
   it "cleans an installed cask before displaying deferred caveats", :cask do

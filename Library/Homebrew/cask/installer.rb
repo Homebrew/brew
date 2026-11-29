@@ -297,6 +297,13 @@ module Cask
                                           timeout:)
     end
 
+    # Run the installation checks before downloading a cask outside the shared queue.
+    sig { void }
+    def download_with_checks
+      prelude
+      download
+    end
+
     sig { returns(UnpackStrategy) }
     def primary_container
       download(quiet: true) if @cask.download.nil?
@@ -511,35 +518,29 @@ module Cask
         raise CaskError, "Dependency download failed for #{failed_installer.cask}."
       end
 
-      missing_cask_installers = cask_installers.reject { |installer| installer.cask.installed? }
-      # Without a prefetch, download (and verify) them before reporting; installing reuses the downloads.
-      unless @dependencies_enqueued
-        missing_cask_installers.each do |installer|
-          installer.prelude
-          installer.download
-        end
+      cask_installers = cask_installers.select { |installer| missing_formulae_and_casks.include?(installer.cask) }
+      formula_installers = formula_installers.select do |installer|
+        missing_formulae_and_casks.include?(installer.formula)
       end
-      ::Utils::Analytics.report_cask_installs(missing_cask_installers)
-      missing_cask_installers.each do |installer|
-        # Their preludes ran before any of them was installed, so check against the ones installed since.
+      if @dependencies_enqueued
+        formula_installers = Homebrew::Install.reject_failed_downloads(formula_installers,
+                                                                       download_queue: @download_queue)
+        ::Utils::Analytics.report_installs(formulae: formula_installers, casks: cask_installers)
+      else
+        cask_installers.each(&:download_with_checks)
+        ::Utils::Analytics.report_installs(casks: cask_installers)
+      end
+      cask_installers.each do |installer|
         installer.check_conflicts
         installer.install
       end
 
-      return if formula_installers.blank?
+      return if formula_installers.empty?
 
       Homebrew::Install.perform_preinstall_checks_once
-      valid_formula_installers = if @dependencies_enqueued
-        Homebrew::Install.reject_failed_downloads(formula_installers, download_queue: @download_queue)
-      else
-        Homebrew::Install.fetch_formulae(formula_installers)
-      end
-      installed = ->(fi) { fi.formula.any_version_installed? && fi.formula.optlinked? }
-      missing_formula_installers = valid_formula_installers.reject(&installed)
-      ::Utils::Analytics.report_formula_installs(missing_formula_installers)
-      missing_formula_installers.each do |formula_installer|
-        # Installing an earlier one may have installed this as its dependency.
-        next if installed.call(formula_installer)
+      formula_installers = Homebrew::Install.fetch_formulae(formula_installers) unless @dependencies_enqueued
+      formula_installers.each do |formula_installer|
+        next if formula_installer.formula.any_version_installed? && formula_installer.formula.optlinked?
 
         formula_installer.install
         formula_installer.finish

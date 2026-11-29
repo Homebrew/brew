@@ -341,6 +341,11 @@ module Homebrew
             if prefetched_casks
               Install.fetch_cask_dependencies(prefetched_cask_installers, download_queue: shared_download_queue)
             end
+            context = @prefetched_formulae_upgrade_context if formulae_prefetched
+            Utils::Analytics.report_installs(
+              formulae: [*context&.formulae_installer, *context&.dependent_formulae_installer],
+              casks:    prefetched_casks ? prefetched_cask_installers : [],
+            )
           ensure
             shared_download_queue.shutdown
           end
@@ -355,7 +360,6 @@ module Homebrew
         end
         if !only_upgrade_formulae && !skip_upgrades_after_failed_ask_preview
           if prefetched_casks
-            Utils::Analytics.report_cask_installs(prefetched_cask_installers)
             upgrade_outdated_casks!(
               prefetched_cask_upgrade_casks,
               skip_prefetch:              true,
@@ -719,9 +723,6 @@ module Homebrew
           []
         end
 
-        if use_prefetched_context
-          Utils::Analytics.report_formula_installs(context.formulae_installer + context.dependent_formulae_installer)
-        end
         upgraded_formula_installers = Upgrade.upgrade_formulae(
           context.formulae_installer,
           dry_run:,
