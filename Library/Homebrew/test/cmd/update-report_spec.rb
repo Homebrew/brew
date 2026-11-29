@@ -243,6 +243,18 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
           EOS
         end
 
+        it "puts one blank line between a failed tap update and the changelog when auto-updating" do
+          ENV["HOMEBREW_MISSING_REMOTE_REF_DIRS"] = tap.path.to_s
+
+          expect { run_update_report("--auto-update") }.to output(end_with(<<~EOS)).to_stderr_from_any_process
+            Reset taps to point to the correct remote branches by running `brew tap --repair`
+
+            The 1.0.1 changelog can be found at:
+              https://github.com/Homebrew/brew/releases/tag/1.0.1
+
+          EOS
+        end
+
         it "puts one blank line before the changelog of a manual update" do
           expect { run_update_report }.to output(end_with(<<~EOS)).to_stderr_from_any_process
             No changes to formulae or casks.

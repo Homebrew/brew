@@ -380,7 +380,7 @@ module Homebrew
         return if new_tag.blank? || new_tag == old_tag || args.quiet?
 
         # An auto-update's report already ends with a blank line.
-        puts unless args.auto_update?
+        puts if !args.auto_update? || failed_fetch_dirs.present?
 
         new_version = ::Version.new(new_tag)
         if new_version.major_minor > ::Version.new(old_tag || "0").major_minor
