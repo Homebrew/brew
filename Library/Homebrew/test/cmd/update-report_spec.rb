@@ -212,27 +212,45 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
         expect(update_report).to receive(:warn_if_branch_not_updated)
           .with("Homebrew/brew", an_instance_of(GitRepository), "d" * 40)
           .ordered
-        expect(Utils::Output).to receive(:section_break).with(no_args).ordered
+        expect(update_report).to receive(:puts).with(no_args).ordered
 
         update_report.run
       end
 
-      it "separates the changelog from an auto-update's report and from later output" do
-        allow(Homebrew::Settings).to receive(:read).and_return("true")
-        allow(Homebrew::Settings).to receive(:read).with("latesttag").and_return("1.0.0")
-        allow(Utils).to receive(:popen_read).and_return("1.0.1\n")
-        ENV["HOMEBREW_UPDATE_BEFORE"] = "a" * 40
-        ENV["HOMEBREW_UPDATE_AFTER"] = "d" * 40
-        update_report = described_class.new(["--auto-update"])
-        allow(update_report).to receive(:warn_if_branch_not_updated)
+      context "with a new release" do
+        before do
+          allow(Homebrew::Settings).to receive(:read).and_return("true")
+          allow(Homebrew::Settings).to receive(:read).with("latesttag").and_return("1.0.0")
+          allow(Utils).to receive(:popen_read).and_return("1.0.1\n")
+          allow(Homebrew::Bootsnap).to receive(:prewarm!)
+          ENV["HOMEBREW_UPDATE_BEFORE"] = "a" * 40
+          ENV["HOMEBREW_UPDATE_AFTER"] = "d" * 40
+        end
 
-        expect { update_report.run }.to output(end_with(<<~EOS)).to_stderr_from_any_process
-          No changes to formulae or casks.
+        def run_update_report(*args)
+          update_report = described_class.new(args)
+          allow(update_report).to receive(:warn_if_branch_not_updated)
+          update_report.run
+        end
 
-          The 1.0.1 changelog can be found at:
-            https://github.com/Homebrew/brew/releases/tag/1.0.1
+        it "puts one blank line before and after the changelog when auto-updating" do
+          expect { run_update_report("--auto-update") }.to output(end_with(<<~EOS)).to_stderr_from_any_process
+            No changes to formulae or casks.
 
-        EOS
+            The 1.0.1 changelog can be found at:
+              https://github.com/Homebrew/brew/releases/tag/1.0.1
+
+          EOS
+        end
+
+        it "puts one blank line before the changelog of a manual update" do
+          expect { run_update_report }.to output(end_with(<<~EOS)).to_stderr_from_any_process
+            No changes to formulae or casks.
+
+            The 1.0.1 changelog can be found at:
+              https://github.com/Homebrew/brew/releases/tag/1.0.1
+          EOS
+        end
       end
 
       it "warns about a tap even when nothing was reported as updated" do

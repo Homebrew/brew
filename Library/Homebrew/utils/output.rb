@@ -42,82 +42,6 @@ module Utils
       out.close
     end
 
-    # Tracks how a stream's output ends so that {Output.section_break} knows
-    # whether a blank line already separates it from what follows.
-    module SectionTracking
-      extend T::Helpers
-
-      requires_ancestor { Kernel }
-
-      BLANK_LINE_NEWLINES = 2
-
-      # A stream without output needs no blank line before its first section.
-      sig { returns(Integer) }
-      def trailing_newlines
-        @trailing_newlines ||= T.let(BLANK_LINE_NEWLINES, T.nilable(Integer))
-      end
-
-      sig { params(objects: BasicObject).returns(Integer) }
-      def write(*objects)
-        @trailing_newlines = Output.last_writer(self).trailing_newlines
-        objects.each do |object|
-          case object
-          when String
-            output = object.b
-            newlines = if (text_end = output.rindex(/[^\n]/))
-              output.bytesize - text_end.succ
-            else
-              trailing_newlines + output.bytesize
-            end
-            @trailing_newlines = [newlines, BLANK_LINE_NEWLINES].min
-          end
-        end
-        Output.last_written = self
-        super
-      end
-
-      # A reopened stream writes somewhere that may already have output and
-      # reopening it onto another stream removes this module from it.
-      sig { params(args: T.anything).returns(T.self_type) }
-      def reopen(*args)
-        @trailing_newlines = 0
-        super.extend(SectionTracking)
-      end
-    end
-
-    @last_written = T.let(nil, T.nilable(SectionTracking))
-
-    class << self
-      sig { params(last_written: SectionTracking).returns(SectionTracking) }
-      attr_writer :last_written
-    end
-
-    # The stream that last wrote where `stream` writes: `$stdout` and `$stderr`
-    # usually write to the same terminal.
-    sig { params(stream: SectionTracking).returns(SectionTracking) }
-    def self.last_writer(stream)
-      last_written = @last_written
-      if !last_written.equal?(stream) && last_written.is_a?(IO) && !last_written.closed? && stream.is_a?(IO) &&
-         File.identical?(last_written, stream)
-        last_written
-      else
-        stream
-      end
-    end
-
-    # Separate the output so far from what follows with one blank line.
-    # Call this rather than printing a blank line: it prints nothing when there
-    # is no output to separate from or when that already ends with a blank line.
-    sig { params(io: T.any(IO, StringIO)).void }
-    def self.section_break(io = $stdout)
-      separated = case io
-      when SectionTracking then last_writer(io).trailing_newlines >= SectionTracking::BLANK_LINE_NEWLINES
-      # e.g. when capturing output in tests
-      when StringIO then io.string.match?(/\A\n?\z|\n\n\z/)
-      end
-      io.puts unless separated
-    end
-
     # Mixin used to add these helpers to stdout and stderr.
     module Mixin
       extend T::Helpers
@@ -565,7 +489,5 @@ module Utils
     extend Mixin
     $stdout.extend Mixin
     $stderr.extend Mixin
-    $stdout.extend SectionTracking
-    $stderr.extend SectionTracking
   end
 end

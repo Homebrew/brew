@@ -346,7 +346,7 @@ module Homebrew
           warn_if_branch_not_updated(tap.name, tap.git_repository, tap_current_revision)
         end
 
-        Utils::Output.section_break if updated && args.auto_update?
+        puts if updated && args.auto_update?
 
         Homebrew::Reinstall.reinstall_pkgconf_if_needed!
 
@@ -379,7 +379,8 @@ module Homebrew
 
         return if new_tag.blank? || new_tag == old_tag || args.quiet?
 
-        Utils::Output.section_break
+        # An auto-update's report already ends with a blank line.
+        puts unless args.auto_update?
 
         new_version = ::Version.new(new_tag)
         if new_version.major_minor > ::Version.new(old_tag || "0").major_minor
@@ -394,7 +395,7 @@ module Homebrew
             #{Formatter.url("https://github.com/Homebrew/brew/releases/tag/#{new_tag}")}
         EOS
         # The command that auto-updated prints its own output next.
-        Utils::Output.section_break if args.auto_update?
+        puts if args.auto_update?
       end
 
       sig { returns(String) }
