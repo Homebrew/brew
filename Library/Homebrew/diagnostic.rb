@@ -110,6 +110,7 @@ module Homebrew
         @seen_prefix_sbin = T.let(false, T::Boolean)
         @user_path_1_done = T.let(false, T::Boolean)
         @non_core_taps = T.let([], T.nilable(T::Array[Tap]))
+        @autoremovable_names = T.let(nil, T.nilable(T::Set[String]))
       end
 
       ############# @!group HELPERS
@@ -1949,17 +1950,15 @@ module Homebrew
       sig { params(formulae: T::Array[Formula]).returns(T::Set[String]) }
       def installed_formula_dependency_names(formulae)
         # What `brew autoremove` removes is a dependency too, even when no install receipt lists it any more.
-        autoremovable_names.to_set + formulae.flat_map do |formula|
+        autoremovable_names + formulae.flat_map do |formula|
           formula.runtime_dependencies.map { |dependency| Utils.name_from_full_name(dependency.name) }
         end
       end
 
-      # The names of the formulae that `brew autoremove` removes. Finding them also drops stale dependencies
-      # from the install receipts in memory, as `brew uninstall` does.
-      sig { returns(T::Array[String]) }
+      # The dry run also prunes stale receipt entries in memory.
+      sig { returns(T::Set[String]) }
       def autoremovable_names
-        @autoremovable ||= T.let(Cleanup.autoremovable_formulae(dry_run: true), T.nilable(T::Array[Formula]))
-        @autoremovable.flat_map(&:possible_names)
+        @autoremovable_names ||= Cleanup.autoremovable_formulae(dry_run: true).flat_map(&:possible_names).to_set
       end
 
       # Autoremove runs after `brew uninstall` and with the periodic cleanup, so what it removes needs no action.
@@ -1973,11 +1972,7 @@ module Homebrew
           .returns(String)
       }
       def formula_dependency_upgrade_guidance(dependency_names, installed_formulae:)
-        unneeded_names = autoremovable_names.filter_map { |name| dependency_names[name] }
-                                            .uniq
-                                            .sort
-        commands = InstalledDependents.commands_to_drop_dependencies(dependency_names, installed_formulae)
-
+        unneeded_names = dependency_names.slice(*autoremovable_names).values.uniq.sort
         guidance = []
         if unneeded_names.present?
           it_or_them = unneeded_names.one? ? "it" : "them"
@@ -1986,11 +1981,11 @@ module Homebrew
               brew autoremove
           EOS
         end
+        commands = InstalledDependents.commands_to_drop_dependencies(dependency_names, installed_formulae)
         if commands.present?
-          guidance << [
-            "To stop the listed dependents from requiring the formulae above, run:",
-            commands.map { |command| "  #{command}" }.join("\n"),
-          ].join("\n")
+          guidance << append_indented_list(commands, <<~EOS).chomp
+            To stop the listed dependents from requiring the formulae above, run:
+          EOS
         end
         guidance.join("\n\n")
       end

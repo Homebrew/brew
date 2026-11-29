@@ -606,7 +606,7 @@ RSpec.describe InstalledDependents do
     end
 
     def dependent_listing(lists, name:, declares: [], outdated: true)
-      instance_double(Formula, full_name: name, outdated?: outdated, pinned?: false, disabled?: false,
+      instance_double(Formula, name:, full_name: name, outdated?: outdated, pinned?: false, disabled?: false,
                                runtime_dependencies: [instance_double(Dependency, name: lists)],
                                recursive_dependencies: declares.map { instance_double(Dependency, name: it) })
     end
@@ -632,7 +632,8 @@ RSpec.describe InstalledDependents do
       end
 
       it "suggests nothing to `brew uninstall`, which stays refused for the other one" do
-        commands = described_class.commands_to_drop_dependencies(dependency_names, dependents, all_dependents: true)
+        commands = described_class.commands_to_drop_dependencies(dependency_names, dependents,
+                                                                 required_by: %w[bar qux])
 
         expect(commands).to eq([])
       end
