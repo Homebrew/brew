@@ -82,6 +82,101 @@ RSpec.describe Utils::Output do
     end
   end
 
+  describe ".section_break" do
+    it "separates two sections with one blank line however often it is called" do
+      expect do
+        $stdout.puts "first"
+        described_class.section_break
+        described_class.section_break
+        $stdout.puts "second"
+      end.to output("first\n\nsecond\n").to_stdout
+    end
+
+    it "prints nothing before the first output" do
+      expect do
+        described_class.section_break
+        $stdout.puts "first"
+      end.to output("first\n").to_stdout
+    end
+
+    it "prints nothing after a blank line" do
+      expect do
+        $stdout.puts "first"
+        $stdout.puts
+        described_class.section_break
+        $stdout.puts "second\n\n"
+        described_class.section_break
+        $stdout.puts "third"
+      end.to output("first\n\nsecond\n\nthird\n").to_stdout
+    end
+
+    it "prints to the given stream" do
+      expect do
+        $stderr.puts "first"
+        described_class.section_break($stderr)
+        $stderr.puts "second"
+      end.to output("first\n\nsecond\n").to_stderr
+    end
+
+    context "with two streams" do
+      let(:files) { Array.new(2) { mktmpdir/"output" } }
+
+      def with_stream(file)
+        File.open(file, "a") do |stream|
+          stream.sync = true
+          stream.extend(Utils::Output::SectionTracking)
+          yield stream
+        end
+      end
+
+      it "takes the other stream's output into account when both write to the same place" do
+        with_stream(files.fetch(0)) do |stdout|
+          with_stream(files.fetch(0)) do |stderr|
+            stdout.puts "first"
+            described_class.section_break(stdout)
+            described_class.section_break(stderr)
+            stderr.puts "second"
+            described_class.section_break(stdout)
+            stdout.puts "third"
+          end
+        end
+
+        expect(files.fetch(0).read).to eq("first\n\nsecond\n\nthird\n")
+      end
+
+      it "ignores the other stream's output when it is written elsewhere" do
+        with_stream(files.fetch(0)) do |stdout|
+          with_stream(files.fetch(1)) do |stderr|
+            stdout.puts "first"
+            stderr.puts "warning\n\n"
+            described_class.section_break(stdout)
+            stdout.puts "second"
+            described_class.section_break(stderr)
+            stderr.puts "error"
+          end
+        end
+
+        expect(files.map(&:read)).to eq(["first\n\nsecond\n", "warning\n\nerror\n"])
+      end
+
+      it "expects earlier output on a stream that is reopened onto the other one" do
+        with_stream(files.fetch(0)) do |stdout|
+          with_stream(files.fetch(1)) do |stderr|
+            stdout.puts "first"
+            stdout.reopen(stderr)
+            described_class.section_break(stdout)
+            stdout.puts "second"
+            described_class.section_break(stdout)
+            described_class.section_break(stdout)
+            stdout.puts "third"
+          end
+        end
+
+        expect(files.map(&:read)).to eq(["first\n", "\nsecond\n\nthird\n"])
+      end
+    end
+  end
+
   describe "#pretty_installed" do
     subject(:pretty_installed_output) { described_class.pretty_installed("foo") }
 

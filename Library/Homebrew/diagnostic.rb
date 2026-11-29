@@ -67,7 +67,10 @@ module Homebrew
     def self.report_support_tier
       message = Finding.support_tier_message(tier: Finding.support_tier(support_tiers))
       support_tiers.clear
-      $stderr.puts "\n", message if message
+      return unless message
+
+      Utils::Output.section_break($stderr)
+      $stderr.puts message
     end
 
     at_exit { Homebrew::Diagnostic.report_support_tier }
@@ -83,8 +86,7 @@ module Homebrew
             ofail finding.to_s
           else
             opoo finding.to_s
-            # Commands that continue after a failed build print their own blank line.
-            $stderr.puts if type != :build_error_checks && finding.to_s.include?("\n")
+            Utils::Output.section_break($stderr) if finding.to_s.include?("\n")
           end
         end
       end

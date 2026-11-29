@@ -60,7 +60,6 @@ RSpec.describe Homebrew::Diagnostic do
     before do
       checks = instance_double(Homebrew::Diagnostic::Checks,
                                preinstall_checks:        ["check_access_directories"],
-                               build_error_checks:       ["check_access_directories"],
                                check_access_directories: [
                                  Homebrew::Diagnostic::Finding.new("First line\nSecond line"),
                                ])
@@ -72,9 +71,13 @@ RSpec.describe Homebrew::Diagnostic do
         .to output("Warning: First line\nSecond line\n\n").to_stderr
     end
 
-    it "adds no blank line after the final checks of a failed build" do
-      expect { described_class.checks(:build_error_checks, fatal: false) }
-        .to output("Warning: First line\nSecond line\n").to_stderr
+    it "separates the warning from the tier message with one blank line" do
+      tier_message = Homebrew::Diagnostic::Finding.support_tier_message(tier: 3)&.chomp
+      expect do
+        described_class.checks(:preinstall_checks, fatal: false)
+        described_class.support_tiers << 3
+        described_class.report_support_tier
+      end.to output("Warning: First line\nSecond line\n\n#{tier_message}\n").to_stderr
     end
   end
 

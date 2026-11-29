@@ -501,9 +501,9 @@ RSpec.describe Homebrew::Install do
 
       allow(described_class).to receive(:install_formula).with(bad_fi, upgrade: false).and_raise(error)
       allow(Utils::Analytics).to receive(:report_build_error).with(error)
-      allow(error).to receive(:dump).with(verbose: false)
+      allow(error).to receive(:dump).with(verbose: false) { $stdout.puts "Build failed" }
 
-      expect { described_class.install_formulae([bad_fi]) }.to output("\n").to_stdout
+      expect { described_class.install_formulae([bad_fi]) }.to output("Build failed\n\n").to_stdout
     end
   end
 

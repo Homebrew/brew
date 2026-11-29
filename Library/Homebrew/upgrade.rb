@@ -500,7 +500,7 @@ module Homebrew
           nil
         rescue BuildError => e
           e.dump(verbose:)
-          puts
+          Utils::Output.section_break
           Homebrew.failed = true
         rescue => e
           ofail e
@@ -529,7 +529,7 @@ module Homebrew
         true
       rescue BuildError => e
         e.dump(verbose:)
-        puts
+        Utils::Output.section_break
         Homebrew.failed = true
         false
       rescue => e
