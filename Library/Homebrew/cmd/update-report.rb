@@ -379,7 +379,8 @@ module Homebrew
 
         return if new_tag.blank? || new_tag == old_tag || args.quiet?
 
-        puts
+        # An auto-update's report already ends with a blank line.
+        puts if !args.auto_update? || failed_fetch_dirs.present?
 
         new_version = ::Version.new(new_tag)
         if new_version.major_minor > ::Version.new(old_tag || "0").major_minor
@@ -389,12 +390,12 @@ module Homebrew
           EOS
         end
 
-        return if new_version.patch.to_i.zero?
-
-        puts <<~EOS
+        puts <<~EOS unless new_version.patch.to_i.zero?
           The #{new_tag} changelog can be found at:
             #{Formatter.url("https://github.com/Homebrew/brew/releases/tag/#{new_tag}")}
         EOS
+        # The command that auto-updated prints its own output next.
+        puts if args.auto_update?
       end
 
       sig { returns(String) }
