@@ -946,8 +946,12 @@ module Cask
         return Version.new(installed_version) < Version.new(version)
       end
 
-      # An app ahead of the tap is recorded at the newest version Homebrew knows.
-      yield self, installed_cask if refresh && short_comparison&.positive?
+      # An app ahead of the tap is recorded at the newest version Homebrew knows. Only
+      # plain dotted versions of one format are trusted to say which version is newer.
+      if refresh && short_comparison&.positive? && version.match?(/\A\d+(?:\.\d+)*\z/) &&
+         [installed_version, installed_short_version].all? { it&.gsub(/\d+/, "#") == version.gsub(/\d+/, "#") }
+        yield self, installed_cask
+      end
 
       # Some apps split a cask version like 2.61-2057 across the short
       # version and bundle version fields.
