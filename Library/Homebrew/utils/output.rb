@@ -59,6 +59,7 @@ module Utils
 
       sig { params(objects: BasicObject).returns(Integer) }
       def write(*objects)
+        @trailing_newlines = Output.last_writer(self).trailing_newlines
         objects.each do |object|
           case object
           when String
@@ -91,23 +92,28 @@ module Utils
       attr_writer :last_written
     end
 
+    # The stream that last wrote where `stream` writes: `$stdout` and `$stderr`
+    # usually write to the same terminal.
+    sig { params(stream: SectionTracking).returns(SectionTracking) }
+    def self.last_writer(stream)
+      last_written = @last_written
+      if !last_written.equal?(stream) && last_written.is_a?(IO) && !last_written.closed? && stream.is_a?(IO) &&
+         File.identical?(last_written, stream)
+        last_written
+      else
+        stream
+      end
+    end
+
     # Separate the output so far from what follows with one blank line.
     # Call this rather than printing a blank line: it prints nothing when there
     # is no output to separate from or when that already ends with a blank line.
     sig { params(io: T.any(IO, StringIO)).void }
     def self.section_break(io = $stdout)
-      # `$stdout` and `$stderr` usually write to the same terminal.
-      last_written = @last_written
-      stream = if last_written.is_a?(IO) && !last_written.closed? && io.is_a?(IO) &&
-                  File.identical?(last_written, io)
-        last_written
-      else
-        io
-      end
-      separated = case stream
-      when SectionTracking then stream.trailing_newlines >= SectionTracking::BLANK_LINE_NEWLINES
+      separated = case io
+      when SectionTracking then last_writer(io).trailing_newlines >= SectionTracking::BLANK_LINE_NEWLINES
       # e.g. when capturing output in tests
-      when StringIO then stream.string.match?(/\A\n?\z|\n\n\z/)
+      when StringIO then io.string.match?(/\A\n?\z|\n\n\z/)
       end
       io.puts unless separated
     end

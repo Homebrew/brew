@@ -144,6 +144,20 @@ RSpec.describe Utils::Output do
         expect(files.fetch(0).read).to eq("first\n\nsecond\n\nthird\n")
       end
 
+      it "counts a newline after the other stream's unfinished line as ending that line" do
+        with_stream(files.fetch(0)) do |stdout|
+          with_stream(files.fetch(0)) do |stderr|
+            stdout.puts "first"
+            stderr.print "second"
+            stdout.puts
+            described_class.section_break(stdout)
+            stdout.puts "third"
+          end
+        end
+
+        expect(files.fetch(0).read).to eq("first\nsecond\n\nthird\n")
+      end
+
       it "ignores the other stream's output when it is written elsewhere" do
         with_stream(files.fetch(0)) do |stdout|
           with_stream(files.fetch(1)) do |stderr|
