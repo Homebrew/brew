@@ -546,6 +546,35 @@ RSpec.describe Homebrew::DevCmd::Bottle do
       expect(formula_contents).not_to include("all:")
     end
 
+    it "warns the dispatched pull request when an all bottle cannot be created" do
+      core_tap.path.cd do
+        system "git", "-c", "init.defaultBranch=master", "init"
+        setup_test_formula "testball", bottle_block: <<~RUBY
+
+          bottle do
+            sha256 cellar: :any_skip_relocation, all: "d7b9f4e8bf83608b71fe958a99f19f2e5e68bb2582965d32e41759c24f1aef97"
+          end
+        RUBY
+        system "git", "add", "--all"
+        system "git", "commit", "-m", "testball 0.1"
+      end
+
+      github_event_path = mktmpdir/"github_event.json"
+      github_event_path.write({
+        "inputs"     => { "pull_request" => "12345" },
+        "repository" => { "full_name" => "Homebrew/homebrew-core" },
+      }.to_json)
+      ENV["GITHUB_EVENT_PATH"] = github_event_path.to_s
+
+      expect(GitHub).to receive(:create_issue_comment)
+        .with("Homebrew/homebrew-core", "12345", /should have had an `:all` bottle/)
+      expect do
+        described_class.new(["--merge",
+                             "#{TEST_TMPDIR}/testball-1.0.arm64_big_sur.bottle.json",
+                             "#{TEST_TMPDIR}/testball-1.0.big_sur.bottle.json"]).run
+      end.to output(/arm64_big_sur:/).to_stdout_from_any_process
+    end
+
     it "does not collapse padded bottles into an all bottle" do
       core_tap.path.cd do
         system "git", "-c", "init.defaultBranch=master", "init"
