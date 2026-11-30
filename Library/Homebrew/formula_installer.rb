@@ -34,6 +34,7 @@ require "utils/fork"
 require "utils/output"
 require "utils/path"
 require "utils/attestation"
+require "utils/analytics"
 
 # Installer for a formula.
 # Installation phases share locks, rollback state and dependency bookkeeping.
@@ -536,7 +537,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
       next false unless dep.implicit?
 
       fetch_dependencies
-      install_dependency(dep)
+      install_dependency(dep, report_analytics: true)
       true
     end
   end
@@ -602,12 +603,6 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
 
     options = display_options(formula).join(" ")
     oh1 "Installing #{Formatter.identifier(formula.full_name)} #{options}".strip if show_header?
-
-    if (tap = formula.tap) && tap.should_report_analytics?
-      require "utils/analytics"
-      Utils::Analytics.report_package_event(:formula_install, package_name: formula.name, tap_name: tap.name,
-on_request: installed_on_request?, options:)
-    end
 
     self.class.attempted << formula
 
@@ -960,24 +955,73 @@ on_request: installed_on_request?, options:)
     fi.enqueue_fetch
   end
 
-  sig { params(dep: Dependency, dep_formula: Formula).void }
-  def install_dependency(dep, dep_formula = dep.to_formula)
+  # Dependencies still needed after fetching, with the options used to install them.
+  sig { returns(T::Array[FormulaInstaller]) }
+  def verified_dependency_installers
+    return [] if ignore_deps?
+
+    compute_dependencies(use_cache: false).filter_map do |dep|
+      installer, = prepare_dependency(dep, dep.to_formula)
+      installer if verified_dependency?(installer)
+    rescue
+      # Installation will report an unreadable receipt or unavailable download.
+      nil
+    end
+  rescue
+    []
+  end
+
+  sig { params(installer: FormulaInstaller).returns(T::Boolean) }
+  def verified_dependency?(installer)
+    download_queue.downloaded_and_verified?(installer.downloadable)
+  rescue
+    false
+  end
+
+  # Read the dependency's receipt before installation unlinks or moves its keg.
+  sig { params(dep: Dependency, dep_formula: Formula).returns([FormulaInstaller, T.nilable(Keg), T.nilable(Tab)]) }
+  def prepare_dependency(dep, dep_formula)
+    linked_keg = Keg.new(resolved_path(dep_formula.linked_keg)) if dep_formula.linked_keg.directory?
+    tab = linked_keg&.tab
+    tab ||= Keg.new(dep_formula.prefix).tab if dep_formula.latest_version_installed?
+
+    options = Options.new
+    options |= tab.used_options if tab.present?
+    options |= Tab.remap_deprecated_options(dep_formula.deprecated_options, dep.options)
+    options &= dep_formula.options
+
+    fi = FormulaInstaller.new(
+      dep_formula,
+      options:,
+      link_keg:                   linked_keg&.linked? || nil,
+      installed_on_request:       dep_formula.any_version_installed? && tab&.installed_on_request == true,
+      force_bottle:               false,
+      include_test_formulae:      @include_test_formulae,
+      build_from_source_formulae: @build_from_source_formulae,
+      keep_tmp:                   keep_tmp?,
+      debug_symbols:              debug_symbols?,
+      force:                      force?,
+      debug:                      debug?,
+      quiet:                      quiet?,
+      verbose:                    verbose?,
+    )
+    [fi, linked_keg, tab]
+  end
+
+  sig { params(dep: Dependency, dep_formula: Formula, report_analytics: T::Boolean).void }
+  def install_dependency(dep, dep_formula = dep.to_formula, report_analytics: false)
     upgrading = dep_formula.outdated?
     if upgrading && dep_formula.optlinked?
       installed_version = Keg.new(dep_formula.opt_prefix).version
       upgrade_from = "#{installed_version} -> "
     end
 
-    if dep_formula.linked_keg.directory?
-      linked_keg = Keg.new(resolved_path(dep_formula.linked_keg))
-      tab = linked_keg.tab
-      keg_was_linked = linked_keg.linked?
-      linked_keg.unlink
-    end
+    fi, linked_keg, tab = prepare_dependency(dep, dep_formula)
+    keg_was_linked = linked_keg&.linked?
+    linked_keg&.unlink
 
     if dep_formula.latest_version_installed?
       installed_keg = Keg.new(dep_formula.prefix)
-      tab ||= installed_keg.tab
       tmp_keg = Pathname.new("#{installed_keg}.tmp")
       installed_keg.rename(tmp_keg) unless tmp_keg.directory?
     end
@@ -990,34 +1034,13 @@ on_request: installed_on_request?, options:)
       EOS
     end
 
-    options = Options.new
-    options |= tab.used_options if tab.present?
-    options |= Tab.remap_deprecated_options(dep_formula.deprecated_options, dep.options)
-    options &= dep_formula.options
-
-    installed_on_request = dep_formula.any_version_installed? && tab.present? && tab.installed_on_request
-    installed_on_request ||= false
-
-    fi = FormulaInstaller.new(
-      dep_formula,
-      options:,
-      link_keg:                   keg_was_linked || nil,
-      installed_on_request:,
-      force_bottle:               false,
-      include_test_formulae:      @include_test_formulae,
-      build_from_source_formulae: @build_from_source_formulae,
-      keep_tmp:                   keep_tmp?,
-      debug_symbols:              debug_symbols?,
-      force:                      force?,
-      debug:                      debug?,
-      quiet:                      quiet?,
-      verbose:                    verbose?,
-    )
     action = upgrading ? "Upgrading" : "Installing"
     oh1 "#{action} #{formula.full_name} dependency: #{Formatter.identifier(dep.name)} " \
         "(#{upgrade_from}#{dep_formula.pkg_version})"
     # prelude only needed to populate bottle_tab_runtime_dependencies, fetching has already been done.
+    fi.download_queue = download_queue if report_analytics
     fi.prelude
+    Utils::Analytics.report_installs(formulae: [fi]) if report_analytics && verified_dependency?(fi)
     fi.install
     fi.finish
   # Handle all possible exceptions installing deps.

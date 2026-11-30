@@ -40,9 +40,8 @@ module Cask
         end
       end
 
-      cask_installers ||= []
       begin
-        if cask_installers.empty?
+        if cask_installers.nil? || (!skip_prefetch && cask_installers.empty?)
           cask_installers = casks.map do |cask|
             Installer.new(
               cask,
@@ -66,6 +65,7 @@ module Cask
             cask_names: cask_installers.map { |installer| installer.cask.full_name },
           ))
           Homebrew::Install.fetch_cask_dependencies(cask_installers, download_queue:)
+          ::Utils::Analytics.report_installs(casks: cask_installers)
         end
       ensure
         download_queue.shutdown if created_download_queue

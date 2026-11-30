@@ -375,6 +375,8 @@ module Homebrew
           formulae_installer = fetched.formula_installers
           dependent_formulae_installer = fetched.dependent_formula_installers
           prefetched_cask_installers = fetched.cask_installers
+          Utils::Analytics.report_installs(formulae: formulae_installer + dependent_formulae_installer,
+                                           casks:    prefetched_cask_installers)
         end
         shared_download_queue&.shutdown
 
@@ -466,8 +468,6 @@ module Homebrew
           (formulae_installer + dependent_formulae_installer).uniq { |fi| fi.formula.full_name },
           download_queue:,
         )
-        formulae_installer &= all_formulae_installer
-        dependent_formulae_installer &= all_formulae_installer
 
         if fetch_casks.any?
           prefetched_cask_installers = fetch_casks.map do |cask|
@@ -498,6 +498,8 @@ module Homebrew
           cask_names:    fetch_casks.map(&:full_name),
         ) || "Fetching dependency downloads")
         if fetch_casks.any?
+          # Fetching cask dependencies starts a new list of download failures.
+          all_formulae_installer = Install.reject_failed_downloads(all_formulae_installer, download_queue:)
           Install.fetch_cask_dependencies(prefetched_cask_installers, download_queue:)
         end
         # Install everything that did download, rather than aborting the
@@ -537,7 +539,10 @@ module Homebrew
             skip_cask_deps:       args.skip_cask_deps?,
             verbose:              args.verbose?,
             installed_on_request:,
-          )
+          ).tap do |fallback|
+            fallback.download_with_checks
+            Utils::Analytics.report_installs(casks: [fallback])
+          end
           installer.install
           installed_or_upgraded_casks << cask
         rescue => e

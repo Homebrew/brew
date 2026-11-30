@@ -67,7 +67,10 @@ module Homebrew
           cask = load_cask(require_cask_path!(operation, cask_path))
           raise Cask::CaskError, "#{cask} is already installed." if cask.installed?
 
-          Cask::Installer.new(cask, verbose: args.verbose?).install
+          installer = Cask::Installer.new(cask, verbose: args.verbose?)
+          installer.download_with_checks
+          Utils::Analytics.report_installs(casks: [installer])
+          installer.install
           Homebrew.messages.display_messages(force_caveats: true)
         when "snapshot"
           raise UsageError, "The `snapshot` operation does not accept a cask." if cask_path

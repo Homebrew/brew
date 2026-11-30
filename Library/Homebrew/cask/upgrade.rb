@@ -294,8 +294,22 @@ module Cask
 
       download_queue ||= Homebrew::DownloadQueue.default
 
+      fallbacks = upgradable_casks.filter_map do |old_cask, new_cask|
+        next if prefetched_cask_installers.any? { |installer| installer.cask.equal?(new_cask) }
+
+        new_cask.config = new_cask.default_config.merge(old_cask.config)
+        fallback_installer(new_cask, binaries:, force:, require_sha:, skip_cask_deps:, verbose:,
+                           download_queue:).tap(&:download_with_checks)
+      rescue
+        # upgrade_cask retries a failed fallback and reports a successful retry.
+        nil
+      end
+      installers = prefetched_cask_installers + fallbacks
+      ::Utils::Analytics.report_installs(casks: skip_prefetch ? fallbacks : installers)
+
       upgradable_casks.each_with_index do |(old_cask, new_cask), index|
-        new_cask_installer = prefetched_cask_installers.find { |installer| installer.cask.equal?(new_cask) }
+        new_cask_installer = installers.find { |installer| installer.cask.equal?(new_cask) }
+        new_cask_installer&.check_conflicts if fallbacks.include?(new_cask_installer)
         upgrade_cask(
           old_cask, new_cask,
           binaries:, force:, skip_cask_deps:, verbose:,
@@ -378,6 +392,17 @@ module Cask
     private_class_method :reopen_apps_after_upgrade
 
     sig {
+      params(new_cask: Cask, binaries: T.nilable(T::Boolean), force: T.nilable(T::Boolean),
+             require_sha: T.nilable(T::Boolean), skip_cask_deps: T.nilable(T::Boolean),
+             verbose: T.nilable(T::Boolean), download_queue: Homebrew::DownloadQueue).returns(Installer)
+    }
+    def self.fallback_installer(new_cask, binaries:, force:, require_sha:, skip_cask_deps:, verbose:, download_queue:)
+      Installer.new(new_cask, **{ binaries:, force:, require_sha:, skip_cask_deps:, verbose: }.compact,
+                    upgrade: true, defer_fetch: true, download_queue:)
+    end
+    private_class_method :fallback_installer
+
+    sig {
       params(
         old_cask:           Cask,
         new_cask:           Cask,
@@ -414,17 +439,9 @@ module Cask
 
       new_cask.config = new_cask.default_config.merge(old_config)
 
-      new_options = {
-        binaries:,
-        verbose:,
-        force:,
-        skip_cask_deps:,
-        require_sha:,
-        upgrade:        true,
-        download_queue:,
-      }.compact
-
-      new_cask_installer ||= Installer.new(new_cask, **new_options, defer_fetch: true)
+      report_after_staging = new_cask_installer.nil?
+      new_cask_installer ||= fallback_installer(new_cask, binaries:, force:, require_sha:, skip_cask_deps:,
+                                                verbose:, download_queue:)
       raise CaskError, "Download failed for #{new_cask}." if new_cask_installer.download_failed?
 
       started_upgrade = false
@@ -469,6 +486,7 @@ module Cask
 
         # Install the new cask
         new_cask_installer.stage
+        ::Utils::Analytics.report_installs(casks: [new_cask_installer]) if report_after_staging
 
         new_cask_installer.install_artifacts(predecessor: old_cask)
         new_artifacts_installed = true
@@ -530,8 +548,6 @@ module Cask
       tab = Tab.create(new_cask)
       tab.installed_on_request = old_tab.tabfile.nil? || old_tab.installed_on_request
       tab.write
-
-      new_cask_installer.report_analytics
 
       end_time = Time.now
       Homebrew.messages.package_installed(new_cask.token, end_time - start_time)

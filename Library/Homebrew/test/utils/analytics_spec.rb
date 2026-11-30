@@ -90,14 +90,14 @@ RSpec.describe Utils::Analytics do
     context "when ENV vars is set" do
       it "returns nil when HOMEBREW_NO_ANALYTICS is true" do
         ENV["HOMEBREW_NO_ANALYTICS"] = "true"
-        expect(described_class).not_to receive(:report_influx)
+        expect(described_class).not_to receive(:write_influx)
         described_class.report_package_event(:install, package_name:, tap_name:,
           on_request:, options:)
       end
 
       it "returns nil when HOMEBREW_NO_ANALYTICS_THIS_RUN is true" do
         ENV["HOMEBREW_NO_ANALYTICS_THIS_RUN"] = "true"
-        expect(described_class).not_to receive(:report_influx)
+        expect(described_class).not_to receive(:write_influx)
         described_class.report_package_event(:install, package_name:, tap_name:,
           on_request:, options:)
       end
@@ -106,7 +106,7 @@ RSpec.describe Utils::Analytics do
         ENV.delete("HOMEBREW_NO_ANALYTICS_THIS_RUN")
         ENV.delete("HOMEBREW_NO_ANALYTICS")
         ENV["HOMEBREW_ANALYTICS_DEBUG"] = "true"
-        expect(described_class).to receive(:report_influx)
+        expect(described_class).to receive(:write_influx)
 
         described_class.report_package_event(:install, package_name:, tap_name:,
           on_request:, options:)
@@ -117,10 +117,89 @@ RSpec.describe Utils::Analytics do
       ENV.delete("HOMEBREW_NO_ANALYTICS_THIS_RUN")
       ENV.delete("HOMEBREW_NO_ANALYTICS")
       ENV["HOMEBREW_ANALYTICS_DEBUG"] = "true"
-      expect(described_class).to receive(:report_influx).with(:install, hash_including(on_request:),
-                                                              hash_including(package: package_name)).once
+      expect(described_class).to receive(:write_influx).with(
+        a_string_including("install,", "on_request=#{on_request}", "package=\"#{package_name}\""),
+      ).once
       described_class.report_package_event(:install, package_name:, tap_name:,
           on_request:, options:)
+    end
+  end
+
+  describe "::report_installs" do
+    def formula_installer(name, dependencies: [], on_request: true)
+      tap = instance_double(Tap, name: "homebrew/core", should_report_analytics?: true)
+      formula = instance_double(Formula, name:, full_name: name, tap:)
+      instance_double(FormulaInstaller, formula:, installed_on_request?: on_request, display_options: [],
+                                        only_deps?: false, verified_dependency_installers: dependencies)
+    end
+
+    def cask_installer(token, download_failed: false, public_tap: true)
+      tap = instance_double(Tap, name: "homebrew/cask", should_report_analytics?: public_tap)
+      instance_double(Cask::Installer, cask:             instance_double(Cask::Cask, token:, tap:),
+                                       download_failed?: download_failed)
+    end
+
+    before do
+      ENV.delete("HOMEBREW_NO_ANALYTICS_THIS_RUN")
+      ENV.delete("HOMEBREW_NO_ANALYTICS")
+      allow(Time).to receive(:now).and_return(Time.at(123))
+      allow(described_class).to receive_messages(default_package_tags: { ci: false }, default_package_fields: {})
+    end
+
+    it "sends verified formulae and casks in the same request" do
+      expect(described_class).to receive(:deferred_curl).with(anything, array_including(<<~BODY.chomp))
+        formula_install,ci=false,on_request=true package="foo",tap_name="homebrew/core" 123
+        cask_install,ci=false,on_request=true package="bar",tap_name="homebrew/cask" 124
+      BODY
+
+      described_class.report_installs(formulae: [formula_installer("foo")], casks: [cask_installer("bar")])
+    end
+
+    it "starts a new request when the next line and its newline would exceed the byte limit" do
+      line = 'cask_install,ci=false,on_request=true package="foo",tap_name="homebrew/cask" 123'
+      stub_const("Utils::Analytics::INFLUX_MAX_BATCH_BYTES", (2 * line.bytesize) + 1)
+      bodies = []
+      allow(described_class).to receive(:write_influx) { |body| bodies << body }
+
+      described_class.report_installs(casks: %w[foo bar baz].map { |token| cask_installer(token) })
+
+      expect(bodies.map { |body| body.lines.size }).to eq([2, 1])
+    end
+
+    it "gives separate reports within the same second different timestamps" do
+      lines = []
+      allow(described_class).to receive(:write_influx) { |body| lines << body }
+
+      2.times { described_class.report_installs(casks: [cask_installer("foo")]) }
+
+      expect(lines.map { |line| line.split.last }).to eq(["123", "124"])
+    end
+
+    it "reports shared dependencies once and preserves a requested formula's own options" do
+      shared = formula_installer("shared", on_request: false)
+      bar = formula_installer("bar", dependencies: [shared])
+      foo = formula_installer("foo", dependencies: [shared, formula_installer("bar", on_request: false)])
+      allow(bar).to receive(:display_options).and_return(["--HEAD"])
+
+      expect(described_class).to receive(:write_influx) do |body|
+        expect(body.lines).to contain_exactly(
+          a_string_including("on_request=true", 'package="foo"'),
+          a_string_including("on_request=true", 'package="bar"', 'options="--HEAD"'),
+          a_string_including("on_request=false", 'package="shared"'),
+        )
+      end
+      described_class.report_installs(formulae: [foo, bar])
+    end
+
+    it "leaves out failed downloads and private casks" do
+      expect(described_class).to receive(:write_influx).with(
+        'cask_install,ci=false,on_request=true package="foo",tap_name="homebrew/cask" 123',
+      )
+      described_class.report_installs(casks: [
+        cask_installer("foo"),
+        cask_installer("failed", download_failed: true),
+        cask_installer("private", public_tap: false),
+      ])
     end
   end
 
@@ -177,6 +256,14 @@ RSpec.describe Utils::Analytics do
       expect(Process).to receive(:detach).with(123)
 
       described_class.deferred_curl("https://example.com", ["--max-time", "3"])
+    end
+
+    it "does not raise when curl can't be launched" do
+      ENV.delete("HOMEBREW_ANALYTICS_DEBUG")
+      allow(Utils::Curl).to receive(:curl_executable).and_return("/usr/bin/curl")
+      allow(described_class).to receive(:spawn).and_raise(Errno::ENOENT, "/usr/bin/curl")
+
+      expect { described_class.deferred_curl("https://example.com", ["--max-time", "3"]) }.not_to raise_error
     end
   end
 

@@ -23,6 +23,9 @@ RSpec.describe Homebrew::DownloadQueue do
   let(:download_error) { DownloadError.new(downloadable, RuntimeError.new("network blew up")) }
   let(:multi_line_download_error) { DownloadError.new(downloadable, RuntimeError.new("line one\nline two")) }
   let(:retryable_download) { instance_double(Homebrew::RetryableDownload) }
+  let(:checksum_mismatch) do
+    ChecksumMismatchError.new(cached_download, Checksum.new("a" * 64), Checksum.new("b" * 64))
+  end
 
   before do
     allow(Homebrew::EnvConfig).to receive(:download_concurrency).and_return(2)
@@ -41,6 +44,21 @@ RSpec.describe Homebrew::DownloadQueue do
 
     expect(download_queue.failed_downloads).to eq([downloadable])
     expect(Homebrew).to have_failed
+  end
+
+  it "reports whether a queued download failed without waiting for the whole queue" do
+    download_queue.enqueue(downloadable)
+
+    expect(download_queue.downloaded_and_verified?(downloadable)).to be(false)
+  end
+
+  it "remembers a verified download that `downloaded_and_valid?` can't vouch for after fetching" do
+    # Like a bottle from a mirror rather than GitHub Packages.
+    allow(retryable_download).to receive(:fetch).and_return(cached_download)
+    download_queue.enqueue(downloadable)
+    download_queue.fetch
+
+    expect(download_queue.downloaded_and_verified?(downloadable)).to be(true)
   end
 
   it "defers multi-line failure details on a TTY until the in-place redraw has finished" do
@@ -461,6 +479,15 @@ RSpec.describe Homebrew::DownloadQueue do
 
     download_queue.enqueue(downloadable, stage: true)
     download_queue.fetch
+  end
+
+  it "reports a download whose queued staging failed verification as not verified" do
+    allow(retryable_download).to receive(:fetch).and_return(cached_download)
+    allow(downloadable).to receive_messages(stage_from_download_queue?: true, extracting!: nil)
+    allow(downloadable).to receive(:stage_from_download_queue).and_raise(checksum_mismatch)
+    download_queue.enqueue(downloadable, stage: true)
+
+    expect(download_queue.downloaded_and_verified?(downloadable)).to be(false)
   end
 
   it "uses the fetched path for queued staging when it changes during fetch" do

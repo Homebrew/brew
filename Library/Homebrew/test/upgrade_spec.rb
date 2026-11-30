@@ -58,6 +58,15 @@ RSpec.describe Homebrew::Upgrade do
         .to eq([formula_installer])
     end
 
+    it "does not report formulae its caller prefetched" do
+      formula_installer = instance_double(FormulaInstaller, formula: Testball.new)
+      allow(described_class).to receive(:upgrade_formula).and_return(true)
+
+      expect(Utils::Analytics).not_to receive(:report_installs)
+
+      described_class.upgrade_formulae([formula_installer], fetch: false, cleanup: false)
+    end
+
     it "groups dependencies across formula upgrades" do
       fresh = formula("fresh-dependency") do
         T.bind(self, T.class_of(Formula))

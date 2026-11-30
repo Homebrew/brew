@@ -15,6 +15,8 @@ module Utils
     INFLUX_ORG = "d81a3e6d582d485f"
     WSL_SUFFIX = " [WSL]"
     ENV_CONFIG_COMMANDS = %w[config fetch install reinstall update update-report upgrade].freeze
+    # Linux limits a single `curl` argument (the request body) to 128KiB so stay well under it.
+    INFLUX_MAX_BATCH_BYTES = 65_536 # 64KiB
 
     extend Utils::Output::Mixin
     extend T::Generic
@@ -45,9 +47,10 @@ module Utils
       sig {
         params(measurement: Symbol,
                tags:        T::Hash[Symbol, T.any(T::Boolean, String)],
-               fields:      T::Hash[Symbol, T.any(T::Boolean, String)]).void
+               fields:      T::Hash[Symbol, T.any(T::Boolean, String)],
+               batches:     T.nilable(T::Array[String])).void
       }
-      def report_influx(measurement, tags, fields)
+      def report_influx(measurement, tags, fields, batches: nil)
         return if not_this_run? || disabled?
 
         # Tags are always implicitly strings and must have low cardinality.
@@ -61,14 +64,29 @@ module Utils
                               .map { |k, v| %Q(#{k}="#{v}") }
                               .join(",")
 
+        # InfluxDB merges points with the same tags and timestamp, so give each event its own second,
+        # even across separate reports. analytics.brew.sh only accepts second precision.
+        timestamp = [Time.now.to_i, cache.fetch(:last_influx_timestamp, -1) + 1].max
+        cache[:last_influx_timestamp] = timestamp
+        line = "#{measurement},#{tags_string} #{fields_string} #{timestamp}"
+        if batches.nil?
+          write_influx(line)
+        elsif (body = batches.last) && body.bytesize + 1 + line.bytesize <= INFLUX_MAX_BATCH_BYTES
+          body << "\n" << line
+        else
+          batches << line
+        end
+      end
+
+      sig { params(body: String).void }
+      def write_influx(body)
         args = [
           "--max-time", "3",
           "--header", "Content-Type: text/plain; charset=utf-8",
           "--header", "Accept: application/json",
-          "--data-binary", "#{measurement},#{tags_string} #{fields_string} #{Time.now.to_i}"
+          "--data-binary", body
         ]
 
-        # Second precision is highest we can do and has the lowest performance cost.
         url = "#{INFLUX_HOST}/api/v2/write?bucket=#{INFLUX_BUCKET}&precision=s"
         deferred_curl(url, args)
       end
@@ -95,13 +113,15 @@ module Utils
           pid = spawn curl, *args, url, out: File::NULL, err: File::NULL
           Process.detach(pid)
         end
+      rescue => e
+        odebug "Failed to send analytics: #{e}", always_display: ENV["HOMEBREW_ANALYTICS_DEBUG"].present?
       end
 
       sig {
         params(measurement: Symbol, package_name: String, tap_name: String,
-               on_request: T::Boolean, options: String).void
+               on_request: T::Boolean, options: String, batches: T.nilable(T::Array[String])).void
       }
-      def report_package_event(measurement, package_name:, tap_name:, on_request: false, options: "")
+      def report_package_event(measurement, package_name:, tap_name:, on_request: false, options: "", batches: nil)
         return if not_this_run? || disabled?
 
         # ensure options are removed (by `.compact` below) if empty
@@ -114,7 +134,38 @@ module Utils
         fields = default_package_fields.merge(package: package_name, tap_name:, options:)
                                        .compact
 
-        report_influx(measurement, tags, fields)
+        report_influx(measurement, tags, fields, batches:)
+      end
+
+      # Report one batch per completed fetch, giving explicitly requested formulae precedence over dependencies.
+      sig { params(formulae: T::Array[::FormulaInstaller], casks: T::Array[::Cask::Installer]).void }
+      def report_installs(formulae: [], casks: [])
+        return if not_this_run? || disabled?
+
+        batches = T.let([], T::Array[String])
+        requested = formulae.reject(&:only_deps?)
+        dependencies = formulae.flat_map(&:verified_dependency_installers)
+        (requested + dependencies).uniq { |fi| fi.formula.full_name }.each do |fi|
+          formula = fi.formula
+          next unless (tap = formula.tap)&.should_report_analytics?
+
+          report_package_event(:formula_install, package_name: formula.name, tap_name: tap.name,
+                               on_request: fi.installed_on_request?, options: fi.display_options(formula).join(" "),
+                               batches:)
+        rescue
+          # An unreadable receipt should only affect the package that owns it.
+          next
+        end
+        casks.each do |installer|
+          next if installer.download_failed?
+
+          cask = installer.cask
+          next unless (tap = cask.tap)&.should_report_analytics?
+
+          report_package_event(:cask_install, package_name: cask.token, tap_name: tap.name, on_request: true,
+                               batches:)
+        end
+        batches.each { |body| write_influx(body) }
       end
 
       sig { params(exception: BuildError).void }

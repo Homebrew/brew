@@ -42,23 +42,27 @@ RSpec.describe Bottle do
   end
 
   describe "#downloaded_and_valid?" do
-    it "trusts cached immutable GitHub Packages bottle blobs matching the expected checksum" do
-      tag = Utils::Bottles::Tag.from_symbol(:arm64_big_sur)
+    sig { returns(Bottle) }
+    let(:bottle) do
       bottle_spec = BottleSpecification.new
       bottle_spec.root_url(HOMEBREW_BOTTLE_DEFAULT_DOMAIN)
-      bottle_spec.sha256(
-        cellar:        :any_skip_relocation,
-        arm64_big_sur: "d7b9f4e8bf83608b71fe958a99f19f2e5e68bb2582965d32e41759c24f1aef97",
-      )
-      bottle = described_class.new(nil, bottle_spec, tag,
-                                   name: "foo", pkg_version: PkgVersion.new(Version.new("1.2.3"), 0))
+      bottle_spec.sha256(cellar: :any_skip_relocation, arm64_big_sur: Digest::SHA256.hexdigest("cached"))
+      described_class.new(nil, bottle_spec, Utils::Bottles::Tag.from_symbol(:arm64_big_sur),
+                          name: "foo", pkg_version: PkgVersion.new(Version.new("1.2.3"), 0))
+    end
 
+    it "reuses a verified immutable GitHub Packages bottle" do
       bottle.cached_download.dirname.mkpath
       bottle.cached_download.write("cached")
 
-      expect(bottle.resource).not_to receive(:verify_download_integrity)
+      expect(bottle.downloaded_and_valid?).to be(true)
+    end
 
-      expect(bottle.downloaded_and_valid?).to be true
+    it "discards an immutable blob whose contents do not match its digest" do
+      bottle.cached_download.dirname.mkpath
+      bottle.cached_download.write("corrupt")
+
+      expect { bottle.downloaded_and_valid? }.to change { bottle.cached_download.exist? }.from(true).to(false)
     end
   end
 

@@ -152,10 +152,7 @@ class Bottle
     retry
   end
 
-  # Whether the cached bottle can be reused without downloading it again. An
-  # immutable GitHub Packages blob is named after its own digest, so matching
-  # that name is enough to skip the download — but it says nothing about the
-  # file's contents, which every consumer must still verify before extracting.
+  # Only reuse an immutable GitHub Packages blob after checking its contents.
   sig { override.returns(T::Boolean) }
   def downloaded_and_valid?
     return false unless cached_download.file?
@@ -167,7 +164,13 @@ class Bottle
     return false unless downloader.is_a?(CurlGitHubPackagesDownloadStrategy)
     return false unless downloader.immutable_bottle_blob?
 
-    downloader.bottle_blob_sha256 == resource_checksum.hexdigest
+    return false if downloader.bottle_blob_sha256 != resource_checksum.hexdigest
+
+    verify_download_integrity(cached_download)
+    true
+  rescue ChecksumMismatchError
+    resource.clear_cache
+    false
   end
 
   # Callers verify the cached download before consuming it. On failure, discard

@@ -341,6 +341,11 @@ module Homebrew
             if prefetched_casks
               Install.fetch_cask_dependencies(prefetched_cask_installers, download_queue: shared_download_queue)
             end
+            context = @prefetched_formulae_upgrade_context if formulae_prefetched
+            Utils::Analytics.report_installs(
+              formulae: [*context&.formulae_installer, *context&.dependent_formulae_installer],
+              casks:    prefetched_casks ? prefetched_cask_installers : [],
+            )
           ensure
             shared_download_queue.shutdown
           end

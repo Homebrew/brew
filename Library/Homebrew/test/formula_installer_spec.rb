@@ -838,7 +838,7 @@ RSpec.describe FormulaInstaller do
       # rubocop:enable RSpec/DescribedClass
 
       allow(dependency_formula).to receive_messages(
-        linked_keg:                Pathname("/tmp/nonexistent-linked-keg"),
+        linked_keg:                instance_double(Pathname, directory?: false),
         latest_version_installed?: false,
         tap:                       nil,
         any_version_installed?:    false,
@@ -860,6 +860,26 @@ RSpec.describe FormulaInstaller do
     end
   end
 
+  describe "#verified_dependency_installers" do
+    it "skips corrupt receipts and failed downloads while keeping verified dependencies" do
+      installer = described_class.new(Testball.new)
+      broken, failed, good = Array.new(3) { instance_double(Dependency, to_formula: instance_double(Formula)) }
+      allow(installer).to receive(:compute_dependencies).with(use_cache: false).and_return([broken, failed, good])
+      allow(installer).to receive(:prepare_dependency).with(broken, broken.to_formula).and_raise(JSON::ParserError)
+      failed_installer, good_installer = [failed, good].map do |dep|
+        child = instance_double(described_class, downloadable: instance_double(Downloadable))
+        allow(installer).to receive(:prepare_dependency).with(dep, dep.to_formula).and_return([child, nil, nil])
+        child
+      end
+      allow(installer.download_queue).to receive(:downloaded_and_verified?).with(failed_installer.downloadable)
+                                                                           .and_return(false)
+      allow(installer.download_queue).to receive(:downloaded_and_verified?).with(good_installer.downloadable)
+                                                                           .and_return(true)
+
+      expect(installer.verified_dependency_installers).to eq([good_installer])
+    end
+  end
+
   describe "#install_dependency" do
     let(:dependency_formula) do
       formula "outdated-dependency" do
@@ -875,7 +895,7 @@ RSpec.describe FormulaInstaller do
 
     before do
       allow(dependency_formula).to receive_messages(
-        linked_keg:                Pathname("/tmp/nonexistent-linked-keg"),
+        linked_keg:                instance_double(Pathname, directory?: false),
         latest_version_installed?: false,
         tap:                       nil,
         any_version_installed?:    true,
@@ -887,6 +907,31 @@ RSpec.describe FormulaInstaller do
 
         allow(instance).to receive_messages(prelude: true, install: true, finish: true)
         instance
+      end
+    end
+
+    test_each([true, false]) do |verified|
+      it "installs the implicit dependency when analytics can verify its download: #{verified}" do
+        allow(dependency).to receive(:implicit?).and_return(true)
+        allow(installer).to receive_messages(expand_dependencies: [dependency], expand_requirements: {},
+                                             pour_bottle?: false)
+        allow(installer).to receive(:check_requirements)
+        installer.compute_dependencies
+        allow(installer).to receive(:fetch_dependencies)
+        child = described_class.new(dependency_formula)
+        allow(installer).to receive(:prepare_dependency).and_return([child, nil, nil])
+        allow(installer.download_queue).to receive(:downloaded_and_verified?) do
+          raise IOError unless verified
+
+          true
+        end
+        calls = []
+        allow(Utils::Analytics).to receive(:report_installs).with(formulae: [child]) { calls << :report }
+        allow(child).to receive(:install) { calls << :install }
+
+        installer.install_fetch_deps
+
+        expect(calls).to eq(verified ? [:report, :install] : [:install])
       end
     end
 

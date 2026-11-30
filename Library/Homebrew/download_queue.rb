@@ -35,6 +35,7 @@ module Homebrew
       @spinner = T.let(nil, T.nilable(Spinner))
       @symlink_targets = T.let({}, T::Hash[Pathname, T::Set[Downloadable]])
       @downloads_by_location = T.let({}, T::Hash[Pathname, Concurrent::Promises::Future])
+      @verification_results = T.let({}, T::Hash[Pathname, Concurrent::Promises::Future])
       @staged_downloads_by_location = T.let({}, T::Hash[Pathname, Concurrent::Promises::Future])
       @cancelled = T.let(Concurrent::AtomicBoolean.new(false), Concurrent::AtomicBoolean)
       @active_threads = T.let(Concurrent::Set.new, Concurrent::Set)
@@ -110,6 +111,8 @@ module Homebrew
       else
         download
       end
+      # Queued staging verifies its own copy of the download, so keep its result rather than the raw one.
+      @verification_results[cached_location] = downloads.fetch(downloadable)
     end
 
     sig { params(heading: String).void }
@@ -345,6 +348,18 @@ module Homebrew
     # or skip only the packages that were actually affected.
     sig { returns(T::Array[Downloadable]) }
     attr_reader :failed_downloads
+
+    # Keep the outcome of queued staging and downloads available after fetch drains the queue.
+    sig { params(downloadable: Downloadable).returns(T::Boolean) }
+    def downloaded_and_verified?(downloadable)
+      location = downloadable.cached_download
+      result = @verification_results[location]
+      return downloadable.downloaded_and_valid? unless result
+
+      # An interrupted fetch may have dropped an unresolved future.
+      result.wait if @downloads_by_location.key?(location)
+      result.fulfilled?
+    end
 
     sig { params(message: String).void }
     def stdout_print_and_flush_if_tty(message)

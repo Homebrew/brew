@@ -264,8 +264,6 @@ module Homebrew
               (formulae_installers + dependent_formulae_installers).uniq { |fi| fi.formula.full_name },
               download_queue:,
             )
-            formulae_installers &= all_formulae_installers
-            dependent_formulae_installers &= all_formulae_installers
 
             if casks.any?
               prefetched_cask_installers = casks.map do |cask|
@@ -290,14 +288,19 @@ module Homebrew
               formula_names: all_formulae_installers.map { |fi| fi.formula.name },
               cask_names:    casks.map(&:full_name),
             ))
-            Install.fetch_cask_dependencies(prefetched_cask_installers, download_queue:)
-            casks_prefetched = casks.any?
+            if casks.any?
+              all_formulae_installers = Install.reject_failed_downloads(all_formulae_installers, download_queue:)
+              Install.fetch_cask_dependencies(prefetched_cask_installers, download_queue:)
+              casks_prefetched = true
+            end
             all_formulae_installers = Install.reject_failed_downloads(all_formulae_installers, download_queue:)
             formulae_installers &= all_formulae_installers
             dependent_formulae_installers &= all_formulae_installers
           ensure
             download_queue.shutdown
           end
+
+          Utils::Analytics.report_installs(formulae: all_formulae_installers, casks: prefetched_cask_installers)
 
           # Reinstall everything that did download, rather than aborting the
           # whole run; the failures above still exit nonzero at the end.
@@ -344,7 +347,7 @@ module Homebrew
               zap:             args.zap?,
               skip_prefetch:   casks_prefetched,
               download_queue:  nil,
-              cask_installers: prefetched_cask_installers.presence,
+              cask_installers: casks_prefetched ? prefetched_cask_installers : nil,
             )
           rescue => e
             ofail e
