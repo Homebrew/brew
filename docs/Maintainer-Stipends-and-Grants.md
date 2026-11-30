@@ -24,7 +24,7 @@ Maintainers are paid through invoices submitted to [Homebrew on Open Collective]
 
 ### Invoicing and getting paid
 
-To reduce administrative overhead, maintainers should [set their invoices to recur once per quarter](https://docs.opencollective.com/help/expenses-and-getting-paid/submitting-expenses#regular-recurring-expenses), tag the request with `maintainer-stipend` and submit it to [Homebrew on Open Collective](https://opencollective.com/homebrew) for US$900, covering three months at US$300 per month.
+To reduce administrative overhead, maintainers should [set their invoices to recur once per quarter](https://documentation.opencollective.com/expenses-and-getting-paid/submitting-expenses/recurring-expenses), tag the request with `maintainer-stipend` and submit it to [Homebrew on Open Collective](https://opencollective.com/homebrew) for US$900, covering three months at US$300 per month.
 
 Invoices must be filed during January, April, July and October for the preceding quarter.
 If previous invoices were submitted on a different schedule, please adjust the amounts and the new schedule accordingly.
