@@ -228,6 +228,8 @@ homebrew-list() {
     return
   fi
 
+  [[ -z "${formula}" || -z "${cask}" ]] || return 1
+
   if [[ -z "${cask}" && -d "${HOMEBREW_CELLAR}" ]]
   then
     local formula_output

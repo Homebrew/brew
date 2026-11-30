@@ -179,6 +179,10 @@ RSpec.describe Homebrew::Cmd::List do
     expect(bash_list_output(["--versions", ""]).last).not_to be_success
   end
 
+  it "leaves conflicting formula and cask filters to the Ruby command" do
+    expect(bash_list_output(%w[--formula --cask]).last).not_to be_success
+  end
+
   it "prints all installed formulae" do
     formulae.each do |f|
       install_formula_version f, "1.0"
