@@ -180,6 +180,9 @@ rescue BuildError => e
 rescue RuntimeError, SystemCallError => e
   raise if e.message.empty?
 
+  # Exit like the shell commands when output is piped to e.g. `head`.
+  exit 141 if e.is_a?(Errno::EPIPE) && e.message == "Broken pipe @ rb_sys_fail_on_write - <STDOUT>"
+
   Utils::Output.onoe e
   if args&.debug? || ARGV.include?("--debug")
     require "utils/backtrace"
