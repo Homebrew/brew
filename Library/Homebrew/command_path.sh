@@ -10,7 +10,8 @@ homebrew-command-path() {
     *) ;;
   esac
 
-  local first_command found_command
+  local first_command
+  local -a command_paths=()
   for arg in "$@"
   do
     if [[ -z "${first_command}" && "${arg}" == "command" ]]
@@ -19,29 +20,21 @@ homebrew-command-path() {
       continue
     elif [[ -f "${HOMEBREW_LIBRARY}/Homebrew/cmd/${arg}.sh" ]]
     then
-      echo "${HOMEBREW_LIBRARY}/Homebrew/cmd/${arg}.sh"
-      found_command=1
+      command_paths+=("${HOMEBREW_LIBRARY}/Homebrew/cmd/${arg}.sh")
     elif [[ -f "${HOMEBREW_LIBRARY}/Homebrew/dev-cmd/${arg}.sh" ]]
     then
-      echo "${HOMEBREW_LIBRARY}/Homebrew/dev-cmd/${arg}.sh"
-      found_command=1
+      command_paths+=("${HOMEBREW_LIBRARY}/Homebrew/dev-cmd/${arg}.sh")
     elif [[ -f "${HOMEBREW_LIBRARY}/Homebrew/cmd/${arg}.rb" ]]
     then
-      echo "${HOMEBREW_LIBRARY}/Homebrew/cmd/${arg}.rb"
-      found_command=1
+      command_paths+=("${HOMEBREW_LIBRARY}/Homebrew/cmd/${arg}.rb")
     elif [[ -f "${HOMEBREW_LIBRARY}/Homebrew/dev-cmd/${arg}.rb" ]]
     then
-      echo "${HOMEBREW_LIBRARY}/Homebrew/dev-cmd/${arg}.rb"
-      found_command=1
+      command_paths+=("${HOMEBREW_LIBRARY}/Homebrew/dev-cmd/${arg}.rb")
     else
       return 1
     fi
   done
 
-  if [[ -n "${found_command}" ]]
-  then
-    return 0
-  else
-    return 1
-  fi
+  [[ -n "${command_paths[0]:-}" ]] || return 1
+  printf '%s\n' "${command_paths[@]}"
 }
