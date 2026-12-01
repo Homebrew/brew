@@ -2,6 +2,9 @@
 # frozen_string_literal: true
 
 require "abstract_command"
+require "formula"
+require "cask/cask"
+require "cask/caskroom"
 
 module Homebrew
   module Cmd
@@ -26,7 +29,7 @@ module Homebrew
         require "tap"
 
         taps = if args.installed?
-          Tap
+          Tap.installed
         else
           args.named.to_taps
         end
