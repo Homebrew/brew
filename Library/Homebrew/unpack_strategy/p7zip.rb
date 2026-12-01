@@ -2,7 +2,7 @@
 # frozen_string_literal: true
 
 module UnpackStrategy
-  # Strategy for unpacking P7ZIP archives.
+  # Strategy for unpacking 7z archives.
   class P7Zip
     include UnpackStrategy
 
@@ -18,7 +18,7 @@ module UnpackStrategy
 
     sig { returns(T::Array[Formula]) }
     def dependencies
-      @dependencies ||= T.let([Formula["p7zip"]], T.nilable(T::Array[Formula]))
+      @dependencies ||= T.let([Formula["sevenzip"]], T.nilable(T::Array[Formula]))
     end
 
     private
@@ -27,7 +27,7 @@ module UnpackStrategy
     def extract_to_dir(unpack_dir, basename:, verbose:)
       system_command! "7zr",
                       args:    ["x", "-y", "-bd", "-bso0", "-spd", path, "-o#{unpack_dir}"],
-                      env:     Utils::Path.formula_opt_bin_env("p7zip"),
+                      env:     Utils::Path.formula_opt_bin_env("sevenzip"),
                       verbose:
     end
   end
