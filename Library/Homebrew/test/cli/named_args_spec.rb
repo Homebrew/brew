@@ -372,6 +372,15 @@ RSpec.describe Homebrew::CLI::NamedArgs do
       (HOMEBREW_CELLAR/"foo/1.0").mkpath
     end
 
+    it "reports the missing keg when a formula name is an uninstalled cask's old token", :cask, :no_api do
+      (HOMEBREW_CELLAR/"foo/1.0").rmdir
+      stub_formula_loader foo
+      allow(CoreCaskTap.instance).to receive(:cask_renames).and_return("foo" => "local-caffeine")
+
+      expect { described_class.new("foo").to_kegs_to_casks }
+        .to raise_error(NoSuchKegError, "No such keg: #{HOMEBREW_CELLAR}/foo")
+    end
+
     it "returns kegs, as well as casks" do
       stub_cask_loader baz, call_original: true
 

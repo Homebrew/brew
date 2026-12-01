@@ -366,8 +366,6 @@ module Homebrew
               nil
             rescue NoSuchKegError, FormulaUnavailableError => e
               raise e if only == :formula
-
-              nil
             end
           end
 
@@ -403,8 +401,7 @@ module Homebrew
               # If we're trying to get a keg-like Cask, do our best to use the same cask
               # file that was used for installation, if possible.
               if want_keg_like_cask && !untrusted_installed_cask &&
-                 (installed_caskfile = candidate_cask.installed_caskfile) &&
-                 installed_caskfile.exist?
+                 (installed_caskfile = candidate_cask.installed_caskfile)&.exist?
                 cask = Cask::CaskLoader.load_from_installed_caskfile(installed_caskfile)
 
                 requested_tap, requested_token = Tap.with_cask_token(name)
@@ -437,8 +434,6 @@ module Homebrew
               end
             rescue Cask::CaskUnavailableError => e
               raise e if only == :cask
-
-              nil
             end
 
             # Prioritise formulae unless it's a core tap cask (we already prioritised core tap formulae above)
@@ -452,9 +447,13 @@ module Homebrew
               end
               return formula_or_kegs
             elsif cask
-              if formula_or_kegs && !Context.current.quiet?
+              if want_keg_like_cask && only.nil? && cask.old_tokens.include?(name) && !cask.installed? &&
+                 !Formulary.loader_for(name, warn: false).is_a?(Formulary::NullLoader)
+                raise NoSuchKegError, name
+              elsif formula_or_kegs && !Context.current.quiet?
                 opoo package_conflicts_message(name, "cask", formula_or_kegs)
               end
+
               return cask
             end
           end
