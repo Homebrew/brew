@@ -1210,6 +1210,20 @@ RSpec.describe Homebrew::FormulaAuditor do
       )
     end
 
+    it "passes only HTTP request options when checking a HEAD URL with a branch" do
+      head_url = "https://github.com/Homebrew/brew"
+      fa = formula_auditor "foo", <<~RUBY, online: true, only: ["urls"]
+        class Foo < Formula
+          head "#{head_url}", branch: "main", header: "Accept: text/html"
+        end
+      RUBY
+      allow(Homebrew::ResourceAuditor).to receive(:curl_deps).and_return([])
+      expect_any_instance_of(Homebrew::ResourceAuditor).to receive(:curl_check_http_content)
+        .with(head_url, "source URL", hash_including(specs: { header: "Accept: text/html" }))
+
+      fa.audit_specs
+    end
+
     it "requires `branch:` to be specified for Git head URLs" do
       head_url = "https://github.com/Homebrew/homebrew-test-bot.git"
       fa = formula_auditor "foo", <<~RUBY, online: true

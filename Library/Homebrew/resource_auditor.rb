@@ -224,7 +224,7 @@ module Homebrew
           if !curl_dep && (http_content_problem = curl_check_http_content(
             url,
             "source URL",
-            specs:,
+            specs:             specs.slice(:header, :referer, :user, :user_agent),
             use_homebrew_curl: @use_homebrew_curl,
           ))
             problem http_content_problem
