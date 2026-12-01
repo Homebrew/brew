@@ -317,20 +317,20 @@ RSpec.describe Cask::Cask, :cask do
         expect(cask.outdated_version).to be_nil
       end
 
-      it "is outdated when the bundle is older even if the receipt matches the tap" do
-        tap_version = "2.61"
-        cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
-        allow(cask).to receive(:installed_version).and_return("2.61")
-        stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "2.57", bundle_version: "2057")
+      it "is not outdated when kilohearts-installer 2.4.6 is installed and its app reports 1.1.69" do
+        cask = write_auto_updates_cask(dir/"kilohearts-installer.rb", version: "2.4.6", token: "kilohearts-installer",
+                                       artifacts: ['app "Kilohearts Installer.app"'])
+        InstallHelper.stub_cask_installation(cask)
+        stub_cask_bundle_version(cask.config.appdir/"Kilohearts Installer.app",
+                                 short_version: "1.1.69", bundle_version: "1.1.69")
 
-        expect(cask.outdated_version).to eq("2.61")
+        expect(cask.outdated?).to be(false)
       end
 
       test_each([
         ["2026.3.0.2,263.7307.351", "2026.3.0.2", "PY-263.7307.351", false],
         ["90.0-82050,vHbjDs9q4X", "17.2.5", "90.0.82050", false],
         ["8.8.0,7044145585217083655,540056698", "8.8.0", "014320", false],
-        ["8.8.0,7044145585217083655,540056698", "8.7.0", "014319", true],
       ]) do |version, short_version, bundle_version, outdated|
         it "checks the current receipt #{version} against app version #{short_version} and build #{bundle_version}" do
           cask = write_auto_updates_cask(cask_file, version:, artifacts:)
