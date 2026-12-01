@@ -3177,14 +3177,27 @@ class Formula # rubocop:disable Metrics/ClassLength
     # that we don't end up with something `Formula#runtime_dependencies` can't
     # read from a `Tab`.
     Formula.cache[:runtime_installed_formula_dependents] ||= {}
-    Formula.cache[:runtime_installed_formula_dependents][full_name] ||= Formula.installed
-                                                                               .select(&:any_installed_keg)
-                                                                               .select(&:runtime_dependencies)
-                                                                               .select do |f|
-      f.installed_runtime_formula_dependencies.any? do |dep|
-        full_name == dep.full_name
-      rescue
-        name == dep.name
+    Formula.cache[:runtime_installed_formula_dependents][full_name] ||= begin
+      # Compare the names in the install receipts instead of loading a
+      # {Formula} for every dependency of every installed formula.
+      # A receipt can list this formula under an old name or an alias.
+      names = possible_names
+      # Read each receipt once, however many formulae ask for their dependents.
+      dependency_names = (Formula.cache[:installed_runtime_dependency_names] ||= {})
+      Formula.installed
+             .select(&:any_installed_keg)
+             .select(&:runtime_dependencies)
+             .select do |f|
+        (dependency_names[f.full_name] ||= begin
+          # Loading each dependency used to warn about a renamed formula that
+          # has no rack under its old name. Keep the warning without loading.
+          f.runtime_dependencies.each do |dep|
+            next if dep.name.include?("/") || !dep.formula_name? || (HOMEBREW_CELLAR/dep.name).directory?
+
+            Formulary.canonical_name(dep.name)
+          end
+          f.installed_runtime_dependency_names
+        end).intersect?(names)
       end
     end
   end
