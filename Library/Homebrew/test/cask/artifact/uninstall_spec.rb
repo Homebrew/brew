@@ -117,21 +117,23 @@ RSpec.describe Cask::Artifact::Uninstall, :cask do
 
     it "removes a real user launchctl job without sudo", :integration_test, :needs_macos do
       service = "org.homebrew.test.launchctl-#{SecureRandom.hex(12)}"
+      list_service = -> { SystemCommand.run("/bin/launchctl", args: ["list", service], print_stderr: false) }
       cask = Cask::CaskLoader.from_path(cask_path("with-uninstall-launchctl"))
       artifact = described_class.new(cask, launchctl: service)
       ENV.delete("HOMEBREW_NO_SUDO")
 
       begin
         SystemCommand.run!("/bin/launchctl", args: ["submit", "-l", service, "--", "/usr/bin/true"])
-        expect(SystemCommand.run("/bin/launchctl", args: ["list", service], must_succeed: false)).to be_success
+        expect(list_service.call).to be_success
         expect(SystemCommand.run("/bin/launchctl", args: ["print", "system/#{service}"], must_succeed: false,
                                                  print_stderr: false).exit_status).to eq(113)
         expect(SystemCommand).not_to receive(:sudo_available?)
 
         artifact.uninstall_phase(command: SystemCommand)
 
-        expect(SystemCommand.run("/bin/launchctl", args: ["list", service], must_succeed: false,
-                                                 print_stderr: false)).not_to be_success
+        Timeout.timeout(10, Timeout::Error, "launchctl still lists #{service} after uninstall") do
+          sleep 0.1 while list_service.call.success?
+        end
       ensure
         SystemCommand.run("/bin/launchctl", args: ["remove", service], must_succeed: false, print_stderr: false)
       end
