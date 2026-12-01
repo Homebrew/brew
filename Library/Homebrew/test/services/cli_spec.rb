@@ -1013,6 +1013,8 @@ RSpec.describe Homebrew::Services::Cli do
       reset_services_memoization!
     end
 
+    after { reset_services_memoization! }
+
     it "checks non-enabling run" do
       with_env(PATH: bindir.to_s) do
         services_cli.launchctl_load(
