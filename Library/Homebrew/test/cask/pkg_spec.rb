@@ -14,13 +14,12 @@ RSpec.describe Cask::Pkg, :cask do
     let(:pkg) { described_class.new("my.fake.pkg", fake_system_command) }
 
     it "removes files and dirs referenced by the pkg" do
-      some_files = Array.new(3) { Pathname.new(Tempfile.new("plain_file").path) }
+      root_dir = mktmpdir
+      some_files = Array.new(3) { |i| root_dir/"plain_file#{i}" }
+      some_specials = Array.new(3) { |i| root_dir/"special_file#{i}" }
+      some_dirs = Array.new(3) { |i| (root_dir/"dir#{i}").tap(&:mkpath) }
+      FileUtils.touch(some_files + some_specials)
 
-      some_specials = Array.new(3) { Pathname.new(Tempfile.new("special_file").path) }
-
-      some_dirs = Array.new(3) { mktmpdir }
-
-      root_dir = Pathname.new(mktmpdir)
       allow(pkg).to receive_messages(pkgutil_bom_files: some_files, pkgutil_bom_specials: some_specials,
                                      pkgutil_bom_dirs: some_dirs, root: root_dir)
 
@@ -42,9 +41,6 @@ RSpec.describe Cask::Pkg, :cask do
 
       expect(root_dir).not_to exist
     ensure
-      some_files&.each { |path| FileUtils.rm_rf(path) }
-      some_specials&.each { |path| FileUtils.rm_rf(path) }
-      some_dirs&.each { |path| FileUtils.rm_rf(path) }
       FileUtils.rm_rf(root_dir) if root_dir
     end
 
