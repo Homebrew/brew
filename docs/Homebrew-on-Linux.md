@@ -73,6 +73,13 @@ To install build tools, paste at a terminal prompt:
   sudo dnf install procps-ng curl file
   ```
 
+- **SLES/openSUSE**
+
+  ```sh
+  sudo zypper install -t pattern devel_basis
+  sudo zypper install procps curl file
+  ```
+
 - **Arch Linux**
 
   ```sh
