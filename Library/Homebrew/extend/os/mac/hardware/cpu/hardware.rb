@@ -89,6 +89,8 @@ module Hardware
           :arm_hidra
         when 0xf76c5b1a             # ARMv9.2-A (M5 Pro / M5 Max, Sotra)
           :arm_sotra
+        when 0x6d0ccb0c             # ARMv9.2-A (M6, Komodo)
+          :arm_komodo
         else
           # When adding new ARM CPU families, please also update
           # test/hardware/cpu_spec.rb to include the new families.

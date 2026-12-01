@@ -44,6 +44,7 @@ RSpec.describe Hardware::CPU do
         :arm_hurricane_zephyr,
         :arm_ibiza,
         :arm_lightning_thunder,
+        :arm_komodo,
         :arm_lobos,
         :arm_monsoon_mistral,
         :arm_palma,
