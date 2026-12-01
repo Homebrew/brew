@@ -523,17 +523,15 @@ module Homebrew
     def audit_node_modules
       return unless @core_tap
 
-      node_modules = formula.libexec/"lib/node_modules"
-      return unless node_modules.directory?
-
       incompatible_license_packages = %w[
         @anthropic-ai/claude-agent-sdk
         @github/copilot
       ]
 
       incompatible_license_packages.each do |package|
-        # Search for package in all nested node_modules. Also including dot match for .pnpm hoisted packages
-        next if node_modules.glob("{**/node_modules/,}#{package}/", File::FNM_DOTMATCH).empty?
+        # Search every node_modules in libexec, not just npm's lib/node_modules.
+        # Dot match includes .pnpm hoisted packages.
+        next if formula.libexec.glob("**/node_modules/#{package}/", File::FNM_DOTMATCH).empty?
 
         problem <<~EOS
           Formula #{formula.name} uses #{package} which has an incompatible license.
