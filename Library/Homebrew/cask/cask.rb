@@ -685,6 +685,10 @@ module Cask
     AUTO_UPDATES_BAD_BUNDLE_VERSIONS = %w[0 0.0].freeze
     private_constant :AUTO_UPDATES_BAD_BUNDLE_VERSIONS
 
+    # Dot-separated numbers such as 4.1.4, the only version format that can be ordered reliably.
+    PLAIN_VERSION_REGEX = /\A\d+(?:\.\d+)*\z/
+    private_constant :PLAIN_VERSION_REGEX
+
     sig { returns(T::Hash[String, T.untyped]) }
     def to_hash_with_variations
       if loaded_from_internal_api?
@@ -920,7 +924,7 @@ module Cask
       tap_builds = tap_versions.drop(1)
       installed_bundle_version = raw_bundle_version
       # JetBrains apps prefix the numeric bundle build with a product code.
-      if tap_builds.present? && tap_builds.all?(/\A\d+(?:\.\d+)*\z/)
+      if tap_builds.present? && tap_builds.all?(PLAIN_VERSION_REGEX)
         installed_bundle_version = raw_bundle_version&.sub(/\A[A-Z]+-(\d+(?:\.\d+)*)\z/, '\1')
         exact_versions << [installed_short_version, installed_bundle_version].compact.join(",") if tap_builds.one?
       end
@@ -946,12 +950,13 @@ module Cask
         return Version.new(installed_version) < Version.new(version)
       end
 
-      # An app ahead of the tap is recorded at the newest version Homebrew knows. Only
-      # plain dotted versions of one format are trusted to say which version is newer.
-      if refresh && short_comparison&.positive? && version.match?(/\A\d+(?:\.\d+)*\z/) &&
-         [installed_version, installed_short_version].all? { it&.gsub(/\d+/, "#") == version.gsub(/\d+/, "#") }
-        yield self, installed_cask
-      end
+      # An app that updated itself past the cask cannot be reinstalled at its own version, so
+      # its stale record moves to the cask's version, the newest one Homebrew can describe.
+      # Version order is only trusted between plain versions with the same number of parts:
+      # `0.8.2 EAP 1` sorts above `0.8.2` but is an older release.
+      versions = [installed_version, installed_short_version.to_s, version.to_s]
+      order_trusted = versions.all?(PLAIN_VERSION_REGEX) && versions.map { it.count(".") }.uniq.one?
+      yield self, installed_cask if refresh && order_trusted && short_comparison&.positive?
 
       # Some apps split a cask version like 2.61-2057 across the short
       # version and bundle version fields.
