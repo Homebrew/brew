@@ -11,7 +11,7 @@ RSpec.describe Homebrew::DevCmd::Audit do
   it "audits a Formula and Cask", :cask, :integration_test do
     setup_test_formula "testball"
 
-    expect { brew "audit", "--skip-style", "--only=description", "testball", "local-caffeine" }
+    expect { brew "audit", "--skip-style", "--only=description", "testball", "basic-cask" }
       .to be_a_success
   end
 

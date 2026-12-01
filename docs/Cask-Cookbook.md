@@ -583,6 +583,7 @@ Refer to [Deprecating, Disabling and Removing](Deprecating-Disabling-and-Removin
 ### Stanza: `desc`
 
 `desc` accepts a single-line UTF-8 string containing a short description of the software.
+Every cask in `homebrew/cask`, including fonts, must have a description.
 Follow the [Description Guidelines](Description-Guidelines.md), which are shared with formulae.
 
 ### Stanza: `*flight_steps`

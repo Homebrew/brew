@@ -2546,7 +2546,7 @@ RSpec.describe Cask::Audit, :cask do
       let(:only) { ["description"] }
 
       it "fails the audit" do
-        expect(cask).to receive(:tap).and_raise(StandardError.new)
+        expect(cask).to receive(:desc).and_raise(StandardError.new)
         expect(run).to error_with(/exception while auditing/)
       end
     end
@@ -2565,6 +2565,16 @@ RSpec.describe Cask::Audit, :cask do
             app 'Audit.app'
           end
         RUBY
+      end
+
+      test_each(%w[font-audit audit]) do |token|
+        context "with homebrew/cask/#{token}" do
+          let(:cask) { Cask::Cask.new(token, tap: CoreCaskTap.instance) { name "Audit" } }
+
+          it "requires a description" do
+            expect(run).to error_with(/should have a description/)
+          end
+        end
       end
 
       context "when `new_cask` is true" do
