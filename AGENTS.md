@@ -52,7 +52,7 @@ This is a Ruby repository with Bash scripts for faster execution that provides t
 - Avoid magic numbers; use self-explanatory intermediate variables or constants to make their meaning clear.
 - Use UK spelling and punctuation; avoid em dashes and Oxford commas.
 - Wrap human-written user-facing terminal output at around 80 characters; generated output and code are exempt.
-- Update `docs/` when the behaviour it describes changes.
+- Update `docs/` when the behaviour it describes changes. Do not add to or refine it (e.g. `docs/FAQ.md`) for small code changes or edge cases.
 
 ## Tests
 
