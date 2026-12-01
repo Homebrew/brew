@@ -687,6 +687,12 @@ RSpec.describe Homebrew::FormulaAuditor do
         expect(fa.problems.first[:message]).to match audit_message
       end
 
+      it "detects unacceptable npm packages in node_modules elsewhere in libexec" do
+        (fa.formula.libexec/"node_modules"/reject_package).mkpath
+        fa.audit_node_modules
+        expect(fa.problems.first[:message]).to match audit_message
+      end
+
       it "skips audit when no node_modules" do
         fa.formula.libexec.mkpath
         fa.audit_node_modules
