@@ -173,6 +173,10 @@ RSpec.describe Homebrew::DevCmd::Release do
       expect(command.wait_for_release_workflow("release.yml", "release-sha", dispatch_time)).to eq("success")
     end
 
+    it "finds a run created in the same second as dispatch" do
+      expect(command.wait_for_release_workflow("release.yml", "release-sha", dispatch_time + 0.5)).to eq("success")
+    end
+
     it "waits longer for the first poll and stops after completion" do
       sleeps = []
       allow(command).to receive(:sleep) { |seconds| sleeps << seconds }
