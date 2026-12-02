@@ -26,7 +26,7 @@ module Homebrew
         require "tap"
 
         taps = if args.installed?
-          Tap
+          Tap.installed
         else
           args.named.to_taps
         end

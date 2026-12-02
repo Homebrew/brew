@@ -24,6 +24,30 @@ RSpec.describe Homebrew::Cmd::TapInfo do
       .and be_a_success
   end
 
+  context "with `--installed` when the core taps are not tapped locally" do
+    let(:tap) { instance_double(Tap, to_s: "thirdparty/foo") }
+
+    before do
+      # Using the API means `Tap.each` also yields `homebrew/core` and `homebrew/cask`.
+      allow(Homebrew::EnvConfig).to receive(:no_install_from_api?).and_return(false)
+      allow(Tap).to receive(:installed).and_return([tap])
+    end
+
+    it "only prints information for installed taps" do
+      tap_info = described_class.new(["--installed"])
+      expect(tap_info).to receive(:print_tap_info).with([tap])
+
+      tap_info.run
+    end
+
+    it "only prints JSON for installed taps" do
+      tap_info = described_class.new(["--installed", "--json"])
+      expect(tap_info).to receive(:print_tap_json).with([tap])
+
+      tap_info.run
+    end
+  end
+
   it "display brief statistics for all installed taps" do
     tap = instance_double(Tap, formula_files: [], command_files: [], private?: false)
     allow(Tap).to receive(:installed).and_return([tap])
