@@ -157,8 +157,8 @@ RSpec.describe Homebrew::Bundle::Brew do
     def formula_double_depending_on(name, dependency, installed_on_request: true)
       keg = instance_double(Pathname, realpath: Pathname("/usr/local/Cellar/#{name}/1.0"))
       allow(Tab).to receive(:for_keg).with(keg).and_return(
-        instance_double(Tab, installed_on_request:, poured_from_bottle: false,
-                            runtime_dependencies: nil, used_options: []),
+        instance_double(Tab, installed_on_request:, installed_on_request_present?: true,
+                            poured_from_bottle: false, runtime_dependencies: nil, used_options: []),
       )
       instance_double(Formula,
                       name:,
@@ -244,12 +244,27 @@ RSpec.describe Homebrew::Bundle::Brew do
         expect(bar.linked_keg).to receive(:realpath).and_return(instance_double(Pathname, basename: "1.0"))
         expect(Tab).to receive(:for_keg).with(bar.linked_keg).and_return(
           instance_double(Tab,
-                          installed_on_request: false,
-                          poured_from_bottle:   true,
-                          runtime_dependencies: full_names.map { |full_name| { "full_name" => full_name } },
-                          used_options:         []),
+                          installed_on_request:          false,
+                          installed_on_request_present?: true,
+                          poured_from_bottle:            true,
+                          runtime_dependencies:          full_names.map { |full_name| { "full_name" => full_name } },
+                          used_options:                  []),
         )
         expect(dumper.formulae_by_full_name("bar")[:dependencies]).to eq(["qux/quuz/foo", "baz"])
+      end
+
+      it "treats a keg without an install receipt as installed on request" do
+        expect(Formula).to receive(:[]).with("bar").and_return(bar)
+        expect(bar.linked_keg).to receive(:realpath).and_return(instance_double(Pathname, basename: "1.0"))
+        expect(Tab).to receive(:for_keg).with(bar.linked_keg).and_return(
+          instance_double(Tab,
+                          installed_on_request:          false,
+                          installed_on_request_present?: false,
+                          poured_from_bottle:            true,
+                          runtime_dependencies:          [],
+                          used_options:                  []),
+        )
+        expect(dumper.formulae_by_full_name("bar")[:installed_on_request?]).to be(true)
       end
 
       it "returns an array for all formulae" do
@@ -257,10 +272,11 @@ RSpec.describe Homebrew::Bundle::Brew do
         expect(bar.linked_keg).to receive(:realpath).and_return(instance_double(Pathname, basename: "1.0"))
         expect(Tab).to receive(:for_keg).with(bar.linked_keg).and_return(
           instance_double(Tab,
-                          installed_on_request: false,
-                          poured_from_bottle:   true,
-                          runtime_dependencies: [],
-                          used_options:         []),
+                          installed_on_request:          false,
+                          installed_on_request_present?: true,
+                          poured_from_bottle:            true,
+                          runtime_dependencies:          [],
+                          used_options:                  []),
         )
         expect(dumper.formulae_by_full_name).to eql({
           "bar"                 => bar_hash,
@@ -286,10 +302,11 @@ RSpec.describe Homebrew::Bundle::Brew do
         expect(bar.linked_keg).to receive(:realpath).and_return(instance_double(Pathname, basename: "1.0"))
         expect(Tab).to receive(:for_keg).with(bar.linked_keg).and_return(
           instance_double(Tab,
-                          installed_on_request: true,
-                          poured_from_bottle:   true,
-                          runtime_dependencies: [],
-                          used_options:         []),
+                          installed_on_request:          true,
+                          installed_on_request_present?: true,
+                          poured_from_bottle:            true,
+                          runtime_dependencies:          [],
+                          used_options:                  []),
         )
         expected = <<~RUBY
           # barfoo
