@@ -10,6 +10,39 @@ RSpec.describe Homebrew::DevCmd::Test do
 
   it_behaves_like "parseable arguments"
 
+  test_each(%w[foo foo-alias]) do |name|
+    it "tests #{name} with an aliased dependency when core is untapped" do
+      allow(CoreTap.instance).to receive(:installed?).and_return(false)
+      formulae = %w[foo bar].to_h do |formula_name|
+        [formula_name, { "desc" => formula_name, "homepage" => "https://brew.sh", "license" => "MIT",
+                         "stable_version" => "1.0", "stable_url_args" => ["https://brew.sh/#{formula_name}-1.0.tgz"],
+                         "ruby_source_checksum" => TEST_SHA256 }]
+      end
+      api = Hash.new { {} }.merge("formulae" => formulae, "formula_tap_git_head" => "a"*40,
+                                  "formula_aliases" => { "foo-alias" => "foo", "bar-alias" => "bar" })
+      allow(Homebrew::API::Internal).to receive(:fetch_packages_api!).and_return([api, false])
+      %w[foo bar].each do |formula_name|
+        keg = HOMEBREW_CELLAR/formula_name/"1.0"
+        keg.mkpath
+        (keg/AbstractTab::FILENAME).write({ source: { tap: "homebrew/core" } }.to_json)
+        (HOMEBREW_PREFIX/"opt"/formula_name).make_relative_symlink(keg)
+      end
+      source = HOMEBREW_CELLAR/"foo/1.0/.brew/foo.rb"
+      source.dirname.mkpath
+      source.write <<~RUBY
+        class Foo < Formula
+          url "https://brew.sh/foo-1.0.tgz"
+          depends_on "bar-alias" => :test
+          test { assert_predicate prefix, :directory? }
+        end
+      RUBY
+      allow(Utils::GemSetup).to receive(:install_bundler_gems!)
+      expect(Sandbox).to receive(:run_or_fork).with(any_args, source, "--force", hash_including(step: "testing foo"))
+
+      described_class.new(["--force", name]).run
+    end
+  end
+
   test_each([false, true]) do |fetch_failed|
     it "handles test resource downloads before starting the sandbox (fetch failed: #{fetch_failed})" do
       cmd = described_class.new(["foo"])
