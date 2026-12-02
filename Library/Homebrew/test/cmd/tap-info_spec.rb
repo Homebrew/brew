@@ -109,6 +109,36 @@ RSpec.describe Homebrew::Cmd::TapInfo do
       .to output(%r{thirdparty/foo: Installed\nUntrusted\nNo commands/casks/formulae}).to_stdout
   end
 
+  it "lists the casks of a Tap", :integration_test do
+    tap_path = setup_test_tap
+    (tap_path/"Casks").mkpath
+    (tap_path/"Casks/foo-cask.rb").write <<~RUBY
+      cask "foo-cask" do
+        version "1.0"
+        sha256 :no_check
+
+        url "https://brew.sh/foo-cask-\#{version}.dmg"
+        name "Foo Cask"
+        homepage "https://brew.sh"
+
+        app "Foo.app"
+      end
+    RUBY
+
+    # Run without the Sorbet runtime so this exercises the same `require` graph as
+    # a real `brew tap-info`, which loads fewer files.
+    brew_env = {
+      "HOMEBREW_SORBET_RUNTIME"   => nil,
+      "HOMEBREW_SORBET_RECURSIVE" => nil,
+      "HOMEBREW_NO_GITHUB_API"    => "1",
+    }
+
+    expect { brew "tap-info", "homebrew/foo", brew_env }
+      .to output(/==> Casks\nfoo-cask\n/).to_stdout
+      .and not_to_output.to_stderr
+      .and be_a_success
+  end
+
   describe "#print_tap_json" do
     it "prints tap hashes as JSON in the given order" do
       taps = [
@@ -132,6 +162,26 @@ RSpec.describe Homebrew::Cmd::TapInfo do
 
     it "does not mark an uninstalled formula" do
       expect(tap_info.decorate_formula(tap, "missing", installed: false)).not_to include("✘")
+    end
+
+    it "falls back to the plain name when the formula is unavailable" do
+      allow(Formulary).to receive(:factory).with("homebrew/foo/gone")
+                                           .and_raise(FormulaUnavailableError, "homebrew/foo/gone")
+
+      expect(tap_info.decorate_formula(tap, "gone", installed: true)).to match(/gone.*✔/)
+    end
+
+    it "falls back to the plain name when the formula is in an untrusted tap" do
+      allow(Formulary).to receive(:factory).with("homebrew/foo/untrusted")
+                                           .and_raise(Homebrew::UntrustedTapError, "untrusted")
+
+      expect(tap_info.decorate_formula(tap, "untrusted", installed: true)).to match(/untrusted.*✔/)
+    end
+
+    it "does not hide unexpected errors" do
+      allow(Formulary).to receive(:factory).with("homebrew/foo/broken").and_raise(NoMethodError, "broken")
+
+      expect { tap_info.decorate_formula(tap, "broken", installed: true) }.to raise_error(NoMethodError, "broken")
     end
 
     it "marks an installed formula as satisfied" do
@@ -230,6 +280,26 @@ RSpec.describe Homebrew::Cmd::TapInfo do
 
     it "does not mark an uninstalled cask" do
       expect(tap_info.decorate_cask(tap, "missing", installed: false)).not_to include("✘")
+    end
+
+    it "falls back to the plain token when the cask is unavailable" do
+      allow(Cask::CaskLoader).to receive(:load).with("homebrew/foo/gone")
+                                               .and_raise(Cask::CaskUnavailableError.new("gone", "not found"))
+
+      expect(tap_info.decorate_cask(tap, "gone", installed: true)).to match(/gone.*✔/)
+    end
+
+    it "falls back to the plain token when the cask is in an untrusted tap" do
+      allow(Cask::CaskLoader).to receive(:load).with("homebrew/foo/untrusted")
+                                               .and_raise(Homebrew::UntrustedTapError, "untrusted")
+
+      expect(tap_info.decorate_cask(tap, "untrusted", installed: true)).to match(/untrusted.*✔/)
+    end
+
+    it "does not hide unexpected errors" do
+      allow(Cask::CaskLoader).to receive(:load).with("homebrew/foo/broken").and_raise(NoMethodError, "broken")
+
+      expect { tap_info.decorate_cask(tap, "broken", installed: true) }.to raise_error(NoMethodError, "broken")
     end
 
     it "marks an installed cask as satisfied" do
