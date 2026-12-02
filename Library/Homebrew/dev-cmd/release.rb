@@ -203,8 +203,9 @@ module Homebrew
           begin
             runs_url = "#{GitHub::API_URL}/repos/Homebrew/brew/actions/workflows/#{release_workflow}/runs"
             response = GitHub::API.open_rest("#{runs_url}?event=workflow_dispatch&per_page=5")
+            # GitHub reports `created_at` in whole seconds.
             run = response["workflow_runs"]&.find do |r|
-              r["head_sha"] == current_sha && Time.parse(r["created_at"]) >= dispatch_time
+              r["head_sha"] == current_sha && Time.parse(r["created_at"]) >= dispatch_time.floor
             end
 
             if run
