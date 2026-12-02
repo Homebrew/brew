@@ -1115,6 +1115,33 @@ RSpec.describe Formula do
 
       expect(f.latest_head_pkg_version).to eq(PkgVersion.new(Version.new("HEAD"), 0))
     end
+
+    it "fetches the head repository when the stable version made the head keg outdated" do
+      repo = mktmpdir
+      f = formula "testball" do
+        T.bind(self, T.class_of(Formula))
+        url "foo"
+        version "2.0"
+        head "file://#{repo}", using: :git
+      end
+
+      git = ->(*args) { Utils.safe_popen_read("git", "-C", repo, *args).chomp }
+      git.call("-c", "init.defaultBranch=master", "init", "-q")
+      git.call("commit", "-q", "--allow-empty", "-m", "old")
+      old_commit = git.call("rev-parse", "--short=7", "HEAD")
+      system("git", "clone", "-q", repo.to_s, f.head.downloader.cached_location.to_s)
+      git.call("commit", "-q", "--allow-empty", "-m", "new")
+      new_commit = git.call("rev-parse", "--short=7", "HEAD")
+
+      prefix = f.rack/"HEAD-#{old_commit}"
+      prefix.mkpath
+      tab = Tab.empty
+      tab.tabfile = prefix/AbstractTab::FILENAME
+      tab.source["versions"] = { "stable" => "1.0" }
+      tab.write
+
+      expect(f.latest_head_pkg_version(fetch_head: true).to_s).to eq("HEAD-#{new_commit}")
+    end
   end
 
   specify "equality" do
