@@ -1,23 +1,27 @@
 set +o posix
 
-quiet_safe_cd() {
+quiet_safe_cd()
+{
   cd "$1" &>/dev/null || {
     echo "Error: failed to cd to $1" >&2
     exit 1
   }
 }
 
-absdir() {
+absdir()
+{
   quiet_safe_cd "${1%/*}/" && pwd -P
 }
 
-dirbasepath() {
+dirbasepath()
+{
   local dir="$1"
   local base="${2##*/}"
   echo "${dir}/${base}"
 }
 
-realpath() {
+realpath()
+{
   local path="$1"
   local dir
   local dest
@@ -41,16 +45,19 @@ realpath() {
   echo "${path}"
 }
 
-executable() {
+executable()
+{
   local file="$1"
   [[ -f "${file}" && -x "${file}" ]]
 }
 
-lowercase() {
+lowercase()
+{
   echo "$1" | tr "[:upper:]" "[:lower:]"
 }
 
-safe_exec() {
+safe_exec()
+{
   local arg0="$1"
   if ! executable "${arg0}"
   then
@@ -61,7 +68,7 @@ safe_exec() {
   local arg0_real
   arg0_real="$(realpath "${arg0}")"
   if [[ "$(lowercase "${arg0}")" == "${SHIM_FILE}" || "${arg0_real}" == "${SHIM_REAL}" ||
-        "${arg0_real}" == */shims/shared/"${SHIM_REAL##*/}" ]]
+    "${arg0_real}" == */shims/shared/"${SHIM_REAL##*/}" ]]
   then
     return
   fi
@@ -77,7 +84,8 @@ safe_exec() {
   exec "$@"
 }
 
-try_exec_non_system() {
+try_exec_non_system()
+{
   local file="$1"
   shift
 

@@ -4,7 +4,8 @@
 # HOMEBREW_RUBY_PATH is set by utils/ruby.sh
 # HOMEBREW_BREW_FILE is set by extend/ENV/super.rb
 # shellcheck disable=SC2154
-homebrew-rubocop() {
+homebrew-rubocop()
+{
   source "${HOMEBREW_LIBRARY}/Homebrew/utils/ruby.sh"
   setup-ruby-path
   setup-gem-home-bundle-gemfile

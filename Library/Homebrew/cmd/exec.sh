@@ -4,12 +4,14 @@
 source "${HOMEBREW_LIBRARY}/Homebrew/utils/cmd.sh"
 source "${HOMEBREW_LIBRARY}/Homebrew/utils/executables.sh"
 
-exec-formula-name() {
+exec-formula-name()
+{
   local formula="$1"
   echo "${formula##*/}"
 }
 
-exec-latest-keg() {
+exec-latest-keg()
+{
   local formula_name
   formula_name="$(exec-formula-name "$1")"
 
@@ -41,11 +43,13 @@ exec-latest-keg() {
   echo "${installed_kegs[0]}"
 }
 
-exec-formula-installed() {
+exec-formula-installed()
+{
   exec-latest-keg "$1" &>/dev/null
 }
 
-exec-add-path() {
+exec-add-path()
+{
   # Bash arrays cannot be de-duplicated directly, so keep the PATH fragments
   # ordered and skip entries we have already seen.
   local path="$1"
@@ -60,7 +64,8 @@ exec-add-path() {
   exec_path_entries+=("${path}")
 }
 
-exec-add-formula-paths() {
+exec-add-formula-paths()
+{
   # `exec_path_entries` is declared local in `homebrew-exec`. Bash uses dynamic
   # scoping for `local`, so this helper can append to that caller-local array.
   local formula="$1"
@@ -77,7 +82,8 @@ exec-add-formula-paths() {
   fi
 }
 
-homebrew-exec() {
+homebrew-exec()
+{
   local formulae=()
   local formulae_arg=""
   local formulae_seen=0

@@ -3,7 +3,8 @@
 # HOMEBREW_LIBRARY is set by brew.sh
 # HOMEBREW_BREW_FILE is set by extend/ENV/super.rb
 # shellcheck disable=SC2154
-homebrew-setup-ruby() {
+homebrew-setup-ruby()
+{
   source "${HOMEBREW_LIBRARY}/Homebrew/utils.sh"
   source "${HOMEBREW_LIBRARY}/Homebrew/utils/ruby.sh"
   setup-ruby-path

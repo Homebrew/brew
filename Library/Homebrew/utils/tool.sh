@@ -3,7 +3,8 @@
 # The caller supplies the environment and uses the selection results.
 # shellcheck disable=SC2034,SC2154
 
-install_tool() {
+install_tool()
+{
   local tool="$1" minimum="$2"
   # The installer must get through startup without recursively installing tools.
   [[ -z "${HOMEBREW_INSTALLING_TOOL}" ]] || return 0
@@ -25,7 +26,8 @@ install_tool() {
 Minimum required version: ${minimum}${HOMEBREW_TOOL_DIAGNOSTICS}"
 }
 
-select_tool() {
+select_tool()
+{
   local tool="$1" minimum="$2" brewed="$3" system="$4" suggested="$5" force="$6"
   local cache_dir="${HOMEBREW_CACHE}/tool-selection" cache_file key cached_key cached_path cached_version
   local cached_system_usable
@@ -59,17 +61,17 @@ select_tool() {
   # Only reuse our own complete cache with matching inputs and an executable
   # candidate whose cached version still meets the minimum.
   if [[ -n "${HOMEBREW_CACHE}" && ! -L "${cache_dir}" && ! -L "${cache_file}" &&
-        -f "${cache_file}" && -r "${cache_file}" && -O "${cache_file}" ]] &&
-     {
-     IFS= read -r -d '' cached_key &&
-     IFS= read -r -d '' cached_path &&
-     IFS= read -r -d '' cached_version &&
-     IFS= read -r -d '' cached_system_usable
-     } <"${cache_file}" &&
-     [[ "${key}" == "${cached_key}" && -x "${cached_path}" && "${cached_version}" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] &&
-     [[ "${cached_path}" == "${brewed}" || "${cached_path}" == "${system}" || "${cached_path}" == "${suggested}" ]] &&
-     [[ "${cached_system_usable}" == 0 || "${cached_system_usable}" == 1 ]] &&
-     [[ "$(numeric "${cached_version}")" -ge "${minimum_number}" ]]
+    -f "${cache_file}" && -r "${cache_file}" && -O "${cache_file}" ]] &&
+    {
+      IFS= read -r -d '' cached_key &&
+        IFS= read -r -d '' cached_path &&
+        IFS= read -r -d '' cached_version &&
+        IFS= read -r -d '' cached_system_usable
+    } <"${cache_file}" &&
+    [[ "${key}" == "${cached_key}" && -x "${cached_path}" && "${cached_version}" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] &&
+    [[ "${cached_path}" == "${brewed}" || "${cached_path}" == "${system}" || "${cached_path}" == "${suggested}" ]] &&
+    [[ "${cached_system_usable}" == 0 || "${cached_system_usable}" == 1 ]] &&
+    [[ "$(numeric "${cached_version}")" -ge "${minimum_number}" ]]
   then
     HOMEBREW_SELECTED_TOOL="${cached_path}"
     HOMEBREW_SELECTED_TOOL_VERSION="${cached_version}"
@@ -87,7 +89,7 @@ select_tool() {
     version_number=0
     # Never probe our own shim or trust version output from a failed command.
     if [[ -f "${candidate}" && -x "${candidate}" &&
-       ! "${candidate}" -ef "${HOMEBREW_LIBRARY}/Homebrew/shims/shared/${tool}" ]]
+      ! "${candidate}" -ef "${HOMEBREW_LIBRARY}/Homebrew/shims/shared/${tool}" ]]
     then
       if output="$("${candidate}" --version 2>/dev/null)" && [[ "${output}" =~ ${version_regex} ]]
       then
@@ -115,7 +117,7 @@ select_tool() {
 
   # An unwritable cache must not prevent bootstrapping or sandboxed commands.
   if [[ -n "${HOMEBREW_CACHE}" && ! -L "${cache_dir}" && ! -d "${cache_file}" ]] && mkdir -p "${cache_dir}" 2>/dev/null &&
-     temporary_file="$(mktemp "${cache_file}.XXXXXX" 2>/dev/null)"
+    temporary_file="$(mktemp "${cache_file}.XXXXXX" 2>/dev/null)"
   then
     printf '%s\0' "${key}" "${HOMEBREW_SELECTED_TOOL}" "${HOMEBREW_SELECTED_TOOL_VERSION}" \
       "${HOMEBREW_SYSTEM_TOOL_USABLE}" >"${temporary_file}"

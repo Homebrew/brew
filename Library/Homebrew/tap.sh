@@ -2,7 +2,8 @@
 # HOMEBREW_LIBRARY is set by bin/brew
 # shellcheck disable=SC2154
 
-normalise_tap_name() {
+normalise_tap_name()
+{
   local directory="$1"
   local user
   local repository
@@ -13,7 +14,8 @@ normalise_tap_name() {
   echo "${user}/${repository}"
 }
 
-homebrew-tap() {
+homebrew-tap()
+{
   local taplib="${HOMEBREW_LIBRARY}/Taps"
   (
     shopt -s extglob

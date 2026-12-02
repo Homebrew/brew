@@ -4,7 +4,8 @@
 source "${HOMEBREW_LIBRARY}/Homebrew/utils/cmd.sh"
 source "${HOMEBREW_LIBRARY}/Homebrew/utils/executables.sh"
 
-homebrew-which-formula() {
+homebrew-which-formula()
+{
   local args=()
 
   while [[ "$#" -gt 0 ]]

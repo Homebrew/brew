@@ -141,7 +141,7 @@ RSpec.describe Homebrew::Style do
       script.dirname.mkpath
       script.write "#!/bin/bash\n"
       allow(described_class).to receive_messages(shellcheck: Pathname("shellcheck"),
-                                                 shfmt_executable: Pathname("shfmt"),
+                                                 shfmt: Pathname("shfmt"),
                                                  run_rubocop: true, run_shellcheck: true, run_shfmt!: true)
     end
 
@@ -188,7 +188,6 @@ RSpec.describe Homebrew::Style do
                        "-ignore", "image: string; options: string",
                        "-ignore", "label .* is unknown",
                        workflow],
-        env:          {},
         print_stderr: false,
         timeout:      30,
       ).and_return(actionlint_result)
@@ -210,7 +209,6 @@ RSpec.describe Homebrew::Style do
                        "-ignore", "image: string; options: string",
                        "-ignore", "label .* is unknown",
                        workflow],
-        env:          {},
         print_stderr: false,
         timeout:      30,
       ).and_return(actionlint_result)
@@ -238,7 +236,6 @@ RSpec.describe Homebrew::Style do
                        "-ignore", "image: string; options: string",
                        "-ignore", "label .* is unknown",
                        workflow1, workflow2],
-        env:          {},
         print_stderr: false,
         timeout:      30,
       ).and_return(actionlint_result)
@@ -276,46 +273,40 @@ RSpec.describe Homebrew::Style do
     end
   end
 
-  describe ".run_shfmt!" do
-    it "passes a matching system shfmt to the shfmt wrapper" do
-      shell_file = Pathname.new("/tmp/test.sh")
+  describe ".shfmt" do
+    it "uses a matching system shfmt" do
       formula = instance_double(Formula)
-
       allow(Formula).to receive(:[]).with("shfmt").and_return(formula)
       allow(formula).to receive(:ensure_installed!).with(latest:     true,
                                                          reason:     "formatting shell scripts",
                                                          executable: "shfmt")
                                                    .and_return(Pathname.new("/usr/bin/shfmt"))
 
-      shfmt_result = instance_double(SystemCommand::Result, success?: true, stdout: "", stderr: "")
-      expect(described_class).to receive(:system_command).with(
-        HOMEBREW_LIBRARY/"Homebrew/utils/shfmt.sh",
-        args:         ["--language-dialect", "bash", "--indent", "2", "--case-indent", "--", shell_file],
-        env:          { "HOMEBREW_SHFMT" => "/usr/bin/shfmt" },
-        print_stderr: false,
-        timeout:      60,
-      ).and_return(shfmt_result)
+      expect(described_class.shfmt).to eq(Pathname.new("/usr/bin/shfmt"))
+    end
+  end
 
-      expect(described_class.run_shfmt!([shell_file])).to be true
+  describe ".run_shfmt!" do
+    test_each_hash({ false => "--diff", true => "--write" }) do |fix, flag|
+      it "runs shfmt directly with #{flag}" do
+        file = Pathname.new("test.sh")
+        expect(described_class).to receive(:system_command).with(
+          Pathname.new("/usr/bin/shfmt"),
+          args:         [flag, "--language-dialect", "bash", "--indent", "2",
+                         "--case-indent", "--block-next-line", "--", file],
+          print_stderr: false,
+          timeout:      60,
+        ).and_return(instance_double(SystemCommand::Result, stdout: "", stderr: "", success?: true))
+
+        described_class.run_shfmt!([file], fix:, shfmt_path: Pathname.new("/usr/bin/shfmt"))
+      end
     end
 
-    it "accepts `then` on its own line after a multiline condition" do
-      dir = mktmpdir
-      # shfmt 3.15.0 and newer leave this formatting unchanged.
-      fake_shfmt = dir/"shfmt"
-      fake_shfmt.write "#!/bin/bash\n"
-      fake_shfmt.chmod 0755
-      shell_file = dir/"test.sh"
-      shell_file.write <<~SH
-        #!/bin/bash
-        if [[ -n "${FOO}" ]] &&
-           [[ -n "${BAR}" ]]
-        then
-          echo "foo"
-        fi
-      SH
+    it "skips shfmt when all files are excluded" do
+      expect(described_class).not_to receive(:system_command)
 
-      expect(described_class.run_shfmt!([shell_file], shfmt_path: fake_shfmt)).to be true
+      described_class.run_shfmt!([HOMEBREW_REPOSITORY/"Dockerfile", HOMEBREW_REPOSITORY/"completions/bash/brew"],
+                                 shfmt_path: Pathname.new("/usr/bin/shfmt"))
     end
   end
 

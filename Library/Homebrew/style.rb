@@ -137,7 +137,7 @@ module Homebrew
       # Resolve the linter executables (installing them if necessary) before
       # spawning threads so those threads cannot race to install formulae.
       shellcheck_path = (shellcheck if shell_needed || actionlint_needed)
-      shfmt_path = (shfmt_executable if shell_needed)
+      shfmt_path = (shfmt if shell_needed)
       actionlint_path = (actionlint if actionlint_needed)
 
       shellcheck_out = StringIO.new
@@ -458,11 +458,10 @@ module Homebrew
         args:       T::Array[T.any(String, Pathname)],
         files:      T::Array[Pathname],
         timeout:    Integer,
-        env:        T::Hash[String, String],
       ).returns(SystemCommand::Result)
     }
-    private_class_method def self.run_linter(executable, args, files, timeout:, env: {})
-      system_command executable, args: [*args, *files], env:, print_stderr: false, timeout:
+    private_class_method def self.run_linter(executable, args, files, timeout:)
+      system_command executable, args: [*args, *files], print_stderr: false, timeout:
     rescue Timeout::Error
       raise Timeout::Error, "#{File.basename(executable)} did not finish within #{timeout}s on " \
                             "#{files.length} file(s)."
@@ -478,16 +477,14 @@ module Homebrew
       ).returns(T::Boolean)
     }
     def self.run_shfmt!(files, fix: false, shfmt_path: nil, out: $stdout, err: $stderr)
-      shfmt_path ||= shfmt_executable
       files = shell_scripts if files.blank?
       # Do not format completions and Dockerfile
-      files.delete(HOMEBREW_REPOSITORY/"completions/bash/brew")
-      files.delete(HOMEBREW_REPOSITORY/"Dockerfile")
+      files -= [HOMEBREW_REPOSITORY/"completions/bash/brew", HOMEBREW_REPOSITORY/"Dockerfile"]
+      return true if files.empty?
 
-      args = ["--language-dialect", "bash", "--indent", "2", "--case-indent", "--"]
-      args.unshift("--write") if fix # need to add before "--"
-
-      result = run_linter(shfmt, args, files, timeout: SHFMT_TIMEOUT, env: { "HOMEBREW_SHFMT" => shfmt_path.to_s })
+      result = run_linter(shfmt_path || shfmt,
+                          [fix ? "--write" : "--diff", "--language-dialect", "bash", "--indent", "2",
+                           "--case-indent", "--block-next-line", "--"], files, timeout: SHFMT_TIMEOUT)
       out.print result.stdout
       err.print result.stderr
       result.success?
@@ -582,11 +579,6 @@ module Homebrew
 
     sig { returns(Pathname) }
     def self.shfmt
-      HOMEBREW_LIBRARY/"Homebrew/utils/shfmt.sh"
-    end
-
-    sig { returns(Pathname) }
-    private_class_method def self.shfmt_executable
       require "formula"
       executable = Formula["shfmt"].ensure_installed!(latest:     true,
                                                       reason:     "formatting shell scripts",

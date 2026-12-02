@@ -17,7 +17,8 @@ HOMEBREW_CURL_SPEED_LIMIT=100
 HOMEBREW_CURL_SPEED_TIME=5
 
 # Keep header input in sync with Utils::Curl.curl_with_workarounds in utils/curl.rb.
-setup_curl_header() {
+setup_curl_header()
+{
   CURL_HEADER_ARGS=()
   CURL_HEADER_INPUT=
   [[ -z "$1" ]] && return
@@ -34,7 +35,8 @@ setup_curl_header() {
 
 # Set CURL_DISABLE_CURLRC_ARGS with all shared curl options.
 # Keep environment options in sync with Utils::Curl.curl_args in utils/curl.rb.
-setup_curl_args() {
+setup_curl_args()
+{
   # Personal curl defaults can change downloads or the output Homebrew parses.
   # -q must be first to ignore them, even when the shim adds certificate options.
   # Unset or empty HOMEBREW_CURLRC ignores defaults; an absolute path loads only
@@ -68,7 +70,8 @@ setup_curl_args() {
   fi
 }
 
-setup_curl() {
+setup_curl()
+{
   HOMEBREW_BREWED_CURL_PATH="${HOMEBREW_PREFIX}/opt/curl/bin/curl"
   select_tool curl "${HOMEBREW_MINIMUM_CURL_VERSION}" "${HOMEBREW_BREWED_CURL_PATH}" \
     /usr/bin/curl "${HOMEBREW_CURL_PATH}" "${HOMEBREW_FORCE_BREWED_CURL}"
@@ -89,7 +92,8 @@ setup_curl() {
   fi
 }
 
-setup_ca_certificates() {
+setup_ca_certificates()
+{
   if [[ -n "${HOMEBREW_FORCE_BREWED_CA_CERTIFICATES}" && -f "${HOMEBREW_PREFIX}/etc/ca-certificates/cert.pem" ]]
   then
     export SSL_CERT_FILE="${HOMEBREW_PREFIX}/etc/ca-certificates/cert.pem"
@@ -98,13 +102,15 @@ setup_ca_certificates() {
   fi
 }
 
-check-curl-version() {
+check-curl-version()
+{
   [[ -z "${HOMEBREW_CURL_VERSION}" ]] || return 0
   HOMEBREW_FORCE_BREWED_CURL=1
   install_tool curl "${HOMEBREW_MINIMUM_CURL_VERSION}"
 }
 
-setup-user-agents() {
+setup-user-agents()
+{
   HOMEBREW_USER_AGENT="${HOMEBREW_PRODUCT}/${HOMEBREW_USER_AGENT_VERSION} (${HOMEBREW_SYSTEM}; ${HOMEBREW_PROCESSOR} ${HOMEBREW_OS_USER_AGENT_VERSION})"
   # Reuse the selected version without another curl process.
   local curl_version_output curl_name_and_version

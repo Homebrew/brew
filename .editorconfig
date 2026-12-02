@@ -9,6 +9,10 @@ indent_style = space
 indent_size = 2
 insert_final_newline = true
 
+[[bash]]
+case_indent = true
+block_next_line = true
+
 [{Library/Homebrew/**.rb,.simplecov}]
 trim_trailing_whitespace = true
 

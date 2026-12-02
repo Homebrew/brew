@@ -4,7 +4,8 @@
 # HOMEBREW_LIBRARY is by brew.sh
 # HOMEBREW_PREFIX is set by extend/ENV/super.rb
 # shellcheck disable=SC2154
-lock() {
+lock()
+{
   local command_name_and_args="$1"
   # use bash to replace spaces with dashes
   local lock_filename="${command_name_and_args// /-}"
@@ -46,7 +47,8 @@ EOS
   fi
 }
 
-_create_lock() {
+_create_lock()
+{
   local lock_file_descriptor="$1"
   local command_name_and_args="$2"
   local ruby="/usr/bin/ruby"

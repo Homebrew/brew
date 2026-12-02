@@ -4,6 +4,7 @@
 # shellcheck disable=SC1091,SC2154
 source "${HOMEBREW_LIBRARY}/Homebrew/utils/as_user.sh"
 
-homebrew-as-console-user() {
+homebrew-as-console-user()
+{
   homebrew-as-user as-console-user "$@"
 }

@@ -3,7 +3,8 @@
 # the repository Git configuration by brew.sh.
 # HOMEBREW_NO_ANALYTICS is from the user environment.
 # shellcheck disable=SC2154
-setup-analytics() {
+setup-analytics()
+{
   local legacy_uuid_file="${HOME}/.homebrew_analytics_user_uuid"
   if [[ -f "${legacy_uuid_file}" ]]
   then
@@ -21,7 +22,7 @@ setup-analytics() {
   fi
 
   if [[ "${HOMEBREW_GIT_CONFIG_ANALYTICS_MESSAGE_SEEN}" != "true" ||
-        "${HOMEBREW_GIT_CONFIG_ANALYTICS_DISABLED}" == "true" ]]
+    "${HOMEBREW_GIT_CONFIG_ANALYTICS_DISABLED}" == "true" ]]
   then
     # Internal variable for brew's use, to differentiate from user-supplied setting
     export HOMEBREW_NO_ANALYTICS_THIS_RUN="1"

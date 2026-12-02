@@ -59,7 +59,8 @@ then
 fi
 umask "${remove_write}"
 
-create_directory() {
+create_directory()
+{
   if [[ -L "$1" ]]
   then
     echo "Refusing to operate on symlinked ${PWD}/$1." >&2
@@ -86,7 +87,8 @@ staging="$(mktemp -d)"
 trap 'rm -rf "${staging}"' EXIT
 cp -R "${payload_directory}/.git" "${staging}/.git"
 
-git_as_user() {
+git_as_user()
+{
   local repository="$1"
   shift
   HOME="${staging}" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 GIT_NO_REPLACE_OBJECTS=1 \
@@ -95,13 +97,15 @@ git_as_user() {
     -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"
 }
 
-local_git_repository() {
+local_git_repository()
+{
   local unusual_entry
   [[ -d .git && -O .git && ! -L .git && ! -e .git/commondir && ! -e .git/objects/info/alternates ]] &&
     unusual_entry="$(find .git ! \( -type d -o -type f \) -print -quit)" && [[ -z "${unusual_entry}" ]]
 }
 
-readable_git_file() {
+readable_git_file()
+{
   local path="$1"
   [[ -f "${path}" && -r "${path}" ]] && return 0
   if [[ "${2:-}" == optional ]]
@@ -117,15 +121,16 @@ readable_git_file() {
   return 1
 }
 
-clean_worktree() {
+clean_worktree()
+{
   local scope excludes_file
   readable_git_file "${HOME}/.gitconfig" optional && readable_git_file "${HOME}/.config/git/config" optional &&
     readable_git_file .git/info/exclude optional || return 0
   # Only this read uses the install user's global configuration and home.
   if ! git_as_user . rev-parse --git-dir >/dev/null ||
-     ! "${developer_dir}/usr/bin/git" --git-dir=.git --work-tree=. config --includes --show-scope --null --path \
-     --default "${HOME}/.config/git/ignore" --get core.excludesFile >"${staging}/exclusions" ||
-     ! { IFS= read -r -d '' scope && IFS= read -r -d '' excludes_file; } <"${staging}/exclusions"
+    ! "${developer_dir}/usr/bin/git" --git-dir=.git --work-tree=. config --includes --show-scope --null --path \
+      --default "${HOME}/.config/git/ignore" --get core.excludesFile >"${staging}/exclusions" ||
+    ! { IFS= read -r -d '' scope && IFS= read -r -d '' excludes_file; } <"${staging}/exclusions"
   then
     echo "Could not read Git configuration. Leaving untracked files in place." >&2
     return 0
@@ -163,7 +168,7 @@ then
   packaged_head="$(git_as_user "${staging}" rev-parse --verify HEAD)"
   # Match Homebrew's dead-connection thresholds in Library/Homebrew/utils/curl.sh.
   if GIT_HTTP_LOW_SPEED_LIMIT=100 GIT_HTTP_LOW_SPEED_TIME=5 GIT_ALLOW_PROTOCOL=https \
-     git_as_user "${staging}" fetch --no-recurse-submodules --tags origin
+    git_as_user "${staging}" fetch --no-recurse-submodules --tags origin
   then
     tag_filter=--list
   else
@@ -181,8 +186,8 @@ then
   # URL rewrites, helpers or fetch refspecs from the live configuration.
   # Resetting a symbolic stable branch would also reset its target.
   if local_git_repository && git_as_user . fsck --full --no-dangling &&
-     ! git_as_user . symbolic-ref --quiet refs/heads/stable >/dev/null &&
-     git_as_user . config --null --name-only --list >"${staging}/config-keys"
+    ! git_as_user . symbolic-ref --quiet refs/heads/stable >/dev/null &&
+    git_as_user . config --null --name-only --list >"${staging}/config-keys"
   then
     # Disable checkout filters, including names containing '=' that Git 2.30 cannot override with -c.
     printf '[core]\n\tsparseCheckout = false\n' >"${staging}/checkout.config"
@@ -200,8 +205,8 @@ then
       rm -rf "${backup}"
       backup=""
     elif GIT_ALLOW_PROTOCOL="file" git_as_user . fetch-pack --no-progress "${staging}" "${release_ref:-HEAD}" >/dev/null &&
-         { [[ -z "${release_ref}" ]] || git_as_user . update-ref --no-deref "${release_ref}" "${release_object}"; } &&
-         git_as_user . -c "include.path=${staging}/checkout.config" checkout --no-recurse-submodules --force -B stable "${revision}"
+      { [[ -z "${release_ref}" ]] || git_as_user . update-ref --no-deref "${release_ref}" "${release_object}"; } &&
+      git_as_user . -c "include.path=${staging}/checkout.config" checkout --no-recurse-submodules --force -B stable "${revision}"
     then
       reuse_git=true
       rm -rf "${backup}" || echo "Could not remove the previous Git repository in ${backup}." >&2
@@ -244,7 +249,8 @@ then
   (cd -P .config && [[ "${PWD}" == "${homebrew_directory}/.config" ]] && rm -rf git)
 fi
 
-restrict_write_access() {
+restrict_write_access()
+{
   chmod -R "${remove_write}" . || echo "Could not update all permissions in ${PWD}." >&2
 }
 restrict_write_access

@@ -4,7 +4,8 @@
 # shellcheck disable=SC2154
 
 # NOTE: The members of the array in the second arg must not have spaces!
-check-array-membership() {
+check-array-membership()
+{
   local item=$1
   shift
 
@@ -16,7 +17,8 @@ check-array-membership() {
   fi
 }
 
-auto-update() {
+auto-update()
+{
   [[ -z "${HOMEBREW_HELP}" ]] || return
   [[ -z "${HOMEBREW_NO_AUTO_UPDATE}" ]] || return
   [[ -z "${HOMEBREW_AUTO_UPDATING}" ]] || return
@@ -104,7 +106,7 @@ auto-update() {
     for repo_fetch_head in "${repo_fetch_heads[@]}"
     do
       if [[ ! -f "${repo_fetch_head}" ]] ||
-         [[ -z "$(find "${repo_fetch_head}" -type f -newermt "-${HOMEBREW_AUTO_UPDATE_SECS} seconds" 2>/dev/null)" ]]
+        [[ -z "$(find "${repo_fetch_head}" -type f -newermt "-${HOMEBREW_AUTO_UPDATE_SECS} seconds" 2>/dev/null)" ]]
       then
         needs_auto_update=1
         break
@@ -135,7 +137,8 @@ auto-update() {
 
 # Classify HOMEBREW_COMMAND for auto-update: whether it should run at all and
 # whether the homebrew-core or homebrew-cask taps should also be updated.
-setup-auto-update() {
+setup-auto-update()
+{
   local AUTO_UPDATE_COMMANDS AUTO_UPDATE_CORE_TAP_COMMANDS AUTO_UPDATE_CASK_TAP_COMMANDS
 
   unset HOMEBREW_AUTO_UPDATE_COMMAND
@@ -149,7 +152,7 @@ setup-auto-update() {
     release
   )
   if check-array-membership "${HOMEBREW_COMMAND}" "${AUTO_UPDATE_COMMANDS[@]}" ||
-     [[ "${HOMEBREW_COMMAND}" == "tap" && "${HOMEBREW_ARG_COUNT}" -gt 1 ]]
+    [[ "${HOMEBREW_COMMAND}" == "tap" && "${HOMEBREW_ARG_COUNT}" -gt 1 ]]
   then
     export HOMEBREW_AUTO_UPDATE_COMMAND="1"
   fi

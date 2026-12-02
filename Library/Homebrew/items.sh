@@ -4,7 +4,8 @@
 # shellcheck disable=SC2154
 source "${HOMEBREW_LIBRARY}/Homebrew/utils.sh"
 
-homebrew-items() {
+homebrew-items()
+{
   local items
   local find_include_filter="$1"
   local find_exclude_filter="$2"
@@ -34,7 +35,8 @@ homebrew-items() {
     sort -uf
 }
 
-homebrew-trusted-items() {
+homebrew-trusted-items()
+{
   local find_include_filter="$1"
   local find_exclude_filter="$2"
   local trust_key="$3"
@@ -144,7 +146,8 @@ homebrew-trusted-items() {
   echo -e "${trusted}\n${shortnames}" | sort -uf
 }
 
-homebrew-trusted-items-with-api-names() {
+homebrew-trusted-items-with-api-names()
+{
   local find_include_filter="$1"
   local find_exclude_filter="$2"
   local trust_key="$3"
@@ -159,7 +162,7 @@ homebrew-trusted-items-with-api-names() {
   # HOMEBREW_CACHE is set by brew.sh
   # shellcheck disable=SC2154
   if [[ -z "${HOMEBREW_NO_INSTALL_FROM_API}" &&
-        -f "${HOMEBREW_CACHE}/api/${api_names_file}" ]]
+    -f "${HOMEBREW_CACHE}/api/${api_names_file}" ]]
   then
     {
       cat "${HOMEBREW_CACHE}/api/${api_names_file}"
@@ -176,7 +179,8 @@ homebrew-trusted-items-with-api-names() {
   return 0
 }
 
-homebrew-items-paths() {
+homebrew-items-paths()
+{
   local find_args
   local find_include_filter="$1"
   local find_exclude_filter="$2"
@@ -206,7 +210,8 @@ homebrew-items-paths() {
     -prune -false -o -path "${find_include_filter}"
 }
 
-homebrew-tap-trust-required() {
+homebrew-tap-trust-required()
+{
   [[ -n "${HOMEBREW_NO_REQUIRE_TAP_TRUST:-}" ]] && return 1
 
   return 0

@@ -4,7 +4,8 @@
 # shellcheck disable=SC2154
 source "${HOMEBREW_LIBRARY}/Homebrew/utils/tty.sh"
 
-formatter_label() {
+formatter_label()
+{
   local colour="$1"
   local string="$2"
   local stream="${3:-1}"
@@ -18,7 +19,8 @@ formatter_label() {
 }
 
 # Keep in sync with Formatter.bold in Library/Homebrew/utils/formatter.rb.
-bold() {
+bold()
+{
   # Check whether stderr is a tty.
   if tty_colour_enabled 2
   then
@@ -29,7 +31,8 @@ bold() {
 }
 
 # Keep in sync with Formatter.headline in Library/Homebrew/utils/formatter.rb.
-headline() {
+headline()
+{
   if tty_colour_enabled 1
   then
     printf '\033[34m==>\033[0m \033[1m%s\033[0m' "$*" # blue arrow and bold text

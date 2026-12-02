@@ -32,7 +32,8 @@ Further help:
   man brew
   https://docs.brew.sh'
 
-homebrew-help() {
+homebrew-help()
+{
   if [[ -z "$*" ]]
   then
     echo "${HOMEBREW_HELP_MESSAGE}" >&2

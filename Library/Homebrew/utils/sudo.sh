@@ -1,4 +1,5 @@
-homebrew-sudo-available() {
+homebrew-sudo-available()
+{
   [[ -z "${HOMEBREW_NO_SUDO:-}" ]] || return 1
   [[ "${HOMEBREW_SUDO_CHECKED:-}" != 1 ]] || return 0
   HOMEBREW_SUDO_CHECKED=1

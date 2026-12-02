@@ -2,7 +2,8 @@
 # shellcheck disable=SC2154
 source "${HOMEBREW_LIBRARY}/Homebrew/utils/cmd.sh"
 
-homebrew-as-user() {
+homebrew-as-user()
+{
   local command_name="$1"
   shift
   while [[ "$#" -gt 0 ]]

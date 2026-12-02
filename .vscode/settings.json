@@ -54,12 +54,8 @@
     "--external-sources",
     "--source-path=${workspaceFolder}/Library"
   ],
-  "shellformat.effectLanguages": [
-    "shellscript"
-  ],
-  "shellformat.path": "${workspaceFolder}/Library/Homebrew/utils/shfmt.sh",
-  "shellformat.flag": "-i 2 -ci -ln bash",
   "[shellscript]": {
+    "editor.defaultFormatter": "mkhl.shfmt",
     "editor.formatOnSave": true,
     "editor.codeActionsOnSave": {
       "source.fixAll.shellcheck": "explicit"
