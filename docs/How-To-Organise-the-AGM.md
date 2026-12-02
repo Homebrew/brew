@@ -69,7 +69,7 @@ Use the relative timeline below and record year-specific dates in the private pl
     [applying for a visa](https://5195.f2w.bosa.be/en/themes/entry/border-control/visa/visa-type-c),
     which may [take two to seven weeks](https://dofi.ibz.be/en/themes/third-country-nationals/short-stay/processing-time-visa-application),
     etc.
-* [ ] PL: Check the [official EU travel requirements](https://travel-europe.europa.eu/etias_en) for each traveller's nationality and travel dates.
+* [ ] PL: Check the [official EU travel requirements](https://travel-europe.europa.eu/en/etias) for each traveller's nationality and travel dates.
   Do not direct travellers to apply unless the official page says the service is operating.
   Once it is operating, allow for the published maximum processing time before non-refundable travel is purchased.
 

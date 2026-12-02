@@ -298,6 +298,25 @@ RSpec.describe Homebrew::Style do
 
       expect(described_class.run_shfmt!([shell_file])).to be true
     end
+
+    it "accepts `then` on its own line after a multiline condition" do
+      dir = mktmpdir
+      # shfmt 3.15.0 and newer leave this formatting unchanged.
+      fake_shfmt = dir/"shfmt"
+      fake_shfmt.write "#!/bin/bash\n"
+      fake_shfmt.chmod 0755
+      shell_file = dir/"test.sh"
+      shell_file.write <<~SH
+        #!/bin/bash
+        if [[ -n "${FOO}" ]] &&
+           [[ -n "${BAR}" ]]
+        then
+          echo "foo"
+        fi
+      SH
+
+      expect(described_class.run_shfmt!([shell_file], shfmt_path: fake_shfmt)).to be true
+    end
   end
 
   describe ".run_shellcheck" do
