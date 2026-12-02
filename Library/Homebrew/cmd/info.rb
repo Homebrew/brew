@@ -487,7 +487,7 @@ module Homebrew
 
       sig { params(formula: Formula).returns(T::Array[String]) }
       def formula_conflicts(formula)
-        formula.conflicts.filter_map do |conflict|
+        conflicts = formula.conflicts.filter_map do |conflict|
           resolved = begin
             Formulary.factory(conflict.name)
           rescue FormulaUnavailableError
@@ -496,9 +496,13 @@ module Homebrew
           next if resolved && resolved.full_name == formula.full_name
 
           conflict_name = resolved&.full_name || conflict.name
+          if $stdout.tty? && resolved&.any_version_installed?
+            conflict_name = Formatter.warning(Formatter.bold("#{conflict_name} (installed)"))
+          end
           reason = " (because #{conflict.reason})" if conflict.reason
           "#{conflict_name}#{reason}"
-        end.sort!
+        end
+        conflicts.sort_by { |conflict| Tty.strip_ansi(conflict) }
       end
 
       private

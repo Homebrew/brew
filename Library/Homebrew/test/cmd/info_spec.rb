@@ -80,6 +80,23 @@ RSpec.describe Homebrew::Cmd::Info do
         .to eq(["missing", "user/tap/zlib (because both install the same library)"])
     end
 
+    it "marks an installed conflict on a TTY" do
+      ENV["HOMEBREW_COLOR"] = "1"
+      allow($stdout).to receive(:tty?).and_return(true)
+      md5sha1sum = formula("md5sha1sum") do
+        url "https://example.com/md5sha1sum-0.9.5.tar.gz"
+        conflicts_with "b2sum"
+        conflicts_with "coreutils", because: "both install `md5sum` and `sha1sum` binaries"
+      end
+      allow(Formulary).to receive(:factory) do |name|
+        instance_double(Formula, full_name: name, any_version_installed?: name == "coreutils")
+      end
+      installed_coreutils = Formatter.warning(Formatter.bold("coreutils (installed)"))
+
+      expect(command.formula_conflicts(md5sha1sum))
+        .to eq(["b2sum", "#{installed_coreutils} (because both install `md5sum` and `sha1sum` binaries)"])
+    end
+
     it "returns no conflicts when none are declared" do
       allow(test_formula).to receive(:conflicts).and_return([])
 
