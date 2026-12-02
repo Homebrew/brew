@@ -231,7 +231,7 @@ align_multiline_if_condition() {
   local base_indent=''       # indents before `if`
   local elif_extra_indent='' # 2 extra spaces for `elif`
   local multiline_if_then_begin_regex='^( *)(el)?if '
-  local multiline_if_then_end_regex='^(.*)\; (then( *#.*)?)$'
+  local multiline_if_then_end_regex='^((.*)\; | *)(then( *#.*)?)$'
   local within_test_regex='^( *)(((! )?-[fdLrwxeszn] )|([^\[]+ (==|!=|=~) ))'
 
   trim() {
@@ -253,8 +253,10 @@ align_multiline_if_condition() {
     shift
     if [[ "${line}" =~ ${multiline_if_then_end_regex} ]]
     then
-      line="${BASH_REMATCH[1]}"
-      lastline="${base_indent}${BASH_REMATCH[2]}"
+      line="${BASH_REMATCH[2]}"
+      lastline="${base_indent}${BASH_REMATCH[3]}"
+      # shfmt 3.15.0 and newer keep `then` on its own line after a multiline condition.
+      [[ -n "${line}" ]] || break
     fi
     if [[ "${line}" =~ ${within_test_regex} ]]
     then
@@ -297,7 +299,7 @@ wrap_then_do() {
   local singleline_if_then_regex='^( *)(el)?if (.+)\; (then( *#.*)?)$'
   local singleline_for_do_regex='^( *)(for|while) (.+)\; (do( *#.*)?)$'
   local multiline_if_then_begin_regex='^( *)(el)?if '
-  local multiline_if_then_end_regex='^(.*)\; (then( *#.*)?)$'
+  local multiline_if_then_end_regex='^((.*)\; | *)(then( *#.*)?)$'
 
   while IFS='' read -r line
   do
