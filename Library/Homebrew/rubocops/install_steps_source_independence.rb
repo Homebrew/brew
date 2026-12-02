@@ -38,7 +38,7 @@ module RuboCop
           return true if SOURCE_CONSTANTS.include?(receiver.const_name)
           return true if receiver.const_name == "Utils::Curl"
 
-          receiver.const_name == "URI" && (node.method?(:open) || node.method?(:read))
+          !!(receiver.const_name == "URI" && (node.method?(:open) || node.method?(:read)))
         end
       end
     end

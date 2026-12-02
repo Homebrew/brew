@@ -189,7 +189,7 @@ module RuboCop
           return false unless node.if_type?
 
           node = T.cast(node, RuboCop::AST::IfNode)
-          node.modifier_form? && node.unless?
+          !!(node.modifier_form? && node.unless?)
         end
 
         # Finds `depends_on "foo" if build.with?("bar")` or `depends_on "foo" if build.without?("bar")`

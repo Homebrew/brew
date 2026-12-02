@@ -78,9 +78,9 @@ module RuboCop
           return false if node.arguments.length != 1
 
           argument = node.first_argument
-          argument.is_a?(RuboCop::AST::Node) &&
+          !!(argument.is_a?(RuboCop::AST::Node) &&
             argument.int_type? &&
-            T.cast(argument, RuboCop::AST::IntNode).value == -1
+            T.cast(argument, RuboCop::AST::IntNode).value == -1)
         end
 
         sig { params(node: RuboCop::AST::SendNode, split_call: RuboCop::AST::SendNode).returns(T::Boolean) }
@@ -90,9 +90,9 @@ module RuboCop
           return false if split_call.csend_type? != node.csend_type?
 
           argument = split_call.first_argument
-          argument.is_a?(RuboCop::AST::Node) &&
+          !!(argument.is_a?(RuboCop::AST::Node) &&
             argument.str_type? &&
-            T.cast(argument, RuboCop::AST::StrNode).value == "/"
+            T.cast(argument, RuboCop::AST::StrNode).value == "/")
         end
 
         sig { params(receiver: RuboCop::AST::Node).returns(T::Boolean) }

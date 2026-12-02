@@ -106,13 +106,13 @@ module RuboCop
 
         sig { params(node: RuboCop::AST::Node).returns(T::Boolean) }
         def single_stanza_livecheck_defined?(node)
-          node.parent.block_type? && node.parent.method_name == :livecheck
+          !!(node.parent.block_type? && node.parent.method_name == :livecheck)
         end
 
         sig { params(node: RuboCop::AST::Node).returns(T::Boolean) }
         def multi_stanza_livecheck_defined?(node)
           grandparent_node = node.parent.parent
-          node.parent.begin_type? && grandparent_node.block_type? && grandparent_node.method_name == :livecheck
+          !!(node.parent.begin_type? && grandparent_node.block_type? && grandparent_node.method_name == :livecheck)
         end
       end
     end

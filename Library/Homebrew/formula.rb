@@ -2872,7 +2872,7 @@ class Formula # rubocop:disable Metrics/ClassLength
   sig { params(name: String).returns(T::Boolean) }
   def self.rack_installed?(name)
     rack = HOMEBREW_CELLAR/Utils.name_from_full_name(name)
-    rack.directory? && !rack.subdirs.empty?
+    !!(rack.directory? && !rack.subdirs.empty?)
   end
 
   # An array of all currently installed formula names.
@@ -4397,7 +4397,7 @@ class Formula # rubocop:disable Metrics/ClassLength
 
       env_var = Homebrew::EnvConfig.public_send(:"formula_#{phase}_network")
       if env_var.nil?
-        network_access_allowed[phase]
+        network_access_allowed.fetch(phase)
       else
         env_var == "allow"
       end

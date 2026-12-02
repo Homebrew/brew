@@ -774,8 +774,8 @@ module Homebrew
           end
           { "merged_at" => merged_at, "approvers" => approvers }
         end
-        activity.fetch("merged_at") >= "#{from}T00:00:00Z" &&
-          activity.fetch("merged_at") < "#{to}T00:00:00Z" && activity.fetch("approvers").include?(user.downcase)
+        !!(activity.fetch("merged_at") >= "#{from}T00:00:00Z" &&
+          activity.fetch("merged_at") < "#{to}T00:00:00Z" && activity.fetch("approvers").include?(user.downcase))
       end
 
       sig { params(repository: String, from: String, to: String).returns(T::Hash[String, Integer]) }

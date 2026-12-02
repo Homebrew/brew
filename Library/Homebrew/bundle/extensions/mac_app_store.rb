@@ -71,7 +71,7 @@ module Homebrew
           fresh_installed = fresh_entries.empty? || Bundle.system(
             mas, "install", *fresh_entries.map { |entry| entry.options.fetch(:id).to_s }, verbose:
           ) || Bundle.system(mas, "get", *fresh_entries.map { |entry| entry.options.fetch(:id).to_s }, verbose:)
-          upgraded && fresh_installed
+          !!(upgraded && fresh_installed)
         end
 
         sig { returns(T::Array[[String, String]]) }

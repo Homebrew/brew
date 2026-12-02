@@ -497,7 +497,7 @@ module Cask
     # Whether the cask has a version that can be checked against a single self-updating app.
     sig { returns(T::Boolean) }
     def auto_updates_app?
-      auto_updates == true && version.present? && !version.latest? && artifacts.one?(Artifact::App)
+      !!(auto_updates == true && version.present? && !version.latest? && artifacts.one?(Artifact::App))
     end
 
     # Upgrade callers can record a current or newer app without reinstalling it.

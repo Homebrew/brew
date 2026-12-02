@@ -23,7 +23,7 @@ module RuboCop
         sig { params(node: RuboCop::AST::Node).returns(T::Boolean) }
         def safe?(node)
           if node.str_type?
-            !node.str_content.empty? && !node.str_content.start_with?("|")
+            !(node.str_content.empty? || node.str_content.start_with?("|"))
           elsif node.dstr_type? || (node.send_type? && T.cast(node, RuboCop::AST::SendNode).method?(:+))
             safe?(node.children.first)
           else

@@ -65,7 +65,7 @@ module RuboCop
           return false if receiver && !top_level_const?(receiver, :Kernel)
 
           arg = node.first_argument
-          node.arguments.one? && arg.is_a?(RuboCop::AST::StrNode) && arg.value == "base64"
+          !!(node.arguments.one? && arg.is_a?(RuboCop::AST::StrNode) && arg.value == "base64")
         end
 
         sig { params(node: T.nilable(RuboCop::AST::Node), name: Symbol).returns(T::Boolean) }

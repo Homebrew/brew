@@ -196,7 +196,7 @@ module Homebrew
           T.cast(shellcheck_result, T::Array[T::Hash[String, T.untyped]]),
         )
       else
-        rubocop_result && !!shellcheck_result && shfmt_result && actionlint_result
+        !!(rubocop_result && shellcheck_result && shfmt_result && actionlint_result)
       end
     end
 
@@ -306,7 +306,7 @@ module Homebrew
 
         system cache_env, *rubocop_command, *args, chdir: base_dir
         $CHILD_STATUS.success?
-      when :json
+      else
         result = system_command rubocop_command.shift,
                                 args:  [*rubocop_command, "--format", "json", *args],
                                 env:   cache_env,

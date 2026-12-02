@@ -86,7 +86,7 @@ module RuboCop
 
         sig { params(pair: RuboCop::AST::PairNode).returns(T::Boolean) }
         def empty_string_value?(pair)
-          pair.value.str_type? && pair.value.value.empty?
+          !!(pair.value.str_type? && pair.value.value.empty?)
         end
 
         stanza_names = ON_CONDITIONAL_STANZAS.map(&:inspect).join(" ")

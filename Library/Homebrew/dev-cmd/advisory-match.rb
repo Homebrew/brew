@@ -897,10 +897,10 @@ module Homebrew
         # fixes and withdrawn records keep their annotation-based ranges.
         sig { params(existing: T.untyped).returns(T::Boolean) }
         def reconcilable_record?(existing)
-          existing.is_a?(Hash) &&
+          !!(existing.is_a?(Hash) &&
             existing.dig("database_specific", "source") == "matched" &&
             existing["withdrawn"].blank? &&
-            existing.dig("affected", 0, "ecosystem_specific", "fix") == "bump"
+            existing.dig("affected", 0, "ecosystem_specific", "fix") == "bump")
         end
 
         # Only complete introduced/fixed pairs can be automatically narrowed.
