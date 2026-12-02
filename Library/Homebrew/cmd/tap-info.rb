@@ -2,9 +2,6 @@
 # frozen_string_literal: true
 
 require "abstract_command"
-require "formula"
-require "cask/cask"
-require "cask/caskroom"
 
 module Homebrew
   module Cmd

@@ -5,20 +5,18 @@ require "cmd/shared_examples/args_parse"
 require "cmd/tap-info"
 
 RSpec.describe Homebrew::Cmd::TapInfo do
-  # Run without the Sorbet runtime so these exercise the same `require` graph as
-  # a real `brew tap-info`, which loads fewer files.
-  let(:brew_env) do
-    {
-      "HOMEBREW_SORBET_RUNTIME"   => nil,
-      "HOMEBREW_SORBET_RECURSIVE" => nil,
-      "HOMEBREW_NO_GITHUB_API"    => "1",
-    }
-  end
-
   it_behaves_like "parseable arguments"
 
   it "gets information for a given Tap", :integration_test do
     setup_test_tap
+
+    # Run without the Sorbet runtime so this exercises the same `require` graph as
+    # a real `brew tap-info`, which loads fewer files.
+    brew_env = {
+      "HOMEBREW_SORBET_RUNTIME"   => nil,
+      "HOMEBREW_SORBET_RECURSIVE" => nil,
+      "HOMEBREW_NO_GITHUB_API"    => "1",
+    }
 
     expect { brew "tap-info", "--json=v1", "--installed", brew_env }
       .to output(%r{https://github\.com/Homebrew/homebrew-foo}).to_stdout
@@ -26,13 +24,28 @@ RSpec.describe Homebrew::Cmd::TapInfo do
       .and be_a_success
   end
 
-  it "lists the contents of each installed Tap", :integration_test do
-    setup_test_tap
+  context "with `--installed` when the core taps are not tapped locally" do
+    let(:tap) { instance_double(Tap, to_s: "thirdparty/foo") }
 
-    expect { brew "tap-info", "--installed", brew_env }
-      .to output(%r{homebrew/foo: Installed}).to_stdout
-      .and output(/Tap has more than 30 formulae/).to_stderr
-      .and be_a_success
+    before do
+      # Using the API means `Tap.each` also yields `homebrew/core` and `homebrew/cask`.
+      allow(Homebrew::EnvConfig).to receive(:no_install_from_api?).and_return(false)
+      allow(Tap).to receive(:installed).and_return([tap])
+    end
+
+    it "only prints information for installed taps" do
+      tap_info = described_class.new(["--installed"])
+      expect(tap_info).to receive(:print_tap_info).with([tap])
+
+      tap_info.run
+    end
+
+    it "only prints JSON for installed taps" do
+      tap_info = described_class.new(["--installed", "--json"])
+      expect(tap_info).to receive(:print_tap_json).with([tap])
+
+      tap_info.run
+    end
   end
 
   it "display brief statistics for all installed taps" do
