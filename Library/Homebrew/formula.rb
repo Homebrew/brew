@@ -1102,8 +1102,9 @@ class Formula # rubocop:disable Metrics/ClassLength
     return latest_version unless downloader.is_a?(VCSDownloadStrategy)
 
     with_context quiet: true do
-      commit = fetch_head ? downloader.fetch_last_commit : downloader.last_commit
-      PkgVersion.new(Version.new("HEAD-#{commit}"), revision)
+      # Fetches unless `head_version_outdated?` already did; `last_commit` then returns the fetched commit.
+      downloader.commit_outdated?(latest_version.version.commit) if fetch_head
+      PkgVersion.new(Version.new("HEAD-#{downloader.last_commit}"), revision)
     end
   end
 
