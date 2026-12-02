@@ -500,7 +500,7 @@ module Cask
       auto_updates == true && version.present? && !version.latest? && artifacts.one?(Artifact::App)
     end
 
-    # Upgrade callers can handle an exact bundle match without reinstalling the app.
+    # Upgrade callers can record a current or newer app without reinstalling it.
     sig {
       params(greedy: T::Boolean, greedy_latest: T.nilable(T::Boolean), greedy_auto_updates: T.nilable(T::Boolean),
              on_self_update: T.nilable(T.proc.params(cask: Cask, installed: Cask).void)).returns(T.nilable(String))
@@ -519,8 +519,10 @@ module Cask
       return if installed.nil? || installed == version
 
       if auto_updates_app?
-        return if !greedy && !greedy_auto_updates && !Homebrew::EnvConfig.upgrade_auto_updates_casks?
-        return installed if auto_updates_bundle_outdated?(installed, &on_self_update)
+        upgrade = greedy || greedy_auto_updates || Homebrew::EnvConfig.upgrade_auto_updates_casks?
+        # A self-update is still recorded for a cask that must not be upgraded.
+        return if !upgrade && on_self_update.nil?
+        return installed if auto_updates_bundle_outdated?(installed, &on_self_update) && upgrade
       elsif !auto_updates || greedy || greedy_auto_updates
         return installed
       end
@@ -682,6 +684,10 @@ module Cask
 
     AUTO_UPDATES_BAD_BUNDLE_VERSIONS = %w[0 0.0].freeze
     private_constant :AUTO_UPDATES_BAD_BUNDLE_VERSIONS
+
+    # Dot-separated numbers such as 4.1.4, the only version format that can be ordered reliably.
+    PLAIN_VERSION_REGEX = /\A\d+(?:\.\d+)*\z/
+    private_constant :PLAIN_VERSION_REGEX
 
     sig { returns(T::Hash[String, T.untyped]) }
     def to_hash_with_variations
@@ -918,15 +924,14 @@ module Cask
       tap_builds = tap_versions.drop(1)
       installed_bundle_version = raw_bundle_version
       # JetBrains apps prefix the numeric bundle build with a product code.
-      if tap_builds.present? && tap_builds.all?(/\A\d+(?:\.\d+)*\z/)
+      if tap_builds.present? && tap_builds.all?(PLAIN_VERSION_REGEX)
         installed_bundle_version = raw_bundle_version&.sub(/\A[A-Z]+-(\d+(?:\.\d+)*)\z/, '\1')
         exact_versions << [installed_short_version, installed_bundle_version].compact.join(",") if tap_builds.one?
       end
 
+      refresh = on_self_update && !pinned? && Version.new(installed_version) < Version.new(version)
       if exact_versions.include?(version)
-        return false if !on_self_update || pinned?
-
-        yield self, installed_cask if Version.new(installed_version) < Version.new(version)
+        yield self, installed_cask if refresh
         return false
       end
 
@@ -944,6 +949,14 @@ module Cask
          [raw_bundle_version, installed_bundle_version].include?(recorded_build)
         return Version.new(installed_version) < Version.new(version)
       end
+
+      # An app that updated itself past the cask cannot be reinstalled at its own version, so
+      # its stale record moves to the cask's version, the newest one Homebrew can describe.
+      # Version order is only trusted between plain versions with the same number of parts:
+      # `0.8.2 EAP 1` sorts above `0.8.2` but is an older release.
+      versions = [installed_version, installed_short_version.to_s, version.to_s]
+      order_trusted = versions.all?(PLAIN_VERSION_REGEX) && versions.map { it.count(".") }.uniq.one?
+      yield self, installed_cask if refresh && order_trusted && short_comparison&.positive?
 
       # Some apps split a cask version like 2.61-2057 across the short
       # version and bundle version fields.

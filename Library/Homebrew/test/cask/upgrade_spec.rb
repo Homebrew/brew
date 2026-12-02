@@ -110,6 +110,35 @@ RSpec.describe Cask::Upgrade, :cask do
       expect(binary.realpath).to eq((auto_updates.staged_path/"bin/fancy").realpath)
     end
 
+    it "updates the installed definition when HOMEBREW_NO_UPGRADE_AUTO_UPDATES_CASKS is set" do
+      allow(Homebrew::EnvConfig).to receive(:upgrade_auto_updates_casks?).and_return(false)
+
+      expect { described_class.upgrade_casks!(args:) }
+        .to change(auto_updates, :installed_version).from("2.57").to("2.61")
+    end
+
+    it "records the cask version when the app is newer than the cask" do
+      stub_cask_bundle_version(auto_updates_path, short_version: "2.62", bundle_version: "2062")
+
+      expect { described_class.upgrade_casks!(args:) }
+        .to change(auto_updates, :installed_version).from("2.57").to("2.61")
+    end
+
+    test_each([
+      ["tunnelblick", "2.61,2061", "2.61 (build 2061)", "2061"],
+      ["instantview", "2.61,R0004", "2.61 R0004", "26.01.23"],
+      ["vienna", "2.61", "2.61 :0294d207:", "2061"],
+      ["marta", "2.61", "2.61 EAP 1", "2.50"],
+      ["wiso-steuer-2022", "2.61-RC1", "2.61", "2061"],
+    ]) do |token, tap_version, short_version, bundle_version|
+      it "keeps the installed definition for #{token}-like versions #{short_version} and #{tap_version}" do
+        allow(auto_updates).to receive(:version).and_return(Cask::DSL::Version.new(tap_version))
+        stub_cask_bundle_version(auto_updates_path, short_version:, bundle_version:)
+
+        expect { described_class.upgrade_casks!(args:) }.not_to change(auto_updates, :installed_version)
+      end
+    end
+
     it "keeps the installed definition when an install artifact changes" do
       auto_updates.pkg "new.pkg"
       described_class.upgrade_casks!(args:)
@@ -155,7 +184,7 @@ RSpec.describe Cask::Upgrade, :cask do
 
     it "rechecks the app version after an upgrade preview" do
       described_class.upgrade_casks!(args:, dry_run: true)
-      stub_cask_bundle_version(auto_updates_path, short_version: "2.62", bundle_version: "2062")
+      stub_cask_bundle_version(auto_updates_path, short_version: "0.0")
 
       expect { described_class.upgrade_casks!(args:) }.not_to change(auto_updates, :installed_version)
     end
