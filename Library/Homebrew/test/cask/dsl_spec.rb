@@ -5,6 +5,21 @@ RSpec.describe Cask::DSL, :cask, :no_api do
   let(:cask) { Cask::CaskLoader.load(token) }
   let(:token) { "basic-cask" }
 
+  describe "#initialize" do
+    it "defines every instance variable that stanzas set later" do
+      dsl = described_class.new(cask)
+      Homebrew::SimulateSystem.with(os: :tahoe) do
+        dsl.on_tahoe { dsl.homepage "https://brew.sh/", browsed: "2026-01-01" }
+      end
+      dsl.livecheck { url "https://brew.sh/" }
+      dsl.no_autobump! because: "some reason"
+      dsl.deprecate! date: "2020-01-01", because: :discontinued
+      dsl.disable! date: "2020-01-01", because: :discontinued
+
+      expect(dsl.instance_variables).to eq(described_class.new(cask).instance_variables)
+    end
+  end
+
   describe "stanzas" do
     it "lets you set url, homepage and version" do
       expect(cask.url.to_s).to eq("https://brew.sh/TestCask-1.2.3.dmg")

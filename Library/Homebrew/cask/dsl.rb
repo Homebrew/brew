@@ -192,6 +192,29 @@ module Cask
       @url_set_in_block = T.let(false, T::Boolean)
       @version = T.let(nil, T.nilable(DSL::Version))
       @version_set_in_block = T.let(false, T::Boolean)
+
+      # The included DSL modules set these lazily, so define them here to give
+      # every instance the same object shape whichever stanzas a cask uses.
+      @active_min_os = nil
+      @deprecate_args = nil
+      @deprecated = nil
+      @deprecation_date = nil
+      @deprecation_reason = nil
+      @deprecation_replacement_cask = nil
+      @deprecation_replacement_formula = nil
+      @disable_args = nil
+      @disable_date = nil
+      @disable_reason = nil
+      @disable_replacement_cask = nil
+      @disable_replacement_formula = nil
+      @disabled = nil
+      @homepage_browsed = nil
+      @livecheck_defined = nil
+      @no_autobump_message = nil
+      @on_os_blocks_exist = nil
+      @on_system_block = nil
+      @on_system_block_min_os = nil
+      @on_system_blocks_exist = nil
     end
 
     sig { returns(T::Boolean) }

@@ -115,7 +115,13 @@ jobs:
           cask: false
 
       - name: Run brew readall on homebrew/core
-        run: brew readall --os=all --arch=all --aliases homebrew/core
+        run: brew readall --os=all --arch=all --aliases homebrew/core 2>&1 | tee "${RUNNER_TEMP}/readall.log"
+
+      - name: Check for Ruby object shape variation warnings
+        run: |
+          if grep --fixed-strings "shape variations" "${RUNNER_TEMP}/readall.log"; then
+            exit 1
+          fi
 
       - name: Run brew audit --skip-style on homebrew/core
         run: brew audit --skip-style --except=version --tap=homebrew/core
@@ -150,7 +156,13 @@ jobs:
           cask: ${{ matrix.tap-mode }}
 
       - name: Run brew readall on all casks
-        run: brew readall --os=all --arch=all homebrew/cask
+        run: brew readall --os=all --arch=all homebrew/cask 2>&1 | tee "${RUNNER_TEMP}/readall.log"
+
+      - name: Check for Ruby object shape variation warnings
+        run: |
+          if grep --fixed-strings "shape variations" "${RUNNER_TEMP}/readall.log"; then
+            exit 1
+          fi
 
       - name: Run brew audit --skip-style on homebrew/cask
         run: |
