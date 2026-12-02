@@ -1468,7 +1468,7 @@ class Tap # rubocop:disable Metrics/ClassLength
       HOMEBREW_TAP_DIRECTORY.glob("*")
                             .select(&:directory?)
                             .flat_map { it.glob("*").select(&:directory?) }
-                            .map { from_path(it) }
+                            .filter_map { from_path(it) }
     else
       []
     end
@@ -1535,6 +1535,8 @@ class Tap # rubocop:disable Metrics/ClassLength
       return list[formula_or_cask].include?(value) if list[formula_or_cask].is_a?(Array)
 
       list[formula_or_cask] == value
+    else
+      false
     end
   end
 

@@ -59,6 +59,7 @@ module Formulary
   }
   def self.platform_cache
     cache[platform_cache_tag] ||= {}
+    cache.fetch(platform_cache_tag)
   end
 
   sig { returns(T::Hash[String, Formula]) }

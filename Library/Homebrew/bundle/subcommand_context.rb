@@ -71,8 +71,11 @@ module Homebrew
         }
         def type_selected?(args, predicate_method, disabled_predicate_method, env_disabled_predicate_method,
                            all: false)
-          !args.public_send(disabled_predicate_method) && !args.public_send(env_disabled_predicate_method) &&
-            (args.public_send(predicate_method) || all || no_type_args)
+          if args.public_send(disabled_predicate_method) || args.public_send(env_disabled_predicate_method)
+            return false
+          end
+
+          args.public_send(predicate_method) || all || no_type_args
         end
       end
     end

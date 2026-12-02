@@ -608,6 +608,7 @@ module RuboCop::AST::MethodDispatchNode
   def block_literal?; end
   def block_node; end
   def command?(name); end
+  def command_call?; end
   def const_receiver?; end
   def def_modifier(node = T.unsafe(nil)); end
   def def_modifier?(node = T.unsafe(nil)); end
@@ -2051,7 +2052,7 @@ class RuboCop::AST::PrismCompiler < ::Prism::Compiler
   def check_regexp(parts, options, range); end
   def collapse_string_parts?(parts); end
   def collection_map(begin_l, parts, end_l); end
-  def compile_regexp(parts, options); end
+  def compile_regexp(source, options); end
   def condition_map(keyword, condition, begin_l, body, else_l, else_body, end_l); end
   def const_pattern(const, begin_l, pattern, end_l); end
   def constant_path(type, node); end
@@ -2092,6 +2093,7 @@ class RuboCop::AST::PrismCompiler < ::Prism::Compiler
   def send_map(receiver, dot, selector, begin_l = T.unsafe(nil), args = T.unsafe(nil), end_l = T.unsafe(nil)); end
   def send_unary_op_map(selector, argument); end
   def static_regexp?(node); end
+  def static_string(parts); end
   def str_internal(value, range); end
   def string_compose(begin_l, parts, end_l, heredoc: T.unsafe(nil)); end
   def string_map(begin_l, parts, end_l, heredoc: T.unsafe(nil)); end
@@ -2272,7 +2274,6 @@ class RuboCop::AST::ProcessedSource
 
   def comment_index; end
   def create_parser(ruby_version, parser_engine, prism_result); end
-  def default_parser_engine(ruby_version); end
   def first_token_index(range_or_node); end
   def last_token_index(range_or_node); end
   def normalize_parser_engine(parser_engine, ruby_version); end
@@ -2288,8 +2289,10 @@ class RuboCop::AST::ProcessedSource
   def trim_lines_after_data_marker(all_lines); end
 
   class << self
+    def default_parser_engine(ruby_version); end
     def from_file(path, ruby_version, parser_engine: T.unsafe(nil)); end
     def lazy_tokens_parser_class(base); end
+    def parser_gem_available?; end
   end
 end
 

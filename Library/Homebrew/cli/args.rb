@@ -84,7 +84,7 @@ module Homebrew
 
       sig { returns(T::Boolean) }
       def cask_require_sha?
-        @table[:require_sha?] == true && (@table[:force?] != true || @env_options.exclude?("require_sha"))
+        !!(@table[:require_sha?] == true && (@table[:force?] != true || @env_options.exclude?("require_sha")))
       end
 
       sig { returns(T::Array[String]) }

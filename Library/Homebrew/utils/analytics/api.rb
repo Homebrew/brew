@@ -364,7 +364,7 @@ module Utils
         case row
         when Hash
           period = row.fetch("period") { row.fetch("date")[0, 4] }
-          period != "current" && period.to_i <= archived.fetch("through_year", 0)
+          !(period == "current" || period.to_i > archived.fetch("through_year", 0))
         else false
         end
       end

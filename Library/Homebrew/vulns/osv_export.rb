@@ -385,7 +385,7 @@ module Homebrew
             value && value != "0"
           end
         end.first
-        event && (event[:introduced] || event["introduced"])
+        event[:introduced] || event["introduced"] if event
       end
       private_class_method :explicit_reintroduction
 
@@ -396,7 +396,7 @@ module Homebrew
             item.is_a?(Hash) && (item.key?(:fixed) || item.key?("fixed"))
           end
         end.first
-        event && (event[:fixed] || event["fixed"])
+        event[:fixed] || event["fixed"] if event
       end
       private_class_method :explicit_fixed
 
