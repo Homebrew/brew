@@ -6,7 +6,8 @@
 # Trailing colon in INFOPATH appends the default info dirs to the search path.
 # Please do not submit PRs to remove it!
 # shellcheck disable=SC2154
-homebrew-shellenv() {
+homebrew-shellenv()
+{
   if [[ "${HOMEBREW_PATH}:" == "${HOMEBREW_PREFIX}/bin:${HOMEBREW_PREFIX}/sbin:"* ]]
   then
     return

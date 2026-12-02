@@ -7,11 +7,13 @@ source "${HOMEBREW_LIBRARY}/Homebrew/utils.sh"
 
 HOMEBREW_EXECUTABLES_TXT_ENDPOINT="internal/executables.txt"
 
-executables_txt_cache_file() {
+executables_txt_cache_file()
+{
   echo "${HOMEBREW_CACHE}/api/${HOMEBREW_EXECUTABLES_TXT_ENDPOINT}"
 }
 
-executables_file_fresh() {
+executables_file_fresh()
+{
   local database_file
   database_file="$(executables_txt_cache_file)"
 
@@ -36,7 +38,8 @@ executables_file_fresh() {
   [[ $((current_time - auto_update_secs)) -lt ${file_mtime} ]]
 }
 
-ensure_executables_file() {
+ensure_executables_file()
+{
   local database_file
   database_file="$(executables_txt_cache_file)"
 
@@ -54,7 +57,8 @@ ensure_executables_file() {
   [[ -s "${database_file}" ]] || odie "The Homebrew executables database is unavailable. Run \`brew update\` and try again."
 }
 
-formulae_containing_executable() {
+formulae_containing_executable()
+{
   local executable="$1"
   local formula cmds_text
 

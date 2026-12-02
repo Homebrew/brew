@@ -1,7 +1,8 @@
 # does the quickest output of brew list possible for no named arguments.
 # HOMEBREW_CELLAR, HOMEBREW_PREFIX are set by brew.sh
 # shellcheck disable=SC2154
-homebrew-list() {
+homebrew-list()
+{
   case "$1" in
     # check we actually have list and not e.g. listsomething
     list | ls) ;;
@@ -287,7 +288,8 @@ homebrew-list() {
 
 # Keep in sync with Homebrew::Cmd::List#filtered_list in Library/Homebrew/cmd/list.rb.
 # Casks, aliases, renamed formulae and names without a rack return 1 so Ruby handles them.
-homebrew-list-formula-versions() {
+homebrew-list-formula-versions()
+{
   local formula="$1"
   shift
   local LC_ALL=C

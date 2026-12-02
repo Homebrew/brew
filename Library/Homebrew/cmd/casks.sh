@@ -4,7 +4,8 @@
 # shellcheck disable=SC2154
 source "${HOMEBREW_LIBRARY}/Homebrew/items.sh"
 
-homebrew-casks() {
+homebrew-casks()
+{
   local find_include_filter='*/Casks/*\.rb'
   local sed_filter='s|/Casks/(.+/)?|/|'
   local grep_filter='^homebrew/cask'
@@ -12,7 +13,7 @@ homebrew-casks() {
   if homebrew-tap-trust-required
   then
     if homebrew-trusted-items-with-api-names "${find_include_filter}" '^\b$' \
-       "trustedcasks" "homebrew/cask" "Casks" "cask_names.txt"
+      "trustedcasks" "homebrew/cask" "Casks" "cask_names.txt"
     then
       return
     fi
@@ -23,7 +24,7 @@ homebrew-casks() {
   # HOMEBREW_CACHE is set by brew.sh
   # shellcheck disable=SC2154
   if [[ -z "${HOMEBREW_NO_INSTALL_FROM_API}" &&
-        -f "${HOMEBREW_CACHE}/api/cask_names.txt" ]]
+    -f "${HOMEBREW_CACHE}/api/cask_names.txt" ]]
   then
     {
       cat "${HOMEBREW_CACHE}/api/cask_names.txt"

@@ -9,7 +9,8 @@
 
 if ! command -v brew >/dev/null; then return; fi
 
-homebrew_command_not_found_handle() {
+homebrew_command_not_found_handle()
+{
   local cmd="$1"
 
   if [[ -n "${ZSH_VERSION}" ]]
@@ -57,13 +58,15 @@ homebrew_command_not_found_handle() {
 
 if [[ -n "${BASH_VERSION}" ]]
 then
-  command_not_found_handle() {
+  command_not_found_handle()
+  {
     homebrew_command_not_found_handle "$*"
     return $?
   }
 elif [[ -n "${ZSH_VERSION}" ]]
 then
-  command_not_found_handler() {
+  command_not_found_handler()
+  {
     homebrew_command_not_found_handle "$*"
     return $?
   }

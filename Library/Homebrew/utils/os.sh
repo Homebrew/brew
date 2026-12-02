@@ -102,7 +102,8 @@ fi
 # Force UTF-8 to avoid encoding issues for users with broken locale settings.
 # Validate the active locale's charmap rather than trusting its name before
 # selecting a usable fallback.
-setup-locale() {
+setup-locale()
+{
   local locales c_utf_regex en_us_regex utf_regex
   if [[ -z "${HOMEBREW_MACOS}" ]]
   then
@@ -140,7 +141,8 @@ setup-locale() {
 
 # Derive the OS-specific product naming and user agent details and check the
 # OS version and hardware are supported.
-setup-os-details() {
+setup-os-details()
+{
   local MACOS_VERSION_ARRAY
   if [[ -n "${HOMEBREW_MACOS}" ]]
   then
@@ -152,7 +154,7 @@ setup-os-details() {
 
     # `sysctl` is only needed to detect Rosetta so don't fork it on ARM.
     if [[ "${HOMEBREW_PHYSICAL_PROCESSOR}" == "x86_64" ]] &&
-       [[ "$(sysctl -n hw.optional.arm64 2>/dev/null)" == "1" ]]
+      [[ "$(sysctl -n hw.optional.arm64 2>/dev/null)" == "1" ]]
     then
       # used in vendor-install.sh and update.sh
       HOMEBREW_PHYSICAL_PROCESSOR="arm64"
@@ -173,7 +175,7 @@ setup-os-details() {
 
   else
     if [[ -r "/proc/cpuinfo" ]] &&
-       [[ "${HOMEBREW_PROCESSOR}" == "x86_64" ]]
+      [[ "${HOMEBREW_PROCESSOR}" == "x86_64" ]]
     then
       if ! grep -qE '^(flags|Features).*\bssse3\b' /proc/cpuinfo
       then

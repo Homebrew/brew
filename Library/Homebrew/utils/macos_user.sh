@@ -28,7 +28,8 @@ homebrew-login() (
 )
 
 # Print the active macOS console user, or fail for login-window/system users.
-homebrew-console-user() {
+homebrew-console-user()
+{
   local console_user
   console_user="$(stat -f "%Su" /dev/console 2>/dev/null)" || return 1
 
@@ -43,7 +44,8 @@ homebrew-console-user() {
 }
 
 # Print a user's home directory from the local account database.
-homebrew-user-home() {
+homebrew-user-home()
+{
   local user_record
   user_record="$(id -P "$1" 2>/dev/null)" || return 1
   user_record="${user_record%:*}"
@@ -54,7 +56,8 @@ homebrew-user-home() {
 }
 
 # Print the package install user, preferring MDM's plist override.
-homebrew-package-user() {
+homebrew-package-user()
+{
   local homebrew_pkg_user_plist="${HOMEBREW_PKG_USER_PLIST:-/var/tmp/.homebrew_pkg_user.plist}"
   # Only honour an override plist that is securely managed by an administrator:
   # a single-link regular file, owned by root, mode 0600 and free of ACLs.
@@ -64,11 +67,11 @@ homebrew-package-user() {
   # reliable as "@" for extended attributes masks "+" for ACLs).
   # shellcheck disable=SC2012
   if [[ "$(LC_ALL=C stat -f '%HT %u %Lp %l' "${homebrew_pkg_user_plist}" 2>/dev/null)" == "Regular File 0 600 1" ]] &&
-     [[ "$(ls -led "${homebrew_pkg_user_plist}" 2>/dev/null | wc -l)" -eq 1 ]]
+    [[ "$(ls -led "${homebrew_pkg_user_plist}" 2>/dev/null | wc -l)" -eq 1 ]]
   then
     local homebrew_pkg_user
     if homebrew_pkg_user="$(plutil -extract HOMEBREW_PKG_USER raw -expect string -o - -- "${homebrew_pkg_user_plist}" 2>/dev/null)" &&
-       [[ -n "${homebrew_pkg_user}" ]]
+      [[ -n "${homebrew_pkg_user}" ]]
     then
       printf '%s\n' "${homebrew_pkg_user}"
       return
@@ -79,12 +82,14 @@ homebrew-package-user() {
   homebrew-console-user
 }
 
-homebrew-package-abort() {
+homebrew-package-abort()
+{
   echo "$1" >&2
   exit 1
 }
 
-homebrew-package-check-directory() {
+homebrew-package-check-directory()
+{
   # ls -led also detects ACLs on directories with extended attributes.
   # shellcheck disable=SC2012
   [[ "$(stat -f '%u %Sp' "$1")" == "0 d"????-??-? && "$(ls -led "$1" | wc -l)" -eq 1 ]] ||
@@ -92,7 +97,8 @@ homebrew-package-check-directory() {
 }
 
 # Enter the validated prefix and prepare user_command for the package scripts.
-homebrew-package-setup() {
+homebrew-package-setup()
+{
   local homebrew_pkg_user user_home_dir first_entry
   unset CDPATH DEVELOPER_DIR HOMEBREW_PKG_USER_PLIST
   export LC_ALL=C

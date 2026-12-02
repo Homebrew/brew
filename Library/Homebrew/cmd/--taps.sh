@@ -3,6 +3,7 @@
 # HOMEBREW_LIBRARY is set by brew.sh
 # shellcheck disable=SC2154
 
-homebrew---taps() {
+homebrew---taps()
+{
   echo "${HOMEBREW_LIBRARY}/Taps"
 }

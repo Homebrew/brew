@@ -7,7 +7,8 @@
 # shellcheck disable=SC2154
 source "${HOMEBREW_LIBRARY}/Homebrew/utils/os.sh"
 
-realpath() {
+realpath()
+{
   (cd "$1" &>/dev/null && pwd -P)
 }
 
@@ -183,7 +184,8 @@ do
 done
 unset VAR
 
-check-run-command-as-root() {
+check-run-command-as-root()
+{
   [[ "${EUID}" == 0 ]] || return
 
   # Allow Azure Pipelines/GitHub Actions/Docker/Podman/Concourse/Kubernetes to do everything as root (as it's normal there)
@@ -219,7 +221,8 @@ build scripts full access to your system.
 EOS
 }
 
-check-prefix-is-not-tmpdir() {
+check-prefix-is-not-tmpdir()
+{
   [[ -z "${HOMEBREW_MACOS}" ]] && return
 
   if [[ "${HOMEBREW_PREFIX}" == "${HOMEBREW_TEMP}"* ]]
@@ -393,7 +396,7 @@ setup_git
 # HOMEBREW_BOTTLE_DOMAIN is set from the user environment
 # shellcheck disable=SC2154
 if [[ -n "${HOMEBREW_BOTTLE_DEFAULT_DOMAIN}" ]] &&
-   [[ "${HOMEBREW_BOTTLE_DOMAIN}" == "${HOMEBREW_BOTTLE_DEFAULT_DOMAIN}" ]]
+  [[ "${HOMEBREW_BOTTLE_DOMAIN}" == "${HOMEBREW_BOTTLE_DEFAULT_DOMAIN}" ]]
 then
   unset HOMEBREW_BOTTLE_DOMAIN
 fi
@@ -528,11 +531,11 @@ then
   odie "Cannot \`brew update\` in a Homebrew/brew Git worktree."
 fi
 if [[ ("${HOMEBREW_COMMAND}" == "audit" || "${HOMEBREW_COMMAND}" == "lgtm" ||
-      "${HOMEBREW_COMMAND}" == "style" || "${HOMEBREW_COMMAND}" == "tests") &&
-      "${HOMEBREW_CACHE}" != "${HOMEBREW_REPOSITORY}/tmp/cache" ]]
+  "${HOMEBREW_COMMAND}" == "style" || "${HOMEBREW_COMMAND}" == "tests") &&
+  "${HOMEBREW_CACHE}" != "${HOMEBREW_REPOSITORY}/tmp/cache" ]]
 then
   if [[ -d "${HOMEBREW_CACHE}" && ! -w "${HOMEBREW_CACHE}" ]] ||
-     [[ ! -d "${HOMEBREW_CACHE}" && ! -w "${HOMEBREW_CACHE%/*}" ]]
+    [[ ! -d "${HOMEBREW_CACHE}" && ! -w "${HOMEBREW_CACHE%/*}" ]]
   then
     original_cache="${HOMEBREW_CACHE}"
     HOMEBREW_CACHE="${HOMEBREW_REPOSITORY}/tmp/cache"
@@ -585,7 +588,7 @@ export HOMEBREW_CORE_GIT_REMOTE
 # Set HOMEBREW_DEVELOPER_COMMAND if the command being run is a developer command
 unset HOMEBREW_DEVELOPER_COMMAND
 if [[ -f "${HOMEBREW_LIBRARY}/Homebrew/dev-cmd/${HOMEBREW_COMMAND}.sh" ]] ||
-   [[ -f "${HOMEBREW_LIBRARY}/Homebrew/dev-cmd/${HOMEBREW_COMMAND}.rb" ]]
+  [[ -f "${HOMEBREW_LIBRARY}/Homebrew/dev-cmd/${HOMEBREW_COMMAND}.rb" ]]
 then
   export HOMEBREW_DEVELOPER_COMMAND="1"
 fi
@@ -623,7 +626,7 @@ then
 # Only enable runtime typechecking for commands where correctness matters more
 # than performance.
 elif [[ "${HOMEBREW_COMMAND}" == "test" || "${HOMEBREW_COMMAND}" == "test-bot" ||
-        "${HOMEBREW_COMMAND}" == "tests" ]]
+  "${HOMEBREW_COMMAND}" == "tests" ]]
 then
   export HOMEBREW_SORBET_RUNTIME="1"
 fi
@@ -643,8 +646,8 @@ check-run-command-as-root
 check-prefix-is-not-tmpdir
 
 if [[ "${HOMEBREW_PREFIX}" == "/usr/local" ]] &&
-   [[ "${HOMEBREW_PREFIX}" != "${HOMEBREW_REPOSITORY}" ]] &&
-   [[ "${HOMEBREW_CELLAR}" == "${HOMEBREW_REPOSITORY}/Cellar" ]]
+  [[ "${HOMEBREW_PREFIX}" != "${HOMEBREW_REPOSITORY}" ]] &&
+  [[ "${HOMEBREW_CELLAR}" == "${HOMEBREW_REPOSITORY}/Cellar" ]]
 then
   cat >&2 <<EOS
 Warning: your HOMEBREW_PREFIX is set to /usr/local but HOMEBREW_CELLAR is set

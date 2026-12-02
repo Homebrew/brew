@@ -4,7 +4,8 @@
 # shellcheck disable=SC2154
 source "${HOMEBREW_LIBRARY}/Homebrew/utils.sh"
 
-homebrew-command-help() {
+homebrew-command-help()
+{
   local command="$1"
   local option="$2"
 
@@ -24,7 +25,8 @@ homebrew-command-help() {
   esac
 }
 
-homebrew-command-common-option() {
+homebrew-command-common-option()
+{
   local option="$1"
 
   case "${option}" in
@@ -60,7 +62,8 @@ homebrew-command-common-option() {
   esac
 }
 
-homebrew-command-common-short-options() {
+homebrew-command-common-short-options()
+{
   local options="$1"
 
   case "${options}" in
@@ -79,6 +82,7 @@ homebrew-command-common-short-options() {
   [[ -z "${options}" ]] || homebrew-command-common-option "-${options}"
 }
 
-homebrew-command-enable-debug() {
+homebrew-command-enable-debug()
+{
   [[ -n "${HOMEBREW_DEBUG:-}" ]] && set -x
 }

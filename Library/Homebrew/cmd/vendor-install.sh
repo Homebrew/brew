@@ -14,7 +14,8 @@ source "${HOMEBREW_LIBRARY}/Homebrew/utils/ruby.sh"
 
 VENDOR_DIR="${HOMEBREW_LIBRARY}/Homebrew/vendor"
 
-set_ruby_variables() {
+set_ruby_variables()
+{
   # Handle the case where /usr/local/bin/brew is run under arm64.
   # It's a x86_64 installation there (we refuse to install arm64 binaries) so
   # use a x86_64 Portable Ruby.
@@ -78,7 +79,8 @@ set_ruby_variables() {
   fi
 }
 
-check_linux_glibc_version() {
+check_linux_glibc_version()
+{
   if [[ -z "${HOMEBREW_LINUX}" || -z "${HOMEBREW_LINUX_MINIMUM_GLIBC_VERSION}" ]]
   then
     return 0
@@ -105,7 +107,8 @@ check_linux_glibc_version() {
   fi
 }
 
-fetch() {
+fetch()
+{
   local -a curl_args
   local url
   local sha
@@ -236,7 +239,8 @@ EOS
   fi
 }
 
-install() {
+install()
+{
   local tar_args
 
   if [[ -n "${HOMEBREW_VERBOSE}" ]]
@@ -261,7 +265,7 @@ install() {
   tar "${tar_args}" "${CACHED_LOCATION}"
 
   if [[ "${VENDOR_PROCESSOR}" != "${HOMEBREW_PROCESSOR}" ]] ||
-     [[ "${VENDOR_PHYSICAL_PROCESSOR}" != "${HOMEBREW_PHYSICAL_PROCESSOR}" ]]
+    [[ "${VENDOR_PHYSICAL_PROCESSOR}" != "${HOMEBREW_PHYSICAL_PROCESSOR}" ]]
   then
     return 0
   fi
@@ -287,7 +291,8 @@ install() {
   trap - SIGINT
 }
 
-homebrew-vendor-install() {
+homebrew-vendor-install()
+{
   local option
   local url_var
   local sha_var

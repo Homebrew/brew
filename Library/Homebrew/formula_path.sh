@@ -6,7 +6,8 @@
 # anything else? delegate to the slower cmd/--prefix.rb and cmd/--cellar.rb
 # HOMEBREW_PREFIX and HOMEBREW_REPOSITORY are set by brew.sh
 # shellcheck disable=SC2154
-homebrew-formula-path() {
+homebrew-formula-path()
+{
   while [[ "$#" -gt 0 ]]
   do
     case "$1" in
@@ -56,10 +57,10 @@ homebrew-formula-path() {
   fi
 
   if [[ -z "${formula_exists}" &&
-        -z "${HOMEBREW_NO_INSTALL_FROM_API}" ]]
+    -z "${HOMEBREW_NO_INSTALL_FROM_API}" ]]
   then
     if [[ -f "${HOMEBREW_CACHE}/api/formula_names.txt" ]] &&
-       grep -Fxq "${formula}" "${HOMEBREW_CACHE}/api/formula_names.txt"
+      grep -Fxq "${formula}" "${HOMEBREW_CACHE}/api/formula_names.txt"
     then
       formula_exists="1"
     elif [[ -f "${HOMEBREW_CACHE}/api/formula_aliases.txt" ]]

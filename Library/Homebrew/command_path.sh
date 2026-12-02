@@ -2,7 +2,8 @@
 # official Bash or Ruby normal or dev-cmd command.
 # HOMEBREW_LIBRARY is set by brew.sh
 # shellcheck disable=SC2154
-homebrew-command-path() {
+homebrew-command-path()
+{
   case "$1" in
     # check we actually have command and not e.g. commandsomething
     command) ;;

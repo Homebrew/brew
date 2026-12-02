@@ -6,7 +6,8 @@ source "${HOMEBREW_LIBRARY}/Homebrew/utils/cmd.sh"
 
 # Replaces the function in Library/Homebrew/brew.sh to cache the Git executable to provide
 # speedup when using Git repeatedly and prevent errors if the shim changes mid-update.
-git() {
+git()
+{
   if [[ -z "${GIT_EXECUTABLE}" ]]
   then
     # HOMEBREW_LIBRARY is set by bin/brew
@@ -23,7 +24,8 @@ git() {
   "${GIT_EXECUTABLE}" -c core.hooksPath=/dev/null "$@"
 }
 
-homebrew-update-reset() {
+homebrew-update-reset()
+{
   local option
   local DIR
   local -a REPOS=()
@@ -82,8 +84,8 @@ homebrew-update-reset() {
     # HOMEBREW_* variables here may all be set by bin/brew or the user
     # shellcheck disable=SC2154
     if [[ "${DIR}" == "${HOMEBREW_REPOSITORY}" &&
-       (-n "${HOMEBREW_UPDATE_TO_TAG}" ||
-       (-z "${HOMEBREW_DEVELOPER}" && -z "${HOMEBREW_DEV_CMD_RUN}")) ]]
+      (-n "${HOMEBREW_UPDATE_TO_TAG}" ||
+      (-z "${HOMEBREW_DEVELOPER}" && -z "${HOMEBREW_DEV_CMD_RUN}")) ]]
     then
       local latest_git_tag
       latest_git_tag="$(git -C "${DIR}" tag --list --sort="-version:refname" | head -n1)"

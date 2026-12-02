@@ -3,7 +3,8 @@
 # HOMEBREW_REPOSITORY, HOMEBREW_LIBRARY are set by brew.sh
 # shellcheck disable=SC2154
 
-tap_path() {
+tap_path()
+{
   local tap="$1"
   local user
   local repo
@@ -29,7 +30,8 @@ tap_path() {
   echo "${HOMEBREW_LIBRARY}/Taps/${user}/homebrew-${repo}"
 }
 
-homebrew---repository() {
+homebrew---repository()
+{
   local tap
 
   if [[ "$#" -eq 0 ]]

@@ -21,7 +21,8 @@ echo "Denied licences: ${denied}"
 export GIT_PKGS_DB="${RUNNER_TEMP:?}/git-pkgs/metadata.db"
 output="${RUNNER_TEMP}/licenses.json"
 stderr="${RUNNER_TEMP}/licenses.stderr"
-check_licenses() {
+check_licenses()
+{
   local label="$1" status=0 violations count
   shift
   "$@" --format=json --deny="${denied}" \

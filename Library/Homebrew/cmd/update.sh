@@ -16,7 +16,8 @@ source "${HOMEBREW_LIBRARY}/Homebrew/utils/api.sh"
 source "${HOMEBREW_LIBRARY}/Homebrew/utils/curl.sh"
 source "${HOMEBREW_LIBRARY}/Homebrew/utils/lock.sh"
 
-macos_version_name() {
+macos_version_name()
+{
   # NOTE: Changes to this list must match `SYMBOLS` in `macos_version.rb`.
   if [[ "${HOMEBREW_MACOS_VERSION_NUMERIC}" -ge "270000" ]]
   then
@@ -43,7 +44,8 @@ macos_version_name() {
   fi
 }
 
-bottle_tag() {
+bottle_tag()
+{
   if [[ -n "${HOMEBREW_MACOS}" && "${HOMEBREW_PHYSICAL_PROCESSOR}" == "x86_64" ]]
   then
     macos_version_name
@@ -58,7 +60,8 @@ bottle_tag() {
 
 # Replaces the function in Library/Homebrew/brew.sh to cache the Curl/Git executable to
 # provide speedup when using Curl/Git repeatedly (as update.sh does).
-curl() {
+curl()
+{
   if [[ -z "${CURL_EXECUTABLE}" ]]
   then
     CURL_EXECUTABLE="$("${HOMEBREW_LIBRARY}/Homebrew/shims/shared/curl" --homebrew=print-path)"
@@ -70,7 +73,8 @@ curl() {
   "${CURL_EXECUTABLE}" "$@"
 }
 
-git() {
+git()
+{
   if [[ -z "${GIT_EXECUTABLE}" ]]
   then
     GIT_EXECUTABLE="$("${HOMEBREW_LIBRARY}/Homebrew/shims/shared/git" --homebrew=print-path)"
@@ -85,7 +89,8 @@ git() {
   "${GIT_EXECUTABLE}" -c core.hooksPath=/dev/null "$@"
 }
 
-git_init_if_necessary() {
+git_init_if_necessary()
+{
   safe_cd "${HOMEBREW_REPOSITORY}"
   if [[ ! -d ".git" ]]
   then
@@ -134,7 +139,8 @@ git_init_if_necessary() {
   fi
 }
 
-repository_var_suffix() {
+repository_var_suffix()
+{
   local repository_directory="${1}"
   local repository_var_suffix
 
@@ -148,7 +154,8 @@ repository_var_suffix() {
   echo "${repository_var_suffix}"
 }
 
-upstream_branch() {
+upstream_branch()
+{
   local upstream_branch
 
   upstream_branch="$(git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null)"
@@ -162,16 +169,19 @@ upstream_branch() {
   echo "${upstream_branch}"
 }
 
-read_current_revision() {
+read_current_revision()
+{
   git rev-parse -q --verify HEAD
 }
 
 # Keep in sync with `GitRepository#shallow?` in `git_repository.rb`.
-shallow_repository() {
+shallow_repository()
+{
   [[ -d "$1" && "$(git -C "$1" rev-parse --is-shallow-repository 2>/dev/null)" == "true" ]]
 }
 
-pop_stash() {
+pop_stash()
+{
   [[ -z "${STASHED}" ]] && return
   if [[ -n "${HOMEBREW_VERBOSE}" ]]
   then
@@ -183,14 +193,16 @@ pop_stash() {
   unset STASHED
 }
 
-pop_stash_message() {
+pop_stash_message()
+{
   [[ -z "${STASHED}" ]] && return
   echo "To restore the stashed changes to ${DIR}, run:" >&2
   echo "  cd ${DIR} && git stash pop" >&2
   unset STASHED
 }
 
-reset_on_interrupt() {
+reset_on_interrupt()
+{
   if [[ "${INITIAL_BRANCH}" != "${UPSTREAM_BRANCH}" && -n "${INITIAL_BRANCH}" ]]
   then
     git checkout "${INITIAL_BRANCH}" "${QUIET_ARGS[@]}"
@@ -216,7 +228,8 @@ reset_on_interrupt() {
 # Used for testing purposes, e.g. for testing formula migration after
 # renaming it in the currently checked-out branch. To test run
 # "brew update --simulate-from-current-branch"
-simulate_from_current_branch() {
+simulate_from_current_branch()
+{
   local DIR
   local TAP_VAR
   local UPSTREAM_BRANCH
@@ -241,7 +254,8 @@ simulate_from_current_branch() {
   fi
 }
 
-merge_or_rebase() {
+merge_or_rebase()
+{
   if [[ -n "${HOMEBREW_VERBOSE}" ]]
   then
     echo "Updating ${DIR}..."
@@ -287,8 +301,8 @@ merge_or_rebase() {
     git rebase --abort &>/dev/null
     git reset --mixed "${QUIET_ARGS[@]}"
     if ! git -c "user.email=brew-update@localhost" \
-       -c "user.name=brew update" \
-       stash save --include-untracked "${QUIET_ARGS[@]}"
+      -c "user.name=brew update" \
+      stash save --include-untracked "${QUIET_ARGS[@]}"
     then
       odie <<EOS
 Could not 'git stash' in ${DIR}!
@@ -304,24 +318,24 @@ EOS
   INITIAL_BRANCH="$(git symbolic-ref --short HEAD 2>/dev/null)"
   MAIN_MIGRATION_REQUIRED=
   if [[ "${INITIAL_BRANCH}" == "master" &&
-        ("${DIR}" == "${HOMEBREW_REPOSITORY}" || "${DIR}" == "${HOMEBREW_CORE_REPOSITORY}" || "${DIR}" == "${HOMEBREW_CASK_REPOSITORY}") ]]
+    ("${DIR}" == "${HOMEBREW_REPOSITORY}" || "${DIR}" == "${HOMEBREW_CORE_REPOSITORY}" || "${DIR}" == "${HOMEBREW_CASK_REPOSITORY}") ]]
   then
     # Migrate master to main for Homebrew/brew, homebrew-core or homebrew-cask
     MAIN_MIGRATION_REQUIRED="1"
   fi
 
   if [[ -n "${UPSTREAM_TAG}" ]] ||
-     [[ "${INITIAL_BRANCH}" != "${UPSTREAM_BRANCH}" && -n "${INITIAL_BRANCH}" ]]
+    [[ "${INITIAL_BRANCH}" != "${UPSTREAM_BRANCH}" && -n "${INITIAL_BRANCH}" ]]
   then
     # Recreate and check out `#{upstream_branch}` if unable to fast-forward
     # it to `origin/#{@upstream_branch}`. Otherwise, just check it out.
     if [[ -z "${UPSTREAM_TAG}" ]] &&
-       git merge-base --is-ancestor "${UPSTREAM_BRANCH}" "${REMOTE_REF}" &>/dev/null
+      git merge-base --is-ancestor "${UPSTREAM_BRANCH}" "${REMOTE_REF}" &>/dev/null
     then
       git checkout --force "${UPSTREAM_BRANCH}" "${QUIET_ARGS[@]}"
     else
       if [[ -n "${UPSTREAM_TAG}" && "${UPSTREAM_BRANCH}" != "master" && "${UPSTREAM_BRANCH}" != "main" ]] &&
-         [[ "${INITIAL_BRANCH}" != "master" && "${INITIAL_BRANCH}" != "main" ]]
+        [[ "${INITIAL_BRANCH}" != "master" && "${INITIAL_BRANCH}" != "main" ]]
       then
         local detected_upstream_branch
         detected_upstream_branch="$(upstream_branch)"
@@ -370,7 +384,7 @@ EOS
   if [[ -n "${HOMEBREW_NO_UPDATE_CLEANUP}" ]]
   then
     if [[ -z "${MAIN_MIGRATION_REQUIRED}" && "${INITIAL_BRANCH}" != "${UPSTREAM_BRANCH}" && -n "${INITIAL_BRANCH}" ]] &&
-       [[ ! "${INITIAL_BRANCH}" =~ ^v[0-9]+\.[0-9]+\.[0-9]|stable$ ]]
+      [[ ! "${INITIAL_BRANCH}" =~ ^v[0-9]+\.[0-9]+\.[0-9]|stable$ ]]
     then
       git checkout "${INITIAL_BRANCH}" "${QUIET_ARGS[@]}"
     fi
@@ -400,7 +414,8 @@ EOWARN
   trap - SIGINT
 }
 
-api_curl_download() {
+api_curl_download()
+{
   local json_url="$1"
   local cache_path="$2"
   shift 2
@@ -416,7 +431,8 @@ api_curl_download() {
     --url "${json_url}"
 }
 
-fetch_api_file() {
+fetch_api_file()
+{
   local filename="$1"
   local update_failed_file="$2"
 
@@ -527,7 +543,8 @@ fetch_api_file() {
   exec 201>&-
 }
 
-homebrew-update() {
+homebrew-update()
+{
   local option
   local DIR
   local UPSTREAM_BRANCH
@@ -594,7 +611,7 @@ EOS
   fi
 
   if [[ -d "${HOMEBREW_CORE_REPOSITORY}" ]] ||
-     [[ -z "${HOMEBREW_NO_INSTALL_FROM_API}" ]]
+    [[ -z "${HOMEBREW_NO_INSTALL_FROM_API}" ]]
   then
     HOMEBREW_CORE_AVAILABLE="1"
   fi
@@ -627,7 +644,7 @@ EOS
   fi
 
   if ! (git --version) &>/dev/null ||
-     [[ -n "${HOMEBREW_FORCE_BREWED_GIT}" && "${HOMEBREW_GIT}" != "${HOMEBREW_PREFIX}/opt/git/bin/git" ]]
+    [[ -n "${HOMEBREW_FORCE_BREWED_GIT}" && "${HOMEBREW_GIT}" != "${HOMEBREW_PREFIX}/opt/git/bin/git" ]]
   then
     # Keep Git bootstrapping in sync with utils/git.rb.
     install_tool git "${HOMEBREW_MINIMUM_GIT_VERSION}"
@@ -694,7 +711,7 @@ EOS
   git_init_if_necessary
 
   if [[ "${HOMEBREW_BREW_DEFAULT_GIT_REMOTE}" != "${HOMEBREW_BREW_GIT_REMOTE}" ||
-        " ${HOMEBREW_USER_SET_VARS} " == *" HOMEBREW_BREW_GIT_REMOTE "* ]]
+    " ${HOMEBREW_USER_SET_VARS} " == *" HOMEBREW_BREW_GIT_REMOTE "* ]]
   then
     safe_cd "${HOMEBREW_REPOSITORY}"
     echo "HOMEBREW_BREW_GIT_REMOTE set: using ${HOMEBREW_BREW_GIT_REMOTE} as the Homebrew/brew Git remote." >&2
@@ -705,8 +722,8 @@ EOS
   fi
 
   if [[ -d "${HOMEBREW_CORE_REPOSITORY}" ]] &&
-     [[ "${HOMEBREW_CORE_DEFAULT_GIT_REMOTE}" != "${HOMEBREW_CORE_GIT_REMOTE}" ||
-        " ${HOMEBREW_USER_SET_VARS} " == *" HOMEBREW_CORE_GIT_REMOTE "* ]]
+    [[ "${HOMEBREW_CORE_DEFAULT_GIT_REMOTE}" != "${HOMEBREW_CORE_GIT_REMOTE}" ||
+      " ${HOMEBREW_USER_SET_VARS} " == *" HOMEBREW_CORE_GIT_REMOTE "* ]]
   then
     safe_cd "${HOMEBREW_CORE_REPOSITORY}"
     echo "HOMEBREW_CORE_GIT_REMOTE set: using ${HOMEBREW_CORE_GIT_REMOTE} as the Homebrew/homebrew-core Git remote." >&2
@@ -721,7 +738,7 @@ EOS
 
   # if an older system had a newer curl installed, change each repo's remote URL from git to https
   if [[ -n "${HOMEBREW_SYSTEM_CURL_TOO_OLD}" && -x "${HOMEBREW_PREFIX}/opt/curl/bin/curl" ]] &&
-     [[ "$(git config remote.origin.url)" =~ ^git:// ]]
+    [[ "$(git config remote.origin.url)" =~ ^git:// ]]
   then
     git config remote.origin.url "${HOMEBREW_BREW_GIT_REMOTE}"
     git config -f "${HOMEBREW_CORE_REPOSITORY}/.git/config" remote.origin.url "${HOMEBREW_CORE_GIT_REMOTE}"
@@ -741,10 +758,10 @@ EOS
   for DIR in "${HOMEBREW_REPOSITORY}" "${HOMEBREW_LIBRARY}"/Taps/*/*
   do
     if [[ -z "${HOMEBREW_NO_INSTALL_FROM_API}" ]] &&
-       [[ -n "${HOMEBREW_UPDATE_AUTO}" || (-z "${HOMEBREW_DEVELOPER}" && -z "${HOMEBREW_DEV_CMD_RUN}") ]] &&
-       [[ -n "${HOMEBREW_UPDATE_AUTO}" &&
-          (("${DIR}" == "${HOMEBREW_CORE_REPOSITORY}" && -z "${HOMEBREW_AUTO_UPDATE_CORE_TAP}") ||
-          ("${DIR}" == "${HOMEBREW_CASK_REPOSITORY}" && -z "${HOMEBREW_AUTO_UPDATE_CASK_TAP}")) ]]
+      [[ -n "${HOMEBREW_UPDATE_AUTO}" || (-z "${HOMEBREW_DEVELOPER}" && -z "${HOMEBREW_DEV_CMD_RUN}") ]] &&
+      [[ -n "${HOMEBREW_UPDATE_AUTO}" &&
+        (("${DIR}" == "${HOMEBREW_CORE_REPOSITORY}" && -z "${HOMEBREW_AUTO_UPDATE_CORE_TAP}") ||
+        ("${DIR}" == "${HOMEBREW_CASK_REPOSITORY}" && -z "${HOMEBREW_AUTO_UPDATE_CASK_TAP}")) ]]
     then
       continue
     fi
@@ -827,7 +844,7 @@ EOS
         UPSTREAM_REPOSITORY="${UPSTREAM_REPOSITORY_URL#https://github.com/}"
         UPSTREAM_REPOSITORY="${UPSTREAM_REPOSITORY%.git}"
       elif [[ "${DIR}" != "${HOMEBREW_REPOSITORY}" ]] &&
-           [[ "${UPSTREAM_REPOSITORY_URL}" =~ https://([[:alnum:]_:]+)@github.com/(.*)$ ]]
+        [[ "${UPSTREAM_REPOSITORY_URL}" =~ https://([[:alnum:]_:]+)@github.com/(.*)$ ]]
       then
         UPSTREAM_REPOSITORY="${BASH_REMATCH[2]%.git}"
         UPSTREAM_REPOSITORY_TOKEN="${BASH_REMATCH[1]#*:}"
@@ -835,7 +852,7 @@ EOS
 
       MAIN_MIGRATION_REQUIRED=
       if [[ "${UPSTREAM_BRANCH_DIR}" == "master" &&
-            ("${DIR}" == "${HOMEBREW_REPOSITORY}" || "${DIR}" == "${HOMEBREW_CORE_REPOSITORY}" || "${DIR}" == "${HOMEBREW_CASK_REPOSITORY}") ]]
+        ("${DIR}" == "${HOMEBREW_REPOSITORY}" || "${DIR}" == "${HOMEBREW_CORE_REPOSITORY}" || "${DIR}" == "${HOMEBREW_CASK_REPOSITORY}") ]]
       then
         # Migrate master to main for Homebrew/brew, homebrew-core or homebrew-cask
         MAIN_MIGRATION_REQUIRED=1
@@ -844,7 +861,7 @@ EOS
       fi
 
       if [[ -n "${UPSTREAM_REPOSITORY}" ]] &&
-         [[ -z "${HOMEBREW_UPDATE_FORCE}" || "${DIR}" == "${HOMEBREW_LIBRARY}"/Taps/*/* ]]
+        [[ -z "${HOMEBREW_UPDATE_FORCE}" || "${DIR}" == "${HOMEBREW_LIBRARY}"/Taps/*/* ]]
       then
         # UPSTREAM_REPOSITORY_TOKEN is parsed (if exists) from UPSTREAM_REPOSITORY_URL
         # HOMEBREW_GITHUB_API_TOKEN is optionally defined in the user environment.
@@ -895,8 +912,8 @@ EOS
         UPSTREAM_SHA_HTTP_EFFECTIVE_URL="${UPSTREAM_SHA_HTTP_RESPONSE#* }"
 
         if [[ "${DIR}" == "${HOMEBREW_LIBRARY}"/Taps/*/* ]] &&
-           [[ -n "${UPSTREAM_SHA_HTTP_EFFECTIVE_URL}" ]] &&
-           [[ "${UPSTREAM_SHA_HTTP_EFFECTIVE_URL}" != "${upstream_api_url}" ]]
+          [[ -n "${UPSTREAM_SHA_HTTP_EFFECTIVE_URL}" ]] &&
+          [[ "${UPSTREAM_SHA_HTTP_EFFECTIVE_URL}" != "${upstream_api_url}" ]]
         then
           redirected_remote="$(
             curl \
@@ -920,9 +937,9 @@ EOS
         # Touch FETCH_HEAD to confirm we've checked for an update.
         [[ -f "${DIR}/.git/FETCH_HEAD" ]] && touch "${DIR}/.git/FETCH_HEAD"
         if [[ -z "${HOMEBREW_UPDATE_FORCE}" ]] &&
-           [[ "${UPSTREAM_SHA_HTTP_CODE}" == "304" ]] &&
-           [[ "${DIR}" != "${HOMEBREW_LIBRARY}"/Taps/*/* ||
-              "${UPSTREAM_SHA_HTTP_EFFECTIVE_URL}" == "${upstream_api_url}" ]]
+          [[ "${UPSTREAM_SHA_HTTP_CODE}" == "304" ]] &&
+          [[ "${DIR}" != "${HOMEBREW_LIBRARY}"/Taps/*/* ||
+            "${UPSTREAM_SHA_HTTP_EFFECTIVE_URL}" == "${upstream_api_url}" ]]
         then
           exit
         fi
@@ -939,7 +956,7 @@ EOS
       rm -f "${tmp_failure_file}"
 
       if ! git fetch --tags --force "${QUIET_ARGS[@]}" origin \
-         "refs/heads/${UPSTREAM_BRANCH_DIR}:refs/remotes/origin/${UPSTREAM_BRANCH_DIR}" 2>>"${tmp_failure_file}"
+        "refs/heads/${UPSTREAM_BRANCH_DIR}:refs/remotes/origin/${UPSTREAM_BRANCH_DIR}" 2>>"${tmp_failure_file}"
       then
         if [[ -f "${tmp_failure_file}" ]]
         then
@@ -949,7 +966,7 @@ EOS
           if [[ "${git_errors}" == *"couldn't find remote ref refs/heads/master"* ]]
           then
             if git fetch --tags --force "${QUIET_ARGS[@]}" origin \
-               "refs/heads/main:refs/remotes/origin/main" 2>>"${tmp_failure_file}"
+              "refs/heads/main:refs/remotes/origin/main" 2>>"${tmp_failure_file}"
             then
               rm -f "${DIR}/.git/refs/remotes/origin/HEAD" "${DIR}/.git/refs/remotes/origin/master"
               UPSTREAM_BRANCH_DIR="$(upstream_branch)"
@@ -981,13 +998,13 @@ EOS
           echo "Fetching ${DIR} failed!" >>"${update_failed_file}"
 
           if [[ -f "${tmp_failure_file}" ]] &&
-             [[ "$(cat "${tmp_failure_file}")" == "fatal: couldn't find remote ref refs/heads/${UPSTREAM_BRANCH_DIR}" ]]
+            [[ "$(cat "${tmp_failure_file}")" == "fatal: couldn't find remote ref refs/heads/${UPSTREAM_BRANCH_DIR}" ]]
           then
             echo "${DIR}" >>"${missing_remote_ref_dirs_file}"
           fi
         fi
       elif [[ "${DIR}" == "${HOMEBREW_LIBRARY}"/Taps/*/* ]] &&
-           [[ -s "${tmp_failure_file}" ]]
+        [[ -s "${tmp_failure_file}" ]]
       then
         redirected_remote="$(sed -n 's/.*redirecting to //p' "${tmp_failure_file}" | tail -n1)"
         if [[ -n "${redirected_remote}" ]]
@@ -1023,10 +1040,10 @@ EOS
   for DIR in "${HOMEBREW_REPOSITORY}" "${HOMEBREW_LIBRARY}"/Taps/*/*
   do
     if [[ -z "${HOMEBREW_NO_INSTALL_FROM_API}" ]] &&
-       [[ -n "${HOMEBREW_UPDATE_AUTO}" || (-z "${HOMEBREW_DEVELOPER}" && -z "${HOMEBREW_DEV_CMD_RUN}") ]] &&
-       [[ -n "${HOMEBREW_UPDATE_AUTO}" &&
-          (("${DIR}" == "${HOMEBREW_CORE_REPOSITORY}" && -z "${HOMEBREW_AUTO_UPDATE_CORE_TAP}") ||
-          ("${DIR}" == "${HOMEBREW_CASK_REPOSITORY}" && -z "${HOMEBREW_AUTO_UPDATE_CASK_TAP}")) ]]
+      [[ -n "${HOMEBREW_UPDATE_AUTO}" || (-z "${HOMEBREW_DEVELOPER}" && -z "${HOMEBREW_DEV_CMD_RUN}") ]] &&
+      [[ -n "${HOMEBREW_UPDATE_AUTO}" &&
+        (("${DIR}" == "${HOMEBREW_CORE_REPOSITORY}" && -z "${HOMEBREW_AUTO_UPDATE_CORE_TAP}") ||
+        ("${DIR}" == "${HOMEBREW_CASK_REPOSITORY}" && -z "${HOMEBREW_AUTO_UPDATE_CASK_TAP}")) ]]
     then
       continue
     fi
@@ -1055,9 +1072,9 @@ EOS
     then
       simulate_from_current_branch "${DIR}" "${TAP_VAR}" "${UPSTREAM_BRANCH}" "${CURRENT_REVISION}"
     elif [[ -z "${HOMEBREW_UPDATE_FORCE}" &&
-            "${PREFETCH_REVISION}" == "${POSTFETCH_REVISION}" &&
-            "${CURRENT_REVISION}" == "${POSTFETCH_REVISION}" ]] ||
-         [[ -n "${GITHUB_ACTIONS}" && -n "${HOMEBREW_UPDATE_SKIP_BREW}" && "${DIR}" == "${HOMEBREW_REPOSITORY}" ]]
+      "${PREFETCH_REVISION}" == "${POSTFETCH_REVISION}" &&
+      "${CURRENT_REVISION}" == "${POSTFETCH_REVISION}" ]] ||
+      [[ -n "${GITHUB_ACTIONS}" && -n "${HOMEBREW_UPDATE_SKIP_BREW}" && "${DIR}" == "${HOMEBREW_REPOSITORY}" ]]
     then
       export HOMEBREW_UPDATE_BEFORE"${TAP_VAR}"="${CURRENT_REVISION}"
       export HOMEBREW_UPDATE_AFTER"${TAP_VAR}"="${CURRENT_REVISION}"
@@ -1119,15 +1136,15 @@ EOS
   # HOMEBREW_UPDATE_AUTO wasn't modified in subshell.
   # shellcheck disable=SC2031
   if [[ -n "${HOMEBREW_UPDATED}" ]] ||
-     [[ -n "${HOMEBREW_UPDATE_FAILED}" ]] ||
-     [[ -n "${HOMEBREW_MISSING_REMOTE_REF_DIRS}" ]] ||
-     [[ -n "${HOMEBREW_REDIRECTED_REMOTES_FILE}" ]] ||
-     [[ -n "${HOMEBREW_UPDATE_FORCE}" ]] ||
-     [[ -d "${HOMEBREW_LIBRARY}/LinkedKegs" ]] ||
-     [[ ! -f "${HOMEBREW_CACHE}/all_commands_list.txt" ]] ||
-     [[ -z "${HOMEBREW_NO_INSTALL_FROM_API}" &&
-     (! -f "${api_cache}/formula_names.txt" || ! -f "${api_cache}/cask_names.txt") ]] ||
-     [[ -n "${HOMEBREW_DEVELOPER}" && -z "${HOMEBREW_UPDATE_AUTO}" ]]
+    [[ -n "${HOMEBREW_UPDATE_FAILED}" ]] ||
+    [[ -n "${HOMEBREW_MISSING_REMOTE_REF_DIRS}" ]] ||
+    [[ -n "${HOMEBREW_REDIRECTED_REMOTES_FILE}" ]] ||
+    [[ -n "${HOMEBREW_UPDATE_FORCE}" ]] ||
+    [[ -d "${HOMEBREW_LIBRARY}/LinkedKegs" ]] ||
+    [[ ! -f "${HOMEBREW_CACHE}/all_commands_list.txt" ]] ||
+    [[ -z "${HOMEBREW_NO_INSTALL_FROM_API}" &&
+      (! -f "${api_cache}/formula_names.txt" || ! -f "${api_cache}/cask_names.txt") ]] ||
+    [[ -n "${HOMEBREW_DEVELOPER}" && -z "${HOMEBREW_UPDATE_AUTO}" ]]
   then
     if [[ -z "${HOMEBREW_NO_INSTALL_FROM_API}" ]]
     then

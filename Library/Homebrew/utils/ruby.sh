@@ -12,7 +12,8 @@ export HOMEBREW_RUBY_DISABLE_OPTIONS="--disable=gems,rubyopt"
 
 # HOMEBREW_LIBRARY set by bin/brew
 # shellcheck disable=SC2154
-test_ruby() {
+test_ruby()
+{
   if [[ ! -x "$1" ]]
   then
     return 1
@@ -23,11 +24,13 @@ test_ruby() {
     "${HOMEBREW_REQUIRED_RUBY_VERSION}" 2>/dev/null
 }
 
-system_ruby_supported() {
+system_ruby_supported()
+{
   ([[ -z "${HOMEBREW_MACOS}" ]] || can_use_ruby_from_path)
 }
 
-can_use_ruby_from_path() {
+can_use_ruby_from_path()
+{
   if [[ -n "${HOMEBREW_DEVELOPER}" || -n "${HOMEBREW_TESTS}" ]] && [[ -n "${HOMEBREW_USE_RUBY_FROM_PATH}" ]]
   then
     return 0
@@ -36,7 +39,8 @@ can_use_ruby_from_path() {
   return 1
 }
 
-find_first_valid_ruby() {
+find_first_valid_ruby()
+{
   local ruby_exec
   while IFS= read -r ruby_exec
   do
@@ -50,7 +54,8 @@ find_first_valid_ruby() {
 
 # HOMEBREW_PATH is set by global.rb
 # shellcheck disable=SC2154
-find_ruby() {
+find_ruby()
+{
   local valid_ruby
 
   # Prioritise rubies from the filtered path (/usr/bin etc) unless explicitly overridden.
@@ -74,7 +79,8 @@ find_ruby() {
 
 # HOMEBREW_FORCE_VENDOR_RUBY is from the user environment
 # shellcheck disable=SC2154
-need_vendored_ruby() {
+need_vendored_ruby()
+{
   if [[ -n "${HOMEBREW_FORCE_VENDOR_RUBY}" ]]
   then
     return 0
@@ -88,7 +94,8 @@ need_vendored_ruby() {
 
 # HOMEBREW_LINUX is set by brew.sh
 # shellcheck disable=SC2154
-setup-ruby-path() {
+setup-ruby-path()
+{
   local vendor_dir
   local vendor_ruby_root
   local vendor_ruby_path
@@ -182,7 +189,8 @@ If there's no Homebrew Portable Ruby available for your processor:
   [[ -n "${HOMEBREW_LINUX}" && -n "${TERMINFO_DIRS}" ]] && export TERMINFO_DIRS
 }
 
-setup-gem-home-bundle-gemfile() {
+setup-gem-home-bundle-gemfile()
+{
   GEM_VERSION="$("${HOMEBREW_RUBY_PATH}" "${HOMEBREW_RUBY_DISABLE_OPTIONS}" "${HOMEBREW_LIBRARY}/Homebrew/utils/ruby_sh/ruby_gem_version.rb")"
   GEM_HOME="${HOMEBREW_LIBRARY}/Homebrew/vendor/bundle/ruby/${GEM_VERSION}"
   BUNDLE_GEMFILE="${HOMEBREW_LIBRARY}/Homebrew/Gemfile"
@@ -191,7 +199,8 @@ setup-gem-home-bundle-gemfile() {
   export BUNDLE_GEMFILE
 }
 
-ensure-bundle-dependencies() {
+ensure-bundle-dependencies()
+{
   local install_args=()
 
   if ! bundle check &>/dev/null

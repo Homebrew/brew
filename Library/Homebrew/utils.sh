@@ -4,7 +4,8 @@ source "${HOMEBREW_LIBRARY}/Homebrew/utils/formatter.sh"
 source "${HOMEBREW_LIBRARY}/Homebrew/utils/tool.sh"
 
 # Keep in sync with Utils::Output#ohai in Library/Homebrew/utils/output.rb.
-ohai() {
+ohai()
+{
   # Check whether stdout is a tty.
   headline "$*"
   echo
@@ -12,7 +13,8 @@ ohai() {
 
 # Keep status labels, colours and emoji in sync with
 # Utils::Output#pretty_installed in Library/Homebrew/utils/output.rb.
-pretty_installed() {
+pretty_installed()
+{
   local string="$1"
 
   if [[ ! -t 1 ]]
@@ -39,7 +41,8 @@ pretty_installed() {
 
 # Keep status labels, colours and emoji in sync with
 # Utils::Output#pretty_uninstalled in Library/Homebrew/utils/output.rb.
-pretty_uninstalled() {
+pretty_uninstalled()
+{
   local string="$1"
 
   if [[ ! -t 1 ]]
@@ -64,7 +67,8 @@ pretty_uninstalled() {
   fi
 }
 
-print_formula_install_status() {
+print_formula_install_status()
+{
   local formula="$1"
 
   if [[ -d "${HOMEBREW_CELLAR}/${formula}" ]]
@@ -76,7 +80,8 @@ print_formula_install_status() {
 }
 
 # Keep in sync with Utils::Output#opoo in Library/Homebrew/utils/output.rb.
-opoo() {
+opoo()
+{
   # Check whether stderr is a tty.
   if tty_colour_enabled 2
   then
@@ -93,7 +98,8 @@ opoo() {
 }
 
 # Keep in sync with Utils::Output#onoe in Library/Homebrew/utils/output.rb.
-onoe() {
+onoe()
+{
   # Check whether stderr is a tty.
   if tty_colour_enabled 2
   then
@@ -110,37 +116,44 @@ onoe() {
 }
 
 # Keep in sync with Utils::Output#odie in Library/Homebrew/utils/output.rb.
-odie() {
+odie()
+{
   onoe "$@"
   exit 1
 }
 
-safe_cd() {
+safe_cd()
+{
   cd "$@" >/dev/null || odie "Failed to cd to $*!"
 }
 
-brew() {
+brew()
+{
   # This variable is set by bin/brew
   # shellcheck disable=SC2154
   "${HOMEBREW_BREW_FILE}" "$@"
 }
 
-curl() {
+curl()
+{
   "${HOMEBREW_LIBRARY}/Homebrew/shims/shared/curl" "$@"
 }
 
-git() {
+git()
+{
   "${HOMEBREW_LIBRARY}/Homebrew/shims/shared/git" "$@"
 }
 
 # Search given executable in PATH (remove dependency for `which` command)
 # Keep in sync with Kernel#which.
-which() {
+which()
+{
   # Alias to Bash built-in command `type -P`
   type -P "$@"
 }
 
-numeric() {
+numeric()
+{
   local -a version_array
   IFS=".rc" read -r -a version_array <<<"${1}"
   printf "%01d%02d%02d%03d" "${version_array[@]}" 2>/dev/null

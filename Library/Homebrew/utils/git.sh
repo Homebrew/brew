@@ -10,7 +10,8 @@
 # Some Git versions are too old for some Homebrew functionality we rely on.
 HOMEBREW_MINIMUM_GIT_VERSION="2.30.0"
 
-setup_git() {
+setup_git()
+{
   local system_git="/usr/bin/git" developer_dir
   if [[ -n "${HOMEBREW_MACOS}" && -x /usr/bin/xcode-select ]]
   then
@@ -28,7 +29,8 @@ setup_git() {
   HOMEBREW_GIT_VERSION="${HOMEBREW_SELECTED_TOOL_VERSION}"
 }
 
-check-git-version() {
+check-git-version()
+{
   [[ -z "${HOMEBREW_GIT_VERSION}" ]] || return 0
   HOMEBREW_FORCE_BREWED_GIT=1
   install_tool git "${HOMEBREW_MINIMUM_GIT_VERSION}"
@@ -38,7 +40,8 @@ check-git-version() {
 # in one pass rather than forking `git config` for each. Section and variable
 # names are case-insensitive in Git configuration files, hence `nocasematch`.
 # The matching Ruby is Homebrew::Settings in Library/Homebrew/settings.rb.
-read-homebrew-git-config() {
+read-homebrew-git-config()
+{
   HOMEBREW_GIT_CONFIG_FILE="${HOMEBREW_REPOSITORY}/.git/config"
   HOMEBREW_GIT_CONFIG_DEVCMDRUN=""
   HOMEBREW_GIT_CONFIG_ANALYTICS_UUID=""
@@ -92,7 +95,8 @@ read-homebrew-git-config() {
 # Set HOMEBREW_VERSION from `git describe`, cached in .git/describe-cache
 # keyed by the HEAD revision. Leaves HOMEBREW_VERSION unchanged when the
 # revision cannot be determined e.g. in a shallow or non-Git repository.
-set-homebrew-version-from-git() {
+set-homebrew-version-from-git()
+{
   local git_directory="${HOMEBREW_REPOSITORY}/.git"
   local git_describe_cache="${git_directory}/describe-cache"
   local git_directory_owned_by_user
@@ -149,8 +153,8 @@ set-homebrew-version-from-git() {
   # Almost only developers ever have a dirty repository so only they pay for
   # the (slow) Git dirty working tree check that invalidates this cache.
   if [[ -r "${git_describe_cache_file}" ]] &&
-     { [[ -z "${HOMEBREW_DEVELOPER}" && -z "${HOMEBREW_DEV_CMD_RUN}" && "${HOMEBREW_GIT_CONFIG_DEVCMDRUN}" != "true" ]] ||
-     "${HOMEBREW_GIT}" -C "${HOMEBREW_REPOSITORY}" diff --quiet --no-ext-diff 2>/dev/null; }
+    { [[ -z "${HOMEBREW_DEVELOPER}" && -z "${HOMEBREW_DEV_CMD_RUN}" && "${HOMEBREW_GIT_CONFIG_DEVCMDRUN}" != "true" ]] ||
+      "${HOMEBREW_GIT}" -C "${HOMEBREW_REPOSITORY}" diff --quiet --no-ext-diff 2>/dev/null; }
   then
     read -r cached_version <"${git_describe_cache_file}"
     if [[ -n "${cached_version}" && "${cached_version}" != *"-dirty" ]]
