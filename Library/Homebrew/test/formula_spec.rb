@@ -2134,6 +2134,98 @@ RSpec.describe Formula do
     end
   end
 
+  describe "#runtime_installed_formula_dependents" do
+    let(:f) do
+      formula do
+        T.bind(self, T.class_of(Formula))
+        url "foo-1.0"
+      end
+    end
+    let(:keg) { instance_double(Keg) }
+
+    def installed_formula(name, dependency_names, keg: self.keg)
+      installed = formula(name) do
+        T.bind(self, T.class_of(Formula))
+        url "#{name}-1.0"
+      end
+      allow(installed).to receive_messages(any_installed_keg: keg, runtime_dependencies: [],
+                                           installed_runtime_dependency_names: dependency_names)
+      installed
+    end
+
+    before { described_class.clear_cache }
+
+    it "returns the installed formulae whose receipts list this formula" do
+      dependent = installed_formula("bar", [f.name, "qux"])
+      unrelated = installed_formula("baz", ["qux"])
+      allow(described_class).to receive(:installed).and_return([dependent, unrelated])
+
+      expect(f.runtime_installed_formula_dependents).to eq([dependent])
+    end
+
+    it "matches receipts that list this formula under an old name or an alias" do
+      renamed = installed_formula("bar", ["oldname"])
+      aliased = installed_formula("baz", ["alias"])
+      allow(f).to receive_messages(oldnames: ["oldname"], aliases: ["alias"])
+      allow(described_class).to receive(:installed).and_return([renamed, aliased])
+
+      expect(f.runtime_installed_formula_dependents).to eq([renamed, aliased])
+    end
+
+    it "ignores formulae without an installed keg" do
+      not_installed = installed_formula("bar", [f.name], keg: nil)
+      allow(described_class).to receive(:installed).and_return([not_installed])
+
+      expect(f.runtime_installed_formula_dependents).to be_empty
+    end
+
+    it "does not load a formula for each dependency" do
+      dependent = installed_formula("bar", [f.name])
+      allow(described_class).to receive(:installed).and_return([dependent])
+
+      expect(Formulary).not_to receive(:resolve)
+      expect(dependent).not_to receive(:installed_runtime_formula_dependencies)
+
+      f.runtime_installed_formula_dependents
+    end
+
+    it "warns about a renamed dependency that has no rack under its old name" do
+      dependent = installed_formula("bar", ["oldname"])
+      allow(dependent).to receive(:runtime_dependencies).and_return([Dependency.new("oldname")])
+      allow(described_class).to receive(:installed).and_return([dependent])
+
+      expect(Formulary).to receive(:canonical_name).with("oldname").once.and_return("newname")
+
+      f.runtime_installed_formula_dependents
+    end
+
+    it "does not look up a dependency that has a rack or a tap in its name" do
+      (HOMEBREW_CELLAR/"qux").mkpath
+      dependent = installed_formula("bar", ["qux", "quux"])
+      allow(dependent).to receive(:runtime_dependencies)
+        .and_return([Dependency.new("qux"), Dependency.new("user/tap/quux")])
+      allow(described_class).to receive(:installed).and_return([dependent])
+
+      expect(Formulary).not_to receive(:canonical_name)
+
+      f.runtime_installed_formula_dependents
+    end
+
+    it "reads each install receipt once for several formulae" do
+      other = formula("other") do
+        T.bind(self, T.class_of(Formula))
+        url "other-1.0"
+      end
+      dependent = installed_formula("bar", [f.name])
+      allow(described_class).to receive(:installed).and_return([dependent])
+
+      expect(dependent).to receive(:installed_runtime_dependency_names).once.and_return([f.name])
+
+      expect(f.runtime_installed_formula_dependents).to eq([dependent])
+      expect(other.runtime_installed_formula_dependents).to be_empty
+    end
+  end
+
   describe "#missing_dependencies" do
     let(:f) do
       formula("foo") do
