@@ -144,12 +144,14 @@ module Homebrew
           can_install:      formula.valid_platform? && !formula.disabled? && !incompatible,
           mark_uninstalled: false,
         )
-      rescue
+      rescue FormulaUnavailableError, TapFormulaAmbiguityError, Homebrew::UntrustedTapError
         pretty_install_status(name, installed:, mark_uninstalled: false)
       end
 
       sig { params(tap: Tap, token: String, installed: T::Boolean).returns(String) }
       def decorate_cask(tap, token, installed:)
+        require "cask/cask_loader"
+
         cask = Cask::CaskLoader.load("#{tap.name}/#{token}")
         incompatible = cask.incompatible?
         pretty_install_status(
@@ -162,7 +164,7 @@ module Homebrew
           can_install:      cask.valid_platform? && !cask.disabled? && !incompatible,
           mark_uninstalled: false,
         )
-      rescue
+      rescue Cask::CaskError, Homebrew::UntrustedTapError
         pretty_install_status(token, installed:, mark_uninstalled: false)
       end
 
