@@ -35,6 +35,17 @@ module Homebrew
 
         ohai "cd #{HOMEBREW_LIBRARY_PATH}"
         HOMEBREW_LIBRARY_PATH.cd do
+          if GitHub::Actions.env_set?
+            # Bundler needs safe parent directories when reinstalling gems and native extensions.
+            spec = Gem::Specification.new
+            [spec.gems_dir, spec.extensions_dir].each do |dir|
+              FileUtils.mkdir_p(dir)
+              if File.world_writable?(dir) && !File.sticky?(dir)
+                SystemCommand.run! "chmod", args: ["+t", dir], sudo: nil
+              end
+            end
+          end
+
           if args.update
             ohai "bundle update"
             run_bundle "update", *args.update
@@ -64,12 +75,6 @@ module Homebrew
               Expected: #{core_gem_names.join(", ")}
               Actual: #{bootsnap_gem_names.join(", ")}
             EOS
-          end
-
-          if GitHub::Actions.env_set? && HOMEBREW_PREFIX.to_s == HOMEBREW_LINUX_DEFAULT_PREFIX &&
-             SystemCommand.sudo_available?
-            ohai "chmod +t -R /home/linuxbrew/"
-            system "sudo", "chmod", "+t", "-R", "/home/linuxbrew/"
           end
 
           ohai "bundle pristine"

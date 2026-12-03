@@ -12,6 +12,7 @@ RSpec.describe Homebrew::DevCmd::VendorGems do
   def vendor_gems_command
     ENV["BUNDLE_GEMFILE"] = (HOMEBREW_LIBRARY_PATH/"Gemfile").to_s
     stub_const("HOMEBREW_LIBRARY_PATH", mktmpdir)
+    allow(Gem).to receive(:dir).and_return((HOMEBREW_LIBRARY_PATH/"vendor/bundle").to_s)
     setup_rb = HOMEBREW_LIBRARY_PATH/"vendor/bundle/bundler/setup.rb"
     setup_rb.dirname.mkpath
     setup_rb.write <<~RUBY
@@ -39,6 +40,17 @@ RSpec.describe Homebrew::DevCmd::VendorGems do
     allow(Homebrew::Bootsnap).to receive(:core_gem_names).and_return(core_gem_names)
 
     expect { command.run }.not_to raise_error
+  end
+
+  it "allows Bundler to securely remove native extensions on GitHub Actions" do
+    command = vendor_gems_command
+    ENV["GITHUB_ACTIONS"] = "true"
+    extension = Pathname(Gem::Specification.new.extensions_dir)/"racc"
+    (extension/"lib").mkpath
+    extension.parent.chmod(0777)
+    allow(command).to receive(:run_bundle).with("pristine") { FileUtils.remove_entry_secure(extension) }
+
+    expect { command.run }.to change(extension, :exist?).from(true).to(false)
   end
 
   it "uses the runtime platform for native extension load paths" do
