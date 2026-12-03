@@ -316,7 +316,8 @@ jobs:
         run: |
           sudo sysadminctl -addUser brewtest -password "$(uuidgen)" -shell /bin/bash
           test "$(id -gn brewtest)" = staff
-          if id -Gn brewtest | grep -Eq '(^| )(admin|sudo|wheel)( |$)'
+          groups="$(id -Gn brewtest)"
+          if grep -Eq '(^| )(admin|sudo|wheel)( |$)' <<< "$groups"
           then
             echo "The test account must not be an administrator."
             exit 1
