@@ -123,17 +123,6 @@ RSpec.describe Homebrew::Bundle::Skipper do
       end
     end
 
-    context "with a cask from an untapped tap on Linux", :needs_linux do
-      let(:entry) do
-        Homebrew::Bundle::Dsl::Entry.new(:cask, "vscodium-linux", full_name: "ublue-os/tap/vscodium-linux")
-      end
-
-      it "does not skip when cask can't be loaded" do
-        allow(Cask::CaskLoader).to receive(:load).with("vscodium-linux").and_raise(Cask::CaskUnavailableError.new("vscodium-linux"))
-        expect(skipper.skip?(entry)).to be false
-      end
-    end
-
     context "with a listed formula in a failed tap" do
       let(:entry) { Homebrew::Bundle::Dsl::Entry.new(:brew, "org/repo/formula") }
 
@@ -142,6 +131,40 @@ RSpec.describe Homebrew::Bundle::Skipper do
 
         expect(skipper.skip?(entry)).to be true
       end
+    end
+  end
+
+  describe ".requires_macos?" do
+    let(:full_name) { "org/repo/testball" }
+    let(:entry) { Homebrew::Bundle::Dsl::Entry.new(:cask, "testball", full_name:) }
+
+    it "uses the requested tap when the same token requires macOS in homebrew/cask" do
+      allow(Cask::CaskLoader).to receive(:load).with("testball").and_return(
+        instance_double(Cask::Cask, supports_linux?: false),
+      )
+      allow(Cask::CaskLoader).to receive(:load).with(full_name).and_return(
+        instance_double(Cask::Cask, supports_linux?: true),
+      )
+
+      expect(skipper.requires_macos?(entry)).to be false
+    end
+
+    it "recognises a macOS-only cask in the requested tap" do
+      allow(Cask::CaskLoader).to receive(:load).with(full_name).and_return(
+        instance_double(Cask::Cask, supports_linux?: false),
+      )
+
+      expect(skipper.requires_macos?(entry)).to be true
+    end
+
+    it "defers the check when the tap is unavailable" do
+      allow(Cask::CaskLoader).to receive(:load).with(full_name).and_raise(Cask::CaskUnavailableError.new(full_name))
+      expect(skipper.requires_macos?(entry)).to be false
+    end
+
+    it "defers the check until Brewfile trust has been applied" do
+      allow(Cask::CaskLoader).to receive(:load).and_raise(Homebrew::UntrustedTapError)
+      expect(skipper.requires_macos?(entry)).to be false
     end
   end
 

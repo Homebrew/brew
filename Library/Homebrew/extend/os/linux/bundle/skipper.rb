@@ -1,31 +1,14 @@
 # typed: strict
 # frozen_string_literal: true
 
-require "cask/cask_loader"
 module OS
   module Linux
     module Bundle
       module Skipper
         module ClassMethods
-          sig { params(entry: Homebrew::Bundle::Dsl::Entry).returns(T::Boolean) }
-          def requires_macos?(entry)
-            case entry.type
-            when :mas
-              true
-            when :cask
-              !::Cask::CaskLoader.load(entry.name).supports_linux?
-            else
-              false
-            end
-          rescue ::Cask::CaskError
-            # If the cask can't be loaded, it may be from a tap that hasn't been
-            # tapped yet. Don't assume macOS-only in that case — let the normal
-            # install flow handle it after the tap is processed.
-            full_name = T.cast(entry.options[:full_name], T.nilable(String))
-            return false if full_name&.include?("/")
+          extend T::Helpers
 
-            true
-          end
+          requires_ancestor { T.class_of(Homebrew::Bundle::Skipper) }
 
           sig { params(entry: Homebrew::Bundle::Dsl::Entry).returns(T.nilable(String)) }
           def unsupported_reason(entry)
