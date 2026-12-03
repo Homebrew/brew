@@ -34,5 +34,12 @@ RSpec.describe GitHubGitDownloadStrategy do
 
       expect(strategy.commit_outdated?(stale_commit)).to be true
     end
+
+    it "fetches the repository for a HEAD version without a commit if the GitHub API is unavailable" do
+      allow(GitHub).to receive(:last_commit).and_return(nil)
+      expect(strategy).to receive(:fetch_last_commit).and_return("f68266e")
+
+      expect(strategy.commit_outdated?(nil)).to be true
+    end
   end
 end
