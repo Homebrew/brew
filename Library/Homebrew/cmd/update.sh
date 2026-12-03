@@ -769,7 +769,7 @@ EOS
     [[ -d "${DIR}/.git" ]] || continue
     cd "${DIR}" || continue
 
-    if [[ "${DIR}" = "${HOMEBREW_REPOSITORY}" && "${HOMEBREW_REPOSITORY}" = "${HOMEBREW_PREFIX}" ]]
+    if [[ "${DIR}" == "${HOMEBREW_REPOSITORY}" && "${HOMEBREW_REPOSITORY}" == "${HOMEBREW_PREFIX}" ]]
     then
       # Git's fsmonitor prevents the release of our locks
       git config --bool core.fsmonitor false

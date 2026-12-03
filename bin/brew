@@ -83,7 +83,7 @@ HOMEBREW_BREW_FILE="${BREW_FILE_DIRECTORY%/}/${0##*/}"
 HOMEBREW_PREFIX="${HOMEBREW_BREW_FILE%/*/*}"
 
 # Default to / prefix if unset or the bin/brew file.
-if [[ -z "${HOMEBREW_PREFIX}" || "${HOMEBREW_PREFIX}" = "${HOMEBREW_BREW_FILE}" ]]
+if [[ -z "${HOMEBREW_PREFIX}" || "${HOMEBREW_PREFIX}" == "${HOMEBREW_BREW_FILE}" ]]
 then
   HOMEBREW_PREFIX="/"
 fi
@@ -102,7 +102,7 @@ if [[ -L "/usr/local/bin/brew" && ! -L "${HOMEBREW_PREFIX}/Cellar" ]]
 then
   USR_LOCAL_BREW_FILE_DIRECTORY="$(symlink_target_directory "/usr/local/bin/brew" "/usr/local/bin")"
   USR_LOCAL_HOMEBREW_REPOSITORY="${USR_LOCAL_BREW_FILE_DIRECTORY%/*}"
-  if [[ "${HOMEBREW_REPOSITORY}" = "${USR_LOCAL_HOMEBREW_REPOSITORY}" ]]
+  if [[ "${HOMEBREW_REPOSITORY}" == "${USR_LOCAL_HOMEBREW_REPOSITORY}" ]]
   then
     HOMEBREW_PREFIX="/usr/local"
   fi
@@ -213,7 +213,7 @@ MANPAGE_VARS=(
 for VAR in "${MANPAGE_VARS[@]}"
 do
   # Skip if variable value is empty or set to 0.
-  [[ -z "${!VAR:-}" || "${!VAR:-}" = "0" ]] && continue
+  [[ -z "${!VAR:-}" || "${!VAR:-}" == "0" ]] && continue
 
   VAR_NEW="HOMEBREW_${VAR}"
   # Skip if existing HOMEBREW_* variable is set.
@@ -325,7 +325,7 @@ then
     # Skip if variable value is empty.
     [[ -z "${!VAR:-}" ]] && continue
     # Skip variables that look like tokens.
-    [[ "${VAR}" = *TOKEN* ]] && continue
+    [[ "${VAR}" == *TOKEN* ]] && continue
 
     FILTERED_ENV+=("${VAR}=${!VAR}")
   done
