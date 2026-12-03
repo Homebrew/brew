@@ -32,11 +32,10 @@ class GitHubGitDownloadStrategy < GitDownloadStrategy
 
   sig { override.params(commit: T.nilable(String)).returns(T::Boolean) }
   def commit_outdated?(commit)
-    return true unless commit
-
     # Fall back to fetching the repository if the GitHub API cannot tell us the latest commit.
     last_commit = github_last_commit
     return super if last_commit.blank?
+    return true unless commit
     return true unless last_commit.start_with?(commit)
 
     user, repo = github_user_and_repo
