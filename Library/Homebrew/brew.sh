@@ -57,6 +57,12 @@ then
   HOMEBREW_TEMP="${HOMEBREW_DEFAULT_TEMP}"
 fi
 
+# Bash creates temporary files for here-documents and here-strings in
+# `TMPDIR` (or `/tmp` if unset). `bin/brew` filters `TMPDIR` out of the
+# environment, so point Bash at `HOMEBREW_TEMP` instead. This is not exported
+# so it does not change the environment of child processes.
+TMPDIR="${TMPDIR:-${HOMEBREW_TEMP}}"
+
 export -n HOMEBREW_FORCE_RUBY_COMMAND
 
 # commands that take a single or no arguments.
