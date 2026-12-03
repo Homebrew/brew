@@ -27,7 +27,7 @@ module Homebrew
         switch "--retry",
                description: "Retry if a testing fails."
 
-        named_args :installed_formula, min: 1, without_api: true
+        named_args :installed_formula, min: 1, without_api: CoreTap.instance.installed?
       end
 
       sig { override.void }
@@ -40,6 +40,16 @@ module Homebrew
 
         optional_prefix_var_dirs = %w[var/cache var/log var/run]
         args.named.to_resolved_formulae.each do |f|
+          # The API resolves aliases, but the Ruby test block lives in the installed keg.
+          if f.loaded_from_api? && (tab = f.build).is_a?(Tab) && (tabfile = tab.tabfile)
+            raise NoSuchKegError.new(f.name, tap: f.tap) if tab.tap && tab.tap != f.tap
+
+            keg = Keg.new(tabfile.dirname)
+            f = Formulary.resolve_from_path(
+              keg/".brew/#{keg.name}.rb", spec: (:head if args.HEAD?), flags: args.flags_only
+            )
+          end
+
           # Cannot test uninstalled formulae
           unless f.latest_version_installed?
             ofail "Testing requires the latest version of #{f.full_name}"
