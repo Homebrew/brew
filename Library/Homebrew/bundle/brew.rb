@@ -100,7 +100,18 @@ module Homebrew
             end
           end
 
-          expected_link_status?(options[:link], keg_only: Formula[formula].keg_only?)
+          expected_link_status?(options[:link], keg_only: installed_formula(formula).keg_only?)
+        end
+
+        sig { params(name: String).returns(Formula) }
+        def installed_formula(name)
+          Formula[name]
+        rescue FormulaUnavailableError
+          # A formula that was deleted from its tap is loaded from its keg.
+          keg = Keg.from_rack(HOMEBREW_CELLAR/Utils.name_from_full_name(name))
+          raise if keg.nil? || formula_tap_changed?(name)
+
+          Formulary.from_path(keg/".brew/#{keg.name}.rb")
         end
 
         sig { params(link: Homebrew::Bundle::EntryOption, keg_only: T::Boolean).returns(T::Boolean) }
@@ -505,7 +516,7 @@ module Homebrew
         link_status = self.class.link_status_to_check(name, options)
         return true if link_status.nil?
 
-        Formula[name].linked? == link_status
+        self.class.installed_formula(name).linked? == link_status
       end
 
       sig { override.params(name: Object, no_upgrade: T::Boolean).returns(String) }
@@ -590,7 +601,7 @@ module Homebrew
             version = if !changed? && (env_version = Bundle.formula_versions_from_env(@name))
               PkgVersion.parse(env_version).version
             else
-              Formula[@full_name].version
+              self.class.installed_formula(@full_name).version
             end.to_s
             File.write(@version_file, "#{version}\n")
 
@@ -749,12 +760,12 @@ module Homebrew
 
       sig { returns(T::Boolean) }
       def linked?
-        Formula[@full_name].linked?
+        self.class.installed_formula(@full_name).linked?
       end
 
       sig { returns(T::Boolean) }
       def keg_only?
-        Formula[@full_name].keg_only?
+        self.class.installed_formula(@full_name).keg_only?
       end
 
       sig { returns(T::Array[String]) }
