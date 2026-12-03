@@ -160,6 +160,14 @@ RSpec.describe Homebrew::DevCmd::PrUpload do
     sig { returns(T::Hash[String, String]) }
     let(:manifest_sha256s) { { current.name => "b" * 64 } }
 
+    it "logs the formula and manifest digest in debug mode" do
+      command = PrUploadForTesting.new(["--debug", "--no-commit"])
+      allow(Context).to receive(:current).and_return(command.args.context)
+
+      expect { command.write_manifest_pins!(bottles, manifest_sha256s) }
+        .to output(/transition-test: manifest_sha256 "#{"b" * 64}"/).to_stderr
+    end
+
     it "pins the image index above the bottle checksums" do
       PrUploadForTesting.new(["--no-commit"]).write_manifest_pins!(bottles, manifest_sha256s)
 

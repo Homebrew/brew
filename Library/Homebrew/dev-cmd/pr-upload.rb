@@ -140,6 +140,7 @@ module Homebrew
         bottles_hash.each do |formula_name, bottle_hash|
           path = HOMEBREW_REPOSITORY/bottle_hash.fetch("formula").fetch("path")
           manifest_sha256 = manifest_sha256s[formula_name]
+          odebug "#{formula_name}: manifest_sha256 #{manifest_sha256.inspect}" if manifest_sha256
 
           if args.upload_only?
             # No image is built for a formula whose upload is skipped, e.g. as it is already uploaded.
