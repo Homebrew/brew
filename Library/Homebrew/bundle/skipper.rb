@@ -52,6 +52,25 @@ module Homebrew
         }
         attr_writer :skipped_entries
 
+        sig { params(entry: Dsl::Entry).returns(T::Boolean) }
+        def requires_macos?(entry)
+          return true if entry.type == :mas
+          return false if entry.type != :cask
+
+          require "cask/cask_loader"
+
+          name = entry.options.fetch(:full_name, entry.name).to_s.downcase
+          begin
+            !::Cask::CaskLoader.load(name).supports_linux?
+          rescue ::Cask::CaskError
+            # A tap declared in the Brewfile may not be installed yet.
+            name.exclude?("/")
+          rescue Homebrew::UntrustedTapError
+            # The installer applies Brewfile trust after this check.
+            false
+          end
+        end
+
         private
 
         sig { params(_entry: Dsl::Entry).returns(T.nilable(String)) }
