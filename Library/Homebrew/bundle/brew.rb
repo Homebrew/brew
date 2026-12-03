@@ -376,7 +376,7 @@ module Homebrew
               nil
             end.to_s
             args << "HEAD" if version.start_with?("HEAD")
-            installed_on_request = tab.installed_on_request
+            installed_on_request = tab.installed_on_request if tab.installed_on_request_present?
             runtime_dependencies = if (runtime_deps = tab.runtime_dependencies)
               T.cast(runtime_deps, T::Array[T::Hash[String, T.untyped]]).filter_map { |d| d["full_name"] }
             end
