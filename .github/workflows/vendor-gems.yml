@@ -55,8 +55,8 @@ jobs:
         run: |
           if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]
           then
-            if ! gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR}" \
-              --jq '.head.repo.full_name' | grep -Fxq "${GITHUB_REPOSITORY}"
+            head_repo=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR}" --jq '.head.repo.full_name')
+            if ! grep -Fxq "${GITHUB_REPOSITORY}" <<< "$head_repo"
             then
               echo "::error::Pull request must be from ${GITHUB_REPOSITORY}."
               exit 1
