@@ -855,7 +855,11 @@ class Keg
       return
     end
 
-    dst.unlink unless dry_run
+    # A dry run leaves the other keg's directory symlink in place, so relinking
+    # that keg here would write through the symlink into its own files.
+    return true if dry_run
+
+    dst.unlink
     keg.link_dir(src, dry_run: false, verbose: false, overwrite: false) { :mkpath }
     true
   end
@@ -977,7 +981,7 @@ class Keg
           next if File.basename(src) == "dir" # skip historical local 'dir' files
 
           make_relative_symlink(dst, src, verbose:, dry_run:, overwrite:)
-          Utils::Path.install_info(dst, verbose: ObserverPathnameExtension.verbose?)
+          Utils::Path.install_info(dst, verbose: ObserverPathnameExtension.verbose?) unless dry_run
         else
           make_relative_symlink dst, src, verbose:, dry_run:, overwrite:
         end
@@ -993,7 +997,9 @@ class Keg
         when :skip_dir
           Find.prune
         when :mkpath
-          dst.mkpath unless resolve_any_conflicts(dst, verbose:, dry_run:, overwrite:)
+          next if resolve_any_conflicts(dst, verbose:, dry_run:, overwrite:)
+
+          dst.mkpath unless dry_run
         else
           unless resolve_any_conflicts(dst, verbose:, dry_run:, overwrite:)
             make_relative_symlink(dst, src, verbose:, dry_run:, overwrite:)
