@@ -695,13 +695,7 @@ EOS
     export GIT_COMMITTER_EMAIL="${HOMEBREW_GIT_EMAIL}"
   fi
 
-  if [[ -z "${HOMEBREW_VERBOSE}" ]]
-  then
-    export GIT_ADVICE="false"
-    QUIET_ARGS=(-q)
-  else
-    QUIET_ARGS=()
-  fi
+  homebrew-command-quiet-git
 
   setup_curl_args
 

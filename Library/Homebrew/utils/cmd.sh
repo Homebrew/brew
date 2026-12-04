@@ -86,3 +86,16 @@ homebrew-command-enable-debug()
 {
   [[ -n "${HOMEBREW_DEBUG:-}" ]] && set -x
 }
+
+homebrew-command-quiet-git()
+{
+  # `QUIET_ARGS` is read by caller command code after this helper returns.
+  # shellcheck disable=SC2034
+  if [[ -z "${HOMEBREW_VERBOSE:-}" ]]
+  then
+    export GIT_ADVICE="false"
+    QUIET_ARGS=(-q)
+  else
+    QUIET_ARGS=()
+  fi
+}

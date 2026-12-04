@@ -58,11 +58,7 @@ homebrew-update-reset()
 
   homebrew-command-enable-debug
 
-  local -a QUIET_ARGS=()
-  if [[ -z "${HOMEBREW_VERBOSE}" ]]
-  then
-    QUIET_ARGS=(-q)
-  fi
+  homebrew-command-quiet-git
 
   if [[ -z "${REPOS[*]}" ]]
   then
