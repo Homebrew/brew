@@ -24,6 +24,22 @@ module RuboCop
 
               next if array.children.length <= 1
 
+              if array.single_line?
+                add_offense(array, message: "Put each array element on its own line") do |corrector|
+                  parent = array.parent
+                  indentation = if parent&.pair_type? && parent.right_sibling
+                    " " * parent.loc.column
+                  else
+                    array.source_range.source_line[/\A */]
+                  end
+                  separator = array.percent_literal? ? "" : ","
+                  elements = array.children.map { |element| "#{indentation}  #{element.source}#{separator}\n" }.join
+                  corrector.replace(array.source_range,
+                                    "#{array.loc.begin.source}\n#{elements}#{indentation}#{array.loc.end.source}")
+                end
+                next
+              end
+
               sorted_array = sort_array(array.source.split("\n")).join("\n")
 
               next if array.source == sorted_array

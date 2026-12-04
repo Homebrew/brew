@@ -16,5 +16,8 @@ cask "with-conflicts-with-multiple" do
   homepage "https://brew.sh/"
 
   conflicts_with cask: "local-caffeine"
-  conflicts_with cask: ["local-caffeine", "with-caffeine"]
+  conflicts_with cask: [
+    "local-caffeine",
+    "with-caffeine",
+  ]
 end

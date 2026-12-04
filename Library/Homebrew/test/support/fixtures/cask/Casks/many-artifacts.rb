@@ -26,9 +26,15 @@ cask "many-artifacts" do
     # do nothing
   end
 
-  uninstall trash: ["#{TEST_TMPDIR}/foo", "#{TEST_TMPDIR}/bar"],
+  uninstall trash: [
+              "#{TEST_TMPDIR}/bar",
+              "#{TEST_TMPDIR}/foo",
+            ],
             rmdir: "#{TEST_TMPDIR}/empty_directory_path"
 
   zap trash: "~/Library/Logs/ManyArtifacts.log",
-      rmdir: ["~/Library/Caches/ManyArtifacts", "~/Library/Application Support/ManyArtifacts"]
+      rmdir: [
+        "~/Library/Application Support/ManyArtifacts",
+        "~/Library/Caches/ManyArtifacts",
+      ]
 end

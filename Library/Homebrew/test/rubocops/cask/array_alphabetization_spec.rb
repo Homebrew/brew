@@ -23,6 +23,66 @@ RSpec.describe RuboCop::Cop::Cask::ArrayAlphabetization, :config do
     CASK
   end
 
+  it "puts each element of a single-line array on its own line and sorts them" do
+    expect_offense(<<~CASK)
+      cask "foo" do
+        url "https://example.com/foo.zip"
+
+        uninstall launchctl: ["com.example.foo.helper", "com.example.foo.agent"],
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Put each array element on its own line
+                  quit:      ["com.example.foo", "com.example.bar"]
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Put each array element on its own line
+      end
+    CASK
+
+    expect_correction(<<~CASK)
+      cask "foo" do
+        url "https://example.com/foo.zip"
+
+        uninstall launchctl: [
+                    "com.example.foo.agent",
+                    "com.example.foo.helper",
+                  ],
+                  quit:      [
+                    "com.example.bar",
+                    "com.example.foo",
+                  ]
+      end
+    CASK
+  end
+
+  it "puts each element of a single-line percent literal array on its own line" do
+    expect_offense(<<~CASK)
+      cask "foo" do
+        url "https://example.com/foo.zip"
+
+        conflicts_with cask: %w[foo-beta foo-nightly]
+                             ^^^^^^^^^^^^^^^^^^^^^^^^ Put each array element on its own line
+      end
+    CASK
+
+    expect_correction(<<~CASK)
+      cask "foo" do
+        url "https://example.com/foo.zip"
+
+        conflicts_with cask: %w[
+          foo-beta
+          foo-nightly
+        ]
+      end
+    CASK
+  end
+
+  it "allows single-line arrays in `uninstall signal`" do
+    expect_no_offenses(<<~CASK)
+      cask "foo" do
+        url "https://example.com/foo.zip"
+
+        uninstall signal: ["TERM", "com.example.foo"]
+      end
+    CASK
+  end
+
   it "reports an offense when the `zap` stanza paths are not in alphabetical order" do
     expect_offense(<<~CASK)
       cask "foo" do

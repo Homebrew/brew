@@ -673,14 +673,14 @@ RSpec.describe Cask::Cask, :cask do
         { preflight: nil },
         { uninstall: [{
           rmdir: "#{TEST_TMPDIR}/empty_directory_path",
-          trash: ["#{TEST_TMPDIR}/foo", "#{TEST_TMPDIR}/bar"],
+          trash: ["#{TEST_TMPDIR}/bar", "#{TEST_TMPDIR}/foo"],
         }] },
         { pkg: ["ManyArtifacts/ManyArtifacts.pkg"] },
         { app: ["ManyArtifacts/ManyArtifacts.app"], target: "#{TEST_TMPDIR}/cask-appdir/ManyArtifacts.app" },
         { uninstall_postflight: nil },
         { postflight: nil },
         { zap: [{
-          rmdir: ["~/Library/Caches/ManyArtifacts", "~/Library/Application Support/ManyArtifacts"],
+          rmdir: ["~/Library/Application Support/ManyArtifacts", "~/Library/Caches/ManyArtifacts"],
           trash: "~/Library/Logs/ManyArtifacts.log",
         }] },
       ]
@@ -693,12 +693,12 @@ RSpec.describe Cask::Cask, :cask do
         { uninstall_preflight: nil },
         { uninstall: [{
           rmdir: "#{TEST_TMPDIR}/empty_directory_path",
-          trash: ["#{TEST_TMPDIR}/foo", "#{TEST_TMPDIR}/bar"],
+          trash: ["#{TEST_TMPDIR}/bar", "#{TEST_TMPDIR}/foo"],
         }] },
         { app: ["ManyArtifacts/ManyArtifacts.app"] },
         { uninstall_postflight: nil },
         { zap: [{
-          rmdir: ["~/Library/Caches/ManyArtifacts", "~/Library/Application Support/ManyArtifacts"],
+          rmdir: ["~/Library/Application Support/ManyArtifacts", "~/Library/Caches/ManyArtifacts"],
           trash: "~/Library/Logs/ManyArtifacts.log",
         }] },
       ]
