@@ -29,7 +29,10 @@ RSpec.describe Cask::CI::ZapCheck do
 
   it "recognises paths covered by zap directives" do
     cask = Cask::Cask.new("cask-ci-test") do
-      zap trash: ["~/Library/Application Support/Cask CI Test", "~/Library/Preferences/*.plist"],
+      zap trash: [
+            "~/Library/Application Support/Cask CI Test",
+            "~/Library/Preferences/*.plist",
+          ],
           rmdir: "~/Library/Caches/Cask CI Test"
     end
     generated_paths = [

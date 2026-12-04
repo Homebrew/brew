@@ -828,7 +828,10 @@ RSpec.describe Cask::DSL, :cask, :no_api do
 
       cask = Cask::Cask.new("requested-cask", tap:) do
         version "1.0"
-        conflicts_with cask: ["#{tap}/missing-cask", "#{tap}/conflicting-cask"]
+        conflicts_with cask: [
+          "#{tap}/conflicting-cask",
+          "#{tap}/missing-cask",
+        ]
       end
       Homebrew::Trust.trust!(:cask, "#{tap}/requested-cask")
 
