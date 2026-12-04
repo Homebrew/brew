@@ -372,6 +372,7 @@ module Homebrew
           installation_status = [Utils::InfoDisplay.installation_status(Tab.for_formula(formula))]
         end
 
+        installed_conflicts, conflicts = formula_conflicts(formula)
         puts Utils::InfoDisplay.package_summary(
           formula_or_cask:     formula,
           title:               Utils::InfoDisplay::Title.new(
@@ -391,7 +392,8 @@ module Homebrew
           shadowed_by:         shadowed_by&.name,
           aliases:             formula.aliases,
           old_names:           formula.oldnames,
-          conflicts:           formula_conflicts(formula),
+          conflicts:,
+          installed_conflicts:,
           installation_status:,
           source_url:          github_info(formula),
           tap:,
@@ -485,8 +487,9 @@ module Homebrew
         Utils::Analytics.formula_output(formula, args:)
       end
 
-      sig { params(formula: Formula).returns(T::Array[String]) }
+      sig { params(formula: Formula).returns([T::Array[String], T::Array[String]]) }
       def formula_conflicts(formula)
+        installed_conflicts = []
         conflicts = formula.conflicts.filter_map do |conflict|
           resolved = begin
             Formulary.factory(conflict.name)
@@ -496,13 +499,14 @@ module Homebrew
           next if resolved && resolved.full_name == formula.full_name
 
           conflict_name = resolved&.full_name || conflict.name
-          if $stdout.tty? && resolved&.any_version_installed?
-            conflict_name = Formatter.warning(Formatter.bold("#{conflict_name} (installed)"))
-          end
           reason = " (because #{conflict.reason})" if conflict.reason
+          if resolved&.any_version_installed?
+            installed_name = Formatter.warning(Formatter.bold(conflict_name))
+            installed_conflicts << "#{installed_name}#{reason}"
+          end
           "#{conflict_name}#{reason}"
         end
-        conflicts.sort_by { |conflict| Tty.strip_ansi(conflict) }
+        [installed_conflicts.sort, conflicts.sort]
       end
 
       private
