@@ -12,7 +12,7 @@ RSpec.describe UnpackStrategy::Git do
 
       FileUtils.touch repo/"test"
       system "git", "-C", repo, "add", "test"
-      system "git", "-C", repo, "commit", "-m", "Add `test` file."
+      system "git", "-C", repo, "-c", "maintenance.auto=false", "commit", "-m", "Add `test` file."
     end
   end
 
