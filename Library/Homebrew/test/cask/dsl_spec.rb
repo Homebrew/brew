@@ -150,24 +150,16 @@ RSpec.describe Cask::DSL, :cask, :no_api do
         end
       end
 
-      context "when running on arm" do
-        before do
-          allow(Hardware::CPU).to receive(:type).and_return(:arm)
-        end
+      it "stores only the arm checksum when running on arm" do
+        allow(Hardware::CPU).to receive(:type).and_return(:arm)
 
-        it "stores only the arm checksum" do
-          expect(cask.sha256).to eq("imasha2arm")
-        end
+        expect(cask.sha256).to eq("imasha2arm")
       end
 
-      context "when running on intel" do
-        before do
-          allow(Hardware::CPU).to receive(:type).and_return(:intel)
-        end
+      it "stores only the intel checksum when running on intel" do
+        allow(Hardware::CPU).to receive(:type).and_return(:intel)
 
-        it "stores only the intel checksum" do
-          expect(cask.sha256).to eq("imasha2intel")
-        end
+        expect(cask.sha256).to eq("imasha2intel")
       end
     end
 
@@ -363,85 +355,85 @@ RSpec.describe Cask::DSL, :cask, :no_api do
     end
   end
 
-  describe "language stanza" do
-    context "when language is set explicitly" do
-      subject(:cask) do
-        Cask::Cask.new("cask-with-apps") do
-          language "zh" do
-            sha256 "abc123"
-            "zh-CN"
-          end
-
-          language "en", default: true do
-            sha256 "xyz789"
-            "en-US"
-          end
-
-          url "https://example.org/#{language}.zip"
+  describe "language stanza when language is set explicitly" do
+    subject(:cask) do
+      Cask::Cask.new("cask-with-apps") do
+        language "zh" do
+          sha256 "abc123"
+          "zh-CN"
         end
-      end
 
-      matcher :be_the_chinese_version do
-        match do |cask|
-          expect(cask.language).to eq("zh-CN")
-          expect(cask.sha256).to eq("abc123")
-          expect(cask.url.to_s).to eq("https://example.org/zh-CN.zip")
+        language "en", default: true do
+          sha256 "xyz789"
+          "en-US"
         end
-      end
 
-      matcher :be_the_english_version do
-        match do |cask|
-          expect(cask.language).to eq("en-US")
-          expect(cask.sha256).to eq("xyz789")
-          expect(cask.url.to_s).to eq("https://example.org/en-US.zip")
-        end
-      end
-
-      let(:languages) { [] }
-
-      before do
-        config = cask.config
-        config.languages = languages
-        cask.config = config
-      end
-
-      describe "to 'zh'" do
-        let(:languages) { ["zh"] }
-
-        it { is_expected.to be_the_chinese_version }
-      end
-
-      describe "to 'zh-XX'" do
-        let(:languages) { ["zh-XX"] }
-
-        it { is_expected.to be_the_chinese_version }
-      end
-
-      describe "to 'en'" do
-        let(:languages) { ["en"] }
-
-        it { is_expected.to be_the_english_version }
-      end
-
-      describe "to 'xx-XX'" do
-        let(:languages) { ["xx-XX"] }
-
-        it { is_expected.to be_the_english_version }
-      end
-
-      describe "to 'xx-XX,zh,en'" do
-        let(:languages) { ["xx-XX", "zh", "en"] }
-
-        it { is_expected.to be_the_chinese_version }
-      end
-
-      describe "to 'xx-XX,en-US,zh'" do
-        let(:languages) { ["xx-XX", "en-US", "zh"] }
-
-        it { is_expected.to be_the_english_version }
+        url "https://example.org/#{language}.zip"
       end
     end
 
+    matcher :be_the_chinese_version do
+      match do |cask|
+        expect(cask.language).to eq("zh-CN")
+        expect(cask.sha256).to eq("abc123")
+        expect(cask.url.to_s).to eq("https://example.org/zh-CN.zip")
+      end
+    end
+
+    matcher :be_the_english_version do
+      match do |cask|
+        expect(cask.language).to eq("en-US")
+        expect(cask.sha256).to eq("xyz789")
+        expect(cask.url.to_s).to eq("https://example.org/en-US.zip")
+      end
+    end
+
+    let(:languages) { [] }
+
+    before do
+      config = cask.config
+      config.languages = languages
+      cask.config = config
+    end
+
+    describe "to 'zh'" do
+      let(:languages) { ["zh"] }
+
+      it { is_expected.to be_the_chinese_version }
+    end
+
+    describe "to 'zh-XX'" do
+      let(:languages) { ["zh-XX"] }
+
+      it { is_expected.to be_the_chinese_version }
+    end
+
+    describe "to 'en'" do
+      let(:languages) { ["en"] }
+
+      it { is_expected.to be_the_english_version }
+    end
+
+    describe "to 'xx-XX'" do
+      let(:languages) { ["xx-XX"] }
+
+      it { is_expected.to be_the_english_version }
+    end
+
+    describe "to 'xx-XX,zh,en'" do
+      let(:languages) { ["xx-XX", "zh", "en"] }
+
+      it { is_expected.to be_the_chinese_version }
+    end
+
+    describe "to 'xx-XX,en-US,zh'" do
+      let(:languages) { ["xx-XX", "en-US", "zh"] }
+
+      it { is_expected.to be_the_english_version }
+    end
+  end
+
+  describe "language stanza" do
     it "returns an empty array if no languages are specified" do
       cask = lambda do
         Cask::Cask.new("cask-with-apps") do
@@ -586,24 +578,16 @@ RSpec.describe Cask::DSL, :cask, :no_api do
     context "when no intel value is specified" do
       let(:token) { "arch-arm-only" }
 
-      context "when running on arm" do
-        before do
-          allow(Hardware::CPU).to receive(:type).and_return(:arm)
-        end
+      it "returns the value when running on arm" do
+        allow(Hardware::CPU).to receive(:type).and_return(:arm)
 
-        it "returns the value" do
-          expect(cask.url.to_s).to eq "file://#{TEST_FIXTURE_DIR}/cask/caffeine-arm.zip"
-        end
+        expect(cask.url.to_s).to eq "file://#{TEST_FIXTURE_DIR}/cask/caffeine-arm.zip"
       end
 
-      context "when running on intel" do
-        before do
-          allow(Hardware::CPU).to receive(:type).and_return(:intel)
-        end
+      it "defaults the other architecture to nil when no arrays are supplied on Intel" do
+        allow(Hardware::CPU).to receive(:type).and_return(:intel)
 
-        it "defaults to `nil` for the other when no arrays are passed" do
-          expect(cask.url.to_s).to eq "file://#{TEST_FIXTURE_DIR}/cask/caffeine.zip"
-        end
+        expect(cask.url.to_s).to eq "file://#{TEST_FIXTURE_DIR}/cask/caffeine.zip"
       end
     end
   end

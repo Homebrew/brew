@@ -93,23 +93,21 @@ RSpec.describe Cask::Cask, :cask do
 
   context "when multiple versions are installed" do
     describe "#installed_version" do
-      context "when there are duplicate versions" do
-        it "uses the last unique version" do
-          Dir.mktmpdir do |dir|
-            allow(Cask::Caskroom).to receive(:path).and_return(Pathname(dir))
-            [
-              ["1.2.2", "0999"],
-              ["1.2.3", "1000"],
-              ["1.2.2", "1001"],
-            ].each do |version, timestamp|
-              casks_dir = Pathname(dir)/"versioned-cask/.metadata/#{version}/#{timestamp}/Casks"
-              casks_dir.mkpath
-              # Installed caskfile must exist to count as installed.
-              (casks_dir/"versioned-cask.rb").write("cask \"versioned-cask\"\n")
-            end
-
-            expect(cask.installed_version).to eq("1.2.2")
+      it "uses the last unique version when there are duplicate versions" do
+        Dir.mktmpdir do |dir|
+          allow(Cask::Caskroom).to receive(:path).and_return(Pathname(dir))
+          [
+            ["1.2.2", "0999"],
+            ["1.2.3", "1000"],
+            ["1.2.2", "1001"],
+          ].each do |version, timestamp|
+            casks_dir = Pathname(dir)/"versioned-cask/.metadata/#{version}/#{timestamp}/Casks"
+            casks_dir.mkpath
+            # Installed caskfile must exist to count as installed.
+            (casks_dir/"versioned-cask.rb").write("cask \"versioned-cask\"\n")
           end
+
+          expect(cask.installed_version).to eq("1.2.2")
         end
       end
     end
@@ -228,30 +226,6 @@ RSpec.describe Cask::Cask, :cask do
       c = Cask::CaskLoader.load("version-latest-string")
       expect(c).not_to be_outdated
       expect(c.outdated_version).to be_nil
-    end
-
-    describe "versioned casks" do
-      shared_examples "versioned casks" do |tap_version, installed_version, expected_output|
-        let(:cask) { described_class.new("basic-cask") }
-
-        context "when version #{installed_version.inspect} is installed and the tap version is #{tap_version}" do
-          it {
-            allow(cask).to receive_messages(installed_version:,
-                                            version:           Cask::DSL::Version.new(tap_version))
-            expect(cask).to receive(:outdated_version).and_call_original
-            expect(cask.outdated_version).to eq expected_output
-          }
-        end
-      end
-
-      describe "installed version is equal to tap version => not outdated" do
-        include_examples "versioned casks", "1.2.3", "1.2.3", nil
-      end
-
-      describe "installed version is different than tap version => outdated" do
-        include_examples "versioned casks", "1.2.4", "1.2.3", "1.2.3"
-        include_examples "versioned casks", "1.2.4", "1.2.4", nil
-      end
     end
 
     describe "auto-updating versioned casks with bundle metadata" do
@@ -596,40 +570,64 @@ RSpec.describe Cask::Cask, :cask do
         expect(cask.outdated_version).to eq("2.61,2056")
       end
     end
+  end
 
-    describe ":latest casks" do
-      shared_examples ":latest cask" do |greedy, outdated_sha, tap_version, installed_version, expected_output|
-        let(:cask) { described_class.new("basic-cask") }
+  describe "outdated versioned casks" do
+    shared_examples "versioned casks" do |tap_version, installed_version, expected_output|
+      let(:cask) { described_class.new("basic-cask") }
 
-        context "when versions #{installed_version} are installed and the " \
-                "tap version is #{tap_version}, greedy is #{greedy} and outdated_sha is #{outdated_sha}" do
-          it {
-            allow(cask).to receive_messages(installed_version:,
-                                            version:                Cask::DSL::Version.new(tap_version),
-                                            outdated_download_sha?: outdated_sha)
-            expect(cask).to receive(:outdated_version).and_call_original
-            expect(cask.outdated_version(greedy:)).to eq expected_output
-          }
-        end
+      context "when version #{installed_version.inspect} is installed and the tap version is #{tap_version}" do
+        it {
+          allow(cask).to receive_messages(installed_version:,
+                                          version:           Cask::DSL::Version.new(tap_version))
+          expect(cask).to receive(:outdated_version).and_call_original
+          expect(cask.outdated_version).to eq expected_output
+        }
       end
+    end
 
-      describe ":latest version installed, :latest version in tap" do
-        include_examples ":latest cask", false, false, "latest", "latest", nil
-        include_examples ":latest cask", true, false, "latest", "latest", nil
-        include_examples ":latest cask", true, true, "latest", "latest", "latest"
-      end
+    describe "installed version is equal to tap version => not outdated" do
+      include_examples "versioned casks", "1.2.3", "1.2.3", nil
+    end
 
-      describe "numbered version installed, :latest version in tap" do
-        include_examples ":latest cask", false, false, "latest", "1.2.3", nil
-        include_examples ":latest cask", true, false, "latest", "1.2.3", nil
-        include_examples ":latest cask", true, true, "latest", "1.2.3", "1.2.3"
-      end
+    describe "installed version is different than tap version => outdated" do
+      include_examples "versioned casks", "1.2.4", "1.2.3", "1.2.3"
+      include_examples "versioned casks", "1.2.4", "1.2.4", nil
+    end
+  end
 
-      describe "latest version installed, numbered version in tap" do
-        include_examples ":latest cask", false, false, "1.2.3", "latest", "latest"
-        include_examples ":latest cask", true, false, "1.2.3", "latest", "latest"
-        include_examples ":latest cask", true, true, "1.2.3", "latest", "latest"
+  describe "outdated :latest casks" do
+    shared_examples ":latest cask" do |greedy, outdated_sha, tap_version, installed_version, expected_output|
+      let(:cask) { described_class.new("basic-cask") }
+
+      context "when versions #{installed_version} are installed and the " \
+              "tap version is #{tap_version}, greedy is #{greedy} and outdated_sha is #{outdated_sha}" do
+        it {
+          allow(cask).to receive_messages(installed_version:,
+                                          version:                Cask::DSL::Version.new(tap_version),
+                                          outdated_download_sha?: outdated_sha)
+          expect(cask).to receive(:outdated_version).and_call_original
+          expect(cask.outdated_version(greedy:)).to eq expected_output
+        }
       end
+    end
+
+    describe ":latest version installed, :latest version in tap" do
+      include_examples ":latest cask", false, false, "latest", "latest", nil
+      include_examples ":latest cask", true, false, "latest", "latest", nil
+      include_examples ":latest cask", true, true, "latest", "latest", "latest"
+    end
+
+    describe "numbered version installed, :latest version in tap" do
+      include_examples ":latest cask", false, false, "latest", "1.2.3", nil
+      include_examples ":latest cask", true, false, "latest", "1.2.3", nil
+      include_examples ":latest cask", true, true, "latest", "1.2.3", "1.2.3"
+    end
+
+    describe "latest version installed, numbered version in tap" do
+      include_examples ":latest cask", false, false, "1.2.3", "latest", "latest"
+      include_examples ":latest cask", true, false, "1.2.3", "latest", "latest"
+      include_examples ":latest cask", true, true, "1.2.3", "latest", "latest"
     end
   end
 

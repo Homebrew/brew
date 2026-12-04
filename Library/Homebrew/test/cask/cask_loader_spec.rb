@@ -33,181 +33,28 @@ RSpec.describe Cask::CaskLoader, :cask do
           .and_return(cask_renames)
       end
 
-      context "when not using the API", :no_api do
-        it "warns when using the short token" do
-          expect do
-            expect(described_class.loader_for("version-newest")).to be_a described_class::FromPathLoader
-          end.to output(/version-newest was renamed to version-latest/).to_stderr
-        end
-
-        it "warns when using the full token" do
-          expect do
-            expect(described_class.loader_for("homebrew/cask/version-newest")).to be_a described_class::FromPathLoader
-          end.to output(/version-newest was renamed to version-latest/).to_stderr
-        end
+      it "warns about the short token without the API", :no_api do
+        expect do
+          expect(described_class.loader_for("version-newest")).to be_a described_class::FromPathLoader
+        end.to output(/version-newest was renamed to version-latest/).to_stderr
       end
 
-      context "when using the API" do
-        it "warns when using the short token" do
-          expect do
-            expect(described_class.loader_for("version-newest")).to be_a Cask::CaskLoader::FromAPILoader
-          end.to output(/version-newest was renamed to version-latest/).to_stderr
-        end
-
-        it "warns when using the full token" do
-          expect do
-            expect(described_class.loader_for("homebrew/cask/version-newest")).to be_a Cask::CaskLoader::FromAPILoader
-          end.to output(/version-newest was renamed to version-latest/).to_stderr
-        end
+      it "warns about the full token without the API", :no_api do
+        expect do
+          expect(described_class.loader_for("homebrew/cask/version-newest")).to be_a described_class::FromPathLoader
+        end.to output(/version-newest was renamed to version-latest/).to_stderr
       end
-    end
 
-    context "when not using the API", :no_api do
-      context "when a cask is migrated" do
-        let(:token) { "local-caffeine" }
+      it "warns when using the short token when using the API" do
+        expect do
+          expect(described_class.loader_for("version-newest")).to be_a Cask::CaskLoader::FromAPILoader
+        end.to output(/version-newest was renamed to version-latest/).to_stderr
+      end
 
-        let(:core_tap) { CoreTap.instance }
-        let(:core_cask_tap) { CoreCaskTap.instance }
-
-        let(:tap_migrations) do
-          {
-            token => new_tap.name,
-          }
-        end
-
-        before do
-          old_tap.path.mkpath
-          new_tap.path.mkpath
-          (old_tap.path/"tap_migrations.json").write tap_migrations.to_json
-        end
-
-        context "to a cask in another tap" do
-          # Can't use local-caffeine. It is a fixture in the :core_cask_tap and would take precedence over :new_tap.
-          let(:token) { "some-cask" }
-
-          let(:old_tap) { Tap.fetch("homebrew", "foo") }
-          let(:new_tap) { Tap.fetch("homebrew", "bar") }
-
-          let(:cask_file) { new_tap.cask_dir/"#{token}.rb" }
-
-          before do
-            new_tap.cask_dir.mkpath
-            FileUtils.touch cask_file
-          end
-
-          # FIXME
-          # It would be preferable not to print a warning when installing with the short token
-          it "warns when loading the short token" do
-            expect do
-              described_class.loader_for(token)
-            end.to output(%r{Cask #{old_tap}/#{token} was renamed to #{new_tap}/#{token}\.}).to_stderr
-          end
-
-          it "warns with the canonical token when loading an uppercase short token" do
-            expect do
-              described_class.loader_for(token.upcase)
-            end.to output(%r{Cask #{old_tap}/#{token} was renamed to #{new_tap}/#{token}\.}).to_stderr
-          end
-
-          it "does not warn when loading the full token in the new tap" do
-            expect do
-              described_class.loader_for("#{new_tap}/#{token}")
-            end.not_to output.to_stderr
-          end
-
-          it "warns when loading the full token in the old tap" do
-            expect do
-              described_class.loader_for("#{old_tap}/#{token}")
-            end.to output(%r{Cask #{old_tap}/#{token} was renamed to #{new_tap}/#{token}\.}).to_stderr
-          end
-
-          it "raises when the migrated tap is not installed" do
-            FileUtils.rm_rf new_tap.path
-
-            expect(new_tap).not_to receive(:ensure_installed!)
-
-            expect { described_class.load("#{old_tap}/#{token}") }
-              .to raise_error(Cask::TapCaskUnavailableError, /If you trust this tap/)
-          end
-        end
-
-        context "to a formula in the default tap" do
-          let(:old_tap) { core_cask_tap }
-          let(:new_tap) { core_tap }
-
-          let(:formula_file) { new_tap.formula_dir/"#{token}.rb" }
-
-          before do
-            new_tap.formula_dir.mkpath
-            FileUtils.touch formula_file
-          end
-
-          it "does not warn when loading the short token" do
-            expect do
-              described_class.loader_for(token)
-            end.not_to output.to_stderr
-          end
-        end
-
-        context "to a formula in another tap" do
-          let(:token) { "some-cask" }
-
-          let(:old_tap) { Tap.fetch("homebrew", "foo") }
-          let(:new_tap) { Tap.fetch("homebrew", "bar") }
-
-          let(:formula_file) { new_tap.formula_dir/"#{token}.rb" }
-
-          before do
-            new_tap.formula_dir.mkpath
-            FileUtils.touch formula_file
-          end
-
-          it "does not warn when loading the short token" do
-            expect do
-              described_class.loader_for(token)
-            end.not_to output.to_stderr
-          end
-        end
-
-        context "to the default tap" do
-          let(:old_tap) { core_tap }
-          let(:new_tap) { core_cask_tap }
-
-          let(:cask_file) { new_tap.cask_dir/"#{token}.rb" }
-
-          before do
-            new_tap.cask_dir.mkpath
-            FileUtils.touch cask_file
-          end
-
-          it "does not warn when loading the short token" do
-            expect do
-              described_class.loader_for(token)
-            end.not_to output.to_stderr
-          end
-
-          it "does not warn when loading the full token in the default tap" do
-            expect do
-              described_class.loader_for("#{new_tap}/#{token}")
-            end.not_to output.to_stderr
-          end
-
-          it "warns when loading the full token in the old tap" do
-            expect do
-              described_class.loader_for("#{old_tap}/#{token}")
-            end.to output(%r{Cask #{old_tap}/#{token} was renamed to #{token}\.}).to_stderr
-          end
-
-          it "stops recursing when there is an infinite tap migration loop" do
-            (new_tap.path/"tap_migrations.json").write({
-              token => old_tap.name,
-            }.to_json)
-
-            expect do
-              described_class.loader_for("#{new_tap}/#{token}")
-            end.not_to output.to_stderr
-          end
-        end
+      it "warns about the full token with the API" do
+        expect do
+          expect(described_class.loader_for("homebrew/cask/version-newest")).to be_a Cask::CaskLoader::FromAPILoader
+        end.to output(/version-newest was renamed to version-latest/).to_stderr
       end
     end
 
@@ -220,6 +67,153 @@ RSpec.describe Cask::CaskLoader, :cask do
         allow(core_tap).to receive(:tap_migrations).and_return({ token => tap.name })
 
         expect(described_class.loader_for("#{tap}/#{token}")).not_to be_a described_class::FromAPILoader
+      end
+    end
+  end
+
+  describe "::loader_for when not using the API and a cask is migrated", :no_api do
+    let(:token) { "local-caffeine" }
+
+    let(:core_tap) { CoreTap.instance }
+    let(:core_cask_tap) { CoreCaskTap.instance }
+
+    let(:tap_migrations) do
+      {
+        token => new_tap.name,
+      }
+    end
+
+    before do
+      old_tap.path.mkpath
+      new_tap.path.mkpath
+      (old_tap.path/"tap_migrations.json").write tap_migrations.to_json
+    end
+
+    context "to a cask in another tap" do
+      # Can't use local-caffeine. It is a fixture in the :core_cask_tap and would take precedence over :new_tap.
+      let(:token) { "some-cask" }
+
+      let(:old_tap) { Tap.fetch("homebrew", "foo") }
+      let(:new_tap) { Tap.fetch("homebrew", "bar") }
+
+      let(:cask_file) { new_tap.cask_dir/"#{token}.rb" }
+
+      before do
+        new_tap.cask_dir.mkpath
+        FileUtils.touch cask_file
+      end
+
+      # FIXME
+      # It would be preferable not to print a warning when installing with the short token
+      it "warns when loading the short token" do
+        expect do
+          described_class.loader_for(token)
+        end.to output(%r{Cask #{old_tap}/#{token} was renamed to #{new_tap}/#{token}\.}).to_stderr
+      end
+
+      it "warns with the canonical token when loading an uppercase short token" do
+        expect do
+          described_class.loader_for(token.upcase)
+        end.to output(%r{Cask #{old_tap}/#{token} was renamed to #{new_tap}/#{token}\.}).to_stderr
+      end
+
+      it "does not warn when loading the full token in the new tap" do
+        expect do
+          described_class.loader_for("#{new_tap}/#{token}")
+        end.not_to output.to_stderr
+      end
+
+      it "warns when loading the full token in the old tap" do
+        expect do
+          described_class.loader_for("#{old_tap}/#{token}")
+        end.to output(%r{Cask #{old_tap}/#{token} was renamed to #{new_tap}/#{token}\.}).to_stderr
+      end
+
+      it "raises when the migrated tap is not installed" do
+        FileUtils.rm_rf new_tap.path
+
+        expect(new_tap).not_to receive(:ensure_installed!)
+
+        expect { described_class.load("#{old_tap}/#{token}") }
+          .to raise_error(Cask::TapCaskUnavailableError, /If you trust this tap/)
+      end
+    end
+
+    context "to a formula in the default tap" do
+      let(:old_tap) { core_cask_tap }
+      let(:new_tap) { core_tap }
+
+      let(:formula_file) { new_tap.formula_dir/"#{token}.rb" }
+
+      before do
+        new_tap.formula_dir.mkpath
+        FileUtils.touch formula_file
+      end
+
+      it "does not warn when loading the short token" do
+        expect do
+          described_class.loader_for(token)
+        end.not_to output.to_stderr
+      end
+    end
+
+    context "to a formula in another tap" do
+      let(:token) { "some-cask" }
+
+      let(:old_tap) { Tap.fetch("homebrew", "foo") }
+      let(:new_tap) { Tap.fetch("homebrew", "bar") }
+
+      let(:formula_file) { new_tap.formula_dir/"#{token}.rb" }
+
+      before do
+        new_tap.formula_dir.mkpath
+        FileUtils.touch formula_file
+      end
+
+      it "does not warn when loading the short token" do
+        expect do
+          described_class.loader_for(token)
+        end.not_to output.to_stderr
+      end
+    end
+
+    context "to the default tap" do
+      let(:old_tap) { core_tap }
+      let(:new_tap) { core_cask_tap }
+
+      let(:cask_file) { new_tap.cask_dir/"#{token}.rb" }
+
+      before do
+        new_tap.cask_dir.mkpath
+        FileUtils.touch cask_file
+      end
+
+      it "does not warn when loading the short token" do
+        expect do
+          described_class.loader_for(token)
+        end.not_to output.to_stderr
+      end
+
+      it "does not warn when loading the full token in the default tap" do
+        expect do
+          described_class.loader_for("#{new_tap}/#{token}")
+        end.not_to output.to_stderr
+      end
+
+      it "warns when loading the full token in the old tap" do
+        expect do
+          described_class.loader_for("#{old_tap}/#{token}")
+        end.to output(%r{Cask #{old_tap}/#{token} was renamed to #{token}\.}).to_stderr
+      end
+
+      it "stops recursing when there is an infinite tap migration loop" do
+        (new_tap.path/"tap_migrations.json").write({
+          token => old_tap.name,
+        }.to_json)
+
+        expect do
+          described_class.loader_for("#{new_tap}/#{token}")
+        end.not_to output.to_stderr
       end
     end
   end

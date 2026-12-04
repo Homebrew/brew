@@ -71,112 +71,112 @@ RSpec.describe Cask::CaskLoader::FromAPILoader, :cask do
       end
     end
 
-    context "when using the API" do
-      include_context "with API setup", "test-opera"
-
-      it "returns a loader for valid token" do
-        expect(described_class.try_new(api_token))
-          .to be_a(described_class)
-          .and have_attributes(token: api_token)
-      end
-
-      it "returns a loader for valid full name" do
-        expect(described_class.try_new("homebrew/cask/#{api_token}"))
-          .to be_a(described_class)
-          .and have_attributes(token: api_token)
-      end
-
-      context "with core tap migration renames" do
-        let(:foo_tap) { Tap.fetch("homebrew", "foo") }
-
-        before do
-          foo_tap.path.mkpath
-        end
-
-        after do
-          FileUtils.rm_rf foo_tap.path
-        end
-
-        it "returns the tap migration rename by old token" do
-          old_token = "#{api_token}-old"
-          (foo_tap.path/"tap_migrations.json").write <<~JSON
-            { "#{old_token}": "homebrew/cask/#{api_token}" }
-          JSON
-
-          loader = Cask::CaskLoader::FromNameLoader.try_new(old_token)
-          expect(loader).to be_a(described_class)
-          expect(loader&.token).to eq api_token
-          expect(loader&.path).not_to exist
-        end
-
-        it "returns the tap migration rename by old full name" do
-          old_token = "#{api_token}-old"
-          (foo_tap.path/"tap_migrations.json").write <<~JSON
-            { "#{old_token}": "homebrew/cask/#{api_token}" }
-          JSON
-
-          loader = Cask::CaskLoader::FromTapLoader.try_new("#{foo_tap}/#{old_token}")
-          expect(loader).to be_a(described_class)
-          expect(loader&.token).to eq api_token
-          expect(loader&.path).not_to exist
-        end
-      end
-    end
-
-    context "when using the internal API" do
-      include_context "with internal API setup", "test-opera"
-
-      it "returns a loader for valid token" do
-        expect(described_class.try_new(internal_api_token))
-          .to be_a(described_class)
-          .and have_attributes(token: internal_api_token)
-      end
-
-      it "returns a loader for valid full name" do
-        expect(described_class.try_new("homebrew/cask/#{internal_api_token}"))
-          .to be_a(described_class)
-          .and have_attributes(token: internal_api_token)
-      end
-
-      context "with core tap migration renames" do
-        let(:foo_tap) { Tap.fetch("homebrew", "foo") }
-
-        before do
-          foo_tap.path.mkpath
-        end
-
-        after do
-          FileUtils.rm_rf foo_tap.path
-        end
-
-        it "returns the tap migration rename by old token" do
-          old_token = "#{internal_api_token}-old"
-          (foo_tap.path/"tap_migrations.json").write <<~JSON
-            { "#{old_token}": "homebrew/cask/#{internal_api_token}" }
-          JSON
-
-          loader = Cask::CaskLoader::FromNameLoader.try_new(old_token)
-          expect(loader).to be_a(described_class)
-          expect(loader&.token).to eq internal_api_token
-          expect(loader&.path).not_to exist
-        end
-
-        it "returns the tap migration rename by old full name" do
-          old_token = "#{internal_api_token}-old"
-          (foo_tap.path/"tap_migrations.json").write <<~JSON
-            { "#{old_token}": "homebrew/cask/#{internal_api_token}" }
-          JSON
-
-          loader = Cask::CaskLoader::FromTapLoader.try_new("#{foo_tap}/#{old_token}")
-          expect(loader).to be_a(described_class)
-          expect(loader&.token).to eq internal_api_token
-          expect(loader&.path).not_to exist
-        end
-      end
-    end
-
     it "returns nil for full name with invalid tap" do
       expect(described_class.try_new("homebrew/foo/test-opera")).to be_nil
+    end
+  end
+
+  describe ".try_new when using the API" do
+    include_context "with API setup", "test-opera"
+
+    it "returns a loader for valid token" do
+      expect(described_class.try_new(api_token))
+        .to be_a(described_class)
+        .and have_attributes(token: api_token)
+    end
+
+    it "returns a loader for valid full name" do
+      expect(described_class.try_new("homebrew/cask/#{api_token}"))
+        .to be_a(described_class)
+        .and have_attributes(token: api_token)
+    end
+
+    context "with core tap migration renames" do
+      let(:foo_tap) { Tap.fetch("homebrew", "foo") }
+
+      before do
+        foo_tap.path.mkpath
+      end
+
+      after do
+        FileUtils.rm_rf foo_tap.path
+      end
+
+      it "returns the tap migration rename by old token" do
+        old_token = "#{api_token}-old"
+        (foo_tap.path/"tap_migrations.json").write <<~JSON
+          { "#{old_token}": "homebrew/cask/#{api_token}" }
+        JSON
+
+        loader = Cask::CaskLoader::FromNameLoader.try_new(old_token)
+        expect(loader).to be_a(described_class)
+        expect(loader&.token).to eq api_token
+        expect(loader&.path).not_to exist
+      end
+
+      it "returns the tap migration rename by old full name" do
+        old_token = "#{api_token}-old"
+        (foo_tap.path/"tap_migrations.json").write <<~JSON
+          { "#{old_token}": "homebrew/cask/#{api_token}" }
+        JSON
+
+        loader = Cask::CaskLoader::FromTapLoader.try_new("#{foo_tap}/#{old_token}")
+        expect(loader).to be_a(described_class)
+        expect(loader&.token).to eq api_token
+        expect(loader&.path).not_to exist
+      end
+    end
+  end
+
+  describe ".try_new when using the internal API" do
+    include_context "with internal API setup", "test-opera"
+
+    it "returns a loader for valid token" do
+      expect(described_class.try_new(internal_api_token))
+        .to be_a(described_class)
+        .and have_attributes(token: internal_api_token)
+    end
+
+    it "returns a loader for valid full name" do
+      expect(described_class.try_new("homebrew/cask/#{internal_api_token}"))
+        .to be_a(described_class)
+        .and have_attributes(token: internal_api_token)
+    end
+
+    context "with core tap migration renames" do
+      let(:foo_tap) { Tap.fetch("homebrew", "foo") }
+
+      before do
+        foo_tap.path.mkpath
+      end
+
+      after do
+        FileUtils.rm_rf foo_tap.path
+      end
+
+      it "returns the tap migration rename by old token" do
+        old_token = "#{internal_api_token}-old"
+        (foo_tap.path/"tap_migrations.json").write <<~JSON
+          { "#{old_token}": "homebrew/cask/#{internal_api_token}" }
+        JSON
+
+        loader = Cask::CaskLoader::FromNameLoader.try_new(old_token)
+        expect(loader).to be_a(described_class)
+        expect(loader&.token).to eq internal_api_token
+        expect(loader&.path).not_to exist
+      end
+
+      it "returns the tap migration rename by old full name" do
+        old_token = "#{internal_api_token}-old"
+        (foo_tap.path/"tap_migrations.json").write <<~JSON
+          { "#{old_token}": "homebrew/cask/#{internal_api_token}" }
+        JSON
+
+        loader = Cask::CaskLoader::FromTapLoader.try_new("#{foo_tap}/#{old_token}")
+        expect(loader).to be_a(described_class)
+        expect(loader&.token).to eq internal_api_token
+        expect(loader&.path).not_to exist
+      end
     end
   end
 
@@ -410,25 +410,25 @@ RSpec.describe Cask::CaskLoader::FromAPILoader, :cask do
 
     context "with install step stanzas" do
       include_examples "loads from API", "with-install-steps"
+    end
 
-      context "when running install steps loaded from internal JSON API" do
-        include_context "with internal API setup", "with-install-steps"
+    context "with install step stanzas when running install steps loaded from internal JSON API" do
+      include_context "with internal API setup", "with-install-steps"
 
-        it "runs the loaded steps" do
-          cask = internal_api_loader.load(config: nil)
-          cask.staged_path.mkpath
-          cask.config_path.dirname.mkpath
-          (cask.staged_path/"container").write "app"
-          (cask.staged_path/"move-source").write "moved"
-          allow(Sandbox).to receive(:use_for?).and_return(false)
+      it "runs the loaded steps" do
+        cask = internal_api_loader.load(config: nil)
+        cask.staged_path.mkpath
+        cask.config_path.dirname.mkpath
+        (cask.staged_path/"container").write "app"
+        (cask.staged_path/"move-source").write "moved"
+        allow(Sandbox).to receive(:use_for?).and_return(false)
 
-          Cask::Installer.new(cask, command: NeverSudoSystemCommand).install_artifacts
+        Cask::Installer.new(cask, command: NeverSudoSystemCommand).install_artifacts
 
-          expect(cask.staged_path/"Prepared").to be_a_directory
-          expect(cask.staged_path/"Prepared/touched").to exist
-          expect(cask.staged_path/"Prepared/moved").to exist
-          expect(cask.staged_path/"PreparedLink").to be_a_symlink
-        end
+        expect(cask.staged_path/"Prepared").to be_a_directory
+        expect(cask.staged_path/"Prepared/touched").to exist
+        expect(cask.staged_path/"Prepared/moved").to exist
+        expect(cask.staged_path/"PreparedLink").to be_a_symlink
       end
     end
 

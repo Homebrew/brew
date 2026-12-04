@@ -149,128 +149,88 @@ RSpec.describe Cask::Artifact::Uninstall, :cask do
       artifact.uninstall_phase(command: fake_system_command)
     end
 
-    describe "upgrade/reinstall uninstall directives" do
-      context "with-uninstall-quit" do
-        let(:cask) { Cask::CaskLoader.from_path(cask_path("with-uninstall-quit")) }
-        let(:artifact) { cask.artifacts.find { |a| a.is_a?(described_class) } }
+    def dispatch_directive(directive)
+      have_received(:dispatch_uninstall_directive).with(directive, hash_including(command: fake_system_command))
+    end
 
-        it "invokes :quit during upgrade" do
-          called_directives = T.let([], T::Array[Symbol])
-          allow(artifact).to receive(:dispatch_uninstall_directive) do |directive, **options|
-            called_directives << directive if options[:command] == fake_system_command
-          end
+    shared_context "with recorded uninstall directives" do |fixture|
+      let(:cask) { Cask::CaskLoader.from_path(cask_path(fixture)) }
+      let(:artifact) { cask.artifacts.find { |entry| entry.is_a?(described_class) } }
 
-          artifact.uninstall_phase(upgrade: true, command: fake_system_command)
+      before { allow(artifact).to receive(:dispatch_uninstall_directive) }
+    end
 
-          expect(called_directives).to include(:quit)
-        end
+    context "when the cask declares a quit directive" do
+      include_context "with recorded uninstall directives", "with-uninstall-quit"
 
-        it "skips :quit during upgrade when quit is false" do
-          called_directives = T.let([], T::Array[Symbol])
-          allow(artifact).to receive(:dispatch_uninstall_directive) do |directive, **options|
-            called_directives << directive if options[:command] == fake_system_command
-          end
+      it "invokes :quit during upgrade" do
+        artifact.uninstall_phase(upgrade: true, command: fake_system_command)
 
-          artifact.uninstall_phase(upgrade: true, quit: false, command: fake_system_command)
-
-          expect(called_directives).not_to include(:quit)
-        end
-
-        it "invokes :quit during reinstall" do
-          called_directives = T.let([], T::Array[Symbol])
-          allow(artifact).to receive(:dispatch_uninstall_directive) do |directive, **options|
-            called_directives << directive if options[:command] == fake_system_command
-          end
-
-          artifact.uninstall_phase(reinstall: true, command: fake_system_command)
-
-          expect(called_directives).to include(:quit)
-        end
+        expect(artifact).to dispatch_directive(:quit)
       end
 
-      context "with-uninstall-signal" do
-        let(:cask) { Cask::CaskLoader.from_path(cask_path("with-uninstall-signal")) }
-        let(:artifact) { cask.artifacts.find { |a| a.is_a?(described_class) } }
+      it "skips :quit during upgrade when quit is false" do
+        artifact.uninstall_phase(upgrade: true, quit: false, command: fake_system_command)
 
-        it "skips :signal by default during upgrade" do
-          called_directives = T.let([], T::Array[Symbol])
-          allow(artifact).to receive(:dispatch_uninstall_directive) do |directive, **options|
-            called_directives << directive if options[:command] == fake_system_command
-          end
-
-          artifact.uninstall_phase(upgrade: true, command: fake_system_command)
-
-          expect(called_directives).not_to include(:signal)
-        end
-
-        it "skips :signal by default during reinstall" do
-          called_directives = T.let([], T::Array[Symbol])
-          allow(artifact).to receive(:dispatch_uninstall_directive) do |directive, **options|
-            called_directives << directive if options[:command] == fake_system_command
-          end
-
-          artifact.uninstall_phase(reinstall: true, command: fake_system_command)
-
-          expect(called_directives).not_to include(:signal)
-        end
+        expect(artifact).not_to dispatch_directive(:quit)
       end
 
-      context "with-uninstall-signal-on-upgrade" do
-        let(:cask) { Cask::CaskLoader.from_path(cask_path("with-uninstall-signal-on-upgrade")) }
-        let(:artifact) { cask.artifacts.find { |a| a.is_a?(described_class) } }
+      it "invokes :quit during reinstall" do
+        artifact.uninstall_phase(reinstall: true, command: fake_system_command)
 
-        it "invokes :signal during upgrade" do
-          called_directives = T.let([], T::Array[Symbol])
-          allow(artifact).to receive(:dispatch_uninstall_directive) do |directive, **options|
-            called_directives << directive if options[:command] == fake_system_command
-          end
-
-          artifact.uninstall_phase(upgrade: true, command: fake_system_command)
-
-          expect(called_directives).to include(:signal)
-        end
-
-        it "invokes :signal during reinstall" do
-          called_directives = T.let([], T::Array[Symbol])
-          allow(artifact).to receive(:dispatch_uninstall_directive) do |directive, **options|
-            called_directives << directive if options[:command] == fake_system_command
-          end
-
-          artifact.uninstall_phase(reinstall: true, command: fake_system_command)
-
-          expect(called_directives).to include(:signal)
-        end
+        expect(artifact).to dispatch_directive(:quit)
       end
     end
 
-    context "with-uninstall-both-on-upgrade" do
-      let(:cask) { Cask::CaskLoader.from_path(cask_path("with-uninstall-both-on-upgrade")) }
-      let(:artifact) { cask.artifacts.find { |a| a.is_a?(described_class) } }
+    context "when the cask declares a signal directive" do
+      include_context "with recorded uninstall directives", "with-uninstall-signal"
+
+      it "skips :signal by default during upgrade" do
+        artifact.uninstall_phase(upgrade: true, command: fake_system_command)
+
+        expect(artifact).not_to dispatch_directive(:signal)
+      end
+
+      it "skips :signal by default during reinstall" do
+        artifact.uninstall_phase(reinstall: true, command: fake_system_command)
+
+        expect(artifact).not_to dispatch_directive(:signal)
+      end
+    end
+
+    context "when the cask opts into signalling on upgrade" do
+      include_context "with recorded uninstall directives", "with-uninstall-signal-on-upgrade"
+
+      it "invokes :signal during upgrade" do
+        artifact.uninstall_phase(upgrade: true, command: fake_system_command)
+
+        expect(artifact).to dispatch_directive(:signal)
+      end
+
+      it "invokes :signal during reinstall" do
+        artifact.uninstall_phase(reinstall: true, command: fake_system_command)
+
+        expect(artifact).to dispatch_directive(:signal)
+      end
+    end
+
+    context "when the cask opts into both directives on upgrade" do
+      include_context "with recorded uninstall directives", "with-uninstall-both-on-upgrade"
 
       it "invokes both quit and signal during upgrade when on_upgrade: :signal" do
-        called_directives = T.let([], T::Array[Symbol])
-        allow(artifact).to receive(:dispatch_uninstall_directive) do |directive, **options|
-          called_directives << directive if options[:command] == fake_system_command
-        end
-
         artifact.uninstall_phase(upgrade: true, command: fake_system_command)
-        expect(called_directives).to include(:quit, :signal)
+        expect(artifact).to dispatch_directive(:quit)
+        expect(artifact).to dispatch_directive(:signal)
       end
     end
 
-    context "with-uninstall-quit-only-on-upgrade" do
-      let(:cask) { Cask::CaskLoader.from_path(cask_path("with-uninstall-quit-only-on-upgrade")) }
-      let(:artifact) { cask.artifacts.find { |a| a.is_a?(described_class) } }
+    context "when the cask opts into quitting alone on upgrade" do
+      include_context "with recorded uninstall directives", "with-uninstall-quit-only-on-upgrade"
 
       it "invokes quit but not signal during upgrade without on_upgrade: :signal" do
-        called_directives = T.let([], T::Array[Symbol])
-        allow(artifact).to receive(:dispatch_uninstall_directive) do |directive, **options|
-          called_directives << directive if options[:command] == fake_system_command
-        end
-
         artifact.uninstall_phase(upgrade: true, command: fake_system_command)
-        expect(called_directives).to include(:quit)
-        expect(called_directives).not_to include(:signal)
+        expect(artifact).to dispatch_directive(:quit)
+        expect(artifact).not_to dispatch_directive(:signal)
       end
     end
   end

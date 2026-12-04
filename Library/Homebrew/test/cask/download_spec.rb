@@ -26,7 +26,7 @@ RSpec.describe Cask::Download, :cask do
       end
     end
 
-    context "when the URL basename would create a long symlink name" do
+    shared_context "when the URL basename would create a long symlink name" do
       let(:version) do
         "1.2.3,kch23dmbz6whmoogcbss45yi4c2kkq15gmemwys0hgwd3l7cahmx2ciagrlrgppatxaxarzazmdoerzmiisuf7mul4lgcays2dl3nl"
       end
@@ -34,17 +34,23 @@ RSpec.describe Cask::Download, :cask do
         query = Array.new(50) { |i| "param#{i}=value#{i}" }.join("&")
         "https://example.com/app.dmg?#{query}"
       end
+    end
+
+    context "when the URL basename would create a long symlink name" do
+      include_context "when the URL basename would create a long symlink name"
 
       it "returns the cask token" do
         expect(download_name).to eq "example-cask"
       end
+    end
 
-      context "when the cask is in a third-party tap" do
-        let(:full_token) { "third-party/tap/example-cask" }
+    context "when the URL basename would create a long symlink name and the cask is in a third-party tap" do
+      include_context "when the URL basename would create a long symlink name"
 
-        it "returns the cask token" do
-          expect(download_name).to eq "example-cask"
-        end
+      let(:full_token) { "third-party/tap/example-cask" }
+
+      it "returns the cask token" do
+        expect(download_name).to eq "example-cask"
       end
     end
   end
@@ -152,13 +158,15 @@ RSpec.describe Cask::Download, :cask do
       it "warns about skipping the check" do
         expect { verification }.to output(/skipping verification/).to_stderr
       end
+    end
 
-      context "with an official tap" do
-        let(:tap) { CoreCaskTap.instance }
+    context "when the expected checksum is :no_check with an official tap" do
+      let(:expected_sha256) { :no_check }
 
-        it "does not warn about skipping the check" do
-          expect { verification }.not_to output(/skipping verification/).to_stderr
-        end
+      let(:tap) { CoreCaskTap.instance }
+
+      it "does not warn about skipping the check" do
+        expect { verification }.not_to output(/skipping verification/).to_stderr
       end
     end
 
