@@ -29,6 +29,16 @@ RSpec.describe Utils::InfoDisplay do
              )).to match(/\A.*example.*⊘.*\(incompatible\).*: 2\.0/)
     end
 
+    it "lists only installed conflicts under a warning heading" do
+      ENV["HOMEBREW_COLOR"] = "1"
+
+      expect(described_class.package_summary(
+               formula_or_cask: cask, title: Utils::InfoDisplay::Title.new(name: "example", version: "2.0"),
+               installation_status: [], source_url: nil, installed_versions: [], verbose: false,
+               conflicts: ["b2sum", "coreutils"], installed_conflicts: ["coreutils"]
+             )).to end_with(": 2.0\n#{Formatter.warning("Conflicts with installed:")}\n  coreutils")
+    end
+
     it "places cask metadata after the source" do
       allow(described_class).to receive(:metadata_lines).with(cask).and_return(["Pinned: 1.0"])
 

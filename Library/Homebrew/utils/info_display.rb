@@ -117,6 +117,7 @@ module Utils
         aliases:             T::Array[String],
         old_names:           T::Array[String],
         conflicts:           T::Array[String],
+        installed_conflicts: T::Array[String],
       ).returns(String)
     }
     def self.package_summary(
@@ -131,7 +132,8 @@ module Utils
       shadowed_by: nil,
       aliases: [],
       old_names: [],
-      conflicts: []
+      conflicts: [],
+      installed_conflicts: []
     )
       deprecation = DeprecateDisable.message(formula_or_cask)
       deprecation = deprecation.chomp.sub(/\A./, &:upcase) if deprecation.present?
@@ -155,7 +157,10 @@ module Utils
         deprecation,
         ("Aliases: #{aliases.join(", ")}" if aliases.any?),
         ("Old Names: #{old_names.join(", ")}" if old_names.any?),
-        ("Conflicts with:\n  #{conflicts.join("\n  ")}" if conflicts.any?),
+        (if installed_conflicts.any?
+           "#{Formatter.warning("Conflicts with installed:")}\n  #{installed_conflicts.join("\n  ")}"
+        end),
+        ("Conflicts with:\n  #{conflicts.join("\n  ")}" if installed_conflicts.empty? && conflicts.any?),
         *installation_status,
         ("From: #{Formatter.url(source_url)}" if source_url),
         ("Tap: #{tap.name}" if tap && !tap.official?),

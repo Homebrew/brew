@@ -69,21 +69,22 @@ RSpec.describe Homebrew::Cmd::Info do
     end
 
     before do
-      allow(Formulary).to receive(:factory).with("zlib")
-                                           .and_return(instance_double(Formula, full_name: "user/tap/zlib"))
+      allow(Formulary).to receive(:factory).with("zlib").and_return(
+        instance_double(Formula, full_name: "user/tap/zlib", any_version_installed?: false),
+      )
       allow(Formulary).to receive(:factory).with("alias").and_return(test_formula)
       allow(Formulary).to receive(:factory).with("missing").and_raise(FormulaUnavailableError.new("missing"))
     end
 
     it "sorts qualified names, preserves reasons and omits aliases of the formula itself" do
       expect(command.formula_conflicts(test_formula))
-        .to eq(["missing", "user/tap/zlib (because both install the same library)"])
+        .to eq([[], ["missing", "user/tap/zlib (because both install the same library)"]])
     end
 
     it "returns no conflicts when none are declared" do
       allow(test_formula).to receive(:conflicts).and_return([])
 
-      expect(command.formula_conflicts(test_formula)).to be_empty
+      expect(command.formula_conflicts(test_formula)).to eq([[], []])
     end
   end
 
@@ -583,6 +584,29 @@ RSpec.describe Homebrew::Cmd::Info do
 
     expect { info.info_formula(formula) }
       .to output(%r{Conflicts with:\n  someuser/tap/other}).to_stdout
+  end
+
+  it "lists only installed conflicts under their own heading" do
+    info = described_class.new([])
+    md5sha1sum = formula("md5sha1sum") do
+      T.bind(self, T.class_of(Formula))
+      url "https://brew.sh/md5sha1sum-0.9.5.tar.gz"
+      conflicts_with "b2sum"
+      conflicts_with "coreutils", because: "both install `md5sum` and `sha1sum` binaries"
+    end
+    allow(info).to receive(:github_info).with(md5sha1sum).and_return("https://example.com/md5sha1sum.rb")
+    allow(md5sha1sum).to receive(:core_formula?).and_return(false)
+    allow(Formulary).to receive(:factory) do |name|
+      instance_double(Formula, full_name: name, any_version_installed?: name == "coreutils")
+    end
+
+    expect { info.info_formula(md5sha1sum) }.to output(<<~EOS).to_stdout
+      ==> md5sha1sum: stable 0.9.5
+      Conflicts with installed:
+        coreutils (because both install `md5sum` and `sha1sum` binaries)
+      Not installed
+      From: https://example.com/md5sha1sum.rb
+    EOS
   end
 
   it "omits a stale conflict that resolves to the formula itself" do
