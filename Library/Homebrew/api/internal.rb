@@ -14,11 +14,26 @@ module Homebrew
 
       Cache = type_template { { fixed: T::Hash[String, T.untyped] } }
 
-      private_class_method :cache
+      sig { returns(Cache) }
+      private_class_method def self.cache
+        (@caches ||= T.let({}, T.nilable(T::Hash[Utils::Bottles::Tag, Cache])))[effective_tag] ||= {}
+      end
+
+      sig { void }
+      def self.clear_cache
+        @caches&.clear
+        @effective_tags = nil
+      end
+
+      sig { returns(T::Hash[Utils::Bottles::Tag, Utils::Bottles::Tag]) }
+      private_class_method def self.effective_tags
+        @effective_tags ||= T.let({}, T.nilable(T::Hash[Utils::Bottles::Tag, Utils::Bottles::Tag]))
+      end
 
       sig { returns(Utils::Bottles::Tag) }
       private_class_method def self.effective_tag
-        @effective_tag ||= T.let(SimulateSystem.current_tag, T.nilable(Utils::Bottles::Tag))
+        current_tag = SimulateSystem.current_tag
+        effective_tags[current_tag] ||= current_tag
       end
 
       sig { returns(Utils::Bottles::Tag) }
@@ -78,7 +93,7 @@ module Homebrew
         rescue ErrorDuringExecution => e
           raise if e.stderr.exclude?("HTTP status: 404") || effective_tag == fallback_tag
 
-          @effective_tag = fallback_tag
+          effective_tags[SimulateSystem.current_tag] = fallback_tag
           Homebrew.failed = old_failed
           retry
         end
