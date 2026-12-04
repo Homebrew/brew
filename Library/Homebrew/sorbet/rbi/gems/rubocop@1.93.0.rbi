@@ -19,6 +19,7 @@ module CopHelper
   class << self
     def integrated_plugins; end
     def integrated_plugins=(_arg0); end
+    def prism_engine?; end
   end
 end
 
@@ -376,6 +377,7 @@ class RuboCop::Config
   def transform_values(*, **, &); end
   def validate(*, **, &); end
   def validate_after_resolution; end
+  def validate_parser_engine; end
 
   private
 
@@ -737,12 +739,15 @@ class RuboCop::ConfigValidator
   def target_ruby_version; end
   def validate; end
   def validate_after_resolution; end
+  def validate_parser_engine; end
 
   private
 
   def alert_about_unrecognized_cops(invalid_cop_names); end
   def check_cop_config_value(hash, parent = T.unsafe(nil)); end
   def check_obsoletions; end
+  def check_parser_engine; end
+  def check_parser_gem(parser_engine, old_ruby); end
   def check_target_ruby; end
   def each_invalid_parameter(cop_name); end
   def list_unknown_cops(invalid_cop_names); end
@@ -779,6 +784,10 @@ RuboCop::ConfigValidator::INTERNAL_PARAMS = T.let(T.unsafe(nil), Array)
 RuboCop::ConfigValidator::NEW_COPS_VALUES = T.let(T.unsafe(nil), Array)
 
 RuboCop::ConfigValidator::NEW_COPS_VERSION_PATTERN = T.let(T.unsafe(nil), Regexp)
+
+RuboCop::ConfigValidator::PARSER_GEM_ENGINES = T.let(T.unsafe(nil), Array)
+
+RuboCop::ConfigValidator::PRISM_PARSER_ENGINES = T.let(T.unsafe(nil), Array)
 
 RuboCop::Cop::Alignment::SPACE = T.let(T.unsafe(nil), String)
 
@@ -2006,6 +2015,8 @@ RuboCop::Cop::Lint::RequireParentheses::MSG = T.let(T.unsafe(nil), String)
 
 RuboCop::Cop::Lint::RequireRangeParentheses::MSG = T.let(T.unsafe(nil), String)
 
+RuboCop::Cop::Lint::RequireRelativeSelfPath::BODY_PARENTS = T.let(T.unsafe(nil), Array)
+
 RuboCop::Cop::Lint::RequireRelativeSelfPath::MSG = T.let(T.unsafe(nil), String)
 
 RuboCop::Cop::Lint::RequireRelativeSelfPath::RESTRICT_ON_SEND = T.let(T.unsafe(nil), Array)
@@ -2148,7 +2159,15 @@ RuboCop::Cop::Lint::UriRegexp::RESTRICT_ON_SEND = T.let(T.unsafe(nil), Array)
 
 RuboCop::Cop::Lint::UselessAccessModifier::MSG = T.let(T.unsafe(nil), String)
 
+RuboCop::Cop::Lint::UselessAssignment::AMBIGUOUS_COMMAND_ARGUMENT = T.let(T.unsafe(nil), Regexp)
+
+RuboCop::Cop::Lint::UselessAssignment::CONDITIONAL_TYPES = T.let(T.unsafe(nil), Array)
+
+RuboCop::Cop::Lint::UselessAssignment::MODIFIER_KEYWORD = T.let(T.unsafe(nil), Regexp)
+
 RuboCop::Cop::Lint::UselessAssignment::MSG = T.let(T.unsafe(nil), String)
+
+RuboCop::Cop::Lint::UselessAssignment::STATEMENTS_PARENT_TYPES = T.let(T.unsafe(nil), Array)
 
 RuboCop::Cop::Lint::UselessConstantScoping::MSG = T.let(T.unsafe(nil), String)
 
@@ -3000,6 +3019,12 @@ RuboCop::Cop::Style::Copyright::AUTOCORRECT_EMPTY_WARNING = T.let(T.unsafe(nil),
 
 RuboCop::Cop::Style::Copyright::MSG = T.let(T.unsafe(nil), String)
 
+RuboCop::Cop::Style::DataInheritance::ASSIGNMENT_TYPES = T.let(T.unsafe(nil), Array)
+
+RuboCop::Cop::Style::DataInheritance::BODY_TYPES = T.let(T.unsafe(nil), Array)
+
+RuboCop::Cop::Style::DataInheritance::LEFT_OPERAND_TYPES = T.let(T.unsafe(nil), Array)
+
 RuboCop::Cop::Style::DataInheritance::MSG = T.let(T.unsafe(nil), String)
 
 RuboCop::Cop::Style::DateTime::CLASS_MSG = T.let(T.unsafe(nil), String)
@@ -3068,6 +3093,8 @@ RuboCop::Cop::Style::EmptyClassDefinition::MSG_CLASS_KEYWORD = T.let(T.unsafe(ni
 
 RuboCop::Cop::Style::EmptyClassDefinition::MSG_CLASS_NEW = T.let(T.unsafe(nil), String)
 
+RuboCop::Cop::Style::EmptyClassDefinition::STATEMENTS_TYPES = T.let(T.unsafe(nil), Array)
+
 RuboCop::Cop::Style::EmptyElse::EMPTY_STYLES = T.let(T.unsafe(nil), Array)
 
 RuboCop::Cop::Style::EmptyElse::MSG = T.let(T.unsafe(nil), String)
@@ -3089,6 +3116,8 @@ RuboCop::Cop::Style::EmptyLiteral::STR_MSG = T.let(T.unsafe(nil), String)
 RuboCop::Cop::Style::EmptyMethod::MSG_COMPACT = T.let(T.unsafe(nil), String)
 
 RuboCop::Cop::Style::EmptyMethod::MSG_EXPANDED = T.let(T.unsafe(nil), String)
+
+RuboCop::Cop::Style::EmptyMethod::STRING_BEGIN_TYPES = T.let(T.unsafe(nil), Array)
 
 RuboCop::Cop::Style::EmptyStringInsideInterpolation::INTERPOLATED_TYPES = T.let(T.unsafe(nil), Array)
 
@@ -3734,6 +3763,10 @@ RuboCop::Cop::Style::RedundantInitialize::MSG = T.let(T.unsafe(nil), String)
 
 RuboCop::Cop::Style::RedundantInitialize::MSG_EMPTY = T.let(T.unsafe(nil), String)
 
+RuboCop::Cop::Style::RedundantInitialize::VALUE_DISCARDING_BODY_TYPES = T.let(T.unsafe(nil), Array)
+
+RuboCop::Cop::Style::RedundantInitialize::VALUE_PASSING_BODY_TYPES = T.let(T.unsafe(nil), Array)
+
 RuboCop::Cop::Style::RedundantInterpolation::MSG = T.let(T.unsafe(nil), String)
 
 RuboCop::Cop::Style::RedundantInterpolationUnfreeze::MSG = T.let(T.unsafe(nil), String)
@@ -4007,6 +4040,12 @@ RuboCop::Cop::Style::StringMethods::MSG = T.let(T.unsafe(nil), String)
 RuboCop::Cop::Style::Strip::MSG = T.let(T.unsafe(nil), String)
 
 RuboCop::Cop::Style::Strip::RESTRICT_ON_SEND = T.let(T.unsafe(nil), Array)
+
+RuboCop::Cop::Style::StructInheritance::ASSIGNMENT_TYPES = T.let(T.unsafe(nil), Array)
+
+RuboCop::Cop::Style::StructInheritance::BODY_TYPES = T.let(T.unsafe(nil), Array)
+
+RuboCop::Cop::Style::StructInheritance::LEFT_OPERAND_TYPES = T.let(T.unsafe(nil), Array)
 
 RuboCop::Cop::Style::StructInheritance::MSG = T.let(T.unsafe(nil), String)
 
@@ -4901,6 +4940,7 @@ module RuboCop::Version
     def document_version; end
     def extension_versions(env); end
     def feature_version(feature); end
+    def parser_engine(configured, target_ruby_version); end
     def parser_version(target_ruby_version); end
     def rubydex_enabled?(env); end
     def rubydex_indicator(env); end

@@ -265,7 +265,8 @@ class YARD::CLI::Diff < ::YARD::CLI::Command
   def all_objects; end
   def cleanup(gemfile); end
   def expand_and_parse(gemfile, io); end
-  def expand_gem(gemfile, io); end
+  def expand_gem(io, tmpdir); end
+  def gem_entry_path(root, name); end
   def generate_yardoc(dir); end
   def load_gem_data(gemfile); end
   def load_git_commit(commit); end
@@ -564,7 +565,7 @@ YARD::CodeObjects::BUILTIN_EXCEPTIONS_HASH = T.let(T.unsafe(nil), Hash)
 YARD::CodeObjects::BUILTIN_MODULES = T.let(T.unsafe(nil), Array)
 
 class YARD::CodeObjects::Base
-  def initialize(namespace, name, *_arg2); end
+  def initialize(namespace, name, *); end
 
   def ==(other); end
   def [](key); end
@@ -758,7 +759,7 @@ class YARD::CodeObjects::MethodObject < ::YARD::CodeObjects::Base
 end
 
 class YARD::CodeObjects::ModuleObject < ::YARD::CodeObjects::NamespaceObject
-  def inheritance_tree(include_mods = T.unsafe(nil)); end
+  def inheritance_tree(include_mods = T.unsafe(nil), visited = T.unsafe(nil)); end
 end
 
 YARD::CodeObjects::NAMESPACEMATCH = T.let(T.unsafe(nil), Regexp)
@@ -1006,7 +1007,7 @@ class YARD::Handlers::Base
   def namespace=(v); end
   def owner; end
   def owner=(v); end
-  def parse_block(*_arg0); end
+  def parse_block(*); end
   def parser; end
   def process; end
   def push_state(opts = T.unsafe(nil)); end
@@ -1131,6 +1132,7 @@ module YARD::Handlers::Common::MethodHandler
 end
 
 class YARD::Handlers::HandlerAborted < ::RuntimeError; end
+class YARD::Handlers::HandlerDeferred < ::RuntimeError; end
 
 class YARD::Handlers::NamespaceMissingError < ::YARD::Parser::UndocumentableError
   def initialize(object); end
@@ -1176,6 +1178,7 @@ class YARD::Handlers::Processor
 end
 
 module YARD::Handlers::RBS; end
+class YARD::Handlers::RBS::AliasHandler < ::YARD::Handlers::RBS::Base; end
 
 class YARD::Handlers::RBS::AttributeHandler < ::YARD::Handlers::RBS::Base
   private
@@ -1224,6 +1227,7 @@ end
 
 class YARD::Handlers::RBS::MixinHandler < ::YARD::Handlers::RBS::Base; end
 class YARD::Handlers::RBS::NamespaceHandler < ::YARD::Handlers::RBS::Base; end
+class YARD::Handlers::RBS::VisibilityHandler < ::YARD::Handlers::RBS::Base; end
 module YARD::Handlers::Ruby; end
 class YARD::Handlers::Ruby::AliasHandler < ::YARD::Handlers::Ruby::Base; end
 
@@ -1263,6 +1267,7 @@ class YARD::Handlers::Ruby::ClassHandler < ::YARD::Handlers::Ruby::Base
 
   def create_struct_superclass(superclass, superclass_def); end
   def extract_parameters(superclass); end
+  def parse_data_superclass(klass, superclass); end
   def parse_struct_superclass(klass, superclass); end
   def parse_superclass(superclass); end
   def struct_superclass_name(superclass); end
@@ -1479,6 +1484,7 @@ module YARD::Handlers::Ruby::StructHandlerMethods
   def create_class(classname, superclass); end
   def create_member_method?(klass, member, type = T.unsafe(nil)); end
   def create_reader(klass, member); end
+  def create_readers(klass, members); end
   def create_writer(klass, member); end
   def member_tag_for_member(klass, member, type = T.unsafe(nil)); end
   def members_from_tags(klass); end
@@ -1648,6 +1654,7 @@ class YARD::OpenStruct
   private
 
   def __cache_lookup__(name); end
+  def initialize_copy(other); end
 end
 
 class YARD::Options
@@ -1777,6 +1784,8 @@ end
 class YARD::Parser::OrderedParser
   def initialize(global_state, files); end
 
+  def deferred_statements; end
+  def deferring?; end
   def files; end
   def files=(_arg0); end
   def parse; end
@@ -1799,9 +1808,13 @@ class YARD::Parser::RBS::RbsParser < ::YARD::Parser::Base
   def parse_method_def(sanitized, lines, i, docs, crange); end
   def parse_namespace(type, lines, i, docs, crange); end
   def parse_statement(lines, i, comments, comment_start_1); end
+  def read_signature(sig, lines, j); end
   def sanitized_statement_lines(lines, start_index); end
+  def signature_continues?(sig, next_line); end
   def strip_inline_comment(line); end
 end
+
+YARD::Parser::RBS::RbsParser::MODIFIER = T.let(T.unsafe(nil), Regexp)
 
 class YARD::Parser::RBS::Statement
   def initialize(attrs = T.unsafe(nil)); end
@@ -1814,11 +1827,14 @@ class YARD::Parser::RBS::Statement
   def line; end
   def mixin_name; end
   def name; end
+  def old_name; end
+  def scope; end
   def show; end
   def signatures; end
   def source; end
   def superclass; end
   def type; end
+  def value; end
   def visibility; end
 end
 
@@ -3712,7 +3728,14 @@ class YARD::Tags::TypesExplainer::CollectionType < ::YARD::Tags::TypesExplainer:
   def to_s(_singular = T.unsafe(nil)); end
   def types; end
   def types=(_arg0); end
+
+  private
+
+  def flattened_types; end
+  def union?; end
 end
+
+YARD::Tags::TypesExplainer::CollectionType::UNION_COLLECTION_NAMES = T.let(T.unsafe(nil), Array)
 
 class YARD::Tags::TypesExplainer::DuckType < ::YARD::Tags::TypesExplainer::Type
   def to_s(singular = T.unsafe(nil)); end
@@ -3720,6 +3743,18 @@ end
 
 class YARD::Tags::TypesExplainer::FixedCollectionType < ::YARD::Tags::TypesExplainer::CollectionType
   def to_s(_singular = T.unsafe(nil)); end
+end
+
+class YARD::Tags::TypesExplainer::GroupType < ::YARD::Tags::TypesExplainer::Type
+  def initialize(types); end
+
+  def to_s(singular = T.unsafe(nil)); end
+  def types; end
+  def types=(_arg0); end
+
+  private
+
+  def disambiguate(type, singular); end
 end
 
 class YARD::Tags::TypesExplainer::HashCollectionType < ::YARD::Tags::TypesExplainer::Type
@@ -3732,6 +3767,14 @@ class YARD::Tags::TypesExplainer::HashCollectionType < ::YARD::Tags::TypesExplai
   def to_s(_singular = T.unsafe(nil)); end
   def value_types; end
   def value_types=(types); end
+end
+
+class YARD::Tags::TypesExplainer::IntersectionType < ::YARD::Tags::TypesExplainer::Type
+  def initialize(types); end
+
+  def to_s(singular = T.unsafe(nil)); end
+  def types; end
+  def types=(_arg0); end
 end
 
 YARD::Tags::TypesExplainer::LITERALMATCH = T.let(T.unsafe(nil), Regexp)
@@ -3750,8 +3793,11 @@ class YARD::Tags::TypesExplainer::Parser
   private
 
   def create_type(name); end
+  def finish_group(conjuncts, last_type); end
+  def finish_intersection(conjuncts, last_type); end
+  def parse_collection(name, fixed:); end
   def parse_hash_collection(name); end
-  def parse_until(until_tokens); end
+  def parse_until(until_tokens, slot_pipe: T.unsafe(nil)); end
   def parse_with_handlers; end
 
   class << self
@@ -3770,6 +3816,7 @@ class YARD::Tags::TypesExplainer::Type
 
   protected
 
+  def indefinite_article(word); end
   def list_join(list, with: T.unsafe(nil)); end
 end
 
@@ -3884,6 +3931,7 @@ module YARD::Templates::Helpers::HtmlHelper
   def detect_lang_in_codeblock_attributes(pre_html_attrs, code_html_attrs); end
   def parse_codeblocks(html); end
   def parse_lang_for_codeblock(source); end
+  def resolve_links_in_text(text); end
   def tag_attrs(opts = T.unsafe(nil)); end
   def urlencode(text); end
 
