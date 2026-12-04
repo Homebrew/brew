@@ -157,7 +157,9 @@ module Utils
         deprecation,
         ("Aliases: #{aliases.join(", ")}" if aliases.any?),
         ("Old Names: #{old_names.join(", ")}" if old_names.any?),
-        ("Conflicts with installed:\n  #{installed_conflicts.join("\n  ")}" if installed_conflicts.any?),
+        (if installed_conflicts.any?
+           "#{Formatter.warning("Conflicts with installed:")}\n  #{installed_conflicts.join("\n  ")}"
+        end),
         ("Conflicts with:\n  #{conflicts.join("\n  ")}" if installed_conflicts.empty? && conflicts.any?),
         *installation_status,
         ("From: #{Formatter.url(source_url)}" if source_url),

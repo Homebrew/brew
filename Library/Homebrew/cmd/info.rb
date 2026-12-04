@@ -500,11 +500,9 @@ module Homebrew
 
           conflict_name = resolved&.full_name || conflict.name
           reason = " (because #{conflict.reason})" if conflict.reason
-          if resolved&.any_version_installed?
-            installed_name = Formatter.warning(Formatter.bold(conflict_name))
-            installed_conflicts << "#{installed_name}#{reason}"
-          end
-          "#{conflict_name}#{reason}"
+          conflict_line = "#{conflict_name}#{reason}"
+          installed_conflicts << conflict_line if resolved&.any_version_installed?
+          conflict_line
         end
         [installed_conflicts.sort, conflicts.sort]
       end
