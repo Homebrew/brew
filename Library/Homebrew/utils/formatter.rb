@@ -158,14 +158,24 @@ module Formatter
       old_version = change.old_version
       next truncate(change.new_version, max: old_width) unless old_version
 
-      previous_version = truncate(old_version, max: old_width).ljust(old_width)
-      "#{previous_version} -> #{truncate(change.new_version, max: new_width)}"
+      previous_version = truncate(old_version, max: old_width)
+      new_version = truncate(change.new_version, max: new_width)
+      # Highlight the part after the common prefix, e.g. `1.9` -> `1.10` highlights `9` and `10`.
+      differing_index = (0...previous_version.length).find { |index| previous_version[index] != new_version[index] }
+      common_length = differing_index || previous_version.length
+      previous_padding = " " * (old_width - previous_version.length)
+      "#{previous_version[0, common_length]}#{Tty.red}#{previous_version[common_length..]}#{Tty.default}" \
+        "#{previous_padding} -> " \
+        "#{new_version[0, common_length]}#{Tty.green}#{new_version[common_length..]}#{Tty.default}"
     end
-    versions_width = versions.map(&:length).max || 0
+    # Escape sequences take no columns, so widths ignore them.
+    versions_width = versions.map { |version| Tty.strip_ansi(version).length }.max || 0
 
     changes.each_with_index.map do |change, index|
       size = "(#{change.size})" if change.size
-      [change.name.ljust(name_width), versions.fetch(index).ljust(versions_width), size].join(separator).rstrip
+      version = versions.fetch(index)
+      version_padding = " " * (versions_width - Tty.strip_ansi(version).length)
+      [change.name.ljust(name_width), "#{version}#{version_padding}", size].join(separator).rstrip
     end
   end
 

@@ -89,5 +89,23 @@ RSpec.describe Formatter do
         "visual-studio-code  1.111.0    -> 1.125.1",
       ])
     end
+
+    it "highlights the changed part of each version when color is enabled" do
+      allow(Tty).to receive(:color?).and_return(true)
+
+      expect(described_class.version_changes([version_change("libgit2", "1.9", "1.10")])).to eq([
+        "libgit2 1.#{Tty.red}9#{Tty.default} -> 1.#{Tty.green}10#{Tty.default}",
+      ])
+    end
+
+    it "pads by visible width when color is enabled" do
+      allow(Tty).to receive(:color?).and_return(true)
+      changes = [version_change("cffi", "2.1.1"), version_change("libgit2", "1.9", "1.10")]
+
+      expect(described_class.version_changes(changes).map { |line| Tty.strip_ansi(line) }).to eq([
+        "cffi     2.1.1",
+        "libgit2  1.9   -> 1.10",
+      ])
+    end
   end
 end
