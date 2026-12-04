@@ -58,6 +58,12 @@ homebrew-update-reset()
 
   homebrew-command-enable-debug
 
+  local -a QUIET_ARGS=()
+  if [[ -z "${HOMEBREW_VERBOSE}" ]]
+  then
+    QUIET_ARGS=(-q)
+  fi
+
   if [[ -z "${REPOS[*]}" ]]
   then
     # HOMEBREW_REPOSITORY is set by bin/brew
@@ -76,9 +82,9 @@ homebrew-update-reset()
     git -C "${DIR}" config --bool core.autocrlf false
     git -C "${DIR}" config --bool core.symlinks true
     ohai "Fetching ${DIR}..."
-    git -C "${DIR}" fetch --force --tags origin
+    git -C "${DIR}" fetch --force --tags "${QUIET_ARGS[@]}" origin
     git -C "${DIR}" remote set-head origin --auto >/dev/null
-    echo
+    [[ -z "${HOMEBREW_VERBOSE}" ]] || echo
 
     ohai "Resetting ${DIR}..."
     # HOMEBREW_* variables here may all be set by bin/brew or the user
@@ -90,13 +96,13 @@ homebrew-update-reset()
       local latest_git_tag
       latest_git_tag="$(git -C "${DIR}" tag --list --sort="-version:refname" | head -n1)"
 
-      git -C "${DIR}" checkout --force -B stable "refs/tags/${latest_git_tag}"
+      git -C "${DIR}" checkout --force -B stable "refs/tags/${latest_git_tag}" "${QUIET_ARGS[@]}"
     else
       head="$(git -C "${DIR}" symbolic-ref refs/remotes/origin/HEAD)"
       head="${head#refs/remotes/origin/}"
-      git -C "${DIR}" checkout --force -B "${head}" origin/HEAD
+      git -C "${DIR}" checkout --force -B "${head}" origin/HEAD "${QUIET_ARGS[@]}"
     fi
     rm -rf "${DIR}/.git/describe-cache"
-    echo
+    [[ -z "${HOMEBREW_VERBOSE}" ]] || echo
   done
 }
