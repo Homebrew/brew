@@ -654,6 +654,50 @@ RSpec.describe Homebrew::Bundle::Brew do
       end
     end
 
+    context "when an installed formula was deleted from its tap", :no_api do
+      let(:receipt_tap) { "acme/old" }
+
+      before do
+        allow(Formulary).to receive(:loader_for).and_call_original
+        (HOMEBREW_CELLAR/"deleted/1.0/.brew").mkpath
+        (HOMEBREW_CELLAR/"deleted/1.0/.brew/deleted.rb").write <<~RUBY
+          class Deleted < Formula
+            url "deleted-1.0"
+            keg_only :versioned_formula
+          end
+        RUBY
+        tab = Tab.empty
+        tab.tabfile = HOMEBREW_CELLAR/"deleted/1.0"/AbstractTab::FILENAME
+        tab.tap = receipt_tap
+        tab.write
+      end
+
+      it "loads the formula from its keg to check the link status" do
+        expect(described_class.link_status_to_check("deleted", { link: true })).to be(true)
+      end
+
+      context "when the keg was installed from another tap" do
+        let(:receipt_tap) { "other/tools" }
+
+        it "does not load the keg's formula" do
+          expect { described_class.link_status_to_check("acme/old/deleted", { link: nil }) }
+            .to raise_error(FormulaUnavailableError)
+        end
+      end
+
+      it "does not load a formula with the same name from another tap" do
+        core_formula_path = CoreTap.instance.new_formula_path("deleted")
+        core_formula_path.dirname.mkpath
+        core_formula_path.write <<~RUBY
+          class Deleted < Formula
+            url "deleted-1.0"
+          end
+        RUBY
+
+        expect(described_class.link_status_to_check("acme/old/deleted", { link: nil })).to be(false)
+      end
+    end
+
     context "when a formula is requested from another tap" do
       let(:tapped_name) { "thirdparty/tap/mysql" }
       let(:receipt) { HOMEBREW_CELLAR/"mysql/1.0"/AbstractTab::FILENAME }
