@@ -311,4 +311,32 @@ RSpec.describe Homebrew::API::Internal do
       expect(described_class.formula_hashes).to eq formula_hashes
     end
   end
+
+  it "uses separate caches and endpoints when SimulateSystem tags change" do
+    allow(Utils::Curl).to receive(:curl_download) do |*_args, **kwargs|
+      data = JSON.parse(packages_json)
+      data["formulae"]["foo"]["stable_version"] = if kwargs[:to].basename.to_s.include?("arm64_sequoia")
+        "2.0.0"
+      else
+        "1.0.0"
+      end
+      kwargs[:to].write(JSON.generate(data))
+    end
+
+    described_class.fetch_packages_api!
+
+    Homebrew::SimulateSystem.with(os: :linux, arch: :intel) do
+      expect(described_class.cached_packages_json_file_path).to eq(
+        cache_dir/"internal/packages.x86_64_linux.jws.json",
+      )
+      expect(described_class.formula_struct("foo").stable_version).to eq "1.0.0"
+    end
+
+    Homebrew::SimulateSystem.with(os: :sequoia, arch: :arm) do
+      expect(described_class.cached_packages_json_file_path).to eq(
+        cache_dir/"internal/packages.arm64_sequoia.jws.json",
+      )
+      expect(described_class.formula_struct("foo").stable_version).to eq "2.0.0"
+    end
+  end
 end
