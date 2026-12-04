@@ -58,263 +58,263 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
     end
   end
 
-  describe "#run" do
-    context "when the formula has patches" do
-      let(:formula_path) { CoreTap.instance.new_formula_path("patchball") }
-      let(:patch_url) { "https://github.com/example/project/commit/#{"a" * 40}.patch" }
-      let(:other_url) { "https://github.com/example/project/commit/#{"d" * 40}.patch" }
-      let(:patch_inclusion) { instance_double(GitHub::PatchInclusion) }
-      let(:source_url) { "https://github.com/example/project/archive/v2.0.tar.gz" }
-      let(:options) { ["--write-only"] }
-      let(:command) do
-        described_class.new([*options, "--no-audit", "--url=#{source_url}", "--sha256=#{"b" * 64}", "patchball"])
+  describe "#run when the formula has patches" do
+    let(:formula_path) { CoreTap.instance.new_formula_path("patchball") }
+    let(:patch_url) { "https://github.com/example/project/commit/#{"a" * 40}.patch" }
+    let(:other_url) { "https://github.com/example/project/commit/#{"d" * 40}.patch" }
+    let(:patch_inclusion) { instance_double(GitHub::PatchInclusion) }
+    let(:source_url) { "https://github.com/example/project/archive/v2.0.tar.gz" }
+    let(:options) { ["--write-only"] }
+    let(:command) do
+      described_class.new([*options, "--no-audit", "--url=#{source_url}", "--sha256=#{"b" * 64}", "patchball"])
+    end
+
+    before do
+      formula_path.dirname.mkpath
+      formula_path.write <<~RUBY
+        class Patchball < Formula
+          url "https://github.com/example/project/archive/v1.0.tar.gz"
+          sha256 "#{"a" * 64}"
+
+          # Backport a build fix.
+          patch do
+            url "#{patch_url}"
+            sha256 "#{"c" * 64}"
+          end
+
+          patch do
+            url "#{other_url}"
+            sha256 "#{"e" * 64}"
+          end
+        end
+      RUBY
+      formula = Formulary.from_contents("patchball", formula_path, formula_path.read)
+      allow(Utils::GemSetup).to receive(:install_bundler_gems!)
+      allow(CoreTap.instance).to receive_messages(allow_bump?: true, git?: true,
+                                                  remote_repository: "Homebrew/homebrew-core")
+      allow(command).to receive_messages(check_new_version: nil, check_pull_requests: nil,
+                                         update_matching_version_resources!: {})
+      allow(PyPI).to receive(:update_python_resources!)
+      allow(command.args.named).to receive(:to_formulae).and_return([formula])
+      allow(Formula).to receive(:[]).with("patchball").and_return(formula)
+      allow(GitHub).to receive(:too_many_open_prs?).and_return(false)
+      allow(GitHub::PatchInclusion).to receive(:new).and_return(patch_inclusion)
+      allow(patch_inclusion).to receive(:removal_reason)
+        .with(patch_url, source_url:, tag: nil, revision: nil)
+        .and_return("Patch inclusion evidence.")
+      allow(patch_inclusion).to receive(:removal_reason)
+        .with(other_url, source_url:, tag: nil, revision: nil)
+        .and_return(nil)
+      allow(Homebrew::Bump).to receive(:create_pr)
+    end
+
+    it "writes the version bump, removes incorporated patches and retains unverified patches" do
+      command.prepare_formula_bump("patchball", Formula["patchball"], CoreTap.instance,
+                                   "Homebrew/homebrew-core", Set.new, patch_inclusion)
+
+      expect(formula_path.read).to include(source_url, other_url)
+      expect(formula_path.read).not_to include(patch_url, "# Backport a build fix.", "\n\n\n")
+    end
+
+    context "when writing a pull request proposal" do
+      let(:directory) { mktmpdir }
+      let(:options) { ["--write-pr-to=#{directory}"] }
+
+      it "exports the audited change and restores the checkout without publishing" do
+        original = formula_path.read
+        expect(Homebrew::Bump).not_to receive(:create_pr)
+        allow(CoreTap.instance).to receive(:git_head).and_return("a" * 40)
+        command.run
+        proposal = JSON.parse((directory/"patchball.json").read)
+        prepared = proposal.fetch("formulae").fetch("patchball")
+        expect(prepared).to include(source_url)
+        expect(Utils::AST::FormulaAST.valid_bump?(original, prepared,
+                                                  version: proposal.fetch("version"))).to be(true)
+        expect(formula_path.read).to eq(original)
       end
+    end
 
-      before do
-        formula_path.dirname.mkpath
-        formula_path.write <<~RUBY
-          class Patchball < Formula
-            url "https://github.com/example/project/archive/v1.0.tar.gz"
+    context "with a dry run" do
+      let(:options) { ["--dry-run"] }
+
+      it "reports the removal without changing the formula" do
+        original = formula_path.read
+
+        expect(Homebrew::Bump).to receive(:create_pr).with(
+          have_attributes(pr_message: include("Patch inclusion evidence.", "`patch` blocks have been checked.")),
+          dry_run: true, no_fork: false, fork_org: nil, commit: false,
+        )
+
+        expect { command.run }.to output(/Would remove patch/).to_stdout
+        expect(formula_path.read).to eq(original)
+      end
+    end
+
+    context "when audit fails" do
+      let(:options) { [] }
+
+      it "restores both the original version and its patch" do
+        original = formula_path.read
+        allow(command).to receive(:run_audit).and_return(true)
+
+        expect { command.run }.to raise_error(SystemExit)
+        expect(formula_path.read).to eq(original)
+      end
+    end
+  end
+
+  describe "#run when bumping synced formulae", :trust_store do
+    let(:tap) { CoreTap.instance }
+    let(:options) { [] }
+    let(:formulae) do
+      %w[first second third].map do |name|
+        path = tap.new_formula_path(name)
+        path.dirname.mkpath
+        path.write <<~RUBY
+          class #{name.capitalize} < Formula
+            url "https://brew.sh/#{name}-1.0.tar.gz"
             sha256 "#{"a" * 64}"
-
-            # Backport a build fix.
-            patch do
-              url "#{patch_url}"
-              sha256 "#{"c" * 64}"
-            end
-
-            patch do
-              url "#{other_url}"
-              sha256 "#{"e" * 64}"
-            end
           end
         RUBY
-        formula = Formulary.from_contents("patchball", formula_path, formula_path.read)
-        allow(Utils::GemSetup).to receive(:install_bundler_gems!)
-        allow(CoreTap.instance).to receive_messages(allow_bump?: true, git?: true,
-                                                    remote_repository: "Homebrew/homebrew-core")
-        allow(command).to receive_messages(check_new_version: nil, check_pull_requests: nil,
-                                           update_matching_version_resources!: {})
-        allow(PyPI).to receive(:update_python_resources!)
-        allow(command.args.named).to receive(:to_formulae).and_return([formula])
-        allow(Formula).to receive(:[]).with("patchball").and_return(formula)
-        allow(GitHub).to receive(:too_many_open_prs?).and_return(false)
-        allow(GitHub::PatchInclusion).to receive(:new).and_return(patch_inclusion)
-        allow(patch_inclusion).to receive(:removal_reason)
-          .with(patch_url, source_url:, tag: nil, revision: nil)
-          .and_return("Patch inclusion evidence.")
-        allow(patch_inclusion).to receive(:removal_reason)
-          .with(other_url, source_url:, tag: nil, revision: nil)
-          .and_return(nil)
-        allow(Homebrew::Bump).to receive(:create_pr)
+        Formulary.from_contents(name, path, path.read, tap:)
       end
+    end
+    let(:command) do
+      formula_names = formulae.map(&:full_name).join(",")
+      described_class.new([
+        *options, "--bump-synced=#{formula_names}",
+        "--url=https://brew.sh/updated-2.0.tar.gz", "--sha256=#{"b" * 64}", formulae.first.full_name
+      ])
+    end
 
-      it "writes the version bump, removes incorporated patches and retains unverified patches" do
-        command.prepare_formula_bump("patchball", Formula["patchball"], CoreTap.instance,
-                                     "Homebrew/homebrew-core", Set.new, patch_inclusion)
-
-        expect(formula_path.read).to include(source_url, other_url)
-        expect(formula_path.read).not_to include(patch_url, "# Backport a build fix.", "\n\n\n")
-      end
-
-      context "when writing a pull request proposal" do
-        let(:directory) { mktmpdir }
-        let(:options) { ["--write-pr-to=#{directory}"] }
-
-        it "exports the audited change and restores the checkout without publishing" do
-          original = formula_path.read
-          expect(Homebrew::Bump).not_to receive(:create_pr)
-          allow(CoreTap.instance).to receive(:git_head).and_return("a" * 40)
-          command.run
-          proposal = JSON.parse((directory/"patchball.json").read)
-          prepared = proposal.fetch("formulae").fetch("patchball")
-          expect(prepared).to include(source_url)
-          expect(Utils::AST::FormulaAST.valid_bump?(original, prepared,
-                                                    version: proposal.fetch("version"))).to be(true)
-          expect(formula_path.read).to eq(original)
-        end
-      end
-
-      context "with a dry run" do
-        let(:options) { ["--dry-run"] }
-
-        it "reports the removal without changing the formula" do
-          original = formula_path.read
-
-          expect(Homebrew::Bump).to receive(:create_pr).with(
-            have_attributes(pr_message: include("Patch inclusion evidence.", "`patch` blocks have been checked.")),
-            dry_run: true, no_fork: false, fork_org: nil, commit: false,
-          )
-
-          expect { command.run }.to output(/Would remove patch/).to_stdout
-          expect(formula_path.read).to eq(original)
-        end
-      end
-
-      context "when audit fails" do
-        let(:options) { [] }
-
-        it "restores both the original version and its patch" do
-          original = formula_path.read
-          allow(command).to receive(:run_audit).and_return(true)
-
-          expect { command.run }.to raise_error(SystemExit)
-          expect(formula_path.read).to eq(original)
-        end
+    before do
+      Homebrew::Trust.trust!(:tap, tap.name)
+      allow(Utils::GemSetup).to receive(:install_bundler_gems!)
+      allow(tap).to receive_messages(allow_bump?: true, git?: true, remote_repository: tap.full_name)
+      allow(command).to receive_messages(check_new_version: nil, check_pull_requests: nil, resource_checkboxes: [])
+      allow(command.args.named).to receive(:to_formulae).and_return([formulae.first])
+      allow(GitHub).to receive(:too_many_open_prs?).and_return(false)
+      allow(Homebrew::Bump).to receive(:create_pr)
+      tap.alias_dir.mkpath
+      formulae.each do |formula|
+        allow(Formula).to receive(:[]).with(formula.full_name).and_return(formula)
+        allow(Formula).to receive(:[]).with(formula.name).and_return(formula)
+        allow(formula).to receive(:aliases).and_return(["#{formula.name}@1"])
+        FileUtils.ln_s formula.path, tap.alias_dir/"#{formula.name}@1"
       end
     end
 
-    context "when bumping synced formulae", :trust_store do
-      let(:tap) { CoreTap.instance }
-      let(:options) { [] }
-      let(:formulae) do
-        %w[first second third].map do |name|
-          path = tap.new_formula_path(name)
-          path.dirname.mkpath
-          path.write <<~RUBY
-            class #{name.capitalize} < Formula
-              url "https://brew.sh/#{name}-1.0.tar.gz"
-              sha256 "#{"a" * 64}"
-            end
-          RUBY
-          Formulary.from_contents(name, path, path.read, tap:)
-        end
-      end
-      let(:command) do
-        formula_names = formulae.map(&:full_name).join(",")
-        described_class.new([
-          *options, "--bump-synced=#{formula_names}",
-          "--url=https://brew.sh/updated-2.0.tar.gz", "--sha256=#{"b" * 64}", formulae.first.full_name
-        ])
-      end
-
-      before do
-        Homebrew::Trust.trust!(:tap, tap.name)
-        allow(Utils::GemSetup).to receive(:install_bundler_gems!)
-        allow(tap).to receive_messages(allow_bump?: true, git?: true, remote_repository: tap.full_name)
-        allow(command).to receive_messages(check_new_version: nil, check_pull_requests: nil, resource_checkboxes: [])
-        allow(command.args.named).to receive(:to_formulae).and_return([formulae.first])
-        allow(GitHub).to receive(:too_many_open_prs?).and_return(false)
-        allow(Homebrew::Bump).to receive(:create_pr)
-        tap.alias_dir.mkpath
-        formulae.each do |formula|
-          allow(Formula).to receive(:[]).with(formula.full_name).and_return(formula)
-          allow(Formula).to receive(:[]).with(formula.name).and_return(formula)
-          allow(formula).to receive(:aliases).and_return(["#{formula.name}@1"])
-          FileUtils.ln_s formula.path, tap.alias_dir/"#{formula.name}@1"
-        end
-      end
-
-      test_each(%w[first second]) do |failed_formula|
-        it "restores completed alias moves and all formulae when #{failed_formula} fails audit" do
-          original_contents = formulae.map { |formula| formula.path.read }
-          allow(command).to receive(:system) do |*arguments|
-            failed = arguments.last == failed_formula
-            system(failed ? "/usr/bin/false" : "/usr/bin/true")
-          end
-
-          expect { command.run }.to raise_error(SystemExit)
-            .and output("Error: `brew audit` failed for #{failed_formula}!\n").to_stderr
-          expect(formulae.map { |formula| formula.path.read }).to eq(original_contents)
-          expect(tap.alias_dir.children.to_h { |path| [path.basename.to_s, path.readlink] })
-            .to eq(formulae.to_h { |formula| ["#{formula.name}@1", formula.path] })
-        end
-      end
-
-      context "when exporting" do
-        let(:options) { ["--no-audit", "--write-pr-to=#{mktmpdir}"] }
-
-        it "restores earlier and partially prepared formulae when release notes fail" do
-          originals = formulae.map { |formula| formula.path.read }
-          allow(command).to receive(:github_release_notes)
-            .and_invoke(->(*_) { "" }, ->(*_) { raise IOError, "notes" })
-
-          expect { command.run }.to raise_error(IOError, "notes")
-          expect(formulae.map { |formula| formula.path.read }).to eq(originals)
+    test_each(%w[first second]) do |failed_formula|
+      it "restores completed alias moves and all formulae when #{failed_formula} fails audit" do
+        original_contents = formulae.map { |formula| formula.path.read }
+        allow(command).to receive(:system) do |*arguments|
+          failed = arguments.last == failed_formula
+          system(failed ? "/usr/bin/false" : "/usr/bin/true")
         end
 
-        it "preserves an occupied alias and undoes earlier moves" do
-          destination = tap.alias_dir/"second@2"
-          destination.make_symlink("missing")
-          aliases = tap.alias_dir.children.to_h { |path| [path, path.readlink] }
-
-          expect { command.run }.to raise_error(SystemExit).and output(/Alias second@2 already exists/).to_stderr
-          expect(tap.alias_dir.children.to_h { |path| [path, path.readlink] }).to eq(aliases)
-        end
-
-        it "restores the other files and aliases when a formula cannot be restored" do
-          other_paths = formulae.values_at(0, 2).map(&:path)
-          originals = other_paths.map(&:read)
-          aliases = tap.alias_dir.children.to_h { |path| [path, path.readlink] }
-          path = formulae.fetch(1).path
-          allow(path).to receive(:atomic_write).and_call_original
-          allow(path).to receive(:atomic_write).with(path.read).and_raise(Errno::EACCES)
-          allow(tap).to receive(:git_head).and_return("a" * 40)
-
-          expect { command.run }.to raise_error(Errno::EACCES)
-          expect(other_paths.map(&:read)).to eq(originals)
-          expect(tap.alias_dir.children.to_h { |entry| [entry, entry.readlink] }).to eq(aliases)
-        end
-      end
-
-      context "with a third-party tap" do
-        let(:tap) { Tap.fetch("user", "repo") }
-
-        after { FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"user" }
-
-        it "audits and restores the tapped formula without overwriting the same-named core formula" do
-          core_path = CoreTap.instance.new_formula_path("first")
-          core_path.dirname.mkpath
-          core_contents = "class First < Formula\n  url \"https://brew.sh/core-1.0.tar.gz\"\nend\n"
-          core_path.write core_contents
-          allow(Formula).to receive(:[]).with("first")
-                                        .and_return(Formulary.from_contents("first", core_path, core_contents,
-                                                                            tap: CoreTap.instance))
-          allow(Homebrew::Bump).to receive(:alias_update_pair).and_return(nil)
-          original_contents = formulae.map { |formula| formula.path.read }
-          audited_formulae = []
-          allow(command).to receive(:system) do |*arguments|
-            audited_formulae << arguments.last
-            system "/usr/bin/false"
-          end
-
-          expect { command.run }.to raise_error(SystemExit)
-          expect(audited_formulae).to eq(["user/repo/first"])
-          expect(formulae.map { |formula| formula.path.read }).to eq(original_contents)
-          expect(core_path.read).to eq(core_contents)
-        end
-      end
-
-      context "with --write-only" do
-        let(:options) { ["--write-only"] }
-        let(:formulae) { super().first(1) }
-
-        it "keeps the bumped formula and renamed alias when audit fails" do
-          allow(command).to receive(:system) { system "/usr/bin/false" }
-
-          expect { command.run }.to raise_error(SystemExit)
-            .and output("Error: `brew audit` failed for first!\n").to_stderr
-          expect(formulae.fetch(0).path.read).to include('url "https://brew.sh/updated-2.0.tar.gz"')
-          expect(tap.alias_dir.children.to_h { |path| [path.basename.to_s, path.readlink] })
-            .to eq("first@2" => formulae.fetch(0).path)
-        end
-      end
-
-      context "with a dry run" do
-        let(:options) { ["--dry-run"] }
-
-        it "leaves formula contents and versioned aliases untouched" do
-          original_contents = formulae.map { |formula| formula.path.read }
-
-          command.run
-
-          expect(formulae.map { |formula| formula.path.read }).to eq(original_contents)
-          expect(tap.alias_dir.children.to_h { |path| [path.basename.to_s, path.readlink] })
-            .to eq(formulae.to_h { |formula| ["#{formula.name}@1", formula.path] })
-        end
+        expect { command.run }.to raise_error(SystemExit)
+          .and output("Error: `brew audit` failed for #{failed_formula}!\n").to_stderr
+        expect(formulae.map { |formula| formula.path.read }).to eq(original_contents)
+        expect(tap.alias_dir.children.to_h { |path| [path.basename.to_s, path.readlink] })
+          .to eq(formulae.to_h { |formula| ["#{formula.name}@1", formula.path] })
       end
     end
 
+    context "when exporting" do
+      let(:options) { ["--no-audit", "--write-pr-to=#{mktmpdir}"] }
+
+      it "restores earlier and partially prepared formulae when release notes fail" do
+        originals = formulae.map { |formula| formula.path.read }
+        allow(command).to receive(:github_release_notes)
+          .and_invoke(->(*_) { "" }, ->(*_) { raise IOError, "notes" })
+
+        expect { command.run }.to raise_error(IOError, "notes")
+        expect(formulae.map { |formula| formula.path.read }).to eq(originals)
+      end
+
+      it "preserves an occupied alias and undoes earlier moves" do
+        destination = tap.alias_dir/"second@2"
+        destination.make_symlink("missing")
+        aliases = tap.alias_dir.children.to_h { |path| [path, path.readlink] }
+
+        expect { command.run }.to raise_error(SystemExit).and output(/Alias second@2 already exists/).to_stderr
+        expect(tap.alias_dir.children.to_h { |path| [path, path.readlink] }).to eq(aliases)
+      end
+
+      it "restores the other files and aliases when a formula cannot be restored" do
+        other_paths = formulae.values_at(0, 2).map(&:path)
+        originals = other_paths.map(&:read)
+        aliases = tap.alias_dir.children.to_h { |path| [path, path.readlink] }
+        path = formulae.fetch(1).path
+        allow(path).to receive(:atomic_write).and_call_original
+        allow(path).to receive(:atomic_write).with(path.read).and_raise(Errno::EACCES)
+        allow(tap).to receive(:git_head).and_return("a" * 40)
+
+        expect { command.run }.to raise_error(Errno::EACCES)
+        expect(other_paths.map(&:read)).to eq(originals)
+        expect(tap.alias_dir.children.to_h { |entry| [entry, entry.readlink] }).to eq(aliases)
+      end
+    end
+
+    context "with a third-party tap" do
+      let(:tap) { Tap.fetch("user", "repo") }
+
+      after { FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"user" }
+
+      it "audits and restores the tapped formula without overwriting the same-named core formula" do
+        core_path = CoreTap.instance.new_formula_path("first")
+        core_path.dirname.mkpath
+        core_contents = "class First < Formula\n  url \"https://brew.sh/core-1.0.tar.gz\"\nend\n"
+        core_path.write core_contents
+        allow(Formula).to receive(:[]).with("first")
+                                      .and_return(Formulary.from_contents("first", core_path, core_contents,
+                                                                          tap: CoreTap.instance))
+        allow(Homebrew::Bump).to receive(:alias_update_pair).and_return(nil)
+        original_contents = formulae.map { |formula| formula.path.read }
+        audited_formulae = []
+        allow(command).to receive(:system) do |*arguments|
+          audited_formulae << arguments.last
+          system "/usr/bin/false"
+        end
+
+        expect { command.run }.to raise_error(SystemExit)
+        expect(audited_formulae).to eq(["user/repo/first"])
+        expect(formulae.map { |formula| formula.path.read }).to eq(original_contents)
+        expect(core_path.read).to eq(core_contents)
+      end
+    end
+
+    context "with --write-only" do
+      let(:options) { ["--write-only"] }
+      let(:formulae) { super().first(1) }
+
+      it "keeps the bumped formula and renamed alias when audit fails" do
+        allow(command).to receive(:system) { system "/usr/bin/false" }
+
+        expect { command.run }.to raise_error(SystemExit)
+          .and output("Error: `brew audit` failed for first!\n").to_stderr
+        expect(formulae.fetch(0).path.read).to include('url "https://brew.sh/updated-2.0.tar.gz"')
+        expect(tap.alias_dir.children.to_h { |path| [path.basename.to_s, path.readlink] })
+          .to eq("first@2" => formulae.fetch(0).path)
+      end
+    end
+
+    context "with a dry run" do
+      let(:options) { ["--dry-run"] }
+
+      it "leaves formula contents and versioned aliases untouched" do
+        original_contents = formulae.map { |formula| formula.path.read }
+
+        command.run
+
+        expect(formulae.map { |formula| formula.path.read }).to eq(original_contents)
+        expect(tap.alias_dir.children.to_h { |path| [path.basename.to_s, path.readlink] })
+          .to eq(formulae.to_h { |formula| ["#{formula.name}@1", formula.path] })
+      end
+    end
+  end
+
+  describe "#run" do
     it "updates a formula disabled only on the current arch" do
       formula_path = CoreTap.instance.new_formula_path("test")
       formula_path.dirname.mkpath
@@ -469,7 +469,7 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
     end
   end
 
-  describe "patch removal during a formula bump" do
+  shared_context "with a patch in the formula being bumped" do
     subject(:remaining_source) do
       ast = Utils::AST::FormulaAST.new(formula_contents)
       ast.remove_patches do |node|
@@ -506,6 +506,10 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
       Utils::AST::FormulaAST.valid_bump?(original.sub(header, "#{header}\nurl '#{release_url.sub("v2", "v1")}'"),
                                          proposal.sub(header, "#{header}\nurl '#{release_url}'"))
     end
+  end
+
+  describe "patch removal during a formula bump" do
+    include_context "with a patch in the formula being bumped"
 
     it "retains a whole patch without evidence for the proposed release" do
       other_patch = patch.sub("a" * 40, "c" * 40)
@@ -574,84 +578,86 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
         ast.patches_for_removal(node) { true }
       end).to all(be_empty)
     end
+  end
 
-    context "with separate platform patches" do
-      let(:other_url) { "https://github.com/example/project/commit/#{"c" * 40}.patch" }
-      let(:left_branch) { "on_macos do\nurl '#{patch_url}'\nsha256 '#{"b" * 64}'\nend\n" }
-      let(:right_branch) { "on_linux do\nurl '#{other_url}'\nsha256 '#{"d" * 64}'\nend\n" }
-      let(:patch) { "patch do\n#{left_branch}#{right_branch}end" }
+  describe "patch removal during a formula bump with separate platform patches" do
+    include_context "with a patch in the formula being bumped"
 
-      it "accepts removal of the macOS branch and checks the retained Linux patch" do
-        proposals = [remaining_source, remaining_source.sub("d" * 64, "e" * 64)]
-        expect(proposals.map { |proposal| valid_patch_bump?(formula_contents, proposal) })
-          .to eq([true, false])
+    let(:other_url) { "https://github.com/example/project/commit/#{"c" * 40}.patch" }
+    let(:left_branch) { "on_macos do\nurl '#{patch_url}'\nsha256 '#{"b" * 64}'\nend\n" }
+    let(:right_branch) { "on_linux do\nurl '#{other_url}'\nsha256 '#{"d" * 64}'\nend\n" }
+    let(:patch) { "patch do\n#{left_branch}#{right_branch}end" }
+
+    it "accepts removal of the macOS branch and checks the retained Linux patch" do
+      proposals = [remaining_source, remaining_source.sub("d" * 64, "e" * 64)]
+      expect(proposals.map { |proposal| valid_patch_bump?(formula_contents, proposal) })
+        .to eq([true, false])
+    end
+
+    it "requires evidence for the particular platform branch being removed" do
+      expect(valid_patch_bump?(formula_contents, formula_contents.sub(right_branch, ""))).to be(false)
+    end
+
+    context "with a dependency between two similar patches" do
+      let(:included_urls) { [patch_url, other_url, other_url.sub("c" * 40, "e" * 40)] }
+
+      it "matches the reduced patch on its original side of the dependency" do
+        second = patch.sub("c" * 40, "e" * 40)
+        base = "class Foo < Formula\n#{patch}\ndepends_on 'bar'\n#{second}\nend\n"
+        reduced = "patch do\n#{left_branch}end"
+        proposal = base.sub("#{patch}\n", "").sub(second, reduced)
+        expect(valid_patch_bump?(base, proposal)).to be(true)
+      end
+    end
+
+    context "when a resource has the same macOS patch" do
+      let(:formula_contents) do
+        "class Foo < Formula\nresource 'bar' do\npatch do\n#{left_branch}end\nend\n#{patch}\nend\n"
       end
 
-      it "requires evidence for the particular platform branch being removed" do
-        expect(valid_patch_bump?(formula_contents, formula_contents.sub(right_branch, ""))).to be(false)
+      it "accepts removal from the formula while keeping the resource patch" do
+        expect(valid_patch_bump?(formula_contents, remaining_source)).to be(true)
+      end
+    end
+
+    context "with a local macOS patch" do
+      let(:left_branch) { "on_macos do\nfile 'Patches/foo/mac.patch'\nend\n" }
+      let(:included_urls) { [other_url] }
+
+      it "removes the incorporated Linux patch and preserves the local patch" do
+        expect(remaining_source).to eq(formula_contents.sub(right_branch, ""))
+      end
+    end
+
+    context "when all patches are included" do
+      let(:included_urls) { [patch_url, other_url] }
+
+      it "removes the whole patch block" do
+        expect(remaining_source).to eq("class Foo < Formula\nend\n")
+      end
+    end
+
+    context "with nested architecture alternatives" do
+      let(:arm_branch) { "on_arm do\nurl '#{patch_url}'\nsha256 '#{"b" * 64}'\nend\n" }
+      let(:left_branch) do
+        "on_macos do\n#{arm_branch}on_intel do\nurl '#{other_url}'\nsha256 '#{"d" * 64}'\nend\nend\n"
       end
 
-      context "with a dependency between two similar patches" do
-        let(:included_urls) { [patch_url, other_url, other_url.sub("c" * 40, "e" * 40)] }
-
-        it "matches the reduced patch on its original side of the dependency" do
-          second = patch.sub("c" * 40, "e" * 40)
-          base = "class Foo < Formula\n#{patch}\ndepends_on 'bar'\n#{second}\nend\n"
-          reduced = "patch do\n#{left_branch}end"
-          proposal = base.sub("#{patch}\n", "").sub(second, reduced)
-          expect(valid_patch_bump?(base, proposal)).to be(true)
-        end
+      it "removes only the incorporated architecture branch" do
+        expect(remaining_source).to eq(formula_contents.sub(arm_branch, ""))
       end
 
-      context "when a resource has the same macOS patch" do
-        let(:formula_contents) do
-          "class Foo < Formula\nresource 'bar' do\npatch do\n#{left_branch}end\nend\n#{patch}\nend\n"
-        end
-
-        it "accepts removal from the formula while keeping the resource patch" do
-          expect(valid_patch_bump?(formula_contents, remaining_source)).to be(true)
-        end
+      it "accepts the prepared bump with the remaining architecture branch" do
+        expect(valid_patch_bump?(formula_contents, remaining_source)).to be(true)
       end
+    end
 
-      context "with a local macOS patch" do
-        let(:left_branch) { "on_macos do\nfile 'Patches/foo/mac.patch'\nend\n" }
-        let(:included_urls) { [other_url] }
-
-        it "removes the incorporated Linux patch and preserves the local patch" do
-          expect(remaining_source).to eq(formula_contents.sub(right_branch, ""))
-        end
-      end
-
-      context "when all patches are included" do
-        let(:included_urls) { [patch_url, other_url] }
-
-        it "removes the whole patch block" do
-          expect(remaining_source).to eq("class Foo < Formula\nend\n")
-        end
-      end
-
-      context "with nested architecture alternatives" do
-        let(:arm_branch) { "on_arm do\nurl '#{patch_url}'\nsha256 '#{"b" * 64}'\nend\n" }
-        let(:left_branch) do
-          "on_macos do\n#{arm_branch}on_intel do\nurl '#{other_url}'\nsha256 '#{"d" * 64}'\nend\nend\n"
-        end
-
-        it "removes only the incorporated architecture branch" do
-          expect(remaining_source).to eq(formula_contents.sub(arm_branch, ""))
-        end
-
-        it "accepts the prepared bump with the remaining architecture branch" do
-          expect(valid_patch_bump?(formula_contents, remaining_source)).to be(true)
-        end
-      end
-
-      it "retains defaults and overlapping platform conditions" do
-        expect(["url '#{patch_url}'", "on_arm do\nurl '#{patch_url}'\nend"].map do |default|
-          ast = Utils::AST::FormulaAST.new("class Foo < Formula\npatch do\n#{default}\n#{right_branch}end\nend\n")
-          node = ast.children.grep(Utils::AST::BlockNode).fetch(0)
-          ast.patches_for_removal(node) { |urls| urls == [other_url] }
-        end).to all(be_empty)
-      end
+    it "retains defaults and overlapping platform conditions" do
+      expect(["url '#{patch_url}'", "on_arm do\nurl '#{patch_url}'\nend"].map do |default|
+        ast = Utils::AST::FormulaAST.new("class Foo < Formula\npatch do\n#{default}\n#{right_branch}end\nend\n")
+        node = ast.children.grep(Utils::AST::BlockNode).fetch(0)
+        ast.patches_for_removal(node) { |urls| urls == [other_url] }
+      end).to all(be_empty)
     end
   end
 

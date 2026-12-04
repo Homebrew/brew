@@ -122,15 +122,11 @@ RSpec.describe SystemCommand::Result do
         expect(result_plist["system-entities"].length).to eq(3)
       end
 
-      context "when verbose" do
-        before do
-          allow(Context).to receive(:current).and_return(Context::ContextStruct.new(verbose: true))
-        end
+      it "warns about garbage when verbose" do
+        allow(Context).to receive(:current).and_return(Context::ContextStruct.new(verbose: true))
 
-        it "warns about garbage" do
-          expect { result_plist }
-            .to output(a_string_containing(garbage)).to_stderr
-        end
+        expect { result_plist }
+          .to output(a_string_containing(garbage)).to_stderr
       end
     end
 
@@ -146,15 +142,11 @@ RSpec.describe SystemCommand::Result do
         expect(result_plist["system-entities"].length).to eq(3)
       end
 
-      context "when verbose" do
-        before do
-          allow(Context).to receive(:current).and_return(Context::ContextStruct.new(verbose: true))
-        end
+      it "warns about garbage when verbose" do
+        allow(Context).to receive(:current).and_return(Context::ContextStruct.new(verbose: true))
 
-        it "warns about garbage" do
-          expect { result_plist }
-            .to output(a_string_containing(garbage)).to_stderr
-        end
+        expect { result_plist }
+          .to output(a_string_containing(garbage)).to_stderr
       end
     end
 

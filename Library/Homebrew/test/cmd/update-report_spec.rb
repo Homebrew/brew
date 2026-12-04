@@ -195,11 +195,15 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
       expect { warn_if_branch_not_updated }.not_to output.to_stderr
     end
 
-    context "when running the report" do
+    shared_context "when running the report" do
       before do
         allow(Homebrew::EnvConfig).to receive(:no_install_from_api?).and_return(true)
         allow(Homebrew::Settings).to receive_messages(read: "1.0.0", write: nil)
       end
+    end
+
+    context "when running the report" do
+      include_context "when running the report"
 
       it "warns about Homebrew/brew after the report and before the auto-update's blank line" do
         allow(Utils).to receive(:popen_read).and_return("1.0.0\n")
@@ -217,54 +221,6 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
         update_report.run
       end
 
-      context "with a new release" do
-        before do
-          allow(Homebrew::Settings).to receive(:read).and_return("true")
-          allow(Homebrew::Settings).to receive(:read).with("latesttag").and_return("1.0.0")
-          allow(Utils).to receive(:popen_read).and_return("1.0.1\n")
-          allow(Homebrew::Bootsnap).to receive(:prewarm!)
-          ENV["HOMEBREW_UPDATE_BEFORE"] = "a" * 40
-          ENV["HOMEBREW_UPDATE_AFTER"] = "d" * 40
-        end
-
-        def run_update_report(*args)
-          update_report = described_class.new(args)
-          allow(update_report).to receive(:warn_if_branch_not_updated)
-          update_report.run
-        end
-
-        it "puts one blank line before and after the changelog when auto-updating" do
-          expect { run_update_report("--auto-update") }.to output(end_with(<<~EOS)).to_stderr_from_any_process
-            No changes to formulae or casks.
-
-            The 1.0.1 changelog can be found at:
-              https://github.com/Homebrew/brew/releases/tag/1.0.1
-
-          EOS
-        end
-
-        it "puts one blank line between a failed tap update and the changelog when auto-updating" do
-          ENV["HOMEBREW_MISSING_REMOTE_REF_DIRS"] = tap.path.to_s
-
-          expect { run_update_report("--auto-update") }.to output(end_with(<<~EOS)).to_stderr_from_any_process
-            Reset taps to point to the correct remote branches by running `brew tap --repair`
-
-            The 1.0.1 changelog can be found at:
-              https://github.com/Homebrew/brew/releases/tag/1.0.1
-
-          EOS
-        end
-
-        it "puts one blank line before the changelog of a manual update" do
-          expect { run_update_report }.to output(end_with(<<~EOS)).to_stderr_from_any_process
-            No changes to formulae or casks.
-
-            The 1.0.1 changelog can be found at:
-              https://github.com/Homebrew/brew/releases/tag/1.0.1
-          EOS
-        end
-      end
-
       it "warns about a tap even when nothing was reported as updated" do
         system "git", "-C", tap.path.to_s, "checkout", "-q", "-b", "my-work", before_revision
         system "git", "-C", tap.path.to_s, "remote", "remove", "origin"
@@ -279,6 +235,56 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
         expect(update_report).to receive(:opoo).with("allowed/branch is on branch 'my-work'").ordered
 
         update_report.run
+      end
+    end
+
+    context "when running the report with a new release" do
+      include_context "when running the report"
+
+      before do
+        allow(Homebrew::Settings).to receive(:read).and_return("true")
+        allow(Homebrew::Settings).to receive(:read).with("latesttag").and_return("1.0.0")
+        allow(Utils).to receive(:popen_read).and_return("1.0.1\n")
+        allow(Homebrew::Bootsnap).to receive(:prewarm!)
+        ENV["HOMEBREW_UPDATE_BEFORE"] = "a" * 40
+        ENV["HOMEBREW_UPDATE_AFTER"] = "d" * 40
+      end
+
+      def run_update_report(*args)
+        update_report = described_class.new(args)
+        allow(update_report).to receive(:warn_if_branch_not_updated)
+        update_report.run
+      end
+
+      it "puts one blank line before and after the changelog when auto-updating" do
+        expect { run_update_report("--auto-update") }.to output(end_with(<<~EOS)).to_stderr_from_any_process
+          No changes to formulae or casks.
+
+          The 1.0.1 changelog can be found at:
+            https://github.com/Homebrew/brew/releases/tag/1.0.1
+
+        EOS
+      end
+
+      it "puts one blank line between a failed tap update and the changelog when auto-updating" do
+        ENV["HOMEBREW_MISSING_REMOTE_REF_DIRS"] = tap.path.to_s
+
+        expect { run_update_report("--auto-update") }.to output(end_with(<<~EOS)).to_stderr_from_any_process
+          Reset taps to point to the correct remote branches by running `brew tap --repair`
+
+          The 1.0.1 changelog can be found at:
+            https://github.com/Homebrew/brew/releases/tag/1.0.1
+
+        EOS
+      end
+
+      it "puts one blank line before the changelog of a manual update" do
+        expect { run_update_report }.to output(end_with(<<~EOS)).to_stderr_from_any_process
+          No changes to formulae or casks.
+
+          The 1.0.1 changelog can be found at:
+            https://github.com/Homebrew/brew/releases/tag/1.0.1
+        EOS
       end
     end
   end
@@ -888,17 +894,26 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
       end
     end
 
-    describe "#migrate_tap_migration" do
+    def stub_cask_migration_report
+      allow(reporter).to receive_messages(system: true, report: { D: [], DC: ["foo/bar/old-cask"], T: [] })
+    end
+
+    shared_context "with a migrating tap" do
       let(:tap) { Tap.fetch("foo", "bar") }
 
       before do
         tap.path.mkpath
-        allow(reporter).to receive(:system).and_return(true)
       end
 
       after do
         FileUtils.rm_r(tap.path.parent)
       end
+    end
+
+    describe "#migrate_tap_migration" do
+      include_context "with a migrating tap"
+
+      before { allow(reporter).to receive(:system).and_return(true) }
 
       it "installs a formula's renamed cask by its full name" do
         (tap.path/"tap_migrations.json").write '{ "old-formula": "homebrew/cask/new-cask" }'
@@ -919,201 +934,217 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
       it "installs a cask's renamed formula by its full name" do
         (tap.path/"tap_migrations.json").write '{ "old-cask": "homebrew/core/new-formula" }'
         (HOMEBREW_PREFIX/"Caskroom/old-cask").mkpath
-        allow(reporter).to receive(:report).and_return({ D: [], DC: ["foo/bar/old-cask"], T: [] })
+        stub_cask_migration_report
 
         expect(reporter).to receive(:system)
           .with(HOMEBREW_BREW_FILE.to_s, "install", "--overwrite", "homebrew/core/new-formula")
         reporter.migrate_tap_migration
       end
+    end
 
-      context "when a cask moves to another cask tap" do
-        let(:new_tap) { CoreCaskTap.instance }
-        let(:migration_target) { new_tap.name }
-        let(:tabfile) { HOMEBREW_PREFIX/"Caskroom/old-cask/.metadata/INSTALL_RECEIPT.json" }
+    shared_context "with an installed cask migrating between taps" do
+      include_context "with a migrating tap"
 
-        before do
-          (tap.path/"tap_migrations.json").write({ "old-cask" => migration_target }.to_json)
-          (new_tap.path/"Casks").mkpath
-          tabfile.dirname.mkpath
-          tab = Cask::Tab.empty
-          tab.tabfile = tabfile
-          tab.tap = tap
-          tab.write
-          allow(reporter).to receive(:report).and_return({ D: [], DC: ["foo/bar/old-cask"], T: [] })
-        end
+      let(:new_tap) { CoreCaskTap.instance }
+      let(:migration_target) { new_tap.name }
+      let(:tabfile) { HOMEBREW_PREFIX/"Caskroom/old-cask/.metadata/INSTALL_RECEIPT.json" }
 
-        it "updates the tap in the installed cask's receipt" do
-          expect(reporter).not_to receive(:system)
-          reporter.migrate_tap_migration
-
-          expect(JSON.parse(tabfile.read).dig("source", "tap")).to eq("homebrew/cask")
-        end
-
-        context "with a fully qualified migration target" do
-          let(:migration_target) { "homebrew/cask/old-cask" }
-
-          it "updates the tap in the installed cask's receipt" do
-            expect(reporter).not_to receive(:system)
-            reporter.migrate_tap_migration
-
-            expect(JSON.parse(tabfile.read).dig("source", "tap")).to eq("homebrew/cask")
-          end
-        end
-
-        it "skips casks installed from a different tap" do
-          tab = Cask::Tab.from_file(tabfile)
-          tab.tap = "other/tap"
-          tab.write
-
-          expect(reporter).not_to receive(:system)
-          reporter.migrate_tap_migration
-
-          expect(JSON.parse(tabfile.read).dig("source", "tap")).to eq("other/tap")
-        end
-
-        it "skips untrusted cask targets" do
-          allow(Homebrew::Trust).to receive(:trusted?).with(:cask, "homebrew/cask/old-cask").and_return(false)
-
-          expect(reporter).not_to receive(:system)
-          expect { reporter.migrate_tap_migration }
-            .to output(%r{brew trust --cask homebrew/cask/old-cask.*brew reinstall --cask homebrew/cask/old-cask}m)
-            .to_stderr
-          expect(JSON.parse(tabfile.read).dig("source", "tap")).to eq("foo/bar")
-        end
-
-        shared_context "with third-party cask tap fixtures" do
-          let(:new_tap) { Tap.fetch("baz", "qux") }
-
-          before do
-            (new_tap.path/"Casks/old-cask.rb").write ""
-            allow(Homebrew::Trust).to receive(:trusted?).with(:cask, "baz/qux/old-cask").and_return(true)
-          end
-
-          after { FileUtils.rm_r(new_tap.path.parent) }
-        end
-
-        context "with a third-party cask tap" do
-          include_context "with third-party cask tap fixtures"
-
-          it "updates the tap in the installed cask's receipt" do
-            expect(reporter).not_to receive(:system)
-            reporter.migrate_tap_migration
-
-            expect(JSON.parse(tabfile.read).dig("source", "tap")).to eq("baz/qux")
-          end
-        end
-
-        context "when a third-party cask is also renamed" do
-          include_context "with third-party cask tap fixtures"
-
-          let(:migration_target) { "baz/qux/new-cask" }
-
-          before do
-            (new_tap.path/"Casks/new-cask.rb").write <<~RUBY
-              cask "new-cask" do
-                version "1.0"
-                sha256 :no_check
-                url "https://example.com/new-cask.zip"
-                app "Example.app"
-              end
-            RUBY
-            caskfile = HOMEBREW_PREFIX/"Caskroom/old-cask/.metadata/1.0/20250101000000.000/Casks/old-cask.json"
-            caskfile.dirname.mkpath
-            caskfile.write('{"artifacts":[{"app":["Example.app"]}]}')
-            allow(Homebrew::Trust).to receive(:trusted?).with(:cask, migration_target).and_return(true)
-          end
-
-          it "follows the renamed cask after the source tap is removed" do
-            expect(reporter).not_to receive(:system)
-            reporter.migrate_tap_migration
-            FileUtils.rm_r(tap.path)
-
-            expect([
-              JSON.parse(tabfile.read).dig("source", "tap"),
-              (HOMEBREW_PREFIX/"Caskroom/old-cask").symlink?,
-              Cask::Caskroom.casks.map { |cask| [cask.full_name, cask.url&.to_s] },
-            ]).to eq(["baz/qux", true, [["baz/qux/new-cask", "https://example.com/new-cask.zip"]]])
-          end
-
-          it "reports a failed token migration and continues with later migrations" do
-            (new_tap.path/"Casks/another-cask.rb").write ""
-            another_tabfile = HOMEBREW_PREFIX/"Caskroom/another-cask/.metadata/INSTALL_RECEIPT.json"
-            another_tabfile.dirname.mkpath
-            another_tabfile.write(tabfile.read)
-            allow(tap).to receive(:tap_migrations)
-              .and_return("old-cask" => migration_target, "another-cask" => new_tap.name)
-            allow(reporter).to receive(:report)
-              .and_return({ D: [], DC: ["foo/bar/old-cask", "foo/bar/another-cask"], T: [] })
-            allow(Homebrew::Trust).to receive(:trusted?).with(:cask, "baz/qux/another-cask").and_return(true)
-            allow(FileUtils).to receive(:cp_r).and_raise(Errno::EACCES)
-
-            expect { reporter.migrate_tap_migration }.to output(/Permission denied/).to_stderr
-            expect([
-              JSON.parse(tabfile.read).dig("source", "tap"),
-              JSON.parse(another_tabfile.read).dig("source", "tap"),
-            ]).to eq(["foo/bar", "baz/qux"])
-          end
-
-          it "preserves a destination from another tap and recommends reinstalling" do
-            destination_tabfile = HOMEBREW_PREFIX/"Caskroom/new-cask/.metadata/INSTALL_RECEIPT.json"
-            destination_tabfile.dirname.mkpath
-            destination_tab = Cask::Tab.empty
-            destination_tab.tabfile = destination_tabfile
-            destination_tab.tap = "other/tap"
-            destination_tab.write
-            destination_caskfile = destination_tabfile.dirname/"1.0/20250101000000.000/Casks/new-cask.json"
-            destination_caskfile.dirname.mkpath
-            destination_caskfile.write("{}")
-            source_receipt = tabfile.read
-            destination_receipt = destination_tabfile.read
-
-            expect(Cask::Installer).not_to receive(:new)
-            expect do
-              reporter.migrate_tap_migration
-              hub.migrate_cask_renames
-            end.to output(%r{installed from another tap.*brew reinstall --cask baz/qux/new-cask}m).to_stderr
-            expect([tabfile.read, destination_tabfile.read]).to eq([source_receipt, destination_receipt])
-          end
-        end
+      before do
+        (tap.path/"tap_migrations.json").write({ "old-cask" => migration_target }.to_json)
+        (new_tap.path/"Casks").mkpath
+        tabfile.dirname.mkpath
+        tab = Cask::Tab.empty
+        tab.tabfile = tabfile
+        tab.tap = tap
+        tab.write
       end
     end
 
-    describe "#diff" do
-      context "when using the API" do
-        subject(:reporter) do
-          described_class.new(tap,
-                              api_names_txt:        Pathname("formula_names.txt"),
-                              api_names_before_txt: Pathname("formula_names_before.txt"),
-                              api_dir_prefix:       HOMEBREW_CACHE/"api")
-        end
+    shared_context "with third-party cask tap fixtures" do
+      let(:new_tap) { Tap.fetch("baz", "qux") }
 
-        it "ignore lines that haven't changed" do
-          expect(Utils).to receive(:popen_read).and_return(<<~DIFF)
-            foo
-            +bar
-            -baz
-          DIFF
+      before do
+        (new_tap.path/"Casks/old-cask.rb").write ""
+        allow(Homebrew::Trust).to receive(:trusted?).with(:cask, "baz/qux/old-cask").and_return(true)
+      end
 
-          expect(reporter.diff).to eq(<<~DIFF.strip)
-            A api/bar.rb
-            D api/baz.rb
-          DIFF
-        end
+      after { FileUtils.rm_r(new_tap.path.parent) }
+    end
 
-        it "handles moved lines" do
-          expect(Utils).to receive(:popen_read).and_return(<<~DIFF)
-            +baz
-            foo
-            +bar
-            +baz
-            -bar
-            -baz
-          DIFF
+    describe "#migrate_tap_migration when a cask moves to another cask tap" do
+      include_context "with an installed cask migrating between taps"
 
-          expect(reporter.diff).to eq(<<~DIFF.strip)
-            A api/baz.rb
-          DIFF
-        end
+      before { stub_cask_migration_report }
+
+      it "updates the tap in the installed cask's receipt" do
+        expect(reporter).not_to receive(:system)
+        reporter.migrate_tap_migration
+
+        expect(JSON.parse(tabfile.read).dig("source", "tap")).to eq("homebrew/cask")
+      end
+
+      it "skips casks installed from a different tap" do
+        tab = Cask::Tab.from_file(tabfile)
+        tab.tap = "other/tap"
+        tab.write
+
+        expect(reporter).not_to receive(:system)
+        reporter.migrate_tap_migration
+
+        expect(JSON.parse(tabfile.read).dig("source", "tap")).to eq("other/tap")
+      end
+
+      it "skips untrusted cask targets" do
+        allow(Homebrew::Trust).to receive(:trusted?).with(:cask, "homebrew/cask/old-cask").and_return(false)
+
+        expect(reporter).not_to receive(:system)
+        expect { reporter.migrate_tap_migration }
+          .to output(%r{brew trust --cask homebrew/cask/old-cask.*brew reinstall --cask homebrew/cask/old-cask}m)
+          .to_stderr
+        expect(JSON.parse(tabfile.read).dig("source", "tap")).to eq("foo/bar")
+      end
+    end
+
+    describe "#migrate_tap_migration with a fully qualified cask target" do
+      include_context "with an installed cask migrating between taps"
+
+      before { stub_cask_migration_report }
+
+      let(:migration_target) { "homebrew/cask/old-cask" }
+
+      it "updates the tap in the installed cask's receipt" do
+        expect(reporter).not_to receive(:system)
+        reporter.migrate_tap_migration
+
+        expect(JSON.parse(tabfile.read).dig("source", "tap")).to eq("homebrew/cask")
+      end
+    end
+
+    describe "#migrate_tap_migration with a third-party cask target" do
+      include_context "with an installed cask migrating between taps"
+
+      before { stub_cask_migration_report }
+
+      include_context "with third-party cask tap fixtures"
+
+      it "updates the tap in the installed cask's receipt" do
+        expect(reporter).not_to receive(:system)
+        reporter.migrate_tap_migration
+
+        expect(JSON.parse(tabfile.read).dig("source", "tap")).to eq("baz/qux")
+      end
+    end
+
+    describe "#migrate_tap_migration when a third-party cask is renamed" do
+      include_context "with an installed cask migrating between taps"
+
+      before do
+        stub_cask_migration_report
+        (new_tap.path/"Casks/new-cask.rb").write <<~RUBY
+          cask "new-cask" do
+            version "1.0"
+            sha256 :no_check
+            url "https://example.com/new-cask.zip"
+            app "Example.app"
+          end
+        RUBY
+        caskfile = HOMEBREW_PREFIX/"Caskroom/old-cask/.metadata/1.0/20250101000000.000/Casks/old-cask.json"
+        caskfile.dirname.mkpath
+        caskfile.write('{"artifacts":[{"app":["Example.app"]}]}')
+        allow(Homebrew::Trust).to receive(:trusted?).with(:cask, migration_target).and_return(true)
+      end
+
+      include_context "with third-party cask tap fixtures"
+
+      let(:migration_target) { "baz/qux/new-cask" }
+
+      it "follows the renamed cask after the source tap is removed" do
+        expect(reporter).not_to receive(:system)
+        reporter.migrate_tap_migration
+        FileUtils.rm_r(tap.path)
+
+        expect([
+          JSON.parse(tabfile.read).dig("source", "tap"),
+          (HOMEBREW_PREFIX/"Caskroom/old-cask").symlink?,
+          Cask::Caskroom.casks.map { |cask| [cask.full_name, cask.url&.to_s] },
+        ]).to eq(["baz/qux", true, [["baz/qux/new-cask", "https://example.com/new-cask.zip"]]])
+      end
+
+      it "reports a failed token migration and continues with later migrations" do
+        (new_tap.path/"Casks/another-cask.rb").write ""
+        another_tabfile = HOMEBREW_PREFIX/"Caskroom/another-cask/.metadata/INSTALL_RECEIPT.json"
+        another_tabfile.dirname.mkpath
+        another_tabfile.write(tabfile.read)
+        allow(tap).to receive(:tap_migrations)
+          .and_return("old-cask" => migration_target, "another-cask" => new_tap.name)
+        allow(reporter).to receive(:report)
+          .and_return({ D: [], DC: ["foo/bar/old-cask", "foo/bar/another-cask"], T: [] })
+        allow(Homebrew::Trust).to receive(:trusted?).with(:cask, "baz/qux/another-cask").and_return(true)
+        allow(FileUtils).to receive(:cp_r).and_raise(Errno::EACCES)
+
+        expect { reporter.migrate_tap_migration }.to output(/Permission denied/).to_stderr
+        expect([
+          JSON.parse(tabfile.read).dig("source", "tap"),
+          JSON.parse(another_tabfile.read).dig("source", "tap"),
+        ]).to eq(["foo/bar", "baz/qux"])
+      end
+
+      it "preserves a destination from another tap and recommends reinstalling" do
+        destination_tabfile = HOMEBREW_PREFIX/"Caskroom/new-cask/.metadata/INSTALL_RECEIPT.json"
+        destination_tabfile.dirname.mkpath
+        destination_tab = Cask::Tab.empty
+        destination_tab.tabfile = destination_tabfile
+        destination_tab.tap = "other/tap"
+        destination_tab.write
+        destination_caskfile = destination_tabfile.dirname/"1.0/20250101000000.000/Casks/new-cask.json"
+        destination_caskfile.dirname.mkpath
+        destination_caskfile.write("{}")
+        source_receipt = tabfile.read
+        destination_receipt = destination_tabfile.read
+
+        expect(Cask::Installer).not_to receive(:new)
+        expect do
+          reporter.migrate_tap_migration
+          hub.migrate_cask_renames
+        end.to output(%r{installed from another tap.*brew reinstall --cask baz/qux/new-cask}m).to_stderr
+        expect([tabfile.read, destination_tabfile.read]).to eq([source_receipt, destination_receipt])
+      end
+    end
+
+    describe "#diff when using the API" do
+      subject(:reporter) do
+        described_class.new(tap,
+                            api_names_txt:        Pathname("formula_names.txt"),
+                            api_names_before_txt: Pathname("formula_names_before.txt"),
+                            api_dir_prefix:       HOMEBREW_CACHE/"api")
+      end
+
+      it "ignore lines that haven't changed" do
+        expect(Utils).to receive(:popen_read).and_return(<<~DIFF)
+          foo
+          +bar
+          -baz
+        DIFF
+
+        expect(reporter.diff).to eq(<<~DIFF.strip)
+          A api/bar.rb
+          D api/baz.rb
+        DIFF
+      end
+
+      it "handles moved lines" do
+        expect(Utils).to receive(:popen_read).and_return(<<~DIFF)
+          +baz
+          foo
+          +bar
+          +baz
+          -bar
+          -baz
+        DIFF
+
+        expect(reporter.diff).to eq(<<~DIFF.strip)
+          A api/baz.rb
+        DIFF
       end
     end
   end

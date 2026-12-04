@@ -98,25 +98,19 @@ RSpec.describe Messages do
     end
 
     context "when the `display_times` argument is true" do
-      context "when `install_times` is empty" do
-        it "doesn't print anything" do
-          expect { messages.display_messages(display_times: true) }.not_to output.to_stdout
-        end
+      it "doesn't print anything when `install_times` is empty" do
+        expect { messages.display_messages(display_times: true) }.not_to output.to_stdout
       end
 
-      context "when `install_times` is present" do
-        before do
-          messages.package_installed(test_formula.name, elapsed_time)
-        end
+      it "prints installation times when `install_times` is present" do
+        messages.package_installed(test_formula.name, elapsed_time)
 
-        it "prints installation times" do
-          expect { messages.display_messages(display_times: true) }.to output(
-            <<~EOS,
-              ==> Installation times
-              foo                       1.100 s
-            EOS
-          ).to_stdout
-        end
+        expect { messages.display_messages(display_times: true) }.to output(
+          <<~EOS,
+            ==> Installation times
+            foo                       1.100 s
+          EOS
+        ).to_stdout
       end
     end
 

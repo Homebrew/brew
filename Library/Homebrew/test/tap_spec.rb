@@ -927,30 +927,31 @@ RSpec.describe Tap do
         FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"newreceipts"
       end
 
-      context "when the redirect is accepted" do
-        before { tap.update_remote_from_git_redirect!(redirect_output, quiet: true) }
+      def redirected_receipt(tabfile)
+        tap.update_remote_from_git_redirect!(redirect_output, quiet: true)
+        JSON.parse(tabfile.read)
+      end
 
-        it "updates the tap in an installed formula's receipt" do
-          expect(JSON.parse(formula_tabfile.read).dig("source", "tap")).to eq("newreceipts/foo")
-        end
+      it "updates the tap in an installed formula's receipt" do
+        expect(redirected_receipt(formula_tabfile).dig("source", "tap")).to eq("newreceipts/foo")
+      end
 
-        it "updates the path in an installed formula's receipt" do
-          expect(JSON.parse(formula_tabfile.read).dig("source", "path"))
-            .to eq((tap.path/"Formula/redirected-formula.rb").to_s)
-        end
+      it "updates the path in an installed formula's receipt" do
+        expect(redirected_receipt(formula_tabfile).dig("source", "path"))
+          .to eq((tap.path/"Formula/redirected-formula.rb").to_s)
+      end
 
-        it "updates the tap in an installed cask's receipt" do
-          expect(JSON.parse(cask_tabfile.read).dig("source", "tap")).to eq("newreceipts/foo")
-        end
+      it "updates the tap in an installed cask's receipt" do
+        expect(redirected_receipt(cask_tabfile).dig("source", "tap")).to eq("newreceipts/foo")
+      end
 
-        it "updates the path in an installed cask's receipt" do
-          expect(JSON.parse(cask_tabfile.read).dig("source", "path"))
-            .to eq((tap.path/"Casks/redirected-cask.rb").to_s)
-        end
+      it "updates the path in an installed cask's receipt" do
+        expect(redirected_receipt(cask_tabfile).dig("source", "path"))
+          .to eq((tap.path/"Casks/redirected-cask.rb").to_s)
+      end
 
-        it "leaves receipts from other taps unchanged" do
-          expect(JSON.parse(other_tap_tabfile.read).dig("source", "tap")).to eq("otherreceipts/foo")
-        end
+      it "leaves receipts from other taps unchanged" do
+        expect(redirected_receipt(other_tap_tabfile).dig("source", "tap")).to eq("otherreceipts/foo")
       end
 
       it "lets a cask installed from the old name see upgrades from the new name", :cask do
@@ -1843,194 +1844,192 @@ RSpec.describe Tap do
     end
   end
 
-  describe "Formula Lists" do
-    describe "#formula_renames" do
-      it "returns the formula_renames hash" do
-        setup_tap_files
+  describe "#formula_renames" do
+    it "returns the formula_renames hash" do
+      setup_tap_files
 
-        expected_result = { "oldname" => "foo" }
-        expect(homebrew_foo_tap.formula_renames).to eq expected_result
-      end
+      expected_result = { "oldname" => "foo" }
+      expect(homebrew_foo_tap.formula_renames).to eq expected_result
     end
+  end
 
-    describe "#tap_migrations" do
-      it "returns the tap_migrations hash" do
-        setup_tap_files
+  describe "#tap_migrations" do
+    it "returns the tap_migrations hash" do
+      setup_tap_files
 
-        expected_result = { "removed-formula" => "homebrew/foo" }
-        expect(homebrew_foo_tap.tap_migrations).to eq expected_result
-      end
+      expected_result = { "removed-formula" => "homebrew/foo" }
+      expect(homebrew_foo_tap.tap_migrations).to eq expected_result
     end
+  end
 
-    describe "tap migration renames" do
-      before do
-        (path/"tap_migrations.json").write <<~JSON
-          {
-            "adobe-air-sdk": "homebrew/cask",
-            "app-engine-go-32": "homebrew/cask/google-cloud-sdk",
-            "app-engine-go-64": "homebrew/cask/google-cloud-sdk",
-            "gimp": "homebrew/cask",
-            "horndis": "homebrew/cask",
-            "inkscape": "homebrew/cask",
-            "schismtracker": "homebrew/cask/schism-tracker"
-          }
-        JSON
-      end
-
-      describe "#reverse_tap_migration_renames" do
-        it "returns the expected hash" do
-          expect(homebrew_foo_tap.reverse_tap_migrations_renames).to eq({
-            "homebrew/cask/google-cloud-sdk" => %w[app-engine-go-32 app-engine-go-64],
-            "homebrew/cask/schism-tracker"   => %w[schismtracker],
-          })
-        end
-      end
-
-      describe ".tap_migration_oldnames" do
-        let(:cask_tap) { CoreCaskTap.instance }
-        let(:core_tap) { CoreTap.instance }
-
-        it "checks an installed formula's provider before accepting a migration" do
-          rack = HOMEBREW_CELLAR/"schismtracker/1.0"
-          rack.mkpath
-          tab = Tab.empty
-          tab.source["tap"] = "homebrew/unrelated"
-          allow(Tab).to receive(:for_keg).with(rack).and_return(tab)
-
-          expect(described_class.tap_migration_oldnames(cask_tap, "schism-tracker")).to be_empty
-        end
-
-        it "returns expected renames", :no_api do
-          [
-            [cask_tap, "gimp", []],
-            [core_tap, "schism-tracker", []],
-            [cask_tap, "schism-tracker", %w[schismtracker]],
-            [cask_tap, "google-cloud-sdk", %w[app-engine-go-32 app-engine-go-64]],
-          ].each do |tap, name, result|
-            expect(described_class.tap_migration_oldnames(tap, name)).to eq(result)
-          end
-        end
-      end
-    end
-
-    describe "#audit_exceptions" do
-      it "returns the audit_exceptions hash" do
-        setup_tap_files
-
-        expected_result = {
-          formula_list: ["foo", "bar"],
-          formula_hash: { "foo" => "foo1", "bar" => "bar1" },
+  describe "tap migration renames" do
+    before do
+      (path/"tap_migrations.json").write <<~JSON
+        {
+          "adobe-air-sdk": "homebrew/cask",
+          "app-engine-go-32": "homebrew/cask/google-cloud-sdk",
+          "app-engine-go-64": "homebrew/cask/google-cloud-sdk",
+          "gimp": "homebrew/cask",
+          "horndis": "homebrew/cask",
+          "inkscape": "homebrew/cask",
+          "schismtracker": "homebrew/cask/schism-tracker"
         }
-        expect(homebrew_foo_tap.audit_exceptions).to eq expected_result
+      JSON
+    end
+
+    describe "#reverse_tap_migration_renames" do
+      it "returns the expected hash" do
+        expect(homebrew_foo_tap.reverse_tap_migrations_renames).to eq({
+          "homebrew/cask/google-cloud-sdk" => %w[app-engine-go-32 app-engine-go-64],
+          "homebrew/cask/schism-tracker"   => %w[schismtracker],
+        })
       end
     end
 
-    describe "#style_exceptions" do
-      it "returns the style_exceptions hash" do
-        setup_tap_files
+    describe ".tap_migration_oldnames" do
+      let(:cask_tap) { CoreCaskTap.instance }
+      let(:core_tap) { CoreTap.instance }
 
-        expected_result = {
-          formula_list: ["foo", "bar"],
-          formula_hash: { "foo" => "foo1", "bar" => "bar1" },
-        }
-        expect(homebrew_foo_tap.style_exceptions).to eq expected_result
+      it "checks an installed formula's provider before accepting a migration" do
+        rack = HOMEBREW_CELLAR/"schismtracker/1.0"
+        rack.mkpath
+        tab = Tab.empty
+        tab.source["tap"] = "homebrew/unrelated"
+        allow(Tab).to receive(:for_keg).with(rack).and_return(tab)
+
+        expect(described_class.tap_migration_oldnames(cask_tap, "schism-tracker")).to be_empty
+      end
+
+      it "returns expected renames", :no_api do
+        [
+          [cask_tap, "gimp", []],
+          [core_tap, "schism-tracker", []],
+          [cask_tap, "schism-tracker", %w[schismtracker]],
+          [cask_tap, "google-cloud-sdk", %w[app-engine-go-32 app-engine-go-64]],
+        ].each do |tap, name, result|
+          expect(described_class.tap_migration_oldnames(tap, name)).to eq(result)
+        end
       end
     end
+  end
 
-    describe "#formula_file?" do
-      it "matches files from Formula/" do
-        tap = described_class.fetch("hard/core")
-        FileUtils.mkdir_p(tap.path/"Formula")
+  describe "#audit_exceptions" do
+    it "returns the audit_exceptions hash" do
+      setup_tap_files
 
-        %w[
-          kvazaar.rb
-          Casks/kvazaar.rb
-          Casks/k/kvazaar.rb
-          Formula/kvazaar.sh
-          HomebrewFormula/kvazaar.rb
-          HomebrewFormula/k/kvazaar.rb
-        ].each do |relative_path|
-          expect(tap).not_to have_formula_file(relative_path)
-        end
+      expected_result = {
+        formula_list: ["foo", "bar"],
+        formula_hash: { "foo" => "foo1", "bar" => "bar1" },
+      }
+      expect(homebrew_foo_tap.audit_exceptions).to eq expected_result
+    end
+  end
 
-        %w[
-          Formula/kvazaar.rb
-          Formula/k/kvazaar.rb
-        ].each do |relative_path|
-          expect(tap).to have_formula_file(relative_path)
-        end
-      ensure
-        FileUtils.rm_rf(tap.path.parent) if tap
+  describe "#style_exceptions" do
+    it "returns the style_exceptions hash" do
+      setup_tap_files
+
+      expected_result = {
+        formula_list: ["foo", "bar"],
+        formula_hash: { "foo" => "foo1", "bar" => "bar1" },
+      }
+      expect(homebrew_foo_tap.style_exceptions).to eq expected_result
+    end
+  end
+
+  describe "#formula_file?" do
+    it "matches files from Formula/" do
+      tap = described_class.fetch("hard/core")
+      FileUtils.mkdir_p(tap.path/"Formula")
+
+      %w[
+        kvazaar.rb
+        Casks/kvazaar.rb
+        Casks/k/kvazaar.rb
+        Formula/kvazaar.sh
+        HomebrewFormula/kvazaar.rb
+        HomebrewFormula/k/kvazaar.rb
+      ].each do |relative_path|
+        expect(tap).not_to have_formula_file(relative_path)
       end
 
-      it "matches files from HomebrewFormula/" do
-        tap = described_class.fetch("hard/core")
-        FileUtils.mkdir_p(tap.path/"HomebrewFormula")
-
-        %w[
-          kvazaar.rb
-          Casks/kvazaar.rb
-          Casks/k/kvazaar.rb
-          Formula/kvazaar.rb
-          Formula/k/kvazaar.rb
-          HomebrewFormula/kvazaar.sh
-        ].each do |relative_path|
-          expect(tap).not_to have_formula_file(relative_path)
-        end
-
-        %w[
-          HomebrewFormula/kvazaar.rb
-          HomebrewFormula/k/kvazaar.rb
-        ].each do |relative_path|
-          expect(tap).to have_formula_file(relative_path)
-        end
-      ensure
-        FileUtils.rm_rf(tap.path.parent) if tap
+      %w[
+        Formula/kvazaar.rb
+        Formula/k/kvazaar.rb
+      ].each do |relative_path|
+        expect(tap).to have_formula_file(relative_path)
       end
-
-      it "matches files from the top-level directory" do
-        tap = described_class.fetch("hard/core")
-        FileUtils.mkdir_p(tap.path)
-
-        %w[
-          kvazaar.sh
-          Casks/kvazaar.rb
-          Casks/k/kvazaar.rb
-          Formula/kvazaar.rb
-          Formula/k/kvazaar.rb
-          HomebrewFormula/kvazaar.rb
-          HomebrewFormula/k/kvazaar.rb
-        ].each do |relative_path|
-          expect(tap).not_to have_formula_file(relative_path)
-        end
-
-        expect(tap).to have_formula_file("kvazaar.rb")
-      ensure
-        FileUtils.rm_rf(tap.path.parent) if tap
-      end
+    ensure
+      FileUtils.rm_rf(tap.path.parent) if tap
     end
 
-    describe "#cask_file?" do
-      it "matches files from Casks/" do
-        tap = described_class.fetch("hard/core")
+    it "matches files from HomebrewFormula/" do
+      tap = described_class.fetch("hard/core")
+      FileUtils.mkdir_p(tap.path/"HomebrewFormula")
 
-        %w[
-          kvazaar.rb
-          Casks/kvazaar.sh
-          Formula/kvazaar.rb
-          Formula/k/kvazaar.rb
-          HomebrewFormula/kvazaar.rb
-          HomebrewFormula/k/kvazaar.rb
-        ].each do |relative_path|
-          expect(tap).not_to have_cask_file(relative_path)
-        end
+      %w[
+        kvazaar.rb
+        Casks/kvazaar.rb
+        Casks/k/kvazaar.rb
+        Formula/kvazaar.rb
+        Formula/k/kvazaar.rb
+        HomebrewFormula/kvazaar.sh
+      ].each do |relative_path|
+        expect(tap).not_to have_formula_file(relative_path)
+      end
 
-        %w[
-          Casks/kvazaar.rb
-          Casks/k/kvazaar.rb
-        ].each do |relative_path|
-          expect(tap).to have_cask_file(relative_path)
-        end
+      %w[
+        HomebrewFormula/kvazaar.rb
+        HomebrewFormula/k/kvazaar.rb
+      ].each do |relative_path|
+        expect(tap).to have_formula_file(relative_path)
+      end
+    ensure
+      FileUtils.rm_rf(tap.path.parent) if tap
+    end
+
+    it "matches files from the top-level directory" do
+      tap = described_class.fetch("hard/core")
+      FileUtils.mkdir_p(tap.path)
+
+      %w[
+        kvazaar.sh
+        Casks/kvazaar.rb
+        Casks/k/kvazaar.rb
+        Formula/kvazaar.rb
+        Formula/k/kvazaar.rb
+        HomebrewFormula/kvazaar.rb
+        HomebrewFormula/k/kvazaar.rb
+      ].each do |relative_path|
+        expect(tap).not_to have_formula_file(relative_path)
+      end
+
+      expect(tap).to have_formula_file("kvazaar.rb")
+    ensure
+      FileUtils.rm_rf(tap.path.parent) if tap
+    end
+  end
+
+  describe "#cask_file?" do
+    it "matches files from Casks/" do
+      tap = described_class.fetch("hard/core")
+
+      %w[
+        kvazaar.rb
+        Casks/kvazaar.sh
+        Formula/kvazaar.rb
+        Formula/k/kvazaar.rb
+        HomebrewFormula/kvazaar.rb
+        HomebrewFormula/k/kvazaar.rb
+      ].each do |relative_path|
+        expect(tap).not_to have_cask_file(relative_path)
+      end
+
+      %w[
+        Casks/kvazaar.rb
+        Casks/k/kvazaar.rb
+      ].each do |relative_path|
+        expect(tap).to have_cask_file(relative_path)
       end
     end
   end

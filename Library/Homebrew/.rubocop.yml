@@ -49,8 +49,8 @@ Lint/HeredocMethodCallPosition:
 Lint/UnusedPrivateMethod:
   Enabled: true
 
-# TODO: Aim to reduce all elevated Metrics and RSpec limits to their upstream
-# defaults over time as the code is refactored and inline TODOs are resolved.
+# TODO: Reduce the remaining elevated Metrics and RSpec limits to their
+# upstream defaults as the code is refactored.
 Metrics:
   Enabled: true
   Exclude:
@@ -147,7 +147,6 @@ RSpec/MultipleMemoizedHelpers:
 
 RSpec/NestedGroups:
   Enabled: true
-  Max: 5
 
 Sorbet/ForbidIncludeConstLiteral:
   Enabled: true

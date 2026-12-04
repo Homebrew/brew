@@ -364,11 +364,32 @@ RSpec.describe Formulary do
     end
   end
 
-  describe "::factory" do
-    context "without the API", :no_api do
-      before do
-        formula_path.dirname.mkpath
-        formula_path.write formula_content
+  describe "::factory without the API", :no_api do
+    before do
+      formula_path.dirname.mkpath
+      formula_path.write formula_content
+    end
+
+    it "returns a Formula" do
+      expect(described_class.factory(formula_name)).to be_a(Formula)
+    end
+
+    it "returns a Formula when given a fully qualified name" do
+      expect(described_class.factory("homebrew/core/#{formula_name}")).to be_a(Formula)
+    end
+
+    it "raises an error if the Formula cannot be found" do
+      expect do
+        described_class.factory("not_existed_formula")
+      end.to raise_error(FormulaUnavailableError)
+    end
+
+    context "with sharded Formula directory" do
+      let(:formula_name) { "testball_sharded" }
+      let(:formula_path) do
+        core_tap = CoreTap.instance
+        (core_tap.formula_dir/formula_name[0]).mkpath
+        core_tap.new_formula_path(formula_name)
       end
 
       it "returns a Formula" do
@@ -378,337 +399,316 @@ RSpec.describe Formulary do
       it "returns a Formula when given a fully qualified name" do
         expect(described_class.factory("homebrew/core/#{formula_name}")).to be_a(Formula)
       end
+    end
 
-      it "raises an error if the Formula cannot be found" do
-        expect do
-          described_class.factory("not_existed_formula")
-        end.to raise_error(FormulaUnavailableError)
-      end
-
-      context "with sharded Formula directory" do
-        let(:formula_name) { "testball_sharded" }
-        let(:formula_path) do
-          core_tap = CoreTap.instance
-          (core_tap.formula_dir/formula_name[0]).mkpath
-          core_tap.new_formula_path(formula_name)
-        end
-
-        it "returns a Formula" do
-          expect(described_class.factory(formula_name)).to be_a(Formula)
-        end
-
-        it "returns a Formula when given a fully qualified name" do
-          expect(described_class.factory("homebrew/core/#{formula_name}")).to be_a(Formula)
-        end
-      end
-
-      context "when the Formula has the wrong class" do
-        let(:formula_name) { "giraffe" }
-        let(:formula_content) do
-          <<~RUBY
-            class Wrong#{described_class.class_s(formula_name)} < Formula
-            end
-          RUBY
-        end
-
-        it "raises an error" do
-          expect do
-            described_class.factory(formula_name)
-          end.to raise_error(TapFormulaClassUnavailableError)
-        end
-      end
-
-      it "returns a Formula for an explicit internal path" do
-        expect(described_class.from_path(formula_path)).to be_a(Formula)
-      end
-
-      it "errors when given a path but paths are disabled" do
-        ENV["HOMEBREW_FORBID_PACKAGES_FROM_PATHS"] = "1"
-        FileUtils.cp formula_path, HOMEBREW_TEMP
-        temp_formula_path = HOMEBREW_TEMP/formula_path.basename
-        expect do
-          described_class.factory(temp_formula_path.to_s)
-        ensure
-          temp_formula_path.unlink
-        end.to raise_error(FormulaUnavailableError)
-      end
-
-      it "rejects file URLs" do
-        expect { described_class.factory("file://#{formula_path}") }.to raise_error(FormulaUnavailableError)
-      end
-
-      it "errors when given a URL but paths are disabled" do
-        ENV["HOMEBREW_FORBID_PACKAGES_FROM_PATHS"] = "1"
-        expect do
-          described_class.factory("file://#{formula_path}")
-        end.to raise_error(FormulaUnavailableError)
-      end
-
-      context "when given a cache path" do
-        let(:cache_dir) { HOMEBREW_CACHE/"test_formula_cache" }
-        let(:cache_formula_path) { cache_dir/formula_path.basename }
-
-        before do
-          cache_dir.mkpath
-          FileUtils.cp formula_path, cache_formula_path
-        end
-
-        after do
-          cache_formula_path.unlink if cache_formula_path.exist?
-          cache_dir.rmdir if cache_dir.exist?
-        end
-
-        it "disallows cache paths when paths are explicitly disabled" do
-          ENV["HOMEBREW_FORBID_PACKAGES_FROM_PATHS"] = "1"
-          expect do
-            described_class.factory(cache_formula_path.to_s)
-          end.to raise_error(FormulaUnavailableError)
-        end
-      end
-
-      context "when given a bottle" do
-        subject(:formula) { described_class.from_bottle(bottle) }
-
-        specify do
-          expect(formula).to be_a(Formula)
-          expect(formula.local_bottle_path).to eq(bottle.realpath)
-        end
-      end
-
-      context "with a disabled no_autobump! reason" do
-        before do
-          stub_const("HOMEBREW_CACHE_FORMULA", HOMEBREW_CACHE/"Formula")
-        end
-
-        let(:formula_content) do
-          super().sub("\n", "\n  no_autobump! because: :requires_manual_review\n")
-        end
-
-        it "rejects the reason in a current formula" do
-          expect { described_class.factory(formula_name) }
-            .to raise_error(TapFormulaUnreadableError, /'because' argument/)
-        end
-
-        it "rejects the reason in a cached current formula" do
-          cached_formula = HOMEBREW_CACHE_FORMULA/"#{formula_name}.rb"
-          cached_formula.dirname.mkpath
-          cached_formula.write(formula_content)
-
-          expect do
-            described_class.from_path(cached_formula)
-          end.to raise_error(FormulaUnreadableError, /'because' argument/)
-        end
-
-        it "rejects the reason in a current formula loaded while evaluating metadata" do
-          expect do
-            described_class.from_contents("legacy", mktmpdir/".brew/legacy.rb", <<~RUBY, from_metadata: true)
-              class Legacy < Formula
-                Formulary.factory(#{formula_name.inspect})
-                url "https://brew.sh/legacy-1.0.tar.gz"
-              end
-            RUBY
-          end.to raise_error(TapFormulaUnreadableError, /'because' argument/)
-        end
-
-        it "loads the reason from a bottle" do
-          allow(Utils::Bottles).to receive(:formula_contents).with(bottle.realpath, name: formula_name)
-                                                             .and_return(formula_content)
-
-          expect(described_class.from_bottle(bottle).no_autobump_message).to eq(:requires_manual_review)
-        end
-
-        it "loads the reason from a keg formula path for post-install hooks" do
-          keg_formula = HOMEBREW_CELLAR/formula_name/"0.1/.brew/#{formula_name}.rb"
-          keg_formula.dirname.mkpath
-          keg_formula.write(formula_content)
-
-          expect(described_class.from_path(keg_formula).no_autobump_message).to eq(:requires_manual_review)
-        end
-
-        it "rejects the reason in a current formula under a .brew directory" do
-          current_formula = mktmpdir/".brew/#{formula_name}.rb"
-          current_formula.dirname.mkpath
-          current_formula.write(formula_content)
-
-          expect { described_class.from_path(current_formula) }
-            .to raise_error(FormulaUnreadableError, /'because' argument/)
-        end
-
-        it "loads the reason from an installed keg after the formula is removed" do
-          keg_path = HOMEBREW_CELLAR/formula_name/"0.1"
-          (keg_path/".brew/#{formula_name}.rb").tap do |keg_formula|
-            keg_formula.dirname.mkpath
-            keg_formula.write(formula_content)
+    context "when the Formula has the wrong class" do
+      let(:formula_name) { "giraffe" }
+      let(:formula_content) do
+        <<~RUBY
+          class Wrong#{described_class.class_s(formula_name)} < Formula
           end
-          tab = Tab.empty
-          tab.tabfile = keg_path/AbstractTab::FILENAME
-          tab.write
-          (HOMEBREW_PREFIX/"opt/#{formula_name}").make_relative_symlink(keg_path)
-          formula_path.unlink
-
-          expect(described_class.from_keg(Keg.new(keg_path)).no_autobump_message).to eq(:requires_manual_review)
-        end
+        RUBY
       end
 
-      context "when given an alias" do
-        subject(:formula) { described_class.factory("foo") }
-
-        let(:alias_dir) { CoreTap.instance.alias_dir }
-        let(:alias_path) { alias_dir/"foo" }
-
-        before do
-          alias_dir.mkpath
-          FileUtils.ln_s formula_path, alias_path
-        end
-
-        specify do
-          expect(formula).to be_a(Formula)
-          expect(formula.alias_path).to eq(alias_path)
-        end
-      end
-
-      context "with installed Formula" do
-        before do
-          # don't try to load/fetch gcc/glibc
-          allow(DevelopmentTools).to receive_messages(needs_libc_formula?: false, needs_compiler_formula?: false)
-        end
-
-        let(:installed_formula) { described_class.from_path(formula_path) }
-        let(:installer) { FormulaInstaller.new(installed_formula) }
-
-        it "returns a Formula when given a rack" do
-          installer.fetch
-          installer.install
-
-          f = described_class.from_rack(installed_formula.rack)
-          expect(f).to be_a(Formula)
-        end
-
-        it "returns a Formula when given a Keg" do
-          installer.fetch
-          installer.install
-
-          keg = Keg.new(installed_formula.prefix)
-          f = described_class.from_keg(keg)
-          expect(f).to be_a(Formula)
-        end
-
-        it "does not load a Formula using a removed alias" do
-          keg_path = HOMEBREW_CELLAR/formula_name/"0.1"
-          (keg_path/".brew/#{formula_name}.rb").tap do |keg_formula|
-            keg_formula.dirname.mkpath
-            keg_formula.write(formula_content)
-          end
-          tab = Tab.empty
-          tab.tabfile = keg_path/AbstractTab::FILENAME
-          tab.write
-          (HOMEBREW_PREFIX/"opt/removed-alias").make_relative_symlink(keg_path)
-          described_class.clear_cache
-
-          expect { described_class.factory("removed-alias") }.to raise_error(FormulaUnavailableError)
-        end
-      end
-
-      context "when migrating from a Tap" do
-        let(:tap) { Tap.fetch("homebrew", "foo") }
-        let(:another_tap) { Tap.fetch("homebrew", "bar") }
-        let(:tap_migrations_path) { tap.path/"tap_migrations.json" }
-        let(:another_tap_formula_path) { another_tap.path/"Formula/#{formula_name}.rb" }
-
-        before do
-          tap.path.mkpath
-          another_tap_formula_path.dirname.mkpath
-          another_tap_formula_path.write formula_content
-        end
-
-        after do
-          FileUtils.rm_rf tap.path
-          FileUtils.rm_rf another_tap.path
-        end
-
-        it "returns a Formula that has gone through a tap migration into homebrew/core" do
-          tap_migrations_path.write <<~JSON
-            {
-              "#{formula_name}": "homebrew/core"
-            }
-          JSON
-          formula = described_class.factory("#{tap}/#{formula_name}")
-          expect(formula).to be_a(Formula)
-          expect(formula.tap).to eq(CoreTap.instance)
-          expect(formula.path).to eq(formula_path)
-        end
-
-        it "returns a Formula that has gone through a tap migration into another tap" do
-          tap_migrations_path.write <<~JSON
-            {
-              "#{formula_name}": "#{another_tap}"
-            }
-          JSON
-          formula = described_class.factory("#{tap}/#{formula_name}")
-          expect(formula).to be_a(Formula)
-          expect(formula.tap).to eq(another_tap)
-          expect(formula.path).to eq(another_tap_formula_path)
-        end
-
-        it "raises when the migrated tap is not installed" do
-          tap_migrations_path.write <<~JSON
-            {
-              "#{formula_name}": "#{another_tap}"
-            }
-          JSON
-          FileUtils.rm_rf another_tap.path
-
-          expect(another_tap).not_to receive(:ensure_installed!)
-
-          expect { described_class.factory("#{tap}/#{formula_name}") }
-            .to raise_error(TapFormulaUnavailableError, /If you trust this tap/)
-        end
-      end
-
-      context "when loading from Tap" do
-        let(:tap) { Tap.fetch("homebrew", "foo") }
-        let(:another_tap) { Tap.fetch("homebrew", "bar") }
-        let(:formula_path) { tap.path/"Formula/#{formula_name}.rb" }
-        let(:alias_name) { "bar" }
-        let(:alias_dir) { tap.alias_dir }
-        let(:alias_path) { alias_dir/alias_name }
-
-        before do
-          alias_dir.mkpath
-          FileUtils.ln_s formula_path, alias_path
-        end
-
-        it "returns a Formula when given a name" do
-          expect(described_class.factory(formula_name)).to be_a(Formula)
-        end
-
-        it "returns a Formula with the correct alias path from a bare or fully qualified Alias name" do
-          expect(described_class.factory(alias_name).alias_path).to eq(alias_path)
-          expect(described_class.factory("#{tap.name}/#{alias_name}").alias_path).to eq(alias_path)
-        end
-
-        it "raises an error when the Formula cannot be found" do
-          expect do
-            described_class.factory("#{tap}/not_existed_formula")
-          end.to raise_error(TapFormulaUnavailableError)
-        end
-
-        it "returns a Formula when given a fully qualified name" do
-          expect(described_class.factory("#{tap}/#{formula_name}")).to be_a(Formula)
-        end
-
-        it "raises an error if a Formula is in multiple Taps" do
-          (another_tap.path/"Formula").mkpath
-          (another_tap.path/"Formula/#{formula_name}.rb").write formula_content
-
-          expect do
-            described_class.factory(formula_name)
-          end.to raise_error(TapFormulaAmbiguityError)
-        end
+      it "raises an error" do
+        expect do
+          described_class.factory(formula_name)
+        end.to raise_error(TapFormulaClassUnavailableError)
       end
     end
 
-    context "with the API" do
+    it "returns a Formula for an explicit internal path" do
+      expect(described_class.from_path(formula_path)).to be_a(Formula)
+    end
+
+    it "errors when given a path but paths are disabled" do
+      ENV["HOMEBREW_FORBID_PACKAGES_FROM_PATHS"] = "1"
+      FileUtils.cp formula_path, HOMEBREW_TEMP
+      temp_formula_path = HOMEBREW_TEMP/formula_path.basename
+      expect do
+        described_class.factory(temp_formula_path.to_s)
+      ensure
+        temp_formula_path.unlink
+      end.to raise_error(FormulaUnavailableError)
+    end
+
+    it "rejects file URLs" do
+      expect { described_class.factory("file://#{formula_path}") }.to raise_error(FormulaUnavailableError)
+    end
+
+    it "errors when given a URL but paths are disabled" do
+      ENV["HOMEBREW_FORBID_PACKAGES_FROM_PATHS"] = "1"
+      expect do
+        described_class.factory("file://#{formula_path}")
+      end.to raise_error(FormulaUnavailableError)
+    end
+
+    context "when given a cache path" do
+      let(:cache_dir) { HOMEBREW_CACHE/"test_formula_cache" }
+      let(:cache_formula_path) { cache_dir/formula_path.basename }
+
+      before do
+        cache_dir.mkpath
+        FileUtils.cp formula_path, cache_formula_path
+      end
+
+      after do
+        cache_formula_path.unlink if cache_formula_path.exist?
+        cache_dir.rmdir if cache_dir.exist?
+      end
+
+      it "disallows cache paths when paths are explicitly disabled" do
+        ENV["HOMEBREW_FORBID_PACKAGES_FROM_PATHS"] = "1"
+        expect do
+          described_class.factory(cache_formula_path.to_s)
+        end.to raise_error(FormulaUnavailableError)
+      end
+    end
+
+    context "when given a bottle" do
+      subject(:formula) { described_class.from_bottle(bottle) }
+
+      specify do
+        expect(formula).to be_a(Formula)
+        expect(formula.local_bottle_path).to eq(bottle.realpath)
+      end
+    end
+
+    context "with a disabled no_autobump! reason" do
+      before do
+        stub_const("HOMEBREW_CACHE_FORMULA", HOMEBREW_CACHE/"Formula")
+      end
+
+      let(:formula_content) do
+        super().sub("\n", "\n  no_autobump! because: :requires_manual_review\n")
+      end
+
+      it "rejects the reason in a current formula" do
+        expect { described_class.factory(formula_name) }
+          .to raise_error(TapFormulaUnreadableError, /'because' argument/)
+      end
+
+      it "rejects the reason in a cached current formula" do
+        cached_formula = HOMEBREW_CACHE_FORMULA/"#{formula_name}.rb"
+        cached_formula.dirname.mkpath
+        cached_formula.write(formula_content)
+
+        expect do
+          described_class.from_path(cached_formula)
+        end.to raise_error(FormulaUnreadableError, /'because' argument/)
+      end
+
+      it "rejects the reason in a current formula loaded while evaluating metadata" do
+        expect do
+          described_class.from_contents("legacy", mktmpdir/".brew/legacy.rb", <<~RUBY, from_metadata: true)
+            class Legacy < Formula
+              Formulary.factory(#{formula_name.inspect})
+              url "https://brew.sh/legacy-1.0.tar.gz"
+            end
+          RUBY
+        end.to raise_error(TapFormulaUnreadableError, /'because' argument/)
+      end
+
+      it "loads the reason from a bottle" do
+        allow(Utils::Bottles).to receive(:formula_contents).with(bottle.realpath, name: formula_name)
+                                                           .and_return(formula_content)
+
+        expect(described_class.from_bottle(bottle).no_autobump_message).to eq(:requires_manual_review)
+      end
+
+      it "loads the reason from a keg formula path for post-install hooks" do
+        keg_formula = HOMEBREW_CELLAR/formula_name/"0.1/.brew/#{formula_name}.rb"
+        keg_formula.dirname.mkpath
+        keg_formula.write(formula_content)
+
+        expect(described_class.from_path(keg_formula).no_autobump_message).to eq(:requires_manual_review)
+      end
+
+      it "rejects the reason in a current formula under a .brew directory" do
+        current_formula = mktmpdir/".brew/#{formula_name}.rb"
+        current_formula.dirname.mkpath
+        current_formula.write(formula_content)
+
+        expect { described_class.from_path(current_formula) }
+          .to raise_error(FormulaUnreadableError, /'because' argument/)
+      end
+
+      it "loads the reason from an installed keg after the formula is removed" do
+        keg_path = HOMEBREW_CELLAR/formula_name/"0.1"
+        (keg_path/".brew/#{formula_name}.rb").tap do |keg_formula|
+          keg_formula.dirname.mkpath
+          keg_formula.write(formula_content)
+        end
+        tab = Tab.empty
+        tab.tabfile = keg_path/AbstractTab::FILENAME
+        tab.write
+        (HOMEBREW_PREFIX/"opt/#{formula_name}").make_relative_symlink(keg_path)
+        formula_path.unlink
+
+        expect(described_class.from_keg(Keg.new(keg_path)).no_autobump_message).to eq(:requires_manual_review)
+      end
+    end
+
+    context "when given an alias" do
+      subject(:formula) { described_class.factory("foo") }
+
+      let(:alias_dir) { CoreTap.instance.alias_dir }
+      let(:alias_path) { alias_dir/"foo" }
+
+      before do
+        alias_dir.mkpath
+        FileUtils.ln_s formula_path, alias_path
+      end
+
+      specify do
+        expect(formula).to be_a(Formula)
+        expect(formula.alias_path).to eq(alias_path)
+      end
+    end
+
+    context "with installed Formula" do
+      before do
+        # don't try to load/fetch gcc/glibc
+        allow(DevelopmentTools).to receive_messages(needs_libc_formula?: false, needs_compiler_formula?: false)
+      end
+
+      let(:installed_formula) { described_class.from_path(formula_path) }
+      let(:installer) { FormulaInstaller.new(installed_formula) }
+
+      it "returns a Formula when given a rack" do
+        installer.fetch
+        installer.install
+
+        f = described_class.from_rack(installed_formula.rack)
+        expect(f).to be_a(Formula)
+      end
+
+      it "returns a Formula when given a Keg" do
+        installer.fetch
+        installer.install
+
+        keg = Keg.new(installed_formula.prefix)
+        f = described_class.from_keg(keg)
+        expect(f).to be_a(Formula)
+      end
+
+      it "does not load a Formula using a removed alias" do
+        keg_path = HOMEBREW_CELLAR/formula_name/"0.1"
+        (keg_path/".brew/#{formula_name}.rb").tap do |keg_formula|
+          keg_formula.dirname.mkpath
+          keg_formula.write(formula_content)
+        end
+        tab = Tab.empty
+        tab.tabfile = keg_path/AbstractTab::FILENAME
+        tab.write
+        (HOMEBREW_PREFIX/"opt/removed-alias").make_relative_symlink(keg_path)
+        described_class.clear_cache
+
+        expect { described_class.factory("removed-alias") }.to raise_error(FormulaUnavailableError)
+      end
+    end
+
+    context "when migrating from a Tap" do
+      let(:tap) { Tap.fetch("homebrew", "foo") }
+      let(:another_tap) { Tap.fetch("homebrew", "bar") }
+      let(:tap_migrations_path) { tap.path/"tap_migrations.json" }
+      let(:another_tap_formula_path) { another_tap.path/"Formula/#{formula_name}.rb" }
+
+      before do
+        tap.path.mkpath
+        another_tap_formula_path.dirname.mkpath
+        another_tap_formula_path.write formula_content
+      end
+
+      after do
+        FileUtils.rm_rf tap.path
+        FileUtils.rm_rf another_tap.path
+      end
+
+      it "returns a Formula that has gone through a tap migration into homebrew/core" do
+        tap_migrations_path.write <<~JSON
+          {
+            "#{formula_name}": "homebrew/core"
+          }
+        JSON
+        formula = described_class.factory("#{tap}/#{formula_name}")
+        expect(formula).to be_a(Formula)
+        expect(formula.tap).to eq(CoreTap.instance)
+        expect(formula.path).to eq(formula_path)
+      end
+
+      it "returns a Formula that has gone through a tap migration into another tap" do
+        tap_migrations_path.write <<~JSON
+          {
+            "#{formula_name}": "#{another_tap}"
+          }
+        JSON
+        formula = described_class.factory("#{tap}/#{formula_name}")
+        expect(formula).to be_a(Formula)
+        expect(formula.tap).to eq(another_tap)
+        expect(formula.path).to eq(another_tap_formula_path)
+      end
+
+      it "raises when the migrated tap is not installed" do
+        tap_migrations_path.write <<~JSON
+          {
+            "#{formula_name}": "#{another_tap}"
+          }
+        JSON
+        FileUtils.rm_rf another_tap.path
+
+        expect(another_tap).not_to receive(:ensure_installed!)
+
+        expect { described_class.factory("#{tap}/#{formula_name}") }
+          .to raise_error(TapFormulaUnavailableError, /If you trust this tap/)
+      end
+    end
+
+    context "when loading from Tap" do
+      let(:tap) { Tap.fetch("homebrew", "foo") }
+      let(:another_tap) { Tap.fetch("homebrew", "bar") }
+      let(:formula_path) { tap.path/"Formula/#{formula_name}.rb" }
+      let(:alias_name) { "bar" }
+      let(:alias_dir) { tap.alias_dir }
+      let(:alias_path) { alias_dir/alias_name }
+
+      before do
+        alias_dir.mkpath
+        FileUtils.ln_s formula_path, alias_path
+      end
+
+      it "returns a Formula when given a name" do
+        expect(described_class.factory(formula_name)).to be_a(Formula)
+      end
+
+      it "returns a Formula with the correct alias path from a bare or fully qualified Alias name" do
+        expect(described_class.factory(alias_name).alias_path).to eq(alias_path)
+        expect(described_class.factory("#{tap.name}/#{alias_name}").alias_path).to eq(alias_path)
+      end
+
+      it "raises an error when the Formula cannot be found" do
+        expect do
+          described_class.factory("#{tap}/not_existed_formula")
+        end.to raise_error(TapFormulaUnavailableError)
+      end
+
+      it "returns a Formula when given a fully qualified name" do
+        expect(described_class.factory("#{tap}/#{formula_name}")).to be_a(Formula)
+      end
+
+      it "raises an error if a Formula is in multiple Taps" do
+        (another_tap.path/"Formula").mkpath
+        (another_tap.path/"Formula/#{formula_name}.rb").write formula_content
+
+        expect do
+          described_class.factory(formula_name)
+        end.to raise_error(TapFormulaAmbiguityError)
+      end
+    end
+  end
+
+  describe "::factory" do
+    shared_context "with formula API metadata" do
       def formula_json_contents(extra_items = {})
         {
           formula_name => {
@@ -779,6 +779,33 @@ RSpec.describe Formulary do
           }.merge(extra_items),
         }
       end
+
+      before do
+        # avoid unnecessary network calls
+        allow(Homebrew::API).to receive_messages(formula_names: [formula_name], formula_aliases: {},
+                                                 formula_renames: {})
+        allow(Homebrew::API::Internal).to receive(:formula_hashes) { Homebrew::API::Formula.all_formulae }
+        allow(Homebrew::API::Internal).to receive(:formula_hash) { |name| Homebrew::API::Formula.all_formulae[name] }
+        allow(Homebrew::API::Internal).to receive(:formula_name?) do |name|
+          Homebrew::API::Formula.all_formulae.key?(name)
+        end
+        allow(Homebrew::API::Internal).to receive(:formula_struct) do |name|
+          Homebrew::API::Formula::FormulaStructGenerator.generate_formula_struct_hash(
+            Homebrew::API::Formula.all_formulae.fetch(name),
+          )
+        end
+        allow(Homebrew::API::Internal).to receive(:formula_tap_git_head).and_return("")
+        allow(Homebrew::API::Formula).to receive(:all_aliases).and_return({})
+        allow(CoreTap.instance).to receive(:tap_migrations).and_return({})
+        allow(CoreCaskTap.instance).to receive(:tap_migrations).and_return({})
+
+        # don't try to load/fetch gcc/glibc
+        allow(DevelopmentTools).to receive_messages(needs_libc_formula?: false, needs_compiler_formula?: false)
+      end
+    end
+
+    context "with the API" do
+      include_context "with formula API metadata"
 
       let(:deprecate_json) do
         {
@@ -878,29 +905,6 @@ RSpec.describe Formulary do
             },
           },
         }
-      end
-
-      before do
-        # avoid unnecessary network calls
-        allow(Homebrew::API).to receive_messages(formula_names: [formula_name], formula_aliases: {},
-                                                 formula_renames: {})
-        allow(Homebrew::API::Internal).to receive(:formula_hashes) { Homebrew::API::Formula.all_formulae }
-        allow(Homebrew::API::Internal).to receive(:formula_hash) { |name| Homebrew::API::Formula.all_formulae[name] }
-        allow(Homebrew::API::Internal).to receive(:formula_name?) do |name|
-          Homebrew::API::Formula.all_formulae.key?(name)
-        end
-        allow(Homebrew::API::Internal).to receive(:formula_struct) do |name|
-          Homebrew::API::Formula::FormulaStructGenerator.generate_formula_struct_hash(
-            Homebrew::API::Formula.all_formulae.fetch(name),
-          )
-        end
-        allow(Homebrew::API::Internal).to receive(:formula_tap_git_head).and_return("")
-        allow(Homebrew::API::Formula).to receive(:all_aliases).and_return({})
-        allow(CoreTap.instance).to receive(:tap_migrations).and_return({})
-        allow(CoreCaskTap.instance).to receive(:tap_migrations).and_return({})
-
-        # don't try to load/fetch gcc/glibc
-        allow(DevelopmentTools).to receive_messages(needs_libc_formula?: false, needs_compiler_formula?: false)
       end
 
       it "returns a Formula when given a name" do
@@ -1121,44 +1125,38 @@ RSpec.describe Formulary do
         expect(formula.deps.count).to eq 5
         expect(formula.deps.map(&:name).include?("uses_from_macos_dep")).to be true
       end
+    end
 
-      context "with core tap migration renames" do
-        let(:foo_tap) { Tap.fetch("homebrew", "foo") }
+    context "with core tap migration renames" do
+      include_context "with formula API metadata"
 
-        before do
-          allow(Homebrew::API)
-            .to receive_messages(formula_names: [formula_name], formula_aliases: {}, formula_renames: {})
-          allow(Homebrew::API::Formula).to receive(:all_formulae).and_return formula_json_contents
-          foo_tap.path.mkpath
-        end
+      let(:old_formula_name) { "#{formula_name}-old" }
+      let(:foo_tap) { Tap.fetch("homebrew", "foo") }
 
-        after do
-          FileUtils.rm_rf foo_tap.path
-        end
+      before do
+        allow(Homebrew::API::Formula).to receive(:all_formulae).and_return formula_json_contents
+        foo_tap.path.mkpath
+        (foo_tap.path/"tap_migrations.json").write <<~JSON
+          { "#{old_formula_name}": "homebrew/core/#{formula_name}" }
+        JSON
+      end
 
-        it "returns the tap migration rename by old formula_name" do
-          old_formula_name = "#{formula_name}-old"
-          (foo_tap.path/"tap_migrations.json").write <<~JSON
-            { "#{old_formula_name}": "homebrew/core/#{formula_name}" }
-          JSON
+      after do
+        FileUtils.rm_rf foo_tap.path
+      end
 
-          loader = Formulary::FromNameLoader.try_new(old_formula_name)
-          expect(loader).to be_a(Formulary::FromAPILoader)
-          expect(loader.name).to eq formula_name
-          expect(loader.path).not_to exist
-        end
+      it "returns the tap migration rename by old formula_name" do
+        loader = Formulary::FromNameLoader.try_new(old_formula_name)
+        expect(loader).to be_a(Formulary::FromAPILoader)
+        expect(loader.name).to eq formula_name
+        expect(loader.path).not_to exist
+      end
 
-        it "returns the tap migration rename by old full name" do
-          old_formula_name = "#{formula_name}-old"
-          (foo_tap.path/"tap_migrations.json").write <<~JSON
-            { "#{old_formula_name}": "homebrew/core/#{formula_name}" }
-          JSON
-
-          loader = Formulary::FromTapLoader.try_new("#{foo_tap}/#{old_formula_name}")
-          expect(loader).to be_a(Formulary::FromAPILoader)
-          expect(loader.name).to eq formula_name
-          expect(loader.path).not_to exist
-        end
+      it "returns the tap migration rename by old full name" do
+        loader = Formulary::FromTapLoader.try_new("#{foo_tap}/#{old_formula_name}")
+        expect(loader).to be_a(Formulary::FromAPILoader)
+        expect(loader.name).to eq formula_name
+        expect(loader.path).not_to exist
       end
     end
 
@@ -1385,156 +1383,154 @@ RSpec.describe Formulary do
         expect(described_class.loader_for("homebrew/core/gcc")).to be_a Formulary::FromTapLoader
       end
     end
+  end
 
-    context "when not using the API", :no_api do
-      context "when a formula is migrated" do
-        let(:token) { "foo" }
-        let(:old_tap) { core_tap }
-        let(:new_tap) { core_cask_tap }
+  describe "::loader_for for migrated formulae without the API", :no_api do
+    let(:token) { "foo" }
+    let(:old_tap) { core_tap }
+    let(:new_tap) { core_cask_tap }
 
-        let(:core_tap) { CoreTap.instance }
-        let(:core_cask_tap) { CoreCaskTap.instance }
+    let(:core_tap) { CoreTap.instance }
+    let(:core_cask_tap) { CoreCaskTap.instance }
 
-        let(:tap_migrations) do
-          {
-            token => new_tap.name,
-          }
-        end
+    let(:tap_migrations) do
+      {
+        token => new_tap.name,
+      }
+    end
 
-        before do
-          old_tap.path.mkpath
-          new_tap.path.mkpath
-          (old_tap.path/"tap_migrations.json").write tap_migrations.to_json
-          old_tap.clear_cache
-        end
+    before do
+      old_tap.path.mkpath
+      new_tap.path.mkpath
+      (old_tap.path/"tap_migrations.json").write tap_migrations.to_json
+      old_tap.clear_cache
+    end
 
-        context "to a cask in the default tap" do
-          let(:old_tap) { core_tap }
-          let(:new_tap) { core_cask_tap }
+    context "to a cask in the default tap" do
+      let(:old_tap) { core_tap }
+      let(:new_tap) { core_cask_tap }
 
-          let(:cask_file) { new_tap.cask_dir/"#{token}.rb" }
+      let(:cask_file) { new_tap.cask_dir/"#{token}.rb" }
 
-          before do
-            new_tap.cask_dir.mkpath
-            FileUtils.touch cask_file
-          end
+      before do
+        new_tap.cask_dir.mkpath
+        FileUtils.touch cask_file
+      end
 
-          it "does not warn when loading the short token" do
-            expect do
-              described_class.loader_for(token)
-            end.not_to output.to_stderr
-          end
-        end
+      it "does not warn when loading the short token" do
+        expect do
+          described_class.loader_for(token)
+        end.not_to output.to_stderr
+      end
+    end
 
-        context "to the default tap" do
-          let(:old_tap) { core_cask_tap }
-          let(:new_tap) { core_tap }
+    context "to the default tap" do
+      let(:old_tap) { core_cask_tap }
+      let(:new_tap) { core_tap }
 
-          let(:formula_file) { new_tap.formula_dir/"#{token}.rb" }
+      let(:formula_file) { new_tap.formula_dir/"#{token}.rb" }
 
-          before do
-            new_tap.formula_dir.mkpath
-            FileUtils.touch formula_file
-          end
+      before do
+        new_tap.formula_dir.mkpath
+        FileUtils.touch formula_file
+      end
 
-          it "does not warn when loading the short token" do
-            expect do
-              described_class.loader_for(token)
-            end.not_to output.to_stderr
-          end
+      it "does not warn when loading the short token" do
+        expect do
+          described_class.loader_for(token)
+        end.not_to output.to_stderr
+      end
 
-          it "does not warn when loading the full token in the default tap" do
-            expect do
-              described_class.loader_for("#{new_tap}/#{token}")
-            end.not_to output.to_stderr
-          end
+      it "does not warn when loading the full token in the default tap" do
+        expect do
+          described_class.loader_for("#{new_tap}/#{token}")
+        end.not_to output.to_stderr
+      end
 
-          it "warns when loading the full token in the old tap" do
-            expect do
-              described_class.loader_for("#{old_tap}/#{token}")
-            end.to output(
-              a_string_including("Formula #{old_tap}/#{token} was renamed to #{token}.").once,
-            ).to_stderr
-          end
+      it "warns when loading the full token in the old tap" do
+        expect do
+          described_class.loader_for("#{old_tap}/#{token}")
+        end.to output(
+          a_string_including("Formula #{old_tap}/#{token} was renamed to #{token}.").once,
+        ).to_stderr
+      end
 
-          it "stops recursing when there is an infinite tap migration loop" do
-            (new_tap.path/"tap_migrations.json").write({
-              token => old_tap.name,
-            }.to_json)
+      it "stops recursing when there is an infinite tap migration loop" do
+        (new_tap.path/"tap_migrations.json").write({
+          token => old_tap.name,
+        }.to_json)
 
-            expect do
-              described_class.loader_for("#{new_tap}/#{token}")
-            end.not_to output.to_stderr
-          end
-        end
+        expect do
+          described_class.loader_for("#{new_tap}/#{token}")
+        end.not_to output.to_stderr
+      end
+    end
 
-        context "to a cask in a third-party tap" do
-          let(:old_tap) { Tap.fetch("another", "foo") }
-          let(:new_tap) { Tap.fetch("another", "bar") }
-          let(:cask_file) { new_tap.cask_dir/"#{token}.rb" }
+    context "to a cask in a third-party tap" do
+      let(:old_tap) { Tap.fetch("another", "foo") }
+      let(:new_tap) { Tap.fetch("another", "bar") }
+      let(:cask_file) { new_tap.cask_dir/"#{token}.rb" }
 
-          before do
-            new_tap.cask_dir.mkpath
-            FileUtils.touch cask_file
-          end
+      before do
+        new_tap.cask_dir.mkpath
+        FileUtils.touch cask_file
+      end
 
-          after do
-            FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"another"
-          end
+      after do
+        FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"another"
+      end
 
-          it "does not warn when loading the short token" do
-            expect do
-              described_class.loader_for(token)
-            end.not_to output.to_stderr
-          end
-        end
+      it "does not warn when loading the short token" do
+        expect do
+          described_class.loader_for(token)
+        end.not_to output.to_stderr
+      end
+    end
 
-        context "to a third-party tap" do
-          let(:old_tap) { Tap.fetch("another", "foo") }
-          let(:new_tap) { Tap.fetch("another", "bar") }
-          let(:formula_file) { new_tap.formula_dir/"#{token}.rb" }
+    context "to a third-party tap" do
+      let(:old_tap) { Tap.fetch("another", "foo") }
+      let(:new_tap) { Tap.fetch("another", "bar") }
+      let(:formula_file) { new_tap.formula_dir/"#{token}.rb" }
 
-          before do
-            new_tap.formula_dir.mkpath
-            FileUtils.touch formula_file
-          end
+      before do
+        new_tap.formula_dir.mkpath
+        FileUtils.touch formula_file
+      end
 
-          after do
-            FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"another"
-          end
+      after do
+        FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"another"
+      end
 
-          # FIXME
-          # It would be preferable not to print a warning when installing with the short token
-          it "warns when loading the short token" do
-            expect do
-              described_class.loader_for(token)
-            end.to output(
-              a_string_including("Formula #{old_tap}/#{token} was renamed to #{new_tap}/#{token}.").once,
-            ).to_stderr
-          end
+      # FIXME
+      # It would be preferable not to print a warning when installing with the short token
+      it "warns when loading the short token" do
+        expect do
+          described_class.loader_for(token)
+        end.to output(
+          a_string_including("Formula #{old_tap}/#{token} was renamed to #{new_tap}/#{token}.").once,
+        ).to_stderr
+      end
 
-          it "warns with the canonical token when loading an uppercase short token" do
-            expect do
-              described_class.loader_for(token.upcase)
-            end.to output(
-              a_string_including("Formula #{old_tap}/#{token} was renamed to #{new_tap}/#{token}.").once,
-            ).to_stderr
-          end
+      it "warns with the canonical token when loading an uppercase short token" do
+        expect do
+          described_class.loader_for(token.upcase)
+        end.to output(
+          a_string_including("Formula #{old_tap}/#{token} was renamed to #{new_tap}/#{token}.").once,
+        ).to_stderr
+      end
 
-          it "does not warn when loading the full token in the new tap" do
-            expect do
-              described_class.loader_for("#{new_tap}/#{token}")
-            end.not_to output.to_stderr
-          end
+      it "does not warn when loading the full token in the new tap" do
+        expect do
+          described_class.loader_for("#{new_tap}/#{token}")
+        end.not_to output.to_stderr
+      end
 
-          it "warns when loading the full token in the old tap" do
-            expect do
-              described_class.loader_for("#{old_tap}/#{token}")
-            end.to output(
-              a_string_including("Formula #{old_tap}/#{token} was renamed to #{new_tap}/#{token}.").once,
-            ).to_stderr
-          end
-        end
+      it "warns when loading the full token in the old tap" do
+        expect do
+          described_class.loader_for("#{old_tap}/#{token}")
+        end.to output(
+          a_string_including("Formula #{old_tap}/#{token} was renamed to #{new_tap}/#{token}.").once,
+        ).to_stderr
       end
     end
   end

@@ -556,48 +556,44 @@ RSpec.describe PyPI do
         allow(described_class).to receive(:pip_output).and_return(report)
       end
 
-      context "when provided a version" do
-        it "raises an error by default" do
-          expect { described_class.update_python_resources!(formula, version: "1.0", quiet: true) }
-            .to output(/main package is not a PyPI package/).to_stderr
-            .and raise_error(SystemExit)
-        end
-
-        it "returns false if ignore_non_pypi_packages is set" do
-          expect(described_class.update_python_resources!(formula,
-                                                          version:                  "1.0",
-                                                          quiet:                    true,
-                                                          ignore_non_pypi_packages: true)).to be false
-        end
+      it "raises an error by default when provided a version" do
+        expect { described_class.update_python_resources!(formula, version: "1.0", quiet: true) }
+          .to output(/main package is not a PyPI package/).to_stderr
+          .and raise_error(SystemExit)
       end
 
-      context "when provided a package_name" do
-        it "resolves the stable URL with the package's extras when PyPI lacks the formula version" do
-          allow(Utils::Curl).to receive(:curl_output)
-            .and_return(instance_double(SystemCommand::Result,
-                                        status: instance_double(Process::Status, success?: false)))
-          expect(described_class).to receive(:pip_output)
-            .with(array_including("--report=/dev/stdout", "foo[bar] @ #{url}"), any_args)
-            .and_return(report)
+      it "returns false if ignore_non_pypi_packages is set when provided a version" do
+        expect(described_class.update_python_resources!(formula,
+                                                        version:                  "1.0",
+                                                        quiet:                    true,
+                                                        ignore_non_pypi_packages: true)).to be false
+      end
 
-          described_class.update_python_resources!(formula, package_name: "foo[bar]", quiet: true)
-        end
+      it "resolves the named package's extras against the stable URL when PyPI lacks the formula version" do
+        allow(Utils::Curl).to receive(:curl_output)
+          .and_return(instance_double(SystemCommand::Result,
+                                      status: instance_double(Process::Status, success?: false)))
+        expect(described_class).to receive(:pip_output)
+          .with(array_including("--report=/dev/stdout", "foo[bar] @ #{url}"), any_args)
+          .and_return(report)
 
-        it "resolves the package from PyPI when it has the formula version" do
-          pypi_json = {
-            info: { name: "foo", version: "1.0" },
-            urls: [{ packagetype: "sdist", url: "https://files.pythonhosted.org/packages/foo-1.0.tar.gz",
-                     digests: { sha256: "b" * 64 } }],
-          }.to_json
-          allow(Utils::Curl).to receive(:curl_output)
-            .and_return(instance_double(SystemCommand::Result,
-                                        status: instance_double(Process::Status, success?: true), stdout: pypi_json))
-          expect(described_class).to receive(:pip_output)
-            .with(array_including("--report=/dev/stdout", "foo[bar]==1.0"), any_args)
-            .and_return(report)
+        described_class.update_python_resources!(formula, package_name: "foo[bar]", quiet: true)
+      end
 
-          described_class.update_python_resources!(formula, package_name: "foo[bar]", quiet: true)
-        end
+      it "resolves the named package from PyPI when it has the formula version" do
+        pypi_json = {
+          info: { name: "foo", version: "1.0" },
+          urls: [{ packagetype: "sdist", url: "https://files.pythonhosted.org/packages/foo-1.0.tar.gz",
+                   digests: { sha256: "b" * 64 } }],
+        }.to_json
+        allow(Utils::Curl).to receive(:curl_output)
+          .and_return(instance_double(SystemCommand::Result,
+                                      status: instance_double(Process::Status, success?: true), stdout: pypi_json))
+        expect(described_class).to receive(:pip_output)
+          .with(array_including("--report=/dev/stdout", "foo[bar]==1.0"), any_args)
+          .and_return(report)
+
+        described_class.update_python_resources!(formula, package_name: "foo[bar]", quiet: true)
       end
     end
 

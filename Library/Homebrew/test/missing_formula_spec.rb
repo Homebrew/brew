@@ -70,7 +70,7 @@ RSpec.describe Homebrew::MissingFormula do
     end
   end
 
-  describe "::deleted_reason" do
+  shared_context "with a deleted formula" do
     subject { described_class.deleted_reason(formula, silent: true) }
 
     let(:tap) { Tap.fetch("homebrew", "foo") }
@@ -91,68 +91,74 @@ RSpec.describe Homebrew::MissingFormula do
       end
       (tap_path/"Formula").mkpath
     end
+  end
 
-    shared_examples "it detects deleted formulae" do
-      context "with a deleted formula" do
-        let(:formula) { "homebrew/foo/deleted-formula" }
+  shared_examples "it detects deleted formulae" do
+    context "with a deleted formula" do
+      let(:formula) { "homebrew/foo/deleted-formula" }
 
-        it { is_expected.not_to be_nil }
+      it { is_expected.not_to be_nil }
+    end
+
+    context "with a formula that never existed" do
+      let(:formula) { "homebrew/foo/missing-formula" }
+
+      it { is_expected.to be_nil }
+    end
+  end
+
+  describe "::deleted_reason with tap metadata" do
+    include_context "with a deleted formula"
+
+    let(:tap) { Tap.fetch("thirdparty", "foo") }
+    let(:formula) { "#{tap}/old-formula" }
+    let(:target) { "deleted-formula" }
+
+    after do
+      FileUtils.rm_rf tap_path.parent
+    end
+
+    shared_examples "a metadata target" do
+      it "reports the deleted target" do
+        expect(described_class.deleted_reason(formula, silent: true))
+          .to include("#{formula} was deleted from #{tap}", "delete formula 'deleted-formula'",
+                      "^:Formula/deleted-formula.rb")
       end
 
-      context "with a formula that never existed" do
-        let(:formula) { "homebrew/foo/missing-formula" }
+      context "with shell syntax in the target" do
+        let(:target) { "x;:>marker;#" }
 
-        it { is_expected.to be_nil }
+        it "does not interpret the target as shell syntax" do
+          expect { described_class.reason(formula, silent: true) }
+            .not_to change { (tap_path/"marker").exist? }.from(false)
+        end
       end
     end
+
+    context "with an alias" do
+      before do
+        (tap_path/"notes").mkpath
+        (tap_path/"notes/#{target}.rb").write "placeholder"
+        tap.alias_dir.mkpath
+        File.symlink "../notes/#{target}.rb", tap.alias_dir/"old-formula"
+      end
+
+      include_examples "a metadata target"
+    end
+
+    context "with a rename" do
+      before do
+        (tap_path/"formula_renames.json").write JSON.generate("old-formula" => target)
+      end
+
+      include_examples "a metadata target"
+    end
+  end
+
+  describe "::deleted_reason" do
+    include_context "with a deleted formula"
 
     include_examples "it detects deleted formulae"
-
-    context "with tap metadata" do
-      let(:tap) { Tap.fetch("thirdparty", "foo") }
-      let(:formula) { "#{tap}/old-formula" }
-      let(:target) { "deleted-formula" }
-
-      after do
-        FileUtils.rm_rf tap_path.parent
-      end
-
-      shared_examples "a metadata target" do
-        it "reports the deleted target" do
-          expect(described_class.deleted_reason(formula, silent: true))
-            .to include("#{formula} was deleted from #{tap}", "delete formula 'deleted-formula'",
-                        "^:Formula/deleted-formula.rb")
-        end
-
-        context "with shell syntax in the target" do
-          let(:target) { "x;:>marker;#" }
-
-          it "does not interpret the target as shell syntax" do
-            expect { described_class.reason(formula, silent: true) }
-              .not_to change { (tap_path/"marker").exist? }.from(false)
-          end
-        end
-      end
-
-      context "with an alias" do
-        before do
-          (tap_path/"notes").mkpath
-          (tap_path/"notes/#{target}.rb").write "placeholder"
-          tap.alias_dir.mkpath
-          File.symlink "../notes/#{target}.rb", tap.alias_dir/"old-formula"
-        end
-
-        include_examples "a metadata target"
-      end
-
-      context "with a rename" do
-        before do
-          (tap_path/"formula_renames.json").write JSON.generate("old-formula" => target)
-        end
-
-        include_examples "a metadata target"
-      end
-    end
 
     describe "on the core tap" do
       before do
@@ -212,21 +218,27 @@ RSpec.describe Homebrew::MissingFormula do
       end
     end
 
-    context "when uninstalling" do
+    shared_context "when uninstalling" do
       let(:name) { "local-caffeine" }
       let(:command) { "uninstall" }
+    end
+
+    context "when uninstalling" do
+      include_context "when uninstalling"
 
       it { is_expected.to be_nil }
+    end
 
-      context "with described cask installed" do
-        before do
-          allow(Cask::Caskroom).to receive(:casks).and_return(["local-caffeine"])
-        end
+    context "when uninstalling with described cask installed" do
+      include_context "when uninstalling"
 
-        specify(:aggregate_failures) do
-          expect(reason).to match(/Found a cask named "local-caffeine" instead./)
-          expect(reason).to match(/Try\n  brew uninstall --cask local-caffeine/)
-        end
+      before do
+        allow(Cask::Caskroom).to receive(:casks).and_return(["local-caffeine"])
+      end
+
+      specify(:aggregate_failures) do
+        expect(reason).to match(/Found a cask named "local-caffeine" instead./)
+        expect(reason).to match(/Try\n  brew uninstall --cask local-caffeine/)
       end
     end
 

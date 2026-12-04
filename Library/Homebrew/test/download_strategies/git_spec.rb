@@ -114,29 +114,26 @@ RSpec.describe GitDownloadStrategy do
       end).to contain_exactly((home/".aws").to_s, (home/".npmrc").to_s)
     end
 
-    context "with a login keychain" do
-      let(:keychain) { home/"Library/Keychains/login.keychain-db" }
+    test_each(%w[http://git.example.com/repo.git https://git.example.com/repo.git
+                 git@git.example.com:repo.git git://git.example.com/repo.git file:///repo.git]) do |git_url|
+      context "with a login keychain and #{git_url}" do
+        let(:url) { git_url }
+        let(:keychain) { home/"Library/Keychains/login.keychain-db" }
 
-      before do
-        keychain.dirname.mkpath
-        FileUtils.touch keychain
-        FileUtils.touch keychain.dirname/"metadata.keychain-db"
-      end
+        before do
+          keychain.dirname.mkpath
+          FileUtils.touch keychain
+          FileUtils.touch keychain.dirname/"metadata.keychain-db"
+        end
 
-      test_each(%w[http://git.example.com/repo.git https://git.example.com/repo.git
-                   git@git.example.com:repo.git git://git.example.com/repo.git file:///repo.git]) do |git_url|
-        context "with #{git_url}" do
-          let(:url) { git_url }
+        it "denies keychain reads throughout the fetch" do
+          keychains = keychain.dirname.realpath.to_s
 
-          it "denies keychain reads throughout the fetch" do
-            keychains = keychain.dirname.realpath.to_s
+          expect(strategy.command_sandbox.profile.rules.filter_map do |rule|
+            next if rule.operation != "file-read*" || !rule.filter&.path&.start_with?(keychains)
 
-            expect(strategy.command_sandbox.profile.rules.filter_map do |rule|
-              next if rule.operation != "file-read*" || !rule.filter&.path&.start_with?(keychains)
-
-              [rule.allow, rule.filter&.path, rule.filter&.type]
-            end).to eq([[false, keychains, :subpath]])
-          end
+            [rule.allow, rule.filter&.path, rule.filter&.type]
+          end).to eq([[false, keychains, :subpath]])
         end
       end
     end

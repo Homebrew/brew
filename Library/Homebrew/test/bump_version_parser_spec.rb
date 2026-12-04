@@ -83,11 +83,9 @@ RSpec.describe Homebrew::BumpVersionParser do
         expect(new_version.general.to_s).to eq("latest")
       end
 
-      context "when the version is not latest" do
-        it "returns a version object for the given version" do
-          new_version = described_class.new(general: general_version)
-          expect(new_version.general.to_s).to eq(general_version)
-        end
+      it "returns a version object for the given version when the version is not latest" do
+        new_version = described_class.new(general: general_version)
+        expect(new_version.general.to_s).to eq(general_version)
       end
     end
 

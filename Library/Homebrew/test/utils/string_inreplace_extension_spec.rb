@@ -8,72 +8,72 @@ RSpec.describe StringInreplaceExtension do
 
   let(:string) { "" }
 
-  describe "#change_make_var!" do
-    context "with a flag" do
-      context "with spaces" do
-        let(:string) do
-          <<~EOS
-            OTHER=def
-            FLAG = abc
-            FLAG2=abc
-          EOS
-        end
-
-        it "is successfully replaced" do
-          string_extension.change_make_var! "FLAG", "def"
-          expect(string_extension.inreplace_string).to eq <<~EOS
-            OTHER=def
-            FLAG=def
-            FLAG2=abc
-          EOS
-        end
-
-        it "is successfully appended" do
-          string_extension.change_make_var! "FLAG", "\\1 def"
-          expect(string_extension.inreplace_string).to eq <<~EOS
-            OTHER=def
-            FLAG=abc def
-            FLAG2=abc
-          EOS
-        end
+  describe "#change_make_var! with a flag" do
+    context "with spaces" do
+      let(:string) do
+        <<~EOS
+          OTHER=def
+          FLAG = abc
+          FLAG2=abc
+        EOS
       end
 
-      context "with tabs" do
-        let(:string) do
-          <<~EOS
-            CFLAGS\t=\t-Wall -O2
-            LDFLAGS\t=\t-lcrypto -lssl
-          EOS
-        end
-
-        it "is successfully replaced" do
-          string_extension.change_make_var! "CFLAGS", "-O3"
-          expect(string_extension.inreplace_string).to eq <<~EOS
-            CFLAGS=-O3
-            LDFLAGS\t=\t-lcrypto -lssl
-          EOS
-        end
+      it "is successfully replaced" do
+        string_extension.change_make_var! "FLAG", "def"
+        expect(string_extension.inreplace_string).to eq <<~EOS
+          OTHER=def
+          FLAG=def
+          FLAG2=abc
+        EOS
       end
 
-      context "with newlines" do
-        let(:string) do
-          <<~'EOS'
-            CFLAGS = -Wall -O2 \
-                     -DSOME_VAR=1
-            LDFLAGS = -lcrypto -lssl
-          EOS
-        end
-
-        it "is successfully replaced" do
-          string_extension.change_make_var! "CFLAGS", "-O3"
-          expect(string_extension.inreplace_string).to eq <<~EOS
-            CFLAGS=-O3
-            LDFLAGS = -lcrypto -lssl
-          EOS
-        end
+      it "is successfully appended" do
+        string_extension.change_make_var! "FLAG", "\\1 def"
+        expect(string_extension.inreplace_string).to eq <<~EOS
+          OTHER=def
+          FLAG=abc def
+          FLAG2=abc
+        EOS
       end
     end
 
+    context "with tabs" do
+      let(:string) do
+        <<~EOS
+          CFLAGS\t=\t-Wall -O2
+          LDFLAGS\t=\t-lcrypto -lssl
+        EOS
+      end
+
+      it "is successfully replaced" do
+        string_extension.change_make_var! "CFLAGS", "-O3"
+        expect(string_extension.inreplace_string).to eq <<~EOS
+          CFLAGS=-O3
+          LDFLAGS\t=\t-lcrypto -lssl
+        EOS
+      end
+    end
+
+    context "with newlines" do
+      let(:string) do
+        <<~'EOS'
+          CFLAGS = -Wall -O2 \
+                   -DSOME_VAR=1
+          LDFLAGS = -lcrypto -lssl
+        EOS
+      end
+
+      it "is successfully replaced" do
+        string_extension.change_make_var! "CFLAGS", "-O3"
+        expect(string_extension.inreplace_string).to eq <<~EOS
+          CFLAGS=-O3
+          LDFLAGS = -lcrypto -lssl
+        EOS
+      end
+    end
+  end
+
+  describe "#change_make_var!" do
     context "with an empty flag between other flags" do
       let(:string) do
         <<~EOS
@@ -130,60 +130,60 @@ RSpec.describe StringInreplaceExtension do
     end
   end
 
-  describe "#remove_make_var!" do
-    context "with a flag" do
-      context "with spaces" do
-        let(:string) do
-          <<~EOS
-            OTHER=def
-            FLAG = abc
-            FLAG2 = def
-          EOS
-        end
-
-        it "is successfully removed" do
-          string_extension.remove_make_var! "FLAG"
-          expect(string_extension.inreplace_string).to eq <<~EOS
-            OTHER=def
-            FLAG2 = def
-          EOS
-        end
+  describe "#remove_make_var! with a flag" do
+    context "with spaces" do
+      let(:string) do
+        <<~EOS
+          OTHER=def
+          FLAG = abc
+          FLAG2 = def
+        EOS
       end
 
-      context "with tabs" do
-        let(:string) do
-          <<~EOS
-            CFLAGS\t=\t-Wall -O2
-            LDFLAGS\t=\t-lcrypto -lssl
-          EOS
-        end
-
-        it "is successfully removed" do
-          string_extension.remove_make_var! "LDFLAGS"
-          expect(string_extension.inreplace_string).to eq <<~EOS
-            CFLAGS\t=\t-Wall -O2
-          EOS
-        end
-      end
-
-      context "with newlines" do
-        let(:string) do
-          <<~'EOS'
-            CFLAGS = -Wall -O2 \
-                     -DSOME_VAR=1
-            LDFLAGS = -lcrypto -lssl
-          EOS
-        end
-
-        it "is successfully removed" do
-          string_extension.remove_make_var! "CFLAGS"
-          expect(string_extension.inreplace_string).to eq <<~EOS
-            LDFLAGS = -lcrypto -lssl
-          EOS
-        end
+      it "is successfully removed" do
+        string_extension.remove_make_var! "FLAG"
+        expect(string_extension.inreplace_string).to eq <<~EOS
+          OTHER=def
+          FLAG2 = def
+        EOS
       end
     end
 
+    context "with tabs" do
+      let(:string) do
+        <<~EOS
+          CFLAGS\t=\t-Wall -O2
+          LDFLAGS\t=\t-lcrypto -lssl
+        EOS
+      end
+
+      it "is successfully removed" do
+        string_extension.remove_make_var! "LDFLAGS"
+        expect(string_extension.inreplace_string).to eq <<~EOS
+          CFLAGS\t=\t-Wall -O2
+        EOS
+      end
+    end
+
+    context "with newlines" do
+      let(:string) do
+        <<~'EOS'
+          CFLAGS = -Wall -O2 \
+                   -DSOME_VAR=1
+          LDFLAGS = -lcrypto -lssl
+        EOS
+      end
+
+      it "is successfully removed" do
+        string_extension.remove_make_var! "CFLAGS"
+        expect(string_extension.inreplace_string).to eq <<~EOS
+          LDFLAGS = -lcrypto -lssl
+        EOS
+      end
+    end
+  end
+
+  describe "#remove_make_var!" do
     context "with multiple flags" do
       let(:string) do
         <<~EOS
