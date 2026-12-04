@@ -12,10 +12,16 @@ module Homebrew
       def self.remove(*args, type:, global:, file:)
         require "bundle/brewfile"
         require "bundle/dumper"
+        require "bundle/package_types"
 
         brewfile = Brewfile.read(global:, file:)
         content = brewfile.input
-        entry_type = type.to_s if type != :none
+        entry_type = if type == :none
+          entry_types = Homebrew::Bundle.package_types.map { |package_type| Regexp.escape(package_type.type.to_s) }
+          "(?:#{entry_types.join("|")})"
+        else
+          Regexp.escape(type.to_s)
+        end
         escaped_args = args.flat_map do |arg|
           names = if type == :brew
             possible_names(arg)
@@ -26,7 +32,7 @@ module Homebrew
           names.uniq.map { |a| Regexp.escape(a) }
         end
 
-        entry_regex = /#{entry_type}(?:\s+|\(\s*)"(#{escaped_args.join("|")})"/
+        entry_regex = /^\s*#{entry_type}(?:\s+|\(\s*)"(#{escaped_args.join("|")})"/
         new_lines = T.let([], T::Array[String])
 
         content.split("\n").compact.each do |line|
