@@ -193,6 +193,36 @@ RSpec.describe Keg do
 
         expect(keg).not_to be_linked
       end
+
+      it "does not create directories" do
+        (keg/"lib/pkgconfig").mkpath
+        touch keg/"lib/pkgconfig/foo.pc"
+        keg.link(**options)
+        expect(HOMEBREW_PREFIX/"lib/pkgconfig").not_to exist
+      end
+
+      it "does not register info files" do
+        (keg/"share/info").mkpath
+        touch keg/"share/info/foo.info"
+        expect(Utils::Path).not_to receive(:install_info)
+        keg.link(**options)
+      end
+
+      it "does not relink another keg that shares a directory" do
+        other_keg = setup_test_keg("bar", "1.0", suffix: "-bar")
+        (other_keg/"share/shared").mkpath
+        touch other_keg/"share/shared/bar.txt"
+        other_keg.link
+        (keg/"share/shared").mkpath
+        touch keg/"share/shared/foo.txt"
+
+        expect { keg.link(**options) }.to output(<<~EOF).to_stdout
+          #{HOMEBREW_PREFIX}/bin/goodbye_cruel_world
+          #{HOMEBREW_PREFIX}/bin/helloworld
+          #{HOMEBREW_PREFIX}/bin/hiworld
+          #{HOMEBREW_PREFIX}/share/shared/foo.txt
+        EOF
+      end
     end
 
     it "fails when already linked without unlinking" do
