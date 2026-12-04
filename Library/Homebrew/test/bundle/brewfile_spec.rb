@@ -5,225 +5,96 @@ require "bundle"
 require "bundle/brewfile"
 
 RSpec.describe Homebrew::Bundle::Brewfile do
-  describe "path" do
-    subject(:path) do
-      described_class.path(dash_writes_to_stdout:, global: has_global, file: file_value)
-    end
-
-    let(:dash_writes_to_stdout) { false }
-    let(:env_bundle_file_global_value) { nil }
-    let(:env_bundle_file_value) { nil }
-    let(:env_user_config_home_value) { "/Users/username/.homebrew" }
-    let(:env_home_value) { "/Users/username" }
-    let(:file_value) { nil }
-    let(:has_global) { false }
-    let(:config_dir_exist) { false }
-    let(:config_dir_brewfile_exist) { false }
-    let(:home_dir_brewfile_exist) { false }
-
+  describe ".path" do
     before do
-      allow(ENV).to receive(:fetch).and_return(nil)
-      allow(ENV).to receive(:fetch).with("HOMEBREW_BUNDLE_FILE_GLOBAL", any_args)
-                                   .and_return(env_bundle_file_global_value)
-      allow(ENV).to receive(:fetch).with("HOMEBREW_BUNDLE_FILE", any_args)
-                                   .and_return(env_bundle_file_value)
-
-      allow(ENV).to receive(:fetch).with("HOMEBREW_USER_CONFIG_HOME", any_args)
-                                   .and_return(env_user_config_home_value)
-      allow(File).to receive(:exist?).with("/Users/username/.homebrew/Brewfile")
-                                     .and_return(config_dir_brewfile_exist)
-      allow(File).to receive(:exist?).with("/Users/username/.Brewfile")
-                                     .and_return(home_dir_brewfile_exist)
-      allow(Dir).to receive(:home).and_return(env_home_value)
-      allow(Dir).to receive(:exist?).with("/Users/username/.homebrew")
-                                    .and_return(config_dir_exist)
+      ENV.delete("HOMEBREW_BUNDLE_FILE")
+      ENV.delete("HOMEBREW_BUNDLE_FILE_GLOBAL")
     end
 
-    context "when `file` is specified with a relative path" do
-      let(:file_value) { "path/to/Brewfile" }
-      let(:expected_pathname) { Pathname.new(file_value).expand_path(Dir.pwd) }
+    test_each([nil, "", "/path/to/Brewfile"]) do |bundle_file|
+      context "when HOMEBREW_BUNDLE_FILE is #{bundle_file.inspect}" do
+        before { ENV["HOMEBREW_BUNDLE_FILE"] = bundle_file }
 
-      it "returns the expected path" do
-        expect(path).to eq(expected_pathname)
-      end
-
-      context "with a configured HOMEBREW_BUNDLE_FILE" do
-        let(:env_bundle_file_value) { "/path/to/Brewfile" }
-
-        it "returns the value specified by `file` path" do
-          expect(path).to eq(expected_pathname)
+        it "expands a relative file" do
+          expect(described_class.path(file: "path/to/Brewfile")).to eq(Pathname.pwd/"path/to/Brewfile")
         end
-      end
 
-      context "with an empty HOMEBREW_BUNDLE_FILE" do
-        let(:env_bundle_file_value) { "" }
+        it "uses an absolute file" do
+          expect(described_class.path(file: "/tmp/random_file")).to eq(Pathname.new("/tmp/random_file"))
+        end
 
-        it "returns the value specified by `file` path" do
-          expect(path).to eq(expected_pathname)
+        it "reads - from stdin" do
+          expect(described_class.path(file: "-")).to eq(Pathname.new("/dev/stdin"))
+        end
+
+        it "writes - to stdout" do
+          expect(described_class.path(file: "-", dash_writes_to_stdout: true)).to eq(Pathname.new("/dev/stdout"))
         end
       end
     end
 
-    context "when `file` is specified with an absolute path" do
-      let(:file_value) { "/tmp/random_file" }
-      let(:expected_pathname) { Pathname.new(file_value) }
+    context "with a global Brewfile" do
+      let(:home) { mktmpdir }
+      let(:config_home) { home/".homebrew" }
 
-      it "returns the expected path" do
-        expect(path).to eq(expected_pathname)
+      before do
+        ENV["HOME"] = home.to_s
+        ENV["HOMEBREW_USER_CONFIG_HOME"] = config_home.to_s
       end
 
-      context "with a configured HOMEBREW_BUNDLE_FILE" do
-        let(:env_bundle_file_value) { "/path/to/Brewfile" }
+      test_each([nil, ""]) do |bundle_file|
+        it "uses ~/.Brewfile when HOMEBREW_BUNDLE_FILE is #{bundle_file.inspect}" do
+          ENV["HOMEBREW_BUNDLE_FILE"] = bundle_file
 
-        it "returns the value specified by `file` path" do
-          expect(path).to eq(expected_pathname)
+          expect(described_class.path(global: true)).to eq(home/".Brewfile")
         end
       end
 
-      context "with an empty HOMEBREW_BUNDLE_FILE" do
-        let(:env_bundle_file_value) { "" }
+      it "uses HOMEBREW_BUNDLE_FILE_GLOBAL when set" do
+        ENV["HOMEBREW_BUNDLE_FILE_GLOBAL"] = "/path/to/Brewfile"
 
-        it "returns the value specified by `file` path" do
-          expect(path).to eq(expected_pathname)
-        end
+        expect(described_class.path(global: true)).to eq(Pathname.new("/path/to/Brewfile"))
+      end
+
+      it "rejects HOMEBREW_BUNDLE_FILE" do
+        ENV["HOMEBREW_BUNDLE_FILE"] = "/path/to/Brewfile"
+
+        expect { described_class.path(global: true) }.to raise_error(RuntimeError)
+      end
+
+      it "prefers an existing config Brewfile to ~/.Brewfile" do
+        config_home.mkpath
+        (config_home/"Brewfile").write("")
+        (home/".Brewfile").write("")
+
+        expect(described_class.path(global: true)).to eq(config_home/"Brewfile")
+      end
+
+      it "uses an existing config directory when neither file exists" do
+        config_home.mkpath
+
+        expect(described_class.path(global: true)).to eq(config_home/"Brewfile")
+      end
+
+      it "uses an existing ~/.Brewfile when the config directory is empty" do
+        config_home.mkpath
+        (home/".Brewfile").write("")
+
+        expect(described_class.path(global: true)).to eq(home/".Brewfile")
       end
     end
 
-    context "when `file` is specified with `-`" do
-      let(:file_value) { "-" }
-      let(:expected_pathname) { Pathname.new("/dev/stdin") }
+    it "uses HOMEBREW_BUNDLE_FILE when no file is specified" do
+      ENV["HOMEBREW_BUNDLE_FILE"] = "/path/to/Brewfile"
 
-      it "returns stdin by default" do
-        expect(path).to eq(expected_pathname)
-      end
-
-      context "with a configured HOMEBREW_BUNDLE_FILE" do
-        let(:env_bundle_file_value) { "/path/to/Brewfile" }
-
-        it "returns the value specified by `file` path" do
-          expect(path).to eq(expected_pathname)
-        end
-      end
-
-      context "with an empty HOMEBREW_BUNDLE_FILE" do
-        let(:env_bundle_file_value) { "" }
-
-        it "returns the value specified by `file` path" do
-          expect(path).to eq(expected_pathname)
-        end
-      end
-
-      context "when `dash_writes_to_stdout` is true" do
-        let(:expected_pathname) { Pathname.new("/dev/stdout") }
-        let(:dash_writes_to_stdout) { true }
-
-        it "returns stdout" do
-          expect(path).to eq(expected_pathname)
-        end
-
-        context "with a configured HOMEBREW_BUNDLE_FILE" do
-          let(:env_bundle_file_value) { "/path/to/Brewfile" }
-
-          it "returns the value specified by `file` path" do
-            expect(path).to eq(expected_pathname)
-          end
-        end
-
-        context "with an empty HOMEBREW_BUNDLE_FILE" do
-          let(:env_bundle_file_value) { "" }
-
-          it "returns the value specified by `file` path" do
-            expect(path).to eq(expected_pathname)
-          end
-        end
-      end
+      expect(described_class.path).to eq(Pathname.new("/path/to/Brewfile"))
     end
 
-    context "when `global` is true" do
-      let(:has_global) { true }
-      let(:expected_pathname) { Pathname.new("#{Dir.home}/.Brewfile") }
+    test_each([nil, ""]) do |bundle_file|
+      it "defaults to the local Brewfile when HOMEBREW_BUNDLE_FILE is #{bundle_file.inspect}" do
+        ENV["HOMEBREW_BUNDLE_FILE"] = bundle_file
 
-      it "returns the expected path" do
-        expect(path).to eq(expected_pathname)
-      end
-
-      context "when HOMEBREW_BUNDLE_FILE_GLOBAL is set" do
-        let(:env_bundle_file_global_value) { "/path/to/Brewfile" }
-        let(:expected_pathname) { Pathname.new(env_bundle_file_global_value) }
-
-        it "returns the value specified by the environment variable" do
-          expect(path).to eq(expected_pathname)
-        end
-      end
-
-      context "when HOMEBREW_BUNDLE_FILE is set" do
-        let(:env_bundle_file_value) { "/path/to/Brewfile" }
-
-        it "returns the value specified by the variable" do
-          expect { path }.to raise_error(RuntimeError)
-        end
-      end
-
-      context "when HOMEBREW_BUNDLE_FILE is `` (empty)" do
-        let(:env_bundle_file_value) { "" }
-
-        it "returns the value specified by `file` path" do
-          expect(path).to eq(expected_pathname)
-        end
-      end
-
-      context "when HOMEBREW_USER_CONFIG_HOME/Brewfile exists" do
-        let(:config_dir_brewfile_exist) { true }
-        let(:config_dir_exist) { true }
-        let(:home_dir_brewfile_exist) { true }
-        let(:expected_pathname) { Pathname.new("#{env_user_config_home_value}/Brewfile") }
-
-        it "returns the expected path" do
-          expect(path).to eq(expected_pathname)
-        end
-      end
-
-      context "when empty HOMEBREW_USER_CONFIG_HOME exists, and .Brewfile does not" do
-        let(:config_dir_exist) { true }
-        let(:expected_pathname) { Pathname.new("#{env_user_config_home_value}/Brewfile") }
-
-        it "returns the expected path" do
-          expect(path).to eq(expected_pathname)
-        end
-      end
-
-      context "when empty HOMEBREW_USER_CONFIG_HOME and .Brewfile exist" do
-        let(:config_dir_exist) { true }
-        let(:home_dir_brewfile_exist) { true }
-        let(:expected_pathname) { Pathname.new("#{env_home_value}/.Brewfile") }
-
-        it "returns the expected path" do
-          expect(path).to eq(expected_pathname)
-        end
-      end
-    end
-
-    context "when HOMEBREW_BUNDLE_FILE has a value" do
-      let(:env_bundle_file_value) { "/path/to/Brewfile" }
-
-      it "returns the expected path" do
-        expect(path).to eq(Pathname.new(env_bundle_file_value))
-      end
-
-      describe "that is `` (empty)" do
-        let(:env_bundle_file_value) { "" }
-
-        it "defaults to `${PWD}/Brewfile`" do
-          expect(path).to eq(Pathname.new("Brewfile").expand_path(Dir.pwd))
-        end
-      end
-
-      describe "that is `nil`" do
-        let(:env_bundle_file_value) { nil }
-
-        it "defaults to `${PWD}/Brewfile`" do
-          expect(path).to eq(Pathname.new("Brewfile").expand_path(Dir.pwd))
-        end
+        expect(described_class.path).to eq(Pathname.pwd/"Brewfile")
       end
     end
   end

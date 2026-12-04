@@ -188,53 +188,53 @@ RSpec.describe Homebrew::Bundle::VscodeExtension do
         expect { described_class.preinstall!("foo") }.to raise_error(RuntimeError)
       end
     end
+  end
 
-    context "when VSCode is installed" do
+  describe "installing when VSCode is installed" do
+    before do
+      allow(described_class).to receive(:package_manager_executable).and_return(Pathname("code"))
+    end
+
+    context "when extension is installed" do
       before do
-        allow(described_class).to receive(:package_manager_executable).and_return(Pathname("code"))
+        allow(described_class).to receive(:installed_extensions).and_return(["foo"])
       end
 
-      context "when extension is installed" do
-        before do
-          allow(described_class).to receive(:installed_extensions).and_return(["foo"])
-        end
-
-        it "skips" do
-          expect(Homebrew::Bundle).not_to receive(:system)
-          expect(described_class.preinstall!("foo", no_upgrade: true)).to be(false)
-        end
-
-        it "skips ignoring case" do
-          expect(Homebrew::Bundle).not_to receive(:system)
-          expect(described_class.preinstall!("Foo", no_upgrade: true)).to be(false)
-        end
+      it "skips" do
+        expect(Homebrew::Bundle).not_to receive(:system)
+        expect(described_class.preinstall!("foo", no_upgrade: true)).to be(false)
       end
 
-      context "when extension is not installed" do
-        before do
-          allow(described_class).to receive(:installed_extensions).and_return([])
-        end
+      it "skips ignoring case" do
+        expect(Homebrew::Bundle).not_to receive(:system)
+        expect(described_class.preinstall!("Foo", no_upgrade: true)).to be(false)
+      end
+    end
 
-        it "installs extension" do
-          expect(Homebrew::Bundle).to \
-            receive(:system).with(Pathname("code"), "--install-extension", "foo", verbose: false).and_return(true)
-          expect(described_class.preinstall!("foo")).to be(true)
-          expect(described_class.install!("foo")).to be(true)
-        end
+    context "when extension is not installed" do
+      before do
+        allow(described_class).to receive(:installed_extensions).and_return([])
+      end
 
-        it "installs multiple extensions in one native batch" do
-          entries = [
-            Homebrew::Bundle::Dsl::Entry.new(:vscode, "example.foo"),
-            Homebrew::Bundle::Dsl::Entry.new(:vscode, "example.bar"),
-          ]
-          expect(described_class.batch_installable?("example.foo")).to be(true)
-          expect(Homebrew::Bundle).to receive(:system)
-            .with(Pathname("code"), "--install-extension", "example.foo",
-                  "--install-extension", "example.bar", verbose: false)
-            .and_return(true)
+      it "installs extension" do
+        expect(Homebrew::Bundle).to \
+          receive(:system).with(Pathname("code"), "--install-extension", "foo", verbose: false).and_return(true)
+        expect(described_class.preinstall!("foo")).to be(true)
+        expect(described_class.install!("foo")).to be(true)
+      end
 
-          expect(described_class.install_batch!(entries, verbose: false)).to be(true)
-        end
+      it "installs multiple extensions in one native batch" do
+        entries = [
+          Homebrew::Bundle::Dsl::Entry.new(:vscode, "example.foo"),
+          Homebrew::Bundle::Dsl::Entry.new(:vscode, "example.bar"),
+        ]
+        expect(described_class.batch_installable?("example.foo")).to be(true)
+        expect(Homebrew::Bundle).to receive(:system)
+          .with(Pathname("code"), "--install-extension", "example.foo",
+                "--install-extension", "example.bar", verbose: false)
+          .and_return(true)
+
+        expect(described_class.install_batch!(entries, verbose: false)).to be(true)
       end
     end
   end

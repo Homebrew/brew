@@ -354,17 +354,13 @@ RSpec.describe Homebrew::Bundle::Cargo do
           dump:   'cargo "example-tool"',
         },
       }) do |description, fixture|
-        context "with #{description}" do
-          before do
-            stub_cargo_list("example-tool v1.0.0 (#{fixture.fetch(:origin)}):\n    example-tool\n")
-          end
+        it "parses and dumps the package source with #{description}" do
+          stub_cargo_list("example-tool v1.0.0 (#{fixture.fetch(:origin)}):\n    example-tool\n")
 
-          it "parses and dumps the package source" do
-            expect(packages: dumper.packages, dump: dumper.dump).to eq(
-              packages: [{ name: "example-tool", source: fixture.fetch(:source) }],
-              dump:     fixture.fetch(:dump),
-            )
-          end
+          expect(packages: dumper.packages, dump: dumper.dump).to eq(
+            packages: [{ name: "example-tool", source: fixture.fetch(:source) }],
+            dump:     fixture.fetch(:dump),
+          )
         end
       end
 
@@ -405,132 +401,133 @@ RSpec.describe Homebrew::Bundle::Cargo do
         expect { described_class.preinstall!("third-tool") }.to raise_error(RuntimeError)
       end
     end
+  end
 
-    context "when Cargo is installed" do
+  describe "installing when Cargo is installed" do
+    before do
+      allow(described_class).to receive_messages(package_outdated?:          false,
+                                                 package_manager_executable: Pathname.new("cargo"))
+    end
+
+    context "when package is installed" do
       before do
-        allow(described_class).to receive(:package_manager_executable).and_return(Pathname.new("cargo"))
+        allow(described_class).to receive(:installed_packages)
+          .and_return([{ name: "third-tool", source: nil }])
       end
 
-      context "when package is installed" do
-        before do
-          allow(described_class).to receive(:installed_packages)
-            .and_return([{ name: "third-tool", source: nil }])
-        end
-
-        it "skips" do
-          expect(Homebrew::Bundle).not_to receive(:system)
-          expect(described_class.preinstall!("third-tool")).to be(false)
-        end
-
-        it "does not treat a differently-sourced package as installed" do
-          expect(
-            described_class.package_installed?("third-tool", source: "https://example.com/tools/third-tool"),
-          ).to be(false)
-        end
+      it "skips" do
+        expect(Homebrew::Bundle).not_to receive(:system)
+        expect(described_class.preinstall!("third-tool")).to be(false)
       end
 
-      context "when package is installed from a source" do
-        before do
-          allow(described_class).to receive(:installed_packages)
-            .and_return([{ name: "source-tool", source: "ssh://git@example.com/tools/example-repo.git" }])
-        end
+      it "does not treat a differently-sourced package as installed" do
+        expect(
+          described_class.package_installed?("third-tool", source: "https://example.com/tools/third-tool"),
+        ).to be(false)
+      end
+    end
 
-        it "treats a matching source as installed" do
-          expect(
-            described_class.package_installed?("source-tool", source: "ssh://git@example.com/tools/example-repo.git"),
-          ).to be(true)
-        end
-
-        it "does not treat a different source as installed" do
-          expect(
-            described_class.package_installed?("source-tool", source: "ssh://git@example.com/tools/example-tool.git"),
-          ).to be(false)
-        end
-
-        it "does not treat the registry crate of the same name as installed" do
-          expect(described_class.package_installed?("source-tool")).to be(false)
-        end
+    context "when package is installed from a source" do
+      before do
+        allow(described_class).to receive(:installed_packages)
+          .and_return([{ name: "source-tool", source: "ssh://git@example.com/tools/example-repo.git" }])
       end
 
-      context "when package is not installed" do
-        before do
-          allow(described_class).to receive_messages(
-            package_manager_executable: Pathname.new("/tmp/rust/bin/cargo"), packages: [], installed_packages: [],
-          )
+      it "treats a matching source as installed" do
+        expect(
+          described_class.package_installed?("source-tool", source: "ssh://git@example.com/tools/example-repo.git"),
+        ).to be(true)
+      end
+
+      it "does not treat a different source as installed" do
+        expect(
+          described_class.package_installed?("source-tool", source: "ssh://git@example.com/tools/example-tool.git"),
+        ).to be(false)
+      end
+
+      it "does not treat the registry crate of the same name as installed" do
+        expect(described_class.package_installed?("source-tool")).to be(false)
+      end
+    end
+
+    context "when package is not installed" do
+      before do
+        allow(described_class).to receive_messages(
+          package_manager_executable: Pathname.new("/tmp/rust/bin/cargo"), packages: [], installed_packages: [],
+        )
+      end
+
+      it "installs package" do
+        expect(Homebrew::Bundle).to receive(:system) do |*args, verbose:|
+          expect(ENV.fetch("CARGO_HOME", nil)).to eq("~/.cargo")
+          expect(ENV.fetch("CARGO_INSTALL_ROOT", nil)).to eq("~/.cargo/bin")
+          expect(ENV.fetch("RUSTUP_HOME", nil)).to eq("~/.rustup")
+          expect(ENV.fetch("PATH", "")).to start_with("/tmp/rust/bin:")
+          expect(args).to eq(["/tmp/rust/bin/cargo", "install", "--locked", "third-tool"])
+          expect(verbose).to be(false)
+          true
         end
+        expect(described_class.preinstall!("third-tool")).to be(true)
+        expect(described_class.install!("third-tool")).to be(true)
+      end
 
-        it "installs package" do
-          expect(Homebrew::Bundle).to receive(:system) do |*args, verbose:|
-            expect(ENV.fetch("CARGO_HOME", nil)).to eq("~/.cargo")
-            expect(ENV.fetch("CARGO_INSTALL_ROOT", nil)).to eq("~/.cargo/bin")
-            expect(ENV.fetch("RUSTUP_HOME", nil)).to eq("~/.rustup")
-            expect(ENV.fetch("PATH", "")).to start_with("/tmp/rust/bin:")
-            expect(args).to eq(["/tmp/rust/bin/cargo", "install", "--locked", "third-tool"])
-            expect(verbose).to be(false)
-            true
-          end
-          expect(described_class.preinstall!("third-tool")).to be(true)
-          expect(described_class.install!("third-tool")).to be(true)
+      it "installs multiple registry crates in one native batch" do
+        entries = [
+          Homebrew::Bundle::Dsl::Entry.new(:cargo, "third-tool"),
+          Homebrew::Bundle::Dsl::Entry.new(:cargo, "example-tool"),
+        ]
+        expect(described_class.batch_installable?("third-tool")).to be(true)
+        expect(Homebrew::Bundle).to receive(:system)
+          .with("/tmp/rust/bin/cargo", "install", "--locked", "third-tool", "example-tool", verbose: false)
+          .and_return(true)
+
+        expect(described_class.install_batch!(entries, verbose: false)).to be(true)
+      end
+
+      it "installs a package from a git source by package name" do
+        source = "ssh://git@example.com/tools/example-repo.git"
+        expect(Homebrew::Bundle).to receive(:system) do |*args, verbose:|
+          expect(args).to eq(["/tmp/rust/bin/cargo", "install", "--locked", "--git", source, "source-tool"])
+          expect(verbose).to be(false)
+          true
         end
+        expect(described_class.preinstall!("source-tool", source:)).to be(true)
+        expect(described_class.install!("source-tool", source:)).to be(true)
+      end
 
-        it "installs multiple registry crates in one native batch" do
-          entries = [
-            Homebrew::Bundle::Dsl::Entry.new(:cargo, "third-tool"),
-            Homebrew::Bundle::Dsl::Entry.new(:cargo, "example-tool"),
-          ]
-          expect(described_class.batch_installable?("third-tool")).to be(true)
-          expect(Homebrew::Bundle).to receive(:system)
-            .with("/tmp/rust/bin/cargo", "install", "--locked", "third-tool", "example-tool", verbose: false)
-            .and_return(true)
-
-          expect(described_class.install_batch!(entries, verbose: false)).to be(true)
+      it "installs a package from a git branch" do
+        expect(Homebrew::Bundle).to receive(:system) do |*args, verbose:|
+          _ = verbose
+          expect(args).to eq(["/tmp/rust/bin/cargo", "install", "--locked", "--git",
+                              "ssh://git@example.com/tools/example-repo.git", "--branch", "next", "source-tool"])
+          true
         end
+        expect(
+          described_class.install!("source-tool",
+                                   source: "ssh://git@example.com/tools/example-repo.git?branch=next"),
+        ).to be(true)
+      end
 
-        it "installs a package from a git source by package name" do
-          source = "ssh://git@example.com/tools/example-repo.git"
-          expect(Homebrew::Bundle).to receive(:system) do |*args, verbose:|
-            expect(args).to eq(["/tmp/rust/bin/cargo", "install", "--locked", "--git", source, "source-tool"])
-            expect(verbose).to be(false)
-            true
-          end
-          expect(described_class.preinstall!("source-tool", source:)).to be(true)
-          expect(described_class.install!("source-tool", source:)).to be(true)
+      it "installs a package from a pinned git revision" do
+        expect(Homebrew::Bundle).to receive(:system) do |*args, verbose:|
+          _ = verbose
+          expect(args).to eq(["/tmp/rust/bin/cargo", "install", "--locked", "--git",
+                              "ssh://git@example.com/tools/example-repo.git", "--rev", "3492d620", "source-tool"])
+          true
         end
+        expect(
+          described_class.install!("source-tool",
+                                   source: "ssh://git@example.com/tools/example-repo.git?rev=3492d620"),
+        ).to be(true)
+      end
 
-        it "installs a package from a git branch" do
-          expect(Homebrew::Bundle).to receive(:system) do |*args, verbose:|
-            _ = verbose
-            expect(args).to eq(["/tmp/rust/bin/cargo", "install", "--locked", "--git",
-                                "ssh://git@example.com/tools/example-repo.git", "--branch", "next", "source-tool"])
-            true
-          end
-          expect(
-            described_class.install!("source-tool",
-                                     source: "ssh://git@example.com/tools/example-repo.git?branch=next"),
-          ).to be(true)
-        end
+      it "updates dump output after install in the same process" do
+        source = "ssh://git@example.com/tools/example-repo.git"
+        allow(Homebrew::Bundle).to receive(:system).and_return(true)
 
-        it "installs a package from a pinned git revision" do
-          expect(Homebrew::Bundle).to receive(:system) do |*args, verbose:|
-            _ = verbose
-            expect(args).to eq(["/tmp/rust/bin/cargo", "install", "--locked", "--git",
-                                "ssh://git@example.com/tools/example-repo.git", "--rev", "3492d620", "source-tool"])
-            true
-          end
-          expect(
-            described_class.install!("source-tool",
-                                     source: "ssh://git@example.com/tools/example-repo.git?rev=3492d620"),
-          ).to be(true)
-        end
+        described_class.install!("source-tool", source:)
 
-        it "updates dump output after install in the same process" do
-          source = "ssh://git@example.com/tools/example-repo.git"
-          allow(Homebrew::Bundle).to receive(:system).and_return(true)
-
-          described_class.install!("source-tool", source:)
-
-          expect(described_class.dump).to eql(%Q(cargo "source-tool", source: "#{source}"))
-        end
+        expect(described_class.dump).to eql(%Q(cargo "source-tool", source: "#{source}"))
       end
     end
   end

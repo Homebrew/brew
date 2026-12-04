@@ -441,40 +441,37 @@ RSpec.describe Homebrew::Bundle::Go do
         allow(described_class).to receive(:package_manager_executable).and_return(Pathname.new("go"))
       end
 
-      context "when package is installed" do
-        before do
-          allow(described_class).to receive(:installed_packages)
-            .and_return(["example.com/tools/example-tool"])
-        end
+      it "skips when package is installed" do
+        allow(described_class).to receive(:installed_packages)
+          .and_return(["example.com/tools/example-tool"])
 
-        it "skips" do
-          expect(Homebrew::Bundle).not_to receive(:system)
-          expect(described_class.preinstall!("example.com/tools/example-tool")).to be(false)
-        end
+        expect(Homebrew::Bundle).not_to receive(:system)
+        expect(described_class.preinstall!("example.com/tools/example-tool")).to be(false)
+      end
+    end
+
+    context "when Go is installed and package is not installed" do
+      before do
+        allow(described_class).to receive(:package_manager_executable).and_return(Pathname.new("go"))
+        allow(described_class).to receive_messages(packages: [], installed_packages: [])
       end
 
-      context "when package is not installed" do
-        before do
-          allow(described_class).to receive_messages(packages: [], installed_packages: [])
-        end
+      it "installs package" do
+        expect(Homebrew::Bundle).to \
+          receive(:system).with("go", "install", "example.com/tools/example-tool@latest", verbose: false)
+                          .and_return(true)
+        expect(described_class.preinstall!("example.com/tools/example-tool")).to be(true)
+        expect(described_class.install!("example.com/tools/example-tool")).to be(true)
+      end
 
-        it "installs package" do
-          expect(Homebrew::Bundle).to \
-            receive(:system).with("go", "install", "example.com/tools/example-tool@latest", verbose: false)
-                            .and_return(true)
-          expect(described_class.preinstall!("example.com/tools/example-tool")).to be(true)
-          expect(described_class.install!("example.com/tools/example-tool")).to be(true)
-        end
+      it "updates dump output after install in the same process" do
+        expect(Homebrew::Bundle).to \
+          receive(:system).with("go", "install", "example.com/tools/example-tool@latest", verbose: false)
+                          .and_return(true)
 
-        it "updates dump output after install in the same process" do
-          expect(Homebrew::Bundle).to \
-            receive(:system).with("go", "install", "example.com/tools/example-tool@latest", verbose: false)
-                            .and_return(true)
+        described_class.install!("example.com/tools/example-tool")
 
-          described_class.install!("example.com/tools/example-tool")
-
-          expect(described_class.dump).to eql('go "example.com/tools/example-tool"')
-        end
+        expect(described_class.dump).to eql('go "example.com/tools/example-tool"')
       end
     end
   end

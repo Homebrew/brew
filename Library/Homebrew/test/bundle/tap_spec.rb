@@ -167,22 +167,20 @@ RSpec.describe Homebrew::Bundle::Tap do
         end
       end
 
-      context "with clone target" do
-        it "taps" do
-          expect(Homebrew::Bundle).to \
-            receive(:system).with(HOMEBREW_BREW_FILE, "tap", "homebrew/cask", "clone_target_path",
-                                  verbose: false).and_return(true)
-          expect(described_class.preinstall!("homebrew/cask", clone_target: "clone_target_path")).to be(true)
-          expect(described_class.install!("homebrew/cask", clone_target: "clone_target_path")).to be(true)
-        end
+      it "taps with clone target" do
+        expect(Homebrew::Bundle).to \
+          receive(:system).with(HOMEBREW_BREW_FILE, "tap", "homebrew/cask", "clone_target_path",
+                                verbose: false).and_return(true)
+        expect(described_class.preinstall!("homebrew/cask", clone_target: "clone_target_path")).to be(true)
+        expect(described_class.install!("homebrew/cask", clone_target: "clone_target_path")).to be(true)
+      end
 
-        it "fails" do
-          expect(Homebrew::Bundle).to \
-            receive(:system).with(HOMEBREW_BREW_FILE, "tap", "homebrew/cask", "clone_target_path",
-                                  verbose: false).and_return(false)
-          expect(described_class.preinstall!("homebrew/cask", clone_target: "clone_target_path")).to be(true)
-          expect(described_class.install!("homebrew/cask", clone_target: "clone_target_path")).to be(false)
-        end
+      it "fails with clone target" do
+        expect(Homebrew::Bundle).to \
+          receive(:system).with(HOMEBREW_BREW_FILE, "tap", "homebrew/cask", "clone_target_path",
+                                verbose: false).and_return(false)
+        expect(described_class.preinstall!("homebrew/cask", clone_target: "clone_target_path")).to be(true)
+        expect(described_class.install!("homebrew/cask", clone_target: "clone_target_path")).to be(false)
       end
     end
   end
