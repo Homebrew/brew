@@ -314,23 +314,23 @@ RSpec.describe Cask::CI::RunnerMatrix do
           "xcode-27" => ["--online"],
         )
       end
+    end
 
-      context "with labels skipping installation, livecheck and homepage audits" do
-        let(:labels) { %w[ci-skip-install ci-skip-homepage ci-skip-livecheck] }
+    context "with a macOS variant and labels skipping install, livecheck and homepage audits" do
+      let(:labels) { %w[ci-skip-install ci-skip-homepage ci-skip-livecheck] }
 
-        it "merges the label's exceptions on every runner" do
-          homepage = "homepage_https_availability,homepage_domain_age"
-          exceptions = "#{homepage},#{Cask::CI::RunnerMatrix::LIVECHECK_AUDITS.join(",")}"
-          expect(audit_args_by_runner).to eq(
-            "macos-15" => ["--online", "--except", "#{exceptions},signing"],
-            "macos-26" => ["--online", "--except", exceptions],
-            "xcode-27" => ["--online", "--except", exceptions],
-          )
-          sequoia = jobs.find { |row| row.fetch(:runner) == "macos-15" } || raise("missing macos-15 runner")
-          expect(sequoia.fetch(:test_bot_args)).to contain_exactly(
-            "--only-casks", "--skip-install", "--skip-livecheck", "--except=#{homepage},signing"
-          )
-        end
+      it "merges the label's exceptions on every runner" do
+        homepage = "homepage_https_availability,homepage_domain_age"
+        exceptions = "#{homepage},#{Cask::CI::RunnerMatrix::LIVECHECK_AUDITS.join(",")}"
+        expect(audit_args_by_runner).to eq(
+          "macos-15" => ["--online", "--except", "#{exceptions},signing"],
+          "macos-26" => ["--online", "--except", exceptions],
+          "xcode-27" => ["--online", "--except", exceptions],
+        )
+        sequoia = jobs.find { |row| row.fetch(:runner) == "macos-15" } || raise("missing macos-15 runner")
+        expect(sequoia.fetch(:test_bot_args)).to contain_exactly(
+          "--only-casks", "--skip-install", "--skip-livecheck", "--except=#{homepage},signing"
+        )
       end
     end
 

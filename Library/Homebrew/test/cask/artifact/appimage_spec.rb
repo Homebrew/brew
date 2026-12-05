@@ -105,53 +105,6 @@ RSpec.describe Cask::Artifact::AppImage, :cask do
       end
     end
 
-    describe "when a desktop entry already exists" do
-      before do
-        desktop_entry.dirname.mkpath
-        desktop_entry.write("[Desktop Entry]\n")
-      end
-
-      it "refuses to overwrite it before moving the AppImage" do
-        expect { install_phase }.to raise_error(Cask::CaskError, /already a desktop entry/)
-        expect(target_path).not_to exist
-      end
-
-      describe "given the force option" do
-        let(:force) { true }
-
-        it "overwrites it" do
-          install_phase
-
-          expect(desktop_entry.read).to include("Name=Naked")
-        end
-
-        describe "when another cask links to it" do
-          let(:other_desktop_entry_link) { Cask::Caskroom.path/"other-cask/1.0/naked.desktop" }
-
-          before do
-            other_desktop_entry_link.dirname.mkpath
-            FileUtils.ln_s desktop_entry, other_desktop_entry_link
-          end
-
-          it "takes it over from that cask" do
-            install_phase
-
-            expect(other_desktop_entry_link).not_to be_a_symlink
-          end
-        end
-      end
-
-      describe "during an upgrade" do
-        let(:install_phase) { artifact.install_phase(command:, predecessor: cask) }
-
-        it "overwrites it" do
-          install_phase
-
-          expect(desktop_entry.read).to include("Name=Naked")
-        end
-      end
-    end
-
     describe "when a self-updater replaces the target in place" do
       it "keeps the Caskroom back-link valid and pointing at the new contents" do
         install_phase
@@ -164,35 +117,84 @@ RSpec.describe Cask::Artifact::AppImage, :cask do
         expect(File.read(source_path)).to eq(replacement)
       end
     end
+  end
 
-    describe "given the adopt option" do
-      let(:adopt) { true }
+  describe "install_phase when a desktop entry already exists" do
+    before do
+      desktop_entry.dirname.mkpath
+      desktop_entry.write("[Desktop Entry]\n")
+    end
+
+    it "refuses to overwrite it before moving the AppImage" do
+      expect { install_phase }.to raise_error(Cask::CaskError, /already a desktop entry/)
+      expect(target_path).not_to exist
+    end
+
+    describe "given the force option" do
+      let(:force) { true }
+
+      it "overwrites it" do
+        install_phase
+
+        expect(desktop_entry.read).to include("Name=Naked")
+      end
+    end
+
+    describe "with the force option and a link from another cask" do
+      let(:force) { true }
+
+      let(:other_desktop_entry_link) { Cask::Caskroom.path/"other-cask/1.0/naked.desktop" }
 
       before do
-        target_path.dirname.mkpath
-        FileUtils.cp source_path, target_path
+        other_desktop_entry_link.dirname.mkpath
+        FileUtils.ln_s desktop_entry, other_desktop_entry_link
       end
 
-      it "adopts an identical existing AppImage without auto_updates" do
+      it "takes it over from that cask" do
+        install_phase
+
+        expect(other_desktop_entry_link).not_to be_a_symlink
+      end
+    end
+
+    describe "during an upgrade" do
+      let(:install_phase) { artifact.install_phase(command:, predecessor: cask) }
+
+      it "overwrites it" do
+        install_phase
+
+        expect(desktop_entry.read).to include("Name=Naked")
+      end
+    end
+  end
+
+  describe "install_phase with the adopt option" do
+    let(:adopt) { true }
+
+    before do
+      target_path.dirname.mkpath
+      FileUtils.cp source_path, target_path
+    end
+
+    it "adopts an identical existing AppImage without auto_updates" do
+      install_phase
+
+      expect(target_path).to be_a_file
+      expect(source_path).to be_a_symlink
+    end
+
+    describe "when the cask auto_updates" do
+      let(:auto_updates) { true }
+
+      before do
+        File.write(target_path, "#!/bin/sh\necho \"AppImage v2\"\n")
+      end
+
+      it "adopts the existing AppImage without comparing contents" do
         install_phase
 
         expect(target_path).to be_a_file
         expect(source_path).to be_a_symlink
-      end
-
-      describe "when the cask auto_updates" do
-        let(:auto_updates) { true }
-
-        before do
-          File.write(target_path, "#!/bin/sh\necho \"AppImage v2\"\n")
-        end
-
-        it "adopts the existing AppImage without comparing contents" do
-          install_phase
-
-          expect(target_path).to be_a_file
-          expect(source_path).to be_a_symlink
-        end
       end
     end
   end
@@ -238,56 +240,52 @@ RSpec.describe Cask::Artifact::AppImage, :cask do
 
       expect((xdg_data_home/"applications").children).to be_empty
     end
+  end
 
-    describe "migrating from the old Symlinked layout" do
-      before do
-        # Recreate the pre-inversion on-disk state: a real file in the
-        # versioned Caskroom source and a symlink at the target pointing back.
-        target_path.dirname.mkpath
-        FileUtils.ln_sf source_path, target_path
-      end
+  describe "uninstall_phase migrating from the old Symlinked layout" do
+    before do
+      # Recreate the pre-inversion on-disk state: a real file in the
+      # versioned Caskroom source and a symlink at the target pointing back.
+      target_path.dirname.mkpath
+      FileUtils.ln_sf source_path, target_path
+    end
 
-      it "removes both the target symlink and the Caskroom file without raising" do
+    it "removes both the target symlink and the Caskroom file without raising" do
+      expect(source_path).to be_a_file
+      expect(target_path).to be_a_symlink
+
+      expect { uninstall_phase }.not_to raise_error
+
+      expect(target_path).not_to exist
+      expect(source_path).not_to exist
+    end
+
+    it "removes the dangling target without raising when a self-updater already deleted the versioned source" do
+      # The exact breakage this stanza fixes: `source` is gone and the
+      # `target` symlink is left dangling.
+      source_path.delete
+
+      expect(target_path).to be_a_symlink
+      expect(target_path).not_to exist
+      expect(source_path).not_to exist
+
+      expect { uninstall_phase }.not_to raise_error
+
+      expect(target_path).not_to be_a_symlink
+      expect(target_path).not_to exist
+    end
+
+    describe "during an upgrade" do
+      let(:uninstall_phase) { artifact.uninstall_phase(command:, force:, upgrade: true) }
+
+      it "removes the target symlink but preserves the source for the backup" do
         expect(source_path).to be_a_file
         expect(target_path).to be_a_symlink
 
         expect { uninstall_phase }.not_to raise_error
 
         expect(target_path).not_to exist
-        expect(source_path).not_to exist
-      end
-
-      describe "when a self-updater already deleted the versioned source" do
-        before do
-          # The exact breakage this stanza fixes: `source` is gone and the
-          # `target` symlink is left dangling.
-          source_path.delete
-        end
-
-        it "removes the dangling target without raising" do
-          expect(target_path).to be_a_symlink
-          expect(target_path).not_to exist
-          expect(source_path).not_to exist
-
-          expect { uninstall_phase }.not_to raise_error
-
-          expect(target_path).not_to be_a_symlink
-          expect(target_path).not_to exist
-        end
-      end
-
-      describe "during an upgrade" do
-        let(:uninstall_phase) { artifact.uninstall_phase(command:, force:, upgrade: true) }
-
-        it "removes the target symlink but preserves the source for the backup" do
-          expect(source_path).to be_a_file
-          expect(target_path).to be_a_symlink
-
-          expect { uninstall_phase }.not_to raise_error
-
-          expect(target_path).not_to exist
-          expect(source_path).to be_a_file
-        end
+        expect(source_path).to be_a_file
       end
     end
   end

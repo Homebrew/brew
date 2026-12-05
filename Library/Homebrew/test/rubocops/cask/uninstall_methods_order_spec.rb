@@ -80,49 +80,45 @@ RSpec.describe RuboCop::Cop::Cask::UninstallMethodsOrder, :config do
         CASK
       end
 
-      context "when methods are correctly ordered and on_upgrade is present" do
-        it "ignores on_upgrade when checking method order" do
-          expect_no_offenses(<<~CASK)
-            cask "foo" do
-              url "https://example.com/foo.zip"
+      it "accepts correctly ordered uninstall methods with on_upgrade" do
+        expect_no_offenses(<<~CASK)
+          cask "foo" do
+            url "https://example.com/foo.zip"
 
-              uninstall quit:       "com.example.foo",
-                        signal:     ["TERM", "com.example.foo"],
-                        on_upgrade: :signal,
-                        script:     {
-                          executable: "/usr/local/bin/foo",
-                          sudo:       false,
-                        },
-                        pkgutil:    "org.foo.bar",
-                        delete:     [
-                          "/usr/local/bin/foo",
-                          "/usr/local/bin/foobar",
-                        ]
-            end
-          CASK
-        end
+            uninstall quit:       "com.example.foo",
+                      signal:     ["TERM", "com.example.foo"],
+                      on_upgrade: :signal,
+                      script:     {
+                        executable: "/usr/local/bin/foo",
+                        sudo:       false,
+                      },
+                      pkgutil:    "org.foo.bar",
+                      delete:     [
+                        "/usr/local/bin/foo",
+                        "/usr/local/bin/foobar",
+                      ]
+          end
+        CASK
       end
 
-      context "when on_upgrade is fully useless (no quit: or signal:)" do
-        it "registers offense and autocorrects to remove on_upgrade when 1 other key exists" do
-          expect_offense(<<~CASK)
-            cask "foo" do
-              url "https://example.com/foo.zip"
+      it "removes on_upgrade when another key exists but neither quit nor signal is present" do
+        expect_offense(<<~CASK)
+          cask "foo" do
+            url "https://example.com/foo.zip"
 
-              uninstall pkgutil:    "org.foo.bar",
-                        on_upgrade: :quit
-                        ^^^^^^^^^^ `on_upgrade` has no effect without matching `uninstall signal:` directive
-            end
-          CASK
+            uninstall pkgutil:    "org.foo.bar",
+                      on_upgrade: :quit
+                      ^^^^^^^^^^ `on_upgrade` has no effect without matching `uninstall signal:` directive
+          end
+        CASK
 
-          expect_correction(<<~CASK)
-            cask "foo" do
-              url "https://example.com/foo.zip"
+        expect_correction(<<~CASK)
+          cask "foo" do
+            url "https://example.com/foo.zip"
 
-              uninstall pkgutil:    "org.foo.bar"
-            end
-          CASK
-        end
+            uninstall pkgutil:    "org.foo.bar"
+          end
+        CASK
       end
 
       it "registers offense and autocorrects to remove on_upgrade when between other keys" do

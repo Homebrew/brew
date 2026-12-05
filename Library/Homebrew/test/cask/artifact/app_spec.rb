@@ -25,6 +25,13 @@ RSpec.describe Cask::Artifact::App, :cask do
                                          .and_return(instance_double(SystemCommand::Result, success?: true))
   end
 
+  def create_broken_target_symlink
+    deleted_path = cask.staged_path.join("Deleted.app")
+    deleted_path.mkdir
+    File.symlink(deleted_path, target_path)
+    deleted_path.rmdir
+  end
+
   describe "install_phase" do
     context "with postflight script permissions" do
       let(:cask) do
@@ -295,179 +302,8 @@ RSpec.describe Cask::Artifact::App, :cask do
       expect(cask.staged_path.join("Caffeine Deluxe.app")).to exist
     end
 
-    describe "when the target already exists" do
-      before do
-        target_path.mkpath
-      end
-
-      it "avoids clobbering an existing app" do
-        expect { install_phase }.to raise_error(
-          Cask::CaskError,
-          "It seems there is already an App at '#{target_path}'.",
-        )
-
-        expect(source_path).to be_a_directory
-        expect(target_path).to be_a_directory
-        expect(File.identical?(source_path, target_path)).to be false
-
-        contents_path = target_path.join("Contents/Info.plist")
-        expect(contents_path).not_to exist
-      end
-
-      describe "given the adopt option" do
-        let(:adopt) { true }
-
-        describe "when the cask does not auto_updates" do
-          it "avoids clobbering the existing app if brew manages updates" do
-            stdout = <<~EOS
-              ==> Adopting existing App at '#{target_path}'
-            EOS
-
-            expect { install_phase }
-              .to output(stdout).to_stdout
-              .and raise_error(
-                Cask::CaskError,
-                "It seems the existing App is different from the one being installed.",
-              )
-
-            expect(source_path).to be_a_directory
-            expect(target_path).to be_a_directory
-            expect(File.identical?(source_path, target_path)).to be false
-
-            contents_path = target_path.join("Contents/Info.plist")
-            expect(contents_path).not_to exist
-          end
-        end
-
-        describe "when the cask auto_updates" do
-          before do
-            target_path.delete
-            FileUtils.cp_r source_path, target_path
-            File.write(target_path.join("Contents/Info.plist"), "different")
-          end
-
-          let(:auto_updates) { true }
-
-          it "adopts the existing app" do
-            stdout = <<~EOS
-              ==> Adopting existing App at '#{target_path}'
-            EOS
-
-            stderr = ""
-
-            expect { install_phase }
-              .to output(stdout).to_stdout
-              .and output(stderr).to_stderr
-
-            expect(source_path).to be_a_symlink
-            expect(target_path).to be_a_directory
-
-            contents_path = target_path.join("Contents/Info.plist")
-            expect(contents_path).to exist
-            expect(File.read(contents_path)).to eq("different")
-          end
-        end
-
-        describe "when the target compares the same as the source" do
-          before do
-            target_path.delete
-            FileUtils.cp_r source_path, target_path
-          end
-
-          it "adopts the existing app" do
-            stdout = <<~EOS
-              ==> Adopting existing App at '#{target_path}'
-            EOS
-
-            stderr = ""
-
-            expect { install_phase }
-              .to output(stdout).to_stdout
-              .and output(stderr).to_stderr
-
-            expect(source_path).to be_a_symlink
-            expect(target_path).to be_a_directory
-
-            contents_path = target_path.join("Contents/Info.plist")
-            expect(contents_path).to exist
-          end
-        end
-      end
-
-      describe "given the force option" do
-        let(:force) { true }
-
-        before do
-          allow(User).to receive(:current).and_return(User.new("fake_user"))
-        end
-
-        describe "target is both writable and user-owned" do
-          it "overwrites the existing app" do
-            stdout = <<~EOS
-              ==> Removing App '#{target_path}'
-              ==> Moving App 'Caffeine.app' to '#{target_path}'
-            EOS
-
-            stderr = <<~EOS
-              Warning: It seems there is already an App at '#{target_path}'; overwriting.
-            EOS
-
-            expect { install_phase }
-              .to output(stdout).to_stdout
-              .and output(stderr).to_stderr
-
-            expect(source_path).to be_a_symlink
-            expect(target_path).to be_a_directory
-
-            contents_path = target_path.join("Contents/Info.plist")
-            expect(contents_path).to exist
-          end
-        end
-
-        describe "target is user-owned but contains read-only files" do
-          before do
-            FileUtils.touch "#{target_path}/foo"
-            FileUtils.chmod 0555, target_path
-          end
-
-          after do
-            FileUtils.chmod 0755, target_path
-          end
-
-          it "overwrites the existing app" do
-            expect(command).to receive(:run).and_call_original.at_least(:once)
-
-            stdout = <<~EOS
-              ==> Removing App '#{target_path}'
-              ==> Moving App 'Caffeine.app' to '#{target_path}'
-            EOS
-
-            stderr = <<~EOS
-              Warning: It seems there is already an App at '#{target_path}'; overwriting.
-            EOS
-
-            expect { install_phase }
-              .to output(stdout).to_stdout
-              .and output(stderr).to_stderr
-
-            expect(source_path).to be_a_symlink
-            expect(target_path).to be_a_directory
-
-            contents_path = target_path.join("Contents/Info.plist")
-            expect(contents_path).to exist
-          end
-        end
-      end
-    end
-
     describe "when the target is a broken symlink" do
-      let(:deleted_path) { cask.staged_path.join("Deleted.app") }
-
-      before do
-        deleted_path.mkdir
-        File.symlink(deleted_path, target_path)
-        deleted_path.rmdir
-      end
+      before { create_broken_target_symlink }
 
       it "leaves the target alone" do
         expect { install_phase }.to raise_error(
@@ -475,30 +311,32 @@ RSpec.describe Cask::Artifact::App, :cask do
         )
         expect(target_path).to be_a_symlink
       end
+    end
 
-      describe "given the force option" do
-        let(:force) { true }
+    context "when forcing installation over a broken symlink" do
+      before { create_broken_target_symlink }
 
-        it "overwrites the existing app" do
-          stdout = <<~EOS
-            ==> Removing App '#{target_path}'
-            ==> Moving App 'Caffeine.app' to '#{target_path}'
-          EOS
+      let(:force) { true }
 
-          stderr = <<~EOS
-            Warning: It seems there is already an App at '#{target_path}'; overwriting.
-          EOS
+      it "overwrites the existing app" do
+        stdout = <<~EOS
+          ==> Removing App '#{target_path}'
+          ==> Moving App 'Caffeine.app' to '#{target_path}'
+        EOS
 
-          expect { install_phase }
-            .to output(stdout).to_stdout
-            .and output(stderr).to_stderr
+        stderr = <<~EOS
+          Warning: It seems there is already an App at '#{target_path}'; overwriting.
+        EOS
 
-          expect(source_path).to be_a_symlink
-          expect(target_path).to be_a_directory
+        expect { install_phase }
+          .to output(stdout).to_stdout
+          .and output(stderr).to_stderr
 
-          contents_path = target_path.join("Contents/Info.plist")
-          expect(contents_path).to exist
-        end
+        expect(source_path).to be_a_symlink
+        expect(target_path).to be_a_directory
+
+        contents_path = target_path.join("Contents/Info.plist")
+        expect(contents_path).to exist
       end
     end
 
@@ -509,6 +347,164 @@ RSpec.describe Cask::Artifact::App, :cask do
         message = "It seems the App source '#{source_path}' is not there."
 
         expect { install_phase }.to raise_error(Cask::CaskError, message)
+      end
+    end
+  end
+
+  describe "install_phase when the target already exists" do
+    before { target_path.mkpath }
+
+    it "avoids clobbering an existing app" do
+      expect { install_phase }.to raise_error(
+        Cask::CaskError,
+        "It seems there is already an App at '#{target_path}'.",
+      )
+
+      expect(source_path).to be_a_directory
+      expect(target_path).to be_a_directory
+      expect(File.identical?(source_path, target_path)).to be false
+
+      contents_path = target_path.join("Contents/Info.plist")
+      expect(contents_path).not_to exist
+    end
+  end
+
+  describe "install_phase with an existing target and the adopt option" do
+    before { target_path.mkpath }
+
+    let(:adopt) { true }
+
+    it "avoids clobbering the existing app if brew manages updates when the cask does not auto_updates" do
+      stdout = <<~EOS
+        ==> Adopting existing App at '#{target_path}'
+      EOS
+
+      expect { install_phase }
+        .to output(stdout).to_stdout
+        .and raise_error(
+          Cask::CaskError,
+          "It seems the existing App is different from the one being installed.",
+        )
+
+      expect(source_path).to be_a_directory
+      expect(target_path).to be_a_directory
+      expect(File.identical?(source_path, target_path)).to be false
+
+      contents_path = target_path.join("Contents/Info.plist")
+      expect(contents_path).not_to exist
+    end
+
+    describe "when the cask auto_updates" do
+      before do
+        target_path.delete
+        FileUtils.cp_r source_path, target_path
+        File.write(target_path.join("Contents/Info.plist"), "different")
+      end
+
+      let(:auto_updates) { true }
+
+      it "adopts the existing app" do
+        stdout = <<~EOS
+          ==> Adopting existing App at '#{target_path}'
+        EOS
+
+        stderr = ""
+
+        expect { install_phase }
+          .to output(stdout).to_stdout
+          .and output(stderr).to_stderr
+
+        expect(source_path).to be_a_symlink
+        expect(target_path).to be_a_directory
+
+        contents_path = target_path.join("Contents/Info.plist")
+        expect(contents_path).to exist
+        expect(File.read(contents_path)).to eq("different")
+      end
+    end
+
+    it "adopts the existing app when the target compares the same as the source" do
+      target_path.delete
+      FileUtils.cp_r source_path, target_path
+
+      stdout = <<~EOS
+        ==> Adopting existing App at '#{target_path}'
+      EOS
+
+      stderr = ""
+
+      expect { install_phase }
+        .to output(stdout).to_stdout
+        .and output(stderr).to_stderr
+
+      expect(source_path).to be_a_symlink
+      expect(target_path).to be_a_directory
+
+      contents_path = target_path.join("Contents/Info.plist")
+      expect(contents_path).to exist
+    end
+  end
+
+  describe "install_phase with an existing target and the force option" do
+    before do
+      target_path.mkpath
+      allow(User).to receive(:current).and_return(User.new("fake_user"))
+    end
+
+    let(:force) { true }
+
+    it "target is both writable and user-owned overwrites the existing app" do
+      stdout = <<~EOS
+        ==> Removing App '#{target_path}'
+        ==> Moving App 'Caffeine.app' to '#{target_path}'
+      EOS
+
+      stderr = <<~EOS
+        Warning: It seems there is already an App at '#{target_path}'; overwriting.
+      EOS
+
+      expect { install_phase }
+        .to output(stdout).to_stdout
+        .and output(stderr).to_stderr
+
+      expect(source_path).to be_a_symlink
+      expect(target_path).to be_a_directory
+
+      contents_path = target_path.join("Contents/Info.plist")
+      expect(contents_path).to exist
+    end
+
+    describe "target is user-owned but contains read-only files" do
+      before do
+        FileUtils.touch "#{target_path}/foo"
+        FileUtils.chmod 0555, target_path
+      end
+
+      after do
+        FileUtils.chmod 0755, target_path
+      end
+
+      it "overwrites the existing app" do
+        expect(command).to receive(:run).and_call_original.at_least(:once)
+
+        stdout = <<~EOS
+          ==> Removing App '#{target_path}'
+          ==> Moving App 'Caffeine.app' to '#{target_path}'
+        EOS
+
+        stderr = <<~EOS
+          Warning: It seems there is already an App at '#{target_path}'; overwriting.
+        EOS
+
+        expect { install_phase }
+          .to output(stdout).to_stdout
+          .and output(stderr).to_stderr
+
+        expect(source_path).to be_a_symlink
+        expect(target_path).to be_a_directory
+
+        contents_path = target_path.join("Contents/Info.plist")
+        expect(contents_path).to exist
       end
     end
   end
@@ -568,30 +564,27 @@ RSpec.describe Cask::Artifact::App, :cask do
     end
   end
 
-  describe "summary" do
-    let(:description) { app.class.english_description }
-    let(:contents) { app.summarize_installed }
+  describe ".english_description" do
+    let(:setup_cask) { nil }
 
+    it "labels the artifact as an app" do
+      expect(described_class.english_description).to eq("Apps")
+    end
+  end
+
+  describe "#summarize_installed" do
     context "without installation" do
       let(:setup_cask) { nil }
 
-      it "returns the correct english_description" do
-        expect(description).to eq("Apps")
-      end
-
-      describe "app is missing" do
-        it "returns a warning and the supposed path to the app" do
-          expect(contents).to match(/.*Missing App.*: #{target_path}/)
-        end
+      it "includes the expected path in the missing app warning" do
+        expect(app.summarize_installed).to match(/.*Missing App.*: #{target_path}/)
       end
     end
 
-    describe "app is correctly installed" do
-      it "returns the path to the app" do
-        install_phase
+    it "returns the path to the installed app" do
+      install_phase
 
-        expect(contents).to eq("#{target_path} (#{target_path.abv})")
-      end
+      expect(app.summarize_installed).to eq("#{target_path} (#{target_path.abv})")
     end
   end
 
@@ -747,25 +740,23 @@ RSpec.describe Cask::Artifact::App, :cask do
         expect(target_contents_path).to exist
       end
 
-      describe "when the system blocks modifying apps" do
-        it "uninstalls and reinstalls the app" do
-          target_contents_path = target_path.join("Contents")
+      it "uninstalls and reinstalls the app when the system blocks modifying apps" do
+        target_contents_path = target_path.join("Contents")
 
-          allow(command).to receive(:run!).with(any_args).and_call_original
+        allow(command).to receive(:run!).with(any_args).and_call_original
 
-          expect(command).to receive(:run!)
-            .with("touch", args:         [target_path / ".homebrew-write-test"],
-                           print_stderr: false,
-                           sudo:         nil)
-            .and_raise(ErrorDuringExecution.new([], status: 1,
+        expect(command).to receive(:run!)
+          .with("touch", args:         [target_path / ".homebrew-write-test"],
+                         print_stderr: false,
+                         sudo:         nil)
+          .and_raise(ErrorDuringExecution.new([], status: 1,
 output: [[:stderr, "touch: #{target_path}/.homebrew-write-test: Operation not permitted\n"]], secrets: []))
 
-          app.uninstall_phase(command:, force:, successor: cask)
-          expect(target_path).not_to exist
+        app.uninstall_phase(command:, force:, successor: cask)
+        expect(target_path).not_to exist
 
-          app.install_phase(command:, adopt:, force:, predecessor: cask)
-          expect(target_contents_path).to exist
-        end
+        app.install_phase(command:, adopt:, force:, predecessor: cask)
+        expect(target_contents_path).to exist
       end
     end
   end
