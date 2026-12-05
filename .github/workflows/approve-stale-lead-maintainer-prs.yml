@@ -46,6 +46,6 @@ jobs:
           working-directory: Library/Homebrew
 
       - name: Evaluate stale lead maintainer PRs
-        run: bundle exec ruby .github/scripts/approve_stale_lead_maintainer_prs.rb
+        run: bundle exec ruby Library/Homebrew/stale_lead_maintainer_pr_approval.rb
         env:
           BUNDLE_GEMFILE: Library/Homebrew/Gemfile

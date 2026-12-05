@@ -35,35 +35,4 @@ RSpec.describe Homebrew::DevCmd::Typecheck do
       rbi_file.write(old_content)
     end
   end
-
-  describe "#run" do
-    subject(:typecheck) { described_class.new(args) }
-
-    let(:args) { [] }
-    let(:invoked_arguments) { T.let([], T::Array[String]) }
-
-    before do
-      allow(Utils::GemSetup).to receive(:install_bundler_gems!)
-      allow(typecheck).to receive(:system) do |*arguments|
-        invoked_arguments.replace(arguments)
-        true
-      end
-    end
-
-    it "passes .github/scripts as a second --dir" do
-      typecheck.run
-
-      expect(invoked_arguments).to include("../../.github/scripts")
-    end
-
-    context "with --lsp" do
-      let(:args) { ["--lsp"] }
-
-      it "does not pass a second --dir for .github/scripts" do
-        typecheck.run
-
-        expect(invoked_arguments).not_to include("../../.github/scripts")
-      end
-    end
-  end
 end

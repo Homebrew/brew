@@ -22,6 +22,7 @@ class StaleLeadMaintainerPrApproval
   HUMAN_REVIEW_WINDOW_HOURS = 48
   SENSITIVE_PATH_PREFIXES = [".github/"].freeze
   SENSITIVE_PATHS = [
+    "Library/Homebrew/stale_lead_maintainer_pr_approval.rb",
     "Library/Homebrew/utils/github.rb",
     "README.md",
   ].freeze
@@ -218,59 +219,7 @@ class StaleLeadMaintainerPrApproval
       return finish(data, ["@#{data.author} is not listed as a lead maintainer in README.md."])
     end
 
-    approved_pr = T.let(nil, T.nilable(RecentApproval))
-    approved_pr ||= @recent_approval_results[data.author]&.find { |approval| approval.number != data.number }
-    unless approved_pr
-      @recent_approval_results[data.author] ||= []
-      @recent_approval_issues[data.author] ||= []
-
-      loop do
-        @recent_approval_issues.fetch(data.author).each do |issue|
-          number = T.cast(issue.fetch("number"), Integer)
-          next if number == data.number
-
-          unless @recent_approval_checks.key?([data.author, number])
-            cutoff = Time.now.utc - (7 * 24 * 60 * 60)
-            @recent_approval_checks[[data.author, number]] = if reviews_for(number).any? do |review|
-              review_user = T.cast(review.fetch("user"),
-                                   GitHubPayload)
-              T.cast(review_user.fetch("login"), String) ==
-              data.author &&
-              T.cast(review.fetch("state"), String) == "APPROVED" &&
-              Time.parse(
-                T.cast(review.fetch("submitted_at"), String),
-              ) >= cutoff
-            end
-              RecentApproval.new(
-                number:,
-                url:    "#{@server_url}/#{@repository}/pull/#{number}",
-              )
-            else
-              false
-            end
-          end
-
-          approval = @recent_approval_checks.fetch([data.author, number])
-          next unless approval
-
-          approval_results = @recent_approval_results.fetch(data.author)
-          approval_results << approval unless approval_results.include?(approval)
-          approved_pr = approval
-          break
-        end
-        break if approved_pr || @recent_approval_search_complete[data.author]
-
-        page = @recent_approval_search_pages.fetch(data.author, 0) + 1
-        cutoff_date = (Time.now.utc - (7 * 24 * 60 * 60)).to_date.iso8601
-        query = "repo:#{@repository} is:pr reviewed-by:#{data.author} review:approved updated:>=#{cutoff_date}"
-        params = URI.encode_www_form(q: query, per_page: MAX_PER_PAGE, page:)
-        issues = T.cast(rest("#{API_URL}/search/issues?#{params}"), GitHubPayload).fetch("items")
-        issues = T.cast(issues, GitHubPayloads)
-        @recent_approval_search_pages[data.author] = page
-        @recent_approval_issues.fetch(data.author).concat(issues)
-        @recent_approval_search_complete[data.author] = true if issues.length < MAX_PER_PAGE
-      end
-    end
+    approved_pr = recent_approval_for(data)
     data.approved_another_pr_checked = true
     data.approved_another_pr = !approved_pr.nil?
     data.approved_pr_number = approved_pr&.number.to_s
@@ -335,6 +284,13 @@ class StaleLeadMaintainerPrApproval
                     failures_for(data, include_ci: false))
     end
 
+    check_ci(data)
+
+    finish(data, failures_for(data))
+  end
+
+  sig { params(data: PullRequestFacts).void }
+  def check_ci(data)
     check_runs = paginated_rest("#{API_URL}/repos/#{@repository}/commits/#{data.head_sha}/check-runs")
                  .flat_map do |page|
                    T.cast(page.fetch("check_runs"), GitHubPayloads)
@@ -362,8 +318,64 @@ class StaleLeadMaintainerPrApproval
       data.failing_ci_jobs << (url ? "#{context}: #{state} (#{url})" : "#{context}: #{state}")
     end
     data.ci_passing = data.failing_ci_jobs.empty?
+  end
 
-    finish(data, failures_for(data))
+  sig { params(data: PullRequestFacts).returns(T.nilable(RecentApproval)) }
+  def recent_approval_for(data)
+    approved_pr = T.let(nil, T.nilable(RecentApproval))
+    approved_pr ||= @recent_approval_results[data.author]&.find { |approval| approval.number != data.number }
+    unless approved_pr
+      @recent_approval_results[data.author] ||= []
+      @recent_approval_issues[data.author] ||= []
+
+      loop do
+        @recent_approval_issues.fetch(data.author).each do |issue|
+          number = T.cast(issue.fetch("number"), Integer)
+          next if number == data.number
+
+          unless @recent_approval_checks.key?([data.author, number])
+            cutoff = Time.now.utc - (7 * 24 * 60 * 60)
+            @recent_approval_checks[[data.author, number]] = if reviews_for(number).any? do |review|
+              review_user = T.cast(review.fetch("user"),
+                                   GitHubPayload)
+              T.cast(review_user.fetch("login"), String) ==
+              data.author &&
+              T.cast(review.fetch("state"), String) == "APPROVED" &&
+              Time.parse(
+                T.cast(review.fetch("submitted_at"), String),
+              ) >= cutoff
+            end
+              RecentApproval.new(
+                number:,
+                url:    "#{@server_url}/#{@repository}/pull/#{number}",
+              )
+            else
+              false
+            end
+          end
+
+          approval = @recent_approval_checks.fetch([data.author, number])
+          next unless approval
+
+          approval_results = @recent_approval_results.fetch(data.author)
+          approval_results << approval unless approval_results.include?(approval)
+          approved_pr = approval
+          break
+        end
+        break if approved_pr || @recent_approval_search_complete[data.author]
+
+        page = @recent_approval_search_pages.fetch(data.author, 0) + 1
+        cutoff_date = (Time.now.utc - (7 * 24 * 60 * 60)).to_date.iso8601
+        query = "repo:#{@repository} is:pr reviewed-by:#{data.author} review:approved updated:>=#{cutoff_date}"
+        params = URI.encode_www_form(q: query, per_page: MAX_PER_PAGE, page:)
+        issues = T.cast(rest("#{API_URL}/search/issues?#{params}"), GitHubPayload).fetch("items")
+        issues = T.cast(issues, GitHubPayloads)
+        @recent_approval_search_pages[data.author] = page
+        @recent_approval_issues.fetch(data.author).concat(issues)
+        @recent_approval_search_complete[data.author] = true if issues.length < MAX_PER_PAGE
+      end
+    end
+    approved_pr
   end
 
   sig { params(data: PullRequestFacts, failure_messages: T::Array[String]).returns(PullRequestFacts) }
