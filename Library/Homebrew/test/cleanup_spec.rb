@@ -27,6 +27,18 @@ RSpec.describe Homebrew::Cleanup do
     FileUtils.rm_rf HOMEBREW_LIBRARY/"Homebrew"
   end
 
+  describe "#cleanup_path" do
+    it "counts a removed path as freed disk space" do
+      contents = "stale"
+      path = mktmpdir/"stale"
+      path.write contents
+
+      cleanup.cleanup_path(path) { path.unlink }
+
+      expect(cleanup.disk_cleanup_size).to eq(contents.bytesize)
+    end
+  end
+
   describe "#cleanup_lockfiles" do
     it "preserves active locks" do
       lock_file.open(File::RDWR) do |file|
@@ -326,6 +338,11 @@ RSpec.describe Homebrew::Cleanup do
       it "lists the unremovable kegs" do
         cleanup.cleanup_formula formula_zero_dot_two
         expect(cleanup.unremovable_kegs).to contain_exactly(formula_zero_dot_one.installed_kegs[0])
+      end
+
+      it "doesn't count the unremovable kegs as freed disk space" do
+        cleanup.cleanup_formula formula_zero_dot_two
+        expect(cleanup.disk_cleanup_size).to eq(0)
       end
     end
   end
