@@ -135,7 +135,8 @@ module Homebrew
       backfill_cutoff = BACKFILL_CUTOFF.to_time
       policies = [
         Policy.new(repository: HOMEBREW_CORE_REPO, repository_id: "52855516", owner_id: "1503512",
-                   workflows:  %w[publish-commit-bottles.yml dispatch-build-bottle.yml dispatch-rebottle.yml],
+                   workflows:  %w[publish-commit-bottles.yml dispatch-build-bottle.yml dispatch-rebottle.yml
+                                  create-replacement-pr.yml],
                    refs:       { "refs/heads/main" => nil, "refs/heads/master" => core_master_cutoff }),
         Policy.new(repository: BACKFILL_REPO, repository_id: "754716714", owner_id: "2314423",
                    workflows:  %w[backfill_signatures.yml],

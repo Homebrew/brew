@@ -44,6 +44,21 @@ git -C "$(brew --repository homebrew/core)" reset --hard origin/HEAD
 Delete the backup branch only after confirming that it is no longer needed.
 Do not use this recovery procedure when the canonical checkout contains work that has not been committed or preserved elsewhere.
 
+## Bottle publication rejected an attestation bundle
+
+`brew pr-upload` fails with `has no valid attestation bundle!` when Homebrew's verifier rejects the attestation of a bottle it was asked to publish.
+Nothing has been uploaded or committed at that point and installs are unaffected.
+
+If a single run fails, check that its workflow ran from `main`, as a bottle signed from another branch is rejected.
+
+If every publication fails, the bundles' form or Sigstore's keys have moved ahead of `brew`:
+
+1. If an `actions/attest` update merged recently, revert it and follow [Updating the attestation action](BrewTestBot-For-Maintainers.md#updating-the-attestation-action).
+2. Otherwise compare `Library/Homebrew/attestation/trusted_root.json` with the `trusted_root.json` in [Sigstore's root-signing repository](https://github.com/sigstore/root-signing). If it is stale, update it in Homebrew/brew and wait for the `ghcr.io/homebrew/brew:main` image to be rebuilt.
+3. To publish in the meantime, remove `--attestation-bundle` from the `brew pr-upload` step of the four publishing workflows and restore it afterwards.
+
+Only take the last step while attestation verification is not the default for users: a bottle published without its bundle would then fail to install.
+
 ## Unfamiliar build failures
 
 Do not add a permanent workaround based only on an old issue or an exact linker error string.

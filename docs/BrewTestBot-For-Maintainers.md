@@ -49,3 +49,25 @@ Use the [`homebrew/core` rebottling workflow](https://github.com/Homebrew/homebr
 3. Review the generated pull request and bottle jobs normally.
 
 Do not use rebottling to conceal a formula change that requires a version or revision update.
+
+## Updating the attestation action
+
+The four `homebrew/core` workflows that publish bottles (`publish-commit-bottles.yml`, `dispatch-build-bottle.yml`, `dispatch-rebottle.yml` and `create-replacement-pr.yml`) sign them with [`actions/attest`](https://github.com/actions/attest) and pass each attestation bundle to `brew pr-upload`.
+Given `--attestation-bundle`, `brew pr-upload` uploads nothing unless Homebrew's verifier accepts the bundle of every bottle, so that no bottle is published with an attestation that `brew` would reject on install.
+A new version of `actions/attest` can sign in a form the verifier does not accept yet, e.g. with a newer Sigstore transparency log.
+Pull request checks sign nothing and so cannot show this, which means updating all four workflows at once can stop every publication.
+
+When Dependabot's weekly GitHub Actions pull request changes the `actions/attest` pin, do not merge it as it is:
+
+1. Read the `actions/attest` release notes for changes to the Sigstore instance, transparency log, timestamp authority or bundle format.
+2. Open and merge a pull request that changes the pin in `dispatch-rebottle.yml` alone.
+3. Run the [rebottling workflow](#rebottling-an-existing-formula) with **Upload built bottles?** selected, for a formula that needs new bottles or otherwise a small one.
+4. Check that its upload job ran `brew pr-upload` with `--attestation-bundle` and succeeded: only with that flag does it verify each bundle, before it uploads or commits anything.
+5. Merge the Dependabot pull request to update the other three workflows.
+
+If the upload job fails with `has no valid attestation bundle!`, revert the pin in `dispatch-rebottle.yml`.
+The other three workflows have kept publishing.
+Open a Homebrew/brew issue with the message, as the update has to wait until `brew` verifies the new form.
+That `brew` must be in the `ghcr.io/homebrew/brew:main` image the workflows run and, where users verify attestations by default, in a stable release first.
+
+See [Common Issues for Maintainers](Common-Issues-for-Maintainers.md#bottle-publication-rejected-an-attestation-bundle) when publication is already failing.

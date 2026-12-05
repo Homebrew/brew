@@ -11,6 +11,9 @@ class Homebrew::DevCmd::PrUpload
 end
 
 class Homebrew::DevCmd::PrUpload::Args < Homebrew::CLI::Args
+  sig { returns(T.nilable(String)) }
+  def attestation_bundle; end
+
   sig { returns(T::Boolean) }
   def dry_run?; end
 

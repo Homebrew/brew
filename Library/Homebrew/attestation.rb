@@ -161,7 +161,9 @@ module Homebrew
     end
 
     # Returns inline bundles as JSON lines keyed by digest; a digest held only
-    # as `bundle_url` attestations maps to an empty array.
+    # as `bundle_url` attestations maps to an empty array. GitHub lists an
+    # attestation of several of the digests for one of them alone, so a bundle
+    # is returned for each of the digests its statement names.
     #
     # @api private
     sig { params(organisation: String, digests: T::Array[String]).returns(T::Hash[String, T::Array[String]]) }
@@ -180,11 +182,25 @@ module Homebrew
           listed.each do |subject_digest, attestations|
             next if !attestations.is_a?(Array) || attestations.empty?
 
-            lines = attestations.filter_map do |attestation|
+            listed_digest = subject_digest.to_s.delete_prefix("sha256:")
+            bundles[listed_digest] ||= []
+            attestations.each do |attestation|
               bundle = attestation["bundle"] if attestation.is_a?(Hash)
-              JSON.generate(bundle) if bundle.is_a?(Hash)
+              next unless bundle.is_a?(Hash)
+
+              attested_digests = begin
+                JSON.parse(bundle.dig("dsseEnvelope", "payload").to_s.unpack1("m"))
+                    .fetch("subject")
+                    .map { |subject| subject.dig("digest", "sha256") }
+              rescue JSON::ParserError, KeyError, TypeError, NoMethodError
+                []
+              end
+              line = JSON.generate(bundle)
+              [listed_digest, *(digests & attested_digests)].uniq.each do |digest|
+                lines = (bundles[digest] ||= [])
+                lines << line if lines.exclude?(line)
+              end
             end
-            (bundles[subject_digest.to_s.delete_prefix("sha256:")] ||= []).concat(lines)
           end
 
           page_info = response["page_info"]
@@ -238,16 +254,7 @@ module Homebrew
       attestations = if (lines = prefetched_bundle_lines(bottle, digest, signing_organisation(signing_repo)))
         count = Utils.pluralize("listed attestation", lines.count, include_count: true)
         odebug "Verifying #{bottle.filename} against #{count} from #{signing_repo}"
-        rejections = []
-        verified = lines.filter_map do |line|
-          verify_bundle(line, digest, signing_repo)
-        rescue InvalidAttestationError => e
-          rejections << e.message
-          nil
-        end
-        raise InvalidAttestationError, rejections.uniq.join("\n") if verified.empty?
-
-        verified
+        return verify_bottle_bundles(lines, digest, bottle.filename, signing_repo, subject).last
       else
         begin
           result = system_command!(gh_executable, args: cmd,
@@ -286,38 +293,71 @@ module Homebrew
       # `gh attestation verify` returns a JSON array of one or more results,
       # for all attestations that match the input's digest. We want to additionally
       # filter these down to just the attestation whose subject(s) contain the bottle's name.
-      # As of 2024-12-04 GitHub's Artifact Attestation feature can put multiple subjects
-      # in a single attestation, so we check every subject in each attestation
-      # and select the first attestation with a matching subject.
-      # In particular, this happens with v2.0.0 and later of the
-      # `actions/attest` action.
       subject = bottle.filename.to_s if subject.blank?
 
-      attestation = attestations.find do |a|
-        a.dig("verificationResult", "statement", "subject").any? do |candidate|
-          next false if candidate.dig("digest", "sha256") != digest
-
-          if bottle.tag.to_sym == :all && signing_repo != BACKFILL_REPO
-            # :all-tagged bottles are created by `brew bottle --merge`, and are not directly
-            # bound to their own filename (since they're created by deduplicating other filenames).
-            # To verify these, we parse each attestation subject and look for one with a matching
-            # formula (name, version), but not an exact tag match.
-            # This is sound insofar as the signature has already been verified. However,
-            # longer term, we should also directly attest to `:all`-tagged bottles.
-            filename = "#{bottle.filename.name}--#{bottle.filename.version}"
-            candidate["name"].match?(
-              /\A#{Regexp.escape(filename)}\.
-                [^.]+\.bottle(?:\.\d+)?\.tar\.gz\z/x,
-            )
-          else
-            candidate["name"] == subject
-          end
-        end
-      end
+      attestation = attestations.find { |a| attests_bottle?(a, digest, bottle.filename, signing_repo, subject) }
 
       raise InvalidAttestationError, "no attestation matches subject: #{subject}" if attestation.blank?
 
       attestation
+    end
+
+    # Whether a verified attestation has a subject with the bottle's SHA-256 that names the bottle.
+    #
+    # @api private
+    sig {
+      params(attestation: T::Hash[String, T.untyped], digest: String, filename: Bottle::Filename,
+             signing_repo: String, subject: String).returns(T::Boolean)
+    }
+    def self.attests_bottle?(attestation, digest, filename, signing_repo, subject)
+      # As of 2024-12-04 GitHub's Artifact Attestation feature can put multiple subjects
+      # in a single attestation, so we check every subject in each attestation.
+      # In particular, this happens with v2.0.0 and later of the
+      # `actions/attest` action.
+      attestation.dig("verificationResult", "statement", "subject").any? do |candidate|
+        next false if candidate.dig("digest", "sha256") != digest
+
+        if filename.tag == "all" && signing_repo != BACKFILL_REPO
+          # :all-tagged bottles are created by `brew bottle --merge`, and are not directly
+          # bound to their own filename (since they're created by deduplicating other filenames).
+          # To verify these, we parse each attestation subject and look for one with a matching
+          # formula (name, version), but not an exact tag match.
+          # This is sound insofar as the signature has already been verified. However,
+          # longer term, we should also directly attest to `:all`-tagged bottles.
+          candidate["name"].match?(
+            /\A#{Regexp.escape("#{filename.name}--#{filename.version}")}\.
+              [^.]+\.bottle(?:\.\d+)?\.tar\.gz\z/x,
+          )
+        else
+          candidate["name"] == subject
+        end
+      end
+    end
+
+    # Verifies bundles in hand for a bottle as an install does, so that nothing is
+    # published that a client would reject: under the trust policy of `signing_repo`
+    # and with a subject that names the bottle.
+    #
+    # @return [Array] the first bundle that attests the bottle and its verification result
+    # @raise [InvalidAttestationError] if none does
+    #
+    # @api private
+    sig {
+      params(bundles: T::Array[String], digest: String, filename: Bottle::Filename, signing_repo: String,
+             subject: T.nilable(String)).returns([String, T::Hash[String, T.untyped]])
+    }
+    def self.verify_bottle_bundles(bundles, digest, filename, signing_repo, subject = nil)
+      subject = filename.to_s if subject.blank?
+      rejections = []
+      bundles.each do |bundle|
+        attestation = verify_bundle(bundle, digest, signing_repo)
+        return [bundle, attestation] if attests_bottle?(attestation, digest, filename, signing_repo, subject)
+
+        rejections << "no attestation matches subject: #{subject}"
+      rescue InvalidAttestationError => e
+        rejections << e.message
+      end
+      raise InvalidAttestationError, rejections.uniq.join("\n").presence || "no attestation bundle"
     end
 
     # The listed bundles to verify the bottle against, or `nil` to look the

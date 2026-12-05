@@ -2576,6 +2576,7 @@ _brew_pr_upload() {
   case "${cur}" in
     -*)
       __brewcomp "
+      --attestation-bundle
       --debug
       --dry-run
       --help

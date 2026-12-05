@@ -716,13 +716,14 @@ module Homebrew
 
     sig { void }
     def audit_bottle_spec
+      return if !@core_tap || !formula.bottle_defined?
+
       # special case: new versioned formulae should be audited
-      return unless @new_formula_inclusive
-      return unless @core_tap
-
-      return unless formula.bottle_defined?
-
-      new_formula_problem "New formulae in homebrew/core should not have a `bottle do` block"
+      if @new_formula_inclusive
+        new_formula_problem "New formulae in homebrew/core should not have a `bottle do` block"
+      elsif formula.bottle_specification.manifest_sha256.nil?
+        problem "`bottle do` blocks in homebrew/core should keep the `manifest_sha256` that `brew pr-upload` writes"
+      end
     end
 
     sig { void }

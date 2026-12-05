@@ -212,6 +212,33 @@ RSpec.describe Homebrew::FormulaAuditor do
     end
   end
 
+  describe "#audit_bottle_spec" do
+    def bottle_auditor(manifest_sha256, **options)
+      fa = formula_auditor "foo", <<~RUBY, **options
+        class Foo < Formula
+          url "https://brew.sh/foo-1.0.tgz"
+
+          bottle do
+            #{manifest_sha256}
+            sha256 cellar: :any, arm64_tahoe: "#{"a" * 64}"
+          end
+        end
+      RUBY
+      fa.audit_bottle_spec
+      fa
+    end
+
+    it "requires homebrew/core bottle blocks to pin their manifest" do
+      expect(bottle_auditor("", core_tap: true).problems.first[:message]).to include("keep the `manifest_sha256`")
+    end
+
+    it "accepts a homebrew/core bottle block that pins its manifest and another tap's that does not" do
+      auditors = [bottle_auditor("manifest_sha256 \"#{"b" * 64}\"", core_tap: true), bottle_auditor("")]
+
+      expect(auditors.flat_map(&:problems)).to be_empty
+    end
+  end
+
   describe "#audit_self_submission" do
     let(:self_submission_problem) { "Self-submitted (a commit author's email address matches brew.sh)" }
 
