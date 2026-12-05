@@ -94,7 +94,7 @@ module Homebrew
               named_args = CLI::NamedArgs.new(*names, parent: args)
               named_args.to_formulae_and_casks(ignore_unavailable: true)
             rescue Errno::ENOENT => e
-              onoe e
+              odie e
             end
           else
             formulae = args.cask? ? [] : Formula.all

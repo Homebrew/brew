@@ -1,6 +1,7 @@
 # typed: true
 # frozen_string_literal: true
 
+require "bundle_version"
 require "locale"
 require "os/mac"
 
@@ -38,6 +39,37 @@ RSpec.describe OS::Mac do
       allow(OS::Mac::Xcode).to receive(:installed?).and_return(false)
       allow(OS::Mac::CLT).to receive(:installed?).and_return(true)
       expect(described_class.sdk_path).to eq(clt_sdk_path)
+    end
+  end
+
+  describe "::app_with_bundle_id" do
+    let(:first_app) { mktmpdir/"First.app" }
+    let(:second_app) { mktmpdir/"Second.app" }
+
+    before do
+      [first_app, second_app].each do |app|
+        (app/"Contents").mkpath
+        FileUtils.touch app/"Contents/Info.plist"
+      end
+      allow(described_class).to receive(:mdfind).and_return([first_app.to_s, second_app.to_s])
+      allow(Homebrew::BundleVersion).to receive(:from_info_plist).and_return(nil)
+    end
+
+    it "prefers the newest app bundle" do
+      stub_cask_bundle_version(first_app, short_version: "1.0", bundle_version: "1")
+      stub_cask_bundle_version(second_app, short_version: "2.0", bundle_version: "2")
+
+      expect(described_class.app_with_bundle_id("com.example.app")).to eq(second_app)
+    end
+
+    it "prefers an app bundle with a version to one without" do
+      stub_cask_bundle_version(second_app, short_version: "1.0", bundle_version: "1")
+
+      expect(described_class.app_with_bundle_id("com.example.app")).to eq(second_app)
+    end
+
+    it "returns the first app bundle when none has a version" do
+      expect(described_class.app_with_bundle_id("com.example.app")).to eq(first_app)
     end
   end
 end

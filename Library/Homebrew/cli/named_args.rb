@@ -173,6 +173,11 @@ module Homebrew
         T.cast(@to_resolved_formulae, T::Array[Formula])
       end
 
+      sig { returns(T::Array[Cask::Cask]) }
+      def to_resolved_casks
+        T.cast(to_formulae_and_casks(only: :cask, method: :resolve), T::Array[Cask::Cask])
+      end
+
       sig { params(only: T.nilable(Symbol)).returns([T::Array[Formula], T::Array[Cask::Cask]]) }
       def to_resolved_formulae_to_casks(only: parent.only_formula_or_cask)
         T.cast(to_formulae_to_casks(only:, method: :resolve), [T::Array[Formula], T::Array[Cask::Cask]])

@@ -253,6 +253,14 @@ RSpec.describe Homebrew::CLI::NamedArgs do
     end
   end
 
+  describe "#to_resolved_casks" do
+    it "returns casks loaded in preference from their installed caskfiles" do
+      allow(Cask::CaskLoader).to receive(:load_prefer_installed).and_return(baz)
+
+      expect(described_class.new("baz").to_resolved_casks).to eq [baz]
+    end
+  end
+
   describe "#to_resolved_formulae_to_casks" do
     it "returns resolved formulae, as well as casks" do
       allow(Formulary).to receive(:resolve).and_call_original

@@ -49,4 +49,16 @@ RSpec.describe Homebrew::DevCmd::LivecheckCmd do
       end
     end
   end
+
+  it "exits with an error when the watchlist disappears before it is read" do
+    allow(Utils::GemSetup).to receive(:install_bundler_gems!)
+    watchlist = "#{mktmpdir}/livecheck_watchlist.txt"
+    ENV["HOMEBREW_LIVECHECK_WATCHLIST"] = watchlist
+    allow(File).to receive(:exist?).and_call_original
+    allow(File).to receive(:exist?).with(watchlist).and_return(true)
+
+    expect { described_class.new([]).run }
+      .to output(/No such file or directory/).to_stderr
+      .and raise_error(SystemExit)
+  end
 end

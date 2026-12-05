@@ -179,7 +179,10 @@ module OS
       return paths.first unless paths.all? { |bp| (bp/"Contents/Info.plist").exist? }
 
       # Prefer newest one, if we can find it.
-      paths.max_by { |bundle_path| Homebrew::BundleVersion.from_info_plist(bundle_path/"Contents/Info.plist") }
+      paths.filter_map do |bundle_path|
+        bundle_version = Homebrew::BundleVersion.from_info_plist(bundle_path/"Contents/Info.plist")
+        [bundle_path, bundle_version] if bundle_version
+      end.max_by(&:last)&.first || paths.first
     end
 
     sig { params(ids: String).returns(T::Array[String]) }

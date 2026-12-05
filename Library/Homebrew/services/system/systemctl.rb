@@ -25,32 +25,30 @@ module Homebrew
           _run(*args, mode: :default)
         end
 
+        # An action that returns whether it succeeded, not a predicate method.
+        # rubocop:disable Naming/PredicateMethod
         sig { params(args: T.any(String, Pathname)).returns(T::Boolean) }
         def self.quiet_run(*args)
-          _run(*args, mode: :quiet)
+          _run(*args, mode: :quiet).success?
         end
+        # rubocop:enable Naming/PredicateMethod
 
         sig { params(args: T.any(String, Pathname)).returns(String) }
         def self.popen_read(*args)
-          _run(*args, mode: :read)
+          _run(*args, mode: :read).stdout
         end
 
-        sig { params(args: T.any(String, Pathname), mode: Symbol).returns(T.nilable(T.any(String, T::Boolean))) }
+        sig { params(args: T.any(String, Pathname), mode: Symbol).returns(SystemCommand::Result) }
         private_class_method def self._run(*args, mode:)
           require "system_command"
           systemctl = executable
           raise "Could not find `systemctl` in PATH" if systemctl.nil?
 
-          result = SystemCommand.run(systemctl,
-                                     args:         [scope, *args.map(&:to_s)],
-                                     print_stdout: mode == :default,
-                                     print_stderr: mode == :default,
-                                     must_succeed: mode == :default)
-          if mode == :read
-            result.stdout
-          elsif mode == :quiet
-            result.success?
-          end
+          SystemCommand.run(systemctl,
+                            args:         [scope, *args.map(&:to_s)],
+                            print_stdout: mode == :default,
+                            print_stderr: mode == :default,
+                            must_succeed: mode == :default)
         end
       end
     end
