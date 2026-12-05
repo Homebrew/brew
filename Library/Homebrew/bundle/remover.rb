@@ -13,30 +13,33 @@ module Homebrew
         require "bundle/brewfile"
         require "bundle/dumper"
         require "bundle/package_types"
+        require "prism"
 
         brewfile = Brewfile.read(global:, file:)
         content = brewfile.input
-        entry_type = if type == :none
-          entry_types = Homebrew::Bundle.package_types.map { |package_type| Regexp.escape(package_type.type.to_s) }
-          "(?:#{entry_types.join("|")})"
+        entry_types = if type == :none
+          Homebrew::Bundle.package_types.map(&:type)
         else
-          Regexp.escape(type.to_s)
+          [type]
         end
-        escaped_args = args.flat_map do |arg|
-          names = if type == :brew
+        names = args.flat_map do |arg|
+          if type == :brew
             possible_names(arg)
           else
             [arg]
           end
-
-          names.uniq.map { |a| Regexp.escape(a) }
         end
 
-        entry_regex = /^\s*#{entry_type}(?:\s+|\(\s*)"(#{escaped_args.join("|")})"/
+        entries = T.let({}, T::Hash[Integer, [Integer, String]])
+        record_entries(Prism.parse(content).value, entry_types, names, entries)
         new_lines = T.let([], T::Array[String])
+        last_removed_line = T.let(0, Integer)
 
-        content.split("\n").compact.each do |line|
-          if (name = line[entry_regex, 1])
+        content.split("\n").compact.each.with_index(1) do |line, line_number|
+          next if line_number <= last_removed_line
+
+          if (entry = entries[line_number])
+            last_removed_line, name = entry
             remove_package_description_comment(new_lines, name)
           else
             new_lines << line
@@ -55,6 +58,33 @@ module Homebrew
 
         path = Dumper.brewfile_path(global:, file:)
         Dumper.write_file path, new_content
+      end
+
+      sig {
+        params(
+          node:        Prism::Node,
+          entry_types: T::Array[Symbol],
+          names:       T::Array[String],
+          entries:     T::Hash[Integer, [Integer, String]],
+        ).returns(Integer)
+      }
+      def self.record_entries(node, entry_types, names, entries)
+        end_line = node.location.end_line
+        last_lines = node.compact_child_nodes.map { |child| record_entries(child, entry_types, names, entries) }
+        case node
+        when Prism::StringNode, Prism::InterpolatedStringNode, Prism::XStringNode, Prism::InterpolatedXStringNode
+          # A heredoc's body and terminator are after the end of its location.
+          closing_line = node.closing_loc&.start_line
+          last_lines << closing_line if closing_line
+        end
+        last_line = [end_line, *last_lines].max || end_line
+        if node.is_a?(Prism::CallNode) && node.receiver.nil? && entry_types.include?(node.name)
+          argument = node.arguments&.arguments&.first
+          if argument.is_a?(Prism::StringNode) && names.include?(name = argument.unescaped)
+            entries[node.location.start_line] = [last_line, name]
+          end
+        end
+        last_line
       end
 
       sig { params(formula_name: String, raise_error: T::Boolean).returns(T::Array[String]) }
