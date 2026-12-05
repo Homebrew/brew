@@ -18,6 +18,9 @@ class ExternalPatch
   sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
   def fetch(*args, &block); end
 
+  sig { params(args: T.untyped, block: T.untyped).returns(T::Boolean) }
+  def on_system_blocks_exist?(*args, &block); end
+
   sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
   def patch_files(*args, &block); end
 
