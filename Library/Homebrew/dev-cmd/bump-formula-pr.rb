@@ -546,11 +546,19 @@ module Homebrew
           repo = Regexp.last_match(2)
           tag = Regexp.last_match(3)
           release_id = "#{owner}/#{repo}/#{tag}"
+          release_url = "#{GitHub::API_URL}/repos/#{owner}/#{repo}/releases/tags/#{tag}"
           github_release_data = begin
-            GitHub::API.open_rest("#{GitHub::API_URL}/repos/#{owner}/#{repo}/releases/tags/#{tag}")
+            GitHub::API.open_rest(release_url)
           rescue GitHub::API::HTTPNotFoundError
             # If this is a 404: we can't do anything.
             nil
+          rescue GitHub::API::AuthenticationFailedError => e
+            raise unless e.message.match?(GitHub::API::GITHUB_IP_ALLOWLIST_ERROR)
+
+            # An organisation's IP allow list only applies to authenticated requests,
+            # so public release data can still be read without credentials.
+            # Errors from this retry are not rescued: missing release notes should fail the bump.
+            GitHub::API.open_rest(release_url, authenticated: false)
           end
 
           if github_release_data.present? && github_release_data["body"].present? &&

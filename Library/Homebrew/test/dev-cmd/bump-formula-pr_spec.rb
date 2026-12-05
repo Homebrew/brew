@@ -56,6 +56,44 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
         .to include("prerelease notes", "Release changes", "?a=1&amp;b=&quot;2&quot;")
       expect(bump_formula_pr.github_release_notes(url, releases)).to eq("")
     end
+
+    context "when the request is blocked by an IP allow list" do
+      let(:url) { "https://github.com/example/project/archive/refs/tags/v1.2.4.tar.gz" }
+      let(:release_url) { "#{GitHub::API_URL}/repos/example/project/releases/tags/v1.2.4" }
+      let(:allowlist_error) do
+        GitHub::API::AuthenticationFailedError.new(
+          :env_token,
+          "Although you appear to have the correct authorization credentials, the `example` organization has " \
+          "an IP allow list enabled, and your IP address is not permitted to access this resource.",
+        )
+      end
+
+      before { allow(GitHub::API).to receive(:open_rest).with(release_url).and_raise(allowlist_error) }
+
+      it "retries without credentials" do
+        release = { "body" => "Release changes", "html_url" => "https://example.com/release" }
+        allow(GitHub::API).to receive(:open_rest).with(release_url, authenticated: false).and_return(release)
+
+        expect(bump_formula_pr.github_release_notes(url, Set.new)).to include("Release changes")
+      end
+
+      it "raises when the retry fails" do
+        allow(GitHub::API).to receive(:open_rest).with(release_url, authenticated: false)
+                                                 .and_raise(GitHub::API::Error, "Server Error")
+
+        expect { bump_formula_pr.github_release_notes(url, Set.new) }
+          .to raise_error(GitHub::API::Error, "Server Error")
+      end
+    end
+
+    it "raises other authentication errors" do
+      url = "https://github.com/example/project/archive/refs/tags/v1.2.4.tar.gz"
+      allow(GitHub::API).to receive(:open_rest)
+        .and_raise(GitHub::API::AuthenticationFailedError.new(:env_token, "Bad credentials"))
+
+      expect { bump_formula_pr.github_release_notes(url, Set.new) }
+        .to raise_error(GitHub::API::AuthenticationFailedError, /Bad credentials/)
+    end
   end
 
   describe "#run" do
