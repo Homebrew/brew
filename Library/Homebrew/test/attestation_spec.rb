@@ -917,6 +917,27 @@ RSpec.describe Homebrew::Attestation do
     end
   end
 
+  describe "::verify_core_bottle_bundles" do
+    let(:core_bundle) { (TEST_FIXTURE_DIR/"attestation/publish-commit-bottles.json").read }
+    let(:backfill_bundle) { (TEST_FIXTURE_DIR/"attestation/backfill.json").read }
+    let(:fake_bottle_digest) { "0ebfa147cd1a513a86323167ab696a94b490dcd215d6685188bc376bf1313953" }
+    let(:fake_bottle_url) { "https://ghcr.io/v2/homebrew/core/figlet/blobs/sha256:#{fake_bottle_digest}" }
+    let(:fake_bottle_filename) do
+      instance_double(Bottle::Filename, name: "figlet", version: "2.2.5", tag: "arm64_ventura",
+                                       to_s: "figlet--2.2.5.arm64_ventura.bottle.tar.gz")
+    end
+
+    it "returns the backfilled bundle for the bottle's URL, which homebrew-core's policy rejects" do
+      expect(described_class.verify_core_bottle_bundles([core_bundle, backfill_bundle], fake_bottle))
+        .to eq(backfill_bundle)
+    end
+
+    it "rejects bundles that attest other bottles, with the reasons of both policies" do
+      expect { described_class.verify_core_bottle_bundles([core_bundle], fake_bottle) }
+        .to raise_error(Homebrew::Attestation::InvalidAttestationError, /\n/)
+    end
+  end
+
   describe "::verify_bundle" do
     let(:digest) { "6647e78fa0031ae48458496a4c46dee645fa8f8dda44d35f3a095627590e77b1" }
     let(:bundle) { JSON.parse((TEST_FIXTURE_DIR/"attestation/publish-commit-bottles.json").read) }
