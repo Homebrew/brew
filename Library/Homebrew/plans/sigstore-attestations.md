@@ -34,7 +34,7 @@ Pull requests must always fill in the repository's pull request template
 (`.github/PULL_REQUEST_TEMPLATE.md`), never bypass it (e.g. with
 `gh pr create --fill`).
 
-## Current state (27 November 2026)
+## Current state (4 December 2026)
 
 ### Client
 
@@ -51,7 +51,8 @@ Pull requests must always fill in the repository's pull request template
   `POST /orgs/{org}/attestations/bulk-list` for `Attestation.verify_bundle`.
   It needs a token and is called from `Install.fetch_formulae`,
   `Install.prelude_fetch_formulae` and `FormulaInstaller#fetch_dependencies`.
-- Policy for a listed bundle is the expected claims table below. A bottle
+- Policy for a listed bundle is the expected claims table below, applied
+  by `Attestation.verify_bottle_bundles`, which publishing shares. A bottle
   with no listed bundle, or whose listed bundles are all rejected, is looked
   up through `gh --repo Homebrew/homebrew-core` with no workflow or ref
   constraint. Both paths require the file to match the formula checksum and
@@ -84,12 +85,16 @@ Pull requests must always fill in the repository's pull request template
 
 ### Publishing
 
-- `github_packages.rb`: `GitHubPackages#upload_bottle` builds an OCI layout
+- `github_packages.rb`: `GitHubPackages#upload_bottles` builds an OCI layout
   (image index, one image manifest per bottle tag, config and bottle layer)
-  and pushes it with `skopeo copy --all`. It knows nothing about
-  attestations.
+  and pushes it with `skopeo copy --all`. Given bundles by
+  `brew pr-upload --attestation-bundle`, it verifies one for every bottle
+  it builds, as an install would, and writes it as the `sh.brew.attestation`
+  annotation of that bottle's per-platform manifest. No workflow passes it
+  bundles yet.
 - Homebrew/core signs in `publish-commit-bottles.yml`,
-  `dispatch-build-bottle.yml` and `dispatch-rebottle.yml`. Each runs
+  `dispatch-build-bottle.yml`, `dispatch-rebottle.yml` and, when it is
+  dispatched with `upload`, `create-replacement-pr.yml`. Each runs
   `actions/attest` over the bottle tarballs immediately before
   `brew pr-upload`, so the bundle is on the runner (the action's
   `bundle-path` output) when bottles are uploaded.
@@ -142,7 +147,8 @@ independent review.
 
 Signer identities seen so far: `publish-commit-bottles.yml`,
 `dispatch-build-bottle.yml` and `dispatch-rebottle.yml` at
-`refs/heads/main` and `refs/heads/master` of Homebrew/homebrew-core
+`refs/heads/main` and `refs/heads/master` and `create-replacement-pr.yml`
+at `refs/heads/main` of Homebrew/homebrew-core
 (repository ID 52855516, owner ID 1503512, `workflow_dispatch`) and
 `backfill_signatures.yml` at `refs/heads/main` and `refs/heads/backfill` of
 trailofbits/homebrew-brew-verify (repository ID 754716714, owner ID
@@ -314,7 +320,7 @@ Expected claims:
 |---|---|---|
 | OIDC issuer | `https://token.actions.githubusercontent.com` | same |
 | Repository | `Homebrew/homebrew-core`, repository ID 52855516, owner ID 1503512 | `trailofbits/homebrew-brew-verify`, repository ID 754716714, owner ID 2314423 |
-| Signer workflow | `publish-commit-bottles.yml`, `dispatch-build-bottle.yml` or `dispatch-rebottle.yml` | `backfill_signatures.yml` |
+| Signer workflow | `publish-commit-bottles.yml`, `dispatch-build-bottle.yml`, `dispatch-rebottle.yml` or `create-replacement-pr.yml` | `backfill_signatures.yml` |
 | Ref | `refs/heads/main`, or `refs/heads/master` if signed before 10 November 2026 | `refs/heads/main` or `refs/heads/backfill` |
 | Runner | GitHub-hosted | GitHub-hosted |
 | Signing time | inside the certificate's validity and signed by the log, or by a timestamp authority once Rekor v2 bundles are supported | same, and no later than `BACKFILL_CUTOFF` |
@@ -707,14 +713,14 @@ runner and one residential connection.
 | 5 | brew | 2 | Done: `Attestation.verify_bundle`, offline, against a pinned trusted root |
 | 6 | brew | 3 | Done: trust policy enforced, listed bundles verified in Ruby |
 | 7 | brew | 4 to 5 | Format contract done; push checks left, which need a token |
-| 8 | brew | 6 | Publish bundles from `brew pr-upload` |
+| 8 | brew | 6 | Done: `brew pr-upload --attestation-bundle` publishes bundles |
 | 9 | brew | 3 | Done: `brew pr-upload` writes the manifest digest at upload |
 | 10 | homebrew-core | 6 | Pass bundles to `brew pr-upload` |
-| 11 | brew, homebrew-core | 6 | Mirror existing attestations, pin then require manifest digests, census and coverage |
+| 11 | brew, homebrew-core | 6 | Done with PR 8: digest required by `brew audit` and `brew generate-internal-api`; left: mirror existing attestations, census and coverage |
 | 12 | brew | 7 | Retrieve and verify through the download queue |
 | 13 | brew | 7 | Remove the `gh`, token and API paths |
 | 14 | brew | 8 | Offline cache |
-| 15 | brew | 8 | Trusted root updates and canary |
+| 15 | brew | 7 to 8 | Trusted root refresh (week 7), then canary and rotation policy |
 | 16 | brew | 9 | Failure injection, `brew verify`, diagnostics and docs |
 | 17 | homebrew-core | 9 | Catalogue sweep |
 | 18 | brew | 11 | Default for Homebrew developers |
@@ -850,24 +856,40 @@ nothing else depends on them.
    uploaded, and confirm that nothing else changes and that the replaced
    per-platform manifest, which only the superseded index then lists,
    stays served; and fetch by digest through an Artifactory-style
-   `HOMEBREW_ARTIFACT_DOMAIN` proxy. None of this holds up PR 8, which
-   publishes nothing to Homebrew/core until PR 10 passes it bundles, and
-   PR 8's first upload to a scratch tap can be the first of these checks.
-   No production code.
-8. **Publish bundles from `brew pr-upload`.** Add an option taking the
-   `actions/attest` bundle file. `GitHubPackages#upload_bottle` matches
-   bundles to bottles by SHA-256, verifies each under the client policy and
-   writes each bottle's bundle as the `sh.brew.attestation` annotation on
-   its per-platform manifest only, not on the index entry that otherwise
-   repeats the same annotations, as the distribution contract sets out.
-   It refuses a per-platform manifest of 4 MB or more as it does an index.
-   With the option set, a bottle without a valid bundle fails the upload.
-   `--keep-old` leaves the manifests of the bottles it keeps untouched,
-   as it has in every rewrite PR 7 sampled, and `--dry-run` prints the
-   plan. Specs validate the generated manifests against the OCI schemas
-   `load_schemas!` already fetches. The option is not specific to
-   Homebrew/core but the client policy is, so every other tap's bundles
-   fail the upload until PR 21 adds a tap's own policy.
+   `HOMEBREW_ARTIFACT_DOMAIN` proxy. The first of these checks needs no
+   new code: download a current Homebrew/core bottle and its bundle and
+   upload both with `brew pr-upload --attestation-bundle` and a
+   `--root-url` in the scratch namespace, as the trust policy follows the
+   formula's tap and not where its bottles are uploaded. No production
+   code.
+8. **Publish bundles from `brew pr-upload`.** Done:
+   `brew pr-upload --attestation-bundle=<file>` takes the JSON Lines file
+   that the `bundle-path` output of `actions/attest` names. For every
+   bottle it builds into an image, `GitHubPackages#upload_bottles` takes
+   the first bundle that `Attestation.verify_bottle_bundles` accepts,
+   which is the check `Attestation.check_attestation` makes of a listed
+   bundle on install: the trust policy of the formula's tap, the bottle's
+   SHA-256 and a subject naming the bottle. It writes that bundle as given
+   as the `sh.brew.attestation` annotation on the bottle's per-platform
+   manifest only, not on the index entry that otherwise repeats the same
+   annotations, as the distribution contract sets out. A bottle with no
+   valid bundle fails the upload before anything is committed or pushed,
+   as does a per-platform manifest of 4 MB or more, the limit for an
+   index. `--keep-old` leaves the manifests of the bottles it keeps
+   untouched and asks no bundle of them, and `--dry-run` verifies and
+   builds as usual and prints the `skopeo` commands instead of running
+   them. A spec validates the generated manifests against the OCI schemas
+   `load_schemas!` fetches. Only Homebrew/core has a trust policy, so
+   every other tap's bundles fail the upload until PR 21 adds a tap's own,
+   and bottles for GitHub Releases cannot carry one. Homebrew/core's
+   policy now names `create-replacement-pr.yml` too: it has signed the
+   bottles it uploads since May 2024, from the same repository, branch and
+   hosted runners as the other three, and its upload would otherwise fail
+   for want of a valid bundle. A spec verifies a real bundle of its own.
+   Manifest sizes are now recorded in bytes, not characters:
+   `actions/attest` writes the dash that opens a checkpoint signature line
+   unescaped, so the index would otherwise list a manifest holding its
+   bundle as two bytes shorter than it is.
 9. **Write the manifest digest at upload.** Done, ahead of its week so
    that Homebrew/core's pinned blocks grow with every publish. For bottles
    uploaded to GitHub Packages `brew pr-upload` has
@@ -881,9 +903,35 @@ nothing else depends on them.
    attests. With `--upload-only` the committed block is left alone and the
    upload is refused if it pins another index. Specs cover the pinned
    block, the commit and that the digest is that of the index built.
-10. **Pass bundles to `brew pr-upload`** in the three Homebrew/core signing
+10. **Pass bundles to `brew pr-upload`** in the four Homebrew/core signing
     workflows by giving the attest step an ID and passing its `bundle-path`
-    output.
+    output. It can only merge once the runners' `brew`
+    (`ghcr.io/homebrew/brew:main`) has PR 8: an older one rejects
+    `--attestation-bundle` and one with the trust policy of PR 6 rejects
+    the bundles of `create-replacement-pr.yml`, either of which fails the
+    upload.
+
+    From then on a bundle the verifier rejects stops publishing and not
+    installs, as design decision 6 intends. The cause is a stale trusted
+    root, which PR 15's refresh watches for from week 7, or a new bundle
+    form. Reverting this commit resumes publishing, and PR 11's mirror
+    publishes the bundles of the bottles uploaded meanwhile.
+
+    A new form can only come from a new `actions/attest`: Homebrew/core
+    pins it by commit (v4.2.2) and it hard-codes Rekor v1 for public
+    repositories. Pull request CI signs nothing, so Dependabot's grouped
+    weekly update is not merged as it is when it changes that pin. The
+    pin is first changed in `dispatch-rebottle.yml` alone and that
+    workflow run once with upload enabled, whose `brew pr-upload` verifies
+    the new bundle before it uploads or commits anything. If the bundle is
+    accepted the other three pins follow. If it is rejected that one pin
+    is reverted, the other three workflows having never stopped, and the
+    update waits for a `brew` that verifies the new form, with the
+    rejected bundle as its fixture (design decision 1). That `brew` has to
+    be in `ghcr.io/homebrew/brew:main` and, once verification is a
+    default, in a stable tag for the lead time PR 15 sets, as an older
+    client rejects the new form. `docs/BrewTestBot-For-Maintainers.md` and
+    `docs/Common-Issues-for-Maintainers.md` give maintainers the steps.
 11. **Mirror existing attestations.** Move `bulk_list_bundles` from the
     client path to the publishing side with bounded retries, back-off and
     rate-limit handling, and add a way to publish a bundle for a bottle
@@ -899,10 +947,16 @@ nothing else depends on them.
     a census (signer identities, bundle formats, log entry kinds and bundle
     sizes) and coverage. Bottles with no valid attestation, e.g. any
     published between the backfill cutoff and the first signed publish, are
-    rebottled until the list is empty. Once every current bottle is pinned,
+    rebottled until the list is empty. Done with PR 8, now that every
+    Homebrew/core bottle block is pinned (8,748 at `9dd39e30062`):
     `brew audit` requires the digest in Homebrew/core bottle blocks and
     `brew generate-internal-api` fails on a Homebrew/core bottle without
-    one.
+    one. `brew pr-upload --warn-on-upload-failure` therefore pins the index
+    it finds for an image that is already uploaded, if that lists every
+    bottle of the block, which it used to commit unpinned when retrying a
+    publish that stopped halfway. GitHub lists an attestation of several
+    bottles for one of them alone, so `bulk_list_bundles` returns a bundle
+    for each requested bottle its statement names.
 
 ### Client (weeks 7 to 9)
 
@@ -949,7 +1003,9 @@ nothing else depends on them.
 15. **Trusted root updates.** Select and pin a maintained TUF client for CI,
     separately from the installation verifier. A scheduled Homebrew/brew
     workflow uses it to authenticate updates to the pinned trusted root
-    and opens a PR on change. A daily canary verifies the newest
+    and opens a PR on change. That refresh lands in week 7, ahead of the
+    rest: from PR 10 a stale root stops publishing and nothing else warns
+    of a rotation. A daily canary verifies the newest
     Homebrew/core bundle against the pinned root, so a Sigstore rotation or
     GitHub's move to Rekor v2 is seen before users are affected. Document
     the rotation policy and the lead time stable tags need.
@@ -1167,6 +1223,7 @@ Considered instead of the DSL change:
 | Rewriting the manifests of every current bottle breaks installs | PR 11 adds only the bundle, compares everything else before and after, starts with a handful of formulae and is resumable |
 | Some current bottles have no valid attestation | PR 11 census and coverage report; rebottle until none remain; the developers gate needs 100% |
 | A Sigstore key rotation or GitHub's move to Rekor v2 outpaces stable tags | PR 15 refresh and canary; `verify_bundle` rejects Rekor v2 until a real DSSE fixture and reviewed timestamp-authority support are available (design decision 1) |
+| A stale trusted root or a new bundle form stops every publish once PR 10 lands | Intended, as installs are unaffected (design decision 6); PR 15's refresh from week 7; the `actions/attest` pin changes in one workflow first (item 10); reverting PR 10 resumes publishing |
 | Homebrew's verifier lacks the former gem's outside review and use by other consumers | OpenSSL cryptography, exact input form, real and tampered fixtures, differential and mutation checks; independent security review, fuzzing and macOS/Linux catalogue coverage before rollout |
 | API generation fails when GitHub Packages is unreachable or a pinned index is missing | Indexes are cached by digest, so a run fetches only new ones; a failed run leaves the previous API published; generation already depends on GitHub Packages for the executables database |
 | The API carries a wrong per-platform digest | Installs fail closed, as the client checks the manifest names its bottle; the generator fails on any mismatch and the sweep derives the digests again daily |

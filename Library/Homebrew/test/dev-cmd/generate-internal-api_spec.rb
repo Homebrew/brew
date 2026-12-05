@@ -47,6 +47,22 @@ RSpec.describe Homebrew::DevCmd::GenerateInternalApi do
       .to eq(arm64_sequoia: "sequoia-manifest-checksum", arm64_sonoma: "sonoma-manifest-checksum")
   end
 
+  it "fails on a Homebrew/core bottle block that does not pin its manifest" do
+    allow(CoreTap).to receive(:instance).and_return(instance_double(CoreTap, installed?:    true,
+                                                                             formula_names: ["foo"]))
+    allow(CoreCaskTap).to receive(:instance).and_return(instance_double(CoreCaskTap, installed?: true))
+    allow(Formulary).to receive(:enable_factory_cache!)
+    allow(Formula).to receive(:generating_hash!)
+    allow(Cask::Cask).to receive(:generating_hash!)
+    allow(Formulary).to receive(:factory).with("foo").and_return(
+      instance_double(Formula, name:                    "foo",
+                               to_hash_with_variations: { "bottle" => { "stable" => { "files" => {} } } }),
+    )
+
+    expect { mktmpdir { |path| path.cd { described_class.new(["--dry-run"]).run } } }
+      .to raise_error(RuntimeError, /no `manifest_sha256`/).and output(/generating data for formula 'foo'/).to_stderr
+  end
+
   describe "regenerating the internal API" do
     before do
       core_tap = instance_double(CoreTap, installed?: true, name: "homebrew/core", formula_names: ["foo"],

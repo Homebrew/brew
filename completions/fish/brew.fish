@@ -1664,6 +1664,7 @@ __fish_brew_complete_arg 'pr-pull' -l workflows -d 'Retrieve artifacts from the 
 
 
 complete -f -c brew -n 'not __fish_brew_command; and set -q HOMEBREW_DEVELOPER' -a 'pr-upload' -d 'Apply the bottle commit and publish bottles to a host'
+__fish_brew_complete_arg 'pr-upload' -l attestation-bundle -d 'Publish the Sigstore attestation bundles in this JSON Lines file, as written by `actions/attest`, with the bottles they attest. The upload fails unless every bottle has a valid one. Only supported for GitHub Packages'
 __fish_brew_complete_arg 'pr-upload' -l debug -d 'Display any debugging information'
 __fish_brew_complete_arg 'pr-upload' -l dry-run -d 'Print what would be done rather than doing it'
 __fish_brew_complete_arg 'pr-upload' -l help -d 'Show this message'

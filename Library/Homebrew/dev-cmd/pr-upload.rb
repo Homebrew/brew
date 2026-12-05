@@ -30,6 +30,10 @@ module Homebrew
                             "Useful for repairing bottle uploads that previously failed."
         switch "--upload-only",
                description: "Skip running `brew bottle` before uploading."
+        flag   "--attestation-bundle=",
+               description: "Publish the Sigstore attestation bundles in this JSON Lines <file>, as written by " \
+                            "`actions/attest`, with the bottles they attest. The upload fails unless every " \
+                            "bottle has a valid one. Only supported for GitHub Packages."
         flag   "--committer=",
                description: "Specify a committer name and email in `git`'s standard author format.",
                odisabled:   true
@@ -54,6 +58,12 @@ module Homebrew
         Utils::GemSetup.install_bundler_gems!(groups: ["pr_upload"])
 
         bottles_hash = bottles_hash_from_json_files(json_files, args)
+        # Before `brew bottle` rewrites a formula, so a flag for another host or an unreadable file changes nothing.
+        attestation_bundles = if (attestation_bundle = args.attestation_bundle)
+          odie "`--attestation-bundle` is only supported for GitHub Packages!" unless github_packages?(bottles_hash)
+
+          File.readlines(attestation_bundle, chomp: true).reject(&:empty?)
+        end
         unbottled_formulae = T.let([], T::Array[String])
 
         unless args.upload_only?
@@ -115,9 +125,12 @@ module Homebrew
         elsif github_packages?(bottles_hash)
           github_packages = GitHubPackages.new
           github_packages.upload_bottles(bottles_hash,
-                                         keep_old:      args.keep_old?,
-                                         dry_run:       args.dry_run?,
-                                         warn_on_error: args.warn_on_upload_failure?) do |manifest_sha256s|
+                                         keep_old:            args.keep_old?,
+                                         dry_run:             args.dry_run?,
+                                         warn_on_error:       args.warn_on_upload_failure?,
+                                         attestation_bundles:) do |manifest_sha256s, uploaded_sha256s|
+            # A bottle block written for an image that is already uploaded pins the image index found.
+            manifest_sha256s = uploaded_sha256s.merge(manifest_sha256s) unless args.upload_only?
             pin_manifests!(bottles_hash, manifest_sha256s, unbottled_formulae)
             check_bottle_commits!(bottles_hash)
           end

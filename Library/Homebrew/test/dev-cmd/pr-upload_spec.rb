@@ -300,6 +300,82 @@ RSpec.describe Homebrew::DevCmd::PrUpload do
       .to raise_error(UsageError, /installed tap formula/)
   end
 
+  describe "#run" do
+    sig { returns(String) }
+    let(:github_releases_url) { "https://github.com/user/homebrew-tap/releases/download/transition-test-2.0" }
+
+    sig { params(root_url: String, mode: T.nilable(String), bundle_file: String).void }
+    def upload_with_bundles(root_url, mode = "--upload-only", bundle_file = "attestation.json")
+      bottles.fetch(current.name).fetch("bottle")["root_url"] = root_url
+      allow(Utils::GemSetup).to receive(:install_bundler_gems!)
+      allow(Utils::BrewCommand).to receive(:run!).and_raise("`brew bottle` has rewritten the formula")
+      mktmpdir.cd do
+        Pathname("transition-test.bottle.json").write(JSON.generate(bottles))
+        Pathname("attestation.json").write("first bundle\n\nsecond bundle\n")
+        PrUploadForTesting.new([*mode, "--attestation-bundle=#{bundle_file}"]).run
+      end
+    end
+
+    it "gives GitHub Packages each bundle in the `--attestation-bundle` file" do
+      github_packages = instance_double(GitHubPackages)
+      allow(GitHubPackages).to receive(:new).and_return(github_packages)
+      expect(github_packages).to receive(:upload_bottles)
+        .with(anything, hash_including(attestation_bundles: ["first bundle", "second bundle"]))
+
+      upload_with_bundles("https://ghcr.io/v2/homebrew/core")
+    end
+
+    context "when an image is already uploaded, so is not built" do
+      before do
+        github_packages = instance_double(GitHubPackages)
+        allow(GitHubPackages).to receive(:new).and_return(github_packages)
+        allow(github_packages).to receive(:upload_bottles).and_yield({}, { "transition-test" => "b" * 64 })
+        allow(Utils::GemSetup).to receive(:install_bundler_gems!)
+        allow(Utils::BrewCommand).to receive(:run!)
+      end
+
+      sig { params(mode: String).void }
+      def upload(mode)
+        mktmpdir.cd do
+          Pathname("transition-test.bottle.json").write(JSON.generate(bottles))
+          PrUploadForTesting.new([mode]).run
+        end
+      end
+
+      it "pins the image index found in the bottle block written for it" do
+        upload("--no-commit")
+
+        expect(formula_path.read).to include(%Q(manifest_sha256 "#{"b" * 64}"))
+      end
+
+      it "does not hold a committed bottle block to it when only uploading" do
+        formula_path.atomic_write(formula_source.sub("bottle do", %Q(bottle do\n    manifest_sha256 "#{"c" * 64}")))
+
+        expect { upload("--upload-only") }.not_to raise_error
+      end
+    end
+
+    it "refuses bundles for bottles uploaded to GitHub Releases, which cannot publish them" do
+      expect { upload_with_bundles(github_releases_url) }
+        .to raise_error(SystemExit).and output(/only supported for GitHub Packages/).to_stderr
+    end
+
+    it "refuses bundles for GitHub Releases before `brew bottle` rewrites the formula" do
+      expect { upload_with_bundles(github_releases_url, nil) }
+        .to raise_error(SystemExit).and output(/only supported for GitHub Packages/).to_stderr
+    end
+
+    it "refuses bundles for GitHub Releases in a dry run" do
+      expect { upload_with_bundles(github_releases_url, "--dry-run") }
+        .to raise_error(SystemExit).and output(/only supported for GitHub Packages/).to_stderr
+    end
+
+    it "fails on a missing bundle file before `brew bottle` rewrites the formula" do
+      expect { upload_with_bundles("https://ghcr.io/v2/homebrew/core", nil, "mistyped.json") }
+        .to raise_error(Errno::ENOENT)
+    end
+  end
+
   describe "#bottles_hash_from_json_files" do
     it "accepts equivalent registry URLs across platform records" do
       directory = mktmpdir

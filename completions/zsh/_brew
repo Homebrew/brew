@@ -2138,6 +2138,7 @@ _brew_pr_pull() {
 # brew pr-upload
 _brew_pr_upload() {
   _arguments \
+    '--attestation-bundle[Publish the Sigstore attestation bundles in this JSON Lines file, as written by `actions/attest`, with the bottles they attest. The upload fails unless every bottle has a valid one. Only supported for GitHub Packages]' \
     '--debug[Display any debugging information]' \
     '--dry-run[Print what would be done rather than doing it]' \
     '--help[Show this message]' \

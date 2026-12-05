@@ -62,8 +62,10 @@ module Homebrew
               all_formulae[name] = formula.to_hash_with_variations(include_compiler_variations: true)
               all_formulae[name]["executables"] = executables[name] if executables.key?(name)
 
-              bottle_hash = all_formulae[name].dig("bottle", "stable") || {}
-              next unless bottle_hash.key?("manifest_sha256")
+              bottle_hash = all_formulae[name].dig("bottle", "stable")
+              next if bottle_hash.nil?
+              # Without one a client cannot pin the manifest that holds the bottle's attestation.
+              raise "Bottle block has no `manifest_sha256`." unless bottle_hash.key?("manifest_sha256")
 
               # Any bottle will do: the block's digest is that of the index listing them all.
               bottle_tag = Utils::Bottles::Tag.from_symbol(bottle_hash.fetch("files").keys.first)

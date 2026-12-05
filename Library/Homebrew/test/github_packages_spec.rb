@@ -1,6 +1,7 @@
 # typed: true
 # frozen_string_literal: true
 
+require "attestation"
 require "github_packages"
 
 RSpec.describe GitHubPackages do
@@ -182,6 +183,44 @@ RSpec.describe GitHubPackages do
       github_packages.upload_bottles({ "foo" => {} }, keep_old: false, dry_run: false, warn_on_error: true)
     end
 
+    context "when an image is already uploaded, so its upload is skipped" do
+      let(:github_packages) { described_class.new }
+      let(:index) do
+        JSON.generate(manifests: [{ annotations: { "org.opencontainers.image.ref.name" => "1.0.arm64_sonoma",
+                                                   "sh.brew.bottle.digest"             => "a" * 64 } }])
+      end
+
+      before do
+        allow(Homebrew::EnvConfig).to receive_messages(github_packages_user:  "brewtest",
+                                                       github_packages_token: "ghp_test")
+        allow(Utils::Executable).to receive(:ensure!).and_return(Pathname("skopeo"))
+        allow(github_packages).to receive_messages(
+          load_schemas!:  nil,
+          system_command: instance_double(SystemCommand::Result, stdout: index, stderr: "",
+                                          status: instance_double(Process::Status, success?: true)),
+        )
+      end
+
+      def uploaded_sha256s(tags)
+        bottles_hash = { "foo" => { "formula" => { "name" => "foo", "pkg_version" => "1.0" },
+                                    "bottle"  => { "root_url" => "https://ghcr.io/v2/homebrew/core", "tags" => tags } } }
+        yielded = []
+        github_packages.upload_bottles(bottles_hash, keep_old: false, dry_run: false,
+                                       warn_on_error: true) { |_, uploaded| yielded << uploaded }
+        yielded.fetch(0)
+      end
+
+      it "gives the block its image index if that lists every bottle of the bottle block" do
+        expect(uploaded_sha256s({ "arm64_sonoma" => { "sha256" => "a" * 64 } }))
+          .to eq("foo" => Digest::SHA256.hexdigest(index))
+      end
+
+      it "does not give the block an image index that lacks a bottle of the bottle block" do
+        expect(uploaded_sha256s({ "arm64_sonoma" => { "sha256" => "a" * 64 },
+                                  "arm64_linux"  => { "sha256" => "b" * 64 } })).to eq({})
+      end
+    end
+
     it "includes skipped bottles in progress" do
       github_packages = described_class.new
       bottles_hash = {
@@ -231,7 +270,7 @@ RSpec.describe GitHubPackages do
           "brewtest", "ghp_test", Pathname("skopeo"), "user/tap/testball",
           { "formula" => { "name" => "testball", "pkg_version" => "1.0" },
             "bottle"  => { "root_url" => "https://ghcr.io/v2/user/tap", "tags" => {} } },
-          keep_old: false, dry_run: true, warn_on_error: false
+          keep_old: false, dry_run: true, warn_on_error: false, attestation_bundles: nil
         )&.root).to eq(Pathname("user/tap/testball--1.0"))
       end
     end
@@ -298,7 +337,8 @@ RSpec.describe GitHubPackages do
                                                   },
                                                 },
                                               },
-                                              keep_old: false, dry_run: true, warn_on_error: false)
+                                              keep_old: false, dry_run: true, warn_on_error: false,
+                                              attestation_bundles: nil)
         end.to output.to_stdout
 
         index_json = JSON.parse(Pathname("testball--1.0/index.json").read)
@@ -336,6 +376,132 @@ RSpec.describe GitHubPackages do
             "binary_relocation_files" => ["libexec/foo"],
             "built_on"                => include("os" => "Macintosh"),
           )
+      end
+    end
+
+    context "with attestation bundles" do
+      # A real bundle from `publish-commit-bottles.yml` and a bottle it attests.
+      let(:bundle) { (TEST_FIXTURE_DIR/"attestation/publish-commit-bottles.json").read.chomp }
+      let(:bottle_sha256) { "6647e78fa0031ae48458496a4c46dee645fa8f8dda44d35f3a095627590e77b1" }
+      let(:other_bundle) { (TEST_FIXTURE_DIR/"attestation/dispatch-build-bottle.json").read.chomp }
+      let(:directory) { mktmpdir }
+      let(:github_packages) do
+        Class.new(GitHubPackages) do
+          public :load_schemas!
+
+          # Stands in for `skopeo copy` of the image `--keep-old` adds to.
+          def download(_user, _token, _skopeo, _image_uri, root, dry_run:)
+            FileUtils.cp_r "published/.", root
+          end
+        end.new
+      end
+
+      before do
+        allow(Digest::SHA256).to receive(:file).and_call_original
+        allow(Digest::SHA256).to receive(:file).with(attested_bottle = "gmp--6.3.0.arm64_linux.bottle.1.tar.gz")
+                                               .and_return(instance_double(Digest::SHA256, hexdigest: bottle_sha256))
+        # A bundle that attests the bottle's digest names the file it was signed as.
+        allow(Digest::SHA256).to receive(:file).with("gmp--6.3.0.arm64_tahoe.bottle.1.tar.gz")
+                                               .and_return(Digest::SHA256.file(attested_bottle))
+        allow(github_packages).to receive(:validate_schema!)
+      end
+
+      # The image index and the manifests it lists, by name.
+      sig {
+        params(bundles: T.nilable(T::Array[String]), tag: String, formula_full_name: String, keep_old: T::Boolean)
+          .returns([T::Hash[String, T.untyped], T::Hash[String, T::Hash[String, T.untyped]]])
+      }
+      def build_image(bundles, tag: "arm64_linux", formula_full_name: "gmp", keep_old: false)
+        local_filename = "gmp--6.3.0.#{tag}.bottle.1.tar.gz"
+        tap = formula_full_name[%r{.+(?=/)}] || "homebrew/core"
+        directory.cd do
+          Zlib::GzipWriter.open(local_filename) { |gz| gz.write(tag) }
+          image = github_packages.build_image(
+            "brewtest", "ghp_test", Pathname("skopeo"), formula_full_name,
+            { "formula" => { "name" => "gmp", "pkg_version" => "6.3.0", "tap_git_revision" => "abcdef" },
+              "bottle"  => { "root_url" => "https://ghcr.io/v2/#{tap}",
+                             "rebuild"  => 1,
+                             "date"     => "2026-05-10T00:00:00Z",
+                             "tags"     => { tag => { "local_filename" => local_filename,
+                                                      "tab"            => { "arch" => "arm64" } } } } },
+            keep_old:, dry_run: true, warn_on_error: false, attestation_bundles: bundles
+          )
+          blobs = Pathname("#{formula_full_name}--6.3.0-1/blobs/sha256")
+          index = JSON.parse((blobs/image&.index_sha256.to_s).read)
+          [index, index.fetch("manifests").to_h do |descriptor|
+            [descriptor.fetch("annotations").fetch("org.opencontainers.image.ref.name"),
+             JSON.parse((blobs/descriptor.fetch("digest").delete_prefix("sha256:")).read)]
+          end]
+        end
+      end
+
+      it "publishes the bundle that attests a bottle in that bottle's own manifest" do
+        _, manifests = build_image([other_bundle, bundle])
+
+        expect(manifests.fetch("6.3.0.arm64_linux.1").fetch("annotations").fetch("sh.brew.attestation"))
+          .to eq(bundle)
+      end
+
+      it "leaves the bundle out of the image index, which repeats a bottle's other annotations" do
+        index, = build_image([bundle])
+
+        expect(JSON.generate(index)).not_to include("sh.brew.attestation")
+      end
+
+      it "generates manifests the OCI schemas accept", :needs_network do
+        require "json_schemer"
+        allow(github_packages).to receive(:validate_schema!).and_call_original
+        github_packages.load_schemas!
+
+        expect { build_image([bundle]) }.not_to raise_error
+      end
+
+      it "records the size of a manifest holding a bundle with multi-byte characters in bytes" do
+        # `actions/attest` writes the dash that opens a checkpoint signature line unescaped.
+        allow(Homebrew::Attestation).to receive(:verify_bottle_bundles).and_return(["\u2014", {}])
+        index, = build_image(["unverified"])
+
+        expect(index.fetch("manifests").fetch(0).fetch("size"))
+          .to eq(directory.glob("gmp--6.3.0-1/blobs/sha256/*").map(&:size).max)
+      end
+
+      it "refuses a bottle whose digest no bundle attests" do
+        allow(Digest::SHA256).to receive(:file).and_call_original
+
+        expect { build_image([bundle]) }.to raise_error(SystemExit).and output(
+          /gmp--6\.3\.0\.arm64_linux\.bottle\.1\.tar\.gz has no valid attestation bundle!\n.*None of in-toto/m,
+        ).to_stderr
+      end
+
+      it "refuses a bundle that attests the bottle's digest under another name" do
+        expect { build_image([bundle], tag: "arm64_tahoe") }
+          .to raise_error(SystemExit).and output(/no attestation matches subject/).to_stderr
+      end
+
+      it "refuses to upload without any bundle" do
+        expect { build_image([]) }.to raise_error(SystemExit).and output(/no attestation bundle/).to_stderr
+      end
+
+      it "refuses bundles for a tap with no trust policy" do
+        expect { build_image([bundle], formula_full_name: "user/tap/gmp") }
+          .to raise_error(SystemExit).and output(%r{no trust policy for user/homebrew-tap}).to_stderr
+      end
+
+      it "refuses a manifest too large for GitHub Packages" do
+        stub_const("GitHubPackages::MANIFEST_SIZE_LIMIT", bundle.bytesize)
+
+        expect { build_image([bundle]) }.to raise_error(RuntimeError, "Image manifest too large!")
+      end
+
+      it "leaves the manifest of a bottle that `--keep-old` keeps untouched and without a bundle" do
+        index, = build_image(nil, tag: "arm64_tahoe")
+        FileUtils.mv directory/"gmp--6.3.0-1", directory/"published"
+        kept_index, kept_manifests = build_image([bundle], keep_old: true)
+
+        expect([kept_index.fetch("manifests").first, kept_manifests.transform_values do |manifest|
+          manifest.fetch("annotations").key?("sh.brew.attestation")
+        end]).to eq([index.fetch("manifests").fetch(0),
+                     { "6.3.0.arm64_tahoe.1" => false, "6.3.0.arm64_linux.1" => true }])
       end
     end
   end
