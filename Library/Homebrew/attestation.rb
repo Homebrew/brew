@@ -360,6 +360,57 @@ module Homebrew
       raise InvalidAttestationError, rejections.uniq.join("\n").presence || "no attestation bundle"
     end
 
+    # The subject of a bottle's backfilled attestation.
+    #
+    # @api private
+    sig { params(bottle: Bottle).returns(String) }
+    def self.backfill_subject(bottle)
+      # Our backfilled attestation is a little unique: the subject is not just the bottle
+      # filename, but also has the bottle's hosted URL hash prepended to it.
+      # This was originally unintentional, but has a virtuous side effect of further
+      # limiting domain separation on the backfilled signatures (by committing them to
+      # their original bottle URLs).
+      url_sha256 = if EnvConfig.bottle_domain_custom?
+        # If our bottle is coming from a mirror, we need to recompute the expected
+        # non-mirror URL to make the hash match.
+        checksum = bottle.resource.checksum
+        odie "#{bottle.resource.name} checksum is nil" if checksum.nil?
+        path, = Utils::Bottles.path_resolved_basename HOMEBREW_BOTTLE_DEFAULT_DOMAIN, bottle.name,
+                                                      checksum, bottle.filename
+        url = "#{HOMEBREW_BOTTLE_DEFAULT_DOMAIN}/#{path}"
+
+        Digest::SHA256.hexdigest(url)
+      else
+        Digest::SHA256.hexdigest(bottle.url)
+      end
+      "#{url_sha256}--#{bottle.filename}"
+    end
+
+    # Verifies bundles in hand for a homebrew-core bottle under homebrew-core's
+    # trust policy or, failing that, the backfill's. `check_core_attestation` only
+    # tries the backfill for a bottle homebrew-core has not attested, which bundles
+    # in hand cannot show, so a bundle that either policy accepts verifies here.
+    #
+    # @return [String] the first bundle that attests the bottle
+    # @raise [InvalidAttestationError] if none does
+    #
+    # @api private
+    sig { params(bundles: T::Array[String], bottle: Bottle).returns(String) }
+    def self.verify_core_bottle_bundles(bundles, bottle)
+      digest = bottle.resource.checksum&.hexdigest
+      raise InvalidAttestationError, "#{bottle.filename} has no formula checksum" if digest.nil?
+
+      begin
+        verify_bottle_bundles(bundles, digest, bottle.filename, HOMEBREW_CORE_REPO).first
+      rescue InvalidAttestationError => e
+        begin
+          verify_bottle_bundles(bundles, digest, bottle.filename, BACKFILL_REPO, backfill_subject(bottle)).first
+        rescue InvalidAttestationError => backfill_error
+          raise InvalidAttestationError, [e.message, backfill_error.message].uniq.join("\n")
+        end
+      end
+    end
+
     # The listed bundles to verify the bottle against, or `nil` to look the
     # attestation up online.
     #
@@ -487,26 +538,6 @@ module Homebrew
       rescue MissingAttestationError
         odebug "falling back on backfilled attestation for #{bottle.filename}"
 
-        # Our backfilled attestation is a little unique: the subject is not just the bottle
-        # filename, but also has the bottle's hosted URL hash prepended to it.
-        # This was originally unintentional, but has a virtuous side effect of further
-        # limiting domain separation on the backfilled signatures (by committing them to
-        # their original bottle URLs).
-        url_sha256 = if EnvConfig.bottle_domain_custom?
-          # If our bottle is coming from a mirror, we need to recompute the expected
-          # non-mirror URL to make the hash match.
-          checksum = bottle.resource.checksum
-          odie "#{bottle.resource.name} checksum is nil" if checksum.nil?
-          path, = Utils::Bottles.path_resolved_basename HOMEBREW_BOTTLE_DEFAULT_DOMAIN, bottle.name,
-                                                        checksum, bottle.filename
-          url = "#{HOMEBREW_BOTTLE_DEFAULT_DOMAIN}/#{path}"
-
-          Digest::SHA256.hexdigest(url)
-        else
-          Digest::SHA256.hexdigest(bottle.url)
-        end
-        subject = "#{url_sha256}--#{bottle.filename}"
-
         # `gh` is not given a signing workflow for backfill signatures because
         # some backfilled bottle signatures were signed from the 'backfill'
         # branch, and others from 'main' of trailofbits/homebrew-brew-verify
@@ -515,7 +546,7 @@ module Homebrew
         # because if somehow someone could generate false backfill attestations
         # from a different workflow we will still catch it because the
         # attestation would have been generated after our cutoff date.
-        backfill_attestation = check_attestation bottle, BACKFILL_REPO, subject
+        backfill_attestation = check_attestation bottle, BACKFILL_REPO, backfill_subject(bottle)
         timestamp = backfill_attestation.dig("verificationResult", "verifiedTimestamps",
                                              0, "timestamp")
 
