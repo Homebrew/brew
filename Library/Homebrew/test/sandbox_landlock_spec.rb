@@ -314,13 +314,45 @@ RSpec.describe Sandbox::Landlock do
       landlock.apply!
     end
 
-    context "with an older ABI" do
+    def stub_landlock_abi_7
+      allow(landlock).to receive(:open_path).and_return(18)
+      allow(described_class).to receive_messages(abi_version: 7, landlock_create_ruleset: 17, landlock_add_rule: 0,
+                                                 set_no_new_privileges: 0, landlock_restrict_self: 0)
+      allow(landlock).to receive(:close_file_descriptor)
+    end
+
+    context "with an older ABI when preparing multiple sandboxed children" do
       before do
-        allow(landlock).to receive(:open_path).and_return(18)
-        allow(described_class).to receive_messages(abi_version: 7, landlock_create_ruleset: 17, landlock_add_rule: 0,
-                                                   set_no_new_privileges: 0, landlock_restrict_self: 0)
-        allow(landlock).to receive(:close_file_descriptor)
+        stub_landlock_abi_7
+        allow(second_landlock).to receive(:open_path).and_return(18)
+        allow(second_landlock).to receive(:close_file_descriptor)
+        sandbox.deny_all_network
+        landlock.command(["true"], tmpdir.to_s)
+        second_landlock.command(["true"], tmpdir.to_s)
       end
+
+      let(:second_landlock) { described_class.new(sandbox.profile) }
+
+      it "reserves the warning before either child applies the sandbox" do
+        expect { second_landlock.apply! }.not_to output.to_stderr
+      end
+
+      it "prints the warning in the first selected child" do
+        expect { landlock.apply! }
+          .to output(/Landlock ABI 10 or later is required to deny all network access; found ABI 7/).to_stderr
+      end
+
+      it "warns again after clearing the cache" do
+        Utils::Output.clear_cache
+        second_landlock.command(["true"], tmpdir.to_s)
+
+        expect { second_landlock.apply! }
+          .to output(/Landlock ABI 10 or later is required to deny all network access; found ABI 7/).to_stderr
+      end
+    end
+
+    context "with an older ABI" do
+      before { stub_landlock_abi_7 }
 
       it "warns when applying incomplete network denial" do
         sandbox.deny_all_network
@@ -334,35 +366,6 @@ RSpec.describe Sandbox::Landlock do
         sandbox.deny_all_network
 
         expect { landlock.command(["true"], tmpdir.to_s) }.not_to output.to_stderr
-      end
-
-      context "when preparing multiple sandboxed children" do
-        let(:second_landlock) { described_class.new(sandbox.profile) }
-
-        before do
-          allow(second_landlock).to receive(:open_path).and_return(18)
-          allow(second_landlock).to receive(:close_file_descriptor)
-          sandbox.deny_all_network
-          landlock.command(["true"], tmpdir.to_s)
-          second_landlock.command(["true"], tmpdir.to_s)
-        end
-
-        it "reserves the warning before either child applies the sandbox" do
-          expect { second_landlock.apply! }.not_to output.to_stderr
-        end
-
-        it "prints the warning in the first selected child" do
-          expect { landlock.apply! }
-            .to output(/Landlock ABI 10 or later is required to deny all network access; found ABI 7/).to_stderr
-        end
-
-        it "warns again after clearing the cache" do
-          Utils::Output.clear_cache
-          second_landlock.command(["true"], tmpdir.to_s)
-
-          expect { second_landlock.apply! }
-            .to output(/Landlock ABI 10 or later is required to deny all network access; found ABI 7/).to_stderr
-        end
       end
 
       it "does not warn without network denial" do

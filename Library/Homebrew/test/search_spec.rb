@@ -56,12 +56,8 @@ RSpec.describe Homebrew::Search do
         expect(described_class.search(collection, "foo")).to eq "foo" => "bar"
       end
 
-      context "with a nil value" do
-        let(:collection) { { "foo" => nil } }
-
-        it "does not raise an error" do
-          expect(described_class.search(collection, "foo")).to eq "foo" => nil
-        end
+      it "preserves matching keys with nil values" do
+        expect(described_class.search({ "foo" => nil }, "foo")).to eq "foo" => nil
       end
     end
   end

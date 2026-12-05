@@ -973,7 +973,7 @@ RSpec.describe FormulaInstaller do
     end
   end
 
-  describe "#check_conflicts" do
+  shared_context "with conflicting formulae" do
     let(:test_formula) do
       formula "testball" do
         T.bind(self, T.class_of(Formula))
@@ -998,6 +998,10 @@ RSpec.describe FormulaInstaller do
     end
 
     before { allow(Formulary).to receive(:factory).with("other").and_return(conflicting_formula) }
+  end
+
+  describe "#check_conflicts" do
+    include_context "with conflicting formulae"
 
     it "routes a missing conflict for the current source build to Discussions" do
       allow(Formulary).to receive(:factory).with("other").and_raise(FormulaUnavailableError, "other")
@@ -1051,118 +1055,6 @@ RSpec.describe FormulaInstaller do
       end
     end
 
-    context "when conflicting formula is untrusted", :trust_store do
-      let(:tap) { Tap.fetch("untrustedconflicts", "foo") }
-      let(:conflicting_name) { "#{tap}/conflicting" }
-      let(:conflicting_prefix) { HOMEBREW_CELLAR/"conflicting/1.0" }
-      let(:test_formula) do
-        name = conflicting_name
-        formula "testball" do
-          T.bind(self, T.class_of(Formula))
-          url "https://brew.sh/testball-0.1.tar.gz"
-          conflicts_with name
-        end
-      end
-
-      before do
-        allow(Formulary).to receive(:factory).and_call_original
-        tap.formula_dir.mkpath
-        (tap.formula_dir/"conflicting.rb").write 'raise "untrusted formula evaluated"'
-        tap.alias_dir.mkpath
-        (tap.alias_dir/"conflicting-alias").make_symlink(tap.formula_dir/"conflicting.rb")
-        (tap.path/"formula_renames.json").write JSON.generate("old-conflicting" => "conflicting")
-      end
-
-      after do
-        FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"untrustedconflicts"
-      end
-
-      test_each(%w[
-        conflicting
-        untrustedconflicts/foo/conflicting
-        untrustedconflicts/foo/conflicting-alias
-        untrustedconflicts/foo/old-conflicting
-      ]) do |name|
-        context "when named #{name}" do
-          let(:conflicting_name) { name }
-
-          it "ignores an uninstalled conflict without evaluating its formula" do
-            expect { described_class.new(test_formula).check_conflicts }.not_to raise_error
-          end
-
-          context "when installed" do
-            before do
-              (conflicting_prefix/".brew").mkpath
-              (conflicting_prefix/".brew/conflicting.rb").write 'raise "installed formula evaluated"'
-              (HOMEBREW_PREFIX/"opt").mkpath
-              (HOMEBREW_PREFIX/"opt/conflicting").make_symlink(conflicting_prefix)
-            end
-
-            it "ignores an unlinked conflict without evaluating its formula" do
-              expect { described_class.new(test_formula).check_conflicts }.not_to raise_error
-            end
-
-            it "rejects a linked conflict without evaluating its formula" do
-              HOMEBREW_LINKED_KEGS.mkpath
-              (HOMEBREW_LINKED_KEGS/"conflicting").make_symlink(conflicting_prefix)
-
-              expect { described_class.new(test_formula).check_conflicts }.to raise_error(FormulaConflictError)
-            end
-          end
-        end
-      end
-
-      it "ignores an opt alias pointing to another linked formula" do
-        other_prefix = HOMEBREW_CELLAR/"other/1.0"
-        other_prefix.mkpath
-        HOMEBREW_LINKED_KEGS.mkpath
-        (HOMEBREW_LINKED_KEGS/"other").make_symlink(other_prefix)
-        (HOMEBREW_PREFIX/"opt").mkpath
-        (HOMEBREW_PREFIX/"opt/conflicting").make_symlink(other_prefix)
-
-        expect { described_class.new(test_formula).check_conflicts }.not_to raise_error
-      end
-
-      it "ignores an unlinked conflict with a non-keg opt directory" do
-        (HOMEBREW_PREFIX/"opt/conflicting").mkpath
-
-        expect { described_class.new(test_formula).check_conflicts }.not_to raise_error
-      end
-
-      it "rejects a linked conflict when opt points to a different version" do
-        conflicting_prefix.mkpath
-        (HOMEBREW_CELLAR/"conflicting/2.0").mkpath
-        HOMEBREW_LINKED_KEGS.mkpath
-        (HOMEBREW_LINKED_KEGS/"conflicting").make_symlink(conflicting_prefix)
-        (HOMEBREW_PREFIX/"opt").mkpath
-        (HOMEBREW_PREFIX/"opt/conflicting").make_symlink(HOMEBREW_CELLAR/"conflicting/2.0")
-
-        expect { described_class.new(test_formula).check_conflicts }.to raise_error(FormulaConflictError)
-      end
-
-      context "when the conflicting formula was renamed" do
-        let(:conflicting_name) { "#{tap}/old-conflicting" }
-
-        it "does not warn about a renamed conflict" do
-          expect { described_class.new(test_formula).check_conflicts }.not_to output.to_stderr
-        end
-      end
-
-      it "ignores an uninstalled conflict when only the requested formula is trusted" do
-        (tap.formula_dir/"requested.rb").write <<~RUBY
-          class Requested < Formula
-            url "https://brew.sh/requested-1.0.tar.gz"
-            conflicts_with "conflicting"
-          end
-        RUBY
-        Homebrew::Trust.trust!(:formula, "#{tap}/requested")
-
-        expect do
-          described_class.new(Formulary.factory("#{tap}/requested")).check_conflicts
-        end.not_to raise_error
-      end
-    end
-
     it "ignores conflicts that name the formula being installed" do
       f = self_conflicting_formula
 
@@ -1171,6 +1063,122 @@ RSpec.describe FormulaInstaller do
       described_class.new(f).check_conflicts
     ensure
       FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
+    end
+  end
+
+  describe "#check_conflicts when conflicting formula is untrusted", :trust_store do
+    include_context "with conflicting formulae"
+
+    let(:tap) { Tap.fetch("untrustedconflicts", "foo") }
+    let(:conflicting_name) { "#{tap}/conflicting" }
+    let(:conflicting_prefix) { HOMEBREW_CELLAR/"conflicting/1.0" }
+    let(:test_formula) do
+      name = conflicting_name
+      formula "testball" do
+        T.bind(self, T.class_of(Formula))
+        url "https://brew.sh/testball-0.1.tar.gz"
+        conflicts_with name
+      end
+    end
+
+    before do
+      allow(Formulary).to receive(:factory).and_call_original
+      tap.formula_dir.mkpath
+      (tap.formula_dir/"conflicting.rb").write 'raise "untrusted formula evaluated"'
+      tap.alias_dir.mkpath
+      (tap.alias_dir/"conflicting-alias").make_symlink(tap.formula_dir/"conflicting.rb")
+      (tap.path/"formula_renames.json").write JSON.generate("old-conflicting" => "conflicting")
+    end
+
+    after do
+      FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"untrustedconflicts"
+    end
+
+    test_each(%w[
+      conflicting
+      untrustedconflicts/foo/conflicting
+      untrustedconflicts/foo/conflicting-alias
+      untrustedconflicts/foo/old-conflicting
+    ]) do |name|
+      context "when named #{name}" do
+        let(:conflicting_name) { name }
+
+        it "ignores an uninstalled conflict without evaluating its formula" do
+          expect { described_class.new(test_formula).check_conflicts }.not_to raise_error
+        end
+      end
+
+      context "when named #{name} and installed" do
+        let(:conflicting_name) { name }
+
+        before do
+          (conflicting_prefix/".brew").mkpath
+          (conflicting_prefix/".brew/conflicting.rb").write 'raise "installed formula evaluated"'
+          (HOMEBREW_PREFIX/"opt").mkpath
+          (HOMEBREW_PREFIX/"opt/conflicting").make_symlink(conflicting_prefix)
+        end
+
+        it "ignores an unlinked conflict without evaluating its formula" do
+          expect { described_class.new(test_formula).check_conflicts }.not_to raise_error
+        end
+
+        it "rejects a linked conflict without evaluating its formula" do
+          HOMEBREW_LINKED_KEGS.mkpath
+          (HOMEBREW_LINKED_KEGS/"conflicting").make_symlink(conflicting_prefix)
+
+          expect { described_class.new(test_formula).check_conflicts }.to raise_error(FormulaConflictError)
+        end
+      end
+    end
+
+    it "ignores an opt alias pointing to another linked formula" do
+      other_prefix = HOMEBREW_CELLAR/"other/1.0"
+      other_prefix.mkpath
+      HOMEBREW_LINKED_KEGS.mkpath
+      (HOMEBREW_LINKED_KEGS/"other").make_symlink(other_prefix)
+      (HOMEBREW_PREFIX/"opt").mkpath
+      (HOMEBREW_PREFIX/"opt/conflicting").make_symlink(other_prefix)
+
+      expect { described_class.new(test_formula).check_conflicts }.not_to raise_error
+    end
+
+    it "ignores an unlinked conflict with a non-keg opt directory" do
+      (HOMEBREW_PREFIX/"opt/conflicting").mkpath
+
+      expect { described_class.new(test_formula).check_conflicts }.not_to raise_error
+    end
+
+    it "rejects a linked conflict when opt points to a different version" do
+      conflicting_prefix.mkpath
+      (HOMEBREW_CELLAR/"conflicting/2.0").mkpath
+      HOMEBREW_LINKED_KEGS.mkpath
+      (HOMEBREW_LINKED_KEGS/"conflicting").make_symlink(conflicting_prefix)
+      (HOMEBREW_PREFIX/"opt").mkpath
+      (HOMEBREW_PREFIX/"opt/conflicting").make_symlink(HOMEBREW_CELLAR/"conflicting/2.0")
+
+      expect { described_class.new(test_formula).check_conflicts }.to raise_error(FormulaConflictError)
+    end
+
+    context "when the conflicting formula was renamed" do
+      let(:conflicting_name) { "#{tap}/old-conflicting" }
+
+      it "does not warn about a renamed conflict" do
+        expect { described_class.new(test_formula).check_conflicts }.not_to output.to_stderr
+      end
+    end
+
+    it "ignores an uninstalled conflict when only the requested formula is trusted" do
+      (tap.formula_dir/"requested.rb").write <<~RUBY
+        class Requested < Formula
+          url "https://brew.sh/requested-1.0.tar.gz"
+          conflicts_with "conflicting"
+        end
+      RUBY
+      Homebrew::Trust.trust!(:formula, "#{tap}/requested")
+
+      expect do
+        described_class.new(Formulary.factory("#{tap}/requested")).check_conflicts
+      end.not_to raise_error
     end
   end
 
@@ -1237,23 +1245,54 @@ RSpec.describe FormulaInstaller do
     end
   end
 
-  describe "#expand_dependencies_for_formula" do
-    shared_examples "the old behaviour when building a bottle" do
-      before { allow(f).to receive(:deps).and_return([build_dep]) }
+  shared_examples "the old behaviour when building a bottle" do
+    before { allow(f).to receive(:deps).and_return([build_dep]) }
+
+    it "upgrades it" do
+      expect(installer.expand_dependencies_for_formula(f).map(&:name)).to include(build_dep.name)
+    end
+
+    context "with --build-from-source" do
+      let(:build_from_source_formulae) { [f.full_name] }
 
       it "upgrades it" do
         expect(installer.expand_dependencies_for_formula(f).map(&:name)).to include(build_dep.name)
       end
+    end
+  end
 
-      context "with --build-from-source" do
-        let(:build_from_source_formulae) { [f.full_name] }
-
-        it "upgrades it" do
-          expect(installer.expand_dependencies_for_formula(f).map(&:name)).to include(build_dep.name)
-        end
+  shared_context "with an outdated :no_linkage build dependency with a different compatibility_version" do
+    let(:tags) { [:build, :no_linkage] }
+    let(:build_dep) { Dependency.new("homebrew-no-linkage-build-dependency", tags) }
+    let(:f) do
+      formula "homebrew-keep-no-linkage-build-dependency" do
+        T.bind(self, T.class_of(Formula))
+        url "foo-1.0"
       end
     end
+    let(:build_bottle) { false }
+    let(:build_from_source_formulae) { [] }
+    let(:installer) { described_class.new(f, build_bottle:, build_from_source_formulae:) }
 
+    before do
+      build_dep_formula = formula build_dep.name do
+        T.bind(self, T.class_of(Formula))
+        url "foo-1.0"
+      end
+      allow(build_dep_formula).to receive_messages(
+        compatibility_version: 2,
+        opt_prefix:            instance_double(Pathname, exist?: true),
+        any_installed_keg:     instance_double(Keg, runtime_dependencies: []),
+      )
+      stub_formula_loader(build_dep_formula)
+      allow(build_dep).to receive_messages(satisfied?: false, missing_options: Options.new)
+      allow(f).to receive(:deps).and_return([build_dep])
+      allow(installer).to receive_messages(effective_build_options_for: BuildOptions.new(Options.new, Options.new),
+                                           install_bottle_for?:         false)
+    end
+  end
+
+  describe "#expand_dependencies_for_formula" do
     it "checks equal dependency satisfaction once per expansion" do
       shared_formula = instance_double(Formula, deps: [], name: "shared", full_name: "shared")
       shared_dep = Dependency.new("shared")
@@ -1322,298 +1361,8 @@ RSpec.describe FormulaInstaller do
       expect(deps.map(&:name)).to eq(%w[shared first-parent second-parent])
     end
 
-    context "with an outdated build dependency with a matching compatibility_version" do
-      let(:build_dep) { Dependency.new("homebrew-compatible-build-dependency", [:build]) }
-      let(:runtime_dep_formula) do
-        formula "homebrew-build-dependency-runtime-dependency" do
-          T.bind(self, T.class_of(Formula))
-          url "foo-1.0"
-        end
-      end
-      let(:f) do
-        formula "homebrew-keep-compatible-build-dependency" do
-          T.bind(self, T.class_of(Formula))
-          url "foo-1.0"
-        end
-      end
-      let(:build_bottle) { false }
-      let(:build_from_source_formulae) { [] }
-      let(:installer) { described_class.new(f, build_bottle:, build_from_source_formulae:) }
-
-      before do
-        build_dep_formula = formula build_dep.name do
-          T.bind(self, T.class_of(Formula))
-          url "foo-1.0"
-        end
-        keg = instance_double(Keg, runtime_dependencies: [{ "full_name" => runtime_dep_formula.full_name }])
-        allow(build_dep_formula).to receive_messages(
-          compatibility_version: 1,
-          deps:                  [Dependency.new(runtime_dep_formula.name)],
-          any_installed_keg:     keg,
-        )
-        stub_formula_loader(build_dep_formula)
-        stub_formula_loader(runtime_dep_formula)
-        allow(build_dep).to receive(:satisfied?).and_return(false)
-        allow(build_dep).to receive(:satisfied?).with(minimum_compatibility_version: 1).and_return(true)
-        allow(installer).to receive_messages(effective_build_options_for: BuildOptions.new(Options.new, Options.new),
-                                             install_bottle_for?:         false)
-      end
-
-      it "keeps it and the dependencies it was built against" do
-        allow(f).to receive(:deps).and_return([build_dep])
-
-        expect(installer.expand_dependencies_for_formula(f)).to be_empty
-      end
-
-      it "upgrades it if a dependency it was built against is upgraded" do
-        allow(f).to receive(:deps).and_return([build_dep, Dependency.new(runtime_dep_formula.name)])
-
-        expect(installer.expand_dependencies_for_formula(f).map(&:name)).to include(build_dep.name)
-      end
-
-      context "when upgrading ruby with outdated rust and ca-certificates" do
-        let(:build_dep) { Dependency.new("rust", [:build]) }
-        let(:runtime_dep_formula) do
-          formula "ca-certificates" do
-            T.bind(self, T.class_of(Formula))
-            url "foo-1.0"
-          end
-        end
-        let(:f) do
-          formula "ruby" do
-            T.bind(self, T.class_of(Formula))
-            url "foo-1.0"
-          end
-        end
-        let(:ca_certificates_source) { {} }
-        let(:has_headers) { false }
-
-        before do
-          llvm = formula "llvm" do
-            T.bind(self, T.class_of(Formula))
-            url "foo-1.0"
-          end
-          stub_formula_loader(llvm)
-          allow(build_dep.to_formula).to receive(:deps).and_return([Dependency.new(llvm.name)])
-          headers = instance_double(Pathname, exist?: has_headers)
-          keg = instance_double(Keg)
-          allow(keg).to receive(:join).with("include").and_return(headers)
-          allow(runtime_dep_formula).to receive(:any_installed_keg).and_return(keg)
-          allow(runtime_dep_formula).to receive(:bottle_tag?).with(:all).and_return(true)
-          allow(Tab).to receive(:for_formula).with(runtime_dep_formula)
-                                             .and_return(instance_double(Tab, source: ca_certificates_source))
-          allow(f).to receive(:deps).and_return([build_dep, Dependency.new(runtime_dep_formula.name)])
-        end
-
-        it "only upgrades ca-certificates" do
-          expect(installer.expand_dependencies_for_formula(f).map(&:name)).to eq(["ca-certificates"])
-        end
-
-        context "without a ca-certificates keg" do
-          before { allow(runtime_dep_formula).to receive(:any_installed_keg).and_return(nil) }
-
-          it "only upgrades ca-certificates" do
-            expect(installer.expand_dependencies_for_formula(f).map(&:name)).to eq(["ca-certificates"])
-          end
-        end
-
-        context "with an older ca-certificates keg that has headers" do
-          before do
-            allow(runtime_dep_formula).to receive(:any_installed_keg).and_call_original
-            (runtime_dep_formula.rack/"2026-10-20/include").mkpath
-            (runtime_dep_formula.rack/"2026-11-05").mkpath
-          end
-
-          it "only upgrades ca-certificates" do
-            expect(installer.expand_dependencies_for_formula(f).map(&:name)).to eq(["ca-certificates"])
-          end
-        end
-
-        context "with a compatibility_version in the ca-certificates install receipt" do
-          let(:ca_certificates_source) { { "versions" => { "compatibility_version" => 1 } } }
-
-          it "also upgrades rust and llvm" do
-            expect(installer.expand_dependencies_for_formula(f).map(&:name)).to include("rust", "llvm")
-          end
-        end
-
-        context "with the header-only eigen in place of ca-certificates" do
-          let(:runtime_dep_formula) do
-            formula "eigen" do
-              T.bind(self, T.class_of(Formula))
-              url "foo-1.0"
-            end
-          end
-          let(:has_headers) { true }
-
-          it "also upgrades rust and llvm" do
-            expect(installer.expand_dependencies_for_formula(f).map(&:name)).to include("rust", "llvm")
-          end
-        end
-
-        context "with python@3.14, which has no `:all` bottle, in place of ca-certificates" do
-          let(:runtime_dep_formula) do
-            formula "python@3.14" do
-              T.bind(self, T.class_of(Formula))
-              url "foo-1.0"
-            end
-          end
-
-          before { allow(runtime_dep_formula).to receive_messages(bottled?: true, bottle_tag?: false) }
-
-          it "also upgrades rust and llvm" do
-            expect(installer.expand_dependencies_for_formula(f).map(&:name)).to include("rust", "llvm")
-          end
-        end
-      end
-
-      it "keeps other compatible build dependencies if one is upgraded" do
-        other_build_dep = Dependency.new("homebrew-other-compatible-build-dependency", [:build])
-        other_build_dep_formula = formula other_build_dep.name do
-          T.bind(self, T.class_of(Formula))
-          url "foo-1.0"
-        end
-        allow(other_build_dep_formula).to receive_messages(
-          compatibility_version: 1,
-          any_installed_keg:     instance_double(Keg, runtime_dependencies: []),
-        )
-        stub_formula_loader(other_build_dep_formula)
-        allow(other_build_dep).to receive(:satisfied?).and_return(false)
-        allow(other_build_dep).to receive(:satisfied?).with(minimum_compatibility_version: 1).and_return(true)
-        allow(f).to receive(:deps).and_return([build_dep, other_build_dep, Dependency.new(runtime_dep_formula.name)])
-
-        expect(installer.expand_dependencies_for_formula(f).map(&:name)).not_to include(other_build_dep.name)
-      end
-
-      context "with a compatible dependency only reached through one that is upgraded" do
-        let(:nested_dep) { Dependency.new("homebrew-nested-compatible-dependency") }
-        let(:nested_dep_runtime_dependencies) { [] }
-
-        before do
-          nested_dep_formula = formula nested_dep.name do
-            T.bind(self, T.class_of(Formula))
-            url "foo-1.0"
-          end
-          allow(nested_dep_formula).to receive_messages(
-            compatibility_version: 1,
-            any_installed_keg:     instance_double(Keg, runtime_dependencies: nested_dep_runtime_dependencies),
-          )
-          stub_formula_loader(nested_dep_formula)
-          allow(nested_dep).to receive(:satisfied?).and_return(false)
-          allow(nested_dep).to receive(:satisfied?).with(minimum_compatibility_version: 1).and_return(true)
-          allow(build_dep.to_formula).to receive(:deps).and_return([nested_dep])
-          allow(f).to receive(:deps).and_return([build_dep, Dependency.new(runtime_dep_formula.name)])
-        end
-
-        it "keeps it" do
-          expect(installer.expand_dependencies_for_formula(f).map(&:name)).not_to include(nested_dep.name)
-        end
-
-        context "when it was built against a dependency that is upgraded" do
-          let(:nested_dep_runtime_dependencies) { [{ "full_name" => runtime_dep_formula.full_name }] }
-
-          it "upgrades it" do
-            expect(installer.expand_dependencies_for_formula(f).map(&:name)).to include(nested_dep.name)
-          end
-        end
-      end
-
-      context "with optional dependencies selected through installer options" do
-        let(:build_dep) { Dependency.new("homebrew-compatible-build-dependency", [:build, :optional]) }
-
-        before do
-          options = Options.create(["--with-#{build_dep.name}", "--with-#{runtime_dep_formula.name}"])
-          allow(installer).to receive(:effective_build_options_for).and_return(BuildOptions.new(options, options))
-          allow(f).to receive(:deps).and_return([build_dep, Dependency.new(runtime_dep_formula.name, [:optional])])
-        end
-
-        it "upgrades it if a dependency it was built against is upgraded" do
-          expect(installer.expand_dependencies_for_formula(f).map(&:name)).to include(build_dep.name)
-        end
-      end
-
-      it "upgrades it with a different compatibility_version" do
-        allow(build_dep).to receive(:satisfied?).with(minimum_compatibility_version: 1).and_return(false)
-        allow(f).to receive(:deps).and_return([build_dep])
-
-        expect(installer.expand_dependencies_for_formula(f).map(&:name)).to include(build_dep.name)
-      end
-
-      it "upgrades it if its install receipt has no runtime dependencies" do
-        keg = instance_double(Keg, runtime_dependencies: nil)
-        allow(build_dep.to_formula).to receive(:any_installed_keg).and_return(keg)
-        allow(f).to receive(:deps).and_return([build_dep])
-
-        expect(installer.expand_dependencies_for_formula(f).map(&:name)).to include(build_dep.name)
-      end
-
-      context "with an outdated runtime dependency with a matching compatibility_version" do
-        let(:runtime_dep) { Dependency.new(build_dep.name) }
-
-        before do
-          allow(runtime_dep).to receive(:satisfied?).and_return(false)
-          allow(runtime_dep).to receive(:satisfied?).with(minimum_compatibility_version: 1).and_return(true)
-          allow(runtime_dep_formula).to receive(:opt_prefix).and_return(instance_double(Pathname, exist?: true))
-          allow(f).to receive(:deps).and_return([runtime_dep])
-        end
-
-        it "keeps it" do
-          expect(installer.expand_dependencies_for_formula(f).map(&:name)).not_to include(runtime_dep.name)
-        end
-
-        it "upgrades it if its current formula needs a dependency that isn't installed" do
-          allow(runtime_dep_formula).to receive(:opt_prefix).and_return(instance_double(Pathname, exist?: false))
-
-          expect(installer.expand_dependencies_for_formula(f).map(&:name)).to include(runtime_dep.name)
-        end
-
-        it "upgrades it when pouring a bottle" do
-          allow(installer).to receive(:install_bottle_for?).and_return(true)
-
-          expect(installer.expand_dependencies_for_formula(f).map(&:name)).to include(runtime_dep.name)
-        end
-      end
-
-      context "when building a bottle" do
-        let(:build_bottle) { true }
-
-        include_examples "the old behaviour when building a bottle"
-
-        it "upgrades the dependencies it was built against" do
-          expect(installer.expand_dependencies_for_formula(f).map(&:name)).to include(runtime_dep_formula.name)
-        end
-      end
-    end
-
     context "with an outdated :no_linkage build dependency with a different compatibility_version" do
-      let(:tags) { [:build, :no_linkage] }
-      let(:build_dep) { Dependency.new("homebrew-no-linkage-build-dependency", tags) }
-      let(:f) do
-        formula "homebrew-keep-no-linkage-build-dependency" do
-          T.bind(self, T.class_of(Formula))
-          url "foo-1.0"
-        end
-      end
-      let(:build_bottle) { false }
-      let(:build_from_source_formulae) { [] }
-      let(:installer) { described_class.new(f, build_bottle:, build_from_source_formulae:) }
-
-      before do
-        build_dep_formula = formula build_dep.name do
-          T.bind(self, T.class_of(Formula))
-          url "foo-1.0"
-        end
-        allow(build_dep_formula).to receive_messages(
-          compatibility_version: 2,
-          opt_prefix:            instance_double(Pathname, exist?: true),
-          any_installed_keg:     instance_double(Keg, runtime_dependencies: []),
-        )
-        stub_formula_loader(build_dep_formula)
-        allow(build_dep).to receive_messages(satisfied?: false, missing_options: Options.new)
-        allow(f).to receive(:deps).and_return([build_dep])
-        allow(installer).to receive_messages(effective_build_options_for: BuildOptions.new(Options.new, Options.new),
-                                             install_bottle_for?:         false)
-      end
+      include_context "with an outdated :no_linkage build dependency with a different compatibility_version"
 
       it "keeps it" do
         expect(installer.expand_dependencies_for_formula(f)).to be_empty
@@ -1630,19 +1379,292 @@ RSpec.describe FormulaInstaller do
 
         expect(installer.expand_dependencies_for_formula(f).map(&:name)).to include(build_dep.name)
       end
+    end
 
-      context "when building a bottle" do
-        let(:build_bottle) { true }
+    context "when building a bottle with an outdated :no_linkage build dependency of a different ABI" do
+      include_context "with an outdated :no_linkage build dependency with a different compatibility_version"
 
-        include_examples "the old behaviour when building a bottle"
+      let(:build_bottle) { true }
+
+      include_examples "the old behaviour when building a bottle"
+    end
+
+    context "with an outdated :no_linkage build dependency with a different compatibility_version without :build" do
+      include_context "with an outdated :no_linkage build dependency with a different compatibility_version"
+
+      let(:tags) { [:no_linkage] }
+
+      it "upgrades it" do
+        expect(installer.expand_dependencies_for_formula(f).map(&:name)).to include(build_dep.name)
+      end
+    end
+  end
+
+  shared_context "with an ABI-compatible outdated build dependency" do
+    let(:build_dep) { Dependency.new("homebrew-compatible-build-dependency", [:build]) }
+    let(:runtime_dep_formula) do
+      formula "homebrew-build-dependency-runtime-dependency" do
+        T.bind(self, T.class_of(Formula))
+        url "foo-1.0"
+      end
+    end
+    let(:f) do
+      formula "homebrew-keep-compatible-build-dependency" do
+        T.bind(self, T.class_of(Formula))
+        url "foo-1.0"
+      end
+    end
+    let(:build_bottle) { false }
+    let(:build_from_source_formulae) { [] }
+    let(:installer) { described_class.new(f, build_bottle:, build_from_source_formulae:) }
+
+    before do
+      build_dep_formula = formula build_dep.name do
+        T.bind(self, T.class_of(Formula))
+        url "foo-1.0"
+      end
+      keg = instance_double(Keg, runtime_dependencies: [{ "full_name" => runtime_dep_formula.full_name }])
+      allow(build_dep_formula).to receive_messages(
+        compatibility_version: 1,
+        deps:                  [Dependency.new(runtime_dep_formula.name)],
+        any_installed_keg:     keg,
+      )
+      stub_formula_loader(build_dep_formula)
+      stub_formula_loader(runtime_dep_formula)
+      allow(build_dep).to receive(:satisfied?).and_return(false)
+      allow(build_dep).to receive(:satisfied?).with(minimum_compatibility_version: 1).and_return(true)
+      allow(installer).to receive_messages(effective_build_options_for: BuildOptions.new(Options.new, Options.new),
+                                           install_bottle_for?:         false)
+    end
+  end
+
+  shared_context "with a compatible dependency only reached through one that is upgraded" do
+    let(:nested_dep) { Dependency.new("homebrew-nested-compatible-dependency") }
+    let(:nested_dep_runtime_dependencies) { [] }
+
+    before do
+      nested_dep_formula = formula nested_dep.name do
+        T.bind(self, T.class_of(Formula))
+        url "foo-1.0"
+      end
+      allow(nested_dep_formula).to receive_messages(
+        compatibility_version: 1,
+        any_installed_keg:     instance_double(Keg, runtime_dependencies: nested_dep_runtime_dependencies),
+      )
+      stub_formula_loader(nested_dep_formula)
+      allow(nested_dep).to receive(:satisfied?).and_return(false)
+      allow(nested_dep).to receive(:satisfied?).with(minimum_compatibility_version: 1).and_return(true)
+      allow(build_dep.to_formula).to receive(:deps).and_return([nested_dep])
+      allow(f).to receive(:deps).and_return([build_dep, Dependency.new(runtime_dep_formula.name)])
+    end
+  end
+
+  describe "#expand_dependencies_for_formula when upgrading ruby with compatible but outdated dependencies" do
+    include_context "with an ABI-compatible outdated build dependency"
+
+    let(:build_dep) { Dependency.new("rust", [:build]) }
+    let(:runtime_dep_formula) do
+      formula "ca-certificates" do
+        T.bind(self, T.class_of(Formula))
+        url "foo-1.0"
+      end
+    end
+    let(:f) do
+      formula "ruby" do
+        T.bind(self, T.class_of(Formula))
+        url "foo-1.0"
+      end
+    end
+    let(:ca_certificates_source) { {} }
+    let(:has_headers) { false }
+
+    before do
+      llvm = formula "llvm" do
+        T.bind(self, T.class_of(Formula))
+        url "foo-1.0"
+      end
+      stub_formula_loader(llvm)
+      allow(build_dep.to_formula).to receive(:deps).and_return([Dependency.new(llvm.name)])
+      headers = instance_double(Pathname, exist?: has_headers)
+      keg = instance_double(Keg)
+      allow(keg).to receive(:join).with("include").and_return(headers)
+      allow(runtime_dep_formula).to receive(:any_installed_keg).and_return(keg)
+      allow(runtime_dep_formula).to receive(:bottle_tag?).with(:all).and_return(true)
+      allow(Tab).to receive(:for_formula).with(runtime_dep_formula)
+                                         .and_return(instance_double(Tab, source: ca_certificates_source))
+      allow(f).to receive(:deps).and_return([build_dep, Dependency.new(runtime_dep_formula.name)])
+    end
+
+    it "only upgrades ca-certificates" do
+      expect(installer.expand_dependencies_for_formula(f).map(&:name)).to eq(["ca-certificates"])
+    end
+
+    it "only upgrades ca-certificates without a ca-certificates keg" do
+      allow(runtime_dep_formula).to receive(:any_installed_keg).and_return(nil)
+
+      expect(installer.expand_dependencies_for_formula(f).map(&:name)).to eq(["ca-certificates"])
+    end
+
+    it "only upgrades ca-certificates with an older ca-certificates keg that has headers" do
+      allow(runtime_dep_formula).to receive(:any_installed_keg).and_call_original
+      (runtime_dep_formula.rack/"2026-10-20/include").mkpath
+      (runtime_dep_formula.rack/"2026-11-05").mkpath
+
+      expect(installer.expand_dependencies_for_formula(f).map(&:name)).to eq(["ca-certificates"])
+    end
+
+    context "with a compatibility_version in the ca-certificates install receipt" do
+      let(:ca_certificates_source) { { "versions" => { "compatibility_version" => 1 } } }
+
+      it "also upgrades rust and llvm" do
+        expect(installer.expand_dependencies_for_formula(f).map(&:name)).to include("rust", "llvm")
+      end
+    end
+
+    context "with the header-only eigen in place of ca-certificates" do
+      let(:runtime_dep_formula) do
+        formula "eigen" do
+          T.bind(self, T.class_of(Formula))
+          url "foo-1.0"
+        end
+      end
+      let(:has_headers) { true }
+
+      it "also upgrades rust and llvm" do
+        expect(installer.expand_dependencies_for_formula(f).map(&:name)).to include("rust", "llvm")
+      end
+    end
+
+    context "with python@3.14, which has no `:all` bottle, in place of ca-certificates" do
+      let(:runtime_dep_formula) do
+        formula "python@3.14" do
+          T.bind(self, T.class_of(Formula))
+          url "foo-1.0"
+        end
       end
 
-      context "without :build" do
-        let(:tags) { [:no_linkage] }
+      before { allow(runtime_dep_formula).to receive_messages(bottled?: true, bottle_tag?: false) }
 
-        it "upgrades it" do
-          expect(installer.expand_dependencies_for_formula(f).map(&:name)).to include(build_dep.name)
-        end
+      it "also upgrades rust and llvm" do
+        expect(installer.expand_dependencies_for_formula(f).map(&:name)).to include("rust", "llvm")
+      end
+    end
+  end
+
+  describe "#expand_dependencies_for_formula with a compatible outdated build dependency" do
+    include_context "with an ABI-compatible outdated build dependency"
+
+    it "keeps it and the dependencies it was built against" do
+      allow(f).to receive(:deps).and_return([build_dep])
+
+      expect(installer.expand_dependencies_for_formula(f)).to be_empty
+    end
+
+    it "upgrades it if a dependency it was built against is upgraded" do
+      allow(f).to receive(:deps).and_return([build_dep, Dependency.new(runtime_dep_formula.name)])
+
+      expect(installer.expand_dependencies_for_formula(f).map(&:name)).to include(build_dep.name)
+    end
+
+    it "keeps other compatible build dependencies if one is upgraded" do
+      other_build_dep = Dependency.new("homebrew-other-compatible-build-dependency", [:build])
+      other_build_dep_formula = formula other_build_dep.name do
+        T.bind(self, T.class_of(Formula))
+        url "foo-1.0"
+      end
+      allow(other_build_dep_formula).to receive_messages(
+        compatibility_version: 1,
+        any_installed_keg:     instance_double(Keg, runtime_dependencies: []),
+      )
+      stub_formula_loader(other_build_dep_formula)
+      allow(other_build_dep).to receive(:satisfied?).and_return(false)
+      allow(other_build_dep).to receive(:satisfied?).with(minimum_compatibility_version: 1).and_return(true)
+      allow(f).to receive(:deps).and_return([build_dep, other_build_dep, Dependency.new(runtime_dep_formula.name)])
+
+      expect(installer.expand_dependencies_for_formula(f).map(&:name)).not_to include(other_build_dep.name)
+    end
+
+    context "with a compatible dependency only reached through one that is upgraded" do
+      include_context "with a compatible dependency only reached through one that is upgraded"
+
+      it "keeps it" do
+        expect(installer.expand_dependencies_for_formula(f).map(&:name)).not_to include(nested_dep.name)
+      end
+    end
+
+    context "when an indirect compatible dependency was built against a dependency being upgraded" do
+      include_context "with a compatible dependency only reached through one that is upgraded"
+
+      let(:nested_dep_runtime_dependencies) { [{ "full_name" => runtime_dep_formula.full_name }] }
+
+      it "upgrades it" do
+        expect(installer.expand_dependencies_for_formula(f).map(&:name)).to include(nested_dep.name)
+      end
+    end
+
+    context "with optional dependencies selected through installer options" do
+      let(:build_dep) { Dependency.new("homebrew-compatible-build-dependency", [:build, :optional]) }
+
+      before do
+        options = Options.create(["--with-#{build_dep.name}", "--with-#{runtime_dep_formula.name}"])
+        allow(installer).to receive(:effective_build_options_for).and_return(BuildOptions.new(options, options))
+        allow(f).to receive(:deps).and_return([build_dep, Dependency.new(runtime_dep_formula.name, [:optional])])
+      end
+
+      it "upgrades it if a dependency it was built against is upgraded" do
+        expect(installer.expand_dependencies_for_formula(f).map(&:name)).to include(build_dep.name)
+      end
+    end
+
+    it "upgrades it with a different compatibility_version" do
+      allow(build_dep).to receive(:satisfied?).with(minimum_compatibility_version: 1).and_return(false)
+      allow(f).to receive(:deps).and_return([build_dep])
+
+      expect(installer.expand_dependencies_for_formula(f).map(&:name)).to include(build_dep.name)
+    end
+
+    it "upgrades it if its install receipt has no runtime dependencies" do
+      keg = instance_double(Keg, runtime_dependencies: nil)
+      allow(build_dep.to_formula).to receive(:any_installed_keg).and_return(keg)
+      allow(f).to receive(:deps).and_return([build_dep])
+
+      expect(installer.expand_dependencies_for_formula(f).map(&:name)).to include(build_dep.name)
+    end
+
+    context "with an outdated runtime dependency with a matching compatibility_version" do
+      let(:runtime_dep) { Dependency.new(build_dep.name) }
+
+      before do
+        allow(runtime_dep).to receive(:satisfied?).and_return(false)
+        allow(runtime_dep).to receive(:satisfied?).with(minimum_compatibility_version: 1).and_return(true)
+        allow(runtime_dep_formula).to receive(:opt_prefix).and_return(instance_double(Pathname, exist?: true))
+        allow(f).to receive(:deps).and_return([runtime_dep])
+      end
+
+      it "keeps it" do
+        expect(installer.expand_dependencies_for_formula(f).map(&:name)).not_to include(runtime_dep.name)
+      end
+
+      it "upgrades it if its current formula needs a dependency that isn't installed" do
+        allow(runtime_dep_formula).to receive(:opt_prefix).and_return(instance_double(Pathname, exist?: false))
+
+        expect(installer.expand_dependencies_for_formula(f).map(&:name)).to include(runtime_dep.name)
+      end
+
+      it "upgrades it when pouring a bottle" do
+        allow(installer).to receive(:install_bottle_for?).and_return(true)
+
+        expect(installer.expand_dependencies_for_formula(f).map(&:name)).to include(runtime_dep.name)
+      end
+    end
+
+    context "when building a bottle" do
+      let(:build_bottle) { true }
+
+      include_examples "the old behaviour when building a bottle"
+
+      it "upgrades the dependencies it was built against" do
+        expect(installer.expand_dependencies_for_formula(f).map(&:name)).to include(runtime_dep_formula.name)
       end
     end
   end

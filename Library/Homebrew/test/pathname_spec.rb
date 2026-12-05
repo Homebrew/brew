@@ -66,15 +66,9 @@ RSpec.describe Pathname do
     end
 
     describe "#abv" do
-      context "when called on a directory" do
-        it "returns a string with the file count and disk usage" do
-          expect(dir.abv).to eq("3 files, 1MB")
-        end
-      end
-
-      context "when called on a file" do
-        it "returns the disk usage" do
-          expect((dir/"a-file").abv).to eq("1MB")
+      test_each_hash({ "." => "3 files, 1MB", "a-file" => "1MB" }) do |entry, usage|
+        it "summarises #{entry.inspect}" do
+          expect((dir/entry).abv).to eq(usage)
         end
       end
     end

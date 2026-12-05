@@ -9,7 +9,7 @@ RSpec.describe Homebrew::DevCmd::Tests do
   it_behaves_like "parseable arguments"
   it_behaves_like "a documented command", "tests"
 
-  describe "#run" do
+  shared_context "with the test command environment" do
     subject(:tests) { described_class.new(args) }
 
     let(:args) { [] }
@@ -18,6 +18,10 @@ RSpec.describe Homebrew::DevCmd::Tests do
       allow(Utils::GemSetup).to receive_messages(valid_gem_groups: [], install_bundler_gems!: nil)
       allow(tests).to receive_messages(setup_environment!: nil, check_test_environment!: nil)
     end
+  end
+
+  describe "#run" do
+    include_context "with the test command environment"
 
     context "when changed tests only run on another OS" do
       let(:args) { ["--changed"] }
@@ -89,127 +93,6 @@ RSpec.describe Homebrew::DevCmd::Tests do
       end
     end
 
-    context "when grouping parallel tests" do
-      def invoked_arguments
-        captured = T.let([], T::Array[String])
-        allow(tests).to receive(:system) do |*arguments|
-          captured = arguments
-          system "/usr/bin/true"
-        end
-        tests.run
-        captured
-      end
-
-      let(:log_path) { "#{HOMEBREW_CACHE}/parallel_runtime_rspec.log" }
-
-      before do
-        # The log lives in `HOMEBREW_CACHE` locally and in `tests/` on CI, so pin
-        # the local path rather than inheriting whichever the runner happens to be.
-        ENV.delete("CI")
-        allow(Dir).to receive(:glob).with("test/**/*_spec.rb")
-                                    .and_return(%w[test/a_spec.rb test/b_spec.rb])
-      end
-
-      it "groups by recorded runtime rather than file size" do
-        expect(invoked_arguments).to array_including_cons("--runtime-log", log_path)
-      end
-
-      it "records the runtimes of a full run" do
-        invoked_arguments
-
-        expect(ENV.fetch("PARALLEL_RSPEC_LOG_PATH")).to eq(log_path)
-      end
-
-      it "groups by the cached log on CI" do
-        ENV["CI"] = "1"
-
-        expect(invoked_arguments).to array_including_cons("--runtime-log", "tests/parallel_runtime_rspec.log")
-      end
-
-      context "with generic and online tests" do
-        let(:args) { ["--generic", "--online"] }
-
-        it "uses a separate runtime log for both modes" do
-          expect(invoked_arguments)
-            .to array_including_cons("--runtime-log", "#{HOMEBREW_CACHE}/parallel_runtime_rspec.generic.online.log")
-        end
-      end
-
-      context "with profiling" do
-        let(:args) { ["--profile=5"] }
-
-        it "passes the requested example count to RSpec" do
-          expect(invoked_arguments).to array_including_cons("--profile", "5")
-        end
-      end
-
-      context "when exiting on the first failure" do
-        let(:args) { ["--fail-fast"] }
-
-        it "does not replace the recorded runtimes" do
-          invoked_arguments
-
-          expect(ENV.fetch("PARALLEL_RSPEC_LOG_PATH")).to eq("#{log_path}.partial")
-        end
-      end
-
-      context "when only one shard is selected" do
-        let(:args) { ["--shard=1/2"] }
-
-        before do
-          allow(ParallelTests::RSpec::Runner).to receive(:tests_in_groups)
-            .with(%w[test/a_spec.rb test/b_spec.rb], 2, runtime_log: log_path)
-            .and_return([%w[test/a_spec.rb], %w[test/b_spec.rb]])
-        end
-
-        it "records timings for this shard separately from the full suite" do
-          invoked_arguments
-
-          expect(ENV.fetch("PARALLEL_RSPEC_LOG_PATH")).to eq("#{log_path}.shard-1-of-2")
-        end
-
-        it "uses a previous shard run to balance its workers" do
-          Pathname("#{log_path}.shard-1-of-2").write("test/a_spec.rb:3.0\n")
-
-          expect(invoked_arguments).to array_including_cons("--runtime-log", "#{log_path}.shard-1-of-2")
-        end
-      end
-
-      context "when only changed files are selected" do
-        let(:args) { ["--changed"] }
-
-        before do
-          allow(Utils::Git).to receive(:changed_files)
-            .and_return(["Library/Homebrew/test/warnings_spec.rb"])
-        end
-
-        it "does not replace the recorded runtimes" do
-          invoked_arguments
-
-          expect(ENV.fetch("PARALLEL_RSPEC_LOG_PATH")).to eq("#{log_path}.partial")
-        end
-      end
-
-      context "when only some files are selected" do
-        let(:args) { ["--only=warnings"] }
-
-        before do
-          allow(Dir).to receive(:glob).with("test/{warnings,warnings/**/*}_spec.rb")
-                                      .and_return(%w[test/warnings_spec.rb])
-        end
-
-        it "still groups by the recorded runtimes" do
-          expect(invoked_arguments).to array_including_cons("--runtime-log", log_path)
-        end
-
-        it "does not replace the recorded runtimes" do
-          invoked_arguments
-
-          expect(ENV.fetch("PARALLEL_RSPEC_LOG_PATH")).to eq("#{log_path}.partial")
-        end
-      end
-    end
-
     context "when sharding tests" do
       let(:args) { ["--shard=2/2"] }
 
@@ -233,6 +116,129 @@ RSpec.describe Homebrew::DevCmd::Tests do
         tests.run
 
         expect(invoked_arguments).to end_with("--", "test/b_spec.rb", "test/d_spec.rb")
+      end
+    end
+  end
+
+  describe "#run when grouping parallel tests" do
+    include_context "with the test command environment"
+
+    def invoked_arguments
+      captured = T.let([], T::Array[String])
+      allow(tests).to receive(:system) do |*arguments|
+        captured = arguments
+        system "/usr/bin/true"
+      end
+      tests.run
+      captured
+    end
+
+    let(:log_path) { "#{HOMEBREW_CACHE}/parallel_runtime_rspec.log" }
+
+    before do
+      # The log lives in `HOMEBREW_CACHE` locally and in `tests/` on CI, so pin
+      # the local path rather than inheriting whichever the runner happens to be.
+      ENV.delete("CI")
+      allow(Dir).to receive(:glob).with("test/**/*_spec.rb")
+                                  .and_return(%w[test/a_spec.rb test/b_spec.rb])
+    end
+
+    it "groups by recorded runtime rather than file size" do
+      expect(invoked_arguments).to array_including_cons("--runtime-log", log_path)
+    end
+
+    it "records the runtimes of a full run" do
+      invoked_arguments
+
+      expect(ENV.fetch("PARALLEL_RSPEC_LOG_PATH")).to eq(log_path)
+    end
+
+    it "groups by the cached log on CI" do
+      ENV["CI"] = "1"
+
+      expect(invoked_arguments).to array_including_cons("--runtime-log", "tests/parallel_runtime_rspec.log")
+    end
+
+    context "with generic and online tests" do
+      let(:args) { ["--generic", "--online"] }
+
+      it "uses a separate runtime log for both modes" do
+        expect(invoked_arguments)
+          .to array_including_cons("--runtime-log", "#{HOMEBREW_CACHE}/parallel_runtime_rspec.generic.online.log")
+      end
+    end
+
+    context "with profiling" do
+      let(:args) { ["--profile=5"] }
+
+      it "passes the requested example count to RSpec" do
+        expect(invoked_arguments).to array_including_cons("--profile", "5")
+      end
+    end
+
+    context "when exiting on the first failure" do
+      let(:args) { ["--fail-fast"] }
+
+      it "does not replace the recorded runtimes" do
+        invoked_arguments
+
+        expect(ENV.fetch("PARALLEL_RSPEC_LOG_PATH")).to eq("#{log_path}.partial")
+      end
+    end
+
+    context "when only one shard is selected" do
+      let(:args) { ["--shard=1/2"] }
+
+      before do
+        allow(ParallelTests::RSpec::Runner).to receive(:tests_in_groups)
+          .with(%w[test/a_spec.rb test/b_spec.rb], 2, runtime_log: log_path)
+          .and_return([%w[test/a_spec.rb], %w[test/b_spec.rb]])
+      end
+
+      it "records timings for this shard separately from the full suite" do
+        invoked_arguments
+
+        expect(ENV.fetch("PARALLEL_RSPEC_LOG_PATH")).to eq("#{log_path}.shard-1-of-2")
+      end
+
+      it "uses a previous shard run to balance its workers" do
+        Pathname("#{log_path}.shard-1-of-2").write("test/a_spec.rb:3.0\n")
+
+        expect(invoked_arguments).to array_including_cons("--runtime-log", "#{log_path}.shard-1-of-2")
+      end
+    end
+
+    context "when only changed files are selected" do
+      let(:args) { ["--changed"] }
+
+      before do
+        allow(Utils::Git).to receive(:changed_files)
+          .and_return(["Library/Homebrew/test/warnings_spec.rb"])
+      end
+
+      it "does not replace the recorded runtimes" do
+        invoked_arguments
+
+        expect(ENV.fetch("PARALLEL_RSPEC_LOG_PATH")).to eq("#{log_path}.partial")
+      end
+    end
+
+    context "when only some files are selected" do
+      let(:args) { ["--only=warnings"] }
+
+      before do
+        allow(Dir).to receive(:glob).with("test/{warnings,warnings/**/*}_spec.rb")
+                                    .and_return(%w[test/warnings_spec.rb])
+      end
+
+      it "still groups by the recorded runtimes" do
+        expect(invoked_arguments).to array_including_cons("--runtime-log", log_path)
+      end
+
+      it "does not replace the recorded runtimes" do
+        invoked_arguments
+
+        expect(ENV.fetch("PARALLEL_RSPEC_LOG_PATH")).to eq("#{log_path}.partial")
       end
     end
   end

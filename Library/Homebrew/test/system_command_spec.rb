@@ -144,19 +144,17 @@ RSpec.describe SystemCommand do
     context "when given some environment variables" do
       it("run!.stdout") { expect(command.run!.stdout).to eq("123") }
 
-      describe "the resulting command line" do
-        it "passes the given variables through the environment" do
-          expect(command)
-            .to receive(:exec3)
-            .with(
-              env, "/usr/bin/env",
-              "env", *env_args,
-              pgroup: true
-            )
-            .and_call_original
+      it "passes the variables through the command environment" do
+        expect(command)
+          .to receive(:exec3)
+          .with(
+            env, "/usr/bin/env",
+            "env", *env_args,
+            pgroup: true
+          )
+          .and_call_original
 
-          command.run!
-        end
+        command.run!
       end
     end
 
@@ -186,20 +184,18 @@ RSpec.describe SystemCommand do
       let(:sudo) { true }
       let(:sudo_as_root) { false }
 
-      describe "the resulting command line" do
-        it "includes the given variables explicitly" do
-          expect(command)
-            .to receive(:exec3)
-            .with(
-              an_instance_of(Hash), "/usr/bin/sudo", "-E",
-              "A=1", "B=2", "C=3", "--", "env", *env_args, pgroup: nil
-            )
-            .and_wrap_original do |original_exec3, *_, &block|
-              original_exec3.call({}, "true", &block)
-            end
+      it "passes the environment variables as command-line arguments" do
+        expect(command)
+          .to receive(:exec3)
+          .with(
+            an_instance_of(Hash), "/usr/bin/sudo", "-E",
+            "A=1", "B=2", "C=3", "--", "env", *env_args, pgroup: nil
+          )
+          .and_wrap_original do |original_exec3, *_, &block|
+            original_exec3.call({}, "true", &block)
+          end
 
-          command.run!
-        end
+        command.run!
       end
     end
 
@@ -207,20 +203,18 @@ RSpec.describe SystemCommand do
       let(:sudo) { true }
       let(:sudo_as_root) { true }
 
-      describe "the resulting command line" do
-        it "includes the given variables explicitly" do
-          expect(command)
-            .to receive(:exec3)
-            .with(
-              an_instance_of(Hash), "/usr/bin/sudo", "-u", "root",
-              "-E", "A=1", "B=2", "C=3", "--", "env", *env_args, pgroup: nil
-            )
-            .and_wrap_original do |original_exec3, *_, &block|
-              original_exec3.call({}, "true", &block)
-            end
+      it "passes the environment variables as command-line arguments" do
+        expect(command)
+          .to receive(:exec3)
+          .with(
+            an_instance_of(Hash), "/usr/bin/sudo", "-u", "root",
+            "-E", "A=1", "B=2", "C=3", "--", "env", *env_args, pgroup: nil
+          )
+          .and_wrap_original do |original_exec3, *_, &block|
+            original_exec3.call({}, "true", &block)
+          end
 
-          command.run!
-        end
+        command.run!
       end
     end
   end
@@ -246,12 +240,10 @@ RSpec.describe SystemCommand do
     end
 
     context "with a command that does not have to succeed" do
-      describe "its result" do
-        subject(:result) { described_class.run(command) }
+      subject(:result) { described_class.run(command) }
 
-        it { is_expected.not_to be_a_success }
-        it(:exit_status) { expect(result.exit_status).to eq(1) }
-      end
+      it { is_expected.not_to be_a_success }
+      it(:exit_status) { expect(result.exit_status).to eq(1) }
     end
   end
 
@@ -326,26 +318,30 @@ RSpec.describe SystemCommand do
           .and not_to_output.to_stdout
       end
 
-      context "when `verbose?` and `debug?` are true" do
-        include Context
+      include_examples("it returns '1 2 3 4 5 6'")
+    end
 
-        let(:options) do
-          { args: [
-            "-c",
-            "for i in $(seq 1 2 5); do echo $i; sleep 0.1; echo $(($i + 1)) >&2; sleep 0.1; done",
-          ] }
-        end
-
-        it "echoes the command and all output to STDERR" do
-          with_context(verbose: true, debug: true) do
-            expect { described_class.run(command, **options) }
-              .to output(/\A.*#{Regexp.escape(command)}.*\n1\n2\n3\n4\n5\n6\n\Z/).to_stderr
-              .and not_to_output.to_stdout
-          end
-        end
+    context "with `print_stdout: :debug` when `verbose?` and `debug?` are true" do
+      before do
+        options.merge!(print_stdout: :debug)
       end
 
-      include_examples("it returns '1 2 3 4 5 6'")
+      include Context
+
+      let(:options) do
+        { args: [
+          "-c",
+          "for i in $(seq 1 2 5); do echo $i; sleep 0.1; echo $(($i + 1)) >&2; sleep 0.1; done",
+        ] }
+      end
+
+      it "echoes the command and all output to STDERR" do
+        with_context(verbose: true, debug: true) do
+          expect { described_class.run(command, **options) }
+            .to output(/\A.*#{Regexp.escape(command)}.*\n1\n2\n3\n4\n5\n6\n\Z/).to_stderr
+            .and not_to_output.to_stdout
+        end
+      end
     end
 
     context "with `print_stderr: false`" do

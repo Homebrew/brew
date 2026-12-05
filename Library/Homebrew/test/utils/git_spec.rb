@@ -116,17 +116,12 @@ RSpec.describe Utils::Git do
     let(:archive) { mktmpdir/"test.tar" }
     let(:commit) { HOMEBREW_CACHE.cd { Utils.popen_read("git", "rev-parse", "HEAD", err: :err).chomp } }
 
-    context "when given a git archive tarball" do
-      before do
-        system HOMEBREW_SHIMS_PATH/"shared/git", "-C", HOMEBREW_CACHE, "archive", "-o", archive, commit
-      end
+    test_each(%w[test.tar test.tar.gz]) do |filename|
+      it "reads the commit from a git archive named #{filename}" do
+        archive = mktmpdir/filename
+        system HOMEBREW_SHIMS_PATH/"shared/git", "-C", HOMEBREW_CACHE, "archive", "-o", archive.to_s, commit
 
-      it { is_expected.to eq commit }
-
-      context "with gzip-compression" do
-        let(:archive) { mktmpdir/"test.tar.gz" }
-
-        it { is_expected.to eq commit }
+        expect(described_class.get_tar_commit_id(archive)).to eq(commit)
       end
     end
 

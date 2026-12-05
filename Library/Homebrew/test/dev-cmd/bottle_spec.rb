@@ -880,38 +880,36 @@ RSpec.describe Homebrew::DevCmd::Bottle do
         )
       end
 
-      context "with offsets" do
-        it "generates a string without cellar" do
-          expect(homebrew.generate_sha256_line(:sequoia, "deadbeef", nil, 0, 15)).to eq(
-            <<~RUBY.chomp,
-              sha256 sequoia:       "deadbeef"
-            RUBY
-          )
-        end
+      it "generates a string without cellar with offsets" do
+        expect(homebrew.generate_sha256_line(:sequoia, "deadbeef", nil, 0, 15)).to eq(
+          <<~RUBY.chomp,
+            sha256 sequoia:       "deadbeef"
+          RUBY
+        )
+      end
 
-        it "generates a string with cellar symbol" do
-          expect(homebrew.generate_sha256_line(:sequoia, "deadbeef", :any, 20, 35)).to eq(
-            <<~RUBY.chomp,
-              sha256 cellar: :any,       sequoia:       "deadbeef"
-            RUBY
-          )
-        end
+      it "generates a string with cellar symbol with offsets" do
+        expect(homebrew.generate_sha256_line(:sequoia, "deadbeef", :any, 20, 35)).to eq(
+          <<~RUBY.chomp,
+            sha256 cellar: :any,       sequoia:       "deadbeef"
+          RUBY
+        )
+      end
 
-        it "generates a string with default cellar path" do
-          expect(homebrew.generate_sha256_line(:sequoia, "deadbeef", Homebrew::DEFAULT_LINUX_CELLAR, 14, 30)).to eq(
-            <<~RUBY.chomp,
-              sha256               sequoia:        "deadbeef"
-            RUBY
-          )
-        end
+      it "generates a string with default cellar path with offsets" do
+        expect(homebrew.generate_sha256_line(:sequoia, "deadbeef", Homebrew::DEFAULT_LINUX_CELLAR, 14, 30)).to eq(
+          <<~RUBY.chomp,
+            sha256               sequoia:        "deadbeef"
+          RUBY
+        )
+      end
 
-        it "generates a string with non-default cellar path" do
-          expect(homebrew.generate_sha256_line(:sequoia, "deadbeef", "/home/test", 25, 36)).to eq(
-            <<~RUBY.chomp,
-              sha256 cellar: "/home/test",    sequoia:   "deadbeef"
-            RUBY
-          )
-        end
+      it "generates a string with non-default cellar path with offsets" do
+        expect(homebrew.generate_sha256_line(:sequoia, "deadbeef", "/home/test", 25, 36)).to eq(
+          <<~RUBY.chomp,
+            sha256 cellar: "/home/test",    sequoia:   "deadbeef"
+          RUBY
+        )
       end
     end
 

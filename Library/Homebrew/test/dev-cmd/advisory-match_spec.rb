@@ -127,9 +127,11 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
         hit = Homebrew::Vulns::Match::Hit.new(vulnerability: resource_vulnerability, evidence: [resource_evidence])
         JSON.parse(JSON.generate(matcher.to_brew_record(requests, hit, now: Time.utc(2020))))
       end
-      let(:old_resource_version) { "1.0" }
-      let(:old_formula) do
-        resource_version = old_resource_version
+      let(:versions) { instance_double(FormulaVersions) }
+
+      let(:old_formula) { historical_formula("1.0") }
+
+      def historical_formula(resource_version)
         formula("requests") do
           T.bind(self, T.class_of(Formula))
           url "https://github.com/psf/requests/archive/refs/tags/v2.29.0.tar.gz"
@@ -152,7 +154,6 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
         end
         allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("CVE-2024-1234")
                                                               .and_return(resource_data)
-        versions = instance_double(FormulaVersions)
         allow(FormulaVersions).to receive(:new).and_return(versions)
         allow(versions).to receive(:rev_list) { |_, &block| block.call("old", "Formula/r/requests.rb") }
         allow(versions).to receive(:formula_at_revision) { |_, _, &block| block.call(old_formula) }
@@ -169,21 +170,17 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
         end
       end
 
-      context "when every historical resource version was fixed" do
-        let(:old_resource_version) { "1.3" }
+      it "deletes the record when every historical resource version was fixed" do
+        allow(versions).to receive(:formula_at_revision) { |_, _, &block| block.call(historical_formula("1.3")) }
 
-        it "deletes only after proving the resource existed and was never affected" do
-          reconcile_record { |path, _| expect(File.exist?(path)).to be false }
-        end
+        reconcile_record { |path, _| expect(File.exist?(path)).to be false }
       end
 
-      context "when the stored resource identity never existed" do
-        let(:old_resource_version) { nil }
+      it "holds the record when the stored resource never existed" do
+        allow(versions).to receive(:formula_at_revision) { |_, _, &block| block.call(historical_formula(nil)) }
 
-        it "holds instead of interpreting absence as proof of never affected" do
-          expect { reconcile_record { |path, original| expect(File.read(path)).to eq original } }
-            .to output(/resource_not_found: 1/).to_stdout
-        end
+        expect { reconcile_record { |path, original| expect(File.read(path)).to eq original } }
+          .to output(/resource_not_found: 1/).to_stdout
       end
 
       it "holds when fresh queries no longer return the stored advisory" do
@@ -216,9 +213,6 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
           T.bind(self, T.class_of(Formula))
           url "https://github.com/psf/requests/archive/refs/tags/v2.29.0.tar.gz"
         end
-        versions = instance_double(FormulaVersions)
-        allow(FormulaVersions).to receive(:new).and_return(versions)
-        allow(versions).to receive(:rev_list) { |_, &block| block.call("old", "Formula/r/requests.rb") }
         allow(versions).to receive(:formula_at_revision) do |_, _, &block|
           block.call(Homebrew::SimulateSystem.simulating_or_running_on_linux? ? linux_formula : old_formula)
         end

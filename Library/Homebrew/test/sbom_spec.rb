@@ -59,7 +59,7 @@ RSpec.describe SBOM do
       end
     end
 
-    context "with a maximal SBOM" do
+    shared_context "with a maximal SBOM" do
       let(:f) do
         formula do
           T.bind(self, T.class_of(Formula))
@@ -123,62 +123,105 @@ RSpec.describe SBOM do
 
         tab
       end
+    end
 
-      it "returns true if valid" do
+    context "with a maximal SBOM with punctuation in names and a revised dependency" do
+      include_context "with a maximal SBOM"
+
+      before do
+        allow(f).to receive(:name).and_return("gcc@13+foo_bar.40.baz")
+        allow(tab).to receive(:runtime_dependencies).and_return([
+          { "full_name" => "beanstalkd", "pkg_version" => "1.1_1" },
+        ])
+      end
+
+      it "generates a valid source-install SBOM" do
         expect(sbom.schema_validation_errors).to be_empty
       end
 
-      context "with punctuation in names and a revised dependency" do
-        before do
-          allow(f).to receive(:name).and_return("gcc@13+foo_bar.40.baz")
-          allow(tab).to receive(:runtime_dependencies).and_return([
-            { "full_name" => "beanstalkd", "pkg_version" => "1.1_1" },
-          ])
+      it "preserves names and versions in package metadata" do
+        expect(sbom.to_spdx_sbom[:packages]).to include(
+          hash_including(name: "gcc@13+foo_bar.40.baz", versionInfo: "0.1"),
+          hash_including(name: "beanstalkd", versionInfo: "1.1_1"),
+        )
+      end
+
+      it "merges a valid bottle supplement with resolvable relationships" do
+        spdxfile = mktmpdir/SBOM::FILENAME
+        spdxfile.write(JSON.pretty_generate(sbom.to_spdx_sbom(bottling: true)))
+        annotation = described_class.github_packages_sbom_supplement_annotation(
+          sbom.to_spdx_supplement,
+          formula_full_name: f.full_name,
+          formula_name:      f.name,
+          version:           f.version,
+          tar_gz_sha256:     TEST_SHA256,
+          root_url:          "https://ghcr.io/v2/homebrew/core",
+          license:           "MIT",
+          created_date:      "2026-05-10T00:00:00Z",
+        )
+        raise "missing annotation" if annotation.nil?
+
+        described_class.update_pour_metadata(spdxfile, homebrew_version: "1.2.3", time: 1_720_189_863,
+                                                      supplement: JSON.parse(annotation))
+        spdx = JSON.parse(spdxfile.read)
+        spdx_ids = Set.new([spdx.fetch("SPDXID")] +
+                           spdx.fetch("packages").map { |package| package.fetch("SPDXID") } +
+                           spdx.fetch("files").map { |file| file.fetch("SPDXID") })
+
+        expect(
+          validation_errors: JSONSchemer.schema(described_class.schema).validate(spdx).map do |error|
+            error.fetch("error")
+          end,
+          unresolved_ids:    spdx.fetch("relationships").flat_map do |relation|
+            [relation.fetch("spdxElementId"), relation.fetch("relatedSpdxElement")]
+            .reject { |spdx_id| spdx_ids.include?(spdx_id) }
+          end,
+        ).to eq(validation_errors: [], unresolved_ids: [])
+      end
+    end
+
+    # NOTE: We don't package `requests`. This is here for testing upstream purl identification.
+    context "with a maximal SBOM with a PyPI source URL" do
+      include_context "with a maximal SBOM"
+
+      let(:f) do
+        formula do
+          T.bind(self, T.class_of(Formula))
+          homepage "https://brew.sh"
+
+          url "https://files.pythonhosted.org/packages/d6/5d/47f0d014022a106f235948924b17f54c9356a815a51086082eeef7f3747d/requests-2.25.1.tar.gz"
+          sha256 TEST_SHA256
+
+          bottle do
+            root_url "https://brew.sh/bottles"
+            sha256 all: "9befdad158e59763fb0622083974a6252878019702d8c961e1bec3a5f5305339"
+          end
         end
+      end
 
-        it "generates a valid source-install SBOM" do
-          expect(sbom.schema_validation_errors).to be_empty
-        end
+      it "emits both pkg:brew and upstream purl in externalRefs for source archive package" do
+        expect(sbom.to_spdx_sbom[:packages]).to include(
+          hash_including(
+            SPDXID:       "SPDXRef-Archive-formula.5f.name-src",
+            externalRefs: [{
+              referenceCategory: "PACKAGE-MANAGER",
+              referenceLocator:  "pkg:brew/homebrew/core/formula_name@2.25.1",
+              referenceType:     "purl",
+            }, {
+              referenceCategory: "PACKAGE-MANAGER",
+              referenceLocator:  "pkg:pypi/requests@2.25.1",
+              referenceType:     "purl",
+            }],
+          ),
+        )
+      end
+    end
 
-        it "preserves names and versions in package metadata" do
-          expect(sbom.to_spdx_sbom[:packages]).to include(
-            hash_including(name: "gcc@13+foo_bar.40.baz", versionInfo: "0.1"),
-            hash_including(name: "beanstalkd", versionInfo: "1.1_1"),
-          )
-        end
+    context "with a maximal SBOM" do
+      include_context "with a maximal SBOM"
 
-        it "merges a valid bottle supplement with resolvable relationships" do
-          spdxfile = mktmpdir/SBOM::FILENAME
-          spdxfile.write(JSON.pretty_generate(sbom.to_spdx_sbom(bottling: true)))
-          annotation = described_class.github_packages_sbom_supplement_annotation(
-            sbom.to_spdx_supplement,
-            formula_full_name: f.full_name,
-            formula_name:      f.name,
-            version:           f.version,
-            tar_gz_sha256:     TEST_SHA256,
-            root_url:          "https://ghcr.io/v2/homebrew/core",
-            license:           "MIT",
-            created_date:      "2026-05-10T00:00:00Z",
-          )
-          raise "missing annotation" if annotation.nil?
-
-          described_class.update_pour_metadata(spdxfile, homebrew_version: "1.2.3", time: 1_720_189_863,
-                                                        supplement: JSON.parse(annotation))
-          spdx = JSON.parse(spdxfile.read)
-          spdx_ids = Set.new([spdx.fetch("SPDXID")] +
-                             spdx.fetch("packages").map { |package| package.fetch("SPDXID") } +
-                             spdx.fetch("files").map { |file| file.fetch("SPDXID") })
-
-          expect(
-            validation_errors: JSONSchemer.schema(described_class.schema).validate(spdx).map do |error|
-              error.fetch("error")
-            end,
-            unresolved_ids:    spdx.fetch("relationships").flat_map do |relation|
-              [relation.fetch("spdxElementId"), relation.fetch("relatedSpdxElement")]
-              .reject { |spdx_id| spdx_ids.include?(spdx_id) }
-            end,
-          ).to eq(validation_errors: [], unresolved_ids: [])
-        end
+      it "returns true if valid" do
+        expect(sbom.schema_validation_errors).to be_empty
       end
 
       it "only emits relationships with defined SPDX IDs" do
@@ -234,41 +277,6 @@ RSpec.describe SBOM do
             }],
           ),
         )
-      end
-
-      # NOTE: We don't package `requests`. This is here for testing upstream purl identification.
-      context "with a PyPI source URL" do
-        let(:f) do
-          formula do
-            T.bind(self, T.class_of(Formula))
-            homepage "https://brew.sh"
-
-            url "https://files.pythonhosted.org/packages/d6/5d/47f0d014022a106f235948924b17f54c9356a815a51086082eeef7f3747d/requests-2.25.1.tar.gz"
-            sha256 TEST_SHA256
-
-            bottle do
-              root_url "https://brew.sh/bottles"
-              sha256 all: "9befdad158e59763fb0622083974a6252878019702d8c961e1bec3a5f5305339"
-            end
-          end
-        end
-
-        it "emits both pkg:brew and upstream purl in externalRefs for source archive package" do
-          expect(sbom.to_spdx_sbom[:packages]).to include(
-            hash_including(
-              SPDXID:       "SPDXRef-Archive-formula.5f.name-src",
-              externalRefs: [{
-                referenceCategory: "PACKAGE-MANAGER",
-                referenceLocator:  "pkg:brew/homebrew/core/formula_name@2.25.1",
-                referenceType:     "purl",
-              }, {
-                referenceCategory: "PACKAGE-MANAGER",
-                referenceLocator:  "pkg:pypi/requests@2.25.1",
-                referenceType:     "purl",
-              }],
-            ),
-          )
-        end
       end
 
       it "omits host-specific packages when bottling" do

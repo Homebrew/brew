@@ -82,34 +82,32 @@ RSpec.describe Utils::Output do
     end
   end
 
-  describe "#pretty_installed" do
-    subject(:pretty_installed_output) { described_class.pretty_installed("foo") }
+  test_each_hash({
+    pretty_installed:      [32, "✔", "installed"],
+    pretty_uninstalled:    [31, "✘", "uninstalled"],
+    pretty_cannot_install: [31, "⊘", "can't be installed"],
+  }) do |formatter, (colour, marker, label)|
+    describe "##{formatter}" do
+      context "when $stdout is a TTY" do
+        before { allow($stdout).to receive(:tty?).and_return(true) }
 
-    context "when $stdout is a TTY" do
-      before { allow($stdout).to receive(:tty?).and_return(true) }
+        it "marks the name with #{marker}" do
+          expect(described_class.public_send(formatter, "foo")).to match(/#{esc 1}foo #{esc colour}#{marker}#{esc 0}/)
+        end
 
-      context "with HOMEBREW_NO_EMOJI unset" do
-        it "returns a string with a colored checkmark" do
-          expect(pretty_installed_output)
-            .to match(/#{esc 1}foo #{esc 32}✔#{esc 0}/)
+        it "uses the label #{label.inspect} when emoji are disabled" do
+          ENV["HOMEBREW_NO_EMOJI"] = "1"
+
+          expect(described_class.public_send(formatter, "foo")).to match(/#{esc 1}foo \(#{label}\)#{esc 0}/)
         end
       end
 
-      context "with HOMEBREW_NO_EMOJI set" do
-        before { ENV["HOMEBREW_NO_EMOJI"] = "1" }
+      context "when $stdout is not a TTY" do
+        before { allow($stdout).to receive(:tty?).and_return(false) }
 
-        it "returns a string with colored info" do
-          expect(pretty_installed_output)
-            .to match(/#{esc 1}foo \(installed\)#{esc 0}/)
+        it "returns the name as plain text" do
+          expect(described_class.public_send(formatter, "foo")).to eq("foo")
         end
-      end
-    end
-
-    context "when $stdout is not a TTY" do
-      before { allow($stdout).to receive(:tty?).and_return(false) }
-
-      it "returns plain text" do
-        expect(pretty_installed_output).to eq("foo")
       end
     end
   end
@@ -132,70 +130,6 @@ RSpec.describe Utils::Output do
 
       it "returns plain text" do
         expect(described_class.pretty_upgradable("foo", bold: false)).to eq("foo")
-      end
-    end
-  end
-
-  describe "#pretty_uninstalled" do
-    subject(:pretty_uninstalled_output) { described_class.pretty_uninstalled("foo") }
-
-    context "when $stdout is a TTY" do
-      before { allow($stdout).to receive(:tty?).and_return(true) }
-
-      context "with HOMEBREW_NO_EMOJI unset" do
-        it "returns a string with a red cross" do
-          expect(pretty_uninstalled_output)
-            .to match(/#{esc 1}foo #{esc 31}✘#{esc 0}/)
-        end
-      end
-
-      context "with HOMEBREW_NO_EMOJI set" do
-        before { ENV["HOMEBREW_NO_EMOJI"] = "1" }
-
-        it "returns a string with colored info" do
-          expect(pretty_uninstalled_output)
-            .to match(/#{esc 1}foo \(uninstalled\)#{esc 0}/)
-        end
-      end
-    end
-
-    context "when $stdout is not a TTY" do
-      before { allow($stdout).to receive(:tty?).and_return(false) }
-
-      it "returns plain text" do
-        expect(pretty_uninstalled_output).to eq("foo")
-      end
-    end
-  end
-
-  describe "#pretty_cannot_install" do
-    subject(:pretty_cannot_install_output) { described_class.pretty_cannot_install("foo") }
-
-    context "when $stdout is a TTY" do
-      before { allow($stdout).to receive(:tty?).and_return(true) }
-
-      context "with HOMEBREW_NO_EMOJI unset" do
-        it "returns a string with a red ⊘ symbol" do
-          expect(pretty_cannot_install_output)
-            .to match(/#{esc 1}foo #{esc 31}⊘#{esc 0}/)
-        end
-      end
-
-      context "with HOMEBREW_NO_EMOJI set" do
-        before { ENV["HOMEBREW_NO_EMOJI"] = "1" }
-
-        it "returns a string with colored info" do
-          expect(pretty_cannot_install_output)
-            .to match(/#{esc 1}foo \(can't be installed\)#{esc 0}/)
-        end
-      end
-    end
-
-    context "when $stdout is not a TTY" do
-      before { allow($stdout).to receive(:tty?).and_return(false) }
-
-      it "returns plain text" do
-        expect(pretty_cannot_install_output).to eq("foo")
       end
     end
   end

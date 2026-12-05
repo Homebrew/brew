@@ -1195,20 +1195,19 @@ RSpec.describe "Utils::Curl" do
     end
 
     context "when an unexpected EOF requires an HTTP/1.1 retry" do
-      let(:retry_time) { start_time + 2 }
-
-      before do
+      def stub_retry_after(elapsed)
         allow(self).to receive(:system_command).and_return(
           instance_double(SystemCommand::Result, success?: false, exit_status: 56,
                                                 status: instance_double(Process::Status, exitstatus: 56)),
         )
         allow(self).to receive(:curl_output).with("-V", use_homebrew_curl: false) do
-          allow(Time).to receive(:now).and_return(retry_time)
+          allow(Time).to receive(:now).and_return(start_time + elapsed)
           instance_double(SystemCommand::Result, stdout: "curl 7.59.0\nFeatures: HTTP2\n")
         end
       end
 
       it "passes the remaining timeout to the retry" do
+        stub_retry_after(2)
         expect(self).to receive(:system_command).with(
           anything, hash_including(args: array_including("--http1.1"), timeout: 1)
         ).and_return(result)
@@ -1216,12 +1215,9 @@ RSpec.describe "Utils::Curl" do
         curl_with_workarounds(url, timeout: 3)
       end
 
-      context "when the deadline has expired" do
-        let(:retry_time) { start_time + 3 }
-
-        it "raises instead of starting the retry" do
-          expect { curl_with_workarounds(url, timeout: 3) }.to raise_error(Timeout::Error)
-        end
+      it "raises instead of starting the retry after the deadline" do
+        stub_retry_after(3)
+        expect { curl_with_workarounds(url, timeout: 3) }.to raise_error(Timeout::Error)
       end
     end
 

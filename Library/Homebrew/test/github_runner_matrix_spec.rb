@@ -341,200 +341,170 @@ RSpec.describe GitHubRunnerMatrix, :no_api do
 
   context "when there are testing formulae and no deleted formulae" do
     context "when it is a matrix for the `tests` job" do
-      context "when testing formulae have no requirements" do
-        it "activates all runners" do
-          expect(described_class.new([testball], [], all_supported: false, dependent_matrix: false)
-                                .runners
-                                .all?(&:active))
-            .to be(true)
-        end
+      it "activates all runners when testing formulae have no requirements" do
+        expect(described_class.new([testball], [], all_supported: false, dependent_matrix: false)
+                              .runners
+                              .all?(&:active))
+          .to be(true)
       end
 
-      context "when testing formulae require Linux" do
-        it "activates only the Linux runners" do
-          runner_matrix = described_class.new([testball_depender_linux], [],
-                                              all_supported:    false,
-                                              dependent_matrix: false)
+      it "activates only the Linux runners when testing formulae require Linux" do
+        runner_matrix = described_class.new([testball_depender_linux], [],
+                                            all_supported:    false,
+                                            dependent_matrix: false)
 
-          expect(runner_matrix.runners.all?(&:active)).to be(false)
-          expect(runner_matrix.runners.any?(&:active)).to be(true)
-          expect(get_runner_names(runner_matrix)).to eq(["Linux arm64", "Linux x86_64"])
-        end
+        expect(runner_matrix.runners.all?(&:active)).to be(false)
+        expect(runner_matrix.runners.any?(&:active)).to be(true)
+        expect(get_runner_names(runner_matrix)).to eq(["Linux arm64", "Linux x86_64"])
       end
 
-      context "when testing formulae require macOS" do
-        it "activates only the macOS runners" do
-          runner_matrix = described_class.new([testball_depender_macos], [],
-                                              all_supported:    false,
-                                              dependent_matrix: false)
+      it "activates only the macOS runners when testing formulae require macOS" do
+        runner_matrix = described_class.new([testball_depender_macos], [],
+                                            all_supported:    false,
+                                            dependent_matrix: false)
 
-          expect(runner_matrix.runners.all?(&:active)).to be(false)
-          expect(runner_matrix.runners.any?(&:active)).to be(true)
-          expect(get_runner_names(runner_matrix)).to eq(get_runner_names(runner_matrix, :macos?))
-        end
+        expect(runner_matrix.runners.all?(&:active)).to be(false)
+        expect(runner_matrix.runners.any?(&:active)).to be(true)
+        expect(get_runner_names(runner_matrix)).to eq(get_runner_names(runner_matrix, :macos?))
       end
 
-      context "when testing formulae require Intel" do
-        it "activates only the Intel runners" do
-          runner_matrix = described_class.new([testball_depender_intel], [],
-                                              all_supported:    false,
-                                              dependent_matrix: false)
+      it "activates only the Intel runners when testing formulae require Intel" do
+        runner_matrix = described_class.new([testball_depender_intel], [],
+                                            all_supported:    false,
+                                            dependent_matrix: false)
 
-          expect(runner_matrix.runners.all?(&:active)).to be(false)
-          expect(runner_matrix.runners.any?(&:active)).to be(true)
-          expect(get_runner_names(runner_matrix)).to eq(get_runner_names(runner_matrix, :x86_64?))
-        end
+        expect(runner_matrix.runners.all?(&:active)).to be(false)
+        expect(runner_matrix.runners.any?(&:active)).to be(true)
+        expect(get_runner_names(runner_matrix)).to eq(get_runner_names(runner_matrix, :x86_64?))
       end
 
-      context "when testing formulae require ARM" do
-        it "activates only the ARM runners" do
-          runner_matrix = described_class.new([testball_depender_arm], [],
-                                              all_supported:    false,
-                                              dependent_matrix: false)
+      it "activates only the ARM runners when testing formulae require ARM" do
+        runner_matrix = described_class.new([testball_depender_arm], [],
+                                            all_supported:    false,
+                                            dependent_matrix: false)
 
-          expect(runner_matrix.runners.all?(&:active)).to be(false)
-          expect(runner_matrix.runners.any?(&:active)).to be(true)
-          expect(get_runner_names(runner_matrix)).to eq(get_runner_names(runner_matrix, :arm64?))
-        end
+        expect(runner_matrix.runners.all?(&:active)).to be(false)
+        expect(runner_matrix.runners.any?(&:active)).to be(true)
+        expect(get_runner_names(runner_matrix)).to eq(get_runner_names(runner_matrix, :arm64?))
       end
 
-      context "when testing formulae require a macOS version" do
-        it "activates only the suitable macOS runners" do
-          _, v = newest_supported_macos
-          runner_matrix = described_class.new([testball_depender_newest], [],
-                                              all_supported:    false,
-                                              dependent_matrix: false)
+      it "activates only the suitable macOS runners when testing formulae require a macOS version" do
+        _, v = newest_supported_macos
+        runner_matrix = described_class.new([testball_depender_newest], [],
+                                            all_supported:    false,
+                                            dependent_matrix: false)
 
-          expect(runner_matrix.runners.all?(&:active)).to be(false)
-          expect(runner_matrix.runners.any?(&:active)).to be(true)
-          expect(get_runner_names(runner_matrix).sort).to eq(["macOS #{v}-arm64"])
-        end
+        expect(runner_matrix.runners.all?(&:active)).to be(false)
+        expect(runner_matrix.runners.any?(&:active)).to be(true)
+        expect(get_runner_names(runner_matrix).sort).to eq(["macOS #{v}-arm64"])
       end
     end
 
     context "when it is a matrix for the `test_deps` job" do
-      context "when testing formulae have no dependents" do
-        it "activates no runners" do
-          allow(Formula).to receive(:all).and_return([testball].map(&:formula))
+      it "activates no runners when testing formulae have no dependents" do
+        allow(Formula).to receive(:all).and_return([testball].map(&:formula))
 
-          expect(described_class.new([testball], [], all_supported: false, dependent_matrix: true)
-                                .runners
-                                .any?(&:active))
-            .to be(false)
-        end
+        expect(described_class.new([testball], [], all_supported: false, dependent_matrix: true)
+                              .runners
+                              .any?(&:active))
+          .to be(false)
       end
 
-      context "when testing formulae have dependents" do
-        context "when dependents have no requirements" do
-          it "activates all runners" do
-            allow(Formula).to receive(:all).and_return([testball, testball_depender].map(&:formula))
+      it "activates all runners when dependents have no requirements" do
+        allow(Formula).to receive(:all).and_return([testball, testball_depender].map(&:formula))
 
-            expect(described_class.new([testball], [], all_supported: false, dependent_matrix: true)
-                                  .runners
-                                  .all?(&:active))
-              .to be(true)
-          end
+        expect(described_class.new([testball], [], all_supported: false, dependent_matrix: true)
+                              .runners
+                              .all?(&:active))
+          .to be(true)
+      end
 
-          it "splits active runners into shards" do
-            macos = GitHubRunnerMatrix::NEWEST_HOMEBREW_CORE_MACOS_RUNNER
-            macos_version = MacOSVersion.from_symbol(macos)
-            stub_const("GitHubRunnerMatrix::OLDEST_HOMEBREW_CORE_MACOS_RUNNER", macos)
-            stub_const("OS::LINUX_CI_ARM_RUNNER", "ubuntu-24.04-arm")
+      it "splits active runners into shards when dependents have no requirements" do
+        macos = GitHubRunnerMatrix::NEWEST_HOMEBREW_CORE_MACOS_RUNNER
+        macos_version = MacOSVersion.from_symbol(macos)
+        stub_const("GitHubRunnerMatrix::OLDEST_HOMEBREW_CORE_MACOS_RUNNER", macos)
+        stub_const("OS::LINUX_CI_ARM_RUNNER", "ubuntu-24.04-arm")
 
-            allow(ENV).to receive(:fetch).with("HOMEBREW_MACOS_LONG_TIMEOUT", "false").and_return("true")
-            allow(ENV).to receive(:key?).and_call_original
-            allow(ENV).to receive(:key?).with("GITHUB_ACTIONS").and_return(true)
-            allow(Formula).to receive(:all).and_return([testball, testball_depender].map(&:formula))
+        allow(ENV).to receive(:fetch).with("HOMEBREW_MACOS_LONG_TIMEOUT", "false").and_return("true")
+        allow(ENV).to receive(:key?).and_call_original
+        allow(ENV).to receive(:key?).with("GITHUB_ACTIONS").and_return(true)
+        allow(Formula).to receive(:all).and_return([testball, testball_depender].map(&:formula))
 
-            runners = described_class.new([testball], [],
-                                          all_supported:    false,
-                                          dependent_matrix: true,
-                                          dependent_shards: 2)
-                                     .active_runner_specs_hash
+        runners = described_class.new([testball], [],
+                                      all_supported:    false,
+                                      dependent_matrix: true,
+                                      dependent_shards: 2)
+                                 .active_runner_specs_hash
 
-            expect(runners).to all(include(:formulae_dependents_shard))
-            expect(runners.map { |runner| runner.fetch(:formulae_dependents_shard) }.uniq).to eq(["1/2", "2/2"])
-            expect(runners.map { |runner| runner.fetch(:name) }).to all(match(%r{ shard [12]/2\z}))
-            expect(runners.map { |runner| runner.fetch(:runner) }).to eq([
-              "ubuntu-24.04-arm",
-              "ubuntu-24.04-arm",
-              "ubuntu-latest",
-              "ubuntu-latest",
-              "#{macos_version}-arm64-12345-deps1-long",
-              "#{macos_version}-arm64-12345-deps2-long",
-            ])
-          end
-        end
+        expect(runners).to all(include(:formulae_dependents_shard))
+        expect(runners.map { |runner| runner.fetch(:formulae_dependents_shard) }.uniq).to eq(["1/2", "2/2"])
+        expect(runners.map { |runner| runner.fetch(:name) }).to all(match(%r{ shard [12]/2\z}))
+        expect(runners.map { |runner| runner.fetch(:runner) }).to eq([
+          "ubuntu-24.04-arm",
+          "ubuntu-24.04-arm",
+          "ubuntu-latest",
+          "ubuntu-latest",
+          "#{macos_version}-arm64-12345-deps1-long",
+          "#{macos_version}-arm64-12345-deps2-long",
+        ])
+      end
 
-        context "when dependents require Linux" do
-          it "activates only Linux runners" do
-            allow(Formula).to receive(:all).and_return([testball, testball_depender_linux].map(&:formula))
+      it "activates only Linux runners when dependents require Linux" do
+        allow(Formula).to receive(:all).and_return([testball, testball_depender_linux].map(&:formula))
 
-            runner_matrix = described_class.new([testball], [], all_supported: false, dependent_matrix: true)
-            expect(runner_matrix.runners.all?(&:active)).to be(false)
-            expect(runner_matrix.runners.any?(&:active)).to be(true)
-            expect(get_runner_names(runner_matrix)).to eq(get_runner_names(runner_matrix, :linux?))
-          end
-        end
+        runner_matrix = described_class.new([testball], [], all_supported: false, dependent_matrix: true)
+        expect(runner_matrix.runners.all?(&:active)).to be(false)
+        expect(runner_matrix.runners.any?(&:active)).to be(true)
+        expect(get_runner_names(runner_matrix)).to eq(get_runner_names(runner_matrix, :linux?))
+      end
 
-        context "when dependents require macOS" do
-          it "activates only macOS runners" do
-            allow(Formula).to receive(:all).and_return([testball, testball_depender_macos].map(&:formula))
+      it "activates only macOS runners when dependents require macOS" do
+        allow(Formula).to receive(:all).and_return([testball, testball_depender_macos].map(&:formula))
 
-            runner_matrix = described_class.new([testball], [], all_supported: false, dependent_matrix: true)
-            expect(runner_matrix.runners.all?(&:active)).to be(false)
-            expect(runner_matrix.runners.any?(&:active)).to be(true)
-            expect(get_runner_names(runner_matrix)).to eq(get_runner_names(runner_matrix, :macos?))
-          end
-        end
+        runner_matrix = described_class.new([testball], [], all_supported: false, dependent_matrix: true)
+        expect(runner_matrix.runners.all?(&:active)).to be(false)
+        expect(runner_matrix.runners.any?(&:active)).to be(true)
+        expect(get_runner_names(runner_matrix)).to eq(get_runner_names(runner_matrix, :macos?))
+      end
 
-        context "when dependents require an Intel architecture" do
-          it "activates only Intel runners" do
-            allow(Formula).to receive(:all).and_return([testball, testball_depender_intel].map(&:formula))
+      it "activates only Intel runners when dependents require an Intel architecture" do
+        allow(Formula).to receive(:all).and_return([testball, testball_depender_intel].map(&:formula))
 
-            runner_matrix = described_class.new([testball], [], all_supported: false, dependent_matrix: true)
-            expect(runner_matrix.runners.all?(&:active)).to be(false)
-            expect(runner_matrix.runners.any?(&:active)).to be(true)
-            expect(get_runner_names(runner_matrix)).to eq(get_runner_names(runner_matrix, :x86_64?))
-          end
-        end
+        runner_matrix = described_class.new([testball], [], all_supported: false, dependent_matrix: true)
+        expect(runner_matrix.runners.all?(&:active)).to be(false)
+        expect(runner_matrix.runners.any?(&:active)).to be(true)
+        expect(get_runner_names(runner_matrix)).to eq(get_runner_names(runner_matrix, :x86_64?))
+      end
 
-        context "when dependents require an ARM architecture" do
-          it "activates only ARM runners" do
-            allow(Formula).to receive(:all).and_return([testball, testball_depender_arm].map(&:formula))
+      it "activates only ARM runners when dependents require an ARM architecture" do
+        allow(Formula).to receive(:all).and_return([testball, testball_depender_arm].map(&:formula))
 
-            runner_matrix = described_class.new([testball], [], all_supported: false, dependent_matrix: true)
-            expect(runner_matrix.runners.all?(&:active)).to be(false)
-            expect(runner_matrix.runners.any?(&:active)).to be(true)
-            expect(get_runner_names(runner_matrix)).to eq(get_runner_names(runner_matrix, :arm64?))
-          end
-        end
+        runner_matrix = described_class.new([testball], [], all_supported: false, dependent_matrix: true)
+        expect(runner_matrix.runners.all?(&:active)).to be(false)
+        expect(runner_matrix.runners.any?(&:active)).to be(true)
+        expect(get_runner_names(runner_matrix)).to eq(get_runner_names(runner_matrix, :arm64?))
+      end
 
-        context "when dependents are disabled" do
-          it "activates no runners" do
-            testball_depender_disabled = setup_test_runner_formula("testball-depender-disabled", ["testball"])
+      it "activates no runners when dependents are disabled" do
+        testball_depender_disabled = setup_test_runner_formula("testball-depender-disabled", ["testball"])
 
-            disabled_formula = testball_depender_disabled.formula
-            allow(disabled_formula).to receive(:disabled?).and_return(true)
-            allow(Formula).to receive(:all).and_return([testball.formula, disabled_formula])
+        disabled_formula = testball_depender_disabled.formula
+        allow(disabled_formula).to receive(:disabled?).and_return(true)
+        allow(Formula).to receive(:all).and_return([testball.formula, disabled_formula])
 
-            runner_matrix = described_class.new([testball], [], all_supported: false, dependent_matrix: true)
-            expect(runner_matrix.runners.any?(&:active)).to be(false)
-          end
-        end
+        runner_matrix = described_class.new([testball], [], all_supported: false, dependent_matrix: true)
+        expect(runner_matrix.runners.any?(&:active)).to be(false)
+      end
 
-        context "when dependents are deprecated" do
-          it "activates no runners" do
-            testball_depender_deprecated = setup_test_runner_formula("testball-depender-deprecated", ["testball"])
+      it "activates no runners when dependents are deprecated" do
+        testball_depender_deprecated = setup_test_runner_formula("testball-depender-deprecated", ["testball"])
 
-            deprecated_formula = testball_depender_deprecated.formula
-            allow(deprecated_formula).to receive(:deprecated?).and_return(true)
-            allow(Formula).to receive(:all).and_return([testball.formula, deprecated_formula])
+        deprecated_formula = testball_depender_deprecated.formula
+        allow(deprecated_formula).to receive(:deprecated?).and_return(true)
+        allow(Formula).to receive(:all).and_return([testball.formula, deprecated_formula])
 
-            runner_matrix = described_class.new([testball], [], all_supported: false, dependent_matrix: true)
-            expect(runner_matrix.runners.any?(&:active)).to be(false)
-          end
-        end
+        runner_matrix = described_class.new([testball], [], all_supported: false, dependent_matrix: true)
+        expect(runner_matrix.runners.any?(&:active)).to be(false)
       end
     end
   end
@@ -550,62 +520,50 @@ RSpec.describe GitHubRunnerMatrix, :no_api do
     end
 
     context "when it is a matrix for the `test_deps` job" do
-      context "when there are no testing formulae" do
-        it "activates no runners" do
-          expect(described_class.new([], ["deleted"], all_supported: false, dependent_matrix: true)
-                                .runners
-                                .any?(&:active))
-            .to be(false)
-        end
+      it "activates no runners when there are no testing formulae" do
+        expect(described_class.new([], ["deleted"], all_supported: false, dependent_matrix: true)
+                              .runners
+                              .any?(&:active))
+          .to be(false)
       end
 
-      context "when there are testing formulae with no dependents" do
-        it "activates no runners" do
-          testing_formulae = [testball]
-          runner_matrix = described_class.new(testing_formulae, ["deleted"],
-                                              all_supported:    false,
-                                              dependent_matrix: true)
+      it "activates no runners when there are testing formulae with no dependents" do
+        testing_formulae = [testball]
+        runner_matrix = described_class.new(testing_formulae, ["deleted"],
+                                            all_supported:    false,
+                                            dependent_matrix: true)
 
-          allow(Formula).to receive(:all).and_return(testing_formulae.map(&:formula))
+        allow(Formula).to receive(:all).and_return(testing_formulae.map(&:formula))
 
-          expect(runner_matrix.runners.none?(&:active)).to be(true)
-        end
+        expect(runner_matrix.runners.none?(&:active)).to be(true)
       end
 
-      context "when there are testing formulae with dependents" do
-        context "when dependent formulae have no requirements" do
-          it "activates the applicable runners" do
-            allow(Formula).to receive(:all).and_return([testball, testball_depender].map(&:formula))
+      it "activates the applicable runners when dependent formulae have no requirements" do
+        allow(Formula).to receive(:all).and_return([testball, testball_depender].map(&:formula))
 
-            testing_formulae = [testball]
-            expect(described_class.new(testing_formulae, ["deleted"], all_supported: false, dependent_matrix: true)
-                                  .runners
-                                  .all?(&:active))
-              .to be(true)
-          end
-        end
+        testing_formulae = [testball]
+        expect(described_class.new(testing_formulae, ["deleted"], all_supported: false, dependent_matrix: true)
+                              .runners
+                              .all?(&:active))
+          .to be(true)
+      end
 
-        context "when dependent formulae require Linux" do
-          it "activates the applicable runners" do
-            allow(Formula).to receive(:all).and_return([testball, testball_depender_linux].map(&:formula))
+      it "activates the applicable runners when dependent formulae require Linux" do
+        allow(Formula).to receive(:all).and_return([testball, testball_depender_linux].map(&:formula))
 
-            matrix = described_class.new([testball], ["deleted"], all_supported: false, dependent_matrix: true)
-            expect(get_runner_names(matrix)).to eq(["Linux arm64", "Linux x86_64"])
+        matrix = described_class.new([testball], ["deleted"], all_supported: false, dependent_matrix: true)
+        expect(get_runner_names(matrix)).to eq(["Linux arm64", "Linux x86_64"])
 
-            allow(ENV).to receive(:fetch).with("HOMEBREW_LINUX_SELF_HOSTED", "false").and_return("true")
-            matrix = described_class.new([testball], ["deleted"], all_supported: false, dependent_matrix: true)
-            expect(get_runner_names(matrix)).to eq(["Linux arm64", "Linux x86_64"])
-          end
-        end
+        allow(ENV).to receive(:fetch).with("HOMEBREW_LINUX_SELF_HOSTED", "false").and_return("true")
+        matrix = described_class.new([testball], ["deleted"], all_supported: false, dependent_matrix: true)
+        expect(get_runner_names(matrix)).to eq(["Linux arm64", "Linux x86_64"])
+      end
 
-        context "when dependent formulae require macOS" do
-          it "activates the applicable runners" do
-            allow(Formula).to receive(:all).and_return([testball, testball_depender_macos].map(&:formula))
+      it "activates the applicable runners when dependent formulae require macOS" do
+        allow(Formula).to receive(:all).and_return([testball, testball_depender_macos].map(&:formula))
 
-            matrix = described_class.new([testball], ["deleted"], all_supported: false, dependent_matrix: true)
-            expect(get_runner_names(matrix)).to eq(get_runner_names(matrix, :macos?))
-          end
-        end
+        matrix = described_class.new([testball], ["deleted"], all_supported: false, dependent_matrix: true)
+        expect(get_runner_names(matrix)).to eq(get_runner_names(matrix, :macos?))
       end
     end
   end

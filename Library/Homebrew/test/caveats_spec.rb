@@ -222,55 +222,53 @@ RSpec.describe Caveats do
         expect(caveats).to include(f.opt_sbin.to_s)
       end
 
-      context "when f.lib or f.include is a directory" do
-        it "gives command to be run when f.lib is a directory" do
-          Pathname.new(f.lib).mkpath
-          expect(caveats).to include("-L#{f.opt_lib}")
-        end
+      it "gives command to be run when f.lib is a directory" do
+        Pathname.new(f.lib).mkpath
+        expect(caveats).to include("-L#{f.opt_lib}")
+      end
 
-        it "gives command to be run when f.include is a directory" do
-          Pathname.new(f.include).mkpath
-          expect(caveats).to include("-I#{f.opt_include}")
-        end
+      it "gives command to be run when f.include is a directory" do
+        Pathname.new(f.include).mkpath
+        expect(caveats).to include("-I#{f.opt_include}")
+      end
 
-        it "gives PKG_CONFIG_PATH when f.lib/'pkgconfig' and f.share/'pkgconfig' are directories" do
-          allow_any_instance_of(Object).to receive(:which).with(any_args).and_return(Pathname.new("blah"))
+      it "gives PKG_CONFIG_PATH when f.lib/'pkgconfig' and f.share/'pkgconfig' are directories" do
+        allow_any_instance_of(Object).to receive(:which).with(any_args).and_return(Pathname.new("blah"))
 
-          Pathname.new(f.share/"pkgconfig").mkpath
-          Pathname.new(f.lib/"pkgconfig").mkpath
+        Pathname.new(f.share/"pkgconfig").mkpath
+        Pathname.new(f.lib/"pkgconfig").mkpath
 
-          expect(caveats).to include("#{f.opt_lib}/pkgconfig")
-          expect(caveats).to include("#{f.opt_share}/pkgconfig")
+        expect(caveats).to include("#{f.opt_lib}/pkgconfig")
+        expect(caveats).to include("#{f.opt_share}/pkgconfig")
+      end
+    end
+
+    context "with formula, keg-only and service caveats" do
+      let(:f) do
+        formula do
+          T.bind(self, T.class_of(Formula))
+          url "foo-1.0"
+          keg_only "some reason"
+
+          def caveats
+            "something else"
+          end
+
+          service do
+            T.bind(self, Homebrew::Service)
+            run [bin/"cmd"]
+          end
         end
       end
 
-      context "when joining different caveat types together" do
-        let(:f) do
-          formula do
-            T.bind(self, T.class_of(Formula))
-            url "foo-1.0"
-            keg_only "some reason"
+      let(:caveats) { described_class.new(f).caveats }
 
-            def caveats
-              "something else"
-            end
-
-            service do
-              T.bind(self, Homebrew::Service)
-              run [bin/"cmd"]
-            end
-          end
-        end
-
-        let(:caveats) { described_class.new(f).caveats }
-
-        it "adds the correct amount of new lines to the output" do
-          allow(Utils::Service).to receive_messages(running?: false, systemctl?: true)
-          expect(caveats).to include("something else")
-          expect(caveats).to include("keg-only")
-          expect(caveats).to include("if you don't want/need a background service")
-          expect(caveats.count("\n")).to eq(9)
-        end
+      it "adds the correct amount of new lines to the output" do
+        allow(Utils::Service).to receive_messages(running?: false, systemctl?: true)
+        expect(caveats).to include("something else")
+        expect(caveats).to include("keg-only")
+        expect(caveats).to include("if you don't want/need a background service")
+        expect(caveats.count("\n")).to eq(9)
       end
     end
 

@@ -57,7 +57,7 @@ RSpec.describe UnpackStrategy do
       end
     end
 
-    context "when extracting a directory with nested directories" do
+    shared_context "when extracting a directory with nested directories" do
       let(:directories) { "A/B/C" }
       let(:executable) { "#{directories}/executable" }
       let(:writable) { true }
@@ -78,28 +78,34 @@ RSpec.describe UnpackStrategy do
           end
         end
       end
+    end
+
+    context "when extracting a directory with nested directories" do
+      include_context "when extracting a directory with nested directories"
 
       it "does not recurse into nested directories" do
         strategy.extract_nestedly(to: unpack_dir)
         expect(Pathname.glob(unpack_dir/"**/*")).to include unpack_dir/directories
       end
+    end
 
-      context "which are not writable" do
-        let(:writable) { false }
+    context "when extracting a directory with nested directories which are not writable" do
+      include_context "when extracting a directory with nested directories"
 
-        it "makes them writable but not world-writable" do
-          strategy.extract_nestedly(to: unpack_dir)
+      let(:writable) { false }
 
-          expect(unpack_dir/directories).to be_writable
-          expect(unpack_dir/directories).not_to be_world_writable
-        end
+      it "makes them writable but not world-writable" do
+        strategy.extract_nestedly(to: unpack_dir)
 
-        it "does not make other files writable" do
-          strategy.extract_nestedly(to: unpack_dir)
+        expect(unpack_dir/directories).to be_writable
+        expect(unpack_dir/directories).not_to be_world_writable
+      end
 
-          # We don't check `writable?` here as that's always true as root.
-          expect((unpack_dir/executable).stat.mode & 0222).to be_zero
-        end
+      it "does not make other files writable" do
+        strategy.extract_nestedly(to: unpack_dir)
+
+        # We don't check `writable?` here as that's always true as root.
+        expect((unpack_dir/executable).stat.mode & 0222).to be_zero
       end
     end
 

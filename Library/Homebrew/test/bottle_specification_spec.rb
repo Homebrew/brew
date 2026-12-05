@@ -136,45 +136,43 @@ RSpec.describe BottleSpecification do
       expect(bottle_spec.skip_relocation?).to be false
     end
 
+    context "when running on Linux with bottle built on Homebrew 5.1.15", :needs_linux do
+      let(:tab) { Tab.new(homebrew_version: "5.1.15") }
+
+      it "returns true for `:any_skip_relocation` cellar" do
+        bottle_spec.sha256(cellar: :any_skip_relocation, tag => digest)
+        expect(bottle_spec.skip_relocation?(tab:)).to be true
+      end
+
+      it "returns false for `:any` cellar" do
+        bottle_spec.sha256(cellar: :any, tag => digest)
+        expect(bottle_spec.skip_relocation?(tab:)).to be false
+      end
+    end
+
+    context "when running on Linux with bottle built on Homebrew 5.1.14", :needs_linux do
+      let(:tab) { Tab.new(homebrew_version: "5.1.14") }
+
+      it "returns false for `:any_skip_relocation` cellar" do
+        bottle_spec.sha256(cellar: :any_skip_relocation, tag => digest)
+        expect(bottle_spec.skip_relocation?(tab:)).to be false
+      end
+
+      it "returns false for `:any` cellar" do
+        bottle_spec.sha256(cellar: :any, tag => digest)
+        expect(bottle_spec.skip_relocation?(tab:)).to be false
+      end
+    end
+
     context "when running on Linux", :needs_linux do
-      context "with bottle built on Homebrew 5.1.15" do
-        let(:tab) { Tab.new(homebrew_version: "5.1.15") }
-
-        it "returns true for `:any_skip_relocation` cellar" do
-          bottle_spec.sha256(cellar: :any_skip_relocation, tag => digest)
-          expect(bottle_spec.skip_relocation?(tab:)).to be true
-        end
-
-        it "returns false for `:any` cellar" do
-          bottle_spec.sha256(cellar: :any, tag => digest)
-          expect(bottle_spec.skip_relocation?(tab:)).to be false
-        end
+      it "returns false for `:any_skip_relocation` cellar without tab" do
+        bottle_spec.sha256(cellar: :any_skip_relocation, tag => digest)
+        expect(bottle_spec.skip_relocation?).to be false
       end
 
-      context "with bottle built on Homebrew 5.1.14" do
-        let(:tab) { Tab.new(homebrew_version: "5.1.14") }
-
-        it "returns false for `:any_skip_relocation` cellar" do
-          bottle_spec.sha256(cellar: :any_skip_relocation, tag => digest)
-          expect(bottle_spec.skip_relocation?(tab:)).to be false
-        end
-
-        it "returns false for `:any` cellar" do
-          bottle_spec.sha256(cellar: :any, tag => digest)
-          expect(bottle_spec.skip_relocation?(tab:)).to be false
-        end
-      end
-
-      context "without tab" do
-        it "returns false for `:any_skip_relocation` cellar" do
-          bottle_spec.sha256(cellar: :any_skip_relocation, tag => digest)
-          expect(bottle_spec.skip_relocation?).to be false
-        end
-
-        it "returns false for `:any` cellar" do
-          bottle_spec.sha256(cellar: :any, tag => digest)
-          expect(bottle_spec.skip_relocation?).to be false
-        end
+      it "returns false for `:any` cellar without tab" do
+        bottle_spec.sha256(cellar: :any, tag => digest)
+        expect(bottle_spec.skip_relocation?).to be false
       end
     end
 

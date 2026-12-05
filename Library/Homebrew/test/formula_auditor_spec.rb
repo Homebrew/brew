@@ -1468,271 +1468,273 @@ RSpec.describe Homebrew::FormulaAuditor do
       expect(fa.problems.map { |problem| problem[:message] }.grep(/but has un-/))
         .to contain_exactly(a_string_starting_with("Dependency 'bar' is disabled"))
     end
+  end
 
-    describe "a dependency on a macOS-provided keg-only formula" do
-      describe "which is allowlisted" do
-        subject(:f_a) { fa }
-
-        let(:fa) do
-          formula_auditor "foo", <<~RUBY, new_formula: true
-            class Foo < Formula
-              url "https://brew.sh/foo-1.0.tgz"
-              homepage "https://brew.sh"
-
-              depends_on "openssl"
-            end
-          RUBY
-        end
-
-        let(:f_openssl) do
-          formula do
-            T.bind(self, T.class_of(Formula))
-            url "https://brew.sh/openssl-1.0.tgz"
-            homepage "https://brew.sh"
-
-            keg_only :provided_by_macos
-          end
-        end
-
-        before do
-          allow(fa.formula.deps.first)
-            .to receive(:to_formula).and_return(f_openssl)
-          fa.audit_deps
-        end
-
-        it(:problems) { expect(f_a.problems).to be_empty }
-      end
-
-      describe "which is not allowlisted", :needs_macos do
-        subject(:f_a) { fa }
-
-        let(:fa) do
-          formula_auditor "foo", <<~RUBY, new_formula: true, core_tap: true
-            class Foo < Formula
-              url "https://brew.sh/foo-1.0.tgz"
-              homepage "https://brew.sh"
-
-              depends_on "bc"
-            end
-          RUBY
-        end
-
-        let(:f_bc) do
-          formula do
-            T.bind(self, T.class_of(Formula))
-            url "https://brew.sh/bc-1.0.tgz"
-            homepage "https://brew.sh"
-
-            keg_only :provided_by_macos
-          end
-        end
-
-        before do
-          allow(fa.formula.deps.first)
-            .to receive(:to_formula).and_return(f_bc)
-          fa.audit_deps
-        end
-
-        it(:new_formula_problems) do
-          expect(f_a.new_formula_problems)
-            .to include(a_hash_including(message: a_string_matching(/is provided by macOS/)))
-        end
-      end
-    end
-
-    describe "dependency tag" do
+  describe "#audit_deps a dependency on a macOS-provided keg-only formula" do
+    describe "which is allowlisted" do
       subject(:f_a) { fa }
 
-      let(:core_tap) { false }
       let(:fa) do
-        formula_auditor "foo", <<~RUBY, core_tap:
+        formula_auditor "foo", <<~RUBY, new_formula: true
           class Foo < Formula
             url "https://brew.sh/foo-1.0.tgz"
             homepage "https://brew.sh"
 
-            depends_on "bar" => #{tag.inspect}
+            depends_on "openssl"
           end
         RUBY
       end
+
+      let(:f_openssl) do
+        formula do
+          T.bind(self, T.class_of(Formula))
+          url "https://brew.sh/openssl-1.0.tgz"
+          homepage "https://brew.sh"
+
+          keg_only :provided_by_macos
+        end
+      end
+
+      before do
+        allow(fa.formula.deps.first)
+          .to receive(:to_formula).and_return(f_openssl)
+        fa.audit_deps
+      end
+
+      it(:problems) { expect(f_a.problems).to be_empty }
+    end
+
+    describe "which is not allowlisted", :needs_macos do
+      subject(:f_a) { fa }
+
+      let(:fa) do
+        formula_auditor "foo", <<~RUBY, new_formula: true, core_tap: true
+          class Foo < Formula
+            url "https://brew.sh/foo-1.0.tgz"
+            homepage "https://brew.sh"
+
+            depends_on "bc"
+          end
+        RUBY
+      end
+
+      let(:f_bc) do
+        formula do
+          T.bind(self, T.class_of(Formula))
+          url "https://brew.sh/bc-1.0.tgz"
+          homepage "https://brew.sh"
+
+          keg_only :provided_by_macos
+        end
+      end
+
+      before do
+        allow(fa.formula.deps.first)
+          .to receive(:to_formula).and_return(f_bc)
+        fa.audit_deps
+      end
+
+      it(:new_formula_problems) do
+        expect(f_a.new_formula_problems)
+          .to include(a_hash_including(message: a_string_matching(/is provided by macOS/)))
+      end
+    end
+  end
+
+  describe "#audit_deps dependency tag" do
+    subject(:f_a) { fa }
+
+    let(:core_tap) { false }
+    let(:fa) do
+      formula_auditor "foo", <<~RUBY, core_tap:
+        class Foo < Formula
+          url "https://brew.sh/foo-1.0.tgz"
+          homepage "https://brew.sh"
+
+          depends_on "bar" => #{tag.inspect}
+        end
+      RUBY
+    end
+    let(:f_bar) do
+      formula do
+        T.bind(self, T.class_of(Formula))
+        url "https://brew.sh/bar-1.0.tgz"
+        homepage "https://brew.sh"
+      end
+    end
+
+    before do
+      allow(fa.formula.deps.first).to receive(:to_formula).and_return(f_bar)
+      fa.audit_deps
+    end
+
+    describe ":build" do
+      let(:tag) { :build }
+
+      it(:problems) { expect(f_a.problems).to be_empty }
+    end
+
+    describe ":run" do
+      let(:tag) { :run }
+
+      it(:problems) do
+        expect(f_a.problems).to include(a_hash_including(message: a_string_matching(/is a no-op/)))
+      end
+    end
+
+    describe ":linked" do
+      let(:tag) { :linked }
+
+      it(:problems) do
+        expect(f_a.problems).to include(a_hash_including(message: a_string_matching(/is a no-op/)))
+      end
+    end
+
+    describe ":optional" do
+      let(:tag) { :optional }
+
+      it(:problems) { expect(f_a.problems).to be_empty }
+    end
+
+    describe ":optional in core tap" do
+      let(:tag) { :optional }
+
+      let(:core_tap) { true }
+
+      it(:problems) do
+        expect(f_a.problems).to include(a_hash_including(message: a_string_matching(/should not have optional/)))
+      end
+    end
+
+    describe "when invalid" do
+      let(:tag) { :foo }
+
+      it(:problems) do
+        expect(f_a.problems).to include(a_hash_including(message: a_string_matching(/is not a valid tag/)))
+      end
+    end
+
+    describe "when undefined option" do
+      let(:tag) { "with-debug" }
+
+      it(:problems) do
+        expect(f_a.problems).to include(a_hash_including(message: a_string_matching(/does not define option/)))
+      end
+    end
+
+    describe "when defined option" do
+      let(:tag) { "with-debug" }
       let(:f_bar) do
         formula do
           T.bind(self, T.class_of(Formula))
           url "https://brew.sh/bar-1.0.tgz"
           homepage "https://brew.sh"
+          option "with-debug"
         end
       end
 
-      before do
-        allow(fa.formula.deps.first).to receive(:to_formula).and_return(f_bar)
-        fa.audit_deps
-      end
+      it(:problems) { expect(f_a.problems).to be_empty }
+    end
+  end
 
-      describe ":build" do
-        let(:tag) { :build }
+  describe "#audit_deps when formula lacks OS requirement but has OS-specific dependency" do
+    subject(:f_a) { fa }
 
-        it(:problems) { expect(f_a.problems).to be_empty }
-      end
+    let(:fa) do
+      formula_auditor "foo", <<~RUBY, core_tap: true
+        class Foo < Formula
+          url "https://brew.sh/foo-1.0.tgz"
+          homepage "https://brew.sh"
 
-      describe ":run" do
-        let(:tag) { :run }
-
-        it(:problems) do
-          expect(f_a.problems).to include(a_hash_including(message: a_string_matching(/is a no-op/)))
+          depends_on "os-only"
         end
-      end
-
-      describe ":linked" do
-        let(:tag) { :linked }
-
-        it(:problems) do
-          expect(f_a.problems).to include(a_hash_including(message: a_string_matching(/is a no-op/)))
-        end
-      end
-
-      describe ":optional" do
-        let(:tag) { :optional }
-
-        it(:problems) { expect(f_a.problems).to be_empty }
-
-        describe "in core tap" do
-          let(:core_tap) { true }
-
-          it(:problems) do
-            expect(f_a.problems).to include(a_hash_including(message: a_string_matching(/should not have optional/)))
-          end
-        end
-      end
-
-      describe "when invalid" do
-        let(:tag) { :foo }
-
-        it(:problems) do
-          expect(f_a.problems).to include(a_hash_including(message: a_string_matching(/is not a valid tag/)))
-        end
-      end
-
-      describe "when undefined option" do
-        let(:tag) { "with-debug" }
-
-        it(:problems) do
-          expect(f_a.problems).to include(a_hash_including(message: a_string_matching(/does not define option/)))
-        end
-      end
-
-      describe "when defined option" do
-        let(:tag) { "with-debug" }
-        let(:f_bar) do
-          formula do
-            T.bind(self, T.class_of(Formula))
-            url "https://brew.sh/bar-1.0.tgz"
-            homepage "https://brew.sh"
-            option "with-debug"
-          end
-        end
-
-        it(:problems) { expect(f_a.problems).to be_empty }
-      end
+      RUBY
     end
 
-    describe "when formula lacks OS requirement but has OS-specific dependency" do
-      subject(:f_a) { fa }
-
-      let(:fa) do
-        formula_auditor "foo", <<~RUBY, core_tap: true
-          class Foo < Formula
-            url "https://brew.sh/foo-1.0.tgz"
-            homepage "https://brew.sh"
-
-            depends_on "os-only"
-          end
-        RUBY
-      end
-
-      before do
-        allow(fa.formula.deps.first).to receive(:to_formula).and_return(f_os_only)
-      end
-
-      describe "for macOS when running on Linux" do
-        let(:f_os_only) do
-          formula do
-            T.bind(self, T.class_of(Formula))
-            url "https://brew.sh/os-only-1.0.tgz"
-            homepage "https://brew.sh"
-
-            depends_on :macos
-          end
-        end
-
-        around do |example|
-          Homebrew::SimulateSystem.with(os: :linux) do
-            example.run
-          end
-        end
-
-        it "reports missing requirement" do
-          fa.audit_deps
-          expect(f_a.problems).to include(a_hash_including(message: a_string_matching(/has a macOS requirement/)))
-        end
-      end
-
-      describe "for Linux when running on macOS" do
-        let(:f_os_only) do
-          formula do
-            T.bind(self, T.class_of(Formula))
-            url "https://brew.sh/os-only-1.0.tgz"
-            homepage "https://brew.sh"
-
-            depends_on :linux
-          end
-        end
-
-        around do |example|
-          Homebrew::SimulateSystem.with(os: :macos) do
-            example.run
-          end
-        end
-
-        it "reports missing requirement" do
-          fa.audit_deps
-          expect(f_a.problems).to include(a_hash_including(message: a_string_matching(/has a Linux requirement/)))
-        end
-      end
+    before do
+      allow(fa.formula.deps.first).to receive(:to_formula).and_return(f_os_only)
     end
 
-    describe "when a core formula has a libomp dependency" do
-      subject do
-        fa.audit_deps
-        fa.problems.first&.fetch(:message)
-      end
+    describe "for macOS when running on Linux" do
+      let(:f_os_only) do
+        formula do
+          T.bind(self, T.class_of(Formula))
+          url "https://brew.sh/os-only-1.0.tgz"
+          homepage "https://brew.sh"
 
-      let(:fa) do
-        formula_auditor "foo", <<~RUBY, core_tap: true
-          class Foo < Formula
-            url "https://brew.sh/foo-1.0.tgz"
-            homepage "https://brew.sh"
-
-            depends_on "libomp"
-          end
-        RUBY
+          depends_on :macos
+        end
       end
 
       around do |example|
-        Homebrew::SimulateSystem.with(os:) do
+        Homebrew::SimulateSystem.with(os: :linux) do
           example.run
         end
       end
 
-      describe "on Linux" do
-        let(:os) { :linux }
+      it "reports missing requirement" do
+        fa.audit_deps
+        expect(f_a.problems).to include(a_hash_including(message: a_string_matching(/has a macOS requirement/)))
+      end
+    end
 
-        it { is_expected.to include("should not use 'libomp' on Linux") }
+    describe "for Linux when running on macOS" do
+      let(:f_os_only) do
+        formula do
+          T.bind(self, T.class_of(Formula))
+          url "https://brew.sh/os-only-1.0.tgz"
+          homepage "https://brew.sh"
+
+          depends_on :linux
+        end
       end
 
-      describe "on macOS" do
-        let(:os) { :macos }
-
-        it { is_expected.to be_nil }
+      around do |example|
+        Homebrew::SimulateSystem.with(os: :macos) do
+          example.run
+        end
       end
+
+      it "reports missing requirement" do
+        fa.audit_deps
+        expect(f_a.problems).to include(a_hash_including(message: a_string_matching(/has a Linux requirement/)))
+      end
+    end
+  end
+
+  describe "#audit_deps when a core formula has a libomp dependency" do
+    subject do
+      fa.audit_deps
+      fa.problems.first&.fetch(:message)
+    end
+
+    let(:fa) do
+      formula_auditor "foo", <<~RUBY, core_tap: true
+        class Foo < Formula
+          url "https://brew.sh/foo-1.0.tgz"
+          homepage "https://brew.sh"
+
+          depends_on "libomp"
+        end
+      RUBY
+    end
+
+    around do |example|
+      Homebrew::SimulateSystem.with(os:) do
+        example.run
+      end
+    end
+
+    describe "on Linux" do
+      let(:os) { :linux }
+
+      it { is_expected.to include("should not use 'libomp' on Linux") }
+    end
+
+    describe "on macOS" do
+      let(:os) { :macos }
+
+      it { is_expected.to be_nil }
     end
   end
 
@@ -1768,37 +1770,35 @@ RSpec.describe Homebrew::FormulaAuditor do
       end
     end
 
-    describe "versions" do
-      context "when uncommitted should not change formatting" do
-        before { formula_gsub "foo-1.0.tar.gz", "foo-1.0.0.tar.gz" }
+    describe "versions when uncommitted should not change formatting" do
+      before { formula_gsub "foo-1.0.tar.gz", "foo-1.0.0.tar.gz" }
 
-        it { is_expected.to match("Stable: version should not change from 1.0 to 1.0.0") }
+      it { is_expected.to match("Stable: version should not change from 1.0 to 1.0.0") }
+    end
+
+    describe "versions when uncommitted should not decrease" do
+      before { formula_gsub "foo-1.0.tar.gz", "foo-0.9.tar.gz" }
+
+      it { is_expected.to match("Stable: version should not decrease (from 1.0 to 0.9)") }
+    end
+
+    describe "versions when committed can decrease" do
+      before do
+        formula_gsub_origin_commit "revision 2"
+        formula_gsub_origin_commit "foo-1.0.tar.gz", "foo-0.9.tar.gz"
       end
 
-      context "when uncommitted should not decrease" do
-        before { formula_gsub "foo-1.0.tar.gz", "foo-0.9.tar.gz" }
+      it { is_expected.to be_nil }
+    end
 
-        it { is_expected.to match("Stable: version should not decrease (from 1.0 to 0.9)") }
+    describe "versions can decrease with version_scheme increased" do
+      before do
+        formula_gsub "revision 2"
+        formula_gsub "foo-1.0.tar.gz", "foo-0.9.tar.gz"
+        formula_gsub "version_scheme 1", "version_scheme 2"
       end
 
-      context "when committed can decrease" do
-        before do
-          formula_gsub_origin_commit "revision 2"
-          formula_gsub_origin_commit "foo-1.0.tar.gz", "foo-0.9.tar.gz"
-        end
-
-        it { is_expected.to be_nil }
-      end
-
-      describe "can decrease with version_scheme increased" do
-        before do
-          formula_gsub "revision 2"
-          formula_gsub "foo-1.0.tar.gz", "foo-0.9.tar.gz"
-          formula_gsub "version_scheme 1", "version_scheme 2"
-        end
-
-        it { is_expected.to be_nil }
-      end
+      it { is_expected.to be_nil }
     end
   end
 
@@ -1850,79 +1850,77 @@ RSpec.describe Homebrew::FormulaAuditor do
       end
     end
 
-    describe "revisions" do
-      describe "should not be removed when first committed above 0" do
-        it { is_expected.to be_nil }
+    describe "revisions should not be removed when first committed above 0" do
+      it { is_expected.to be_nil }
+    end
+
+    describe "revisions with the same version, should not decrease" do
+      before { formula_gsub_origin_commit "revision 2", "revision 1" }
+
+      it { is_expected.to match("`revision` should not decrease (from 2 to 1)") }
+    end
+
+    describe "revisions should not be removed with the same version" do
+      before { formula_gsub_origin_commit "revision 2" }
+
+      it { is_expected.to match("`revision` should not decrease (from 2 to 0)") }
+    end
+
+    describe "revisions should not decrease with the same, uncommitted version" do
+      before { formula_gsub "revision 2", "revision 1" }
+
+      it { is_expected.to match("`revision` should not decrease (from 2 to 1)") }
+    end
+
+    describe "revisions should be removed with a newer version" do
+      before { formula_gsub_origin_commit "foo-1.0.tar.gz", "foo-1.1.tar.gz" }
+
+      it { is_expected.to match("`revision 2` should be removed") }
+    end
+
+    describe "revisions should be removed with a newer local version" do
+      before { formula_gsub "foo-1.0.tar.gz", "foo-1.1.tar.gz" }
+
+      it { is_expected.to match("`revision 2` should be removed") }
+    end
+
+    describe "revisions should not warn on a newer version revision removal" do
+      before do
+        formula_gsub_origin_commit "revision 2", ""
+        formula_gsub_origin_commit "foo-1.0.tar.gz", "foo-1.1.tar.gz"
       end
 
-      describe "with the same version, should not decrease" do
-        before { formula_gsub_origin_commit "revision 2", "revision 1" }
+      it { is_expected.to be_nil }
+    end
 
-        it { is_expected.to match("`revision` should not decrease (from 2 to 1)") }
+    describe "revisions should not warn when revision from previous version matches current revision" do
+      before do
+        formula_gsub_origin_commit "foo-1.0.tar.gz", "foo-1.1.tar.gz"
+        formula_gsub_origin_commit "revision 2", "# no revision"
+        formula_gsub_origin_commit "# no revision", "revision 1"
+        formula_gsub_origin_commit "revision 1", "revision 2"
       end
 
-      describe "should not be removed with the same version" do
-        before { formula_gsub_origin_commit "revision 2" }
+      it { is_expected.to be_nil }
+    end
 
-        it { is_expected.to match("`revision` should not decrease (from 2 to 0)") }
+    describe "revisions should only increment by 1 with an uncommitted version" do
+      before do
+        formula_gsub "foo-1.0.tar.gz", "foo-1.1.tar.gz"
+        formula_gsub "revision 2", "revision 4"
       end
 
-      describe "should not decrease with the same, uncommitted version" do
-        before { formula_gsub "revision 2", "revision 1" }
+      it { is_expected.to match("`revision` should only increment by 1") }
+    end
 
-        it { is_expected.to match("`revision` should not decrease (from 2 to 1)") }
+    describe "revisions should not warn on past increment by more than 1" do
+      before do
+        formula_gsub_origin_commit "revision 2", "# no revision"
+        formula_gsub_origin_commit "foo-1.0.tar.gz", "foo-1.1.tar.gz"
+        formula_gsub_origin_commit "# no revision", "revision 3"
       end
 
-      describe "should be removed with a newer version" do
-        before { formula_gsub_origin_commit "foo-1.0.tar.gz", "foo-1.1.tar.gz" }
-
-        it { is_expected.to match("`revision 2` should be removed") }
-      end
-
-      describe "should be removed with a newer local version" do
-        before { formula_gsub "foo-1.0.tar.gz", "foo-1.1.tar.gz" }
-
-        it { is_expected.to match("`revision 2` should be removed") }
-      end
-
-      describe "should not warn on a newer version revision removal" do
-        before do
-          formula_gsub_origin_commit "revision 2", ""
-          formula_gsub_origin_commit "foo-1.0.tar.gz", "foo-1.1.tar.gz"
-        end
-
-        it { is_expected.to be_nil }
-      end
-
-      describe "should not warn when revision from previous version matches current revision" do
-        before do
-          formula_gsub_origin_commit "foo-1.0.tar.gz", "foo-1.1.tar.gz"
-          formula_gsub_origin_commit "revision 2", "# no revision"
-          formula_gsub_origin_commit "# no revision", "revision 1"
-          formula_gsub_origin_commit "revision 1", "revision 2"
-        end
-
-        it { is_expected.to be_nil }
-      end
-
-      describe "should only increment by 1 with an uncommitted version" do
-        before do
-          formula_gsub "foo-1.0.tar.gz", "foo-1.1.tar.gz"
-          formula_gsub "revision 2", "revision 4"
-        end
-
-        it { is_expected.to match("`revision` should only increment by 1") }
-      end
-
-      describe "should not warn on past increment by more than 1" do
-        before do
-          formula_gsub_origin_commit "revision 2", "# no revision"
-          formula_gsub_origin_commit "foo-1.0.tar.gz", "foo-1.1.tar.gz"
-          formula_gsub_origin_commit "# no revision", "revision 3"
-        end
-
-        it { is_expected.to be_nil }
-      end
+      it { is_expected.to be_nil }
     end
   end
 
@@ -2346,13 +2344,17 @@ RSpec.describe Homebrew::FormulaAuditor do
       expect(auditor.problems).to be_empty
     end
 
-    context "with a revision increment" do
+    shared_context "with a revision increment" do
       before do
         stub_committed_info(
           auditor,
           default: [{ revision: current_revision - 1 }, { revision: current_revision - 1 }],
         )
       end
+    end
+
+    context "with a revision increment" do
+      include_context "with a revision increment"
 
       it "allows revision increases when there are no recursive dependencies" do
         allow(target_formula).to receive(:recursive_dependencies).and_return([])
@@ -2370,57 +2372,59 @@ RSpec.describe Homebrew::FormulaAuditor do
 
         expect(auditor.problems).to be_empty
       end
+    end
 
-      context "when dependencies change" do
-        before do
-          stub_changed_paths(auditor, all_paths: [foo_path], filtered_paths: [foo_path])
-        end
+    context "with a revision increment when dependencies change" do
+      include_context "with a revision increment"
 
-        it "ignores dependency changes without a version bump" do
-          stub_committed_info(
-            auditor,
-            default:   [{ revision: current_revision - 1 }, { revision: current_revision - 1 }],
-            overrides: { dependency_formula => [{ version: "1.0" }, { version: "1.0" }] },
-          )
-          allow(dependency_formula).to receive(:compatibility_version).and_return(0)
+      before do
+        stub_changed_paths(auditor, all_paths: [foo_path], filtered_paths: [foo_path])
+      end
 
-          auditor.audit_revision
+      it "ignores dependency changes without a version bump" do
+        stub_committed_info(
+          auditor,
+          default:   [{ revision: current_revision - 1 }, { revision: current_revision - 1 }],
+          overrides: { dependency_formula => [{ version: "1.0" }, { version: "1.0" }] },
+        )
+        allow(dependency_formula).to receive(:compatibility_version).and_return(0)
 
-          expect(auditor.problems).to be_empty
-        end
+        auditor.audit_revision
 
-        it "flags missing compatibility_version bumps" do
-          stub_committed_info(
-            auditor,
-            default:   [{ revision: current_revision - 1 }, { revision: current_revision - 1 }],
-            overrides: { dependency_formula => [{ version: "0.9", compatibility_version: 1 },
-                                                { version: "0.9", compatibility_version: 1 }] },
-          )
-          allow(dependency_formula).to receive(:compatibility_version).and_return(1)
+        expect(auditor.problems).to be_empty
+      end
 
-          auditor.audit_revision
+      it "flags missing compatibility_version bumps" do
+        stub_committed_info(
+          auditor,
+          default:   [{ revision: current_revision - 1 }, { revision: current_revision - 1 }],
+          overrides: { dependency_formula => [{ version: "0.9", compatibility_version: 1 },
+                                              { version: "0.9", compatibility_version: 1 }] },
+        )
+        allow(dependency_formula).to receive(:compatibility_version).and_return(1)
 
-          expect(auditor.problems).to include(
-            a_hash_including(
-              message: a_string_matching(
-                %r{must increase `compatibility_version` by 1 in the same PR: foo \(1 to 2\).*https://docs\.brew\.sh/Formula-Cookbook#compatibility_version},
-              ),
+        auditor.audit_revision
+
+        expect(auditor.problems).to include(
+          a_hash_including(
+            message: a_string_matching(
+              %r{must increase `compatibility_version` by 1 in the same PR: foo \(1 to 2\).*https://docs\.brew\.sh/Formula-Cookbook#compatibility_version},
             ),
-          )
-        end
+          ),
+        )
+      end
 
-        it "accepts compatibility_version bumps of one" do
-          stub_committed_info(
-            auditor,
-            default:   [{ revision: current_revision - 1 }, { revision: current_revision - 1 }],
-            overrides: { dependency_formula => [{ compatibility_version: 1 }, { compatibility_version: 1 }] },
-          )
-          allow(dependency_formula).to receive(:compatibility_version).and_return(2)
+      it "accepts compatibility_version bumps of one" do
+        stub_committed_info(
+          auditor,
+          default:   [{ revision: current_revision - 1 }, { revision: current_revision - 1 }],
+          overrides: { dependency_formula => [{ compatibility_version: 1 }, { compatibility_version: 1 }] },
+        )
+        allow(dependency_formula).to receive(:compatibility_version).and_return(2)
 
-          auditor.audit_revision
+        auditor.audit_revision
 
-          expect(auditor.problems).to be_empty
-        end
+        expect(auditor.problems).to be_empty
       end
     end
   end
