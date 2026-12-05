@@ -245,58 +245,60 @@ RSpec.describe Homebrew::Bundle::Krew do
       end
     end
 
-    context "when kubectl-krew is installed" do
+    shared_context "when kubectl-krew is installed" do
       before do
         allow(described_class).to receive_messages(
           package_manager_executable: Pathname.new("/usr/local/bin/kubectl-krew"),
           package_manager_installed?: true,
         )
       end
+    end
 
-      context "when plugin is installed" do
-        before do
-          allow(described_class).to receive(:installed_packages).and_return(["example-tool"])
-        end
+    context "when kubectl-krew is installed" do
+      include_context "when kubectl-krew is installed"
 
-        it "skips" do
-          expect(Homebrew::Bundle).not_to receive(:system)
-          expect(described_class.preinstall!("example-tool")).to be(false)
-        end
+      it "skips when plugin is installed" do
+        allow(described_class).to receive(:installed_packages).and_return(["example-tool"])
+
+        expect(Homebrew::Bundle).not_to receive(:system)
+        expect(described_class.preinstall!("example-tool")).to be(false)
+      end
+    end
+
+    context "when kubectl-krew is installed and plugin is not installed" do
+      include_context "when kubectl-krew is installed"
+
+      before do
+        described_class.reset!
+        allow(described_class).to receive_messages(
+          package_manager_executable: Pathname.new("/usr/local/bin/kubectl-krew"),
+          package_manager_installed?: true,
+          installed_packages:         [],
+          packages:                   [],
+        )
       end
 
-      context "when plugin is not installed" do
-        before do
-          described_class.reset!
-          allow(described_class).to receive_messages(
-            package_manager_executable: Pathname.new("/usr/local/bin/kubectl-krew"),
-            package_manager_installed?: true,
-            installed_packages:         [],
-            packages:                   [],
-          )
+      it "installs plugin" do
+        expect(Homebrew::Bundle).to receive(:system) do |*args, verbose:|
+          expect(ENV.fetch("PATH", "")).to start_with("/usr/local/bin:")
+          expect(args).to eq(["/usr/local/bin/kubectl-krew", "install", "example-tool"])
+          expect(verbose).to be(false)
+          true
+        end
+        expect(described_class.preinstall!("example-tool")).to be(true)
+        expect(described_class.install!("example-tool")).to be(true)
+      end
+
+      it "updates dump output after install" do
+        expect(Homebrew::Bundle).to receive(:system) do |*args, verbose:|
+          expect(args).to eq(["/usr/local/bin/kubectl-krew", "install", "example-tool"])
+          expect(verbose).to be(false)
+          true
         end
 
-        it "installs plugin" do
-          expect(Homebrew::Bundle).to receive(:system) do |*args, verbose:|
-            expect(ENV.fetch("PATH", "")).to start_with("/usr/local/bin:")
-            expect(args).to eq(["/usr/local/bin/kubectl-krew", "install", "example-tool"])
-            expect(verbose).to be(false)
-            true
-          end
-          expect(described_class.preinstall!("example-tool")).to be(true)
-          expect(described_class.install!("example-tool")).to be(true)
-        end
+        described_class.install!("example-tool")
 
-        it "updates dump output after install" do
-          expect(Homebrew::Bundle).to receive(:system) do |*args, verbose:|
-            expect(args).to eq(["/usr/local/bin/kubectl-krew", "install", "example-tool"])
-            expect(verbose).to be(false)
-            true
-          end
-
-          described_class.install!("example-tool")
-
-          expect(described_class.dump).to eql('krew "example-tool"')
-        end
+        expect(described_class.dump).to eql('krew "example-tool"')
       end
     end
   end

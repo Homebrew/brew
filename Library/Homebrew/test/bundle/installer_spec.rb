@@ -721,7 +721,7 @@ RSpec.describe Homebrew::Bundle::Installer do
     end
   end
 
-  describe "extension installation errors" do
+  shared_context "with failing extension entries" do
     let(:failed_entry) { Homebrew::Bundle::Dsl::Entry.new(:npm, "example-tool") }
     let(:installed_entry) { Homebrew::Bundle::Dsl::Entry.new(:npm, "installed-tool") }
     let(:actionable_entry) { Homebrew::Bundle::Dsl::Entry.new(:npm, "other-tool") }
@@ -751,6 +751,45 @@ RSpec.describe Homebrew::Bundle::Installer do
         /Failed to install example-tool:.*inventory unavailable.*1 Brewfile dependency failed/m,
       ).to_stderr
     end
+  end
+
+  describe "extension installation errors when native batch preparation fails" do
+    include_context "with failing extension entries"
+
+    before do
+      allow(Homebrew::Bundle::Npm).to receive(:preinstall!)
+        .with("example-tool", any_args)
+        .and_raise(inventory_error)
+      allow(Homebrew::Bundle::Npm).to receive(:preinstall!).with("installed-tool", any_args).and_return(false)
+    end
+
+    context "with no actionable entries" do
+      let(:entries) { [installed_entry, failed_entry, independent_batch_entry, later_entry] }
+
+      it "counts the failed entry without installing the batch" do
+        expect(Homebrew::Bundle::Npm).not_to receive(:install_batch!)
+
+        expect_failure_and_continuation
+      end
+    end
+
+    test_each([true, false]) do |batch_succeeded|
+      describe "when the remaining batch succeeds: #{batch_succeeded}" do
+        let(:entries) { [installed_entry, failed_entry, actionable_entry, independent_batch_entry, later_entry] }
+
+        it "preserves the preparation failure and installs only actionable entries" do
+          expect(Homebrew::Bundle::Npm).to receive(:install_batch!)
+            .with([actionable_entry], verbose: false)
+            .and_return(batch_succeeded)
+
+          expect_failure_and_continuation
+        end
+      end
+    end
+  end
+
+  describe "extension installation errors" do
+    include_context "with failing extension entries"
 
     context "when choosing the installation verb fails" do
       it "reports the failure and continues independent entries" do
@@ -758,39 +797,6 @@ RSpec.describe Homebrew::Bundle::Installer do
         expect(Homebrew::Bundle::Npm).not_to receive(:install_batch!)
 
         expect_failure_and_continuation
-      end
-    end
-
-    context "when native batch preparation fails" do
-      before do
-        allow(Homebrew::Bundle::Npm).to receive(:preinstall!)
-          .with("example-tool", any_args)
-          .and_raise(inventory_error)
-        allow(Homebrew::Bundle::Npm).to receive(:preinstall!).with("installed-tool", any_args).and_return(false)
-      end
-
-      context "with no actionable entries" do
-        let(:entries) { [installed_entry, failed_entry, independent_batch_entry, later_entry] }
-
-        it "counts the failed entry without installing the batch" do
-          expect(Homebrew::Bundle::Npm).not_to receive(:install_batch!)
-
-          expect_failure_and_continuation
-        end
-      end
-
-      test_each([true, false]) do |batch_succeeded|
-        describe "when the remaining batch succeeds: #{batch_succeeded}" do
-          let(:entries) { [installed_entry, failed_entry, actionable_entry, independent_batch_entry, later_entry] }
-
-          it "preserves the preparation failure and installs only actionable entries" do
-            expect(Homebrew::Bundle::Npm).to receive(:install_batch!)
-              .with([actionable_entry], verbose: false)
-              .and_return(batch_succeeded)
-
-            expect_failure_and_continuation
-          end
-        end
       end
     end
 

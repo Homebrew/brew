@@ -262,12 +262,10 @@ RSpec.describe Homebrew::Bundle::MacAppStore do
         expect { described_class.preinstall!("foo", 123) }.to raise_error(RuntimeError)
       end
 
-      describe ".outdated_app_ids" do
-        it "does not shell out" do
-          expect(described_class).not_to receive(:command_output)
-          described_class.reset!
-          described_class.outdated_app_ids
-        end
+      it ".outdated_app_ids does not shell out" do
+        expect(described_class).not_to receive(:command_output)
+        described_class.reset!
+        described_class.outdated_app_ids
       end
     end
 
@@ -276,72 +274,63 @@ RSpec.describe Homebrew::Bundle::MacAppStore do
         allow(described_class).to receive(:package_manager_executable).and_return(Pathname.new("mas"))
       end
 
-      describe ".outdated_app_ids" do
-        it "returns app ids" do
-          expect(described_class).to receive(:command_output).with(Pathname("mas"),
-                                                                   args: ["outdated"]).and_return(inventory_output)
-          described_class.reset!
-          expect(described_class.outdated_app_ids).to eq(["123"])
-        end
+      it ".outdated_app_ids returns app ids" do
+        expect(described_class).to receive(:command_output).with(Pathname("mas"),
+                                                                 args: ["outdated"]).and_return(inventory_output)
+        described_class.reset!
+        expect(described_class.outdated_app_ids).to eq(["123"])
       end
 
-      context "when app is installed" do
-        before do
-          allow(described_class).to receive_messages(installed_app_ids: [123], outdated_app_ids: [])
-        end
+      it "skips when app is installed" do
+        allow(described_class).to receive_messages(installed_app_ids: [123], outdated_app_ids: [])
 
-        it "skips" do
-          expect(Homebrew::Bundle).not_to receive(:system)
-          expect(described_class.preinstall!("foo", 123)).to be(false)
-        end
+        expect(Homebrew::Bundle).not_to receive(:system)
+        expect(described_class.preinstall!("foo", 123)).to be(false)
       end
 
-      context "when app is outdated" do
-        before do
-          allow(described_class).to receive_messages(installed_app_ids: [123], outdated_app_ids: [123])
-        end
+      it "upgrades when app is outdated" do
+        allow(described_class).to receive_messages(installed_app_ids: [123], outdated_app_ids: [123])
 
-        it "upgrades" do
-          expect(Homebrew::Bundle).to receive(:system).with(Pathname("mas"), "upgrade", "123", verbose: false)
-                                                      .and_return(true)
-          expect(described_class.preinstall!("foo", 123)).to be(true)
-          expect(described_class.install!("foo", 123)).to be(true)
-        end
+        expect(Homebrew::Bundle).to receive(:system).with(Pathname("mas"), "upgrade", "123", verbose: false)
+                                                    .and_return(true)
+        expect(described_class.preinstall!("foo", 123)).to be(true)
+        expect(described_class.install!("foo", 123)).to be(true)
+      end
+    end
+
+    context "when mas is installed and the app is missing" do
+      before do
+        allow(described_class).to receive(:package_manager_executable).and_return(Pathname.new("mas"))
+        allow(described_class).to receive_messages(installed_app_ids: [], apps: [])
       end
 
-      context "when app is not installed" do
-        before do
-          allow(described_class).to receive_messages(installed_app_ids: [], apps: [])
-        end
+      it "installs app" do
+        expect(Homebrew::Bundle).to receive(:system).with(Pathname("mas"), "install", "123", verbose: false)
+                                                    .and_return(true)
+        expect(described_class.preinstall!("foo", 123)).to be(true)
+        expect(described_class.install!("foo", 123)).to be(true)
+      end
 
-        it "installs app" do
-          expect(Homebrew::Bundle).to receive(:system).with(Pathname("mas"), "install", "123", verbose: false)
-                                                      .and_return(true)
-          expect(described_class.preinstall!("foo", 123)).to be(true)
-          expect(described_class.install!("foo", 123)).to be(true)
-        end
+      it "falls back to `mas get` when `mas install` fails" do
+        expect(Homebrew::Bundle).to receive(:system).with(Pathname("mas"), "install", "123", verbose: false)
+                                                    .and_return(false)
+        expect(Homebrew::Bundle).to receive(:system).with(Pathname("mas"), "get", "123", verbose: false)
+                                                    .and_return(true)
+        expect(described_class.preinstall!("foo", 123)).to be(true)
+        expect(described_class.install!("foo", 123)).to be(true)
+      end
 
-        it "falls back to `mas get` when `mas install` fails" do
-          expect(Homebrew::Bundle).to receive(:system).with(Pathname("mas"), "install", "123", verbose: false)
-                                                      .and_return(false)
-          expect(Homebrew::Bundle).to receive(:system).with(Pathname("mas"), "get", "123", verbose: false)
-                                                      .and_return(true)
-          expect(described_class.preinstall!("foo", 123)).to be(true)
-          expect(described_class.install!("foo", 123)).to be(true)
-        end
+      it "installs multiple apps in one native batch" do
+        entries = [
+          Homebrew::Bundle::Dsl::Entry.new(:mas, "foo", id: 123),
+          Homebrew::Bundle::Dsl::Entry.new(:mas, "bar", id: 456),
+        ]
+        expect(described_class.batch_installable?("foo", id: 123)).to be(true)
+        expect(Homebrew::Bundle).to receive(:system)
+          .with(Pathname("mas"), "install", "123", "456", verbose: false)
+          .and_return(true)
 
-        it "installs multiple apps in one native batch" do
-          entries = [
-            Homebrew::Bundle::Dsl::Entry.new(:mas, "foo", id: 123),
-            Homebrew::Bundle::Dsl::Entry.new(:mas, "bar", id: 456),
-          ]
-          expect(described_class.batch_installable?("foo", id: 123)).to be(true)
-          expect(Homebrew::Bundle).to receive(:system)
-            .with(Pathname("mas"), "install", "123", "456", verbose: false)
-            .and_return(true)
-
-          expect(described_class.install_batch!(entries, verbose: false)).to be(true)
-        end
+        expect(described_class.install_batch!(entries, verbose: false)).to be(true)
       end
     end
   end

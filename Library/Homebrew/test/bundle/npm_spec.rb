@@ -389,115 +389,121 @@ RSpec.describe Homebrew::Bundle::Npm do
         expect { described_class.preinstall!("third-tool") }.to raise_error(RuntimeError)
       end
     end
+  end
 
-    context "when npm is installed" do
+  describe "installing when npm is installed" do
+    before do
+      described_class.reset!
+      allow(described_class).to receive_messages(package_manager_executable: Pathname.new("npm"),
+                                                 outdated_packages:          [])
+    end
+
+    shared_context "when package is installed" do
       before do
-        described_class.reset!
-        allow(described_class).to receive_messages(package_manager_executable: Pathname.new("npm"),
-                                                   outdated_packages:          [])
+        allow(described_class).to receive(:installed_packages)
+          .and_return(["third-tool"])
+      end
+    end
+
+    context "when package is installed" do
+      include_context "when package is installed"
+
+      it "skips" do
+        expect(Homebrew::Bundle).not_to receive(:system)
+        expect(described_class.preinstall!("third-tool")).to be(false)
+      end
+    end
+
+    context "when package is installed and package is outdated" do
+      include_context "when package is installed"
+
+      before do
+        allow(described_class).to receive(:outdated_packages).and_return(["third-tool"])
       end
 
-      context "when package is installed" do
-        before do
-          allow(described_class).to receive(:installed_packages)
-            .and_return(["third-tool"])
-        end
-
-        it "skips" do
-          expect(Homebrew::Bundle).not_to receive(:system)
-          expect(described_class.preinstall!("third-tool")).to be(false)
-        end
-
-        context "when package is outdated" do
-          before do
-            allow(described_class).to receive(:outdated_packages).and_return(["third-tool"])
-          end
-
-          it "needs upgrading" do
-            expect(described_class.preinstall!("third-tool")).to be(true)
-          end
-
-          it "uses the upgrade verb" do
-            expect(described_class.install_verb("third-tool")).to eq("Upgrading")
-          end
-
-          it "skips checking outdated packages with no_upgrade" do
-            expect(described_class).not_to receive(:outdated_packages)
-
-            expect(described_class.preinstall!("third-tool", no_upgrade: true)).to be(false)
-          end
-
-          it "upgrades using npm install" do
-            expect(Homebrew::Bundle).to receive(:system)
-              .with("npm", "install", *Language::Node.npm_install_security_args, "-g", "third-tool", verbose: true)
-              .and_return(true)
-
-            expect { described_class.install!("third-tool", verbose: true) }
-              .to output("Upgrading third-tool npm package. It is installed but not up-to-date.\n").to_stdout
-          end
-
-          it "batches upgrades and new installs with the appropriate messages" do
-            entries = [
-              Homebrew::Bundle::Dsl::Entry.new(:npm, "third-tool"),
-              Homebrew::Bundle::Dsl::Entry.new(:npm, "other-tool"),
-            ]
-            expect(Homebrew::Bundle).to receive(:system)
-              .with("npm", "install", *Language::Node.npm_install_security_args,
-                    "-g", "third-tool", "other-tool", verbose: false).and_return(true)
-
-            expect { Homebrew::Bundle::Installer.install!(entries, quiet: true) }
-              .to output("Upgrading third-tool\nInstalling other-tool\n").to_stdout
-          end
-        end
+      it "needs upgrading" do
+        expect(described_class.preinstall!("third-tool")).to be(true)
       end
 
-      context "when package is not installed" do
-        before do
-          allow(described_class).to receive_messages(
-            package_manager_executable: Pathname.new("/opt/homebrew/bin/npm"),
-            installed_packages:         [],
+      it "uses the upgrade verb" do
+        expect(described_class.install_verb("third-tool")).to eq("Upgrading")
+      end
+
+      it "skips checking outdated packages with no_upgrade" do
+        expect(described_class).not_to receive(:outdated_packages)
+
+        expect(described_class.preinstall!("third-tool", no_upgrade: true)).to be(false)
+      end
+
+      it "upgrades using npm install" do
+        expect(Homebrew::Bundle).to receive(:system)
+          .with("npm", "install", *Language::Node.npm_install_security_args, "-g", "third-tool", verbose: true)
+          .and_return(true)
+
+        expect { described_class.install!("third-tool", verbose: true) }
+          .to output("Upgrading third-tool npm package. It is installed but not up-to-date.\n").to_stdout
+      end
+
+      it "batches upgrades and new installs with the appropriate messages" do
+        entries = [
+          Homebrew::Bundle::Dsl::Entry.new(:npm, "third-tool"),
+          Homebrew::Bundle::Dsl::Entry.new(:npm, "other-tool"),
+        ]
+        expect(Homebrew::Bundle).to receive(:system)
+          .with("npm", "install", *Language::Node.npm_install_security_args,
+                "-g", "third-tool", "other-tool", verbose: false).and_return(true)
+
+        expect { Homebrew::Bundle::Installer.install!(entries, quiet: true) }
+          .to output("Upgrading third-tool\nInstalling other-tool\n").to_stdout
+      end
+    end
+
+    context "when package is not installed" do
+      before do
+        allow(described_class).to receive_messages(
+          package_manager_executable: Pathname.new("/opt/homebrew/bin/npm"),
+          installed_packages:         [],
+        )
+      end
+
+      it "installs package" do
+        expect(Homebrew::Bundle).to receive(:system)
+          .with(
+            "/opt/homebrew/bin/npm",
+            "install",
+            "--min-release-age=1",
+            "--cache=#{HOMEBREW_CACHE}/npm_cache",
+            "--ignore-scripts",
+            "-g",
+            "third-tool",
+            verbose: false,
           )
-        end
+          .and_return(true)
+        expect(described_class.preinstall!("third-tool")).to be(true)
+        expect(described_class.install!("third-tool")).to be(true)
+      end
 
-        it "installs package" do
-          expect(Homebrew::Bundle).to receive(:system)
-            .with(
-              "/opt/homebrew/bin/npm",
-              "install",
-              "--min-release-age=1",
-              "--cache=#{HOMEBREW_CACHE}/npm_cache",
-              "--ignore-scripts",
-              "-g",
-              "third-tool",
-              verbose: false,
-            )
-            .and_return(true)
-          expect(described_class.preinstall!("third-tool")).to be(true)
-          expect(described_class.install!("third-tool")).to be(true)
-        end
+      it "installs multiple packages in npm's native batch" do
+        entries = [
+          Homebrew::Bundle::Dsl::Entry.new(:npm, "third-tool"),
+          Homebrew::Bundle::Dsl::Entry.new(:npm, "other-tool"),
+        ]
+        expect(described_class.batch_installable?("third-tool")).to be(true)
+        expect(Homebrew::Bundle).to receive(:system)
+          .with(
+            "/opt/homebrew/bin/npm",
+            "install",
+            "--min-release-age=1",
+            "--cache=#{HOMEBREW_CACHE}/npm_cache",
+            "--ignore-scripts",
+            "-g",
+            "third-tool",
+            "other-tool",
+            verbose: false,
+          )
+          .and_return(true)
 
-        it "installs multiple packages in npm's native batch" do
-          entries = [
-            Homebrew::Bundle::Dsl::Entry.new(:npm, "third-tool"),
-            Homebrew::Bundle::Dsl::Entry.new(:npm, "other-tool"),
-          ]
-          expect(described_class.batch_installable?("third-tool")).to be(true)
-          expect(Homebrew::Bundle).to receive(:system)
-            .with(
-              "/opt/homebrew/bin/npm",
-              "install",
-              "--min-release-age=1",
-              "--cache=#{HOMEBREW_CACHE}/npm_cache",
-              "--ignore-scripts",
-              "-g",
-              "third-tool",
-              "other-tool",
-              verbose: false,
-            )
-            .and_return(true)
-
-          expect(described_class.install_batch!(entries, verbose: false)).to be(true)
-        end
+        expect(described_class.install_batch!(entries, verbose: false)).to be(true)
       end
     end
   end
