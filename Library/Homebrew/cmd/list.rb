@@ -136,12 +136,9 @@ module Homebrew
             cask_names = if args.no_named?
               Cask::Caskroom.casks
             else
-              args.named.to_formulae_and_casks(only: :cask, method: :resolve)
+              args.named.to_resolved_casks
             end
-            # The cast is because `Keg`` does not define `full_name`
-            full_cask_names = T.cast(cask_names, T::Array[T.any(Formula, Cask::Cask)])
-                               .map(&:full_name)
-                               .sort(&Cask::List::TAP_AND_NAME_COMPARISON)
+            full_cask_names = cask_names.map(&:full_name).sort(&Cask::List::TAP_AND_NAME_COMPARISON)
             full_cask_names = Formatter.columns(full_cask_names) unless one_per_line
             puts full_cask_names if full_cask_names.present?
           end
@@ -347,7 +344,7 @@ module Homebrew
             !Cask::Caskroom.path.join(n).exist?
           end
           # NamedAargs subclasses array
-          T.cast(filtered_args, Homebrew::CLI::NamedArgs).to_formulae_and_casks(only: :cask, method: :resolve)
+          T.cast(filtered_args, Homebrew::CLI::NamedArgs).to_resolved_casks
         end
         return if casks.blank?
 

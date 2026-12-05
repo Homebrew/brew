@@ -69,7 +69,7 @@ output:)).to eq(output)
         results = described_class.compress(*files, mtime:)
         3.times do |n|
           expect(results[n].to_s).to eq("#{files[n]}.gz")
-          expect(Digest::SHA256.hexdigest(File.read(results[n]))).to eq(expected_checksums[n])
+          expect(Digest::SHA256.hexdigest(File.read(results.fetch(n)))).to eq(expected_checksums[n])
         end
       end
     end
@@ -89,7 +89,7 @@ output:)).to eq(output)
         results = described_class.compress(*files)
         3.times do |n|
           expect(results[n].to_s).to eq("#{files[n]}.gz")
-          expect(Digest::SHA256.hexdigest(File.read(results[n]))).to eq(expected_checksums[n])
+          expect(Digest::SHA256.hexdigest(File.read(results.fetch(n)))).to eq(expected_checksums[n])
         end
       end
     end
