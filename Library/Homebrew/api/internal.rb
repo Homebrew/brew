@@ -16,9 +16,26 @@ module Homebrew
 
       private_class_method :cache
 
+      sig { returns(T::Hash[Utils::Bottles::Tag, Utils::Bottles::Tag]) }
+      private_class_method def self.effective_tags
+        @effective_tags ||= T.let({}, T.nilable(T::Hash[Utils::Bottles::Tag, Utils::Bottles::Tag]))
+      end
+
       sig { returns(Utils::Bottles::Tag) }
       private_class_method def self.effective_tag
-        @effective_tag ||= T.let(SimulateSystem.current_tag, T.nilable(Utils::Bottles::Tag))
+        current_tag = SimulateSystem.current_tag
+        effective_tags[current_tag] ||= current_tag
+      end
+
+      sig { returns(T::Hash[String, T.untyped]) }
+      private_class_method def self.tag_cache
+        cache[effective_tag.to_s] ||= {}
+      end
+
+      sig { void }
+      def self.clear_cache
+        super
+        @effective_tags = nil
       end
 
       sig { returns(Utils::Bottles::Tag) }
@@ -33,30 +50,34 @@ module Homebrew
 
       sig { params(name: String).returns(Homebrew::API::FormulaStruct) }
       def self.formula_struct(name)
-        return cache["formula_structs"][name] if cache.key?("formula_structs") && cache["formula_structs"].key?(name)
+        if tag_cache.key?("formula_structs") && tag_cache["formula_structs"].key?(name)
+          return tag_cache["formula_structs"][name]
+        end
 
         hash = formula_hash(name)
         raise "No formula found for #{name}" unless hash
 
         struct = Homebrew::API::FormulaStruct.deserialize(hash, bottle_tag: effective_tag)
 
-        cache["formula_structs"] ||= {}
-        cache["formula_structs"][name] = struct
+        tag_cache["formula_structs"] ||= {}
+        tag_cache["formula_structs"][name] = struct
 
         struct
       end
 
       sig { params(name: String).returns(Homebrew::API::CaskStruct) }
       def self.cask_struct(name)
-        return cache["cask_structs"][name] if cache.key?("cask_structs") && cache["cask_structs"].key?(name)
+        if tag_cache.key?("cask_structs") && tag_cache["cask_structs"].key?(name)
+          return tag_cache["cask_structs"][name]
+        end
 
         hash = cask_hash(name)
         raise "No cask found for #{name}" unless hash
 
         struct = Homebrew::API::CaskStruct.deserialize(hash)
 
-        cache["cask_structs"] ||= {}
-        cache["cask_structs"][name] = struct
+        tag_cache["cask_structs"] ||= {}
+        tag_cache["cask_structs"][name] = struct
 
         struct
       end
@@ -78,7 +99,7 @@ module Homebrew
         rescue ErrorDuringExecution => e
           raise if e.stderr.exclude?("HTTP status: 404") || effective_tag == fallback_tag
 
-          @effective_tag = fallback_tag
+          effective_tags[SimulateSystem.current_tag] = fallback_tag
           Homebrew.failed = old_failed
           retry
         end
@@ -114,10 +135,10 @@ module Homebrew
       sig { returns(T::Boolean) }
       def self.download_and_cache_data!
         json_contents, updated = fetch_packages_api!
-        cache["formula_structs"] = {}
-        cache["cask_structs"] = {}
+        tag_cache["formula_structs"] = {}
+        tag_cache["cask_structs"] = {}
         if json_contents.is_a?(Homebrew::API::PackagesIndex)
-          cache["packages_index"] = json_contents
+          tag_cache["packages_index"] = json_contents
         else
           cache_parsed_packages!(json_contents)
         end
@@ -128,23 +149,23 @@ module Homebrew
 
       sig { params(json_contents: T::Hash[String, T.untyped]).void }
       private_class_method def self.cache_parsed_packages!(json_contents)
-        cache.delete("packages_index")
-        cache["formula_aliases"] = json_contents["formula_aliases"]
-        cache["formula_renames"] = json_contents["formula_renames"]
-        cache["cask_renames"] = json_contents["cask_renames"]
-        cache["formula_tap_git_head"] = json_contents["formula_tap_git_head"]
-        cache["cask_tap_git_head"] = json_contents["cask_tap_git_head"]
-        cache["formula_tap_migrations"] = json_contents["formula_tap_migrations"]
-        cache["cask_tap_migrations"] = json_contents["cask_tap_migrations"]
-        cache["formula_hashes"] = json_contents["formulae"]
-        cache["cask_hashes"] = json_contents["casks"]
+        tag_cache.delete("packages_index")
+        tag_cache["formula_aliases"] = json_contents["formula_aliases"]
+        tag_cache["formula_renames"] = json_contents["formula_renames"]
+        tag_cache["cask_renames"] = json_contents["cask_renames"]
+        tag_cache["formula_tap_git_head"] = json_contents["formula_tap_git_head"]
+        tag_cache["cask_tap_git_head"] = json_contents["cask_tap_git_head"]
+        tag_cache["formula_tap_migrations"] = json_contents["formula_tap_migrations"]
+        tag_cache["cask_tap_migrations"] = json_contents["cask_tap_migrations"]
+        tag_cache["formula_hashes"] = json_contents["formulae"]
+        tag_cache["cask_hashes"] = json_contents["casks"]
       end
 
       # Replaces a cached index with fully parsed payload data, for callers
       # that need every entry or when index validation fails.
       sig { void }
       private_class_method def self.materialize_packages_index!
-        index = cache.delete("packages_index")
+        index = tag_cache.delete("packages_index")
         return unless index.is_a?(Homebrew::API::PackagesIndex)
 
         parsed = JSON.parse(index.payload, freeze: true)
@@ -157,7 +178,7 @@ module Homebrew
 
       sig { returns(T::Boolean) }
       private_class_method def self.data_loaded?
-        cache.key?("formula_hashes") || cache.key?("packages_index")
+        tag_cache.key?("formula_hashes") || tag_cache.key?("packages_index")
       end
 
       sig { void }
@@ -178,12 +199,12 @@ module Homebrew
 
       sig { params(key: String).returns(T.untyped) }
       private_class_method def self.packages_value(key)
-        return cache[key] if cache.key?(key)
+        return tag_cache[key] if tag_cache.key?(key)
 
-        cache[key] = cache["packages_index"].top_level_value(key)
+        tag_cache[key] = tag_cache["packages_index"].top_level_value(key)
       rescue Homebrew::API::PackagesIndex::Invalid
         materialize_packages_index!
-        cache[key]
+        tag_cache[key]
       end
 
       sig { params(regenerate: T::Boolean).void }
@@ -214,38 +235,38 @@ module Homebrew
       sig { returns(T::Hash[String, T::Hash[String, T.untyped]]) }
       def self.formula_hashes
         ensure_formula_data!
-        materialize_packages_index! unless cache.key?("formula_hashes")
+        materialize_packages_index! unless tag_cache.key?("formula_hashes")
 
-        cache["formula_hashes"]
+        tag_cache["formula_hashes"]
       end
 
       sig { params(name: String).returns(T.nilable(T::Hash[String, T.untyped])) }
       def self.formula_hash(name)
         ensure_formula_data!
-        return cache["formula_hashes"][name] if cache.key?("formula_hashes")
+        return tag_cache["formula_hashes"][name] if tag_cache.key?("formula_hashes")
 
         begin
-          cache["packages_index"].formula_hash(name)
+          tag_cache["packages_index"].formula_hash(name)
         rescue Homebrew::API::PackagesIndex::Invalid
           materialize_packages_index!
-          cache["formula_hashes"][name]
+          tag_cache["formula_hashes"][name]
         end
       end
 
       sig { returns(T::Array[String]) }
       def self.formula_names
         ensure_formula_data!
-        return cache["formula_hashes"].keys if cache.key?("formula_hashes")
+        return tag_cache["formula_hashes"].keys if tag_cache.key?("formula_hashes")
 
-        cache["packages_index"].formula_names
+        tag_cache["packages_index"].formula_names
       end
 
       sig { params(name: String).returns(T::Boolean) }
       def self.formula_name?(name)
         ensure_formula_data!
-        return cache["formula_hashes"].key?(name) if cache.key?("formula_hashes")
+        return tag_cache["formula_hashes"].key?(name) if tag_cache.key?("formula_hashes")
 
-        cache["packages_index"].formula_name?(name)
+        tag_cache["packages_index"].formula_name?(name)
       end
 
       sig { returns(T::Hash[String, String]) }
@@ -275,21 +296,21 @@ module Homebrew
       sig { returns(T::Hash[String, T::Hash[String, T.untyped]]) }
       def self.cask_hashes
         ensure_cask_data!
-        materialize_packages_index! unless cache.key?("cask_hashes")
+        materialize_packages_index! unless tag_cache.key?("cask_hashes")
 
-        cache["cask_hashes"]
+        tag_cache["cask_hashes"]
       end
 
       sig { params(name: String).returns(T.nilable(T::Hash[String, T.untyped])) }
       def self.cask_hash(name)
         ensure_cask_data!
-        return cache["cask_hashes"][name] if cache.key?("cask_hashes")
+        return tag_cache["cask_hashes"][name] if tag_cache.key?("cask_hashes")
 
         begin
-          cache["packages_index"].cask_hash(name)
+          tag_cache["packages_index"].cask_hash(name)
         rescue Homebrew::API::PackagesIndex::Invalid
           materialize_packages_index!
-          cache["cask_hashes"][name]
+          tag_cache["cask_hashes"][name]
         end
       end
 
@@ -298,7 +319,7 @@ module Homebrew
       sig { params(texts: T::Array[String]).returns(T.nilable(T::Array[String])) }
       def self.formula_names_including(texts)
         ensure_formula_data!
-        cache["packages_index"]&.names_including("formulae", texts)
+        tag_cache["packages_index"]&.names_including("formulae", texts)
       end
 
       # Tokens of casks whose API data includes any of `texts`, or `nil` when
@@ -306,23 +327,23 @@ module Homebrew
       sig { params(texts: T::Array[String]).returns(T.nilable(T::Array[String])) }
       def self.cask_tokens_including(texts)
         ensure_cask_data!
-        cache["packages_index"]&.names_including("casks", texts)
+        tag_cache["packages_index"]&.names_including("casks", texts)
       end
 
       sig { returns(T::Array[String]) }
       def self.cask_names
         ensure_cask_data!
-        return cache["cask_hashes"].keys if cache.key?("cask_hashes")
+        return tag_cache["cask_hashes"].keys if tag_cache.key?("cask_hashes")
 
-        cache["packages_index"].cask_names
+        tag_cache["packages_index"].cask_names
       end
 
       sig { params(name: String).returns(T::Boolean) }
       def self.cask_name?(name)
         ensure_cask_data!
-        return cache["cask_hashes"].key?(name) if cache.key?("cask_hashes")
+        return tag_cache["cask_hashes"].key?(name) if tag_cache.key?("cask_hashes")
 
-        cache["packages_index"].cask_name?(name)
+        tag_cache["packages_index"].cask_name?(name)
       end
 
       sig { returns(T::Hash[String, String]) }
