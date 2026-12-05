@@ -32,6 +32,9 @@ class EmbeddedPatch
     false
   end
 
+  sig { overridable.returns(T::Boolean) }
+  def on_system_blocks_exist? = false
+
   sig { abstract.returns(String) }
   def filename; end
 

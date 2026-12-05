@@ -20,7 +20,7 @@ class ExternalPatch
 
   def_delegators :resource,
                  :url, :fetch, :patch_files, :verify_download_integrity,
-                 :cached_download, :downloaded?, :clear_cache
+                 :cached_download, :downloaded?, :clear_cache, :on_system_blocks_exist?
 
   sig { params(strip: T.any(String, Symbol), block: T.nilable(T.proc.bind(Resource::Patch).void)).void }
   def initialize(strip, &block)

@@ -3802,6 +3802,28 @@ RSpec.describe Formula do
       expect(f.on_system_blocks_exist?).to be(true)
     end
 
+    it "detects platform blocks declared inside a patch for API variations" do
+      f = formula do
+        T.bind(self, T.class_of(Formula))
+        url "https://brew.sh/test-1.0.tar.gz"
+        patch do
+          on_linux { file "Patches/linux.diff" }
+        end
+      end
+      expect(f.on_system_blocks_exist?).to be(true)
+    end
+
+    it "detects platform blocks declared inside a resource for API variations" do
+      f = formula do
+        T.bind(self, T.class_of(Formula))
+        url "https://brew.sh/test-1.0.tar.gz"
+        resource "foo" do
+          on_linux { url "https://brew.sh/foo-1.0.tar.gz" }
+        end
+      end
+      expect(f.on_system_blocks_exist?).to be(true)
+    end
+
     it "requires macOS when an architecture block declares the requirement" do
       Homebrew::SimulateSystem.with(os: :linux, arch: :arm) do
         f = formula do

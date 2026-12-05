@@ -71,6 +71,7 @@ class SoftwareSpec
     @name = T.let(nil, T.nilable(String))
     @full_name = T.let(nil, T.nilable(String))
     @owner = T.let(nil, T.nilable(T.any(Formula, Cask::Cask)))
+    @on_system_blocks_exist = T.let(nil, T.nilable(TrueClass))
 
     # Ensure this is synced with `initialize_dup` and `freeze` (excluding simple objects like integers and booleans)
     @resource = T.let(Resource::Formula.new, Resource::Formula)
@@ -207,6 +208,7 @@ class SoftwareSpec
       else
         klass.new(name, &block)
       end
+      mark_on_system_block if res.on_system_blocks_exist?
       return unless res.url
 
       resources[name] = res
@@ -343,6 +345,7 @@ class SoftwareSpec
   }
   def patch(strip = :p1, src = nil, &block)
     p = Patch.create(strip, src, &block)
+    mark_on_system_block if p.on_system_blocks_exist?
     return if p.is_a?(ExternalPatch) && p.url.blank?
 
     dependency_collector.add(p.resource) if p.is_a? ExternalPatch

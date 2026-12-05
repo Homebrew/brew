@@ -26,20 +26,25 @@ class LocalPatch < EmbeddedPatch
 
   sig {
     params(
-      strip:     T.any(String, Symbol),
-      file:      T.any(String, Pathname),
-      directory: T.nilable(T.any(String, Pathname)),
-      resolves:  T::Array[String],
-      type:      T.nilable(Symbol),
+      strip:                  T.any(String, Symbol),
+      file:                   T.any(String, Pathname),
+      directory:              T.nilable(T.any(String, Pathname)),
+      resolves:               T::Array[String],
+      type:                   T.nilable(Symbol),
+      on_system_blocks_exist: T::Boolean,
     ).void
   }
-  def initialize(strip, file, directory = nil, resolves: [], type: nil)
+  def initialize(strip, file, directory = nil, resolves: [], type: nil, on_system_blocks_exist: false)
     super(strip)
     @file = file
     self.directory = directory
     @resolves = T.let(resolves.dup, T::Array[String])
     @type = type
+    @on_system_blocks_exist = on_system_blocks_exist
   end
+
+  sig { override.returns(T::Boolean) }
+  def on_system_blocks_exist? = @on_system_blocks_exist
 
   sig { returns(T::Array[String]) }
   def resolves

@@ -117,7 +117,9 @@ module Patch
           raise ArgumentError, "Patch cannot use `sha256` with `file`." if resource.checksum
           raise ArgumentError, "Patch cannot use `apply` with `file`." if resource.patch_files.present?
 
-          LocalPatch.new(strip, file, resource.directory, resolves: resource.resolves, type: resource.type)
+          LocalPatch.new(strip, file, resource.directory,
+                         resolves: resource.resolves, type: resource.type,
+                         on_system_blocks_exist: resource.on_system_blocks_exist?)
         else
           external_patch
         end
