@@ -16,7 +16,8 @@ module RuboCop
         sig { override.params(formula_nodes: FormulaNodes).void }
         def audit_formula(formula_nodes)
           node = formula_nodes.node
-          full_source_content = source_buffer(node).source
+          source_buf = source_buffer(node)
+          full_source_content = source_buf.source
           @full_source_content = T.let(full_source_content, T.nilable(String))
 
           return if (body_node = formula_nodes.body_node).nil?
@@ -40,16 +41,13 @@ module RuboCop
           inline_patches = find_every_method_call_by_name(body_node, :patch)
           inline_patches.each { |patch| inline_patch_problems(patch) }
 
-          if inline_patches.empty? && patch_end?
-            @offensive_node = T.let(node, T.nilable(RuboCop::AST::Node))
-            @source_buf = T.let(source_buffer(node), T.nilable(Parser::Source::Buffer))
-            line_no = node.loc.last_line + 1
-            @line_no = T.let(line_no, T.nilable(Integer))
-            @column = T.let(0, T.nilable(Integer))
-            @length = T.let(7, T.nilable(Integer)) # "__END__".size
-            offense_source_range = source_range(@source_buf, @line_no, @column, @length)
-            @offense_source_range = T.let(offense_source_range, T.nilable(Parser::Source::Range))
-            add_offense(@offense_source_range, message: "Patch is missing `patch :DATA`")
+          if inline_patches.none? { patch_data?(it) } && (patch_end_pos = patch_end_match&.begin(0))
+            line_no = source_buf.line_for_position(patch_end_pos)
+            column = 0
+            length = 7 # "__END__".size
+            offense_source_range = source_range(source_buf, line_no, column, length)
+            offending_node(node)
+            add_offense(offense_source_range, message: "Patch is missing `patch :DATA`")
           end
 
           patches_node = find_method_def(body_node, :patches)
@@ -183,19 +181,19 @@ module RuboCop
 
         sig { params(patch: RuboCop::AST::Node).void }
         def inline_patch_problems(patch)
-          return if !patch_data?(patch) || patch_end?
+          return if !patch_data?(patch) || patch_end_match.present?
 
           offending_node(patch)
           problem "Patch is missing `__END__`"
         end
 
         def_node_search :patch_data?, <<~AST
-          (send nil? :patch (:sym :DATA))
+          (send nil? :patch (:sym _)? (:sym :DATA))
         AST
 
-        sig { returns(T::Boolean) }
-        def patch_end?
-          /^__END__$/.match?(@full_source_content)
+        sig { returns(T.nilable(MatchData)) }
+        def patch_end_match
+          /^__END__$/.match(@full_source_content)
         end
       end
     end
