@@ -761,7 +761,7 @@ module Homebrew
       return if !path.exist? && !path.symlink?
       return unless @cleaned_up_paths.add?(path)
 
-      @disk_cleanup_size += path.disk_usage
+      disk_usage = path.disk_usage
 
       if dry_run?
         @output.puts "Would remove: #{path} (#{path.abv})"
@@ -769,6 +769,8 @@ module Homebrew
         @output.puts "Removing: #{path}... (#{path.abv})"
         yield
       end
+
+      @disk_cleanup_size += disk_usage
     end
 
     sig { params(lockfiles: Pathname).void }
