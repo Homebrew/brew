@@ -15,16 +15,30 @@ module Cask
     attr_accessor :uninstall_artifacts
 
     sig {
-      params(uninstall_flight_blocks: T.nilable(T::Boolean),
-             uninstall_artifacts:     T.nilable(T::Array[T.untyped]),
-             # Listing `AbstractTab#initialize`'s keywords here would silently drop any it gains later.
-             rest:                    T.untyped).void # rubocop:disable Homebrew/NoUntypedKeywordRest
+      params(
+        uninstall_flight_blocks:  T.nilable(T::Boolean),
+        uninstall_artifacts:      T.nilable(T::Array[T.untyped]),
+        homebrew_version:         T.nilable(String),
+        tabfile:                  T.nilable(T.any(Pathname, String)),
+        loaded_from_api:          T.nilable(T::Boolean),
+        loaded_from_internal_api: T.nilable(T::Boolean),
+        installed_on_request:     T.nilable(T::Boolean),
+        time:                     T.nilable(Integer),
+        arch:                     T.nilable(T.any(String, Symbol)),
+        source:                   T.nilable(T::Hash[String, T.untyped]),
+        built_on:                 T.nilable(T::Hash[String, T.untyped]),
+        runtime_dependencies:     RuntimeDependencies,
+        rest:                     T.anything,
+      ).void
     }
-    def initialize(uninstall_flight_blocks: nil, uninstall_artifacts: nil, **rest)
+    def initialize(uninstall_flight_blocks: nil, uninstall_artifacts: nil, homebrew_version: nil, tabfile: nil,
+                   loaded_from_api: nil, loaded_from_internal_api: nil, installed_on_request: nil, time: nil,
+                   arch: nil, source: nil, built_on: nil, runtime_dependencies: nil, **rest)
       @uninstall_flight_blocks = uninstall_flight_blocks
       @uninstall_artifacts = uninstall_artifacts
 
-      super(**rest)
+      super(homebrew_version:, tabfile:, loaded_from_api:, loaded_from_internal_api:, installed_on_request:, time:,
+            arch:, source:, built_on:, runtime_dependencies:, **rest)
     end
 
     # Instantiates a {Tab} for a new installation of a cask.

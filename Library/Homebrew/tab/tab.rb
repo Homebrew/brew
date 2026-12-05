@@ -56,31 +56,46 @@ class Tab < AbstractTab
   sig { returns(T.nilable(T::Array[Pathname])) }
   attr_accessor :relocated_files
 
+  # The keywords repeated from `AbstractTab#initialize` take this past the parameter limit.
+  # rubocop:disable Metrics/ParameterLists
   sig {
-    params(poured_from_bottle:      T.nilable(T::Boolean),
-           built_as_bottle:         T.nilable(T::Boolean),
-           built_prefix:            T.nilable(String),
-           padded_prefix:           T.nilable(T::Boolean),
-           changed_files:           T.nilable(T::Array[T.any(Pathname, String)]),
-           linkage_files:           T.nilable(T::Array[T.any(Pathname, String)]),
-           binary_relocation_files: T.nilable(T::Array[T.any(Pathname, String)]),
-           relocated_build_prefix:  T.nilable(String),
-           relocated_files:         T.nilable(T::Array[T.any(Pathname, String)]),
-           stdlib:                  T.nilable(T.any(String, Symbol)),
-           aliases:                 T.nilable(T::Array[String]),
-           used_options:            T.nilable(T::Array[String]),
-           unused_options:          T.nilable(T::Array[String]),
-           compiler:                T.nilable(T.any(String, Symbol)),
-           source_modified_time:    T.nilable(Integer),
-           tapped_from:             T.nilable(String),
-           # Listing `AbstractTab#initialize`'s keywords here would silently drop any it gains later.
-           rest:                    T.untyped).void # rubocop:disable Homebrew/NoUntypedKeywordRest
+    params(
+      poured_from_bottle:       T.nilable(T::Boolean),
+      built_as_bottle:          T.nilable(T::Boolean),
+      built_prefix:             T.nilable(String),
+      padded_prefix:            T.nilable(T::Boolean),
+      changed_files:            T.nilable(T::Array[T.any(Pathname, String)]),
+      linkage_files:            T.nilable(T::Array[T.any(Pathname, String)]),
+      binary_relocation_files:  T.nilable(T::Array[T.any(Pathname, String)]),
+      relocated_build_prefix:   T.nilable(String),
+      relocated_files:          T.nilable(T::Array[T.any(Pathname, String)]),
+      stdlib:                   T.nilable(T.any(String, Symbol)),
+      aliases:                  T.nilable(T::Array[String]),
+      used_options:             T.nilable(T::Array[String]),
+      unused_options:           T.nilable(T::Array[String]),
+      compiler:                 T.nilable(T.any(String, Symbol)),
+      source_modified_time:     T.nilable(Integer),
+      tapped_from:              T.nilable(String),
+      homebrew_version:         T.nilable(String),
+      tabfile:                  T.nilable(T.any(Pathname, String)),
+      loaded_from_api:          T.nilable(T::Boolean),
+      loaded_from_internal_api: T.nilable(T::Boolean),
+      installed_on_request:     T.nilable(T::Boolean),
+      time:                     T.nilable(Integer),
+      arch:                     T.nilable(T.any(String, Symbol)),
+      source:                   T.nilable(T::Hash[String, T.untyped]),
+      built_on:                 T.nilable(T::Hash[String, T.untyped]),
+      runtime_dependencies:     RuntimeDependencies,
+      rest:                     T.anything,
+    ).void
   }
   def initialize(poured_from_bottle: nil, built_as_bottle: nil, built_prefix: nil, padded_prefix: nil,
                  changed_files: nil,
                  linkage_files: nil, binary_relocation_files: nil, relocated_build_prefix: nil,
                  relocated_files: nil, stdlib: nil, aliases: nil, used_options: nil, unused_options: nil,
-                 compiler: nil, source_modified_time: nil, tapped_from: nil, **rest)
+                 compiler: nil, source_modified_time: nil, tapped_from: nil, homebrew_version: nil, tabfile: nil,
+                 loaded_from_api: nil, loaded_from_internal_api: nil, installed_on_request: nil, time: nil,
+                 arch: nil, source: nil, built_on: nil, runtime_dependencies: nil, **rest)
     @poured_from_bottle = poured_from_bottle
     @built_as_bottle = built_as_bottle
     @built_prefix = built_prefix
@@ -98,8 +113,10 @@ class Tab < AbstractTab
     @source_modified_time = source_modified_time
     @tapped_from = tapped_from
 
-    super(**rest)
+    super(homebrew_version:, tabfile:, loaded_from_api:, loaded_from_internal_api:, installed_on_request:, time:,
+          arch:, source:, built_on:, runtime_dependencies:, **rest)
   end
+  # rubocop:enable Metrics/ParameterLists
 
   # Instantiates a {Tab} for a new installation of a formula.
   sig {
