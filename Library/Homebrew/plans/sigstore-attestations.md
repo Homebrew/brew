@@ -92,6 +92,12 @@ Pull requests must always fill in the repository's pull request template
   it builds, as an install would, and writes it as the `sh.brew.attestation`
   annotation of that bottle's per-platform manifest. No workflow passes it
   bundles yet.
+- `GitHubPackages#add_attestations` publishes bundles for bottles that are
+  already uploaded, without `skopeo` or the bottles: it pushes a new
+  per-platform manifest that adds the bundle and a new index that lists
+  it. `brew mirror-attestations` drives it for Homebrew/core from the
+  attestations the GitHub API lists and pins each new index. It has only
+  run as a dry run and no workflow calls it yet.
 - Homebrew/core signs in `publish-commit-bottles.yml`,
   `dispatch-build-bottle.yml`, `dispatch-rebottle.yml` and, when it is
   dispatched with `upload`, `create-replacement-pr.yml`. Each runs
@@ -716,13 +722,13 @@ runner and one residential connection.
 | 8 | brew | 6 | Done: `brew pr-upload --attestation-bundle` publishes bundles |
 | 9 | brew | 3 | Done: `brew pr-upload` writes the manifest digest at upload |
 | 10 | homebrew-core | 6 | Pass bundles to `brew pr-upload` |
-| 11 | brew, homebrew-core | 6 | Done with PR 8: digest required by `brew audit` and `brew generate-internal-api`; left: mirror existing attestations, census and coverage |
+| 11 | brew, homebrew-core | 6 | brew done: `brew mirror-attestations`, digest required by `brew audit` and `brew generate-internal-api`; workflow and first run left, which need a token |
 | 12 | brew | 7 | Retrieve and verify through the download queue |
 | 13 | brew | 7 | Remove the `gh`, token and API paths |
 | 14 | brew | 8 | Offline cache |
 | 15 | brew | 7 to 8 | Trusted root refresh (week 7), then canary and rotation policy |
 | 16 | brew | 9 | Failure injection, `brew verify`, diagnostics and docs |
-| 17 | homebrew-core | 9 | Catalogue sweep |
+| 17 | brew, homebrew-core | 9 | Catalogue sweep; remove `brew mirror-attestations` |
 | 18 | brew | 11 | Default for Homebrew developers |
 | 19 | brew | 12 | Default for unstable users |
 | 20 | brew | 13 | Default for stable users |
@@ -932,31 +938,113 @@ nothing else depends on them.
     default, in a stable tag for the lead time PR 15 sets, as an older
     client rejects the new form. `docs/BrewTestBot-For-Maintainers.md` and
     `docs/Common-Issues-for-Maintainers.md` give maintainers the steps.
-11. **Mirror existing attestations.** Move `bulk_list_bundles` from the
-    client path to the publishing side with bounded retries, back-off and
-    rate-limit handling, and add a way to publish a bundle for a bottle
-    that is already uploaded: pushing a new per-platform manifest that adds
-    the bundle and a new index that lists it, and checking that nothing
-    else changed. A `workflow_dispatch` and scheduled Homebrew/core
-    workflow walks every current bottle, skips those with a valid bundle,
-    fetches the rest from the Homebrew and backfill repositories, verifies
-    each under the client policy and publishes it. It starts with a
-    handful of formulae, pins each new index's digest in the formula's
-    bottle block in the same pass, replacing the one already there,
-    is idempotent and resumable and reports
-    a census (signer identities, bundle formats, log entry kinds and bundle
-    sizes) and coverage. Bottles with no valid attestation, e.g. any
-    published between the backfill cutoff and the first signed publish, are
-    rebottled until the list is empty. Done with PR 8, now that every
-    Homebrew/core bottle block is pinned (8,748 at `9dd39e30062`):
+11. **Mirror existing attestations.** The `brew` side is done.
+    `brew mirror-attestations [--dry-run] [<formula> ...]` walks every
+    current Homebrew/core bottle, or those of the formulae named, from the
+    tap. For each formula it reads the index its bottle block pins and
+    each bottle's own manifest, which downloads no bottle, and leaves alone
+    a bottle whose published bundle verifies. It lists the rest with
+    `bulk_list_bundles` for Homebrew and then the backfill, as a bundle
+    listed for Homebrew may be one no policy accepts, e.g. of another of
+    its repositories, with bounded retries, back-off and rate-limit
+    handling, and verifies each under the client policy with
+    `Attestation.verify_core_bottle_bundles`. GitHub lists an attestation
+    of several bottles for one of them alone, so `bulk_list_bundles`
+    returns a bundle for each requested bottle its statement names.
+    `GitHubPackages#add_attestations` then pushes a new per-platform
+    manifest for each bottle, by digest, and last a new index by tag. It
+    refuses to push unless the manifest differs from the published one in
+    its bundle alone and the index in those manifests' digests and sizes
+    alone, which it can only show for JSON that is written back byte for
+    byte: true of the index and every manifest of 16 formulae sampled,
+    back to 2021. It also refuses a manifest that already has another
+    bundle, one of 4 MB or more and a tag that no longer has the index the
+    block pins, then reads the tag back. The registry API has no
+    conditional replacement of a tag, so an upload with `--keep-old` that
+    moves the tag between that check and the push is overwritten, as one
+    of two such uploads is today. Both bottle commits then change
+    `manifest_sha256` and conflict, and a later run fails the formula if
+    its block pins another index than its tag has. Installs from a pinned
+    block are unaffected, as the upload's index is still on GitHub
+    Packages by the digest its commit pins, and only a client that
+    resolves the tag misses the new bottle. To recover, merge the upload's
+    commit and not the mirror's, copy that index back to the tag by digest
+    (e.g. `skopeo copy --all --preserve-digests`, not yet exercised) and
+    mirror the formula again. The command replaces
+    the block's `manifest_sha256` and commits each formula as a bottle
+    update. A
+    pinned block fetches its index by digest, so installs are unaffected
+    between the push and the merge of that commit, while the superseded
+    index stays an untagged version. A rerun picks the same bundle, builds
+    the same index and, finding the tag already has it, only pins it. It
+    is given every valid bundle of a bottle and keeps whichever an
+    interrupted run already published, so a listing that has since gained
+    or reordered bundles cannot leave the tag with an index that no run
+    builds again. A tag that has the pinned index but for such bundles is
+    still replaced, so a bottle whose bundle is only listed since is added
+    to it. The listing still has to return that bundle: if it no
+    longer does, the formula fails until the tag is copied back to the
+    index the block pins, as above. Only the pin the run read is
+    replaced, so a block that e.g. a version bump has changed since is not
+    given the index of the bottles it had before. A pin
+    that is not committed, e.g. as the run was cancelled, is taken back
+    out of the block, as a rerun
+    only pins for a block that does not yet name the new index. A
+    formula that fails is reported and fails the run once the rest are
+    done, and a bottle whose attestation was published before its pin
+    failed is counted as published but not pinned and not as covered, as
+    an install reads the index the block pins. A dry run counts a bottle whose attestation
+    it would publish as not yet published, so the coverage it reports is
+    what GitHub Packages has. Coverage, bottles with no valid attestation
+    by filename and a
+    census (signer identities, bundle formats, log entry kinds and bundle
+    sizes) go to standard output and the job summary, which says so if
+    the run stopped before it had counted every formula. Now that every
+    Homebrew/core bottle block is pinned (8,748 at `9dd39e30062`),
     `brew audit` requires the digest in Homebrew/core bottle blocks and
     `brew generate-internal-api` fails on a Homebrew/core bottle without
     one. `brew pr-upload --warn-on-upload-failure` therefore pins the index
     it finds for an image that is already uploaded, if that lists every
     bottle of the block, which it used to commit unpinned when retrying a
-    publish that stopped halfway. GitHub lists an attestation of several
-    bottles for one of them alone, so `bulk_list_bundles` returns a bundle
-    for each requested bottle its statement names.
+    publish that stopped halfway.
+
+    Nothing has been pushed, for want of a token. Dry runs for `hello`,
+    `figlet`, `ca-certificates` and `cowsay` against production verified
+    homebrew-core and backfill bundles for all 21 bottles and built
+    manifests that add only the bundle, with bundles listed one digest at
+    a time anonymously in place of `bulk-list`. A maintainer's dry run
+    with a token over six formulae then listed in bulk and found 13 of 32
+    bottles without a bundle, which is how the listing of an attestation
+    for one bottle alone came to light. The token exchange and the two
+    kinds of `PUT` are first exercised by the workflow's first run.
+    `bulk_list_bundles` stays in `attestation.rb`
+    until PR 13 removes its other caller, `Attestation.prefetch`. A bottle
+    whose attestations GitHub lists without a bundle of their own is
+    reported as having none.
+
+    Left: a `workflow_dispatch` and scheduled Homebrew/core workflow that
+    runs the command and opens a pull request with the commits. It can
+    only merge once the runners' `brew` has the command. Only a dispatched
+    run publishes, starting with a handful of formulae: publishing moves
+    tags and opens a pull request of bottle commits, so someone watching
+    starts it and not the schedule, which would otherwise mirror the whole
+    catalogue the Monday after the workflow merged. Scheduled runs are dry
+    runs: they give the coverage figure PR 13 waits for and name the
+    bottles still to mirror or rebottle, e.g. those a `--keep-old` upload
+    kept. They are weekly, as reading every bottle's manifest counts as a
+    download of each. Bottles with no valid attestation, e.g. any
+    published between the backfill cutoff and the first signed publish, are
+    rebottled until the list is empty.
+
+    The command is a migration, not a permanent part of `brew`, so it is
+    hidden from the manpage. It is a `brew` command and not a script in
+    Homebrew/core because what it publishes has to be chosen by the
+    verifier an install runs and serialised as `brew pr-upload` serialises
+    a manifest, and because code that writes to the production registry
+    should have specs. Once PR 10 has merged every new bottle is uploaded
+    with its bundle, so nothing is left for it to publish after the last
+    bottle is mirrored or rebottled, and PR 17 takes over reporting
+    coverage. PR 17 then removes it.
 
 ### Client (weeks 7 to 9)
 
@@ -1024,7 +1112,13 @@ nothing else depends on them.
     and retrieval latency. It also derives every per-platform manifest
     digest again from the tap and the registry and compares it with the
     published API. It measures the rollout gates and stays as the monitor
-    afterwards.
+    afterwards. Once it reports full coverage it replaces the weekly dry
+    run of PR 11, and `brew mirror-attestations`,
+    `GitHubPackages#add_attestations` with the helpers only it uses,
+    `Attestation.bulk_list_bundles` and Homebrew/core's
+    `mirror-attestations.yml` are removed, with the steps in
+    `docs/Common-Issues-for-Maintainers.md` that publish without a bundle
+    and mirror it afterwards.
 
 ### Rollout (weeks 10 to 13)
 

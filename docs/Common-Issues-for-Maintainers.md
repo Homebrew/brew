@@ -58,6 +58,7 @@ If every publication fails, the bundles' form or Sigstore's keys have moved ahea
 3. To publish in the meantime, remove `--attestation-bundle` from the `brew pr-upload` step of the four publishing workflows and restore it afterwards.
 
 Only take the last step while attestation verification is not the default for users: a bottle published without its bundle would then fail to install.
+Bottles published that way have no bundle on GitHub Packages until the `mirror-attestations.yml` workflow of `homebrew/core` is run for their formulae.
 
 ## Unfamiliar build failures
 

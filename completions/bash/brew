@@ -104,7 +104,7 @@ __brew_complete_commands() {
   fi
   if [[ -n ${HOMEBREW_DEVELOPER:-} ]]
   then
-    maintainer_cmds="advisory-match bump-python-resources-pr cask-ci determine-test-runners dispatch-build-bottle formula-analytics formula-python-resources generate-advisories-api generate-analytics-api generate-bottle-ci-matrix generate-cask-api generate-cask-ci-matrix generate-cask-feeds generate-formula-api generate-formula-feeds generate-internal-api generate-vulns-advisories pr-automerge pr-publish pr-pull pr-upload release update-license-data update-maintainers update-portable-ruby update-report update-sponsors vendor-install"
+    maintainer_cmds="advisory-match bump-python-resources-pr cask-ci determine-test-runners dispatch-build-bottle formula-analytics formula-python-resources generate-advisories-api generate-analytics-api generate-bottle-ci-matrix generate-cask-api generate-cask-ci-matrix generate-cask-feeds generate-formula-api generate-formula-feeds generate-internal-api generate-vulns-advisories mirror-attestations pr-automerge pr-publish pr-pull pr-upload release update-license-data update-maintainers update-portable-ruby update-report update-sponsors vendor-install"
   fi
   user_aliases="$(__brew_list_aliases)"
   while IFS= read -r line
@@ -2372,6 +2372,24 @@ _brew_migrate() {
   __brew_complete_installed_casks
 }
 
+_brew_mirror_attestations() {
+  local cur="${COMP_WORDS[COMP_CWORD]}"
+  case "${cur}" in
+    -*)
+      __brewcomp "
+      --debug
+      --dry-run
+      --help
+      --quiet
+      --verbose
+      "
+      return
+      ;;
+    *) ;;
+  esac
+  __brew_complete_formulae
+}
+
 _brew_missing() {
   local cur="${COMP_WORDS[COMP_CWORD]}"
   case "${cur}" in
@@ -4034,6 +4052,7 @@ _brew() {
     log) _brew_log ;;
     mcp-server) _brew_mcp_server ;;
     migrate) _brew_migrate ;;
+    mirror-attestations) _brew_mirror_attestations ;;
     missing) _brew_missing ;;
     nodenv-sync) _brew_nodenv_sync ;;
     options) _brew_options ;;
