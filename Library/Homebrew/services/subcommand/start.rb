@@ -8,6 +8,9 @@ module Homebrew
   module Cmd
     class Services < Homebrew::AbstractCommand
       class StartSubcommand < Homebrew::AbstractSubcommand
+        Context = type_member { { fixed: NilClass } }
+        Targets = type_member { { fixed: T::Array[Homebrew::Services::FormulaWrapper] } }
+
         subcommand_args aliases: %w[launch load s l] do
           usage_banner <<~EOS
             [`sudo`] `brew services start` (<formula>|`--all`) [`--file=`]:

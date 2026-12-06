@@ -9,6 +9,9 @@ module Homebrew
   module Cmd
     class Developer < Homebrew::AbstractCommand
       class StateSubcommand < Homebrew::AbstractSubcommand
+        Context = type_member { { fixed: NilClass } }
+        Targets = type_member { { fixed: NilClass } }
+
         subcommand_args default: true do
           usage_banner <<~EOS
             `brew developer` [`state`]:

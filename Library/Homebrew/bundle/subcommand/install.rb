@@ -9,6 +9,9 @@ module Homebrew
   module Cmd
     class Bundle < Homebrew::AbstractCommand
       class InstallSubcommand < Homebrew::AbstractSubcommand
+        Context = type_member { { fixed: SubcommandContext } }
+        Targets = type_member { { fixed: NilClass } }
+
         subcommand_args alias_options: { "upgrade" => "--upgrade" }, default: true do
           usage_banner <<~EOS
             `brew bundle` [`install`|`upgrade`]:

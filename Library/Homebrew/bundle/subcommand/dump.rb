@@ -9,6 +9,9 @@ module Homebrew
   module Cmd
     class Bundle < Homebrew::AbstractCommand
       class DumpSubcommand < Homebrew::AbstractSubcommand
+        Context = type_member { { fixed: SubcommandContext } }
+        Targets = type_member { { fixed: NilClass } }
+
         subcommand_args do
           extensions = Homebrew::Bundle.extensions
           usage_banner <<~EOS

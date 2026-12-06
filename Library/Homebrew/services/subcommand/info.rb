@@ -8,6 +8,9 @@ module Homebrew
   module Cmd
     class Services < Homebrew::AbstractCommand
       class InfoSubcommand < Homebrew::AbstractSubcommand
+        Context = type_member { { fixed: NilClass } }
+        Targets = type_member { { fixed: T::Array[Homebrew::Services::FormulaWrapper] } }
+
         subcommand_args aliases: ["i"] do
           usage_banner <<~EOS
             [`sudo`] `brew services info` (<formula>|`--all`) [`--json`]:

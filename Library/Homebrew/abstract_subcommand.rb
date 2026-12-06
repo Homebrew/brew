@@ -10,10 +10,19 @@ module Homebrew
   #
   # @api public
   class AbstractSubcommand
+    extend T::Generic
     extend T::Helpers
     include Utils::Output::Mixin
 
     abstract!
+
+    # The type of the `context:` that the parent command passes to its subcommands.
+    # Subcommands that are not given one fix this to `NilClass`.
+    Context = type_member { { upper: Object } }
+
+    # The type of the `targets:` that the parent command passes to its subcommands.
+    # Subcommands that are not given any fix this to `NilClass`.
+    Targets = type_member { { upper: Object } }
 
     class << self
       sig { returns(String) }
@@ -101,7 +110,15 @@ module Homebrew
     sig { returns(CLI::Args) }
     attr_reader :args
 
-    sig { params(args: CLI::Args, context: T.untyped, targets: T.untyped, quiet: T::Boolean, cleanup: T::Boolean).void }
+    sig {
+      params(
+        args:    CLI::Args,
+        context: T.nilable(Context),
+        targets: T.nilable(Targets),
+        quiet:   T::Boolean,
+        cleanup: T::Boolean,
+      ).void
+    }
     def initialize(args, context: nil, targets: nil, quiet: false, cleanup: true)
       # `args` is frozen by `CLI::Parser#parse`, so `extend` needs an unfrozen clone
       # (which, unlike `dup`, keeps the singleton methods the parser defined on it).
@@ -113,11 +130,19 @@ module Homebrew
       @cleanup = cleanup
     end
 
-    sig { returns(T.untyped) }
-    attr_reader :context
+    sig { returns(Context) }
+    def context
+      raise ArgumentError, "#{self.class} was not given a `context`" if @context.nil?
 
-    sig { returns(T.untyped) }
-    attr_reader :targets
+      @context
+    end
+
+    sig { returns(Targets) }
+    def targets
+      raise ArgumentError, "#{self.class} was not given `targets`" if @targets.nil?
+
+      @targets
+    end
 
     sig { returns(T::Boolean) }
     attr_reader :quiet

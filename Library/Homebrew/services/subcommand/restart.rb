@@ -8,6 +8,9 @@ module Homebrew
   module Cmd
     class Services < Homebrew::AbstractCommand
       class RestartSubcommand < Homebrew::AbstractSubcommand
+        Context = type_member { { fixed: NilClass } }
+        Targets = type_member { { fixed: T::Array[Homebrew::Services::FormulaWrapper] } }
+
         subcommand_args aliases: %w[relaunch reload r] do
           usage_banner <<~EOS
             [`sudo`] `brew services restart` (<formula>|`--all`) [`--file=`]:

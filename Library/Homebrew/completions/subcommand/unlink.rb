@@ -8,6 +8,9 @@ module Homebrew
   module Cmd
     class CompletionsCmd < Homebrew::AbstractCommand
       class UnlinkSubcommand < Homebrew::AbstractSubcommand
+        Context = type_member { { fixed: NilClass } }
+        Targets = type_member { { fixed: NilClass } }
+
         subcommand_args do
           usage_banner <<~EOS
             `brew completions unlink`:

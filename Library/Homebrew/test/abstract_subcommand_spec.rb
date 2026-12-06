@@ -113,4 +113,36 @@ RSpec.describe Homebrew::AbstractSubcommand do
       expect(wrapped_args).to be_a(Homebrew::CLI::Args)
     end
   end
+
+  describe "#context and #targets" do
+    let(:args) { Homebrew::CLI::Args.new }
+    let(:subcommand_class) do
+      Class.new(Homebrew::AbstractSubcommand) do
+        subcommand_args { named_args :none }
+        def run; end
+      end
+    end
+
+    it "returns the context and targets it was given", :aggregate_failures do
+      subcommand = subcommand_class.new(args, context: :context, targets: [:target])
+
+      expect(subcommand.context).to eq(:context)
+      expect(subcommand.targets).to eq([:target])
+    end
+
+    it "returns a false context and targets it was given", :aggregate_failures do
+      subcommand = subcommand_class.new(args, context: false, targets: false)
+
+      expect(subcommand.context).to be(false)
+      expect(subcommand.targets).to be(false)
+    end
+
+    it "raises if it was not given a context" do
+      expect { subcommand_class.new(args).context }.to raise_error(ArgumentError, /was not given a `context`/)
+    end
+
+    it "raises if it was not given targets" do
+      expect { subcommand_class.new(args).targets }.to raise_error(ArgumentError, /was not given `targets`/)
+    end
+  end
 end

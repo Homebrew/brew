@@ -15,6 +15,9 @@ module Homebrew
   module Cmd
     class Bundle < Homebrew::AbstractCommand
       class ExecSubcommand < Homebrew::AbstractSubcommand
+        Context = type_member { { fixed: SubcommandContext } }
+        Targets = type_member { { fixed: NilClass } }
+
         subcommand_args do
           usage_banner <<~EOS
             `brew bundle exec` [`--check`] [`--no-secrets`] [`--sandbox=`<path>] [`--deny-network`] <command>:
