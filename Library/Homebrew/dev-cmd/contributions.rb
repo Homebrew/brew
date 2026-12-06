@@ -295,8 +295,10 @@ module Homebrew
       def maintainer_report_users(repository_refs, to)
         brew_path, brew_ref = repository_refs.fetch("Homebrew/brew")
         require "utils/git"
+        range_end = Date.iso8601(to).prev_day.iso8601
         period_end_ref = Utils.safe_popen_read(
-          Utils::Git.git, "-C", brew_path, "rev-list", "-1", "--before=#{to}", brew_ref, "--", "README.md"
+          Utils::Git.git, "-C", brew_path, "rev-list", "-1", "--before=#{range_end}T23:59:59Z",
+          brew_ref, "--", "README.md"
         ).strip
         odie "Could not find Homebrew/brew's README at the end of the reporting period." if period_end_ref.empty?
 
@@ -421,12 +423,14 @@ module Homebrew
           GIT_LOG_AUTHOR_EMAIL_FORMAT, GIT_LOG_COMMITTER_NAME_FORMAT, GIT_LOG_COMMITTER_EMAIL_FORMAT,
           GIT_LOG_COMMIT_MESSAGE_FORMAT
         ]
+        range_end = Date.iso8601(to).prev_day.iso8601
         repository_refs.each do |repository, (repository_path, ref)|
           require "utils/git"
           git_log_format = git_log_format_fields.join(GIT_LOG_FIELD_SEPARATOR) + GIT_LOG_RECORD_SEPARATOR
+          # Git includes commits made exactly at `--before`, so stop at the last second of the period.
           output = Utils.safe_popen_read(
-            Utils::Git.git, "-C", repository_path, "log", ref, "--since=#{from}", "--before=#{to}",
-            "--format=#{git_log_format}"
+            Utils::Git.git, "-C", repository_path, "log", ref,
+            "--since=#{from}T00:00:00Z", "--before=#{range_end}T23:59:59Z", "--format=#{git_log_format}"
           )
           authored_pull_requests = users.keys.to_h { |user| [user, Set.new] }
           merged_pull_requests = users.keys.to_h { |user| [user, Set.new] }
@@ -451,7 +455,6 @@ module Homebrew
                                                from:, to:, skip_reviews_if_lead_met:, progress:)
         end
 
-        range_end = Date.iso8601(to).prev_day.iso8601
         merged_range = "#{from}..#{range_end}"
         users.each_key do |user|
           github_user = github_users.fetch(user)
