@@ -828,12 +828,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
 
       dep_formula = dep.to_formula
       next if unkeepable_dependencies.include?(dep_formula.full_name)
-
-      if dep.build? && dep.no_linkage?
-        next if !dep_formula.opt_prefix.exist? || dep.missing_options.present?
-      else
-        next unless dep.satisfied?(minimum_compatibility_version: dep_formula.compatibility_version)
-      end
+      next unless dep.satisfied?(minimum_compatibility_version: dep_formula.compatibility_version)
 
       # `Build` expands the current formula's runtime dependencies, so they must all be installed.
       next if !dep.build? && dep_formula.runtime_dependencies(read_from_tab: false, undeclared: false)
