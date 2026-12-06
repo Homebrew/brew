@@ -8,6 +8,9 @@ module Homebrew
   module Cmd
     class Services < Homebrew::AbstractCommand
       class StopSubcommand < Homebrew::AbstractSubcommand
+        Context = type_member { { fixed: NilClass } }
+        Targets = type_member { { fixed: T::Array[Homebrew::Services::FormulaWrapper] } }
+
         subcommand_args aliases: %w[unload terminate term t u] do
           usage_banner <<~EOS
             [`sudo`] `brew services stop` [`--keep`] [`--no-wait`|`--max-wait=`] (<formula>|`--all`):

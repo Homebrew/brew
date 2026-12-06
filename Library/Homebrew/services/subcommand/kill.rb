@@ -8,6 +8,9 @@ module Homebrew
   module Cmd
     class Services < Homebrew::AbstractCommand
       class KillSubcommand < Homebrew::AbstractSubcommand
+        Context = type_member { { fixed: NilClass } }
+        Targets = type_member { { fixed: T::Array[Homebrew::Services::FormulaWrapper] } }
+
         subcommand_args aliases: ["k"] do
           usage_banner <<~EOS
             [`sudo`] `brew services kill` (<formula>|`--all`):

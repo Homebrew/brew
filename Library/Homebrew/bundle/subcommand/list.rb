@@ -10,6 +10,9 @@ module Homebrew
   module Cmd
     class Bundle < Homebrew::AbstractCommand
       class ListSubcommand < Homebrew::AbstractSubcommand
+        Context = type_member { { fixed: SubcommandContext } }
+        Targets = type_member { { fixed: NilClass } }
+
         subcommand_args do
           usage_banner <<~EOS
             `brew bundle list`:

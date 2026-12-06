@@ -17,6 +17,9 @@ module Homebrew
   module Cmd
     class Bundle < Homebrew::AbstractCommand
       class CleanupSubcommand < Homebrew::AbstractSubcommand
+        Context = type_member { { fixed: SubcommandContext } }
+        Targets = type_member { { fixed: NilClass } }
+
         extend Utils::Output::Mixin
 
         subcommand_args do

@@ -10,6 +10,9 @@ module Homebrew
   module Cmd
     class Services < Homebrew::AbstractCommand
       class ListSubcommand < Homebrew::AbstractSubcommand
+        Context = type_member { { fixed: NilClass } }
+        Targets = type_member { { fixed: T::Array[Homebrew::Services::FormulaWrapper] } }
+
         subcommand_args aliases: ["ls"], default: true do
           usage_banner <<~EOS
             [`sudo`] `brew services` [`list`] [`--json`] [`--debug`]:

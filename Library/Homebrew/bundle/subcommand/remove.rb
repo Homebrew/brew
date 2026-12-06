@@ -11,6 +11,9 @@ module Homebrew
   module Cmd
     class Bundle < Homebrew::AbstractCommand
       class RemoveSubcommand < Homebrew::AbstractSubcommand
+        Context = type_member { { fixed: SubcommandContext } }
+        Targets = type_member { { fixed: NilClass } }
+
         subcommand_args do
           extensions = Homebrew::Bundle.extensions.select(&:remove_supported?)
           extension_flags = extensions.map { |extension| "`--#{extension.flag}`" }
@@ -41,7 +44,7 @@ module Homebrew
 
           Homebrew::Bundle::Remover.remove(
             *args.named,
-            type:   selected_types.first,
+            type:   selected_types.fetch(0),
             global: context.global,
             file:   context.file,
           )
