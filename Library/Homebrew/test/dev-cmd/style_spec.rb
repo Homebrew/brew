@@ -24,14 +24,22 @@ RSpec.describe Homebrew::DevCmd::StyleCmd do
   end
 
   it "checks a Formula and Cask", :cask, :integration_test do
-    formula_file = setup_test_formula "testball"
+    formula_file = setup_test_formula "foo", <<~RUBY
+      url "https://brew.sh/foo-1.0"
+
+      def install
+        bin.install "foo"
+        generate_completions_from_executable(bin/"foo", shells: [:zsh])
+      end
+    RUBY
     HOMEBREW_LIBRARY.mkpath
     FileUtils.ln_s HOMEBREW_LIBRARY_PATH.parent/".rubocop.yml", HOMEBREW_LIBRARY/".rubocop.yml"
     FileUtils.ln_s HOMEBREW_LIBRARY_PATH, HOMEBREW_LIBRARY/"Homebrew"
 
     begin
       expect do
-        brew "style", "--only-cops=Layout/TrailingWhitespace", formula_file, cask_path("local-caffeine")
+        brew "style", "--only-cops=Layout/TrailingWhitespace,FormulaAudit/SingleGenerateCompletionsDSLCall",
+             formula_file, cask_path("local-caffeine")
       end.to be_a_success
     ensure
       FileUtils.rm_f HOMEBREW_LIBRARY/".rubocop.yml"

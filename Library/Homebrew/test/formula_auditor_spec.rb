@@ -108,6 +108,26 @@ RSpec.describe Homebrew::FormulaAuditor do
     end
   end
 
+  describe "#audit_text" do
+    it "reports unscoped commands only inside the formula test" do
+      auditor = formula_auditor "foo", <<~RUBY
+        class Foo < Formula
+          url "https://brew.sh/foo-1.0.tgz"
+
+          test do
+            shell_output(%q(foo --help))
+          end
+
+          def install
+            system "foo"
+          end
+        end
+      RUBY
+      auditor.audit_text
+      expect(auditor.problems).to contain_exactly(a_hash_including(message: /Fully scope test `shell_output`/))
+    end
+  end
+
   describe "#audit_homepage" do
     before do
       allow(Date).to receive(:today).and_return(Date.new(2026, 7, 26))

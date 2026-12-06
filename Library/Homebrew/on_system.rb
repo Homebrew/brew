@@ -6,6 +6,8 @@ require "simulate_system"
 module OnSystem
   ARCH_OPTIONS = [:intel, :arm].freeze
   BASE_OS_OPTIONS = [:macos, :linux].freeze
+  block_names = [*ARCH_OPTIONS, *BASE_OS_OPTIONS, *MacOSVersion::SYMBOLS.keys, :system].map { |name| :"on_#{name}" }
+  BLOCK_NAMES = T.let(block_names.freeze, T::Array[Symbol])
   ALL_OS_OPTIONS = T.let([*MacOSVersion::SYMBOLS.keys, :linux].freeze, T::Array[Symbol])
   ALL_OS_ARCH_COMBINATIONS = T.let(ALL_OS_OPTIONS.product(ARCH_OPTIONS).freeze, T::Array[[Symbol, Symbol]])
 

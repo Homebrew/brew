@@ -4,6 +4,22 @@
 require "cask/migrator"
 
 RSpec.describe Cask::Migrator do
+  describe ".replace_caskfile_token" do
+    it "renames the header token while preserving other occurrences and leading comments" do
+      path = mktmpdir/"old.rb"
+      path.write("# Café\ncask('old') do\n  name 'old'\nend\n")
+      described_class.replace_caskfile_token(path, "old", "new")
+      expect(path.read).to eq("# Café\ncask('new') do\n  name 'old'\nend\n")
+    end
+
+    it "renames a percent-quoted token containing the original delimiter" do
+      path = mktmpdir/"old.rb"
+      path.write("cask %q-old- do\nend\n")
+      described_class.replace_caskfile_token(path, "old", "new-token")
+      expect(path.read).to eq("cask \"new-token\" do\nend\n")
+    end
+  end
+
   describe ".old_tokens_needing_migration" do
     let(:new_cask) { instance_double(Cask::Cask, token: "new-token", old_tokens: ["old-token"]) }
 

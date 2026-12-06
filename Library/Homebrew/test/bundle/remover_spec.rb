@@ -20,6 +20,134 @@ RSpec.describe Homebrew::Bundle::Remover do
 
     after { brewfile.close! }
 
+    it "preserves neighbouring statements when removing entries on shared lines" do
+      brewfile.write(<<~RUBY)
+        brew "foo"; brew "bar"
+        brew "baz"; brew "foo"; brew "foo"
+        brew "foo", postinstall: <<~SH; brew "qux"
+          echo foo
+        SH
+      RUBY
+      brewfile.rewind
+
+      remover.remove("foo", type: :none, global: false, file: brewfile.path)
+
+      expect(File.read(brewfile.path)).to eq(<<~RUBY)
+        brew "bar"
+        brew "baz"
+        brew "qux"
+      RUBY
+    end
+
+    it "removes a dedented interpolation between two retained heredocs" do
+      brewfile.write(<<~'RUBY')
+        brew "bar", postinstall: <<'B'; brew "foo", postinstall: <<~F; brew "qux", postinstall: <<'Q'
+        keep this
+        B
+          #{1}
+        F
+        Q
+      RUBY
+      brewfile.rewind
+
+      remover.remove("foo", type: :none, global: false, file: brewfile.path)
+
+      expect(File.read(brewfile.path)).to eq(<<~RUBY)
+        brew "bar", postinstall: <<'B'; brew "qux", postinstall: <<'Q'
+        keep this
+        B
+        Q
+      RUBY
+    end
+
+    it "removes overlapping entries without consuming the following entry" do
+      brewfile.write(<<~RUBY)
+        brew "foo", postinstall: <<~SH; brew "qux", args: [
+          echo hi
+        SH
+          "x"
+        ]
+        brew "bar"
+      RUBY
+      brewfile.rewind
+
+      remover.remove("foo", "qux", type: :none, global: false, file: brewfile.path)
+
+      expect(File.read(brewfile.path)).to eq(%Q(brew "bar"\n))
+    end
+
+    it "keeps a neighbouring entry's heredoc inside a removed multiline call" do
+      brewfile.write(<<~RUBY)
+        brew "bar", postinstall: <<~SH; brew("foo",
+          echo done
+        SH
+          args: ["x"])
+        brew "baz"
+      RUBY
+      brewfile.rewind
+
+      remover.remove("foo", type: :none, global: false, file: brewfile.path)
+
+      expect(File.read(brewfile.path)).to eq(<<~RUBY)
+        brew "bar", postinstall: <<~SH
+          echo done
+        SH
+        brew "baz"
+      RUBY
+    end
+
+    it "removes postfix conditions with their entry and keeps shared conditions" do
+      ENV["INSTALL_FOO"] = "1"
+      brewfile.write(<<~RUBY)
+        brew "foo" if ENV.fetch("INSTALL_FOO") == "1"
+        brew "foo" unless false
+        if ENV.fetch("INSTALL_FOO") == "1"
+          brew "bar"
+          brew "foo"
+        end
+      RUBY
+      brewfile.rewind
+
+      remover.remove("foo", type: :none, global: false, file: brewfile.path)
+
+      expect(File.read(brewfile.path)).to eq(<<~RUBY)
+        if ENV.fetch("INSTALL_FOO") == "1"
+          brew "bar"
+        end
+      RUBY
+    end
+
+    it "removes nested heredoc bodies only once" do
+      brewfile.write(<<~'RUBY')
+        brew "foo", postinstall: <<~OUTER
+          #{<<~INNER}
+            nested
+          INNER
+        OUTER
+        brew "bar"
+      RUBY
+      brewfile.rewind
+
+      remover.remove("foo", type: :none, global: false, file: brewfile.path)
+
+      expect(File.read(brewfile.path)).to eq(%Q(brew "bar"\n))
+    end
+
+    it "preserves an enclosing expression that continues after a neighbouring heredoc" do
+      brewfile.write(<<~RUBY)
+        brew "bar", postinstall: <<~SH; names = [brew("foo",
+          echo done
+        SH
+          args: []), "baz"]
+        brew names.last
+      RUBY
+      brewfile.rewind
+
+      remover.remove("foo", type: :none, global: false, file: brewfile.path)
+
+      expect(Homebrew::Bundle::Brewfile.read(file: brewfile.path).entries.map(&:name)).to eq(["bar", "baz"])
+    end
+
     it "removes matching entries without deleting comments or matching arguments" do
       brewfile.write(<<~RUBY)
         # brew "foo"

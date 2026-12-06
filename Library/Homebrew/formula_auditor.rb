@@ -27,9 +27,6 @@ module Homebrew
     sig { override.returns(Formula) }
     attr_reader :formula
 
-    sig { returns(String) }
-    attr_reader :text
-
     sig { returns(T::Array[T.any(String, T::Hash[Symbol, T.untyped])]) }
     attr_reader :problems
 
@@ -71,8 +68,6 @@ module Homebrew
       @core_tap = true if formula.tap&.core_tap?
       @problems = T.let([], T::Array[T.any(String, T::Hash[Symbol, T.untyped])])
       @new_formula_problems = T.let([], T::Array[T.any(String, T::Hash[Symbol, T.untyped])])
-      text = Formulary.formula_contents(formula.path).b
-      @text = T.let(text, String)
       @specs = T.let([formula.stable, formula.head].compact, T::Array[SoftwareSpec])
       @spdx_license_data = spdx_license_data
       @spdx_exception_data = spdx_exception_data
@@ -1201,19 +1196,16 @@ module Homebrew
 
     sig { void }
     def audit_text
+      require "utils/ast"
+
       bin_names = [formula.name, *formula.aliases].to_set
       [formula.bin, formula.sbin].each do |dir|
-        next unless dir.exist?
-
-        bin_names += dir.children.map { |child| child.basename.to_s }
+        bin_names.merge(dir.children.map { |child| child.basename.to_s }) if dir.directory?
       end
-      shell_commands = ["system", "shell_output", "pipe_output"]
-      bin_names.each do |name|
-        shell_commands.each do |cmd|
-          if text.to_s.match?(/test do.*#{cmd}[(\s]+['"]#{Regexp.escape(name)}[\s'"]/m)
-            problem %Q(Fully scope test `#{cmd}` calls, e.g.: #{cmd} "\#{bin}/#{name}")
-          end
-        end
+      Utils::AST::FormulaAST.new(Formulary.formula_contents(formula.path)).test_commands.each do |cmd, name|
+        next unless bin_names.include?(name)
+
+        problem %Q(Fully scope test `#{cmd}` calls, e.g.: #{cmd} "\#{bin}/#{name}")
       end
     end
 

@@ -17,6 +17,62 @@ RSpec.describe Utils::AST::FormulaAST do
     RUBY
   end
 
+  describe "#test_commands" do
+    it "extracts literal executables even when their arguments are interpolated" do
+      ast = described_class.new <<~'RUBY'
+        class Foo < Formula
+          test do
+            system "foo #{testpath}"
+            system "foo#{suffix}"
+            pipe_output "#{bin}/foo", "input"
+            system bin/"foo"
+            shell_output "#{bin}/foo " \
+                         "--version"
+            pipe_output "baz #{testpath} " \
+                        "--verbose", "input"
+          end
+          on_linux do
+            test { shell_output "bar" }
+          end
+        end
+      RUBY
+      expect(ast.test_commands).to eq([[:system, "foo"], [:pipe_output, "baz"], [:shell_output, "bar"]])
+    end
+
+    it "reads executable names across adjacent strings up to whitespace or interpolation" do
+      ast = described_class.new <<~'RUBY'
+        class Foo < Formula
+          test do
+            shell_output "foo" \
+                         " --help"
+            system "b" "ar"
+            pipe_output "ba" "z #{argument}", "input"
+            shell_output "qu" "x#{suffix} --help"
+            system "#{bin}" "/tool --help"
+          end
+        end
+      RUBY
+      expect(ast.test_commands).to eq([[:shell_output, "foo"], [:system, "bar"], [:pipe_output, "baz"]])
+    end
+
+    it "finds conditional formula tests without including tests in other scopes" do
+      ast = described_class.new <<~RUBY
+        class Foo < Formula
+          if OS.mac?
+            test { system "foo" }
+          end
+          def install
+            test { system "helper" }
+          end
+          resource "bar" do
+            test { system "bar" }
+          end
+        end
+      RUBY
+      expect(ast.test_commands).to eq([[:system, "foo"]])
+    end
+  end
+
   describe ".valid_bump?" do
     let(:original) do
       <<~RUBY

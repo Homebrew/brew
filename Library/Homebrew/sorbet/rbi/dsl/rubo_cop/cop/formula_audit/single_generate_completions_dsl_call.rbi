@@ -5,4 +5,7 @@
 # Please instead update this file by running `bin/tapioca dsl RuboCop::Cop::FormulaAudit::SingleGenerateCompletionsDSLCall`.
 
 
-class RuboCop::Cop::FormulaAudit::SingleGenerateCompletionsDSLCall; end
+class RuboCop::Cop::FormulaAudit::SingleGenerateCompletionsDSLCall
+  sig { params(node: RuboCop::AST::Node, kwargs: T.untyped, block: T.untyped).returns(T.untyped) }
+  def literal_command_argument?(node, **kwargs, &block); end
+end
