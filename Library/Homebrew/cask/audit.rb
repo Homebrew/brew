@@ -860,7 +860,7 @@ module Cask
           artifact = T.cast(artifact, T.any(Artifact::App, Artifact::Binary))
           path = tmpdir/artifact.source.relative_path_from(cask.staged_path)
 
-          result = case artifact
+          binary_path = case artifact
           when Artifact::App
             main_binary = get_plist_main_binary(path)
             main_binary ||= Dir[path/"Contents/MacOS/*"].find do |f|
@@ -872,13 +872,14 @@ module Cask
               next false
             end
 
-            system_command("lipo", args: ["-archs", main_binary], print_stderr: false)
+            main_binary
           when Artifact::Binary
-            binary_path = path.to_s.gsub(cask.appdir, tmpdir.to_s)
-            system_command("lipo", args: ["-archs", binary_path], print_stderr: true)
+            path.to_s.gsub(cask.appdir, tmpdir.to_s)
           else
             T.absurd(artifact)
           end
+
+          result = system_command("lipo", args: ["-archs", binary_path], print_stderr: :debug)
 
           # Scripts have no architecture and `command_wrapper`s only exist once
           # installed, so we just continue if lipo fails.

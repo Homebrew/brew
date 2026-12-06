@@ -1924,6 +1924,11 @@ RSpec.describe Cask::Audit, :cask do
       it "does not contradict the caveat" do
         expect(run).to pass
       end
+
+      it "requests debug-only lipo stderr" do
+        expect(audit).to receive(:system_command).with("lipo", args: anything, print_stderr: :debug)
+        run
+      end
     end
 
     it "recognizes a suppressed requires_rosetta caveat" do
