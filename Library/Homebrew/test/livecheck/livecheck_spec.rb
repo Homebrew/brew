@@ -792,6 +792,43 @@ RSpec.describe Homebrew::Livecheck do
     end
   end
 
+  describe "::resource_version" do
+    let(:f_strategy_block_error) do
+      formula("test_strategy_block_error") do
+        T.bind(self, T.class_of(Formula))
+        desc "Test formula with a resource strategy block that raises"
+        url "https://brew.sh/test-0.0.1.tgz"
+
+        resource "foo" do
+          url "https://brew.sh/foo-1.0.tar.gz"
+          sha256 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+          livecheck do
+            url "https://brew.sh/test/releases"
+            regex(/foo[._-]v?\d+(?:\.\d+)+\.t/i)
+            strategy :page_match do |_page|
+              raise "strategy block error"
+            end
+          end
+        end
+      end
+    end
+
+    it "returns the error when a strategy block raises" do
+      allow(Homebrew::Livecheck::Strategy).to receive(:page_content).and_return({ content: "1.2.3" })
+
+      expect(livecheck.resource_version(f_strategy_block_error.resources.first, "0.0.1", json: true, quiet: true))
+        .to eq({
+          resource: "foo",
+          status:   "error",
+          messages: ["strategy block error"],
+          meta:     {
+            livecheck_defined: true,
+          },
+        })
+    end
+  end
+
   describe "::throttle_allows_bump?" do
     let(:version) { Version.new("1.2.3") }
 

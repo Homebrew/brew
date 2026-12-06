@@ -41,6 +41,22 @@ module GitHub
       true
     end
 
+    # Stops GitHub Actions running workflow commands (e.g. `::add-mask::`)
+    # from untrusted text printed by the block.
+    sig { params(_block: T.proc.void).void }
+    def self.without_workflow_commands(&_block)
+      return yield unless env_set?
+
+      require "securerandom"
+      token = SecureRandom.hex(16)
+      puts "::stop-commands::#{token}"
+      begin
+        yield
+      ensure
+        puts "::#{token}::"
+      end
+    end
+
     # Helper class for formatting annotations on GitHub Actions.
     class Annotation
       ANNOTATION_TYPES = [:notice, :warning, :error].freeze
