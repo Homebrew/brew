@@ -3,11 +3,6 @@
 
 require "rubocop"
 
-require_relative "../../warnings"
-Warnings.ignore :parser_syntax do
-  require "parser/current"
-end
-
 module RuboCop
   module Cop
     # Helper functions for cops.
@@ -329,7 +324,24 @@ module RuboCop
       # To compare node with appropriate Ruby variable.
       sig { params(node: T.nilable(RuboCop::AST::Node), var: Object).returns(T::Boolean) }
       def node_equals?(node, var)
-        node == Parser::CurrentRuby.parse(var.inspect)
+        return false unless node
+
+        case var
+        when Array
+          return false if !node.array_type? || node.children.size != var.size
+
+          node.children.zip(var).all? { |child, value| node_equals?(child, value) }
+        when Hash
+          return false if !node.hash_type? || node.children.size != var.size
+
+          node.children.zip(var.to_a).all? do |pair, (key, value)|
+            pair.pair_type? && node_equals?(pair.key, key) && node_equals?(pair.value, value)
+          end
+        when true then node.true_type?
+        when false then node.false_type?
+        when nil then node.nil_type?
+        else node.is_a?(RuboCop::AST::BasicLiteralNode) && node.value.eql?(var)
+        end
       end
 
       # Returns a block named block_name inside node.

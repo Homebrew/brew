@@ -123,12 +123,12 @@ RSpec.describe RuboCop::Cop::FormulaAudit do
           name "foo"
 
           def install
-            generate_completions_from_executable(bin/"foo", "completions", shells: [:bash])
-            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/SingleGenerateCompletionsDSLCall: Use a single `generate_completions_from_executable` call combining all specified shells.
+            generate_completions_from_executable(bin/"foo", "completions", shells: [ :bash ])
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/SingleGenerateCompletionsDSLCall: Use a single `generate_completions_from_executable` call combining all specified shells.
             generate_completions_from_executable(bin/"foo", "completions", shells: [:zsh])
             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/SingleGenerateCompletionsDSLCall: Use a single `generate_completions_from_executable` call combining all specified shells.
             generate_completions_from_executable(bin/"foo", "completions", shells: [:fish])
-            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/SingleGenerateCompletionsDSLCall: Use `generate_completions_from_executable(bin/"foo", "completions")` instead of `generate_completions_from_executable(bin/"foo", "completions", shells: [:fish])`.
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/SingleGenerateCompletionsDSLCall: Combine the specified shells in this call.
           end
         end
       RUBY
@@ -139,6 +139,52 @@ RSpec.describe RuboCop::Cop::FormulaAudit do
 
           def install
             generate_completions_from_executable(bin/"foo", "completions")
+          end
+        end
+      RUBY
+    end
+
+    it "keeps calls with heredoc arguments separate" do
+      expect_no_offenses(<<~RUBY)
+        class Foo < Formula
+          desc "Foo"
+
+          def install
+            generate_completions_from_executable(bin/"foo", <<~EOS.chomp, shells: %i[bash])
+              completions
+            EOS
+            generate_completions_from_executable(bin/"foo", <<~EOS.chomp, shells: %i[zsh])
+              completions
+            EOS
+          end
+        end
+      RUBY
+    end
+
+    it "keeps calls that evaluate their arguments separately" do
+      expect_no_offenses(<<~RUBY)
+        class Foo < Formula
+          name "foo"
+
+          def install
+            names = %w[foo bar]
+            generate_completions_from_executable(bin/"foo", shells: %i[bash], base_name: names.shift)
+            generate_completions_from_executable(bin/"foo", shells: %i[zsh], base_name: names.shift)
+            generate_completions_from_executable(bin/"foo", names.shift, shells: %i[bash])
+            generate_completions_from_executable(bin/"foo", names.shift, shells: %i[zsh])
+          end
+        end
+      RUBY
+    end
+
+    it "keeps calls with different options separate" do
+      expect_no_offenses(<<~RUBY)
+        class Foo < Formula
+          name "foo"
+
+          def install
+            generate_completions_from_executable(bin/"foo", shells: [:bash], base_name: "foo")
+            generate_completions_from_executable(bin/"foo", shells: [:zsh], base_name: "bar")
           end
         end
       RUBY

@@ -93,11 +93,6 @@ module Utils
       extend Forwardable
       include AST
 
-      patch_platform_blocks = [*OnSystem::ARCH_OPTIONS, *OnSystem::BASE_OS_OPTIONS, *MacOSVersion::SYMBOLS.keys,
-                               :system].map do |name|
-        :"on_#{name}"
-      end
-      PATCH_PLATFORM_BLOCKS = T.let(patch_platform_blocks.freeze, T::Array[Symbol])
       BUMP_URL_ORIGIN = %r{\A(?i:https?|ftp)://[a-zA-Z0-9.:-]+(?=/|\z)}
       PYPI_RESOURCE = %r{\Aresource[ ]"[a-zA-Z0-9._+-]+"[ ]do
                            \n[ ]+url[ ]"https://files\.pythonhosted\.org/[-a-zA-Z0-9_./%+]+"
@@ -235,7 +230,7 @@ module Utils
           when BlockNode
             next if node.send_node.receiver || node.arguments.children.present?
 
-            if [:stable, *PATCH_PLATFORM_BLOCKS].include?(node.method_name)
+            if [:stable, *OnSystem::BLOCK_NAMES].include?(node.method_name)
               nodes.concat(body_children(node.body))
               next
             end
@@ -324,6 +319,32 @@ module Utils
           inclusion.removal_reason(url, source_url: source.to_s, tag: source.specs[:tag],
                                         revision: source.specs[:revision]).present?
         end
+      end
+
+      # Literal executable names used by shell commands in the formula's test.
+      sig { returns(T::Array[[Symbol, String]]) }
+      def test_commands
+        scoped_nodes(conditionals: true).grep(BlockNode).flat_map do |test|
+          next [] if !test.method?(:test) || test.send_node.receiver
+
+          body = test.body
+          next [] unless body
+
+          body.each_node(:send).filter_map do |call|
+            next if call.receiver || [:system, :shell_output, :pipe_output].exclude?(call.method_name)
+            next unless (argument = call.first_argument)
+
+            name = argument.each_node.with_object(+"") do |part, prefix|
+              next if part.dstr_type?
+              break unless part.str_type?
+
+              word, whitespace, = part.str_content.partition(/\s/)
+              prefix << word
+              break prefix unless whitespace.empty?
+            end
+            [call.method_name, name] if name.present?
+          end
+        end.uniq
       end
 
       sig { returns(T.nilable(Node)) }
@@ -570,7 +591,7 @@ module Utils
         return [] unless node.each_ancestor.all? do |parent|
           parent.class_type? || parent.begin_type? ||
           (parent.is_a?(BlockNode) && parent.send_node.receiver.nil? &&
-           [:patch, *PATCH_PLATFORM_BLOCKS].include?(parent.method_name))
+           [:patch, *OnSystem::BLOCK_NAMES].include?(parent.method_name))
         end
         return [] unless node.arguments.empty?
 
@@ -580,13 +601,13 @@ module Utils
         end
 
         children = body_children(node.body)
-        calls = patch_scope_nodes(children)
+        calls = scoped_nodes(children)
         unsupported_calls = calls.reject do |call|
           case call
           when SendNode
             call.receiver.nil? && [:url, :sha256, :directory, :type, :resolves].include?(call.method_name)
           when BlockNode
-            call.send_node.receiver.nil? && call.arguments.empty? && PATCH_PLATFORM_BLOCKS.include?(call.method_name)
+            call.send_node.receiver.nil? && call.arguments.empty? && OnSystem::BLOCK_NAMES.include?(call.method_name)
           end
         end
 
@@ -612,16 +633,17 @@ module Utils
         branches.flat_map { |branch| patches_for_removal(branch, &block) }
       end
 
-      # Enumerates source declarations in stable and platform scopes.
-      sig { params(nodes: T::Array[Node]).returns(T::Array[Node]) }
-      def patch_scope_nodes(nodes = children)
+      # Patches use stable and platform scopes. Tests can also be declared in Ruby conditionals.
+      sig { params(nodes: T::Array[Node], conditionals: T::Boolean).returns(T::Array[Node]) }
+      def scoped_nodes(nodes = children, conditionals: false)
         nodes.flat_map do |node|
-          if node.is_a?(BlockNode) && node.send_node.receiver.nil? &&
-             [:stable, *PATCH_PLATFORM_BLOCKS].include?(node.method_name)
-            [node, *patch_scope_nodes(body_children(node.body))]
-          else
-            [node]
+          nested = if node.is_a?(BlockNode) && node.send_node.receiver.nil? &&
+                      [:stable, *OnSystem::BLOCK_NAMES].include?(node.method_name)
+            body_children(node.body)
+          elsif conditionals && (node.conditional? || node.type?(:when, :in_pattern, :begin, :kwbegin, :and, :or))
+            node.child_nodes
           end
+          nested ? [node, *scoped_nodes(nested, conditionals:)] : [node]
         end
       end
 
@@ -638,7 +660,7 @@ module Utils
 
         nodes.reverse_each do |node|
           next if node.send_node.receiver
-          next unless PATCH_PLATFORM_BLOCKS.include?(node.method_name)
+          next unless OnSystem::BLOCK_NAMES.include?(node.method_name)
           next if node.body.nil?
           next unless body_children(node.body).all? { |child| removals.any? { |removal| removal.equal?(child) } }
 
@@ -710,9 +732,9 @@ module Utils
         omitted = tree_rewriter.as_replacements.filter_map { |range, replacement| range if replacement.empty? }
         position = 0
         groups = {}
-        patch_scope_nodes.each do |node|
+        scoped_nodes.each do |node|
           if node.is_a?(BlockNode)
-            next if PATCH_PLATFORM_BLOCKS.include?(node.method_name)
+            next if OnSystem::BLOCK_NAMES.include?(node.method_name)
 
             if node.method?(:patch)
               scope = [position, node.each_ancestor(:block).map { |parent| parent.send_node.source }]
@@ -1155,8 +1177,9 @@ module Utils
         if within == :root
           nodes = body_children(cask_block.body).grep(SendNode)
         elsif within
-          blocks = on_system_blocks(within)
-          return [] if blocks.blank?
+          blocks = body_children(cask_block.body).grep(BlockNode).select do |node|
+            node.method_name == within && node.receiver.nil?
+          end
 
           nodes = blocks.flat_map { |block| body_children(block.body).grep(SendNode) }
         else
@@ -1194,13 +1217,6 @@ module Utils
         body_children(cask_block.body).grep(SendNode).find do |node|
           successor_index = stanza_order.index(node.method_name)
           successor_index.present? && successor_index > index
-        end
-      end
-
-      sig { params(name: Symbol).returns(T::Array[BlockNode]) }
-      def on_system_blocks(name)
-        body_children(cask_block.body).grep(BlockNode).select do |node|
-          node.method_name == name && node.receiver.nil?
         end
       end
 
