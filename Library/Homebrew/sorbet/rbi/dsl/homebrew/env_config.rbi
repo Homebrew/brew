@@ -335,6 +335,9 @@ module Homebrew::EnvConfig
     def no_analytics?; end
 
     sig { returns(T::Boolean) }
+    def no_aria2?; end
+
+    sig { returns(T::Boolean) }
     def no_ask?; end
 
     sig { returns(T::Boolean) }

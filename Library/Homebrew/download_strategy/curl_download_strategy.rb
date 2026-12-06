@@ -2,6 +2,7 @@
 # frozen_string_literal: true
 
 require "timeout"
+require "utils/aria2"
 require "utils/timer"
 
 # Strategy for downloading files using `curl`.
@@ -15,6 +16,9 @@ class CurlDownloadStrategy < AbstractFileDownloadStrategy
 
   sig { returns(T::Array[String]) }
   attr_reader :mirrors
+
+  sig { params(aria2_checksum: T.nilable(Checksum)).returns(T.nilable(Checksum)) }
+  attr_writer :aria2_checksum
 
   # Formula `url` specs reach download strategies as arbitrary options.
   sig {
@@ -44,6 +48,10 @@ class CurlDownloadStrategy < AbstractFileDownloadStrategy
     # Merge `:header` with `:headers`.
     headers ||= []
     headers << header if header
+    @aria2_checksum = T.let(nil, T.nilable(Checksum))
+    aria2_compatible_options = !cookies && !referer && !user && !user_agent && headers.empty?
+    @aria2_compatible_options = T.let(aria2_compatible_options, T::Boolean)
+    @range_download_urls = T.let(Set.new, T::Set[String])
 
     super
   end
@@ -278,6 +286,10 @@ class CurlDownloadStrategy < AbstractFileDownloadStrategy
     end
 
     final_headers = parsed_headers.last || {}
+    if parsed_output.fetch(:responses).last&.fetch(:status_code, nil) == "200" &&
+       final_headers["accept-ranges"].to_s.casecmp?("bytes") && final_headers["content-encoding"].nil?
+      @range_download_urls.add(url)
+    end
 
     time = [*final_headers["last-modified"]].filter_map do |t|
       t.match?(/^\d+$/) ? Time.at(t.to_i) : Time.parse(t)
@@ -312,6 +324,13 @@ class CurlDownloadStrategy < AbstractFileDownloadStrategy
 
     ensure_no_insecure_redirect!(url:, resolved_url:)
 
+    if @aria2_compatible_options && @range_download_urls.include?(url) &&
+       (checksum = @aria2_checksum) && (size = @file_size) &&
+       Utils::Aria2.download?(url, resolved_url, to: temporary_path, size:, checksum:, deadline: @fetch_end_time)
+      return
+    end
+
+    timeout = Utils::Timer.remaining!(@fetch_end_time) if @fetch_end_time
     _curl_download resolved_url, temporary_path, timeout
   end
 

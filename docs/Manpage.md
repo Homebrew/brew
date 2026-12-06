@@ -5028,6 +5028,12 @@ For MDM configuration, package restrictions and policy ownership, see:
 : If set, do not send analytics. Google Analytics were destroyed. For more
   information, see: <https://docs.brew.sh/Analytics>
 
+`HOMEBREW_NO_ARIA2`
+
+: If set, use `curl`(1) for downloads eligible for `aria2c`(1). By default,
+  Homebrew can use an available `aria2c` for large, checksummed HTTP downloads
+  when the server advertises byte range support.
+
 `HOMEBREW_NO_ASK`
 
 : If set, do not enable default ask mode. This does not disable an explicit

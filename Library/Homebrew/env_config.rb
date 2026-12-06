@@ -535,6 +535,12 @@ module Homebrew
                      "For more information, see: <https://docs.brew.sh/Analytics>",
         boolean:     :set,
       },
+      HOMEBREW_NO_ARIA2:                         {
+        description: "If set, use `curl`(1) for downloads eligible for `aria2c`(1). " \
+                     "By default, Homebrew can use an available `aria2c` for large, checksummed HTTP downloads " \
+                     "when the server advertises byte range support.",
+        boolean:     true,
+      },
       HOMEBREW_NO_ASK:                           {
         description: "If set, do not enable default ask mode. This does not disable an explicit `--ask`.",
         boolean:     :set,

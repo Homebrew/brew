@@ -1,6 +1,8 @@
 # typed: strict
 # frozen_string_literal: true
 
+require "digest"
+
 # @abstract Abstract superclass for all download strategies downloading a single file.
 class AbstractFileDownloadStrategy < AbstractDownloadStrategy
   abstract!

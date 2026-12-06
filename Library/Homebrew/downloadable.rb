@@ -296,6 +296,8 @@ module Downloadable
     cache.mkpath
 
     begin
+      downloader = self.downloader
+      downloader.aria2_checksum = checksum if downloader.instance_of?(CurlDownloadStrategy)
       downloader.quiet! if quiet
       downloader.fetch(timeout:)
     rescue ErrorDuringExecution, CurlDownloadStrategyError => e

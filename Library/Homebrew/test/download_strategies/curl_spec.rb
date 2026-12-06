@@ -25,6 +25,67 @@ RSpec.describe CurlDownloadStrategy do
                                              .and_return({ responses: })
   end
 
+  describe "optional aria2 transfers" do
+    let(:specs) { {} }
+    let(:checksum) { Checksum.new("a" * 64) }
+    let(:headers) { super().merge("content-length" => (64 * 1024 * 1024).to_s) }
+    let(:responses) { [{ status_code: "200", headers: }] }
+
+    before do
+      strategy.aria2_checksum = checksum
+      allow(strategy).to receive_messages(cached_location: mktmpdir/"file", symlink_location: mktmpdir/"link")
+    end
+
+    it "publishes a successful aria2 download through the standard cache path" do
+      allow(Utils::Aria2).to receive(:download?) do |_, _, to:, **|
+        to.write("archive")
+        true
+      end
+
+      strategy.fetch
+
+      expect(strategy.symlink_location.read).to eq("archive")
+    end
+
+    it "falls back to curl when aria2 fails" do
+      allow(Utils::Aria2).to receive(:download?).and_return(false)
+      expect(strategy).to receive(:_curl_download).with(url, strategy.temporary_path, nil) do |_, to, _|
+        to.write("archive")
+        nil
+      end
+
+      strategy.fetch
+    end
+
+    context "when the server does not advertise byte ranges" do
+      let(:headers) { super().except("accept-ranges") }
+
+      it "uses curl directly" do
+        allow(strategy).to receive(:_curl_download) {
+          strategy.temporary_path.write("archive")
+          nil
+        }
+        expect(Utils::Aria2).not_to receive(:download?)
+
+        strategy.fetch
+      end
+    end
+
+    context "with a caller-supplied header" do
+      let(:specs) { { headers: ["Authorization: test"] } }
+
+      it "uses curl directly" do
+        allow(strategy).to receive(:_curl_download) {
+          strategy.temporary_path.write("archive")
+          nil
+        }
+        expect(Utils::Aria2).not_to receive(:download?)
+
+        strategy.fetch
+      end
+    end
+  end
+
   it "parses the opts and sets the corresponding args" do
     expect(strategy._curl_args).to eq(["--user", "download:123456"])
   end
