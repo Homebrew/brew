@@ -1261,11 +1261,11 @@ RSpec.describe FormulaInstaller do
     end
   end
 
-  shared_context "with an outdated :no_linkage build dependency with a different compatibility_version" do
-    let(:tags) { [:build, :no_linkage] }
-    let(:build_dep) { Dependency.new("homebrew-no-linkage-build-dependency", tags) }
+  shared_context "with an outdated build dependency with a different compatibility_version" do
+    let(:tags) { [:build] }
+    let(:build_dep) { Dependency.new("homebrew-outdated-build-dependency", tags) }
     let(:f) do
-      formula "homebrew-keep-no-linkage-build-dependency" do
+      formula "homebrew-keep-outdated-build-dependency" do
         T.bind(self, T.class_of(Formula))
         url "foo-1.0"
       end
@@ -1361,8 +1361,8 @@ RSpec.describe FormulaInstaller do
       expect(deps.map(&:name)).to eq(%w[shared first-parent second-parent])
     end
 
-    context "with an outdated :no_linkage build dependency with a different compatibility_version" do
-      include_context "with an outdated :no_linkage build dependency with a different compatibility_version"
+    context "with an outdated build dependency with a different compatibility_version" do
+      include_context "with an outdated build dependency with a different compatibility_version"
 
       it "keeps it" do
         expect(installer.expand_dependencies_for_formula(f)).to be_empty
@@ -1381,18 +1381,18 @@ RSpec.describe FormulaInstaller do
       end
     end
 
-    context "when building a bottle with an outdated :no_linkage build dependency of a different ABI" do
-      include_context "with an outdated :no_linkage build dependency with a different compatibility_version"
+    context "when building a bottle with an outdated build dependency of a different ABI" do
+      include_context "with an outdated build dependency with a different compatibility_version"
 
       let(:build_bottle) { true }
 
       include_examples "the old behaviour when building a bottle"
     end
 
-    context "with an outdated :no_linkage build dependency with a different compatibility_version without :build" do
-      include_context "with an outdated :no_linkage build dependency with a different compatibility_version"
+    context "with an outdated runtime dependency with a different compatibility_version" do
+      include_context "with an outdated build dependency with a different compatibility_version"
 
-      let(:tags) { [:no_linkage] }
+      let(:tags) { [] }
 
       it "upgrades it" do
         expect(installer.expand_dependencies_for_formula(f).map(&:name)).to include(build_dep.name)
@@ -1423,7 +1423,9 @@ RSpec.describe FormulaInstaller do
         T.bind(self, T.class_of(Formula))
         url "foo-1.0"
       end
-      keg = instance_double(Keg, runtime_dependencies: [{ "full_name" => runtime_dep_formula.full_name }])
+      build_dep_formula.opt_prefix.mkpath
+      keg = Keg.new((build_dep_formula.rack/"0.1").tap(&:mkpath))
+      allow(keg).to receive(:runtime_dependencies).and_return([{ "full_name" => runtime_dep_formula.full_name }])
       allow(build_dep_formula).to receive_messages(
         compatibility_version: 1,
         deps:                  [Dependency.new(runtime_dep_formula.name)],
@@ -1431,7 +1433,7 @@ RSpec.describe FormulaInstaller do
       )
       stub_formula_loader(build_dep_formula)
       stub_formula_loader(runtime_dep_formula)
-      allow(build_dep).to receive(:satisfied?).and_return(false)
+      allow(build_dep).to receive_messages(satisfied?: false, missing_options: Options.new)
       allow(build_dep).to receive(:satisfied?).with(minimum_compatibility_version: 1).and_return(true)
       allow(installer).to receive_messages(effective_build_options_for: BuildOptions.new(Options.new, Options.new),
                                            install_bottle_for?:         false)
@@ -1572,6 +1574,7 @@ RSpec.describe FormulaInstaller do
         T.bind(self, T.class_of(Formula))
         url "foo-1.0"
       end
+      other_build_dep_formula.opt_prefix.mkpath
       allow(other_build_dep_formula).to receive_messages(
         compatibility_version: 1,
         any_installed_keg:     instance_double(Keg, runtime_dependencies: []),
@@ -1616,7 +1619,15 @@ RSpec.describe FormulaInstaller do
       end
     end
 
-    it "upgrades it with a different compatibility_version" do
+    it "keeps it if its upgrade has a bottle" do
+      allow(installer).to receive(:install_bottle_for?).with(build_dep.to_formula, anything).and_return(true)
+      allow(f).to receive(:deps).and_return([build_dep])
+
+      expect(installer.expand_dependencies_for_formula(f)).to be_empty
+    end
+
+    it "upgrades it with a different compatibility_version if its upgrade has a bottle" do
+      allow(installer).to receive(:install_bottle_for?).with(build_dep.to_formula, anything).and_return(true)
       allow(build_dep).to receive(:satisfied?).with(minimum_compatibility_version: 1).and_return(false)
       allow(f).to receive(:deps).and_return([build_dep])
 
