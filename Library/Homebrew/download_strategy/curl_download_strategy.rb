@@ -17,20 +17,33 @@ class CurlDownloadStrategy < AbstractFileDownloadStrategy
   attr_reader :mirrors
 
   # Formula `url` specs reach download strategies as arbitrary options.
-  sig { params(url: String, name: String, version: T.nilable(T.any(String, Version)), meta: T.untyped).void } # rubocop:disable Homebrew/NoUntypedKeywordRest
-  def initialize(url, name, version, **meta)
+  sig {
+    params(
+      url:        String,
+      name:       String,
+      version:    T.nilable(T.any(String, Version)),
+      mirrors:    T::Array[String],
+      cookies:    T.nilable(T::Hash[T.any(String, Symbol), String]),
+      referer:    T.nilable(T.any(String, URI::Generic)),
+      user:       T.nilable(String),
+      user_agent: T.nilable(T.any(String, Symbol)),
+      header:     T.nilable(String),
+      headers:    T.nilable(T::Array[String]),
+      meta:       T.anything,
+    ).void
+  }
+  def initialize(url, name, version, mirrors: [], cookies: nil, referer: nil, user: nil, user_agent: nil,
+                 header: nil, headers: nil, **meta)
     @try_partial = T.let(true, T::Boolean)
     @expand_deferred_environment = T.let(false, T::Boolean)
-    @mirrors = T.let(meta.fetch(:mirrors, []), T::Array[String])
+    @mirrors = mirrors
     @file_size = T.let(nil, T.nilable(Integer))
     @last_modified = T.let(nil, T.nilable(Time))
     @fetch_end_time = T.let(nil, T.nilable(Time))
 
     # Merge `:header` with `:headers`.
-    if (header = meta.delete(:header))
-      meta[:headers] ||= []
-      meta[:headers] << header
-    end
+    headers ||= []
+    headers << header if header
 
     super
   end
@@ -183,11 +196,11 @@ class CurlDownloadStrategy < AbstractFileDownloadStrategy
   def _curl_args(request_url = url)
     args = []
 
-    args += ["-b", meta.fetch(:cookies).map { |k, v| "#{k}=#{v}" }.join(";")] if meta.key?(:cookies)
+    args += ["-b", meta.fetch(:cookies).map { |k, v| "#{k}=#{v}" }.join(";")] if meta[:cookies]
 
-    args += ["-e", meta.fetch(:referer)] if meta.key?(:referer)
+    args += ["-e", meta.fetch(:referer)] if meta[:referer]
 
-    if meta.key?(:user) && request_url && same_origin?(request_url, url)
+    if meta[:user] && request_url && same_origin?(request_url, url)
       args += ["--user", meta.fetch(:user)]
     end
 

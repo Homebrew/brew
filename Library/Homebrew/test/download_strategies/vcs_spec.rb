@@ -17,6 +17,49 @@ RSpec.describe VCSDownloadStrategy do
     end
   end
 
+  describe "ref keywords" do
+    let(:strategy) { Class.new(MercurialDownloadStrategy) { public :clone_repo }.new(url, "baz", version, **refs) }
+
+    test_each_hash({
+      { tag: "v1" }                       => ["--rev", "v1"],
+      { branch: "main" }                  => ["--branch", "main"],
+      { revision: "abc" }                 => ["--rev", "abc"],
+      { tag: "v1", branch: "main" }       => ["--rev", "v1"],
+      { branch: "main", revision: "abc" } => ["--branch", "main"],
+      { tag: nil, branch: "main" }        => ["--branch", "main"],
+      {}                                  => [],
+    }) do |ref_specs, flags|
+      context "with #{ref_specs.inspect}" do
+        let(:refs) { ref_specs }
+
+        it "clones with #{flags.inspect}" do
+          expect(strategy).to receive(:command!)
+            .with("hg", args: ["clone", *flags, url, strategy.cached_location.to_s], timeout: nil)
+
+          strategy.clone_repo
+        end
+      end
+    end
+  end
+
+  describe "#fetch" do
+    let(:strategy) { MercurialDownloadStrategy.new(url, "baz", version, tag: "v1", revision: "abc") }
+
+    before { allow(strategy).to receive(:clone_repo) }
+
+    it "rejects a tag that points at another revision" do
+      allow(strategy).to receive(:current_revision).and_return("def")
+
+      expect { strategy.fetch }.to raise_error(RuntimeError, /v1 tag should be abc\nbut is actually def/)
+    end
+
+    it "accepts a tag that points at the given revision" do
+      allow(strategy).to receive(:current_revision).and_return("abc")
+
+      expect { strategy.fetch }.not_to raise_error
+    end
+  end
+
   it "lets Bazaar use the sandbox's private home" do
     allow(Sandbox).to receive(:isolate_operation?).and_return(true)
 

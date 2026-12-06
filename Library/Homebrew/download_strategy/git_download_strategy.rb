@@ -13,17 +13,29 @@ class GitDownloadStrategy < VCSDownloadStrategy
   private_constant :NO_RECURSE_SUBMODULES
 
   # Formula `url` specs reach download strategies as arbitrary options.
-  sig { params(url: String, name: String, version: T.nilable(T.any(String, Version)), meta: T.untyped).void } # rubocop:disable Homebrew/NoUntypedKeywordRest
-  def initialize(url, name, version, **meta)
+  sig {
+    params(
+      url:       String,
+      name:      String,
+      version:   T.nilable(T.any(String, Version)),
+      tag:       T.nilable(String),
+      branch:    T.nilable(String),
+      revisions: T.nilable(T::Hash[T.any(Symbol, String), String]),
+      revision:  T.nilable(String),
+      only_path: T.nilable(String),
+      meta:      T.anything,
+    ).void
+  }
+  def initialize(url, name, version, tag: nil, branch: nil, revisions: nil, revision: nil, only_path: nil, **meta)
     # Needs to be before the call to `super`, as the VCSDownloadStrategy's
     # constructor calls `cache_tag` and sets the cache path.
-    @only_path = meta[:only_path]
-
-    if @only_path.present?
+    only_path = only_path.presence
+    if only_path
       # "Cone" mode of sparse checkout requires patterns to be directories
-      @only_path = T.let("/#{@only_path}", String) unless @only_path.start_with?("/")
-      @only_path = T.let("#{@only_path}/", String) unless @only_path.end_with?("/")
+      only_path = "/#{only_path}" unless only_path.start_with?("/")
+      only_path = "#{only_path}/" unless only_path.end_with?("/")
     end
+    @only_path = only_path
 
     super
     @ref_type ||= T.let(:branch, T.nilable(Symbol))
