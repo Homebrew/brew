@@ -26,14 +26,18 @@ module PyPI
     sig { params(python_name: String).void }
     attr_writer :python_name
 
-    sig { params(package_string: String, is_url: T::Boolean, python_name: String, resource: T.nilable(Resource)).void }
-    def initialize(package_string, is_url: false, python_name: "python", resource: nil)
+    sig {
+      params(package_string: String, is_url: T::Boolean, python_name: String, resource: T.nilable(Resource),
+             reported_archive: T.nilable([String, String])).void
+    }
+    def initialize(package_string, is_url: false, python_name: "python", resource: nil, reported_archive: nil)
       @pypi_info = T.let(nil, T.nilable(T::Array[String]))
       @package_string = package_string
       @is_url = is_url
       @is_pypi_url = T.let(package_string.start_with?(PYTHONHOSTED_URL_PREFIX), T::Boolean)
       @python_name = python_name
       @resource = resource
+      @reported_archive = reported_archive
     end
 
     sig { returns(T.nilable(String)) }
@@ -70,14 +74,21 @@ module PyPI
     # This only works for packages from PyPI or from a PyPI URL; packages
     # derived from non-PyPI URLs will produce `nil` here.
     sig {
-      params(new_version: T.nilable(T.any(String, Version)), ignore_errors: T::Boolean)
+      params(new_version: T.nilable(T.any(String, Version)), ignore_errors: T::Boolean,
+             existing_resource: T.nilable(Resource))
         .returns(T.nilable(T::Array[String]))
     }
-    def pypi_info(new_version: nil, ignore_errors: false)
+    def pypi_info(new_version: nil, ignore_errors: false, existing_resource: nil)
       return unless valid_pypi_package?
       return @pypi_info if @pypi_info.present? && new_version.blank?
 
       new_version ||= version
+      if (resource_name = existing_resource&.name) && (url = existing_resource.url) &&
+         (checksum = existing_resource.checksum&.hexdigest) &&
+         @reported_archive == [url, checksum] && existing_resource.version.to_s == new_version.to_s
+        return [resource_name, url, checksum, new_version.to_s]
+      end
+
       metadata_url = if new_version.present?
         "https://pypi.org/pypi/#{name}/#{new_version}/json"
       else
@@ -351,10 +362,11 @@ module PyPI
         exclude_packages.delete package
         next
       end
-      next if (package_name = package.name) && existing_resources_by_name[package_name]&.livecheck_defined?
+      existing_resource = existing_resources_by_name[package.name]
+      next if existing_resource&.livecheck_defined?
 
       ohai "Getting PyPI info for \"#{package}\"" if show_info
-      name, url, checksum, version, package_error = package.pypi_info(ignore_errors: ignore_errors)
+      name, url, checksum, version, package_error = package.pypi_info(ignore_errors:, existing_resource:)
       if package_error.blank?
         # Fail if unable to find name, url or checksum for any resource
         if name.blank?
@@ -626,7 +638,13 @@ module PyPI
       name = normalize_python_package(package["metadata"]["name"])
       version = package["metadata"]["version"]
 
-      Package.new "#{name}==#{version}"
+      url = package.dig("download_info", "url")
+      checksum = package.dig("download_info", "archive_info", "hashes", "sha256")
+      if package["is_direct"] == false && package["is_yanked"] == false &&
+         url&.start_with?(PYTHONHOSTED_URL_PREFIX) && url.end_with?(".tar.gz", ".zip") && checksum.present?
+        reported_archive = [url, checksum]
+      end
+      Package.new("#{name}==#{version}", reported_archive:)
     end
   end
 end
