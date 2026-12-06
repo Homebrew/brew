@@ -34,7 +34,7 @@ Pull requests must always fill in the repository's pull request template
 (`.github/PULL_REQUEST_TEMPLATE.md`), never bypass it (e.g. with
 `gh pr create --fill`).
 
-## Current state (4 December 2026)
+## Current state (6 December 2026)
 
 ### Client
 
@@ -90,14 +90,16 @@ Pull requests must always fill in the repository's pull request template
   and pushes it with `skopeo copy --all`. Given bundles by
   `brew pr-upload --attestation-bundle`, it verifies one for every bottle
   it builds, as an install would, and writes it as the `sh.brew.attestation`
-  annotation of that bottle's per-platform manifest. No workflow passes it
-  bundles yet.
+  annotation of that bottle's per-platform manifest. The four Homebrew/core
+  signing workflows pass it their bundles, so bottles uploaded since
+  5 December 2026 are published with their bundle.
 - `GitHubPackages#add_attestations` publishes bundles for bottles that are
   already uploaded, without `skopeo` or the bottles: it pushes a new
   per-platform manifest that adds the bundle and a new index that lists
   it. `brew mirror-attestations` drives it for Homebrew/core from the
-  attestations the GitHub API lists and pins each new index. It has only
-  run as a dry run and no workflow calls it yet.
+  attestations the GitHub API lists and pins each new index.
+  `mirror-attestations.yml` in Homebrew/core runs it and has mirrored the
+  first three formulae.
 - Homebrew/core signs in `publish-commit-bottles.yml`,
   `dispatch-build-bottle.yml`, `dispatch-rebottle.yml` and, when it is
   dispatched with `upload`, `create-replacement-pr.yml`. Each runs
@@ -116,6 +118,7 @@ the manifest requests properly, below.
 |---|---|
 | Anonymous `GET /repos/Homebrew/homebrew-core/attestations/<digest>` | 200 in 0.4 to 2.9 s, limited to 60 requests per hour |
 | Anonymous organisation list and `bulk-list` | 401 |
+| `bulk-list` with a token for 221 and 164 digests | 97 matches each, the newest, with no cursor; 404 from an organisation with no attestation of any |
 | GitHub Packages `GET .../referrers/<digest>` | 404 `MANIFEST_UNKNOWN`: Referrers API unsupported |
 | Anonymous manifest request to `ghcr.io` | 0.12 to 0.13 s on a warm HTTP/2 connection, 0.17 to 0.21 s with a new one, never compressed |
 | Anonymous blob request | 307 to `pkg-containers.githubusercontent.com`: 0.15 s warm, 0.37 s with two new connections |
@@ -721,8 +724,8 @@ runner and one residential connection.
 | 7 | brew | 4 to 5 | Format contract done; push checks left, which need a token |
 | 8 | brew | 6 | Done: `brew pr-upload --attestation-bundle` publishes bundles |
 | 9 | brew | 3 | Done: `brew pr-upload` writes the manifest digest at upload |
-| 10 | homebrew-core | 6 | Pass bundles to `brew pr-upload` |
-| 11 | brew, homebrew-core | 6 | brew done: `brew mirror-attestations`, digest required by `brew audit` and `brew generate-internal-api`; workflow and first run left, which need a token |
+| 10 | homebrew-core | 6 | Done: bundles passed to `brew pr-upload` |
+| 11 | brew, homebrew-core | 6 | brew done: `brew mirror-attestations`, digest required by `brew audit` and `brew generate-internal-api`; workflow done and three formulae mirrored; the rest of the catalogue left |
 | 12 | brew | 7 | Retrieve and verify through the download queue |
 | 13 | brew | 7 | Remove the `gh`, token and API paths |
 | 14 | brew | 8 | Offline cache |
@@ -948,7 +951,18 @@ nothing else depends on them.
     listed for Homebrew may be one no policy accepts, e.g. of another of
     its repositories, with bounded retries, back-off and rate-limit
     handling, and verifies each under the client policy with
-    `Attestation.verify_core_bottle_bundles`. GitHub lists an attestation
+    `Attestation.verify_core_bottle_bundles`. GitHub answers 404 if an
+    organisation has an attestation of none of the bottles asked for, e.g.
+    the backfill's of bottles that are all newer than it, which is taken as
+    none listed. It also lists only the newest 100 or so matches of a
+    request and gives no cursor for the rest, in a `Link` header or a
+    `page_info`. `bulk_list_bundles` therefore asks for 32 bottles at a
+    time, about 3,000 requests for the catalogue, and lists each half
+    again if more than half a page comes back. The first run over the
+    whole catalogue asked for the 200 or so bottles of 32 formulae at once:
+    it reported a third of the 4,702 bottles it reached as having no
+    attestation, which those sampled had, and then stopped on a 404.
+    GitHub lists an attestation
     of several bottles for one of them alone, so `bulk_list_bundles`
     returns a bundle for each requested bottle its statement names.
     `GitHubPackages#add_attestations` then pushes a new per-platform
@@ -1008,23 +1022,28 @@ nothing else depends on them.
     bottle of the block, which it used to commit unpinned when retrying a
     publish that stopped halfway.
 
-    Nothing has been pushed, for want of a token. Dry runs for `hello`,
+    Before the workflow existed, dry runs for `hello`,
     `figlet`, `ca-certificates` and `cowsay` against production verified
     homebrew-core and backfill bundles for all 21 bottles and built
     manifests that add only the bundle, with bundles listed one digest at
     a time anonymously in place of `bulk-list`. A maintainer's dry run
     with a token over six formulae then listed in bulk and found 13 of 32
     bottles without a bundle, which is how the listing of an attestation
-    for one bottle alone came to light. The token exchange and the two
-    kinds of `PUT` are first exercised by the workflow's first run.
+    for one bottle alone came to light. The workflow's first publishing
+    run, on 6 December 2026, mirrored the 20 bottles of `hello`, `figlet`
+    and `cowsay`. GitHub Packages then had the manifests and indexes the
+    dry run had built, digest for digest, and every published bundle
+    verified.
     `bulk_list_bundles` stays in `attestation.rb`
     until PR 13 removes its other caller, `Attestation.prefetch`. A bottle
     whose attestations GitHub lists without a bundle of their own is
     reported as having none.
 
-    Left: a `workflow_dispatch` and scheduled Homebrew/core workflow that
-    runs the command and opens a pull request with the commits. It can
-    only merge once the runners' `brew` has the command. Only a dispatched
+    `mirror-attestations.yml` in Homebrew/core runs the command on
+    `workflow_dispatch` and a schedule and opens a pull request with the
+    commits. Left: the rest of the catalogue, in dispatched runs of up to
+    128 formulae, which is as many as the merge queue can fetch the
+    bottles of. Only a dispatched
     run publishes, starting with a handful of formulae: publishing moves
     tags and opens a pull request of bottle commits, so someone watching
     starts it and not the schedule, which would otherwise mirror the whole

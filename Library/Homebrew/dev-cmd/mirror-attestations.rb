@@ -10,8 +10,7 @@ require "github_packages"
 module Homebrew
   module DevCmd
     class MirrorAttestations < AbstractCommand
-      # Formulae read from GitHub Packages at once, whose bottles are few
-      # enough for one request to list their attestations.
+      # Formulae read from GitHub Packages at once.
       FORMULAE_PER_BATCH = 32
       MAX_LIST_ATTEMPTS = 5
       PUBLISHED = "Already published"

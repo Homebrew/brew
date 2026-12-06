@@ -39,8 +39,11 @@ module Homebrew
     # @api private
     GITHUB_ACTIONS_ISSUER = "https://token.actions.githubusercontent.com"
 
+    # Few enough for GitHub to list every attestation of: it lists no more than
+    # a page of the newest and gives no cursor for the rest.
+    #
     # @api private
-    BULK_LIST_MAX_DIGESTS = 1024
+    BULK_LIST_MAX_DIGESTS = 32
 
     # @api private
     BULK_LIST_PAGE_SIZE = 100
@@ -170,47 +173,47 @@ module Homebrew
     def self.bulk_list_bundles(organisation, digests)
       url = "#{GitHub::API_URL}/orgs/#{organisation}/attestations/bulk-list?per_page=#{BULK_LIST_PAGE_SIZE}"
       bundles = {}
-      digests.each_slice(BULK_LIST_MAX_DIGESTS) do |slice|
+      slices = digests.each_slice(BULK_LIST_MAX_DIGESTS).to_a
+      while (slice = slices.shift)
         data = { subject_digests: slice.map { |digest| "sha256:#{digest}" } }
-        page_url = url
-        loop do
-          response = GitHub::API.open_rest(page_url, data:, request_method: :POST)
-          break unless response.is_a?(Hash)
+        response = begin
+          GitHub::API.open_rest(url, data:, request_method: :POST)
+        rescue GitHub::API::HTTPNotFoundError
+          # How GitHub answers if the organisation has an attestation of none of the digests.
+          nil
+        end
+        next unless response.is_a?(Hash)
 
-          listed = response["attestations_subject_digests"]
-          listed = {} unless listed.is_a?(Hash)
-          listed.each do |subject_digest, attestations|
-            next if !attestations.is_a?(Array) || attestations.empty?
+        matches = 0
+        listed = response["attestations_subject_digests"]
+        listed = {} unless listed.is_a?(Hash)
+        listed.each do |subject_digest, attestations|
+          next if !attestations.is_a?(Array) || attestations.empty?
 
-            listed_digest = subject_digest.to_s.delete_prefix("sha256:")
-            bundles[listed_digest] ||= []
-            attestations.each do |attestation|
-              bundle = attestation["bundle"] if attestation.is_a?(Hash)
-              next unless bundle.is_a?(Hash)
+          listed_digest = subject_digest.to_s.delete_prefix("sha256:")
+          bundles[listed_digest] ||= []
+          attestations.each do |attestation|
+            bundle = attestation["bundle"] if attestation.is_a?(Hash)
+            next unless bundle.is_a?(Hash)
 
-              attested_digests = begin
-                JSON.parse(bundle.dig("dsseEnvelope", "payload").to_s.unpack1("m"))
-                    .fetch("subject")
-                    .map { |subject| subject.dig("digest", "sha256") }
-              rescue JSON::ParserError, KeyError, TypeError, NoMethodError
-                []
-              end
-              line = JSON.generate(bundle)
-              [listed_digest, *(digests & attested_digests)].uniq.each do |digest|
-                lines = (bundles[digest] ||= [])
-                lines << line if lines.exclude?(line)
-              end
+            attested_digests = begin
+              JSON.parse(bundle.dig("dsseEnvelope", "payload").to_s.unpack1("m"))
+                  .fetch("subject")
+                  .map { |subject| subject.dig("digest", "sha256") }
+            rescue JSON::ParserError, KeyError, TypeError, NoMethodError
+              []
+            end
+            line = JSON.generate(bundle)
+            [listed_digest, *(digests & attested_digests)].uniq.each do |digest|
+              lines = (bundles[digest] ||= [])
+              lines << line if lines.exclude?(line)
+              matches += 1 if slice.include?(digest)
             end
           end
-
-          page_info = response["page_info"]
-          cursor = page_info["next"] if page_info.is_a?(Hash) && page_info["has_next"]
-          break if cursor.blank?
-
-          next_url = "#{url}&after=#{URI.encode_www_form_component(cursor)}"
-          break if next_url == page_url
-
-          page_url = next_url
+        end
+        # A listing near a full page may have been cut short, so each half is listed again.
+        if matches > BULK_LIST_PAGE_SIZE / 2 && slice.size > 1
+          slices.unshift(*slice.each_slice(slice.size.fdiv(2).ceil))
         end
       end
       bundles
