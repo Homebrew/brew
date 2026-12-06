@@ -1,7 +1,6 @@
 # typed: strict
 # frozen_string_literal: true
 
-require "utils/inreplace"
 require "utils/output"
 require "utils/path"
 
@@ -79,7 +78,25 @@ module Cask
     def self.replace_caskfile_token(path, old_token, new_token)
       case path.extname
       when ".rb"
-        ::Utils::Inreplace.inreplace path, /\A\s*cask\s+"#{Regexp.escape(old_token)}"/, "cask #{new_token.inspect}"
+        require "prism"
+
+        source = path.read
+        parsed = Prism.parse(source)
+        header = parsed.value.statements.body.grep(Prism::CallNode).find do |call|
+          call.receiver.nil? && call.name == :cask && call.block
+        end
+        token = header.arguments&.arguments&.first if header
+        if !parsed.success? || !token.is_a?(Prism::StringNode) || token.unescaped != old_token
+          raise CaskError, "Could not find cask header for #{old_token} in #{path}"
+        end
+
+        location, replacement = if token.opening&.start_with?("%")
+          [token.location, new_token.inspect]
+        else
+          [token.content_loc, new_token]
+        end
+        source.bytesplice(location.start_offset, location.length, replacement)
+        path.atomic_write(source)
       when ".json"
         json = JSON.parse(path.read)
         json["token"] = new_token

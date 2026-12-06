@@ -2,6 +2,7 @@
 # frozen_string_literal: true
 
 require "abstract_command"
+require "utils/bottles"
 require "utils/git"
 require "formulary"
 require "software_spec"
@@ -10,8 +11,6 @@ require "tap"
 module Homebrew
   module DevCmd
     class Extract < AbstractCommand
-      BOTTLE_BLOCK_REGEX = /  bottle (?:do.+?end|:[a-z]+)\n\n/m
-
       cmd_args do
         usage_banner "`extract` [`--version=`] [`--git-revision=`] [`--force`] <formula> <tap>"
         description <<~EOS
@@ -121,10 +120,8 @@ module Homebrew
         # Remove any existing version suffixes, as a new one will be added later.
         name.sub!(/\b@.*\z\b/i, "")
         versioned_name = Formulary.class_s("#{name}@#{version_string}")
+        result = Utils::Bottles.without_bottle_stanza(result, class_name)
         result.sub!("class #{class_name} < Formula", "class #{versioned_name} < Formula")
-
-        # Remove bottle blocks, as they won't work.
-        result.sub!(BOTTLE_BLOCK_REGEX, "")
 
         path = destination_tap.path/"Formula/#{name}@#{version_string}.rb"
         if path.exist?
@@ -174,7 +171,7 @@ module Homebrew
         contents = Utils::Git.last_revision_of_file(repo, file, before_commit: rev)
         contents.gsub!("@url=", "url ")
         contents.gsub!("require 'brewkit'", "require 'formula'")
-        contents.sub!(BOTTLE_BLOCK_REGEX, "")
+        contents = Utils::Bottles.without_bottle_stanza(contents, Formulary.class_s(name))
         with_monkey_patch { Formulary.from_contents(name, file, contents, ignore_errors: true) }
       end
 
