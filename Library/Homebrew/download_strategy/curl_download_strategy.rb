@@ -1,6 +1,7 @@
 # typed: strict
 # frozen_string_literal: true
 
+require "extend/ENV/sensitive"
 require "timeout"
 require "utils/timer"
 
@@ -35,6 +36,8 @@ class CurlDownloadStrategy < AbstractFileDownloadStrategy
   def initialize(url, name, version, mirrors: [], cookies: nil, referer: nil, user: nil, user_agent: nil,
                  header: nil, headers: nil, **meta)
     @try_partial = T.let(true, T::Boolean)
+    @defer_filename = T.let(false, T::Boolean)
+    @resolved_info_cache = T.let({}, T::Hash[String, URLMetadata])
     @expand_deferred_environment = T.let(false, T::Boolean)
     @mirrors = mirrors
     @file_size = T.let(nil, T.nilable(Integer))
@@ -45,7 +48,34 @@ class CurlDownloadStrategy < AbstractFileDownloadStrategy
     headers ||= []
     headers << header if header
 
+    # Redirects can strip headers after the queue has keyed the download.
+    use_download_headers = instance_of?(CurlDownloadStrategy) && url.start_with?("http://", "https://") &&
+                           url.exclude?(EnvSensitive::DEFERRED_PLACEHOLDER_PREFIX) && mirrors.empty? &&
+                           Homebrew::EnvConfig.artifact_domain.blank? &&
+                           [headers, user, cookies, referer, user_agent].none?(&:present?)
+    @use_download_headers = T.let(use_download_headers, T::Boolean)
     super
+  end
+
+  sig { returns(T::Boolean) }
+  def use_download_headers? = @use_download_headers
+
+  sig { override.returns(Pathname) }
+  def temporary_path
+    return @temporary_path if @temporary_path
+    return super unless use_download_headers?
+
+    # Resume incomplete files named by earlier versions of brew.
+    @temporary_path = if Dir.glob("#{cache_prefix}--*.incomplete").empty?
+      Pathname("#{cache_prefix}.incomplete")
+    else
+      super
+    end
+  end
+
+  sig { returns(T::Boolean) }
+  def cache_empty?
+    Dir.glob("#{cache_prefix}--*").empty?
   end
 
   # Download and cache the file at {#cached_location}.
@@ -57,8 +87,10 @@ class CurlDownloadStrategy < AbstractFileDownloadStrategy
 
     download_lock = DownloadLock.new(temporary_path)
     begin
-      download_lock.lock_or_wait(quiet: quiet?, timeout: Utils::Timer.remaining(@fetch_end_time))
+      download_lock.lock_or_wait(quiet: quiet?, timeout: Utils::Timer.remaining!(@fetch_end_time))
 
+      @defer_filename = use_download_headers? && @cached_location.nil? && @resolved_info_cache.exclude?(url) &&
+                        cache_empty? && !temporary_path.exist?
       urls = [url, *mirrors]
 
       if (domain = Homebrew::EnvConfig.artifact_domain)
@@ -98,7 +130,7 @@ class CurlDownloadStrategy < AbstractFileDownloadStrategy
 
         ohai "Downloading #{url}"
 
-        cached_location_valid = cached_location.exist?
+        cached_location_valid = !@defer_filename && cached_location.exist?
 
         resolved_url, _, last_modified, @file_size, content_type, is_redirection = begin
           resolve_url_basename_time_file_size(url, timeout: Utils::Timer.remaining!(@fetch_end_time))
@@ -163,7 +195,9 @@ class CurlDownloadStrategy < AbstractFileDownloadStrategy
   rescue Timeout::Error => e
     raise Timeout::Error, "Timed out downloading #{self.url}: #{e}"
   ensure
+    @resolved_info_cache.delete(self.url) if @defer_filename && !@cached_location&.exist?
     @fetch_end_time = nil
+    @defer_filename = false
   end
 
   sig { override.returns(T.nilable(Integer)) }
@@ -171,9 +205,18 @@ class CurlDownloadStrategy < AbstractFileDownloadStrategy
     @file_size
   end
 
+  sig { override.returns(T.nilable(Integer)) }
+  def fetched_size
+    if use_download_headers? && @cached_location.nil?
+      size = File.size?(temporary_path)
+      return size if size || cache_empty?
+    end
+    super
+  end
+
   sig { override.void }
   def clear_cache
-    super
+    super if !use_download_headers? || !cache_empty?
     rm_rf(temporary_path)
   end
 
@@ -229,20 +272,27 @@ class CurlDownloadStrategy < AbstractFileDownloadStrategy
 
   sig { overridable.params(url: String, timeout: T.nilable(T.any(Float, Integer))).returns(URLMetadata) }
   def resolve_url_basename_time_file_size(url, timeout: nil)
-    @resolved_info_cache ||= T.let({}, T.nilable(T::Hash[String, URLMetadata]))
     return @resolved_info_cache.fetch(url) if @resolved_info_cache.include?(url)
 
     begin
       parsed_output = curl_headers(
-        url.to_s, wanted_headers: ["content-disposition"], deadline: (Time.now + timeout if timeout)
+        url.to_s, wanted_headers: @defer_filename ? [] : ["content-disposition"],
+                  deadline:       (Time.now + timeout if timeout)
       )
     rescue ErrorDuringExecution
       return [url, parse_basename(url), nil, nil, nil, false]
     end
 
-    parsed_headers = parsed_output.fetch(:responses).map { |r| r.fetch(:headers) }
+    responses = parsed_output.fetch(:responses)
+    @defer_filename = false if responses.any? { |response| response.fetch(:headers).key?("content-disposition") }
+    @resolved_info_cache[url] = parse_url_metadata(url, responses)
+  end
 
-    final_url = curl_response_follow_redirections(parsed_output.fetch(:responses), url)
+  sig { params(url: String, responses: T::Array[T::Hash[Symbol, T.untyped]]).returns(URLMetadata) }
+  def parse_url_metadata(url, responses)
+    parsed_headers = responses.map { |r| r.fetch(:headers) }
+
+    final_url = curl_response_follow_redirections(responses, url)
 
     content_disposition_parser = Mechanize::HTTP::ContentDispositionParser.new
 
@@ -300,7 +350,7 @@ class CurlDownloadStrategy < AbstractFileDownloadStrategy
     is_redirection = url != final_url
     basename = filenames.last || parse_basename(final_url, search_query: !is_redirection)
 
-    @resolved_info_cache[url] = [final_url, basename, time.last, file_size, content_type, is_redirection]
+    [final_url, basename, time.last, file_size, content_type, is_redirection]
   end
 
   sig {
@@ -329,7 +379,15 @@ class CurlDownloadStrategy < AbstractFileDownloadStrategy
       .returns(T.nilable(SystemCommand::Result))
   }
   def _curl_download(resolved_url, to, timeout)
-    curl_download resolved_url, to:, try_partial: @try_partial, timeout:
+    return curl_download(resolved_url, to:, try_partial: @try_partial, timeout:) unless @defer_filename
+
+    Tempfile.create("brew-download-headers") do |headers|
+      result = curl_download("--dump-header", headers.path, url, to:, try_partial: @try_partial, timeout:)
+      metadata = parse_url_metadata(url, parse_curl_output(headers.read).fetch(:responses))
+      @resolved_info_cache[url] = metadata
+      _, _, @last_modified, @file_size, = metadata
+      result
+    end
   end
 
   sig { params(args: T::Array[String]).returns(T::Array[String]) }
