@@ -373,9 +373,11 @@ module Homebrew
       }
       def self.batch_install_package_type!(entries, no_upgrade:, verbose:, force:, quiet:)
         cls = entries.fetch(0).cls
+        batch_options = {}
+        batch_options[:npm_packages] = entries.map(&:name) if cls == Npm
         failure = 0
         actionable = entries.select do |entry|
-          if cls.preinstall!(entry.name, **entry.options, no_upgrade:, verbose:)
+          if cls.preinstall!(entry.name, **entry.options, **batch_options, no_upgrade:, verbose:)
             puts Formatter.success("#{entry.verb} #{entry.name}")
             true
           else
@@ -399,7 +401,7 @@ module Homebrew
         return [entries.length - failure, failure] if batch_succeeded
 
         actionable.each do |entry|
-          next unless cls.preinstall!(entry.name, **entry.options, no_upgrade:, verbose: false)
+          next unless cls.preinstall!(entry.name, **entry.options, **batch_options, no_upgrade:, verbose: false)
           next if cls.install!(entry.name, **entry.options, preinstall: true, no_upgrade:, verbose:, force:)
 
           $stderr.puts Formatter.error("#{entry.verb} #{entry.name} has failed!")

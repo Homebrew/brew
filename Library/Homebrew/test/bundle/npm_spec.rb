@@ -233,6 +233,30 @@ RSpec.describe Homebrew::Bundle::Npm do
       expect(described_class.check(entries)).to eq(["npm Package third-tool needs to be upgraded."])
     end
 
+    it "checks the requested global installs in one npm call" do
+      root = mktmpdir.realpath
+      linked_root = mktmpdir/"node_modules"
+      linked_root.make_symlink(root)
+      names = %w[third-tool @example/cli]
+      entries = names.map { |name| Homebrew::Bundle::Dsl::Entry.new(:npm, name) }
+      allow(described_class).to receive(:outdated_packages).and_call_original
+      allow(described_class).to receive_messages(installed_packages:         [*names, "unrelated"],
+                                                 package_manager_executable: Pathname("npm"))
+      expect(SystemCommand).to receive(:run)
+        .with(Pathname("npm"), args: ["outdated", "-g", "--depth=0", "--json", "--", *names], print_stderr: false)
+        .once
+        .and_return(stub_npm_output(<<~JSON))
+          {
+            "third-tool": {"wanted":"2","latest":"2","location":"#{root}/third-tool"},
+            "@example/cli": {"wanted":"1","latest":"2","location":"#{root}/unrelated/node_modules/@example/cli"}
+          }
+        JSON
+      allow(SystemCommand).to receive(:run!).with(Pathname("npm"), args: ["root", "-g"], print_stderr: false)
+                                            .and_return(stub_npm_output("#{linked_root}\n"))
+
+      expect(described_class.check(entries)).to eq(["npm Package third-tool needs to be upgraded."])
+    end
+
     it "reports outdated packages when exiting on the first error" do
       expect(described_class.check(entries, exit_on_first_error: true))
         .to eq(["npm Package third-tool needs to be upgraded."])

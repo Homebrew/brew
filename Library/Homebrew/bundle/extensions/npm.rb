@@ -21,7 +21,7 @@ module Homebrew
         def reset!
           @packages = T.let(nil, T.nilable(T::Array[String]))
           @installed_packages = T.let(nil, T.nilable(T::Array[String]))
-          @outdated_packages = T.let(nil, T.nilable(T::Array[String]))
+          @outdated_packages = T.let({}, T.nilable(T::Hash[T.nilable(T::Array[String]), T::Array[String]]))
         end
 
         sig { override.returns(T.nilable(String)) }
@@ -51,17 +51,18 @@ module Homebrew
 
         sig {
           override.params(
-            name:       String,
-            with:       T.nilable(T::Array[String]),
-            no_upgrade: T::Boolean,
-            verbose:    T::Boolean,
-            options:    Homebrew::Bundle::EntryOption,
+            name:         String,
+            with:         T.nilable(T::Array[String]),
+            npm_packages: T.nilable(T::Array[String]),
+            no_upgrade:   T::Boolean,
+            verbose:      T::Boolean,
+            options:      Homebrew::Bundle::EntryOption,
           ).returns(T::Boolean)
         }
-        def preinstall!(name, with: nil, no_upgrade: false, verbose: false, **options)
-          return true if !no_upgrade && package_installed?(name, with:) && outdated_packages.include?(name)
+        def preinstall!(name, with: nil, npm_packages: nil, no_upgrade: false, verbose: false, **options)
+          return super if no_upgrade || !package_installed?(name, with:)
 
-          super
+          outdated_packages(npm_packages || [name]).include?(name) || super
         end
 
         sig {
@@ -129,14 +130,17 @@ module Homebrew
           @installed_packages ||= packages.dup
         end
 
-        sig { returns(T::Array[String]) }
-        def outdated_packages
-          outdated_packages = @outdated_packages
-          return outdated_packages if outdated_packages
+        sig { params(names: T.nilable(T::Array[String])).returns(T::Array[String]) }
+        def outdated_packages(names = nil)
+          @outdated_packages ||= {}
+          return @outdated_packages.fetch(names) if @outdated_packages.key?(names)
           return [] unless (npm = package_manager_executable)
 
-          @outdated_packages = with_env(package_manager_env(npm)) do
-            outdated_package_names(npm)
+          @outdated_packages[names] = with_env(package_manager_env(npm)) do
+            requested = names & installed_packages if names
+            next [] if requested && requested.empty?
+
+            outdated_package_names(npm, requested)
           end
         end
 
@@ -145,9 +149,14 @@ module Homebrew
           Bundle.system(executable.to_s, "uninstall", "-g", name, verbose: false)
         end
 
-        sig { params(npm: Pathname, command: String).returns([SystemCommand::Result, T::Hash[String, Object]]) }
-        def inventory_json(npm, command)
-          result = SystemCommand.run(npm, args: [command, "-g", "--depth=0", "--json"], print_stderr: false)
+        sig {
+          params(npm: Pathname, command: String, names: T.nilable(T::Array[String]))
+            .returns([SystemCommand::Result, T::Hash[String, Object]])
+        }
+        def inventory_json(npm, command, names = nil)
+          args = [command, "-g", "--depth=0", "--json"]
+          args.push("--", *names) if names
+          result = SystemCommand.run(npm, args:, print_stderr: false)
           result.assert_success! unless [0, 1].include?(result.exit_status)
 
           begin
@@ -190,30 +199,37 @@ module Homebrew
         end
         private :listed_package_names
 
-        sig { params(npm: Pathname).returns(T::Array[String]) }
-        def outdated_package_names(npm)
-          result, json = inventory_json(npm, "outdated")
+        sig { params(npm: Pathname, names: T.nilable(T::Array[String])).returns(T::Array[String]) }
+        def outdated_package_names(npm, names)
+          result, json = inventory_json(npm, "outdated", names)
           result.assert_success! if json.empty?
 
-          valid = json.each_value.all? do |value|
+          # Named queries also report outdated nested copies of a global package.
+          root = File.realpath(command_output(npm, args: ["root", "-g"]).chomp) if names && json.present?
+          json.filter_map do |name, value|
             records = value.is_a?(Array) ? value : [value]
-            next false if records.empty?
-
-            records.all? do |record|
-              next false unless record.is_a?(Hash)
-
-              record.values_at("wanted", "latest").all?(String)
+            valid = records.present? && records.all? do |record|
+              record.is_a?(Hash) && record.values_at("wanted", "latest").all?(String) &&
+                (!root || record["location"].is_a?(String))
             end
-          end
+            unless valid
+              result.assert_success!
+              raise "Invalid npm outdated inventory: unexpected JSON structure"
+            end
+            next if name == "npm"
+            next if root && records.none? { |record| record["location"] == File.join(root, name) }
 
-          unless valid
-            result.assert_success!
-            raise "Invalid npm outdated inventory: unexpected JSON structure"
+            name
           end
-
-          json.keys.reject { |name| name == "npm" }
         end
         private :outdated_package_names
+      end
+
+      sig { override.params(entries: T::Array[Dsl::Entry]).returns(T::Array[String]) }
+      def format_checkable(entries)
+        names = checkable_entries(entries).map(&:name)
+        @requested_packages = T.let(names, T.nilable(T::Array[String]))
+        names
       end
 
       sig { override.params(package: Object, no_upgrade: T::Boolean).returns(String) }
@@ -225,7 +241,9 @@ module Homebrew
 
       sig { override.params(package: Object, no_upgrade: T::Boolean).returns(T::Boolean) }
       def installed_and_up_to_date?(package, no_upgrade: false)
-        super && (no_upgrade || self.class.outdated_packages.exclude?(self.class.dump_name(package)))
+        return false unless super
+
+        no_upgrade || self.class.outdated_packages(@requested_packages).exclude?(self.class.dump_name(package))
       end
     end
   end
