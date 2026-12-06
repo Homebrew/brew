@@ -542,8 +542,11 @@ module Homebrew
         Keg.prefix_subdirectories.each do |d|
           next unless d.directory?
 
-          d.find do |path|
-            broken_symlinks << path if path.symlink? && !Utils::Path.resolved_path_exists?(path)
+          Utils::Path.find_with_lstat(d) do |path, stat|
+            next unless stat.symlink?
+
+            symlink = Pathname(path)
+            broken_symlinks << symlink unless Utils::Path.resolved_path_exists?(symlink)
           end
         end
         return if broken_symlinks.empty?

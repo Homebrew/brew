@@ -133,6 +133,26 @@ RSpec.describe Homebrew::Diagnostic::Checks do
     HOMEBREW_CELLAR.mkpath
   end
 
+  describe "#check_for_broken_symlinks" do
+    let(:bin) { HOMEBREW_PREFIX/"bin" }
+
+    before do
+      bin.mkpath
+      FileUtils.touch bin/"present"
+      FileUtils.ln_s "present", bin/"working"
+    end
+
+    it "lists symlinks that don't resolve" do
+      FileUtils.ln_s "missing", bin/"broken"
+
+      expect(checks.check_for_broken_symlinks&.to_s).to include("#{bin}/broken")
+    end
+
+    it "accepts symlinks that resolve" do
+      expect(checks.check_for_broken_symlinks).to be_nil
+    end
+  end
+
   specify "#check_homebrew_repository_git_hooks" do
     mktmpdir do |path|
       stub_const("HOMEBREW_REPOSITORY", path)

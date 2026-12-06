@@ -1,6 +1,7 @@
 # typed: strict
 # frozen_string_literal: true
 
+require "find"
 require "utils/path"
 
 RSpec.describe Utils::Path do
@@ -209,6 +210,20 @@ RSpec.describe Utils::Path do
       expect(described_class.resolved_path_exists?(link)).to be(false)
       target.write("")
       expect(described_class.resolved_path_exists?(link)).to be(true)
+    end
+  end
+
+  describe "::find_with_lstat" do
+    it "yields each path with its `lstat` in `Find.find` order" do
+      dir = mktmpdir
+      (dir/"b/c").mkpath
+      FileUtils.touch [dir/"a", dir/"b/c/d"]
+      FileUtils.ln_s "b", dir/"link"
+      FileUtils.ln_s "missing", dir/"broken"
+      found = []
+
+      described_class.find_with_lstat(dir) { |path, stat| found << [path, stat.ftype] }
+      expect(found).to eq(Find.find(dir.to_s).map { |path| [path, File.lstat(path).ftype] })
     end
   end
 
