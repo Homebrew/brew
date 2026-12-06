@@ -29,6 +29,14 @@ RSpec.describe CurlDownloadStrategy do
     expect(strategy._curl_args).to eq(["--user", "download:123456"])
   end
 
+  context "with header and headers set" do
+    let(:specs) { { header: "foo", headers: ["bar"] } }
+
+    it "sends both" do
+      expect(strategy._curl_args).to eq(["--header", "bar", "--header", "foo"])
+    end
+  end
+
   test_each([
     "https://other.example.org/foo.tar.gz",
     "https://example.com:8443/foo.tar.gz",

@@ -34,15 +34,23 @@ class AbstractDownloadStrategy
   private :meta, :name, :version
 
   # Formula `url` specs reach download strategies as arbitrary options.
-  sig { params(url: String, name: String, version: T.nilable(T.any(String, Version)), meta: T.untyped).void } # rubocop:disable Homebrew/NoUntypedKeywordRest
-  def initialize(url, name, version, **meta)
+  sig {
+    params(
+      url:     String,
+      name:    String,
+      version: T.nilable(T.any(String, Version)),
+      cache:   Pathname,
+      meta:    T.anything,
+    ).void
+  }
+  def initialize(url, name, version, cache: HOMEBREW_CACHE, **meta)
     @cached_location = T.let(nil, T.nilable(Pathname))
     @ref_type = T.let(nil, T.nilable(Symbol))
     @ref = T.let(nil, T.untyped)
     @url = url
     @name = name
     @version = version
-    @cache = T.let(meta.fetch(:cache, HOMEBREW_CACHE), Pathname)
+    @cache = cache
     @meta = meta
     @quiet = T.let(false, T.nilable(T::Boolean))
   end

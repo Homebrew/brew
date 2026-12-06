@@ -12,8 +12,20 @@ class GitHubGitDownloadStrategy < GitDownloadStrategy
   attr_reader :repo
 
   # Formula `url` specs reach download strategies as arbitrary options.
-  sig { params(url: String, name: String, version: T.nilable(Version), meta: T.untyped).void } # rubocop:disable Homebrew/NoUntypedKeywordRest
-  def initialize(url, name, version, **meta)
+  sig {
+    params(
+      url:       String,
+      name:      String,
+      version:   T.nilable(Version),
+      tag:       T.nilable(String),
+      branch:    T.nilable(String),
+      revisions: T.nilable(T::Hash[T.any(Symbol, String), String]),
+      revision:  T.nilable(String),
+      only_path: T.nilable(String),
+      meta:      T.anything,
+    ).void
+  }
+  def initialize(url, name, version, tag: nil, branch: nil, revisions: nil, revision: nil, only_path: nil, **meta)
     super
     @version = version
     @github_last_commit = T.let(nil, T.nilable(String))

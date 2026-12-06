@@ -25,6 +25,16 @@ RSpec.describe CurlGitHubPackagesDownloadStrategy do
     HTTP
   end
 
+  describe "#_curl_args" do
+    before { stub_const("HOMEBREW_GITHUB_PACKAGES_AUTH", "Bearer dead-beef-cafe") }
+
+    it "sends the caller's headers alongside the authorization header" do
+      expect(strategy._curl_args)
+        .to eq(["--header", "Accept: application/vnd.oci.image.index.v1+json",
+                "--header", "Authorization: Bearer dead-beef-cafe"])
+    end
+  end
+
   describe "#fetch" do
     before do
       stub_const("HOMEBREW_GITHUB_PACKAGES_AUTH", authorization) if authorization.present?

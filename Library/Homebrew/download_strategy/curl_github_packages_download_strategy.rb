@@ -9,9 +9,18 @@ class CurlGitHubPackagesDownloadStrategy < CurlDownloadStrategy
   attr_writer :resolved_basename
 
   # Formula `url` specs reach download strategies as arbitrary options.
-  sig { params(url: String, name: String, version: T.nilable(T.any(String, Version)), meta: T.untyped).void } # rubocop:disable Homebrew/NoUntypedKeywordRest
-  def initialize(url, name, version, **meta)
-    meta[:headers] ||= []
+  sig {
+    params(
+      url:     String,
+      name:    String,
+      version: T.nilable(T.any(String, Version)),
+      headers: T.nilable(T::Array[String]),
+      bottle:  T.nilable(T::Boolean),
+      meta:    T.anything,
+    ).void
+  }
+  def initialize(url, name, version, headers: nil, bottle: nil, **meta)
+    headers ||= []
     # GitHub Packages authorization header.
     # HOMEBREW_GITHUB_PACKAGES_AUTH set in brew.sh
     # If using a private GHCR mirror with no Authentication set or HOMEBREW_GITHUB_PACKAGES_AUTH is empty
@@ -21,7 +30,7 @@ class CurlGitHubPackagesDownloadStrategy < CurlDownloadStrategy
       Homebrew::EnvConfig.docker_registry_basic_auth_token.presence ||
       Homebrew::EnvConfig.docker_registry_token.presence
     )
-      meta[:headers] << "Authorization: #{HOMEBREW_GITHUB_PACKAGES_AUTH}"
+      headers << "Authorization: #{HOMEBREW_GITHUB_PACKAGES_AUTH}"
     end
     super
   end

@@ -78,6 +78,46 @@ RSpec.describe GitDownloadStrategy do
     end
   end
 
+  describe "sparse checkout" do
+    subject(:strategy) do
+      Class.new(described_class) do
+        T.bind(self, T.class_of(GitDownloadStrategy))
+        public :configure_sparse_checkout, :partial_clone_sparse_checkout?
+      end.new(url, name, version, only_path:)
+    end
+
+    before do
+      allow(strategy).to receive(:command!)
+      allow(Utils::Git).to receive(:supports_partial_clone_sparse_checkout?).and_return(true)
+    end
+
+    test_each_hash({
+      "src"  => "/src/\n",
+      "/src" => "/src/\n",
+      "src/" => "/src/\n",
+    }) do |path, pattern|
+      context "with #{path.inspect}" do
+        let(:only_path) { path }
+
+        it "writes #{pattern.inspect} to the sparse checkout file" do
+          strategy.configure_sparse_checkout
+
+          expect((cached_location/".git/info/sparse-checkout").read).to eq(pattern)
+        end
+      end
+    end
+
+    test_each_hash({ "" => false, " " => false, "src" => true }) do |path, expected|
+      context "with #{path.inspect} for a partial clone" do
+        let(:only_path) { path }
+
+        it "is #{expected}" do
+          expect(strategy.partial_clone_sparse_checkout?).to be(expected)
+        end
+      end
+    end
+  end
+
   describe "#command_sandbox" do
     let(:home) { mktmpdir }
 

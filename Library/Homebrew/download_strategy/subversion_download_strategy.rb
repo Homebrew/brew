@@ -8,8 +8,20 @@ require "utils/timer"
 # @api public
 class SubversionDownloadStrategy < VCSDownloadStrategy
   # Formula `url` specs reach download strategies as arbitrary options.
-  sig { params(url: String, name: String, version: T.nilable(T.any(String, Version)), meta: T.untyped).void } # rubocop:disable Homebrew/NoUntypedKeywordRest
-  def initialize(url, name, version, **meta)
+  sig {
+    params(
+      url:        String,
+      name:       String,
+      version:    T.nilable(T.any(String, Version)),
+      tag:        T.nilable(String),
+      branch:     T.nilable(String),
+      revisions:  T.nilable(T::Hash[T.any(Symbol, String), String]),
+      revision:   T.nilable(String),
+      trust_cert: T.nilable(T::Boolean),
+      meta:       T.anything,
+    ).void
+  }
+  def initialize(url, name, version, tag: nil, branch: nil, revisions: nil, revision: nil, trust_cert: nil, **meta)
     super
     @url = @url.sub("svn+http://", "")
   end
