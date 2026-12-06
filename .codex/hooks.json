@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": ".codex/hooks/brew-lgtm-stop.sh",
+            "command": "\"$(git rev-parse --show-toplevel)\"/.codex/hooks/brew-lgtm-stop.sh",
             "timeout": 360
           }
         ]
