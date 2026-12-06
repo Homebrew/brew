@@ -9,4 +9,5 @@
 --ignore=/spec/stub
 --ignore=Formula
 --ignore=Casks
+--parser=prism
 --suppress-error-code=7019
