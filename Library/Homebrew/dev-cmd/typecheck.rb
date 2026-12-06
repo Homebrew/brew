@@ -96,6 +96,9 @@ module Homebrew
             # Auto-correcting method names is almost always wrong.
             srb_exec << "--suppress-error-code" << "7003"
 
+            # Prism's autocorrects are a work in progress, e.g. https://github.com/sorbet/sorbet/issues/11006
+            srb_exec << "--parser" << "original"
+
             srb_exec << "--autocorrect"
           end
 

@@ -65,5 +65,15 @@ RSpec.describe Homebrew::DevCmd::Typecheck do
         expect(invoked_arguments).not_to include("../../.github/scripts")
       end
     end
+
+    context "with --fix" do
+      let(:args) { ["--fix"] }
+
+      it "autocorrects with the original parser" do
+        typecheck.run
+
+        expect(invoked_arguments).to include("--parser", "original")
+      end
+    end
   end
 end
