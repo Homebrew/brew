@@ -38,6 +38,18 @@ RSpec.describe Homebrew::Bundle::Go do
       expect(described_class.package_outdated?("example.com/tools/cmd/tool")).to be(true)
     end
 
+    it "checks the latest version once for two commands from the same module" do
+      binaries = { "/tmp/tool" => "example.com/tools/cmd/tool", "/tmp/other" => "example.com/tools/cmd/other" }
+      allow(described_class).to receive(:discovered_binaries).and_return(binaries)
+      allow(described_class).to receive(:command_output)
+        .with(Pathname("go"), args: ["version", "-m", "/tmp/other"])
+        .and_return("\tmod\texample.com/tools\tv1.1.0\th1:hash\n")
+
+      expect(SystemCommand).to receive(:run!).once.and_return(instance_double(SystemCommand::Result,
+                                                                              stdout: "v1.1.0"))
+      expect(binaries.values.map { |name| described_class.package_outdated?(name) }).to eq([true, false])
+    end
+
     context "when the latest-module lookup fails" do
       before do
         allow(SystemCommand).to receive(:run!)
