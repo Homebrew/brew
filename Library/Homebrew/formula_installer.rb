@@ -633,10 +633,11 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
       else
         formula.path.read
       end
-      s = formula_contents.gsub(/  bottle do.+?end\n\n?/m, "")
       brew_prefix = formula.prefix/".brew"
       brew_prefix.mkpath
-      Pathname(brew_prefix/"#{formula.name}.rb").atomic_write(s)
+      (brew_prefix/"#{formula.name}.rb").atomic_write(
+        Utils::Bottles.without_bottle_stanza(formula_contents, Formulary.class_s(formula.name)),
+      )
 
       keg = Keg.new(formula.prefix)
       tab = keg.tab

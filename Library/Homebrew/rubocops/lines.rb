@@ -823,63 +823,60 @@ module RuboCop
       class SingleGenerateCompletionsDSLCall < FormulaCop
         extend AutoCorrector
 
+        def_node_matcher :literal_command_argument?, <<~PATTERN
+          {(str _) (send (send nil? {:bin :sbin :libexec}) :/ (str _))}
+        PATTERN
+
         sig { override.params(formula_nodes: FormulaNodes).void }
         def audit_formula(formula_nodes)
           install = find_method_def(formula_nodes.body_node, :install)
           return if install.blank?
 
-          methods = find_every_method_call_by_name(install, :generate_completions_from_executable)
-          return if methods.length <= 1
+          calls = find_every_method_call_by_name(install, :generate_completions_from_executable).filter_map do |call|
+            options = call.last_argument
+            next if call.receiver || !call.parent&.begin_type? || !options.is_a?(RuboCop::AST::HashNode)
+            next if options.braces? || options.children.any?(&:kwsplat_type?)
 
-          offenses = []
-          shells = []
-          methods.each do |method|
-            next unless method.source.include?("shells:")
+            pair = options.pairs.find { |option| option.key.sym_type? && option.key.value == :shells }
+            next if !pair || !pair.value.array_type? || !pair.value.values.one?
+            next unless call.arguments[0...-1].all? { |arg| literal_command_argument?(arg) }
+            next unless (options.pairs - [pair]).all? { |option| option.key.sym_type? && option.value.basic_literal? }
 
-            shell = method.source[/shells: \[(:bash|:zsh|:fish)\]/, 1]
-            next if shell.nil?
+            shell = pair.value.values.first
+            next unless shell.sym_type?
+            next unless [:bash, :zsh, :fish].include?(shell.value)
+            next if call.any_descendant?(:str, :dstr, :xstr, &:heredoc?)
 
-            shells << shell
-            offenses << method
+            [call, pair]
           end
 
-          return if offenses.blank?
+          groups = calls.chunk_while do |(call, pair), (following, next_pair)|
+            call.right_sibling.equal?(following) && call.arguments[0...-1] == following.arguments[0...-1] &&
+              (pair.parent.pairs - [pair]) == (next_pair.parent.pairs - [next_pair])
+          end
+          groups.each do |group|
+            next if group.one?
 
-          offenses.each_cons(2).with_index do |(node, next_node), i|
-            # commands have to be the same to be combined
-            # send_type? matches `bin/"foo"`, str_type? matches remaining command parts,
-            # the rest are kwargs we need to filter out
-            method_commands = node.arguments.filter { |arg| arg.send_type? || arg.str_type? }
-            next_method_commands = next_node.arguments.filter { |arg| arg.send_type? || arg.str_type? }
-            if method_commands != next_method_commands
-              shells.delete_at(i)
-              next
+            call, pair = group.fetch(-1)
+            group.take(group.size - 1).each do |entry|
+              node = entry.first
+              offending_node(node)
+              problem "Use a single `generate_completions_from_executable` " \
+                      "call combining all specified shells." do |corrector|
+                corrector.remove(range_for_statement_removal(node.source_range))
+              end
             end
 
-            @offensive_node = node
-            problem "Use a single `generate_completions_from_executable` " \
-                    "call combining all specified shells." do |corrector|
-              # adjust range by -4 and +1 to also include & remove leading spaces and trailing \n
-              corrector.replace(@offensive_node.source_range.adjust(begin_pos: -4, end_pos: 1), "")
+            shells = group.map { |_node, option| option.value.values.fetch(0).value }.uniq
+            offending_node(call)
+            problem "Combine the specified shells in this call." do |corrector|
+              if pair.parent.pairs.one? && shells.sort == [:bash, :fish, :zsh]
+                range = range_with_surrounding_space(range: pair.source_range, side: :left, newlines: true)
+                corrector.remove(range_with_surrounding_comma(range, :left))
+              else
+                corrector.replace(pair.value, shells.inspect)
+              end
             end
-          end
-
-          return if shells.length <= 1 # no shells to combine left
-
-          @offensive_node = offenses.fetch(-1)
-          replacement = if (%w[:bash :zsh :fish] - shells).empty?
-            @offensive_node.source
-                           .sub(/shells: \[(?::bash|:zsh|:fish)\]/, "")
-                           .sub(", )", ")") # clean up dangling trailing comma
-                           .sub("(, ", "(") # clean up dangling leading comma
-                           .sub(", , ", ", ") # clean up dangling enclosed comma
-          else
-            @offensive_node.source.sub(/shells: \[(?::bash|:zsh|:fish)\]/,
-                                       "shells: [#{shells.join(", ")}]")
-          end
-
-          problem "Use `#{replacement}` instead of `#{@offensive_node.source}`." do |corrector|
-            corrector.replace(@offensive_node.source_range, replacement)
           end
         end
       end

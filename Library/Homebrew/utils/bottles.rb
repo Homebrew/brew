@@ -9,6 +9,59 @@ module Utils
   # @api internal
   module Bottles
     class << self
+      # Strip bottle declarations from the copy of a formula saved in a keg or extracted from a tap.
+      sig { params(source: String, class_name: String).returns(String) }
+      def without_bottle_stanza(source, class_name)
+        return source unless source.include?("bottle")
+
+        require "on_system"
+        require "prism"
+        require "utils/ruby"
+
+        parsed = Prism.parse(source)
+        return source unless parsed.success?
+
+        definition = parsed.value.statements.body.grep(Prism::ClassNode).find { |node| node.name.to_s == class_name }
+        body = definition&.body
+        return source unless body
+
+        edits = T.let({}, T::Hash[Prism::Location, T.nilable(String)])
+        nodes = T.let([body], T::Array[Prism::Node])
+        while (node = nodes.pop)
+          case node
+          when Prism::StatementsNode, Prism::ParenthesesNode, Prism::ElseNode,
+               Prism::BeginNode, Prism::EnsureNode
+            nodes.concat(node.compact_child_nodes)
+          when Prism::IfNode, Prism::RescueNode
+            nodes.concat([node.statements, node.subsequent].compact)
+          when Prism::UnlessNode
+            nodes.concat([node.statements, node.else_clause].compact)
+          when Prism::AndNode, Prism::OrNode
+            branch = node.right
+            if bottle_declaration?(branch)
+              edits[branch.location] = "nil"
+            else
+              nodes << branch
+            end
+          when Prism::CaseNode, Prism::CaseMatchNode
+            nodes.concat([*node.conditions, node.else_clause].compact)
+          when Prism::WhenNode, Prism::InNode, Prism::ForNode, Prism::WhileNode, Prism::UntilNode
+            statements = node.statements
+            nodes << statements if statements
+          when Prism::CallNode
+            next if node.receiver
+
+            if bottle_declaration?(node)
+              edits[node.location] = nil
+            elsif node.name == :stable || OnSystem::BLOCK_NAMES.include?(node.name)
+              block = node.block
+              nodes.concat(block.compact_child_nodes) if block.is_a?(Prism::BlockNode)
+            end
+          end
+        end
+        Utils::Ruby.replace_statements(source, parsed.value, edits, remove_blank_line: true)
+      end
+
       # Load only the installed tap formula named by bottle metadata.
       sig { params(name: String, path: String).returns(Formula) }
       def formula_from_bottle_metadata(name, path)
@@ -182,6 +235,12 @@ module Utils
       end
 
       private
+
+      sig { params(node: Prism::Node).returns(T::Boolean) }
+      def bottle_declaration?(node)
+        node.is_a?(Prism::CallNode) && node.receiver.nil? && node.name == :bottle &&
+          (!node.block.nil? || node.arguments&.arguments&.first.is_a?(Prism::SymbolNode))
+      end
 
       sig { params(bottle_file: Pathname).returns(T::Array[String]) }
       def bottle_file_list(bottle_file)
