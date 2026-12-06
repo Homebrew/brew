@@ -294,7 +294,7 @@ RSpec.describe Homebrew::DevCmd::Contributions do
     repository_path = Pathname("/Homebrew/brew")
     repository_refs = { "Homebrew/brew" => [repository_path, "origin/HEAD"] }
     allow(Utils).to receive(:safe_popen_read)
-      .with(Utils::Git.git, "-C", repository_path, "rev-list", "-1", "--before=2025-09-01",
+      .with(Utils::Git.git, "-C", repository_path, "rev-list", "-1", "--before=2025-08-31T23:59:59Z",
             "origin/HEAD", "--", "README.md")
       .and_return("quarter-end-ref\n")
     allow(Utils).to receive(:safe_popen_read)
@@ -315,7 +315,7 @@ RSpec.describe Homebrew::DevCmd::Contributions do
     repository_path = Pathname("/Homebrew/brew")
     repository_refs = { "Homebrew/brew" => [repository_path, "origin/HEAD"] }
     allow(Utils).to receive(:safe_popen_read)
-      .with(Utils::Git.git, "-C", repository_path, "rev-list", "-1", "--before=2025-09-01",
+      .with(Utils::Git.git, "-C", repository_path, "rev-list", "-1", "--before=2025-08-31T23:59:59Z",
             "origin/HEAD", "--", "README.md")
       .and_return("quarter-end-ref\n")
     allow(Utils).to receive(:safe_popen_read)
@@ -340,7 +340,7 @@ RSpec.describe Homebrew::DevCmd::Contributions do
     repository_path = Pathname("/Homebrew/brew")
     repository_refs = { "Homebrew/brew" => [repository_path, "origin/HEAD"] }
     allow(Utils).to receive(:safe_popen_read)
-      .with(Utils::Git.git, "-C", repository_path, "rev-list", "-1", "--before=2025-09-01",
+      .with(Utils::Git.git, "-C", repository_path, "rev-list", "-1", "--before=2025-08-31T23:59:59Z",
             "origin/HEAD", "--", "README.md")
       .and_return("quarter-end-ref\n")
     allow(Utils).to receive(:safe_popen_read)
@@ -361,7 +361,7 @@ RSpec.describe Homebrew::DevCmd::Contributions do
     repository_path = Pathname("/Homebrew/brew")
     repository_refs = { "Homebrew/brew" => [repository_path, "origin/HEAD"] }
     allow(Utils).to receive(:safe_popen_read)
-      .with(Utils::Git.git, "-C", repository_path, "rev-list", "-1", "--before=2025-09-01",
+      .with(Utils::Git.git, "-C", repository_path, "rev-list", "-1", "--before=2025-08-31T23:59:59Z",
             "origin/HEAD", "--", "README.md")
       .and_return("quarter-end-ref\n")
     allow(Utils).to receive(:safe_popen_read)
@@ -384,7 +384,7 @@ RSpec.describe Homebrew::DevCmd::Contributions do
     repository_path = Pathname("/Homebrew/brew")
     repository_refs = { "Homebrew/brew" => [repository_path, "origin/HEAD"] }
     allow(Utils).to receive(:safe_popen_read)
-      .with(Utils::Git.git, "-C", repository_path, "rev-list", "-1", "--before=2025-09-01",
+      .with(Utils::Git.git, "-C", repository_path, "rev-list", "-1", "--before=2025-08-31T23:59:59Z",
             "origin/HEAD", "--", "README.md")
       .and_return("quarter-end-ref\n")
     allow(Utils).to receive(:safe_popen_read)
@@ -438,7 +438,7 @@ RSpec.describe Homebrew::DevCmd::Contributions do
       .and_return(repository_refs)
     allow(Utils).to receive(:safe_popen_read).and_return("")
     allow(Utils).to receive(:safe_popen_read)
-      .with(Utils::Git.git, "-C", Pathname("/Homebrew/brew"), "rev-list", "-1", "--before=2026-03-01",
+      .with(Utils::Git.git, "-C", Pathname("/Homebrew/brew"), "rev-list", "-1", "--before=2026-02-28T23:59:59Z",
             "origin/HEAD", "--", "README.md")
       .and_return("#{quarter_end_ref}\n")
     allow(Utils).to receive(:safe_popen_read)
@@ -948,6 +948,27 @@ RSpec.describe Homebrew::DevCmd::Contributions do
       .and_return(results)
 
     expect { command.run }.to output(/alice contributed >=0 times \(total\)/).to_stdout
+  end
+
+  it "bounds local Git history by whole UTC days rather than the current time of day" do
+    command = described_class.new(["--user=alice"])
+    repository_path = Pathname("/Homebrew/brew")
+    allow(GitHub).to receive_messages(search_issues: [], search_approved_pull_requests_in_user_or_organisation: [])
+    expect(Utils).to receive(:safe_popen_read)
+      .with(Utils::Git.git, "-C", repository_path, "log", "origin/HEAD", "--since=2026-11-01T00:00:00Z",
+            "--before=2026-11-30T23:59:59Z", anything)
+      .and_return("")
+
+    command.scan_contributions(
+      "Homebrew",
+      ["Homebrew/brew"],
+      { "Homebrew/brew" => [repository_path, "origin/HEAD"] },
+      { "alice" => "alice" },
+      from:                     "2026-11-01",
+      to:                       "2026-12-01",
+      skip_reviews_if_lead_met: false,
+      progress:                 false,
+    )
   end
 
   it "uses merge dates for repositories without local Git history" do
