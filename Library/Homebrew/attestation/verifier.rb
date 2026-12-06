@@ -345,7 +345,9 @@ module Homebrew
         raise InvalidAttestationError, "invalid checkpoint note" if !note || !signatures
 
         origin, checkpoint_size, checkpoint_root, *extra_lines = note.split("\n")
-        check(!origin.to_s.empty? && extra_lines.empty? && checkpoint_size == proof.tree_size.to_s &&
+        # Rekor signed a `Timestamp:` line in its checkpoints until early 2024.
+        check(!origin.to_s.empty? && extra_lines.join("\n").match?(/\A(?:Timestamp: \d+)?\z/) &&
+              checkpoint_size == proof.tree_size.to_s &&
               checkpoint_root == proof.encoded_root_hash, "checkpoint does not match inclusion proof")
         check(signatures.end_with?("\n"), "invalid checkpoint signatures")
         verified = signatures.lines.map do |line|

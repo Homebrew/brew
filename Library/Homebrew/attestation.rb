@@ -223,6 +223,19 @@ module Homebrew
     sig { params(signing_repo: String).returns(String) }
     def self.signing_organisation(signing_repo) = signing_repo.split("/").fetch(0)
 
+    # Whether a Homebrew/core bottle of `formula_name` for, or poured on, the system
+    # of `tag` must have an attestation. Homebrew no longer builds bottles for Intel
+    # macOS or for macOS versions it does not support, so there a bottle that
+    # was published without an attestation cannot be replaced by one that has
+    # one. `portable-ruby` is the exception: its bottles are still built for them.
+    #
+    # @api private
+    sig { params(tag: Utils::Bottles::Tag, formula_name: String).returns(T::Boolean) }
+    def self.required?(tag, formula_name)
+      formula_name == "portable-ruby" || !tag.macos? ||
+        (tag.standardized_arch == :arm64 && !tag.to_macos_version.outdated_release?)
+    end
+
     # Verifies the given bottle against a cryptographic attestation of build provenance.
     #
     # The provenance is verified as originating from `signing_repository`, which is a `String`

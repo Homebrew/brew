@@ -258,7 +258,14 @@ RSpec.describe Homebrew::DevCmd::MirrorAttestations do
         { "Homebrew" => { digest => [(TEST_FIXTURE_DIR/"attestation/publish-commit-bottles.json").read] } }
       end
 
+      it "only counts a bottle for a system Homebrew no longer builds bottles for, which cannot be rebottled" do
+        expect { described_class.new([]).run }.to output(
+          /^\| Without a valid attestation for a system no longer built \| 1 \|$(?!.*^- )/m,
+        ).to_stdout
+      end
+
       it "names the bottle to rebottle and publishes nothing" do
+        allow(Homebrew::Attestation).to receive(:required?).and_return(true)
         expect(github_packages).not_to receive(:add_attestations)
 
         expect { described_class.new([]).run }.to output(
