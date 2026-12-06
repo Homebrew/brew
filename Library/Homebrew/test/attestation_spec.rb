@@ -137,6 +137,35 @@ RSpec.describe Homebrew::Attestation do
     it "lists nothing for a bottle that was not requested" do
       expect(described_class.bulk_list_bundles("Homebrew", [listed_digest]).keys).to eq([listed_digest])
     end
+
+    it "lists nothing if GitHub finds an attestation of none of the bottles" do
+      allow(GitHub::API).to receive(:open_rest).and_raise(GitHub::API::HTTPNotFoundError, "Not Found")
+
+      expect(described_class.bulk_list_bundles("trailofbits", [listed_digest])).to eq({})
+    end
+
+    it "lists each half of the bottles again if GitHub may have cut the listing short" do
+      # Each half lists a bundle that the listing of both, cut short, does not.
+      halves = [listed_digest, unlisted_digest].to_h { |digest| [digest, bundle.merge("listedFor" => digest)] }
+      allow(GitHub::API).to receive(:open_rest) do |_, data:, **|
+        requested = data.fetch(:subject_digests)
+        attestations = if requested.one?
+          [{ "bundle" => halves.fetch(requested.fetch(0).delete_prefix("sha256:")) }]
+        else
+          [{ "bundle" => bundle }] * 26
+        end
+        { "attestations_subject_digests" => { requested.fetch(0) => attestations } }
+      end
+
+      expect(described_class.bulk_list_bundles("Homebrew", [listed_digest, unlisted_digest]).fetch(listed_digest))
+        .to eq([bundle, *halves.values].map { |listed| JSON.generate(listed) })
+    end
+
+    it "asks for no more bottles at once than GitHub lists every attestation of" do
+      expect(GitHub::API).to receive(:open_rest).twice
+
+      described_class.bulk_list_bundles("Homebrew", Array.new(33) { |i| Digest::SHA256.hexdigest(i.to_s) })
+    end
   end
 
   describe "::prefetch" do
@@ -195,50 +224,6 @@ RSpec.describe Homebrew::Attestation do
 
       expect(described_class.prefetched_bundles)
         .to eq(fake_bottle_digest => { "Homebrew" => [], "trailofbits" => [] })
-    end
-
-    it "follows the listing's pagination" do
-      first_page = {
-        "attestations_subject_digests" => listed_digests,
-        "page_info"                    => { "has_next" => true, "next" => "cursor" },
-      }
-      second_page = {
-        "attestations_subject_digests" => { "sha256:#{other_bottle_digest}" => [listed_attestation] },
-        "page_info"                    => { "has_next" => false },
-      }
-      allow(GitHub::API).to receive(:open_rest)
-        .with(bulk_list_url, any_args)
-        .and_return(first_page)
-      allow(GitHub::API).to receive(:open_rest)
-        .with("#{bulk_list_url}&after=cursor", any_args)
-        .and_return(second_page)
-
-      described_class.prefetch([fake_formula, other_formula])
-
-      expect(described_class.prefetched_bundles.fetch(other_bottle_digest)).to eq("Homebrew" => [fake_bundle_line])
-    end
-
-    it "stops paginating when the listing names no next cursor" do
-      page = { "attestations_subject_digests" => listed_digests, "page_info" => { "has_next" => true } }
-      expect(GitHub::API).to receive(:open_rest).with(bulk_list_url, any_args).once.and_return(page)
-
-      described_class.prefetch([fake_formula])
-    end
-
-    it "stops paginating when the next cursor does not advance" do
-      page = {
-        "attestations_subject_digests" => listed_digests,
-        "page_info"                    => { "has_next" => true, "next" => "cursor" },
-      }
-      requested_urls = []
-      allow(GitHub::API).to receive(:open_rest) do |url, **_options|
-        requested_urls << url
-        page
-      end
-
-      described_class.prefetch([fake_formula])
-
-      expect(requested_urls).to eq([bulk_list_url, "#{bulk_list_url}&after=cursor"])
     end
 
     it "treats a listing without digests as empty" do
