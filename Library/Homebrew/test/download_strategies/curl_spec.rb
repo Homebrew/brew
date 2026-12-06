@@ -122,6 +122,37 @@ RSpec.describe CurlDownloadStrategy do
     end
   end
 
+  it "uses the archive GET to resolve a queued download's filename missing from HEAD" do
+    require "download_queue"
+
+    resource = Resource.new(name)
+    resource.url(url)
+    resource.sha256(Digest::SHA256.hexdigest("archive"))
+    strategy = resource.downloader
+    requests = []
+    allow(strategy).to receive_messages(curl_path: "/usr/bin/curl", curl_version: Version.new("8.10"))
+    allow(strategy).to receive(:system_command) do |_, args:, **|
+      head_request = args.include?("--head") && args.exclude?("GET")
+      method = head_request ? "HEAD" : "GET"
+      requests << method
+      headers = +"HTTP/1.1 200 OK\r\n"
+      headers << "Content-Disposition: attachment; filename=release.zip\r\n" if method == "GET"
+      headers << "\r\n"
+      File.write(args.fetch(args.index("--output") + 1), "archive") if args.include?("--output")
+      File.write(args.fetch(args.index("--dump-header") + 1), headers) if args.include?("--dump-header")
+      instance_double(SystemCommand::Result, success?: true, assert_success!: nil, stdout: headers)
+    end
+
+    queue = Homebrew::DownloadQueue.new
+    queue.enqueue(resource)
+    queue.fetch
+
+    expect([requests, strategy.basename.to_s, resource.cached_download.read]).to eq([%w[HEAD GET], "release.zip",
+                                                                                     "archive"])
+  ensure
+    queue&.shutdown
+  end
+
   describe "#fetch with a timeout and no cached download" do
     let(:start_time) { Time.at(1_700_000_000) }
 

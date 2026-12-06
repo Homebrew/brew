@@ -34,15 +34,18 @@ class AbstractFileDownloadStrategy < AbstractDownloadStrategy
   def cached_location
     return @cached_location if @cached_location
 
-    url_sha256 = Digest::SHA256.hexdigest(url)
-    downloads = Pathname.glob(HOMEBREW_CACHE/"downloads/#{url_sha256}--*")
-                        .reject { |path| path.extname.end_with?(".incomplete") }
+    downloads = Pathname.glob("#{cache_prefix}--*").reject { |path| path.extname.end_with?(".incomplete") }
 
     @cached_location = if downloads.one?
       downloads.fetch(0)
     else
-      HOMEBREW_CACHE/"downloads/#{url_sha256}--#{Utils.safe_filename(resolved_basename)}"
+      Pathname("#{cache_prefix}--#{Utils.safe_filename(resolved_basename)}")
     end
+  end
+
+  sig { returns(Pathname) }
+  def cache_prefix
+    HOMEBREW_CACHE/"downloads/#{Digest::SHA256.hexdigest(url)}"
   end
 
   sig { override.returns(T.nilable(Integer)) }
