@@ -17,8 +17,6 @@ module RuboCop
         def audit_formula(formula_nodes)
           node = formula_nodes.node
           source_buf = source_buffer(node)
-          full_source_content = source_buf.source
-          @full_source_content = T.let(full_source_content, T.nilable(String))
 
           return if (body_node = formula_nodes.body_node).nil?
 
@@ -39,15 +37,24 @@ module RuboCop
           end
 
           inline_patches = find_every_method_call_by_name(body_node, :patch)
-          inline_patches.each { |patch| inline_patch_problems(patch) }
+          data_patches = inline_patches.select { |patch| patch_data?(patch) }
+          patch_end_line_no = source_buf.source_lines.each_with_index.find do |line, index|
+            line == "__END__" && index >= node.loc.last_line
+          end&.last&.succ
 
-          if inline_patches.none? { patch_data?(it) } && (match = patch_end_match)
-            line_no = source_buf.line_for_position(match.begin(0))
-            column = 0
-            length = 7 # "__END__".size
-            offense_source_range = source_range(source_buf, line_no, column, length)
+          if patch_end_line_no.nil?
+            data_patches.each do |patch|
+              offending_node(patch)
+              problem "Patch is missing `__END__`"
+            end
+          elsif data_patches.empty?
+            offense_source_range = source_buf.line_range(patch_end_line_no)
             offending_node(node)
-            add_offense(offense_source_range, message: "Patch is missing `patch :DATA`")
+            add_offense(offense_source_range, message: "Patch is missing `patch :DATA`") do |corrector|
+              # Prefer removing __END__ since this offense is usually hit while dropping old patch
+              range = range_between(offense_source_range.begin_pos, source_buf.source_range.end_pos)
+              corrector.replace(range_with_surrounding_space(range:, side: :left), "\n")
+            end
           end
 
           patches_node = find_method_def(body_node, :patches)
@@ -179,22 +186,10 @@ module RuboCop
           problem "Patch `type` should be one of: #{patch_types}"
         end
 
-        sig { params(patch: RuboCop::AST::Node).void }
-        def inline_patch_problems(patch)
-          return if !patch_data?(patch) || patch_end_match.present?
-
-          offending_node(patch)
-          problem "Patch is missing `__END__`"
-        end
-
         def_node_search :patch_data?, <<~AST
-          (send nil? :patch (:sym _)? (:sym :DATA))
+          {(send nil? :patch (:sym :DATA) _?)
+           (send nil? :patch (:sym _) (:sym :DATA))}
         AST
-
-        sig { returns(T.nilable(MatchData)) }
-        def patch_end_match
-          /^__END__$/.match(@full_source_content)
-        end
       end
     end
   end
