@@ -391,6 +391,9 @@ module RSpec::Matchers
   def have_post_install_defined(*args, &block); end
 
   sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
+  def have_received(*args, &block); end
+
+  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
   def have_test_defined(*args, &block); end
 
   sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }

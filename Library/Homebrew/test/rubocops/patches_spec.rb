@@ -143,11 +143,23 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Patches do
         class Foo < Formula
           url 'https://brew.sh/foo-1.0.tgz'
           stable do
-            patch :DATA
+            patch :p0, :DATA
           end
         end
+
         __END__
         patch content here
+      RUBY
+    end
+
+    it "reports no offenses for __END__ within heredoc" do
+      expect_no_offenses(<<~RUBY)
+        class Foo < Formula
+          url 'https://brew.sh/foo-1.0.tgz'
+          not_a_patch = <<-EOS
+        __END__
+          EOS
+        end
       RUBY
     end
 
@@ -161,7 +173,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Patches do
       RUBY
     end
 
-    it "reports an offense when __END__ is found with no DATA" do
+    it "reports and corrects an offense when __END__ is found with no patches" do
       expect_offense(<<~RUBY)
         class Foo < Formula
           url 'https://brew.sh/foo-1.0.tgz'
@@ -169,6 +181,36 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Patches do
         __END__
         ^^^^^^^ FormulaAudit/Patches: Patch is missing `patch :DATA`
         patch content here
+      RUBY
+
+      expect_correction(<<~RUBY)
+        class Foo < Formula
+          url 'https://brew.sh/foo-1.0.tgz'
+        end
+      RUBY
+    end
+
+    it "reports and corrects an offense when __END__ is found with only non-DATA patches" do
+      expect_offense(<<~RUBY)
+        class Foo < Formula
+          url 'https://brew.sh/foo-1.0.tgz'
+          patch do
+            file "Patches/foo.diff"
+          end
+        end
+
+        __END__
+        ^^^^^^^ FormulaAudit/Patches: Patch is missing `patch :DATA`
+        patch content here
+      RUBY
+
+      expect_correction(<<~RUBY)
+        class Foo < Formula
+          url 'https://brew.sh/foo-1.0.tgz'
+          patch do
+            file "Patches/foo.diff"
+          end
+        end
       RUBY
     end
   end
