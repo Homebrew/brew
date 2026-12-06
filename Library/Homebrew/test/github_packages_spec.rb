@@ -553,11 +553,6 @@ RSpec.describe GitHubPackages do
       let(:github_packages) do
         Class.new(GitHubPackages) do
           public :load_schemas!
-
-          # Stands in for `skopeo copy` of the image `--keep-old` adds to.
-          def download(_user, _token, _skopeo, _image_uri, root, dry_run:)
-            FileUtils.cp_r "published/.", root
-          end
         end.new
       end
 
@@ -593,10 +588,12 @@ RSpec.describe GitHubPackages do
           )
           blobs = Pathname("#{formula_full_name}--6.3.0-1/blobs/sha256")
           index = JSON.parse((blobs/image&.index_sha256.to_s).read)
-          [index, index.fetch("manifests").to_h do |descriptor|
+          [index, index.fetch("manifests").filter_map do |descriptor|
+            next unless (manifest_path = blobs/descriptor.fetch("digest").delete_prefix("sha256:")).file?
+
             [descriptor.fetch("annotations").fetch("org.opencontainers.image.ref.name"),
-             JSON.parse((blobs/descriptor.fetch("digest").delete_prefix("sha256:")).read)]
-          end]
+             JSON.parse(manifest_path.read)]
+          end.to_h]
         end
       end
 
@@ -658,15 +655,18 @@ RSpec.describe GitHubPackages do
         expect { build_image([bundle]) }.to raise_error(RuntimeError, "Image manifest too large!")
       end
 
-      it "leaves the manifest of a bottle that `--keep-old` keeps untouched and without a bundle" do
+      it "retains the published descriptor without copying the old image into the local layout" do
         index, = build_image(nil, tag: "arm64_tahoe")
-        FileUtils.mv directory/"gmp--6.3.0-1", directory/"published"
+        allow(github_packages).to receive(:system_command).and_return(
+          instance_double(SystemCommand::Result, stdout: JSON.pretty_generate(index), stderr: "",
+                          status: instance_double(Process::Status, success?: true)),
+        )
         kept_index, kept_manifests = build_image([bundle], keep_old: true)
 
         expect([kept_index.fetch("manifests").first, kept_manifests.transform_values do |manifest|
           manifest.fetch("annotations").key?("sh.brew.attestation")
         end]).to eq([index.fetch("manifests").fetch(0),
-                     { "6.3.0.arm64_tahoe.1" => false, "6.3.0.arm64_linux.1" => true }])
+                     { "6.3.0.arm64_linux.1" => true }])
       end
     end
   end
