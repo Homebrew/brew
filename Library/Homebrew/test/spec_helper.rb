@@ -23,9 +23,7 @@ Warnings.ignore(/CGI library is removed from Ruby 4\.0\./) { require "cgi" }
 
 require "test-prof"
 
-Warnings.ignore :parser_syntax do
-  require "rubocop"
-end
+require "rubocop"
 
 require "rspec/github"
 require "rspec/sorbet"

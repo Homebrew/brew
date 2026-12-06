@@ -217,11 +217,7 @@ module Homebrew
     }
     def self.run_rubocop(files, output_type, fix: false, todo: false, except_cops: nil, only_cops: nil,
                          reset_cache: false, debug: false, verbose: false)
-      require "warnings"
-
-      Warnings.ignore :parser_syntax do
-        require "rubocop"
-      end
+      require "rubocop"
 
       require "rubocops/all"
 
