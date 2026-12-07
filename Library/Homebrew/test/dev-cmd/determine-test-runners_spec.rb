@@ -56,7 +56,7 @@ RSpec.describe Homebrew::DevCmd::DetermineTestRunners do
 
     rows = JSON.parse(File.open(github_output, &:readline).delete_prefix("runners="))
     expect(rows.map { |row| row.values_at("testing_casks", "added_casks", "test_bot_args") }.uniq)
-      .to eq([["local-caffeine", "local-caffeine", ["--only-casks"]]])
+      .to eq([["local-caffeine", "local-caffeine", ["--only-casks", "--added-casks=local-caffeine"]]])
   end
 
   it "outputs no cask runners for a syntax-only pull request" do

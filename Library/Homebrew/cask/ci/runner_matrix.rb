@@ -92,6 +92,7 @@ module Cask
             runner_audit_args << "--except" << runner_audit_exceptions.join(",") if runner_audit_exceptions.any?
 
             test_bot_args = ["--only-casks"]
+            test_bot_args << "--added-casks=#{testing_cask}" if added
             test_bot_args << "--skip-install" if skip_install
             if labels.include?("ci-skip-livecheck")
               test_bot_args << "--skip-livecheck"
