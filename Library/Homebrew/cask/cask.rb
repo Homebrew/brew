@@ -950,9 +950,25 @@ module Cask
         return Version.new(installed_version) < Version.new(version)
       end
 
-      # An unchanged recorded build identifies the cask's build scheme even when the short version
-      # does not match it, e.g. Brave reports 158.1.100.59 for its cask version 1.100.59.0,200.59.
-      if recorded_build && tap_builds.present? &&
+      short_version_scheme_mismatch =
+        if installed_short_version && recorded_short_version && recorded_build && tap_builds.one? &&
+           [installed_short_version, recorded_short_version, recorded_build, tap_short_version, *tap_builds]
+           .all?(PLAIN_VERSION_REGEX)
+          installed_short_version_parts = installed_short_version.split(".")
+          recorded_short_version_parts = recorded_short_version.split(".")
+          recorded_build_parts = recorded_build.split(".")
+          tap_short_version_parts = tap_short_version.split(".")
+
+          recorded_short_version_parts.size > 1 && recorded_short_version_parts.last == "0" &&
+            recorded_build_parts.size > 1 && tap_short_version_parts.size > 1 &&
+            installed_short_version_parts.drop(1) == recorded_short_version_parts[0...-1] &&
+            recorded_build_parts.last == recorded_short_version_parts[-2] &&
+            tap_builds.all? { |build| build.split(".").last == tap_short_version_parts[-2] }
+        else
+          false
+        end
+      # Brave's app short version drops the cask's trailing `.0`, and its build ends in that release number.
+      if short_version_scheme_mismatch && recorded_build && tap_builds.present? &&
          [raw_bundle_version, installed_bundle_version].include?(recorded_build)
         build_comparisons = tap_builds.map { |build| compare_version_strings(installed_bundle_version, build) }
         return true if build_comparisons.present? && build_comparisons.all?(-1)
