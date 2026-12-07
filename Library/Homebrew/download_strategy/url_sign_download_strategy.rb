@@ -62,15 +62,27 @@ class UrlSignDownloadStrategy < CurlDownloadStrategy
 
     signed_url = _signed_url(url, timeout:)
 
-    # The signer can point at another origin, so don't send the `url`'s
-    # caller-supplied headers there, matching what `fetch` does on redirect.
-    meta.delete(:headers) unless same_origin?(url, signed_url)
+    begin
+      cross_origin = !same_origin?(url, signed_url)
+    rescue URI::Error
+      details = "unusable signed URL: #{signed_url[0, 200]}"
+      raise CurlDownloadStrategyError.new(url, details)
+    end
 
     remaining = deadline - Time.now if deadline
     raise Timeout::Error, "Signing #{url} used up the download timeout" if remaining&.negative?
 
     ensure_no_insecure_redirect!(url:, resolved_url: signed_url)
-    curl_download signed_url, to: temporary_path, try_partial: @try_partial, timeout: remaining
+
+    # Don't send the `url`'s caller-supplied headers to another origin, matching
+    # what `fetch` does on redirect. Only for this download: retries reuse the
+    # strategy, so later attempts need the headers back.
+    download_headers = meta.delete(:headers) if cross_origin
+    begin
+      curl_download signed_url, to: temporary_path, try_partial: @try_partial, timeout: remaining
+    ensure
+      meta[:headers] = download_headers if download_headers
+    end
   end
 
   sig { params(url: String, timeout: T.nilable(T.any(Float, Integer))).returns(String) }

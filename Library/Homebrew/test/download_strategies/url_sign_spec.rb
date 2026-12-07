@@ -215,6 +215,17 @@ RSpec.describe UrlSignDownloadStrategy do
       end
     end
 
+    context "when the signer returns a malformed URL" do
+      let(:body) { { data: { url: "https://cdn.example.com/bad path" } } }
+
+      it "raises a download error so mirrors are tried" do
+        expect(strategy).not_to receive(:curl_download)
+
+        expect { strategy.fetch }
+          .to raise_error(CurlDownloadStrategyError, %r{unusable signed URL: https://cdn.example.com/bad path})
+      end
+    end
+
     context "when the signer returns a URL on another origin" do
       let(:specs) { { using: :url_sign, sign_url: sign_url, sign_path: signed_path, headers: ["x-example: 1"] } }
       let(:body) { { data: { url: "https://cdn.example.net/foo.tar.gz?sign=abc" } } }
@@ -241,6 +252,40 @@ RSpec.describe UrlSignDownloadStrategy do
         strategy.fetch
 
         expect(download_args).not_to include("x-example: 1")
+      end
+    end
+
+    context "when a retry signs to the original origin" do
+      let(:specs) { { using: :url_sign, sign_url: sign_url, sign_path: signed_path, headers: ["x-example: 1"] } }
+      let(:signed_bodies) do
+        [{ data: { url: "https://cdn.example.net/foo.tar.gz?sign=1" } }, { data: { url: signed_url } }]
+      end
+      let(:downloads) { [] }
+
+      before do
+        allow(strategy).to receive(:curl_output).and_call_original
+        allow(strategy).to receive(:curl_download).and_call_original
+        FileUtils.rm_f strategy.temporary_path
+
+        allow(strategy).to receive(:system_command) do |_executable, args:, **_options|
+          if args.include?("--output")
+            downloads << args
+            FileUtils.touch strategy.temporary_path
+            instance_double(SystemCommand::Result, success?: true, stdout: "", stderr: "", assert_success!: nil)
+          else
+            body = signed_bodies[downloads.length] || signed_bodies.last
+            instance_double(SystemCommand::Result, success?: true, stdout: body.to_json, stderr: "",
+                                                  assert_success!: nil)
+          end
+        end
+      end
+
+      it "sends the download headers again" do
+        strategy.fetch
+        FileUtils.rm_f strategy.cached_location
+        strategy.fetch
+
+        expect(downloads.last).to include("x-example: 1")
       end
     end
 
