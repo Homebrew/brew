@@ -570,6 +570,16 @@ RSpec.describe Tab do
       expect(tab.tabfile).to eq(f_tab_path)
     end
 
+    it "uses the opt prefix's Tab without listing installed Kegs" do
+      f.prefix.mkpath
+      f_tab_path.write f_tab_content
+      f.opt_prefix.parent.mkpath
+      FileUtils.ln_s f.prefix, f.opt_prefix
+
+      expect(f).not_to receive(:installed_prefixes)
+      described_class.for_formula(f)
+    end
+
     it "can create a Tab for a non-existent Formula" do
       f.prefix.mkpath
 

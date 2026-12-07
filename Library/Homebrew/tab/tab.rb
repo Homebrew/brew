@@ -232,23 +232,24 @@ class Tab < AbstractTab
   # or a fake one if the formula is not installed.
   sig { params(formula: Formula).returns(T.attached_class) }
   def self.for_formula(formula)
-    paths = []
+    # Later candidates are slower to compute and rarely needed.
+    paths = Enumerator.new do |yielder|
+      if formula.opt_prefix.symlink? && formula.opt_prefix.directory?
+        yielder << Utils::Path.resolved_path(formula.opt_prefix)
+      end
 
-    if formula.opt_prefix.symlink? && formula.opt_prefix.directory?
-      paths << Utils::Path.resolved_path(formula.opt_prefix)
+      if formula.linked_keg.symlink? && formula.linked_keg.directory?
+        yielder << Utils::Path.resolved_path(formula.linked_keg)
+      end
+
+      if (dirs = formula.installed_prefixes).length == 1
+        yielder << dirs.first
+      end
+
+      yielder << formula.latest_installed_prefix
     end
 
-    if formula.linked_keg.symlink? && formula.linked_keg.directory?
-      paths << Utils::Path.resolved_path(formula.linked_keg)
-    end
-
-    if (dirs = formula.installed_prefixes).length == 1
-      paths << dirs.first
-    end
-
-    paths << formula.latest_installed_prefix
-
-    path = paths.map { |pathname| pathname/FILENAME }.find(&:file?)
+    path = paths.lazy.map { |pathname| pathname/FILENAME }.find(&:file?)
 
     if path
       tab = from_file(path)
