@@ -10,6 +10,26 @@ module UnpackStrategy
 
       requires_ancestor { UnpackStrategy }
 
+      sig { params(to: Pathname, basename: Pathname, verbose: T::Boolean).void }
+      def extract_to_staging(to:, basename:, verbose:)
+        # Publish the extracted tree on the staging volume so a second worker
+        # does not need to reopen or move individual installer files.
+        to.dirname.mkpath
+        Dir.mktmpdir("cask-installer", to.dirname.to_s) do |tmpdir|
+          contents = Pathname(tmpdir)/"contents"
+          if (nested = extract_for_nesting(to: contents, basename:, verbose:))
+            nested.extract_nestedly(to:, verbose:)
+          else
+            # Keep the mode, ACL and other metadata of a fresh staging directory.
+            to.mkdir
+            Sandbox.capture("/bin/cp", args: ["-pR", "#{to}/.", contents],
+                                       read_paths: [to], write_paths: [Pathname(tmpdir)])
+            # Only a directory can replace the empty directory we created.
+            File.rename(contents, to)
+          end
+        end
+      end
+
       private
 
       sig { params(unpack_dir: Pathname, basename: Pathname, verbose: T::Boolean).void }

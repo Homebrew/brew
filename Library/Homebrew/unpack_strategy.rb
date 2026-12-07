@@ -235,32 +235,46 @@ module UnpackStrategy
       tmp_unpack_dir = unpack_dir.tmpdir
       raise "Failed to create a temporary directory to unpack #{path}" if tmp_unpack_dir.nil?
 
-      extract(to: tmp_unpack_dir, basename:, verbose:)
-      raise "Extraction directory is a symlink: #{tmp_unpack_dir}" if tmp_unpack_dir.symlink?
-
-      children = tmp_unpack_dir.children
-
-      if children.size == 1 && !children.fetch(0).directory? && !children.fetch(0).symlink?
-        first_child = children.first
-        next if first_child.nil?
-
-        s = UnpackStrategy.detect(first_child, prioritize_extension:, temporary_directory:)
-
-        s.extract_nestedly(to:, verbose:, prioritize_extension:)
-
-        next
+      if (nested = extract_for_nesting(to: tmp_unpack_dir, basename:, verbose:, prioritize_extension:))
+        nested.extract_nestedly(to:, verbose:, prioritize_extension:)
+      else
+        Directory.new(tmp_unpack_dir, move: true).extract(to:, verbose:)
       end
-
-      # Ensure all extracted directories are writable.
-      each_directory(tmp_unpack_dir) do |path|
-        next if path.writable?
-
-        FileUtils.chmod "u+w", path, verbose:
-      end
-
-      Directory.new(tmp_unpack_dir, move: true).extract(to:, verbose:)
     end
   end
+
+  # Extract nested archives to a new staging directory owned by the caller.
+  sig { params(to: Pathname, basename: Pathname, verbose: T::Boolean).void }
+  def extract_to_staging(to:, basename:, verbose:)
+    extract_nestedly(to:, basename:, verbose:)
+  end
+
+  # Extract one layer into an empty directory and return the strategy for a lone nested file.
+  sig {
+    params(to: Pathname, basename: T.nilable(T.any(String, Pathname)), verbose: T::Boolean,
+           prioritize_extension: T::Boolean).returns(T.nilable(UnpackStrategy))
+  }
+  def extract_for_nesting(to:, basename:, verbose:, prioritize_extension: false)
+    extract(to:, basename:, verbose:)
+    raise "Extraction directory is a symlink: #{to}" if to.symlink?
+
+    children = to.children
+    if children.size == 1
+      child = children.fetch(0)
+      if !child.symlink? && !child.directory?
+        return UnpackStrategy.detect(child, prioritize_extension:, temporary_directory:)
+      end
+    end
+
+    # Ensure all extracted directories are writable.
+    each_directory(to) do |path|
+      next if path.writable?
+
+      FileUtils.chmod "u+w", path, verbose:
+    end
+    nil
+  end
+  private :extract_for_nesting
 
   sig { returns(T.any(T::Array[Cask::Cask], T::Array[Formula])) }
   def dependencies

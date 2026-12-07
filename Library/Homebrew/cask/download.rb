@@ -121,6 +121,8 @@ module Cask
           UnpackStrategy.detect(tmpdir/nested_container, merge_xattrs: true)
                         .extract_nestedly(to:, verbose:)
         end
+      elsif to == staged_path_from_download_queue
+        container.extract_to_staging(to:, basename:, verbose:)
       else
         container.extract_nestedly(to:, basename:, verbose:)
       end
