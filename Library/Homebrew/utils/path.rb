@@ -160,6 +160,37 @@ module Utils
              :resolved_path_exists?, :ensure_writable, :relative_path_from
     end
 
+    # Errors that `Find.find` also skips.
+    SKIPPABLE_PATH_ERRORS = [
+      Errno::ENOENT, Errno::EACCES, Errno::ENOTDIR, Errno::ELOOP, Errno::ENAMETOOLONG, Errno::EINVAL
+    ].freeze
+    private_constant :SKIPPABLE_PATH_ERRORS
+
+    # Like `Pathname#find`, but yields each path as a `String` with its
+    # `File.lstat`, so callers don't build a `Pathname` or `lstat` it again.
+    sig { params(dir: T.any(Pathname, String), _block: T.proc.params(path: String, stat: File::Stat).void).void }
+    def self.find_with_lstat(dir, &_block)
+      paths = [dir.to_s]
+      while (path = paths.pop)
+        begin
+          stat = File.lstat(path)
+        rescue *SKIPPABLE_PATH_ERRORS
+          # Skip entries that vanished or can't be read.
+          next
+        end
+        yield path, stat
+        next unless stat.directory?
+
+        begin
+          children = Dir.children(path, encoding: path.encoding)
+        rescue *SKIPPABLE_PATH_ERRORS
+          # Skip directories that can't be listed.
+          next
+        end
+        children.sort.reverse_each { |child| paths << File.join(path, child) }
+      end
+    end
+
     sig { params(path: Pathname, verbose: T::Boolean).void }
     def self.install_info(path, verbose: false)
       SystemCommand.quiet_system(install_info_executable, "--quiet", path.to_s, (path.dirname/"dir").to_s)
