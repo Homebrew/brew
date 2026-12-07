@@ -118,6 +118,20 @@ RSpec.describe Homebrew::Attestation do
     end
   end
 
+  describe "::required?" do
+    it "requires an attestation only of bottles for systems Homebrew still builds bottles for" do
+      oldest_supported = MacOSVersion.new(HOMEBREW_MACOS_OLDEST_SUPPORTED).to_sym
+      tags = [:"arm64_#{oldest_supported}", :arm64_linux, :x86_64_linux, :all, :arm64_big_sur, oldest_supported]
+
+      expect(tags.select { |tag| described_class.required?(Utils::Bottles::Tag.from_symbol(tag), "figlet") })
+        .to eq(tags.first(4))
+    end
+
+    it "requires an attestation of the bottles of `portable-ruby`, which are still built for an old macOS" do
+      expect(described_class.required?(Utils::Bottles::Tag.from_symbol(:big_sur), "portable-ruby")).to be(true)
+    end
+  end
+
   describe "::bulk_list_bundles" do
     # A real bundle that attests five bottles, two of them these.
     let(:bundle) { JSON.parse((TEST_FIXTURE_DIR/"attestation/create-replacement-pr.json").read) }
@@ -1000,6 +1014,12 @@ RSpec.describe Homebrew::Attestation do
       expect(verified_digests("publish-commit-bottles-master", digest, signing_repo)).to include(digest)
     end
 
+    it "verifies a bundle whose checkpoint has the `Timestamp:` line Rekor signed until early 2024" do
+      digest = "29700081d945fb21d977430b0fabefb7e38a53da955ffb2a9b1d28e14203c877"
+
+      expect(verified_digests("publish-commit-bottles-timestamp", digest, signing_repo)).to include(digest)
+    end
+
     it "verifies a backfill bundle signed from the `backfill` branch" do
       digest = "6ba926f8aadec9e5c30880ae6e6497d44f9045d1ca1f680baf28e67309bd8ecd"
 
@@ -1281,6 +1301,14 @@ RSpec.describe Homebrew::Attestation do
 
         expect { described_class.verify_bundle(JSON.generate(bundle), digest, signing_repo) }
           .to raise_error(Homebrew::Attestation::InvalidAttestationError, /checkpoint/)
+      end
+
+      it "rejects a checkpoint with a line other than the `Timestamp:` line Rekor used to sign" do
+        checkpoint = log_entry(bundle).fetch("inclusionProof").fetch("checkpoint")
+        checkpoint["envelope"] = checkpoint.fetch("envelope").sub("\n\n", "\nOther: 1\n\n")
+
+        expect { described_class.verify_bundle(JSON.generate(bundle), digest, signing_repo) }
+          .to raise_error(Homebrew::Attestation::InvalidAttestationError, /checkpoint does not match/)
       end
 
       it "rejects a bad inclusion promise signature" do

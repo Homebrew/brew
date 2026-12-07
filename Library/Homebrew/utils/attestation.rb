@@ -62,13 +62,17 @@ module Utils
           Attestation verification could not complete because the GitHub API rate
           limit was exceeded. Please try again later.
         EOS
-      rescue Homebrew::Attestation::UnsupportedTapError => e
-        opoo <<~EOS
-          Skipping attestation verification for #{bottle.name}.
-
-          #{e}
-        EOS
+      rescue Homebrew::Attestation::UnsupportedTapError
+        # A tap bottle that cannot be verified installs like one that has no attestation.
+        nil
       rescue Homebrew::Attestation::MissingAttestationError, Homebrew::Attestation::InvalidAttestationError => e
+        if e.is_a?(Homebrew::Attestation::MissingAttestationError)
+          # Only a Homebrew/core bottle can need an attestation: a third-party tap may not attest its bottles.
+          owner = bottle.resource.owner
+          return if !owner.is_a?(Formula) || !owner.tap&.core_tap? ||
+                    !Homebrew::Attestation.required?(Utils::Bottles.tag, bottle.name)
+        end
+
         raise CannotInstallFormulaError, <<~EOS
           The bottle for #{bottle.name} has an invalid build provenance attestation.
 

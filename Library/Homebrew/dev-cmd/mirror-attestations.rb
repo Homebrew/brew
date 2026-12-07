@@ -18,6 +18,7 @@ module Homebrew
       UNPINNED = "Published by this run but not pinned"
       UNPUBLISHED = "Valid attestation to publish"
       UNATTESTED = "Without a valid attestation"
+      UNREBUILDABLE = "Without a valid attestation for a system no longer built"
       FAILED = "Failed"
 
       # A current bottle and its own manifest as GitHub Packages serves it.
@@ -209,9 +210,14 @@ module Homebrew
             bundle.bytesize
           [published.manifest_sha256, (valid unless published.bundle)]
         rescue Homebrew::Attestation::InvalidAttestationError => e
-          report.add(UNATTESTED)
-          rejections = e.message.tr("\n", " ")
-          report.problems << "#{published.bottle.filename}: #{rejections}"
+          # Only a bottle that can be rebottled is named: an install accepts the others without an attestation.
+          if Homebrew::Attestation.required?(published.bottle.tag, image.formula.name)
+            report.add(UNATTESTED)
+            rejections = e.message.tr("\n", " ")
+            report.problems << "#{published.bottle.filename}: #{rejections}"
+          else
+            report.add(UNREBUILDABLE)
+          end
           [published.manifest_sha256, nil]
         end.compact
         return if mirrored.empty?
