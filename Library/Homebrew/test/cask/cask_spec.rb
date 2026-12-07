@@ -569,6 +569,30 @@ RSpec.describe Cask::Cask, :cask do
 
         expect(cask.outdated_version).to eq("2.61,2056")
       end
+
+      # Brave prefixes its short version with the Chromium major: 158.1.100.59 for 1.100.59.0,200.59.
+      test_each([
+        ["200.59", "1.100.59.0,200.59"],
+        ["200.60", nil],
+        ["200.62", nil],
+      ]) do |bundle_version, expected|
+        it "compares the build #{bundle_version} when the short version uses another scheme" do
+          cask = write_auto_updates_cask(cask_file, version: "1.100.62.0,200.62", artifacts:)
+          allow(cask).to receive(:installed_version).and_return("1.100.59.0,200.59")
+          stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version:  "158.1.100.59",
+                                                                        bundle_version:)
+
+          expect(cask.outdated_version).to eq(expected)
+        end
+      end
+
+      it "does not downgrade a self-updated app whose newer build only exceeds the recorded build" do
+        cask = write_auto_updates_cask(cask_file, version: "5.2.1,6000", artifacts:)
+        allow(cask).to receive(:installed_version).and_return("5.2.0,1200")
+        stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "5.2.2", bundle_version: "5220")
+
+        expect(cask.outdated_version).to be_nil
+      end
     end
   end
 
