@@ -173,48 +173,6 @@ RSpec.describe UrlSignDownloadStrategy do
       end
     end
 
-    context "when the unsigned URL redirects to another origin" do
-      let(:specs) { { using: :url_sign, sign_url: sign_url, sign_path: signed_path, headers: ["x-example: 1"] } }
-      let(:signing_args) { [] }
-
-      before do
-        allow(strategy).to receive(:resolve_url_basename_time_file_size)
-          .and_return(["https://cdn.example.net/foo.tar.gz", "foo.tar.gz", nil, nil, nil, true])
-        allow(strategy).to receive(:curl_output).and_call_original
-        allow(strategy).to receive(:system_command) do |_executable, args:, **_options|
-          signing_args.replace(args)
-          instance_double(SystemCommand::Result, success?: true, stdout: body.to_json, stderr: "")
-        end
-      end
-
-      it "keeps the signing headers" do
-        strategy.fetch
-
-        expect(signing_args).to include("--header", "x-example: 1")
-      end
-    end
-
-    context "when both `header:` and `headers:` are given" do
-      let(:specs) do
-        { using: :url_sign, sign_url: sign_url, sign_path: signed_path, header: "x-one: 1", headers: ["x-two: 2"] }
-      end
-      let(:signing_args) { [] }
-
-      before do
-        allow(strategy).to receive(:curl_output).and_call_original
-        allow(strategy).to receive(:system_command) do |_executable, args:, **_options|
-          signing_args.replace(args)
-          instance_double(SystemCommand::Result, success?: true, stdout: body.to_json, stderr: "")
-        end
-      end
-
-      it "signs with each header once" do
-        strategy.fetch
-
-        expect(signing_args.count("x-one: 1")).to eq(1)
-      end
-    end
-
     context "when the signer returns a malformed URL" do
       let(:body) { { data: { url: "https://cdn.example.com/bad path" } } }
 
@@ -226,58 +184,97 @@ RSpec.describe UrlSignDownloadStrategy do
       end
     end
 
-    context "when the signer returns a URL on another origin" do
-      let(:specs) { { using: :url_sign, sign_url: sign_url, sign_path: signed_path, headers: ["x-example: 1"] } }
-      let(:body) { { data: { url: "https://cdn.example.net/foo.tar.gz?sign=abc" } } }
-      let(:download_args) { [] }
+    context "when no `sign_url:` is given" do
+      let(:specs) { { using: :url_sign } }
 
-      before do
-        allow(strategy).to receive(:curl_output).and_call_original
-        allow(strategy).to receive(:curl_download).and_call_original
-        FileUtils.rm_f strategy.temporary_path
+      it "raises an argument error" do
+        expect(strategy).not_to receive(:curl_output)
 
-        allow(strategy).to receive(:system_command) do |_executable, args:, **_options|
-          if args.include?("--output")
-            download_args.replace(args)
-            FileUtils.touch strategy.temporary_path
-            instance_double(SystemCommand::Result, success?: true, stdout: "", stderr: "", assert_success!: nil)
-          else
-            instance_double(SystemCommand::Result, success?: true, stdout: body.to_json, stderr: "",
-                                                  assert_success!: nil)
-          end
+        expect { strategy.fetch }.to raise_error(ArgumentError, /needs a `sign_url:`/)
+      end
+    end
+  end
+
+  context "with the real curl arguments" do
+    let(:signing_bodies) { [body] }
+    let(:signing_args) { [] }
+    let(:signing_input) { +"" }
+    let(:downloads) { [] }
+
+    before do
+      allow(strategy).to receive(:curl_output).and_call_original
+      allow(strategy).to receive(:curl_download).and_call_original
+      FileUtils.rm_f strategy.temporary_path
+
+      allow(strategy).to receive(:system_command) do |_executable, args:, input: nil, **_options|
+        if args.include?("--output")
+          downloads << args
+          FileUtils.touch strategy.temporary_path
+          instance_double(SystemCommand::Result, success?: true, stdout: "", stderr: "", assert_success!: nil)
+        else
+          signing_args.replace(args)
+          signing_input << input.to_s
+          stdout = (signing_bodies[downloads.length] || signing_bodies.last).to_json
+          instance_double(SystemCommand::Result, success?: true, stdout:, stderr: "", assert_success!: nil)
         end
       end
+    end
+
+    context "when the unsigned URL redirects to another origin" do
+      before do
+        allow(strategy).to receive(:resolve_url_basename_time_file_size)
+          .and_return(["https://cdn.example.net/foo.tar.gz", "foo.tar.gz", nil, nil, nil, true])
+      end
+
+      it "keeps the signing headers" do
+        strategy.fetch
+
+        expect(signing_args).to include("--header", "x-example: 1")
+      end
+    end
+
+    context "when the unsigned URL redirects within the same origin" do
+      let(:specs) do
+        { using: :url_sign, sign_url: sign_url, sign_path: signed_path, headers: ["Authorization: Bearer x"] }
+      end
+
+      before do
+        allow(strategy).to receive(:resolve_url_basename_time_file_size)
+          .and_return(["https://cdn.example.com/other.tar.gz", "other.tar.gz", nil, nil, nil, true])
+      end
+
+      it "keeps the authorization header for signing" do
+        strategy.fetch
+
+        expect((signing_args + [signing_input]).join).to include("Authorization: Bearer x")
+      end
+    end
+
+    context "when both `header:` and `headers:` are given" do
+      let(:specs) do
+        { using: :url_sign, sign_url: sign_url, sign_path: signed_path, header: "x-one: 1", headers: ["x-two: 2"] }
+      end
+
+      it "signs with each header once" do
+        strategy.fetch
+
+        expect(signing_args.count("x-one: 1")).to eq(1)
+      end
+    end
+
+    context "when the signer returns a URL on another origin" do
+      let(:body) { { data: { url: "https://cdn.example.net/foo.tar.gz?sign=abc" } } }
 
       it "does not send the download headers" do
         strategy.fetch
 
-        expect(download_args).not_to include("x-example: 1")
+        expect(downloads.last).not_to include("x-example: 1")
       end
     end
 
     context "when a retry signs to the original origin" do
-      let(:specs) { { using: :url_sign, sign_url: sign_url, sign_path: signed_path, headers: ["x-example: 1"] } }
-      let(:signed_bodies) do
+      let(:signing_bodies) do
         [{ data: { url: "https://cdn.example.net/foo.tar.gz?sign=1" } }, { data: { url: signed_url } }]
-      end
-      let(:downloads) { [] }
-
-      before do
-        allow(strategy).to receive(:curl_output).and_call_original
-        allow(strategy).to receive(:curl_download).and_call_original
-        FileUtils.rm_f strategy.temporary_path
-
-        allow(strategy).to receive(:system_command) do |_executable, args:, **_options|
-          if args.include?("--output")
-            downloads << args
-            FileUtils.touch strategy.temporary_path
-            instance_double(SystemCommand::Result, success?: true, stdout: "", stderr: "", assert_success!: nil)
-          else
-            body = signed_bodies[downloads.length] || signed_bodies.last
-            instance_double(SystemCommand::Result, success?: true, stdout: body.to_json, stderr: "",
-                                                  assert_success!: nil)
-          end
-        end
       end
 
       it "sends the download headers again" do
@@ -286,16 +283,6 @@ RSpec.describe UrlSignDownloadStrategy do
         strategy.fetch
 
         expect(downloads.last).to include("x-example: 1")
-      end
-    end
-
-    context "when no `sign_url:` is given" do
-      let(:specs) { { using: :url_sign } }
-
-      it "raises an argument error" do
-        expect(strategy).not_to receive(:curl_output)
-
-        expect { strategy.fetch }.to raise_error(ArgumentError, /needs a `sign_url:`/)
       end
     end
   end

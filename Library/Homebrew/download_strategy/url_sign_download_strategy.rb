@@ -20,32 +20,12 @@ require "uri"
 #
 # @api public
 class UrlSignDownloadStrategy < CurlDownloadStrategy
-  sig {
-    override.params(
-      url:        String,
-      name:       String,
-      version:    T.nilable(T.any(String, Version)),
-      mirrors:    T::Array[String],
-      cookies:    T.nilable(T::Hash[T.any(String, Symbol), String]),
-      referer:    T.nilable(T.any(String, URI::Generic)),
-      user:       T.nilable(String),
-      user_agent: T.nilable(T.any(String, Symbol)),
-      header:     T.nilable(String),
-      headers:    T.nilable(T::Array[String]),
-      meta:       T.anything,
-    ).void
-  }
-  def initialize(url, name, version, mirrors: [], cookies: nil, referer: nil, user: nil, user_agent: nil,
-                 header: nil, headers: nil, **meta)
-    # Copy before `super`, which appends `header:` to the caller's `headers` array.
-    sign_headers = headers ? headers.dup : []
-    sign_headers << header if header
-
+  sig { override.params(timeout: T.nilable(T.any(Float, Integer))).void }
+  def fetch(timeout: nil)
+    # The base `fetch` drops or filters `meta[:headers]` when the unsigned `url`
+    # redirects, but the signing endpoint still needs what the cask declared.
+    @sign_headers = T.let(meta[:headers]&.dup, T.nilable(T::Array[String]))
     super
-
-    # `fetch` drops `meta[:headers]` when the unsigned `url` redirects to
-    # another origin, but the signing endpoint may still need them.
-    @sign_headers = T.let(sign_headers, T::Array[String])
   end
 
   private
@@ -108,7 +88,7 @@ class UrlSignDownloadStrategy < CurlDownloadStrategy
     ohai "Fetching signed URL from #{sign_url}"
 
     download_headers = meta.delete(:headers)
-    meta[:headers] = @sign_headers
+    meta[:headers] = @sign_headers || []
     begin
       result = curl_output(*args, sign_url, timeout:, show_error: false)
     ensure
@@ -116,9 +96,10 @@ class UrlSignDownloadStrategy < CurlDownloadStrategy
       meta[:headers] = download_headers if download_headers
     end
 
+    body = result.stdout.to_s[0, 200]
+
     unless result.success?
       stderr = result.stderr.to_s[0, 200]
-      body = result.stdout.to_s[0, 200]
       details = "signing request failed: #{stderr}"
       details += " (#{body})" unless body.empty?
       raise CurlDownloadStrategyError.new(url, details)
@@ -127,7 +108,6 @@ class UrlSignDownloadStrategy < CurlDownloadStrategy
     signed_url = _signed_url_from_json(result.stdout)
     return signed_url if signed_url
 
-    body = result.stdout.to_s[0, 200]
     raise CurlDownloadStrategyError.new(url, "unexpected signing response: #{body}")
   end
 

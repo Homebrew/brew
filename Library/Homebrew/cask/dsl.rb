@@ -403,7 +403,7 @@ module Cask
         header:     T.nilable(T.any(String, T::Array[String])),
         user_agent: T.nilable(T.any(Symbol, String)),
         data:       T.nilable(T::Hash[String, String]),
-        json:       T.nilable(T::Hash[T.any(String, Symbol), T.untyped]),
+        json:       T.nilable(T::Hash[T.any(String, Symbol), T.anything]),
         sign_url:   T.nilable(String),
         sign_path:  T.nilable(String),
         only_path:  T.nilable(String),
