@@ -586,6 +586,15 @@ RSpec.describe Cask::Cask, :cask do
         end
       end
 
+      it "skips the build comparison when a tap build is incomparable" do
+        cask = write_auto_updates_cask(cask_file, version: "1.100.62.0,200.62,buildfoo", artifacts:)
+        allow(cask).to receive(:installed_version).and_return("1.100.59.0,200.59")
+        stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "158.1.100.59",
+                                                                      bundle_version: "200.59")
+
+        expect(cask.outdated_version).to be_nil
+      end
+
       it "does not downgrade a self-updated app whose newer build only exceeds the recorded build" do
         cask = write_auto_updates_cask(cask_file, version: "5.2.1,6000", artifacts:)
         allow(cask).to receive(:installed_version).and_return("5.2.0,1200")

@@ -955,7 +955,7 @@ module Cask
       if recorded_build && tap_builds.present? &&
          [raw_bundle_version, installed_bundle_version].include?(recorded_build)
         build_comparisons = tap_builds.map { |build| compare_version_strings(installed_bundle_version, build) }
-        return true if build_comparisons.present? && build_comparisons.all?(&:negative?)
+        return true if build_comparisons.present? && build_comparisons.all?(-1)
       end
 
       # An app that updated itself past the cask cannot be reinstalled at its own version, so
