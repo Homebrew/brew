@@ -51,7 +51,6 @@ RSpec.describe UrlSignDownloadStrategy do
           "--header", "Content-Type: application/json",
           "--data-raw", { url: url }.to_json,
           sign_url,
-          header:     ["x-example: 1"],
           timeout:    nil,
           show_error: false
         )
@@ -69,7 +68,6 @@ RSpec.describe UrlSignDownloadStrategy do
             "--fail", "--silent", "--show-error", "--location",
             "-d", URI.encode_www_form([[:url, url]]),
             sign_url,
-            header:     [],
             timeout:    nil,
             show_error: false
           )
@@ -87,7 +85,6 @@ RSpec.describe UrlSignDownloadStrategy do
           .with(
             "--fail", "--silent", "--show-error", "--location",
             sign_url,
-            header:     [],
             timeout:    nil,
             show_error: false
           )

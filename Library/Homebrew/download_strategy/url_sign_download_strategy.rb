@@ -60,7 +60,7 @@ class UrlSignDownloadStrategy < CurlDownloadStrategy
 
     ohai "Fetching signed URL from #{sign_url}"
 
-    result = curl_output(*args, sign_url, header: meta.fetch(:headers, []), timeout:, show_error: false)
+    result = curl_output(*args, sign_url, timeout:, show_error: false)
 
     unless result.success?
       stderr = result.stderr.to_s[0, 200]
