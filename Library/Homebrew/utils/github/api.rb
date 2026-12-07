@@ -317,8 +317,10 @@ module GitHub
       args = ["--header", "Accept: application/vnd.github+json",
               *Utils::Curl.curl_http_code_write_out_args(prefix: "\n")]
 
-      token = (credentials if authenticated)
-      args += credentials_curl_args if authenticated
+      if authenticated
+        token = credentials
+        args += credentials_curl_args
+      end
       args += ["--header", "X-GitHub-Api-Version:2022-11-28"]
 
       require "tempfile"
