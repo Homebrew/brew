@@ -1,0 +1,146 @@
+# typed: true
+# frozen_string_literal: true
+
+require "download_strategy"
+
+RSpec.describe UrlSignDownloadStrategy do
+  subject(:strategy) { described_class.new(url, name, version, **specs) }
+
+  let(:name) { "foo" }
+  let(:url) { "https://cdn.example.com/foo.tar.gz" }
+  let(:version) { "1.2.3" }
+  let(:sign_url) { "https://example.com/api/sign" }
+  let(:signed_url) { "https://cdn.example.com/foo.tar.gz?sign=abc&t=123" }
+  let(:signed_path) { "data.url" }
+  let(:body) { { data: { url: signed_url } } }
+  let(:specs) do
+    {
+      using:     :url_sign,
+      sign_url:  sign_url,
+      json:      { url: "{{url}}" },
+      sign_path: signed_path,
+      headers:   ["x-example: 1"],
+    }
+  end
+
+  let(:signing_result) { instance_double(SystemCommand::Result, success?: true, stdout: body.to_json, stderr: "") }
+
+  before do
+    strategy.temporary_path.dirname.mkpath
+    allow(strategy).to receive_messages(
+      resolve_url_basename_time_file_size: [url, "foo.tar.gz", nil, nil, nil, false], curl_output: signing_result,
+    )
+    allow(strategy).to receive(:curl_download) do
+      FileUtils.touch strategy.temporary_path
+      nil
+    end
+  end
+
+  describe "#fetch" do
+    it "downloads the URL from the signing response" do
+      expect(strategy).to receive(:curl_download)
+        .with(signed_url, to: strategy.temporary_path, try_partial: true, timeout: nil)
+
+      strategy.fetch
+    end
+
+    it "signs the download URL with a JSON POST" do
+      expect(strategy).to receive(:curl_output)
+        .with(
+          "--fail", "--silent", "--show-error", "--location",
+          "--header", "Content-Type: application/json",
+          "--data-raw", { url: url }.to_json,
+          sign_url,
+          header:     ["x-example: 1"],
+          timeout:    nil,
+          show_error: false
+        )
+        .and_return(signing_result)
+
+      strategy.fetch
+    end
+
+    context "with form data instead of JSON" do
+      let(:specs) { { using: :url_sign, sign_url: sign_url, sign_path: signed_path, data: { url: "{{url}}" } } }
+
+      it "signs the download URL with a form POST" do
+        expect(strategy).to receive(:curl_output)
+          .with(
+            "--fail", "--silent", "--show-error", "--location",
+            "-d", URI.encode_www_form([[:url, url]]),
+            sign_url,
+            header:     [],
+            timeout:    nil,
+            show_error: false
+          )
+          .and_return(signing_result)
+
+        strategy.fetch
+      end
+    end
+
+    context "without a request body" do
+      let(:specs) { { using: :url_sign, sign_url: sign_url, sign_path: signed_path } }
+
+      it "signs the download URL with a GET" do
+        expect(strategy).to receive(:curl_output)
+          .with(
+            "--fail", "--silent", "--show-error", "--location",
+            sign_url,
+            header:     [],
+            timeout:    nil,
+            show_error: false
+          )
+          .and_return(signing_result)
+
+        strategy.fetch
+      end
+    end
+
+    context "when the signed URL is not at the default path" do
+      let(:specs) { { using: :url_sign, sign_url: sign_url } }
+      let(:body) { { url: signed_url } }
+
+      it "defaults to the top-level `url`" do
+        expect(strategy).to receive(:curl_download)
+          .with(signed_url, to: strategy.temporary_path, try_partial: true, timeout: nil)
+
+        strategy.fetch
+      end
+    end
+
+    context "when the signing request fails" do
+      let(:signing_result) do
+        instance_double(SystemCommand::Result, success?: false, stdout: "", stderr: "curl: (7) failed")
+      end
+
+      it "raises a download error" do
+        expect(strategy).not_to receive(:curl_download)
+
+        expect { strategy.fetch }
+          .to raise_error(CurlDownloadStrategyError, /signing request failed: curl: \(7\) failed/)
+      end
+    end
+
+    context "when the signing response is malformed" do
+      let(:signing_result) { instance_double(SystemCommand::Result, success?: true, stdout: "<html>", stderr: "") }
+
+      it "raises a download error" do
+        expect(strategy).not_to receive(:curl_download)
+
+        expect { strategy.fetch }
+          .to raise_error(CurlDownloadStrategyError, /unexpected signing response: <html>/)
+      end
+    end
+
+    context "when no `sign_url:` is given" do
+      let(:specs) { { using: :url_sign } }
+
+      it "raises an argument error" do
+        expect(strategy).not_to receive(:curl_output)
+
+        expect { strategy.fetch }.to raise_error(ArgumentError, /needs a `sign_url:`/)
+      end
+    end
+  end
+end

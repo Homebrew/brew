@@ -36,6 +36,12 @@ RSpec.describe DownloadStrategyDetector do
       it { is_expected.to eq(PyPIDownloadStrategy) }
     end
 
+    context "when given a signed URL strategy" do
+      let(:strategy) { :url_sign }
+
+      it { is_expected.to eq(UrlSignDownloadStrategy) }
+    end
+
     context "when given a Bazaar strategy" do
       let(:strategy) { :bzr }
 

@@ -78,6 +78,7 @@ class DownloadStrategyDetector
     when :homebrew_curl          then HomebrewCurlDownloadStrategy
     when :cvs                    then CVSDownloadStrategy
     when :post                   then CurlPostDownloadStrategy
+    when :url_sign               then UrlSignDownloadStrategy
     when :fossil                 then FossilDownloadStrategy
     else
       raise TypeError, "Unknown download strategy #{symbol} was requested."
