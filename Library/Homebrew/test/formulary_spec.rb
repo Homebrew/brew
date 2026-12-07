@@ -979,6 +979,14 @@ RSpec.describe Formulary do
         expect(formula.deps.find { |dep| dep.name == "dep" }).to be_no_linkage
       end
 
+      it "returns a Formula with latest build dependencies" do
+        allow(Homebrew::API::Formula).to receive(:all_formulae)
+          .and_return formula_json_contents("latest_dependencies" => ["build_dep"])
+
+        formula = described_class.factory(formula_name)
+        expect(formula.deps.find { |dep| dep.name == "build_dep" }).to be_latest
+      end
+
       it "returns a Formula with no_linkage uses_from_macos dependencies" do
         allow(Homebrew::API::Formula).to receive(:all_formulae)
           .and_return formula_json_contents("uses_from_macos" => [{ "uses_from_macos_dep" => "no_linkage" }])

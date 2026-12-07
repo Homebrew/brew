@@ -3311,6 +3311,7 @@ class Formula # rubocop:disable Metrics/ClassLength
       "recommended_dependencies"        => [],
       "optional_dependencies"           => [],
       "no_linkage_dependencies"         => [],
+      "latest_dependencies"             => [],
       "uses_from_macos"                 => [],
       "uses_from_macos_bounds"          => [],
       "requirements"                    => serialized_requirements,
@@ -3586,6 +3587,10 @@ class Formula # rubocop:disable Metrics/ClassLength
                                                      .reject(&:uses_from_macos?)
                                                      .map(&:name)
                                                      .uniq
+      dep_hash["latest_dependencies"] = spec_deps.select(&:latest?)
+                                                 .reject(&:uses_from_macos?)
+                                                 .map(&:name)
+                                                 .uniq
 
       uses_from_macos_deps = spec_deps.select(&:uses_from_macos?).uniq
       dep_hash["uses_from_macos"] = uses_from_macos_deps.map do |dep|
@@ -4842,6 +4847,14 @@ class Formula # rubocop:disable Metrics/ClassLength
     #
     # ```ruby
     # depends_on "python@3.14" => :no_linkage
+    # ```
+    #
+    # `:latest` on a `:build` dependency means the formula must be built with
+    # its latest version, so an outdated installed version is upgraded before
+    # building from source, whatever its `compatibility_version`.
+    #
+    # ```ruby
+    # depends_on "go" => [:build, :test, :latest]
     # ```
     #
     # `:recommended` dependencies are built by default.

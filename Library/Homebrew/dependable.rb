@@ -19,7 +19,7 @@ module Dependable
 
   # `:run` and `:linked` are no longer used but keep them here to avoid their
   # misuse in future.
-  RESERVED_TAGS = [:build, :optional, :recommended, :run, :test, :linked, :implicit, :no_linkage].freeze
+  RESERVED_TAGS = [:build, :optional, :recommended, :run, :test, :linked, :implicit, :no_linkage, :latest].freeze
 
   abstract!
 
@@ -61,6 +61,11 @@ module Dependable
   sig { returns(T::Boolean) }
   def no_linkage?
     tags.include? :no_linkage
+  end
+
+  sig { returns(T::Boolean) }
+  def latest?
+    tags.include? :latest
   end
 
   sig { returns(T::Boolean) }

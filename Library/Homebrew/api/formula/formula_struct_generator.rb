@@ -154,6 +154,7 @@ module Homebrew
             "recommended_dependencies" => hash["recommended_dependencies"] || [],
             "optional_dependencies"    => hash["optional_dependencies"] || [],
             "no_linkage_dependencies"  => hash["no_linkage_dependencies"] || [],
+            "latest_dependencies"      => hash["latest_dependencies"] || [],
             "uses_from_macos"          => hash["uses_from_macos"] || [],
             "uses_from_macos_bounds"   => hash["uses_from_macos_bounds"] || [],
           }
@@ -263,6 +264,7 @@ module Homebrew
           dependencies + types.flat_map { |type| deps_hash.fetch("#{type}_dependencies", []) }.uniq.map do |dep|
             tags = types.select { |type| deps_hash.fetch("#{type}_dependencies", []).include?(dep) }
             tags << :no_linkage if no_linkage_names.include?(dep)
+            tags << :latest if deps_hash.fetch("latest_dependencies", []).include?(dep)
 
             { dep => (tags.one? ? tags.fetch(0) : tags) }
           end

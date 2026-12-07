@@ -1538,6 +1538,16 @@ RSpec.describe FormulaInstaller do
       expect(installer.expand_dependencies_for_formula(f).map(&:name)).to include(build_dep.name)
     end
 
+    context "when it is tagged `:latest`" do
+      let(:build_dep) { Dependency.new("homebrew-compatible-build-dependency", [:build, :latest]) }
+
+      it "upgrades it" do
+        allow(f).to receive(:deps).and_return([build_dep])
+
+        expect(installer.expand_dependencies_for_formula(f).map(&:name)).to include(build_dep.name)
+      end
+    end
+
     it "upgrades it if its install receipt has no runtime dependencies" do
       keg = instance_double(Keg, runtime_dependencies: nil)
       allow(build_dep.to_formula).to receive(:any_installed_keg).and_return(keg)

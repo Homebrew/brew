@@ -156,6 +156,12 @@ RSpec.describe Dependency do
     expect(dependency.option_names).to eq(%w[dog])
   end
 
+  describe "with latest tag" do
+    it "marks dependency as latest" do
+      expect(described_class.new("foo", [:build, :latest])).to be_latest
+    end
+  end
+
   describe "with no_linkage tag" do
     it "marks dependency as no_linkage" do
       dep = described_class.new("foo", [:no_linkage])

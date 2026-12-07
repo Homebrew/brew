@@ -2558,6 +2558,7 @@ RSpec.describe Formula do
       url "foo-1.0"
       depends_on "bar"
       depends_on "baz" => :no_linkage
+      depends_on "quux" => [:build, :latest]
       head do
         url "foo-HEAD"
         depends_on "qux" => [:test, :no_linkage]
@@ -2569,6 +2570,7 @@ RSpec.describe Formula do
       "dependencies"            => ["bar", "baz"],
       "test_dependencies"       => [],
       "no_linkage_dependencies" => ["baz"],
+      "latest_dependencies"     => ["quux"],
       "head_dependencies"       => include("test_dependencies"       => ["qux"],
                                            "no_linkage_dependencies" => ["baz", "qux"]),
     )

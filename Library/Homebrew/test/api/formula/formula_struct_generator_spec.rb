@@ -304,6 +304,14 @@ RSpec.describe Homebrew::API::Formula::FormulaStructGenerator do
       })).to eq [{ "foo" => [:build, :test, :no_linkage] }]
     end
 
+    it "appends latest to combined dependency tags" do
+      expect(described_class.process_dependencies({
+        "build_dependencies"  => ["foo"],
+        "test_dependencies"   => ["foo"],
+        "latest_dependencies" => ["foo"],
+      })).to eq [{ "foo" => [:build, :test, :latest] }]
+    end
+
     it "preserves runtime dependencies alongside combined build and test tags" do
       expect(described_class.process_dependencies({
         "dependencies"       => ["foo"],
