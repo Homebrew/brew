@@ -51,6 +51,18 @@ RSpec.describe GitHub::API do
       .to match([[], include('Link: <https://api.github.com/next>; rel="next"')])
   end
 
+  it "omits credentials from unauthenticated requests" do
+    allow(described_class).to receive(:credentials).and_return("a" * 40)
+    expect(Utils::Curl).to receive(:curl_output) do |*args, secrets:, **|
+      expect(args).not_to include(a_string_starting_with("Authorization:"))
+      expect(secrets).to be_empty
+      instance_double(SystemCommand::Result, stdout: "{}\n200",
+                                             status: instance_double(Process::Status, success?: true))
+    end
+
+    expect(described_class.open_rest("https://api.github.com/example", authenticated: false)).to eq({})
+  end
+
   it "recognises secondary limits and honours Retry-After on primary limits" do
     allow(Time).to receive(:now).and_return(Time.at(1000))
     limits = [

@@ -300,11 +300,12 @@ module GitHub
         scopes:           T::Array[String],
         parse_json:       T::Boolean,
         return_headers:   T::Boolean,
+        authenticated:    T::Boolean,
         _block:           T.nilable(T.proc.params(data: T::Hash[String, T.untyped]).returns(T.untyped)),
       ).returns(T.untyped)
     }
     def self.open_rest(url, data: nil, data_binary_path: nil, request_method: nil,
-                       scopes: [].freeze, parse_json: true, return_headers: false, &_block)
+                       scopes: [].freeze, parse_json: true, return_headers: false, authenticated: true, &_block)
       # This is a no-op if the user is opting out of using the GitHub API.
       if Homebrew::EnvConfig.no_github_api?
         return yield({}) if block_given?
@@ -316,8 +317,10 @@ module GitHub
       args = ["--header", "Accept: application/vnd.github+json",
               *Utils::Curl.curl_http_code_write_out_args(prefix: "\n")]
 
-      token = credentials
-      args += credentials_curl_args
+      if authenticated
+        token = credentials
+        args += credentials_curl_args
+      end
       args += ["--header", "X-GitHub-Api-Version:2022-11-28"]
 
       require "tempfile"
