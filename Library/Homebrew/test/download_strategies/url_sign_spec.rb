@@ -180,6 +180,27 @@ RSpec.describe UrlSignDownloadStrategy do
       end
     end
 
+    context "when both `header:` and `headers:` are given" do
+      let(:specs) do
+        { using: :url_sign, sign_url: sign_url, sign_path: signed_path, header: "x-one: 1", headers: ["x-two: 2"] }
+      end
+      let(:signing_args) { [] }
+
+      before do
+        allow(strategy).to receive(:curl_output).and_call_original
+        allow(strategy).to receive(:system_command) do |_executable, args:, **_options|
+          signing_args.replace(args)
+          instance_double(SystemCommand::Result, success?: true, stdout: body.to_json, stderr: "")
+        end
+      end
+
+      it "signs with each header once" do
+        strategy.fetch
+
+        expect(signing_args.count("x-one: 1")).to eq(1)
+      end
+    end
+
     context "when no `sign_url:` is given" do
       let(:specs) { { using: :url_sign } }
 

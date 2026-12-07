@@ -37,12 +37,14 @@ class UrlSignDownloadStrategy < CurlDownloadStrategy
   }
   def initialize(url, name, version, mirrors: [], cookies: nil, referer: nil, user: nil, user_agent: nil,
                  header: nil, headers: nil, **meta)
+    # Copy before `super`, which appends `header:` to the caller's `headers` array.
+    sign_headers = headers ? headers.dup : []
+    sign_headers << header if header
+
     super
 
     # `fetch` drops `meta[:headers]` when the unsigned `url` redirects to
     # another origin, but the signing endpoint may still need them.
-    sign_headers = headers ? headers.dup : []
-    sign_headers << header if header
     @sign_headers = T.let(sign_headers, T::Array[String])
   end
 
