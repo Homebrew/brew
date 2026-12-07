@@ -280,6 +280,7 @@ module InstalledDependents
     possible_names = T.let({}, T::Hash[String, T::Array[String]])
     current_names = ->(deps) { deps.flat_map { |dep| possible_names[dep.name] ||= dep.to_formula.possible_names } }
     pruned = T.let(false, T::Boolean)
+    opt_links_by_rack = T.let(nil, T.nilable(T::Hash[Pathname, T::Array[Pathname]]))
 
     # Share the linkage cache across kegs that need checking.
     CacheStoreDatabase.use(:linkage) do
@@ -297,12 +298,23 @@ module InstalledDependents
         stale_names -= current_names.call(dependent.runtime_dependencies(read_from_tab: false))
         next if stale_names.empty?
 
+        stale_names.reject! do |name|
+          rack = (HOMEBREW_PREFIX/"opt"/name).realpath.parent
+          opt_links_by_rack ||= (HOMEBREW_PREFIX/"opt").children.select(&:directory?).group_by { it.realpath.parent }
+          directories = [HOMEBREW_CELLAR/rack.basename, *opt_links_by_rack.fetch(rack, [])]
+          paths_one_per_line = directories.map { |directory| "#{directory}/" }.join("\n")
+          keg.find.any? { |file| file.symlink? && file.exist? && file.realpath.to_s.start_with?("#{rack}/") } ||
+            keg.files_matching_by_inode(paths_one_per_line).any?
+        end
+        next if stale_names.empty?
+
         tab = keg.tab
         tab.runtime_dependencies = tab_dependencies.delete_if { |dep| stale_names.include?(receipt_name.call(dep)) }
         tab.write unless dry_run
         pruned = true
-      rescue FormulaUnavailableError, TapFormulaAmbiguityError, FormulaSpecificationError, Homebrew::UntrustedTapError
-        # The dependency tree cannot be read, so the receipt stays as it is.
+      rescue FormulaUnavailableError, TapFormulaAmbiguityError, FormulaSpecificationError, Homebrew::UntrustedTapError,
+             Errno::ENOENT
+        # The dependency tree or a link another process removed cannot be read, so the receipt stays as it is.
         next
       end
     end

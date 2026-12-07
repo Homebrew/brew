@@ -789,6 +789,54 @@ RSpec.describe InstalledDependents do
       expect(receipt_dependencies).to eq(["baz", "foo"])
     end
 
+    it "keeps a dependency that a script in the dependent's keg runs" do
+      (dependent_keg/"bin/bar").write("#!#{HOMEBREW_PREFIX}/opt/foo/bin/foo\n")
+      described_class.prune_stale_dependencies(Formula.installed)
+
+      expect(receipt_dependencies).to eq(["baz", "foo"])
+    end
+
+    it "keeps a dependency that a symlink in the dependent's keg points to" do
+      (dependent_keg/"bin/foo").make_relative_symlink(HOMEBREW_CELLAR/"foo/1.0/bin/hiworld")
+      described_class.prune_stale_dependencies(Formula.installed)
+
+      expect(receipt_dependencies).to eq(["baz", "foo"])
+    end
+
+    it "keeps a dependency that a symlink in the dependent's keg reaches through a link in the prefix" do
+      (HOMEBREW_PREFIX/"bin/hiworld").make_relative_symlink(HOMEBREW_CELLAR/"foo/1.0/bin/hiworld")
+      (dependent_keg/"bin/foo").make_relative_symlink(HOMEBREW_PREFIX/"bin/hiworld")
+      described_class.prune_stale_dependencies(Formula.installed)
+
+      expect(receipt_dependencies).to eq(["baz", "foo"])
+    end
+
+    it "keeps a dependency listed under its old name that a script runs under its new name" do
+      (HOMEBREW_PREFIX/"opt/foo-old").make_relative_symlink(HOMEBREW_CELLAR/"foo/1.0")
+      write_receipt(dependent_keg, "baz", "foo-old")
+      (dependent_keg/"bin/bar").write("#!#{HOMEBREW_PREFIX}/opt/foo/bin/foo\n")
+      described_class.prune_stale_dependencies(Formula.installed)
+
+      expect(receipt_dependencies).to eq(["baz", "foo-old"])
+    end
+
+    it "removes a dependency when a script only runs a formula whose name starts with it" do
+      (dependent_keg/"bin/bar").write("#!#{HOMEBREW_PREFIX}/opt/foo@2/bin/foo\n")
+      described_class.prune_stale_dependencies(Formula.installed)
+
+      expect(receipt_dependencies).to eq(["baz"])
+    end
+
+    it "keeps a dependency whose link another process removes during the check" do
+      allow(dependent).to receive(:runtime_dependencies) do
+        (HOMEBREW_PREFIX/"opt/foo").unlink
+        []
+      end
+      described_class.prune_stale_dependencies([dependent])
+
+      expect(receipt_dependencies).to eq(["baz", "foo"])
+    end
+
     it "keeps a dependency that is not installed" do
       keg.remove_opt_record
       described_class.prune_stale_dependencies(Formula.installed)
