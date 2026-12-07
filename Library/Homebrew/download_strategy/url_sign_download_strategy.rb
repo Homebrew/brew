@@ -62,6 +62,10 @@ class UrlSignDownloadStrategy < CurlDownloadStrategy
 
     signed_url = _signed_url(url, timeout:)
 
+    # The signer can point at another origin, so don't send the `url`'s
+    # caller-supplied headers there, matching what `fetch` does on redirect.
+    meta.delete(:headers) unless same_origin?(url, signed_url)
+
     remaining = deadline - Time.now if deadline
     raise Timeout::Error, "Signing #{url} used up the download timeout" if remaining&.negative?
 
@@ -75,7 +79,7 @@ class UrlSignDownloadStrategy < CurlDownloadStrategy
       raise ArgumentError, "UrlSignDownloadStrategy needs a `sign_url:` to sign #{url}"
     end
 
-    args = T.let(["--fail", "--silent", "--show-error", "--location"], T::Array[String])
+    args = T.let([*curl_fail_with_body_args, "--silent", "--show-error", "--location"], T::Array[String])
 
     if meta.key?(:json)
       json = _substitute_url(meta.fetch(:json), url).to_json
@@ -102,7 +106,10 @@ class UrlSignDownloadStrategy < CurlDownloadStrategy
 
     unless result.success?
       stderr = result.stderr.to_s[0, 200]
-      raise CurlDownloadStrategyError.new(url, "signing request failed: #{stderr}")
+      body = result.stdout.to_s[0, 200]
+      details = "signing request failed: #{stderr}"
+      details += " (#{body})" unless body.empty?
+      raise CurlDownloadStrategyError.new(url, details)
     end
 
     signed_url = _signed_url_from_json(result.stdout)

@@ -27,6 +27,7 @@ RSpec.describe UrlSignDownloadStrategy do
 
   before do
     strategy.temporary_path.dirname.mkpath
+    allow(strategy).to receive(:curl_supports_fail_with_body?).and_return(false)
     allow(strategy).to receive_messages(
       resolve_url_basename_time_file_size: [url, "foo.tar.gz", nil, nil, nil, false], curl_output: signing_result,
     )
@@ -135,6 +136,19 @@ RSpec.describe UrlSignDownloadStrategy do
       end
     end
 
+    context "when the signing request fails with a body" do
+      let(:signing_result) do
+        instance_double(SystemCommand::Result, success?: false, stdout: '{"retcode":4001}', stderr: "curl: (22)")
+      end
+
+      it "includes the response body" do
+        expect(strategy).not_to receive(:curl_download)
+
+        expect { strategy.fetch }
+          .to raise_error(CurlDownloadStrategyError, /signing request failed: curl: \(22\) \(\{"retcode":4001\}\)/)
+      end
+    end
+
     context "when the signing request fails" do
       let(:signing_result) do
         instance_double(SystemCommand::Result, success?: false, stdout: "", stderr: "curl: (7) failed")
@@ -198,6 +212,35 @@ RSpec.describe UrlSignDownloadStrategy do
         strategy.fetch
 
         expect(signing_args.count("x-one: 1")).to eq(1)
+      end
+    end
+
+    context "when the signer returns a URL on another origin" do
+      let(:specs) { { using: :url_sign, sign_url: sign_url, sign_path: signed_path, headers: ["x-example: 1"] } }
+      let(:body) { { data: { url: "https://cdn.example.net/foo.tar.gz?sign=abc" } } }
+      let(:download_args) { [] }
+
+      before do
+        allow(strategy).to receive(:curl_output).and_call_original
+        allow(strategy).to receive(:curl_download).and_call_original
+        FileUtils.rm_f strategy.temporary_path
+
+        allow(strategy).to receive(:system_command) do |_executable, args:, **_options|
+          if args.include?("--output")
+            download_args.replace(args)
+            FileUtils.touch strategy.temporary_path
+            instance_double(SystemCommand::Result, success?: true, stdout: "", stderr: "", assert_success!: nil)
+          else
+            instance_double(SystemCommand::Result, success?: true, stdout: body.to_json, stderr: "",
+                                                  assert_success!: nil)
+          end
+        end
+      end
+
+      it "does not send the download headers" do
+        strategy.fetch
+
+        expect(download_args).not_to include("x-example: 1")
       end
     end
 
