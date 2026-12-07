@@ -24,7 +24,8 @@ class UrlSignDownloadStrategy < CurlDownloadStrategy
   def fetch(timeout: nil)
     # The base `fetch` drops or filters `meta[:headers]` when the unsigned `url`
     # redirects, but the signing endpoint still needs what the cask declared.
-    @sign_headers = T.let(meta[:headers]&.dup, T.nilable(T::Array[String]))
+    sign_headers = @sign_headers || meta[:headers]&.dup
+    @sign_headers = T.let(sign_headers, T.nilable(T::Array[String]))
     super
   end
 
