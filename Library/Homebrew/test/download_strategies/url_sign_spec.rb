@@ -77,6 +77,24 @@ RSpec.describe UrlSignDownloadStrategy do
       end
     end
 
+    context "with empty form data" do
+      let(:specs) { { using: :url_sign, sign_url: sign_url, sign_path: signed_path, data: {} } }
+
+      it "sends a POST" do
+        expect(strategy).to receive(:curl_output)
+          .with(
+            "--fail", "--silent", "--show-error", "--location",
+            "--request", "POST",
+            sign_url,
+            timeout:    nil,
+            show_error: false
+          )
+          .and_return(signing_result)
+
+        strategy.fetch
+      end
+    end
+
     context "without a request body" do
       let(:specs) { { using: :url_sign, sign_url: sign_url, sign_path: signed_path } }
 
@@ -106,6 +124,17 @@ RSpec.describe UrlSignDownloadStrategy do
       end
     end
 
+    context "when the signing response stops before the end of the path" do
+      let(:body) { { data: signed_url } }
+
+      it "raises a download error" do
+        expect(strategy).not_to receive(:curl_download)
+
+        expect { strategy.fetch }
+          .to raise_error(CurlDownloadStrategyError, /unexpected signing response/)
+      end
+    end
+
     context "when the signing request fails" do
       let(:signing_result) do
         instance_double(SystemCommand::Result, success?: false, stdout: "", stderr: "curl: (7) failed")
@@ -127,6 +156,27 @@ RSpec.describe UrlSignDownloadStrategy do
 
         expect { strategy.fetch }
           .to raise_error(CurlDownloadStrategyError, /unexpected signing response: <html>/)
+      end
+    end
+
+    context "when the unsigned URL redirects to another origin" do
+      let(:specs) { { using: :url_sign, sign_url: sign_url, sign_path: signed_path, headers: ["x-example: 1"] } }
+      let(:signing_args) { [] }
+
+      before do
+        allow(strategy).to receive(:resolve_url_basename_time_file_size)
+          .and_return(["https://cdn.example.net/foo.tar.gz", "foo.tar.gz", nil, nil, nil, true])
+        allow(strategy).to receive(:curl_output).and_call_original
+        allow(strategy).to receive(:system_command) do |_executable, args:, **_options|
+          signing_args.replace(args)
+          instance_double(SystemCommand::Result, success?: true, stdout: body.to_json, stderr: "")
+        end
+      end
+
+      it "keeps the signing headers" do
+        strategy.fetch
+
+        expect(signing_args).to include("--header", "x-example: 1")
       end
     end
 

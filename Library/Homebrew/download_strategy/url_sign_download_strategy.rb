@@ -20,6 +20,32 @@ require "uri"
 #
 # @api public
 class UrlSignDownloadStrategy < CurlDownloadStrategy
+  sig {
+    override.params(
+      url:        String,
+      name:       String,
+      version:    T.nilable(T.any(String, Version)),
+      mirrors:    T::Array[String],
+      cookies:    T.nilable(T::Hash[T.any(String, Symbol), String]),
+      referer:    T.nilable(T.any(String, URI::Generic)),
+      user:       T.nilable(String),
+      user_agent: T.nilable(T.any(String, Symbol)),
+      header:     T.nilable(String),
+      headers:    T.nilable(T::Array[String]),
+      meta:       T.anything,
+    ).void
+  }
+  def initialize(url, name, version, mirrors: [], cookies: nil, referer: nil, user: nil, user_agent: nil,
+                 header: nil, headers: nil, **meta)
+    super
+
+    # `fetch` drops `meta[:headers]` when the unsigned `url` redirects to
+    # another origin, but the signing endpoint may still need them.
+    sign_headers = headers ? headers.dup : []
+    sign_headers << header if header
+    @sign_headers = T.let(sign_headers, T::Array[String])
+  end
+
   private
 
   sig {
@@ -37,6 +63,7 @@ class UrlSignDownloadStrategy < CurlDownloadStrategy
     remaining = deadline - Time.now if deadline
     raise Timeout::Error, "Signing #{url} used up the download timeout" if remaining&.negative?
 
+    ensure_no_insecure_redirect!(url:, resolved_url: signed_url)
     curl_download signed_url, to: temporary_path, try_partial: @try_partial, timeout: remaining
   end
 
@@ -48,10 +75,12 @@ class UrlSignDownloadStrategy < CurlDownloadStrategy
 
     args = T.let(["--fail", "--silent", "--show-error", "--location"], T::Array[String])
 
-    if (json = meta.fetch(:json, nil))
-      json = _substitute_url(json, url).to_json
+    if meta.key?(:json)
+      json = _substitute_url(meta.fetch(:json), url).to_json
       args += ["--header", "Content-Type: application/json", "--data-raw", json]
-    elsif (data = meta.fetch(:data, nil))
+    elsif meta.key?(:data)
+      data = meta.fetch(:data)
+      args += ["--request", "POST"] if data.empty?
       data.each do |key, value|
         value = _substitute_url(value, url)
         args += ["-d", URI.encode_www_form([[key, value]])]
@@ -60,7 +89,14 @@ class UrlSignDownloadStrategy < CurlDownloadStrategy
 
     ohai "Fetching signed URL from #{sign_url}"
 
-    result = curl_output(*args, sign_url, timeout:, show_error: false)
+    download_headers = meta.delete(:headers)
+    meta[:headers] = @sign_headers
+    begin
+      result = curl_output(*args, sign_url, timeout:, show_error: false)
+    ensure
+      meta.delete(:headers)
+      meta[:headers] = download_headers if download_headers
+    end
 
     unless result.success?
       stderr = result.stderr.to_s[0, 200]
@@ -90,11 +126,8 @@ class UrlSignDownloadStrategy < CurlDownloadStrategy
     return unless json.is_a?(Hash)
 
     path = meta.fetch(:sign_path, "url").to_s.split(".")
-    node = T.let(json, T.untyped)
-    path.each do |key|
-      break unless node.is_a?(Hash)
-
-      node = node[key]
+    node = path.reduce(json) do |value, key|
+      value.is_a?(Hash) ? value[key] : nil
     end
 
     node if node.is_a?(String) && !node.empty?

@@ -50,5 +50,6 @@ AbstractDownloadStrategy::HOMEBREW_CONTROLLED_STRATEGIES = T.let([
   HomebrewCurlDownloadStrategy,
   NoUnzipCurlDownloadStrategy,
   PyPIDownloadStrategy,
+  UrlSignDownloadStrategy,
 ].freeze, T::Array[T::Class[AbstractDownloadStrategy]])
 AbstractDownloadStrategy.private_constant :HOMEBREW_CONTROLLED_STRATEGIES
