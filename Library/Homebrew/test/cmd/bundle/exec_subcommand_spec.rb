@@ -161,10 +161,40 @@ RSpec.describe Homebrew::Cmd::Bundle::ExecSubcommand do
       openssl_version = "1.1.1"
       ENV["PATH"] = "/opt/homebrew/opt/openssl/bin:/usr/bin:/bin"
       ENV["MANPATH"] = "/opt/homebrew/opt/openssl/man"
+      ENV["PKG_CONFIG_PATH"] = "/usr/lib/pkgconfig:/opt/homebrew/opt/openssl/lib/pkgconfig"
+      ENV["OPENSSL_DIR"] = "/opt/homebrew/opt/openssl"
       ENV["HOMEBREW_BUNDLE_FORMULA_VERSION_OPENSSL"] = openssl_version
       allow(described_class).to receive(:which).and_return(Pathname("/usr/bin/bundle"))
       described_class.run_external_command("bundle", "install")
       expect(ENV.fetch("PATH")).to include("/Cellar/openssl/1.1.1/bin")
+      expect(ENV.fetch("MANPATH")).to eq("/opt/homebrew/Cellar/openssl/1.1.1/man")
+      expect(ENV.fetch("PKG_CONFIG_PATH")).to eq(
+        "/opt/homebrew/Cellar/openssl/1.1.1/lib/pkgconfig:/usr/lib/pkgconfig",
+      )
+      expect(ENV.fetch("OPENSSL_DIR")).to eq("/opt/homebrew/Cellar/openssl/1.1.1")
+    end
+
+    context "with a formula name containing regex metacharacters" do
+      let(:brewfile_contents) { "brew 'gtk+3'" }
+
+      before do
+        stub_formula_loader formula("gtk+3") {
+          T.bind(self, T.class_of(Formula))
+          url "gtk+3-3.24.0"
+        }
+      end
+
+      it "escapes the formula name when replacing opt paths" do
+        ENV["PKG_CONFIG_PATH"] = "/opt/homebrew/opt/gtk+3/lib/pkgconfig:/usr/lib/pkgconfig"
+        ENV["GTK3_DIR"] = "/opt/homebrew/opt/gtk+3"
+        ENV["HOMEBREW_BUNDLE_FORMULA_VERSION_GTKX3"] = "3.24.0"
+        allow(described_class).to receive(:which).and_return(Pathname("/usr/bin/bundle"))
+        described_class.run_external_command("bundle", "install")
+        expect(ENV.fetch("PKG_CONFIG_PATH")).to eq(
+          "/opt/homebrew/Cellar/gtk+3/3.24.0/lib/pkgconfig:/usr/lib/pkgconfig",
+        )
+        expect(ENV.fetch("GTK3_DIR")).to eq("/opt/homebrew/Cellar/gtk+3/3.24.0")
+      end
     end
 
     it "is able to run without bundle arguments" do
