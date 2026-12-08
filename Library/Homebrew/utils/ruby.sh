@@ -26,7 +26,8 @@ test_ruby()
 
 system_ruby_supported()
 {
-  ([[ -z "${HOMEBREW_MACOS}" ]] || can_use_ruby_from_path)
+  can_use_ruby_from_path ||
+    [[ -z "${HOMEBREW_MACOS}" && ! -f "${HOMEBREW_LIBRARY}/Homebrew/vendor/portable-ruby-${HOMEBREW_PHYSICAL_PROCESSOR}-linux" ]]
 }
 
 can_use_ruby_from_path()
