@@ -38,6 +38,10 @@ RSpec.describe Homebrew::Bundle::Cargo do
       described_class.reset!
       allow(described_class).to receive(:package_manager_executable).and_return(Pathname("cargo"))
       stub_cargo_list("example-tool v1.0.0:\n    example-tool\n")
+      allow(SystemCommand).to receive(:run)
+        .with(Pathname("cargo"), args: ["search", "--limit", "1", "--color=never", "--", "example-tool"],
+                                 chdir: HOMEBREW_TEMP, print_stderr: false)
+        .and_return(instance_double(SystemCommand::Result, success?: false))
       allow(SystemCommand).to receive(:run!)
         .with(Pathname("cargo"), args: ["info", "--color=never", "example-tool"],
                                  chdir: HOMEBREW_TEMP, print_stderr: false)
@@ -45,6 +49,21 @@ RSpec.describe Homebrew::Bundle::Cargo do
     end
 
     it "compares the installed and registry versions" do
+      expect(described_class.package_outdated?("example-tool")).to be(true)
+    end
+
+    it "checks an exact registry search result without fetching the crate" do
+      allow(SystemCommand).to receive(:run).and_return(
+        instance_double(SystemCommand::Result, success?: true, stdout: "example-tool = \"1.1.0\" # A tool\n"),
+      )
+      expect(SystemCommand).not_to receive(:run!)
+      expect(described_class.package_outdated?("example-tool")).to be(true)
+    end
+
+    it "falls back when the registry returns a similarly named crate" do
+      allow(SystemCommand).to receive(:run).and_return(
+        instance_double(SystemCommand::Result, success?: true, stdout: "example-tool-extra = \"0.1.0\"\n"),
+      )
       expect(described_class.package_outdated?("example-tool")).to be(true)
     end
 

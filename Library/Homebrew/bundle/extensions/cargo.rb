@@ -193,15 +193,20 @@ module Homebrew
 
               !revision.start_with?(installed_revision)
             else
-              version_line = SystemCommand.run!(cargo, args: ["info", "--color=never", name],
-                                                       chdir: HOMEBREW_TEMP, print_stderr: false)
-                                          .stdout
-                                          .lines
-                                          .find { |line| line.start_with?("version: ") }
-                                          .to_s
-              latest = version_line[/\(latest ([^)]+)\)/, 1] || version_line[/\Aversion: (\S+)/, 1]
-              unless latest&.match?(/\A\d+\.\d+\.\d+/)
-                raise "Invalid Cargo version for #{name}: #{version_line.inspect}"
+              search = SystemCommand.run(cargo, args: ["search", "--limit", "1", "--color=never", "--", name],
+                                                chdir: HOMEBREW_TEMP, print_stderr: false)
+              latest = search.stdout[/\A#{Regexp.escape(name)} = "(\d+\.\d+\.\d+)"/, 1] if search.success?
+              unless latest
+                version_line = SystemCommand.run!(cargo, args: ["info", "--color=never", name],
+                                                         chdir: HOMEBREW_TEMP, print_stderr: false)
+                                            .stdout
+                                            .lines
+                                            .find { |line| line.start_with?("version: ") }
+                                            .to_s
+                latest = version_line[/\(latest ([^)]+)\)/, 1] || version_line[/\Aversion: (\S+)/, 1]
+                unless latest&.match?(/\A\d+\.\d+\.\d+/)
+                  raise "Invalid Cargo version for #{name}: #{version_line.inspect}"
+                end
               end
 
               Version.new(latest) > Version.new(installed[:version].to_s)
