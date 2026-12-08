@@ -184,7 +184,7 @@ module Homebrew
             next unless formula_version
 
             ENV.each do |key, value|
-              opt = %r{/opt/#{formula_name}([/:$])}
+              opt = %r{/opt/#{Regexp.escape(formula_name)}([/:]|\z)}
               next unless value.match(opt)
 
               cellar = "/Cellar/#{formula_name}/#{formula_version}\\1"
@@ -192,7 +192,7 @@ module Homebrew
               # Look for PATH-like environment variables
               ENV[key] = if key.include?("PATH") && value.match?(PATH_LIKE_ENV_REGEX)
                 rejected_opts = []
-                path = PATH.new(ENV.fetch("PATH"))
+                path = PATH.new(value)
                            .reject do |path_value|
                   rejected_opts << path_value if path_value.match?(opt)
                 end
