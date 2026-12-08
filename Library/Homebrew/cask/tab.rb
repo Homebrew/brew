@@ -49,6 +49,15 @@ module Cask
 
       tab.runtime_dependencies = Tab.runtime_deps_hash(cask)
       tab.update_caskfile(cask)
+      return tab unless cask.auto_updates_app?
+
+      begin
+        # While the app still reports these, the recorded cask version is the installed one.
+        tab.source = tab.source.merge({ "bundle_short_version" => cask.bundle_short_version,
+                                        "bundle_version"       => cask.bundle_long_version }.compact)
+      rescue ErrorDuringExecution
+        nil
+      end
       tab
     end
 
@@ -58,7 +67,9 @@ module Cask
       self.tabfile ||= cask.metadata_main_container_path/FILENAME
       self.uninstall_flight_blocks = cask.uninstall_flight_blocks?
       self.uninstall_artifacts = cask.artifacts_list(uninstall_only: true)
-      self.source = source.merge("version" => cask.version.to_s, "path" => cask.sourcefile_path.to_s,
+      # The app's versions recorded at installation don't describe a refreshed cask version.
+      self.source = source.except("bundle_short_version", "bundle_version")
+                          .merge("version" => cask.version.to_s, "path" => cask.sourcefile_path.to_s,
                                  "tap" => cask.tap&.name, "tap_git_head" => cask.tap_git_head)
     end
 

@@ -272,6 +272,23 @@ RSpec.describe Cask::Tab, :cask do
       expect(tab.runtime_dependencies).to eq({})
       expect(tab.uninstall_artifacts).to eq(expected_artifacts)
     end
+
+    it "records the installed app's versions for a self-updating cask" do
+      cask = Cask::CaskLoader.load("auto-updates")
+      stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "2.61", bundle_version: "2061")
+
+      expect(described_class.create(cask).source)
+        .to include("bundle_short_version" => "2.61", "bundle_version" => "2061")
+    end
+
+    it "creates a Tab when the installed app's versions cannot be read" do
+      cask = Cask::CaskLoader.load("auto-updates")
+      stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "2.61")
+      allow(Homebrew::BundleVersion).to receive(:from_info_plist)
+        .and_raise(ErrorDuringExecution.new(["plutil"], status: 1))
+
+      expect(described_class.create(cask).source).to include("version" => "2.61")
+    end
   end
 
   describe "::for_cask" do
