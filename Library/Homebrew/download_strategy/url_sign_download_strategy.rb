@@ -26,13 +26,32 @@ require "uri"
 #
 # @api public
 class UrlSignDownloadStrategy < CurlDownloadStrategy
-  sig { override.params(timeout: T.nilable(T.any(Float, Integer))).void }
-  def fetch(timeout: nil)
-    # Declared headers belong to the signing request only, so take them out of
-    # the metadata that the unsigned `url` probe and the download read.
-    sign_headers = @sign_headers || meta.delete(:headers)
-    @sign_headers = T.let(sign_headers, T.nilable(T::Array[String]))
-    super
+  sig {
+    override.params(
+      url:        String,
+      name:       String,
+      version:    T.nilable(T.any(String, Version)),
+      mirrors:    T::Array[String],
+      cookies:    T.nilable(T::Hash[T.any(String, Symbol), String]),
+      referer:    T.nilable(T.any(String, URI::Generic)),
+      user:       T.nilable(String),
+      user_agent: T.nilable(T.any(String, Symbol)),
+      header:     T.nilable(String),
+      headers:    T.nilable(T::Array[String]),
+      meta:       T.anything,
+    ).void
+  }
+  def initialize(url, name, version, mirrors: [], cookies: nil, referer: nil, user: nil, user_agent: nil,
+                 header: nil, headers: nil, **meta)
+    # Don't pass `header:`/`headers:` on: they are not download headers.
+    super(url, name, version, mirrors:, cookies:, referer:, user:, user_agent:, **meta)
+
+    # Declared headers belong to the signing request only, so keep them out of
+    # `meta`, which every probe (`fetch`, `resolved_time_file_size`) and the
+    # download read.
+    sign_headers = headers ? headers.dup : []
+    sign_headers << header if header
+    @sign_headers = T.let(sign_headers, T::Array[String])
   end
 
   private
@@ -72,7 +91,7 @@ class UrlSignDownloadStrategy < CurlDownloadStrategy
     sign_url = sign_url.gsub("{{url}}", URI.encode_www_form_component(url))
 
     args = T.let([*curl_fail_with_body_args, "--silent", "--show-error", "--location"], T::Array[String])
-    args += ["--max-redirs", "0"] if @sign_headers&.any?
+    args += ["--max-redirs", "0"] if @sign_headers.any?
 
     if meta.key?(:json)
       json = _substitute_url(meta.fetch(:json), url).to_json
@@ -88,7 +107,7 @@ class UrlSignDownloadStrategy < CurlDownloadStrategy
 
     ohai "Fetching signed URL from #{sign_url}"
 
-    meta[:headers] = @sign_headers || []
+    meta[:headers] = @sign_headers
     begin
       result = curl_output(*args, sign_url, timeout:, show_error: false)
     ensure

@@ -322,6 +322,29 @@ RSpec.describe UrlSignDownloadStrategy do
       end
     end
 
+    context "when a metadata-only probe runs" do
+      let(:specs) { { using: :url_sign, sign_url: sign_url, sign_path: signed_path, headers: ["x-example: 1"] } }
+
+      before do
+        allow(strategy).to receive(:resolve_url_basename_time_file_size).and_call_original
+        allow(strategy).to receive(:system_command) do |_executable, args:, **_options|
+          requests << args
+          instance_double(SystemCommand::Result, success?: true, stdout: "", stderr: "", assert_success!: nil,
+                                                exit_status: instance_double(Process::Status, exitstatus: 0))
+        end
+      end
+
+      it "does not send the declared headers" do
+        begin
+          strategy.resolved_time_file_size
+        rescue RuntimeError
+          # The stubbed probe has no usable headers.
+        end
+
+        expect(requests.flatten).not_to include("x-example: 1")
+      end
+    end
+
     context "when a retry signs again" do
       let(:specs) { { using: :url_sign, sign_url: sign_url, sign_path: signed_path, headers: ["x-example: 1"] } }
       let(:signing_bodies) do
