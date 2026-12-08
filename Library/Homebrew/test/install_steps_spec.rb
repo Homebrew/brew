@@ -1107,6 +1107,24 @@ RSpec.describe Homebrew::InstallSteps do
     expect(specs.read).to include("%(homebrew_rpath)", "-idirafter /usr/include/x86_64-linux-gnu")
   end
 
+  specify "writes GCC specs that GCC older than 11 can read" do
+    steps = Homebrew::InstallSteps::DSL.build do
+      configure_gcc_runtime
+    end
+    libgcc = root/"gcc/lib/gcc/9"
+    libgcc.mkpath
+    allow(Homebrew::SimulateSystem).to receive(:simulating_or_running_on_linux?).and_return(true)
+    allow(Utils::Path).to receive_messages(formula_any_version_installed?: false, formula_opt_lib: root/"glibc/lib")
+    runner = Homebrew::InstallSteps::Runner.new(context:)
+    allow(runner).to receive_messages(context_version_major: "9", run_command_output: "#{libgcc}/libgcc_s.so\n")
+    allow(runner).to receive(:run_command_output).with(anything, "-dumpspecs").and_return("*link:\n%o\n\n")
+
+    runner.run(steps)
+
+    # GCC rejects a specs file with two blank lines in a row as malformed.
+    expect((libgcc/"specs").read).not_to include("\n\n\n")
+  end
+
   specify "dispatches gzipped executable installation" do
     steps = Homebrew::InstallSteps::DSL.build do
       install_gzipped_executable "compressed.gz", "bin/executable"
