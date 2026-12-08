@@ -212,15 +212,15 @@ module Downloadable
 
   sig(:final) { returns(T::Boolean) }
   def downloaded?
-    cached_download.exist?
+    cached_download_if_available&.exist? == true
   end
 
   sig { overridable.returns(T::Boolean) }
   def downloaded_and_valid?
-    return false unless cached_download.file?
-    return false if checksum.blank?
+    download = cached_download_if_available
+    return false if !download&.file? || checksum.blank?
 
-    with_context(quiet: true) { verify_download_integrity(cached_download) }
+    with_context(quiet: true) { verify_download_integrity(download) }
     true
   rescue ChecksumMismatchError
     false
@@ -339,9 +339,18 @@ module Downloadable
     EOS
   end
 
+  # The queue needs a stable key before the response supplies the archive filename.
+  sig { returns(Pathname) }
+  def download_key
+    strategy = downloader
+    return strategy.cache_prefix if strategy.is_a?(CurlDownloadStrategy) && strategy.use_download_headers?
+
+    cached_download
+  end
+
   sig { returns(Integer) }
   def hash
-    [self.class, cached_download].hash
+    [self.class, download_key].hash
   end
 
   sig { params(other: Object).returns(T::Boolean) }
@@ -349,7 +358,7 @@ module Downloadable
     return false if self.class != other.class
 
     other = T.cast(other, Downloadable)
-    cached_download == other.cached_download
+    download_key == other.download_key
   end
 
   sig { returns(String) }
@@ -360,6 +369,14 @@ module Downloadable
   end
 
   private
+
+  sig { returns(T.nilable(Pathname)) }
+  def cached_download_if_available
+    strategy = @downloader
+    return if strategy.is_a?(CurlDownloadStrategy) && strategy.use_download_headers? && strategy.cache_empty?
+
+    cached_download
+  end
 
   sig { overridable.returns(String) }
   def download_name

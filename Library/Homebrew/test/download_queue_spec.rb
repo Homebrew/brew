@@ -11,6 +11,7 @@ RSpec.describe Homebrew::DownloadQueue do
     instance_double(
       Downloadable,
       cached_download:,
+      download_key: cached_download,
       checksum:                        nil,
       downloaded_and_valid?:           false,
       downloader:                      nil,
@@ -94,6 +95,7 @@ RSpec.describe Homebrew::DownloadQueue do
     manifest = instance_double(
       Resource::BottleManifest,
       cached_download:        HOMEBREW_CACHE/"downloads/testball_manifest.json",
+      download_key:           HOMEBREW_CACHE/"downloads/testball_manifest.json",
       checksum:               nil,
       downloaded_and_valid?:  true,
       downloader:             nil,
@@ -222,6 +224,7 @@ RSpec.describe Homebrew::DownloadQueue do
     shared_downloadable = instance_double(
       Downloadable,
       cached_download:,
+      download_key: cached_download,
       checksum:                        nil,
       downloaded_and_valid?:           false,
       downloader:                      nil,
@@ -570,6 +573,7 @@ RSpec.describe Homebrew::DownloadQueue do
       instance_double(
         Bottle,
         cached_download:,
+        download_key: cached_download,
         downloaded_and_valid?:           false,
         downloader:                      nil,
         download_queue_message:          "Bottle testball",
@@ -597,6 +601,7 @@ RSpec.describe Homebrew::DownloadQueue do
     bottle = Bottle.allocate
     allow(bottle).to receive_messages(
       cached_download:,
+      download_key: cached_download,
       checksum:               nil,
       downloaded_and_valid?:  true,
       downloader:             nil,

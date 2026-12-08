@@ -52,13 +52,13 @@ module Homebrew
     }
     def enqueue(downloadable, check_attestation: false, stage: pour)
       @cancelled.make_false
-      cached_location = downloadable.cached_download
+      download_key = downloadable.download_key
 
-      @symlink_targets[cached_location] ||= Set.new
-      targets = @symlink_targets.fetch(cached_location)
+      @symlink_targets[download_key] ||= Set.new
+      targets = @symlink_targets.fetch(download_key)
       targets << downloadable
 
-      download = @downloads_by_location[cached_location] ||= Concurrent::Promises.future_on(
+      download = @downloads_by_location[download_key] ||= Concurrent::Promises.future_on(
         pool, RetryableDownload.new(downloadable, tries:),
         @cancelled, force, quiet, check_attestation
       ) do |download, cancelled, force, quiet, check_attestation|
@@ -68,19 +68,16 @@ module Homebrew
           download.clear_cache if force
           if !force && downloadable.downloaded_and_valid?
             check_bottle_attestation(downloadable, check_attestation:)
-            create_symlinks_for_shared_download(cached_location)
-            next cached_location
+            downloaded_path = downloadable.cached_download
+            create_symlinks_for_shared_download(download_key, downloaded_path)
+            next downloaded_path
           end
 
           downloaded_path = download.fetch(quiet:)
           raise CancelledDownloadError if cancelled.true?
 
           check_bottle_attestation(downloadable, check_attestation:)
-          if downloaded_path != cached_location
-            @symlink_targets[downloaded_path] ||= Set.new
-            @symlink_targets.fetch(downloaded_path).merge(@symlink_targets.fetch(cached_location, Set.new))
-          end
-          create_symlinks_for_shared_download(downloaded_path)
+          create_symlinks_for_shared_download(download_key, downloaded_path)
           downloaded_path
         end
       end
@@ -112,7 +109,7 @@ module Homebrew
         download
       end
       # Queued staging verifies its own copy of the download, so keep its result rather than the raw one.
-      @verification_results[cached_location] = downloads.fetch(downloadable)
+      @verification_results[download_key] = downloads.fetch(downloadable)
     end
 
     sig { params(heading: String).void }
@@ -352,7 +349,7 @@ module Homebrew
     # Keep the outcome of queued staging and downloads available after fetch drains the queue.
     sig { params(downloadable: Downloadable).returns(T::Boolean) }
     def downloaded_and_verified?(downloadable)
-      location = downloadable.cached_download
+      location = downloadable.download_key
       result = @verification_results[location]
       return downloadable.downloaded_and_valid? unless result
 
@@ -393,9 +390,13 @@ module Homebrew
       Utils::Attestation.check_attestation(downloadable, quiet: true)
     end
 
-    sig { params(cached_location: Pathname).void }
-    def create_symlinks_for_shared_download(cached_location)
-      targets = @symlink_targets.fetch(cached_location, Set.new)
+    sig { params(download_key: Pathname, downloaded_path: Pathname).void }
+    def create_symlinks_for_shared_download(download_key, downloaded_path)
+      targets = @symlink_targets.fetch(download_key, Set.new)
+      if downloaded_path != download_key
+        @symlink_targets[downloaded_path] ||= Set.new
+        targets = @symlink_targets.fetch(downloaded_path).merge(targets)
+      end
       targets.each do |target|
         downloader = target.downloader
         next unless downloader.is_a?(AbstractFileDownloadStrategy)
@@ -403,7 +404,7 @@ module Homebrew
         symlink_location = downloader.symlink_location
         next if symlink_location.symlink? && symlink_location.exist?
 
-        downloader.create_symlink_to_cached_download(cached_location)
+        downloader.create_symlink_to_cached_download(downloaded_path)
       end
     end
 

@@ -174,6 +174,20 @@ RSpec.describe Resource do
       resource.clear_cache
     end
 
+    it "keeps a queued resource reachable after a redirect drops its authorization header" do
+      resource.url("https://example.com/archive-1.0.tar.gz", headers: ["Authorization: fixture"])
+      strategy = resource.downloader
+      allow(strategy).to receive(:resolve_url_basename_time_file_size)
+        .and_return(["https://example.com/file.tar.gz", "file.tar.gz", nil, 0, nil, true])
+      strategy.temporary_path.dirname.mkpath
+      allow(strategy).to receive(:_fetch) { strategy.temporary_path.write("archive") }
+      queued = { resource => :queued }
+
+      resource.fetch(verify_download_integrity: false)
+
+      expect(queued.fetch(resource)).to eq(:queued)
+    end
+
     it "expands deferred environment placeholders while downloading" do
       expect(url).to include(EnvSensitive::DEFERRED_PLACEHOLDER_PREFIX)
       expect(resource.downloader).to receive(:system_command)
