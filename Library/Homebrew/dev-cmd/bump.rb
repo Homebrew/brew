@@ -986,6 +986,7 @@ module Homebrew
         end
 
         consecutive_github_api_errors = 0
+        downloads = HOMEBREW_CACHE/"downloads"
         formulae_and_casks.each_with_index do |formula_or_cask, i|
           puts if i.positive?
           next if skip_ineligible_package!(formula_or_cask)
@@ -1001,6 +1002,8 @@ module Homebrew
           package_data = Repology.single_package_query(name, repository:) unless skip_repology?(formula_or_cask)
 
           github_api_retries = 0
+          # Proposals don't need the downloads, which would otherwise fill the disk.
+          existing_downloads = downloads.glob("*") if args.write_pr_to
           begin
             retrieve_and_display_info_and_open_pr(
               formula_or_cask,
@@ -1030,6 +1033,8 @@ module Homebrew
             end
 
             onoe "#{name}: skipped after a GitHub API error: #{e}"
+          ensure
+            (downloads.glob("*") - existing_downloads).each { FileUtils.rm_rf it } if existing_downloads
           end
         end
       end
