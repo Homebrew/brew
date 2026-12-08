@@ -16,7 +16,12 @@ require "uri"
 # * `header:`, `cookies:` and `referer:` are reused for the signing request.
 #
 # Any `{{url}}` in a `data:` or `json:` string is replaced with the URL being
-# downloaded, so it does not have to be repeated in the cask.
+# downloaded, and in `sign_url:` with its form-encoded form, so it does not have
+# to be repeated in the cask.
+#
+# The signing request does not follow redirects while declared headers are sent:
+# curl withholds only `Authorization` and `Cookie` from another origin, so a
+# custom credential would otherwise reach a redirect target.
 #
 # @api public
 class UrlSignDownloadStrategy < CurlDownloadStrategy
@@ -71,8 +76,10 @@ class UrlSignDownloadStrategy < CurlDownloadStrategy
     sign_url = meta.fetch(:sign_url) do
       raise ArgumentError, "UrlSignDownloadStrategy needs a `sign_url:` to sign #{url}"
     end
+    sign_url = sign_url.gsub("{{url}}", URI.encode_www_form_component(url))
 
     args = T.let([*curl_fail_with_body_args, "--silent", "--show-error", "--location"], T::Array[String])
+    args += ["--max-redirs", "0"] if @sign_headers&.any?
 
     if meta.key?(:json)
       json = _substitute_url(meta.fetch(:json), url).to_json

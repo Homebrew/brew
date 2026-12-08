@@ -184,7 +184,11 @@ module Homebrew
 
         sig { params(url_specs: T::Hash[Symbol, T.untyped]).returns(T::Hash[Symbol, T.anything]) }
         def process_url_specs(url_specs)
-          url_specs.except(*::Cask::URL::DEPRECATED_URL_SPECS).to_h do |key, value|
+          # `compact_blank` below trims the API data, but a signing payload
+          # sent verbatim (`json:`/`data:`) needs its `false` and empty values.
+          payload = url_specs.slice(:json, :data).compact
+
+          url_specs.except(*::Cask::URL::DEPRECATED_URL_SPECS, :json, :data).to_h do |key, value|
             value = case key
             when :user_agent
               Utils.convert_to_string_or_symbol(value)
@@ -195,7 +199,7 @@ module Homebrew
             end
 
             [key, value]
-          end.compact_blank
+          end.compact_blank.merge(payload)
         end
       end
     end

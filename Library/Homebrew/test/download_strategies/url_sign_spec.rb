@@ -19,7 +19,6 @@ RSpec.describe UrlSignDownloadStrategy do
       sign_url:  sign_url,
       json:      { url: "{{url}}" },
       sign_path: signed_path,
-      headers:   ["x-example: 1"],
     }
   end
 
@@ -86,6 +85,46 @@ RSpec.describe UrlSignDownloadStrategy do
           .with(
             "--fail", "--silent", "--show-error", "--location",
             "--request", "POST",
+            sign_url,
+            timeout:    nil,
+            show_error: false
+          )
+          .and_return(signing_result)
+
+        strategy.fetch
+      end
+    end
+
+    context "with `{{url}}` in `sign_url:`" do
+      let(:specs) { { using: :url_sign, sign_url: "#{sign_url}?url={{url}}", sign_path: signed_path } }
+
+      it "signs with the URL form-encoded" do
+        expect(strategy).to receive(:curl_output)
+          .with(
+            "--fail", "--silent", "--show-error", "--location",
+            "#{sign_url}?url=#{URI.encode_www_form_component(url)}",
+            timeout:    nil,
+            show_error: false
+          )
+          .and_return(signing_result)
+
+        strategy.fetch
+      end
+    end
+
+    context "with declared headers" do
+      let(:specs) do
+        { using: :url_sign, sign_url: sign_url, sign_path: signed_path, json: { url: "{{url}}" },
+          headers: ["x-example: 1"] }
+      end
+
+      it "does not follow redirects" do
+        expect(strategy).to receive(:curl_output)
+          .with(
+            "--fail", "--silent", "--show-error", "--location",
+            "--max-redirs", "0",
+            "--header", "Content-Type: application/json",
+            "--data-raw", { url: url }.to_json,
             sign_url,
             timeout:    nil,
             show_error: false
@@ -221,6 +260,8 @@ RSpec.describe UrlSignDownloadStrategy do
     end
 
     context "when the unsigned URL redirects to another origin" do
+      let(:specs) { { using: :url_sign, sign_url: sign_url, sign_path: signed_path, headers: ["x-example: 1"] } }
+
       before do
         allow(strategy).to receive(:resolve_url_basename_time_file_size)
           .and_return(["https://cdn.example.net/foo.tar.gz", "foo.tar.gz", nil, nil, nil, true])
@@ -263,6 +304,7 @@ RSpec.describe UrlSignDownloadStrategy do
     end
 
     context "when the signer returns a URL on another origin" do
+      let(:specs) { { using: :url_sign, sign_url: sign_url, sign_path: signed_path, headers: ["x-example: 1"] } }
       let(:body) { { data: { url: "https://cdn.example.net/foo.tar.gz?sign=abc" } } }
 
       it "does not send the download headers" do
@@ -273,6 +315,7 @@ RSpec.describe UrlSignDownloadStrategy do
     end
 
     context "when a retry signs to the original origin" do
+      let(:specs) { { using: :url_sign, sign_url: sign_url, sign_path: signed_path, headers: ["x-example: 1"] } }
       let(:signing_bodies) do
         [{ data: { url: "https://cdn.example.net/foo.tar.gz?sign=1" } }, { data: { url: signed_url } }]
       end
