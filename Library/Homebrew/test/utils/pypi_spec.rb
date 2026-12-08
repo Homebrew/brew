@@ -392,6 +392,22 @@ RSpec.describe PyPI do
       expect(described_class.pip_report([PyPI::Package.new("snakemake")])).to eq([])
     end
 
+    it "queries PyPI when pip reports a different checksum for the existing archive" do
+      resource = Resource.new("snakemake")
+      resource.url(pypi_package_url)
+      resource.sha256(package_checksum)
+      report = { install: [{
+        metadata: { name: "snakemake", version: "5.29.0" }, is_direct: false, is_yanked: false,
+        download_info: { url: pypi_package_url, archive_info: { hashes: { sha256: "f" * 64 } } }
+      }] }
+      allow(described_class).to receive(:pip_output).and_return(JSON.generate(report))
+      stub_pypi_release("5.29.0", pypi_package_url, old_package_checksum)
+      package = described_class.pip_report([PyPI::Package.new("snakemake")]).fetch(0)
+
+      expect(package.pypi_info(existing_resource: resource))
+        .to eq(["snakemake", pypi_package_url, old_package_checksum, "5.29.0"])
+    end
+
     it "passes the ignored-cooldown package to pip by its direct URL" do
       system "true"
 
@@ -476,6 +492,34 @@ RSpec.describe PyPI do
         .and_return('{"install":[{"metadata":{"name":"foo","version":"1.0"}}]}')
 
       expect(described_class.update_python_resources!(formula, quiet: true)).to be true
+    end
+
+    it "keeps an existing PyPI source archive confirmed by pip without querying the release API" do
+      contents = <<~RUBY
+        class Foo < Formula
+          url "https://files.pythonhosted.org/packages/foo-1.0.tar.gz"
+
+          resource "snakemake" do
+            url "#{pypi_package_url}"
+            sha256 "#{package_checksum}"
+          end
+
+          def install
+            bin.install "foo"
+          end
+        end
+      RUBY
+      path.write(contents)
+      report = { install: [{ metadata: { name: "foo", version: "1.0" } }, {
+        metadata: { name: "snakemake", version: "5.29.0" }, is_direct: false, is_yanked: false,
+        download_info: { url: pypi_package_url, archive_info: { hashes: { sha256: package_checksum } } }
+      }] }
+      allow(described_class).to receive(:pip_output).and_return(JSON.generate(report))
+      expect(Utils::Curl).not_to receive(:curl_output)
+
+      described_class.update_python_resources!(Formulary.from_contents("foo", path, contents),
+                                               package_name: "foo", quiet: true)
+      expect(path.read).to eq(contents)
     end
 
     it "works on a formula with non-PyPI stable URL and pypi_packages defined" do
