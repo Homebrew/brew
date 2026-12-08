@@ -657,7 +657,10 @@ module Homebrew
         resource_version_info[:meta][:cached] = true if cached == true
       rescue => e
         Homebrew.failed = true
-        report_error(resource, e, json:, quiet: quiet && !json, debug:, verbose:)
+        error_info = report_error(resource, e, json:, quiet: quiet && !json, debug:, verbose:)
+        next if error_info.nil? || i + 1 < urls.length
+
+        return error_info
       end
       resource_version_info
     end

@@ -9,6 +9,7 @@ require "livecheck/livecheck"
 require "release_cooldown"
 require "semver"
 require "utils/curl"
+require "utils/github/actions"
 require "utils/repology"
 
 module Homebrew
@@ -40,6 +41,7 @@ module Homebrew
         const :latest_version, T.nilable(String)
         const :outdated, T::Boolean
         const :newer_than_upstream, T::Boolean
+        const :error, T.nilable(String)
       end
 
       class VersionBumpInfo < T::Struct
@@ -588,6 +590,11 @@ module Homebrew
             "#{rv.current_version} -> #{rv.latest_version}"
           end
           puts "  #{rv.name}: #{status}"
+          next unless (error = rv.error)
+
+          GitHub::Actions.without_workflow_commands do
+            puts Tty.strip_ansi(error).gsub(/^/, "    ")
+          end
         end
 
         if !args.no_pull_requests? &&
@@ -1138,6 +1145,7 @@ module Homebrew
               latest_version:      nil,
               outdated:            false,
               newer_than_upstream: false,
+              error:               resource_info[:messages]&.map(&:strip)&.join("\n"),
             )
             next
           end

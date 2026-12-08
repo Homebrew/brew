@@ -601,6 +601,40 @@ RSpec.describe Homebrew::DevCmd::Bump do
       allow(GitHub).to receive(:too_many_open_prs?).and_return(false)
     end
 
+    it "shows resource livecheck errors under the resource" do
+      command = described_class.new(["test"])
+      resource_version = Homebrew::DevCmd::Bump::ResourceVersionInfo.new(
+        name:                "foo",
+        current_version:     "1.0",
+        latest_version:      nil,
+        outdated:            false,
+        newer_than_upstream: false,
+        error:               "First error\e]0;changed-title\a\n::warning::Second error\n##[warning]Third error",
+      )
+      version_info = Homebrew::DevCmd::Bump::VersionBumpInfo.new(
+        type:                    :formula,
+        version_name:            "formula version:",
+        current_version:         Homebrew::BumpVersionParser.new(general: Version.new("1.2.3")),
+        new_version:             Homebrew::BumpVersionParser.new(general: Version.new("1.2.4")),
+        resource_versions:       [resource_version],
+        repology_latest:         "not found",
+        duplicate_pull_requests: nil,
+        open_bump_pull_requests: nil,
+      )
+      allow(command).to receive(:retrieve_versions_by_arch).and_return(version_info)
+      allow(GitHub::Actions).to receive(:env_set?).and_return(true)
+
+      expect { command.retrieve_and_display_info_and_open_pr(f_basic, "basic_formula", []) }
+        .to output(Regexp.new(<<~'EOS')).to_stdout
+          foo: .*unable to get versions.*
+          ::stop-commands::(\h{32})
+              First error
+              ::warning::Second error
+              ##\[warning\]Third error
+          ::\1::
+        EOS
+    end
+
     it "passes arch-specific version arguments when a cask moves from one version to arch-specific versions" do
       version_info = Homebrew::DevCmd::Bump::VersionBumpInfo.new(
         type:                    :cask,
@@ -1032,6 +1066,28 @@ RSpec.describe Homebrew::DevCmd::Bump do
       expect(bump).to receive(:collect_resource_versions).with(f_basic, "1.2.4").and_return([])
 
       bump.retrieve_versions_by_arch(formula_or_cask: f_basic, repositories: [])
+    end
+
+    it "records resource livecheck errors" do
+      f = formula("resource_formula") do
+        T.bind(self, T.class_of(Formula))
+        url "https://brew.sh/test-1.2.3.tgz"
+
+        resource "foo" do
+          url "https://brew.sh/foo-1.0.tar.gz"
+
+          livecheck do
+            url "https://brew.sh/foo/"
+          end
+        end
+      end
+      allow(bump).to receive(:livecheck_result).and_return([Version.new("1.2.4"), nil])
+      allow(Homebrew::Livecheck).to receive(:resource_version).and_return(
+        { status: "error", messages: ["First error\nMore detail\n\n", "Second error"] },
+      )
+
+      version_info = bump.retrieve_versions_by_arch(formula_or_cask: f, repositories: [])
+      expect(version_info.resource_versions.first&.error).to eq("First error\nMore detail\nSecond error")
     end
 
     it "does not collect resource versions when the new version is equal" do
