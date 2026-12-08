@@ -25,6 +25,7 @@ module Homebrew
           @packages = T.let(nil, T.nilable(T::Array[String]))
           @installed_packages = T.let(nil, T.nilable(T::Array[String]))
           @discovered_binaries = T.let(nil, T.nilable(T::Hash[String, String]))
+          @latest_versions = T.let(nil, T.nilable(T::Hash[String, String]))
         end
 
         sig { override.returns(T.nilable(String)) }
@@ -135,10 +136,13 @@ module Homebrew
             next true unless mod
 
             _, module_path, version = mod.split
-            next true if version.nil? || version == "(devel)"
+            next true if module_path.nil? || version.nil? || version == "(devel)"
 
-            latest = SystemCommand.run!(go, args: ["list", "-m", "-f", "{{.Version}}", "#{module_path}@latest"],
-                                            chdir: HOMEBREW_TEMP, print_stderr: false).stdout.strip
+            @latest_versions ||= {}
+            latest = @latest_versions[module_path] ||= SystemCommand.run!(
+              go, args: ["list", "-m", "-f", "{{.Version}}", "#{module_path}@latest"],
+              chdir: HOMEBREW_TEMP, print_stderr: false
+            ).stdout.strip
             comparison = Semver.compare(latest, version)
             raise "Invalid Go versions for #{name}: #{version.inspect}, #{latest.inspect}" if comparison.nil?
 
