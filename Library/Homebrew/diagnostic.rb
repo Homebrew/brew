@@ -109,7 +109,7 @@ module Homebrew
         @seen_prefix_bin = T.let(false, T::Boolean)
         @seen_prefix_sbin = T.let(false, T::Boolean)
         @user_path_1_done = T.let(false, T::Boolean)
-        @non_core_taps = T.let([], T.nilable(T::Array[Tap]))
+        @non_core_taps = T.let(nil, T.nilable(T::Array[Tap]))
         @autoremovable_names = T.let(nil, T.nilable(T::Set[String]))
       end
 
