@@ -103,6 +103,11 @@ RSpec.describe Homebrew::API::Cask::CaskStructGenerator do
     expect(output).to eq expected_output
   end
 
+  it "renames `headers` to the `header:` the `url` stanza takes" do
+    output = described_class.process_url_specs({ headers: ["x-example: 1"] })
+    expect(output).to eq({ header: ["x-example: 1"] })
+  end
+
   it "preserves signing payloads verbatim" do
     payload = {
       using: :url_sign,

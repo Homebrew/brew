@@ -198,6 +198,9 @@ module Homebrew
               value
             end
 
+            # `Cask::URL` stores this as `:headers` but the `url` stanza takes `header:`.
+            key = :header if key == :headers
+
             [key, value]
           end.compact_blank.merge(payload)
         end
