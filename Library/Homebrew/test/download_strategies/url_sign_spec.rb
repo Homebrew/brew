@@ -314,18 +314,38 @@ RSpec.describe UrlSignDownloadStrategy do
       end
     end
 
-    context "when a retry signs to the original origin" do
+    context "when the signer returns a URL on the same origin" do
+      let(:specs) { { using: :url_sign, sign_url: sign_url, sign_path: signed_path, headers: ["x-example: 1"] } }
+
+      it "does not send the download headers either" do
+        strategy.fetch
+
+        expect(downloads.last).not_to include("x-example: 1")
+      end
+    end
+
+    context "when a retry signs again" do
       let(:specs) { { using: :url_sign, sign_url: sign_url, sign_path: signed_path, headers: ["x-example: 1"] } }
       let(:signing_bodies) do
         [{ data: { url: "https://cdn.example.net/foo.tar.gz?sign=1" } }, { data: { url: signed_url } }]
       end
 
-      it "sends the download headers again" do
+      it "still sends the signing headers" do
         strategy.fetch
         FileUtils.rm_f strategy.cached_location
         strategy.fetch
 
-        expect(downloads.last).to include("x-example: 1")
+        expect(signing_args).to include("--header", "x-example: 1")
+      end
+    end
+
+    context "when no `sign_url:` is given" do
+      let(:specs) { { using: :url_sign } }
+
+      it "raises an argument error" do
+        expect(strategy).not_to receive(:curl_output)
+
+        expect { strategy.fetch }.to raise_error(ArgumentError, /needs a `sign_url:`/)
       end
     end
   end

@@ -19,9 +19,9 @@ require "uri"
 # downloaded, and in `sign_url:` with its form-encoded form, so it does not have
 # to be repeated in the cask.
 #
-# The signing request does not follow redirects while declared headers are sent:
-# curl withholds only `Authorization` and `Cookie` from another origin, so a
-# custom credential would otherwise reach a redirect target.
+# Declared headers are only sent to the signing endpoint: the signed URL is what
+# authorises the download, and curl cannot withhold custom `-H` headers from a
+# redirect target the way it does `Authorization` and `Cookie`.
 #
 # @api public
 class UrlSignDownloadStrategy < CurlDownloadStrategy
@@ -49,7 +49,7 @@ class UrlSignDownloadStrategy < CurlDownloadStrategy
     signed_url = _signed_url(url, timeout:)
 
     begin
-      cross_origin = !same_origin?(url, signed_url)
+      URI(signed_url)
     rescue URI::Error
       details = "unusable signed URL: #{signed_url[0, 200]}"
       raise CurlDownloadStrategyError.new(url, details)
@@ -60,10 +60,9 @@ class UrlSignDownloadStrategy < CurlDownloadStrategy
 
     ensure_no_insecure_redirect!(url:, resolved_url: signed_url)
 
-    # Don't send the `url`'s caller-supplied headers to another origin, matching
-    # what `fetch` does on redirect. Only for this download: retries reuse the
-    # strategy, so later attempts need the headers back.
-    download_headers = meta.delete(:headers) if cross_origin
+    # The `url`'s declared headers are for signing only: curl sends custom `-H`
+    # headers to every redirect hop, so they must not travel with the download.
+    download_headers = meta.delete(:headers)
     begin
       curl_download signed_url, to: temporary_path, try_partial: @try_partial, timeout: remaining
     ensure
