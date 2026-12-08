@@ -20,16 +20,17 @@ require "uri"
 # to be repeated in the cask.
 #
 # Declared headers are only sent to the signing endpoint: the signed URL is what
-# authorises the download, and curl cannot withhold custom `-H` headers from a
-# redirect target the way it does `Authorization` and `Cookie`.
+# authorises the download, curl cannot withhold custom `-H` headers from a
+# redirect target the way it does `Authorization` and `Cookie`, and the probe of
+# the unsigned `url` would hand them to the CDN as well.
 #
 # @api public
 class UrlSignDownloadStrategy < CurlDownloadStrategy
   sig { override.params(timeout: T.nilable(T.any(Float, Integer))).void }
   def fetch(timeout: nil)
-    # The base `fetch` drops or filters `meta[:headers]` when the unsigned `url`
-    # redirects, but the signing endpoint still needs what the cask declared.
-    sign_headers = @sign_headers || meta[:headers]&.dup
+    # Declared headers belong to the signing request only, so take them out of
+    # the metadata that the unsigned `url` probe and the download read.
+    sign_headers = @sign_headers || meta.delete(:headers)
     @sign_headers = T.let(sign_headers, T.nilable(T::Array[String]))
     super
   end
@@ -60,14 +61,7 @@ class UrlSignDownloadStrategy < CurlDownloadStrategy
 
     ensure_no_insecure_redirect!(url:, resolved_url: signed_url)
 
-    # The `url`'s declared headers are for signing only: curl sends custom `-H`
-    # headers to every redirect hop, so they must not travel with the download.
-    download_headers = meta.delete(:headers)
-    begin
-      curl_download signed_url, to: temporary_path, try_partial: @try_partial, timeout: remaining
-    ensure
-      meta[:headers] = download_headers if download_headers
-    end
+    curl_download signed_url, to: temporary_path, try_partial: @try_partial, timeout: remaining
   end
 
   sig { params(url: String, timeout: T.nilable(T.any(Float, Integer))).returns(String) }
@@ -94,13 +88,11 @@ class UrlSignDownloadStrategy < CurlDownloadStrategy
 
     ohai "Fetching signed URL from #{sign_url}"
 
-    download_headers = meta.delete(:headers)
     meta[:headers] = @sign_headers || []
     begin
       result = curl_output(*args, sign_url, timeout:, show_error: false)
     ensure
       meta.delete(:headers)
-      meta[:headers] = download_headers if download_headers
     end
 
     body = result.stdout.to_s[0, 200]

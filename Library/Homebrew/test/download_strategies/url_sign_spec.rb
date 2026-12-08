@@ -238,6 +238,7 @@ RSpec.describe UrlSignDownloadStrategy do
     let(:signing_bodies) { [body] }
     let(:signing_args) { [] }
     let(:signing_input) { +"" }
+    let(:requests) { [] }
     let(:downloads) { [] }
 
     before do
@@ -246,6 +247,8 @@ RSpec.describe UrlSignDownloadStrategy do
       FileUtils.rm_f strategy.temporary_path
 
       allow(strategy).to receive(:system_command) do |_executable, args:, input: nil, **_options|
+        requests << args
+
         if args.include?("--output")
           downloads << args
           FileUtils.touch strategy.temporary_path
@@ -303,24 +306,19 @@ RSpec.describe UrlSignDownloadStrategy do
       end
     end
 
-    context "when the signer returns a URL on another origin" do
+    context "when the download is not the signing request" do
       let(:specs) { { using: :url_sign, sign_url: sign_url, sign_path: signed_path, headers: ["x-example: 1"] } }
-      let(:body) { { data: { url: "https://cdn.example.net/foo.tar.gz?sign=abc" } } }
 
-      it "does not send the download headers" do
-        strategy.fetch
-
-        expect(downloads.last).not_to include("x-example: 1")
+      before do
+        # Let the probe of the unsigned URL run, so its request is captured too.
+        allow(strategy).to receive(:resolve_url_basename_time_file_size).and_call_original
       end
-    end
 
-    context "when the signer returns a URL on the same origin" do
-      let(:specs) { { using: :url_sign, sign_url: sign_url, sign_path: signed_path, headers: ["x-example: 1"] } }
-
-      it "does not send the download headers either" do
+      it "only sends the declared headers to the signing request" do
         strategy.fetch
 
-        expect(downloads.last).not_to include("x-example: 1")
+        others = requests.reject { |args| args.include?(sign_url) }
+        expect(others.flatten).not_to include("x-example: 1")
       end
     end
 
