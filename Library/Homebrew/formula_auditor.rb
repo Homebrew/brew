@@ -27,10 +27,10 @@ module Homebrew
     sig { override.returns(Formula) }
     attr_reader :formula
 
-    sig { returns(T::Array[T.any(String, T::Hash[Symbol, T.untyped])]) }
+    sig { returns(T::Array[T::Hash[Symbol, T.untyped]]) }
     attr_reader :problems
 
-    sig { returns(T::Array[T.any(String, T::Hash[Symbol, T.untyped])]) }
+    sig { returns(T::Array[T::Hash[Symbol, T.untyped]]) }
     attr_reader :new_formula_problems
 
     sig {
@@ -66,8 +66,8 @@ module Homebrew
       # Allow the formula tap to be set as homebrew/core, for testing purposes
       @core_tap = core_tap
       @core_tap = true if formula.tap&.core_tap?
-      @problems = T.let([], T::Array[T.any(String, T::Hash[Symbol, T.untyped])])
-      @new_formula_problems = T.let([], T::Array[T.any(String, T::Hash[Symbol, T.untyped])])
+      @problems = T.let([], T::Array[T::Hash[Symbol, T.untyped]])
+      @new_formula_problems = T.let([], T::Array[T::Hash[Symbol, T.untyped]])
       @specs = T.let([formula.stable, formula.head].compact, T::Array[SoftwareSpec])
       @spdx_license_data = spdx_license_data
       @spdx_exception_data = spdx_exception_data
