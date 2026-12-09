@@ -343,6 +343,9 @@ module RSpec::Matchers
   def error_with(*args, &block); end
 
   sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
+  def fail_with(*args, &block); end
+
+  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
   def fail_with_invalid(*args, &block); end
 
   sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }

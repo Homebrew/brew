@@ -1,4 +1,4 @@
-# typed: false
+# typed: true
 # frozen_string_literal: true
 
 require "cask"
@@ -197,7 +197,7 @@ RSpec.describe Cask::Tab, :cask do
       expect(tab.runtime_dependencies).to eq(runtime_dependencies)
       expect(tab.source["path"]).to eq(source_path)
       expect(tab.version).to eq("1.2.3")
-      expect(tab.tap.name).to eq("homebrew/cask")
+      expect(tab.tap&.name).to eq("homebrew/cask")
     end
   end
 
@@ -239,7 +239,7 @@ RSpec.describe Cask::Tab, :cask do
       expect(tab.runtime_dependencies).to eq(runtime_dependencies)
       expect(tab.source["path"]).to eq(source_path)
       expect(tab.version).to eq("1.2.3")
-      expect(tab.tap.name).to eq("homebrew/cask")
+      expect(tab.tap&.name).to eq("homebrew/cask")
     end
 
     it "raises a parse exception message including the Tab filename" do
@@ -316,7 +316,7 @@ RSpec.describe Cask::Tab, :cask do
     expect(json_tab.version).to eq(tab.version)
     expect(json_tab.arch).to eq(tab.arch.to_s)
     expect(json_tab.uninstall_artifacts).to eq(tab.uninstall_artifacts)
-    expect(json_tab.built_on["os"]).to eq(tab.built_on["os"])
+    expect(json_tab.built_on&.fetch("os")).to eq(tab.built_on["os"])
   end
 
   describe "#to_s" do

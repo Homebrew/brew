@@ -1,4 +1,4 @@
-# typed: false
+# typed: true
 # frozen_string_literal: true
 
 require "vulns/osv_export"
@@ -139,36 +139,34 @@ RSpec.describe Homebrew::Vulns::OsvExport do
       end
     end
 
-    [false, true].each do |terminal|
-      [false, true].each do |fixed|
-        it "repairs mixed ranges without reopening reviewed history (terminal: #{terminal}, fixed: #{fixed})" do
-          Dir.mktmpdir do |dir|
-            path = File.join(dir, "BREW-x-CVE-1.json")
-            reviewed = [{ "introduced" => "1.0" }]
-            reviewed << { "fixed" => "1.8" } if terminal
-            File.write(path, JSON.generate({
-              "id"       => "BREW-x-CVE-1",
-              "affected" => [{ "ranges" => [
-                { "type" => "ECOSYSTEM", "events" => reviewed },
-                { "type" => "ECOSYSTEM", "events" => [] },
-              ] }],
-            }))
-            events = [{ introduced: "1.5" }]
-            events << { fixed: "2.0" } if fixed
-            incoming = {
-              id:       "BREW-x-CVE-1",
-              affected: [{ ranges: [{ type: "ECOSYSTEM", events: }] }],
-            }
-
-            merged = described_class.merge_existing(path, incoming, close_open_ranges:    true,
-                                                                    initial_introduction: true)
-            reviewed << { "fixed" => "2.0" } if fixed && !terminal
-
-            expect(JSON.parse(JSON.generate(merged))&.dig("affected", 0, "ranges")).to eq [
+    test_each([false, true].product([false, true])) do |(terminal, fixed)|
+      it "repairs mixed ranges without reopening reviewed history (terminal: #{terminal}, fixed: #{fixed})" do
+        Dir.mktmpdir do |dir|
+          path = File.join(dir, "BREW-x-CVE-1.json")
+          reviewed = T.let([{ "introduced" => "1.0" }], T::Array[T::Hash[String, String]])
+          reviewed << { "fixed" => "1.8" } if terminal
+          File.write(path, JSON.generate({
+            "id"       => "BREW-x-CVE-1",
+            "affected" => [{ "ranges" => [
               { "type" => "ECOSYSTEM", "events" => reviewed },
-              { "type" => "ECOSYSTEM", "events" => JSON.parse(JSON.generate(events)) },
-            ]
-          end
+              { "type" => "ECOSYSTEM", "events" => [] },
+            ] }],
+          }))
+          events = T.let([{ introduced: "1.5" }], T::Array[T::Hash[Symbol, String]])
+          events << { fixed: "2.0" } if fixed
+          incoming = {
+            id:       "BREW-x-CVE-1",
+            affected: [{ ranges: [{ type: "ECOSYSTEM", events: }] }],
+          }
+
+          merged = described_class.merge_existing(path, incoming, close_open_ranges:    true,
+                                                                  initial_introduction: true)
+          reviewed << { "fixed" => "2.0" } if fixed && !terminal
+
+          expect(JSON.parse(JSON.generate(merged))&.dig("affected", 0, "ranges")).to eq [
+            { "type" => "ECOSYSTEM", "events" => reviewed },
+            { "type" => "ECOSYSTEM", "events" => JSON.parse(JSON.generate(events)) },
+          ]
         end
       end
     end
@@ -710,7 +708,7 @@ RSpec.describe Homebrew::Vulns::OsvExport do
           written = described_class.run([[nvi, nvi.serialized_patches]], dir, now:)
 
           expect(written).to eq ["#{dir}/BREW-nvi-CVE-2015-2305.json"]
-          record = JSON.parse(File.read(written.first))
+          record = JSON.parse(File.read(written.fetch(0)))
           expect(record["summary"]).to eq "New summary"
           expect(record["published"]).to eq "2026-06-01T00:00:00Z"
           expect(record["modified"]).to eq "2026-06-28T12:00:00Z"
@@ -786,7 +784,7 @@ RSpec.describe Homebrew::Vulns::OsvExport do
         written = described_class.run([[nvi, nvi.serialized_patches]], dir, now:)
 
         expect(written.size).to eq 1
-        record = JSON.parse(File.read(written.first))
+        record = JSON.parse(File.read(written.fetch(0)))
         expect(record["upstream"]).to eq ["CVE-2015-2305"]
         expect(record).not_to have_key("summary")
       end

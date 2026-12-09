@@ -1,4 +1,4 @@
-# typed: false
+# typed: true
 # frozen_string_literal: true
 
 require "cmd/info"
@@ -61,6 +61,7 @@ RSpec.describe Homebrew::Cmd::Info do
 
     let(:test_formula) do
       formula("testball") do
+        T.bind(self, T.class_of(Formula))
         url "https://example.com/testball-1.0.tar.gz"
         conflicts_with "zlib", because: "both install the same library"
         conflicts_with "alias"
@@ -432,6 +433,8 @@ RSpec.describe Homebrew::Cmd::Info do
       end
     end
     let(:keg_path) { HOMEBREW_CELLAR/"testball/1.0" }
+    # Default for Sorbet, overridden by each context.
+    let(:info) { described_class.new([]) }
 
     before do
       (keg_path/"bin").mkpath
@@ -1235,31 +1238,34 @@ RSpec.describe Homebrew::Cmd::Info do
     tab.tabfile = keg_path/AbstractTab::FILENAME
     tab.write
 
-    tap = Tap.fetch("thirdparty", "foo")
-    formula_path = tap.path/"Formula/untrusted.rb"
-    formula_path.dirname.mkpath
-    formula_path.write <<~RUBY
-      class Untrusted < Formula
-        url "https://brew.sh/untrusted-1.0.tar.gz"
-      end
-    RUBY
+    # Keep the `formula` block's `T.bind` out of this `ensure`'s scope: https://github.com/sorbet/sorbet/issues/11012
+    begin
+      tap = Tap.fetch("thirdparty", "foo")
+      formula_path = tap.path/"Formula/untrusted.rb"
+      formula_path.dirname.mkpath
+      formula_path.write <<~RUBY
+        class Untrusted < Formula
+          url "https://brew.sh/untrusted-1.0.tar.gz"
+        end
+      RUBY
 
-    untrusted_keg_path = HOMEBREW_CELLAR/"untrusted/1.0"
-    untrusted_keg_path.mkpath
-    untrusted_tab = Tab.empty
-    untrusted_tab.tabfile = untrusted_keg_path/AbstractTab::FILENAME
-    untrusted_tab.tap = tap
-    untrusted_tab.write
+      untrusted_keg_path = HOMEBREW_CELLAR/"untrusted/1.0"
+      untrusted_keg_path.mkpath
+      untrusted_tab = Tab.empty
+      untrusted_tab.tabfile = untrusted_keg_path/AbstractTab::FILENAME
+      untrusted_tab.tap = tap
+      untrusted_tab.write
 
-    allow(info).to receive(:github_info).with(formula).and_return("https://example.com/testball.rb")
-    allow(formula).to receive_messages(core_formula?: false, missing_library_linkage: [[], Set.new])
+      allow(info).to receive(:github_info).with(formula).and_return("https://example.com/testball.rb")
+      allow(formula).to receive_messages(core_formula?: false, missing_library_linkage: [[], Set.new])
 
-    expect { info.info_formula(formula) }
-      .to output(/^==> Installed Kegs and Versions$/).to_stdout
-      .and not_to_output(/^Dependents/).to_stdout
-      .and not_to_output.to_stderr
-  ensure
-    FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
+      expect { info.info_formula(formula) }
+        .to output(/^==> Installed Kegs and Versions$/).to_stdout
+        .and not_to_output(/^Dependents/).to_stdout
+        .and not_to_output.to_stderr
+    ensure
+      FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
+    end
   end
 
   it "summarises recursive runtime dependencies as all installed when none are missing" do
@@ -2139,7 +2145,7 @@ RSpec.describe Homebrew::Cmd::Info do
         pin_path = Pathname(dir/"testball")
         pin_path.write("pin")
         pin_time = Time.at(1_720_189_900)
-        File.utime(pin_time, pin_time, pin_path)
+        File.utime(pin_time, pin_time, pin_path.to_s)
         allow(FormulaPin).to receive(:new).with(test_formula).and_return(instance_double(FormulaPin, path: pin_path))
 
         expect(Utils::InfoDisplay.metadata_lines(test_formula)).to eq([
@@ -2159,7 +2165,7 @@ RSpec.describe Homebrew::Cmd::Info do
         pin_path = Pathname(dir/"test-cask")
         pin_path.write("pin")
         pin_time = Time.at(1_720_189_900)
-        File.utime(pin_time, pin_time, pin_path)
+        File.utime(pin_time, pin_time, pin_path.to_s)
         allow(cask).to receive(:pin_path).and_return(pin_path)
 
         expect(Utils::InfoDisplay.metadata_lines(cask)).to eq([

@@ -6,7 +6,6 @@ require "cask/denylist"
 RSpec.describe Cask::Denylist, :cask do
   describe "::reason" do
     matcher :disallow do |name|
-      T.bind(self, T.class_of(RSpec::Matchers::DSL::Matcher))
       match do |expected|
         expected.reason(name)
       end

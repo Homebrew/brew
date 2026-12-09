@@ -8,4 +8,15 @@
 class Livecheck
   sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
   def url_options(*args, &block); end
+
+  private
+
+  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
+  def arch(*args, &block); end
+
+  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
+  def os(*args, &block); end
+
+  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
+  def version(*args, &block); end
 end

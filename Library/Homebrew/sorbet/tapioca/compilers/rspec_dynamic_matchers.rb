@@ -44,7 +44,10 @@ module Tapioca
 
         known_rspec_matchers = T.let(Set.new, T::Set[String])
         Dir[File.join(__dir__, "../../rbi/gems/rspec-expectations@*.rbi")].each do |file|
-          File.read(file).scan(/^\s*def\s+([a-z][a-z0-9_]*[!?]?)/) do |captures|
+          matchers = File.read(file)[/^module RSpec::Matchers$.*?^end$/m]
+          raise "No `RSpec::Matchers` module in #{file}" unless matchers
+
+          matchers.scan(/^\s*def\s+([a-z][a-z0-9_]*[!?]?)/) do |captures|
             known_rspec_matchers.add(captures.first)
           end
         end

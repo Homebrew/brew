@@ -7,7 +7,6 @@ require "trust"
 
 RSpec.describe Homebrew::Cmd::Trust, :trust_store do
   RSpec::Matchers.define :match_json do |expected|
-    T.bind(self, T.class_of(RSpec::Matchers::DSL::Matcher))
     match do |actual|
       JSON.parse(actual) == expected
     rescue JSON::ParserError

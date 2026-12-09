@@ -1,4 +1,4 @@
-# typed: false
+# typed: true
 # frozen_string_literal: true
 
 require "formula"
@@ -105,7 +105,7 @@ RSpec.describe FormulaInstaller do
   specify "bottle install with a corrupt cached download", :aggregate_failures do
     allow(DevelopmentTools).to receive(:installed?).and_return(false)
     formula = TestballBottle.new
-    bottle = formula.bottle
+    bottle = formula.bottle || raise("Expected TestballBottle to have a bottle")
     stub_formula_loader formula
 
     bottle.cached_download.dirname.mkpath

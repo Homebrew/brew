@@ -1,4 +1,4 @@
-# typed: false
+# typed: true
 # frozen_string_literal: true
 
 require "bundle"
@@ -11,6 +11,9 @@ RSpec.describe Homebrew::Cmd::Bundle::AddSubcommand do
   end
 
   let(:global) { false }
+  # Defaults for Sorbet, overridden by each context.
+  let(:args) { ["hello"] }
+  let(:type) { :brew }
   let(:file) { "/tmp/some_random_brewfile#{Random.rand(2 ** 16)}" }
   let(:context) { bundle_subcommand_context(:add, global:, file:, no_type_args: false) }
   let(:args_object) do
