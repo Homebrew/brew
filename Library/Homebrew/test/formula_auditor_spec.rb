@@ -1,4 +1,4 @@
-# typed: false
+# typed: true
 # frozen_string_literal: true
 
 require "formula_auditor"
@@ -701,6 +701,7 @@ RSpec.describe Homebrew::FormulaAuditor do
   end
 
   describe "#audit_node_modules" do
+    let(:core_tap) { false }
     let(:fa) do
       formula_auditor("foo", <<~RUBY, core_tap:)
         class Foo < Formula
@@ -748,8 +749,6 @@ RSpec.describe Homebrew::FormulaAuditor do
     end
 
     context "when non-core tap" do
-      let(:core_tap) { false }
-
       it "skips audit" do
         (node_modules/reject_package).mkpath
         (node_modules/"foo/node_modules/bar/node_modules"/reject_package).mkpath
@@ -1000,7 +999,7 @@ RSpec.describe Homebrew::FormulaAuditor do
       expect(fa.problems).to be_empty
     end
 
-    %w[svn cvs hg fossil].each do |strategy|
+    test_each(%w[svn cvs hg fossil]) do |strategy|
       it "rejects stable #{strategy} sources in official taps" do
         fa = formula_auditor "foo", <<~RUBY, core_tap: true, only: ["checksum"]
           class Foo < Formula
@@ -1124,7 +1123,7 @@ RSpec.describe Homebrew::FormulaAuditor do
       )
     end
 
-    [
+    test_each([
       [{ core_tap: true }, nil, 2],
       [{}, nil, 2],
       [{}, "abc1234", 2],
@@ -1133,7 +1132,7 @@ RSpec.describe Homebrew::FormulaAuditor do
       [{ except: ["checksum"] }, nil, 2],
       [{ only: ["checksum"] }, nil, 0],
       [{ except: ["download_strategy"] }, nil, 0],
-    ].each do |options, revision, problem_count|
+    ]) do |options, revision, problem_count|
       it "audits formula and resource Git patches with #{options} and revision #{revision.inspect}" do
         fa = formula_auditor "foo", <<~RUBY, options
           class Foo < Formula
@@ -1592,6 +1591,7 @@ RSpec.describe Homebrew::FormulaAuditor do
     subject(:f_a) { fa }
 
     let(:core_tap) { false }
+    let(:tag) { :build }
     let(:fa) do
       formula_auditor "foo", <<~RUBY, core_tap:
         class Foo < Formula
@@ -1616,8 +1616,6 @@ RSpec.describe Homebrew::FormulaAuditor do
     end
 
     describe ":build" do
-      let(:tag) { :build }
-
       it(:problems) { expect(f_a.problems).to be_empty }
     end
 
@@ -1697,22 +1695,21 @@ RSpec.describe Homebrew::FormulaAuditor do
         end
       RUBY
     end
+    let(:f_os_only) do
+      formula do
+        T.bind(self, T.class_of(Formula))
+        url "https://brew.sh/os-only-1.0.tgz"
+        homepage "https://brew.sh"
+
+        depends_on :macos
+      end
+    end
 
     before do
       allow(fa.formula.deps.first).to receive(:to_formula).and_return(f_os_only)
     end
 
     describe "for macOS when running on Linux" do
-      let(:f_os_only) do
-        formula do
-          T.bind(self, T.class_of(Formula))
-          url "https://brew.sh/os-only-1.0.tgz"
-          homepage "https://brew.sh"
-
-          depends_on :macos
-        end
-      end
-
       around do |example|
         Homebrew::SimulateSystem.with(os: :linux) do
           example.run
@@ -1766,20 +1763,22 @@ RSpec.describe Homebrew::FormulaAuditor do
       RUBY
     end
 
-    around do |example|
-      Homebrew::SimulateSystem.with(os:) do
-        example.run
-      end
-    end
-
     describe "on Linux" do
-      let(:os) { :linux }
+      around do |example|
+        Homebrew::SimulateSystem.with(os: :linux) do
+          example.run
+        end
+      end
 
       it { is_expected.to include("should not use 'libomp' on Linux") }
     end
 
     describe "on macOS" do
-      let(:os) { :macos }
+      around do |example|
+        Homebrew::SimulateSystem.with(os: :macos) do
+          example.run
+        end
+      end
 
       it { is_expected.to be_nil }
     end
@@ -2391,17 +2390,15 @@ RSpec.describe Homebrew::FormulaAuditor do
       expect(auditor.problems).to be_empty
     end
 
-    shared_context "with a revision increment" do
-      before do
-        stub_committed_info(
-          auditor,
-          default: [{ revision: current_revision - 1 }, { revision: current_revision - 1 }],
-        )
-      end
+    def stub_revision_increment
+      stub_committed_info(
+        auditor,
+        default: [{ revision: current_revision - 1 }, { revision: current_revision - 1 }],
+      )
     end
 
     context "with a revision increment" do
-      include_context "with a revision increment"
+      before { stub_revision_increment }
 
       it "allows revision increases when there are no recursive dependencies" do
         allow(target_formula).to receive(:recursive_dependencies).and_return([])
@@ -2422,9 +2419,8 @@ RSpec.describe Homebrew::FormulaAuditor do
     end
 
     context "with a revision increment when dependencies change" do
-      include_context "with a revision increment"
-
       before do
+        stub_revision_increment
         stub_changed_paths(auditor, all_paths: [foo_path], filtered_paths: [foo_path])
       end
 
@@ -2585,7 +2581,7 @@ RSpec.describe Homebrew::FormulaAuditor do
       fa = described_class.new foo
       fa.audit_conflicts
 
-      expect(fa.problems.first[:message])
+      expect(fa.problems.fetch(0)[:message])
         .to match("Can't find conflicting formula \"bar\"")
     end
 
@@ -2601,7 +2597,7 @@ RSpec.describe Homebrew::FormulaAuditor do
       fa = described_class.new foo
       fa.audit_conflicts
 
-      expect(fa.problems.first[:message])
+      expect(fa.problems.fetch(0)[:message])
         .to match("Formula should not conflict with itself")
     end
 
@@ -2635,7 +2631,7 @@ RSpec.describe Homebrew::FormulaAuditor do
       fa = described_class.new bar
       fa.audit_conflicts
 
-      expect(fa.problems.first[:message])
+      expect(fa.problems.fetch(0)[:message])
         .to match("Formula foo should also have a conflict declared with bar")
     end
   end

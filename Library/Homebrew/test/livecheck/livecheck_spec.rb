@@ -1,4 +1,4 @@
-# typed: false
+# typed: true
 # frozen_string_literal: true
 
 require "livecheck/livecheck"
@@ -741,8 +741,8 @@ RSpec.describe Homebrew::Livecheck do
           a_string_matching(/Throttle: +4 versions/)
           .and(matching(/Matched Throttled Versions:\n0.0.4 => #<Version 0.0.4>/)),
         ).to_stdout
-      expect(f_result[:latest]).to eq(Version.new("0.0.5"))
-      expect(f_result[:latest_throttled]).to eq(Version.new("0.0.4"))
+      expect(f_result&.dig(:latest)).to eq(Version.new("0.0.5"))
+      expect(f_result&.dig(:latest_throttled)).to eq(Version.new("0.0.4"))
 
       c_result = T.let(nil, T.nilable(T::Hash[Symbol, T.nilable(Version)]))
       expect { c_result = livecheck.latest_version(c_throttle_rate, debug: true) }
@@ -750,8 +750,8 @@ RSpec.describe Homebrew::Livecheck do
           a_string_matching(/Throttle: +4 versions/)
           .and(matching(/Matched Throttled Versions:\n0.0.4/)),
         ).to_stdout
-      expect(c_result[:latest]).to eq(Version.new("0.0.5"))
-      expect(c_result[:latest_throttled]).to eq(Version.new("0.0.4"))
+      expect(c_result&.dig(:latest)).to eq(Version.new("0.0.5"))
+      expect(c_result&.dig(:latest_throttled)).to eq(Version.new("0.0.4"))
     end
 
     it "does not set `latest_throttled` when there are no throttled versions and throttle interval has not elapsed" do
@@ -762,8 +762,8 @@ RSpec.describe Homebrew::Livecheck do
       f_result = T.let(nil, T.nilable(T::Hash[Symbol, T.nilable(Version)]))
       expect { f_result = livecheck.latest_version(f_throttle_days, debug: true) }
         .to output(a_string_matching(/Throttle: +1 day/)).to_stdout
-      expect(f_result[:latest]).to eq(latest_version)
-      expect(f_result[:latest_throttled]).to be_nil
+      expect(f_result&.dig(:latest)).to eq(latest_version)
+      expect(f_result&.dig(:latest_throttled)).to be_nil
 
       c_result = livecheck.latest_version(c_throttle_days)
       expect(c_result[:latest]).to eq(latest_version)
@@ -780,11 +780,13 @@ RSpec.describe Homebrew::Livecheck do
         .to output(
           a_string_matching(/Throttle: +1 day/)
           .and(
-            matching(/Matched Throttled Versions:\n#{Regexp.escape(latest_version)} \(throttle interval elapsed\)/),
+            matching(
+              /Matched Throttled Versions:\n#{Regexp.escape(latest_version.to_s)} \(throttle interval elapsed\)/,
+            ),
           ),
         ).to_stdout
-      expect(f_result[:latest]).to eq(latest_version)
-      expect(f_result[:latest_throttled]).to eq(latest_version)
+      expect(f_result&.dig(:latest)).to eq(latest_version)
+      expect(f_result&.dig(:latest_throttled)).to eq(latest_version)
 
       c_result = livecheck.latest_version(c_throttle_days)
       expect(c_result[:latest]).to eq(latest_version)

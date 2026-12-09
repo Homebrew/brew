@@ -1,4 +1,4 @@
-# typed: false
+# typed: true
 # frozen_string_literal: true
 
 require "diagnostic"
@@ -58,6 +58,7 @@ RSpec.describe Homebrew::Diagnostic::Checks do
 
   specify "#check_access_directories" do
     skip "User is root so everything is writable." if Process.euid.zero?
+    modes = {}
     begin
       dirs = [
         HOMEBREW_CACHE,
@@ -66,7 +67,6 @@ RSpec.describe Homebrew::Diagnostic::Checks do
         HOMEBREW_LOGS,
         HOMEBREW_LOCKS,
       ]
-      modes = {}
       dirs.each do |dir|
         modes[dir] = dir.stat.mode & 0777
         dir.chmod 0555
@@ -84,18 +84,18 @@ RSpec.describe Homebrew::Diagnostic::Checks do
     sep = File::PATH_SEPARATOR
     # ensure /usr/bin is before HOMEBREW_PREFIX/bin in the PATH
     ENV["PATH"] = "/usr/bin#{sep}#{bin}#{sep}" +
-                  ENV["PATH"].gsub(%r{(?:^|#{sep})(?:/usr/bin|#{bin})}, "")
+                  ENV.fetch("PATH").gsub(%r{(?:^|#{sep})(?:/usr/bin|#{bin})}, "")
 
     # ensure there's at least one file with the same name in both /usr/bin/ and
     # HOMEBREW_PREFIX/bin/
-    (bin/File.basename(Dir["/usr/bin/*"].first)).mkpath
+    (bin/File.basename(Dir["/usr/bin/*"].fetch(0))).mkpath
 
     expect(checks.check_user_path_1&.to_s)
       .to match("/usr/bin occurs before #{HOMEBREW_PREFIX}/bin")
   end
 
   specify "#check_user_path_2" do
-    ENV["PATH"] = ENV["PATH"].gsub \
+    ENV["PATH"] = ENV.fetch("PATH").gsub \
       %r{(?:^|#{File::PATH_SEPARATOR})#{HOMEBREW_PREFIX}/bin}o, ""
 
     expect(checks.check_user_path_1&.to_s).to be_nil
@@ -109,7 +109,7 @@ RSpec.describe Homebrew::Diagnostic::Checks do
 
     homebrew_path =
       "#{HOMEBREW_PREFIX}/bin#{File::PATH_SEPARATOR}" +
-      ENV["HOMEBREW_PATH"].gsub(/(?:^|#{Regexp.escape(File::PATH_SEPARATOR)})#{Regexp.escape(sbin)}/, "")
+      ENV.fetch("HOMEBREW_PATH").gsub(/(?:^|#{Regexp.escape(File::PATH_SEPARATOR)})#{Regexp.escape(sbin)}/, "")
     stub_const("ORIGINAL_PATHS", PATH.new(homebrew_path).filter_map { |path| Pathname.new(path).expand_path })
 
     expect(checks.check_user_path_1&.to_s).to be_nil

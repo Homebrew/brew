@@ -26,3 +26,32 @@ module RSpec::Mocks::ExampleMethods::ExpectHost
   sig { params(value: T.untyped, block: T.nilable(T.proc.void)).returns(T.untyped) }
   def expect(value = nil, &block); end
 end
+
+# RSpec evaluates matcher definitions on the matcher's class and `match` blocks on a matcher instance.
+module RSpec::Matchers::DSL
+  sig {
+    params(
+      name:         T.any(String, Symbol),
+      declarations: T.proc.bind(T.class_of(RSpec::Matchers::DSL::Matcher)).params(expected: T.untyped).void,
+    ).void
+  }
+  def define(name, &declarations); end
+
+  sig {
+    params(
+      name:         T.any(String, Symbol),
+      declarations: T.proc.bind(T.class_of(RSpec::Matchers::DSL::Matcher)).params(expected: T.untyped).void,
+    ).void
+  }
+  def matcher(name, &declarations); end
+end
+
+module RSpec::Matchers::DSL::Macros
+  sig {
+    params(
+      options:     T::Hash[Symbol, T.untyped],
+      match_block: T.proc.bind(RSpec::Matchers::DSL::Matcher).params(actual: T.untyped).returns(T.anything),
+    ).void
+  }
+  def match(options = {}, &match_block); end
+end

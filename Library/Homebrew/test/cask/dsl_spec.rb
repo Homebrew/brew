@@ -1,4 +1,4 @@
-# typed: false
+# typed: true
 # frozen_string_literal: true
 
 RSpec.describe Cask::DSL, :cask, :no_api do
@@ -44,7 +44,8 @@ RSpec.describe Cask::DSL, :cask, :no_api do
   describe "when a Cask includes an unknown method" do
     let(:attempt_unknown_method) do
       Cask::Cask.new("unexpected-method-cask") do
-        future_feature :not_yet_on_your_machine
+        # Deliberately calls an undefined method.
+        T.unsafe(self).future_feature :not_yet_on_your_machine # rubocop:disable Sorbet/ForbidTUnsafe
       end
     end
 

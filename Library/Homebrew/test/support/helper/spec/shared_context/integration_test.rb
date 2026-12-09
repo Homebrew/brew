@@ -7,11 +7,7 @@ require "formula_installer"
 require "uninstall"
 
 RSpec::Matchers.define :be_a_success do
-  T.bind(self, T.class_of(RSpec::Matchers::DSL::Matcher))
-
   match do |actual|
-    T.bind(self, RSpec::Matchers::DSL::Matcher)
-
     status = actual.is_a?(Proc) ? actual.call : actual
     expect(status).to respond_to(:success?)
     status.success?

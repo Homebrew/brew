@@ -1,4 +1,4 @@
-# typed: false
+# typed: true
 # frozen_string_literal: true
 
 require "formula"
@@ -9,7 +9,7 @@ RSpec.describe Formula do
       match do |actual|
         expect do
           actual.call
-        rescue => e
+        rescue FormulaValidationError => e
           expect(e.attr).to eq(attr)
           raise e
         end.to raise_error(FormulaValidationError)

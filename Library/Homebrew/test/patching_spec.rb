@@ -1,4 +1,4 @@
-# typed: false
+# typed: true
 # frozen_string_literal: true
 
 require "formula"
@@ -8,29 +8,7 @@ RSpec.describe "patching", type: :system do
     Class.new(Formula) do
       extend Test::Helper::Fixtures
 
-      def self.resource(*, **, &block)
-        super do
-          extend Test::Helper::Fixtures
-
-          define_singleton_method :patch do |*patch_args, **patch_kwargs, &patch_block|
-            super(*patch_args, **patch_kwargs) do
-              extend Test::Helper::Fixtures
-
-              instance_eval(&patch_block)
-            end
-          end
-
-          instance_eval(&block) if block
-        end
-      end
-
-      def self.patch(*, **, &block)
-        super do
-          extend Test::Helper::Fixtures
-
-          instance_eval(&block) if block
-        end
-      end
+      T.bind(self, T.all(T.class_of(Formula), Test::Helper::Fixtures))
 
       url "file://#{tarball_fixture("testball-0.1.tbz")}"
       sha256 tarball_fixture_sha256("testball-0.1.tbz")
@@ -110,35 +88,43 @@ RSpec.describe "patching", type: :system do
   end
 
   specify "single_patch_dsl" do
+    patch_url = "file://#{patch_fixture("noop-a")}"
+    patch_sha256 = patch_fixture_sha256("noop-a")
+
     expect(
       formula do
         T.bind(self, T.class_of(Formula))
         patch do
-          url "file://#{patch_fixture("noop-a")}"
-          sha256 patch_fixture_sha256("noop-a")
+          url patch_url
+          sha256 patch_sha256
         end
       end,
     ).to be_patched
   end
 
   specify "external_patch_dsl_rejects_unverified_cached_download" do
+    patch_url = "file://#{patch_fixture("noop-a")}"
+
     f = formula do
       T.bind(self, T.class_of(Formula))
       patch do
-        url "file://#{patch_fixture("noop-a")}"
+        url patch_url
         sha256 "0" * 64
       end
     end
     external_patch = f.stable.patches.last
-    external_patch.cached_download.dirname.mkpath
-    FileUtils.cp patch_fixture("noop-a"), external_patch.cached_download
+    # Keep the `formula` block's `T.bind`s out of this `ensure`'s scope: https://github.com/sorbet/sorbet/issues/11012
+    begin
+      external_patch.cached_download.dirname.mkpath
+      FileUtils.cp patch_fixture("noop-a"), external_patch.cached_download
 
-    expect do
-      f.brew(fetch: false) { |formula, _| formula.patch }
-    end.to raise_error(ChecksumMismatchError)
-    expect(external_patch.cached_download).not_to exist
-  ensure
-    external_patch&.clear_cache
+      expect do
+        f.brew(fetch: false) { |formula, _| formula.patch }
+      end.to raise_error(ChecksumMismatchError)
+      expect(external_patch.cached_download).not_to exist
+    ensure
+      external_patch.clear_cache
+    end
   end
 
   specify "local_patch_dsl_resolves_path_loaded_formulae_from_formula_directory" do
@@ -240,16 +226,21 @@ RSpec.describe "patching", type: :system do
   end
 
   specify "single_patch_dsl_for_resource" do
+    resource_url = "file://#{tarball_fixture("testball-0.1.tbz")}"
+    resource_sha256 = tarball_fixture_sha256("testball-0.1.tbz")
+    patch_url = "file://#{patch_fixture("noop-a")}"
+    patch_sha256 = patch_fixture_sha256("noop-a")
+
     expect(
       formula do
         T.bind(self, T.class_of(Formula))
         resource "some_resource" do
-          url "file://#{tarball_fixture("testball-0.1.tbz")}"
-          sha256 tarball_fixture_sha256("testball-0.1.tbz")
+          url resource_url
+          sha256 resource_sha256
 
           patch do
-            url "file://#{patch_fixture("noop-a")}"
-            sha256 patch_fixture_sha256("noop-a")
+            url patch_url
+            sha256 patch_sha256
           end
         end
       end,
@@ -257,12 +248,15 @@ RSpec.describe "patching", type: :system do
   end
 
   specify "single_patch_dsl_with_apply" do
+    patch_url = "file://#{tarball_fixture("testball-0.1-patches.tgz")}"
+    patch_sha256 = tarball_fixture_sha256("testball-0.1-patches.tgz")
+
     expect(
       formula do
         T.bind(self, T.class_of(Formula))
         patch do
-          url "file://#{tarball_fixture("testball-0.1-patches.tgz")}"
-          sha256 tarball_fixture_sha256("testball-0.1-patches.tgz")
+          url patch_url
+          sha256 patch_sha256
           apply "noop-a.diff"
         end
       end,
@@ -270,12 +264,15 @@ RSpec.describe "patching", type: :system do
   end
 
   specify "single_patch_dsl_with_sequential_apply" do
+    patch_url = "file://#{tarball_fixture("testball-0.1-patches.tgz")}"
+    patch_sha256 = tarball_fixture_sha256("testball-0.1-patches.tgz")
+
     expect(
       formula do
         T.bind(self, T.class_of(Formula))
         patch do
-          url "file://#{tarball_fixture("testball-0.1-patches.tgz")}"
-          sha256 tarball_fixture_sha256("testball-0.1-patches.tgz")
+          url patch_url
+          sha256 patch_sha256
           apply "noop-a.diff", "noop-c.diff"
         end
       end,
@@ -283,23 +280,29 @@ RSpec.describe "patching", type: :system do
   end
 
   specify "single_patch_dsl_with_strip" do
+    patch_url = "file://#{patch_fixture("noop-a")}"
+    patch_sha256 = patch_fixture_sha256("noop-a")
+
     expect(
       formula do
         T.bind(self, T.class_of(Formula))
         patch :p1 do
-          url "file://#{patch_fixture("noop-a")}"
-          sha256 patch_fixture_sha256("noop-a")
+          url patch_url
+          sha256 patch_sha256
         end
       end,
     ).to be_patched
   end
 
   specify "single_patch_dsl_with_strip_with_apply" do
+    patch_url = "file://#{tarball_fixture("testball-0.1-patches.tgz")}"
+    patch_sha256 = tarball_fixture_sha256("testball-0.1-patches.tgz")
+
     external_patch = formula do
       T.bind(self, T.class_of(Formula))
       patch :p1 do
-        url "file://#{tarball_fixture("testball-0.1-patches.tgz")}"
-        sha256 tarball_fixture_sha256("testball-0.1-patches.tgz")
+        url patch_url
+        sha256 patch_sha256
         apply "noop-a.diff"
       end
     end.stable.patches.last
@@ -312,12 +315,15 @@ RSpec.describe "patching", type: :system do
   end
 
   specify "single_patch_dsl_with_incorrect_strip" do
+    patch_url = "file://#{patch_fixture("noop-a")}"
+    patch_sha256 = patch_fixture_sha256("noop-a")
+
     expect do
       f = formula do
         T.bind(self, T.class_of(Formula))
         patch :p0 do
-          url "file://#{patch_fixture("noop-a")}"
-          sha256 patch_fixture_sha256("noop-a")
+          url patch_url
+          sha256 patch_sha256
         end
       end
 
@@ -326,12 +332,15 @@ RSpec.describe "patching", type: :system do
   end
 
   specify "single_patch_dsl_with_incorrect_strip_with_apply" do
+    patch_url = "file://#{tarball_fixture("testball-0.1-patches.tgz")}"
+    patch_sha256 = tarball_fixture_sha256("testball-0.1-patches.tgz")
+
     expect do
       f = formula do
         T.bind(self, T.class_of(Formula))
         patch :p0 do
-          url "file://#{tarball_fixture("testball-0.1-patches.tgz")}"
-          sha256 tarball_fixture_sha256("testball-0.1-patches.tgz")
+          url patch_url
+          sha256 patch_sha256
           apply "noop-a.diff"
         end
       end
@@ -341,24 +350,30 @@ RSpec.describe "patching", type: :system do
   end
 
   specify "patch_p0_dsl" do
+    patch_url = "file://#{patch_fixture("noop-b")}"
+    patch_sha256 = patch_fixture_sha256("noop-b")
+
     expect(
       formula do
         T.bind(self, T.class_of(Formula))
         patch :p0 do
-          url "file://#{patch_fixture("noop-b")}"
-          sha256 patch_fixture_sha256("noop-b")
+          url patch_url
+          sha256 patch_sha256
         end
       end,
     ).to be_patched
   end
 
   specify "patch_p0_dsl_with_apply" do
+    patch_url = "file://#{tarball_fixture("testball-0.1-patches.tgz")}"
+    patch_sha256 = tarball_fixture_sha256("testball-0.1-patches.tgz")
+
     expect(
       formula do
         T.bind(self, T.class_of(Formula))
         patch :p0 do
-          url "file://#{tarball_fixture("testball-0.1-patches.tgz")}"
-          sha256 tarball_fixture_sha256("testball-0.1-patches.tgz")
+          url patch_url
+          sha256 patch_sha256
           apply "noop-b.diff"
         end
       end,
@@ -388,24 +403,30 @@ RSpec.describe "patching", type: :system do
   end
 
   specify "single_patch_dsl_missing_apply_fail" do
+    patch_url = "file://#{tarball_fixture("testball-0.1-patches.tgz")}"
+    patch_sha256 = tarball_fixture_sha256("testball-0.1-patches.tgz")
+
     expect(
       formula do
         T.bind(self, T.class_of(Formula))
         patch do
-          url "file://#{tarball_fixture("testball-0.1-patches.tgz")}"
-          sha256 tarball_fixture_sha256("testball-0.1-patches.tgz")
+          url patch_url
+          sha256 patch_sha256
         end
       end,
     ).to miss_apply
   end
 
   specify "single_patch_dsl_with_apply_enoent_fail" do
+    patch_url = "file://#{tarball_fixture("testball-0.1-patches.tgz")}"
+    patch_sha256 = tarball_fixture_sha256("testball-0.1-patches.tgz")
+
     expect do
       f = formula do
         T.bind(self, T.class_of(Formula))
         patch do
-          url "file://#{tarball_fixture("testball-0.1-patches.tgz")}"
-          sha256 tarball_fixture_sha256("testball-0.1-patches.tgz")
+          url patch_url
+          sha256 patch_sha256
           apply "patches/noop-a.diff"
         end
       end
@@ -415,12 +436,15 @@ RSpec.describe "patching", type: :system do
   end
 
   specify "patch_dsl_with_homebrew_prefix" do
+    patch_url = "file://#{patch_fixture("noop-d")}"
+    patch_sha256 = patch_fixture_sha256("noop-d")
+
     expect(
       formula do
         T.bind(self, T.class_of(Formula))
         patch do
-          url "file://#{patch_fixture("noop-d")}"
-          sha256 patch_fixture_sha256("noop-d")
+          url patch_url
+          sha256 patch_sha256
         end
       end,
     ).to be_patched_with_homebrew_prefix

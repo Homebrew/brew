@@ -723,7 +723,6 @@ RSpec.describe Cask::Cask, :cask do
     end
 
     matcher :have_uninstall_flight_blocks do
-      T.bind(self, T.class_of(RSpec::Matchers::DSL::Matcher))
       match do |actual|
         actual.uninstall_flight_blocks? == true
       end

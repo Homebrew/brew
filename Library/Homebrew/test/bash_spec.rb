@@ -7,7 +7,6 @@ RSpec.describe "Bash" do
   include Test::Helper::Dependencies
 
   matcher :have_valid_bash_syntax do
-    T.bind(self, T.class_of(RSpec::Matchers::DSL::Matcher))
     match do |file|
       stdout, stderr, status = Open3.capture3("/bin/bash", "-n", file)
 

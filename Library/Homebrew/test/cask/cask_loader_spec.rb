@@ -1,4 +1,4 @@
-# typed: false
+# typed: true
 # frozen_string_literal: true
 
 RSpec.describe Cask::CaskLoader, :cask do
@@ -35,13 +35,13 @@ RSpec.describe Cask::CaskLoader, :cask do
 
       it "warns about the short token without the API", :no_api do
         expect do
-          expect(described_class.loader_for("version-newest")).to be_a described_class::FromPathLoader
+          expect(described_class.loader_for("version-newest")).to be_a Cask::CaskLoader::FromPathLoader
         end.to output(/version-newest was renamed to version-latest/).to_stderr
       end
 
       it "warns about the full token without the API", :no_api do
         expect do
-          expect(described_class.loader_for("homebrew/cask/version-newest")).to be_a described_class::FromPathLoader
+          expect(described_class.loader_for("homebrew/cask/version-newest")).to be_a Cask::CaskLoader::FromPathLoader
         end.to output(/version-newest was renamed to version-latest/).to_stderr
       end
 
@@ -66,7 +66,7 @@ RSpec.describe Cask::CaskLoader, :cask do
         allow(tap).to receive_messages(cask_renames: {}, tap_migrations: { token => core_tap.name })
         allow(core_tap).to receive(:tap_migrations).and_return({ token => tap.name })
 
-        expect(described_class.loader_for("#{tap}/#{token}")).not_to be_a described_class::FromAPILoader
+        expect(described_class.loader_for("#{tap}/#{token}")).not_to be_a Cask::CaskLoader::FromAPILoader
       end
     end
   end
@@ -76,6 +76,8 @@ RSpec.describe Cask::CaskLoader, :cask do
 
     let(:core_tap) { CoreTap.instance }
     let(:core_cask_tap) { CoreCaskTap.instance }
+    let(:old_tap) { raise "each context must define `old_tap`" }
+    let(:new_tap) { raise "each context must define `new_tap`" }
 
     let(:tap_migrations) do
       {
@@ -459,12 +461,12 @@ RSpec.describe Cask::CaskLoader, :cask do
         end
       RUBY
 
-      expect { described_class::FromPathLoader.new(cask_file).load(config: nil) }
+      expect { Cask::CaskLoader::FromPathLoader.new(cask_file).load(config: nil) }
         .to raise_error(Homebrew::UntrustedTapError, %r{thirdparty/foo})
 
       Homebrew::Trust.trust!(:cask, "thirdparty/foo/sensitive-env")
 
-      expect(described_class::FromPathLoader.new(cask_file).load(config: nil).full_name)
+      expect(Cask::CaskLoader::FromPathLoader.new(cask_file).load(config: nil).full_name)
         .to eq("thirdparty/foo/sensitive-env")
     ensure
       Homebrew::Trust.clear!(:cask)
@@ -501,18 +503,18 @@ RSpec.describe Cask::CaskLoader, :cask do
       end
 
       it "raises CaskInvalidError" do
-        loader = described_class::FromPathLoader.new(cask_file)
+        loader = Cask::CaskLoader::FromPathLoader.new(cask_file)
         expect { loader.load(config: nil) }.to raise_error(Cask::CaskInvalidError)
       end
 
       it "does not set Homebrew.failed" do
-        loader = described_class::FromPathLoader.new(cask_file)
+        loader = Cask::CaskLoader::FromPathLoader.new(cask_file)
         expect { loader.load(config: nil) }.to raise_error(Cask::CaskInvalidError)
         expect(Homebrew).not_to be_failed
       end
 
       it "raises CaskUnreadableError when loaded from installed caskfile" do
-        loader = described_class::FromPathLoader.new(cask_file)
+        loader = Cask::CaskLoader::FromPathLoader.new(cask_file)
         loader.from_installed_caskfile = true
         expect { loader.load(config: nil) }.to raise_error(Cask::CaskUnreadableError, /appcast/)
       end
@@ -573,12 +575,12 @@ RSpec.describe Cask::CaskLoader, :cask do
       end
 
       it "raises CaskInvalidError" do
-        loader = described_class::FromPathLoader.new(cask_file)
+        loader = Cask::CaskLoader::FromPathLoader.new(cask_file)
         expect { loader.load(config: nil) }.to raise_error(Cask::CaskInvalidError, /Unknown key: :formula/)
       end
 
       it "raises CaskUnreadableError when loaded from installed caskfile" do
-        loader = described_class::FromPathLoader.new(cask_file)
+        loader = Cask::CaskLoader::FromPathLoader.new(cask_file)
         loader.from_installed_caskfile = true
         expect { loader.load(config: nil) }.to raise_error(Cask::CaskUnreadableError, /Unknown key: :formula/)
       end

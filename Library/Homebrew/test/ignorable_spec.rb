@@ -1,4 +1,4 @@
-# typed: false
+# typed: true
 # frozen_string_literal: true
 
 require "ignorable"
@@ -21,12 +21,12 @@ RSpec.describe Ignorable do
     end
 
     it "extends exceptions passed to the handler with ExceptionMixin" do
-      exception = nil
+      exception = T.let(nil, T.nilable(Exception))
       described_class.hook_raise(on_ignorable: lambda { |e|
         exception = e
         :ignore
       }) { raise_runtime_error }
-      expect(exception).to be_a(described_class::ExceptionMixin)
+      expect(exception).to be_a(Ignorable::ExceptionMixin)
     end
 
     it "raises at the raise site when the handler returns :raise" do
@@ -45,7 +45,7 @@ RSpec.describe Ignorable do
     end
 
     it "preserves the exception's backtrace when the handler returns :raise" do
-      yielded_backtrace = nil
+      yielded_backtrace = T.let(nil, T.nilable(T::Array[String]))
       exception = nil
       begin
         described_class.hook_raise(on_ignorable: lambda { |e|
@@ -55,11 +55,11 @@ RSpec.describe Ignorable do
       rescue RuntimeError => e
         exception = e
       end
-      expect(exception.backtrace).to eq(yielded_backtrace)
+      expect(exception).to have_attributes(backtrace: yielded_backtrace)
     end
 
     it "runs the block's ensure blocks when the handler raises" do
-      ensured = false
+      ensured = T.let(false, T::Boolean)
       expect do
         described_class.hook_raise(on_ignorable: ->(e) { raise e }) do
           raise_runtime_error
