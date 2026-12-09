@@ -10,7 +10,7 @@ module Homebrew
       cmd_args do
         description <<~EOS
           Generate recent formula additions and updates for <#{HOMEBREW_API_WWW}> feeds.
-          Requires a complete `homebrew/core` Git history.
+          Exits with status 75 if a shallow checkout needs more history to fill the feeds.
         EOS
         flag "--output=", description: "Write JSON to this path instead of `_data/formula_feeds.json`."
 
@@ -24,6 +24,9 @@ module Homebrew
           repository: CoreTap.instance.path,
           output: Pathname(args.output || "_data/formula_feeds.json"), kind: "formula"
         )
+      rescue Utils::Analytics::PackageFeeds::InsufficientHistoryError => e
+        onoe e.message
+        exit 75
       end
 
       # Supplies formula metadata to the shared feed generator.

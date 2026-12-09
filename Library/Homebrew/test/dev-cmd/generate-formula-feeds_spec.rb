@@ -57,6 +57,15 @@ RSpec.describe Homebrew::DevCmd::GenerateFormulaFeeds do
     end
   end
 
+  it "signals insufficient history without replacing the previous output" do
+    output_path.write("previous data")
+    (repository/".git/shallow").write(Utils.safe_popen_read("git", "-C", repository, "rev-parse", "HEAD"))
+    expect { described_class.new(arguments).run }.to raise_error(SystemExit) { |error|
+      expect(error.status).to eq(75)
+    }
+    expect(output_path.read).to eq("previous data")
+  end
+
   it "leaves the previous output intact when formula metadata cannot be read" do
     output_path.write("previous data")
     path.write("class Example < Formula\n  invalid_metadata!\nend\n")

@@ -11,7 +11,7 @@ module Homebrew
       cmd_args do
         description <<~EOS
           Generate recent cask additions and updates for <#{HOMEBREW_API_WWW}> feeds.
-          Requires a complete `homebrew/cask` Git history.
+          A shallow checkout needs enough history to fill both feeds.
         EOS
         flag "--output=", description: "Write JSON to this path instead of `_data/cask_feeds.json`."
 

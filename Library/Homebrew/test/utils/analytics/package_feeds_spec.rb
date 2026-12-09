@@ -222,14 +222,23 @@ RSpec.describe Utils::Analytics::PackageFeeds do
     expect { feeds }.to raise_error(/Cannot read formula metadata/)
   end
 
-  it "rejects a shallow checkout instead of treating its boundary as additions" do
+  it "omits the shallow boundary and matches full history after deepening" do
+    stub_const("Utils::Analytics::PackageFeeds::LIMITS", { "new" => 1, "updated" => 1 })
+    formula("existing")
+    commit
+    formula("existing", version: "2.0")
+    commit
     formula
     commit
     formula(version: "2.0")
     commit
     shallow = root/"shallow"
-    git("clone", "--quiet", "--depth=1", "file://#{repository}", shallow.to_s)
-    expect { feed_class.new(shallow).generate }.to raise_error(/unshallow/)
+    git("clone", "--quiet", "--depth=2", "file://#{repository}", shallow.to_s)
+    expect { feed_class.new(shallow).generate }.to raise_error(/Insufficient shallow history/)
+
+    git("fetch", "--deepen=1", "origin", path: shallow)
+    expect(git("rev-parse", "--is-shallow-repository", path: shallow)).to eq("true")
+    expect(feed_class.new(shallow).generate).to eq(feeds)
   end
 
   it "tracks updates from historical to nested formula directories" do

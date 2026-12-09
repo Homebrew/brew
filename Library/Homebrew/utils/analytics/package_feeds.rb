@@ -11,6 +11,8 @@ module Utils
 
       abstract!
 
+      class InsufficientHistoryError < RuntimeError; end
+
       class Change < T::Struct
         const :commit, String
         const :timestamp, Integer
@@ -45,15 +47,17 @@ module Utils
 
       sig { returns(T::Hash[String, T.any(String, T::Array[Entry])]) }
       def generate
-        if @history.git("rev-parse", "--is-shallow-repository") == "true"
-          raise "Package feeds require complete Git history; unshallow the tap checkout first"
-        end
-
+        boundary = shallow_boundary
+        range = boundary ? "#{boundary}..#{@revision}" : @revision
         feeds = LIMITS.to_h { |name, _limit| [name, T.let([], T::Array[Entry])] }
         offset = 0
         until feeds.all? { |name, entries| entries.length >= LIMITS.fetch(name) }
-          changes = changes(offset)
-          break if changes.nil?
+          changes = changes(offset, range)
+          if changes.nil?
+            raise InsufficientHistoryError, "Insufficient shallow history for the package feeds" if boundary
+
+            break
+          end
 
           selected = changes.select do |change|
             feed = change.added ? "new" : "updated"
@@ -103,9 +107,19 @@ module Utils
       sig { abstract.params(path: String).returns(T::Boolean) }
       def package_path?(path); end
 
-      sig { params(offset: Integer).returns(T.nilable(T::Array[Change])) }
-      def changes(offset)
-        output = @history.git("log", @revision, "--first-parent", "--raw", "--root", "--no-abbrev",
+      sig { returns(T.nilable(String)) }
+      def shallow_boundary
+        shallow = Pathname(@history.git("rev-parse", "--path-format=absolute", "--git-path", "shallow"))
+        return unless shallow.file?
+
+        oldest = @history.git("rev-list", "--first-parent", "--max-parents=0", @revision)
+        # A shallow boundary has no visible parent, so --root would report its whole tree as new.
+        oldest if shallow.each_line.any? { |line| line.chomp == oldest }
+      end
+
+      sig { params(offset: Integer, range: String).returns(T.nilable(T::Array[Change])) }
+      def changes(offset, range)
+        output = @history.git("log", range, "--first-parent", "--raw", "--root", "--no-abbrev",
                               "--diff-merges=first-parent", "--find-renames=50%",
                               "--max-count=#{BATCH_SIZE}", "--skip=#{offset}",
                               "--format=%x00commit%x00%H%x00%ct", "-z")
