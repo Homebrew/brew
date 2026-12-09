@@ -1,4 +1,4 @@
-# typed: false
+# typed: true
 # frozen_string_literal: true
 
 require_relative "../../cli/parser"
@@ -194,10 +194,10 @@ RSpec.describe Homebrew::CLI::Parser do
       expect(parser.parse(["--no-ask"]).no_ask?).to be(true)
       expect(described_class.new(Cmd) do
         switch "--no-ask", "--yes", "-y", env: :no_ask
-      end.parse(["--yes"]).no_ask?).to be(true)
+      end.parse(["--yes"])).to have_attributes(no_ask?: true)
       expect(described_class.new(Cmd) do
         switch "--no-ask", "--yes", "-y", env: :no_ask
-      end.parse(["-y"]).no_ask?).to be(true)
+      end.parse(["-y"])).to have_attributes(no_ask?: true)
     end
   end
 
@@ -886,7 +886,8 @@ RSpec.describe Homebrew::CLI::Parser do
     it "rejects multiple positional names when defining a subcommand" do
       expect do
         described_class.new(Cmd) do
-          subcommand "install", "upgrade"
+          # Intentionally bypassing static arity checking to check runtime behaviour.
+          T.unsafe(self).subcommand "install", "upgrade" # rubocop:disable Sorbet/ForbidTUnsafe
         end
       end.to raise_error(ArgumentError, /wrong number of arguments/)
     end
@@ -945,8 +946,8 @@ RSpec.describe Homebrew::CLI::Parser do
 
       expect { parser.call.parse(["--zap"]) }
         .to raise_error(Homebrew::CLI::OptionConstraintError, /`--zap` cannot be passed without `--cleanup`/)
-      expect(parser.call.parse(%w[--cleanup --zap]).subcommand).to eq("install")
-      expect(parser.call.parse(%w[cleanup --zap]).subcommand).to eq("cleanup")
+      expect(parser.call.parse(%w[--cleanup --zap])).to have_attributes(subcommand: "install")
+      expect(parser.call.parse(%w[cleanup --zap])).to have_attributes(subcommand: "cleanup")
     end
 
     it "allows global options on all subcommands" do
@@ -967,10 +968,10 @@ RSpec.describe Homebrew::CLI::Parser do
 
       args = parser.parse(%w[upgrade --force])
 
-      expect(parser.subcommands.first.aliases).to eq(["upgrade"])
-      expect(args.subcommand).to eq("install")
-      expect(args.upgrade?).to be(true)
-      expect(args.force?).to be(true)
+      expect(parser.subcommands.fetch(0).aliases).to eq(["upgrade"])
+      expect(args).to have_attributes(subcommand: "install")
+      expect(args).to have_attributes(upgrade?: true)
+      expect(args).to have_attributes(force?: true)
     end
 
     it "deprecates subcommands" do
@@ -1068,7 +1069,7 @@ RSpec.describe Homebrew::CLI::Parser do
         switch "--formula"
       end
       args = parser.parse([])
-      expect(args.formula?).to be(false)
+      expect(args).to have_attributes(formula?: false)
     end
 
     it "does not set --formula to true when --cask" do

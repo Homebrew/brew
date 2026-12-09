@@ -1,4 +1,4 @@
-# typed: false
+# typed: true
 # frozen_string_literal: true
 
 RSpec.describe Cask::DSL, :cask, :no_api do
@@ -44,7 +44,8 @@ RSpec.describe Cask::DSL, :cask, :no_api do
   describe "when a Cask includes an unknown method" do
     let(:attempt_unknown_method) do
       Cask::Cask.new("unexpected-method-cask") do
-        future_feature :not_yet_on_your_machine
+        # Deliberately calls an undefined method.
+        T.unsafe(self).future_feature :not_yet_on_your_machine # rubocop:disable Sorbet/ForbidTUnsafe
       end
     end
 
@@ -373,7 +374,9 @@ RSpec.describe Cask::DSL, :cask, :no_api do
     end
 
     matcher :be_the_chinese_version do
+      T.bind(self, T.class_of(RSpec::Matchers::DSL::Matcher))
       match do |cask|
+        T.bind(self, RSpec::Matchers::DSL::Matcher)
         expect(cask.language).to eq("zh-CN")
         expect(cask.sha256).to eq("abc123")
         expect(cask.url.to_s).to eq("https://example.org/zh-CN.zip")
@@ -381,7 +384,9 @@ RSpec.describe Cask::DSL, :cask, :no_api do
     end
 
     matcher :be_the_english_version do
+      T.bind(self, T.class_of(RSpec::Matchers::DSL::Matcher))
       match do |cask|
+        T.bind(self, RSpec::Matchers::DSL::Matcher)
         expect(cask.language).to eq("en-US")
         expect(cask.sha256).to eq("xyz789")
         expect(cask.url.to_s).to eq("https://example.org/en-US.zip")

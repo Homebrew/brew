@@ -1,4 +1,4 @@
-# typed: false
+# typed: true
 # frozen_string_literal: true
 
 require "bundle"
@@ -350,12 +350,18 @@ RSpec.describe Homebrew::Cmd::Bundle::CleanupSubcommand do
 
     it "computes which VSCode extensions to uninstall" do
       allow(Homebrew::Bundle::VscodeExtension).to receive(:extensions).and_return(%w[z])
-      expect(Homebrew::Bundle::VscodeExtension.cleanup_items(described_class.dsl.entries)).to eql(%w[z])
+      dsl = described_class.dsl
+      raise "Brewfile DSL is unset" unless dsl
+
+      expect(Homebrew::Bundle::VscodeExtension.cleanup_items(dsl.entries)).to eql(%w[z])
     end
 
     it "computes which VSCode extensions to uninstall irrespective of case of the extension name" do
       allow(Homebrew::Bundle::VscodeExtension).to receive(:extensions).and_return(%w[z vscodeextension1])
-      expect(Homebrew::Bundle::VscodeExtension.cleanup_items(described_class.dsl.entries)).to eql(%w[z])
+      dsl = described_class.dsl
+      raise "Brewfile DSL is unset" unless dsl
+
+      expect(Homebrew::Bundle::VscodeExtension.cleanup_items(dsl.entries)).to eql(%w[z])
     end
 
     it "computes which flatpaks to uninstall" do
@@ -367,7 +373,10 @@ RSpec.describe Homebrew::Cmd::Bundle::CleanupSubcommand do
         package_manager_installed?: true,
         packages:                   %w[org.gnome.Calculator org.mozilla.firefox],
       )
-      expect(Homebrew::Bundle::Flatpak.cleanup_items(described_class.dsl.entries)).to eql(%w[org.mozilla.firefox])
+      dsl = described_class.dsl
+      raise "Brewfile DSL is unset" unless dsl
+
+      expect(Homebrew::Bundle::Flatpak.cleanup_items(dsl.entries)).to eql(%w[org.mozilla.firefox])
     end
   end
 
@@ -687,7 +696,7 @@ RSpec.describe Homebrew::Cmd::Bundle::CleanupSubcommand do
       allow(Homebrew::Bundle::Flatpak).to receive(:cleanup_items).and_return([])
     end
 
-    define_method(:sane?) do
+    def sane?
       expect(described_class).not_to receive(:system_output_no_stderr)
       expect(Homebrew::Cleanup).to receive(:dry_run_output).with(quiet: true).and_return("cleaned")
     end
@@ -800,7 +809,7 @@ RSpec.describe Homebrew::Cmd::Bundle::CleanupSubcommand do
 
   describe "#system_output_no_stderr" do
     it "discards stderr without closing it" do
-      stdout = nil
+      stdout = T.let(nil, T.nilable(String))
       expect do
         stdout = described_class.system_output_no_stderr(
           RUBY_PATH,

@@ -1,4 +1,4 @@
-# typed: false
+# typed: true
 # frozen_string_literal: true
 
 RSpec.describe Cask::Artifact::AbstractInstallSteps, :cask do
@@ -461,12 +461,25 @@ RSpec.describe Cask::Artifact::AbstractInstallSteps, :cask do
       end.to raise_error(RuntimeError, "parent privileged step failed")
     end
 
-    {
-      "an explicitly privileged command" => proc { run "/usr/bin/true", sudo: true },
-      "a conditionally privileged step"  => proc { remove "/usr/local/example", sudo: :if_needed },
-      "an ownership step"                => proc { set_ownership "/usr/local/example" },
-      "a keychain certificate step"      => proc { delete_keychain_certificates "Example" },
-    }.each do |description, step|
+    # `checked: false` because `Homebrew::InstallSteps::DSL` undefines `is_a?`.
+    test_each_hash({
+      "an explicitly privileged command" => proc do
+        T.bind(self, Homebrew::InstallSteps::DSL, checked: false)
+        run "/usr/bin/true", sudo: true
+      end,
+      "a conditionally privileged step"  => proc do
+        T.bind(self, Homebrew::InstallSteps::DSL, checked: false)
+        remove "/usr/local/example", sudo: :if_needed
+      end,
+      "an ownership step"                => proc do
+        T.bind(self, Homebrew::InstallSteps::DSL, checked: false)
+        set_ownership "/usr/local/example"
+      end,
+      "a keychain certificate step"      => proc do
+        T.bind(self, Homebrew::InstallSteps::DSL, checked: false)
+        delete_keychain_certificates "Example"
+      end,
+    }) do |description, step|
       it "routes #{description} to the parent process" do
         cask = Cask::Cask.new("with-sandboxed-sudo-install-steps") do
           version "1.2.3"

@@ -1,4 +1,4 @@
-# typed: false
+# typed: true
 # frozen_string_literal: true
 
 require "tab"
@@ -52,30 +52,35 @@ RSpec.describe Tab do
   alias_matcher :be_built_with, :be_with
 
   matcher :be_poured_from_bottle do
+    T.bind(self, T.class_of(RSpec::Matchers::DSL::Matcher))
     match do |actual|
       actual.poured_from_bottle == true
     end
   end
 
   matcher :be_built_as_bottle do
+    T.bind(self, T.class_of(RSpec::Matchers::DSL::Matcher))
     match do |actual|
       actual.built_as_bottle == true
     end
   end
 
   matcher :be_installed_on_request do
+    T.bind(self, T.class_of(RSpec::Matchers::DSL::Matcher))
     match do |actual|
       actual.installed_on_request == true
     end
   end
 
   matcher :be_loaded_from_api do
+    T.bind(self, T.class_of(RSpec::Matchers::DSL::Matcher))
     match do |actual|
       actual.loaded_from_api == true
     end
   end
 
   matcher :be_loaded_from_internal_api do
+    T.bind(self, T.class_of(RSpec::Matchers::DSL::Matcher))
     match do |actual|
       actual.loaded_from_internal_api == true
     end
@@ -328,7 +333,7 @@ RSpec.describe Tab do
       expect(tab).not_to be_loaded_from_internal_api
       expect(tab).to be_stable
       expect(tab).not_to be_head
-      expect(tab.tap.name).to eq("homebrew/core")
+      expect(tab.tap&.name).to eq("homebrew/core")
       expect(tab.spec).to eq(:stable)
       expect(tab.time).to eq(Time.at(1_403_827_774).to_i)
       expect(tab.cxxstdlib.compiler).to eq(:clang)
@@ -358,7 +363,7 @@ RSpec.describe Tab do
       expect(tab).not_to be_loaded_from_internal_api
       expect(tab).to be_stable
       expect(tab).not_to be_head
-      expect(tab.tap.name).to eq("homebrew/core")
+      expect(tab.tap&.name).to eq("homebrew/core")
       expect(tab.spec).to eq(:stable)
       expect(tab.time).to eq(Time.at(1_403_827_774).to_i)
       expect(tab.cxxstdlib.compiler).to eq(:clang)
@@ -382,7 +387,7 @@ RSpec.describe Tab do
       expect(tab).not_to be_loaded_from_internal_api
       expect(tab).to be_stable
       expect(tab).not_to be_head
-      expect(tab.tap.name).to eq("homebrew/core")
+      expect(tab.tap&.name).to eq("homebrew/core")
       expect(tab.spec).to eq(:stable)
       expect(tab.time).to eq(Time.at(1_403_827_774).to_i)
       expect(tab.cxxstdlib.compiler).to eq(:clang)
@@ -650,7 +655,7 @@ RSpec.describe Tab do
     expect(json_tab.source["path"]).to eq(tab.source["path"])
     expect(json_tab.source["scm_revision"]).to eq(tab.source["scm_revision"])
     expect(json_tab.arch).to eq(tab.arch.to_s)
-    expect(json_tab.built_on["os"]).to eq(tab.built_on["os"])
+    expect(json_tab.built_on&.dig("os")).to eq(tab.built_on["os"])
   end
 
   specify "#to_bottle_hash" do
@@ -671,7 +676,7 @@ RSpec.describe Tab do
     expect(json_tab.runtime_dependencies).to eq(tab.runtime_dependencies)
     expect(json_tab.source["scm_revision"]).to eq(tab.source["scm_revision"])
     expect(json_tab.arch).to eq(tab.arch.to_s)
-    expect(json_tab.built_on["os"]).to eq(tab.built_on["os"])
+    expect(json_tab.built_on&.dig("os")).to eq(tab.built_on["os"])
   end
 
   describe "#to_s" do

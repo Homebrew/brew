@@ -1,4 +1,4 @@
-# typed: false
+# typed: true
 # frozen_string_literal: true
 
 require "formula"
@@ -7,6 +7,8 @@ RSpec.describe "patching", type: :system do
   let(:formula_subclass) do
     Class.new(Formula) do
       extend Test::Helper::Fixtures
+
+      T.bind(self, T.all(T.class_of(Formula), Test::Helper::Fixtures))
 
       def self.resource(*, **, &block)
         super do
@@ -54,7 +56,9 @@ RSpec.describe "patching", type: :system do
   end
 
   matcher :be_patched do
+    T.bind(self, T.class_of(RSpec::Matchers::DSL::Matcher))
     match do |formula|
+      T.bind(self, RSpec::Matchers::DSL::Matcher)
       formula.brew do
         formula.patch
         s = File.read("libexec/NOOP")
@@ -65,7 +69,9 @@ RSpec.describe "patching", type: :system do
   end
 
   matcher :be_patched_with_homebrew_prefix do
+    T.bind(self, T.class_of(RSpec::Matchers::DSL::Matcher))
     match do |formula|
+      T.bind(self, RSpec::Matchers::DSL::Matcher)
       formula.brew do
         formula.patch
         s = File.read("libexec/NOOP")
@@ -77,7 +83,9 @@ RSpec.describe "patching", type: :system do
   end
 
   matcher :have_its_resource_patched do
+    T.bind(self, T.class_of(RSpec::Matchers::DSL::Matcher))
     match do |formula|
+      T.bind(self, RSpec::Matchers::DSL::Matcher)
       formula.brew do
         formula.resources.first.stage Pathname.pwd/"resource_dir"
         s = File.read("resource_dir/libexec/NOOP")
@@ -88,7 +96,9 @@ RSpec.describe "patching", type: :system do
   end
 
   matcher :be_sequentially_patched do
+    T.bind(self, T.class_of(RSpec::Matchers::DSL::Matcher))
     match do |formula|
+      T.bind(self, RSpec::Matchers::DSL::Matcher)
       formula.brew do
         formula.patch
         s = File.read("libexec/NOOP")
@@ -100,7 +110,9 @@ RSpec.describe "patching", type: :system do
   end
 
   matcher :miss_apply do
+    T.bind(self, T.class_of(RSpec::Matchers::DSL::Matcher))
     match do |formula|
+      T.bind(self, RSpec::Matchers::DSL::Matcher)
       expect do
         formula.brew do
           formula.patch
@@ -114,6 +126,7 @@ RSpec.describe "patching", type: :system do
       formula do
         T.bind(self, T.class_of(Formula))
         patch do
+          T.bind(self, T.all(Resource::Patch, Test::Helper::Fixtures))
           url "file://#{patch_fixture("noop-a")}"
           sha256 patch_fixture_sha256("noop-a")
         end
@@ -125,20 +138,23 @@ RSpec.describe "patching", type: :system do
     f = formula do
       T.bind(self, T.class_of(Formula))
       patch do
+        T.bind(self, T.all(Resource::Patch, Test::Helper::Fixtures))
         url "file://#{patch_fixture("noop-a")}"
         sha256 "0" * 64
       end
     end
     external_patch = f.stable.patches.last
-    external_patch.cached_download.dirname.mkpath
-    FileUtils.cp patch_fixture("noop-a"), external_patch.cached_download
+    begin
+      external_patch.cached_download.dirname.mkpath
+      FileUtils.cp patch_fixture("noop-a"), external_patch.cached_download
 
-    expect do
-      f.brew(fetch: false) { |formula, _| formula.patch }
-    end.to raise_error(ChecksumMismatchError)
-    expect(external_patch.cached_download).not_to exist
-  ensure
-    external_patch&.clear_cache
+      expect do
+        f.brew(fetch: false) { |formula, _| formula.patch }
+      end.to raise_error(ChecksumMismatchError)
+      expect(external_patch.cached_download).not_to exist
+    ensure
+      external_patch.clear_cache
+    end
   end
 
   specify "local_patch_dsl_resolves_path_loaded_formulae_from_formula_directory" do
@@ -244,10 +260,12 @@ RSpec.describe "patching", type: :system do
       formula do
         T.bind(self, T.class_of(Formula))
         resource "some_resource" do
+          T.bind(self, T.all(Resource, Test::Helper::Fixtures))
           url "file://#{tarball_fixture("testball-0.1.tbz")}"
           sha256 tarball_fixture_sha256("testball-0.1.tbz")
 
           patch do
+            T.bind(self, T.all(Resource::Patch, Test::Helper::Fixtures))
             url "file://#{patch_fixture("noop-a")}"
             sha256 patch_fixture_sha256("noop-a")
           end
@@ -261,6 +279,7 @@ RSpec.describe "patching", type: :system do
       formula do
         T.bind(self, T.class_of(Formula))
         patch do
+          T.bind(self, T.all(Resource::Patch, Test::Helper::Fixtures))
           url "file://#{tarball_fixture("testball-0.1-patches.tgz")}"
           sha256 tarball_fixture_sha256("testball-0.1-patches.tgz")
           apply "noop-a.diff"
@@ -274,6 +293,7 @@ RSpec.describe "patching", type: :system do
       formula do
         T.bind(self, T.class_of(Formula))
         patch do
+          T.bind(self, T.all(Resource::Patch, Test::Helper::Fixtures))
           url "file://#{tarball_fixture("testball-0.1-patches.tgz")}"
           sha256 tarball_fixture_sha256("testball-0.1-patches.tgz")
           apply "noop-a.diff", "noop-c.diff"
@@ -287,6 +307,7 @@ RSpec.describe "patching", type: :system do
       formula do
         T.bind(self, T.class_of(Formula))
         patch :p1 do
+          T.bind(self, T.all(Resource::Patch, Test::Helper::Fixtures))
           url "file://#{patch_fixture("noop-a")}"
           sha256 patch_fixture_sha256("noop-a")
         end
@@ -298,6 +319,7 @@ RSpec.describe "patching", type: :system do
     external_patch = formula do
       T.bind(self, T.class_of(Formula))
       patch :p1 do
+        T.bind(self, T.all(Resource::Patch, Test::Helper::Fixtures))
         url "file://#{tarball_fixture("testball-0.1-patches.tgz")}"
         sha256 tarball_fixture_sha256("testball-0.1-patches.tgz")
         apply "noop-a.diff"
@@ -316,6 +338,7 @@ RSpec.describe "patching", type: :system do
       f = formula do
         T.bind(self, T.class_of(Formula))
         patch :p0 do
+          T.bind(self, T.all(Resource::Patch, Test::Helper::Fixtures))
           url "file://#{patch_fixture("noop-a")}"
           sha256 patch_fixture_sha256("noop-a")
         end
@@ -330,6 +353,7 @@ RSpec.describe "patching", type: :system do
       f = formula do
         T.bind(self, T.class_of(Formula))
         patch :p0 do
+          T.bind(self, T.all(Resource::Patch, Test::Helper::Fixtures))
           url "file://#{tarball_fixture("testball-0.1-patches.tgz")}"
           sha256 tarball_fixture_sha256("testball-0.1-patches.tgz")
           apply "noop-a.diff"
@@ -345,6 +369,7 @@ RSpec.describe "patching", type: :system do
       formula do
         T.bind(self, T.class_of(Formula))
         patch :p0 do
+          T.bind(self, T.all(Resource::Patch, Test::Helper::Fixtures))
           url "file://#{patch_fixture("noop-b")}"
           sha256 patch_fixture_sha256("noop-b")
         end
@@ -357,6 +382,7 @@ RSpec.describe "patching", type: :system do
       formula do
         T.bind(self, T.class_of(Formula))
         patch :p0 do
+          T.bind(self, T.all(Resource::Patch, Test::Helper::Fixtures))
           url "file://#{tarball_fixture("testball-0.1-patches.tgz")}"
           sha256 tarball_fixture_sha256("testball-0.1-patches.tgz")
           apply "noop-b.diff"
@@ -392,6 +418,7 @@ RSpec.describe "patching", type: :system do
       formula do
         T.bind(self, T.class_of(Formula))
         patch do
+          T.bind(self, T.all(Resource::Patch, Test::Helper::Fixtures))
           url "file://#{tarball_fixture("testball-0.1-patches.tgz")}"
           sha256 tarball_fixture_sha256("testball-0.1-patches.tgz")
         end
@@ -404,6 +431,7 @@ RSpec.describe "patching", type: :system do
       f = formula do
         T.bind(self, T.class_of(Formula))
         patch do
+          T.bind(self, T.all(Resource::Patch, Test::Helper::Fixtures))
           url "file://#{tarball_fixture("testball-0.1-patches.tgz")}"
           sha256 tarball_fixture_sha256("testball-0.1-patches.tgz")
           apply "patches/noop-a.diff"
@@ -419,6 +447,7 @@ RSpec.describe "patching", type: :system do
       formula do
         T.bind(self, T.class_of(Formula))
         patch do
+          T.bind(self, T.all(Resource::Patch, Test::Helper::Fixtures))
           url "file://#{patch_fixture("noop-d")}"
           sha256 patch_fixture_sha256("noop-d")
         end

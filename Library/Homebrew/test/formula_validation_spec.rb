@@ -1,4 +1,4 @@
-# typed: false
+# typed: true
 # frozen_string_literal: true
 
 require "formula"
@@ -6,10 +6,14 @@ require "formula"
 RSpec.describe Formula do
   describe "::new" do
     matcher :fail_with_invalid do |attr|
+      T.bind(self, T.class_of(RSpec::Matchers::DSL::Matcher))
+
       match do |actual|
+        T.bind(self, RSpec::Matchers::DSL::Matcher)
+
         expect do
           actual.call
-        rescue => e
+        rescue FormulaValidationError => e
           expect(e.attr).to eq(attr)
           raise e
         end.to raise_error(FormulaValidationError)

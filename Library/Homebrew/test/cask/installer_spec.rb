@@ -1,4 +1,4 @@
-# typed: false
+# typed: true
 # frozen_string_literal: true
 
 require "cask/installer"
@@ -42,7 +42,7 @@ RSpec.describe Cask::Installer, :cask do
               deprecate!: { date: "2020-01-01", because: :unmaintained, replacement_formula: "foo" },
               disable!:   { date: "2021-01-01", because: :discontinued, replacement_cask: "bar" },
             }
-            [first, second].each { |stanza| public_send(stanza, **stanzas.fetch(stanza)) }
+            T.cast([first, second], T::Array[Symbol]).each { |stanza| public_send(stanza, **stanzas.fetch(stanza)) }
           end
           described_class.new(cask)
         end
@@ -98,11 +98,12 @@ RSpec.describe Cask::Installer, :cask do
 
       described_class.new(cask).save_caskfile
       Cask::Tab.create(cask).write
+      installed_caskfile = cask.installed_caskfile || raise("Expected installed cask metadata")
 
       expect([
-        cask.installed_caskfile&.basename&.to_s,
-        Cask::CaskLoader.load_from_installed_caskfile(cask.installed_caskfile).token,
-        JSON.parse(cask.installed_caskfile.read).keys.sort,
+        installed_caskfile.basename.to_s,
+        Cask::CaskLoader.load_from_installed_caskfile(installed_caskfile).token,
+        JSON.parse(installed_caskfile.read).keys.sort,
       ]).to eq(["local-caffeine.json", "local-caffeine", []])
     end
 
@@ -117,9 +118,10 @@ RSpec.describe Cask::Installer, :cask do
       described_class.new(cask).save_caskfile
       Cask::Tab.create(cask).write
 
-      loaded_cask = Cask::CaskLoader.load_from_installed_caskfile(cask.installed_caskfile)
+      installed_caskfile = cask.installed_caskfile || raise("Expected installed cask metadata")
+      loaded_cask = Cask::CaskLoader.load_from_installed_caskfile(installed_caskfile)
       expect([
-        JSON.parse(cask.installed_caskfile.read).keys.sort,
+        JSON.parse(installed_caskfile.read).keys.sort,
         loaded_cask.artifacts.grep(Cask::Artifact::App).first.source,
       ]).to eq([
         %w[url_specs],
@@ -137,16 +139,18 @@ RSpec.describe Cask::Installer, :cask do
       end
 
       described_class.new(cask).save_caskfile
+      installed_caskfile = cask.installed_caskfile || raise("Expected installed cask metadata")
 
-      expect(JSON.parse(cask.installed_caskfile.read)).to eq({ "artifacts" => [] })
+      expect(JSON.parse(installed_caskfile.read)).to eq({ "artifacts" => [] })
     end
 
     it "stores intentional empty artifacts in JSON metadata" do
       cask = Cask::CaskLoader.from_path(cask_path("stage-only"))
 
       described_class.new(cask).save_caskfile
+      installed_caskfile = cask.installed_caskfile || raise("Expected installed cask metadata")
 
-      expect(JSON.parse(cask.installed_caskfile.read)).to eq({ "artifacts" => [] })
+      expect(JSON.parse(installed_caskfile.read)).to eq({ "artifacts" => [] })
     end
 
     it "stores legacy uninstall flight block casks as Ruby metadata" do
@@ -155,10 +159,11 @@ RSpec.describe Cask::Installer, :cask do
       cask = Cask::CaskLoader.from_path(cask_path("many-artifacts"))
 
       described_class.new(cask).save_caskfile
+      installed_caskfile = cask.installed_caskfile || raise("Expected installed cask metadata")
 
       expect([
-        cask.installed_caskfile&.basename&.to_s,
-        Cask::CaskLoader.load_from_installed_caskfile(cask.installed_caskfile).uninstall_flight_blocks?,
+        installed_caskfile.basename.to_s,
+        Cask::CaskLoader.load_from_installed_caskfile(installed_caskfile).uninstall_flight_blocks?,
       ]).to eq(["many-artifacts.rb", true])
     end
 
@@ -188,12 +193,13 @@ RSpec.describe Cask::Installer, :cask do
       described_class.new(cask).save_caskfile
       Cask::Tab.create(cask).write
 
-      loaded_cask = Cask::CaskLoader.load_from_installed_caskfile(cask.installed_caskfile)
+      installed_caskfile = cask.installed_caskfile || raise("Expected installed cask metadata")
+      loaded_cask = Cask::CaskLoader.load_from_installed_caskfile(installed_caskfile)
       expect([
-        cask.installed_caskfile&.basename&.to_s,
+        installed_caskfile.basename.to_s,
         loaded_cask.token,
         loaded_cask.loaded_from_internal_api?,
-        JSON.parse(cask.installed_caskfile.read).keys.sort,
+        JSON.parse(installed_caskfile.read).keys.sort,
       ]).to eq(["api-cask.json", "api-cask", false, []])
     end
   end
@@ -1047,7 +1053,7 @@ RSpec.describe Cask::Installer, :cask do
       FileUtils.cp(TEST_FIXTURE_DIR/"cask/caffeine.zip", container_dir/"NestedApp.zip")
       (container_dir/"README").write("NestedApp.zip contains the application")
       download = mktmpdir/"api-nested-cask.tar.gz"
-      system "tar", "--create", "--gzip", "--file", download, "--directory", container_dir, "."
+      system "tar", "--create", "--gzip", "--file", download.to_s, "--directory", container_dir.to_s, "."
       sha256 = download.sha256
       cask = Cask::Cask.new("api-nested-cask", loaded_from_api: true, loaded_from_internal_api: true) do
         version "1.2.3"
@@ -1056,13 +1062,13 @@ RSpec.describe Cask::Installer, :cask do
         container nested: "NestedApp.zip"
         app "Caffeine.app"
       end
-      cask_struct = Homebrew::API::CaskStruct.new(
-        container_args:    { nested: "NestedApp.zip", type: nil },
-        container_present: true,
-        sha256:,
-        url_args:          ["file://#{download}"],
-        version:           "1.2.3",
-      )
+      cask_struct = Homebrew::API::CaskStruct.from_hash({
+        "container_args"    => { nested: "NestedApp.zip", type: nil },
+        "container_present" => true,
+        "sha256"            => sha256,
+        "url_args"          => ["file://#{download}"],
+        "version"           => "1.2.3",
+      })
       allow(Homebrew::API::Internal).to receive(:cask_struct).with("api-nested-cask").and_return(cask_struct)
       download_queue = Homebrew::DownloadQueue.new(pour: true)
       installer = described_class.new(cask, download_queue:, defer_fetch: true)
@@ -1124,7 +1130,7 @@ RSpec.describe Cask::Installer, :cask do
       allow(installer).to receive_messages(cask_and_formula_dependencies:         [dependency],
                                            missing_cask_and_formula_dependencies: [dependency])
       allow(dependency).to receive_messages(any_version_installed?: false, optlinked?: false)
-      formula_installers = nil
+      formula_installers = T.let(nil, T.nilable(T::Array[FormulaInstaller]))
 
       expect(Homebrew::Install).to receive(:enqueue_formulae) do |installers, download_queue:|
         expect(download_queue).to equal(queue)
