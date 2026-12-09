@@ -493,6 +493,11 @@ module Cask
 
     sig { void }
     def satisfy_cask_and_formula_dependencies
+      # Check before returning for dependency casks, as only they check the
+      # formulae that their own containers need.
+      forbidden_tap_check
+      forbidden_cask_and_formula_check
+
       return unless @top_level
 
       formulae_and_casks = cask_and_formula_dependencies
@@ -942,8 +947,8 @@ module Cask
       remove_broken_caskroom_symlinks
     end
 
-    sig { void }
-    def forbidden_tap_check
+    sig { params(cask_only: T::Boolean).void }
+    def forbidden_tap_check(cask_only: false)
       return if Tap.allowed_taps.blank? && Tap.forbidden_taps.blank?
 
       owner = Homebrew::EnvConfig.forbidden_owner
@@ -965,7 +970,7 @@ module Cask
         raise CaskCannotBeInstalledError.new(@cask, cask_error_message)
       end
 
-      return if skip_cask_deps?
+      return if cask_only || skip_cask_deps?
 
       cask_and_formula_dependencies.each do |cask_or_formula|
         dep_tap = cask_or_formula.tap
@@ -983,8 +988,8 @@ module Cask
       end
     end
 
-    sig { void }
-    def forbidden_cask_and_formula_check
+    sig { params(cask_only: T::Boolean).void }
+    def forbidden_cask_and_formula_check(cask_only: false)
       forbid_casks = Homebrew::EnvConfig.forbid_casks?
       forbidden_formulae = Set.new(Homebrew::EnvConfig.forbidden_formulae.to_s.split)
       forbidden_casks = Set.new(Homebrew::EnvConfig.forbidden_casks.to_s.split)
@@ -1008,7 +1013,7 @@ module Cask
         )
       end
 
-      return if skip_cask_deps?
+      return if cask_only || skip_cask_deps?
 
       cask_and_formula_dependencies.each do |dep_cask_or_formula|
         dep_name, dep_type, variable = if dep_cask_or_formula.is_a?(Cask) && forbidden_casks.present?
@@ -1070,8 +1075,10 @@ module Cask
       check_deprecate_disable
       check_conflicts
       check_requirements
-      forbidden_tap_check
-      forbidden_cask_and_formula_check
+      # Dependencies need the downloaded container, so they are checked after
+      # downloading rather than downloading outside the download queue here.
+      forbidden_tap_check(cask_only: true)
+      forbidden_cask_and_formula_check(cask_only: true)
       forbidden_cask_artifacts_check
 
       @ran_prelude = true
