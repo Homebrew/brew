@@ -51,6 +51,11 @@ module Tapioca
       def compile_forwardable_method(klass, method, class_method: false)
         name = method.name.to_s
         return_type = return_type(klass.to_s, name)
+        visibility = if method.owner.private_method_defined?(name, false)
+          RBI::Private.new
+        else
+          RBI::Public.new
+        end
         klass.create_method(
           name,
           parameters:   [
@@ -59,6 +64,7 @@ module Tapioca
           ],
           return_type:,
           class_method:,
+          visibility:,
         )
       end
 

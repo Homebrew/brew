@@ -25,7 +25,7 @@ module Homebrew
         methods = if class_methods
           mod.methods(false).map { mod.method(it) }
         else
-          mod.instance_methods(false).map { mod.instance_method(it) }
+          (mod.instance_methods(false) + mod.private_instance_methods(false)).map { mod.instance_method(it) }
         end
         methods.select { it.source_location&.first&.end_with?(file_name) }
       end
