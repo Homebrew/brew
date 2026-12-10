@@ -192,10 +192,7 @@ module Homebrew
 
         formulae = T.let([], T::Array[Formula])
         casks = T.let([], T::Array[Cask::Cask])
-        unavailable_errors = T.let(
-          [],
-          T::Array[T.any(FormulaOrCaskUnavailableError, NoSuchKegError)],
-        )
+        unavailable_errors = T.let([], T::Array[T.any(FormulaOrCaskUnavailableError, NoSuchKegError)])
         @prefetched_formulae_upgrade_context = T.let(nil, T.nilable(FormulaeUpgradeContext))
         prefetched_formulae_names = T.let([], T::Array[String])
         prefetched_cask_names = T.let([], T::Array[String])
@@ -208,13 +205,14 @@ module Homebrew
         @upgraded_casks.clear
         @displayed_upgrade_summary_sections.clear
         @initial_package_count = Homebrew.messages.package_count
-        ask = !args.no_ask? && !args.dry_run?
+        dry_run = args.dry_run?
+        ask = !args.no_ask? && !dry_run
         skip_upgrades_after_failed_ask_preview = T.let(false, T::Boolean)
 
-        if args.named.present?
-          Homebrew::Trust.trust_fully_qualified_items!(args.named, type: args.only_formula_or_cask)
+        if (named = args.named.presence)
+          Homebrew::Trust.trust_fully_qualified_items!(named, type: args.only_formula_or_cask, ask:) unless dry_run
 
-          args.named.to_formulae_and_casks_and_unavailable(method: :resolve).each do |item|
+          named.to_formulae_and_casks_and_unavailable(method: :resolve).each do |item|
             case item
             when FormulaOrCaskUnavailableError, NoSuchKegError
               unavailable_errors << item
@@ -245,9 +243,8 @@ module Homebrew
         # When names were given, we must also prevent empty resolved lists
         # from triggering the "upgrade all" path (which happens when all
         # names failed resolution).
-        named_given = args.named.present?
-        only_upgrade_formulae = (named_given && casks.blank?) || (formulae.present? && casks.blank?)
-        only_upgrade_casks = (named_given && formulae.blank?) || (casks.present? && formulae.blank?)
+        only_upgrade_formulae = (named || formulae.present?) && casks.blank?
+        only_upgrade_casks = (named || casks.present?) && formulae.blank?
 
         if Homebrew::EnvConfig.verify_attestations?
           formulae = Homebrew::Attestation.sort_formulae_for_install(formulae)
@@ -293,7 +290,7 @@ module Homebrew
           @final_upgrade_summary = FinalUpgradeSummary.new unless skip_upgrades_after_failed_ask_preview
         end
 
-        if !args.dry_run? && (!ask || ask_upgrade_planned) && !(only_upgrade_formulae && only_upgrade_casks)
+        if !dry_run && (!ask || ask_upgrade_planned) && !(only_upgrade_formulae && only_upgrade_casks)
           shared_download_queue = Homebrew::DownloadQueue.new(pour: true)
           # The preview before the prompt already knows what will be
           # upgraded, so print the heading before the prefetch works it out again.
@@ -380,16 +377,21 @@ module Homebrew
 
         unavailable_errors.each { |e| ofail e }
 
-        Homebrew::Reinstall.reinstall_pkgconf_if_needed!(dry_run: args.dry_run?)
+        Homebrew::Reinstall.reinstall_pkgconf_if_needed!(dry_run:)
 
         Install.finish_installation(
           formulae:      @upgraded_formulae,
           casks:         @upgraded_casks,
-          dry_run:       args.dry_run?,
+          dry_run:,
           display_times: args.display_times?,
         )
 
         show_final_upgrade_summary
+      rescue Homebrew::UntrustedTapError => e
+        raise if !dry_run || named.nil?
+
+        Homebrew::Trust.print_incomplete_plan(named)
+        ofail e.message
       end
 
       sig {

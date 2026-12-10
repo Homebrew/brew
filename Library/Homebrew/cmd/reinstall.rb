@@ -131,8 +131,8 @@ module Homebrew
           [],
           T::Array[T.any(FormulaOrCaskUnavailableError, NoSuchKegError)],
         )
-        Homebrew::Trust.trust_fully_qualified_items!(args.named, type: args.only_formula_or_cask)
         ask = !args.no_ask?
+        Homebrew::Trust.trust_fully_qualified_items!(args.named, type: args.only_formula_or_cask, ask:)
 
         args.named.to_formulae_and_casks_and_unavailable(method: :resolve).each do |item|
           case item

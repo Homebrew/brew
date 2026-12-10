@@ -865,8 +865,11 @@ RSpec.describe Homebrew::Trust, :trust_store do
       RUBY
       allow(Homebrew).to receive(:running_command).and_return(command)
 
-      parser = Homebrew::CLI::Parser.new(Homebrew::Cmd::Brew) { formula_options }
-      expect(parser.parse(["#{tap.name}/default-trust", "--with-extra"]).flags_only).to include("--with-extra")
+      parser = Homebrew::CLI::Parser.from_cmd_path(HOMEBREW_LIBRARY_PATH/"cmd/#{command}.rb")
+      raise "Missing parser for #{command}" unless parser
+
+      expect(parser.parse(["--yes", "#{tap.name}/default-trust", "--with-extra"]).flags_only)
+        .to include("--with-extra")
     ensure
       FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
     end

@@ -466,7 +466,11 @@ module Homebrew
         end
 
         if @formula_options && !option_passed?("cask")
-          option_formulae = formula ? [formula] : formulae(argv)
+          option_formulae = if formula
+            [formula]
+          else
+            formulae(argv, help: ignore_invalid_options || args.help?)
+          end
           option_formulae.each do |f|
             next if f.options.empty?
 
@@ -1100,10 +1104,17 @@ module Homebrew
         end
       end
 
-      sig { params(argv: T::Array[String]).returns(T::Array[Formula]) }
-      def formulae(argv)
+      sig { params(argv: T::Array[String], help: T::Boolean).returns(T::Array[Formula]) }
+      def formulae(argv, help:)
         argv, non_options = split_non_options(argv)
 
+        install_command = !help && %w[install reinstall upgrade].include?(@command_name) &&
+                          Homebrew.running_command == @command_name
+        flags = argv.select { |arg| arg.start_with?("--") }
+        # Installation can resolve the packages after parsing if all options are already known.
+        return [] if install_command && flags.empty?
+
+        check_conflicts if install_command
         named_args = argv.reject { |arg| arg.start_with?("-") } + non_options
         spec = if argv.include?("--HEAD")
           :head
@@ -1139,12 +1150,20 @@ module Homebrew
               next if cached_api_formula
             end
 
-            flags = argv.select { |a| a.start_with?("--") }
             if @formula_options_bottles && HOMEBREW_BOTTLES_EXTNAME_REGEX.match?(arg)
               Formulary.from_bottle(arg, spec, flags:)
+            elsif install_command && !option_passed?("dry_run")
+              Homebrew::Trust.with_formula_options(arg, ask: !option_passed?("no_ask")) do
+                Formulary.factory(arg, spec, flags:)
+              end
             else
-              Homebrew::Trust.with_formula_options(arg) { Formulary.factory(arg, spec, flags:) }
+              Formulary.factory(arg, spec, flags:)
             end
+          rescue Homebrew::UntrustedTapError
+            next if help
+
+            Homebrew::Trust.print_incomplete_plan(named_args) if install_command && option_passed?("dry_run")
+            raise
           rescue FormulaUnavailableError, FormulaSpecificationError
             nil
           end

@@ -8,10 +8,14 @@ module Homebrew
   module Ask
     extend Utils::Output::Mixin
 
-    sig { params(action: String).returns(T::Boolean) }
-    def self.confirm?(action:)
-      return false if !$stdin.tty? || !$stdout.tty?
+    sig { returns(T::Boolean) }
+    def self.interactive? = !!($stdin.tty? && $stdout.tty?)
 
+    sig { params(action: String, message: T.nilable(String)).returns(T::Boolean) }
+    def self.confirm?(action:, message: nil)
+      return false unless interactive?
+
+      puts message if message
       ohai "Do you want to proceed with the #{action}? [y/n]"
       loop do
         result = begin
