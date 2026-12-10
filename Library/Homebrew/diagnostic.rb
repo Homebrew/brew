@@ -1439,11 +1439,31 @@ module Homebrew
 
       sig { returns(T.nilable(Finding)) }
       def check_for_unlinked_but_not_keg_only
+        linked_conflicts = {}
         unlinked = Formula.racks.reject do |rack|
           next true if (HOMEBREW_LINKED_KEGS/rack.basename).directory?
 
           begin
-            Keg.from_rack(rack)&.deleted_formula? || Formulary.from_rack(rack).keg_only?
+            next true if Keg.from_rack(rack)&.deleted_formula?
+
+            formula = Formulary.from_rack(rack)
+            next true if formula.keg_only?
+
+            conflict_names = formula.conflicts.filter_map do |conflict|
+              next if [formula.name, formula.full_name].include?(conflict.name)
+
+              # Check the conflicting formula exists without evaluating it:
+              # it may be untrusted or fail to load.
+              loader = Formulary.loader_for(conflict.name, warn: false)
+              next if !loader.is_a?(Formulary::FromAPILoader) && !loader.path.exist?
+
+              name = loader.name
+              name if (HOMEBREW_LINKED_KEGS/name).exist? && (HOMEBREW_PREFIX/"opt"/name).exist?
+            rescue TapFormulaAmbiguityError
+              nil
+            end
+            linked_conflicts[rack.basename] = conflict_names if conflict_names.any?
+            false
           rescue Homebrew::UntrustedTapError
             true
           rescue FormulaUnavailableError, TapFormulaAmbiguityError
@@ -1451,6 +1471,16 @@ module Homebrew
           end
         end.map(&:basename)
         return if unlinked.empty?
+
+        linkable = unlinked - linked_conflicts.keys
+        remediation = ""
+        remediation += append_indented_list(linkable, "Run `brew link` on these:\n") if linkable.any?
+        if linked_conflicts.any?
+          remediation += append_indented_list(
+            linked_conflicts.map { |keg, names| "#{keg} (conflicts with #{Utils::Text.to_sentence(names)})" },
+            "`brew link` cannot be run on these while their conflicts are linked:\n",
+          )
+        end
 
         Finding.new(
           <<~EOS,
@@ -1460,10 +1490,8 @@ module Homebrew
           EOS
           affects:     unlinked.map(&:to_s),
           remediation: Finding::Remediation.new(
-            text:     append_indented_list(unlinked, <<~EOS),
-              Run `brew link` on these:
-            EOS
-            commands: unlinked.map { |unlink| "brew link #{unlink}" },
+            text:     remediation,
+            commands: linkable.map { |unlink| "brew link #{unlink}" },
           ),
         )
       end
