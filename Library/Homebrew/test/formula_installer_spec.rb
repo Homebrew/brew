@@ -1718,6 +1718,32 @@ RSpec.describe FormulaInstaller do
     end
   end
 
+  describe "#check_install_sanity with a pinned compatible outdated build dependency" do
+    include_context "with an ABI-compatible outdated build dependency"
+
+    it "does not require unpinning it" do
+      allow(build_dep.to_formula).to receive(:pinned?).and_return(true)
+      allow(f).to receive(:deps).and_return([build_dep])
+
+      expect { installer.check_install_sanity }.not_to raise_error
+    end
+  end
+
+  describe "#install_dependencies after the build dependency in front of a pinned dependency was upgraded" do
+    include_context "with an ABI-compatible outdated build dependency"
+
+    it "requires unpinning the pinned dependency" do
+      allow(runtime_dep_formula).to receive(:pinned?).and_return(true)
+      allow(f).to receive(:deps).and_return([build_dep])
+      allow(installer).to receive(:install_dependency)
+      installer.check_install_sanity
+      allow(build_dep).to receive(:satisfied?).and_return(true)
+
+      expect { installer.install_dependencies(installer.compute_dependencies(use_cache: false)) }
+        .to raise_error(CannotInstallFormulaError, /brew unpin #{runtime_dep_formula.name}/)
+    end
+  end
+
   describe "#link" do
     let(:versioned_formula) do
       formula "homebrew-versioned-formula@1.0" do
@@ -1931,6 +1957,30 @@ RSpec.describe FormulaInstaller do
 
       expect { installer.check_install_sanity }
         .to raise_error(CannotInstallFormulaError, /brew unpin current-dependency/)
+    end
+
+    it "does not require unpinning an outdated dependency that the bottle was built with" do
+      dependency = formula "current-dependency" do
+        T.bind(self, T.class_of(Formula))
+        url "https://brew.sh/current-dependency-2.0.tar.gz"
+      end
+      stub_formula_loader dependency
+      allow(dependency).to receive(:pinned?).and_return(true)
+      (dependency.prefix("1.0")/"bin").mkpath
+      Keg.new(dependency.prefix("1.0")).optlink
+      f = formula do
+        T.bind(self, T.class_of(Formula))
+        url "https://brew.sh/testball-1.0.tar.gz"
+        depends_on "current-dependency"
+      end
+      installer = described_class.new(f)
+      runtime_dependency = { "full_name" => "current-dependency", "version" => "1.0", "revision" => "0" }
+      bottle = instance_double(Bottle, tab_attributes: { "runtime_dependencies" => [runtime_dependency] },
+                                       tag:            Utils::Bottles.tag)
+      allow(installer).to receive_messages(pour_bottle?: true, api_bottle: bottle)
+      installer.determine_bottle_tab_attributes
+
+      expect { installer.check_install_sanity }.not_to raise_error
     end
 
     it "does not assign a support tier when a bottle is unavailable" do
