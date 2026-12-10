@@ -918,6 +918,50 @@ RSpec.describe Cask::Installer, :cask do
 
       expect { installer.prelude }.to raise_error(Cask::CaskCannotBeInstalledError, /forbidden for installation/)
     end
+
+    it "does not download the cask to check its dependencies" do
+      ENV["HOMEBREW_FORBIDDEN_FORMULAE"] = "homebrew-forbidden-formula"
+      cask = Cask::Cask.new("homebrew-allowed-cask") do
+        url "file://#{TEST_FIXTURE_DIR}/cask/container.tar.gz"
+        app "Fake.app"
+      end
+      installer = described_class.new(cask)
+
+      expect(installer).not_to receive(:download)
+
+      installer.prelude
+    end
+  end
+
+  describe "#fetch" do
+    let(:dep_name) { "homebrew-forbidden-dependency-formula" }
+    let(:cask) do
+      dep_name = self.dep_name
+      Cask::Cask.new("homebrew-forbidden-dependent-cask") do
+        url "file://#{TEST_FIXTURE_DIR}/cask/container.tar.gz"
+        depends_on formula: dep_name
+      end
+    end
+
+    before do
+      ENV["HOMEBREW_FORBIDDEN_FORMULAE"] = dep_name
+      CoreTap.instance.new_formula_path(dep_name).write <<~RUBY
+        class #{Formulary.class_s(dep_name)} < Formula
+          url "foo"
+          version "0.1"
+        end
+      RUBY
+    end
+
+    it "raises on forbidden dependency after downloading" do
+      expect { described_class.new(cask).fetch }
+        .to raise_error(Cask::CaskCannotBeInstalledError, /#{dep_name} formula was forbidden/)
+    end
+
+    it "raises on forbidden dependency when installed as a dependency" do
+      expect { described_class.new(cask, top_level: false).fetch }
+        .to raise_error(Cask::CaskCannotBeInstalledError, /#{dep_name} formula was forbidden/)
+    end
   end
 
   describe "#enqueue_downloads" do
