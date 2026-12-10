@@ -19,7 +19,9 @@ RSpec.describe ErrorDuringExecution do
 
     it "fails when only given a status" do
       # Intentionally bypassing static arity checking to check runtime behaviour.
-      expect { T.unsafe(described_class).new(status:) }.to raise_error(ArgumentError) # rubocop:disable Sorbet/ForbidTUnsafe
+      # Sorbet's runtime checks read `status:` as `cmd` and raise a `TypeError`.
+      expect { T.unsafe(described_class).new(status:) } # rubocop:disable Sorbet/ForbidTUnsafe
+        .to raise_error(a_kind_of(ArgumentError).or(a_kind_of(TypeError)))
     end
 
     it "does not raise an error when given both a command and a status" do

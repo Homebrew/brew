@@ -118,6 +118,50 @@ end
 # Make `instance_double` and `class_double`
 # work when type-checking is active.
 RSpec::Sorbet.allow_doubles!
+# `rspec-sorbet` skips failed casts of arrays and sig checks of collections with doubles, so recheck allowing doubles.
+T::Configuration.singleton_class.prepend(Module.new do
+  def inline_type_error_handler(error, opts = {})
+    raise error if fails_with_doubles_allowed?(opts)
+
+    super
+  end
+
+  def call_validation_error_handler(signature, opts = {})
+    raise TypeError, opts[:pretty_message] if fails_with_doubles_allowed?(opts)
+
+    super
+  end
+
+  private
+
+  def fails_with_doubles_allowed?(opts)
+    type = opts[:type]
+    value = opts[:value]
+    return false if type.nil? || (!value.is_a?(Array) && !value.is_a?(Hash))
+
+    !allowing_doubles(T::Utils.coerce(type)).recursively_valid?(value)
+  end
+
+  def allowing_doubles(type)
+    type = case type
+    when T::Types::Union then T.any(*type.types.map { allowing_doubles(it) })
+    when T::Types::FixedArray then T::Types::FixedArray.new(type.types.map { allowing_doubles(it) })
+    when T::Types::FixedHash then T::Types::FixedHash.new(type.types.transform_values { allowing_doubles(it) })
+    when T::Types::TypedHash then T::Hash[allowing_doubles(type.keys), allowing_doubles(type.values)]
+    when T::Types::TypedEnumerable then T.all(type.underlying_class, T::Enumerable[allowing_doubles(type.type)])
+    else type
+    end
+    T.any(double_type, type)
+  end
+
+  def double_type
+    @double_type ||= Class.new(T::Types::Base) do
+      def name = "RSpec::Mocks::TestDouble"
+      # Specs stub `is_a?` on some doubles, so `allowing_doubles` matches them first, with `===`.
+      def valid?(obj) = RSpec::Mocks::TestDouble === obj # rubocop:disable Style/CaseEquality
+    end.new
+  end
+end)
 
 # Keep suite-wide configuration and lifecycle hooks together so their ordering remains visible.
 RSpec.configure do |config| # rubocop:disable Metrics/BlockLength
