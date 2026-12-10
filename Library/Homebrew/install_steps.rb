@@ -34,11 +34,7 @@ module Homebrew
       end
     end
 
-    class DSL
-      ((instance_methods + private_instance_methods) -
-        (BasicObject.instance_methods + BasicObject.private_instance_methods) -
-        [:__callee__, :__method__, :class, :object_id]).each { |method| undef_method method }
-
+    class DSL < BasicObject
       class TemplateVersion
         sig { returns(String) }
         def to_s
@@ -88,23 +84,23 @@ module Homebrew
       sig { returns(Steps) }
       attr_reader :steps
 
-      sig { returns(String) }
+      sig { returns(::String) }
       def name
         ::Utils::Output.odeprecated "`name` in an install steps block", "`formula_name`"
         "{{name}}"
       end
 
-      sig { returns(String) }
+      sig { returns(::String) }
       def formula_name
         "{{formula_name}}"
       end
 
-      sig { returns(String) }
+      sig { returns(::String) }
       def token
         "{{token}}"
       end
 
-      sig { returns(String) }
+      sig { returns(::String) }
       def arch
         "{{arch}}"
       end
@@ -171,7 +167,7 @@ module Homebrew
         end
       end
 
-      sig { params(step: ::T::Hash[String, ::T.nilable(StepValue)]).returns(Step) }
+      sig { params(step: ::T::Hash[::String, ::T.nilable(StepValue)]).returns(Step) }
       def self.compact_step(step)
         compacted_step = ::Utils.deep_compact_blank(step.except(*PRESERVED_STEP_VALUE_KEYS)) || {}
         compacted_step = ::T.cast(compacted_step, Step)
@@ -186,25 +182,25 @@ module Homebrew
       end
       private_class_method :compact_step
 
-      sig { params(key: String, obj: RawStepValue).returns(::T.nilable(StepValue)) }
+      sig { params(key: ::String, obj: RawStepValue).returns(::T.nilable(StepValue)) }
       def self.normalise_step_value(key, obj)
         case obj
-        when Symbol
+        when ::Symbol
           obj.to_s
-        when Array
+        when ::Array
           if %w[guards paths writable_paths].include?(key)
             obj.map { |value| normalise_path_value(value) }
           else
             obj.map(&:to_s)
           end
-        when Hash
+        when ::Hash
           if key == "env"
             values = obj.to_h { |env_key, value| [env_key.to_s, value&.to_s] }.compact
             ::T.cast(values, PathSpec)
           else
             normalise_path_value(obj)
           end
-        when String, Pathname
+        when ::String, ::Pathname
           if %w[
             path source target command matching_certificate stdin_path stdout_path chdir
           ].include?(key)
@@ -218,10 +214,10 @@ module Homebrew
       end
       private_class_method :normalise_step_value
 
-      sig { params(obj: T.any(String, Symbol, Pathname, RawPathSpec)).returns(PathSpec) }
+      sig { params(obj: ::T.any(::String, ::Symbol, ::Pathname, RawPathSpec)).returns(PathSpec) }
       def self.normalise_path_value(obj)
         case obj
-        when Hash
+        when ::Hash
           values = obj.to_h { |key, value| [key.to_s, value&.to_s] }.compact_blank
           ::T.cast(values, PathSpec)
         else
@@ -863,7 +859,7 @@ module Homebrew
         ).returns(PathSpecs)
       }
       def path_specs(paths, base:, default_base:)
-        paths = [paths] unless paths.is_a?(Array)
+        paths = [paths] unless paths.is_a?(::Array)
         paths.map { |path| path_spec(path, base:, default_base:) }
       end
 

@@ -1851,6 +1851,8 @@ RSpec.describe Homebrew::InstallSteps do
   specify "does not expose the surrounding formula or cask DSL" do
     expect do
       Homebrew::InstallSteps::DSL.build(default_base: :var) do
+        # `T.unsafe(self).system` would pass even if a private `Kernel#system` leaked in.
+        T.bind(self, T.untyped)
         system "true"
       end
     end.to raise_error(NameError)
