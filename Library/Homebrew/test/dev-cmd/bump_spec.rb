@@ -193,6 +193,18 @@ RSpec.describe Homebrew::DevCmd::Bump do
     Homebrew.failed = false
   end
 
+  it "removes downloads made while writing pull request proposals" do
+    downloads = HOMEBREW_CACHE/"downloads"
+    downloads.mkpath
+    FileUtils.touch downloads/"existing"
+    command = described_class.new(["--formula", "--installed", "--write-pr-to=#{mktmpdir}"])
+    allow(Formula).to receive(:installed).and_return([f_basic])
+    allow(CoreTap.instance).to receive(:allow_bump?).and_return(true)
+    allow(command).to receive(:retrieve_and_display_info_and_open_pr) { FileUtils.touch downloads/"bumped" }
+    command.run
+    expect(downloads.children).to eq([downloads/"existing"])
+  end
+
   it "commits a prepared formula and its versioned alias on the local bump branch" do
     ENV["HOMEBREW_NO_INSTALL_FROM_API"] = "1"
     tap = CoreTap.instance
