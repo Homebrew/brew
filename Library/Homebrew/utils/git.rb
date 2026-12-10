@@ -2,6 +2,7 @@
 # frozen_string_literal: true
 
 require "system_command"
+require "uri"
 require "utils/path"
 require "version"
 
@@ -64,6 +65,15 @@ module Utils
       return true unless available?
 
       SystemCommand.quiet_system "git", "ls-remote", "--end-of-options", url
+    end
+
+    # Return the remote URI when it uses GitHub's HTTPS endpoint.
+    sig { params(remote: String).returns(T.nilable(URI::HTTPS)) }
+    def self.github_https_uri(remote)
+      uri = URI.parse(remote)
+      uri if uri.is_a?(URI::HTTPS) && uri.host == "github.com" && uri.port == URI::HTTPS::DEFAULT_PORT
+    rescue URI::InvalidURIError
+      nil
     end
 
     sig { void }
