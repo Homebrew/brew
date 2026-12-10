@@ -572,4 +572,48 @@ RSpec.describe Homebrew::Diagnostic::Checks do
         brew reinstall --cask --force docker-desktop
     EOS
   end
+
+  describe "duplicate names", :no_api do
+    let(:tap) { Tap.fetch("homebrew", "foo") }
+
+    before { ENV.delete("HOMEBREW_TEST_BOT") }
+
+    specify "#check_for_duplicate_formulae" do
+      [CoreTap.instance.new_formula_path("testball"), tap.new_formula_path("testball")].each do |path|
+        path.dirname.mkpath
+        path.write <<~RUBY
+          class Testball < Formula
+            url "https://brew.sh/testball-1.0.tar.gz"
+          end
+        RUBY
+      end
+
+      expect(checks.check_for_duplicate_formulae&.to_s).to eq <<~EOS.rstrip
+        The following formulae have the same name as core formulae:
+          homebrew/foo/testball
+
+        Some of these can be resolved with:
+          brew untap homebrew/foo
+      EOS
+    end
+
+    specify "#check_for_duplicate_casks" do
+      [CoreCaskTap.instance.new_cask_path("testcask"), tap.new_cask_path("testcask")].each do |path|
+        path.dirname.mkpath
+        path.write <<~RUBY
+          cask "testcask" do
+            version "1.0"
+          end
+        RUBY
+      end
+
+      expect(checks.check_for_duplicate_casks&.to_s).to eq <<~EOS.rstrip
+        The following casks have the same name as core casks:
+          homebrew/foo/testcask
+
+        Some of these can be resolved with:
+          brew untap homebrew/foo
+      EOS
+    end
+  end
 end
