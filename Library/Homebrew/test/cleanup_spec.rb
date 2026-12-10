@@ -387,7 +387,7 @@ RSpec.describe Homebrew::Cleanup do
         tab = instance_double(Tab, poured_from_bottle: poured, installed_on_request: requested,
                                    installed_on_request_present?: true)
         deps = build.map { |dep| instance_double(Dependency, name: dep.name, build?: true, to_formula: dep) }
-        keg = instance_double(Keg, name:, tab:)
+        keg = instance_double(Keg, name:, tab:, rack: HOMEBREW_CELLAR/name)
         instance_double(Formula, name:, full_name: name, possible_names: [name], aliases: [], deps:, pinned?: pinned,
                                  bottled?: usable_bottle, pour_bottle?: true,
                                  installed_runtime_formula_dependencies: [],
@@ -549,6 +549,36 @@ RSpec.describe Homebrew::Cleanup do
                            installed_formula("libfoo", poured: true))
 
         expect { described_class.autoremove(dry_run: true) }.not_to output.to_stdout
+      end
+
+      it "prints how to restore formulae after uninstalling them" do
+        foo = installed_formula("foo", poured: true)
+        installed_formulae(foo)
+        allow(Homebrew::Uninstall).to receive(:uninstall_kegs).and_return([foo.any_installed_keg])
+
+        expect { described_class.autoremove }.to output(<<~EOS).to_stdout
+          ==> Autoremoving 1 unneeded formula:
+          foo
+          Software built outside Homebrew may have used these formulae.
+          To restore one, run `brew install <formula>`.
+          Hide these hints with `HOMEBREW_NO_ENV_HINTS=1` (see `man brew`).
+        EOS
+      end
+
+      it "does not print how to restore formulae with `HOMEBREW_NO_ENV_HINTS`" do
+        ENV["HOMEBREW_NO_ENV_HINTS"] = "1"
+        foo = installed_formula("foo", poured: true)
+        installed_formulae(foo)
+        allow(Homebrew::Uninstall).to receive(:uninstall_kegs).and_return([foo.any_installed_keg])
+
+        expect { described_class.autoremove }.not_to output(/brew install/).to_stdout
+      end
+
+      it "does not print how to restore formulae when none were uninstalled" do
+        installed_formulae(installed_formula("foo", poured: true))
+        allow(Homebrew::Uninstall).to receive(:uninstall_kegs).and_return(nil)
+
+        expect { described_class.autoremove }.not_to output(/brew install/).to_stdout
       end
     end
   end
