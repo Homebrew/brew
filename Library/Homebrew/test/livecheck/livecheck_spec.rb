@@ -134,10 +134,13 @@ RSpec.describe Homebrew::Livecheck do
       expect(livecheck.status_hash(f, "error", ["Unable to get versions"]))
         .to eq({
           formula:  "test",
+          cask:     nil,
+          resource: nil,
           status:   "error",
           messages: ["Unable to get versions"],
           meta:     {
             livecheck_defined: true,
+            head_only:         false,
           },
         })
     end
@@ -145,11 +148,29 @@ RSpec.describe Homebrew::Livecheck do
     it "returns a hash containing the livecheck status for a resource" do
       expect(livecheck.status_hash(r, "error", ["Unable to get versions"]))
         .to eq({
+          formula:  nil,
+          cask:     nil,
           resource: "foo",
           status:   "error",
           messages: ["Unable to get versions"],
           meta:     {
             livecheck_defined: true,
+            head_only:         false,
+          },
+        })
+    end
+
+    it "returns a hash containing the livecheck status for a cask without messages" do
+      expect(livecheck.status_hash(c, "latest"))
+        .to eq({
+          formula:  nil,
+          cask:     "test",
+          resource: nil,
+          status:   "latest",
+          messages: nil,
+          meta:     {
+            livecheck_defined: true,
+            head_only:         false,
           },
         })
     end
@@ -821,11 +842,14 @@ RSpec.describe Homebrew::Livecheck do
 
       expect(livecheck.resource_version(f_strategy_block_error.resources.first, "0.0.1", json: true, quiet: true))
         .to eq({
+          formula:  nil,
+          cask:     nil,
           resource: "foo",
           status:   "error",
           messages: ["strategy block error"],
           meta:     {
             livecheck_defined: true,
+            head_only:         false,
           },
         })
     end

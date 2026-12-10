@@ -9,37 +9,38 @@ module Homebrew
 
       requires_ancestor { T.class_of(Livecheck) }
 
+      # Only the key matching the package's type (`formula`, `cask` or `resource`) is non-nil.
+      StatusHash = T.type_alias do
+        {
+          formula:  T.nilable(String),
+          cask:     T.nilable(String),
+          resource: T.nilable(String),
+          status:   String,
+          messages: T.nilable(T::Array[String]),
+          meta:     { livecheck_defined: T::Boolean, head_only: T::Boolean },
+        }
+      end
+
       sig {
         params(
           package_or_resource: T.any(Formula, Cask::Cask, Resource),
           status_str:          String,
           messages:            T.nilable(T::Array[String]),
           full_name:           T::Boolean,
-          verbose:             T::Boolean,
-        ).returns(T::Hash[Symbol, T.untyped])
+        ).returns(StatusHash)
       }
-      def status_hash(package_or_resource, status_str, messages = nil, full_name: false, verbose: false)
-        formula = package_or_resource if package_or_resource.is_a?(Formula)
-        cask = package_or_resource if package_or_resource.is_a?(Cask::Cask)
-        resource = package_or_resource if package_or_resource.is_a?(Resource)
-
-        status_hash = {}
-        if formula
-          status_hash[:formula] = formula_name(formula, full_name:)
-        elsif cask
-          status_hash[:cask] = cask_name(cask, full_name:)
-        elsif resource
-          status_hash[:resource] = resource.name
-        end
-        status_hash[:status] = status_str
-        status_hash[:messages] = messages if messages.is_a?(Array)
-
-        status_hash[:meta] = {
-          livecheck_defined: package_or_resource.livecheck_defined?,
+      def status_hash(package_or_resource, status_str, messages = nil, full_name: false)
+        {
+          formula:  (formula_name(package_or_resource, full_name:) if package_or_resource.is_a?(Formula)),
+          cask:     (cask_name(package_or_resource, full_name:) if package_or_resource.is_a?(Cask::Cask)),
+          resource: (package_or_resource.name if package_or_resource.is_a?(Resource)),
+          status:   status_str,
+          messages:,
+          meta:     {
+            livecheck_defined: package_or_resource.livecheck_defined?,
+            head_only:         package_or_resource.is_a?(Formula) && package_or_resource.head_only?,
+          },
         }
-        status_hash[:meta][:head_only] = true if formula&.head_only?
-
-        status_hash
       end
 
       sig {
@@ -61,13 +62,13 @@ module Homebrew
       sig {
         params(package_or_resource: T.any(Formula, Cask::Cask, Resource), error: StandardError,
                json: T::Boolean, quiet: T::Boolean, debug: T::Boolean, full_name: T::Boolean,
-               verbose: T::Boolean, ambiguous_cask: T::Boolean)
-          .returns(T.nilable(T::Hash[Symbol, T.any(String, T::Array[String], T::Hash[Symbol, T::Boolean])]))
+               ambiguous_cask: T::Boolean)
+          .returns(T.nilable(StatusHash))
       }
       def report_error(package_or_resource, error, json: false, quiet: false, debug: false, full_name: false,
-                       verbose: false, ambiguous_cask: false)
+                       ambiguous_cask: false)
         return if quiet
-        return status_hash(package_or_resource, "error", [error.to_s], full_name:, verbose:) if json
+        return status_hash(package_or_resource, "error", [error.to_s], full_name:) if json
 
         name = package_or_resource_name(package_or_resource, full_name:)
         name += " (cask)" if ambiguous_cask

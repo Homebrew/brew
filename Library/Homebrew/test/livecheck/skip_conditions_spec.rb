@@ -258,28 +258,42 @@ RSpec.describe Homebrew::Livecheck::SkipConditions do
     {
       formula: {
         deprecated:          {
-          formula: "test_deprecated",
-          status:  "deprecated",
-          meta:    {
+          formula:  "test_deprecated",
+          cask:     nil,
+          resource: nil,
+          status:   "deprecated",
+          messages: nil,
+          meta:     {
             livecheck_defined: false,
+            head_only:         false,
           },
         },
         disabled:            {
-          formula: "test_disabled",
-          status:  "disabled",
-          meta:    {
+          formula:  "test_disabled",
+          cask:     nil,
+          resource: nil,
+          status:   "disabled",
+          messages: nil,
+          meta:     {
             livecheck_defined: false,
+            head_only:         false,
           },
         },
         versioned:           {
-          formula: "test@0.0.1",
-          status:  "versioned",
-          meta:    {
+          formula:  "test@0.0.1",
+          cask:     nil,
+          resource: nil,
+          status:   "versioned",
+          messages: nil,
+          meta:     {
             livecheck_defined: false,
+            head_only:         false,
           },
         },
         head_only:           {
           formula:  "test_head_only",
+          cask:     nil,
+          resource: nil,
           status:   "error",
           messages: ["HEAD only formula must be installed to be checkable"],
           meta:     {
@@ -289,126 +303,180 @@ RSpec.describe Homebrew::Livecheck::SkipConditions do
         },
         gist:                {
           formula:  "test_gist",
+          cask:     nil,
+          resource: nil,
           status:   "skipped",
           messages: ["Stable URL is a GitHub Gist"],
           meta:     {
             livecheck_defined: false,
+            head_only:         false,
           },
         },
         google_code_archive: {
           formula:  "test_google_code_archive",
+          cask:     nil,
+          resource: nil,
           status:   "skipped",
           messages: ["Stable URL is from Google Code Archive"],
           meta:     {
             livecheck_defined: false,
+            head_only:         false,
           },
         },
         internet_archive:    {
           formula:  "test_internet_archive",
+          cask:     nil,
+          resource: nil,
           status:   "skipped",
           messages: ["Stable URL is from Internet Archive"],
           meta:     {
             livecheck_defined: false,
+            head_only:         false,
           },
         },
         skip:                {
-          formula: "test_skip",
-          status:  "skipped",
-          meta:    {
+          formula:  "test_skip",
+          cask:     nil,
+          resource: nil,
+          status:   "skipped",
+          messages: nil,
+          meta:     {
             livecheck_defined: true,
+            head_only:         false,
           },
         },
         skip_with_message:   {
           formula:  "test_skip_with_message",
+          cask:     nil,
+          resource: nil,
           status:   "skipped",
           messages: ["Not maintained"],
           meta:     {
             livecheck_defined: true,
+            head_only:         false,
           },
         },
         skip_with_messages:  {
           formula:  "test_skip_with_messages",
+          cask:     nil,
+          resource: nil,
           status:   "skipped",
           messages: ["First message", "Second message"],
           meta:     {
             livecheck_defined: true,
+            head_only:         false,
           },
         },
         error_with_messages: {
           formula:  "test_error_with_messages",
+          cask:     nil,
+          resource: nil,
           status:   "error",
           messages: ["First error", "Second error"],
           meta:     {
             livecheck_defined: true,
+            head_only:         false,
           },
         },
       },
       cask:    {
         deprecated:          {
-          cask:   "test_deprecated",
-          status: "deprecated",
-          meta:   {
+          formula:  nil,
+          cask:     "test_deprecated",
+          resource: nil,
+          status:   "deprecated",
+          messages: nil,
+          meta:     {
             livecheck_defined: false,
+            head_only:         false,
           },
         },
         disabled:            {
-          cask:   "test_disabled",
-          status: "disabled",
-          meta:   {
+          formula:  nil,
+          cask:     "test_disabled",
+          resource: nil,
+          status:   "disabled",
+          messages: nil,
+          meta:     {
             livecheck_defined: false,
+            head_only:         false,
           },
         },
         extract_plist:       {
+          formula:  nil,
           cask:     "test_extract_plist_skip",
+          resource: nil,
           status:   "skipped",
           messages: ["Use `--extract-plist` to enable checking multiple casks with ExtractPlist strategy"],
           meta:     {
             livecheck_defined: true,
+            head_only:         false,
           },
         },
         latest:              {
-          cask:   "test_latest",
-          status: "latest",
-          meta:   {
+          formula:  nil,
+          cask:     "test_latest",
+          resource: nil,
+          status:   "latest",
+          messages: nil,
+          meta:     {
             livecheck_defined: false,
+            head_only:         false,
           },
         },
         unversioned:         {
-          cask:   "test_unversioned",
-          status: "unversioned",
-          meta:   {
+          formula:  nil,
+          cask:     "test_unversioned",
+          resource: nil,
+          status:   "unversioned",
+          messages: nil,
+          meta:     {
             livecheck_defined: false,
+            head_only:         false,
           },
         },
         skip:                {
-          cask:   "test_skip",
-          status: "skipped",
-          meta:   {
+          formula:  nil,
+          cask:     "test_skip",
+          resource: nil,
+          status:   "skipped",
+          messages: nil,
+          meta:     {
             livecheck_defined: true,
+            head_only:         false,
           },
         },
         skip_with_message:   {
+          formula:  nil,
           cask:     "test_skip_with_message",
+          resource: nil,
           status:   "skipped",
           messages: ["Not maintained"],
           meta:     {
             livecheck_defined: true,
+            head_only:         false,
           },
         },
         skip_with_messages:  {
+          formula:  nil,
           cask:     "test_skip_with_messages",
+          resource: nil,
           status:   "skipped",
           messages: ["First message", "Second message"],
           meta:     {
             livecheck_defined: true,
+            head_only:         false,
           },
         },
         error_with_messages: {
+          formula:  nil,
           cask:     "test_error_with_messages",
+          resource: nil,
           status:   "error",
           messages: ["First error", "Second error"],
           meta:     {
             livecheck_defined: true,
+            head_only:         false,
           },
         },
       },
@@ -432,13 +500,13 @@ RSpec.describe Homebrew::Livecheck::SkipConditions do
 
     context "when a formula is only disabled on the current arch" do
       it "does not skip" do
-        expect(skip_conditions.skip_information(formulae[:partially_disabled_arch])).to eq({})
+        expect(skip_conditions.skip_information(formulae[:partially_disabled_arch])).to be_nil
       end
     end
 
     context "when a formula is only disabled on the current OS" do
       it "does not skip" do
-        expect(skip_conditions.skip_information(formulae[:partially_disabled_os])).to eq({})
+        expect(skip_conditions.skip_information(formulae[:partially_disabled_os])).to be_nil
       end
     end
 
@@ -503,20 +571,20 @@ RSpec.describe Homebrew::Livecheck::SkipConditions do
 
     context "when a cask is only disabled on the current arch" do
       it "does not skip" do
-        expect(skip_conditions.skip_information(casks[:partially_disabled_arch])).to eq({})
+        expect(skip_conditions.skip_information(casks[:partially_disabled_arch])).to be_nil
       end
     end
 
     context "when a cask is only disabled on the current OS" do
       it "does not skip" do
-        expect(skip_conditions.skip_information(casks[:partially_disabled_os])).to eq({})
+        expect(skip_conditions.skip_information(casks[:partially_disabled_os])).to be_nil
       end
     end
 
     context "when a cask without a `livecheck` block is deprecated" \
             "with a future disable date because `:fails_gatekeeper_check`" do
       it "does not skip" do
-        expect(skip_conditions.skip_information(casks[:future_disable_fails_gatekeeper_check])).to eq({})
+        expect(skip_conditions.skip_information(casks[:future_disable_fails_gatekeeper_check])).to be_nil
       end
     end
 
@@ -551,12 +619,12 @@ RSpec.describe Homebrew::Livecheck::SkipConditions do
       end
     end
 
-    it "returns an empty hash for a non-skippable formula" do
-      expect(skip_conditions.skip_information(formulae[:basic])).to eq({})
+    it "returns nil for a non-skippable formula" do
+      expect(skip_conditions.skip_information(formulae[:basic])).to be_nil
     end
 
-    it "returns an empty hash for a non-skippable cask" do
-      expect(skip_conditions.skip_information(casks[:basic])).to eq({})
+    it "returns nil for a non-skippable cask" do
+      expect(skip_conditions.skip_information(casks[:basic])).to be_nil
     end
   end
 
@@ -669,11 +737,11 @@ RSpec.describe Homebrew::Livecheck::SkipConditions do
       end
     end
 
-    it "returns an empty hash for a non-skippable formula" do
+    it "returns nil for a non-skippable formula" do
       expect(skip_conditions.referenced_skip_information(formulae[:basic], original_name)).to be_nil
     end
 
-    it "returns an empty hash for a non-skippable cask" do
+    it "returns nil for a non-skippable cask" do
       expect(skip_conditions.referenced_skip_information(casks[:basic], original_name)).to be_nil
     end
   end

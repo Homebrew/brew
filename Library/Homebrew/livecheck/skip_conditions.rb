@@ -11,14 +11,12 @@ module Homebrew
           package_or_resource: T.any(Formula, Cask::Cask, Resource),
           livecheck_defined:   T::Boolean,
           full_name:           T::Boolean,
-          verbose:             T::Boolean,
-        ).returns(T::Hash[Symbol, T.untyped])
+        ).returns(T.nilable(Output::StatusHash))
       }
       private_class_method def self.package_or_resource_skip(
         package_or_resource,
         livecheck_defined,
-        full_name: false,
-        verbose: false
+        full_name: false
       )
         formula = package_or_resource if package_or_resource.is_a?(Formula)
 
@@ -42,10 +40,10 @@ module Homebrew
           end
         end
 
-        return {} if !package_or_resource.livecheck.skip? && skip_message.blank?
+        return if !package_or_resource.livecheck.skip? && skip_message.blank?
 
         skip_messages = [skip_message] if skip_message
-        Livecheck.status_hash(package_or_resource, "skipped", skip_messages, full_name:, verbose:)
+        Livecheck.status_hash(package_or_resource, "skipped", skip_messages, full_name:)
       end
 
       sig {
@@ -53,18 +51,16 @@ module Homebrew
           formula:            Formula,
           _livecheck_defined: T::Boolean,
           full_name:          T::Boolean,
-          verbose:            T::Boolean,
-        ).returns(T::Hash[Symbol, T.untyped])
+        ).returns(T.nilable(Output::StatusHash))
       }
-      private_class_method def self.formula_head_only(formula, _livecheck_defined, full_name: false, verbose: false)
-        return {} if !formula.head_only? || formula.any_version_installed?
+      private_class_method def self.formula_head_only(formula, _livecheck_defined, full_name: false)
+        return if !formula.head_only? || formula.any_version_installed?
 
         Livecheck.status_hash(
           formula,
           "error",
           ["HEAD only formula must be installed to be checkable"],
           full_name:,
-          verbose:,
         )
       end
 
@@ -73,13 +69,12 @@ module Homebrew
           formula:           Formula,
           livecheck_defined: T::Boolean,
           full_name:         T::Boolean,
-          verbose:           T::Boolean,
-        ).returns(T::Hash[Symbol, T.untyped])
+        ).returns(T.nilable(Output::StatusHash))
       }
-      private_class_method def self.formula_deprecated(formula, livecheck_defined, full_name: false, verbose: false)
-        return {} if !formula.deprecated? || livecheck_defined
+      private_class_method def self.formula_deprecated(formula, livecheck_defined, full_name: false)
+        return if !formula.deprecated? || livecheck_defined
 
-        Livecheck.status_hash(formula, "deprecated", full_name:, verbose:)
+        Livecheck.status_hash(formula, "deprecated", full_name:)
       end
 
       sig {
@@ -87,13 +82,12 @@ module Homebrew
           formula:           Formula,
           livecheck_defined: T::Boolean,
           full_name:         T::Boolean,
-          verbose:           T::Boolean,
-        ).returns(T::Hash[Symbol, T.untyped])
+        ).returns(T.nilable(Output::StatusHash))
       }
-      private_class_method def self.formula_disabled(formula, livecheck_defined, full_name: false, verbose: false)
-        return {} if livecheck_defined || !DeprecateDisable.disabled_on_all_platforms?(formula)
+      private_class_method def self.formula_disabled(formula, livecheck_defined, full_name: false)
+        return if livecheck_defined || !DeprecateDisable.disabled_on_all_platforms?(formula)
 
-        Livecheck.status_hash(formula, "disabled", full_name:, verbose:)
+        Livecheck.status_hash(formula, "disabled", full_name:)
       end
 
       sig {
@@ -101,13 +95,12 @@ module Homebrew
           formula:           Formula,
           livecheck_defined: T::Boolean,
           full_name:         T::Boolean,
-          verbose:           T::Boolean,
-        ).returns(T::Hash[Symbol, T.untyped])
+        ).returns(T.nilable(Output::StatusHash))
       }
-      private_class_method def self.formula_versioned(formula, livecheck_defined, full_name: false, verbose: false)
-        return {} if !formula.versioned_formula? || livecheck_defined
+      private_class_method def self.formula_versioned(formula, livecheck_defined, full_name: false)
+        return if !formula.versioned_formula? || livecheck_defined
 
-        Livecheck.status_hash(formula, "versioned", full_name:, verbose:)
+        Livecheck.status_hash(formula, "versioned", full_name:)
       end
 
       sig {
@@ -115,14 +108,13 @@ module Homebrew
           cask:              Cask::Cask,
           livecheck_defined: T::Boolean,
           full_name:         T::Boolean,
-          verbose:           T::Boolean,
-        ).returns(T::Hash[Symbol, T.untyped])
+        ).returns(T.nilable(Output::StatusHash))
       }
-      private_class_method def self.cask_deprecated(cask, livecheck_defined, full_name: false, verbose: false)
-        return {} if !cask.deprecated? || livecheck_defined
-        return {} if cask.disable_date && cask.deprecation_reason == :fails_gatekeeper_check
+      private_class_method def self.cask_deprecated(cask, livecheck_defined, full_name: false)
+        return if !cask.deprecated? || livecheck_defined
+        return if cask.disable_date && cask.deprecation_reason == :fails_gatekeeper_check
 
-        Livecheck.status_hash(cask, "deprecated", full_name:, verbose:)
+        Livecheck.status_hash(cask, "deprecated", full_name:)
       end
 
       sig {
@@ -130,13 +122,12 @@ module Homebrew
           cask:              Cask::Cask,
           livecheck_defined: T::Boolean,
           full_name:         T::Boolean,
-          verbose:           T::Boolean,
-        ).returns(T::Hash[Symbol, T.untyped])
+        ).returns(T.nilable(Output::StatusHash))
       }
-      private_class_method def self.cask_disabled(cask, livecheck_defined, full_name: false, verbose: false)
-        return {} if livecheck_defined || !DeprecateDisable.disabled_on_all_platforms?(cask)
+      private_class_method def self.cask_disabled(cask, livecheck_defined, full_name: false)
+        return if livecheck_defined || !DeprecateDisable.disabled_on_all_platforms?(cask)
 
-        Livecheck.status_hash(cask, "disabled", full_name:, verbose:)
+        Livecheck.status_hash(cask, "disabled", full_name:)
       end
 
       sig {
@@ -144,25 +135,22 @@ module Homebrew
           cask:               Cask::Cask,
           _livecheck_defined: T::Boolean,
           full_name:          T::Boolean,
-          verbose:            T::Boolean,
           extract_plist:      T::Boolean,
-        ).returns(T::Hash[Symbol, T.untyped])
+        ).returns(T.nilable(Output::StatusHash))
       }
       private_class_method def self.cask_extract_plist(
         cask,
         _livecheck_defined,
         full_name: false,
-        verbose: false,
         extract_plist: false
       )
-        return {} if extract_plist || cask.livecheck.strategy != :extract_plist
+        return if extract_plist || cask.livecheck.strategy != :extract_plist
 
         Livecheck.status_hash(
           cask,
           "skipped",
           ["Use `--extract-plist` to enable checking multiple casks with ExtractPlist strategy"],
           full_name:,
-          verbose:,
         )
       end
 
@@ -171,13 +159,12 @@ module Homebrew
           cask:              Cask::Cask,
           livecheck_defined: T::Boolean,
           full_name:         T::Boolean,
-          verbose:           T::Boolean,
-        ).returns(T::Hash[Symbol, T.untyped])
+        ).returns(T.nilable(Output::StatusHash))
       }
-      private_class_method def self.cask_version_latest(cask, livecheck_defined, full_name: false, verbose: false)
-        return {} if !(cask.present? && cask.version&.latest?) || livecheck_defined
+      private_class_method def self.cask_version_latest(cask, livecheck_defined, full_name: false)
+        return if !(cask.present? && cask.version&.latest?) || livecheck_defined
 
-        Livecheck.status_hash(cask, "latest", full_name:, verbose:)
+        Livecheck.status_hash(cask, "latest", full_name:)
       end
 
       sig {
@@ -185,13 +172,12 @@ module Homebrew
           cask:              Cask::Cask,
           livecheck_defined: T::Boolean,
           full_name:         T::Boolean,
-          verbose:           T::Boolean,
-        ).returns(T::Hash[Symbol, T.untyped])
+        ).returns(T.nilable(Output::StatusHash))
       }
-      private_class_method def self.cask_url_unversioned(cask, livecheck_defined, full_name: false, verbose: false)
-        return {} if !(cask.present? && cask.url&.unversioned?) || livecheck_defined
+      private_class_method def self.cask_url_unversioned(cask, livecheck_defined, full_name: false)
+        return if !(cask.present? && cask.url&.unversioned?) || livecheck_defined
 
-        Livecheck.status_hash(cask, "unversioned", full_name:, verbose:)
+        Livecheck.status_hash(cask, "unversioned", full_name:)
       end
 
       # Skip conditions for formulae.
@@ -228,11 +214,10 @@ module Homebrew
         params(
           package_or_resource: T.any(Formula, Cask::Cask, Resource),
           full_name:           T::Boolean,
-          verbose:             T::Boolean,
           extract_plist:       T::Boolean,
-        ).returns(T::Hash[Symbol, T.untyped])
+        ).returns(T.nilable(Output::StatusHash))
       }
-      def self.skip_information(package_or_resource, full_name: false, verbose: false, extract_plist: true)
+      def self.skip_information(package_or_resource, full_name: false, extract_plist: true)
         livecheck_defined = package_or_resource.livecheck_defined?
 
         checks = case package_or_resource
@@ -247,14 +232,14 @@ module Homebrew
         checks.each do |method_name|
           skip_hash = case method_name
           when :cask_extract_plist
-            send(method_name, package_or_resource, livecheck_defined, full_name:, verbose:, extract_plist:)
+            send(method_name, package_or_resource, livecheck_defined, full_name:, extract_plist:)
           else
-            send(method_name, package_or_resource, livecheck_defined, full_name:, verbose:)
+            send(method_name, package_or_resource, livecheck_defined, full_name:)
           end
           return skip_hash if skip_hash.present?
         end
 
-        {}
+        nil
       end
 
       # Skip conditions for formulae/casks/resources referenced in a `livecheck` block
@@ -266,24 +251,21 @@ module Homebrew
           livecheck_package_or_resource:     T.any(Formula, Cask::Cask, Resource),
           original_package_or_resource_name: String,
           full_name:                         T::Boolean,
-          verbose:                           T::Boolean,
           extract_plist:                     T::Boolean,
-        ).returns(T.nilable(T::Hash[Symbol, T.untyped]))
+        ).returns(T.nilable(Output::StatusHash))
       }
       def self.referenced_skip_information(
         livecheck_package_or_resource,
         original_package_or_resource_name,
         full_name: false,
-        verbose: false,
         extract_plist: true
       )
         skip_info = SkipConditions.skip_information(
           livecheck_package_or_resource,
           full_name:,
-          verbose:,
           extract_plist:,
         )
-        return if skip_info.empty?
+        return unless skip_info
 
         referenced_name = Livecheck.package_or_resource_name(livecheck_package_or_resource, full_name:)
         referenced_type = case livecheck_package_or_resource
