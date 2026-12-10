@@ -162,15 +162,13 @@ class GitDownloadStrategy < VCSDownloadStrategy
         next
       end
 
-      remote_url = URI.parse(remote.stdout.chomp)
-      next if !remote_url.is_a?(URI::HTTPS) || remote_url.host != "github.com" ||
-              remote_url.port != URI::HTTPS::DEFAULT_PORT
+      next unless Utils::Git.github_https_uri(remote.stdout.chomp)
 
       credential_timeout = 10
       if (token = GitHub::API.github_cli_token(executable: gh, timeout: credential_timeout))
         env["GH_TOKEN"] = token
       end
-    rescue URI::InvalidURIError, Timeout::Error
+    rescue Timeout::Error
       nil
     end
   end

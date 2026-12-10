@@ -36,6 +36,70 @@ RSpec.describe Homebrew::Bump do
 
     after { FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"user" }
 
+    describe "::create_pr" do
+      sig { returns(Homebrew::Bump::BumpInfo) }
+      let(:info) do
+        Homebrew::Bump::BumpInfo.new(package_tap: tap, branch_name: "bump-foo", pr_title: "foo",
+                                     pr_message: "", commits: [])
+      end
+
+      before do
+        ENV["HOMEBREW_GITHUB_API_TOKEN"] = "test-bump-token"
+        SystemCommand.run!("git", args: ["init", "-q", tap.path])
+        SystemCommand.run!("git", args: ["remote", "add", "origin", tap.default_remote], chdir: tap.path)
+        allow(tap.git_repository).to receive(:origin_branch_name).and_return("main")
+        allow(SystemCommand).to receive(:safe_system)
+        allow(GitHub).to receive_messages(
+          create_fork:         { "clone_url" => tap.default_remote.sub("/user/", "/fork/"),
+                                 "owner"     => { "login" => "fork" } },
+          fork_exists?:        true,
+          create_pull_request: {},
+        )
+      end
+
+      test_each(%w[origin fork]) do |remote|
+        it "uses the environment token to push to the #{remote} over HTTPS" do
+          no_fork = remote == "origin"
+          url = no_fork ? tap.default_remote : "https://github.com/fork/homebrew-repo"
+          expect(described_class).to receive(:system_command!) do |_, args:, **|
+            expect(args.last(4)).to eq(["push", "--set-upstream", url, "bump-foo:bump-foo"])
+            expect(args.join(" ")).not_to include("test-bump-token")
+            expect(SystemCommand.run!(
+              "git", args: [*args.take_while { |arg| arg != "push" }, "credential", "fill"],
+              input: "url=#{url}\n\n", env: { "GIT_TERMINAL_PROMPT" => "0" }
+            ).stdout.lines(chomp: true)).to include("username=x-access-token", "password=test-bump-token")
+          end
+          described_class.create_pr(info, no_fork:)
+        end
+      end
+
+      it "rejects a configured push URL containing the API token before checkout" do
+        allow(described_class).to receive(:system_command!)
+        allow(Utils).to receive(:popen_read).and_call_original
+        allow(Utils).to receive(:popen_read).with("git", "remote", "get-url", "--push", "origin")
+                                            .and_return("https://user:test-bump-token@github.com/user/homebrew-repo")
+        expect(SystemCommand).not_to receive(:safe_system).with("git", "checkout", any_args)
+        expect { described_class.create_pr(info, no_fork: true) }.to raise_error(ArgumentError, /push URL/)
+      end
+
+      it "uses the origin's credentials for a shallow fetch when the push URL uses SSH" do
+        (tap.path/".git/shallow").write ""
+        SystemCommand.run!("git", args:  ["remote", "set-url", "--push", "origin", "git@github.com:fork/repo"],
+                                  chdir: tap.path)
+        allow(described_class).to receive(:system_command!)
+        expect(SystemCommand).to receive(:safe_system)
+          .with("git", any_args, "fetch", "--unshallow", "origin") do |_, *args|
+          expect([tap.default_remote, "https://github.com/other/repo"].map do |url|
+            SystemCommand.run(
+              "git", args: ["-c", "credential.helper=", *args.take_while { it != "fetch" }, "credential", "fill"],
+              input: "url=#{url}\n\n", env: { "GIT_TERMINAL_PROMPT" => "0" }, print_stderr: false
+            ).stdout[/^password=(.*)$/, 1]
+          end).to eq(["test-bump-token", nil])
+        end
+        described_class.create_pr(info, no_fork: true)
+      end
+    end
+
     it "prepares bumps for every formula in the tap" do
       expect(described_class).to receive(:system)
         .with(HOMEBREW_BREW_FILE, "bump", "--formulae", "--bump-synced", start_with("--write-pr-to="),

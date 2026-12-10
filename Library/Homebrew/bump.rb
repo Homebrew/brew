@@ -61,12 +61,13 @@ module Homebrew
 
       remote_url = T.let(nil, T.nilable(String))
       username = T.let(nil, T.nilable(String))
+      token = Homebrew::EnvConfig.github_api_token.presence
+      push_credentials = T.let([], T::Array[String])
 
       tap.path.cd do
         if no_fork
           remote_url = Utils.popen_read("git", "remote", "get-url", "--push", "origin").chomp
           username = tap.user
-          add_auth_token_to_url!(remote_url)
         else
           begin
             remote_url, username = forked_repo_info!(tap_remote_repo, org: fork_org)
@@ -80,10 +81,12 @@ module Homebrew
 
         next if dry_run
 
-        git_dir = Utils.popen_read("git", "rev-parse", "--git-dir").chomp
-        shallow = !git_dir.empty? && File.exist?("#{git_dir}/shallow")
-        SystemCommand.safe_system "git", "fetch", "--unshallow", "origin" if !commit && shallow
         unless commit
+          push_credentials = git_credential_args(remote_url, token:)
+          if tap.git_repository.shallow?
+            fetch_url = Utils.safe_popen_read("git", "remote", "get-url", "origin").chomp
+            SystemCommand.safe_system "git", *git_credential_args(fetch_url, token:), "fetch", "--unshallow", "origin"
+          end
           SystemCommand.safe_system "git", "checkout", "--no-track", "-b", branch,
                                     "origin/#{remote_branch}"
         end
@@ -96,14 +99,12 @@ module Homebrew
         additional_files = commit.additional_files
 
         sourcefile_path.parent.cd do
-          git_dir = Utils.popen_read("git", "rev-parse", "--git-dir").chomp
-          shallow = !git_dir.empty? && File.exist?("#{git_dir}/shallow")
           changed_files = [sourcefile_path]
           changed_files += additional_files if additional_files.present?
 
           if dry_run
             ohai "git checkout --no-track -b #{branch} origin/#{remote_branch}"
-            ohai "git fetch --unshallow origin" if shallow
+            ohai "git fetch --unshallow origin" if tap.git_repository.shallow?
             ohai "git add #{changed_files.join(" ")}"
             ohai "git commit --no-edit --verbose --message='#{commit_message}' " \
                  "-- #{changed_files.join(" ")}"
@@ -120,8 +121,8 @@ module Homebrew
       return unless remote_url
 
       tap.path.cd do
-        system_command!("git", args:         ["push", "--set-upstream", remote_url, "#{branch}:#{branch}"],
-                               print_stdout: true)
+        system_command!("git", args: [*push_credentials, "push", "--set-upstream", remote_url, "#{branch}:#{branch}"],
+                               secrets: [token].compact, print_stdout: true)
         SystemCommand.safe_system "git", "checkout", "--quiet", "-"
 
         begin
@@ -318,15 +319,27 @@ module Homebrew
       [versioned_alias, "#{name}@#{new_alias_version}"]
     end
 
-    sig { params(url: String).returns(String) }
-    private_class_method def self.add_auth_token_to_url!(url)
-      if GitHub::API.credentials_type == :env_token
-        url.sub!(%r{^https://github\.com/}, "https://x-access-token:#{GitHub::API.credentials}@github.com/")
-      end
-      url
+    sig { params(remote: String, token: T.nilable(String)).returns(T::Array[String]) }
+    private_class_method def self.git_credential_args(remote, token:)
+      return [] unless token
+      raise ArgumentError, "Remove the GitHub API token from the fetch or push URL." if remote.include?(token)
+
+      uri = Utils::Git.github_https_uri(remote)
+      return [] if !uri || uri.userinfo
+
+      path = uri.path
+      # Scope the helper to the repository. An equals sign would terminate the Git config key.
+      return [] unless %r{\A/[^/=]+/[^/=]+/?\z}.match?(path)
+
+      helper = "credential.https://github.com#{path}.helper"
+      ["-c", "#{helper}=", "-c", <<~SH.chomp]
+        #{helper}=!credentials() {
+          test "$1" != get || printf '%s\\n' username=x-access-token "password=$HOMEBREW_GITHUB_API_TOKEN"
+        }; credentials
+      SH
     end
 
-    # Redact any token `add_auth_token_to_url!` embedded, so dry-run output doesn't leak it.
+    # The configured push URL can contain credentials.
     sig { params(url: T.nilable(String)).returns(String) }
     def self.redacted_url(url)
       Formatter.redact_secrets(url.to_s, [GitHub::API.credentials].compact)
@@ -340,7 +353,7 @@ module Homebrew
       remote_url = if system("git", "config", "--local", "--get-regexp", "remote..*.url", "git@github.com:.*")
         response.fetch("ssh_url")
       else
-        add_auth_token_to_url!(response.fetch("clone_url"))
+        response.fetch("clone_url")
       end
       username = response.fetch("owner").fetch("login")
       [remote_url, username]
