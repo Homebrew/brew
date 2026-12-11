@@ -2,6 +2,7 @@
 # frozen_string_literal: true
 
 require "cmd/install"
+require "help"
 require "install"
 require "missing_formula"
 require "search"
@@ -440,6 +441,98 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
     EOS
   end
 
+  context "with a fully qualified tap package", :no_api, :trust_store do
+    let(:tap) { Tap.fetch("preview", "tools") }
+    let(:name) { "#{tap.name}/example" }
+
+    before do
+      allow(Homebrew).to receive(:running_command).and_return("install")
+      tap.formula_dir.mkpath
+      (tap.formula_dir/"example.rb").write <<~RUBY
+        class Example < Formula
+          url "https://brew.sh/example-1.0.tar.gz"
+          option "with-extra", "Include extra files"
+        end
+      RUBY
+      tap.cask_dir.mkpath
+      (tap.cask_dir/"example.rb").write <<~RUBY
+        cask "example" do
+          version "1.0"
+        end
+      RUBY
+    end
+
+    after { rm_rf tap.path.parent }
+
+    it "shows the option constraint in usage help without loading or trusting the formula" do
+      argv = [name, "--debug-symbols"]
+      expect(Formulary).not_to receive(:replace_namespace)
+
+      expect do
+        described_class.new(argv)
+      rescue Homebrew::CLI::OptionConstraintError => e
+        Homebrew::Help.help("install", remaining_args: argv, usage_error: e.message)
+      end
+        .to raise_error(SystemExit)
+        .and output(a_string_including("Usage: brew install",
+                                       "`--debug-symbols` cannot be passed without `--build-from-source`.")).to_stderr
+      expect(Homebrew::Trust.trust_file).not_to exist
+    end
+
+    it "previews the requested name without loading or trusting the formula" do
+      expect(Formulary).not_to receive(:replace_namespace)
+      expect { described_class.new([name, "--yes", "-n"]).run }
+        .to output(/#{name}/).to_stdout.and output(/brew trust --formula #{name}/).to_stderr
+      expect(Homebrew::Trust.trust_file).not_to exist
+    end
+
+    it "leaves cask trust unchanged during a dry run" do
+      expect { described_class.new(["--dry-run", "--cask", name]).run }
+        .to output(/#{name}/).to_stdout.and output(/brew trust --cask #{name}/).to_stderr
+      expect(Homebrew::Trust.trust_file).not_to exist
+    end
+
+    test_each([[], ["--with-extra"]]) do |options|
+      it "can decline a first-time install with arguments #{options.inspect} before loading the formula" do
+        allow($stdin).to receive_messages(tty?: true, getch: "n")
+        allow($stdout).to receive(:tty?).and_return(true)
+
+        expect(Formulary).not_to receive(:replace_namespace)
+        expect { described_class.new([name, *options]).run }.to raise_error(SystemExit)
+        expect(Homebrew::Trust.trust_file).not_to exist
+      end
+    end
+
+    it "reads formula-specific options without recording trust during non-interactive parsing" do
+      allow($stdin).to receive(:tty?).and_return(false)
+
+      expect(described_class.new([name, "--with-extra"]).args.flags_only).to include("--with-extra")
+      expect(Homebrew::Trust.trust_file).not_to exist
+    end
+
+    it "lists all requested packages when previewing formula-specific options requires trust" do
+      expect(Formulary).not_to receive(:replace_namespace)
+      expect { described_class.new(["--yes", name, "--with-extra", "--dry-run", "--", "other"]) }
+        .to raise_error(Homebrew::UntrustedTapError, /brew trust --formula #{name}/)
+        .and output(<<~EOS).to_stdout
+          ==> Requested packages (full plan requires trust)
+          #{name}
+          other
+        EOS
+      expect(Homebrew::Trust.trust_file).not_to exist
+    end
+
+    it "prints the full plan for a trusted tap without adding an item to the trust store" do
+      Homebrew::Trust.trust!(:tap, tap)
+      allow(Homebrew::Install).to receive(:perform_preinstall_checks_once)
+      allow(Homebrew::Cleanup).to receive(:periodic_clean!)
+
+      expect { described_class.new(["--formula", "-n", name, "--with-extra"]).run }
+        .to output(/#{name} 1\.0/).to_stdout
+      expect(Homebrew::Trust.trusted_entries(:formula)).to be_empty
+    end
+  end
+
   it "installs an explicitly requested tap before resolving a formula" do
     cmd = described_class.new(["user/repo/foo"])
     tap = Tap.fetch("user", "repo")
@@ -447,7 +540,7 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
     allow(Tap).to receive(:with_formula_name).with("user/repo/foo").and_return([tap, "foo"])
     expect(tap).to receive(:ensure_installed!).ordered
     expect(Homebrew::Trust).to receive(:trust_fully_qualified_items!)
-      .with(["user/repo/foo"], type: nil)
+      .with(["user/repo/foo"], type: nil, ask: true)
       .ordered
     expect(cmd.args.named).to receive(:to_formulae_and_casks).with(method: :bottle, warn: false)
                                                              .ordered

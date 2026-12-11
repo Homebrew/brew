@@ -102,8 +102,8 @@ module Homebrew
       end
     end
 
-    sig { params(names: T::Array[String], type: T.nilable(Symbol)).void }
-    def self.trust_fully_qualified_items!(names, type: nil)
+    sig { params(names: T::Array[String], type: T.nilable(Symbol), ask: T::Boolean).void }
+    def self.trust_fully_qualified_items!(names, type: nil, ask: false)
       names.each do |name|
         next unless (tap_with_name = Tap.with_formula_name(name))
 
@@ -133,7 +133,14 @@ module Homebrew
           end
 
           full_name = "#{tap.name}/#{item_name}"
-          if trust!(item_type, trust_name(item_type, name))
+          entry = trust_name(item_type, name)
+          if ask && !trusted?(item_type, full_name)
+            require "ask"
+
+            Ask.confirm?(action:  "trust change",
+                         message: "Homebrew will trust and load this #{item_type}.\n  #{entry}")
+          end
+          if trust!(item_type, entry)
             $stderr.ohai "Trusted #{item_type} #{full_name}"
           end
         end
@@ -452,14 +459,26 @@ module Homebrew
     end
     private_class_method :trusted_file?
 
-    # Install commands read a formula's options before they can record item trust.
+    # Show the original request when a dry run would need more trust to resolve it.
+    sig { params(names: T::Array[String]).void }
+    def self.print_incomplete_plan(names)
+      ohai "Requested packages (full plan requires trust)", *names
+    end
+
+    # An interactive install can ask for trust before reading formula-specific options.
     sig {
-      type_parameters(:U).params(name:  String,
+      type_parameters(:U).params(name:  String, ask: T::Boolean,
                                  block: T.proc.returns(T.type_parameter(:U))).returns(T.type_parameter(:U))
     }
-    def self.with_formula_options(name, &block)
+    def self.with_formula_options(name, ask: false, &block)
+      require "ask"
+
       previous = Thread.current[:homebrew_formula_options_name]
-      Thread.current[:homebrew_formula_options_name] = name.downcase
+      ask &&= Ask.interactive?
+      Thread.current[:homebrew_formula_options_name] = ask ? nil : name.downcase
+      if ask && !trusted?(:formula, name)
+        trust_fully_qualified_items!([name], type: :formula, ask: true)
+      end
       yield
     ensure
       Thread.current[:homebrew_formula_options_name] = previous

@@ -178,7 +178,9 @@ module Homebrew
       sig { override.void }
       def run
         args = self.args
+        named = args.named
         dry_run = args.dry_run?
+        ask = !args.no_ask? && !dry_run
 
         if args.env.present?
           # Can't use `replacement: false` because `install_args` are used by
@@ -188,10 +190,10 @@ module Homebrew
           odisabled "`brew install --env`", "`env :std` in specific formula files"
         end
 
-        args.named.each do |name|
-          (Tap.with_formula_name(name) || Tap.with_cask_token(name))&.first&.ensure_installed!
+        unless dry_run
+          named.each { |name| Tap.with_formula_name(name)&.first&.ensure_installed! }
+          Homebrew::Trust.trust_fully_qualified_items!(named, type: args.only_formula_or_cask, ask:)
         end
-        Homebrew::Trust.trust_fully_qualified_items!(args.named, type: args.only_formula_or_cask)
 
         if args.ignore_dependencies?
           opoo <<~EOS
@@ -202,12 +204,11 @@ module Homebrew
           EOS
         end
 
-        packages_by_type = args.named.to_formulae_and_casks(method: :bottle, warn: false).partition do
+        packages_by_type = named.to_formulae_and_casks(method: :bottle, warn: false).partition do
           it.is_a?(Formula)
         end
         formulae, casks = T.cast(packages_by_type, [T::Array[Formula], T::Array[Cask::Cask]])
         installed_on_request = !args.as_dependency?
-        ask = !args.no_ask? && !dry_run
         cask_upgrade_summary = T.let([], T::Array[VersionChange])
 
         installed_casks = T.let([], T::Array[Cask::Cask])
@@ -414,6 +415,11 @@ module Homebrew
         if cask_upgrade_summary.present? && Homebrew.messages.package_count - initial_package_count >= 2
           Cask::Upgrade.show_upgrade_summary(cask_upgrade_summary, verb: "Upgraded")
         end
+      rescue Homebrew::UntrustedTapError => e
+        raise unless dry_run
+
+        Homebrew::Trust.print_incomplete_plan(named)
+        ofail e.message
       rescue FormulaUnreadableError, FormulaClassUnavailableError,
              TapFormulaUnreadableError, TapFormulaClassUnavailableError => e
         require "utils/backtrace"

@@ -10,6 +10,21 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
 
   it_behaves_like "parseable arguments"
 
+  it "lists all requested packages when an upgrade dry run requires trust" do
+    cmd = described_class.new(["--dry-run", "testball", "thirdparty/foo/bar"])
+    allow(cmd.args.named).to receive(:to_formulae_and_casks_and_unavailable)
+      .with(method: :resolve)
+      .and_raise(Homebrew::UntrustedTapError, "Run `brew trust --formula thirdparty/foo/bar`.")
+    expect(Homebrew::Trust).not_to receive(:trust_fully_qualified_items!)
+
+    expect { cmd.run }.to output(<<~EOS).to_stdout.and output(%r{brew trust --formula thirdparty/foo/bar}).to_stderr
+      ==> Requested packages (full plan requires trust)
+      testball
+      thirdparty/foo/bar
+    EOS
+    expect(Homebrew).to have_failed
+  end
+
   it "trusts fully-qualified named items before resolving them" do
     cmd = described_class.new(["thirdparty/foo/bar"])
     allow(cmd.args.named).to receive(:present?).and_return(true)
@@ -19,7 +34,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
     allow(cmd).to receive_messages(upgrade_outdated_formulae!: true, upgrade_outdated_casks!: false)
 
     expect(Homebrew::Trust).to receive(:trust_fully_qualified_items!)
-      .with(cmd.args.named, type: nil)
+      .with(cmd.args.named, type: nil, ask: true)
 
     cmd.run
   end

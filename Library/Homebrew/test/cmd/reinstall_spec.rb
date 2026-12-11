@@ -25,7 +25,7 @@ RSpec.describe Homebrew::Cmd::Reinstall do
       .with(method: :resolve)
       .and_return([formula, error])
     expect(Homebrew::Trust).to receive(:trust_fully_qualified_items!)
-      .with(["testball", "nonexistent"], type: nil)
+      .with(["testball", "nonexistent"], type: nil, ask: true)
 
     expect { cmd.run }
       .to output(/nonexistent/).to_stderr
