@@ -322,6 +322,7 @@ RSpec.describe GitHubPackages do
         path = args.fetch(args.index("--data-binary") + 1).delete_prefix("@")
         pushed[args.last.split("/").last] = File.read(path)
       end
+      allow(Utils).to receive(:exponential_backoff_sleep)
     end
 
     sig { params(dry_run: T::Boolean).returns(String) }
@@ -412,6 +413,28 @@ RSpec.describe GitHubPackages do
         github_packages.add_attestations("homebrew/core/testball", "1.0", JSON.generate(JSON.parse(index)),
                                          manifests, { attested_sha256 => bundles }, dry_run: false)
       end.to raise_error(RuntimeError, /image index cannot be rewritten byte for byte/)
+    end
+
+    it "reads the tag again while GitHub Packages still serves the image index it had" do
+      reads = 0
+      allow(github_packages).to receive(:manifest) do
+        next index if (reads += 1) == 2
+
+        pushed.fetch("1.0", index)
+      end
+
+      expect(add_attestations).to eq(Digest::SHA256.hexdigest(pushed.fetch("1.0")))
+    end
+
+    it "reads the tag again if GitHub Packages fails to serve it straight after the push" do
+      reads = 0
+      allow(github_packages).to receive(:manifest) do
+        raise ErrorDuringExecution.new(["curl"], status: 22) if (reads += 1) == 2
+
+        pushed.fetch("1.0", index)
+      end
+
+      expect(add_attestations).to eq(Digest::SHA256.hexdigest(pushed.fetch("1.0")))
     end
 
     it "fails if GitHub Packages does not serve the image index it pushed" do

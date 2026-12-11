@@ -106,7 +106,9 @@ class GitHubPackages
   # GitHub Packages returns an error 500 for a larger manifest.
   manifest_size_limit = 4 * 1024 * 1024
   MANIFEST_SIZE_LIMIT = T.let(manifest_size_limit.freeze, Integer)
-  private_constant :MANIFEST_SIZE_LIMIT
+  # GitHub Packages can serve the index a tag had, or an error, for a moment after a push.
+  PUSHED_TAG_READS = 5
+  private_constant :MANIFEST_SIZE_LIMIT, :PUSHED_TAG_READS
 
   # An image built from a formula's bottles, ready to upload.
   class Image < T::Struct
@@ -656,8 +658,18 @@ class GitHubPackages
                          secrets: [authorization], print_stdout: false)
       end
     end
-    if !dry_run && Digest::SHA256.hexdigest(manifest(authorization, image, tag, INDEX_MEDIA_TYPE)) != index_sha256
-      raise "#{image}:#{tag} is not the image index that was pushed!"
+    unless dry_run
+      reads = 0
+      begin
+        if Digest::SHA256.hexdigest(manifest(authorization, image, tag, INDEX_MEDIA_TYPE)) != index_sha256
+          raise "#{image}:#{tag} is not the image index that was pushed!"
+        end
+      rescue RuntimeError
+        raise if (reads += 1) >= PUSHED_TAG_READS
+
+        Utils.exponential_backoff_sleep(reads)
+        retry
+      end
     end
 
     index_sha256
