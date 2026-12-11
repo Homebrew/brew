@@ -429,20 +429,59 @@ RSpec.describe Homebrew::Diagnostic::Checks do
   describe "#check_for_unlinked_but_not_keg_only" do
     before { (HOMEBREW_CELLAR/"testball/1.0").mkpath }
 
-    it "asks to link a keg whose formula is available" do
-      formula_path = CoreTap.instance.new_formula_path("testball")
+    def write_core_formula(name, body = "")
+      formula_path = CoreTap.instance.new_formula_path(name)
       formula_path.dirname.mkpath
       formula_path.write <<~RUBY
-        class Testball < Formula
-          url "https://brew.sh/testball-1.0.tar.gz"
+        class #{Formulary.class_s(name)} < Formula
+          url "https://brew.sh/#{name}-1.0.tar.gz"
+          #{body}
         end
       RUBY
+    end
+
+    it "asks to link a keg whose formula is available" do
+      write_core_formula("testball")
 
       expect(checks.check_for_unlinked_but_not_keg_only&.to_s).to match("Run `brew link` on these:\n  testball")
     end
 
     it "skips a keg whose formula was removed" do
       expect(checks.check_for_unlinked_but_not_keg_only).to be_nil
+    end
+
+    context "when the formula conflicts with another formula" do
+      before do
+        write_core_formula("testball", 'conflicts_with "conflictball", because: "both install `ball`"')
+        write_core_formula("conflictball")
+      end
+
+      def link_conflictball
+        conflicting_keg = HOMEBREW_CELLAR/"conflictball/1.0"
+        conflicting_keg.mkpath
+        (HOMEBREW_LINKED_KEGS/"conflictball").make_relative_symlink(conflicting_keg)
+        (HOMEBREW_PREFIX/"opt/conflictball").make_relative_symlink(conflicting_keg)
+      end
+
+      it "says `brew link` cannot be run while the conflicting formula is linked" do
+        link_conflictball
+
+        expect(checks.check_for_unlinked_but_not_keg_only&.remediation&.text).to eq <<~EOS
+          `brew link` cannot be run on these while their conflicts are linked:
+            testball (conflicts with conflictball)
+        EOS
+      end
+
+      it "asks to link the keg while the conflicting formula is not linked" do
+        expect(checks.check_for_unlinked_but_not_keg_only&.remediation&.commands).to eq(["brew link testball"])
+      end
+
+      it "asks to link the keg when the conflict is in a tap that is not installed" do
+        write_core_formula("testball", 'conflicts_with "absent/tap/conflictball", because: "both install `ball`"')
+        link_conflictball
+
+        expect(checks.check_for_unlinked_but_not_keg_only&.remediation&.commands).to eq(["brew link testball"])
+      end
     end
   end
 
