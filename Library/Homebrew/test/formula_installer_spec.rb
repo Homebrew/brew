@@ -1959,28 +1959,47 @@ RSpec.describe FormulaInstaller do
         .to raise_error(CannotInstallFormulaError, /brew unpin current-dependency/)
     end
 
-    it "does not require unpinning an outdated dependency that the bottle was built with" do
-      dependency = formula "current-dependency" do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/current-dependency-2.0.tar.gz"
+    context "with a pinned outdated dependency that the bottle was built with" do
+      let(:installer) do
+        dependency = formula "current-dependency" do
+          T.bind(self, T.class_of(Formula))
+          url "https://brew.sh/current-dependency-2.0.tar.gz"
+        end
+        stub_formula_loader dependency
+        allow(dependency).to receive(:pinned?).and_return(true)
+        (dependency.prefix("1.0")/"bin").mkpath
+        Keg.new(dependency.prefix("1.0")).optlink
+        f = formula do
+          T.bind(self, T.class_of(Formula))
+          url "https://brew.sh/testball-1.0.tar.gz"
+          depends_on "current-dependency"
+        end
+        described_class.new(f)
       end
-      stub_formula_loader dependency
-      allow(dependency).to receive(:pinned?).and_return(true)
-      (dependency.prefix("1.0")/"bin").mkpath
-      Keg.new(dependency.prefix("1.0")).optlink
-      f = formula do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/testball-1.0.tar.gz"
-        depends_on "current-dependency"
-      end
-      installer = described_class.new(f)
-      runtime_dependency = { "full_name" => "current-dependency", "version" => "1.0", "revision" => "0" }
-      bottle = instance_double(Bottle, tab_attributes: { "runtime_dependencies" => [runtime_dependency] },
-                                       tag:            Utils::Bottles.tag)
-      allow(installer).to receive_messages(pour_bottle?: true, api_bottle: bottle)
-      installer.determine_bottle_tab_attributes
 
-      expect { installer.check_install_sanity }.not_to raise_error
+      before do
+        runtime_dependency = { "full_name" => "current-dependency", "version" => "1.0", "revision" => "0" }
+        bottle = instance_double(Bottle, tab_attributes: { "runtime_dependencies" => [runtime_dependency] },
+                                         tag:            Utils::Bottles.tag)
+        allow(installer).to receive_messages(pour_bottle?: true, api_bottle: bottle)
+      end
+
+      it "does not require unpinning it" do
+        installer.determine_bottle_tab_attributes
+
+        expect { installer.check_install_sanity }.not_to raise_error
+      end
+
+      it "does not install it as an implicit dependency planned before the bottle was read" do
+        allow(installer.formula).to receive(:deps).and_return([Dependency.new("current-dependency", [:implicit])])
+        allow(installer).to receive_messages(prelude_fetch: nil, fetch_bottle_tab: nil, fetch_dependencies: nil)
+        ENV["HOMEBREW_DOWNLOAD_CONCURRENCY"] = "1"
+        installer.compute_dependencies
+
+        expect(installer).not_to receive(:install_dependency)
+
+        installer.prelude
+      end
     end
 
     it "does not assign a support tier when a bottle is unavailable" do

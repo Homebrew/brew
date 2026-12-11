@@ -388,7 +388,9 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
       bottle = selected_bottle
       bottle_tab_attributes = bottle&.tab_attributes || {}
       raw_deps = bottle_tab_attributes.fetch("runtime_dependencies", []).then { |deps| deps || [] }
-      @bottle_tab_runtime_dependencies = raw_deps.to_h { |dep| [dep["full_name"], dep] }.freeze
+      bottle_tab_runtime_dependencies = raw_deps.to_h { |dep| [dep["full_name"], dep] }.freeze
+      @compute_dependencies = nil if bottle_tab_runtime_dependencies != @bottle_tab_runtime_dependencies
+      @bottle_tab_runtime_dependencies = bottle_tab_runtime_dependencies
 
       if bottle && bottle.tag.system != :all
         # Extract the OS version the bottle was built on.
