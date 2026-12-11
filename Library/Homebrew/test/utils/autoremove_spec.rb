@@ -35,14 +35,7 @@ RSpec.describe Utils::Autoremove do
       end
     end
 
-    let(:formulae) do
-      [
-        formula_with_deps,
-        first_formula_dep,
-        second_formula_dep,
-        formula_is_build_dep,
-      ]
-    end
+    def formulae = [formula_with_deps, first_formula_dep, second_formula_dep, formula_is_build_dep]
 
     let(:tab_from_keg) { instance_double(Tab) }
 
@@ -240,23 +233,9 @@ RSpec.describe Utils::Autoremove do
       RUBY
     end
 
-    let(:first_cask_no_deps) do
-      Cask::CaskLoader.from_content(+<<-RUBY)
-        cask "green" do
-        end
-      RUBY
+    let(:casks_no_deps) do
+      %w[green purple].map { |token| Cask::CaskLoader.from_content(%Q(cask "#{token}" do\nend)) }
     end
-
-    let(:second_cask_no_deps) do
-      Cask::CaskLoader.from_content(+<<-RUBY)
-        cask "purple" do
-        end
-      RUBY
-    end
-
-    let(:casks_no_deps) { [first_cask_no_deps, second_cask_no_deps] }
-    let(:casks_one_dep) { [first_cask_no_deps, second_cask_no_deps, cask_one_dep] }
-    let(:casks_multiple_deps) { [first_cask_no_deps, second_cask_no_deps, cask_multiple_deps] }
   end
 
   describe "::cask_dependent_formula_names" do
@@ -268,12 +247,12 @@ RSpec.describe Utils::Autoremove do
     end
 
     specify "one dependent" do
-      expect(described_class.cask_dependent_formula_names(casks_one_dep, formulae))
+      expect(described_class.cask_dependent_formula_names([*casks_no_deps, cask_one_dep], formulae))
         .to contain_exactly("two")
     end
 
     specify "multiple dependents" do
-      expect(described_class.cask_dependent_formula_names(casks_multiple_deps, formulae))
+      expect(described_class.cask_dependent_formula_names([*casks_no_deps, cask_multiple_deps], formulae))
         .to contain_exactly("zero", "one", "two")
     end
   end

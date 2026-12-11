@@ -7,9 +7,7 @@ require "bundle_version"
 RSpec.describe Homebrew::Livecheck::Strategy::Sparkle do
   subject(:sparkle) { described_class }
 
-  let(:appcast_url) { "https://www.example.com/example/appcast.xml" }
-  let(:non_http_url) { "ftp://brew.sh/" }
-  let(:title_regex) { /Version\s+v?(\d+(?:\.\d+)+)\s*$/i }
+  def appcast_url = "https://www.example.com/example/appcast.xml"
   # The `item_hashes` data is used to create test appcast XML and expected
   # `Sparkle::Item` objects.
   let(:item_hashes) do
@@ -280,7 +278,6 @@ RSpec.describe Homebrew::Livecheck::Strategy::Sparkle do
 
     item_arrays
   end
-  let(:matches) { ["1.2.3,123"] }
 
   def create_appcast_xml(items_str = "")
     <<~XML
@@ -303,18 +300,17 @@ RSpec.describe Homebrew::Livecheck::Strategy::Sparkle do
     end
 
     it "returns false for a non-HTTP URL" do
-      expect(sparkle.match?(non_http_url)).to be false
+      expect(sparkle.match?("ftp://brew.sh/")).to be false
     end
   end
 
   describe "::items_from_content" do
-    let(:items_from_appcast) { sparkle.items_from_content(xml[:appcast]) }
-
     it "returns nil if content is blank" do
       expect(sparkle.items_from_content("")).to eq([])
     end
 
     it "returns an array of Items when given XML data" do
+      items_from_appcast = sparkle.items_from_content(xml[:appcast])
       expect(items_from_appcast).to eq(item_arrays[:appcast])
       expect(items_from_appcast[0].title).to eq(item_hashes[:v123][:title])
       expect(items_from_appcast[0].pub_date).to eq(Time.parse(item_hashes[:v123][:pub_date]))
@@ -329,24 +325,16 @@ RSpec.describe Homebrew::Livecheck::Strategy::Sparkle do
   end
 
   describe "::filter_items" do
-    let(:items_non_mac_os) do
+    it "removes items with a non-mac OS" do
       item = items[:v124].clone
       item.os = "not-osx-or-macos"
-      item_arrays[:appcast] + [item]
-    end
-
-    let(:items_prerelease_minimum_system_version) do
-      item = items[:v124].clone
-      item.minimum_system_version = MacOSVersion.new("100")
-      item_arrays[:appcast] + [item]
-    end
-
-    it "removes items with a non-mac OS" do
-      expect(sparkle.filter_items(items_non_mac_os)).to eq(item_arrays[:appcast])
+      expect(sparkle.filter_items(item_arrays[:appcast] + [item])).to eq(item_arrays[:appcast])
     end
 
     it "removes items with a prerelease minimumSystemVersion" do
-      expect(sparkle.filter_items(items_prerelease_minimum_system_version)).to eq(item_arrays[:appcast])
+      item = items[:v124].clone
+      item.minimum_system_version = MacOSVersion.new("100")
+      expect(sparkle.filter_items(item_arrays[:appcast] + [item])).to eq(item_arrays[:appcast])
     end
   end
 
@@ -361,10 +349,10 @@ RSpec.describe Homebrew::Livecheck::Strategy::Sparkle do
   # For example, the version 122 item doesn't have a parseable `pub_date` and
   # the substituted default will cause it to be sorted last.
   describe "::versions_from_content" do
-    let(:versions) { [items[:v123].nice_version] }
     let(:subbed_items) { item_arrays[:appcast_sorted].map { |item| item.nice_version.sub("1", "0") } }
 
     it "returns an array of version strings when given content" do
+      versions = [items[:v123].nice_version]
       expect(sparkle.versions_from_content(xml[:appcast])).to eq(versions)
       expect(sparkle.versions_from_content(xml[:omitted_items])).to eq([])
       expect(sparkle.versions_from_content(xml[:beta_channel_item])).to eq(versions)
@@ -400,6 +388,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Sparkle do
 
     it "returns an array of version strings when given content, a regex and a block" do
       # Returning a string from the block
+      title_regex = /Version\s+v?(\d+(?:\.\d+)+)\s*$/i
       expect(
         sparkle.versions_from_content(xml[:appcast], title_regex) do |item, regex|
           item.title[regex, 1]
@@ -463,7 +452,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Sparkle do
   describe "::find_versions" do
     let(:match_data) do
       base = {
-        matches: matches.to_h { |v| [v, Version.new(v)] },
+        matches: ["1.2.3,123"].to_h { |v| [v, Version.new(v)] },
         regex:   nil,
         url:     appcast_url,
       }
@@ -475,7 +464,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Sparkle do
       }
     end
 
-    let(:appcast_regex) { %r{/example[._-]v?(\d+(?:\.\d+)+)\.t}i }
+    def appcast_regex = %r{/example[._-]v?(\d+(?:\.\d+)+)\.t}i
 
     it "finds versions in fetched content" do
       allow(Homebrew::Livecheck::Strategy).to receive(:page_content).and_return({ content: xml[:appcast] })

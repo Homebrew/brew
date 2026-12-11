@@ -439,7 +439,9 @@ RSpec.describe FormulaInstaller do
   end
 
   describe "#pour" do
-    let(:bottle_cellar) { :any_skip_relocation }
+    def bottle_cellar = :any_skip_relocation
+    subject(:installer) { Class.new(described_class).new(f) }
+
     let(:f) do
       cellar = bottle_cellar
       formula("missing-bottle-tab") do
@@ -452,16 +454,17 @@ RSpec.describe FormulaInstaller do
         end
       end
     end
-    let(:installer) { Class.new(described_class).new(f) }
     let(:downloader) { instance_double(AbstractDownloadStrategy, basename: "missing-bottle-tab", stage: nil) }
     let(:downloadable) { instance_double(Resource, downloader:) }
-    let(:built_prefix) { nil }
-    let(:padded_prefix) { nil }
     let(:tab) do
       instance_double(Tab, changed_files: nil, linkage_files: nil, binary_relocation_files: nil,
-                      built_prefix:, padded_prefix:, source: { "versions" => {} }, write: nil).as_null_object
+                      built_prefix:, padded_prefix: padded_prefix?, source: { "versions" => {} },
+                      write: nil).as_null_object
     end
     let(:keg) { instance_double(Keg) }
+
+    def built_prefix = nil
+    def padded_prefix? = false
 
     before do
       allow(installer).to receive(:downloadable).and_return(downloadable)
@@ -543,9 +546,9 @@ RSpec.describe FormulaInstaller do
     end
 
     context "with a padded bottle" do
-      let(:bottle_cellar) { Utils::Bottles.tag.default_cellar }
-      let(:built_prefix) { "/#{"p" * 63}" }
-      let(:padded_prefix) { true }
+      def bottle_cellar = Utils::Bottles.tag.default_cellar
+      def built_prefix = "/#{"p" * 63}"
+      def padded_prefix? = true
 
       it "patches the recorded build prefix without the legacy opt-in" do
         relocated_files = [Pathname("bin/test")]
@@ -560,7 +563,7 @@ RSpec.describe FormulaInstaller do
     end
 
     context "with a legacy bottle from a longer prefix" do
-      let(:bottle_cellar) { "#{HOMEBREW_PREFIX}-longer/Cellar" }
+      def bottle_cellar = "#{HOMEBREW_PREFIX}-longer/Cellar"
 
       it "patches the build prefix by default" do
         prefix = Pathname(bottle_cellar).parent.to_s
@@ -1329,9 +1332,9 @@ RSpec.describe FormulaInstaller do
         url "foo-1.0"
       end
     end
-    let(:build_bottle) { false }
+    def build_bottle? = false
     let(:build_from_source_formulae) { [] }
-    let(:installer) { described_class.new(f, build_bottle:, build_from_source_formulae:) }
+    let(:installer) { described_class.new(f, build_bottle: build_bottle?, build_from_source_formulae:) }
 
     before do
       build_dep_formula = formula build_dep.name do
@@ -1574,7 +1577,7 @@ RSpec.describe FormulaInstaller do
     end
 
     context "when building a bottle" do
-      let(:build_bottle) { true }
+      def build_bottle? = true
 
       before { allow(f).to receive(:deps).and_return([build_dep]) }
 
@@ -1588,7 +1591,7 @@ RSpec.describe FormulaInstaller do
     end
 
     context "when building a bottle with --build-from-source" do
-      let(:build_bottle) { true }
+      def build_bottle? = true
       let(:build_from_source_formulae) { [f.full_name] }
 
       it "upgrades it" do

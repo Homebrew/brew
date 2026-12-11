@@ -15,9 +15,7 @@ RSpec.describe Cask::Artifact::ZshCompletion, :cask do
     end
 
     let(:source_path) { cask.staged_path.join("_test") }
-    let(:target_path) { cask.config.zsh_completion.join("_test") }
     let(:full_source_path) { cask.staged_path.join("test.zsh-completion") }
-    let(:full_target_path) { cask.config.zsh_completion.join("_test") }
 
     context "with completion" do
       let(:cask_token) { "with-shellcompletion" }
@@ -28,7 +26,7 @@ RSpec.describe Cask::Artifact::ZshCompletion, :cask do
 
         install_phase.call
 
-        expect(File).to be_identical target_path, source_path
+        expect(File).to be_identical cask.config.zsh_completion.join("_test"), source_path
       end
     end
 
@@ -41,7 +39,7 @@ RSpec.describe Cask::Artifact::ZshCompletion, :cask do
 
         install_phase.call
 
-        expect(File).to be_identical full_target_path, full_source_path
+        expect(File).to be_identical cask.config.zsh_completion.join("_test"), full_source_path
       end
     end
   end

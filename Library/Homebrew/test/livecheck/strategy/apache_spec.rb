@@ -121,12 +121,6 @@ RSpec.describe Homebrew::Livecheck::Strategy::Apache do
       files:       start_html + files + end_html,
     }
   end
-  let(:matches) do
-    {
-      directories: ["1.2.0", "1.2.1", "1.2.2"],
-      files:       ["1.2.3", "1.2.4"],
-    }
-  end
 
   describe "::match?" do
     it "returns true for an Apache URL" do
@@ -152,6 +146,10 @@ RSpec.describe Homebrew::Livecheck::Strategy::Apache do
 
   describe "::find_versions" do
     let(:match_data) do
+      matches = {
+        directories: ["1.2.0", "1.2.1", "1.2.2"],
+        files:       ["1.2.3", "1.2.4"],
+      }
       cached_dirs = {
         matches: matches[:directories].to_h { |v| [v, Version.new(v)] },
         regex:   generated[:version_dir][:regex],

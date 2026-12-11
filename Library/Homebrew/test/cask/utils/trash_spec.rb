@@ -36,7 +36,6 @@ RSpec.describe Cask::Utils::Trash do
   end
 
   describe "::freedesktop_trash" do
-    let(:deletion_time) { Time.local(2026, 4, 25, 13, 14, 15) }
     let(:xdg_data_home) { mktmpdir/"xdg-data" }
     let(:trash_path) { xdg_data_home/"Trash" }
     let(:files_path) { trash_path/"files" }
@@ -50,7 +49,7 @@ RSpec.describe Cask::Utils::Trash do
     it "moves files into the XDG trash and writes a trashinfo file" do
       path.dirname.mkpath
       path.write("example")
-      allow(Time).to receive(:now).and_return(deletion_time)
+      allow(Time).to receive(:now).and_return(Time.local(2026, 4, 25, 13, 14, 15))
 
       trashed, untrashable = described_class.freedesktop_trash(path)
 

@@ -59,7 +59,6 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
 
     context "when the request is blocked by an IP allow list" do
       let(:url) { "https://github.com/example/project/archive/refs/tags/v1.2.4.tar.gz" }
-      let(:release_url) { "#{GitHub::API_URL}/repos/example/project/releases/tags/v1.2.4" }
       let(:allowlist_error) do
         GitHub::API::AuthenticationFailedError.new(
           :env_token,
@@ -67,6 +66,8 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
           "an IP allow list enabled, and your IP address is not permitted to access this resource.",
         )
       end
+
+      def release_url = "#{GitHub::API_URL}/repos/example/project/releases/tags/v1.2.4"
 
       before { allow(GitHub::API).to receive(:open_rest).with(release_url).and_raise(allowlist_error) }
 
@@ -97,15 +98,17 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
   end
 
   describe "#run when the formula has patches" do
-    let(:formula_path) { CoreTap.instance.new_formula_path("patchball") }
-    let(:patch_url) { "https://github.com/example/project/commit/#{"a" * 40}.patch" }
-    let(:other_url) { "https://github.com/example/project/commit/#{"d" * 40}.patch" }
-    let(:patch_inclusion) { instance_double(GitHub::PatchInclusion) }
-    let(:source_url) { "https://github.com/example/project/archive/v2.0.tar.gz" }
-    let(:options) { ["--write-only"] }
-    let(:command) do
+    def formula_path = CoreTap.instance.new_formula_path("patchball")
+    def patch_url = "https://github.com/example/project/commit/#{"a" * 40}.patch"
+    def other_url = "https://github.com/example/project/commit/#{"d" * 40}.patch"
+    subject(:command) do
       described_class.new([*options, "--no-audit", "--url=#{source_url}", "--sha256=#{"b" * 64}", "patchball"])
     end
+
+    let(:patch_inclusion) { instance_double(GitHub::PatchInclusion) }
+    let(:options) { ["--write-only"] }
+
+    def source_url = "https://github.com/example/project/archive/v2.0.tar.gz"
 
     before do
       formula_path.dirname.mkpath
@@ -516,7 +519,7 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
       ast.process
     end
 
-    let(:patch_url) { "https://github.com/example/project/commit/#{"a" * 40}.patch" }
+    def patch_url = "https://github.com/example/project/commit/#{"a" * 40}.patch"
     let(:included_urls) { [patch_url] }
     let(:patch) do
       <<~RUBY.chomp
@@ -528,7 +531,7 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
     end
     let(:formula_contents) { "class Foo < Formula\n#{patch}\nend\n" }
 
-    let(:release_url) { "https://github.com/example/project/archive/v2.0.tar.gz" }
+    def release_url = "https://github.com/example/project/archive/v2.0.tar.gz"
     let(:inclusion) { instance_double(GitHub::PatchInclusion) }
 
     before do
@@ -621,7 +624,7 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
   describe "patch removal during a formula bump with separate platform patches" do
     include_context "with a patch in the formula being bumped"
 
-    let(:other_url) { "https://github.com/example/project/commit/#{"c" * 40}.patch" }
+    def other_url = "https://github.com/example/project/commit/#{"c" * 40}.patch"
     let(:left_branch) { "on_macos do\nurl '#{patch_url}'\nsha256 '#{"b" * 64}'\nend\n" }
     let(:right_branch) { "on_linux do\nurl '#{other_url}'\nsha256 '#{"d" * 64}'\nend\n" }
     let(:patch) { "patch do\n#{left_branch}#{right_branch}end" }
@@ -750,7 +753,6 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
       end
     end
 
-    let(:throttle_error) { "Error: throttle-test should only be updated every 5 releases on multiples of 5\n" }
     let(:throttle_days_error) { "Error: throttle-days-test should only be updated every 1 day\n" }
 
     context "when formula is not in a tap" do
@@ -785,7 +787,7 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
           bump_formula_pr.check_throttle(f_throttle, "1.2.4")
         rescue SystemExit
           nil
-        end.to output(throttle_error).to_stderr
+        end.to output("Error: throttle-test should only be updated every 5 releases on multiples of 5\n").to_stderr
       end
     end
 

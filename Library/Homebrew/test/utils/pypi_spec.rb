@@ -17,8 +17,8 @@ RSpec.describe PyPI do
     "https://github.com/pypa/pip-audit/releases/download/v2.5.6/v2.5.6.tar.gz"
   end
 
-  let(:package_checksum) { "47417307d08ecb0707b3b29effc933bd63d8c8e3ab15509c62b685b7614c6568" }
-  let(:old_package_checksum) { "2367ce91baf7f8fa7738d33aff9670ffdf5410bbac49aeb209f73b45a3425046" }
+  def package_checksum = "47417307d08ecb0707b3b29effc933bd63d8c8e3ab15509c62b685b7614c6568"
+  def old_package_checksum = "2367ce91baf7f8fa7738d33aff9670ffdf5410bbac49aeb209f73b45a3425046"
 
   def stub_pypi_release(version, url, checksum, path: "snakemake/#{version}/json")
     allow(Utils::Curl).to receive(:curl_output)
@@ -101,14 +101,13 @@ RSpec.describe PyPI do
 
   describe PyPI::Package do
     let(:package) { described_class.new("snakemake") }
-    let(:package_with_version) { described_class.new("snakemake==5.28.0") }
-    let(:package_with_different_version) { described_class.new("snakemake==5.29.0") }
-    let(:package_with_extra) { described_class.new("snakemake[foo]") }
-    let(:package_with_extra_and_version) { described_class.new("snakemake[foo]==5.28.0") }
-    let(:package_with_different_capitalization) { described_class.new("SNAKEMAKE") }
-    let(:package_from_pypi_url) { described_class.new(pypi_package_url, is_url: true) }
-    let(:package_from_non_pypi_url) { described_class.new(non_pypi_package_url, is_url: true) }
     let(:other_package) { described_class.new("virtualenv==20.2.0") }
+
+    def package_with_version = described_class.new("snakemake==5.28.0")
+    def package_with_extra = described_class.new("snakemake[foo]")
+    def package_with_extra_and_version = described_class.new("snakemake[foo]==5.28.0")
+    def package_from_pypi_url = described_class.new(pypi_package_url, is_url: true)
+    def package_from_non_pypi_url = described_class.new(non_pypi_package_url, is_url: true)
 
     it "uses the sandboxed resolver for direct distribution URLs" do
       allow(Formula).to receive(:[]).with("python").and_return(instance_double(Formula, ensure_installed!: nil))
@@ -228,11 +227,11 @@ RSpec.describe PyPI do
       end
 
       it "returns true for the same package with different versions" do
-        expect(package_with_version.same_package?(package_with_different_version)).to be true
+        expect(package_with_version.same_package?(described_class.new("snakemake==5.29.0"))).to be true
       end
 
       it "returns true for the same package with different capitalization" do
-        expect(package.same_package?(package_with_different_capitalization)).to be true
+        expect(package.same_package?(described_class.new("SNAKEMAKE"))).to be true
       end
     end
 
@@ -580,7 +579,7 @@ RSpec.describe PyPI do
     end
 
     context "with a non-PyPI stable URL and no pypi_packages defined" do
-      let(:url) { "https://github.com/example/foo/archive/refs/tags/v1.0.tar.gz" }
+      def url = "https://github.com/example/foo/archive/refs/tags/v1.0.tar.gz"
       let(:formula) do
         path.write <<~RUBY
           class Foo < Formula
@@ -594,7 +593,8 @@ RSpec.describe PyPI do
         RUBY
         Formulary.from_contents("foo", path, path.read)
       end
-      let(:report) { '{"install":[{"metadata":{"name":"foo","version":"1.0"}}]}' }
+
+      def report = '{"install":[{"metadata":{"name":"foo","version":"1.0"}}]}'
 
       before do
         allow(described_class).to receive(:pip_output).and_return(report)

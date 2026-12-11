@@ -162,9 +162,9 @@ RSpec.describe Cask::Migrator do
   end
 
   describe "#migrate" do
-    let(:old_caskroom_path) { Pathname("/tmp/Caskroom/old-token") }
-    let(:new_caskroom_path) { Pathname("/tmp/Caskroom/new-token") }
-    let(:old_caskfile) { old_caskroom_path/".metadata/1.0/20240101000000/Casks/old-token.rb" }
+    def old_caskroom_path = Pathname("/tmp/Caskroom/old-token")
+    def new_caskroom_path = Pathname("/tmp/Caskroom/new-token")
+    def old_caskfile = old_caskroom_path/".metadata/1.0/20240101000000/Casks/old-token.rb"
     let(:new_caskfile) { new_caskroom_path/".metadata/1.0/20240101000000/Casks/new-token.rb" }
     let(:old_pin_path) { Pathname("/tmp/pinned_casks/old-token") }
     let(:new_pin_path) { Pathname("/tmp/pinned_casks/new-token") }

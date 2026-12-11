@@ -6,8 +6,8 @@ require "livecheck/strategy"
 RSpec.describe Homebrew::Livecheck::Strategy::Git do
   subject(:git) { described_class }
 
-  let(:git_url) { "https://github.com/Homebrew/brew.git" }
-  let(:non_git_url) { "https://brew.sh/test" }
+  def git_url = "https://github.com/Homebrew/brew.git"
+  def non_git_url = "https://brew.sh/test"
   let(:regexes) do
     {
       standard: /^v?(\d+(?:\.\d+)+)$/i,
@@ -29,12 +29,6 @@ RSpec.describe Homebrew::Livecheck::Strategy::Git do
     {
       normal:,
       hyphens:,
-    }
-  end
-  let(:tags) do
-    {
-      normal:  ["brew/1.2", "brew/1.2.1", "brew/1.2.2", "brew/1.2.3", "brew/1.2.4", "1.2.5"],
-      hyphens: ["brew/1-2", "brew/1-2-1", "brew/1-2-2", "brew/1-2-3", "brew/1-2-4", "1-2-5"],
     }
   end
   let(:matches) do
@@ -241,6 +235,10 @@ RSpec.describe Homebrew::Livecheck::Strategy::Git do
     end
 
     it "returns an array of tag strings when given content" do
+      tags = {
+        normal:  ["brew/1.2", "brew/1.2.1", "brew/1.2.2", "brew/1.2.3", "brew/1.2.4", "1.2.5"],
+        hyphens: ["brew/1-2", "brew/1-2-1", "brew/1-2-2", "brew/1-2-3", "brew/1-2-4", "1-2-5"],
+      }
       expect(git.tags_from_content(content[:normal])).to eq(tags[:normal])
     end
   end

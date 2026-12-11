@@ -5,20 +5,19 @@ require "download_strategy"
 
 RSpec.describe VCSDownloadStrategy do
   let(:url) { "https://example.com/bar" }
-  let(:version) { nil }
-  let(:bazaar_strategy) { Class.new(BazaarDownloadStrategy) { public :env }.new(url, "baz", version) }
-  let(:cvs_strategy) { Class.new(CVSDownloadStrategy) { public :env }.new(url, "baz", version) }
+  let(:bazaar_strategy) { Class.new(BazaarDownloadStrategy) { public :env }.new(url, "baz", nil) }
+  let(:cvs_strategy) { Class.new(CVSDownloadStrategy) { public :env }.new(url, "baz", nil) }
 
   describe "#cached_location" do
     it "returns the path of the cached resource" do
       allow_any_instance_of(described_class).to receive(:cache_tag).and_return("foo")
-      downloader = Class.new(described_class).new(url, "baz", version)
+      downloader = Class.new(described_class).new(url, "baz", nil)
       expect(downloader.cached_location).to eq(HOMEBREW_CACHE/"baz--foo")
     end
   end
 
   describe "ref keywords" do
-    let(:strategy) { Class.new(MercurialDownloadStrategy) { public :clone_repo }.new(url, "baz", version, **refs) }
+    let(:strategy) { Class.new(MercurialDownloadStrategy) { public :clone_repo }.new(url, "baz", nil, **refs) }
 
     test_each_hash({
       { tag: "v1" }                       => ["--rev", "v1"],
@@ -43,7 +42,7 @@ RSpec.describe VCSDownloadStrategy do
   end
 
   describe "#fetch" do
-    let(:strategy) { MercurialDownloadStrategy.new(url, "baz", version, tag: "v1", revision: "abc") }
+    let(:strategy) { MercurialDownloadStrategy.new(url, "baz", nil, tag: "v1", revision: "abc") }
 
     before { allow(strategy).to receive(:clone_repo) }
 
@@ -67,7 +66,7 @@ RSpec.describe VCSDownloadStrategy do
   end
 
   it "grants CVS pserver access only to its password file" do
-    strategy = CVSDownloadStrategy.new("cvs://:pserver:anonymous@example.com/repo", "baz", version)
+    strategy = CVSDownloadStrategy.new("cvs://:pserver:anonymous@example.com/repo", "baz", nil)
     allow(Sandbox).to receive(:isolate_operation?).and_return(true)
     allow(strategy).to receive(:fetching?).and_return(true)
     ENV["CVS_PASSFILE"] = (mktmpdir/"passwords").to_s

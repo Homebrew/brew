@@ -72,20 +72,17 @@ RSpec.describe Cask::CaskLoader, :cask do
   end
 
   describe "::loader_for when not using the API and a cask is migrated", :no_api do
-    let(:token) { "local-caffeine" }
+    def token = "local-caffeine"
 
     let(:core_tap) { CoreTap.instance }
     let(:core_cask_tap) { CoreCaskTap.instance }
     let(:old_tap) { raise "each context must define `old_tap`" }
     let(:new_tap) { raise "each context must define `new_tap`" }
 
-    let(:tap_migrations) do
-      {
+    before do
+      tap_migrations = {
         token => new_tap.name,
       }
-    end
-
-    before do
       old_tap.path.mkpath
       new_tap.path.mkpath
       (old_tap.path/"tap_migrations.json").write tap_migrations.to_json
@@ -93,7 +90,7 @@ RSpec.describe Cask::CaskLoader, :cask do
 
     context "to a cask in another tap" do
       # Can't use local-caffeine. It is a fixture in the :core_cask_tap and would take precedence over :new_tap.
-      let(:token) { "some-cask" }
+      def token = "some-cask"
 
       let(:old_tap) { Tap.fetch("homebrew", "foo") }
       let(:new_tap) { Tap.fetch("homebrew", "bar") }
@@ -160,7 +157,7 @@ RSpec.describe Cask::CaskLoader, :cask do
     end
 
     context "to a formula in another tap" do
-      let(:token) { "some-cask" }
+      def token = "some-cask"
 
       let(:old_tap) { Tap.fetch("homebrew", "foo") }
       let(:new_tap) { Tap.fetch("homebrew", "bar") }
@@ -271,15 +268,15 @@ RSpec.describe Cask::CaskLoader, :cask do
     let(:blank_tab) { instance_double(Cask::Tab, tap: nil) }
     let(:installed_tab) { instance_double(Cask::Tab, tap: bar_tap) }
 
-    let(:cask_with_foo_tap) { instance_double(Cask::Cask, token: "test-cask", tap: foo_tap) }
-    let(:cask_with_bar_tap) { instance_double(Cask::Cask, token: "test-cask", tap: bar_tap) }
-
     let(:load_args) { { config: nil, warn: true } }
 
     before do
+      cask_with_foo_tap = instance_double(Cask::Cask, token: "test-cask", tap: foo_tap)
       allow(described_class).to receive(:load).with("test-cask", load_args).and_return(cask_with_foo_tap)
       allow(described_class).to receive(:load).with("user/foo/test-cask", load_args).and_return(cask_with_foo_tap)
-      allow(described_class).to receive(:load).with("user/bar/test-cask", load_args).and_return(cask_with_bar_tap)
+      allow(described_class).to receive(:load).with("user/bar/test-cask", load_args)
+                                              .and_return(instance_double(Cask::Cask, token: "test-cask",
+                                                                                      tap:   bar_tap))
     end
 
     it "returns the correct cask when no tap is specified and no tab exists" do
@@ -336,9 +333,7 @@ RSpec.describe Cask::CaskLoader, :cask do
     end
 
     context "with installed metadata" do
-      let(:caskfile) do
-        Cask::Caskroom.path/"test-cask/.metadata/1.0/20250101000000.000/Casks/test-cask.rb"
-      end
+      def caskfile = Cask::Caskroom.path/"test-cask/.metadata/1.0/20250101000000.000/Casks/test-cask.rb"
 
       before do
         caskfile.dirname.mkpath
@@ -588,13 +583,8 @@ RSpec.describe Cask::CaskLoader, :cask do
   end
 
   describe "FromPathLoader with symlinked taps" do
-    let(:cask_token) { "testcask" }
+    def cask_token = "testcask"
     let(:tmpdir) { mktmpdir }
-    let(:real_tap_path) { tmpdir / "real_tap" }
-    let(:homebrew_prefix) { tmpdir / "homebrew" }
-    let(:taps_dir) { homebrew_prefix / "Library" / "Taps" / "testuser" }
-    let(:symlinked_tap_path) { taps_dir / "homebrew-testtap" }
-    let(:cask_file_path) { symlinked_tap_path / "Casks" / "#{cask_token}.rb" }
     let(:cask_content) do
       <<~RUBY
         cask "#{cask_token}" do
@@ -610,6 +600,12 @@ RSpec.describe Cask::CaskLoader, :cask do
         end
       RUBY
     end
+
+    def real_tap_path = tmpdir / "real_tap"
+    def homebrew_prefix = tmpdir / "homebrew"
+    def taps_dir = homebrew_prefix / "Library" / "Taps" / "testuser"
+    def symlinked_tap_path = taps_dir / "homebrew-testtap"
+    def cask_file_path = symlinked_tap_path / "Casks" / "#{cask_token}.rb"
 
     after do
       tmpdir.rmtree if tmpdir.exist?

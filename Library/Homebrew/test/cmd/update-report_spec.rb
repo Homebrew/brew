@@ -711,6 +711,8 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
   end
 
   describe Reporter do
+    subject(:reporter) { reporter_class.new(tap) }
+
     let(:tap) { CoreTap.instance }
     let(:reporter_class) do
       Class.new(described_class) do
@@ -724,7 +726,6 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
         end
       end
     end
-    let(:reporter) { reporter_class.new(tap) }
     let(:hub) { ReporterHub.new }
 
     def perform_update(fixture_name = "")
@@ -947,7 +948,8 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
 
       let(:new_tap) { CoreCaskTap.instance }
       let(:migration_target) { new_tap.name }
-      let(:tabfile) { HOMEBREW_PREFIX/"Caskroom/old-cask/.metadata/INSTALL_RECEIPT.json" }
+
+      def tabfile = HOMEBREW_PREFIX/"Caskroom/old-cask/.metadata/INSTALL_RECEIPT.json"
 
       before do
         (tap.path/"tap_migrations.json").write({ "old-cask" => migration_target }.to_json)

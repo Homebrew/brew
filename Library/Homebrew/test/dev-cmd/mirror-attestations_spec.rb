@@ -10,14 +10,15 @@ RSpec.describe Homebrew::DevCmd::MirrorAttestations do
   describe "#run" do
     # A real bundle of the backfill and the bottle it attests.
     let(:bundle) { (TEST_FIXTURE_DIR/"attestation/backfill.json").read }
-    let(:digest) { "0ebfa147cd1a513a86323167ab696a94b490dcd215d6685188bc376bf1313953" }
     let(:formula_path) { mktmpdir/"figlet.rb" }
     let(:published_annotations) { {} }
-    let(:manifest) { JSON.generate({ annotations: published_annotations }) }
     let(:github_packages) do
       instance_double(GitHubPackages, authorization: "Bearer token", manifest:, add_attestations: "b" * 64)
     end
     let(:listed) { { "trailofbits" => { digest => [bundle] } } }
+
+    def digest = "0ebfa147cd1a513a86323167ab696a94b490dcd215d6685188bc376bf1313953"
+    def manifest = JSON.generate({ annotations: published_annotations })
 
     before do
       tag = Utils::Bottles::Tag.from_symbol(:arm64_ventura)

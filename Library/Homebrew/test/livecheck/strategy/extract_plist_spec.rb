@@ -7,8 +7,6 @@ require "bundle_version"
 RSpec.describe Homebrew::Livecheck::Strategy::ExtractPlist do
   subject(:extract_plist) { described_class }
 
-  let(:http_url) { "https://brew.sh/blog/" }
-  let(:non_http_url) { "ftp://brew.sh/" }
   let(:items) do
     {
       "first"  => Homebrew::Livecheck::Strategy::ExtractPlist::Item.new(
@@ -19,19 +17,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::ExtractPlist do
       ),
     }
   end
-  let(:multipart_items) do
-    {
-      "first"  => Homebrew::Livecheck::Strategy::ExtractPlist::Item.new(
-        bundle_version: Homebrew::BundleVersion.new(nil, "1.2.3-45"),
-      ),
-      "second" => Homebrew::Livecheck::Strategy::ExtractPlist::Item.new(
-        bundle_version: Homebrew::BundleVersion.new(nil, "1.2.3-45-abcdef"),
-      ),
-    }
-  end
   let(:multipart_regex) { /^v?(\d+(?:\.\d+)+)(?:[._-](\d+))?(?:[._-]([0-9a-f]+))?$/i }
-  let(:versions) { ["1.2", "1.2.3"] }
-  let(:multipart_versions) { ["1.2.3,45", "1.2.3,45,abcdef"] }
 
   describe "Item" do
     describe "#to_h" do
@@ -46,15 +32,17 @@ RSpec.describe Homebrew::Livecheck::Strategy::ExtractPlist do
 
   describe "::match?" do
     it "returns true for an HTTP URL" do
-      expect(extract_plist.match?(http_url)).to be true
+      expect(extract_plist.match?("https://brew.sh/blog/")).to be true
     end
 
     it "returns false for a non-HTTP URL" do
-      expect(extract_plist.match?(non_http_url)).to be false
+      expect(extract_plist.match?("ftp://brew.sh/")).to be false
     end
   end
 
   describe "::versions_from_content" do
+    let(:versions) { ["1.2", "1.2.3"] }
+
     it "returns an empty array if Items hash is empty" do
       expect(extract_plist.versions_from_content({})).to eq([])
     end
@@ -83,6 +71,14 @@ RSpec.describe Homebrew::Livecheck::Strategy::ExtractPlist do
 
     it "returns an array of version strings when given `Item`s, a regex and a block" do
       # Returning a string from block
+      multipart_items = {
+        "first"  => Homebrew::Livecheck::Strategy::ExtractPlist::Item.new(
+          bundle_version: Homebrew::BundleVersion.new(nil, "1.2.3-45"),
+        ),
+        "second" => Homebrew::Livecheck::Strategy::ExtractPlist::Item.new(
+          bundle_version: Homebrew::BundleVersion.new(nil, "1.2.3-45-abcdef"),
+        ),
+      }
       expect(
         extract_plist.versions_from_content(multipart_items, multipart_regex) do |items, regex|
           match = items["first"].version.match(regex)
@@ -102,7 +98,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::ExtractPlist do
             match[1..].compact.join(",")
           end
         end,
-      ).to eq(multipart_versions)
+      ).to eq(["1.2.3,45", "1.2.3,45,abcdef"])
     end
 
     it "allows a nil return from a block" do

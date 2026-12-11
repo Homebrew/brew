@@ -5,14 +5,10 @@ require "utils/git"
 
 RSpec.describe Utils::Git do
   let(:file) { "README.md" }
-  # Allow instance variables here for a simpler `before do` block.
-  # rubocop:disable RSpec/InstanceVariable
-  let(:file_hash_one) { @h1[0..6] }
-  let(:file_hash_two) { @h2[0..6] }
-  let(:files) { ["README.md", "LICENSE.txt"] }
-  let(:files_hash_one) { [@h3[0..6], ["LICENSE.txt"]] }
-  let(:files_hash_two) { [@h2[0..6], ["README.md"]] }
-  let(:cherry_pick_commit) { @cherry_pick_commit[0..6] }
+  let(:commits) { {} }
+
+  def file_hash_one = commits.fetch(:readme_added)[0..6]
+  def file_hash_two = commits.fetch(:readme_updated)[0..6]
 
   around do |example|
     described_class.clear_available_cache
@@ -30,17 +26,17 @@ RSpec.describe Utils::Git do
       File.write("README.md", "README")
       system git, "add", HOMEBREW_CACHE/"README.md"
       system git, "commit", "-m", "File added"
-      @h1 = Utils.popen_read("git", "rev-parse", "HEAD", err: :err)
+      commits[:readme_added] = Utils.popen_read("git", "rev-parse", "HEAD", err: :err)
 
       File.write("README.md", "# README")
       system git, "add", HOMEBREW_CACHE/"README.md"
       system git, "commit", "-m", "written to File"
-      @h2 = Utils.popen_read("git", "rev-parse", "HEAD", err: :err)
+      commits[:readme_updated] = Utils.popen_read("git", "rev-parse", "HEAD", err: :err)
 
       File.write("LICENSE.txt", "LICENCE")
       system git, "add", HOMEBREW_CACHE/"LICENSE.txt"
       system git, "commit", "-m", "File added"
-      @h3 = Utils.popen_read("git", "rev-parse", "HEAD", err: :err)
+      commits[:licence_added] = Utils.popen_read("git", "rev-parse", "HEAD", err: :err)
 
       File.write("LICENSE.txt", "LICENSE")
       system git, "add", HOMEBREW_CACHE/"LICENSE.txt"
@@ -49,16 +45,14 @@ RSpec.describe Utils::Git do
       File.write("LICENSE.txt", "test")
       system git, "add", HOMEBREW_CACHE/"LICENSE.txt"
       system git, "commit", "-m", "written to File"
-      @cherry_pick_commit = Utils.popen_read("git", "rev-parse", "HEAD", err: :err)
+      commits[:cherry_pick] = Utils.popen_read("git", "rev-parse", "HEAD", err: :err)
       system git, "reset", "--hard", "HEAD^"
     end
   end
 
-  # rubocop:enable RSpec/InstanceVariable
-
   describe "#cherry_pick!" do
     it "can cherry pick a commit" do
-      expect(described_class.cherry_pick!(HOMEBREW_CACHE, cherry_pick_commit)).to be_truthy
+      expect(described_class.cherry_pick!(HOMEBREW_CACHE, commits[:cherry_pick][0..6])).to be_truthy
     end
 
     it "aborts when cherry picking an existing hash" do
@@ -139,11 +133,13 @@ RSpec.describe Utils::Git do
   end
 
   describe "#last_revision_commit_of_files" do
+    let(:files) { ["README.md", "LICENSE.txt"] }
+
     context "when before_commit is nil" do
       it "gives last revision commit" do
         expect(
           described_class.last_revision_commit_of_files(HOMEBREW_CACHE, files),
-        ).to eq(files_hash_one)
+        ).to eq([commits[:licence_added][0..6], ["LICENSE.txt"]])
       end
     end
 
@@ -153,7 +149,7 @@ RSpec.describe Utils::Git do
           described_class.last_revision_commit_of_files(HOMEBREW_CACHE,
                                                         files,
                                                         before_commit: file_hash_two),
-        ).to eq(files_hash_two)
+        ).to eq([commits[:readme_updated][0..6], ["README.md"]])
       end
     end
   end

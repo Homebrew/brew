@@ -6,7 +6,7 @@ require "download_strategy"
 RSpec.describe CurlApacheMirrorDownloadStrategy do
   subject(:strategy) { described_class.new(url, "foo", "1.2.3") }
 
-  let(:url) { "https://www.apache.org/dyn/closer.lua?path=foo.tar.gz" }
+  def url = "https://www.apache.org/dyn/closer.lua?path=foo.tar.gz"
   let(:start_time) { Time.at(1_700_000_000) }
   let(:mirror_info) do
     {

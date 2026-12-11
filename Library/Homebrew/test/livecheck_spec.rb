@@ -29,15 +29,6 @@ RSpec.describe Livecheck do
   end
   let(:livecheck_c) { described_class.new(c) }
 
-  let(:post_hash) do
-    {
-      empty:   "",
-      boolean: "true",
-      number:  "1",
-      string:  "a + b = c",
-    }
-  end
-
   describe "#formula" do
     it "returns nil if not set" do
       expect(livecheck_f.formula).to be_nil
@@ -95,10 +86,6 @@ RSpec.describe Livecheck do
   end
 
   describe "#strategy" do
-    let(:block) do
-      proc { |page, regex| page.scan(regex).map { |match| match[0].tr("_", ".") } }
-    end
-
     it "returns nil if not set" do
       expect(livecheck_f.strategy).to be_nil
       expect(livecheck_f.strategy_block).to be_nil
@@ -111,6 +98,7 @@ RSpec.describe Livecheck do
     end
 
     it "sets `strategy_block` when provided" do
+      block = proc { |page, regex| page.scan(regex).map { |match| match[0].tr("_", ".") } }
       livecheck_f.strategy(:page_match, &block)
       expect(livecheck_f.strategy).to eq(:page_match)
       expect(livecheck_f.strategy_block).to eq(block)
@@ -148,8 +136,16 @@ RSpec.describe Livecheck do
   end
 
   describe "#url" do
-    let(:url_string) { "https://brew.sh" }
-    let(:referer_url) { "https://example.com/referer" }
+    let(:post_hash) do
+      {
+        empty:   "",
+        boolean: "true",
+        number:  "1",
+        string:  "a + b = c",
+      }
+    end
+
+    def url_string = "https://brew.sh"
 
     it "returns nil if not set" do
       expect(livecheck_f.url).to be_nil
@@ -175,6 +171,7 @@ RSpec.describe Livecheck do
     end
 
     it "sets `url` options when provided" do
+      referer_url = "https://example.com/referer"
       cookies = { "cookie_key" => "cookie_value" }
       header_str = "Accept: */*"
 
@@ -308,35 +305,6 @@ RSpec.describe Livecheck do
   end
 
   describe "#version" do
-    let(:url_with_version) { "https://brew.sh/0.0.1" }
-
-    let(:f_version) do
-      formula do
-        T.bind(self, T.class_of(Formula))
-        homepage "https://brew.sh"
-        url "https://brew.sh/test-0.0.1.tgz"
-
-        livecheck do
-          url "https://brew.sh/#{version}"
-        end
-      end
-    end
-
-    let(:c_version) do
-      Cask::Cask.new("c-version") do
-        version "0.0.1"
-
-        url "https://brew.sh/test-0.0.1.dmg"
-        name "Test"
-        desc "Test cask"
-        homepage "https://brew.sh"
-
-        livecheck do
-          url "https://brew.sh/#{version}"
-        end
-      end
-    end
-
     let(:r_version) do
       Resource.new do
         url "https://brew.sh/test-0.0.1.tgz"
@@ -348,6 +316,28 @@ RSpec.describe Livecheck do
     end
 
     it "delegates `version` in `livecheck` block to `package_or_resource`" do
+      c_version = Cask::Cask.new("c-version") do
+        version "0.0.1"
+
+        url "https://brew.sh/test-0.0.1.dmg"
+        name "Test"
+        desc "Test cask"
+        homepage "https://brew.sh"
+
+        livecheck do
+          url "https://brew.sh/#{version}"
+        end
+      end
+      f_version = formula do
+        T.bind(self, T.class_of(Formula))
+        homepage "https://brew.sh"
+        url "https://brew.sh/test-0.0.1.tgz"
+
+        livecheck do
+          url "https://brew.sh/#{version}"
+        end
+      end
+      url_with_version = "https://brew.sh/0.0.1"
       expect(f_version.livecheck.url).to eq(url_with_version)
       expect(c_version.livecheck.url).to eq(url_with_version)
       expect(r_version.livecheck.url).to eq(url_with_version)

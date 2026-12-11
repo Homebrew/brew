@@ -52,7 +52,6 @@ RSpec.describe Homebrew::Livecheck::Strategy::Launchpad do
       </html>
     HTML
   end
-  let(:matches) { ["1.2.3"] }
 
   describe "::match?" do
     it "returns true for a Launchpad URL" do
@@ -81,7 +80,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Launchpad do
   describe "::find_versions" do
     let(:match_data) do
       cached = {
-        matches: matches.to_h { |v| [v, Version.new(v)] },
+        matches: ["1.2.3"].to_h { |v| [v, Version.new(v)] },
         regex:   Homebrew::Livecheck::Strategy::Launchpad::DEFAULT_REGEX,
         url:     generated[:url],
         cached:  true,

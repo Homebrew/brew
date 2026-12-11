@@ -114,15 +114,6 @@ RSpec.describe "Utils::Curl" do
 
     details
   end
-
-  let(:location_urls) do
-    %w[
-      https://example.com/example/
-      https://example.com/example1/
-      https://example.com/example2/
-    ]
-  end
-
   let(:response_hash) do
     response_hash = {}
 
@@ -249,7 +240,6 @@ RSpec.describe "Utils::Curl" do
 
     response_hash
   end
-
   let(:response_text) do
     response_text = {}
 
@@ -302,28 +292,12 @@ RSpec.describe "Utils::Curl" do
     response_text
   end
 
-  let(:body) do
-    body = {}
-
-    body[:default] = <<~HTML
-      <!DOCTYPE html>
-      <html>
-        <head>
-          <meta charset="utf-8">
-          <title>Example</title>
-        </head>
-        <body>
-          <h1>Example</h1>
-          <p>Hello, world!</p>
-        </body>
-      </html>
-    HTML
-
-    body[:with_carriage_returns] = body[:default].sub("<html>\n", "<html>\r\n\r\n")
-
-    body[:with_http_status_line] = body[:default].sub("<html>", "HTTP/1.1 200\r\n<html>")
-
-    body
+  def location_urls
+    %w[
+      https://example.com/example/
+      https://example.com/example1/
+      https://example.com/example2/
+    ]
   end
 
   describe "::curl_executable" do
@@ -388,7 +362,6 @@ RSpec.describe "Utils::Curl" do
     include Context
 
     let(:args) { ["foo"] }
-    let(:user_agent_string) { "Lorem ipsum dolor sit amet" }
 
     it "returns `--disable` as the first argument when HOMEBREW_CURLRC is not set" do
       # --disable must be the first argument according to "man curl"
@@ -498,6 +471,7 @@ RSpec.describe "Utils::Curl" do
     end
 
     it "uses provided user agent string when `:user_agent` is a `String`" do
+      user_agent_string = "Lorem ipsum dolor sit amet"
       expect(curl_args(*args, user_agent: user_agent_string).join(" "))
         .to include("--user-agent #{user_agent_string}")
     end
@@ -1127,7 +1101,7 @@ RSpec.describe "Utils::Curl" do
   end
 
   describe "::curl_download" do
-    let(:url) { "https://example.com/download.zip" }
+    def url = "https://example.com/download.zip"
     let(:destination) { mktmpdir/"download.zip.incomplete" }
     let(:write_error) do
       ErrorDuringExecution.new(["curl", url], status: 23,
@@ -1183,7 +1157,7 @@ RSpec.describe "Utils::Curl" do
   end
 
   describe "curl request deadlines" do
-    let(:url) { "https://example.com/download.zip" }
+    def url = "https://example.com/download.zip"
     let(:start_time) { Time.at(1_700_000_000) }
     let(:result) do
       instance_double(SystemCommand::Result, success?: true, stdout: "HTTP/1.1 200 OK\r\n\r\n")
@@ -1295,6 +1269,30 @@ RSpec.describe "Utils::Curl" do
   end
 
   describe "::parse_curl_output" do
+    let(:body) do
+      body = {}
+
+      body[:default] = <<~HTML
+        <!DOCTYPE html>
+        <html>
+          <head>
+            <meta charset="utf-8">
+            <title>Example</title>
+          </head>
+          <body>
+            <h1>Example</h1>
+            <p>Hello, world!</p>
+          </body>
+        </html>
+      HTML
+
+      body[:with_carriage_returns] = body[:default].sub("<html>\n", "<html>\r\n\r\n")
+
+      body[:with_http_status_line] = body[:default].sub("<html>", "HTTP/1.1 200\r\n<html>")
+
+      body
+    end
+
     it "returns a correct hash when curl output contains response(s) and body" do
       expect(parse_curl_output("#{response_text[:ok]}#{body[:default]}"))
         .to eq({ responses: [response_hash[:ok]], body: body[:default] })

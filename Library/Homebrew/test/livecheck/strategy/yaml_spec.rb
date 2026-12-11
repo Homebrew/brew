@@ -6,8 +6,7 @@ require "livecheck/strategy"
 RSpec.describe Homebrew::Livecheck::Strategy::Yaml do
   subject(:yaml) { described_class }
 
-  let(:http_url) { "https://brew.sh/blog/" }
-  let(:non_http_url) { "ftp://brew.sh/" }
+  def http_url = "https://brew.sh/blog/"
   let(:regex) { /^v?(\d+(?:\.\d+)+)$/i }
   let(:content) do
     <<~YAML
@@ -37,7 +36,6 @@ RSpec.describe Homebrew::Livecheck::Strategy::Yaml do
   let(:content_simple) { "version: 1.2.3" }
   # This should produce a `Psych::SyntaxError` (`did not find expected comment
   # or line break while scanning a block scalar`)
-  let(:content_invalid) { ">~" }
   let(:matches) do
     {
       content: ["1.1.2", "1.1.1", "1.1.0", "1.0.3", "1.0.2", "1.0.1", "1.0.0"],
@@ -51,7 +49,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Yaml do
     end
 
     it "returns false for a non-HTTP URL" do
-      expect(yaml.match?(non_http_url)).to be false
+      expect(yaml.match?("ftp://brew.sh/")).to be false
     end
   end
 
@@ -67,7 +65,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Yaml do
     end
 
     it "errors if provided content is not valid YAML" do
-      expect { yaml.versions_from_content(content_invalid) { [] } }
+      expect { yaml.versions_from_content(">~") { [] } }
         .to raise_error(RuntimeError, "Content could not be parsed as YAML.")
     end
 

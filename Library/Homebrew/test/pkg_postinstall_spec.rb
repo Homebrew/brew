@@ -10,51 +10,6 @@ RSpec.describe "package postinstall", type: :system do
   sig { returns(Pathname) }
   let(:test_root) { mktmpdir }
 
-  sig { returns(Pathname) }
-  let(:prefix) { test_root/"prefix" }
-
-  sig { returns(Integer) }
-  let(:install_uid) { Process.uid }
-
-  sig { returns(Integer) }
-  let(:prefix_uid) { install_uid }
-
-  sig { returns(String) }
-  let(:parent_mode) { "drwxr-xr-x" }
-
-  sig { returns(Pathname) }
-  let(:payload) { test_root/"db/payload" }
-
-  sig { returns(String) }
-  let(:install_groups) { "staff admin" }
-
-  sig { returns(String) }
-  let(:primary_group) { "staff" }
-
-  sig { returns(String) }
-  let(:initial_umask) { "000" }
-
-  sig { returns(String) }
-  let(:child_umask) { "000" }
-
-  sig { returns(T::Boolean) }
-  let(:developer_tools) { true }
-
-  sig { returns(T::Boolean) }
-  let(:sudo_available) { true }
-
-  sig { returns(Integer) }
-  let(:caller_uid) { 0 }
-
-  sig { returns(Integer) }
-  let(:git_exit_status) { 0 }
-
-  sig { returns(String) }
-  let(:developer_dir) { "#{test_root}/Developer Tools" }
-
-  sig { returns(Pathname) }
-  let(:commands) { test_root/"commands" }
-
   sig { returns(T::Hash[String, T.nilable(String)]) }
   let(:git_env) do
     # Git 2.30 still looks for global configuration under HOME and XDG_CONFIG_HOME.
@@ -66,8 +21,29 @@ RSpec.describe "package postinstall", type: :system do
          .merge(config_env)
   end
 
-  sig { params(script: String).returns([String, String, Process::Status]) }
-  def result(script = "postinstall")
+  sig { returns(Integer) }
+  let(:git_exit_status) { 0 }
+  # rubocop:enable RSpec/ScatteredLet
+
+  sig { returns(Pathname) }
+  def prefix = test_root/"prefix"
+
+  sig { returns(Pathname) }
+  def payload = test_root/"db/payload"
+
+  sig { returns(Pathname) }
+  def commands = test_root/"commands"
+
+  sig {
+    params(script: String, install_uid: Integer, prefix_uid: Integer, parent_mode: String,
+           install_groups: String, primary_group: String, initial_umask: String, child_umask: String,
+           developer_tools: T::Boolean, sudo_available: T::Boolean, caller_uid: Integer,
+           developer_dir: String).returns([String, String, Process::Status])
+  }
+  def result(script = "postinstall", install_uid: Process.uid, prefix_uid: install_uid, parent_mode: "drwxr-xr-x",
+             install_groups: "staff admin", primary_group: "staff", initial_umask: "000", child_umask: "000",
+             developer_tools: true, sudo_available: true, caller_uid: 0,
+             developer_dir: "#{test_root}/Developer Tools")
     Open3.capture3("/bin/bash", "-c", <<~SH)
       umask #{initial_umask}
       id() {
@@ -115,7 +91,6 @@ RSpec.describe "package postinstall", type: :system do
       source "#{test_root}/#{script}" "" / /
     SH
   end
-  # rubocop:enable RSpec/ScatteredLet
 
   sig { params(args: T.any(String, Pathname)).returns(String) }
   def git(*args)
@@ -167,7 +142,7 @@ RSpec.describe "package postinstall", type: :system do
 
   context "when upgrading a package that owned .git" do
     sig { returns(Pathname) }
-    let(:origin) { test_root/"origin" }
+    def origin = test_root/"origin"
 
     sig { returns(String) }
     def git_command
@@ -500,24 +475,23 @@ RSpec.describe "package postinstall", type: :system do
   end
 
   it "rejects another account's installation before changing ownership" do
-    allow(self).to receive(:prefix_uid).and_return(install_uid + 1)
-
-    expect([result("preinstall").last.exitstatus, result.last.exitstatus, commands.read]).to eq([1, 1, ""])
+    expect([result("preinstall", prefix_uid: Process.uid + 1).last.exitstatus,
+            result(prefix_uid: Process.uid + 1).last.exitstatus, commands.read]).to eq([1, 1, ""])
   end
 
   it "rejects a populated root-owned prefix before changing ownership or moving Git" do
-    allow(self).to receive(:prefix_uid).and_return(0)
     (prefix/".git").mkpath
 
-    expect([result("preinstall").last.exitstatus, result.last.exitstatus, (prefix/".git").directory?, commands.read])
+    expect([result("preinstall", prefix_uid: 0).last.exitstatus, result(prefix_uid: 0).last.exitstatus,
+            (prefix/".git").directory?, commands.read])
       .to eq([1, 1, true, ""])
   end
 
   it "accepts an empty root-owned prefix" do
-    allow(self).to receive(:prefix_uid).and_return(0)
     (prefix/"bin").rmdir
 
-    expect([result("preinstall").last.exitstatus, commands.read.lines.first]).to eq([0, "chown pkg-user:admin .\n"])
+    expect([result("preinstall", prefix_uid: 0).last.exitstatus,
+            commands.read.lines.first]).to eq([0, "chown pkg-user:admin .\n"])
   end
 
   test_each(%w[bin Library/Homebrew]) do |directory|
@@ -534,9 +508,8 @@ RSpec.describe "package postinstall", type: :system do
   end
 
   it "requires a protected prefix parent before changing ownership" do
-    allow(self).to receive(:parent_mode).and_return("drwxrwxr-x")
-
-    expect([result("preinstall").last.exitstatus, result.last.exitstatus, commands.read]).to eq([1, 1, ""])
+    expect([result("preinstall", parent_mode: "drwxrwxr-x").last.exitstatus,
+            result(parent_mode: "drwxrwxr-x").last.exitstatus, commands.read]).to eq([1, 1, ""])
   end
 
   it "runs Git as the install user after setting ownership" do
@@ -549,19 +522,16 @@ RSpec.describe "package postinstall", type: :system do
   end
 
   context "when developer tools are not installed" do
-    sig { returns(T::Boolean) }
-    let(:developer_tools) { false }
-
     it "reinstalls identical Git metadata without creating a backup" do
       FileUtils.cp_r payload/".git", prefix/".git"
-      _, stderr, status = result
+      _, stderr, status = result(developer_tools: false)
 
       expect([status.exitstatus, stderr, (prefix/".git/HEAD").read, prefix.glob(".homebrew-pkg-backup.*")])
         .to eq([0, "", "ref: refs/heads/stable\n", []])
     end
 
     it "installs and seeds the API cache without invoking Git" do
-      _, stderr, status = result
+      _, stderr, status = result(developer_tools: false)
 
       expect([status.exitstatus, stderr, (test_root/"Library/Caches/Homebrew/api/formula.json").file?]).to eq([
         0, "", true
@@ -570,11 +540,8 @@ RSpec.describe "package postinstall", type: :system do
   end
 
   context "when sudo is unavailable" do
-    sig { returns(T::Boolean) }
-    let(:sudo_available) { false }
-
     it "runs Git and seeds the cache through login as the install user" do
-      _, stderr, status = result
+      _, stderr, status = result(sudo_available: false)
 
       expect([
         status.exitstatus, stderr,
@@ -588,18 +555,15 @@ RSpec.describe "package postinstall", type: :system do
       let(:git_exit_status) { 42 }
 
       it "fails before seeding the cache" do
-        _, _, status = result
+        _, _, status = result(sudo_available: false)
 
         expect([status.exitstatus, (test_root/"Library/Caches/Homebrew/api").exist?]).to eq([42, false])
       end
     end
 
     context "when developer tools are also unavailable" do
-      sig { returns(T::Boolean) }
-      let(:developer_tools) { false }
-
       it "installs and seeds the API cache" do
-        _, stderr, status = result
+        _, stderr, status = result(sudo_available: false, developer_tools: false)
 
         expect([status.exitstatus, stderr, (test_root/"Library/Caches/Homebrew/api/formula.json").file?]).to eq([
           0, "", true
@@ -608,11 +572,8 @@ RSpec.describe "package postinstall", type: :system do
     end
 
     context "when the caller is not root" do
-      sig { returns(Integer) }
-      let(:caller_uid) { 502 }
-
       it "rejects account switching" do
-        _, stderr, status = result
+        _, stderr, status = result(sudo_available: false, caller_uid: 502)
 
         expect([status.exitstatus, stderr, commands.read]).to eq([
           1, "Switching to the Homebrew installation user without sudo requires root.\n", ""
@@ -622,22 +583,16 @@ RSpec.describe "package postinstall", type: :system do
   end
 
   context "when xcode-select points to the root directory" do
-    sig { returns(String) }
-    let(:developer_dir) { "/" }
-
     it "does not invoke the system Git stub" do
-      result
+      result(developer_dir: "/")
 
       expect(commands.read).not_to include("/usr/bin/git")
     end
   end
 
   context "when the install user has UID 0" do
-    sig { returns(Integer) }
-    let(:install_uid) { 0 }
-
     it "rejects the account before changing ownership or running Git" do
-      _, stderr, status = result
+      _, stderr, status = result(install_uid: 0)
 
       expect([status.exitstatus, stderr.lines.last, commands.read]).to eq([
         1, "A non-root Homebrew installation user is required.\n", ""
@@ -646,17 +601,8 @@ RSpec.describe "package postinstall", type: :system do
   end
 
   context "when the install user is not an administrator" do
-    sig { returns(String) }
-    let(:install_groups) { "brew-users other-group" }
-
-    # Keep each Sorbet signature with its let declaration.
-    # rubocop:disable RSpec/ScatteredLet
-    sig { returns(String) }
-    let(:primary_group) { "brew-users" }
-    # rubocop:enable RSpec/ScatteredLet
-
     it "uses the install user's custom primary group" do
-      result
+      result(install_groups: "brew-users other-group", primary_group: "brew-users")
 
       expect([commands.read.lines.first, (prefix/"bin").stat.mode & 0777])
         .to eq(["chown pkg-user:brew-users .\n", 0775])
@@ -664,9 +610,6 @@ RSpec.describe "package postinstall", type: :system do
   end
 
   context "when the install user's primary group is staff" do
-    sig { returns(String) }
-    let(:install_groups) { "staff" }
-
     it "removes group and other write permissions on installation and reinstallation" do
       cache = test_root/"Library/Caches/Homebrew"
       (prefix/"bin/brew").write "brew"
@@ -677,7 +620,7 @@ RSpec.describe "package postinstall", type: :system do
         (cache/"existing").write "cached"
         FileUtils.chmod_R(0777, prefix)
         FileUtils.chmod_R(0777, cache)
-        _, stderr, status = result
+        _, stderr, status = result(install_groups: "staff")
 
         expect([status.exitstatus, stderr,
                 [prefix, cache].flat_map { |root| root.find.to_a }.any? { |path| path.stat.mode.anybits?(0022) }])
@@ -692,9 +635,8 @@ RSpec.describe "package postinstall", type: :system do
       [false, "000", "077"],
     ]) do |(sudo, parent_mask, child_mask)|
       it "preserves stricter umasks with #{[sudo, parent_mask, child_mask]}" do
-        allow(self).to receive_messages(sudo_available: sudo, initial_umask: parent_mask, child_umask: child_mask)
-
-        _, stderr, status = result
+        _, stderr, status = result(install_groups: "staff", sudo_available: sudo, initial_umask: parent_mask,
+                                   child_umask: child_mask)
 
         expect([status.exitstatus, stderr, (test_root/"Library/Caches/Homebrew").stat.mode & 0777])
           .to eq([0, "", 0700])
@@ -702,15 +644,12 @@ RSpec.describe "package postinstall", type: :system do
     end
 
     context "when the user is also an administrator" do
-      sig { returns(String) }
-      let(:install_groups) { "staff admin" }
-
       it "retains group write access and removes world write access on reinstall" do
         prefix.chmod(0777)
         (prefix/"bin").chmod(0777)
         (test_root/"Library/Caches/Homebrew").mkpath
         (test_root/"Library/Caches/Homebrew").chmod(0777)
-        result
+        result(install_groups: "staff admin")
 
         expect([(prefix/"bin").stat.mode & 0777, (test_root/"Library/Caches/Homebrew").stat.mode & 0777])
           .to eq([0775, 0775])

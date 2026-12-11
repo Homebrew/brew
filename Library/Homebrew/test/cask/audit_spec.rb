@@ -8,7 +8,7 @@ RSpec.describe Cask::Audit, :cask do
   subject(:run) { audit.run! }
 
   def tmp_cask(name, text)
-    path = Pathname.new "#{dir}/#{name}.rb"
+    path = mktmpdir/"#{name}.rb"
     path.open("w") do |f|
       f.write text
     end
@@ -16,41 +16,10 @@ RSpec.describe Cask::Audit, :cask do
     Cask::CaskLoader.from_path(path)
   end
 
-  let(:dir) { mktmpdir }
   let(:cask) { Cask::CaskLoader.load(cask_token) }
 
-  let(:new_cask) { nil }
-  let(:online) { nil }
-  let(:only) { [] }
-  let(:except) { [] }
-  let(:strict) { nil }
-  let(:signing) { nil }
-  let(:fix) { nil }
-  let(:appcast) do
-    <<~XML
-      <?xml version="1.0" encoding="utf-8"?>
-      <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
-        <channel>
-          <item>
-            <title>1.0</title>
-            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <enclosure url="https://brew.sh/sparkle-min-os-1.0.zip"
-                       sparkle:shortVersionString="1.0"
-                       sparkle:version="100"/>
-          </item>
-        </channel>
-      </rss>
-    XML
-  end
-  let(:audit) do
-    described_class.new(cask, online:,
-                              strict:,
-                              new_cask:,
-                              signing:,
-                              fix:,
-                              only:,
-                              except:)
-  end
+  let(:audit_options) { {} }
+  let(:audit) { described_class.new(cask, **audit_options) }
 
   def include_msg?(problems, msg)
     if msg.is_a?(Regexp)
@@ -103,7 +72,7 @@ RSpec.describe Cask::Audit, :cask do
     let(:cask) { instance_double(Cask::Cask) }
 
     context "when `new_cask` is specified" do
-      let(:new_cask) { true }
+      let(:audit_options) { { new_cask: true } }
 
       specify do
         expect(audit).to be_online
@@ -112,7 +81,7 @@ RSpec.describe Cask::Audit, :cask do
     end
 
     context "when `online` is specified" do
-      let(:online) { true }
+      let(:audit_options) { { online: true } }
 
       it "implies `download`" do
         expect(audit.download).to be_truthy
@@ -120,7 +89,7 @@ RSpec.describe Cask::Audit, :cask do
     end
 
     context "when `signing` is specified" do
-      let(:signing) { true }
+      let(:audit_options) { { signing: true } }
 
       it "implies `download`" do
         expect(audit.download).to be_truthy
@@ -159,7 +128,7 @@ RSpec.describe Cask::Audit, :cask do
     end
 
     context "when there are errors and warnings and `--strict` is passed" do
-      let(:strict) { true }
+      let(:audit_options) { { strict: true } }
 
       before do
         audit.add_error "very bad"
@@ -178,7 +147,7 @@ RSpec.describe Cask::Audit, :cask do
     end
 
     context "when there are warnings and `--strict` is passed" do
-      let(:strict) { true }
+      let(:audit_options) { { strict: true } }
 
       before do
         audit.add_error("a little bit bad", strict_only: true)
@@ -191,7 +160,8 @@ RSpec.describe Cask::Audit, :cask do
   describe "#cask_sparkle_min_os" do
     subject { audit.cask_sparkle_min_os }
 
-    let(:online) { true }
+    let(:appcast) { (TEST_FIXTURE_DIR/"cask/sparkle-min-os.xml").read }
+    let(:audit_options) { { online: true } }
     let(:cask) do
       Cask::Cask.new("test-sparkle-livecheck-with-user-agent") do
         version "1.0"
@@ -228,7 +198,7 @@ RSpec.describe Cask::Audit, :cask do
     end
 
     context "when not auditing online" do
-      let(:online) { false }
+      let(:audit_options) { super().merge(online: false) }
 
       it { is_expected.to be_nil }
     end
@@ -378,7 +348,7 @@ RSpec.describe Cask::Audit, :cask do
   end
 
   describe "#run! required stanzas" do
-    let(:only) { ["required_stanzas"] }
+    let(:audit_options) { { only: ["required_stanzas"] } }
 
     test_each(%w[version sha256 url name homepage]) do |stanza|
       context "when missing #{stanza}" do
@@ -426,8 +396,9 @@ RSpec.describe Cask::Audit, :cask do
   end
 
   describe "#run! app_image versioned target" do
-    let(:only) { ["appimage_versioned_target"] }
-    let(:error) { /app_image target .* should not embed a version/ }
+    let(:audit_options) { { only: ["appimage_versioned_target"] } }
+
+    def error = /app_image target .* should not embed a version/
 
     context "when the target embeds an X.Y.Z version via the source basename" do
       let(:cask) do
@@ -515,8 +486,7 @@ RSpec.describe Cask::Audit, :cask do
   end
 
   describe "#run! checking homepage availability" do
-    let(:online) { true }
-    let(:only) { ["homepage_https_availability"] }
+    let(:audit_options) { { online: true, only: ["homepage_https_availability"] } }
     let(:browsed) { "2025-07-27" }
     let(:cask) do
       browsed_ = browsed
@@ -552,8 +522,7 @@ RSpec.describe Cask::Audit, :cask do
   end
 
   describe "#run! checking binary URL availability" do
-    let(:online) { true }
-    let(:only) { ["url_https_availability"] }
+    let(:audit_options) { { online: true, only: ["url_https_availability"] } }
 
     test_each_hash({ nil => nil, URI("https://brew.sh/") => "https://brew.sh/" }) do |referer, curl_referer|
       context "with referer #{referer.inspect}" do
@@ -574,8 +543,7 @@ RSpec.describe Cask::Audit, :cask do
   end
 
   describe "#run! token validation" do
-    let(:strict) { true }
-    let(:only) { ["token"] }
+    let(:audit_options) { { strict: true, only: ["token"] } }
     let(:cask) do
       tmp_cask cask_token.to_s, <<~RUBY
         cask '#{cask_token}' do
@@ -617,9 +585,7 @@ RSpec.describe Cask::Audit, :cask do
   end
 
   shared_context "with token word checks" do
-    let(:new_cask) { true }
-    let(:only) { ["token_bad_words", "reverse_migration"] }
-    let(:online) { false }
+    let(:audit_options) { { new_cask: true, only: ["token_bad_words", "reverse_migration"], online: false } }
     let(:cask) do
       tmp_cask cask_token.to_s, <<~RUBY
         cask "#{cask_token}" do
@@ -663,8 +629,8 @@ RSpec.describe Cask::Audit, :cask do
   describe "#run! for a token listed in tap_migrations.json" do
     include_context "with token word checks"
 
-    let(:cask_token) { "token-migrated" }
-    let(:tap) { CoreCaskTap.instance }
+    def cask_token = "token-migrated"
+    def tap = CoreCaskTap.instance
 
     before do
       allow(tap).to receive(:tap_migrations).and_return({ cask_token => "homebrew/core" })
@@ -672,7 +638,7 @@ RSpec.describe Cask::Audit, :cask do
     end
 
     context "when `new_cask` is true" do
-      let(:new_cask) { true }
+      let(:audit_options) { super().merge(new_cask: true) }
 
       it "fails" do
         expect(run).to error_with("#{cask_token} is listed in tap_migrations.json")
@@ -680,7 +646,7 @@ RSpec.describe Cask::Audit, :cask do
     end
 
     context "when `new_cask` is false" do
-      let(:new_cask) { false }
+      let(:audit_options) { super().merge(new_cask: false) }
 
       it "does not fail" do
         expect(run).to pass
@@ -689,7 +655,7 @@ RSpec.describe Cask::Audit, :cask do
   end
 
   describe "#run! locale validation" do
-    let(:only) { ["languages"] }
+    let(:audit_options) { { only: ["languages"] } }
     let(:cask) do
       tmp_cask "locale-cask-test", <<~RUBY
         cask 'locale-cask-test' do
@@ -737,8 +703,8 @@ RSpec.describe Cask::Audit, :cask do
   end
 
   shared_context "with signing checks" do
-    let(:only) { ["signing"] }
-    let(:tap) { CoreCaskTap.instance }
+    let(:audit_options) { { only: ["signing"] } }
+    def tap = CoreCaskTap.instance
     let(:download_double) { instance_double(Cask::Download) }
 
     before do
@@ -770,7 +736,7 @@ RSpec.describe Cask::Audit, :cask do
     end
 
     context "when cask only has a suite" do
-      let(:online) { true }
+      let(:audit_options) { super().merge(online: true) }
       let(:cask) do
         tmp_cask "signing-cask-test", <<~RUBY
           cask 'signing-cask-test' do
@@ -887,21 +853,22 @@ RSpec.describe Cask::Audit, :cask do
     include_context "with signing checks"
 
     let(:tmpdir) { mktmpdir }
-    let(:passed_result) { instance_double(SystemCommand::Result, success?: true) }
     let(:failed_result) do
       instance_double(SystemCommand::Result, success?: false, merged_output: "rejected")
     end
-    let(:cask_artifact) { "suite 'Audit Suite'" }
-    let(:cask) do
+    let(:cask) { signing_cask("suite 'Audit Suite'") }
+
+    def signing_cask(artifact)
       tmp_cask "signing-cask-test", <<~RUBY
         cask 'signing-cask-test' do
           version '1.0'
           url "https://brew.sh/"
-          #{cask_artifact}
+          #{artifact}
         end
       RUBY
     end
-    let(:suite) { tmpdir/"Audit Suite" }
+
+    def suite = tmpdir/"Audit Suite"
 
     def stub_check(command, *args, path)
       allow(audit).to receive(:system_command)
@@ -913,7 +880,7 @@ RSpec.describe Cask::Audit, :cask do
       allow(cask).to receive(:tap).and_return(tap)
       allow(Cask::Quarantine).to receive_messages(available?: true, detect: true)
       allow(audit).to receive(:which).with("gktool").and_return(Pathname("/usr/bin/gktool"))
-      allow(audit).to receive(:system_command).and_return(passed_result)
+      allow(audit).to receive(:system_command).and_return(instance_double(SystemCommand::Result, success?: true))
       allow(audit).to receive(:extract_artifacts).and_yield(cask.artifacts.to_a, tmpdir)
     end
 
@@ -930,7 +897,7 @@ RSpec.describe Cask::Audit, :cask do
       vst_plugin:        "Audit.vst",
     }) do |stanza, bundle|
       context "when the #{stanza} fails Gatekeeper" do
-        let(:cask_artifact) { "#{stanza} '#{bundle}'" }
+        let(:cask) { signing_cask("#{stanza} '#{bundle}'") }
 
         it "errors" do
           stub_check("gktool", "scan", tmpdir/bundle)
@@ -940,7 +907,7 @@ RSpec.describe Cask::Audit, :cask do
     end
 
     context "when a generic artifact bundle fails Gatekeeper" do
-      let(:cask_artifact) { "artifact 'Audit.plugin', target: '~/Library/Audit/Audit.plugin'" }
+      let(:cask) { signing_cask("artifact 'Audit.plugin', target: '~/Library/Audit/Audit.plugin'") }
 
       it "errors" do
         (tmpdir/"Audit.plugin").mkpath
@@ -965,7 +932,7 @@ RSpec.describe Cask::Audit, :cask do
     end
 
     context "when the suite contains a .bundle directory" do
-      let(:bundle) { suite/".install4j/Messages.bundle" }
+      def bundle = suite/".install4j/Messages.bundle"
 
       before do
         (bundle/"Contents/Resources/en.lproj").mkpath
@@ -1023,7 +990,7 @@ RSpec.describe Cask::Audit, :cask do
     end
 
     context "when an installer script is not notarized", :needs_macos do
-      let(:cask_artifact) { "installer script: { executable: 'audit-installer' }" }
+      let(:cask) { signing_cask("installer script: { executable: 'audit-installer' }") }
 
       it "errors" do
         FileUtils.install TEST_FIXTURE_DIR/"mach/a.out", tmpdir/"audit-installer", mode: 0755
@@ -1034,9 +1001,7 @@ RSpec.describe Cask::Audit, :cask do
   end
 
   describe "#run! homepage domain age" do
-    let(:only) { ["homepage_domain_age"] }
-    let(:new_cask) { true }
-    let(:domain_problem) { "`homepage` domain `brew.sh` was registered on 2026-07-01" }
+    let(:audit_options) { { only: ["homepage_domain_age"], new_cask: true } }
     let(:cask) do
       Cask::Cask.new("homepage-domain-age", tap: CoreCaskTap.instance) do
         version "1.0"
@@ -1047,6 +1012,8 @@ RSpec.describe Cask::Audit, :cask do
     end
 
     context "when the homepage domain is newly registered" do
+      def domain_problem = "`homepage` domain `brew.sh` was registered on 2026-07-01"
+
       before do
         allow(SharedAudits).to receive(:new_domain_problem)
           .with("https://brew.sh")
@@ -1063,7 +1030,7 @@ RSpec.describe Cask::Audit, :cask do
     end
 
     context "when the cask is not new" do
-      let(:new_cask) { false }
+      let(:audit_options) { super().merge(new_cask: false) }
 
       it "does not check the homepage domain" do
         expect(SharedAudits).not_to receive(:new_domain_problem)
@@ -1089,7 +1056,7 @@ RSpec.describe Cask::Audit, :cask do
   end
 
   describe "#run! artifact extraction" do
-    let(:online) { true }
+    let(:audit_options) { { online: true } }
     let(:cask) do
       Cask::Cask.new("artifact-extraction") do
         version "1.0"
@@ -1145,9 +1112,9 @@ RSpec.describe Cask::Audit, :cask do
   end
 
   describe "#run! livecheck version validation", :no_api do
-    let(:only) { ["livecheck_version"] }
-    let(:online) { true }
-    let(:message) { /Version '[^']*' differs from '[^']*' retrieved by livecheck\./ }
+    let(:audit_options) { { only: ["livecheck_version"], online: true } }
+
+    def message = /Version '[^']*' differs from '[^']*' retrieved by livecheck\./
 
     context "when `@livecheck_result` is already set" do
       let(:cask_token) { "basic-cask" }
@@ -1258,7 +1225,7 @@ RSpec.describe Cask::Audit, :cask do
     end
 
     context "when the Cask has a `livecheck` block using `throttle days:`" do
-      let(:cask_token) { "livecheck-throttle-days" }
+      def cask_token = "livecheck-throttle-days"
       let(:cask) do
         tmp_cask cask_token.to_s, <<~RUBY
           cask "#{cask_token}" do
@@ -1301,7 +1268,7 @@ RSpec.describe Cask::Audit, :cask do
     end
 
     context "when the Cask has a `livecheck` block referencing a Cask that uses `throttle days:`" do
-      let(:cask_token) { "livecheck-throttle-days-reference" }
+      def cask_token = "livecheck-throttle-days-reference"
       let(:referenced_cask) do
         tmp_cask "livecheck-throttle-days-source", <<~RUBY
           cask "livecheck-throttle-days-source" do
@@ -1354,8 +1321,9 @@ RSpec.describe Cask::Audit, :cask do
   end
 
   describe "#run! when the Cask stanza requires uninstall" do
-    let(:only) { ["stanza_requires_uninstall"] }
-    let(:message) { "installer and pkg stanzas require an uninstall stanza" }
+    let(:audit_options) { { only: ["stanza_requires_uninstall"] } }
+
+    def message = "installer and pkg stanzas require an uninstall stanza"
 
     context "when the Cask does not require an uninstall" do
       let(:cask_token) { "basic-cask" }
@@ -1389,7 +1357,7 @@ RSpec.describe Cask::Audit, :cask do
   end
 
   describe "#run! zap stanza checks" do
-    let(:message) { "only a single zap stanza is allowed" }
+    def message = "only a single zap stanza is allowed"
 
     context "when the Cask has no zap stanza" do
       let(:cask_token) { "with-uninstall-rmdir" }
@@ -1411,24 +1379,24 @@ RSpec.describe Cask::Audit, :cask do
   end
 
   describe "#run! version checks" do
-    let(:message) { "you should use version :latest instead of version 'latest'" }
+    def message = "you should use version :latest instead of version 'latest'"
 
     context "when version is 'latest'" do
-      let(:only) { ["no_string_version_latest"] }
+      let(:audit_options) { { only: ["no_string_version_latest"] } }
       let(:cask_token) { "version-latest-string" }
 
       it { is_expected.to error_with(message) }
     end
 
     context "when version is :latest" do
-      let(:only) { ["sha256_no_check_if_latest"] }
+      let(:audit_options) { { only: ["sha256_no_check_if_latest"] } }
       let(:cask_token) { "version-latest-with-checksum" }
 
       it { is_expected.not_to error_with(message) }
     end
 
     context "when version contains a colon" do
-      let(:only) { ["version_special_characters"] }
+      let(:audit_options) { { only: ["version_special_characters"] } }
       let(:cask_token) { "version-colon" }
       let(:message) { "version should not contain colons or slashes" }
 
@@ -1438,35 +1406,35 @@ RSpec.describe Cask::Audit, :cask do
 
   describe "#run! sha256 checks" do
     context "when version is :latest and sha256 is not :no_check" do
-      let(:only) { ["sha256_no_check_if_latest"] }
+      let(:audit_options) { { only: ["sha256_no_check_if_latest"] } }
       let(:cask_token) { "version-latest-with-checksum" }
 
       it { is_expected.to error_with("you should use sha256 :no_check when version is :latest") }
     end
 
     context "when sha256 is not a legal SHA-256 digest" do
-      let(:only) { ["sha256_actually_256"] }
+      let(:audit_options) { { only: ["sha256_actually_256"] } }
       let(:cask_token) { "invalid-sha256" }
 
       it { is_expected.to error_with("sha256 string must be of 64 hexadecimal characters") }
     end
 
     context "when sha256 is 64 characters but contains a newline" do
-      let(:only) { ["sha256_actually_256"] }
+      let(:audit_options) { { only: ["sha256_actually_256"] } }
       let(:cask_token) { "invalid-sha256-newline" }
 
       it { is_expected.to error_with("sha256 string must be of 64 hexadecimal characters") }
     end
 
     context "when sha256 is 64 characters but only one of them is hexadecimal" do
-      let(:only) { ["sha256_actually_256"] }
+      let(:audit_options) { { only: ["sha256_actually_256"] } }
       let(:cask_token) { "invalid-sha256-hex-fragment" }
 
       it { is_expected.to error_with("sha256 string must be of 64 hexadecimal characters") }
     end
 
     context "when sha256 is sha256 for empty string" do
-      let(:only) { ["sha256_invalid"] }
+      let(:audit_options) { { only: ["sha256_invalid"] } }
       let(:cask_token) { "sha256-for-empty-string" }
 
       it { is_expected.to error_with(/cannot use the sha256 for an empty string/) }
@@ -1474,8 +1442,9 @@ RSpec.describe Cask::Audit, :cask do
   end
 
   describe "#run! hosting with livecheck checks" do
-    let(:only) { ["hosting_with_livecheck"] }
-    let(:message) { /please add a livecheck/ }
+    let(:audit_options) { { only: ["hosting_with_livecheck"] } }
+
+    def message = /please add a livecheck/
 
     context "when the download does not use hosting with a livecheck" do
       let(:cask_token) { "basic-cask" }
@@ -1491,14 +1460,14 @@ RSpec.describe Cask::Audit, :cask do
 
     context "when the download is hosted on SourceForge and does not have a livecheck" do
       let(:cask_token) { "sourceforge-correct-url-format" }
-      let(:online) { true }
+      let(:audit_options) { super().merge(online: true) }
 
       it { is_expected.to error_with(message) }
     end
 
     context "when the download only mentions SourceForge in its query and does not have a livecheck" do
       let(:cask_token) { "sourceforge-lookalike-without-livecheck" }
-      let(:online) { true }
+      let(:audit_options) { super().merge(online: true) }
 
       it { is_expected.not_to error_with(message) }
     end
@@ -1517,8 +1486,9 @@ RSpec.describe Cask::Audit, :cask do
   end
 
   describe "#run! latest with livecheck checks" do
-    let(:only) { ["latest_with_livecheck"] }
-    let(:message) { "Casks with a `livecheck` should not use `version :latest`." }
+    let(:audit_options) { { only: ["latest_with_livecheck"] } }
+
+    def message = "Casks with a `livecheck` should not use `version :latest`."
 
     context "when the Cask is :latest and does not have a livecheck" do
       let(:cask_token) { "version-latest" }
@@ -1540,8 +1510,9 @@ RSpec.describe Cask::Audit, :cask do
   end
 
   describe "#run! conflicts with" do
-    let(:only) { ["conflicts_with"] }
-    let(:tap) { CoreCaskTap.instance }
+    let(:audit_options) { { only: ["conflicts_with"] } }
+
+    def tap = CoreCaskTap.instance
 
     context "when the Cask has no conflicts" do
       let(:cask_token) { "basic-cask" }
@@ -1593,7 +1564,7 @@ RSpec.describe Cask::Audit, :cask do
   end
 
   describe "#run! denylist checks" do
-    let(:only) { ["denylist"] }
+    let(:audit_options) { { only: ["denylist"] } }
 
     context "when the Cask is not on the denylist" do
       let(:cask_token) { "adobe-air" }
@@ -1619,8 +1590,7 @@ RSpec.describe Cask::Audit, :cask do
   end
 
   describe "#run! latest with auto_updates checks" do
-    let(:only) { ["latest_with_auto_updates"] }
-    let(:message) { "Casks with `version :latest` should not use `auto_updates`." }
+    let(:audit_options) { { only: ["latest_with_auto_updates"] } }
 
     context "when the Cask is :latest and does not have auto_updates" do
       let(:cask_token) { "version-latest" }
@@ -1643,14 +1613,12 @@ RSpec.describe Cask::Audit, :cask do
     context "when the Cask is :latest and has auto_updates" do
       let(:cask_token) { "latest-with-auto-updates" }
 
-      it { is_expected.to error_with(message) }
+      it { is_expected.to error_with("Casks with `version :latest` should not use `auto_updates`.") }
     end
   end
 
   describe "#run! self-submission" do
-    let(:only) { ["self_submission"] }
-    let(:new_cask) { true }
-    let(:self_submission_problem) { "Self-submitted (a commit author's email address matches brew.sh)" }
+    let(:audit_options) { { only: ["self_submission"], new_cask: true } }
     let(:cask) do
       Cask::Cask.new("self-submission", tap: CoreCaskTap.instance) do
         version "1.0"
@@ -1661,6 +1629,8 @@ RSpec.describe Cask::Audit, :cask do
     end
 
     context "when a commit author's email address matches the homepage domain" do
+      let(:self_submission_problem) { "Self-submitted (a commit author's email address matches brew.sh)" }
+
       before do
         allow(SharedAudits).to receive(:self_submission_problem)
           .with({ homepage: "https://brew.sh", url: "https://brew.sh/self-submission.tar.gz" })
@@ -1671,7 +1641,7 @@ RSpec.describe Cask::Audit, :cask do
     end
 
     context "when the cask is not new" do
-      let(:new_cask) { false }
+      let(:audit_options) { super().merge(new_cask: false) }
 
       it "does not check for self-submission" do
         expect(SharedAudits).not_to receive(:self_submission_problem)
@@ -1681,9 +1651,7 @@ RSpec.describe Cask::Audit, :cask do
   end
 
   describe "#run! livecheck required" do
-    let(:only) { ["livecheck_required"] }
-    let(:new_cask) { true }
-    let(:livecheck_required_problem) { "New casks must have a working `livecheck` block" }
+    let(:audit_options) { { only: ["livecheck_required"], new_cask: true } }
     let(:cask) do
       Cask::Cask.new("livecheck-required", tap: CoreCaskTap.instance) do
         version "1.0"
@@ -1694,6 +1662,8 @@ RSpec.describe Cask::Audit, :cask do
     end
 
     context "when the cask has no working livecheck" do
+      let(:livecheck_required_problem) { "New casks must have a working `livecheck` block" }
+
       before do
         allow(SharedAudits).to receive(:livecheck_required_problem).with(cask)
                                                                    .and_return(livecheck_required_problem)
@@ -1703,7 +1673,7 @@ RSpec.describe Cask::Audit, :cask do
     end
 
     context "when the cask is not new" do
-      let(:new_cask) { false }
+      let(:audit_options) { super().merge(new_cask: false) }
 
       it "does not check for a working livecheck" do
         expect(SharedAudits).not_to receive(:livecheck_required_problem)
@@ -1731,10 +1701,8 @@ RSpec.describe Cask::Audit, :cask do
   describe "#run! zap required" do
     subject(:run) { Homebrew::SimulateSystem.with(os:) { audit.run! } }
 
-    let(:only) { ["zap_required"] }
+    let(:audit_options) { { only: ["zap_required"] } }
     let(:os) { :sequoia }
-    let(:message) { /Casks must have a `zap` stanza/ }
-    let(:tap) { CoreCaskTap.instance }
     let(:stanzas) { nil }
     let(:cask) do
       extra_stanzas = stanzas
@@ -1747,6 +1715,9 @@ RSpec.describe Cask::Audit, :cask do
         instance_eval(&extra_stanzas) if extra_stanzas
       end
     end
+
+    def message = /Casks must have a `zap` stanza/
+    def tap = CoreCaskTap.instance
 
     context "when the cask has no zap stanza" do
       it do
@@ -1769,7 +1740,7 @@ RSpec.describe Cask::Audit, :cask do
     end
 
     context "when the cask is not in an official tap" do
-      let(:tap) { nil }
+      def tap = nil
 
       it { is_expected.not_to error_with(message) }
     end
@@ -1806,8 +1777,7 @@ RSpec.describe Cask::Audit, :cask do
   end
 
   describe "#run! GitHub repository notability" do
-    let(:only) { ["github_repository"] }
-    let(:new_cask) { true }
+    let(:audit_options) { { only: ["github_repository"], new_cask: true } }
     let(:cask) do
       Cask::Cask.new("github-repository", tap: CoreCaskTap.instance) do
         version "1.0"
@@ -1827,8 +1797,7 @@ RSpec.describe Cask::Audit, :cask do
   end
 
   describe "#run! GitHub repository archived check" do
-    let(:online) { true }
-    let(:only) { ["github_repository_archived"] }
+    let(:audit_options) { { online: true, only: ["github_repository_archived"] } }
     let(:cask) do
       Cask::Cask.new("sourcegit") do
         url "https://github.com/sourcegit-scm/sourcegit/releases/download/v1.0/sourcegit.zip"
@@ -1843,8 +1812,7 @@ RSpec.describe Cask::Audit, :cask do
   end
 
   describe "#run! Rosetta checks" do
-    let(:online) { true }
-    let(:only) { ["rosetta"] }
+    let(:audit_options) { { online: true, only: ["rosetta"] } }
     let(:cask) do
       Cask::Cask.new("rosetta-audit") do
         version "1.0"
@@ -1936,7 +1904,7 @@ RSpec.describe Cask::Audit, :cask do
     end
 
     context "when the cask is new" do
-      let(:new_cask) { true }
+      let(:audit_options) { super().merge(new_cask: true) }
 
       it "rejects artifacts that require Rosetta 2" do
         expect(run).to error_with("New casks must not require Rosetta 2!")
@@ -1962,7 +1930,7 @@ RSpec.describe Cask::Audit, :cask do
     end
 
     context "when auditing for Linux" do
-      let(:new_cask) { true }
+      let(:audit_options) { super().merge(new_cask: true) }
 
       around do |example|
         Homebrew::SimulateSystem.with(os: :linux, arch: :arm) do
@@ -1977,8 +1945,7 @@ RSpec.describe Cask::Audit, :cask do
   end
 
   describe "#run! artifact case checks" do
-    let(:online) { true }
-    let(:only) { ["artifact_case"] }
+    let(:audit_options) { { online: true, only: ["artifact_case"] } }
     let(:tmpdir) { mktmpdir }
     let(:cask) do
       Cask::Cask.new("artifact-case") do
@@ -2045,7 +2012,7 @@ RSpec.describe Cask::Audit, :cask do
     end
 
     context "when fixing" do
-      let(:fix) { true }
+      let(:audit_options) { super().merge(fix: true) }
       let(:cask) do
         tmp_cask "fix-artifact-case", <<~RUBY
           cask "fix-artifact-case" do
@@ -2087,9 +2054,8 @@ RSpec.describe Cask::Audit, :cask do
     end
   end
 
-  shared_context "with minimum OS checks" do
-    let(:online) { true }
-    let(:only) { ["min_os"] }
+  shared_context "with minimum OS checks" do |fix: false|
+    let(:audit_options) { { online: true, only: ["min_os"], fix: } }
     let(:cask) do
       Cask::Cask.new("arch-min-os") do
         version "1.0"
@@ -2165,9 +2131,8 @@ RSpec.describe Cask::Audit, :cask do
   end
 
   describe "#run! minimum OS checks when fixing" do
-    include_context "with minimum OS checks"
+    include_context "with minimum OS checks", fix: true
 
-    let(:fix) { true }
     let(:cask) do
       tmp_cask "fix-min-os", <<~RUBY
         cask 'fix-min-os' do
@@ -2303,8 +2268,9 @@ RSpec.describe Cask::Audit, :cask do
   end
 
   describe "#run! minimum OS from a Sparkle appcast" do
-    let(:online) { true }
-    let(:only) { ["min_os"] }
+    let(:appcast) { (TEST_FIXTURE_DIR/"cask/sparkle-min-os.xml").read }
+
+    let(:audit_options) { { online: true, only: ["min_os"] } }
     let(:cask) do
       tmp_cask "sparkle-min-os", <<~RUBY
         cask "sparkle-min-os" do
@@ -2336,46 +2302,44 @@ RSpec.describe Cask::Audit, :cask do
   end
 
   describe "#run! preferred download URL formats" do
-    let(:only) { ["download_url_format"] }
-    let(:message) { /URL format incorrect/ }
+    let(:audit_options) { { only: ["download_url_format"] } }
 
     context "with incorrect SourceForge URL format" do
       let(:cask_token) { "sourceforge-incorrect-url-format" }
 
-      it { is_expected.to error_with(message) }
+      it { is_expected.to error_with(/URL format incorrect/) }
     end
 
     context "with correct SourceForge URL format" do
       let(:cask_token) { "sourceforge-correct-url-format" }
 
-      it { is_expected.not_to error_with(message) }
+      it { is_expected.not_to error_with(/URL format incorrect/) }
     end
 
     context "with correct SourceForge URL format for version :latest" do
       let(:cask_token) { "sourceforge-version-latest-correct-url-format" }
 
-      it { is_expected.not_to error_with(message) }
+      it { is_expected.not_to error_with(/URL format incorrect/) }
     end
   end
 
   describe "#run! disable OSDN download url" do
-    let(:only) { ["download_url_is_osdn"] }
-    let(:message) { /OSDN download urls are disabled./ }
+    let(:audit_options) { { only: ["download_url_is_osdn"] } }
     let(:cask_token) { "osdn-urls" }
 
     context "when --strict is not passed" do
-      it { is_expected.not_to error_with(message) }
+      it { is_expected.not_to error_with(/OSDN download urls are disabled./) }
     end
 
     context "when --strict is passed" do
-      let(:strict) { true }
+      let(:audit_options) { super().merge(strict: true) }
 
-      it { is_expected.to error_with(message) }
+      it { is_expected.to error_with(/OSDN download urls are disabled./) }
     end
   end
 
   describe "#run! generic artifact checks" do
-    let(:only) { ["generic_artifacts"] }
+    let(:audit_options) { { only: ["generic_artifacts"] } }
 
     context "with relative target" do
       let(:cask_token) { "generic-artifact-relative-target" }
@@ -2397,7 +2361,7 @@ RSpec.describe Cask::Audit, :cask do
   end
 
   describe "#run! token conflicts" do
-    let(:only) { ["token_conflicts"] }
+    let(:audit_options) { { only: ["token_conflicts"] } }
     let(:cask_token) { "with-binary" }
     let(:formula_names) { %w[with-binary other-formula] }
 
@@ -2406,7 +2370,7 @@ RSpec.describe Cask::Audit, :cask do
     end
 
     context "when new cask token conflicts with a core formula" do
-      let(:new_cask) { true }
+      let(:audit_options) { super().merge(new_cask: true) }
 
       it { is_expected.to error_with(/cask token conflicts/) }
     end
@@ -2424,7 +2388,7 @@ RSpec.describe Cask::Audit, :cask do
     end
 
     context "when new cask token conflicts with a formula from the API" do
-      let(:new_cask) { true }
+      let(:audit_options) { super().merge(new_cask: true) }
 
       before do
         allow(audit).to receive(:core_formula_names).and_call_original
@@ -2437,11 +2401,10 @@ RSpec.describe Cask::Audit, :cask do
   end
 
   describe "#run! audit of downloads" do
-    let(:only) { ["download"] }
+    let(:audit_options) { { only: ["download"] } }
     let(:cask_token) { "basic-cask" }
     let(:cask) { Cask::CaskLoader.load(cask_token) }
     let(:download_double) { instance_double(Cask::Download) }
-    let(:message) { "Download Failed" }
 
     before do
       allow(audit).to receive(:download).and_return(download_double)
@@ -2457,6 +2420,7 @@ RSpec.describe Cask::Audit, :cask do
 
     context "when the download fails" do
       it "fails" do
+        message = "Download Failed"
         expect(download_double).to receive(:fetch).and_raise(StandardError.new(message))
         expect(run).to error_with(/#{message}/)
       end
@@ -2475,7 +2439,7 @@ RSpec.describe Cask::Audit, :cask do
 
   describe "#run! when an exception is raised" do
     let(:cask) { instance_double(Cask::Cask) }
-    let(:only) { ["description"] }
+    let(:audit_options) { { only: ["description"] } }
 
     it "fails the audit" do
       expect(cask).to receive(:desc).and_raise(StandardError.new)
@@ -2484,8 +2448,7 @@ RSpec.describe Cask::Audit, :cask do
   end
 
   describe "#run! checking description" do
-    let(:only) { ["description"] }
-    let(:cask_token) { "without-description" }
+    let(:audit_options) { { only: ["description"] } }
     let(:cask) do
       tmp_cask cask_token.to_s, <<~RUBY
         cask '#{cask_token}' do
@@ -2499,6 +2462,8 @@ RSpec.describe Cask::Audit, :cask do
       RUBY
     end
 
+    def cask_token = "without-description"
+
     test_each(%w[font-audit audit]) do |token|
       context "with homebrew/cask/#{token}" do
         let(:cask) { Cask::Cask.new(token, tap: CoreCaskTap.instance) { name "Audit" } }
@@ -2510,7 +2475,7 @@ RSpec.describe Cask::Audit, :cask do
     end
 
     context "when `new_cask` is true" do
-      let(:new_cask) { true }
+      let(:audit_options) { super().merge(new_cask: true) }
 
       it "fails" do
         expect(run).to error_with(/should have a description/)
@@ -2518,7 +2483,7 @@ RSpec.describe Cask::Audit, :cask do
     end
 
     context "when `new_cask` is false" do
-      let(:new_cask) { false }
+      let(:audit_options) { super().merge(new_cask: false) }
 
       it "does not warn" do
         expect(run).not_to error_with(/should have a description/)
@@ -2548,8 +2513,9 @@ RSpec.describe Cask::Audit, :cask do
   end
 
   describe "#run! checking deprecate/disable" do
-    let(:only) { ["deprecate_disable"] }
-    let(:cask_token) { "deprecated-cask" }
+    let(:audit_options) { { only: ["deprecate_disable"] } }
+
+    def cask_token = "deprecated-cask"
 
     context "when deprecate/disable is used with a valid reason" do
       let(:cask) do

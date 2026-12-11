@@ -11,7 +11,7 @@ require "fileutils"
 RSpec.describe Homebrew::Cleanup do
   subject(:cleanup) { described_class.new }
 
-  let(:ds_store) { Pathname.new("#{HOMEBREW_CELLAR}/.DS_Store") }
+  def ds_store = HOMEBREW_CELLAR/".DS_Store"
   let(:lock_file) { Pathname.new("#{HOMEBREW_LOCKS}/foo") }
 
   before do
@@ -584,7 +584,7 @@ RSpec.describe Homebrew::Cleanup do
   end
 
   describe "::prune_prefix_symlinks_and_directories" do
-    let(:lib) { HOMEBREW_PREFIX/"lib" }
+    def lib = HOMEBREW_PREFIX/"lib"
 
     before do
       lib.mkpath
@@ -672,11 +672,12 @@ RSpec.describe Homebrew::Cleanup do
     end
 
     context "when nested directories exist with only broken symlinks" do
-      let(:dir) { HOMEBREW_PREFIX/"lib/foo" }
+      def dir = HOMEBREW_PREFIX/"lib/foo"
       let(:child_dir) { dir/"bar" }
-      let(:grandchild_dir) { child_dir/"baz" }
       let(:broken_link) { dir/"broken" }
       let(:link_to_broken_link) { child_dir/"another-broken" }
+
+      def grandchild_dir = child_dir/"baz"
 
       before do
         grandchild_dir.mkpath

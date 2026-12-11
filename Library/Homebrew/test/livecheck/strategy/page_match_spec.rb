@@ -7,7 +7,6 @@ RSpec.describe Homebrew::Livecheck::Strategy::PageMatch do
   subject(:page_match) { described_class }
 
   let(:http_url) { "https://brew.sh/blog/" }
-  let(:non_http_url) { "ftp://brew.sh/" }
   let(:regex) { %r{href=.*?/homebrew[._-]v?(\d+(?:\.\d+)+)/?["' >]}i }
   let(:content) do
     <<~HTML
@@ -42,7 +41,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::PageMatch do
     end
 
     it "returns false for a non-HTTP URL" do
-      expect(page_match.match?(non_http_url)).to be false
+      expect(page_match.match?("ftp://brew.sh/")).to be false
     end
   end
 

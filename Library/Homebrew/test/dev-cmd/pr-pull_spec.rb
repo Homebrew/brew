@@ -9,15 +9,8 @@ require "tap"
 require "cmd/shared_examples/args_parse"
 
 RSpec.describe Homebrew::DevCmd::PrPull do
-  let(:pr_pull) { described_class.new(["foo"]) }
-  let(:formula_rebuild) do
-    <<~RUBY
-      class Foo < Formula
-        desc "Helpful description"
-        url "https://brew.sh/foo-1.0.tgz"
-      end
-    RUBY
-  end
+  subject(:pr_pull) { described_class.new(["foo"]) }
+
   let(:formula_revision) do
     <<~RUBY
       class Foo < Formula
@@ -26,46 +19,10 @@ RSpec.describe Homebrew::DevCmd::PrPull do
       end
     RUBY
   end
-  let(:formula_version) do
-    <<~RUBY
-      class Foo < Formula
-        url "https://brew.sh/foo-2.0.tgz"
-      end
-    RUBY
-  end
   let(:formula) do
     <<~RUBY
       class Foo < Formula
         url "https://brew.sh/foo-1.0.tgz"
-      end
-    RUBY
-  end
-  let(:cask_rebuild) do
-    <<~RUBY
-      cask "food" do
-        desc "Helpful description"
-        version "1.0"
-        sha256 "a"
-        url "https://brew.sh/food-\#{version}.tgz"
-      end
-    RUBY
-  end
-  let(:cask_checksum) do
-    <<~RUBY
-      cask "food" do
-        desc "Helpful description"
-        version "1.0"
-        sha256 "b"
-        url "https://brew.sh/food-\#{version}.tgz"
-      end
-    RUBY
-  end
-  let(:cask_version) do
-    <<~RUBY
-      cask "food" do
-        version "2.0"
-        sha256 "a"
-        url "https://brew.sh/food-\#{version}.tgz"
       end
     RUBY
   end
@@ -78,10 +35,29 @@ RSpec.describe Homebrew::DevCmd::PrPull do
       end
     RUBY
   end
-  let(:tap) { Tap.fetch("Homebrew", "foo") }
-  let(:formula_file) { tap.path/"Formula/foo.rb" }
-  let(:cask_file) { tap.cask_dir/"food.rb" }
-  let(:path) { Pathname(HOMEBREW_TAP_DIRECTORY/"homebrew/homebrew-foo") }
+
+  def formula_version
+    <<~RUBY
+      class Foo < Formula
+        url "https://brew.sh/foo-2.0.tgz"
+      end
+    RUBY
+  end
+
+  def cask_version
+    <<~RUBY
+      cask "food" do
+        version "2.0"
+        sha256 "a"
+        url "https://brew.sh/food-\#{version}.tgz"
+      end
+    RUBY
+  end
+
+  def tap = Tap.fetch("Homebrew", "foo")
+  def formula_file = tap.path/"Formula/foo.rb"
+  def cask_file = tap.cask_dir/"food.rb"
+  def path = Pathname(HOMEBREW_TAP_DIRECTORY/"homebrew/homebrew-foo")
 
   include FileUtils
 
@@ -146,6 +122,17 @@ RSpec.describe Homebrew::DevCmd::PrPull do
   end
 
   describe "#autosquash!" do
+    let(:cask_rebuild) do
+      <<~RUBY
+        cask "food" do
+          desc "Helpful description"
+          version "1.0"
+          sha256 "a"
+          url "https://brew.sh/food-\#{version}.tgz"
+        end
+      RUBY
+    end
+
     it "squashes a formula or cask correctly" do
       secondary_author = "Someone Else <me@example.com>"
       (tap.path/"Formula").mkpath
@@ -285,6 +272,14 @@ RSpec.describe Homebrew::DevCmd::PrPull do
     end
 
     it "correctly bumps a cask checksum" do
+      cask_checksum = <<~RUBY
+        cask "food" do
+          desc "Helpful description"
+          version "1.0"
+          sha256 "b"
+          url "https://brew.sh/food-\#{version}.tgz"
+        end
+      RUBY
       expect(pr_pull.determine_bump_subject(cask, cask_checksum, cask_file)).to eq("food: checksum update")
     end
 
@@ -295,6 +290,12 @@ RSpec.describe Homebrew::DevCmd::PrPull do
     end
 
     it "correctly bumps a formula rebuild" do
+      formula_rebuild = <<~RUBY
+        class Foo < Formula
+          desc "Helpful description"
+          url "https://brew.sh/foo-1.0.tgz"
+        end
+      RUBY
       expect(pr_pull.determine_bump_subject(formula, formula_rebuild, formula_file)).to eq("foo: rebuild")
     end
 

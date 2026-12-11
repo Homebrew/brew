@@ -6,9 +6,6 @@ require "livecheck/options"
 RSpec.describe Homebrew::Livecheck::Options do
   subject(:options) { described_class }
 
-  let(:cookies) { { "cookie_key" => "cookie_value" } }
-  let(:header_string) { "Accept: */*" }
-  let(:referer_url) { "https://example.com/referer" }
   let(:post_hash) do
     {
       empty:   "",
@@ -20,31 +17,26 @@ RSpec.describe Homebrew::Livecheck::Options do
   let(:args) do
     {
       compressed:    false,
-      cookies:       cookies,
-      header:        header_string,
+      cookies:       { "cookie_key" => "cookie_value" },
+      header:        "Accept: */*",
       homebrew_curl: true,
       post_form:     post_hash,
-      referer:       referer_url,
+      referer:       "https://example.com/referer",
       user_agent:    :browser,
     }
   end
-  let(:other_args) do
-    {
-      post_form: { something: "else" },
-    }
-  end
+  let(:base_options) { options.new(**args) }
+
   # `post_form` and `post_json` are mutually exclusive
-  let(:post_json_args) { args.except(:post_form).merge(post_json: post_hash) }
-  let(:other_post_json_args) do
+  def post_json_args = args.except(:post_form).merge(post_json: post_hash)
+
+  def other_post_json_args
     {
       post_json: { something: "else" },
     }
   end
-  let(:merged_hash) { args.merge(other_args) }
-  let(:post_json_merged_hash) { post_json_args.merge(other_post_json_args) }
-  let(:base_options) { options.new(**args) }
-  let(:other_options) { options.new(**other_args) }
-  let(:merged_options) { options.new(**merged_hash) }
+
+  def post_json_merged_hash = post_json_args.merge(other_post_json_args)
 
   describe "#url_options" do
     it "returns a Hash of the options that are provided as arguments to the `url` DSL method" do
@@ -89,9 +81,17 @@ RSpec.describe Homebrew::Livecheck::Options do
   end
 
   describe "#merge!" do
+    let(:other_args) do
+      {
+        post_form: { something: "else" },
+      }
+    end
+
+    let(:merged_options) { options.new(**args, **other_args) }
+
     it "merges values from `other` into `self` and returns `self`" do
       o1 = options.new(**args)
-      expect(o1.merge!(other_options)).to eq(merged_options)
+      expect(o1.merge!(options.new(**other_args))).to eq(merged_options)
       expect(o1).to eq(merged_options)
 
       o2 = options.new(**args)
@@ -108,7 +108,7 @@ RSpec.describe Homebrew::Livecheck::Options do
       expect(o1.merge!(options.new(**other_post_json_args))).to eq(options.new(**post_json_merged_hash))
 
       o2 = options.new(**post_json_args)
-      expect(o2.merge!(other_options)).to eq(merged_options)
+      expect(o2.merge!(options.new(**other_args))).to eq(merged_options)
     end
 
     it "doesn't unset `post_form` or `post_json` when `other` sets neither" do
@@ -119,6 +119,7 @@ RSpec.describe Homebrew::Livecheck::Options do
 
     it "doesn't share a merged collection value with `other`" do
       o1 = options.new(**args)
+      other_options = options.new(**other_args)
       o1.merge!(other_options)
       o1.post_form = nil
 

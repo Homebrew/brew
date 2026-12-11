@@ -6,11 +6,11 @@ require "bundle/subcommand/remove"
 
 RSpec.describe Homebrew::Cmd::Bundle::RemoveSubcommand do
   subject(:remove) do
+    args_object = args_for_subcommand(:remove, *args, formulae?: type == :brew, casks?: type == :cask,
+                                                      taps?: type == :tap)
+    context = bundle_subcommand_context(:remove, global: false, file:, no_type_args: type == :none)
     described_class.new(args_object, context:).run
   end
-
-  let(:global) { false }
-  let(:context) { bundle_subcommand_context(:remove, global:, file:, no_type_args: type == :none) }
 
   # These next four `let`s are for the purposes of Sorbet typechecking; the
   # actual values in `args_object` are set by test `let`s.
@@ -18,10 +18,6 @@ RSpec.describe Homebrew::Cmd::Bundle::RemoveSubcommand do
   let(:file) { "/tmp/some_random_brewfile#{Random.rand(2 ** 16)}" }
   let(:content) { "dummy content for Sorbet" }
   let(:args) { ["hello"] }
-
-  let(:args_object) do
-    args_for_subcommand(:remove, *args, formulae?: type == :brew, casks?: type == :cask, taps?: type == :tap)
-  end
 
   before { File.write(file, content) }
   after { FileUtils.rm_f file }

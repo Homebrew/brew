@@ -8,13 +8,6 @@ require "bundle/shared_examples/upgradable_extension"
 require "bundle/extensions/go"
 
 RSpec.describe Homebrew::Bundle::Go do
-  let(:inventory_bin) do
-    bin = mktmpdir
-    binary = bin/"example; literal $(value)"
-    binary.write ""
-    binary.chmod 0755
-    bin
-  end
   let(:inventory_output) { "\tpath\texample.com/tool\n" }
   let(:inventory_records) { ["example.com/tool"] }
 
@@ -164,6 +157,14 @@ RSpec.describe Homebrew::Bundle::Go do
   end
 
   describe "checked inventory" do
+    let(:inventory_bin) do
+      bin = mktmpdir
+      binary = bin/"example; literal $(value)"
+      binary.write ""
+      binary.chmod 0755
+      bin
+    end
+
     before do
       allow(described_class).to receive(:command_output)
         .with(anything, args: ["env", anything], print_stderr: true)

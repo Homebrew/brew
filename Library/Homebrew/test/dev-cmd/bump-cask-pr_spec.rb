@@ -8,65 +8,12 @@ require "bump_version_parser"
 RSpec.describe Homebrew::DevCmd::BumpCaskPr do
   subject(:bump_cask_pr) { described_class.new(["test"]) }
 
-  let(:newest_macos) { MacOSVersion.new(HOMEBREW_MACOS_NEWEST_SUPPORTED).to_sym }
+  def newest_macos = MacOSVersion.new(HOMEBREW_MACOS_NEWEST_SUPPORTED).to_sym
   let(:c) do
     Cask::Cask.new("test") do
       version "0.0.1,2"
 
       url "https://brew.sh/test-0.0.1.dmg"
-      name "Test"
-      desc "Test cask"
-      homepage "https://brew.sh"
-    end
-  end
-  let(:c_depends_on_intel) do
-    Cask::Cask.new("test-depends-on-intel") do
-      version "0.0.1,2"
-
-      url "https://brew.sh/test-0.0.1.dmg"
-      name "Test"
-      desc "Test cask"
-      homepage "https://brew.sh"
-
-      depends_on arch: :x86_64
-    end
-  end
-  let(:c_on_system) do
-    Cask::Cask.new("test-on-system") do
-      os macos: "darwin", linux: "linux"
-
-      version "0.0.1,2"
-
-      url "https://brew.sh/test-0.0.1.dmg"
-      name "Test"
-      desc "Test cask"
-      homepage "https://brew.sh"
-    end
-  end
-  let(:c_on_system_depends_on_intel) do
-    Cask::Cask.new("test-on-system-depends-on-intel") do
-      os macos: "darwin", linux: "linux"
-
-      version "0.0.1,2"
-
-      url "https://brew.sh/test-0.0.1.dmg"
-      name "Test"
-      desc "Test cask"
-      homepage "https://brew.sh"
-
-      depends_on arch: :x86_64
-    end
-  end
-  let(:c_arm_intel) do
-    Cask::Cask.new("test") do
-      on_arm do
-        version "0.0.2,3"
-      end
-      on_intel do
-        version "0.0.1,2"
-      end
-
-      url "https://brew.sh/test-#{version}.dmg"
       name "Test"
       desc "Test cask"
       homepage "https://brew.sh"
@@ -189,9 +136,21 @@ RSpec.describe Homebrew::DevCmd::BumpCaskPr do
   describe "::generate_system_options" do
     # We simulate a macOS version older than the newest, as the method will use
     # the host macOS version instead of the default (the newest macOS version).
-    let(:older_macos) { :big_sur }
+    let(:c_on_system) do
+      Cask::Cask.new("test-on-system") do
+        os macos: "darwin", linux: "linux"
 
+        version "0.0.1,2"
+
+        url "https://brew.sh/test-0.0.1.dmg"
+        name "Test"
+        desc "Test cask"
+        homepage "https://brew.sh"
+      end
+    end
     let(:new_version) { Homebrew::BumpVersionParser.new(general: "1.2.3") }
+
+    def older_macos = :big_sur
 
     def os_arch_options(cask, new_version)
       bump_cask_pr.generate_system_options(cask, new_version).map { |os, arch, _, _| [os, arch] }
@@ -212,6 +171,19 @@ RSpec.describe Homebrew::DevCmd::BumpCaskPr do
     end
 
     context "when cask does not have on_system blocks/calls but has `depends_on arch`" do
+      let(:c_depends_on_intel) do
+        Cask::Cask.new("test-depends-on-intel") do
+          version "0.0.1,2"
+
+          url "https://brew.sh/test-0.0.1.dmg"
+          name "Test"
+          desc "Test cask"
+          homepage "https://brew.sh"
+
+          depends_on arch: :x86_64
+        end
+      end
+
       it "returns an array only including macOS/`depends_on arch` value" do
         Homebrew::SimulateSystem.with(os: :linux, arch: :arm) do
           expect(os_arch_options(c_depends_on_intel, new_version))
@@ -250,6 +222,21 @@ RSpec.describe Homebrew::DevCmd::BumpCaskPr do
     end
 
     context "when cask has on_system blocks/calls and `depends_on arch`" do
+      let(:c_on_system_depends_on_intel) do
+        Cask::Cask.new("test-on-system-depends-on-intel") do
+          os macos: "darwin", linux: "linux"
+
+          version "0.0.1,2"
+
+          url "https://brew.sh/test-0.0.1.dmg"
+          name "Test"
+          desc "Test cask"
+          homepage "https://brew.sh"
+
+          depends_on arch: :x86_64
+        end
+      end
+
       it "returns an array with combinations of `OnSystem::BASE_OS_OPTIONS` and `OnSystem::ARCH_OPTIONS`" do
         Homebrew::SimulateSystem.with(os: :linux, arch: :arm) do
           expect(os_arch_options(c_on_system_depends_on_intel, new_version))
@@ -331,10 +318,26 @@ RSpec.describe Homebrew::DevCmd::BumpCaskPr do
     end
 
     context "when cask has macOS architecture-specific versions" do
-      let(:new_version_arm) { Homebrew::BumpVersionParser.new(arm: "1.2.3") }
-      let(:new_version_intel) { Homebrew::BumpVersionParser.new(intel: "1.2.3") }
-      let(:new_version_arm_intel) { Homebrew::BumpVersionParser.new(arm: "1.2.3", intel: "1.2.2") }
-      let(:new_version_intel_arm) { Homebrew::BumpVersionParser.new(arm: "1.2.2", intel: "1.2.3") }
+      let(:c_arm_intel) do
+        Cask::Cask.new("test") do
+          on_arm do
+            version "0.0.2,3"
+          end
+          on_intel do
+            version "0.0.1,2"
+          end
+
+          url "https://brew.sh/test-#{version}.dmg"
+          name "Test"
+          desc "Test cask"
+          homepage "https://brew.sh"
+        end
+      end
+
+      def new_version_arm = Homebrew::BumpVersionParser.new(arm: "1.2.3")
+      def new_version_intel = Homebrew::BumpVersionParser.new(intel: "1.2.3")
+      def new_version_arm_intel = Homebrew::BumpVersionParser.new(arm: "1.2.3", intel: "1.2.2")
+      def new_version_intel_arm = Homebrew::BumpVersionParser.new(arm: "1.2.2", intel: "1.2.3")
 
       it "returns only the selected macOS architectures" do
         Homebrew::SimulateSystem.with(os: :linux) do
@@ -409,9 +412,9 @@ RSpec.describe Homebrew::DevCmd::BumpCaskPr do
   end
 
   describe "#replace_version_and_checksum" do
-    let(:old_hash) { "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
-    let(:new_hash) { "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }
-    let(:intel_hash) { "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc" }
+    def old_hash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    def new_hash = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    def intel_hash = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
 
     before do
       Utils::GemSetup.install_bundler_gems!(groups: ["ast"])
@@ -837,23 +840,7 @@ RSpec.describe Homebrew::DevCmd::BumpCaskPr do
         end
       end
     end
-    let(:c_throttle_days) do
-      Cask::Cask.new("throttle-days-test") do
-        version "1.2.3"
-
-        url "https://brew.sh/test-#{version}.dmg"
-        name "Test"
-        desc "Test cask"
-        homepage "https://brew.sh"
-
-        livecheck do
-          throttle days: 1
-        end
-      end
-    end
     let(:new_version) { Homebrew::BumpVersionParser.new(general: "1.2.5") }
-    let(:throttle_error) { "Error: throttle-test should only be updated every 5 releases on multiples of 5\n" }
-    let(:throttle_days_error) { "Error: throttle-days-test should only be updated every 1 day\n" }
     let(:tap) { Tap.fetch("test", "tap") }
 
     context "when cask is not in a tap" do
@@ -894,19 +881,32 @@ RSpec.describe Homebrew::DevCmd::BumpCaskPr do
     end
 
     context "when patch version is not a multiple of throttle_rate" do
-      let(:new_version_indivisible) { Homebrew::BumpVersionParser.new(general: "1.2.4") }
-
       it "throttles version" do
         allow(c_throttle).to receive(:tap).and_return(tap)
         expect do
-          bump_cask_pr.check_throttle(c_throttle, new_version: new_version_indivisible)
+          bump_cask_pr.check_throttle(c_throttle, new_version: Homebrew::BumpVersionParser.new(general: "1.2.4"))
         rescue SystemExit
           next
-        end.to output(throttle_error).to_stderr
+        end.to output("Error: throttle-test should only be updated every 5 releases on multiples of 5\n").to_stderr
       end
     end
 
     context "when only throttle days is set" do
+      let(:c_throttle_days) do
+        Cask::Cask.new("throttle-days-test") do
+          version "1.2.3"
+
+          url "https://brew.sh/test-#{version}.dmg"
+          name "Test"
+          desc "Test cask"
+          homepage "https://brew.sh"
+
+          livecheck do
+            throttle days: 1
+          end
+        end
+      end
+
       before do
         allow(c_throttle_days).to receive(:tap).and_return(tap)
       end
@@ -918,7 +918,7 @@ RSpec.describe Homebrew::DevCmd::BumpCaskPr do
           bump_cask_pr.check_throttle(c_throttle_days, new_version:)
         rescue SystemExit
           next
-        end.to output(throttle_days_error).to_stderr
+        end.to output("Error: throttle-days-test should only be updated every 1 day\n").to_stderr
       end
 
       it "does not throttle when throttle interval has elapsed" do

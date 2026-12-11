@@ -8,7 +8,6 @@ RSpec.describe MacOSRequirement do
 
   let(:macos_oldest_allowed) { MacOSVersion.new(HOMEBREW_MACOS_OLDEST_ALLOWED) }
   let(:macos_newest_allowed) { MacOSVersion.new(HOMEBREW_MACOS_NEWEST_UNSUPPORTED) }
-  let(:macos_newest_supported) { MacOSVersion.new(HOMEBREW_MACOS_NEWEST_SUPPORTED) }
   let(:tahoe_major) { MacOSVersion.new("26.0") }
 
   it "disables Catalina requirements" do
@@ -45,6 +44,8 @@ RSpec.describe MacOSRequirement do
     end
 
     context "when running on Linux", :needs_linux do
+      let(:macos_newest_supported) { MacOSVersion.new(HOMEBREW_MACOS_NEWEST_SUPPORTED) }
+
       it "returns false" do
         expect(requirement.satisfied?).to be false
         requirement = described_class.new([macos_newest_supported.to_sym])
@@ -96,8 +97,9 @@ RSpec.describe MacOSRequirement do
 
   describe "#message" do
     let(:min_requirement) { described_class.new([:tahoe], comparator: ">=") }
-    let(:max_requirement) { described_class.new([:monterey], comparator: "<=") }
     let(:no_requirement) { described_class.new }
+
+    def max_requirement = described_class.new([:monterey], comparator: "<=")
 
     context "when running on macOS", :needs_macos do
       it "reflects the dependent type" do

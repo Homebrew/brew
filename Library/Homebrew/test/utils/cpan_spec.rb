@@ -5,13 +5,11 @@ require "utils/cpan"
 require "utils/curl"
 
 RSpec.describe CPAN do
-  let(:cpan_package_url) do
+  def cpan_package_url
     "https://cpan.metacpan.org/authors/id/P/PE/PEVANS/Scalar-List-Utils-1.68.tar.gz"
   end
-  let(:cpan_tgz_url) do
-    "https://cpan.metacpan.org/authors/id/S/ST/STBEY/Example-Module-1.23.tgz"
-  end
-  let(:non_cpan_package_url) do
+
+  def non_cpan_package_url
     "https://github.com/example/package/archive/v1.0.0.tar.gz"
   end
 
@@ -22,14 +20,15 @@ RSpec.describe CPAN do
 
   describe CPAN::Package do
     let(:package_from_cpan_url) { described_class.new("Scalar::Util", cpan_package_url) }
-    let(:package_from_tgz_url) { described_class.new("Example::Module", cpan_tgz_url) }
-    let(:package_from_non_cpan_url) { described_class.new("SomePackage", non_cpan_package_url) }
+
+    def package_from_non_cpan_url = described_class.new("SomePackage", non_cpan_package_url)
 
     describe "initialize" do
       specify do
+        cpan_tgz_url = "https://cpan.metacpan.org/authors/id/S/ST/STBEY/Example-Module-1.23.tgz"
         expect(package_from_cpan_url.name).to eq "Scalar::Util"
         expect(package_from_cpan_url.current_version).to eq "1.68"
-        expect(package_from_tgz_url.current_version).to eq "1.23"
+        expect(described_class.new("Example::Module", cpan_tgz_url).current_version).to eq "1.23"
       end
     end
 
@@ -52,7 +51,7 @@ RSpec.describe CPAN do
     end
 
     describe ".latest_cpan_info" do
-      let(:latest_package_url) do
+      def latest_package_url
         "https://cpan.metacpan.org/authors/id/P/PE/PEVANS/Scalar-List-Utils-1.69.tar.gz"
       end
       let(:latest_metadata) do
@@ -171,7 +170,8 @@ RSpec.describe CPAN do
         end
       end
     end
-    let(:mixed_formula) do
+
+    def mixed_formula
       formula_path.write(mixed_formula_contents)
       resource_url = cpan_package_url
       non_cpan_url = non_cpan_package_url
@@ -188,7 +188,8 @@ RSpec.describe CPAN do
         end
       end
     end
-    let(:livecheck_formula) do
+
+    def livecheck_formula
       formula_path.write(livecheck_formula_contents)
       resource_url = cpan_package_url
       formula("foo", path: formula_path) do
@@ -203,17 +204,12 @@ RSpec.describe CPAN do
         end
       end
     end
-    let(:latest_package_url) do
+
+    def latest_package_url
       "https://cpan.metacpan.org/authors/id/P/PE/PEVANS/Scalar-List-Utils-1.69.tar.gz"
     end
-    let(:latest_metadata) do
-      JSON.generate(
-        "download_url"    => latest_package_url,
-        "checksum_sha256" => "d" * 64,
-        "version"         => "1.69",
-      )
-    end
-    let(:updated_resource_output) do
+
+    def updated_resource_output
       [
         "  resource \"Scalar::Util\" do",
         "    url \"#{latest_package_url}\"",
@@ -224,6 +220,11 @@ RSpec.describe CPAN do
     end
 
     before do
+      latest_metadata = JSON.generate(
+        "download_url"    => latest_package_url,
+        "checksum_sha256" => "d" * 64,
+        "version"         => "1.69",
+      )
       allow(Utils::Curl).to receive(:curl_output).and_return(curl_result(stdout: latest_metadata))
     end
 

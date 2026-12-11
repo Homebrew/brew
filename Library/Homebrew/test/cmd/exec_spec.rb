@@ -8,26 +8,18 @@ RSpec.describe Homebrew::Cmd::Exec do
   it_behaves_like "parseable arguments"
 
   describe "exec" do
-    let(:formula_name) { "test-executable" }
-    let(:executable_name) { "test-executable-tool" }
-    let(:shell_cellar) { HOMEBREW_CELLAR }
-    let(:db) { HOMEBREW_CACHE/"api/internal/executables.txt" }
+    def formula_name = "test-executable"
+    def executable_name = "test-executable-tool"
+    def shell_cellar = HOMEBREW_CELLAR
+    def db = HOMEBREW_CACHE/"api/internal/executables.txt"
     let(:active_executable) { shell_cellar/"#{formula_name}/2.10/bin/#{executable_name}" }
-    let(:env_formula_name) { "test-env" }
-    let(:env_executable_name) { "test-env-tool" }
-    let(:env_executable) { shell_cellar/"#{env_formula_name}/1.0/bin/#{env_executable_name}" }
-    let(:installable_formula_name) { "test-installable" }
+    let(:env_executable) { shell_cellar/"#{env_formula_name}/1.0/bin/test-env-tool" }
     let(:installable_executable_name) { "test-installable-tool" }
     let(:fake_brew) { HOMEBREW_TEMP/"brew-exec-test/brew" }
     let(:inline_script) { HOMEBREW_TEMP/"brew-exec-test/script.sh" }
-    let(:brew_sh_env) do
-      {
-        "HOMEBREW_BREW_SH" => (HOMEBREW_PREFIX/"bin/brew").to_s,
-        "HOMEBREW_TEMP"    => HOMEBREW_TEMP.to_s,
-        "HOMEBREW_COLOR"   => nil,
-        "GITHUB_ACTIONS"   => nil,
-      }
-    end
+
+    def env_formula_name = "test-env"
+    def installable_formula_name = "test-installable"
 
     sig { params(args: String).returns(SystemCommand::Result) }
     def exec_command(*args)
@@ -90,7 +82,7 @@ RSpec.describe Homebrew::Cmd::Exec do
       inline_script.write(<<~SH)
         #!/bin/sh
         #{executable_name} "$@"
-        #{env_executable_name} "$@"
+        test-env-tool "$@"
       SH
       FileUtils.chmod 0755, inline_script
 
@@ -132,6 +124,12 @@ RSpec.describe Homebrew::Cmd::Exec do
     end
 
     it "runs commands in formula environments and supports the x alias", :aggregate_failures, :integration_test do
+      brew_sh_env = {
+        "HOMEBREW_BREW_SH" => (HOMEBREW_PREFIX/"bin/brew").to_s,
+        "HOMEBREW_TEMP"    => HOMEBREW_TEMP.to_s,
+        "HOMEBREW_COLOR"   => nil,
+        "GITHUB_ACTIONS"   => nil,
+      }
       expect do
         expect(brew_sh("exec", executable_name, "arg", brew_sh_env))
           .to be_a_success

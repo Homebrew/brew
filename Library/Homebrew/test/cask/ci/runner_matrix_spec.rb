@@ -5,27 +5,7 @@ require "cask/cask_loader"
 require "cask/ci/runner_matrix"
 
 RSpec.describe Cask::CI::RunnerMatrix do
-  let(:c_on_system_depends_on_mixed) do
-    Cask::Cask.new("test-on-system-depends-on-mixed") do
-      os macos: "darwin", linux: "linux"
-
-      version "0.0.1,2"
-
-      url "https://brew.sh/test-0.0.1.dmg"
-      name "Test"
-      desc "Test cask"
-      homepage "https://brew.sh"
-
-      on_macos do
-        depends_on arch: :x86_64
-      end
-
-      on_linux do
-        depends_on arch: :arm64
-      end
-    end
-  end
-  let(:c_on_macos_depends_on_intel) do
+  def c_on_macos_depends_on_intel
     Cask::Cask.new("test-on-macos-depends-on-intel") do
       os macos: "darwin", linux: "linux"
 
@@ -39,107 +19,6 @@ RSpec.describe Cask::CI::RunnerMatrix do
       on_macos do
         depends_on arch: :x86_64
       end
-    end
-  end
-  let(:c_on_linux_depends_on_intel) do
-    Cask::Cask.new("test-on-linux-depends-on-intel") do
-      os macos: "darwin", linux: "linux"
-
-      version "0.0.1,2"
-
-      url "https://brew.sh/test-0.0.1.dmg"
-      name "Test"
-      desc "Test cask"
-      homepage "https://brew.sh"
-
-      on_linux do
-        depends_on arch: :x86_64
-      end
-    end
-  end
-  let(:c_on_system_depends_on_intel) do
-    Cask::Cask.new("test-on-system-depends-on-intel") do
-      os macos: "darwin", linux: "linux"
-
-      version "0.0.1,2"
-
-      url "https://brew.sh/test-0.0.1.dmg"
-      name "Test"
-      desc "Test cask"
-      homepage "https://brew.sh"
-
-      depends_on arch: :x86_64
-    end
-  end
-  let(:c_on_system) do
-    Cask::Cask.new("test-on-system") do
-      os macos: "darwin", linux: "linux"
-
-      version "0.0.1,2"
-
-      url "https://brew.sh/test-0.0.1.dmg"
-      name "Test"
-      desc "Test cask"
-      homepage "https://brew.sh"
-    end
-  end
-  let(:c_on_macos_depends_on_arm) do
-    Cask::Cask.new("test-on-macos-depends-on-arm") do
-      os macos: "darwin", linux: "linux"
-
-      version "0.0.1,2"
-
-      url "https://brew.sh/test-0.0.1.dmg"
-      name "Test"
-      desc "Test cask"
-      homepage "https://brew.sh"
-
-      on_macos do
-        depends_on arch: :arm64
-      end
-    end
-  end
-  let(:c_depends_macos_on_intel) do
-    Cask::Cask.new("test-depends-on-intel") do
-      version "0.0.1,2"
-
-      url "https://brew.sh/test-0.0.1.dmg"
-      name "Test"
-      desc "Test cask"
-      homepage "https://brew.sh"
-
-      depends_on :macos
-      depends_on arch: :x86_64
-
-      app "Test.app"
-    end
-  end
-  let(:c_app) do
-    Cask::Cask.new("test-app") do
-      version "0.0.1,2"
-
-      url "https://brew.sh/test-0.0.1.dmg"
-      name "Test"
-      desc "Test cask"
-      homepage "https://brew.sh"
-
-      depends_on :macos
-
-      app "Test.app"
-    end
-  end
-  let(:c_minimum_macos) do
-    Cask::Cask.new("test-minimum-macos") do
-      version "0.0.1,2"
-
-      url "https://brew.sh/test-0.0.1.dmg"
-      name "Test"
-      desc "Test cask"
-      homepage "https://brew.sh"
-
-      depends_on macos: :tahoe
-
-      app "Test.app"
     end
   end
   let(:c_maximum_macos) do
@@ -156,130 +35,8 @@ RSpec.describe Cask::CI::RunnerMatrix do
       app "Test.app"
     end
   end
-  let(:c_macos_version_variations) do
-    Cask::Cask.new("test-macos-version-variations") do
-      on_sequoia :or_older do
-        version "0.0.1"
-      end
-      on_tahoe :or_newer do
-        version "0.0.2"
-      end
 
-      url "https://brew.sh/test.dmg"
-      name "Test"
-      desc "Test cask"
-      homepage "https://brew.sh"
-
-      depends_on :macos
-
-      app "Test.app"
-    end
-  end
-  let(:c_sequoia_only_url) do
-    Cask::Cask.new("test-sequoia-only-url") do
-      on_sequoia :or_older do
-        version "0.0.1"
-      end
-      on_tahoe :or_newer do
-        version "0.0.2"
-      end
-
-      url "https://brew.sh/test-#{version}.dmg"
-      name "Test"
-      desc "Test cask"
-      homepage "https://brew.sh"
-
-      depends_on :macos
-
-      app "Test.app"
-    end
-  end
-  let(:c_maximum_macos_below_all_runners) do
-    Cask::Cask.new("test-maximum-macos-below-all-runners") do
-      version "0.0.1,2"
-
-      url "https://brew.sh/test-0.0.1.dmg"
-      name "Test"
-      desc "Test cask"
-      homepage "https://brew.sh"
-
-      depends_on maximum_macos: :ventura
-
-      app "Test.app"
-    end
-  end
-  let(:c_minimum_and_maximum_macos) do
-    Cask::Cask.new("test-minimum-and-maximum-macos") do
-      version "0.0.1,2"
-
-      url "https://brew.sh/test-0.0.1.dmg"
-      name "Test"
-      desc "Test cask"
-      homepage "https://brew.sh"
-
-      depends_on macos: :sequoia
-      depends_on maximum_macos: :tahoe
-
-      app "Test.app"
-    end
-  end
-  let(:c_linux) do
-    Cask::Cask.new("test-linux") do
-      version "0.0.1,2"
-
-      url "https://brew.sh/test-0.0.1.tar.gz"
-      name "Test"
-      desc "Test cask"
-      homepage "https://brew.sh"
-
-      depends_on :linux
-
-      binary "test"
-    end
-  end
-  let(:c_app_only_macos) do
-    Cask::Cask.new("test-on-macos-guarded-stanza") do
-      os macos: "darwin", linux: "linux"
-      version "0.0.1,2"
-
-      url "https://brew.sh/test-0.0.1.dmg"
-      name "Test"
-      desc "Test cask"
-      homepage "https://brew.sh"
-
-      on_macos do
-        app "Test.app"
-      end
-    end
-  end
-  let(:c_disabled_on_macos) do
-    Cask::Cask.new("test-disabled-on-macos") do
-      os macos: "darwin", linux: "linux"
-      version "0.0.1,2"
-
-      url "https://brew.sh/test-0.0.1.dmg"
-      name "Test"
-      desc "Test cask"
-      homepage "https://brew.sh"
-
-      on_macos do
-        disable! date: "2020-01-01", because: :fails_gatekeeper_check
-      end
-    end
-  end
-  let(:c_disabled) do
-    Cask::Cask.new("test-disabled") do
-      version "0.0.1,2"
-
-      url "https://brew.sh/test-0.0.1.dmg"
-      name "Test"
-      desc "Test cask"
-      homepage "https://brew.sh"
-
-      disable! date: "2020-01-01", because: :discontinued
-    end
-  end
-  let(:c) do
+  def c
     Cask::Cask.new("test-font") do
       version "0.0.1,2"
 
@@ -293,14 +50,34 @@ RSpec.describe Cask::CI::RunnerMatrix do
   end
 
   describe "cask job audit arguments" do
-    subject(:audit_args_by_runner) { jobs.to_h { |job| [job.fetch(:runner), job.fetch(:audit_args)] } }
-
-    let(:jobs) do
+    subject(:jobs) do
       described_class.generate(CoreCaskTap.instance, ["test"], added_casks: [], labels:, skip_install: false,
                                new_cask: false)
     end
+
+    let(:c_macos_version_variations) do
+      Cask::Cask.new("test-macos-version-variations") do
+        on_sequoia :or_older do
+          version "0.0.1"
+        end
+        on_tahoe :or_newer do
+          version "0.0.2"
+        end
+
+        url "https://brew.sh/test.dmg"
+        name "Test"
+        desc "Test cask"
+        homepage "https://brew.sh"
+
+        depends_on :macos
+
+        app "Test.app"
+      end
+    end
     let(:labels) { [] }
     let(:cask) { c_macos_version_variations }
+
+    let(:audit_args_by_runner) { jobs.to_h { |job| [job.fetch(:runner), job.fetch(:audit_args)] } }
 
     before do
       allow(Cask::CaskLoader).to receive(:from_tap_path).and_return(cask)
@@ -354,7 +131,25 @@ RSpec.describe Cask::CI::RunnerMatrix do
     end
 
     context "when only macOS 15 downloads a cask's URL" do
-      let(:cask) { c_sequoia_only_url }
+      let(:cask) do
+        Cask::Cask.new("test-sequoia-only-url") do
+          on_sequoia :or_older do
+            version "0.0.1"
+          end
+          on_tahoe :or_newer do
+            version "0.0.2"
+          end
+
+          url "https://brew.sh/test-#{version}.dmg"
+          name "Test"
+          desc "Test cask"
+          homepage "https://brew.sh"
+
+          depends_on :macos
+
+          app "Test.app"
+        end
+      end
 
       it "keeps the signing audit" do
         expect(audit_args_by_runner).to eq(
@@ -379,6 +174,19 @@ RSpec.describe Cask::CI::RunnerMatrix do
 
     context "when cask does not have on_system blocks/calls or `depends_on arch`" do
       it "returns an array including everything" do
+        c_app_only_macos = Cask::Cask.new("test-on-macos-guarded-stanza") do
+          os macos: "darwin", linux: "linux"
+          version "0.0.1,2"
+
+          url "https://brew.sh/test-0.0.1.dmg"
+          name "Test"
+          desc "Test cask"
+          homepage "https://brew.sh"
+
+          on_macos do
+            app "Test.app"
+          end
+        end
         expect(described_class.filter_runners(c))
           .to eq({
             { arch: :arm, name: "macos-15", symbol: :sequoia }      => 0.0,
@@ -401,6 +209,19 @@ RSpec.describe Cask::CI::RunnerMatrix do
 
     context "when cask is disabled" do
       it "excludes the runners the cask is disabled on" do
+        c_disabled_on_macos = Cask::Cask.new("test-disabled-on-macos") do
+          os macos: "darwin", linux: "linux"
+          version "0.0.1,2"
+
+          url "https://brew.sh/test-0.0.1.dmg"
+          name "Test"
+          desc "Test cask"
+          homepage "https://brew.sh"
+
+          on_macos do
+            disable! date: "2020-01-01", because: :fails_gatekeeper_check
+          end
+        end
         expect(described_class.filter_runners(c_disabled_on_macos))
           .to eq({
             { arch: :arm, name: arm_linux_runner, symbol: :linux }  => 1.0,
@@ -409,11 +230,36 @@ RSpec.describe Cask::CI::RunnerMatrix do
       end
 
       it "excludes every runner for a cask disabled everywhere" do
+        c_disabled = Cask::Cask.new("test-disabled") do
+          version "0.0.1,2"
+
+          url "https://brew.sh/test-0.0.1.dmg"
+          name "Test"
+          desc "Test cask"
+          homepage "https://brew.sh"
+
+          disable! date: "2020-01-01", because: :discontinued
+        end
         expect(described_class.filter_runners(c_disabled)).to eq({})
       end
     end
 
     context "when cask does not have on_system blocks/calls but has macOS specific stanza" do
+      let(:c_app) do
+        Cask::Cask.new("test-app") do
+          version "0.0.1,2"
+
+          url "https://brew.sh/test-0.0.1.dmg"
+          name "Test"
+          desc "Test cask"
+          homepage "https://brew.sh"
+
+          depends_on :macos
+
+          app "Test.app"
+        end
+      end
+
       it "returns an array including all macOS" do
         expect(described_class.filter_runners(c_app))
           .to eq({
@@ -425,7 +271,47 @@ RSpec.describe Cask::CI::RunnerMatrix do
     end
 
     context "when cask has a macOS version requirement" do
+      let(:c_minimum_macos) do
+        Cask::Cask.new("test-minimum-macos") do
+          version "0.0.1,2"
+
+          url "https://brew.sh/test-0.0.1.dmg"
+          name "Test"
+          desc "Test cask"
+          homepage "https://brew.sh"
+
+          depends_on macos: :tahoe
+
+          app "Test.app"
+        end
+      end
+
       it "filters macOS runners by the minimum and maximum macOS requirements" do
+        c_minimum_and_maximum_macos = Cask::Cask.new("test-minimum-and-maximum-macos") do
+          version "0.0.1,2"
+
+          url "https://brew.sh/test-0.0.1.dmg"
+          name "Test"
+          desc "Test cask"
+          homepage "https://brew.sh"
+
+          depends_on macos: :sequoia
+          depends_on maximum_macos: :tahoe
+
+          app "Test.app"
+        end
+        c_maximum_macos_below_all_runners = Cask::Cask.new("test-maximum-macos-below-all-runners") do
+          version "0.0.1,2"
+
+          url "https://brew.sh/test-0.0.1.dmg"
+          name "Test"
+          desc "Test cask"
+          homepage "https://brew.sh"
+
+          depends_on maximum_macos: :ventura
+
+          app "Test.app"
+        end
         expect(described_class.filter_runners(c_minimum_macos))
           .to eq({
             { arch: :arm, name: "macos-26", symbol: :tahoe }       => 0.0,
@@ -448,6 +334,18 @@ RSpec.describe Cask::CI::RunnerMatrix do
 
     context "when cask only supports Linux" do
       it "returns an array including all Linux" do
+        c_linux = Cask::Cask.new("test-linux") do
+          version "0.0.1,2"
+
+          url "https://brew.sh/test-0.0.1.tar.gz"
+          name "Test"
+          desc "Test cask"
+          homepage "https://brew.sh"
+
+          depends_on :linux
+
+          binary "test"
+        end
         expect(described_class.filter_runners(c_linux))
           .to eq({
             { arch: :arm, name: arm_linux_runner, symbol: :linux }  => 1.0,
@@ -457,12 +355,41 @@ RSpec.describe Cask::CI::RunnerMatrix do
     end
 
     context "when cask does not have on_system blocks/calls but has `depends_on arch`" do
+      let(:c_depends_macos_on_intel) do
+        Cask::Cask.new("test-depends-on-intel") do
+          version "0.0.1,2"
+
+          url "https://brew.sh/test-0.0.1.dmg"
+          name "Test"
+          desc "Test cask"
+          homepage "https://brew.sh"
+
+          depends_on :macos
+          depends_on arch: :x86_64
+
+          app "Test.app"
+        end
+      end
+
       it "returns no runners for an Intel-only macOS cask" do
         expect(described_class.filter_runners(c_depends_macos_on_intel)).to eq({})
       end
     end
 
     context "when cask has on_system blocks/calls but does not have `depends_on arch`" do
+      let(:c_on_system) do
+        Cask::Cask.new("test-on-system") do
+          os macos: "darwin", linux: "linux"
+
+          version "0.0.1,2"
+
+          url "https://brew.sh/test-0.0.1.dmg"
+          name "Test"
+          desc "Test cask"
+          homepage "https://brew.sh"
+        end
+      end
+
       it "returns an array with combinations of OS and architectures" do
         expect(described_class.filter_runners(c_on_system))
           .to eq({
@@ -476,7 +403,68 @@ RSpec.describe Cask::CI::RunnerMatrix do
     end
 
     context "when cask has on_system blocks/calls and `depends_on arch`" do
+      let(:c_on_system_depends_on_mixed) do
+        Cask::Cask.new("test-on-system-depends-on-mixed") do
+          os macos: "darwin", linux: "linux"
+
+          version "0.0.1,2"
+
+          url "https://brew.sh/test-0.0.1.dmg"
+          name "Test"
+          desc "Test cask"
+          homepage "https://brew.sh"
+
+          on_macos do
+            depends_on arch: :x86_64
+          end
+
+          on_linux do
+            depends_on arch: :arm64
+          end
+        end
+      end
+
       it "returns an array with combinations of OS and `depends_on arch` value" do
+        c_on_linux_depends_on_intel = Cask::Cask.new("test-on-linux-depends-on-intel") do
+          os macos: "darwin", linux: "linux"
+
+          version "0.0.1,2"
+
+          url "https://brew.sh/test-0.0.1.dmg"
+          name "Test"
+          desc "Test cask"
+          homepage "https://brew.sh"
+
+          on_linux do
+            depends_on arch: :x86_64
+          end
+        end
+        c_on_system_depends_on_intel = Cask::Cask.new("test-on-system-depends-on-intel") do
+          os macos: "darwin", linux: "linux"
+
+          version "0.0.1,2"
+
+          url "https://brew.sh/test-0.0.1.dmg"
+          name "Test"
+          desc "Test cask"
+          homepage "https://brew.sh"
+
+          depends_on arch: :x86_64
+        end
+        c_on_macos_depends_on_arm = Cask::Cask.new("test-on-macos-depends-on-arm") do
+          os macos: "darwin", linux: "linux"
+
+          version "0.0.1,2"
+
+          url "https://brew.sh/test-0.0.1.dmg"
+          name "Test"
+          desc "Test cask"
+          homepage "https://brew.sh"
+
+          on_macos do
+            depends_on arch: :arm64
+          end
+        end
         expect(described_class.filter_runners(c_on_system_depends_on_intel))
           .to eq({ { arch: :intel, name: "ubuntu-latest", symbol: :linux } => 1.0 })
 

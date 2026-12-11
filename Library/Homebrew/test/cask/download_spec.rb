@@ -5,7 +5,7 @@ RSpec.describe Cask::Download, :cask do
   describe "#download_name" do
     subject(:download_name) { described_class.new(cask).download_name }
 
-    let(:token) { "example-cask" }
+    def token = "example-cask"
     let(:full_token) { token }
     let(:url) { instance_double(URL, to_s: url_to_s, specs: {}) }
     let(:url_to_s) { "https://example.com/app.dmg" }
@@ -179,13 +179,14 @@ RSpec.describe Cask::Download, :cask do
   end
 
   describe "#verify_download_integrity" do
-    subject(:verification) { described_class.new(cask).verify_download_integrity(downloaded_path) }
+    subject(:verification) do
+      cask = instance_double(Cask::Cask, token: "cask", sha256: expected_sha256, tap:)
+      described_class.new(cask).verify_download_integrity(downloaded_path)
+    end
 
     let(:tap) { nil }
     let(:expected_sha256) { nil }
-    let(:cask) { instance_double(Cask::Cask, token: "cask", sha256: expected_sha256, tap:) }
     let(:cafebabe) { "cafebabecafebabecafebabecafebabecafebabecafebabecafebabecafebabe" }
-    let(:deadbeef) { "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef" }
     let(:computed_sha256) { cafebabe }
     let(:downloaded_path) { Pathname.new("cask.zip") }
 
@@ -234,7 +235,7 @@ RSpec.describe Cask::Download, :cask do
     end
 
     context "when expected and computed checksums do not match" do
-      let(:expected_sha256) { Checksum.new(deadbeef) }
+      let(:expected_sha256) { Checksum.new("deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef") }
 
       it "raises an error" do
         expect { verification }.to raise_error ChecksumMismatchError

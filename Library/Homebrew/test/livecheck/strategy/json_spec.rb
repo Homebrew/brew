@@ -6,8 +6,7 @@ require "livecheck/strategy"
 RSpec.describe Homebrew::Livecheck::Strategy::Json do
   subject(:json) { described_class }
 
-  let(:http_url) { "https://brew.sh/blog/" }
-  let(:non_http_url) { "ftp://brew.sh/" }
+  def http_url = "https://brew.sh/blog/"
   let(:regex) { /^v?(\d+(?:\.\d+)+)$/i }
   let(:content) do
     <<~JSON
@@ -51,7 +50,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Json do
     end
 
     it "returns false for a non-HTTP URL" do
-      expect(json.match?(non_http_url)).to be false
+      expect(json.match?("ftp://brew.sh/")).to be false
     end
   end
 

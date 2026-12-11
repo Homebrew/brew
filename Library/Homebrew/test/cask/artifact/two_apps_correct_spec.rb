@@ -11,11 +11,11 @@ RSpec.describe Cask::Artifact::App, :cask do
       end
     end
 
-    let(:source_path_mini) { cask.staged_path.join("Caffeine Mini.app") }
-    let(:target_path_mini) { Pathname(cask.config.appdir).join("Caffeine Mini.app") }
+    def source_path_mini = cask.staged_path.join("Caffeine Mini.app")
+    def target_path_mini = Pathname(cask.config.appdir).join("Caffeine Mini.app")
 
-    let(:source_path_pro) { cask.staged_path.join("Caffeine Pro.app") }
-    let(:target_path_pro) { Pathname(cask.config.appdir).join("Caffeine Pro.app") }
+    def source_path_pro = cask.staged_path.join("Caffeine Pro.app")
+    def target_path_pro = Pathname(cask.config.appdir).join("Caffeine Pro.app")
 
     before do
       InstallHelper.install_without_artifacts(cask)
@@ -34,8 +34,8 @@ RSpec.describe Cask::Artifact::App, :cask do
     describe "when apps are in a subdirectory" do
       let(:cask) { Cask::CaskLoader.from_path(cask_path("with-two-apps-subdir")) }
 
-      let(:source_path_mini) { cask.staged_path.join("Caffeines", "Caffeine Mini.app") }
-      let(:source_path_pro) { cask.staged_path.join("Caffeines", "Caffeine Pro.app") }
+      def source_path_mini = cask.staged_path.join("Caffeines", "Caffeine Mini.app")
+      def source_path_pro = cask.staged_path.join("Caffeines", "Caffeine Pro.app")
 
       it "installs both apps using the proper target directory" do
         install_phase

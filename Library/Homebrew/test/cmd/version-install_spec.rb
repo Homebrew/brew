@@ -9,17 +9,18 @@ RSpec.describe Homebrew::Cmd::VersionInstall do
 
   let(:formulary_factory) { ->(ref, **_opts) { raise FormulaUnavailableError, ref } }
   let(:installed_taps) { [] }
-  let(:installed_formula_names) { [] }
-  let(:tap_name) { "tester/homebrew-versions" }
-  let(:versioned_name) { "#{formula}@#{version}" }
   let(:args) { [formula, version] }
-  let(:version) { "1.2" }
-  let(:formula) { "foo" }
+
+  def tap_name = "tester/homebrew-versions"
+  def versioned_name = "#{formula}@#{version}"
+
+  def version = "1.2"
+  def formula = "foo"
 
   before do
     unless RSpec.current_example&.metadata&.key?(:integration_test)
       allow(Tap).to receive(:installed).and_return(installed_taps)
-      allow(Formula).to receive(:installed_formula_names).and_return(installed_formula_names)
+      allow(Formula).to receive(:installed_formula_names).and_return([])
       allow(Homebrew::EnvConfig).to receive(:no_github_api?).and_return(true)
       allow(Formulary).to receive(:factory) { |ref, **opts| formulary_factory.call(ref, **opts) }
     end
@@ -37,7 +38,7 @@ RSpec.describe Homebrew::Cmd::VersionInstall do
   end
 
   context "when the versioned formula is already installed" do
-    let(:installed_formula_names) { [versioned_name] }
+    before { allow(Formula).to receive(:installed_formula_names).and_return([versioned_name]) }
 
     it "skips installation" do
       expect(SystemCommand).not_to receive(:safe_system)
@@ -47,16 +48,14 @@ RSpec.describe Homebrew::Cmd::VersionInstall do
   end
 
   context "when a tap already contains the versioned formula" do
-    let(:existing_tap_name) { "alice/homebrew-versions" }
     let(:existing_tap) do
       instance_double(
         Tap,
-        name:                  existing_tap_name,
+        name:                  "alice/homebrew-versions",
         formula_files_by_name: { versioned_name => Pathname("/tmp/#{versioned_name}.rb") },
       )
     end
     let(:installed_taps) { [existing_tap] }
-    let(:install_target) { "#{existing_tap_name}/#{versioned_name}" }
     let(:formulary_factory) do
       lambda do |ref, **_opts|
         return instance_double(Formula, full_name: install_target) if ref == versioned_name
@@ -65,21 +64,23 @@ RSpec.describe Homebrew::Cmd::VersionInstall do
       end
     end
 
+    def install_target = "alice/homebrew-versions/#{versioned_name}"
+
     before do
-      allow(existing_tap).to receive(:to_s).and_return(existing_tap_name)
+      allow(existing_tap).to receive(:to_s).and_return("alice/homebrew-versions")
     end
 
     context "when a different provider was requested" do
       let(:args) { ["homebrew/core/foo", version] }
-      let(:install_target) { "homebrew/core/#{versioned_name}" }
-      let(:versioned_formula) { instance_double(Formula, full_name: install_target) }
       let(:formulary_factory) do
         lambda do |ref, **_opts|
-          return versioned_formula if ref == install_target
+          return instance_double(Formula, full_name: install_target) if ref == install_target
 
           raise FormulaUnavailableError, ref
         end
       end
+
+      def install_target = "homebrew/core/#{versioned_name}"
 
       it "keeps the requested provider" do
         expect(SystemCommand).to receive(:safe_system)
@@ -102,7 +103,6 @@ RSpec.describe Homebrew::Cmd::VersionInstall do
   context "with formula@version input" do
     let(:args) { ["#{formula}@#{version}"] }
     let(:versioned_formula) { instance_double(Formula, full_name: "homebrew/core/#{versioned_name}") }
-    let(:install_target) { "homebrew/core/#{versioned_name}" }
     let(:formulary_factory) do
       lambda do |ref, **_opts|
         return versioned_formula if ref == "#{formula}@#{version}"
@@ -110,6 +110,8 @@ RSpec.describe Homebrew::Cmd::VersionInstall do
         raise FormulaUnavailableError, ref
       end
     end
+
+    def install_target = "homebrew/core/#{versioned_name}"
 
     it "installs a versioned formula that already exists" do
       expect(SystemCommand).to receive(:safe_system)
@@ -122,7 +124,6 @@ RSpec.describe Homebrew::Cmd::VersionInstall do
 
   context "when the current formula matches the requested version" do
     let(:current_formula) { instance_double(Formula, full_name: "homebrew/core/#{formula}", name: formula, version:) }
-    let(:install_target) { "homebrew/core/#{formula}" }
     let(:formulary_factory) do
       lambda do |ref, **_opts|
         return current_formula if ref == formula
@@ -131,6 +132,8 @@ RSpec.describe Homebrew::Cmd::VersionInstall do
         raise "Unexpected ref: #{ref}"
       end
     end
+
+    def install_target = "homebrew/core/#{formula}"
 
     it "installs the current formula" do
       expect(SystemCommand).to receive(:safe_system)
@@ -141,7 +144,7 @@ RSpec.describe Homebrew::Cmd::VersionInstall do
     end
 
     context "when the current formula is already installed" do
-      let(:installed_formula_names) { [formula] }
+      before { allow(Formula).to receive(:installed_formula_names).and_return([formula]) }
 
       it "skips installation" do
         expect(SystemCommand).not_to receive(:safe_system)

@@ -15,54 +15,6 @@ RSpec.describe Homebrew::DevCmd::Bump do
       url "https://brew.sh/test-1.2.3.tgz"
     end
   end
-  let(:f_disabled) do
-    formula("disabled_formula") do
-      T.bind(self, T.class_of(Formula))
-      desc "Disabled formula"
-      url "https://brew.sh/test-1.2.3.tgz"
-
-      disable! date: "2020-01-01", because: "Testing"
-    end
-  end
-  let(:f_partially_disabled_arch) do
-    path = mktmpdir/"partially_disabled_arch_formula.rb"
-    architecture = Hardware::CPU.arm? ? "arm" : "intel"
-    path.write <<~RUBY
-      class PartiallyDisabledArchFormula < Formula
-        desc "Partially disabled (arch) formula"
-        url "https://brew.sh/test-1.2.3.tgz"
-
-        on_#{architecture} do
-          disable! date: "2020-01-01", because: "Testing"
-        end
-      end
-    RUBY
-
-    Formulary.from_path(path)
-  end
-  let(:f_partially_disabled_os) do
-    path = mktmpdir/"partially_disabled_os_formula.rb"
-    platform = OS.mac? ? "macos" : "linux"
-    path.write <<~RUBY
-      class PartiallyDisabledOsFormula < Formula
-        desc "Partially disabled (OS) formula"
-        url "https://brew.sh/test-1.2.3.tgz"
-
-        on_#{platform} do
-          disable! date: "2020-01-01", because: "Testing"
-        end
-      end
-    RUBY
-
-    Formulary.from_path(path)
-  end
-  let(:f_head_only) do
-    formula("head_only_formula") do
-      T.bind(self, T.class_of(Formula))
-      desc "HEAD-only formula"
-      head "https://github.com/Homebrew/brew.git", branch: "main"
-    end
-  end
 
   let(:c_basic) do
     Cask::CaskLoader.from_content(+<<-RUBY)
@@ -71,61 +23,6 @@ RSpec.describe Homebrew::DevCmd::Bump do
 
         name "Basic Cask"
         desc "Basic cask"
-      end
-    RUBY
-  end
-  let(:c_disabled) do
-    Cask::CaskLoader.from_content(+<<-RUBY)
-      cask "disabled_cask" do
-        version "1.2.3"
-
-        name "Disabled Cask"
-        desc "Disabled cask"
-
-        disable! date: "2020-01-01", because: "Testing"
-      end
-    RUBY
-  end
-  let(:c_partially_disabled_arch) do
-    architecture = Hardware::CPU.arm? ? "arm" : "intel"
-    Cask::CaskLoader.from_content(<<~RUBY)
-      cask "partially_disabled_arch_cask" do
-        version "1.2.3"
-
-        name "Partially Disabled Arch Cask"
-        desc "Partially disabled (arch) cask"
-
-        on_#{architecture} do
-          disable! date: "2020-01-01", because: "Testing"
-        end
-      end
-    RUBY
-  end
-  let(:c_partially_disabled_os) do
-    platform = OS.mac? ? "macos" : "linux"
-    Cask::CaskLoader.from_content(<<~RUBY)
-      cask "partially_disabled_os_cask" do
-        version "1.2.3"
-
-        name "Partially Disabled OS Cask"
-        desc "Partially disabled (OS) cask"
-
-        on_#{platform} do
-          disable! date: "2020-01-01", because: "Testing"
-        end
-      end
-    RUBY
-  end
-  let(:c_latest) do
-    Cask::CaskLoader.from_content(+<<-RUBY)
-      cask "latest_cask" do
-        version :latest
-        sha256 :no_check
-
-        url "https://brew.sh/test.dmg"
-        name "Latest Cask"
-        desc "Latest cask"
-        homepage "https://brew.sh"
       end
     RUBY
   end
@@ -343,7 +240,8 @@ RSpec.describe Homebrew::DevCmd::Bump do
     let(:tap) { CoreTap.instance }
     let(:formula_path) { tap.new_formula_path("testball") }
     let(:github_output) { mktmpdir/"output" }
-    let(:branch) { "bump-testball-2.0" }
+
+    def branch = "bump-testball-2.0"
 
     def git(*args)
       tap.path.cd { system("git", *args, exception: true) }
@@ -438,6 +336,16 @@ RSpec.describe Homebrew::DevCmd::Bump do
   end
 
   describe "::skip_ineligible_package!" do
+    let(:f_disabled) do
+      formula("disabled_formula") do
+        T.bind(self, T.class_of(Formula))
+        desc "Disabled formula"
+        url "https://brew.sh/test-1.2.3.tgz"
+
+        disable! date: "2020-01-01", because: "Testing"
+      end
+    end
+
     it "prints a message for disabled formulae" do
       expect { expect(bump.skip_ineligible_package!(f_disabled)).to be(true) }
         .to output(/Formula is disabled so not accepting updates\./).to_stdout
@@ -445,18 +353,46 @@ RSpec.describe Homebrew::DevCmd::Bump do
     end
 
     it "prints a message for HEAD-only formulae" do
+      f_head_only = formula("head_only_formula") do
+        T.bind(self, T.class_of(Formula))
+        desc "HEAD-only formula"
+        head "https://github.com/Homebrew/brew.git", branch: "main"
+      end
       expect { expect(bump.skip_ineligible_package!(f_head_only)).to be(true) }
         .to output(/Formula is HEAD-only so not accepting updates\./).to_stdout
         .and not_to_output.to_stderr
     end
 
     it "prints a message for disabled casks" do
+      c_disabled = Cask::CaskLoader.from_content(+<<-RUBY)
+        cask "disabled_cask" do
+          version "1.2.3"
+
+          name "Disabled Cask"
+          desc "Disabled cask"
+
+          disable! date: "2020-01-01", because: "Testing"
+        end
+      RUBY
+
       expect { expect(bump.skip_ineligible_package!(c_disabled)).to be(true) }
         .to output(/Cask is disabled so not accepting updates\./).to_stdout
         .and not_to_output.to_stderr
     end
 
     it "prints a message for casks using `version :latest`" do
+      c_latest = Cask::CaskLoader.from_content(+<<-RUBY)
+        cask "latest_cask" do
+          version :latest
+          sha256 :no_check
+
+          url "https://brew.sh/test.dmg"
+          name "Latest Cask"
+          desc "Latest cask"
+          homepage "https://brew.sh"
+        end
+      RUBY
+
       expect { expect(bump.skip_ineligible_package!(c_latest)).to be(true) }
         .to output(/Cask uses `version :latest` so `brew bump` cannot check it\./).to_stdout
         .and not_to_output.to_stderr
@@ -500,24 +436,82 @@ RSpec.describe Homebrew::DevCmd::Bump do
     end
 
     it "returns false for a formula disabled only on the current arch" do
+      path = mktmpdir/"partially_disabled_arch_formula.rb"
+      architecture = Hardware::CPU.arm? ? "arm" : "intel"
+      path.write <<~RUBY
+        class PartiallyDisabledArchFormula < Formula
+          desc "Partially disabled (arch) formula"
+          url "https://brew.sh/test-1.2.3.tgz"
+
+          on_#{architecture} do
+            disable! date: "2020-01-01", because: "Testing"
+          end
+        end
+      RUBY
+
+      f_partially_disabled_arch = Formulary.from_path(path)
+
       expect { expect(bump.skip_ineligible_package!(f_partially_disabled_arch)).to be(false) }
         .to not_to_output.to_stdout
         .and not_to_output.to_stderr
     end
 
     it "returns false for a formula disabled only on the current os" do
+      path = mktmpdir/"partially_disabled_os_formula.rb"
+      platform = OS.mac? ? "macos" : "linux"
+      path.write <<~RUBY
+        class PartiallyDisabledOsFormula < Formula
+          desc "Partially disabled (OS) formula"
+          url "https://brew.sh/test-1.2.3.tgz"
+
+          on_#{platform} do
+            disable! date: "2020-01-01", because: "Testing"
+          end
+        end
+      RUBY
+
+      f_partially_disabled_os = Formulary.from_path(path)
+
       expect { expect(bump.skip_ineligible_package!(f_partially_disabled_os)).to be(false) }
         .to not_to_output.to_stdout
         .and not_to_output.to_stderr
     end
 
     it "returns false for a cask disabled only on the current arch" do
+      architecture = Hardware::CPU.arm? ? "arm" : "intel"
+      c_partially_disabled_arch = Cask::CaskLoader.from_content(<<~RUBY)
+        cask "partially_disabled_arch_cask" do
+          version "1.2.3"
+
+          name "Partially Disabled Arch Cask"
+          desc "Partially disabled (arch) cask"
+
+          on_#{architecture} do
+            disable! date: "2020-01-01", because: "Testing"
+          end
+        end
+      RUBY
+
       expect { expect(bump.skip_ineligible_package!(c_partially_disabled_arch)).to be(false) }
         .to not_to_output.to_stdout
         .and not_to_output.to_stderr
     end
 
     it "returns false for a cask disabled only on the current os" do
+      platform = OS.mac? ? "macos" : "linux"
+      c_partially_disabled_os = Cask::CaskLoader.from_content(<<~RUBY)
+        cask "partially_disabled_os_cask" do
+          version "1.2.3"
+
+          name "Partially Disabled OS Cask"
+          desc "Partially disabled (OS) cask"
+
+          on_#{platform} do
+            disable! date: "2020-01-01", because: "Testing"
+          end
+        end
+      RUBY
+
       expect { expect(bump.skip_ineligible_package!(c_partially_disabled_os)).to be(false) }
         .to not_to_output.to_stdout
         .and not_to_output.to_stderr
@@ -804,58 +798,27 @@ RSpec.describe Homebrew::DevCmd::Bump do
       allow(bump).to receive(:retrieve_pull_requests)
     end
 
-    let(:c_arm_only) do
-      Cask::CaskLoader.from_content(+<<-RUBY)
-        cask "arm_only_cask" do
-          arch arm: "arm64", intel: "x64"
-
-          version "1.2.3"
-          sha256 :no_check
-
-          url "https://brew.sh/test-\#{arch}.dmg"
-          name "Arm Only Cask"
-          desc "Arm only cask"
-          homepage "https://brew.sh"
-
-          depends_on arch: :arm64
-        end
-      RUBY
-    end
-    let(:c_intel_only) do
-      Cask::CaskLoader.from_content(+<<-RUBY)
-        cask "intel_only_cask" do
-          arch arm: "arm64", intel: "x64"
-
-          version "1.2.3"
-          sha256 :no_check
-
-          url "https://brew.sh/test-\#{arch}.dmg"
-          name "Intel Only Cask"
-          desc "Intel only cask"
-          homepage "https://brew.sh"
-
-          depends_on arch: :x86_64
-        end
-      RUBY
-    end
-    let(:c_multi_arch) do
-      Cask::CaskLoader.from_content(+<<-RUBY)
-        cask "multi_arch_cask" do
-          arch arm: "arm64", intel: "x64"
-
-          version "1.2.3"
-          sha256 :no_check
-
-          url "https://brew.sh/test-\#{arch}.dmg"
-          name "Multi Arch Cask"
-          desc "Multi arch cask"
-          homepage "https://brew.sh"
-        end
-      RUBY
-    end
-
     let(:newest_macos) { MacOSVersion.new(HOMEBREW_MACOS_NEWEST_SUPPORTED).to_sym }
-    let(:c_per_os) do
+    let(:c_macos_versions) do
+      path = mktmpdir/"macos_versions_cask.rb"
+      path.write <<~RUBY
+        cask "macos_versions_cask" do
+          on_monterey :or_newer do
+            version "1.2.3"
+            sha256 :no_check
+          end
+
+          url "https://brew.sh/foo-\#{version.dots_to_underscores}.zip"
+          name "Foo"
+          depends_on :macos
+
+          app "Foo.app"
+        end
+      RUBY
+      Homebrew::SimulateSystem.with(os: newest_macos, arch: :arm) { Cask::CaskLoader.from_path(path) }
+    end
+
+    def c_per_os
       path = mktmpdir/"per_os_cask.rb"
       path.write <<~RUBY
         cask "per_os_cask" do
@@ -879,25 +842,6 @@ RSpec.describe Homebrew::DevCmd::Bump do
 
           url "https://brew.sh/foo-\#{os}-\#{arch}-\#{version}.zip"
           name "Foo"
-        end
-      RUBY
-      Homebrew::SimulateSystem.with(os: newest_macos, arch: :arm) { Cask::CaskLoader.from_path(path) }
-    end
-
-    let(:c_macos_versions) do
-      path = mktmpdir/"macos_versions_cask.rb"
-      path.write <<~RUBY
-        cask "macos_versions_cask" do
-          on_monterey :or_newer do
-            version "1.2.3"
-            sha256 :no_check
-          end
-
-          url "https://brew.sh/foo-\#{version.dots_to_underscores}.zip"
-          name "Foo"
-          depends_on :macos
-
-          app "Foo.app"
         end
       RUBY
       Homebrew::SimulateSystem.with(os: newest_macos, arch: :arm) { Cask::CaskLoader.from_path(path) }
@@ -1006,6 +950,22 @@ RSpec.describe Homebrew::DevCmd::Bump do
     end
 
     it "simulates only arm and consolidates to a general version when `depends_on arch:` restricts to arm-only" do
+      c_arm_only = Cask::CaskLoader.from_content(+<<-RUBY)
+        cask "arm_only_cask" do
+          arch arm: "arm64", intel: "x64"
+
+          version "1.2.3"
+          sha256 :no_check
+
+          url "https://brew.sh/test-\#{arch}.dmg"
+          name "Arm Only Cask"
+          desc "Arm only cask"
+          homepage "https://brew.sh"
+
+          depends_on arch: :arm64
+        end
+      RUBY
+
       allow(c_arm_only).to receive(:sourcefile_path).and_return(Pathname("arm_only_cask.rb"))
       allow(Cask::CaskLoader).to receive(:from_path).and_return(c_arm_only)
       expect(bump).to receive(:livecheck_result).once.and_return([Version.new("1.2.4"), nil])
@@ -1017,6 +977,22 @@ RSpec.describe Homebrew::DevCmd::Bump do
     end
 
     it "simulates only intel and consolidates to a general version when `depends_on arch:` restricts to intel-only" do
+      c_intel_only = Cask::CaskLoader.from_content(+<<-RUBY)
+        cask "intel_only_cask" do
+          arch arm: "arm64", intel: "x64"
+
+          version "1.2.3"
+          sha256 :no_check
+
+          url "https://brew.sh/test-\#{arch}.dmg"
+          name "Intel Only Cask"
+          desc "Intel only cask"
+          homepage "https://brew.sh"
+
+          depends_on arch: :x86_64
+        end
+      RUBY
+
       allow(c_intel_only).to receive(:sourcefile_path).and_return(Pathname("intel_only_cask.rb"))
       allow(Cask::CaskLoader).to receive(:from_path).and_return(c_intel_only)
       expect(bump).to receive(:livecheck_result).once.and_return([Version.new("1.2.4"), nil])
@@ -1059,6 +1035,20 @@ RSpec.describe Homebrew::DevCmd::Bump do
     end
 
     it "records cooldown-skipped versions per architecture" do
+      c_multi_arch = Cask::CaskLoader.from_content(+<<-RUBY)
+        cask "multi_arch_cask" do
+          arch arm: "arm64", intel: "x64"
+
+          version "1.2.3"
+          sha256 :no_check
+
+          url "https://brew.sh/test-\#{arch}.dmg"
+          name "Multi Arch Cask"
+          desc "Multi arch cask"
+          homepage "https://brew.sh"
+        end
+      RUBY
+
       allow(c_multi_arch).to receive(:sourcefile_path).and_return(Pathname("multi_arch_cask.rb"))
       allow(Cask::CaskLoader).to receive(:from_path).and_return(c_multi_arch)
       expect(bump).to receive(:livecheck_result).twice.and_return(
@@ -1118,29 +1108,24 @@ RSpec.describe Homebrew::DevCmd::Bump do
   end
 
   describe "::message?" do
-    let(:version) { Version.new("1.2.3") }
-    let(:cask_version) { Cask::DSL::Version.new("1.2.3,4") }
-    let(:message_strings) do
-      [
+    it "returns false when value is not a `Cask::DSL::Version` or string" do
+      expect(bump.message?(Version.new("1.2.3"))).to be(false)
+      expect(bump.message?(nil)).to be(false)
+    end
+
+    it "returns false when `Cask::DSL::Version` or string is not a message" do
+      expect(bump.message?(Cask::DSL::Version.new("1.2.3,4"))).to be(false)
+      expect(bump.message?("Not a message string")).to be(false)
+    end
+
+    it "returns true when `Cask::DSL::Version` or string is a message" do
+      message_strings = [
         "error: message",
         "skipped",
         "skipped - deprecated",
         "unable to get versions",
         "unable to get throttled versions",
       ]
-    end
-
-    it "returns false when value is not a `Cask::DSL::Version` or string" do
-      expect(bump.message?(version)).to be(false)
-      expect(bump.message?(nil)).to be(false)
-    end
-
-    it "returns false when `Cask::DSL::Version` or string is not a message" do
-      expect(bump.message?(cask_version)).to be(false)
-      expect(bump.message?("Not a message string")).to be(false)
-    end
-
-    it "returns true when `Cask::DSL::Version` or string is a message" do
       message_strings.each do |message_string|
         expect(bump.message?(Cask::DSL::Version.new(message_string))).to be(true)
         expect(bump.message?(message_string)).to be(true)
@@ -1149,20 +1134,22 @@ RSpec.describe Homebrew::DevCmd::Bump do
   end
 
   describe "::version_args_for_bump" do
-    let(:current_general) { Homebrew::BumpVersionParser.new(general: "1.2.5") }
+    def current_general = Homebrew::BumpVersionParser.new(general: "1.2.5")
     let(:new_split) do
       Homebrew::BumpVersionParser.new(
         arm:   "1.2.6",
         intel: "1.2.5",
       )
     end
-    let(:current_split) do
+
+    def current_split
       Homebrew::BumpVersionParser.new(
         arm:   "1.2.3",
         intel: "1.2.2",
       )
     end
-    let(:new_general) { Homebrew::BumpVersionParser.new(general: "1.2.4") }
+
+    def new_general = Homebrew::BumpVersionParser.new(general: "1.2.4")
 
     it "emits only changed arch arguments when a general cask version becomes arch-specific" do
       expect(
@@ -1410,15 +1397,15 @@ RSpec.describe Homebrew::DevCmd::Bump do
   end
 
   describe "::retrieve_pull_requests" do
-    let(:name) { "basic_formula" }
-    let(:tap_name) { "homebrew/tap" }
-    let(:version) { "1.2.3" }
+    def name = "basic_formula"
+    def version = "1.2.3"
     let(:title) { "#{name} #{version}" }
-    let(:pull_url) { "https://github.com/Homebrew/homebrew-tap/pull" }
     let(:pull_requests) { [] }
 
+    def pull_url = "https://github.com/Homebrew/homebrew-tap/pull"
+
     before do
-      allow(f_basic).to receive(:tap).and_return(Tap.fetch(tap_name))
+      allow(f_basic).to receive(:tap).and_return(Tap.fetch("homebrew/tap"))
       allow(GitHub).to receive(:fetch_pull_requests).and_return(pull_requests)
       add_pull_request(title, 100)
     end
@@ -1447,8 +1434,8 @@ RSpec.describe Homebrew::DevCmd::Bump do
     end
 
     it "searches using the short name for packages in non-core taps" do
-      allow(c_basic).to receive(:tap).and_return(Tap.fetch(tap_name))
-      expect(c_basic.full_name).to eq("#{tap_name}/basic_cask")
+      allow(c_basic).to receive(:tap).and_return(Tap.fetch("homebrew/tap"))
+      expect(c_basic.full_name).to eq("homebrew/tap/basic_cask")
       expect(GitHub).to receive(:fetch_pull_requests)
         .with("basic_cask", anything, state: "open", version: nil)
         .and_return([])

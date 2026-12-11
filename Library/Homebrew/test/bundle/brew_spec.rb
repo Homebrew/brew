@@ -84,35 +84,6 @@ RSpec.describe Homebrew::Bundle::Brew do
                         },
                       })
     end
-    let(:bar_hash) do
-      {
-        aliases:                [],
-        any_version_installed?: true,
-        args:                   [],
-        bottle:                 {
-          cellar: ":any",
-          files:  {
-            big_sur: {
-              sha256: "abcdef",
-              url:    "https://brew.sh//foo-1.0.big_sur.bottle.tar.gz",
-            },
-          },
-        },
-        bottled:                true,
-        conflicts_with:         [],
-        dependencies:           [],
-        desc:                   "barfoo",
-        full_name:              "bar",
-        installed_on_request?:  false,
-        link?:                  nil,
-        name:                   "bar",
-        oldnames:               [],
-        outdated?:              true,
-        pinned?:                true,
-        version:                "1.0",
-        official_tap:           true,
-      }
-    end
     let(:baz) do
       instance_double(Formula,
                       name:                   "baz",
@@ -268,6 +239,33 @@ RSpec.describe Homebrew::Bundle::Brew do
       end
 
       it "returns an array for all formulae" do
+        bar_hash = {
+          aliases:                [],
+          any_version_installed?: true,
+          args:                   [],
+          bottle:                 {
+            cellar: ":any",
+            files:  {
+              big_sur: {
+                sha256: "abcdef",
+                url:    "https://brew.sh//foo-1.0.big_sur.bottle.tar.gz",
+              },
+            },
+          },
+          bottled:                true,
+          conflicts_with:         [],
+          dependencies:           [],
+          desc:                   "barfoo",
+          full_name:              "bar",
+          installed_on_request?:  false,
+          link?:                  nil,
+          name:                   "bar",
+          oldnames:               [],
+          outdated?:              true,
+          pinned?:                true,
+          version:                "1.0",
+          official_tap:           true,
+        }
         expect(Formula).to receive(:installed).and_return([foo, bar, baz])
         expect(bar.linked_keg).to receive(:realpath).and_return(instance_double(Pathname, basename: "1.0"))
         expect(Tab).to receive(:for_keg).with(bar.linked_keg).and_return(

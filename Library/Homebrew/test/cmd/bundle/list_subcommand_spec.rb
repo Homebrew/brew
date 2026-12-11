@@ -24,19 +24,16 @@ end.freeze
 
 RSpec.describe Homebrew::Cmd::Bundle::ListSubcommand do
   subject(:list) do
-    described_class.new(args_object, context:).run
+    described_class.new(args_object,
+                        context: bundle_subcommand_context(:list,
+                                                           no_type_args: [false, false, false, false, vscode, go,
+                                                                          cargo, uv].none?)).run
   end
 
-  let(:context) { bundle_subcommand_context(:list, no_type_args:) }
   let(:args_object) do
-    args_for_subcommand(:list, formulae?: formulae, casks?: casks, taps?: taps, mas?: mas, vscode?: vscode,
+    args_for_subcommand(:list, formulae?: false, casks?: false, taps?: false, mas?: false, vscode?: vscode,
                                cargo?: cargo, flatpak?: false, go?: go, uv?: uv, all?: false)
   end
-  let(:no_type_args) { [formulae, casks, taps, mas, vscode, go, cargo, uv].none? }
-  let(:formulae) { false }
-  let(:casks)    { false }
-  let(:taps)     { false }
-  let(:mas)      { false }
   let(:vscode)   { false }
   let(:go)       { false }
   let(:cargo)    { false }

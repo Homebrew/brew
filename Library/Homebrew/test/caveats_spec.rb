@@ -515,8 +515,6 @@ RSpec.describe Caveats do
       let(:caveats) { described_class.new(f) }
       let(:path) { Utils::Path.resolved_path(f.prefix) }
 
-      let(:bash_completion_dir) { path/"etc/bash_completion.d" }
-      let(:fish_vendor_completions) { path/"share/fish/vendor_completions.d" }
       let(:zsh_site_functions) { path/"share/zsh/site-functions" }
       let(:pwsh_completion_dir) { path/"share/pwsh/completions" }
 
@@ -529,12 +527,14 @@ RSpec.describe Caveats do
       end
 
       it "includes where Bash completions have been installed to" do
+        bash_completion_dir = path/"etc/bash_completion.d"
         bash_completion_dir.mkpath
         FileUtils.touch bash_completion_dir/f.name
         expect(caveats.completions_and_elisp.join).to include(HOMEBREW_PREFIX/"etc/bash_completion.d")
       end
 
       it "includes where fish completions have been installed to" do
+        fish_vendor_completions = path/"share/fish/vendor_completions.d"
         fish_vendor_completions.mkpath
         FileUtils.touch fish_vendor_completions/f.name
         expect(caveats.completions_and_elisp.join).to include(HOMEBREW_PREFIX/"share/fish/vendor_completions.d")

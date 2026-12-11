@@ -129,12 +129,8 @@ RSpec.describe Cask::Pkg, :cask do
   end
 
   describe "#info" do
-    let(:fake_system_command) { class_double(SystemCommand) }
-
     let(:volume) { "/" }
     let(:install_location) { "tmp" }
-
-    let(:pkg_id) { "my.fancy.package.main" }
 
     let(:pkg_files) do
       %w[
@@ -171,6 +167,8 @@ RSpec.describe Cask::Pkg, :cask do
     end
 
     it "correctly parses a Property List" do
+      pkg_id = "my.fancy.package.main"
+      fake_system_command = class_double(SystemCommand)
       pkg = described_class.new(pkg_id, fake_system_command)
 
       expect(fake_system_command).to receive(:run!).with(

@@ -4,14 +4,11 @@
 require "download_strategy"
 
 RSpec.describe CurlGitHubPackagesDownloadStrategy do
-  subject(:strategy) { described_class.new(url, name, version, **specs) }
+  subject(:strategy) { described_class.new(url, "foo", "1.2.3", **specs) }
 
-  let(:name) { "foo" }
   let(:url) { "https://#{GitHubPackages::URL_DOMAIN}/v2/homebrew/core/spec_test/manifests/1.2.3" }
-  let(:version) { "1.2.3" }
   let(:specs) { { headers: ["Accept: application/vnd.oci.image.index.v1+json"] } }
   let(:authorization) { nil }
-  let(:checksum) { "d7b9f4e8bf83608b71fe958a99f19f2e5e68bb2582965d32e41759c24f1aef97" }
   let(:head_response) do
     <<~HTTP
       HTTP/2 200\r
@@ -86,7 +83,10 @@ RSpec.describe CurlGitHubPackagesDownloadStrategy do
   end
 
   describe "#cached_location" do
-    let(:url) { "https://#{GitHubPackages::URL_DOMAIN}/v2/homebrew/core/foo/blobs/sha256:#{checksum}" }
+    let(:url) do
+      checksum = "d7b9f4e8bf83608b71fe958a99f19f2e5e68bb2582965d32e41759c24f1aef97"
+      "https://#{GitHubPackages::URL_DOMAIN}/v2/homebrew/core/foo/blobs/sha256:#{checksum}"
+    end
     let(:specs) { { bottle: true } }
 
     it "uses the resolved basename without discovering existing cache files" do
@@ -116,7 +116,7 @@ RSpec.describe CurlGitHubPackagesDownloadStrategy do
       it "does not discover cache files for 100 cached manifests" do
         strategies = (1..100).map do |index|
           url = "https://#{GitHubPackages::URL_DOMAIN}/v2/homebrew/core/foo#{index}/manifests/1.2.3"
-          strategy = described_class.new(url, "foo#{index}", version, **specs)
+          strategy = described_class.new(url, "foo#{index}", "1.2.3", **specs)
           strategy.resolved_basename = "foo#{index}-1.2.3.bottle_manifest.json"
           cached_location = HOMEBREW_CACHE/"downloads/#{Digest::SHA256.hexdigest(url)}--foo#{index}-1.2.3.bottle_manifest.json"
           cached_location.dirname.mkpath

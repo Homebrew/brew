@@ -42,10 +42,11 @@ RSpec.describe "Executable selection", type: :system do
 
   let(:tool) { RSpec.current_example.metadata.fetch(:tool) }
   let(:test_root) { mktmpdir }
-  let(:system_tool) { test_root/"usr/bin"/tool }
   let(:brewed_tool) { test_root/"opt"/tool/"bin"/tool }
   let(:custom_tool) { test_root/"custom tools"/tool }
   let(:minimum) { { "git" => "2.30.0", "curl" => "7.41.0", "svn" => "1.1.0" }.fetch(tool) }
+
+  def system_tool = test_root/"usr/bin"/tool
 
   before(:each, :tool) do
     write_tool(system_tool, tool, "8.0.0")

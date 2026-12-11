@@ -743,13 +743,12 @@ RSpec.describe Cask::Installer, :cask do
 
   describe "#forbidden_tap_check" do
     before do
-      allow(Tap).to receive_messages(allowed_taps: allowed_taps_set, forbidden_taps: forbidden_taps_set)
+      allow(Tap).to receive_messages(allowed_taps: [allowed_third_party.name], forbidden_taps: forbidden_taps_set)
     end
 
     let(:homebrew_forbidden) { Tap.fetch("homebrew/forbidden") }
     let(:allowed_third_party) { Tap.fetch("nothomebrew/allowed") }
     let(:disallowed_third_party) { Tap.fetch("nothomebrew/notallowed") }
-    let(:allowed_taps_set) { [allowed_third_party.name] }
     let(:forbidden_taps_set) { [homebrew_forbidden.name] }
 
     it "raises on forbidden tap on cask" do

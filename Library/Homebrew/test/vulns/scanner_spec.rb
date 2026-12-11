@@ -192,21 +192,6 @@ RSpec.describe Homebrew::Vulns::Scanner do
         url "https://github.com/nektos/act/archive/refs/tags/v0.2.84.tar.gz"
       end
     end
-
-    let(:openssl) do
-      formula("openssl@3") do
-        T.bind(self, T.class_of(Formula))
-        url "https://github.com/openssl/openssl/releases/download/openssl-3.0.0/openssl-3.0.0.tar.gz"
-      end
-    end
-
-    let(:unsupported) do
-      formula("aom") do
-        T.bind(self, T.class_of(Formula))
-        url "https://aomedia.googlesource.com/aom.git", tag: "v3.13.1"
-      end
-    end
-
     let(:libquicktime) do
       formula("libquicktime") do
         T.bind(self, T.class_of(Formula))
@@ -216,6 +201,20 @@ RSpec.describe Homebrew::Vulns::Scanner do
           sha256 "abc"
           resolves "CVE-2016-2399", "CVE-2017-9122"
         end
+      end
+    end
+
+    def openssl
+      formula("openssl@3") do
+        T.bind(self, T.class_of(Formula))
+        url "https://github.com/openssl/openssl/releases/download/openssl-3.0.0/openssl-3.0.0.tar.gz"
+      end
+    end
+
+    def unsupported
+      formula("aom") do
+        T.bind(self, T.class_of(Formula))
+        url "https://aomedia.googlesource.com/aom.git", tag: "v3.13.1"
       end
     end
 
@@ -310,13 +309,14 @@ RSpec.describe Homebrew::Vulns::Scanner do
           head "https://github.com/FFmpeg/FFmpeg.git"
         end
       end
-      let(:repository) { "https://github.com/ffmpeg/ffmpeg" }
-      let(:api) { "https://api.github.com/repos/ffmpeg/ffmpeg" }
-      let(:release) { "f" * 40 }
-      let(:fix) { "a" * 40 }
-      let(:comparison) { "#{api}/compare/#{fix}...#{release}?per_page=1" }
       let(:versions) { ["n9.1-dev"] }
       let(:fix_commits) { { "CVE-TEST" => fix } }
+
+      def repository = "https://github.com/ffmpeg/ffmpeg"
+      def api = "https://api.github.com/repos/ffmpeg/ffmpeg"
+      def release = "f" * 40
+      def fix = "a" * 40
+      def comparison = "#{api}/compare/#{fix}...#{release}?per_page=1"
 
       before do
         allow(ffmpeg).to receive_messages(any_installed_prefix:  Pathname("/nonexistent"),

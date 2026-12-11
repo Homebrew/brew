@@ -2,20 +2,17 @@
 # frozen_string_literal: true
 
 RSpec.describe Cask::Artifact::App, :cask do
+  subject(:app) { cask.artifacts.find { |a| a.is_a?(described_class) } }
+
+  let(:install_options) { { adopt: false, force: false, auto_updates: false } }
   let(:cask) { Cask::CaskLoader.from_path(cask_path("local-caffeine")) }
-  let(:command) { NeverSudoSystemCommand }
-  let(:adopt) { false }
-  let(:force) { false }
-  let(:auto_updates) { false }
-  let(:app) { cask.artifacts.find { |a| a.is_a?(described_class) } }
-
-  let(:source_path) { cask.staged_path.join("Caffeine.app") }
-  let(:target_path) { Pathname(cask.config.appdir).join("Caffeine.app") }
-
-  let(:install_phase) { app.install_phase(command:, adopt:, force:, auto_updates:) }
-  let(:uninstall_phase) { app.uninstall_phase(command:, force:) }
-
+  let(:install_phase) { app.install_phase(command:, **install_options) }
   let(:setup_cask) { InstallHelper.install_without_artifacts(cask) }
+
+  def command = NeverSudoSystemCommand
+
+  def source_path = cask.staged_path.join("Caffeine.app")
+  def target_path = Pathname(cask.config.appdir).join("Caffeine.app")
 
   before do
     setup_cask
@@ -42,9 +39,10 @@ RSpec.describe Cask::Artifact::App, :cask do
           app "caffeine_darwin", target: "Renamed App.app"
         end
       end
-      let(:target_path) { cask.config.appdir/"Renamed App.app" }
-      let(:source_path) { cask.staged_path/"caffeine_darwin" }
       let(:prepared_steps) { [] }
+
+      def target_path = cask.config.appdir/"Renamed App.app"
+      def source_path = cask.staged_path/"caffeine_darwin"
 
       before do
         FileUtils.mv(cask.staged_path/"Caffeine.app", source_path)
@@ -316,7 +314,7 @@ RSpec.describe Cask::Artifact::App, :cask do
     context "when forcing installation over a broken symlink" do
       before { create_broken_target_symlink }
 
-      let(:force) { true }
+      let(:install_options) { super().merge(force: true) }
 
       it "overwrites the existing app" do
         stdout = <<~EOS
@@ -372,7 +370,7 @@ RSpec.describe Cask::Artifact::App, :cask do
   describe "install_phase with an existing target and the adopt option" do
     before { target_path.mkpath }
 
-    let(:adopt) { true }
+    let(:install_options) { super().merge(adopt: true) }
 
     it "avoids clobbering the existing app if brew manages updates when the cask does not auto_updates" do
       stdout = <<~EOS
@@ -401,7 +399,7 @@ RSpec.describe Cask::Artifact::App, :cask do
         File.write(target_path.join("Contents/Info.plist"), "different")
       end
 
-      let(:auto_updates) { true }
+      let(:install_options) { super().merge(auto_updates: true) }
 
       it "adopts the existing app" do
         stdout = <<~EOS
@@ -451,7 +449,7 @@ RSpec.describe Cask::Artifact::App, :cask do
       allow(User).to receive(:current).and_return(User.new("fake_user"))
     end
 
-    let(:force) { true }
+    let(:install_options) { super().merge(force: true) }
 
     it "target is both writable and user-owned overwrites the existing app" do
       stdout = <<~EOS
@@ -510,6 +508,8 @@ RSpec.describe Cask::Artifact::App, :cask do
   end
 
   describe "uninstall_phase" do
+    def uninstall_phase = app.uninstall_phase(command:, force: install_options.fetch(:force))
+
     after do
       FileUtils.chmod 0755, target_path if target_path.exist?
       FileUtils.chmod 0755, source_path if source_path.exist?
@@ -554,6 +554,8 @@ RSpec.describe Cask::Artifact::App, :cask do
     it "uses portable copy arguments across filesystems", :needs_macos do
       install_phase
 
+      source_path = app.source
+      target_path = app.target
       source_dir = source_path.dirname
       allow(MacOS).to receive(:version).and_return(MacOSVersion.from_symbol(:sonoma))
       allow(target_path).to receive(:stat).and_return(instance_double(File::Stat, dev: 1))
@@ -641,13 +643,13 @@ RSpec.describe Cask::Artifact::App, :cask do
       inode = target_path.stat.ino
       expect(contents_path).to exist
 
-      app.uninstall_phase(command:, force:, successor: cask)
+      app.uninstall_phase(command:, force: install_options.fetch(:force), successor: cask)
 
       expect(target_path).to exist
       expect(target_path.children).to be_empty
       expect(contents_path).not_to exist
 
-      app.install_phase(command:, adopt:, force:, predecessor: cask)
+      app.install_phase(command:, **install_options.slice(:adopt, :force), predecessor: cask)
       expect(target_path).to exist
       expect(target_path.stat.ino).to eq(inode)
 
@@ -659,8 +661,8 @@ RSpec.describe Cask::Artifact::App, :cask do
         allow(Cask::Quarantine).to receive(:available?).and_return(false)
         expect(MacOS::FFI).not_to receive(:copy_xattrs)
 
-        app.uninstall_phase(command:, force:, successor: cask)
-        app.install_phase(command:, adopt:, force:, predecessor: cask)
+        app.uninstall_phase(command:, force: install_options.fetch(:force), successor: cask)
+        app.install_phase(command:, **install_options.slice(:adopt, :force), predecessor: cask)
 
         expect(target_path.join("Contents/Info.plist")).to exist
       end
@@ -706,10 +708,10 @@ RSpec.describe Cask::Artifact::App, :cask do
         expect(File).to receive(:write).with(target_path / ".homebrew-write-test",
                                              instance_of(String)).and_raise(Errno::EACCES)
 
-        app.uninstall_phase(command:, force:, successor: cask)
+        app.uninstall_phase(command:, force: install_options.fetch(:force), successor: cask)
         expect(target_path).not_to exist
 
-        app.install_phase(command:, adopt:, force:, predecessor: cask)
+        app.install_phase(command:, **install_options.slice(:adopt, :force), predecessor: cask)
         expect(target_contents_path).to exist
       end
     end
@@ -731,12 +733,12 @@ RSpec.describe Cask::Artifact::App, :cask do
           .and_call_original
         expect(FileUtils).not_to receive(:move).with(source_contents_path, an_instance_of(Pathname))
 
-        app.uninstall_phase(command:, force:, successor: cask)
+        app.uninstall_phase(command:, force: install_options.fetch(:force), successor: cask)
         expect(target_contents_path).not_to exist
         expect(target_path).to exist
         expect(source_contents_path).to exist
 
-        app.install_phase(command:, adopt:, force:, predecessor: cask)
+        app.install_phase(command:, **install_options.slice(:adopt, :force), predecessor: cask)
         expect(target_contents_path).to exist
       end
 
@@ -752,10 +754,10 @@ RSpec.describe Cask::Artifact::App, :cask do
           .and_raise(ErrorDuringExecution.new([], status: 1,
 output: [[:stderr, "touch: #{target_path}/.homebrew-write-test: Operation not permitted\n"]], secrets: []))
 
-        app.uninstall_phase(command:, force:, successor: cask)
+        app.uninstall_phase(command:, force: install_options.fetch(:force), successor: cask)
         expect(target_path).not_to exist
 
-        app.install_phase(command:, adopt:, force:, predecessor: cask)
+        app.install_phase(command:, **install_options.slice(:adopt, :force), predecessor: cask)
         expect(target_contents_path).to exist
       end
     end

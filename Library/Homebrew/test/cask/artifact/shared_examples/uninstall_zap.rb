@@ -7,10 +7,9 @@ require "services/system"
 RSpec.shared_examples "uninstall/zap directive dispatch" do
   extend Test::Helper::TestEach
 
-  subject { artifact }
+  subject(:artifact) { cask.artifacts.find { |a| a.is_a?(described_class) } }
 
-  let(:artifact_dsl_key) { described_class.dsl_key }
-  let(:artifact) { cask.artifacts.find { |a| a.is_a?(described_class) } }
+  def artifact_dsl_key = described_class.dsl_key
   let(:fake_system_command) { class_double(SystemCommand) }
 
   before do
@@ -27,7 +26,7 @@ RSpec.shared_examples "uninstall/zap directive dispatch" do
     let(:cask) { Cask::CaskLoader.from_path(cask_path("with-#{artifact_dsl_key}-launchctl")) }
     let(:launchctl_list_cmd) { %w[/bin/launchctl list my.fancy.package.service] }
     let(:launchctl_remove_cmd) { %w[/bin/launchctl remove my.fancy.package.service] }
-    let(:service_info) do
+    def service_info
       <<~EOS
         {
                 "LimitLoadToSessionType" = "Aqua";
@@ -101,7 +100,6 @@ RSpec.shared_examples "uninstall/zap directive dispatch" do
 
   context "when using :launchctl with regex wildcard" do
     let(:cask) { Cask::CaskLoader.from_path(cask_path("with-#{artifact_dsl_key}-launchctl-wildcard")) }
-    let(:launchctl_regex) { "my.fancy.package.service.*" }
     let(:service_info) do
       <<~EOS
         {
@@ -134,7 +132,7 @@ RSpec.shared_examples "uninstall/zap directive dispatch" do
 
     it "searches installed launchctl items" do
       expect(subject).to receive(:find_launchctl_with_wildcard)
-        .with(launchctl_regex)
+        .with("my.fancy.package.service.*")
         .and_return(["my.fancy.package.service.12345"])
 
       allow(Homebrew::Services::System).to receive(:launchctl_find_service) do |_label, sudo:|
@@ -162,11 +160,10 @@ RSpec.shared_examples "uninstall/zap directive dispatch" do
   context "when using :pkgutil" do
     let(:cask) { Cask::CaskLoader.from_path(cask_path("with-#{artifact_dsl_key}-pkgutil")) }
 
-    let(:main_pkg_id) { "my.fancy.package.main" }
     let(:agent_pkg_id) { "my.fancy.package.agent" }
 
     it "is supported" do
-      main_pkg = Cask::Pkg.new(main_pkg_id, fake_system_command)
+      main_pkg = Cask::Pkg.new("my.fancy.package.main", fake_system_command)
       agent_pkg = Cask::Pkg.new(agent_pkg_id, fake_system_command)
 
       expect(Cask::Pkg).to receive(:all_matching).and_return(
@@ -263,8 +260,8 @@ RSpec.shared_examples "uninstall/zap directive dispatch" do
   context "when using :signal" do
     let(:cask) { Cask::CaskLoader.from_path(cask_path("with-#{artifact_dsl_key}-signal")) }
 
-    let(:bundle_id) { "my.fancy.package.app" }
-    let(:signals) { %w[TERM KILL] }
+    def bundle_id = "my.fancy.package.app"
+    def signals = %w[TERM KILL]
     let(:unix_pids) { [12_345, 67_890] }
 
     before { allow(Cask::Artifact::AbstractUninstall).to receive(:owner_uid).and_return(Process.uid) }
@@ -296,17 +293,16 @@ RSpec.shared_examples "uninstall/zap directive dispatch" do
 
   test_each([:delete, :trash]) do |directive|
     context "when using :#{directive}" do
-      let(:dir) { TEST_TMPDIR }
-      let(:absolute_path) { Pathname.new("#{dir}/absolute_path") }
-      let(:path_with_tilde) { Pathname.new("#{dir}/path_with_tilde") }
-      let(:glob_path) { Pathname.new("#{dir}/glob_path") }
-      let(:glob_path_alt) { Pathname.new("#{dir}/glob_path_alt") }
-      let(:paths) { [absolute_path, path_with_tilde, glob_path, glob_path_alt] }
+      let(:paths) do
+        %w[absolute_path path_with_tilde glob_path glob_path_alt].map do |name|
+          Pathname(TEST_TMPDIR)/name
+        end
+      end
       let(:fake_system_command) { NeverSudoSystemCommand }
       let(:cask) { Cask::CaskLoader.from_path(cask_path("with-#{artifact_dsl_key}-#{directive}")) }
 
       before do
-        ENV["HOME"] = dir
+        ENV["HOME"] = TEST_TMPDIR
         FileUtils.touch paths
 
         allow(Cask::Utils::Trash).to receive(:trash) do |*resolved_paths, **|

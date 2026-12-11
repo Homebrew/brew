@@ -11,11 +11,11 @@ RSpec.describe Migrator do
 
   let(:new_formula) { Testball.new("newname") }
   let(:old_formula) { Testball.new("oldname") }
-  let(:new_keg_record) { HOMEBREW_CELLAR/"newname/0.1" }
   let(:old_keg_record) { HOMEBREW_CELLAR/"oldname/0.1" }
   let(:old_tab) { Tab.empty }
   let(:keg) { Keg.new(old_keg_record) }
-  let(:old_pin) { HOMEBREW_PINNED_KEGS/"oldname" }
+
+  def new_keg_record = HOMEBREW_CELLAR/"newname/0.1"
 
   before do
     allow(new_formula).to receive(:oldnames).and_return(["oldname"])
@@ -41,7 +41,7 @@ RSpec.describe Migrator do
       keg.link
       keg.optlink
 
-      old_pin.make_relative_symlink old_keg_record
+      (HOMEBREW_PINNED_KEGS/"oldname").make_relative_symlink old_keg_record
 
       migrator # needs to be evaluated eagerly
 

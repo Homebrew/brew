@@ -22,8 +22,6 @@ RSpec.describe Cask::Artifact::Manpage, :cask do
       end
     end
 
-    let(:source_path) { cask.staged_path.join("manpage.1") }
-    let(:target_path) { cask.config.manpagedir.join("man1/manpage.1") }
     let(:gz_source_path) { cask.staged_path.join("gzpage.1.gz") }
     let(:gz_target_path) { cask.config.manpagedir.join("man1/gzpage.1.gz") }
 
@@ -37,7 +35,8 @@ RSpec.describe Cask::Artifact::Manpage, :cask do
       it "links the manpage to the proper directory" do
         install_phase.call
 
-        expect(File).to be_identical target_path, source_path
+        expect(File).to be_identical cask.config.manpagedir.join("man1/manpage.1"),
+                                     cask.staged_path.join("manpage.1")
         expect(File).to be_identical gz_target_path, gz_source_path
       end
     end
