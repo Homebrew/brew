@@ -64,8 +64,6 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
   sig { params(ran_prelude: T::Boolean).void }
   attr_writer :ran_prelude
 
-  # Explicit typed keywords expose independent install flags and their defaults.
-  # rubocop:disable Metrics/ParameterLists
   sig {
     params(
       formula:                    Formula,
@@ -174,7 +172,6 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
     @ran_prelude_fetch = T.let(false, T::Boolean)
     @ran_prelude = T.let(false, T::Boolean)
   end
-  # rubocop:enable Metrics/ParameterLists
 
   sig { returns(T::Boolean) }
   def debug? = @debug

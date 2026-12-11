@@ -833,13 +833,36 @@ module Homebrew
           range_events
         end
 
+        eco = { fix: fixed ? "bump" : nil }
+        if history
+          eco[:range_state] = fixed ? "fixed" : "affected"
+        elsif status
+          eco[:range_state] = status.state.to_s
+        end
+        eco[:upstream_fixed_in] = status.fixed_in if status&.fixed_in
+        # Attribute the resource whose subject decided the state, falling back
+        # to the highest-precision evidence when nothing was comparable.
+        if (resource = status_evidence&.resource || hit.resource)
+          eco[:resource] = resource
+          eco[:resource_purl] = (status_evidence if status_evidence&.resource)&.key ||
+                                hit.evidence.find { |e| e.resource == resource }&.key
+        end
+
         record = {
           schema_version:    OsvExport::SCHEMA_VERSION,
           id:                record_id(formula, hit),
           published:         timestamp,
           modified:          timestamp,
           upstream:          hit.identifiers,
-          affected:          [affected_entry(formula, hit, events, fixed, status, status_evidence)],
+          affected:          [{
+            package:            {
+              ecosystem: OsvExport::ECOSYSTEM,
+              name:      formula.name,
+              purl:      OsvExport.purl(formula.name),
+            },
+            ranges:             [{ type: "ECOSYSTEM", events: }],
+            ecosystem_specific: eco,
+          }],
           database_specific: {
             source:            "matched",
             strategy:          hit.strategy.to_s,
@@ -847,10 +870,6 @@ module Homebrew
             upstream_evidence: hit.evidence.map { |e| e.to_h.except(:advisory, :source_record).compact }.uniq,
           },
         }
-
-        if history
-          record.fetch(:affected).fetch(0).fetch(:ecosystem_specific)[:range_state] = fixed ? "fixed" : "affected"
-        end
 
         if status.nil? && current_prerelease_boundary?(hit)
           record[:database_specific][:review_reason] = "prerelease_boundary"
@@ -889,34 +908,6 @@ module Homebrew
         else
           "low"
         end
-      end
-
-      sig {
-        params(formula: Formula, hit: Hit, events: T::Array[T::Hash[Symbol, String]],
-               fixed: T.nilable(String), status: T.nilable(Vulnerability::RangeStatus),
-               status_evidence: T.nilable(Evidence))
-          .returns(T::Hash[Symbol, T.untyped])
-      }
-      def affected_entry(formula, hit, events, fixed, status, status_evidence)
-        eco = { fix: fixed ? "bump" : nil }
-        eco[:range_state] = status.state.to_s if status
-        eco[:upstream_fixed_in] = status.fixed_in if status&.fixed_in
-        # Attribute the resource whose subject decided the state, falling back
-        # to the highest-precision evidence when nothing was comparable.
-        if (resource = status_evidence&.resource || hit.resource)
-          eco[:resource] = resource
-          eco[:resource_purl] = (status_evidence if status_evidence&.resource)&.key ||
-                                hit.evidence.find { |e| e.resource == resource }&.key
-        end
-        {
-          package:            {
-            ecosystem: OsvExport::ECOSYSTEM,
-            name:      formula.name,
-            purl:      OsvExport.purl(formula.name),
-          },
-          ranges:             [{ type: "ECOSYSTEM", events: }],
-          ecosystem_specific: eco,
-        }
       end
 
       # Walk homebrew-core git history (newest first) via {History} and return

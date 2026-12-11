@@ -52,73 +52,41 @@ RSpec.describe GitHubPackages do
   end
 
   describe "#upload_bottles" do
-    it "reports progress when uploading many bottles" do
-      github_packages = described_class.new
-      events = []
-      bottles_hash = {
-        "foo" => {},
-        "bar" => {},
-        "baz" => {},
-      }
-
-      allow(Homebrew::EnvConfig).to receive_messages(
-        github_packages_user:  "brewtest",
-        github_packages_token: "ghp_test",
-      )
-      allow(github_packages).to receive(:load_schemas!)
-      allow(Utils::Executable).to receive(:ensure!).and_return(Pathname("skopeo"))
-      allow(github_packages).to receive(:build_image) do |_, _, _, formula_full_name, *_args, **_options|
-        GitHubPackages::Image.new(root: Pathname(formula_full_name), uri: formula_full_name, package_url: "",
-                                  index_sha256: "")
-      end
-      allow(github_packages).to receive(:preupload_check).and_return(["foo", nil])
-      allow(github_packages).to receive(:upload_image) { |_, _, _, image, **_options|
-        events << "Uploaded #{image.uri}"
-      }
-      allow(github_packages).to receive(:ohai) { |message| events << message }
-
-      github_packages.upload_bottles(bottles_hash, keep_old: false, dry_run: false, warn_on_error: false)
-
-      expect(events).to eq([
+    test_each_hash(
+      %w[foo bar]     => ["Uploaded foo", "Uploaded bar"],
+      %w[foo bar baz] => [
         "Uploaded foo",
         "Upload progress: 1 formula(e) uploaded, 2 remaining",
         "Uploaded bar",
         "Upload progress: 2 formula(e) uploaded, 1 remaining",
         "Uploaded baz",
         "Upload progress: 3 formula(e) uploaded, 0 remaining",
-      ])
-    end
+      ],
+    ) do |formula_names, expected_events|
+      it "reports the expected progress when uploading #{formula_names.length} bottles" do
+        github_packages = described_class.new
+        events = []
+        allow(Homebrew::EnvConfig).to receive_messages(
+          github_packages_user:  "brewtest",
+          github_packages_token: "ghp_test",
+        )
+        allow(github_packages).to receive(:load_schemas!)
+        allow(Utils::Executable).to receive(:ensure!).and_return(Pathname("skopeo"))
+        allow(github_packages).to receive(:build_image) do |_, _, _, formula_full_name|
+          GitHubPackages::Image.new(root: Pathname(formula_full_name), uri: formula_full_name, package_url: "",
+                                    index_sha256: "")
+        end
+        allow(github_packages).to receive(:preupload_check).and_return(["foo", nil])
+        allow(github_packages).to receive(:upload_image) { |_, _, _, image|
+          events << "Uploaded #{image.uri}"
+        }
+        allow(github_packages).to receive(:ohai) { |message| events << message }
 
-    it "does not report progress when uploading fewer than three bottles" do
-      github_packages = described_class.new
-      events = []
-      bottles_hash = {
-        "foo" => {},
-        "bar" => {},
-      }
+        github_packages.upload_bottles(formula_names.to_h { |name| [name, {}] },
+                                       keep_old: false, dry_run: false, warn_on_error: false)
 
-      allow(Homebrew::EnvConfig).to receive_messages(
-        github_packages_user:  "brewtest",
-        github_packages_token: "ghp_test",
-      )
-      allow(github_packages).to receive(:load_schemas!)
-      allow(Utils::Executable).to receive(:ensure!).and_return(Pathname("skopeo"))
-      allow(github_packages).to receive(:build_image) do |_, _, _, formula_full_name, *_args, **_options|
-        GitHubPackages::Image.new(root: Pathname(formula_full_name), uri: formula_full_name, package_url: "",
-                                  index_sha256: "")
+        expect(events).to eq(expected_events)
       end
-      allow(github_packages).to receive(:preupload_check).and_return(["foo", nil])
-      allow(github_packages).to receive(:upload_image) { |_, _, _, image, **_options|
-        events << "Uploaded #{image.uri}"
-      }
-      allow(github_packages).to receive(:ohai) { |message| events << message }
-
-      github_packages.upload_bottles(bottles_hash, keep_old: false, dry_run: false, warn_on_error: false)
-
-      expect(events).to eq([
-        "Uploaded foo",
-        "Uploaded bar",
-      ])
     end
 
     it "gives each image index digest to the block before uploading anything" do

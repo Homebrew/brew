@@ -32,12 +32,11 @@ RSpec.describe Utils::Disclaim do
 
   it "passes arguments and the environment without shell interpretation" do
     ENV["HOMEBREW_DISCLAIM_TEST"] = "hello world"
-    expect(functions.fetch("posix_spawn")).to receive(:call) do |pid, path, actions, _attributes, argv, envp|
-      expect([pid, path, actions, argv.unpack("p*"), envp.unpack("p*").grep(/HOMEBREW_DISCLAIM_TEST/)]).to eq(
-        [nil, "/bin/echo", nil, ["/bin/echo", "$(exit 1)", "", nil], ["HOMEBREW_DISCLAIM_TEST=hello world"]],
-      )
-      throw :exec
-    end
+    expect(functions.fetch("posix_spawn")).to receive(:call).with(
+      nil, "/bin/echo", nil, anything,
+      satisfy { |argv| argv.unpack("p*") == ["/bin/echo", "$(exit 1)", "", nil] },
+      satisfy { |envp| envp.unpack("p*").grep(/HOMEBREW_DISCLAIM_TEST/) == ["HOMEBREW_DISCLAIM_TEST=hello world"] }
+    ).and_throw(:exec)
 
     catch(:exec) { described_class.exec(["/bin/echo", "$(exit 1)", ""]) }
   end

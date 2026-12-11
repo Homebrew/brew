@@ -192,7 +192,7 @@ module Homebrew
 
         undo = T.let([], T::Array[T.proc.void])
         commits = all_formulae.map do |formula_name|
-          prepare_formula_bump(formula_name, formula, tap, tap_remote_repo, added_release_info, patch_inclusion,
+          prepare_formula_bump(formula_name, formula, tap, tap_remote_repo, added_release_info:, patch_inclusion:,
                                undo:)
         end
 
@@ -278,7 +278,7 @@ module Homebrew
           added_release_info: T::Set[String], patch_inclusion: GitHub::PatchInclusion, undo: T::Array[T.proc.void]
         ).returns(PreparedBump)
       }
-      def prepare_formula_bump(formula_name, formula, tap, tap_remote_repo, added_release_info, patch_inclusion,
+      def prepare_formula_bump(formula_name, formula, tap, tap_remote_repo, added_release_info:, patch_inclusion:,
                                undo: [])
         commit_formula = Formula[formula_name]
         raise FormulaUnspecifiedError if commit_formula.blank?

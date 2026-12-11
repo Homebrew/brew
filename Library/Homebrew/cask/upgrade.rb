@@ -112,8 +112,6 @@ module Cask
       puts Formatter.version_changes(cask_upgrades).join("\n")
     end
 
-    # Keep upgrade flags and optional shared-download/summary accumulators explicit and typed.
-    # rubocop:disable Metrics/ParameterLists
     sig {
       params(
         casks:                      Cask,
@@ -325,7 +323,6 @@ module Cask
 
       !failed
     end
-    # rubocop:enable Metrics/ParameterLists
 
     sig {
       params(

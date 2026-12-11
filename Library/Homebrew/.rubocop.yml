@@ -95,9 +95,7 @@ Metrics/ModuleLength:
   CountAsOne: [array, hash, heredoc]
 
 Metrics/ParameterLists:
-  # TODO: Refactor long positional parameter lists so we can lower Max to 5
-  # with CountKeywordArgs: false.
-  Max: 20
+  CountKeywordArgs: false
 
 Metrics/PerceivedComplexity:
   Max: 100

@@ -36,8 +36,8 @@ module Homebrew
             to:                     String,
           ).returns(String)
         }
-        def generate_maintainer_report_csv(results, grand_totals, user_names, lead_maintainers,
-                                           maintainer_since_dates, from, to)
+        def generate_maintainer_report_csv(results, grand_totals, user_names:, lead_maintainers:,
+                                           maintainer_since_dates:, from:, to:)
           require "csv"
 
           exempt_usernames = (args.maintainer_exempt || []).map do |username|
@@ -82,8 +82,8 @@ module Homebrew
             role = lead_maintainer ? "Lead Maintainer" : "Maintainer"
             user_activity = activity[user.downcase]
             potential_role = if user_activity
-              potential_maintainer_role(user, role, maintainer_since_date, period_end, user_activity,
-                                        previous_reports)
+              potential_maintainer_role(user, role, maintainer_since_date:, period_end:, activity: user_activity,
+                                        previous_reports:)
             end
 
             exempt = exempt_usernames.include?(user.downcase)
