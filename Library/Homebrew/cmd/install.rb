@@ -240,11 +240,6 @@ module Homebrew
           end
         end
 
-        if Homebrew::EnvConfig.verify_attestations?
-          require "attestation"
-          formulae = Homebrew::Attestation.sort_formulae_for_install(formulae)
-        end
-
         check_build_flags(formulae)
 
         installed_formulae = formulae.select do |f|

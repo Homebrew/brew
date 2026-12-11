@@ -772,6 +772,31 @@ RSpec.describe Homebrew::TestBot::Formulae do
     end
   end
 
+  describe "#portable_formula!" do
+    subject(:formulae) do
+      Class.new(described_class) do
+        T.bind(self, T.class_of(Homebrew::TestBot::Formulae))
+        public :portable_formula!
+      end.new(
+        tap: CoreTap.instance, git: "git", dry_run: true, fail_fast: false, verbose: false,
+        output_paths: {
+          bottle:                     HOMEBREW_TEMP/"bottle.txt",
+          linkage:                    HOMEBREW_TEMP/"linkage.txt",
+          skipped_or_failed_formulae: HOMEBREW_TEMP/"skipped.txt",
+        }
+      )
+    end
+
+    it "keeps verifying the attestations of the bottles it installs" do
+      allow(Formula).to receive(:[]).with("portable-zlib").and_return(instance_double(Formula))
+      allow(Dependency).to receive(:expand).and_return([])
+
+      formulae.portable_formula!("portable-zlib", args: instance_double(Homebrew::Cmd::TestBotCmd::Args))
+
+      expect(ENV.fetch("HOMEBREW_NO_VERIFY_ATTESTATIONS", nil)).to be_nil
+    end
+  end
+
   describe "#verify_local_bottles" do
     it "returns false (not nil) when testing portable ruby" do
       # Regression test: the early return for portable ruby must be `return false`,
