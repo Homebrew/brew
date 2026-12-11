@@ -231,7 +231,7 @@ module Homebrew
 
         if maintainer_report_csv
           csv = generate_maintainer_report_csv(
-            results, grand_totals, user_names, lead_maintainers, maintainer_since_dates, from, to
+            results, grand_totals, user_names:, lead_maintainers:, maintainer_since_dates:, from:, to:
           )
           filename = "brew-contributions-#{from}-to-#{to}"
           if requested_users.present?
@@ -1157,7 +1157,7 @@ module Homebrew
           previous_reports:      T::Array[T::Hash[String, [T::Boolean, T::Boolean]]],
         ).returns(T.nilable(String))
       }
-      def potential_maintainer_role(user, role, maintainer_since_date, period_end, activity, previous_reports)
+      def potential_maintainer_role(user, role, maintainer_since_date:, period_end:, activity:, previous_reports:)
         maintainer_activity_met, lead_activity_met = activity
         previous_activity = previous_reports.first&.[](user.downcase)
         return if previous_activity.nil?

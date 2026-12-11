@@ -148,7 +148,7 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
 
     it "writes the version bump, removes incorporated patches and retains unverified patches" do
       command.prepare_formula_bump("patchball", Formula["patchball"], CoreTap.instance,
-                                   "Homebrew/homebrew-core", Set.new, patch_inclusion)
+                                   "Homebrew/homebrew-core", added_release_info: Set.new, patch_inclusion:)
 
       expect(formula_path.read).to include(source_url, other_url)
       expect(formula_path.read).not_to include(patch_url, "# Backport a build fix.", "\n\n\n")

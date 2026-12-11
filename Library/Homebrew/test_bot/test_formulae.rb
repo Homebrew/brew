@@ -66,14 +66,17 @@ module Homebrew
         check_suite_nodes = response.dig("repository", "object", "checkSuites", "nodes")
         return if check_suite_nodes.blank?
 
-        wanted_artifacts = artifact_metadata(check_suite_nodes, github_repository, "pull_request",
-                                             "CI", "conclusion", artifact_pattern)
+        wanted_artifacts = artifact_metadata(check_suite_nodes, github_repository,
+                                             event_name: "pull_request", workflow_name: "CI",
+                                             check_run_name: "conclusion", artifact_pattern:)
         wanted_artifacts_pattern = artifact_pattern
         if wanted_artifacts.empty?
           # If we didn't find the artifacts that we wanted, fall back to the `event_payload` artifact.
-          wanted_artifacts = artifact_metadata(check_suite_nodes, github_repository, "pull_request_target",
-                                               "Triage tasks", "upload-metadata", "event_payload")
           wanted_artifacts_pattern = "event_payload"
+          wanted_artifacts = artifact_metadata(check_suite_nodes, github_repository,
+                                               event_name: "pull_request_target", workflow_name: "Triage tasks",
+                                               check_run_name: "upload-metadata",
+                                               artifact_pattern: wanted_artifacts_pattern)
         end
         return if wanted_artifacts.empty?
 
@@ -171,7 +174,7 @@ module Homebrew
           artifact_pattern:  String,
         ).returns(T::Array[T::Hash[String, T.untyped]])
       }
-      def artifact_metadata(check_suite_nodes, repo, event_name, workflow_name, check_run_name, artifact_pattern)
+      def artifact_metadata(check_suite_nodes, repo, event_name:, workflow_name:, check_run_name:, artifact_pattern:)
         candidate_nodes = check_suite_nodes.select do |node|
           next false if node.fetch("status") != "COMPLETED"
 

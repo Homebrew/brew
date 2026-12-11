@@ -56,8 +56,6 @@ class Tab < AbstractTab
   sig { returns(T.nilable(T::Array[Pathname])) }
   attr_accessor :relocated_files
 
-  # The keywords repeated from `AbstractTab#initialize` take this past the parameter limit.
-  # rubocop:disable Metrics/ParameterLists
   sig {
     params(
       poured_from_bottle:       T.nilable(T::Boolean),
@@ -116,7 +114,6 @@ class Tab < AbstractTab
     super(homebrew_version:, tabfile:, loaded_from_api:, loaded_from_internal_api:, installed_on_request:, time:,
           arch:, source:, built_on:, runtime_dependencies:, **rest)
   end
-  # rubocop:enable Metrics/ParameterLists
 
   # Instantiates a {Tab} for a new installation of a formula.
   sig {

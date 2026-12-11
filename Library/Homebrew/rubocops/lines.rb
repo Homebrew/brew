@@ -740,8 +740,7 @@ module RuboCop
           install = find_method_def(formula_nodes.body_node, :install)
           return if install.blank?
 
-          correctable_shell_completion_node(install) do |node, shell, base_name, executable, subcommand,
-                                                        shell_parameter|
+          correctable_shell_completion_node(install) do |node, shell, base_name, command, shell_parameter|
             # generate_completions_from_executable only applicable if shell is passed
             next unless shell_parameter.match?(/(bash|zsh|fish|pwsh)/)
 
@@ -765,9 +764,7 @@ module RuboCop
               shell_parameter_stripped
             end
 
-            replacement_args = %w[]
-            replacement_args << executable.source
-            replacement_args << subcommand.source
+            replacement_args = command.arguments.first(2).map(&:source)
             replacement_args << "base_name: \"#{base_name}\"" if base_name != @formula_name
             replacement_args << "shells: [:#{shell}]"
             unless shell_parameter_format.nil?
@@ -799,12 +796,12 @@ module RuboCop
             (send
               (send nil? ${:bash_completion :zsh_completion :fish_completion :pwsh_completion}) :/
               (str $_))) :write
-          (send
+          $(send
             (const nil? :Utils) :safe_popen_read
-            $(send
+            (send
               (send nil? :bin) :/
               (str _))
-            $(str _)
+            (str _)
             (str $_)))
         EOS
 

@@ -844,7 +844,7 @@ RSpec.describe Homebrew::DevCmd::Contributions do
       "incomplete"   => ["Maintainer", [true, true]],
     }.to_h do |user, (role, activity)|
       [user.to_sym, command.potential_maintainer_role(
-        user, role, maintainer_since, period_end, activity, previous_reports
+        user, role, maintainer_since_date: maintainer_since, period_end:, activity:, previous_reports:
       )]
     end).to eq(
       promoted:     "Lead Maintainer",
