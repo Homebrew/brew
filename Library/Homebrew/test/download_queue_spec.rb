@@ -21,7 +21,6 @@ RSpec.describe Homebrew::DownloadQueue do
       staged_path_from_download_queue: nil,
     )
   end
-  let(:download_error) { DownloadError.new(downloadable, RuntimeError.new("network blew up")) }
   let(:multi_line_download_error) { DownloadError.new(downloadable, RuntimeError.new("line one\nline two")) }
   let(:retryable_download) { instance_double(Homebrew::RetryableDownload) }
   let(:checksum_mismatch) do
@@ -30,7 +29,8 @@ RSpec.describe Homebrew::DownloadQueue do
 
   before do
     allow(Homebrew::EnvConfig).to receive(:download_concurrency).and_return(2)
-    allow(retryable_download).to receive(:fetch).and_raise(download_error)
+    allow(retryable_download).to receive(:fetch).and_raise(DownloadError.new(downloadable,
+                                                                             RuntimeError.new("network blew up")))
     allow(Homebrew::RetryableDownload).to receive(:new).and_return(retryable_download)
   end
 

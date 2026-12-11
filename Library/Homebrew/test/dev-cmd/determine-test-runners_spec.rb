@@ -18,7 +18,6 @@ RSpec.describe Homebrew::DevCmd::DetermineTestRunners do
   end
 
   let(:arm_linux_runner) { OS::LINUX_CI_ARM_RUNNER }
-  let(:linux_runner) { "ubuntu-latest" }
   # We need to make sure we write to a different path for each example.
   let(:github_output) { "#{TEST_TMPDIR}/github_output#{DetermineRunnerTestHelper.new.number}" }
   let(:ephemeral_suffix) { "-12345" }
@@ -46,6 +45,8 @@ RSpec.describe Homebrew::DevCmd::DetermineTestRunners do
 
     out
   end
+
+  def linux_runner = "ubuntu-latest"
 
   it_behaves_like "parseable arguments"
 

@@ -6,22 +6,12 @@ require "bottle_transition"
 require "test/support/fixtures/testball"
 
 RSpec.describe GitHubRunnerMatrix, :no_api do
-  let(:newest_supported_macos) do
-    MacOSVersion::SYMBOLS.find { |k, _| k == GitHubRunnerMatrix::NEWEST_HOMEBREW_CORE_MACOS_RUNNER }
-  end
   let(:testball) { setup_test_runner_formula("testball") }
   let(:testball_depender) { setup_test_runner_formula("testball-depender", ["testball"]) }
-  let(:testball_depender_linux) { setup_test_runner_formula("testball-depender-linux", ["testball", :linux]) }
-  let(:testball_depender_macos) { setup_test_runner_formula("testball-depender-macos", ["testball", :macos]) }
-  let(:testball_depender_intel) do
-    setup_test_runner_formula("testball-depender-intel", ["testball", { arch: :x86_64 }])
-  end
-  let(:testball_depender_arm) { setup_test_runner_formula("testball-depender-arm", ["testball", { arch: :arm64 }]) }
-  let(:portable_ruby) { setup_test_runner_formula("portable-ruby") }
-  let(:testball_depender_newest) do
-    symbol, = newest_supported_macos
-    setup_test_runner_formula("testball-depender-newest", ["testball", { macos: symbol }])
-  end
+
+  def testball_depender_linux = setup_test_runner_formula("testball-depender-linux", ["testball", :linux])
+  def testball_depender_macos = setup_test_runner_formula("testball-depender-macos", ["testball", :macos])
+  def testball_depender_arm = setup_test_runner_formula("testball-depender-arm", ["testball", { arch: :arm64 }])
 
   before do
     allow_any_instance_of(BottleTransition).to receive(:required?).and_return(false)
@@ -291,7 +281,8 @@ RSpec.describe GitHubRunnerMatrix, :no_api do
     end
 
     it "includes active macOS 11 Portable Ruby runners" do
-      runners = described_class.new([portable_ruby], [], all_supported: false, dependent_matrix: false)
+      runners = described_class.new([setup_test_runner_formula("portable-ruby")], [], all_supported:    false,
+                                                                                      dependent_matrix: false)
                                .active_runner_specs_hash
       intel_runner = runners.find { |runner| runner[:runner] == "macos-15-intel" }
       arm_runner = runners.find { |runner| runner[:name] == "macOS 11-cross arm64" }
@@ -340,7 +331,20 @@ RSpec.describe GitHubRunnerMatrix, :no_api do
   end
 
   context "when there are testing formulae and no deleted formulae" do
+    let(:testball_depender_intel) do
+      setup_test_runner_formula("testball-depender-intel", ["testball", { arch: :x86_64 }])
+    end
+
     context "when it is a matrix for the `tests` job" do
+      let(:newest_supported_macos) do
+        MacOSVersion::SYMBOLS.find { |k, _| k == GitHubRunnerMatrix::NEWEST_HOMEBREW_CORE_MACOS_RUNNER }
+      end
+
+      let(:testball_depender_newest) do
+        symbol, = newest_supported_macos
+        setup_test_runner_formula("testball-depender-newest", ["testball", { macos: symbol }])
+      end
+
       it "activates all runners when testing formulae have no requirements" do
         expect(described_class.new([testball], [], all_supported: false, dependent_matrix: false)
                               .runners

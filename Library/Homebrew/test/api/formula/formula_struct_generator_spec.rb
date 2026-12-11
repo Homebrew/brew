@@ -65,8 +65,22 @@ RSpec.describe Homebrew::API::Formula::FormulaStructGenerator do
     ]
   end
 
-  let(:requirements_array) do
-    [
+  specify "::process_dependencies_and_requirements", :aggregate_failures do
+    head_requirements_args = [
+      :linux,
+      { arch: [:arm64] },
+      { maximum_macos: [:ventura, :build] },
+      :xcode,
+      { xcode: ["11.2", :build, :test] },
+    ]
+    stable_requirements_args = [
+      { arch: [:arm64] },
+      { macos: [:sonoma] },
+      { maximum_macos: [:ventura, :build] },
+      :xcode,
+      { xcode: ["11.2", :build, :test] },
+    ]
+    requirements_array = [
       { "name" => "linux", "specs" => ["head"] },
       { "name" => "codesign", "specs" => ["stable", "head"] },
       { "name" => "arch", "version" => "arm64", "specs" => ["stable", "head"] },
@@ -75,29 +89,6 @@ RSpec.describe Homebrew::API::Formula::FormulaStructGenerator do
       { "name" => "xcode", "specs" => ["stable", "head"] },
       { "name" => "xcode", "version" => "11.2", "specs" => ["stable", "head"], "contexts" => ["build", "test"] },
     ]
-  end
-
-  let(:stable_requirements_args) do
-    [
-      { arch: [:arm64] },
-      { macos: [:sonoma] },
-      { maximum_macos: [:ventura, :build] },
-      :xcode,
-      { xcode: ["11.2", :build, :test] },
-    ]
-  end
-
-  let(:head_requirements_args) do
-    [
-      :linux,
-      { arch: [:arm64] },
-      { maximum_macos: [:ventura, :build] },
-      :xcode,
-      { xcode: ["11.2", :build, :test] },
-    ]
-  end
-
-  specify "::process_dependencies_and_requirements", :aggregate_failures do
     expect(
       described_class.process_dependencies_and_requirements(
         raw_dependency_hash, requirements_array, :stable
@@ -253,15 +244,14 @@ RSpec.describe Homebrew::API::Formula::FormulaStructGenerator do
     end
 
     context "when input contains placeholders" do
-      let(:caveats_with_placeholder) { "Message about $HOMEBREW_CELLAR/foo/1.0.0/bin/foo" }
-      let(:log_path_with_placeholder) { "$HOMEBREW_PREFIX/var/log/foo.log" }
+      def caveats_with_placeholder = "Message about $HOMEBREW_CELLAR/foo/1.0.0/bin/foo"
 
       before do
         stub_const("HOMEBREW_PREFIX", "/tmp/homebrew")
         stub_const("HOMEBREW_CELLAR", "/tmp/homebrew/Cellar")
         hash.update({
           "caveats"      => caveats_with_placeholder,
-          "service_args" => [[:log_path, log_path_with_placeholder]],
+          "service_args" => [[:log_path, "$HOMEBREW_PREFIX/var/log/foo.log"]],
         })
       end
 
@@ -273,7 +263,7 @@ RSpec.describe Homebrew::API::Formula::FormulaStructGenerator do
       it "preserves them when generating JSON" do
         allow(Formula).to receive(:generating_hash?).and_return(true)
         expect(struct.caveats).to eq caveats_with_placeholder
-        expect(struct.service_args).to eq [[:log_path, log_path_with_placeholder]]
+        expect(struct.service_args).to eq [[:log_path, "$HOMEBREW_PREFIX/var/log/foo.log"]]
       end
     end
   end

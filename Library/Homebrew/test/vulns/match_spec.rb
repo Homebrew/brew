@@ -723,7 +723,8 @@ RSpec.describe Homebrew::Vulns::Match do
         end
       end
       let(:bulk) { described_class.new(repology:, cpan_sec:, bulk: true, strict_upstream: true) }
-      let(:other) do
+
+      def other
         formula("other") do
           T.bind(self, T.class_of(Formula))
           url "https://github.com/owner/other/archive/refs/tags/v1.0.tar.gz"
@@ -2551,9 +2552,9 @@ RSpec.describe Homebrew::Vulns::Match do
         url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-1.0.tar.gz"
       end
     end
-    let(:history) { instance_double(Homebrew::Vulns::History) }
 
     before do
+      history = instance_double(Homebrew::Vulns::History)
       allow(Homebrew::Vulns::History).to receive(:new).and_return(history)
       allow(history).to receive(:walk).and_yield(old)
       allow(history).to receive(:platform_independent?).with(current).and_return(false)

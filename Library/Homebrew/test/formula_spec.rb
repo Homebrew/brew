@@ -22,17 +22,6 @@ RSpec.describe Formula do
   alias_matcher :have_test_defined, :be_test_defined
   alias_matcher :pour_bottle, :be_pour_bottle
 
-  let(:post_install_steps_formula) do
-    formula "post-install-steps-prefix" do
-      T.bind(self, T.class_of(Formula))
-      url "foo-1.0"
-
-      post_install_steps do
-        symlink "source", "linked"
-      end
-    end
-  end
-
   it "infers the tap from the formula path without looking up a core formula" do
     allow(Formulary).to receive(:core_path).and_raise("unexpected core formula lookup")
     tap = Tap.fetch("user/repo")
@@ -162,14 +151,12 @@ RSpec.describe Formula do
         url "https://brew.sh/foo-1.0.tar.gz"
       end
     end
-
-    let(:name) { "formula_name" }
     let(:path) { Formulary.core_path(name) }
-    let(:spec) { :stable }
-    let(:alias_name) { "baz@1" }
-    let(:alias_path) { CoreTap.instance.alias_dir/alias_name }
-    let(:f) { klass.new(name, path, spec) }
-    let(:f_alias) { klass.new(name, path, spec, alias_path:) }
+    let(:f) { klass.new(name, path, :stable) }
+    let(:f_alias) { klass.new(name, path, :stable, alias_path: CoreTap.instance.alias_dir/alias_name) }
+
+    def name = "formula_name"
+    def alias_name = "baz@1"
 
     specify "formula instantiation" do
       expect(f.name).to eq(name)
@@ -189,10 +176,10 @@ RSpec.describe Formula do
       expect(f_alias.name).to eq(name)
       expect(f_alias.full_name).to eq(name)
       expect(f_alias.path).to eq(path)
-      expect(f_alias.alias_path).to eq(alias_path)
+      expect(f_alias.alias_path).to eq(CoreTap.instance.alias_dir/alias_name)
       expect(f_alias.alias_name).to eq(alias_name)
       expect(f_alias.specified_name).to eq(alias_name)
-      expect(f_alias.specified_path).to eq(Pathname(alias_path))
+      expect(f_alias.specified_path).to eq(Pathname(CoreTap.instance.alias_dir/alias_name))
       expect(f_alias.full_alias_name).to eq(alias_name)
       expect(f_alias.full_specified_name).to eq(alias_name)
       [:build, :test, :postinstall].each { |phase| expect(f_alias.network_access_allowed?(phase)).to be(true) }
@@ -200,15 +187,15 @@ RSpec.describe Formula do
     end
 
     specify "formula instantiation without a subclass" do
-      expect { described_class.new(name, path, spec) }
+      expect { described_class.new(name, path, :stable) }
         .to raise_error(RuntimeError, "Do not call `Formula.new' directly without a subclass.")
     end
 
     context "when in a Tap" do
       let(:tap) { Tap.fetch("foo", "bar") }
       let(:path) { tap.path/"Formula/#{name}.rb" }
-      let(:full_name) { "#{tap.user}/#{tap.repository}/#{name}" }
-      let(:full_alias_name) { "#{tap.user}/#{tap.repository}/#{alias_name}" }
+
+      def full_name = "#{tap.user}/#{tap.repository}/#{name}"
 
       specify "formula instantiation" do
         expect(f.name).to eq(name)
@@ -227,10 +214,11 @@ RSpec.describe Formula do
         expect(f_alias.name).to eq(name)
         expect(f_alias.full_name).to eq(full_name)
         expect(f_alias.path).to eq(path)
-        expect(f_alias.alias_path).to eq(alias_path)
+        expect(f_alias.alias_path).to eq(CoreTap.instance.alias_dir/alias_name)
         expect(f_alias.alias_name).to eq(alias_name)
         expect(f_alias.specified_name).to eq(alias_name)
-        expect(f_alias.specified_path).to eq(Pathname(alias_path))
+        expect(f_alias.specified_path).to eq(Pathname(CoreTap.instance.alias_dir/alias_name))
+        full_alias_name = "#{tap.user}/#{tap.repository}/#{alias_name}"
         expect(f_alias.full_alias_name).to eq(full_alias_name)
         expect(f_alias.full_specified_name).to eq(full_alias_name)
         expect { klass.new }.to raise_error(ArgumentError)
@@ -1704,21 +1692,34 @@ RSpec.describe Formula do
     expect(f.post_install_defined?).to be(true)
   end
 
-  specify "#run_post_install_steps uses the versioned prefix" do
-    f = post_install_steps_formula
+  describe "#run_post_install_steps" do
+    let(:post_install_steps_formula) do
+      formula "post-install-steps-prefix" do
+        T.bind(self, T.class_of(Formula))
+        url "foo-1.0"
 
-    versioned_prefix = f.rack/f.pkg_version.to_s
-    FileUtils.rm_f f.opt_prefix
-    versioned_prefix.mkpath
-    f.opt_prefix.parent.mkpath
-    FileUtils.ln_s versioned_prefix, f.opt_prefix
+        post_install_steps do
+          symlink "source", "linked"
+        end
+      end
+    end
 
-    f.run_post_install_steps
+    it "uses the versioned prefix" do
+      f = post_install_steps_formula
 
-    expect((versioned_prefix/"linked").readlink).to eq(versioned_prefix/"source")
-  ensure
-    FileUtils.rm_f f.opt_prefix
-    FileUtils.rm_rf f.rack
+      versioned_prefix = f.rack/f.pkg_version.to_s
+      FileUtils.rm_f f.opt_prefix
+      versioned_prefix.mkpath
+      f.opt_prefix.parent.mkpath
+      FileUtils.ln_s versioned_prefix, f.opt_prefix
+
+      f.run_post_install_steps
+
+      expect((versioned_prefix/"linked").readlink).to eq(versioned_prefix/"source")
+    ensure
+      FileUtils.rm_f f.opt_prefix
+      FileUtils.rm_rf f.rack
+    end
   end
 
   describe "#install_etc_var" do
@@ -3403,11 +3404,11 @@ RSpec.describe Formula do
   end
 
   describe "#outdated_kegs" do
-    let(:outdated_prefix) { HOMEBREW_CELLAR/"#{f.name}/1.11" }
-    let(:same_prefix) { HOMEBREW_CELLAR/"#{f.name}/1.20" }
-    let(:greater_prefix) { HOMEBREW_CELLAR/"#{f.name}/1.21" }
-    let(:head_prefix) { HOMEBREW_CELLAR/"#{f.name}/HEAD" }
-    let(:old_alias_target_prefix) { HOMEBREW_CELLAR/"#{old_formula.name}/1.0" }
+    def outdated_prefix = HOMEBREW_CELLAR/"#{f.name}/1.11"
+    def same_prefix = HOMEBREW_CELLAR/"#{f.name}/1.20"
+    def greater_prefix = HOMEBREW_CELLAR/"#{f.name}/1.21"
+    def head_prefix = HOMEBREW_CELLAR/"#{f.name}/HEAD"
+    def old_alias_target_prefix = HOMEBREW_CELLAR/"#{old_formula.name}/1.0"
 
     let(:f) do
       formula do
@@ -3430,9 +3431,9 @@ RSpec.describe Formula do
         url "foo-2.0"
       end
     end
-
-    let(:alias_name) { "bar" }
     let(:alias_path) { f.tap.alias_dir/alias_name }
+
+    def alias_name = "bar"
 
     before do
       stub_formula_loader(f)
@@ -3675,9 +3676,8 @@ RSpec.describe Formula do
     end
 
     describe "#mkdir" do
-      let(:dst) { mktmpdir }
-
       it "creates intermediate directories" do
+        dst = mktmpdir
         f.mkdir dst/"foo/bar/baz" do
           expect(dst/"foo/bar/baz").to exist, "foo/bar/baz was not created"
           expect(dst/"foo/bar/baz").to be_a_directory, "foo/bar/baz was not a directory structure"
@@ -4239,13 +4239,9 @@ RSpec.describe Formula do
       end
     end
 
-    let(:name) { "formula_name" }
-    let(:path) { Formulary.core_path(name) }
+    let(:path) { Formulary.core_path("formula_name") }
     let(:spec) { :stable }
-    let(:alias_name) { "baz@1" }
-    let(:alias_path) { CoreTap.instance.alias_dir/alias_name }
-    let(:f) { klass.new(name, path, spec) }
-    let(:f_alias) { klass.new(name, path, spec, alias_path:) }
+    let(:f) { klass.new("formula_name", path, spec) }
 
     context "when loading from a formula file" do
       it "returns the formula file path" do
@@ -4255,7 +4251,8 @@ RSpec.describe Formula do
 
     context "when loaded from an alias" do
       it "returns the alias path" do
-        expect(f_alias.specified_path).to eq(alias_path)
+        alias_path = CoreTap.instance.alias_dir/"baz@1"
+        expect(klass.new("formula_name", path, spec, alias_path:).specified_path).to eq(alias_path)
       end
     end
 

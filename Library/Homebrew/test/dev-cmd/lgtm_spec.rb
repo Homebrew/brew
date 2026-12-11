@@ -272,10 +272,9 @@ default_remote: nil)
   end
 
   describe "cache fallback" do
-    let(:repository_root) { HOMEBREW_LIBRARY_PATH.parent.parent }
     let(:test_root) do
-      (repository_root/"tmp").mkpath
-      Pathname(Dir.mktmpdir("brew-lgtm-cache-fallback-", repository_root/"tmp"))
+      (HOMEBREW_LIBRARY_PATH.parent.parent/"tmp").mkpath
+      Pathname(Dir.mktmpdir("brew-lgtm-cache-fallback-", HOMEBREW_LIBRARY_PATH.parent.parent/"tmp"))
     end
     let(:isolated_brew) { test_root/"prefix/bin/brew" }
     let(:read_only_cache) { test_root/"readonly-cache" }
@@ -284,9 +283,9 @@ default_remote: nil)
 
     before do
       isolated_brew.dirname.mkpath
-      FileUtils.cp repository_root/"bin/brew", isolated_brew
+      FileUtils.cp HOMEBREW_LIBRARY_PATH.parent.parent/"bin/brew", isolated_brew
       isolated_brew.chmod(0755)
-      FileUtils.ln_s repository_root/"Library", test_root/"prefix/Library"
+      FileUtils.ln_s HOMEBREW_LIBRARY_PATH.parent.parent/"Library", test_root/"prefix/Library"
       cache_file.dirname.mkpath
       cache_file.write("copied-from-cache\n")
       FileUtils.chmod("u-w", read_only_cache)

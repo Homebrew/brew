@@ -37,13 +37,13 @@ RSpec.describe Language::Python::Virtualenv do
         end
       end
     end
-    let(:r_a) { f.resource("resource-a") }
     let(:r_b) { f.resource("resource-b") }
     let(:r_c) { f.resource("resource-c") }
     let(:r_d) { f.resource("resource-d") }
-    let(:buildpath) { Pathname(TEST_TMPDIR) }
 
-    before { f.buildpath = buildpath }
+    def r_a = f.resource("resource-a")
+
+    before { f.buildpath = Pathname(TEST_TMPDIR) }
 
     it "does not install test-only resources" do
       f.resource("fixture", :test) do
@@ -63,7 +63,7 @@ RSpec.describe Language::Python::Virtualenv do
         f.libexec, "python", { system_site_packages: true, without_pip: true }
       ).and_return(venv)
       expect(venv).to receive(:pip_install).with([r_a, r_b, r_c, r_d])
-      expect(venv).to receive(:pip_install_and_link).with(buildpath, { link_manpages: true })
+      expect(venv).to receive(:pip_install_and_link).with(f.buildpath, { link_manpages: true })
       f.virtualenv_install_with_resources(using: "python")
     end
 
@@ -72,21 +72,21 @@ RSpec.describe Language::Python::Virtualenv do
         f.libexec, "python3.12", { system_site_packages: true, without_pip: true }
       ).and_return(venv)
       expect(venv).to receive(:pip_install).with([r_a, r_b, r_c, r_d])
-      expect(venv).to receive(:pip_install_and_link).with(buildpath, { link_manpages: true })
+      expect(venv).to receive(:pip_install_and_link).with(f.buildpath, { link_manpages: true })
       f.virtualenv_install_with_resources(using: "python@3.12")
     end
 
     it "skips a `without` resource string and installs remaining resources in order" do
       expect(f).to receive(:virtualenv_create).and_return(venv)
       expect(venv).to receive(:pip_install).with([r_a, r_b, r_d])
-      expect(venv).to receive(:pip_install_and_link).with(buildpath, { link_manpages: true })
+      expect(venv).to receive(:pip_install_and_link).with(f.buildpath, { link_manpages: true })
       f.virtualenv_install_with_resources(using: "python", without: r_c.name)
     end
 
     it "skips all resources in `without` array and installs remaining resources in order" do
       expect(f).to receive(:virtualenv_create).and_return(venv)
       expect(venv).to receive(:pip_install).with([r_b, r_c])
-      expect(venv).to receive(:pip_install_and_link).with(buildpath, { link_manpages: true })
+      expect(venv).to receive(:pip_install_and_link).with(f.buildpath, { link_manpages: true })
       f.virtualenv_install_with_resources(using: "python", without: [r_d.name, r_a.name])
     end
 
@@ -105,14 +105,14 @@ RSpec.describe Language::Python::Virtualenv do
     it "installs a `start_with` resource string and then remaining resources in order" do
       expect(f).to receive(:virtualenv_create).and_return(venv)
       expect(venv).to receive(:pip_install).with([r_c, r_a, r_b, r_d])
-      expect(venv).to receive(:pip_install_and_link).with(buildpath, { link_manpages: true })
+      expect(venv).to receive(:pip_install_and_link).with(f.buildpath, { link_manpages: true })
       f.virtualenv_install_with_resources(using: "python", start_with: r_c.name)
     end
 
     it "installs all resources in `start_with` array and then remaining resources in order" do
       expect(f).to receive(:virtualenv_create).and_return(venv)
       expect(venv).to receive(:pip_install).with([r_d, r_b, r_a, r_c])
-      expect(venv).to receive(:pip_install_and_link).with(buildpath, { link_manpages: true })
+      expect(venv).to receive(:pip_install_and_link).with(f.buildpath, { link_manpages: true })
       f.virtualenv_install_with_resources(using: "python", start_with: [r_d.name, r_b.name])
     end
 
@@ -131,14 +131,14 @@ RSpec.describe Language::Python::Virtualenv do
     it "installs an `end_with` resource string as last resource" do
       expect(f).to receive(:virtualenv_create).and_return(venv)
       expect(venv).to receive(:pip_install).with([r_a, r_c, r_d, r_b])
-      expect(venv).to receive(:pip_install_and_link).with(buildpath, { link_manpages: true })
+      expect(venv).to receive(:pip_install_and_link).with(f.buildpath, { link_manpages: true })
       f.virtualenv_install_with_resources(using: "python", end_with: r_b.name)
     end
 
     it "installs all resources in `end_with` array after other resources are installed" do
       expect(f).to receive(:virtualenv_create).and_return(venv)
       expect(venv).to receive(:pip_install).with([r_a, r_d, r_c, r_b])
-      expect(venv).to receive(:pip_install_and_link).with(buildpath, { link_manpages: true })
+      expect(venv).to receive(:pip_install_and_link).with(f.buildpath, { link_manpages: true })
       f.virtualenv_install_with_resources(using: "python", end_with: [r_c.name, r_b.name])
     end
 
@@ -157,7 +157,7 @@ RSpec.describe Language::Python::Virtualenv do
     it "installs resources in correct order when combining `without`, `start_with` and `end_with" do
       expect(f).to receive(:virtualenv_create).and_return(venv)
       expect(venv).to receive(:pip_install).with([r_d, r_c, r_b])
-      expect(venv).to receive(:pip_install_and_link).with(buildpath, { link_manpages: true })
+      expect(venv).to receive(:pip_install_and_link).with(f.buildpath, { link_manpages: true })
       f.virtualenv_install_with_resources(using: "python", without: r_a.name,
                                           start_with: r_d.name, end_with: r_b.name)
     end
@@ -167,10 +167,10 @@ RSpec.describe Language::Python::Virtualenv do
     subject(:virtualenv) { described_class.new(formula, dir, "python") }
 
     let(:dir) { mktmpdir }
-    let(:resource) { instance_double(Resource, "resource", stage: true) }
-    let(:formula_bin) { dir/"formula_bin" }
-    let(:formula_man) { dir/"formula_man" }
-    let(:formula) { instance_double(Formula, "formula", resource:, bin: formula_bin, man: formula_man) }
+    let(:formula) do
+      instance_double(Formula, "formula", resource: instance_double(Resource, "resource", stage: true),
+     bin: dir/"formula_bin", man: dir/"formula_man")
+    end
 
     describe "#create" do
       it "creates a venv" do
@@ -249,7 +249,6 @@ RSpec.describe Language::Python::Virtualenv do
 
     describe "#pip_install_and_link" do
       let(:src_bin) { dir/"bin" }
-      let(:src_man) { dir/"share/man" }
       let(:dest_bin) { formula.bin }
       let(:dest_man) { formula.man }
 
@@ -277,6 +276,7 @@ RSpec.describe Language::Python::Virtualenv do
       end
 
       it "can link manpages" do
+        src_man = dir/"share/man"
         (src_man/"man1").mkpath
         (src_man/"man3").mkpath
 

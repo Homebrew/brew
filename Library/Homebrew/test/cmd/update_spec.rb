@@ -8,12 +8,11 @@ require "cmd/shared_examples/args_parse"
 require "cmd/update"
 
 RSpec.describe Homebrew::Cmd::Update do
-  let(:update_script) { repository_root/"Library/Homebrew/cmd/update.sh" }
+  let(:update_script) { HOMEBREW_LIBRARY_PATH.parent.parent/"Library/Homebrew/cmd/update.sh" }
   let(:test_root) do
-    (repository_root/"tmp").mkpath
-    Pathname(Dir.mktmpdir("brew-update-", repository_root/"tmp"))
+    (HOMEBREW_LIBRARY_PATH.parent.parent/"tmp").mkpath
+    Pathname(Dir.mktmpdir("brew-update-", HOMEBREW_LIBRARY_PATH.parent.parent/"tmp"))
   end
-  let(:repository_root) { HOMEBREW_LIBRARY_PATH.parent.parent }
 
   after do
     FileUtils.rm_rf test_root
@@ -32,12 +31,14 @@ RSpec.describe Homebrew::Cmd::Update do
 
   def setup_update_utils
     (test_root/"Library/Homebrew/utils").mkpath
-    FileUtils.ln_s repository_root/"Library/Homebrew/utils.sh", test_root/"Library/Homebrew/utils.sh"
+    FileUtils.ln_s HOMEBREW_LIBRARY_PATH.parent.parent/"Library/Homebrew/utils.sh",
+                   test_root/"Library/Homebrew/utils.sh"
     %w[api cmd curl executables formatter lock tool tty].each do |name|
-      FileUtils.ln_s repository_root/"Library/Homebrew/utils/#{name}.sh",
+      FileUtils.ln_s HOMEBREW_LIBRARY_PATH.parent.parent/"Library/Homebrew/utils/#{name}.sh",
                      test_root/"Library/Homebrew/utils/#{name}.sh"
     end
-    FileUtils.ln_s repository_root/"Library/Homebrew/utils/lock_sh", test_root/"Library/Homebrew/utils/lock_sh"
+    FileUtils.ln_s HOMEBREW_LIBRARY_PATH.parent.parent/"Library/Homebrew/utils/lock_sh",
+                   test_root/"Library/Homebrew/utils/lock_sh"
   end
 
   it "stops Git from finding the enclosing repository" do
@@ -59,7 +60,7 @@ RSpec.describe Homebrew::Cmd::Update do
   ].product(["", "--auto-update"])) do |(description, user_set_vars, brew_remote, core_remote), option|
     it "honours #{description} during update #{option}" do
       setup_update_utils
-      FileUtils.ln_s repository_root/"Library/Homebrew/shims", test_root/"Library/Homebrew/shims"
+      FileUtils.ln_s HOMEBREW_LIBRARY_PATH.parent.parent/"Library/Homebrew/shims", test_root/"Library/Homebrew/shims"
       (test_root/"core").mkpath
       remote_base = if description == "non-default remotes"
         "other"
@@ -198,7 +199,7 @@ RSpec.describe Homebrew::Cmd::Update do
 
   it "detects shallow clones and their linked worktrees but not full clones" do
     setup_update_utils
-    FileUtils.ln_s repository_root/"Library/Homebrew/shims", test_root/"Library/Homebrew/shims"
+    FileUtils.ln_s HOMEBREW_LIBRARY_PATH.parent.parent/"Library/Homebrew/shims", test_root/"Library/Homebrew/shims"
     repositories = test_root/"repositories"
 
     stdout, stderr, status = run_update_shell(
@@ -311,11 +312,9 @@ RSpec.describe Homebrew::Cmd::Update do
   end
 
   describe "API ETag revalidation" do
-    let(:cache_dir) { test_root/"cache directory/\n--insecure" }
-    let(:cache_path) { cache_dir/"api/formula.jws.json" }
+    def cache_path = (test_root/"cache directory/\n--insecure")/"api/formula.jws.json"
     let(:etag_path) { Pathname("#{cache_path}.etag") }
     let(:new_etag_path) { Pathname("#{cache_path}.etag.new") }
-    let(:args_file) { test_root/"curl-args.txt" }
     let(:update_failed_file) { test_root/"update_failed.txt" }
 
     def fetch_with_curl_response(status_code:, body: "", etag: "", saved_etag: '"old"', curl_supports_etags: "1",
@@ -323,7 +322,7 @@ RSpec.describe Homebrew::Cmd::Update do
       setup_update_utils
       cache_path.dirname.mkpath
       cache_path.write "cached"
-      args_file.write ""
+      (test_root/"curl-args.txt").write ""
       etag_path.write saved_etag if saved_etag
       base_url = api_domain || "https://formulae.example/api"
       Pathname("#{etag_path}.url").write saved_url || "#{base_url}/formula.jws.json"
@@ -332,7 +331,7 @@ RSpec.describe Homebrew::Cmd::Update do
         <<~SH,
           source "#{update_script}"
           curl() {
-            printf '%s\\0' "$@" >> "#{args_file}"
+            printf '%s\\0' "$@" >> "#{test_root}/curl-args.txt"
             [[ "${!#}" == "#{api_domain}/"* ]] && return 22
             local output etag_save
             while [[ $# -gt 0 ]]
@@ -353,7 +352,7 @@ RSpec.describe Homebrew::Cmd::Update do
         {
           "HOMEBREW_API_DEFAULT_DOMAIN"  => "https://formulae.example/api",
           "HOMEBREW_API_DOMAIN"          => api_domain,
-          "HOMEBREW_CACHE"               => cache_dir.to_s,
+          "HOMEBREW_CACHE"               => (test_root/"cache directory/\n--insecure").to_s,
           "HOMEBREW_CURL_SPEED_LIMIT"    => "100",
           "HOMEBREW_CURL_SPEED_TIME"     => "5",
           "HOMEBREW_CURL_SUPPORTS_ETAGS" => curl_supports_etags,
@@ -366,7 +365,7 @@ RSpec.describe Homebrew::Cmd::Update do
       conditional_flags = %w[--etag-compare --etag-save --time-cond]
       {
         success:   status.success? && stderr.empty? && !update_failed_file.exist?,
-        curl_args: args_file.read.split("\0").each_cons(2).filter_map do |flag, value|
+        curl_args: (test_root/"curl-args.txt").read.split("\0").each_cons(2).filter_map do |flag, value|
           [flag, value] if conditional_flags.include?(flag)
         end,
         body:      cache_path.read,

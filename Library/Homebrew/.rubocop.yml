@@ -141,7 +141,6 @@ RSpec/MultipleExpectations:
 
 RSpec/MultipleMemoizedHelpers:
   Enabled: true
-  Max: 25
 
 RSpec/NestedGroups:
   Enabled: true

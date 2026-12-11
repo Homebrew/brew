@@ -8,7 +8,7 @@ require "utils/bottles"
 RSpec.describe Formulary do
   before { allow(described_class).to receive(:odeprecated) }
 
-  let(:formula_name) { "testball_bottle" }
+  def formula_name = "testball_bottle"
   let(:formula_path) { CoreTap.instance.new_formula_path(formula_name) }
   let(:formula_content) do
     <<~RUBY
@@ -29,7 +29,8 @@ RSpec.describe Formulary do
     RUBY
   end
   let(:bottle_dir) { Pathname.new("#{TEST_FIXTURE_DIR}/bottles") }
-  let(:bottle) { bottle_dir/"testball_bottle-0.1.#{Utils::Bottles.tag}.bottle.tar.gz" }
+
+  def bottle = bottle_dir/"testball_bottle-0.1.#{Utils::Bottles.tag}.bottle.tar.gz"
 
   describe "::class_s" do
     it "replaces '+' with 'x'" do
@@ -257,7 +258,7 @@ RSpec.describe Formulary do
   end
 
   describe "dependency metadata round trip" do
-    let(:formula_name) { "no-linkage-round-trip" }
+    def formula_name = "no-linkage-round-trip"
     let(:formula_content) do
       <<~RUBY
         class NoLinkageRoundTrip < Formula
@@ -286,7 +287,8 @@ RSpec.describe Formulary do
     end
     let(:mac_tag) { Utils::Bottles::Tag.new(system: :sequoia, arch: :arm) }
     let(:linux_tag) { Utils::Bottles::Tag.new(system: :linux, arch: :intel) }
-    let(:json) do
+
+    def json
       Homebrew::SimulateSystem.with_tag(mac_tag) do
         JSON.parse(JSON.generate(described_class.from_path(formula_path).to_hash_with_variations))
       end
@@ -611,8 +613,8 @@ RSpec.describe Formulary do
     context "when migrating from a Tap" do
       let(:tap) { Tap.fetch("homebrew", "foo") }
       let(:another_tap) { Tap.fetch("homebrew", "bar") }
-      let(:tap_migrations_path) { tap.path/"tap_migrations.json" }
-      let(:another_tap_formula_path) { another_tap.path/"Formula/#{formula_name}.rb" }
+
+      def another_tap_formula_path = another_tap.path/"Formula/#{formula_name}.rb"
 
       before do
         tap.path.mkpath
@@ -626,7 +628,7 @@ RSpec.describe Formulary do
       end
 
       it "returns a Formula that has gone through a tap migration into homebrew/core" do
-        tap_migrations_path.write <<~JSON
+        (tap.path/"tap_migrations.json").write <<~JSON
           {
             "#{formula_name}": "homebrew/core"
           }
@@ -638,7 +640,7 @@ RSpec.describe Formulary do
       end
 
       it "returns a Formula that has gone through a tap migration into another tap" do
-        tap_migrations_path.write <<~JSON
+        (tap.path/"tap_migrations.json").write <<~JSON
           {
             "#{formula_name}": "#{another_tap}"
           }
@@ -650,7 +652,7 @@ RSpec.describe Formulary do
       end
 
       it "raises when the migrated tap is not installed" do
-        tap_migrations_path.write <<~JSON
+        (tap.path/"tap_migrations.json").write <<~JSON
           {
             "#{formula_name}": "#{another_tap}"
           }
@@ -666,11 +668,10 @@ RSpec.describe Formulary do
 
     context "when loading from Tap" do
       let(:tap) { Tap.fetch("homebrew", "foo") }
-      let(:another_tap) { Tap.fetch("homebrew", "bar") }
       let(:formula_path) { tap.path/"Formula/#{formula_name}.rb" }
-      let(:alias_name) { "bar" }
       let(:alias_dir) { tap.alias_dir }
-      let(:alias_path) { alias_dir/alias_name }
+
+      def alias_path = alias_dir/"bar"
 
       before do
         alias_dir.mkpath
@@ -682,8 +683,8 @@ RSpec.describe Formulary do
       end
 
       it "returns a Formula with the correct alias path from a bare or fully qualified Alias name" do
-        expect(described_class.factory(alias_name).alias_path).to eq(alias_path)
-        expect(described_class.factory("#{tap.name}/#{alias_name}").alias_path).to eq(alias_path)
+        expect(described_class.factory("bar").alias_path).to eq(alias_path)
+        expect(described_class.factory("#{tap.name}/bar").alias_path).to eq(alias_path)
       end
 
       it "raises an error when the Formula cannot be found" do
@@ -697,6 +698,7 @@ RSpec.describe Formulary do
       end
 
       it "raises an error if a Formula is in multiple Taps" do
+        another_tap = Tap.fetch("homebrew", "bar")
         (another_tap.path/"Formula").mkpath
         (another_tap.path/"Formula/#{formula_name}.rb").write formula_content
 
@@ -807,95 +809,7 @@ RSpec.describe Formulary do
     context "with the API" do
       include_context "with formula API metadata"
 
-      let(:deprecate_json) do
-        {
-          "deprecated"                      => true,
-          "deprecation_date"                => "2022-06-15",
-          "deprecation_reason"              => "repo_archived",
-          "deprecation_replacement_formula" => nil,
-          "deprecation_replacement_cask"    => nil,
-          "deprecate_args"                  => { date: "2022-06-15", because: :repo_archived },
-        }
-      end
-
-      let(:disable_json) do
-        {
-          "disabled"                    => true,
-          "disable_date"                => "2022-06-15",
-          "disable_reason"              => "requires something else",
-          "disable_replacement_formula" => nil,
-          "disable_replacement_cask"    => nil,
-          "disable_args"                => { date: "2022-06-15", because: "requires something else" },
-        }
-      end
-
       let(:future_date) { Date.today + 365 }
-
-      let(:deprecate_future_json) do
-        {
-          "deprecated"                      => true,
-          "deprecation_date"                => future_date.to_s,
-          "deprecation_reason"              => nil,
-          "deprecation_replacement_formula" => nil,
-          "deprecation_replacement_cask"    => nil,
-          "deprecate_args"                  => {
-            date:             future_date.to_s,
-            because:          :repo_archived,
-            replacement_cask: "bar",
-          },
-        }
-      end
-
-      let(:disable_future_json) do
-        {
-          "deprecated"                      => true,
-          "deprecation_date"                => nil,
-          "deprecation_reason"              => "requires something else",
-          "deprecation_replacement_formula" => "foo",
-          "deprecation_replacement_cask"    => nil,
-          "deprecate_args"                  => nil,
-          "disabled"                        => false,
-          "disable_date"                    => future_date.to_s,
-          "disable_reason"                  => nil,
-          "disable_replacement_formula"     => nil,
-          "disable_replacement_cask"        => nil,
-          "disable_args"                    => {
-            date:                future_date.to_s,
-            because:             "requires something else",
-            replacement_formula: "foo",
-          },
-        }
-      end
-
-      let(:variations_json) do
-        {
-          "variations" => {
-            Utils::Bottles.tag.to_s => {
-              "dependencies" => ["dep", "variations_dep"],
-            },
-          },
-        }
-      end
-
-      let(:no_linkage_variations_json) do
-        {
-          "variations" => {
-            Homebrew::SimulateSystem.current_tag.to_s => {
-              "no_linkage_dependencies" => ["dep"],
-            },
-          },
-        }
-      end
-
-      let(:older_macos_variations_json) do
-        {
-          "variations" => {
-            Utils::Bottles.tag.to_s => {
-              "dependencies" => ["uses_from_macos_dep"],
-            },
-          },
-        }
-      end
 
       let(:linux_variations_json) do
         {
@@ -988,6 +902,13 @@ RSpec.describe Formulary do
       end
 
       it "returns a Formula with no_linkage dependencies from variations" do
+        no_linkage_variations_json = {
+          "variations" => {
+            Homebrew::SimulateSystem.current_tag.to_s => {
+              "no_linkage_dependencies" => ["dep"],
+            },
+          },
+        }
         allow(Homebrew::API::Formula).to receive(:all_formulae)
           .and_return formula_json_contents(no_linkage_variations_json)
 
@@ -1032,6 +953,14 @@ RSpec.describe Formulary do
       end
 
       it "returns a deprecated Formula when given a name" do
+        deprecate_json = {
+          "deprecated"                      => true,
+          "deprecation_date"                => "2022-06-15",
+          "deprecation_reason"              => "repo_archived",
+          "deprecation_replacement_formula" => nil,
+          "deprecation_replacement_cask"    => nil,
+          "deprecate_args"                  => { date: "2022-06-15", because: :repo_archived },
+        }
         allow(Homebrew::API::Formula).to receive(:all_formulae).and_return formula_json_contents(deprecate_json)
 
         formula = described_class.factory(formula_name)
@@ -1045,6 +974,14 @@ RSpec.describe Formulary do
       end
 
       it "returns a disabled Formula when given a name" do
+        disable_json = {
+          "disabled"                    => true,
+          "disable_date"                => "2022-06-15",
+          "disable_reason"              => "requires something else",
+          "disable_replacement_formula" => nil,
+          "disable_replacement_cask"    => nil,
+          "disable_args"                => { date: "2022-06-15", because: "requires something else" },
+        }
         allow(Homebrew::API::Formula).to receive(:all_formulae).and_return formula_json_contents(disable_json)
 
         formula = described_class.factory(formula_name)
@@ -1058,6 +995,18 @@ RSpec.describe Formulary do
       end
 
       it "returns a future-deprecated Formula when given a name" do
+        deprecate_future_json = {
+          "deprecated"                      => true,
+          "deprecation_date"                => future_date.to_s,
+          "deprecation_reason"              => nil,
+          "deprecation_replacement_formula" => nil,
+          "deprecation_replacement_cask"    => nil,
+          "deprecate_args"                  => {
+            date:             future_date.to_s,
+            because:          :repo_archived,
+            replacement_cask: "bar",
+          },
+        }
         contents = formula_json_contents(deprecate_future_json)
         allow(Homebrew::API::Formula).to receive(:all_formulae).and_return contents
 
@@ -1074,6 +1023,24 @@ RSpec.describe Formulary do
       end
 
       it "returns a future-disabled Formula when given a name" do
+        disable_future_json = {
+          "deprecated"                      => true,
+          "deprecation_date"                => nil,
+          "deprecation_reason"              => "requires something else",
+          "deprecation_replacement_formula" => "foo",
+          "deprecation_replacement_cask"    => nil,
+          "deprecate_args"                  => nil,
+          "disabled"                        => false,
+          "disable_date"                    => future_date.to_s,
+          "disable_reason"                  => nil,
+          "disable_replacement_formula"     => nil,
+          "disable_replacement_cask"        => nil,
+          "disable_args"                    => {
+            date:                future_date.to_s,
+            because:             "requires something else",
+            replacement_formula: "foo",
+          },
+        }
         allow(Homebrew::API::Formula).to receive(:all_formulae).and_return formula_json_contents(disable_future_json)
 
         formula = described_class.factory(formula_name)
@@ -1094,6 +1061,13 @@ RSpec.describe Formulary do
       end
 
       it "returns a Formula with variations when given a name", :needs_macos do
+        variations_json = {
+          "variations" => {
+            Utils::Bottles.tag.to_s => {
+              "dependencies" => ["dep", "variations_dep"],
+            },
+          },
+        }
         allow(Homebrew::API::Formula).to receive(:all_formulae).and_return formula_json_contents(variations_json)
 
         formula = described_class.factory(formula_name)
@@ -1116,6 +1090,13 @@ RSpec.describe Formulary do
       end
 
       it "returns a Formula with the correct uses_from_macos dep on older macOS", :needs_macos do
+        older_macos_variations_json = {
+          "variations" => {
+            Utils::Bottles.tag.to_s => {
+              "dependencies" => ["uses_from_macos_dep"],
+            },
+          },
+        }
         allow(Homebrew::API::Formula)
           .to receive(:all_formulae).and_return formula_json_contents(older_macos_variations_json)
 
@@ -1237,7 +1218,7 @@ RSpec.describe Formulary do
   describe "::to_rack" do
     alias_matcher :exist, :be_exist
 
-    let(:rack_path) { HOMEBREW_CELLAR/formula_name }
+    def rack_path = HOMEBREW_CELLAR/formula_name
 
     context "when the Rack does not exist" do
       it "returns the Rack" do
@@ -1256,10 +1237,8 @@ RSpec.describe Formulary do
     end
 
     context "when the Formula has an alias", :no_api do
-      let(:alias_name) { "testball-alias" }
-      let(:alias_rack_path) { HOMEBREW_CELLAR/alias_name }
-      let(:later_alias_name) { "testball-alias-later" }
-      let(:later_alias_rack_path) { HOMEBREW_CELLAR/later_alias_name }
+      let(:alias_rack_path) { HOMEBREW_CELLAR/"testball-alias" }
+      let(:later_alias_rack_path) { HOMEBREW_CELLAR/"testball-alias-later" }
 
       def install_keg(rack, version: "0.1", tap: CoreTap.instance)
         keg_path = rack/version
@@ -1274,8 +1253,8 @@ RSpec.describe Formulary do
         formula_path.dirname.mkpath
         formula_path.write formula_content
         CoreTap.instance.alias_dir.mkpath
-        FileUtils.ln_s formula_path, CoreTap.instance.alias_dir/alias_name
-        FileUtils.ln_s formula_path, CoreTap.instance.alias_dir/later_alias_name
+        FileUtils.ln_s formula_path, CoreTap.instance.alias_dir/"testball-alias"
+        FileUtils.ln_s formula_path, CoreTap.instance.alias_dir/"testball-alias-later"
       end
 
       it "returns the Rack of the alias when only that Rack exists" do
@@ -1386,20 +1365,14 @@ RSpec.describe Formulary do
   end
 
   describe "::loader_for for migrated formulae without the API", :no_api do
-    let(:token) { "foo" }
-    let(:old_tap) { core_tap }
-    let(:new_tap) { core_cask_tap }
-
-    let(:core_tap) { CoreTap.instance }
-    let(:core_cask_tap) { CoreCaskTap.instance }
-
-    let(:tap_migrations) do
-      {
-        token => new_tap.name,
-      }
-    end
+    def token = "foo"
+    let(:old_tap) { CoreTap.instance }
+    let(:new_tap) { CoreCaskTap.instance }
 
     before do
+      tap_migrations = {
+        token => new_tap.name,
+      }
       old_tap.path.mkpath
       new_tap.path.mkpath
       (old_tap.path/"tap_migrations.json").write tap_migrations.to_json
@@ -1407,14 +1380,12 @@ RSpec.describe Formulary do
     end
 
     context "to a cask in the default tap" do
-      let(:old_tap) { core_tap }
-      let(:new_tap) { core_cask_tap }
-
-      let(:cask_file) { new_tap.cask_dir/"#{token}.rb" }
+      let(:old_tap) { CoreTap.instance }
+      let(:new_tap) { CoreCaskTap.instance }
 
       before do
         new_tap.cask_dir.mkpath
-        FileUtils.touch cask_file
+        FileUtils.touch(new_tap.cask_dir/"#{token}.rb")
       end
 
       it "does not warn when loading the short token" do
@@ -1425,14 +1396,12 @@ RSpec.describe Formulary do
     end
 
     context "to the default tap" do
-      let(:old_tap) { core_cask_tap }
-      let(:new_tap) { core_tap }
-
-      let(:formula_file) { new_tap.formula_dir/"#{token}.rb" }
+      let(:old_tap) { CoreCaskTap.instance }
+      let(:new_tap) { CoreTap.instance }
 
       before do
         new_tap.formula_dir.mkpath
-        FileUtils.touch formula_file
+        FileUtils.touch(new_tap.formula_dir/"#{token}.rb")
       end
 
       it "does not warn when loading the short token" do
@@ -1469,11 +1438,10 @@ RSpec.describe Formulary do
     context "to a cask in a third-party tap" do
       let(:old_tap) { Tap.fetch("another", "foo") }
       let(:new_tap) { Tap.fetch("another", "bar") }
-      let(:cask_file) { new_tap.cask_dir/"#{token}.rb" }
 
       before do
         new_tap.cask_dir.mkpath
-        FileUtils.touch cask_file
+        FileUtils.touch(new_tap.cask_dir/"#{token}.rb")
       end
 
       after do
@@ -1490,11 +1458,10 @@ RSpec.describe Formulary do
     context "to a third-party tap" do
       let(:old_tap) { Tap.fetch("another", "foo") }
       let(:new_tap) { Tap.fetch("another", "bar") }
-      let(:formula_file) { new_tap.formula_dir/"#{token}.rb" }
 
       before do
         new_tap.formula_dir.mkpath
-        FileUtils.touch formula_file
+        FileUtils.touch(new_tap.formula_dir/"#{token}.rb")
       end
 
       after do

@@ -470,7 +470,6 @@ RSpec.describe Cask::Artifact::Uninstall, :cask do
 
   describe "#post_uninstall_phase" do
     context "when using :rmdir" do
-      let(:fake_system_command) { NeverSudoSystemCommand }
       let(:artifact) { cask.artifacts.find { |a| a.is_a?(described_class) } }
       let(:cask) { Cask::CaskLoader.from_path(cask_path("with-uninstall-rmdir")) }
       let(:empty_directory) { Pathname.new("#{TEST_TMPDIR}/empty_directory_path") }
@@ -490,7 +489,7 @@ RSpec.describe Cask::Artifact::Uninstall, :cask do
         expect(empty_directory_tree).to exist
         expect(ds_store).to exist
 
-        artifact.post_uninstall_phase(command: fake_system_command)
+        artifact.post_uninstall_phase(command: NeverSudoSystemCommand)
 
         expect(ds_store).not_to exist
         expect(empty_directory).not_to exist

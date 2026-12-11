@@ -7,7 +7,6 @@ RSpec.describe Homebrew::Livecheck::Strategy::Crate do
   subject(:crate) { described_class }
 
   let(:crate_url) { "https://static.crates.io/crates/example/example-0.1.0.crate" }
-  let(:non_crate_url) { "https://brew.sh/test" }
   # This only differs from the `DEFAULT_REGEX` so we can distinguish between a
   # provided regex and the default strategy regex in testing.
   let(:regex) { /v?(\d+(?:\.\d+)+)/i }
@@ -23,7 +22,6 @@ RSpec.describe Homebrew::Livecheck::Strategy::Crate do
       {"name":"example","vers":"1.1.1","deps":[],"cksum":"14608893613d97a992770c78686f17d73b8d99ed5e920057c7b5fd50581924fc","features":{},"yanked":true,"pubtime":"2023-12-06T19:56:37Z"}
     JSON
   end
-  let(:matches) { ["1.0.2", "1.1.0"] }
 
   describe "::match?" do
     it "returns true for a crate URL" do
@@ -31,7 +29,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Crate do
     end
 
     it "returns false for a non-crate URL" do
-      expect(crate.match?(non_crate_url)).to be false
+      expect(crate.match?("https://brew.sh/test")).to be false
     end
   end
 
@@ -41,7 +39,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Crate do
     end
 
     it "returns an empty hash for a non-crate URL" do
-      expect(crate.generate_input_values(non_crate_url)).to eq({})
+      expect(crate.generate_input_values("https://brew.sh/test")).to eq({})
     end
 
     it "handles 1-character package name" do
@@ -63,7 +61,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Crate do
   describe "::find_versions" do
     let(:match_data) do
       base = {
-        matches: matches.to_h { |v| [v, Version.new(v)] },
+        matches: ["1.0.2", "1.1.0"].to_h { |v| [v, Version.new(v)] },
         regex:   nil,
         url:     generated[:url],
       }

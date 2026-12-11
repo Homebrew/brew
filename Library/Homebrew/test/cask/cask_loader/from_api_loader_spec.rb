@@ -27,14 +27,13 @@ RSpec.describe Cask::CaskLoader::FromAPILoader, :cask do
 
   shared_context "with internal API setup" do |local_token|
     # Load the cask and generate its hash first before we enable internal API mode for the test body
-    let!(:cask_from_internal_source) { Cask::CaskLoader.load(local_token.to_s) }
     let!(:cask_internal_struct) do
-      hash_with_variations = cask_from_internal_source.to_hash_with_variations
+      hash_with_variations = Cask::CaskLoader.load(local_token.to_s).to_hash_with_variations
       Homebrew::API::Cask::CaskStructGenerator.generate_cask_struct_hash(hash_with_variations)
     end
 
     let(:internal_api_token) { "#{local_token}-internal-api" }
-    let(:internal_tap_git_head) { "abcdef1234567890abcdef1234567890abcdef12" }
+    def internal_tap_git_head = "abcdef1234567890abcdef1234567890abcdef12"
     let(:cask_internal_json) do
       hash = cask_internal_struct.serialize
       # This value must be manually added when loading from internal API contents directly

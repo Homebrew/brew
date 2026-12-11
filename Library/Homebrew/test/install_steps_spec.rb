@@ -17,7 +17,7 @@ class InstallStepsTestRunner < Homebrew::InstallSteps::Runner
 end
 
 RSpec.describe Homebrew::InstallSteps do
-  let(:root) { Pathname(TEST_TMPDIR)/"install-steps" }
+  def root = Pathname(TEST_TMPDIR)/"install-steps"
   let(:context) do
     root_path = root
     Class.new do
@@ -1254,16 +1254,15 @@ RSpec.describe Homebrew::InstallSteps do
   end
 
   describe "configures PHP" do
-    let(:steps) do
+    def steps
       Homebrew::InstallSteps::DSL.build do
         configure_php
       end
     end
-    let(:homebrew_prefix) { root/"homebrew" }
-    let(:pear_prefix) { root/"prefix/share/php@8.4/pear" }
-    let(:pecl_path) { homebrew_prefix/"lib/php/pecl" }
-    let(:ext_config_path) { homebrew_prefix/"etc/php/8.4/conf.d/ext-opcache.ini" }
-    let(:opcache_so) { root/"opt/php@8.4/lib/php/20240924/opcache.so" }
+
+    def pear_prefix = root/"prefix/share/php@8.4/pear"
+    let(:pecl_path) { (root/"homebrew")/"lib/php/pecl" }
+    let(:ext_config_path) { (root/"homebrew")/"etc/php/8.4/conf.d/ext-opcache.ini" }
     let(:php_context) do
       root_path = root
       context.tap do |value|
@@ -1276,8 +1275,10 @@ RSpec.describe Homebrew::InstallSteps do
     end
     let(:runner) { Homebrew::InstallSteps::Runner.new(context: php_context) }
 
+    def opcache_so = root/"opt/php@8.4/lib/php/20240924/opcache.so"
+
     before do
-      stub_const("HOMEBREW_PREFIX", homebrew_prefix)
+      stub_const("HOMEBREW_PREFIX", root/"homebrew")
       (pear_prefix/".channels/.alias").mkpath
       (pear_prefix/".channels/pear.php.net.reg").write "channel"
       (pear_prefix/".channels/.alias/pear.txt").write "alias"
@@ -1285,7 +1286,7 @@ RSpec.describe Homebrew::InstallSteps do
       FileUtils.chmod 0700, [pear_prefix/".channels", pear_prefix/".channels/.alias"]
       FileUtils.chmod 0600, [pear_prefix/".channels/pear.php.net.reg", pear_prefix/".channels/.alias/pear.txt",
                              pear_prefix/".depdblock"]
-      (homebrew_prefix/"share").mkpath
+      ((root/"homebrew")/"share").mkpath
       opcache_so.dirname.mkpath
       FileUtils.touch opcache_so
       File.symlink root/"missing-pecl", root/"prefix/pecl"
@@ -1311,7 +1312,7 @@ RSpec.describe Homebrew::InstallSteps do
       expect(root/"prefix/pecl").to be_a_symlink
       expect((root/"prefix/pecl").readlink).to eq(pecl_path)
       expect(pecl_path/"20240924").to be_a_directory
-      expect(homebrew_prefix/"share/pear@8.4/.depdblock").to exist
+      expect((root/"homebrew")/"share/pear@8.4/.depdblock").to exist
       expect(ext_config_path.read).to eq <<~INI
         [opcache]
         zend_extension="#{root}/opt/php@8.4/lib/php/20240924/opcache.so"

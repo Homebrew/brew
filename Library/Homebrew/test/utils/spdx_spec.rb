@@ -300,9 +300,8 @@ RSpec.describe SPDX do
   end
 
   describe ".licenses_forbid_installation?" do
-    let(:mit_forbidden) { { "MIT" => described_class.license_version_info("MIT") } }
+    def mit_forbidden = { "MIT" => described_class.license_version_info("MIT") }
     let(:epl_1_forbidden) { { "EPL-1.0" => described_class.license_version_info("EPL-1.0") } }
-    let(:epl_1_plus_forbidden) { { "EPL-1.0+" => described_class.license_version_info("EPL-1.0+") } }
     let(:multiple_forbidden) do
       {
         "MIT"  => described_class.license_version_info("MIT"),
@@ -310,7 +309,6 @@ RSpec.describe SPDX do
       }
     end
     let(:any_of_license) { { any_of: ["MIT", "0BSD"] } }
-    let(:all_of_license) { { all_of: ["MIT", "0BSD"] } }
     let(:nested_licenses) do
       {
         any_of: [
@@ -339,7 +337,8 @@ RSpec.describe SPDX do
     end
 
     it "forbids installation of later license version with plus in forbidden license list" do
-      expect(described_class.licenses_forbid_installation?("EPL-2.0", epl_1_plus_forbidden)).to be true
+      forbidden = { "EPL-1.0+" => described_class.license_version_info("EPL-1.0+") }
+      expect(described_class.licenses_forbid_installation?("EPL-2.0", forbidden)).to be true
     end
 
     it "allows installation when one of the any_of licenses is allowed" do
@@ -351,7 +350,7 @@ RSpec.describe SPDX do
     end
 
     it "forbids installation when one of the all_of licenses is allowed" do
-      expect(described_class.licenses_forbid_installation?(all_of_license, mit_forbidden)).to be true
+      expect(described_class.licenses_forbid_installation?({ all_of: ["MIT", "0BSD"] }, mit_forbidden)).to be true
     end
 
     it "allows installation with license + exception that aren't forbidden" do

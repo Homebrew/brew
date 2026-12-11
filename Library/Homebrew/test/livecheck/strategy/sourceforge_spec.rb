@@ -50,7 +50,6 @@ RSpec.describe Homebrew::Livecheck::Strategy::Sourceforge do
       </rss>
     XML
   end
-  let(:matches) { ["1.2.3"] }
 
   describe "::match?" do
     it "returns true for a SourceForge URL" do
@@ -79,7 +78,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Sourceforge do
   describe "::find_versions" do
     let(:match_data) do
       cached = {
-        matches: matches.to_h { |v| [v, Version.new(v)] },
+        matches: ["1.2.3"].to_h { |v| [v, Version.new(v)] },
         regex:   generated[:typical][:regex],
         url:     generated[:typical][:url],
         cached:  true,

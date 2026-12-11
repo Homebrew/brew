@@ -6,14 +6,17 @@ require "stringio"
 require "timeout"
 
 RSpec.describe Homebrew::McpServer do
+  subject(:server) { described_class.new(stdin:, stdout:, stderr:) }
+
   let(:stdin) { StringIO.new }
   let(:stdout) { StringIO.new }
   let(:stderr) { StringIO.new }
-  let(:server) { described_class.new(stdin:, stdout:, stderr:) }
-  let(:jsonrpc) { Homebrew::McpServer::JSON_RPC_VERSION }
   let(:id) { Random.rand(1000) }
   let(:command_status) { instance_double(Process::Status, success?: true) }
-  let(:command_waiter) { instance_double(Thread, value: command_status) }
+
+  def jsonrpc = Homebrew::McpServer::JSON_RPC_VERSION
+
+  def command_waiter = instance_double(Thread, value: command_status)
 
   describe "#initialize" do
     it "sets debug_logging to false by default" do
@@ -445,7 +448,7 @@ RSpec.describe Homebrew::McpServer do
   end
 
   describe "#run" do
-    let(:sleep_time) { 0.001 }
+    def sleep_time = 0.001
 
     it "handles a tool call without arguments before a ping" do
       allow(Open3).to receive(:popen2e)

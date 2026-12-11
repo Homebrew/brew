@@ -5,28 +5,16 @@ require "deprecate_disable"
 
 RSpec.describe DeprecateDisable do
   let(:deprecate_date) { Date.parse("2020-01-01") }
-  let(:disable_date) { deprecate_date >> DeprecateDisable::REMOVE_DISABLED_TIME_WINDOW }
   let(:deprecated_formula) do
     instance_double(Formula, deprecated?: true, disabled?: false, deprecation_reason: :does_not_build,
                     deprecation_replacement_formula: nil, deprecation_replacement_cask: nil,
                     deprecation_date: nil, disable_date: nil)
-  end
-  let(:deprecated_formula_with_date) do
-    instance_double(Formula, deprecated?: true, disabled?: false, deprecation_reason: :does_not_build,
-                    deprecation_replacement_formula: nil, deprecation_replacement_cask: nil,
-                    deprecation_date: deprecate_date, disable_date: nil)
   end
   let(:disabled_formula) do
     instance_double(Formula, deprecated?: false, disabled?: true, disable_reason: "is broken",
                     deprecation_replacement_formula: nil, deprecation_replacement_cask: nil,
                     disable_replacement_formula: nil, disable_replacement_cask: nil,
                     deprecation_date: nil, disable_date: nil)
-  end
-  let(:disabled_formula_with_date) do
-    instance_double(Formula, deprecated?: false, disabled?: true, disable_reason: :does_not_build,
-                    deprecation_replacement_formula: nil, deprecation_replacement_cask: nil,
-                    disable_replacement_formula: nil, disable_replacement_cask: nil,
-                    deprecation_date: nil, disable_date: disable_date)
   end
   let(:deprecated_cask) do
     instance_double(Cask::Cask, deprecated?: true, disabled?: false, deprecation_reason: :discontinued,
@@ -39,46 +27,16 @@ RSpec.describe DeprecateDisable do
                     disable_replacement_formula: nil, disable_replacement_cask: nil,
                     deprecation_date: nil, disable_date: nil)
   end
-  let(:deprecated_formula_with_replacement) do
-    instance_double(Formula, deprecated?: true, disabled?: false, deprecation_reason: :does_not_build,
-                    deprecation_date: nil, disable_date: nil)
-  end
-  let(:disabled_formula_with_replacement) do
-    instance_double(Formula, deprecated?: false, disabled?: true, disable_reason: "is broken",
-                    deprecation_date: nil, disable_date: nil)
-  end
-  let(:deprecated_cask_with_replacement) do
-    instance_double(Cask::Cask, deprecated?: true, disabled?: false, deprecation_reason: :discontinued,
-                    deprecation_date: nil, disable_date: nil)
-  end
-  let(:disabled_cask_with_replacement) do
-    instance_double(Cask::Cask, deprecated?: false, disabled?: true, disable_reason: nil,
-                    deprecation_date: nil, disable_date: nil)
-  end
+
+  def disable_date = deprecate_date >> DeprecateDisable::REMOVE_DISABLED_TIME_WINDOW
 
   before do
-    formulae = [
-      deprecated_formula,
-      deprecated_formula_with_date,
-      disabled_formula,
-      disabled_formula_with_date,
-      deprecated_formula_with_replacement,
-      disabled_formula_with_replacement,
-    ]
-
-    casks = [
-      deprecated_cask,
-      disabled_cask,
-      deprecated_cask_with_replacement,
-      disabled_cask_with_replacement,
-    ]
-
-    formulae.each do |f|
+    [deprecated_formula, disabled_formula].each do |f|
       allow(f).to receive(:is_a?).with(Formula).and_return(true)
       allow(f).to receive(:is_a?).with(Cask::Cask).and_return(false)
     end
 
-    casks.each do |c|
+    [deprecated_cask, disabled_cask].each do |c|
       allow(c).to receive(:is_a?).with(Formula).and_return(false)
       allow(c).to receive(:is_a?).with(Cask::Cask).and_return(true)
     end
@@ -182,13 +140,15 @@ RSpec.describe DeprecateDisable do
 
     it "returns a deprecation message with disable date" do
       allow(Date).to receive(:today).and_return(deprecate_date + 1)
-      expect(described_class.message(deprecated_formula_with_date))
+      allow(deprecated_formula).to receive(:deprecation_date).and_return(deprecate_date)
+      expect(described_class.message(deprecated_formula))
         .to eq "deprecated because it does not build! It will be disabled on #{disable_date}."
     end
 
     it "omits an estimated disable date that has passed" do
       allow(Date).to receive(:today).and_return(disable_date + 1)
-      expect(described_class.message(deprecated_formula_with_date))
+      allow(deprecated_formula).to receive(:deprecation_date).and_return(deprecate_date)
+      expect(described_class.message(deprecated_formula))
         .to eq "deprecated because it does not build!"
     end
 
@@ -198,7 +158,8 @@ RSpec.describe DeprecateDisable do
     end
 
     it "returns a disable message with disable date" do
-      expect(described_class.message(disabled_formula_with_date))
+      allow(disabled_formula).to receive_messages(disable_reason: :does_not_build, disable_date:)
+      expect(described_class.message(disabled_formula))
         .to eq "disabled because it does not build! It was disabled on #{disable_date}."
     end
 
@@ -213,58 +174,58 @@ RSpec.describe DeprecateDisable do
     end
 
     it "returns a replacement formula message for a deprecated formula" do
-      allow(deprecated_formula_with_replacement).to receive_messages(deprecation_replacement_formula: "foo",
-                                                                     deprecation_replacement_cask:    nil)
-      expect(described_class.message(deprecated_formula_with_replacement))
+      allow(deprecated_formula).to receive_messages(deprecation_replacement_formula: "foo",
+                                                    deprecation_replacement_cask:    nil)
+      expect(described_class.message(deprecated_formula))
         .to eq "deprecated because it does not build!\nReplacement:\n  brew install --formula foo\n"
     end
 
     it "returns a replacement cask message for a deprecated formula" do
-      allow(deprecated_formula_with_replacement).to receive_messages(deprecation_replacement_formula: nil,
-                                                                     deprecation_replacement_cask:    "foo")
-      expect(described_class.message(deprecated_formula_with_replacement))
+      allow(deprecated_formula).to receive_messages(deprecation_replacement_formula: nil,
+                                                    deprecation_replacement_cask:    "foo")
+      expect(described_class.message(deprecated_formula))
         .to eq "deprecated because it does not build!\nReplacement:\n  brew install --cask foo\n"
     end
 
     it "returns a replacement formula message for a disabled formula" do
-      allow(disabled_formula_with_replacement).to receive_messages(disable_replacement_formula: "bar",
-                                                                   disable_replacement_cask:    nil)
-      expect(described_class.message(disabled_formula_with_replacement))
+      allow(disabled_formula).to receive_messages(disable_replacement_formula: "bar",
+                                                  disable_replacement_cask:    nil)
+      expect(described_class.message(disabled_formula))
         .to eq "disabled because it is broken!\nReplacement:\n  brew install --formula bar\n"
     end
 
     it "returns a replacement cask message for a disabled formula" do
-      allow(disabled_formula_with_replacement).to receive_messages(disable_replacement_formula: nil,
-                                                                   disable_replacement_cask:    "bar")
-      expect(described_class.message(disabled_formula_with_replacement))
+      allow(disabled_formula).to receive_messages(disable_replacement_formula: nil,
+                                                  disable_replacement_cask:    "bar")
+      expect(described_class.message(disabled_formula))
         .to eq "disabled because it is broken!\nReplacement:\n  brew install --cask bar\n"
     end
 
     it "returns a replacement formula message for a deprecated cask" do
-      allow(deprecated_cask_with_replacement).to receive_messages(deprecation_replacement_formula: "baz",
-                                                                  deprecation_replacement_cask:    nil)
-      expect(described_class.message(deprecated_cask_with_replacement))
+      allow(deprecated_cask).to receive_messages(deprecation_replacement_formula: "baz",
+                                                 deprecation_replacement_cask:    nil)
+      expect(described_class.message(deprecated_cask))
         .to eq "deprecated because it is discontinued upstream!\nReplacement:\n  brew install --formula baz\n"
     end
 
     it "returns a replacement cask message for a deprecated cask" do
-      allow(deprecated_cask_with_replacement).to receive_messages(deprecation_replacement_formula: nil,
-                                                                  deprecation_replacement_cask:    "baz")
-      expect(described_class.message(deprecated_cask_with_replacement))
+      allow(deprecated_cask).to receive_messages(deprecation_replacement_formula: nil,
+                                                 deprecation_replacement_cask:    "baz")
+      expect(described_class.message(deprecated_cask))
         .to eq "deprecated because it is discontinued upstream!\nReplacement:\n  brew install --cask baz\n"
     end
 
     it "returns a replacement formula message for a disabled cask" do
-      allow(disabled_cask_with_replacement).to receive_messages(disable_replacement_formula: "qux",
-                                                                disable_replacement_cask:    nil)
-      expect(described_class.message(disabled_cask_with_replacement))
+      allow(disabled_cask).to receive_messages(disable_replacement_formula: "qux",
+                                               disable_replacement_cask:    nil)
+      expect(described_class.message(disabled_cask))
         .to eq "disabled!\nReplacement:\n  brew install --formula qux\n"
     end
 
     it "returns a replacement cask message for a disabled cask" do
-      allow(disabled_cask_with_replacement).to receive_messages(disable_replacement_formula: nil,
-                                                                disable_replacement_cask:    "qux")
-      expect(described_class.message(disabled_cask_with_replacement))
+      allow(disabled_cask).to receive_messages(disable_replacement_formula: nil,
+                                               disable_replacement_cask:    "qux")
+      expect(described_class.message(disabled_cask))
         .to eq "disabled!\nReplacement:\n  brew install --cask qux\n"
     end
   end

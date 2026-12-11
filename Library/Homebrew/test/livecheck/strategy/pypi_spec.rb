@@ -7,7 +7,6 @@ RSpec.describe Homebrew::Livecheck::Strategy::Pypi do
   subject(:pypi) { described_class }
 
   let(:pypi_url) { "https://files.pythonhosted.org/packages/ab/cd/efg/example-package-1.2.3.tar.gz" }
-  let(:non_pypi_url) { "https://brew.sh/test" }
   let(:regex) { /^v?(\d+(?:\.\d+)+)/i }
   let(:generated) do
     {
@@ -26,7 +25,6 @@ RSpec.describe Homebrew::Livecheck::Strategy::Pypi do
       }
     JSON
   end
-  let(:matches) { ["1.2.3-456"] }
 
   describe "::match?" do
     it "returns true for a PyPI URL" do
@@ -34,7 +32,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Pypi do
     end
 
     it "returns false for a non-PyPI URL" do
-      expect(pypi.match?(non_pypi_url)).to be false
+      expect(pypi.match?("https://brew.sh/test")).to be false
     end
   end
 
@@ -44,14 +42,14 @@ RSpec.describe Homebrew::Livecheck::Strategy::Pypi do
     end
 
     it "returns an empty hash for a non-PyPI URL" do
-      expect(pypi.generate_input_values(non_pypi_url)).to eq({})
+      expect(pypi.generate_input_values("https://brew.sh/test")).to eq({})
     end
   end
 
   describe "::find_versions" do
     let(:match_data) do
       cached = {
-        matches: matches.to_h { |v| [v, Version.new(v)] },
+        matches: ["1.2.3-456"].to_h { |v| [v, Version.new(v)] },
         regex:   nil,
         url:     generated[:url],
         cached:  true,

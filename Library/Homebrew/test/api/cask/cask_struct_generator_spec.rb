@@ -11,7 +11,6 @@ RSpec.describe Homebrew::API::Cask::CaskStructGenerator do
         formula: ["foo"],
       }
     end
-    let(:depends_on_linux) { { linux: LinuxRequirement.new } }
     let(:depends_on_macos_equals) { { macos: { :== => ["15"] } } }
     let(:depends_on_macos_greater) { { macos: MacOSRequirement.new([:sequoia], comparator: ">=") } }
     let(:depends_on_macos_bare) { { macos: MacOSRequirement.new([]) } }
@@ -22,7 +21,7 @@ RSpec.describe Homebrew::API::Cask::CaskStructGenerator do
         described_class.process_depends_on(depends_on_non_macos),
       ).to eq({ arch: :intel, formula: ["foo"] })
       expect(
-        described_class.process_depends_on(depends_on_linux),
+        described_class.process_depends_on({ linux: LinuxRequirement.new }),
       ).to eq({ linux: :any })
       expect(
         described_class.process_depends_on(depends_on_macos_equals),

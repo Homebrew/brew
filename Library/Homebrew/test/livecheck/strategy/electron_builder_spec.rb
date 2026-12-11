@@ -7,7 +7,6 @@ RSpec.describe Homebrew::Livecheck::Strategy::ElectronBuilder do
   subject(:electron_builder) { described_class }
 
   let(:http_url) { "https://www.example.com/example/latest-mac.yml" }
-  let(:non_http_url) { "ftp://brew.sh/" }
   let(:regex) { /Example[._-]v?(\d+(?:\.\d+)+)[._-]mac\.zip/i }
   let(:content) do
     <<~YAML
@@ -32,7 +31,6 @@ RSpec.describe Homebrew::Livecheck::Strategy::ElectronBuilder do
     # scenario (e.g. `Tried to load unspecified class: Time`).
     content.sub(/releaseDate:\s*'([^']+)'/, 'releaseDate: \1')
   end
-  let(:matches) { ["1.2.3"] }
 
   describe "::match?" do
     it "returns true for a YAML file URL" do
@@ -40,14 +38,14 @@ RSpec.describe Homebrew::Livecheck::Strategy::ElectronBuilder do
     end
 
     it "returns false for non-YAML URL" do
-      expect(electron_builder.match?(non_http_url)).to be false
+      expect(electron_builder.match?("ftp://brew.sh/")).to be false
     end
   end
 
   describe "::find_versions" do
     let(:match_data) do
       cached = {
-        matches: matches.to_h { |v| [v, Version.new(v)] },
+        matches: ["1.2.3"].to_h { |v| [v, Version.new(v)] },
         regex:   nil,
         url:     http_url,
         cached:  true,

@@ -6,10 +6,11 @@ require "download_strategy"
 RSpec.describe GitDownloadStrategy do
   subject(:strategy) { described_class.new(url, name, version) }
 
-  let(:name) { "baz" }
+  def name = "baz"
   let(:url) { "https://github.com/homebrew/foo" }
-  let(:version) { nil }
   let(:cached_location) { subject.cached_location }
+
+  def version = nil
 
   before do
     @commit_id = 1

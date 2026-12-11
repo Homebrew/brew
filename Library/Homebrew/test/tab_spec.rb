@@ -39,15 +39,17 @@ RSpec.describe Tab do
   let(:time) { Time.now.to_i }
   let(:unused_options) { Options.create(%w[--with-baz --without-qux]) }
   let(:used_options) { Options.create(%w[--with-foo --without-bar]) }
-  let(:git_repo) { HOMEBREW_CACHE/"tab-spec-git-repo" }
   let(:f) do
     formula do
       T.bind(self, T.class_of(Formula))
       url "foo-1.0"
     end
   end
-  let(:f_tab_path) { f.prefix/"INSTALL_RECEIPT.json" }
-  let(:f_tab_content) { (TEST_FIXTURE_DIR/"receipt.json").read }
+
+  def git_repo = HOMEBREW_CACHE/"tab-spec-git-repo"
+
+  def f_tab_path = f.prefix/"INSTALL_RECEIPT.json"
+  def f_tab_content = (TEST_FIXTURE_DIR/"receipt.json").read
 
   alias_matcher :be_built_with, :be_with
 

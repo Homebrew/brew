@@ -6,19 +6,19 @@ require "download_strategy"
 RSpec.describe CurlDownloadStrategy do
   subject(:strategy) { described_class.new(url, name, version, **specs) }
 
-  let(:name) { "foo" }
+  def name = "foo"
   let(:url) { "https://example.com/foo.tar.gz" }
-  let(:version) { "1.2.3" }
   let(:specs) { { user: "download:123456" } }
-  let(:artifact_domain) { nil }
   let(:headers) do
     {
       "accept-ranges"  => "bytes",
       "content-length" => "37182",
     }
   end
-
   let(:responses) { [{ headers: }] }
+
+  def version = "1.2.3"
+  def artifact_domain = nil
 
   before do
     allow(strategy).to receive(:curl_headers).with(any_args)
@@ -522,11 +522,12 @@ RSpec.describe CurlDownloadStrategy do
   describe "#fetch with artifact_domain set" do
     before { prepare_partial_download }
 
-    let(:resource_path) { "v2/homebrew/core/spec/manifests/0.0" }
+    def resource_path = "v2/homebrew/core/spec/manifests/0.0"
     let(:url) { "https://#{GitHubPackages::URL_DOMAIN}/#{resource_path}" }
-    let(:status) { instance_double(Process::Status, success?: true, exitstatus: 0) }
 
-    let(:artifact_domain) { "https://mirror.example.com/oci" }
+    def status = instance_double(Process::Status, success?: true, exitstatus: 0)
+
+    def artifact_domain = "https://mirror.example.com/oci"
 
     context "with an asset on example.com" do
       let(:url) { "https://example.com/foo.tar.gz" }
@@ -606,9 +607,10 @@ RSpec.describe CurlDownloadStrategy do
       end
     end
 
+    def failed_status = instance_double(Process::Status, success?: false, exitstatus: 6, termsig: nil)
+
     context "when the /v2 artifact domain is unreachable" do
       let(:artifact_domain) { "https://mirror.example.com/v2/oci" }
-      let(:failed_status) { instance_double(Process::Status, success?: false, exitstatus: 6, termsig: nil) }
 
       it "falls back to the original ghcr.io URL" do
         artifact_url = "https://mirror.example.com/v2/oci/homebrew/core/spec/manifests/0.0"
@@ -632,8 +634,6 @@ RSpec.describe CurlDownloadStrategy do
     end
 
     context "when the artifact domain is unreachable" do
-      let(:failed_status) { instance_double(Process::Status, success?: false, exitstatus: 6, termsig: nil) }
-
       it "falls back to the original ghcr.io URL" do
         artifact_url = "#{artifact_domain}/#{resource_path}"
 
@@ -656,8 +656,6 @@ RSpec.describe CurlDownloadStrategy do
     end
 
     context "when artifact_domain_no_fallback is set" do
-      let(:failed_status) { instance_double(Process::Status, success?: false, exitstatus: 6, termsig: nil) }
-
       before do
         allow(Homebrew::EnvConfig).to receive(:artifact_domain_no_fallback?).and_return(true)
       end

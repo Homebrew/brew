@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel>
+    <item>
+      <title>1.0</title>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <enclosure url="https://brew.sh/sparkle-min-os-1.0.zip"
+                 sparkle:shortVersionString="1.0"
+                 sparkle:version="100"/>
+    </item>
+  </channel>
+</rss>

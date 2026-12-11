@@ -15,8 +15,6 @@ RSpec.describe Homebrew::Livecheck::Strategy::GithubReleases do
       brew_tag_archive:  "https://github.com/Homebrew/brew/archive/1.2.3.tar.gz",
     }
   end
-  let(:non_github_url) { "https://brew.sh/test" }
-  let(:regex) { Homebrew::Livecheck::Strategy::GithubReleases::DEFAULT_REGEX }
   let(:generated) do
     data = {
       def_rest:  {
@@ -81,52 +79,9 @@ RSpec.describe Homebrew::Livecheck::Strategy::GithubReleases do
       ]
     JSON
   end
-  let(:graphql_response) do
-    {
-      "repository" => {
-        "releases" => {
-          "nodes" => [
-            {
-              "tagName"      => "v1.2.3",
-              "isDraft"      => false,
-              "isPrerelease" => false,
-            },
-            {
-              "tagName"      => "1.2.2",
-              "isDraft"      => false,
-              "isPrerelease" => false,
-            },
-            {
-              "tagName"      => "no-version-tag",
-              "isDraft"      => false,
-              "isPrerelease" => false,
-            },
-            {
-              "tagName"      => "v1.1.2",
-              "isDraft"      => false,
-              "isPrerelease" => true,
-            },
-            {
-              "tagName"      => "v1.1.1",
-              "isDraft"      => true,
-              "isPrerelease" => false,
-            },
-            {
-              "tagName"      => "v1.1.0",
-              "isDraft"      => true,
-              "isPrerelease" => true,
-            },
-            {
-              "tagName"      => nil,
-              "isDraft"      => false,
-              "isPrerelease" => false,
-            },
-          ],
-        },
-      },
-    }
-  end
   let(:matches) { ["1.2.3", "1.2.2"] }
+
+  def regex = Homebrew::Livecheck::Strategy::GithubReleases::DEFAULT_REGEX
 
   describe "::match?" do
     it "returns true for a GitHub release artifact URL" do
@@ -143,7 +98,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::GithubReleases do
     end
 
     it "returns false for a non-GitHub URL" do
-      expect(github_releases.match?(non_github_url)).to be false
+      expect(github_releases.match?("https://brew.sh/test")).to be false
     end
   end
 
@@ -185,7 +140,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::GithubReleases do
     end
 
     it "returns an empty hash for a non-GitHub URL" do
-      expect(github_releases.generate_input_values(non_github_url)).to eq({})
+      expect(github_releases.generate_input_values("https://brew.sh/test")).to eq({})
     end
   end
 
@@ -242,8 +197,6 @@ RSpec.describe Homebrew::Livecheck::Strategy::GithubReleases do
       }
     end
 
-    let(:brew_regex) { /^v?(\d+(?:\.\d+)+)$/i }
-
     it "finds versions in content fetched from the REST API" do
       allow(GitHub::API).to receive_messages(credentials: nil, open_rest: content)
 
@@ -259,6 +212,49 @@ RSpec.describe Homebrew::Livecheck::Strategy::GithubReleases do
     end
 
     it "finds versions in content fetched from the GraphQL API" do
+      graphql_response = {
+        "repository" => {
+          "releases" => {
+            "nodes" => [
+              {
+                "tagName"      => "v1.2.3",
+                "isDraft"      => false,
+                "isPrerelease" => false,
+              },
+              {
+                "tagName"      => "1.2.2",
+                "isDraft"      => false,
+                "isPrerelease" => false,
+              },
+              {
+                "tagName"      => "no-version-tag",
+                "isDraft"      => false,
+                "isPrerelease" => false,
+              },
+              {
+                "tagName"      => "v1.1.2",
+                "isDraft"      => false,
+                "isPrerelease" => true,
+              },
+              {
+                "tagName"      => "v1.1.1",
+                "isDraft"      => true,
+                "isPrerelease" => false,
+              },
+              {
+                "tagName"      => "v1.1.0",
+                "isDraft"      => true,
+                "isPrerelease" => true,
+              },
+              {
+                "tagName"      => nil,
+                "isDraft"      => false,
+                "isPrerelease" => false,
+              },
+            ],
+          },
+        },
+      }
       allow(GitHub::API).to receive_messages(credentials: "token", open_graphql: graphql_response)
 
       expect(github_releases.find_versions(url: github_urls[:brew_tag_archive]))
@@ -283,6 +279,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::GithubReleases do
     end
 
     it "finds versions in provided content" do
+      brew_regex = /^v?(\d+(?:\.\d+)+)$/i
       allow(GitHub::API).to receive(:credentials).and_return(nil)
 
       expect(github_releases.find_versions(url: github_urls[:brew_tag_archive], content:))

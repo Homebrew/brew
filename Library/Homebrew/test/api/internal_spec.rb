@@ -114,7 +114,21 @@ RSpec.describe Homebrew::API::Internal do
       },
     }
   end
-  let(:cask_hashes) do
+  let(:formula_structs) do
+    formula_hashes.to_h do |name, hash|
+      struct = Homebrew::API::FormulaStruct.new(**hash.transform_keys(&:to_sym))
+      [name, struct]
+    end
+  end
+  let(:formulae_renames) do
+    {
+      "foo-old" => "foo",
+      "bar-old" => "bar",
+      "baz-old" => "baz",
+    }
+  end
+
+  def cask_hashes
     {
       "foo" => {
         "desc"     => "Foo cask",
@@ -136,53 +150,16 @@ RSpec.describe Homebrew::API::Internal do
       },
     }
   end
-  let(:formula_structs) do
-    formula_hashes.to_h do |name, hash|
-      struct = Homebrew::API::FormulaStruct.new(**hash.transform_keys(&:to_sym))
-      [name, struct]
-    end
-  end
-  let(:cask_structs) do
-    cask_hashes.to_h do |name, hash|
-      struct = Homebrew::API::CaskStruct.new(**hash.transform_keys(&:to_sym))
-      [name, struct]
-    end
-  end
-  let(:formulae_aliases) do
+
+  def formulae_aliases
     {
       "foo-alias1" => "foo",
       "foo-alias2" => "foo",
       "bar-alias"  => "bar",
     }
   end
-  let(:formulae_renames) do
-    {
-      "foo-old" => "foo",
-      "bar-old" => "bar",
-      "baz-old" => "baz",
-    }
-  end
-  let(:cask_renames) do
-    {
-      "foo-old" => "foo",
-      "bar-old" => "bar",
-      "baz-old" => "baz",
-    }
-  end
-  let(:formula_tap_git_head) { "b871900717ccbb3508ca93fa56e128940b9bd371" }
-  let(:cask_tap_git_head) { "030eea17b14b437b0a7b96f4dbc9473cce4be31c" }
-  let(:formula_tap_migrations) do
-    {
-      "abc" => "some/tap",
-      "def" => "another/tap",
-    }
-  end
-  let(:cask_tap_migrations) do
-    {
-      "abc" => "some/tap",
-      "def" => "another/tap",
-    }
-  end
+
+  def formula_tap_git_head = "b871900717ccbb3508ca93fa56e128940b9bd371"
 
   before do
     FileUtils.mkdir_p(cache_dir/"internal")
@@ -203,6 +180,10 @@ RSpec.describe Homebrew::API::Internal do
   end
 
   it "returns the expected cask structs" do
+    cask_structs = cask_hashes.to_h do |name, hash|
+      struct = Homebrew::API::CaskStruct.new(**hash.transform_keys(&:to_sym))
+      [name, struct]
+    end
     cask_structs.each do |name, struct|
       expect(described_class.cask_struct(name)).to eq struct
     end
@@ -244,6 +225,11 @@ RSpec.describe Homebrew::API::Internal do
   end
 
   it "returns the expected cask rename list" do
+    cask_renames = {
+      "foo-old" => "foo",
+      "bar-old" => "bar",
+      "baz-old" => "baz",
+    }
     cask_renames_output = described_class.cask_renames
     expect(cask_renames_output).to eq cask_renames
   end
@@ -255,22 +241,28 @@ RSpec.describe Homebrew::API::Internal do
 
   it "returns the expected cask tap git head" do
     cask_tap_git_head_output = described_class.cask_tap_git_head
-    expect(cask_tap_git_head_output).to eq cask_tap_git_head
+    expect(cask_tap_git_head_output).to eq "030eea17b14b437b0a7b96f4dbc9473cce4be31c"
   end
 
   it "returns the expected formula tap migrations list" do
+    formula_tap_migrations = {
+      "abc" => "some/tap",
+      "def" => "another/tap",
+    }
     formula_tap_migrations_output = described_class.formula_tap_migrations
     expect(formula_tap_migrations_output).to eq formula_tap_migrations
   end
 
   it "returns the expected cask tap migrations list" do
+    cask_tap_migrations = {
+      "abc" => "some/tap",
+      "def" => "another/tap",
+    }
     cask_tap_migrations_output = described_class.cask_tap_migrations
     expect(cask_tap_migrations_output).to eq cask_tap_migrations
   end
 
   describe "with a cached payload sidecar" do
-    let(:compact_payload) { JSON.generate(JSON.parse(packages_json)) }
-
     before do
       target = described_class.cached_packages_json_file_path
       target.dirname.mkpath
@@ -281,7 +273,8 @@ RSpec.describe Homebrew::API::Internal do
         "source_size"     => target.stat.size,
         "source_mtime_ns" => (target.stat.mtime.to_r * 1_000_000_000).to_i,
       }
-      Pathname("#{target}.payload").write("#{JSON.generate(header)}\n#{compact_payload}")
+      payload = JSON.generate(JSON.parse(packages_json))
+      Pathname("#{target}.payload").write("#{JSON.generate(header)}\n#{payload}")
       allow(Homebrew::API).to receive(:verify_jws_signature).and_return(nil)
       allow(Utils::Curl).to receive(:curl_download).and_raise("sidecar-served loads must not download")
     end

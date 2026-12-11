@@ -4,27 +4,18 @@
 require "cask/upgrade"
 
 RSpec.describe Cask::Upgrade, :cask do
-  let(:version_latest_paths) do
-    [
-      Pathname(version_latest.config.appdir).join("Caffeine Mini.app"),
-      Pathname(version_latest.config.appdir).join("Caffeine Pro.app"),
-    ]
-  end
-  let(:version_latest) { Cask::CaskLoader.load("version-latest") }
-  let(:auto_updates_path) { Pathname(auto_updates.config.appdir).join("MyFancyApp.app") }
+  def auto_updates_path = Pathname(auto_updates.config.appdir).join("MyFancyApp.app")
   let(:auto_updates) { Cask::CaskLoader.load("auto-updates") }
-  let(:local_transmission_path) { Pathname(local_transmission.config.appdir).join("Transmission.app") }
   let(:local_transmission) { Cask::CaskLoader.load("local-transmission-zip") }
-  let(:local_caffeine_path) { Pathname(local_caffeine.config.appdir).join("Caffeine.app") }
   let(:local_caffeine) { Cask::CaskLoader.load("local-caffeine") }
-  let(:renamed_app) { Cask::CaskLoader.load("renamed-app") }
-  let(:renamed_app_old_path) { Pathname(renamed_app.config.appdir).join("OldApp.app") }
-  let(:renamed_app_new_path) { Pathname(renamed_app.config.appdir).join("NewApp.app") }
   let(:args) do
     parser = Homebrew::CLI::Parser.new(Homebrew::Cmd::Brew)
     parser.cask_options
     parser.args
   end
+
+  def local_transmission_path = Pathname(local_transmission.config.appdir).join("Transmission.app")
+  def local_caffeine_path = Pathname(local_caffeine.config.appdir).join("Caffeine.app")
 
   before do
     allow(Homebrew::EnvConfig).to receive(:upgrade_auto_updates_casks?).and_return(true)
@@ -75,7 +66,6 @@ RSpec.describe Cask::Upgrade, :cask do
 
   context "when the app has updated itself" do
     let(:old_cask) { Cask::CaskLoader.from_path(cask_path("outdated/auto-updates")) }
-    let(:binary) { auto_updates.config.binarydir/"fancy" }
 
     before do
       [old_cask, auto_updates].each do |cask|
@@ -86,7 +76,7 @@ RSpec.describe Cask::Upgrade, :cask do
       InstallHelper.stub_cask_installation(old_cask)
       (old_cask.staged_path/"bin").mkpath
       (old_cask.staged_path/"bin/fancy").write("installed binary")
-      binary.make_relative_symlink(old_cask.staged_path/"bin/fancy")
+      (auto_updates.config.binarydir/"fancy").make_relative_symlink(old_cask.staged_path/"bin/fancy")
       stub_cask_bundle_version(auto_updates_path, short_version: "2.61", bundle_version: "2061")
       allow(Cask::Caskroom).to receive(:casks).and_return([auto_updates])
     end
@@ -107,7 +97,7 @@ RSpec.describe Cask::Upgrade, :cask do
       expect(auto_updates.installed_version).to eq("2.61")
       expect(old_cask.metadata_versioned_path).not_to exist
       expect(old_cask.staged_path).not_to exist
-      expect(binary.realpath).to eq((auto_updates.staged_path/"bin/fancy").realpath)
+      expect((auto_updates.config.binarydir/"fancy").realpath).to eq((auto_updates.staged_path/"bin/fancy").realpath)
     end
 
     it "updates the installed definition when HOMEBREW_NO_UPGRADE_AUTO_UPDATES_CASKS is set" do
@@ -195,7 +185,7 @@ RSpec.describe Cask::Upgrade, :cask do
       expect { described_class.upgrade_casks!(args:) }.to output(/No space left/).to_stderr
       expect(auto_updates.installed_version).to eq("2.57")
       expect(auto_updates.tab.version).to eq("2.57")
-      expect(binary.realpath).to eq((old_cask.staged_path/"bin/fancy").realpath)
+      expect((auto_updates.config.binarydir/"fancy").realpath).to eq((old_cask.staged_path/"bin/fancy").realpath)
     ensure
       Homebrew.failed = false
     end
@@ -205,6 +195,12 @@ RSpec.describe Cask::Upgrade, :cask do
     # Use stub installation for dry-run tests since they mock upgrade_cask
     # and only need to verify installation state, not perform real upgrades.
     # This avoids downloading and extracting archives, significantly speeding up tests.
+    let(:renamed_app) { Cask::CaskLoader.load("renamed-app") }
+
+    def renamed_app_new_path = Pathname(renamed_app.config.appdir).join("NewApp.app")
+
+    def renamed_app_old_path = Pathname(renamed_app.config.appdir).join("OldApp.app")
+
     before do
       [
         "outdated/local-caffeine",
@@ -475,6 +471,8 @@ RSpec.describe Cask::Upgrade, :cask do
 
     describe "with --greedy it checks additional Casks" do
       it 'would include the Casks with "auto_updates true" or "version latest"' do
+        version_latest = Cask::CaskLoader.load("version-latest")
+
         expect(described_class).not_to receive(:upgrade_cask)
 
         expect(local_caffeine).to have_attributes(installed?: true, installed_version: "1.2.2")
@@ -531,6 +529,12 @@ RSpec.describe Cask::Upgrade, :cask do
       end
 
       it 'would update outdated Casks with "version latest"' do
+        version_latest = Cask::CaskLoader.load("version-latest")
+
+        version_latest_paths = [
+          Pathname(version_latest.config.appdir).join("Caffeine Mini.app"),
+          Pathname(version_latest.config.appdir).join("Caffeine Pro.app"),
+        ]
         expect(described_class).not_to receive(:upgrade_cask)
         expect(described_class).to receive(:show_upgrade_summary)
           .with([version_change("version-latest", "latest", "latest")], dry_run: true)
@@ -637,18 +641,16 @@ RSpec.describe Cask::Upgrade, :cask do
   end
 
   context "when releasing quarantine during upgrade" do
-    let(:outdated_auto_updates) { Cask::CaskLoader.from_path(cask_path("outdated/auto-updates")) }
-    let(:outdated_local_caffeine) { Cask::CaskLoader.from_path(cask_path("outdated/local-caffeine")) }
-    let(:auto_updates_identity) do
+    let(:auto_updates_identity) { signing_identity("auto-updates") }
+
+    def signing_identity(token)
       Cask::Quarantine::SigningIdentity.new(
-        requirement: 'identifier "sh.brew.auto-updates" and certificate leaf[subject.OU] = "ABCDE12345"',
+        requirement: %Q(identifier "sh.brew.#{token}" and certificate leaf[subject.OU] = "ABCDE12345"),
       )
     end
-    let(:local_caffeine_identity) do
-      Cask::Quarantine::SigningIdentity.new(
-        requirement: 'identifier "sh.brew.local-caffeine" and certificate leaf[subject.OU] = "ABCDE12345"',
-      )
-    end
+
+    def outdated_auto_updates = Cask::CaskLoader.from_path(cask_path("outdated/auto-updates"))
+    def outdated_local_caffeine = Cask::CaskLoader.from_path(cask_path("outdated/local-caffeine"))
 
     before do
       [
@@ -760,6 +762,7 @@ RSpec.describe Cask::Upgrade, :cask do
 
     it "releases quarantine for casks without auto_updates when Gatekeeper was already approved " \
        "and identity matches" do
+      local_caffeine_identity = signing_identity("local-caffeine")
       allow(Cask::Quarantine).to receive(:signing_identity_match)
         .with(local_caffeine_path, local_caffeine_identity)
         .and_return(true)
@@ -802,6 +805,8 @@ RSpec.describe Cask::Upgrade, :cask do
     end
 
     it "reports missing approval for casks without auto_updates when Gatekeeper was not approved" do
+      local_caffeine_identity = signing_identity("local-caffeine")
+
       expect(described_class.quarantine_release_decision(
                outdated_local_caffeine,
                local_caffeine,
@@ -1044,6 +1049,8 @@ RSpec.describe Cask::Upgrade, :cask do
   end
 
   it "keeps the installed version of a :latest cask when the upgrade stops before staging" do
+    version_latest = Cask::CaskLoader.load("version-latest")
+
     Cask::Installer.new(version_latest).install
     version_latest.download_sha_path.write("changed")
     installed_caskfile = version_latest.installed_caskfile
@@ -1088,7 +1095,7 @@ RSpec.describe Cask::Upgrade, :cask do
       end
     end
 
-    let(:output_reverted) do
+    def output_reverted
       Regexp.new <<~EOS
         Warning: Reverting upgrade for Cask .*
       EOS

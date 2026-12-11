@@ -276,12 +276,12 @@ RSpec.describe GitHubPackages do
       })
     end
     # A multi-byte character, as in the bundles `actions/attest` writes.
-    let(:bundle) { "{\"mediaType\":\"bundle —\"}" }
     # The bottle's valid bundles, in order of preference.
-    let(:bundles) { [bundle] }
-    let(:attested_sha256) { manifests.keys.fetch(0) }
+    let(:bundles) { ["{\"mediaType\":\"bundle —\"}"] }
     # Manifests pushed to GitHub Packages by tag or digest, in order.
     let(:pushed) { {} }
+
+    def attested_sha256 = manifests.keys.fetch(0)
 
     before do
       allow(github_packages).to receive(:authorization).and_return("Bearer token")
@@ -302,7 +302,7 @@ RSpec.describe GitHubPackages do
       add_attestations
       published = JSON.parse(manifests.fetch(attested_sha256))
       published["annotations"] = { "org.opencontainers.image.ref.name" => "1.0.arm64_tahoe",
-                                   "sh.brew.attestation" => bundle, "sh.brew.tab" => "{}" }
+                                   "sh.brew.attestation" => "{\"mediaType\":\"bundle —\"}", "sh.brew.tab" => "{}" }
 
       expect(pushed.first).to eq([Digest::SHA256.hexdigest(pushed.values.fetch(0)).prepend("sha256:"),
                                   JSON.pretty_generate(published)])

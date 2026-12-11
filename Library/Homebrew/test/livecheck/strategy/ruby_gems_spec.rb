@@ -8,7 +8,6 @@ RSpec.describe Homebrew::Livecheck::Strategy::RubyGems do
 
   let(:ruby_gems_url) { "https://rubygems.org/downloads/example-package-1.2.3.gem" }
   let(:platform_ruby_gems_url) { "https://rubygems.org/downloads/example-package-1.2.3-arm64-darwin.gem" }
-  let(:non_ruby_gems_url) { "https://brew.sh/test" }
   let(:generated) do
     {
       url: "https://rubygems.org/api/v1/versions/example-package/latest.json",
@@ -29,7 +28,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::RubyGems do
     end
 
     it "returns false for a non-RubyGems URL" do
-      expect(ruby_gems.match?(non_ruby_gems_url)).to be false
+      expect(ruby_gems.match?("https://brew.sh/test")).to be false
     end
   end
 
@@ -40,7 +39,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::RubyGems do
     end
 
     it "returns an empty hash for a non-RubyGems URL" do
-      expect(ruby_gems.generate_input_values(non_ruby_gems_url)).to eq({})
+      expect(ruby_gems.generate_input_values("https://brew.sh/test")).to eq({})
     end
   end
 

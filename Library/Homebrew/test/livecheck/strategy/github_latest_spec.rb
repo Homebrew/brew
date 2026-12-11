@@ -44,7 +44,6 @@ RSpec.describe Homebrew::Livecheck::Strategy::GithubLatest do
       }
     JSON
   end
-  let(:matches) { ["1.2.3"] }
 
   describe "::match?" do
     it "returns true for a GitHub release artifact URL" do
@@ -102,7 +101,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::GithubLatest do
   describe "::find_versions" do
     let(:match_data) do
       base = {
-        matches: matches.to_h { |v| [v, Version.new(v)] },
+        matches: ["1.2.3"].to_h { |v| [v, Version.new(v)] },
         regex:   Homebrew::Livecheck::Strategy::GithubReleases::DEFAULT_REGEX,
         url:     generated[:brew_rest][:url],
       }
@@ -117,8 +116,6 @@ RSpec.describe Homebrew::Livecheck::Strategy::GithubLatest do
         cached_default:  base.merge({ matches: {}, cached: true }),
       }
     end
-
-    let(:brew_regex) { /^v?(\d+(?:\.\d+)+)$/i }
 
     it "finds versions in content fetched from the REST API" do
       allow(GitHub::API).to receive_messages(credentials: nil, open_rest: content)
@@ -167,6 +164,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::GithubLatest do
     end
 
     it "finds versions in provided content" do
+      brew_regex = /^v?(\d+(?:\.\d+)+)$/i
       allow(GitHub::API).to receive(:credentials).and_return(nil)
 
       expect(github_latest.find_versions(url: github_urls[:brew_tag_archive], content:))

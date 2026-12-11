@@ -6,9 +6,7 @@ require "extend/pathname"
 RSpec.describe Pathname do
   let(:elf_dir) { ELFPathname.wrap("#{TEST_FIXTURE_DIR}/elf") }
   let(:sho) { ELFPathname.wrap(elf_dir/"libforty.so.0") }
-  let(:sho_without_runpath_rpath) { ELFPathname.wrap(elf_dir/"libhello.so.0") }
   let(:exec) { ELFPathname.wrap(elf_dir/"hello_with_rpath") }
-  let(:static_pie) { ELFPathname.wrap(elf_dir/"static_pie") }
 
   def patch_elfs
     mktmpdir do |tmp_dir|
@@ -29,7 +27,7 @@ RSpec.describe Pathname do
   describe "#pie?" do
     context "with a static position-independent executable" do
       it "is true" do
-        expect(static_pie.pie?).to be true
+        expect(ELFPathname.wrap(elf_dir/"static_pie").pie?).to be true
       end
     end
 
@@ -44,7 +42,7 @@ RSpec.describe Pathname do
     it "returns rpath" do
       expect(sho.rpath).to eq "runpath"
       expect(exec.rpath).to eq "@@HOMEBREW_PREFIX@@/lib"
-      expect(sho_without_runpath_rpath.rpath).to be_nil
+      expect(ELFPathname.wrap(elf_dir/"libhello.so.0").rpath).to be_nil
     end
   end
 
@@ -91,10 +89,12 @@ RSpec.describe Pathname do
 
   describe "#patch!" do
     let(:placeholder_prefix) { "@@HOMEBREW_PREFIX@@" }
-    let(:short_prefix) { "/home/dwarf" }
-    let(:standard_prefix) { "/home/linuxbrew/.linuxbrew" }
-    let(:long_prefix) { "/home/organized/very organized/litter/more organized than/your words can describe" }
-    let(:prefixes) { [short_prefix, standard_prefix, long_prefix].map { |prefix| ELFPathname.wrap(prefix) } }
+    let(:prefixes) do
+      ["/home/dwarf", "/home/linuxbrew/.linuxbrew",
+       "/home/organized/very organized/litter/more organized than/your words can describe"].map do |prefix|
+        ELFPathname.wrap(prefix)
+      end
+    end
 
     it "does not evaluate the patcher signature at runtime" do
       expect(T::Utils.signature_for_instance_method(ELFShim, :patchelf_patcher)).to be_nil

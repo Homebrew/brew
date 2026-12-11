@@ -6,8 +6,7 @@ require "livecheck/strategy"
 RSpec.describe Homebrew::Livecheck::Strategy::HeaderMatch do
   subject(:header_match) { described_class }
 
-  let(:http_url) { "https://brew.sh/blog/" }
-  let(:non_http_url) { "ftp://brew.sh/" }
+  def http_url = "https://brew.sh/blog/"
   let(:regexes) do
     {
       archive: /filename=brew[._-]v?(\d+(?:\.\d+)+)\.t/i,
@@ -63,7 +62,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::HeaderMatch do
     end
 
     it "returns false for a non-HTTP URL" do
-      expect(header_match.match?(non_http_url)).to be false
+      expect(header_match.match?("ftp://brew.sh/")).to be false
     end
   end
 

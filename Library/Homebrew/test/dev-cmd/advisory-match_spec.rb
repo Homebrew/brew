@@ -12,7 +12,8 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
       head "https://github.com/psf/requests.git"
     end
   end
-  let(:reviewed_git_evidence) do
+
+  def reviewed_git_evidence
     [{
       "strategy"        => "git",
       "ecosystem"       => "GIT",
@@ -78,16 +79,12 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
 
   context "with --reconcile-history" do
     let(:matcher) { Homebrew::Vulns::Match.new(strict_upstream: true) }
-    let(:result) do
-      Homebrew::Vulns::Match::ReconciledHistory.new(
-        state: :range,
-        intervals: [Homebrew::Vulns::Match::Interval.new(introduced: "2.20.0", fixed: "2.28.1")], reasons: []
-      )
-    end
     let(:stored) do
       hit = matcher.advisories_for(requests).fetch(0)
       JSON.parse(JSON.generate(matcher.to_brew_record(requests, hit, now: Time.utc(2020))))
     end
+
+    def result = history_result(introduced: "2.20.0", fixed: "2.28.1")
 
     before do
       stub_osv_hit("CVE-2024-1234", fixed: "2.28.1")
@@ -109,7 +106,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     end
 
     context "when a stored resource is no longer in the formula" do
-      let(:resource_data) do
+      def resource_data
         {
           "id" => "CVE-2024-1234", "aliases" => ["GHSA-certifi"],
           "affected" => [{ "package" => { "ecosystem" => "PyPI", "name" => "certifi" },
@@ -118,13 +115,13 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
                            ] }] }]
         }
       end
-      let(:resource_vulnerability) { Homebrew::Vulns::Vulnerability.new(resource_data) }
-      let(:resource_evidence) do
-        Homebrew::Vulns::Match::Evidence.new(strategy: :registry, ecosystem: "PyPI", name: "certifi",
-                                             subject_version: "1.2", key: "pkg:pypi/certifi@1.2", resource: "certifi")
-      end
       let(:stored) do
-        hit = Homebrew::Vulns::Match::Hit.new(vulnerability: resource_vulnerability, evidence: [resource_evidence])
+        resource_evidence = Homebrew::Vulns::Match::Evidence.new(
+          strategy: :registry, ecosystem: "PyPI", name: "certifi", subject_version: "1.2",
+          key: "pkg:pypi/certifi@1.2", resource: "certifi"
+        )
+        hit = Homebrew::Vulns::Match::Hit.new(vulnerability: Homebrew::Vulns::Vulnerability.new(resource_data),
+                                              evidence:      [resource_evidence])
         JSON.parse(JSON.generate(matcher.to_brew_record(requests, hit, now: Time.utc(2020))))
       end
       let(:versions) { instance_double(FormulaVersions) }
@@ -1537,11 +1534,12 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     end
 
     let(:requests) { resource_formula("3.0", "1.2") }
-    let(:linux_resource) { nil }
     let(:unknown_identity) { false }
     let(:linux_history_unavailable) { false }
     let(:formerly_on_linux) { false }
     let(:history) { instance_double(Homebrew::Vulns::History) }
+
+    def linux_resource = nil
 
     before do
       allow(Formulary).to receive(:from_path).with(requests.path) do
@@ -1608,7 +1606,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     end
 
     context "when the resource is present but its upstream match is missing" do
-      let(:linux_resource) { "1.0" }
+      def linux_resource = "1.0"
 
       it "holds the candidate instead of treating a missing query result as absence" do
         expect(JSON.parse(capture_stdout { cmd_for("requests", "--json").run })).to eq []
@@ -1616,7 +1614,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     end
 
     context "when the resource's identity cannot be resolved" do
-      let(:linux_resource) { "1.0" }
+      def linux_resource = "1.0"
       let(:unknown_identity) { true }
 
       it "holds the candidate instead of treating an unknown identity as absence" do
@@ -2627,11 +2625,6 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
 
   context "with --rejected-candidates" do
     let(:dir) { Dir.mktmpdir }
-    let(:record_id) { "BREW-requests-CVE-2024-1234" }
-    let(:record_path) { File.join(dir, "#{record_id}.json") }
-    let(:rejected_path) { File.join(dir, "rejected-candidates.txt") }
-    let(:rejected_contents) { "#{record_id}\n" }
-    let(:history_option) { "--new-history" }
     let(:command) do
       cmd_for("requests", "--output", dir, history_option, "--rejected-candidates", rejected_path)
     end
@@ -2641,11 +2634,16 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
       JSON.parse(JSON.generate(matcher.to_brew_record(requests, hit, now: Time.utc(2020))))
     end
 
+    def record_id = "BREW-requests-CVE-2024-1234"
+    def record_path = File.join(dir, "#{record_id}.json")
+    def rejected_path = File.join(dir, "rejected-candidates.txt")
+    def history_option = "--new-history"
+
     before do
       stub_osv_hit("CVE-2024-1234", fixed: "2.28.1", aliases: ["GHSA-example"])
       allow(matcher).to receive(:reconcile_history).and_return(history_result)
       allow(Homebrew::Vulns::Match).to receive(:new).and_return(matcher)
-      File.write(rejected_path, rejected_contents)
+      File.write(rejected_path, "#{record_id}\n")
     end
 
     after do
@@ -2784,7 +2782,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     end
 
     context "with --no-history" do
-      let(:history_option) { "--no-history" }
+      def history_option = "--no-history"
 
       it "leaves unchecked authoring unchanged" do
         expect(matcher).not_to receive(:reconcile_history)

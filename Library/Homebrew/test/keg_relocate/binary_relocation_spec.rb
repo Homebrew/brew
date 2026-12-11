@@ -6,8 +6,8 @@ require "keg_relocate"
 RSpec.describe Keg do
   subject(:keg) { described_class.new(HOMEBREW_CELLAR/"foo/1.0.0") }
 
-  let(:dir) { HOMEBREW_CELLAR/"foo/1.0.0" }
-  let(:newdir) { HOMEBREW_CELLAR/"foo" }
+  def dir = HOMEBREW_CELLAR/"foo/1.0.0"
+  def newdir = HOMEBREW_CELLAR/"foo"
   let(:padded_prefix) do
     padding = "/" * (dir.to_s.bytesize - newdir.to_s.bytesize)
     "#{newdir}#{padding}"
@@ -55,8 +55,8 @@ RSpec.describe Keg do
     end
 
     context "with an x86-64 prefix split across movabs instructions" do
-      let(:old_prefix) { "/home/linuxbrew/.linuxbrew" }
-      let(:new_prefix) { "/home/u/.b" }
+      def old_prefix = "/home/linuxbrew/.linuxbrew"
+      def new_prefix = "/home/u/.b"
       let(:instructions) do
         "\x48\xb9/home/li\x48\x8b\x6c\x24\x08\x48\x89\x08" \
         "\x48\xb9nuxbrew/\x48\x89\x48\x08" \

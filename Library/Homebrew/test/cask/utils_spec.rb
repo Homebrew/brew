@@ -2,12 +2,11 @@
 # frozen_string_literal: true
 
 RSpec.describe Cask::Utils do
-  let(:command) { NeverSudoSystemCommand }
+  def command = NeverSudoSystemCommand
   let(:dir) { mktmpdir }
   let(:path) { dir/"a/b/c" }
   let(:link) { dir/"link" }
   let(:file) { dir/"file" }
-  let(:foreign_uid) { Process.euid + 1 }
 
   describe "::gain_permissions_mkpath" do
     it "creates a directory" do
@@ -97,6 +96,8 @@ RSpec.describe Cask::Utils do
   end
 
   describe "::ownership_problem?" do
+    let(:foreign_uid) { Process.euid + 1 }
+
     it "is false when the path is owned by the current user" do
       FileUtils.touch file
 

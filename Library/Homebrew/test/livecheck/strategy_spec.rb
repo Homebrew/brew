@@ -6,9 +6,9 @@ require "livecheck/strategy"
 RSpec.describe Homebrew::Livecheck::Strategy do
   subject(:strategy) { described_class }
 
-  let(:url) { "https://brew.sh/" }
-  let(:redirection_url) { "https://brew.sh/redirection" }
-  let(:post_hash) do
+  def url = "https://brew.sh/"
+
+  def post_hash
     {
       empty:   "",
       boolean: "true",
@@ -16,8 +16,6 @@ RSpec.describe Homebrew::Livecheck::Strategy do
       string:  "a + b = c",
     }
   end
-  let(:form_string) { "empty=&boolean=true&number=1&string=a+%2B+b+%3D+c" }
-  let(:json_string) { '{"empty":"","boolean":"true","number":"1","string":"a + b = c"}' }
   let(:response_hash) do
     response_hash = {}
 
@@ -50,7 +48,7 @@ RSpec.describe Homebrew::Livecheck::Strategy do
         "expires"        => "Wed, 31 Jan 2020 01:23:45 GMT",
         "last-modified"  => "Thu, 1 Jan 2019 01:23:45 GMT",
         "content-length" => "123",
-        "location"       => redirection_url,
+        "location"       => "https://brew.sh/redirection",
       },
     }
 
@@ -71,31 +69,6 @@ RSpec.describe Homebrew::Livecheck::Strategy do
         </body>
       </html>
     HTML
-  end
-  let(:response_text) do
-    response_text = {}
-
-    ok_headers = response_hash[:ok][:headers]
-    response_text[:ok] = <<~EOS
-      HTTP/1.1 #{response_hash.dig(:ok, :status_code)} #{response_hash.dig(:ok, :status_text)}\r
-      Cache-Control: #{ok_headers["cache-control"]}\r
-      Content-Type: #{ok_headers["content-type"]}\r
-      Date: #{ok_headers["date"]}\r
-      Expires: #{ok_headers["expires"]}\r
-      Last-Modified: #{ok_headers["last-modified"]}\r
-      Content-Length: #{ok_headers["content-length"]}\r
-      \r
-      #{body.rstrip}
-    EOS
-
-    redirect = response_hash[:redirection]
-    response_text[:redirection_to_ok] = response_text[:ok].sub(
-      "HTTP/1.1 #{response_hash.dig(:ok, :status_code)} #{response_hash.dig(:ok, :status_text)}\r",
-      "HTTP/1.1 #{redirect[:status_code]} #{redirect[:status_text]}\r\n" \
-      "Location: #{redirect.dig(:headers, "location")}\r",
-    )
-
-    response_text
   end
 
   describe "::from_symbol" do
@@ -149,6 +122,10 @@ RSpec.describe Homebrew::Livecheck::Strategy do
   end
 
   describe "::post_args" do
+    def json_string = '{"empty":"","boolean":"true","number":"1","string":"a + b = c"}'
+
+    def form_string = "empty=&boolean=true&number=1&string=a+%2B+b+%3D+c"
+
     let(:form_string_content_length) { "Content-Length: #{form_string.length}" }
     let(:json_string_content_length) { "Content-Length: #{json_string.length}" }
 
@@ -365,9 +342,35 @@ RSpec.describe Homebrew::Livecheck::Strategy do
   end
 
   describe "::page_content" do
-    let(:curl_version) { Version.new("8.7.1") }
+    let(:response_text) do
+      response_text = {}
+
+      ok_headers = response_hash[:ok][:headers]
+      response_text[:ok] = <<~EOS
+        HTTP/1.1 #{response_hash.dig(:ok, :status_code)} #{response_hash.dig(:ok, :status_text)}\r
+        Cache-Control: #{ok_headers["cache-control"]}\r
+        Content-Type: #{ok_headers["content-type"]}\r
+        Date: #{ok_headers["date"]}\r
+        Expires: #{ok_headers["expires"]}\r
+        Last-Modified: #{ok_headers["last-modified"]}\r
+        Content-Length: #{ok_headers["content-length"]}\r
+        \r
+        #{body.rstrip}
+      EOS
+
+      redirect = response_hash[:redirection]
+      response_text[:redirection_to_ok] = response_text[:ok].sub(
+        "HTTP/1.1 #{response_hash.dig(:ok, :status_code)} #{response_hash.dig(:ok, :status_text)}\r",
+        "HTTP/1.1 #{redirect[:status_code]} #{redirect[:status_text]}\r\n" \
+        "Location: #{redirect.dig(:headers, "location")}\r",
+      )
+
+      response_text
+    end
     let(:success_status) { instance_double(Process::Status, success?: true, exitstatus: 0) }
     let(:failure_status) { instance_double(Process::Status, success?: false, exitstatus: 1) }
+
+    def curl_version = Version.new("8.7.1")
 
     it "returns hash including fetched content" do
       allow_any_instance_of(Utils::Curl).to receive(:curl_version).and_return(curl_version)
@@ -537,7 +540,7 @@ RSpec.describe Homebrew::Livecheck::Strategy do
       allow_any_instance_of(Utils::Curl).to receive(:curl_version).and_return(curl_version)
       allow(strategy).to receive(:curl_output).and_return([response_text[:redirection_to_ok], nil, success_status])
 
-      expect(strategy.page_content(url)).to eq({ content: body, final_url: redirection_url })
+      expect(strategy.page_content(url)).to eq({ content: body, final_url: "https://brew.sh/redirection" })
     end
 
     # TODO: Remove this block when removing the user agent fallback logic

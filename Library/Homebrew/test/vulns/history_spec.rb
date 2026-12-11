@@ -364,7 +364,6 @@ RSpec.describe Homebrew::Vulns::History do
   end
 
   context "with platform reuse" do
-    let(:source_path) { "Formula/r/requests.rb" }
     let(:current_source) do
       <<~RUBY
         class Requests < Formula
@@ -373,9 +372,11 @@ RSpec.describe Homebrew::Vulns::History do
       RUBY
     end
     let(:old_source) { current_source.sub("requests-3.0", "requests-1.0") }
-    let(:platforms) { [[:tahoe, :arm], [:tahoe, :intel], [:linux, :arm], [:linux, :intel]] }
+
+    def platforms = [[:tahoe, :arm], [:tahoe, :intel], [:linux, :arm], [:linux, :intel]]
 
     before do
+      source_path = "Formula/r/requests.rb"
       allow(FormulaVersions).to receive(:new).and_call_original
       allow_any_instance_of(FormulaVersions).to receive(:rev_list)
         .and_yield("new", source_path)

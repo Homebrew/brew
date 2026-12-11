@@ -652,10 +652,10 @@ RSpec.describe Sandbox do
     let(:first_dir) { mktmpdir }
     let(:second_dir) { mktmpdir }
     let(:homebrew_bin) { mktmpdir }
-    let(:executable_name) { "sandbox-tool" }
-    let(:first_executable) { first_dir/executable_name }
     let(:second_executable) { second_dir/executable_name }
-    let(:homebrew_executable) { homebrew_bin/executable_name }
+
+    def executable_name = "sandbox-tool"
+    def first_executable = first_dir/executable_name
 
     before do
       sandbox_class.test_executable_name = executable_name
@@ -689,6 +689,7 @@ RSpec.describe Sandbox do
     end
 
     it "falls back to the original Homebrew bin directory" do
+      homebrew_executable = homebrew_bin/executable_name
       FileUtils.touch homebrew_executable
       FileUtils.chmod "+x", homebrew_executable
       stub_const("ORIGINAL_PATHS", [])
@@ -781,13 +782,13 @@ RSpec.describe Sandbox do
 
   describe "#deny_read_home" do
     let(:home) { mktmpdir/"home" }
-    let(:prefix) { mktmpdir/"prefix" }
     let(:repository) { mktmpdir/"repository" }
     let(:temp) { mktmpdir/"tmp" }
     let(:cache) { mktmpdir/"cache" }
     let(:logs) { mktmpdir/"logs" }
 
     before do
+      prefix = mktmpdir/"prefix"
       [home, prefix, repository, temp, cache, logs].each(&:mkpath)
       allow(Dir).to receive(:home).with(ENV.fetch("USER")).and_return(home.to_s)
       stub_const("HOMEBREW_PREFIX", prefix)
@@ -813,11 +814,9 @@ RSpec.describe Sandbox do
       [:HOMEBREW_LOGS, "Library/Logs/Homebrew"],
     ]) do |(constant, directory)|
       it "skips the deny when #{constant} is inside the real home" do
-        stub_const(constant.to_s, home/directory)
-        # The constant under test is chosen dynamically per example.
-        # rubocop:disable Sorbet/ConstantsFromStrings
-        Object.const_get(constant).mkpath
-        # rubocop:enable Sorbet/ConstantsFromStrings
+        path = home/directory
+        stub_const(constant.to_s, path)
+        path.mkpath
 
         sandbox.deny_read_home
 

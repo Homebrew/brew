@@ -6,9 +6,7 @@ require "lock_file"
 require "openssl"
 
 RSpec.describe Homebrew::API do
-  let(:json) { '{"foo":"bar"}' }
-  let(:json_hash) { JSON.parse(json) }
-  let(:json_invalid) { '{"foo":"bar"' }
+  def json = '{"foo":"bar"}'
 
   def mock_curl_download(stdout:)
     allow(Utils::Curl).to receive(:curl_download) do |*_args, **kwargs|
@@ -60,6 +58,8 @@ RSpec.describe Homebrew::API do
   end
 
   describe "::fetch_json_api_file" do
+    def json_hash = JSON.parse(json)
+
     let!(:cache_dir) { mktmpdir }
 
     before do
@@ -133,7 +133,7 @@ RSpec.describe Homebrew::API do
     end
 
     it "raises an error if the JSON file is invalid" do
-      mock_curl_download stdout: json_invalid
+      mock_curl_download stdout: '{"foo":"bar"'
       expect do
         described_class.fetch_json_api_file("baz.json", target: cache_dir/"baz.json")
       end.to raise_error(SystemExit)
@@ -159,7 +159,7 @@ RSpec.describe Homebrew::API do
     end
 
     context "with a stale cached file" do
-      let(:target) { cache_dir/"bar.json" }
+      def target = cache_dir/"bar.json"
       let(:etag_path) { Pathname("#{target}.etag") }
       let(:etag_url_path) { Pathname("#{etag_path}.url") }
       let(:new_etag_path) { Pathname("#{target}.etag.new") }
@@ -238,7 +238,7 @@ RSpec.describe Homebrew::API do
       test_each([false, true]) do |corrupt|
         it "holds the shared download lock when refreshing the cache (corrupt: #{corrupt})" do
           if corrupt
-            target.write json_invalid
+            target.write '{"foo":"bar"'
             FileUtils.touch(target)
           end
           lock = DownloadLock.new(target)
@@ -579,10 +579,9 @@ RSpec.describe Homebrew::API do
     let(:cache_dir) { mktmpdir }
     let(:target) { cache_dir/"internal/executables.txt" }
     let(:source) { cache_dir/"internal/packages.jws.json" }
-    let(:formulae) { { "foo" => { "executables" => ["foo-bin"] } } }
 
     def write_executables_file!(regenerate:)
-      described_class.write_executables_file!(regenerate:, source:) { formulae }
+      described_class.write_executables_file!(regenerate:, source:) { { "foo" => { "executables" => ["foo-bin"] } } }
     end
 
     before do
@@ -650,8 +649,6 @@ RSpec.describe Homebrew::API do
 
   describe "::merge_variations" do
     let(:arm64_sequoia_tag) { Utils::Bottles::Tag.new(system: :sequoia, arch: :arm) }
-    let(:sonoma_tag) { Utils::Bottles::Tag.new(system: :sonoma, arch: :intel) }
-    let(:x86_64_linux_tag) { Utils::Bottles::Tag.new(system: :linux, arch: :intel) }
 
     let(:json) do
       {
@@ -692,7 +689,8 @@ RSpec.describe Homebrew::API do
     end
 
     it "returns the original JSON without the variations if no matching variation is found" do
-      result = described_class.merge_variations(json, bottle_tag: x86_64_linux_tag)
+      result = described_class.merge_variations(json,
+                                                bottle_tag: Utils::Bottles::Tag.new(system: :linux, arch: :intel))
       expect(result).to eq json.except("variations")
     end
 
@@ -716,7 +714,8 @@ RSpec.describe Homebrew::API do
     end
 
     it "returns the JSON with the matching variation applied from a symbol key" do
-      result = described_class.merge_variations(json, bottle_tag: sonoma_tag)
+      result = described_class.merge_variations(json,
+                                                bottle_tag: Utils::Bottles::Tag.new(system: :sonoma, arch: :intel))
       expect(result).to eq sonoma_result
     end
 

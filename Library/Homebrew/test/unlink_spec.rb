@@ -7,9 +7,6 @@ RSpec.describe Homebrew::Unlink do
   describe ".unlink_link_overwrite_formulae" do
     let(:formula) { instance_double(Formula, keg_only?: false) }
     let(:linked_keg_only_keg) { instance_double(Keg, directory?: true) }
-    let(:linked_keg_only_formula) do
-      instance_double(Formula, linked?: true, keg_only?: true, any_installed_keg: linked_keg_only_keg)
-    end
     let(:linked_non_keg_only_keg) { instance_double(Keg, directory?: true) }
     let(:linked_non_keg_only_formula) do
       instance_double(Formula, linked?: true, keg_only?: false,
@@ -17,6 +14,10 @@ RSpec.describe Homebrew::Unlink do
     end
     let(:unlinked_formula) do
       instance_double(Formula, linked?: false, keg_only?: true, any_installed_keg: nil)
+    end
+
+    def linked_keg_only_formula
+      instance_double(Formula, linked?: true, keg_only?: true, any_installed_keg: linked_keg_only_keg)
     end
 
     it "only unlinks linked keg-only sibling formulae for non-keg-only formulae" do

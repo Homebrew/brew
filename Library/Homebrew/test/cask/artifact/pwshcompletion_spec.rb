@@ -15,9 +15,7 @@ RSpec.describe Cask::Artifact::PwshCompletion, :cask do
     end
 
     let(:source_path) { cask.staged_path.join("_test.ps1") }
-    let(:target_path) { cask.config.pwsh_completion.join("_test.ps1") }
     let(:full_source_path) { cask.staged_path.join("test.pwsh-completion") }
-    let(:full_target_path) { cask.config.pwsh_completion.join("_test.ps1") }
 
     context "with completion" do
       let(:cask_token) { "with-shellcompletion" }
@@ -28,7 +26,7 @@ RSpec.describe Cask::Artifact::PwshCompletion, :cask do
 
         install_phase.call
 
-        expect(File).to be_identical target_path, source_path
+        expect(File).to be_identical cask.config.pwsh_completion.join("_test.ps1"), source_path
       end
     end
 
@@ -41,7 +39,7 @@ RSpec.describe Cask::Artifact::PwshCompletion, :cask do
 
         install_phase.call
 
-        expect(File).to be_identical full_target_path, full_source_path
+        expect(File).to be_identical cask.config.pwsh_completion.join("_test.ps1"), full_source_path
       end
     end
   end

@@ -9,10 +9,9 @@ require "trust"
 require "formulary"
 
 RSpec.describe Homebrew::Bundle::Installer do
-  let(:formula_entry) { Homebrew::Bundle::Dsl::Entry.new(:brew, "mysql") }
-  let(:second_formula_entry) { Homebrew::Bundle::Dsl::Entry.new(:brew, "redis") }
-  let(:cask_options) { { args: {}, full_name: "homebrew/cask/google-chrome" } }
-  let(:cask_entry) { Homebrew::Bundle::Dsl::Entry.new(:cask, "google-chrome", cask_options) }
+  def formula_entry = Homebrew::Bundle::Dsl::Entry.new(:brew, "mysql")
+  def cask_options = { args: {}, full_name: "homebrew/cask/google-chrome" }
+  def cask_entry = Homebrew::Bundle::Dsl::Entry.new(:cask, "google-chrome", cask_options)
   let(:flatpak_entry) do
     Homebrew::Bundle::Dsl::Entry.new(:flatpak, "org.gnome.Calculator", { remote: "flathub" })
   end
@@ -175,6 +174,8 @@ RSpec.describe Homebrew::Bundle::Installer do
   end
 
   describe "batched Homebrew installation" do
+    let(:second_formula_entry) { Homebrew::Bundle::Dsl::Entry.new(:brew, "redis") }
+
     before do
       allow(Homebrew::Bundle).to receive(:brew).and_return(true)
     end
@@ -723,12 +724,12 @@ RSpec.describe Homebrew::Bundle::Installer do
 
   shared_context "with failing extension entries" do
     let(:failed_entry) { Homebrew::Bundle::Dsl::Entry.new(:npm, "example-tool") }
-    let(:installed_entry) { Homebrew::Bundle::Dsl::Entry.new(:npm, "installed-tool") }
     let(:actionable_entry) { Homebrew::Bundle::Dsl::Entry.new(:npm, "other-tool") }
     let(:independent_batch_entry) { Homebrew::Bundle::Dsl::Entry.new(:cargo, "later-tool") }
-    let(:later_entry) { Homebrew::Bundle::Dsl::Entry.new(:krew, "last-tool") }
+    def later_entry = Homebrew::Bundle::Dsl::Entry.new(:krew, "last-tool")
     let(:entries) { [failed_entry, independent_batch_entry, later_entry] }
-    let(:inventory_error) do
+
+    def inventory_error
       ErrorDuringExecution.new(["example-tool", "list"], status: 2,
                                                          output: [[:stderr, "inventory unavailable"]])
     end
@@ -755,6 +756,8 @@ RSpec.describe Homebrew::Bundle::Installer do
 
   describe "extension installation errors when native batch preparation fails" do
     include_context "with failing extension entries"
+
+    let(:installed_entry) { Homebrew::Bundle::Dsl::Entry.new(:npm, "installed-tool") }
 
     before do
       allow(Homebrew::Bundle::Npm).to receive(:preinstall!)

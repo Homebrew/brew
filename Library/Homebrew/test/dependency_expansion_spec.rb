@@ -8,8 +8,7 @@ RSpec.describe Dependency do
   let(:bar) { build_dep(:bar) }
   let(:baz) { build_dep(:baz) }
   let(:qux) { build_dep(:qux) }
-  let(:deps) { [foo, bar, baz, qux] }
-  let(:formula) { instance_double(Formula, deps:, name: "f") }
+  let(:formula) { instance_double(Formula, deps: [foo, bar, baz, qux], name: "f") }
 
   def build_dep(name, tags = [], deps = [])
     dep = Dependency.new(name.to_s, tags)
@@ -23,14 +22,14 @@ RSpec.describe Dependency do
       i = 0
       described_class.expand(formula) do |dependent, dep|
         expect(dependent).to eq(formula)
-        expect(deps[i]).to eq(dep)
+        expect(formula.deps[i]).to eq(dep)
         i += 1
         nil
       end
     end
 
     it "returns the dependencies" do
-      expect(described_class.expand(formula)).to eq(deps)
+      expect(described_class.expand(formula)).to eq(formula.deps)
     end
 
     it "prunes all when given a block with PRUNE" do
@@ -67,7 +66,7 @@ RSpec.describe Dependency do
   it "merges repeated dependencies with differing options" do
     foo2 = build_dep(:foo, ["option"])
     baz2 = build_dep(:baz, ["option"])
-    deps << foo2 << baz2
+    formula.deps << foo2 << baz2
     deps = [foo2, bar, baz2, qux]
     expanded = described_class.expand(formula)
     expect(expanded.map(&:tags)).to eq(deps.map(&:tags))
@@ -77,7 +76,7 @@ RSpec.describe Dependency do
   it "merges tags without duplicating them" do
     foo2 = build_dep(:foo, ["option"])
     foo3 = build_dep(:foo, ["option"])
-    deps << foo2 << foo3
+    formula.deps << foo2 << foo3
 
     expect(described_class.expand(formula).fetch(0).tags).to eq(%w[option])
   end

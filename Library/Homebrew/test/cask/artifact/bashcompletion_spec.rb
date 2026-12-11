@@ -15,9 +15,7 @@ RSpec.describe Cask::Artifact::BashCompletion, :cask do
     end
 
     let(:source_path) { cask.staged_path.join("test.bash") }
-    let(:target_path) { cask.config.bash_completion.join("test") }
     let(:full_source_path) { cask.staged_path.join("test.bash-completion") }
-    let(:full_target_path) { cask.config.bash_completion.join("test") }
 
     context "with completion" do
       let(:cask_token) { "with-shellcompletion" }
@@ -28,7 +26,7 @@ RSpec.describe Cask::Artifact::BashCompletion, :cask do
 
         install_phase.call
 
-        expect(File).to be_identical target_path, source_path
+        expect(File).to be_identical cask.config.bash_completion.join("test"), source_path
       end
     end
 
@@ -41,7 +39,7 @@ RSpec.describe Cask::Artifact::BashCompletion, :cask do
 
         install_phase.call
 
-        expect(File).to be_identical full_target_path, full_source_path
+        expect(File).to be_identical cask.config.bash_completion.join("test"), full_source_path
       end
     end
   end

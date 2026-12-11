@@ -7,14 +7,10 @@ require "utils/output"
 RSpec.describe Tap do
   subject(:homebrew_foo_tap) { described_class.fetch("Homebrew", "foo") }
 
-  let(:path) { HOMEBREW_TAP_DIRECTORY/"homebrew/homebrew-foo" }
+  def path = HOMEBREW_TAP_DIRECTORY/"homebrew/homebrew-foo"
   let(:formula_file) { path/"Formula/foo.rb" }
   let(:alias_file) { path/"Aliases/bar" }
   let(:cmd_file) { path/"cmd/brew-tap-cmd.rb" }
-  let(:manpage_file) { path/"manpages/brew-tap-cmd.1" }
-  let(:bash_completion_file) { path/"completions/bash/brew-tap-cmd" }
-  let(:zsh_completion_file) { path/"completions/zsh/_brew-tap-cmd" }
-  let(:fish_completion_file) { path/"completions/fish/brew-tap-cmd.fish" }
 
   include FileUtils
 
@@ -79,10 +75,10 @@ RSpec.describe Tap do
 
     [
       cmd_file,
-      manpage_file,
-      bash_completion_file,
-      zsh_completion_file,
-      fish_completion_file,
+      path/"manpages/brew-tap-cmd.1",
+      path/"completions/bash/brew-tap-cmd",
+      path/"completions/zsh/_brew-tap-cmd",
+      path/"completions/fish/brew-tap-cmd.fish",
     ].each do |f|
       f.parent.mkpath
       touch f
@@ -146,10 +142,9 @@ RSpec.describe Tap do
   describe "::from_path" do
     let(:tap) { described_class.fetch("Homebrew", "core") }
     let(:path) { tap.path }
-    let(:formula_path) { path/"Formula/formula.rb" }
 
     it "returns the Tap for a Formula path" do
-      expect(described_class.from_path(formula_path)).to eq tap
+      expect(described_class.from_path(path/"Formula/formula.rb")).to eq tap
     end
 
     it "returns the Tap when given its exact path" do
@@ -894,10 +889,11 @@ RSpec.describe Tap do
 
     context "when installed receipts name the redirected tap", :trust_store do
       let(:tap) { described_class.fetch("oldreceipts", "foo") }
-      let(:redirect_output) { "warning: redirecting to https://github.com/newreceipts/homebrew-foo\n" }
-      let(:formula_tabfile) { HOMEBREW_CELLAR/"redirected-formula/1.0/INSTALL_RECEIPT.json" }
-      let(:cask_tabfile) { HOMEBREW_PREFIX/"Caskroom/redirected-cask/.metadata/INSTALL_RECEIPT.json" }
       let(:other_tap_tabfile) { HOMEBREW_CELLAR/"other-formula/1.0/INSTALL_RECEIPT.json" }
+
+      def redirect_output = "warning: redirecting to https://github.com/newreceipts/homebrew-foo\n"
+      def formula_tabfile = HOMEBREW_CELLAR/"redirected-formula/1.0/INSTALL_RECEIPT.json"
+      def cask_tabfile = HOMEBREW_PREFIX/"Caskroom/redirected-cask/.metadata/INSTALL_RECEIPT.json"
 
       def setup_tap_repository
         tap.path.mkpath
@@ -1269,8 +1265,9 @@ RSpec.describe Tap do
   describe "#install" do
     context "when verifying tap contents", :trust_store do
       let(:tap) { described_class.fetch("thirdparty", "verification") }
-      let(:formula_loaded) { HOMEBREW_CACHE/"formula-loaded" }
       let(:cask_loaded) { HOMEBREW_CACHE/"cask-loaded" }
+
+      def formula_loaded = HOMEBREW_CACHE/"formula-loaded"
 
       before do
         require "trust"
@@ -1888,7 +1885,6 @@ RSpec.describe Tap do
 
     describe ".tap_migration_oldnames" do
       let(:cask_tap) { CoreCaskTap.instance }
-      let(:core_tap) { CoreTap.instance }
 
       it "checks an installed formula's provider before accepting a migration" do
         rack = HOMEBREW_CELLAR/"schismtracker/1.0"
@@ -1903,7 +1899,7 @@ RSpec.describe Tap do
       it "returns expected renames", :no_api do
         [
           [cask_tap, "gimp", []],
-          [core_tap, "schism-tracker", []],
+          [CoreTap.instance, "schism-tracker", []],
           [cask_tap, "schism-tracker", %w[schismtracker]],
           [cask_tap, "google-cloud-sdk", %w[app-engine-go-32 app-engine-go-64]],
         ].each do |tap, name, result|

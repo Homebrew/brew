@@ -8,9 +8,8 @@ require "rexml/undefinednamespaceexception"
 RSpec.describe Homebrew::Livecheck::Strategy::Xml do
   subject(:xml) { described_class }
 
-  let(:http_url) { "https://brew.sh/blog/" }
-  let(:non_http_url) { "ftp://brew.sh/" }
-  let(:regex) { /^v?(\d+(?:\.\d+)+)$/i }
+  def http_url = "https://brew.sh/blog/"
+  def regex = /^v?(\d+(?:\.\d+)+)$/i
   let(:content_version_text) do
     <<~XML
       <?xml version="1.0" encoding="utf-8"?>
@@ -37,59 +36,10 @@ RSpec.describe Homebrew::Livecheck::Strategy::Xml do
       </versions>
     XML
   end
-  let(:content_version_attr) do
-    <<~XML
-      <?xml version="1.0" encoding="utf-8"?>
-      <items>
-        <item version="1.1.2" />
-        <item version="1.1.2b" />
-        <item version="1.1.2a" />
-        <item version="1.1.1" />
-        <item version="1.1.0" />
-        <item version="1.1.0-rc3" />
-        <item version="1.1.0-rc2" />
-        <item version="1.1.0-rc1" />
-        <item version="1.0.x-last" />
-        <item version="1.0.3" />
-        <item version="1.0.3-rc3" />
-        <item version="1.0.3-rc2" />
-        <item version="1.0.3-rc1" />
-        <item version="1.0.2" />
-        <item version="1.0.2-rc1" />
-        <item version="1.0.1" />
-        <item version="1.0.1-rc1" />
-        <item version="1.0.0" />
-        <item version="1.0.0-rc1" />
-      </items>
-    XML
-  end
   let(:content_simple) do
     <<~XML
       <?xml version="1.0" encoding="utf-8"?>
       <version>1.2.3</version>
-    XML
-  end
-  let(:content_undefined_namespace) do
-    <<~XML
-      <?xml version="1.0" encoding="utf-8"?>
-      <something:version>1.2.3</something:version>
-    XML
-  end
-  let(:parent_child_text) { { parent: "1.2.3", child: "4.5.6" } }
-  let(:content_parent_child) do
-    # This XML deliberately includes unnecessary whitespace, to ensure that
-    # Xml#element_text properly strips the retrieved text.
-    <<~XML
-      <?xml version="1.0" encoding="utf-8"?>
-      <elements>
-        <parent>
-          #{parent_child_text[:parent]}
-          <child> #{parent_child_text[:child]} </child>
-        </parent>
-        <blank-parent>
-          <blank-child></blank-child>
-        </blank-parent>
-      </elements>
     XML
   end
   let(:matches) do
@@ -105,12 +55,19 @@ RSpec.describe Homebrew::Livecheck::Strategy::Xml do
     end
 
     it "returns false for a non-HTTP URL" do
-      expect(xml.match?(non_http_url)).to be false
+      expect(xml.match?("ftp://brew.sh/")).to be false
     end
   end
 
   describe "::parse_xml" do
     # TODO: Should we be comparing against an actual REXML::Document object?
+    let(:content_undefined_namespace) do
+      <<~XML
+        <?xml version="1.0" encoding="utf-8"?>
+        <something:version>1.2.3</something:version>
+      XML
+    end
+
     it "returns an REXML::Document when given XML content" do
       expect(xml.parse_xml(content_version_text)).to be_an_instance_of(REXML::Document)
     end
@@ -135,9 +92,26 @@ RSpec.describe Homebrew::Livecheck::Strategy::Xml do
   end
 
   describe "::element_text" do
-    let(:parent_child_doc) { xml.parse_xml(content_parent_child) }
-    let(:parent) { parent_child_doc.get_elements("/elements/parent").first }
-    let(:blank_parent) { parent_child_doc.get_elements("/elements/blank-parent").first }
+    let(:parent_child_text) { { parent: "1.2.3", child: "4.5.6" } }
+
+    let(:parent_child_doc) do
+      # This XML deliberately includes unnecessary whitespace, to ensure that
+      # Xml#element_text properly strips the retrieved text.
+      xml.parse_xml(<<~XML)
+        <?xml version="1.0" encoding="utf-8"?>
+        <elements>
+          <parent>
+            #{parent_child_text[:parent]}
+            <child> #{parent_child_text[:child]} </child>
+          </parent>
+          <blank-parent>
+            <blank-child></blank-child>
+          </blank-parent>
+        </elements>
+      XML
+    end
+
+    def parent = parent_child_doc.get_elements("/elements/parent").first
 
     it "returns the element text if child_name is not provided" do
       expect(xml.element_text(parent)).to eq(parent_child_text[:parent])
@@ -152,12 +126,40 @@ RSpec.describe Homebrew::Livecheck::Strategy::Xml do
     end
 
     it "returns `nil` if the retrieved text is blank" do
+      blank_parent = parent_child_doc.get_elements("/elements/blank-parent").first
       expect(xml.element_text(blank_parent)).to be_nil
       expect(xml.element_text(blank_parent, "blank-child")).to be_nil
     end
   end
 
   describe "::versions_from_content" do
+    let(:content_version_attr) do
+      <<~XML
+        <?xml version="1.0" encoding="utf-8"?>
+        <items>
+          <item version="1.1.2" />
+          <item version="1.1.2b" />
+          <item version="1.1.2a" />
+          <item version="1.1.1" />
+          <item version="1.1.0" />
+          <item version="1.1.0-rc3" />
+          <item version="1.1.0-rc2" />
+          <item version="1.1.0-rc1" />
+          <item version="1.0.x-last" />
+          <item version="1.0.3" />
+          <item version="1.0.3-rc3" />
+          <item version="1.0.3-rc2" />
+          <item version="1.0.3-rc1" />
+          <item version="1.0.2" />
+          <item version="1.0.2-rc1" />
+          <item version="1.0.1" />
+          <item version="1.0.1-rc1" />
+          <item version="1.0.0" />
+          <item version="1.0.0-rc1" />
+        </items>
+      XML
+    end
+
     it "returns an empty array when given a block but content is blank" do
       expect(xml.versions_from_content("", regex) { "1.2.3" }).to eq([])
     end

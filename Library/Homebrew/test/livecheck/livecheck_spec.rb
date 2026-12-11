@@ -6,12 +6,12 @@ require "livecheck/livecheck"
 RSpec.describe Homebrew::Livecheck do
   subject(:livecheck) { described_class }
 
-  let(:cask_url) { "https://brew.sh/test-0.0.1.dmg" }
-  let(:head_url) { "https://github.com/Homebrew/brew.git" }
-  let(:homepage_url) { "https://brew.sh" }
-  let(:livecheck_url) { "https://formulae.brew.sh/api/formula/ruby.json" }
-  let(:stable_url) { "https://brew.sh/test-0.0.1.tgz" }
-  let(:resource_url) { "https://brew.sh/foo-1.0.tar.gz" }
+  def cask_url = "https://brew.sh/test-0.0.1.dmg"
+  def head_url = "https://github.com/Homebrew/brew.git"
+  def homepage_url = "https://brew.sh"
+  def livecheck_url = "https://formulae.brew.sh/api/formula/ruby.json"
+  def stable_url = "https://brew.sh/test-0.0.1.tgz"
+  def resource_url = "https://brew.sh/foo-1.0.tar.gz"
   let(:f) do
     formula("test") do
       T.bind(self, T.class_of(Formula))
@@ -36,16 +36,6 @@ RSpec.describe Homebrew::Livecheck do
       end
     end
   end
-  let(:f_stable_url_only) do
-    stable_url_s = stable_url
-
-    formula("test_stable_url_only") do
-      T.bind(self, T.class_of(Formula))
-      desc "Test formula with only a stable URL"
-      url stable_url_s
-    end
-  end
-  let(:r) { f.resources.first }
   let(:c) do
     Cask::CaskLoader.from_content(+<<-RUBY)
       cask "test" do
@@ -63,7 +53,18 @@ RSpec.describe Homebrew::Livecheck do
       end
     RUBY
   end
-  let(:c_no_checkable_urls) do
+
+  def build_f_stable_url_only
+    stable_url_s = stable_url
+
+    formula("test_stable_url_only") do
+      T.bind(self, T.class_of(Formula))
+      desc "Test formula with only a stable URL"
+      url stable_url_s
+    end
+  end
+
+  def build_c_no_checkable_urls
     Cask::CaskLoader.from_content(+<<-RUBY)
       cask "test_no_checkable_urls" do
         version "1.2.3"
@@ -143,7 +144,7 @@ RSpec.describe Homebrew::Livecheck do
     end
 
     it "returns a hash containing the livecheck status for a resource" do
-      expect(livecheck.status_hash(r, "error", ["Unable to get versions"]))
+      expect(livecheck.status_hash(f.resources.first, "error", ["Unable to get versions"]))
         .to eq({
           resource: "foo",
           status:   "error",
@@ -181,8 +182,6 @@ RSpec.describe Homebrew::Livecheck do
       end
     end
 
-    let(:r_livecheck_url) { f_livecheck_url.resources.first }
-
     let(:c_livecheck_url) do
       Cask::CaskLoader.from_content(+<<-RUBY)
         cask "test_livecheck_url" do
@@ -201,7 +200,7 @@ RSpec.describe Homebrew::Livecheck do
     end
 
     it "returns a URL string when given a livecheck_url string for a resource" do
-      expect(livecheck.livecheck_url_to_string(livecheck_url, r_livecheck_url)).to eq(livecheck_url)
+      expect(livecheck.livecheck_url_to_string(livecheck_url, f_livecheck_url.resources.first)).to eq(livecheck_url)
     end
 
     it "returns a URL symbol when given a valid livecheck_url symbol" do
@@ -210,10 +209,14 @@ RSpec.describe Homebrew::Livecheck do
       expect(livecheck.livecheck_url_to_string(:homepage, c_livecheck_url)).to eq(homepage_url)
       expect(livecheck.livecheck_url_to_string(:stable, f_livecheck_url)).to eq(stable_url)
       expect(livecheck.livecheck_url_to_string(:url, c_livecheck_url)).to eq(cask_url)
-      expect(livecheck.livecheck_url_to_string(:url, r_livecheck_url)).to eq(resource_url)
+      expect(livecheck.livecheck_url_to_string(:url, f_livecheck_url.resources.first)).to eq(resource_url)
     end
 
     it "returns nil when not given a string or valid symbol" do
+      c_no_checkable_urls = build_c_no_checkable_urls
+
+      f_stable_url_only = build_f_stable_url_only
+
       error_text = "`url :%<symbol>s` does not reference a checkable URL"
 
       # Invalid symbol in any context
@@ -221,7 +224,7 @@ RSpec.describe Homebrew::Livecheck do
         .to raise_error(ArgumentError, format(error_text, symbol: :invalid_symbol))
       expect { livecheck.livecheck_url_to_string(:invalid_symbol, c_livecheck_url) }
         .to raise_error(ArgumentError, format(error_text, symbol: :invalid_symbol))
-      expect { livecheck.livecheck_url_to_string(:invalid_symbol, r_livecheck_url) }
+      expect { livecheck.livecheck_url_to_string(:invalid_symbol, f_livecheck_url.resources.first) }
         .to raise_error(ArgumentError, format(error_text, symbol: :invalid_symbol))
 
       # Valid symbol in provided context but referenced URL is not present
@@ -237,7 +240,7 @@ RSpec.describe Homebrew::Livecheck do
       # Valid symbol but not in the provided context
       expect { livecheck.livecheck_url_to_string(:head, c_livecheck_url) }
         .to raise_error(ArgumentError, format(error_text, symbol: :head))
-      expect { livecheck.livecheck_url_to_string(:homepage, r_livecheck_url) }
+      expect { livecheck.livecheck_url_to_string(:homepage, f_livecheck_url.resources.first) }
         .to raise_error(ArgumentError, format(error_text, symbol: :homepage))
       expect { livecheck.livecheck_url_to_string(:stable, c_livecheck_url) }
         .to raise_error(ArgumentError, format(error_text, symbol: :stable))
@@ -247,29 +250,25 @@ RSpec.describe Homebrew::Livecheck do
   end
 
   describe "::checkable_urls" do
-    let(:resource_url) { "https://brew.sh/foo-1.0.tar.gz" }
-    let(:f_duplicate_urls) do
-      formula("test_duplicate_urls") do
+    it "returns the list of URLs to check" do
+      f_duplicate_urls = formula("test_duplicate_urls") do
         T.bind(self, T.class_of(Formula))
         desc "Test formula with a duplicate URL"
         homepage "https://github.com/Homebrew/brew.git"
         url "https://brew.sh/test-0.0.1.tgz"
         head "https://github.com/Homebrew/brew.git", branch: "main"
       end
-    end
-
-    it "returns the list of URLs to check" do
       expect(livecheck.checkable_urls(f)).to eq([stable_url, head_url, homepage_url])
       expect(livecheck.checkable_urls(c)).to eq([cask_url, homepage_url])
-      expect(livecheck.checkable_urls(r)).to eq([resource_url])
+      expect(livecheck.checkable_urls(f.resources.first)).to eq(["https://brew.sh/foo-1.0.tar.gz"])
       expect(livecheck.checkable_urls(f_duplicate_urls)).to eq([stable_url, head_url])
-      expect(livecheck.checkable_urls(f_stable_url_only)).to eq([stable_url])
-      expect(livecheck.checkable_urls(c_no_checkable_urls)).to eq([])
+      expect(livecheck.checkable_urls(build_f_stable_url_only)).to eq([stable_url])
+      expect(livecheck.checkable_urls(build_c_no_checkable_urls)).to eq([])
     end
   end
 
   describe "::use_homebrew_curl?" do
-    let(:example_url) { "https://www.example.com/test-0.0.1.tgz" }
+    def example_url = "https://www.example.com/test-0.0.1.tgz"
 
     let(:f_homebrew_curl) do
       formula("test") do
@@ -345,7 +344,7 @@ RSpec.describe Homebrew::Livecheck do
   end
 
   describe "::latest_version" do
-    let(:github_url) { head_url.delete_suffix(".git") }
+    def github_url = head_url.delete_suffix(".git")
 
     let(:f_no_livecheck) do
       formula("test_no_livecheck") do
@@ -356,22 +355,7 @@ RSpec.describe Homebrew::Livecheck do
       end
     end
 
-    let(:f_throttle_rate) do
-      formula("test_throttle_rate") do
-        T.bind(self, T.class_of(Formula))
-        desc "Test formula"
-        homepage "https://brew.sh"
-        url "https://brew.sh/test-0.0.1.tgz"
-
-        livecheck do
-          url :homepage
-          regex(/href=.*?test[._-]v?(\d+(?:\.\d+)+)\.(?:t|dmg)/i)
-          throttle 4
-        end
-      end
-    end
-
-    let(:f_throttle_days) do
+    def f_throttle_days
       formula("test_throttle_days") do
         T.bind(self, T.class_of(Formula))
         desc "Test formula"
@@ -386,26 +370,7 @@ RSpec.describe Homebrew::Livecheck do
       end
     end
 
-    let(:c_throttle_rate) do
-      Cask::CaskLoader.from_content(+<<-RUBY)
-        cask "test_throttle_rate" do
-          version "0.0.1"
-
-          url "https://brew.sh/test-0.0.1.tgz"
-          name "Test"
-          desc "Test cask"
-          homepage "https://brew.sh"
-
-          livecheck do
-            url :homepage
-            regex(/href=.*?test[._-]v?(\\d+(?:\\.\\d+)+)\\.(?:t|dmg)/i)
-            throttle 4
-          end
-        end
-      RUBY
-    end
-
-    let(:c_throttle_days) do
+    def c_throttle_days
       Cask::CaskLoader.from_content(+<<-RUBY)
         cask "test_throttle_days" do
           version "0.0.1"
@@ -424,21 +389,23 @@ RSpec.describe Homebrew::Livecheck do
       RUBY
     end
 
-    let(:base_content) do
+    def base_content
       <<~HTML
         <a href="test-0.0.1.tgz">0.0.1</a>
         <a href="test-0.0.2.tgz">0.0.2</a>
       HTML
     end
-    let(:git_content) do
+
+    def git_content
       <<~EOS
         ed9942fbd1ec4243f0a92ab8f9b2411c8b1fb091\trefs/tags/1.2.3
       EOS
     end
 
     context "with terminal control characters" do
-      let(:terminal_control_version) { "0.0.2\e]0;changed-title\a" }
-      let(:f_terminal_control_version) do
+      def terminal_control_version = "0.0.2\e]0;changed-title\a"
+
+      def f_terminal_control_version
         formula("terminal_control_version") do
           T.bind(self, T.class_of(Formula))
           desc "Formula with terminal controls in an upstream version"
@@ -511,45 +478,6 @@ RSpec.describe Homebrew::Livecheck do
           end
         end
       end
-      let(:f_reference) do
-        formula("test_reference") do
-          T.bind(self, T.class_of(Formula))
-          desc "Test formula referencing another formula"
-          homepage "https://brew.sh"
-          url "https://brew.sh/test-0.0.1.tgz"
-
-          livecheck do
-            formula "test_options"
-          end
-        end
-      end
-      let(:f_reference_with_overrides) do
-        formula("test_reference") do
-          T.bind(self, T.class_of(Formula))
-          desc "Test formula referencing another formula"
-          homepage "https://brew.sh"
-          url "https://brew.sh/test-0.0.1.tgz"
-
-          livecheck do
-            formula "test_options"
-            url "https://brew.sh/test-override-referenced-url/",
-                post_json:  { key: "overridden value" },
-                user_agent: :curl
-          end
-        end
-      end
-      let(:f_reference_no_livecheck) do
-        formula("test_reference") do
-          T.bind(self, T.class_of(Formula))
-          desc "Test formula referencing another formula"
-          homepage "https://brew.sh"
-          url "https://brew.sh/test-0.0.1.tgz"
-
-          livecheck do
-            formula "test_no_livecheck"
-          end
-        end
-      end
 
       let(:c_options) do
         Cask::CaskLoader.from_content(+<<-RUBY)
@@ -571,8 +499,24 @@ RSpec.describe Homebrew::Livecheck do
           end
         RUBY
       end
-      let(:c_reference) do
-        Cask::CaskLoader.from_content(+<<-RUBY)
+
+      def referencing_formula(reference, override_url: nil)
+        formula("test_reference") do
+          T.bind(self, T.class_of(Formula))
+          desc "Test formula referencing another formula"
+          homepage "https://brew.sh"
+          url "https://brew.sh/test-0.0.1.tgz"
+
+          livecheck do
+            formula reference
+            url override_url, post_json: { key: "overridden value" }, user_agent: :curl if override_url
+          end
+        end
+      end
+
+      it "uses options from the referenced `livecheck` block" do
+        f_reference = referencing_formula("test_options")
+        c_reference = Cask::CaskLoader.from_content(+<<-RUBY)
           cask "test_reference" do
             version "0.0.1"
 
@@ -586,9 +530,7 @@ RSpec.describe Homebrew::Livecheck do
             end
           end
         RUBY
-      end
 
-      it "uses options from the referenced `livecheck` block" do
         options_hash = {
           homebrew_curl: true,
           post_json:     { key: "value" },
@@ -655,6 +597,7 @@ RSpec.describe Homebrew::Livecheck do
 
       it "merges options from the initial `livecheck` block into referenced options" do
         overridden_url = "https://brew.sh/test-override-referenced-url/"
+        f_reference_with_overrides = referencing_formula("test_options", override_url: overridden_url)
         options_hash = {
           homebrew_curl: true,
           post_json:     { key: "overridden value" },
@@ -694,6 +637,7 @@ RSpec.describe Homebrew::Livecheck do
       end
 
       it "uses values from a referenced package without a `livecheck` block" do
+        f_reference_no_livecheck = referencing_formula("test_no_livecheck")
         # Only check the Git URL, so we can ensure the strategy doesn't make
         # network requests
         allow(livecheck).to receive(:checkable_urls).with(f_no_livecheck).and_return([github_url])
@@ -727,6 +671,35 @@ RSpec.describe Homebrew::Livecheck do
     end
 
     it "sets `latest_throttled` to the highest throttled version" do
+      c_throttle_rate = Cask::CaskLoader.from_content(+<<-RUBY)
+        cask "test_throttle_rate" do
+          version "0.0.1"
+
+          url "https://brew.sh/test-0.0.1.tgz"
+          name "Test"
+          desc "Test cask"
+          homepage "https://brew.sh"
+
+          livecheck do
+            url :homepage
+            regex(/href=.*?test[._-]v?(\\d+(?:\\.\\d+)+)\\.(?:t|dmg)/i)
+            throttle 4
+          end
+        end
+      RUBY
+
+      f_throttle_rate = formula("test_throttle_rate") do
+        T.bind(self, T.class_of(Formula))
+        desc "Test formula"
+        homepage "https://brew.sh"
+        url "https://brew.sh/test-0.0.1.tgz"
+
+        livecheck do
+          url :homepage
+          regex(/href=.*?test[._-]v?(\d+(?:\.\d+)+)\.(?:t|dmg)/i)
+          throttle 4
+        end
+      end
       allow(Homebrew::Livecheck::Strategy).to receive(:page_content).and_return({
         content: <<~HTML,
           <a href="test-0.0.3.tgz">0.0.3</a>
@@ -795,8 +768,8 @@ RSpec.describe Homebrew::Livecheck do
   end
 
   describe "::resource_version" do
-    let(:f_strategy_block_error) do
-      formula("test_strategy_block_error") do
+    it "returns the error when a strategy block raises" do
+      f_strategy_block_error = formula("test_strategy_block_error") do
         T.bind(self, T.class_of(Formula))
         desc "Test formula with a resource strategy block that raises"
         url "https://brew.sh/test-0.0.1.tgz"
@@ -814,9 +787,6 @@ RSpec.describe Homebrew::Livecheck do
           end
         end
       end
-    end
-
-    it "returns the error when a strategy block raises" do
       allow(Homebrew::Livecheck::Strategy).to receive(:page_content).and_return({ content: "1.2.3" })
 
       expect(livecheck.resource_version(f_strategy_block_error.resources.first, "0.0.1", json: true, quiet: true))
@@ -894,7 +864,7 @@ RSpec.describe Homebrew::Livecheck do
   end
 
   describe "::formula_or_cask_last_updated_timestamp" do
-    let(:tap_path) { Pathname("/tmp/homebrew-core") }
+    def tap_path = Pathname("/tmp/homebrew-core")
     let(:tap) { instance_double(Tap, git?: true, path: tap_path) }
 
     # HEAD walk (newest -> oldest):

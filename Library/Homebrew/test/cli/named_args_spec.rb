@@ -25,13 +25,6 @@ RSpec.describe Homebrew::CLI::NamedArgs do
       end
     RUBY
   end
-  let(:foo_cask) do
-    Cask::CaskLoader::FromContentLoader.new(+<<~RUBY, tap: CoreCaskTap.instance).load(config: nil)
-      cask "foo" do
-        version "1.0"
-      end
-    RUBY
-  end
 
   def setup_unredable_formula(name)
     error = FormulaUnreadableError.new(name, RuntimeError.new("testing"))
@@ -64,6 +57,14 @@ RSpec.describe Homebrew::CLI::NamedArgs do
   end
 
   describe "#to_formulae_and_casks" do
+    let(:foo_cask) do
+      Cask::CaskLoader::FromContentLoader.new(+<<~RUBY, tap: CoreCaskTap.instance).load(config: nil)
+        cask "foo" do
+          version "1.0"
+        end
+      RUBY
+    end
+
     context "when only installed cask metadata remains", :no_api do
       let(:installed_caskfile) do
         Cask::Caskroom.path/"removed-cask/.metadata/1.0/20250101000000.000/Casks/removed-cask.rb"
@@ -409,12 +410,12 @@ RSpec.describe Homebrew::CLI::NamedArgs do
 
   describe "#to_paths" do
     let(:existing_path) { mktmpdir }
-    let(:formula_path) { Pathname("/path/to/foo.rb") }
-    let(:cask_path) { Pathname("/path/to/baz.rb") }
+
+    def formula_path = existing_path/"foo.rb"
+    def cask_path = existing_path/"baz.rb"
 
     before do
-      allow(formula_path).to receive(:exist?).and_return(true)
-      allow(cask_path).to receive(:exist?).and_return(true)
+      FileUtils.touch [formula_path, cask_path]
 
       allow(Formulary).to receive(:path).and_call_original
       allow(Cask::CaskLoader).to receive(:path).and_call_original

@@ -7,15 +7,14 @@ require "cask/cask_loader"
 
 RSpec.describe Homebrew::Cmd::Bundle::AddSubcommand do
   subject(:add) do
-    described_class.new(args_object, context:).run
+    described_class.new(args_object,
+                        context: bundle_subcommand_context(:add, global: false, file:, no_type_args: false)).run
   end
 
-  let(:global) { false }
   # Defaults for Sorbet, overridden by each context.
   let(:args) { ["hello"] }
   let(:type) { :brew }
   let(:file) { "/tmp/some_random_brewfile#{Random.rand(2 ** 16)}" }
-  let(:context) { bundle_subcommand_context(:add, global:, file:, no_type_args: false) }
   let(:args_object) do
     args_for_subcommand(:add, *args, formulae?: type == :brew, casks?: type == :cask, taps?: type == :tap,
                                       describe?: false)

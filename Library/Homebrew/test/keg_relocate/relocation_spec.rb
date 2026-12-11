@@ -8,29 +8,26 @@ RSpec.describe Keg::Relocation do
   let(:cellar) { HOMEBREW_CELLAR.to_s }
   let(:repository) { HOMEBREW_REPOSITORY.to_s }
   let(:library) { HOMEBREW_LIBRARY.to_s }
-  let(:prefix_placeholder) { "@@HOMEBREW_PREFIX@@" }
-  let(:cellar_placeholder) { "@@HOMEBREW_CELLAR@@" }
-  let(:repository_placeholder) { "@@HOMEBREW_REPOSITORY@@" }
-  let(:library_placeholder) { "@@HOMEBREW_LIBRARY@@" }
-  let(:escaped_prefix) { /(?:(?<=-F|-I|-L|-isystem)|(?<![a-zA-Z0-9]))#{Regexp.escape(HOMEBREW_PREFIX)}/o }
   let(:escaped_cellar) { /(?:(?<=-F|-I|-L|-isystem)|(?<![a-zA-Z0-9]))#{HOMEBREW_CELLAR}/o }
+
+  def escaped_prefix = /(?:(?<=-F|-I|-L|-isystem)|(?<![a-zA-Z0-9]))#{Regexp.escape(HOMEBREW_PREFIX)}/o
 
   def setup_relocation
     relocation = Keg::Relocation.new
-    relocation.add_replacement_pair :prefix, prefix, prefix_placeholder, path: true
-    relocation.add_replacement_pair :cellar, /#{cellar}/o, cellar_placeholder, path: true
-    relocation.add_replacement_pair :repository_placeholder, repository_placeholder, repository
-    relocation.add_replacement_pair :library_placeholder, library_placeholder, library
+    relocation.add_replacement_pair :prefix, prefix, "@@HOMEBREW_PREFIX@@", path: true
+    relocation.add_replacement_pair :cellar, /#{cellar}/o, "@@HOMEBREW_CELLAR@@", path: true
+    relocation.add_replacement_pair :repository_placeholder, "@@HOMEBREW_REPOSITORY@@", repository
+    relocation.add_replacement_pair :library_placeholder, "@@HOMEBREW_LIBRARY@@", library
     relocation
   end
 
   specify "#add_replacement_pair" do
     relocation = setup_relocation
 
-    expect(relocation.replacement_pair_for(:prefix)).to eq [escaped_prefix, prefix_placeholder]
-    expect(relocation.replacement_pair_for(:cellar)).to eq [escaped_cellar, cellar_placeholder]
-    expect(relocation.replacement_pair_for(:repository_placeholder)).to eq [repository_placeholder, repository]
-    expect(relocation.replacement_pair_for(:library_placeholder)).to eq [library_placeholder, library]
+    expect(relocation.replacement_pair_for(:prefix)).to eq [escaped_prefix, "@@HOMEBREW_PREFIX@@"]
+    expect(relocation.replacement_pair_for(:cellar)).to eq [escaped_cellar, "@@HOMEBREW_CELLAR@@"]
+    expect(relocation.replacement_pair_for(:repository_placeholder)).to eq ["@@HOMEBREW_REPOSITORY@@", repository]
+    expect(relocation.replacement_pair_for(:library_placeholder)).to eq ["@@HOMEBREW_LIBRARY@@", library]
   end
 
   specify "#replace_text!" do
@@ -45,13 +42,13 @@ RSpec.describe Keg::Relocation do
       #{cellar}/foo
       foo#{prefix}/bar
       foo#{cellar}/bar
-      #{repository_placeholder}/foo
-      foo#{library_placeholder}/bar
+      @@HOMEBREW_REPOSITORY@@/foo
+      foo@@HOMEBREW_LIBRARY@@/bar
     TEXT
     relocation.replace_text!(text)
     expect(text).to eq <<~REPLACED
-      #{prefix_placeholder}/foo
-      #{cellar_placeholder}/foo
+      @@HOMEBREW_PREFIX@@/foo
+      @@HOMEBREW_CELLAR@@/foo
       foo#{prefix}/bar
       foo#{cellar}/bar
       #{repository}/foo

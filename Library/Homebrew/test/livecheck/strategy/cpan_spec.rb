@@ -56,7 +56,6 @@ RSpec.describe Homebrew::Livecheck::Strategy::Cpan do
 
     HTML
   end
-  let(:matches) { ["1.2.3", "1.2.2", "1.2.1"] }
 
   describe "::match?" do
     it "returns true for a CPAN URL" do
@@ -87,7 +86,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Cpan do
   describe "::find_versions" do
     let(:match_data) do
       cached = {
-        matches: matches.to_h { |v| [v, Version.new(v)] },
+        matches: ["1.2.3", "1.2.2", "1.2.1"].to_h { |v| [v, Version.new(v)] },
         regex:   generated[:no_subdirectory][:regex],
         url:     generated[:no_subdirectory][:url],
         cached:  true,

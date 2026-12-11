@@ -14,12 +14,8 @@ RSpec.describe Cask::Artifact::GeneratedCompletion, :cask do
     end
   end
 
-  let(:bash_dir) { cask.config.bash_completion }
-  let(:zsh_dir) { cask.config.zsh_completion }
-  let(:fish_dir) { cask.config.fish_completion }
-  let(:pwsh_dir) { cask.config.pwsh_completion }
-  let(:run_sandboxed_payload) do
-    proc { |args| Utils.safe_fork { exec(*args.map(&:to_s)) } }
+  def run_sandboxed_payload(args)
+    Utils.safe_fork { exec(*args.map(&:to_s)) }
   end
 
   before do
@@ -46,21 +42,21 @@ RSpec.describe Cask::Artifact::GeneratedCompletion, :cask do
           allow(sandbox).to receive(:add_install_hook_rules)
           allow(sandbox).to receive(:allow_write_path)
           allow(sandbox).to receive(:run) do |*args, **|
-            run_sandboxed_payload.call(args)
+            run_sandboxed_payload(args)
           end
         end
       end
 
       artifact.install_phase
 
-      expect(bash_dir/"foo").to be_a_file
-      expect((bash_dir/"foo").read).to eq("bash completion\n")
-      expect(zsh_dir/"_foo").to be_a_file
-      expect((zsh_dir/"_foo").read).to eq("zsh completion\n")
-      expect(fish_dir/"foo.fish").to be_a_file
-      expect((fish_dir/"foo.fish").read).to eq("fish completion\n")
-      expect(pwsh_dir/"_foo.ps1").to be_a_file
-      expect((pwsh_dir/"_foo.ps1").read).to eq("pwsh completion\n")
+      expect(cask.config.bash_completion/"foo").to be_a_file
+      expect((cask.config.bash_completion/"foo").read).to eq("bash completion\n")
+      expect(cask.config.zsh_completion/"_foo").to be_a_file
+      expect((cask.config.zsh_completion/"_foo").read).to eq("zsh completion\n")
+      expect(cask.config.fish_completion/"foo.fish").to be_a_file
+      expect((cask.config.fish_completion/"foo.fish").read).to eq("fish completion\n")
+      expect(cask.config.pwsh_completion/"_foo.ps1").to be_a_file
+      expect((cask.config.pwsh_completion/"_foo.ps1").read).to eq("pwsh completion\n")
     end
 
     it "sandboxes completion generation without network access" do
@@ -82,7 +78,7 @@ RSpec.describe Cask::Artifact::GeneratedCompletion, :cask do
           allow(sandbox).to receive(:run) do |*args, **|
             calls << :run
             homes << Pathname(args.grep(/^HOME=/).first.delete_prefix("HOME="))
-            run_sandboxed_payload.call(args)
+            run_sandboxed_payload(args)
           end
           sandboxes << sandbox
         end
@@ -129,7 +125,7 @@ RSpec.describe Cask::Artifact::GeneratedCompletion, :cask do
 
       artifact.install_phase
 
-      expect((bash_dir/"foo").read).to eq("bash completion\n")
+      expect((cask.config.bash_completion/"foo").read).to eq("bash completion\n")
     end
 
     context "when generation fails for one shell" do
@@ -148,7 +144,7 @@ RSpec.describe Cask::Artifact::GeneratedCompletion, :cask do
             allow(sandbox).to receive(:add_install_hook_rules)
             allow(sandbox).to receive(:allow_write_path)
             allow(sandbox).to receive(:run) do |*args, **|
-              run_sandboxed_payload.call(args)
+              run_sandboxed_payload(args)
             end
           end
         end
@@ -156,7 +152,7 @@ RSpec.describe Cask::Artifact::GeneratedCompletion, :cask do
         expect { artifact.install_phase }
           .to output(/Failed to generate bash completions/).to_stderr
 
-        expect(zsh_dir/"_foo").to be_a_file
+        expect(cask.config.zsh_completion/"_foo").to be_a_file
       end
     end
   end
@@ -165,21 +161,21 @@ RSpec.describe Cask::Artifact::GeneratedCompletion, :cask do
     it "removes generated completion scripts" do
       artifact = cask.artifacts.grep(described_class).first
 
-      bash_dir.mkpath
-      zsh_dir.mkpath
-      fish_dir.mkpath
-      pwsh_dir.mkpath
-      (bash_dir/"foo").write("bash")
-      (zsh_dir/"_foo").write("zsh")
-      (fish_dir/"foo.fish").write("fish")
-      (pwsh_dir/"_foo.ps1").write("pwsh")
+      cask.config.bash_completion.mkpath
+      cask.config.zsh_completion.mkpath
+      cask.config.fish_completion.mkpath
+      cask.config.pwsh_completion.mkpath
+      (cask.config.bash_completion/"foo").write("bash")
+      (cask.config.zsh_completion/"_foo").write("zsh")
+      (cask.config.fish_completion/"foo.fish").write("fish")
+      (cask.config.pwsh_completion/"_foo.ps1").write("pwsh")
 
       artifact.uninstall_phase(command: NeverSudoSystemCommand)
 
-      expect(bash_dir/"foo").not_to exist
-      expect(zsh_dir/"_foo").not_to exist
-      expect(fish_dir/"foo.fish").not_to exist
-      expect(pwsh_dir/"_foo.ps1").not_to exist
+      expect(cask.config.bash_completion/"foo").not_to exist
+      expect(cask.config.zsh_completion/"_foo").not_to exist
+      expect(cask.config.fish_completion/"foo.fish").not_to exist
+      expect(cask.config.pwsh_completion/"_foo.ps1").not_to exist
     end
   end
 
@@ -206,7 +202,7 @@ RSpec.describe Cask::Artifact::GeneratedCompletion, :cask do
           allow(sandbox).to receive(:allow_write_path)
           allow(sandbox).to receive(:run) do |*args, **|
             captured_payload = JSON.parse(File.binread(args.fetch(-2)))
-            run_sandboxed_payload.call(args)
+            run_sandboxed_payload(args)
           end
         end
       end
@@ -214,10 +210,10 @@ RSpec.describe Cask::Artifact::GeneratedCompletion, :cask do
       artifact.install_phase
 
       expect(captured_payload.fetch("completions").fetch(0).fetch("shell_parameter")).to eq("--shell=zsh")
-      expect(zsh_dir/"_bar").to be_a_file
-      expect(bash_dir/"bar").not_to exist
-      expect(fish_dir/"bar.fish").not_to exist
-      expect(pwsh_dir/"_bar.ps1").not_to exist
+      expect(cask.config.zsh_completion/"_bar").to be_a_file
+      expect(cask.config.bash_completion/"bar").not_to exist
+      expect(cask.config.fish_completion/"bar.fish").not_to exist
+      expect(cask.config.pwsh_completion/"_bar.ps1").not_to exist
     end
   end
 

@@ -1192,7 +1192,8 @@ RSpec.describe Cask::Cask, :cask do
           Utils::Bottles::Tag.new(system: :linux, arch: :arm),
         ]
       end
-      let(:macos_platforms) { [:sonoma, :arm64_sonoma, :monterey, :arm64_monterey, :big_sur, :arm64_big_sur] }
+
+      def macos_platforms = [:sonoma, :arm64_sonoma, :monterey, :arm64_monterey, :big_sur, :arm64_big_sur]
 
       before do
         stub_const("OnSystem::VALID_OS_ARCH_TAGS", platform_tags)
