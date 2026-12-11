@@ -388,7 +388,9 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
       bottle = selected_bottle
       bottle_tab_attributes = bottle&.tab_attributes || {}
       raw_deps = bottle_tab_attributes.fetch("runtime_dependencies", []).then { |deps| deps || [] }
-      @bottle_tab_runtime_dependencies = raw_deps.to_h { |dep| [dep["full_name"], dep] }.freeze
+      bottle_tab_runtime_dependencies = raw_deps.to_h { |dep| [dep["full_name"], dep] }.freeze
+      @compute_dependencies = nil if bottle_tab_runtime_dependencies != @bottle_tab_runtime_dependencies
+      @bottle_tab_runtime_dependencies = bottle_tab_runtime_dependencies
 
       if bottle && bottle.tag.system != :all
         # Extract the OS version the bottle was built on.
@@ -496,6 +498,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
 
       next unless dep.to_formula.pinned?
       next if dep.satisfied?
+      next if expand_dependencies.none? { |planned_dep| planned_dep.name == dep.name }
 
       pinned_unsatisfied_deps << dep
     end
@@ -507,10 +510,16 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
       EOS
     end
 
-    return if pinned_unsatisfied_deps.empty?
+    check_pinned_dependencies(pinned_unsatisfied_deps)
+  end
+
+  sig { params(deps: T::Array[Dependency]).void }
+  def check_pinned_dependencies(deps)
+    pinned_deps = deps.select { |dep| dep.to_formula.pinned? }
+    return if pinned_deps.empty?
 
     raise CannotInstallFormulaError,
-          "You must `brew unpin #{pinned_unsatisfied_deps.join(" ")}` as installing " \
+          "You must `brew unpin #{pinned_deps.join(" ")}` as installing " \
           "#{formula.full_name} requires the latest version of pinned dependencies."
   end
 
@@ -906,6 +915,8 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
 
   sig { params(deps: T::Array[Dependency]).void }
   def install_dependencies(deps)
+    check_pinned_dependencies(deps)
+
     if deps.empty? && only_deps?
       puts "All dependencies for #{formula.full_name} are satisfied."
     elsif !deps.empty?
