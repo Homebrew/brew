@@ -328,8 +328,8 @@ module Cask
       downloader.process_rename_operations(target_dir: target_dir || @cask.staged_path)
     end
 
-    sig { params(predecessor: T.nilable(Cask)).void }
-    def install_artifacts(predecessor: nil)
+    sig { params(predecessor: T.nilable(Cask), keep_on_failure: T::Boolean).void }
+    def install_artifacts(predecessor: nil, keep_on_failure: false)
       already_installed_artifacts = []
 
       odebug "Installing artifacts"
@@ -369,6 +369,10 @@ module Cask
       save_config_file
       save_download_sha if @cask.version.latest?
     rescue => e
+      # A failed rollback keeps what it restored: purging here would delete
+      # the only remaining copy of the previously installed version.
+      raise if keep_on_failure
+
       begin
         already_installed_artifacts&.each do |artifact|
           next if artifact.is_a?(Artifact::Moved) && artifact.adopted?
@@ -790,7 +794,7 @@ module Cask
     def revert_upgrade(predecessor:)
       opoo "Reverting upgrade for Cask #{@cask}"
       restore_backup
-      install_artifacts(predecessor:)
+      install_artifacts(predecessor:, keep_on_failure: true)
     end
 
     sig { void }
