@@ -68,11 +68,6 @@ module OS
         diagnostic:       "A third-party management tool's service account owns this Homebrew repository.",
         issues_url:       "https://console.workbrew.com/contact",
       ),
-      # https://github.com/macadmins/carafe#minimum-version-enforcement
-      carafe:       new(
-        files:      { macos: "/opt/macadmins/bin/carafe" },
-        issues_url: "https://github.com/macadmins/carafe/issues",
-      ),
       # https://github.com/zhaofengli/nix-homebrew/blob/aeb2069920742d0d6570089e8b3b8620050bacf2/modules/default.nix#L115-L125
       nix_homebrew: new(
         check:      method(:nix_homebrew?),
