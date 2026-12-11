@@ -68,11 +68,6 @@ module OS
         diagnostic:       "A third-party management tool's service account owns this Homebrew repository.",
         issues_url:       "https://console.workbrew.com/contact",
       ),
-      # https://github.com/macadmins/carafe#minimum-version-enforcement
-      carafe:       new(
-        files:      { macos: "/opt/macadmins/bin/carafe" },
-        issues_url: "https://github.com/macadmins/carafe/issues",
-      ),
       # https://github.com/zhaofengli/nix-homebrew/blob/aeb2069920742d0d6570089e8b3b8620050bacf2/modules/default.nix#L115-L125
       nix_homebrew: new(
         check:      method(:nix_homebrew?),
@@ -88,6 +83,9 @@ module OS
       # https://github.com/boxen/puppet-homebrew/blob/master/lib/facter/homebrew_root.rb
       boxen:        new(prefixes:   { macos: File.join(ENV.fetch("BOXEN_HOME", "/opt/boxen"), "homebrew") },
                         diagnostic: managed),
+      # https://github.com/macadmins/carafe/blob/main/exec/exec.go
+      carafe:       new(command: /\Acarafe\z/, diagnostic: provisioned,
+                        issues_url: "https://github.com/macadmins/carafe/issues"),
       # https://github.com/ansible-collections/community.general/blob/main/plugins/modules/homebrew.py
       ansible:      new(command: /\A(?:ansible(?:-playbook|-pull)?|AnsiballZ_\w+\.py)\z/, diagnostic: provisioned,
                         issues_url: "https://github.com/ansible-collections/community.general/issues"),
