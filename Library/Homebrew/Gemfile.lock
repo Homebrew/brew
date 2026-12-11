@@ -99,10 +99,9 @@ GEM
       lint_roller (~> 1.1)
       rubocop (>= 1.89.0, < 2.0)
       rubocop-ast (>= 1.47.1, < 2.0)
-    rubocop-rspec (3.10.2)
+    rubocop-rspec (3.11.0)
       lint_roller (~> 1.1)
-      regexp_parser (>= 2.0)
-      rubocop (~> 1.86, >= 1.86.2)
+      rubocop (~> 1.92)
     rubocop-sorbet (0.17.2)
       rbi (~> 0.4, >= 0.4.3)
       rbs (>= 4.1.1)
@@ -126,15 +125,15 @@ GEM
       rexml
       simplecov (~> 1.0)
     simpleidn (0.3.0)
-    sorbet (0.6.13729)
-      sorbet-static (= 0.6.13729)
-    sorbet-runtime (0.6.13729)
-    sorbet-static (0.6.13729-aarch64-linux)
-    sorbet-static (0.6.13729-universal-darwin)
-    sorbet-static (0.6.13729-x86_64-linux)
-    sorbet-static-and-runtime (0.6.13729)
-      sorbet (= 0.6.13729)
-      sorbet-runtime (= 0.6.13729)
+    sorbet (0.6.13741)
+      sorbet-static (= 0.6.13741)
+    sorbet-runtime (0.6.13741)
+    sorbet-static (0.6.13741-aarch64-linux)
+    sorbet-static (0.6.13741-universal-darwin)
+    sorbet-static (0.6.13741-x86_64-linux)
+    sorbet-static-and-runtime (0.6.13741)
+      sorbet (= 0.6.13741)
+      sorbet-runtime (= 0.6.13741)
     spoom (1.8.14)
       erubi (>= 1.10.0)
       prism (>= 0.28.0)
@@ -262,7 +261,7 @@ CHECKSUMS
   rubocop-ast (1.54.0) sha256=11f7cadec54e593e905b1bb78f2b28bdd4b8e13b34cb82fe49c876e3dd5008c1
   rubocop-md (3.0.0) sha256=d2e43f9af97268a1204a0e071ef541a47d6cdd43717b7511a3c0471b785bddb1
   rubocop-performance (1.27.0) sha256=eeeb1374d062a368ee1c787b70eb0b0cc4b184cb1f8565f424760946146d61ce
-  rubocop-rspec (3.10.2) sha256=0b3e2ecc592cd10ecbf0095bb58d1e357905276e069643523cc19eb7495f65e2
+  rubocop-rspec (3.11.0) sha256=3be37ecf0330634f4e53e0491ed71424daf004e33120bb6c7c5e17d67267c091
   rubocop-sorbet (0.17.2) sha256=0d34ae2f268c7d36d39102bdafdbbec4bc9a65bedac6cc3732a20692dbe96558
   ruby-lsp (0.26.11) sha256=4cc8f1587237ff8c9031680b5491df901a82559eeaa1ae96863ffe700b32583d
   ruby-macho (7.0.0) sha256=8264de61e98f1eadf546c69bc7b1da573cb29e5bf0fc0497aeaaab54d241b529
@@ -276,12 +275,12 @@ CHECKSUMS
   simplecov (1.3.2) sha256=2a22ec1759f1b8db60881a2e038758956fc69ef93ed669be0bde0678de6d0e85
   simplecov-cobertura (4.0.0) sha256=e4fb3159b1ecea545b44f5452a8611305323e78ad23eae8aed35924d072e01ea
   simpleidn (0.3.0) sha256=12ca730bed2f3db04d11e9bfd1bca3e11fb37f55b21eb2e9793fb5814bf54d03
-  sorbet (0.6.13729) sha256=88cf30748f6aa67b2ad80c96ca0d0f8c1316fbb7d4faa44dc8b6a8a328e9dd8d
-  sorbet-runtime (0.6.13729) sha256=96938487809ede21e6d5a52a9360243995e3a92d9aa2ce610cc741c795865892
-  sorbet-static (0.6.13729-aarch64-linux) sha256=5bc0dfc092d0ed7b59e500454fe7e853517eef64cba2046110e0871023d83a96
-  sorbet-static (0.6.13729-universal-darwin) sha256=2e61aa1e2eea7a2d64b944442d7f9e56ca49300c33a0e8d8d81ea10ba89f7a10
-  sorbet-static (0.6.13729-x86_64-linux) sha256=8089f3cdf4cd445aaa9ea9008413856618616d53478f5e7e7854d7763c561158
-  sorbet-static-and-runtime (0.6.13729) sha256=9e07a79d3d9b1a4ccf77fafef23f1bf93ef8aae12ca348967dd5e3ebe9fa9926
+  sorbet (0.6.13741) sha256=3cca22d5d33a66550fa1cf3284ed63de95b28b966462ad9fd9e17b92587326c4
+  sorbet-runtime (0.6.13741) sha256=2e3dc611dde79b627f424c2e4c511a77da358a682a4b1d27b3180188f4c364a9
+  sorbet-static (0.6.13741-aarch64-linux) sha256=1fb2024f6c22ab5c88deed7748fe45e4a034506ee3bd1953c917298407fec3f9
+  sorbet-static (0.6.13741-universal-darwin) sha256=d5ec74cbd3adfdf2c13302d892623766e5e884db66213e58bd3660c840dfbf58
+  sorbet-static (0.6.13741-x86_64-linux) sha256=d78b9dc7821e854d7bd41069a1e10c12ba37ceb1d8c08d49cb718f878dad6a72
+  sorbet-static-and-runtime (0.6.13741) sha256=79b9b394f79b8bbff29de8be9f69a3fd9eb4fb84b3fecf4f341dcbc44bde282a
   spoom (1.8.14) sha256=7527a38ec7ea908f1bf98ec261130084d68e17c086775ddd17976f44db2d0953
   stackprof (0.2.28) sha256=4ec2ace02f386012b40ca20ef80c030ad711831f59511da12e83b34efb0f9a04
   tapioca (0.20.0) sha256=b375ed7bf51d2c86c09543eafedd0de85513634187c0f7a062615af8bb9347a0
