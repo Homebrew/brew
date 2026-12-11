@@ -460,6 +460,88 @@ RSpec.describe Bottle do
 
       expect(bottle.github_packages_manifest_resource).to be_nil
     end
+
+    it "finds its attestation in the manifest the JSON API names" do
+      bottle = test_bottle(manifest_sha256:, bottle_manifest_sha256: TEST_SHA256)
+
+      expect(bottle.github_packages_platform_manifest_resource).to be(bottle.github_packages_manifest_resource)
+    end
+
+    it "does not know its own manifest before its index is downloaded" do
+      expect(test_bottle(manifest_sha256:).github_packages_platform_manifest_resource).to be_nil
+    end
+
+    context "with a downloaded index" do
+      sig { returns(Bottle) }
+      let(:bottle) { test_bottle }
+
+      sig { returns(T::Hash[String, String]) }
+      def index_annotations
+        { "org.opencontainers.image.ref.name" => "1.2.3.#{Utils::Bottles.tag}",
+          "sh.brew.bottle.digest"             => bottle.resource.checksum.to_s }
+      end
+
+      sig { returns(String) }
+      def platform_manifest
+        JSON.generate("layers" => [], "annotations" => index_annotations.merge("sh.brew.attestation" => "bundle"))
+      end
+
+      before do
+        index = bottle.github_packages_manifest_resource
+        raise "Expected a bottle manifest resource" if index.nil?
+
+        index.cached_download.dirname.mkpath
+        index.cached_download.write(JSON.generate("manifests" => [{
+          "digest"      => "sha256:#{Digest::SHA256.hexdigest(platform_manifest)}",
+          "annotations" => index_annotations,
+        }]))
+      end
+
+      it "fetches its own manifest by the digest the index lists" do
+        manifest_resource = bottle.github_packages_platform_manifest_resource
+        digest = Digest::SHA256.hexdigest(platform_manifest)
+
+        expect([manifest_resource&.url, manifest_resource&.checksum&.hexdigest, manifest_resource&.mirrors,
+                manifest_resource&.specs&.[](:headers)])
+          .to eq([
+            "#{bottle_domain}/foo/manifests/sha256:#{digest}",
+            digest,
+            ["#{HOMEBREW_BOTTLE_DEFAULT_DOMAIN}/foo/manifests/sha256:#{digest}"],
+            ["Accept: application/vnd.oci.image.manifest.v1+json", "Authorization: #{HOMEBREW_GITHUB_PACKAGES_AUTH}"],
+          ])
+      end
+
+      it "caches its own manifest under a different name from the index" do
+        expect(bottle.github_packages_platform_manifest_resource&.name)
+          .to eq("foo_bottle_manifest--#{Utils::Bottles.tag}")
+      end
+
+      it "has no attestation bundle before its own manifest is downloaded" do
+        expect(bottle.attestation_bundle).to be_nil
+      end
+
+      it "reads the attestation bundle from its own manifest" do
+        bottle.github_packages_platform_manifest_resource&.cached_download&.write(platform_manifest)
+
+        expect(bottle.attestation_bundle).to eq("bundle")
+      end
+
+      it "refuses its own manifest if that is not the one the index lists" do
+        bottle.github_packages_platform_manifest_resource&.cached_download&.write("#{platform_manifest}\n")
+
+        expect { bottle.attestation_bundle }.to raise_error(ChecksumMismatchError)
+      end
+
+      it "rejects an index that does not list the bottle" do
+        bottle.github_packages_manifest_resource&.cached_download&.write(JSON.generate("manifests" => [{
+          "digest"      => "sha256:#{TEST_SHA256}",
+          "annotations" => index_annotations.merge("org.opencontainers.image.ref.name" => "1.2.3.other"),
+        }]))
+
+        expect { bottle.github_packages_platform_manifest_resource }
+          .to raise_error(Resource::BottleManifest::Error, /matching bottle checksum/)
+      end
+    end
   end
 
   describe "#sbom_supplement" do

@@ -1480,9 +1480,12 @@ RSpec.describe Homebrew::Cleanup do
         expect(bottle_manifest_path).to exist
       end
 
-      it "removes the file when path version differs from bottle version_rebuild" do
-        pathname_mismatch = (HOMEBREW_CACHE/"testball_bottle_manifest--2.0.bottle_manifest.json")
-        FileUtils.touch pathname_mismatch
+      it "removes only the files whose path version differs from bottle version_rebuild" do
+        # The manifest an index lists is also named for its bottle's tag.
+        manifests = %w[arm64_big_sur--1.0 arm64_big_sur--2.0 2.0].map do |label|
+          HOMEBREW_CACHE/"testball_bottle_manifest--#{label}"
+        end
+        FileUtils.touch manifests
         allow(Formulary).to receive(:from_rack).with(HOMEBREW_CELLAR/"testball_bottle_manifest", from_cache: true)
                                                .and_return(nil)
         allow(Formulary).to receive(:from_rack).and_call_original
@@ -1497,8 +1500,8 @@ RSpec.describe Homebrew::Cleanup do
           end
           formula
         end
-        cleanup.cleanup_cache([{ path: pathname_mismatch, type: nil }])
-        expect(pathname_mismatch).not_to exist
+        cleanup.cleanup_cache(manifests.map { |path| { path:, type: nil } })
+        expect(manifests.select(&:exist?)).to eq(manifests.first(1))
       end
     end
   end

@@ -195,7 +195,7 @@ module Homebrew
           rescue Homebrew::Attestation::InvalidAttestationError
             false
           end
-          bundle ||= valid.first || Homebrew::Attestation.verify_core_bottle_bundles(listed, bottle)
+          bundle ||= valid.first || Homebrew::Attestation.verify_core_bottle_bundles(listed, bottle).first
           parsed = JSON.parse(bundle)
           material = parsed.fetch("verificationMaterial")
           certificate = material.dig("certificate", "rawBytes") ||

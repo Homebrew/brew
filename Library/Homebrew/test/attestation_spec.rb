@@ -1,6 +1,7 @@
 # typed: true
 # frozen_string_literal: true
 
+require "attestation/verifier"
 require "diagnostic"
 require "utils/attestation"
 
@@ -16,7 +17,8 @@ RSpec.describe Homebrew::Attestation do
                    filename: "#{name}--#{version}.#{filename_tag}.bottle.tar.gz", url: "https://example.com/#{filename}")
     cached_download = mktmpdir/"bottle.tar.gz"
     cached_download.write("bottle")
-    instance_double(Bottle, cached_download:, url:, tag: instance_double(Utils::Bottles::Tag, to_sym: tag),
+    instance_double(Bottle, cached_download:, url:, attestation_bundle: nil,
+                    tag:      instance_double(Utils::Bottles::Tag, to_sym: tag),
                     resource: instance_double(Resource, checksum: Checksum.new(fake_bottle_digest)),
                     filename: instance_double(Bottle::Filename, name:, version:, tag: filename_tag, to_s: filename))
   end
@@ -36,7 +38,10 @@ RSpec.describe Homebrew::Attestation do
                     ]))
   end
 
-  before { described_class.prefetched_bundles.clear }
+  before do
+    described_class.prefetched_bundles.clear
+    Homebrew::Attestation::Verifier.verified_bundles.clear
+  end
 
   # A bottle that the real `publish-commit-bottles.yml` bundle attests, listed for homebrew-core.
   shared_context "with a listed homebrew-core bundle" do
@@ -890,6 +895,32 @@ RSpec.describe Homebrew::Attestation do
       described_class.check_core_attestation fake_bottle
     end
 
+    context "with a published bundle" do
+      include_context "with a listed homebrew-core bundle"
+
+      before do
+        described_class.prefetched_bundles.clear
+        allow(GitHub::API).to receive(:credentials).and_return(nil)
+        allow(described_class).to receive(:check_attestation).and_raise("looked up")
+      end
+
+      it "verifies the bottle with no credentials, `gh` or lookup" do
+        allow(fake_bottle).to receive(:attestation_bundle).and_return(listed_bundle)
+
+        expect(described_class.check_core_attestation(fake_bottle)
+                              .dig("verificationResult", "statement", "subject")
+                              .map { |subject| subject.dig("digest", "sha256") }).to include(fake_bottle_digest)
+      end
+
+      it "does not look up another attestation when the bundle attests another bottle" do
+        allow(fake_bottle).to receive(:attestation_bundle)
+          .and_return((TEST_FIXTURE_DIR/"attestation/backfill.json").read)
+
+        expect { described_class.check_core_attestation(fake_bottle) }
+          .to raise_error(Homebrew::Attestation::InvalidAttestationError, /None of in-toto subjects/)
+      end
+    end
+
     context "with a listed bundle for another platform" do
       include_context "with a listed homebrew-core bundle"
 
@@ -913,7 +944,7 @@ RSpec.describe Homebrew::Attestation do
 
     it "returns the backfilled bundle for the bottle's URL, which homebrew-core's policy rejects" do
       backfill_bundle = (TEST_FIXTURE_DIR/"attestation/backfill.json").read
-      expect(described_class.verify_core_bottle_bundles([core_bundle, backfill_bundle], fake_bottle))
+      expect(described_class.verify_core_bottle_bundles([core_bundle, backfill_bundle], fake_bottle).first)
         .to eq(backfill_bundle)
     end
 
@@ -937,6 +968,14 @@ RSpec.describe Homebrew::Attestation do
 
     def signing_repo = Homebrew::Attestation::HOMEBREW_CORE_REPO
 
+    before do
+      # Verification must never make a request.
+      [[TCPSocket, :new], [TCPSocket, :open], [Socket, :tcp]].each do |socket_class, method|
+        allow(socket_class).to receive(method).and_raise("verification attempted a network connection")
+      end
+      require "attestation/verifier"
+    end
+
     # The bottle digests attested by the named fixture: a real bundle from that signer.
     def verified_digests(fixture, digest, signing_repo)
       described_class.verify_bundle((TEST_FIXTURE_DIR/"attestation/#{fixture}.json").read, digest, signing_repo)
@@ -957,12 +996,24 @@ RSpec.describe Homebrew::Attestation do
       [bytes].pack("m0")
     end
 
-    before do
-      # Verification must never make a request.
-      [[TCPSocket, :new], [TCPSocket, :open], [Socket, :tcp]].each do |socket_class, method|
-        allow(socket_class).to receive(method).and_raise("verification attempted a network connection")
-      end
-      require "attestation/verifier"
+    it "verifies a bundle once, however many bottles it attests" do
+      expect(verifier).to receive(:verify_dsse).once.and_call_original
+
+      2.times { described_class.verify_bundle(JSON.generate(bundle), digest, signing_repo) }
+    end
+
+    it "rejects a bundle it has verified for a bottle the bundle does not attest" do
+      described_class.verify_bundle(JSON.generate(bundle), digest, signing_repo)
+
+      expect { described_class.verify_bundle(JSON.generate(bundle), "0" * 64, signing_repo) }
+        .to raise_error(Homebrew::Attestation::InvalidAttestationError, /None of in-toto subjects/)
+    end
+
+    it "rejects a bundle it has verified under another repository's trust policy" do
+      described_class.verify_bundle(JSON.generate(bundle), digest, signing_repo)
+
+      expect { described_class.verify_bundle(JSON.generate(bundle), digest, Homebrew::Attestation::BACKFILL_REPO) }
+        .to raise_error(Homebrew::Attestation::InvalidAttestationError)
     end
 
     it "verifies a publish-commit-bottles bundle" do
