@@ -360,6 +360,7 @@ RSpec.describe Cask::CaskLoader::FromAPILoader, :cask do
     shared_examples "loads from API" do |cask_token|
       include_context "with API setup", cask_token
       include_context "with internal API setup", cask_token
+
       let(:cask_from_api) { api_loader.load(config: nil) }
       let(:cask_from_internal_api) { internal_api_loader.load(config: nil) }
 

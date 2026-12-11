@@ -176,6 +176,7 @@ module Homebrew
           RuboCop::Cop::IgnoredMethods
           RuboCop::Cop::IgnoredNode
           RuboCop::Cop::IgnoredPattern
+          RuboCop::Cop::LazyLoader
           RuboCop::Cop::MethodComplexity
           RuboCop::Cop::MethodPreference
           RuboCop::Cop::Metrics::BlockNesting

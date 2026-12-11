@@ -12,7 +12,10 @@ class RuboCop::AST::Node < ::Parser::AST::Node
 end
 
 module RuboCop::Cop; end
-module RuboCop::Cop::RSpec; end
+
+module RuboCop::Cop::RSpec
+  extend ::RuboCop::Cop::LazyLoader
+end
 
 class RuboCop::Cop::RSpec::AlignLeftLetBrace < ::RuboCop::Cop::RSpec::Base
   extend ::RuboCop::Cop::AutoCorrector
@@ -303,14 +306,14 @@ class RuboCop::Cop::RSpec::DescribedClass < ::RuboCop::Cop::RSpec::Base
   private
 
   def allowed?(node); end
-  def autocorrect(corrector, match); end
+  def autocorrect(corrector, match, described_class); end
   def collapse_namespace(namespace, const); end
   def const_name(node); end
-  def find_usage(node, &block); end
+  def find_usage(node, described_class, &block); end
   def full_const_name(node); end
-  def message(offense); end
-  def offensive?(node); end
-  def offensive_described_class?(node); end
+  def message(offense, described_class); end
+  def offensive?(node, described_class); end
+  def offensive_described_class?(node, described_class); end
   def only_static_constants?; end
   def scope_change?(node); end
   def skippable_block?(node); end
@@ -331,7 +334,11 @@ class RuboCop::Cop::RSpec::Dialect < ::RuboCop::Cop::RSpec::Base
   extend ::RuboCop::Cop::AutoCorrector
 
   def on_send(node); end
-  def rspec_method?(param0 = T.unsafe(nil)); end
+
+  private
+
+  def message(method_name); end
+  def preferred_receiver?(node); end
 end
 
 RuboCop::Cop::RSpec::Dialect::MSG = T.let(T.unsafe(nil), String)
@@ -366,7 +373,6 @@ class RuboCop::Cop::RSpec::DuplicatedMetadata < ::RuboCop::Cop::RSpec::Base
 
   private
 
-  def autocorrect(corrector, node); end
   def duplicated?(node); end
   def on_metadata_symbol(node); end
 end
@@ -464,6 +470,24 @@ end
 
 RuboCop::Cop::RSpec::EmptyLineAfterHook::MSG = T.let(T.unsafe(nil), String)
 
+class RuboCop::Cop::RSpec::EmptyLineAfterSharedInclusion < ::RuboCop::Cop::RSpec::Base
+  include ::RuboCop::Cop::RSpec::FinalEndLocation
+  include ::RuboCop::Cop::RangeHelp
+  include ::RuboCop::Cop::RSpec::EmptyLineSeparation
+  extend ::RuboCop::Cop::AutoCorrector
+
+  def on_block(node); end
+
+  private
+
+  def check_inclusions(body); end
+  def conditional_inclusion?(node); end
+  def consecutive_inclusion?(node); end
+  def inclusion?(node); end
+end
+
+RuboCop::Cop::RSpec::EmptyLineAfterSharedInclusion::MSG = T.let(T.unsafe(nil), String)
+
 class RuboCop::Cop::RSpec::EmptyLineAfterSubject < ::RuboCop::Cop::RSpec::Base
   include ::RuboCop::Cop::RSpec::FinalEndLocation
   include ::RuboCop::Cop::RangeHelp
@@ -492,10 +516,6 @@ class RuboCop::Cop::RSpec::EmptyMetadata < ::RuboCop::Cop::RSpec::Base
   extend ::RuboCop::Cop::AutoCorrector
 
   def on_metadata(_symbols, hash); end
-
-  private
-
-  def remove_empty_metadata(corrector, node); end
 end
 
 RuboCop::Cop::RSpec::EmptyMetadata::MSG = T.let(T.unsafe(nil), String)
@@ -562,12 +582,15 @@ class RuboCop::Cop::RSpec::ExampleWording < ::RuboCop::Cop::RSpec::Base
 
   def add_wording_offense(node, message); end
   def custom_transform; end
+  def delimited_string?(node); end
   def docstring(node); end
   def ignored_words; end
   def insufficient_docstring?(description_node); end
   def insufficient_examples; end
   def preprocess(message); end
+  def replacement_source(node); end
   def replacement_text(node); end
+  def source_without_outer_chars(node); end
   def text(node); end
 end
 
@@ -736,7 +759,7 @@ class RuboCop::Cop::RSpec::HookArgument < ::RuboCop::Cop::RSpec::Base
 
   private
 
-  def autocorrect(corrector, _node, method_send); end
+  def autocorrect(corrector, method_send); end
   def check_implicit(method_send); end
   def explicit_message(scope); end
   def hook(node, &block); end
@@ -921,6 +944,7 @@ class RuboCop::Cop::RSpec::InstanceVariable < ::RuboCop::Cop::RSpec::Base
   def ivar_assigned?(param0, param1); end
   def ivar_usage(param0); end
   def on_top_level_group(node); end
+  def reopened_class?(param0 = T.unsafe(nil)); end
 
   private
 
@@ -988,9 +1012,11 @@ class RuboCop::Cop::RSpec::LeadingSubject < ::RuboCop::Cop::RSpec::Base
 
   def autocorrect(corrector, node, sibling); end
   def check_previous_nodes(node); end
+  def move_target(node); end
   def offending?(node); end
-  def offending_node(node); end
   def parent(node); end
+  def preceding_offender(node); end
+  def preceding_siblings(node); end
 end
 
 RuboCop::Cop::RSpec::LeadingSubject::MSG = T.let(T.unsafe(nil), String)
@@ -1097,8 +1123,10 @@ RuboCop::Cop::RSpec::MatchArray::MSG = T.let(T.unsafe(nil), String)
 RuboCop::Cop::RSpec::MatchArray::RESTRICT_ON_SEND = T.let(T.unsafe(nil), Array)
 
 class RuboCop::Cop::RSpec::MatchWithSimpleRegex < ::RuboCop::Cop::RSpec::Base
+  include ::RuboCop::Cop::RSpec::InsideExample
   extend ::RuboCop::Cop::AutoCorrector
 
+  def include_matcher_argument?(param0 = T.unsafe(nil)); end
   def match_with_regexp?(param0 = T.unsafe(nil)); end
   def on_send(node); end
 
@@ -1168,6 +1196,7 @@ module RuboCop::Cop::RSpec::Metadata
   private
 
   def on_metadata_arguments(metadata_arguments); end
+  def remove_with_preceding_comma(corrector, node); end
 end
 
 class RuboCop::Cop::RSpec::MetadataStyle < ::RuboCop::Cop::RSpec::Base
@@ -1197,9 +1226,7 @@ class RuboCop::Cop::RSpec::MetadataStyle < ::RuboCop::Cop::RSpec::Base
   def on_metadata_pair(node); end
   def on_metadata_symbol(node); end
   def remove_pair(corrector, node); end
-  def remove_pair_following(corrector, node); end
   def remove_pair_preceding(corrector, node); end
-  def remove_symbol(corrector, node); end
 end
 
 class RuboCop::Cop::RSpec::MissingExampleGroupArgument < ::RuboCop::Cop::RSpec::Base
@@ -1257,7 +1284,6 @@ class RuboCop::Cop::RSpec::MultipleMemoizedHelpers < ::RuboCop::Cop::RSpec::Base
 
   def all_helpers(node); end
   def allow_subject?; end
-  def example_group_memoized_helpers; end
   def helpers(node); end
   def max; end
   def variable_nodes(node); end
@@ -1367,6 +1393,7 @@ class RuboCop::Cop::RSpec::Output < ::RuboCop::Cop::RSpec::Base
 
   private
 
+  def autocorrect(corrector, node); end
   def match_gvar?(sym); end
 end
 
@@ -1390,6 +1417,7 @@ RuboCop::Cop::RSpec::OverwritingSetup::MSG = T.let(T.unsafe(nil), String)
 
 class RuboCop::Cop::RSpec::Pending < ::RuboCop::Cop::RSpec::Base
   include ::RuboCop::Cop::RSpec::SkipOrPending
+  include ::RuboCop::Cop::RSpec::InsideExampleGroup
 
   def on_send(node); end
   def pending_block?(param0 = T.unsafe(nil)); end
@@ -1445,9 +1473,7 @@ class RuboCop::Cop::RSpec::ReceiveCounts < ::RuboCop::Cop::RSpec::Base
 
   private
 
-  def autocorrect(corrector, node, range); end
   def matcher_for(method, count); end
-  def message_for(node, source); end
   def range(node, offending_node); end
 end
 
@@ -1456,6 +1482,7 @@ RuboCop::Cop::RSpec::ReceiveCounts::RESTRICT_ON_SEND = T.let(T.unsafe(nil), Arra
 
 class RuboCop::Cop::RSpec::ReceiveMessages < ::RuboCop::Cop::RSpec::Base
   include ::RuboCop::Cop::RangeHelp
+  include ::RuboCop::Cop::RSpec::RepeatedItems
   extend ::RuboCop::Cop::AutoCorrector
 
   def allow_argument(param0 = T.unsafe(nil)); end
@@ -1704,7 +1731,9 @@ class RuboCop::Cop::RSpec::ScatteredLet < ::RuboCop::Cop::RSpec::Base
 
   private
 
+  def autocorrect(corrector, node, reference_let); end
   def check_let_declarations(body); end
+  def let_bang_across_hook?(node, reference_let); end
 end
 
 RuboCop::Cop::RSpec::ScatteredLet::MSG = T.let(T.unsafe(nil), String)
@@ -1721,7 +1750,6 @@ class RuboCop::Cop::RSpec::ScatteredSetup < ::RuboCop::Cop::RSpec::Base
 
   def autocorrect(corrector, first_occurrence, occurrence); end
   def lines_msg(numbers); end
-  def message(occurrences, occurrence); end
   def repeated_hooks(node); end
 end
 
@@ -1768,6 +1796,10 @@ class RuboCop::Cop::RSpec::SharedExamples::StringChecker
   def message; end
   def node; end
   def preferred_style; end
+
+  private
+
+  def to_string_literal(string); end
 end
 
 RuboCop::Cop::RSpec::SharedExamples::StringChecker::MSG = T.let(T.unsafe(nil), String)
@@ -1778,6 +1810,10 @@ class RuboCop::Cop::RSpec::SharedExamples::SymbolChecker
   def message; end
   def node; end
   def preferred_style; end
+
+  private
+
+  def plain_symbol?(name); end
 end
 
 RuboCop::Cop::RSpec::SharedExamples::SymbolChecker::MSG = T.let(T.unsafe(nil), String)
@@ -1857,19 +1893,21 @@ class RuboCop::Cop::RSpec::SpecFilePathFormat < ::RuboCop::Cop::RSpec::Base
   def custom_transform; end
   def ensure_correct_file_path(send_node, class_name, arguments); end
   def expected_path(constant); end
+  def file_path_for_matching; end
   def filename_ends_with?(pattern); end
   def ignore_metadata; end
   def ignore_metadata?(arguments); end
   def ignore_method_name?(method_name); end
   def ignore_methods?; end
   def inflector; end
+  def inflector_path; end
   def method_name_pattern(method_name); end
 end
 
 module RuboCop::Cop::RSpec::SpecFilePathFormat::ActiveSupportInflector
   class << self
     def call(string); end
-    def prepare_availability(config); end
+    def prepare_availability(inflector_path); end
   end
 end
 
@@ -1880,13 +1918,14 @@ module RuboCop::Cop::RSpec::SpecFilePathFormat::DefaultInflector
 end
 
 RuboCop::Cop::RSpec::SpecFilePathFormat::MSG = T.let(T.unsafe(nil), String)
+RuboCop::Cop::RSpec::SpecFilePathFormat::PARTIAL_SPEC_FILE = T.let(T.unsafe(nil), Regexp)
 RuboCop::Cop::RSpec::SpecFilePathFormat::PATH_NAME_BOUNDARY = T.let(T.unsafe(nil), String)
 
 class RuboCop::Cop::RSpec::SpecFilePathSuffix < ::RuboCop::Cop::RSpec::Base
   include ::RuboCop::Cop::RSpec::TopLevelGroup
   include ::RuboCop::Cop::RSpec::FileHelp
 
-  def on_top_level_example_group(node); end
+  def on_top_level_example_group(_node); end
 
   private
 
