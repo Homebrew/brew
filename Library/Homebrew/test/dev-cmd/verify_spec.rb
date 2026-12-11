@@ -29,9 +29,11 @@ RSpec.describe Homebrew::DevCmd::Verify do
     let(:bottle) do
       instance_double(
         Bottle,
-        clear_cache: nil,
-        fetch:       nil,
-        filename:    "fformula-name--1.0.#{Homebrew::SimulateSystem.current_arch}.bottle.tar.gz",
+        clear_cache:                                nil,
+        fetch:                                      nil,
+        fetch_tab:                                  nil,
+        github_packages_platform_manifest_resource: nil,
+        filename:                                   "fformula-name--1.0.#{Homebrew::SimulateSystem.current_arch}.bottle.tar.gz",
       )
     end
     let(:os_arch_combinations) do
@@ -56,7 +58,7 @@ RSpec.describe Homebrew::DevCmd::Verify do
       allow(Homebrew).to receive(:failed=)
     end
 
-    it "verifies bottles from supported third-party taps" do
+    it "reports a bottle whose attestation verifies" do
       expect(Homebrew::Attestation).to receive(:check_formula_attestation)
         .with(bottle)
         .and_return({})
@@ -85,14 +87,15 @@ RSpec.describe Homebrew::DevCmd::Verify do
         .to output(/tap cannot be attested safely/).to_stderr
     end
 
-    it "marks the command as failed when the GitHub API rate limit is exceeded" do
-      expect(Homebrew::Attestation).to receive(:check_formula_attestation)
-        .with(bottle)
-        .and_raise(Homebrew::Attestation::RateLimitExceededError, "GitHub API rate limit exceeded")
-      expect(Homebrew).to receive(:failed=).with(true)
+    it "fetches the manifest holding the bottle's attestation before verifying it" do
+      manifest = instance_double(Resource::BottleManifest, downloaded_and_valid?: false)
+      allow(bottle).to receive(:github_packages_platform_manifest_resource).and_return(manifest)
+      expect(bottle).to receive(:fetch_tab).ordered
+      expect(manifest).to receive(:fetch).ordered
+      expect(Homebrew::Attestation).to receive(:check_formula_attestation).ordered.and_return({})
 
       expect { command.run }
-        .to output(/GitHub API rate limit exceeded/).to_stderr
+        .to output(/has a valid attestation/).to_stdout
     end
   end
 end

@@ -539,15 +539,8 @@ module Homebrew
           @unchanged_dependencies -= @unchanged_build_dependencies
         end
 
-        verify_attestations = if formula.name == "gh"
-          nil
-        else
-          ENV.fetch("HOMEBREW_VERIFY_ATTESTATIONS", nil)
-        end
-        test "brew", "install", "--only-dependencies", @bottle_filename.to_s,
-             env: { "HOMEBREW_VERIFY_ATTESTATIONS" => verify_attestations }
-        test "brew", "install", @bottle_filename.to_s,
-             env: { "HOMEBREW_VERIFY_ATTESTATIONS" => verify_attestations }
+        test "brew", "install", "--only-dependencies", @bottle_filename.to_s
+        test "brew", "install", @bottle_filename.to_s
       end
 
       sig { params(formula: Formula, args: Homebrew::Cmd::TestBotCmd::Args).returns(T::Boolean) }
@@ -771,12 +764,9 @@ module Homebrew
 
           install_args = ["--verbose", "--formula", "--build-bottle"]
 
-          # We can't verify attestations if we're building `gh`.
-          verify_attestations = ENV.fetch("HOMEBREW_VERIFY_ATTESTATIONS", nil) if formula_name != "gh"
           # Don't care about e.g. bottle failures for dependencies.
           test "brew", "install", "--only-dependencies", *install_args, formula_name,
-               env: { "HOMEBREW_DEVELOPER"           => nil,
-                      "HOMEBREW_VERIFY_ATTESTATIONS" => verify_attestations }
+               env: { "HOMEBREW_DEVELOPER" => nil }
 
           info_header "Starting tests for #{formula_name}"
 
@@ -798,8 +788,7 @@ module Homebrew
           install_step_passed ||= begin
             test("brew", "install", *install_args,
                  named_args:      formula_name,
-                 env:             env.merge({ "HOMEBREW_DEVELOPER"           => nil,
-                                              "HOMEBREW_VERIFY_ATTESTATIONS" => verify_attestations }),
+                 env:             env.merge({ "HOMEBREW_DEVELOPER" => nil }),
                  ignore_failures:, report_analytics: true)
             steps.fetch(-1).passed?
           end
@@ -891,9 +880,6 @@ module Homebrew
         test_header(:Formulae, method: "portable_formula!(#{formula_name})")
 
         install_ca_certificates_if_needed
-
-        # Can't resolve attestations properly on old macOS versions.
-        ENV["HOMEBREW_NO_VERIFY_ATTESTATIONS"] = "1"
 
         # On Linux, install glibc and linux-headers from bottles and don't install their build dependencies.
         bottled_dep_allowlist = /\A(?:glibc|linux-headers)@/

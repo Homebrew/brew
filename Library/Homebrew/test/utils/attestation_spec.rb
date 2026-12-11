@@ -43,15 +43,6 @@ RSpec.describe Utils::Attestation do
       end
     end
 
-    context "with a bottle from a third-party tap, which may not attest its bottles" do
-      let(:system_tag) { :arm64_linux }
-      let(:tap) { Tap.fetch("thirdparty", "tap") }
-
-      it "installs a bottle that has no attestation without a warning" do
-        expect { described_class.check_attestation(bottle, quiet: true) }.not_to output.to_stderr
-      end
-    end
-
     context "with a bottle from a tap whose bottles cannot be attested" do
       let(:error) { Homebrew::Attestation::UnsupportedTapError }
 

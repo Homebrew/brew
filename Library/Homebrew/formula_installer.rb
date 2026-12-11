@@ -29,7 +29,6 @@ require "utils/spdx"
 require "deprecate_disable"
 require "unlink"
 require "service"
-require "attestation"
 require "utils/fork"
 require "utils/output"
 require "utils/path"
@@ -1633,8 +1632,6 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
 
     return if deps.empty?
 
-    # Covers the fetch paths that bypass `Install.fetch_formulae`'s bulk listing.
-    Homebrew::Attestation.prefetch(deps.map(&:to_formula))
     deps.each { fetch_dependency(it) }
   end
 
@@ -1736,10 +1733,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
 
   sig { returns(T::Boolean) }
   def verify_bottle_attestation?
-    # We skip `gh` to avoid a bootstrapping cycle, in the off-chance a user attempts
-    # to explicitly `brew install gh` without already having a version for bootstrapping.
-    Homebrew::EnvConfig.verify_attestations? &&
-      formula.tap.present? && formula.name != "gh"
+    Homebrew::EnvConfig.verify_attestations? && formula.tap.present?
   end
 
   sig { returns(Downloadable) }

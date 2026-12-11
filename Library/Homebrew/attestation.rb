@@ -1,19 +1,15 @@
 # typed: strict
 # frozen_string_literal: true
 
-require "utils/executable"
-
 require "date"
 require "json"
 require "utils/popen"
 require "utils/github/api"
 require "exceptions"
-require "system_command"
 require "utils/output"
 
 module Homebrew
   module Attestation
-    extend SystemCommand::Mixin
     extend Utils::Output::Mixin
 
     # @api private
@@ -58,110 +54,10 @@ module Homebrew
     # @api private
     class InvalidAttestationError < RuntimeError; end
 
-    # Raised when attestation verification cannot complete due to the GitHub API rate limit.
-    #
-    # @api private
-    class RateLimitExceededError < RuntimeError; end
-
     # Raised when bottle attestation verification is unsupported for a tap.
     #
     # @api private
     class UnsupportedTapError < RuntimeError; end
-
-    # Raised if attestation verification cannot continue due to missing
-    # credentials.
-    #
-    # @api private
-    class GhAuthNeeded < RuntimeError; end
-
-    # Raised if attestation verification cannot continue due to invalid
-    # credentials.
-    #
-    # @api private
-    class GhAuthInvalid < RuntimeError; end
-
-    # Raised if attestation verification cannot continue due to `gh`
-    # being incompatible with attestations, typically because it's too old.
-    #
-    # @api private
-    class GhIncompatible < RuntimeError; end
-
-    # Returns a path to a suitable `gh` executable for attestation verification.
-    #
-    # @api private
-    sig { returns(Pathname) }
-    def self.gh_executable
-      @gh_executable ||= T.let(nil, T.nilable(Pathname))
-      return @gh_executable if @gh_executable
-
-      # NOTE: We set HOMEBREW_NO_VERIFY_ATTESTATIONS when installing `gh` itself,
-      #       to prevent a cycle until installs use the Ruby verifier.
-      @gh_executable = with_env(HOMEBREW_NO_VERIFY_ATTESTATIONS: "1") do
-        Utils::Executable.ensure!("gh", reason: "verifying attestations", latest: true)
-      end
-    end
-
-    # Prioritize installing `gh` first if it's in the formula list
-    # or check for the existence of the `gh` executable elsewhere.
-    #
-    # This ensures that a valid version of `gh` is installed before
-    # we use it to check the attestations of any other formulae we
-    # want to install.
-    #
-    # @api private
-    sig { params(formulae: T::Array[Formula]).returns(T::Array[Formula]) }
-    def self.sort_formulae_for_install(formulae)
-      if (gh = formulae.find { |f| f.full_name == "gh" })
-        [gh] | formulae
-      else
-        Homebrew::Attestation.gh_executable
-        formulae
-      end
-    end
-
-    # Listed attestation bundles as JSON lines, keyed by bottle SHA-256 and
-    # then by organisation; an empty array means the organisation holds none.
-    #
-    # @api private
-    sig { returns(T::Hash[String, T::Hash[String, T::Array[String]]]) }
-    def self.prefetched_bundles
-      @prefetched_bundles ||= T.let({}, T.nilable(T::Hash[String, T::Hash[String, T::Array[String]]]))
-    end
-
-    # Lists the formulae's homebrew-core bottle attestations in bulk so that
-    # `check_attestation` can verify them offline. Failures are only logged:
-    # an unlisted bottle is looked up online as before.
-    #
-    # @api private
-    sig { params(formulae: T::Array[Formula]).void }
-    def self.prefetch(formulae)
-      return unless Homebrew::EnvConfig.verify_attestations?
-      return if Homebrew::EnvConfig.no_github_api?
-      return if GitHub::API.credentials.blank?
-
-      digests = formulae.filter_map do |formula|
-        bottle = formula.bottle if formula.tap&.core_tap?
-        bottle.resource.checksum&.hexdigest if bottle
-      end
-      digests = digests.uniq - prefetched_bundles.keys
-      return if digests.empty?
-
-      [HOMEBREW_CORE_REPO, BACKFILL_REPO].each do |signing_repo|
-        organisation = signing_organisation(signing_repo)
-        listed = bulk_list_bundles(organisation, digests)
-        digests.each do |digest|
-          lines = listed[digest]
-          # A digest held only as `bundle_url` attestations stays unrecorded and is looked up online.
-          next if lines && lines.empty?
-
-          (prefetched_bundles[digest] ||= {})[organisation] = lines || []
-        end
-        digests -= listed.keys
-        break if digests.empty?
-      end
-    rescue GitHub::API::Error, JSON::ParserError => e
-      odebug "Failed to list attestations in bulk: #{e}"
-    end
 
     # Returns inline bundles as JSON lines keyed by digest; a digest held only
     # as `bundle_url` attestations maps to an empty array. GitHub lists an
@@ -234,88 +130,6 @@ module Homebrew
     def self.required?(tag, formula_name)
       formula_name == "portable-ruby" || !tag.macos? ||
         (tag.standardized_arch == :arm64 && !tag.to_macos_version.outdated_release?)
-    end
-
-    # Verifies the given bottle against a cryptographic attestation of build provenance.
-    #
-    # The provenance is verified as originating from `signing_repository`, which is a `String`
-    # that should be formatted as a GitHub `owner/repository`.
-    #
-    # A bundle listed by `prefetch` is verified with `verify_bundle`, so it must also come
-    # from one of the workflows and refs in that repository's trust policy. Otherwise `gh`
-    # verifies the repository alone.
-    #
-    # @return [Hash] the JSON-decoded response.
-    # @raise [GhAuthNeeded] on any authentication failures
-    # @raise [InvalidAttestationError] on any verification failures
-    #
-    # @api private
-    sig {
-      params(bottle: Bottle, signing_repo: String, subject: T.nilable(String)).returns(T::Hash[String, T.untyped])
-    }
-    def self.check_attestation(bottle, signing_repo, subject = nil)
-      cmd = ["attestation", "verify", bottle.cached_download, "--repo", signing_repo, "--format",
-             "json"]
-
-      # Fail early if we have no credentials. The command below invariably
-      # fails without them, so this saves us an unnecessary subshell.
-      credentials = GitHub::API.credentials
-      raise GhAuthNeeded, "missing credentials" if credentials.blank?
-
-      digest = Downloadable.verification_cache.sha256(bottle.cached_download)
-      if bottle.resource.checksum&.hexdigest != digest
-        raise InvalidAttestationError, "#{bottle.filename} does not match its formula checksum"
-      end
-
-      attestations = if (lines = prefetched_bundle_lines(bottle, digest, signing_organisation(signing_repo)))
-        count = Utils.pluralize("listed attestation", lines.count, include_count: true)
-        odebug "Verifying #{bottle.filename} against #{count} from #{signing_repo}"
-        return verify_bottle_bundles(lines, digest, bottle.filename, signing_repo, subject).last
-      else
-        begin
-          result = system_command!(gh_executable, args: cmd,
-                                   env: { "GH_TOKEN" => credentials, "GH_HOST" => "github.com" },
-                                   secrets: [credentials], print_stderr: false, chdir: HOMEBREW_TEMP)
-        rescue ErrorDuringExecution => e
-          if e.exitstatus == 1 && e.stderr.include?("unknown command")
-            raise GhIncompatible, "gh CLI is incompatible with attestations"
-          end
-
-          # Even if we have credentials, they may be invalid or malformed.
-          if e.exitstatus == 4 || e.stderr.include?("HTTP 401: Bad credentials")
-            raise GhAuthInvalid, "invalid credentials"
-          end
-
-          if e.stderr.match?(/HTTP (?:403|429)\b.*(?:API rate limit exceeded|exceeded a secondary rate limit)/)
-            raise RateLimitExceededError, "GitHub API rate limit exceeded: #{e}"
-          end
-
-          # The API used to return 404 but now can return 200 with an empty array.
-          # We match the no attestation case precisely as there are similarly worded errors.
-          if e.stderr.include?("HTTP 404: Not Found") || e.stderr.match?(/: no attestations found\R/)
-            raise MissingAttestationError, "attestation not found: #{e}"
-          end
-
-          raise InvalidAttestationError, "attestation verification failed: #{e}"
-        end
-
-        begin
-          JSON.parse(result.stdout)
-        rescue JSON::ParserError
-          raise InvalidAttestationError, "attestation verification returned malformed JSON"
-        end
-      end
-
-      # `gh attestation verify` returns a JSON array of one or more results,
-      # for all attestations that match the input's digest. We want to additionally
-      # filter these down to just the attestation whose subject(s) contain the bottle's name.
-      subject = bottle.filename.to_s if subject.blank?
-
-      attestation = attestations.find { |a| attests_bottle?(a, digest, bottle.filename, signing_repo, subject) }
-
-      raise InvalidAttestationError, "no attestation matches subject: #{subject}" if attestation.blank?
-
-      attestation
     end
 
     # Whether a verified attestation has a subject with the bottle's SHA-256 that names the bottle.
@@ -403,9 +217,7 @@ module Homebrew
     end
 
     # Verifies bundles in hand for a homebrew-core bottle under homebrew-core's
-    # trust policy or, failing that, the backfill's. `check_core_attestation` only
-    # tries the backfill for a bottle homebrew-core has not attested, which bundles
-    # in hand cannot show, so a bundle that either policy accepts verifies here.
+    # trust policy or, failing that, the backfill's.
     #
     # @return [Array] the first bundle that attests the bottle and its verification result
     # @raise [InvalidAttestationError] if none does
@@ -425,27 +237,6 @@ module Homebrew
           raise InvalidAttestationError, [e.message, backfill_error.message].uniq.join("\n")
         end
       end
-    end
-
-    # The listed bundles to verify the bottle against, or `nil` to look the
-    # attestation up online.
-    #
-    # @raise [MissingAttestationError] when this organisation was listed empty and another has bundles
-    #
-    # @api private
-    sig { params(bottle: Bottle, digest: String, organisation: String).returns(T.nilable(T::Array[String])) }
-    def self.prefetched_bundle_lines(bottle, digest, organisation)
-      bundles = prefetched_bundles.fetch(digest, {})
-      lines = bundles[organisation]
-      return if lines.nil?
-      return lines unless lines.empty?
-
-      # Leave digests no organisation holds to the online lookup in case the
-      # listing was incomplete.
-      return if bundles.values.all?(&:empty?)
-
-      raise MissingAttestationError,
-            "attestation not found: none listed from #{organisation} for #{bottle.filename}"
     end
 
     # Verifies a Sigstore bundle of build provenance for the given bottle
@@ -482,119 +273,29 @@ module Homebrew
       raise InvalidAttestationError.new("attestation verification failed: #{e.class}"), cause: nil
     end
 
-    ATTESTATION_MAX_RETRIES = 5
-
-    # Verifies a bottle against the attestation model for the formula's tap.
+    # Verifies a Homebrew/core bottle against the Sigstore bundle published in its own
+    # manifest on GitHub Packages. It makes no request and needs no token: the manifest
+    # is downloaded with the bottle.
     #
-    # @return [Hash] the JSON-decoded response
-    # @raise [GhAuthNeeded] on any authentication failures
+    # @return [Hash] the verified statement and signing time
+    # @raise [MissingAttestationError] when the bottle was published without a bundle
     # @raise [InvalidAttestationError] on any verification failures
-    # @raise [UnsupportedTapError] when the bottle's tap cannot be attested safely
+    # @raise [UnsupportedTapError] when the bottle is not from Homebrew/core
     #
     # @api private
     sig { params(bottle: Bottle).returns(T::Hash[String, T.untyped]) }
     def self.check_formula_attestation(bottle)
       formula = bottle.resource.owner
       formula = formula.owner if formula.is_a?(SoftwareSpec)
-      unless formula.is_a?(Formula)
-        raise UnsupportedTapError, "bottle is not associated with a formula tap."
+      tap = formula.tap if formula.is_a?(Formula)
+      unless tap&.core_tap?
+        raise UnsupportedTapError, "#{bottle.name} is not from Homebrew/core, the only tap with verified bottles."
       end
 
-      tap = formula.tap
-      if tap.nil?
-        raise UnsupportedTapError,
-              "#{formula.full_name} is not from a tap with supported bottle attestations."
-      end
-      return check_core_attestation(bottle) if tap.core_tap?
+      bundle = bottle.attestation_bundle
+      raise MissingAttestationError, "attestation not found: none published with #{bottle.filename}" if bundle.nil?
 
-      if tap.custom_remote?
-        raise UnsupportedTapError,
-              "#{formula.full_name} is from #{tap.name}, which uses a non-default " \
-              "remote and cannot be attested safely."
-      end
-
-      signing_repo = tap.remote_repository
-      if signing_repo.blank?
-        raise UnsupportedTapError,
-              "#{formula.full_name} is from #{tap.name}, which does not resolve " \
-              "to a GitHub repository for attestation verification."
-      end
-
-      return check_core_attestation(bottle) if signing_repo == HOMEBREW_CORE_REPO
-
-      check_attestation(bottle, signing_repo)
-    end
-
-    # Verifies the given bottle against a cryptographic attestation of build provenance
-    # from homebrew-core's CI, falling back on a "backfill" attestation for older bottles.
-    #
-    # The bundle published in the bottle's own manifest is verified offline, with no `gh`,
-    # token or request. Only a bottle published without one is looked up with
-    # `check_attestation`.
-    #
-    # @return [Hash] the JSON-decoded response
-    # @raise [GhAuthNeeded] on any authentication failures
-    # @raise [InvalidAttestationError] on any verification failures
-    #
-    # @api private
-    sig { params(bottle: Bottle).returns(T::Hash[String, T.untyped]) }
-    def self.check_core_attestation(bottle)
-      if (published_bundle = bottle.attestation_bundle)
-        return verify_core_bottle_bundles([published_bundle], bottle).last
-      end
-
-      begin
-        # Ideally, we would also constrain the signing workflow here, but homebrew-core
-        # currently uses multiple signing workflows to produce bottles
-        # (e.g. `dispatch-build-bottle.yml`, `dispatch-rebottle.yml`, etc.).
-        #
-        # We could check each of these (1) explicitly (slow), (2) by generating a pattern
-        # to pass into `--cert-identity-regex` (requires us to build up a Go-style regex),
-        # or (3) by checking the resulting JSON for the expected signing workflow.
-        #
-        # Long term, we should probably either do (3) *or* switch to a single reusable
-        # workflow, which would then be our sole identity. However, GitHub's
-        # attestations currently do not include reusable workflow state by default.
-        attestation = check_attestation bottle, HOMEBREW_CORE_REPO
-        return attestation
-      rescue MissingAttestationError
-        odebug "falling back on backfilled attestation for #{bottle.filename}"
-
-        # `gh` is not given a signing workflow for backfill signatures because
-        # some backfilled bottle signatures were signed from the 'backfill'
-        # branch, and others from 'main' of trailofbits/homebrew-brew-verify
-        # so the signing workflow is slightly different which causes some bottles to incorrectly
-        # fail when checking their attestation. This shouldn't meaningfully affect security
-        # because if somehow someone could generate false backfill attestations
-        # from a different workflow we will still catch it because the
-        # attestation would have been generated after our cutoff date.
-        backfill_attestation = check_attestation bottle, BACKFILL_REPO, backfill_subject(bottle)
-        timestamp = backfill_attestation.dig("verificationResult", "verifiedTimestamps",
-                                             0, "timestamp")
-
-        raise InvalidAttestationError, "backfill attestation is missing verified timestamp" if timestamp.nil?
-
-        if DateTime.parse(timestamp) > BACKFILL_CUTOFF
-          raise InvalidAttestationError, "backfill attestation post-dates cutoff"
-        end
-      end
-
-      backfill_attestation
-    rescue InvalidAttestationError
-      # Publishing verified the published bundle as this does, so no lookup can replace one that is rejected.
-      raise if bottle.attestation_bundle
-
-      @attestation_retry_count ||= T.let(Hash.new(0), T.nilable(T::Hash[Bottle, Integer]))
-      raise if @attestation_retry_count[bottle] >= ATTESTATION_MAX_RETRIES
-
-      # Retry online rather than against listed bundles that did not verify.
-      prefetched_bundles.delete(Downloadable.verification_cache.sha256(bottle.cached_download))
-
-      sleep_time = 3 ** @attestation_retry_count[bottle]
-      opoo "Failed to verify attestation. Retrying in #{sleep_time}s..."
-      sleep sleep_time if ENV["HOMEBREW_TESTS"].blank?
-      @attestation_retry_count[bottle] += 1
-      retry
+      verify_core_bottle_bundles([bundle], bottle).last
     end
   end
 end

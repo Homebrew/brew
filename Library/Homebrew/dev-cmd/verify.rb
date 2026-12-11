@@ -9,12 +9,9 @@ module Homebrew
     class Verify < AbstractCommand
       cmd_args do
         description <<~EOS
-          Verify the build provenance of bottles using GitHub's attestation tools.
-          This is done by first fetching the given bottles and then verifying
-          their provenance for `homebrew/core` and third-party taps that provide
-          attestations.
-
-          Note that this command depends on the GitHub CLI. Run `brew install gh`.
+          Verify the build provenance of `homebrew/core` bottles against the Sigstore
+          attestations published with them. This is done by first fetching the
+          given bottles and then verifying their provenance.
         EOS
         flag   "--os=",
                description: "Download for the given operating system. " \
@@ -61,13 +58,16 @@ module Homebrew
                 bottle.clear_cache if args.force?
                 bottle.fetch
                 begin
+                  # Its own manifest holds a bottle's attestation; a bottle block names only the index listing it.
+                  bottle.fetch_tab
+                  manifest = bottle.github_packages_platform_manifest_resource
+                  manifest.fetch if manifest && !manifest.downloaded_and_valid?
                   attestation = Homebrew::Attestation.check_formula_attestation bottle
                   oh1 "#{bottle.filename} has a valid attestation" unless args.json?
                   json_results.push(attestation)
                 rescue Homebrew::Attestation::UnsupportedTapError,
                        Homebrew::Attestation::MissingAttestationError,
-                       Homebrew::Attestation::InvalidAttestationError,
-                       Homebrew::Attestation::RateLimitExceededError => e
+                       Homebrew::Attestation::InvalidAttestationError => e
                   verification_failed = true
                   ofail <<~ERR
                     Failed to verify #{bottle.filename} with tag #{bottle_tag} due to error:
