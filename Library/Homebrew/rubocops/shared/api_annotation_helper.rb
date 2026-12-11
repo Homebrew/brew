@@ -135,6 +135,7 @@ module RuboCop
         error_log_path
         input_path
         interval
+        file_limit
         keep_alive
         launch_only_once
         log_path
