@@ -224,7 +224,9 @@ When a dependent of a formula fails to build against a new version of that depen
 
 Use [`compatibility_version`](/rubydoc/Formula.html#compatibility_version-class_method) to record whether a formula update remains compatible with already-built dependents. Homebrew records this in installed tabs so later installs and upgrades can avoid rebuilding dependents unnecessarily when the installed dependency is still known to be compatible. This exists both to reduce the number of dependency upgrades users need and to avoid unnecessary dependent [`revision`](/rubydoc/Formula.html#revision-class_method) bumps.
 
-Bump `compatibility_version` by `1` when a formula update requires any recursive runtime dependent formula to receive a [`revision`](/rubydoc/Formula.html#revision-class_method) bump in the same pull request. Dependents that only use the formula for building or testing do not count. If only some dependents need rebuilding, still bump `compatibility_version`; only the dependents that actually need rebuilding should receive a `revision` bump.
+Bump `compatibility_version` by `1` when a formula update requires any recursive runtime dependent formula to receive a [`revision`](/rubydoc/Formula.html#revision-class_method) bump in the same pull request.
+Dependents that only use the formula for building or testing do not count.
+If only some dependents need rebuilding, still bump `compatibility_version`; only the dependents that actually need rebuilding should receive a `revision` bump.
 
 Do not change `compatibility_version` for updates that do not require dependent `revision` bumps. It should never decrease and should only increment by `1` at a time.
 
@@ -235,7 +237,9 @@ Adding a first `compatibility_version 1` without changing the version needs no d
 
 Use [`brew bump-compatibility-version`](Manpage.md#bump-compatibility-version-options-formula-) to increment `compatibility_version` mechanically.
 
-[`brew audit`](Manpage.md) checks this relationship in both directions. If a formula's `compatibility_version` increases, other than to a first `compatibility_version 1` without a version change, at least one recursive runtime dependent in the same pull request must also increase `revision` by `1`. If a formula's `revision` increases because a changed recursive runtime dependency also changed versions, that dependency must increase `compatibility_version` by `1`.
+[`brew audit`](Manpage.md) checks this relationship in both directions.
+If a formula's `compatibility_version` increases, other than to a first `compatibility_version 1` without a version change, at least one recursive runtime dependent in the same pull request must also increase `revision` by `1`.
+If a formula's `revision` increases because a changed recursive runtime dependency also changed versions, that dependency must increase `compatibility_version` by `1`.
 
 These checks are based on dependent `revision` bumps in the pull request, not on general ABI analysis. Homebrew cannot automatically detect every compatibility break that is not covered by linkage or formula tests, so maintainers may still need to bump `compatibility_version` and dependent `revision`s manually when they know a rebuild is required.
 
