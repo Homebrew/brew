@@ -1169,6 +1169,21 @@ RSpec.describe Cask::Upgrade, :cask do
         described_class.upgrade_casks!(will_fail_if_upgraded, args:)
       end.to output(/Error: will-fail-if-upgraded: /).to_stderr
     end
+
+    it "keeps the old Cask if reinstalling its artifacts while rolling back failed" do
+      will_fail_if_upgraded = Cask::CaskLoader.load("will-fail-if-upgraded")
+      will_fail_if_upgraded_path = Pathname(will_fail_if_upgraded.config.appdir).join("container")
+      allow_any_instance_of(Cask::Installer).to receive(:start_upgrade).and_wrap_original do |original, **kwargs|
+        original.call(**kwargs)
+        will_fail_if_upgraded_path.write("replaced during the upgrade")
+      end
+
+      expect do
+        described_class.upgrade_casks!(will_fail_if_upgraded, args:)
+      end.to output(/also failed: Cask::CaskError: It seems there is already an App/).to_stderr
+
+      expect(will_fail_if_upgraded.installed_version).to eq "1.2.2"
+    end
   end
 
   context "when there were multiple failures" do
