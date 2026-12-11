@@ -101,6 +101,8 @@ jobs:
   deploy:
     needs: docs
     if: ${{ github.repository == 'Homebrew/brew' && github.ref_name == 'main' }}
+    concurrency:
+      group: docs-deploy
     permissions:
       pages: write
       id-token: write
