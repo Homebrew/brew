@@ -34,7 +34,7 @@ Pull requests must always fill in the repository's pull request template
 (`.github/PULL_REQUEST_TEMPLATE.md`), never bypass it (e.g. with
 `gh pr create --fill`).
 
-## Current state (6 December 2026)
+## Current state (11 December 2026)
 
 ### Client
 
@@ -83,6 +83,9 @@ Pull requests must always fill in the repository's pull request template
   Ruby's standard library and OpenSSL to verify offline against
   `attestation/trusted_root.json` and enforces the expected claims below.
   The vendored Sigstore dependencies have been removed.
+- `sigstore-trusted-root.yml` checks that trusted root against
+  Sigstore's TUF repository daily, with python-tuf, and opens a pull
+  request when it has changed.
 
 ### Publishing
 
@@ -778,7 +781,7 @@ runner and one residential connection.
 | 12 | brew | 7 | Retrieve and verify through the download queue |
 | 13 | brew | 7 | Remove the `gh`, token and API paths |
 | 14 | brew | 8 | Offline cache |
-| 15 | brew | 7 to 8 | Trusted root refresh (week 7), then canary and rotation policy |
+| 15 | brew | 7 to 8 | Refresh done: a daily workflow authenticates the trusted root over TUF; canary and rotation policy left |
 | 16 | brew | 9 | Failure injection, `brew verify`, diagnostics and docs |
 | 17 | brew, homebrew-core | 9 | Catalogue sweep; remove `brew mirror-attestations` |
 | 18 | brew | 11 | Default for Homebrew developers |
@@ -1172,15 +1175,35 @@ nothing else depends on them.
     removes a bottle's manifests, the index included, with the bottle, not
     before. A spec reinstalls from cache with the network disabled, both
     from the API and from a bottle block.
-15. **Trusted root updates.** Select and pin a maintained TUF client for CI,
-    separately from the installation verifier. A scheduled Homebrew/brew
-    workflow uses it to authenticate updates to the pinned trusted root
-    and opens a PR on change. That refresh lands in week 7, ahead of the
-    rest: from PR 10 a stale root stops publishing and nothing else warns
-    of a rotation. A daily canary verifies the newest
-    Homebrew/core bundle against the pinned root, so a Sigstore rotation or
-    GitHub's move to Rekor v2 is seen before users are affected. Document
-    the rotation policy and the lead time stable tags need.
+15. **Trusted root updates.** The refresh is done, ahead of the rest:
+    from PR 10 a stale root stops publishing and nothing else warned of
+    a rotation. `sigstore-trusted-root.yml` in Homebrew/brew runs
+    python-tuf, the reference TUF client, daily and on dispatch. A push
+    that changes the workflow or the updater only runs that updater,
+    and a run opens the pull request for an update that an earlier run
+    pushed without opening one. It is
+    for CI alone, separate from the installation verifier, which makes
+    no request, and pinned with its dependencies by hash in
+    `attestation/tuf/uv.lock`, as `formula-analytics` pins its own.
+    `update_trusted_root.py` starts from the TUF root of trust pinned in
+    `attestation/tuf/root.json`, follows the roots Sigstore has
+    published since, each signed by the one before, and downloads
+    `trusted_root.json` only with the hash their metadata signs. A
+    change to either file is committed and opened as a pull request,
+    whose CI verifies every fixture against the new root, and a
+    scheduled run that fails opens an issue. The pinned TUF root is
+    version 16, which expires on 22 April 2027 (SHA-256 `27aea7e3...`):
+    byte for byte the one Sigstore's repository serves, the one
+    python-tuf reaches from version 14 and the one sigstore-python 4.6.0
+    ships on PyPI. Run by hand on 11 December 2026, the script returned
+    the trusted root already pinned. Dependabot updates the client once
+    Homebrew/.github, which `dependabot.yml` is synced from, lists
+    `attestation/tuf` under its `uv` entry: a one-line change to its
+    template written with this one. Left: a daily canary
+    verifies the newest Homebrew/core bundle against the pinned root, so
+    a Sigstore rotation or GitHub's move to Rekor v2 is seen before
+    users are affected. Document the rotation policy and the lead time
+    stable tags need.
 16. **Failure injection, `brew verify`, diagnostics and docs.** Specs for
     modified, missing, replayed and stale manifests, annotations,
     blobs and cache entries, and for registry outages, timeouts and rate
