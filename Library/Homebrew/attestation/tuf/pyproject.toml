@@ -1,0 +1,8 @@
+[project]
+name = "sigstore-trusted-root"
+version = "0"
+requires-python = ">=3.13"
+dependencies = ["securesystemslib[crypto]", "tuf"]
+
+[tool.uv]
+package = false
