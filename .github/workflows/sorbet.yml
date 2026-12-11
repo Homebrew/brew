@@ -33,20 +33,20 @@ jobs:
     steps:
       - name: Set up Homebrew
         id: set-up-homebrew
-        uses: Homebrew/actions/setup-homebrew@b4c226ae32acab42c7c2c0745ad224a1e9958022 # 2026.11.30.1
+        uses: Homebrew/actions/setup-homebrew@b5774e604ae5b43db5b6eb59a831cb604f1ce660 # 2026.12.07.1
         with:
           core: false
           cask: false
 
       - name: Configure Git user
         if: github.event_name != 'pull_request'
-        uses: Homebrew/actions/git-user-config@b4c226ae32acab42c7c2c0745ad224a1e9958022 # 2026.11.30.1
+        uses: Homebrew/actions/git-user-config@b5774e604ae5b43db5b6eb59a831cb604f1ce660 # 2026.12.07.1
         with:
           username: BrewTestBot
 
       - name: Set up commit signing
         if: github.event_name != 'pull_request' && github.actor != 'dependabot[bot]'
-        uses: Homebrew/actions/setup-commit-signing@b4c226ae32acab42c7c2c0745ad224a1e9958022 # 2026.11.30.1
+        uses: Homebrew/actions/setup-commit-signing@b5774e604ae5b43db5b6eb59a831cb604f1ce660 # 2026.12.07.1
         with:
           signing_key: ${{ secrets.BREWTESTBOT_SSH_SIGNING_KEY }}
 
@@ -95,7 +95,7 @@ jobs:
 
       - name: Push commits
         if: steps.commit.outputs.committed == 'true' && github.actor != 'dependabot[bot]'
-        uses: Homebrew/actions/git-try-push@b4c226ae32acab42c7c2c0745ad224a1e9958022 # 2026.11.30.1
+        uses: Homebrew/actions/git-try-push@b5774e604ae5b43db5b6eb59a831cb604f1ce660 # 2026.12.07.1
         with:
           token: ${{ secrets.HOMEBREW_GITHUB_PUBLIC_REPO_TOKEN }}
           directory: ${{ steps.set-up-homebrew.outputs.repository-path }}
@@ -106,7 +106,7 @@ jobs:
       - name: Open a pull request
         if: steps.commit.outputs.committed == 'true' && github.actor != 'dependabot[bot]'
         # TODO: Pin a released Homebrew/actions commit and add its version tag.
-        uses: Homebrew/actions/get-or-create-pull-request@b4c226ae32acab42c7c2c0745ad224a1e9958022
+        uses: Homebrew/actions/get-or-create-pull-request@b5774e604ae5b43db5b6eb59a831cb604f1ce660
         with:
           head: ${{ steps.update.outputs.branch }}
           working-directory: ${{ steps.set-up-homebrew.outputs.repository-path }}
@@ -123,7 +123,7 @@ jobs:
       issues: write
     steps:
       - name: Open, update, or close Sorbet issue
-        uses: Homebrew/actions/create-or-update-issue@b4c226ae32acab42c7c2c0745ad224a1e9958022 # 2026.11.30.1
+        uses: Homebrew/actions/create-or-update-issue@b5774e604ae5b43db5b6eb59a831cb604f1ce660 # 2026.12.07.1
         with:
           title: Failed to update RBI files
           body: >
