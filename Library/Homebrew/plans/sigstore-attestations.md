@@ -53,8 +53,6 @@ Pull requests must always fill in the repository's pull request template
   for `trailofbits/homebrew-brew-verify` backfill attestations with the
   subject `<SHA-256 of bottle URL>--<filename>` and `BACKFILL_CUTOFF`.
   An invalid bundle is deterministic, so nothing is retried.
-- `Attestation.bulk_list_bundles` is left for `brew mirror-attestations`
-  alone, which lists what it publishes with a token. PR 17 removes both.
 - `download_queue.rb`: `DownloadQueue#enqueue(check_attestation:)` joins
   the bottle's download with that of the manifest holding its bundle and
   runs `Utils::Attestation.check_attestation` once both are there, as the
@@ -98,13 +96,10 @@ Pull requests must always fill in the repository's pull request template
   annotation of that bottle's per-platform manifest. The four Homebrew/core
   signing workflows pass it their bundles, so bottles uploaded since
   5 December 2026 are published with their bundle.
-- `GitHubPackages#add_attestations` publishes bundles for bottles that are
-  already uploaded, without `skopeo` or the bottles: it pushes a new
-  per-platform manifest that adds the bundle and a new index that lists
-  it. `brew mirror-attestations` drives it for Homebrew/core from the
-  attestations the GitHub API lists and pins each new index.
-  `mirror-attestations.yml` in Homebrew/core runs it and has mirrored the
-  first four formulae.
+- Bottles uploaded before then have the bundle the GitHub API listed for
+  them, which `brew mirror-attestations` published and pinned (PR 11). It
+  was removed with Homebrew/core's `mirror-attestations.yml` once every
+  current bottle that needs an attestation had one published.
 - Homebrew/core signs in `publish-commit-bottles.yml`,
   `dispatch-build-bottle.yml`, `dispatch-rebottle.yml` and, when it is
   dispatched with `upload`, `create-replacement-pr.yml`. Each runs
@@ -778,13 +773,13 @@ runner and one residential connection.
 | 8 | brew | 6 | Done: `brew pr-upload --attestation-bundle` publishes bundles |
 | 9 | brew | 3 | Done: `brew pr-upload` writes the manifest digest at upload |
 | 10 | homebrew-core | 6 | Done: bundles passed to `brew pr-upload` |
-| 11 | brew, homebrew-core | 6 | brew done: `brew mirror-attestations`, digest required by `brew audit` and `brew generate-internal-api`; workflow done and four formulae mirrored; the rest of the catalogue left |
+| 11 | brew, homebrew-core | 6 | Done: catalogue mirrored by 12 December 2026 and `brew mirror-attestations` removed; digest required by `brew audit` and `brew generate-internal-api` |
 | 12 | brew | 7 | Done: published bundles retrieved and verified through the download queue; `Attestation.prefetch` call sites left to PR 13 |
 | 13 | brew | 7 | Done: the `gh`, token and API paths removed, merged once the mirror reported full coverage |
 | 14 | brew | 8 | Offline cache |
 | 15 | brew | 7 to 8 | Refresh done: a daily workflow authenticates the trusted root over TUF; canary and rotation policy left |
 | 16 | brew | 9 | Failure injection, `brew verify`, diagnostics and docs |
-| 17 | brew, homebrew-core | 9 | Catalogue sweep; remove `brew mirror-attestations` |
+| 17 | brew, homebrew-core | 9 | Catalogue sweep |
 | 18 | brew | 11 | Default for Homebrew developers |
 | 19 | brew | 12 | Default for unstable users |
 | 20 | brew | 13 | Default for stable users |
@@ -994,7 +989,8 @@ nothing else depends on them.
     default, in a stable tag for the lead time PR 15 sets, as an older
     client rejects the new form. `docs/BrewTestBot-For-Maintainers.md` and
     `docs/Common-Issues-for-Maintainers.md` give maintainers the steps.
-11. **Mirror existing attestations.** The `brew` side is done.
+11. **Mirror existing attestations.** Done, and removed again: what
+    follows describes the command and workflow as they ran.
     `brew mirror-attestations [--dry-run] [<formula> ...]` walks every
     current Homebrew/core bottle, or those of the formulae named, from the
     tap. For each formula it reads the index its bottle block pins and
@@ -1088,16 +1084,13 @@ nothing else depends on them.
     dry run had built, digest for digest, and every published bundle
     verified. A second run that day did the same for the one bottle of
     `ca-certificates`.
-    `bulk_list_bundles` stays in `attestation.rb` for this command alone
-    now that PR 13 has removed `Attestation.prefetch`. A bottle
+    A bottle
     whose attestations GitHub lists without a bundle of their own is
     reported as having none.
 
     `mirror-attestations.yml` in Homebrew/core runs the command on
     `workflow_dispatch` and a schedule and opens a pull request with the
-    commits. Left: the rest of the catalogue, in dispatched runs of up to
-    128 formulae, which is as many as the merge queue can fetch the
-    bottles of. Only a dispatched
+    commits. Only a dispatched
     run publishes, starting with a handful of formulae: publishing moves
     tags and opens a pull request of bottle commits, so someone watching
     starts it and not the schedule, which would otherwise mirror the whole
@@ -1124,15 +1117,30 @@ nothing else depends on them.
     31 for `x86_64_linux`, one each of 26 formulae to rebottle, `cabocha`
     the first, and of five disabled formulae.
 
+    The rest of the catalogue was mirrored from 10 to 12 December 2026 in
+    dispatched runs, each of parallel jobs that opened a pull request for
+    up to 10 GB or 1,000 bottles, which is what the merge queue can fetch
+    and a job can publish. Two formulae needed naming: bottles of `felinks`
+    and `mq` were uploaded before PR 10 merged and committed after it, so
+    their pins had changed without a bundle. The last dry run over the
+    whole catalogue, on 12 December 2026, found a valid attestation
+    published for 52,502 of 52,639 current bottles. The others are 134 for
+    systems no longer built for and one each for `x86_64_linux` of the
+    disabled formulae `ekg2`, `tcc` and `yamcha`.
+
     The command is a migration, not a permanent part of `brew`, so it is
     hidden from the manpage. It is a `brew` command and not a script in
     Homebrew/core because what it publishes has to be chosen by the
     verifier an install runs and serialised as `brew pr-upload` serialises
     a manifest, and because code that writes to the production registry
-    should have specs. Once PR 10 has merged every new bottle is uploaded
-    with its bundle, so nothing is left for it to publish after the last
-    bottle is mirrored or rebottled, and PR 17 takes over reporting
-    coverage. PR 17 then removes it.
+    should have specs. Since PR 10 merged every new bottle is uploaded
+    with its bundle, and `--keep-old` keeps the manifests of the bottles it
+    keeps, so nothing was left for it to publish after that dry run. The
+    command, `GitHubPackages#add_attestations` with the helpers only it
+    used, `Attestation.bulk_list_bundles`, `mirror-attestations.yml` and
+    the steps in `docs/Common-Issues-for-Maintainers.md` that published
+    without a bundle and mirrored it afterwards were then removed. Nothing
+    reports coverage until PR 17 does.
 
 ### Client (weeks 7 to 9)
 
@@ -1203,8 +1211,7 @@ nothing else depends on them.
     fetches the bottle's manifests itself and no longer needs `gh`. The
     `HOMEBREW_VERIFY_ATTESTATIONS` description, the manpage, the
     completions and the security documentation no longer mention `gh`.
-    `bulk_list_bundles` stays for `brew mirror-attestations` until
-    PR 17. This also ends the `gh` check of third-party tap bottles for
+    This also ends the `gh` check of third-party tap bottles for
     users who opted in: they are not verified again until PR 22.
     `portable_formula!` in test-bot no longer turns verification off
     for portable builds. It did so first for `glibc@2.13` and then for
@@ -1270,13 +1277,7 @@ nothing else depends on them.
     and retrieval latency. It also derives every per-platform manifest
     digest again from the tap and the registry and compares it with the
     published API. It measures the rollout gates and stays as the monitor
-    afterwards. Once it reports full coverage it replaces the weekly dry
-    run of PR 11, and `brew mirror-attestations`,
-    `GitHubPackages#add_attestations` with the helpers only it uses,
-    `Attestation.bulk_list_bundles` and Homebrew/core's
-    `mirror-attestations.yml` are removed, with the steps in
-    `docs/Common-Issues-for-Maintainers.md` that publish without a bundle
-    and mirror it afterwards.
+    afterwards, in place of the weekly dry run of PR 11.
 
 ### Rollout (weeks 10 to 13)
 

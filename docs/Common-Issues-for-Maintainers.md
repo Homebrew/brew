@@ -55,10 +55,6 @@ If every publication fails, the bundles' form or Sigstore's keys have moved ahea
 
 1. If an `actions/attest` update merged recently, revert it and follow [Updating the attestation action](BrewTestBot-For-Maintainers.md#updating-the-attestation-action).
 2. Otherwise run the [Update Sigstore trusted root](https://github.com/Homebrew/brew/actions/workflows/sigstore-trusted-root.yml) workflow of Homebrew/brew, which also runs daily. If `Library/Homebrew/attestation/trusted_root.json` is stale it opens a pull request: merge that and wait for the `ghcr.io/homebrew/brew:main` image to be rebuilt.
-3. To publish in the meantime, remove `--attestation-bundle` from the `brew pr-upload` step of the four publishing workflows and restore it afterwards.
-
-Only take the last step while attestation verification is not the default for users: a bottle published without its bundle would then fail to install.
-Bottles published that way have no bundle on GitHub Packages until the `mirror-attestations.yml` workflow of `homebrew/core` is run for their formulae.
 
 ## Unfamiliar build failures
 
