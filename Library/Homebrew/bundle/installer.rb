@@ -98,7 +98,6 @@ module Homebrew
         end
         ::Tap.clear_cache if tap_entries.present?
         installed_taps = ensure_entry_taps_installed!(pending_entries, tap_entries:)
-        prepare_attestation_verification!(pending_entries)
 
         formula_names = Set.new
         batchable, remaining = pending_entries.partition do |entry|
@@ -218,20 +217,6 @@ module Homebrew
         installed_taps
       end
       private_class_method :ensure_entry_taps_installed!
-
-      # Resolve `gh` up front when it is needed to verify attestations, so that the
-      # batched install does not have to.
-      sig { params(entries: T::Array[InstallableEntry]).void }
-      def self.prepare_attestation_verification!(entries)
-        return unless Homebrew::EnvConfig.verify_attestations?
-        return unless entries.any? { |entry| [Brew, Cask].include?(entry.cls) }
-        return if entries.any? { |entry| entry.cls == Brew && entry.name == "gh" }
-
-        require "attestation"
-
-        Homebrew::Attestation.gh_executable
-      end
-      private_class_method :prepare_attestation_verification!
 
       # Options that do not change the `brew install` command line, so entries carrying
       # only these can share one invocation.

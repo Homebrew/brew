@@ -246,10 +246,6 @@ module Homebrew
         only_upgrade_formulae = (named || formulae.present?) && casks.blank?
         only_upgrade_casks = (named || casks.present?) && formulae.blank?
 
-        if Homebrew::EnvConfig.verify_attestations?
-          formulae = Homebrew::Attestation.sort_formulae_for_install(formulae)
-        end
-
         formulae_prefetched = T.let(false, T::Boolean)
         prefetched_casks = T.let(false, T::Boolean)
         ask_upgrade_planned = T.let(false, T::Boolean)

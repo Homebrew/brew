@@ -153,9 +153,6 @@ module Homebrew
           Install.warn_on_build_from_source
         end
 
-        if Homebrew::EnvConfig.verify_attestations?
-          formulae = Homebrew::Attestation.sort_formulae_for_install(formulae)
-        end
         casks = casks.filter_map do |cask|
           if cask.pinned?
             onoe "#{cask.full_name} is pinned. You must unpin it to reinstall."

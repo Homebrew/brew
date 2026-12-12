@@ -4310,11 +4310,9 @@ Install and commit Homebrew's vendored gems.
 
 ### `verify` \[*`options`*\] *`formula`* \[...\]
 
-Verify the build provenance of bottles using GitHub's attestation tools. This is
-done by first fetching the given bottles and then verifying their provenance for
-`homebrew/core` and third-party taps that provide attestations.
-
-Note that this command depends on the GitHub CLI. Run `brew install gh`.
+Verify the build provenance of `homebrew/core` bottles against the Sigstore
+attestations published with them. This is done by first fetching the given
+bottles and then verifying their provenance.
 
 `--os`
 
@@ -5145,7 +5143,7 @@ For MDM configuration, package restrictions and policy ownership, see:
 `HOMEBREW_NO_VERIFY_ATTESTATIONS`
 
 : If set, Homebrew will not verify cryptographic attestations of build
-  provenance for bottles from `homebrew/core` or supported third-party taps.
+  provenance for bottles from `homebrew/core`.
 
 `HOMEBREW_PIP_INDEX_URL`
 
@@ -5233,9 +5231,8 @@ For MDM configuration, package restrictions and policy ownership, see:
 
 `HOMEBREW_VERIFY_ATTESTATIONS`
 
-: If set, Homebrew will use the `gh` tool to verify cryptographic attestations
-  of build provenance for bottles from `homebrew/core` or supported third-party
-  taps.
+: If set, Homebrew will verify cryptographic attestations of build provenance
+  for bottles from `homebrew/core`.
 
 `SUDO_ASKPASS`
 
