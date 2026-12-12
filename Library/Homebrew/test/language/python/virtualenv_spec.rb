@@ -281,9 +281,7 @@ RSpec.describe Language::Python::Virtualenv do
         (src_man/"man3").mkpath
 
         expect(src_man/"man1/kilroy.1").not_to exist
-        expect(dest_man/"man1").not_to exist
-        expect(dest_man/"man3").not_to exist
-        expect(dest_man/"man5").not_to exist
+        %w[man1 man3 man5].each { |section| expect(dest_man/section).not_to exist }
 
         FileUtils.touch src_man/"man1/irrelevant.1"
         FileUtils.touch src_man/"man3/irrelevant.3"
@@ -294,18 +292,16 @@ RSpec.describe Language::Python::Virtualenv do
         man_after = Dir.glob(src_man/"**/*")
 
         expect(virtualenv).to receive(:pip_install).with("foo", { build_isolation: true })
-        expect(Dir).to receive(:[]).with(src_bin/"*").and_return([])
-        expect(Dir).to receive(:[]).with(src_man/"man*/*").and_return(man_before)
-        expect(Dir).to receive(:[]).with(src_bin/"*").and_return([])
-        expect(Dir).to receive(:[]).with(src_man/"man*/*").and_return(man_after)
+        expect(Dir).to receive(:[]).with(src_bin/"*").twice.and_return([])
+        expect(Dir).to receive(:[]).with(src_man/"man*/*").twice.and_return(man_before, man_after)
 
         virtualenv.pip_install_and_link("foo", link_manpages: true)
 
         expect(src_man/"man1/kilroy.1").to exist
-        expect(dest_man/"man1/kilroy.1").to exist
-        expect(dest_man/"man5/kilroy.5").to exist
-        expect(dest_man/"man1/kilroy.1").to be_a_symlink
-        expect((src_man/"man1/kilroy.1").realpath).to eq((dest_man/"man1/kilroy.1").realpath)
+        %w[man1/kilroy.1 man5/kilroy.5].each do |page|
+          expect(dest_man/page).to exist.and be_a_symlink
+          expect((dest_man/page).realpath).to eq((src_man/page).realpath)
+        end
         expect(dest_man/"man1/irrelevant.1").not_to exist
         expect(dest_man/"man3").not_to exist
       end

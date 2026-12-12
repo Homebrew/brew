@@ -95,10 +95,10 @@ RSpec.describe Cask::Artifact::AbstractInstallSteps, :cask do
     allow(sandbox).to receive(:allow_write_path)
     expect(Sandbox).to receive(:with_preserved_brew_file).and_yield
     expect(sandbox).to receive(:add_install_hook_rules).with(network_access_allowed: false)
-    expect(sandbox).to receive(:allow_write_path).with(cask.caskroom_path)
-    expect(sandbox).to receive(:allow_write_path).with(Pathname("/Library/Example"))
+    [cask.caskroom_path, Pathname("/Library/Example"), original_home/"Library/Application Support"].each do |path|
+      expect(sandbox).to receive(:allow_write_path).with(path)
+    end
     expect(sandbox).not_to receive(:allow_write_path).with(Pathname("/"))
-    expect(sandbox).to receive(:allow_write_path).with(original_home/"Library/Application Support")
     expect(sandbox).to receive(:allow_read)
       .with(path: original_home/"Library/Application Support", type: :subpath)
     expect(sandbox).to receive(:run).once do |*args, **|

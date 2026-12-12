@@ -38,31 +38,34 @@ RSpec.describe Homebrew::Bundle::Dsl do
         .and_return(false)
     end
 
-    it "processes input" do
+    it "keeps the global cask arguments and ordered entries with their options" do
       # Keep in sync with the README
-      expect(dsl.cask_arguments).to eql(appdir: "/Applications")
-      expect(dsl.entries[0].name).to eql("homebrew/cask")
-      expect(dsl.entries[1].name).to eql("telemachus/brew")
-      expect(dsl.entries[1].options).to eql(clone_target: "https://telemachus@bitbucket.org/telemachus/brew.git")
-      expect(dsl.entries[2].options).to eql(clone_target: "https://bitbucket.org/auto/update.git")
-      expect(dsl.entries[3].name).to eql("imagemagick")
-      expect(dsl.entries[4].name).to eql("mysql@5.6")
-      expect(dsl.entries[4].options).to eql(restart_service: true, link: true, conflicts_with: ["mysql"])
-      expect(dsl.entries[5].name).to eql("emacs")
-      expect(dsl.entries[5].options).to eql(args: ["with-cocoa", "with-gnutls"], link: :overwrite)
-      expect(dsl.entries[6].name).to eql("google-chrome")
-      expect(dsl.entries[7].name).to eql("java")
-      expect(dsl.entries[8].name).to eql("firefox")
-      expect(dsl.entries[8].options).to eql(args: { appdir: "~/my-apps/Applications" }, full_name: "firefox")
-      expect(dsl.entries[9].name).to eql("1Password")
-      expect(dsl.entries[9].options).to eql(id: 443_987_910)
-      expect(dsl.entries[10].name).to eql("GitHub.codespaces")
-      expect(dsl.entries[11].name).to eql("PowerToys")
-      expect(dsl.entries[11].options).to eql(id: "XP89DCGQ3K6VLD", source: "msstore")
-      expect(dsl.entries[12].name).to eql("github.com/charmbracelet/crush")
-      expect(dsl.entries[13].name).to eql("ripgrep")
-      expect(dsl.entries[14].name).to eql("mkdocs")
-      expect(dsl.entries[14].options).to eql(with: ["mkdocs-material<10"])
+      expect(dsl).to have_attributes(
+        cask_arguments: { appdir: "/Applications" },
+        entries:        [
+          have_attributes(name: "homebrew/cask"),
+          have_attributes(name:    "telemachus/brew",
+                          options: { clone_target: "https://telemachus@bitbucket.org/telemachus/brew.git" }),
+          have_attributes(name: "auto/update", options: { clone_target: "https://bitbucket.org/auto/update.git" }),
+          have_attributes(name: "imagemagick"),
+          have_attributes(
+            name:    "mysql@5.6",
+            options: { restart_service: true, link: true, conflicts_with: ["mysql"] },
+          ),
+          have_attributes(name: "emacs", options: { args: ["with-cocoa", "with-gnutls"], link: :overwrite }),
+          have_attributes(name: "google-chrome"),
+          have_attributes(name: "java"),
+          have_attributes(name:    "firefox",
+                          options: { args:      { appdir: "~/my-apps/Applications" },
+                                     full_name: "firefox" }),
+          have_attributes(name: "1Password", options: { id: 443_987_910 }),
+          have_attributes(name: "GitHub.codespaces"),
+          have_attributes(name: "PowerToys", options: { id: "XP89DCGQ3K6VLD", source: "msstore" }),
+          have_attributes(name: "github.com/charmbracelet/crush"),
+          have_attributes(name: "ripgrep"),
+          have_attributes(name: "mkdocs", options: { with: ["mkdocs-material<10"] }),
+        ],
+      )
     end
   end
 

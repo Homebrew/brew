@@ -302,21 +302,21 @@ RSpec.describe Cask::Tab, :cask do
 
   specify "#to_json" do
     json_tab = described_class.new(**JSON.parse(tab.to_json).transform_keys(&:to_sym))
-    expect(json_tab.homebrew_version).to eq(tab.homebrew_version)
-    expect(json_tab.loaded_from_api).to eq(tab.loaded_from_api)
-    expect(json_tab.loaded_from_internal_api).to eq(tab.loaded_from_internal_api)
-    expect(json_tab.uninstall_flight_blocks).to eq(tab.uninstall_flight_blocks)
-    expect(json_tab.installed_on_request).to eq(tab.installed_on_request)
-    expect(json_tab.installed_on_request).to eq(tab.installed_on_request)
-    expect(json_tab.time).to eq(tab.time)
-    expect(json_tab.runtime_dependencies).to eq(tab.runtime_dependencies)
-    expect(json_tab.source["path"]).to eq(tab.source["path"])
-    expect(json_tab.tap).to eq(tab.tap)
-    expect(json_tab.source["tap_git_head"]).to eq(tab.source["tap_git_head"])
-    expect(json_tab.version).to eq(tab.version)
-    expect(json_tab.arch).to eq(tab.arch.to_s)
-    expect(json_tab.uninstall_artifacts).to eq(tab.uninstall_artifacts)
-    expect(json_tab.built_on&.fetch("os")).to eq(tab.built_on["os"])
+    expect(json_tab).to have_attributes(
+      homebrew_version:         tab.homebrew_version,
+      loaded_from_api:          tab.loaded_from_api,
+      loaded_from_internal_api: tab.loaded_from_internal_api,
+      uninstall_flight_blocks:  tab.uninstall_flight_blocks,
+      installed_on_request:     tab.installed_on_request,
+      time:                     tab.time,
+      runtime_dependencies:     tab.runtime_dependencies,
+      source:                   include(tab.source.slice("path", "tap_git_head")),
+      tap:                      tab.tap,
+      version:                  tab.version,
+      arch:                     tab.arch.to_s,
+      uninstall_artifacts:      tab.uninstall_artifacts,
+      built_on:                 include("os" => tab.built_on["os"]),
+    )
   end
 
   describe "#to_s" do

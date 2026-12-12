@@ -445,15 +445,17 @@ RSpec.describe Tap do
       git_branch:      "main",
     )
 
-    expect(homebrew_foo_tap.formula_files).to eq([formula_file])
-    expect(homebrew_foo_tap.formula_names).to eq(["homebrew/foo/foo"])
-    expect(homebrew_foo_tap.alias_files).to eq([alias_file])
-    expect(homebrew_foo_tap.aliases).to eq(["homebrew/foo/bar"])
-    expect(homebrew_foo_tap.alias_table).to eq("homebrew/foo/bar" => "homebrew/foo/foo")
-    expect(homebrew_foo_tap.alias_reverse_table).to eq("homebrew/foo/foo" => ["homebrew/foo/bar"])
-    expect(homebrew_foo_tap.formula_renames).to eq("oldname" => "foo")
-    expect(homebrew_foo_tap.tap_migrations).to eq("removed-formula" => "homebrew/foo")
-    expect(homebrew_foo_tap.command_files).to eq([cmd_file])
+    expect(homebrew_foo_tap).to have_attributes(
+      formula_files:       [formula_file],
+      formula_names:       ["homebrew/foo/foo"],
+      alias_files:         [alias_file],
+      aliases:             ["homebrew/foo/bar"],
+      alias_table:         { "homebrew/foo/bar" => "homebrew/foo/foo" },
+      alias_reverse_table: { "homebrew/foo/foo" => ["homebrew/foo/bar"] },
+      formula_renames:     { "oldname" => "foo" },
+      tap_migrations:      { "removed-formula" => "homebrew/foo" },
+      command_files:       [cmd_file],
+    )
     expect(homebrew_foo_tap.to_hash).to eq(
       {
         "name"          => "homebrew/foo",

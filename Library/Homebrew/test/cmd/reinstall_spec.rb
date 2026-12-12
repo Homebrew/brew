@@ -178,20 +178,13 @@ RSpec.describe Homebrew::Cmd::Reinstall do
     expect(download_queue).to receive(:fetch).ordered
     expect(download_queue).to receive(:shutdown).ordered
     expect(Homebrew::Reinstall).to receive(:reinstall_formula).with(reinstall_context).ordered
-    expect(Homebrew::Upgrade).to receive(:upgrade_dependents) do |actual_dependants, _, **options|
-      expect(actual_dependants).to eq(dependants)
-      expect(options).to include(
-        cleanup:                       false,
-        prefetched_formula_installers: [dependant_installer],
-      )
-      [dependant]
-    end.ordered
-    expect(Homebrew::Cleanup).to receive(:install_clean!)
-      .with(formulae: [formula, dependant], casks: [])
+    expect(Homebrew::Upgrade).to receive(:upgrade_dependents)
+      .with(dependants, anything, hash_including(cleanup:                       false,
+                                                 prefetched_formula_installers: [dependant_installer]))
       .ordered
-    expect(Homebrew::Cleanup).to receive(:periodic_clean!).ordered
-    expect(Homebrew.messages).to receive(:display_messages)
-      .with(force_caveats: true, display_times: false)
+      .and_return([dependant])
+    expect(Homebrew::Install).to receive(:finish_installation)
+      .with(formulae: [formula, dependant], casks: [], display_times: false)
       .ordered
 
     cmd.run

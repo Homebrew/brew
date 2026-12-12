@@ -215,6 +215,16 @@ RSpec.describe Cask::Upgrade, :cask do
       stub_cask_bundle_version(auto_updates_path, short_version: "2.57", bundle_version: "2057")
     end
 
+    def expect_original_apps
+      expect(local_caffeine).to have_attributes(installed?: true, installed_version: "1.2.2")
+      expect(local_transmission).to have_attributes(installed?: true, installed_version: "2.60")
+      expect(auto_updates).to have_attributes(installed?: true, installed_version: "2.57")
+      expect(renamed_app).to have_attributes(installed?: true, installed_version: "1.0.0")
+      expect([local_caffeine_path, local_transmission_path, auto_updates_path, renamed_app_old_path])
+        .to all(be_a_directory)
+      expect(renamed_app_new_path).not_to be_a_directory
+    end
+
     describe "without --greedy" do
       it 'includes "auto_updates true" casks when the installed bundle version is older than the tap version' do
         expect(described_class).not_to receive(:upgrade_cask)
@@ -229,33 +239,11 @@ RSpec.describe Cask::Upgrade, :cask do
           expect(cask_upgrades.grep(/version-latest/)).to be_empty
         end
 
-        expect(local_caffeine).to be_installed
-        expect(local_caffeine_path).to be_a_directory
-        expect(local_caffeine.installed_version).to eq "1.2.2"
-
-        expect(local_transmission).to be_installed
-        expect(local_transmission_path).to be_a_directory
-        expect(local_transmission.installed_version).to eq "2.60"
-
-        expect(renamed_app).to be_installed
-        expect(renamed_app_old_path).to be_a_directory
-        expect(renamed_app_new_path).not_to be_a_directory
-        expect(renamed_app.installed_version).to eq "1.0.0"
+        expect_original_apps
 
         described_class.upgrade_casks!(dry_run: true, args:)
 
-        expect(local_caffeine).to be_installed
-        expect(local_caffeine_path).to be_a_directory
-        expect(local_caffeine.installed_version).to eq "1.2.2"
-
-        expect(local_transmission).to be_installed
-        expect(local_transmission_path).to be_a_directory
-        expect(local_transmission.installed_version).to eq "2.60"
-
-        expect(renamed_app).to be_installed
-        expect(renamed_app_old_path).to be_a_directory
-        expect(renamed_app_new_path).not_to be_a_directory
-        expect(renamed_app.installed_version).to eq "1.0.0"
+        expect_original_apps
       end
 
       it 'excludes "auto_updates true" casks when HOMEBREW_NO_UPGRADE_AUTO_UPDATES_CASKS is set' do
@@ -414,23 +402,11 @@ RSpec.describe Cask::Upgrade, :cask do
         expect(described_class).to receive(:show_upgrade_summary)
           .with([version_change("local-caffeine", "1.2.2", "1.2.3")], dry_run: true)
 
-        expect(local_caffeine).to be_installed
-        expect(local_caffeine_path).to be_a_directory
-        expect(local_caffeine.installed_version).to eq "1.2.2"
-
-        expect(local_transmission).to be_installed
-        expect(local_transmission_path).to be_a_directory
-        expect(local_transmission.installed_version).to eq "2.60"
+        expect_original_apps
 
         described_class.upgrade_casks!(local_caffeine, dry_run: true, args:)
 
-        expect(local_caffeine).to be_installed
-        expect(local_caffeine_path).to be_a_directory
-        expect(local_caffeine.installed_version).to eq "1.2.2"
-
-        expect(local_transmission).to be_installed
-        expect(local_transmission_path).to be_a_directory
-        expect(local_transmission.installed_version).to eq "2.60"
+        expect_original_apps
       end
 
       it 'would update "auto_updates" and "latest" Casks when their tokens are provided in the command line' do
@@ -439,33 +415,11 @@ RSpec.describe Cask::Upgrade, :cask do
           .with([version_change("local-caffeine", "1.2.2", "1.2.3"),
                  version_change("auto-updates", "2.57", "2.61")], dry_run: true)
 
-        expect(local_caffeine).to be_installed
-        expect(local_caffeine_path).to be_a_directory
-        expect(local_caffeine.installed_version).to eq "1.2.2"
-
-        expect(auto_updates).to be_installed
-        expect(auto_updates_path).to be_a_directory
-        expect(auto_updates.installed_version).to eq "2.57"
-
-        expect(renamed_app).to be_installed
-        expect(renamed_app_old_path).to be_a_directory
-        expect(renamed_app_new_path).not_to be_a_directory
-        expect(renamed_app.installed_version).to eq "1.0.0"
+        expect_original_apps
 
         described_class.upgrade_casks!(local_caffeine, auto_updates, dry_run: true, args:)
 
-        expect(local_caffeine).to be_installed
-        expect(local_caffeine_path).to be_a_directory
-        expect(local_caffeine.installed_version).to eq "1.2.2"
-
-        expect(auto_updates).to be_installed
-        expect(auto_updates_path).to be_a_directory
-        expect(auto_updates.installed_version).to eq "2.57"
-
-        expect(renamed_app).to be_installed
-        expect(renamed_app_old_path).to be_a_directory
-        expect(renamed_app_new_path).not_to be_a_directory
-        expect(renamed_app.installed_version).to eq "1.0.0"
+        expect_original_apps
       end
     end
 
@@ -475,18 +429,7 @@ RSpec.describe Cask::Upgrade, :cask do
 
         expect(described_class).not_to receive(:upgrade_cask)
 
-        expect(local_caffeine).to have_attributes(installed?: true, installed_version: "1.2.2")
-        expect(local_caffeine_path).to be_a_directory
-
-        expect(auto_updates).to have_attributes(installed?: true, installed_version: "2.57")
-        expect(auto_updates_path).to be_a_directory
-
-        expect(local_transmission).to have_attributes(installed?: true, installed_version: "2.60")
-        expect(local_transmission_path).to be_a_directory
-
-        expect(renamed_app).to have_attributes(installed?: true, installed_version: "1.0.0")
-        expect(renamed_app_old_path).to be_a_directory
-        expect(renamed_app_new_path).not_to be_a_directory
+        expect_original_apps
 
         expect(version_latest).to be_installed
         # Change download sha so that :latest cask decides to update itself
@@ -495,18 +438,7 @@ RSpec.describe Cask::Upgrade, :cask do
 
         described_class.upgrade_casks!(greedy: true, dry_run: true, args:)
 
-        expect(local_caffeine).to have_attributes(installed?: true, installed_version: "1.2.2")
-        expect(local_caffeine_path).to be_a_directory
-
-        expect(auto_updates).to have_attributes(installed?: true, installed_version: "2.57")
-        expect(auto_updates_path).to be_a_directory
-
-        expect(local_transmission).to have_attributes(installed?: true, installed_version: "2.60")
-        expect(local_transmission_path).to be_a_directory
-
-        expect(renamed_app).to have_attributes(installed?: true, installed_version: "1.0.0")
-        expect(renamed_app_old_path).to be_a_directory
-        expect(renamed_app_new_path).not_to be_a_directory
+        expect_original_apps
 
         expect(version_latest).to be_installed
         expect(version_latest.outdated_download_sha?).to be(true)
@@ -517,15 +449,11 @@ RSpec.describe Cask::Upgrade, :cask do
         expect(described_class).to receive(:show_upgrade_summary)
           .with([version_change("auto-updates", "2.57", "2.61")], dry_run: true)
 
-        expect(auto_updates).to be_installed
-        expect(auto_updates_path).to be_a_directory
-        expect(auto_updates.installed_version).to eq "2.57"
+        expect_original_apps
 
         described_class.upgrade_casks!(auto_updates, dry_run: true, greedy: true, args:)
 
-        expect(auto_updates).to be_installed
-        expect(auto_updates_path).to be_a_directory
-        expect(auto_updates.installed_version).to eq "2.57"
+        expect_original_apps
       end
 
       it 'would update outdated Casks with "version latest"' do
@@ -1187,6 +1115,8 @@ RSpec.describe Cask::Upgrade, :cask do
   end
 
   context "when there were multiple failures" do
+    let(:bad_checksum_casks) { %w[bad-checksum bad-checksum2].map { |token| Cask::CaskLoader.load(token) } }
+
     # This test exercises upgrade error handling, so it needs installed Casks.
     before do
       [
@@ -1197,31 +1127,24 @@ RSpec.describe Cask::Upgrade, :cask do
         InstallHelper.stub_cask_installation(Cask::CaskLoader.from_path(cask_path(cask)))
       end
 
-      bad_checksum_2_path = Pathname(Cask::CaskLoader.load("bad-checksum2").config.appdir).join("container")
+      bad_checksum_2_path = bad_checksum_casks.fetch(1).config.appdir/"container"
       FileUtils.rm_rf(bad_checksum_2_path)
       FileUtils.touch(bad_checksum_2_path)
+    end
+
+    def expect_installed_casks(transmission_version)
+      bad_checksum, bad_checksum_2 = bad_checksum_casks
+      expect(bad_checksum_casks).to all(have_attributes(installed?: true, installed_version: "1.2.2"))
+      expect(bad_checksum.config.appdir/"Caffeine.app").to be_a_directory
+      expect(bad_checksum_2.config.appdir/"container").to be_a_file
+      expect(local_transmission).to have_attributes(installed?: true, installed_version: transmission_version)
+      expect(local_transmission_path).to be_a_directory
     end
 
     it "does not end the upgrade process" do
       summary_upgrades = []
       upgraded_tokens = []
-      bad_checksum = Cask::CaskLoader.load("bad-checksum")
-      bad_checksum_path = Pathname(bad_checksum.config.appdir).join("Caffeine.app")
-
-      bad_checksum_2 = Cask::CaskLoader.load("bad-checksum2")
-      bad_checksum_2_path = Pathname(bad_checksum_2.config.appdir).join("container")
-
-      expect(bad_checksum).to be_installed
-      expect(bad_checksum_path).to be_a_directory
-      expect(bad_checksum.installed_version).to eq "1.2.2"
-
-      expect(local_transmission).to be_installed
-      expect(local_transmission_path).to be_a_directory
-      expect(local_transmission.installed_version).to eq "2.60"
-
-      expect(bad_checksum_2).to be_installed
-      expect(bad_checksum_2_path).to be_a_file
-      expect(bad_checksum_2.installed_version).to eq "1.2.2"
+      expect_installed_casks("2.60")
 
       allow(described_class).to receive(:upgrade_cask) do |_, new_cask, **|
         upgraded_tokens << new_cask.token
@@ -1237,19 +1160,8 @@ RSpec.describe Cask::Upgrade, :cask do
       expect(upgraded_tokens).to contain_exactly("bad-checksum", "bad-checksum2", "local-transmission-zip")
       expect(summary_upgrades).to contain_exactly(version_change("local-transmission-zip", "2.60", "2.61"))
 
-      expect(bad_checksum).to be_installed
-      expect(bad_checksum_path).to be_a_directory
-      expect(bad_checksum.installed_version).to eq "1.2.2"
-      expect(bad_checksum.staged_path).not_to exist
-
-      expect(local_transmission).to be_installed
-      expect(local_transmission_path).to be_a_directory
-      expect(local_transmission.installed_version).to eq "2.61"
-
-      expect(bad_checksum_2).to be_installed
-      expect(bad_checksum_2_path).to be_a_file
-      expect(bad_checksum_2.installed_version).to eq "1.2.2"
-      expect(bad_checksum_2.staged_path).not_to exist
+      expect_installed_casks("2.61")
+      bad_checksum_casks.each { |cask| expect(cask.staged_path).not_to exist }
     end
   end
 

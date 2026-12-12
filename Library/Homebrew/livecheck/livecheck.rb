@@ -150,7 +150,8 @@ module Homebrew
         current_str = current.to_s
         current = LivecheckVersion.create(formula_or_cask, current)
 
-        latest = if formula&.head_only? && head
+        head_only = formula&.head_only?
+        latest = if head_only && head
           Version.new(head.downloader.fetch_last_commit)
         else
           version_info = latest_version(
@@ -165,7 +166,7 @@ module Homebrew
         check_for_resources = check_resources && formula_or_cask.is_a?(Formula) && formula_or_cask.resources.present?
         if check_for_resources
           resource_version_info = formula_or_cask.resources.map do |resource|
-            res_skip_info ||= SkipConditions.skip_information(resource, verbose:)
+            res_skip_info = SkipConditions.skip_information(resource, verbose:)
             next res_skip_info if res_skip_info.present?
 
             res_version_info = resource_version(
@@ -204,10 +205,9 @@ module Homebrew
         latest = LivecheckVersion.create(formula_or_cask, latest)
 
         info = {}
-        info[:formula] = name if formula
-        info[:cask] = name if cask
+        info[formula ? :formula : :cask] = name
         # HEAD-only formulae compare commit hashes rather than ordered versions.
-        outdated = if formula&.head_only?
+        outdated = if head_only
           current != latest
         else
           current < latest
@@ -222,12 +222,12 @@ module Homebrew
         info[:meta] = {
           livecheck_defined: formula_or_cask.livecheck_defined?,
         }
-        info[:meta][:head_only] = true if formula&.head_only?
+        info[:meta][:head_only] = true if head_only
         info[:meta].merge!(version_info[:meta]) if version_info.present? && version_info.key?(:meta)
 
         info[:resources] = resource_version_info if check_for_resources
 
-        next if newer_only && !info[:version][:outdated]
+        next if newer_only && !outdated
 
         has_a_newer_upstream_version = true
 

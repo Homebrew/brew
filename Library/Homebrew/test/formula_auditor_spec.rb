@@ -1479,6 +1479,23 @@ RSpec.describe Homebrew::FormulaAuditor do
   end
 
   describe "#audit_deps" do
+    it "ignores only the formula being migrated on a homebrew/core staging branch" do
+      event = mktmpdir/"event.json"
+      event.write JSON.generate(pull_request: { base: {
+        ref:  "python@3.14-staging",
+        repo: { name: "homebrew-core", owner: { login: "Homebrew" } },
+      } })
+      ENV["GITHUB_EVENT_PATH"] = event.to_s
+      auditor = formula_auditor("foo", test_formula_source(name: "foo"), core_tap: true, tap_audit: true)
+      deps = %w[python@3.13 python@3.14 openssl@1 openssl@3].map { |name| instance_double(Formula, name:) }
+      allow(auditor.formula).to receive(:runtime_formula_dependencies).with(undeclared: false).and_return(deps)
+
+      Homebrew::SimulateSystem.with(os: :macos) { auditor.audit_deps }
+
+      expect(auditor.problems)
+        .to contain_exactly(a_hash_including(message: /dependencies:\n  openssl@1, openssl@3\n/))
+    end
+
     it "only asks dependents of a dependency that is also deprecated to be disabled" do
       fa = formula_auditor "foo", <<~RUBY, core_tap: true
         class Foo < Formula

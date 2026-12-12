@@ -690,55 +690,6 @@ RSpec.describe Homebrew::DevCmd::Bottle do
   describe "bottle_cmd" do
     subject(:homebrew) { described_class.new(["foo"]) }
 
-    let(:hello_hash_big_sur) do
-      JSON.parse stub_hash(
-        name:           "hello",
-        version:        "1.0",
-        path:           "/home/hello.rb",
-        cellar:         "any_skip_relocation",
-        os:             "big_sur",
-        filename:       "hello-1.0.big_sur.bottle.tar.gz",
-        local_filename: "hello--1.0.big_sur.bottle.tar.gz",
-        sha256:         "a0af7dcbb5c83f6f3f7ecd507c2d352c1a018f894d51ad241ce8492fa598010f",
-      )
-    end
-    let(:hello_hash_monterey) do
-      JSON.parse stub_hash(
-        name:           "hello",
-        version:        "1.0",
-        path:           "/home/hello.rb",
-        cellar:         "any_skip_relocation",
-        os:             "monterey",
-        filename:       "hello-1.0.monterey.bottle.tar.gz",
-        local_filename: "hello--1.0.monterey.bottle.tar.gz",
-        sha256:         "5334dd344986e46b2aa4f0471cac7b0914bd7de7cb890a34415771788d03f2ac",
-      )
-    end
-    let(:unzip_hash_big_sur) do
-      JSON.parse stub_hash(
-        name:           "unzip",
-        version:        "2.0",
-        path:           "/home/unzip.rb",
-        cellar:         "any_skip_relocation",
-        os:             "big_sur",
-        filename:       "unzip-2.0.big_sur.bottle.tar.gz",
-        local_filename: "unzip--2.0.big_sur.bottle.tar.gz",
-        sha256:         "16cf230afdfcb6306c208d169549cf8773c831c8653d2c852315a048960d7e72",
-      )
-    end
-    let(:unzip_hash_monterey) do
-      JSON.parse stub_hash(
-        name:           "unzip",
-        version:        "2.0",
-        path:           "/home/unzip.rb",
-        cellar:         "any",
-        os:             "monterey",
-        filename:       "unzip-2.0.monterey.bottle.tar.gz",
-        local_filename: "unzip--2.0.monterey.bottle.tar.gz",
-        sha256:         "d9cc50eec8ac243148a121049c236cba06af4a0b1156ab397d0a2850aa79c137",
-      )
-    end
-
     specify "::parse_json_files" do
       Tempfile.open("hello--1.0.big_sur.bottle.json") do |f|
         f.write stub_hash(
@@ -759,37 +710,36 @@ RSpec.describe Homebrew::DevCmd::Bottle do
     end
 
     describe "::merge_json_files" do
-      it "merges JSON files" do
-        bottles_hash = homebrew.merge_json_files(
-          [hello_hash_big_sur, hello_hash_monterey, unzip_hash_big_sur, unzip_hash_monterey],
-        )
+      it "merges bottle tags by formula and moves the cellar to each tag" do
+        bottles = [
+          ["hello", "1.0", "big_sur", "any_skip_relocation",
+           "a0af7dcbb5c83f6f3f7ecd507c2d352c1a018f894d51ad241ce8492fa598010f"],
+          ["hello", "1.0", "monterey", "any_skip_relocation",
+           "5334dd344986e46b2aa4f0471cac7b0914bd7de7cb890a34415771788d03f2ac"],
+          ["unzip", "2.0", "big_sur", "any_skip_relocation",
+           "16cf230afdfcb6306c208d169549cf8773c831c8653d2c852315a048960d7e72"],
+          ["unzip", "2.0", "monterey", "any",
+           "d9cc50eec8ac243148a121049c236cba06af4a0b1156ab397d0a2850aa79c137"],
+        ]
+        files = bottles.map do |name, version, os, cellar, sha256|
+          JSON.parse stub_hash(
+            name:, version:, os:, cellar:, sha256:,
+            path: "/home/#{name}.rb",
+            filename: "#{name}-#{version}.#{os}.bottle.tar.gz",
+            local_filename: "#{name}--#{version}.#{os}.bottle.tar.gz"
+          )
+        end
 
-        hello_hash = bottles_hash["hello"]
-        expect(hello_hash["bottle"]["tags"]["big_sur"]["cellar"]).to eq("any_skip_relocation")
-        expect(hello_hash["bottle"]["tags"]["big_sur"]["filename"]).to eq("hello-1.0.big_sur.bottle.tar.gz")
-        expect(hello_hash["bottle"]["tags"]["big_sur"]["local_filename"]).to eq("hello--1.0.big_sur.bottle.tar.gz")
-        expect(hello_hash["bottle"]["tags"]["big_sur"]["sha256"]).to eq(
-          "a0af7dcbb5c83f6f3f7ecd507c2d352c1a018f894d51ad241ce8492fa598010f",
-        )
-        expect(hello_hash["bottle"]["tags"]["monterey"]["cellar"]).to eq("any_skip_relocation")
-        expect(hello_hash["bottle"]["tags"]["monterey"]["filename"]).to eq("hello-1.0.monterey.bottle.tar.gz")
-        expect(hello_hash["bottle"]["tags"]["monterey"]["local_filename"]).to eq("hello--1.0.monterey.bottle.tar.gz")
-        expect(hello_hash["bottle"]["tags"]["monterey"]["sha256"]).to eq(
-          "5334dd344986e46b2aa4f0471cac7b0914bd7de7cb890a34415771788d03f2ac",
-        )
-        unzip_hash = bottles_hash["unzip"]
-        expect(unzip_hash["bottle"]["tags"]["big_sur"]["cellar"]).to eq("any_skip_relocation")
-        expect(unzip_hash["bottle"]["tags"]["big_sur"]["filename"]).to eq("unzip-2.0.big_sur.bottle.tar.gz")
-        expect(unzip_hash["bottle"]["tags"]["big_sur"]["local_filename"]).to eq("unzip--2.0.big_sur.bottle.tar.gz")
-        expect(unzip_hash["bottle"]["tags"]["big_sur"]["sha256"]).to eq(
-          "16cf230afdfcb6306c208d169549cf8773c831c8653d2c852315a048960d7e72",
-        )
-        expect(unzip_hash["bottle"]["tags"]["monterey"]["cellar"]).to eq("any")
-        expect(unzip_hash["bottle"]["tags"]["monterey"]["filename"]).to eq("unzip-2.0.monterey.bottle.tar.gz")
-        expect(unzip_hash["bottle"]["tags"]["monterey"]["local_filename"]).to eq("unzip--2.0.monterey.bottle.tar.gz")
-        expect(unzip_hash["bottle"]["tags"]["monterey"]["sha256"]).to eq(
-          "d9cc50eec8ac243148a121049c236cba06af4a0b1156ab397d0a2850aa79c137",
-        )
+        merged = homebrew.merge_json_files(files)
+
+        bottles.each do |name, version, os, cellar, sha256|
+          expect(merged.dig(name, "bottle", "tags", os)).to eq(
+            "cellar"         => cellar,
+            "filename"       => "#{name}-#{version}.#{os}.bottle.tar.gz",
+            "local_filename" => "#{name}--#{version}.#{os}.bottle.tar.gz",
+            "sha256"         => sha256,
+          )
+        end
       end
 
       # TODO: add deduplication tests e.g.

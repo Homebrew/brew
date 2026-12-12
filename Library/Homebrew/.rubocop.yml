@@ -73,9 +73,6 @@ Metrics/BlockLength:
     - shared_examples_for
     - shared_context
 
-Metrics/BlockNesting:
-  Max: 3
-
 Metrics/ClassLength:
   Max: 1000
   CountAsOne: [array, hash, heredoc]
@@ -84,7 +81,7 @@ Metrics/CollectionLiteralLength:
   Max: 100
 
 Metrics/CyclomaticComplexity:
-  Max: 80
+  Max: 75
 
 Metrics/MethodLength:
   Max: 140
@@ -98,7 +95,7 @@ Metrics/ParameterLists:
   CountKeywordArgs: false
 
 Metrics/PerceivedComplexity:
-  Max: 100
+  Max: 80
 
 Naming/InclusiveLanguage:
   Enabled: true
@@ -132,12 +129,12 @@ Performance/OpenStruct:
 
 RSpec/ExampleLength:
   Enabled: true
-  Max: 50
+  Max: 45
   CountAsOne: [array, hash, heredoc]
 
 RSpec/MultipleExpectations:
   Enabled: true
-  Max: 25
+  Max: 12
 
 RSpec/MultipleMemoizedHelpers:
   Enabled: true

@@ -137,41 +137,37 @@ RSpec.describe Sandbox::Landlock do
         .to raise_error(RuntimeError, "Landlock ABI 2 or later is required; found ABI 1.")
     end
 
+    def capture_path_rules
+      path_rules = []
+      expect(described_class).to receive(:landlock_add_rule)
+        .with(17, 1, have_attributes(bytesize: 12), 0)
+        .exactly(6)
+        .times do |_, _, attributes, _|
+          path_rules << attributes.unpack("Ql")
+          0
+        end
+      expect(described_class).to receive(:set_no_new_privileges).and_return(0)
+      expect(described_class).to receive(:landlock_restrict_self).with(17, 0).and_return(0)
+      path_rules
+    end
+
     it "restricts writes and network access using the supported ABI" do
       sandbox.allow_write_path writable_dir
       sandbox.deny_all_network
       landlock.command(["true"], tmpdir.to_s)
 
       allow(described_class).to receive(:abi_version).and_return(10)
-      expect(described_class).to receive(:landlock_create_ruleset) do |attributes, size, flags|
-        expect(attributes.unpack("Q3")).to eq([131_058, 15, 1])
-        expect(size).to eq(24)
-        expect(flags).to eq(0)
-        17
-      end
+      expect(described_class).to receive(:landlock_create_ruleset).with([131_058, 15, 1].pack("Q*"), 24, 0)
+                                                                  .and_return(17)
       allow(landlock).to receive(:open_path).with(writable_dir.to_s).and_return(18)
       expect(landlock).to receive(:open_path).with(File::NULL).and_return(19)
       allow(landlock).to receive(:open_path).with(tmpdir.to_s).and_return(20)
       expect(landlock).to receive(:open_path).with("/dev/ptmx").and_return(22)
       expect(landlock).to receive(:open_path).with("/dev/pts").and_return(23)
-      path_rules = []
-      expect(described_class).to receive(:landlock_add_rule).exactly(6).times do |ruleset_fd, type, attributes, flags|
-        expect(ruleset_fd).to eq(17)
-        expect(type).to eq(1)
-        expect(attributes.bytesize).to eq(12)
-        path_rules << attributes.unpack("Ql")
-        expect(flags).to eq(0)
-        0
+      path_rules = capture_path_rules
+      [22, 23, 20, 18, 19, 20, 17].each do |fd|
+        expect(landlock).to receive(:close_file_descriptor).with(fd).ordered
       end
-      expect(described_class).to receive(:set_no_new_privileges).and_return(0)
-      expect(described_class).to receive(:landlock_restrict_self).with(17, 0).and_return(0)
-      expect(landlock).to receive(:close_file_descriptor).with(22).ordered
-      expect(landlock).to receive(:close_file_descriptor).with(23).ordered
-      expect(landlock).to receive(:close_file_descriptor).with(20).ordered
-      expect(landlock).to receive(:close_file_descriptor).with(18).ordered
-      expect(landlock).to receive(:close_file_descriptor).with(19).ordered
-      expect(landlock).to receive(:close_file_descriptor).with(20).ordered
-      expect(landlock).to receive(:close_file_descriptor).with(17).ordered
 
       landlock.apply!
 
@@ -191,28 +187,15 @@ RSpec.describe Sandbox::Landlock do
       landlock.command(["true"], tmpdir.to_s)
 
       allow(described_class).to receive(:abi_version).and_return(10)
-      expect(described_class).to receive(:landlock_create_ruleset) do |attributes, size, flags|
-        expect(attributes.unpack("Q")).to eq([65_535])
-        expect(size).to eq(8)
-        expect(flags).to eq(0)
-        17
-      end
+      expect(described_class).to receive(:landlock_create_ruleset).with([65_535].pack("Q*"), 8, 0)
+                                                                  .and_return(17)
       expect(landlock).to receive(:open_path).with(readable_dir.to_s).and_return(18)
       expect(landlock).to receive(:open_path).with(readable_file.to_s).and_return(19)
       expect(landlock).to receive(:open_path).with(File::NULL).and_return(20)
       expect(landlock).to receive(:open_path).with(tmpdir.to_s).and_return(21)
       expect(landlock).to receive(:open_path).with("/dev/ptmx").and_return(22)
       expect(landlock).to receive(:open_path).with("/dev/pts").and_return(23)
-      path_rules = []
-      expect(described_class).to receive(:landlock_add_rule).exactly(6).times do |ruleset_fd, type, attributes, flags|
-        expect(ruleset_fd).to eq(17)
-        expect(type).to eq(1)
-        path_rules << attributes.unpack("Ql")
-        expect(flags).to eq(0)
-        0
-      end
-      expect(described_class).to receive(:set_no_new_privileges).and_return(0)
-      expect(described_class).to receive(:landlock_restrict_self).with(17, 0).and_return(0)
+      path_rules = capture_path_rules
       allow(landlock).to receive(:close_file_descriptor)
 
       landlock.apply!
