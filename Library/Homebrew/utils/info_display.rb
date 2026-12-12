@@ -35,6 +35,15 @@ module Utils
     end
 
     sig {
+      params(package: T.any(Formula, Cask::Cask), shadowed: T::Boolean, shadows_tap: T.nilable(Tap)).returns(String)
+    }
+    def self.title_name(package, shadowed:, shadows_tap:)
+      return Utils.fully_qualified_name(package) if shadowed
+
+      shadows_tap ? Utils.name_or_token(package) : package.full_name
+    end
+
+    sig {
       params(title: Title, deprecated: T::Boolean, disabled: T::Boolean, incompatible: T::Boolean,
              can_install: T::Boolean).returns(String)
     }

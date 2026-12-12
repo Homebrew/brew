@@ -20,7 +20,9 @@ module Cask
       summary = ::Utils::InfoDisplay.package_summary(
         formula_or_cask:     cask,
         title:               ::Utils::InfoDisplay::Title.new(
-          name:              cask.full_name,
+          name:              ::Utils::InfoDisplay.title_name(
+            cask, shadowed: !installed && cask.installed?, shadows_tap: shadowed_by
+          ),
           display_names:     cask.name,
           version:           cask.version.to_s,
           installed_version: (cask.installed_version.presence if outdated),

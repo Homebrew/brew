@@ -312,14 +312,6 @@ module Homebrew
         installed_version = if outdated
           (formula.linked_version || kegs.max_by(&:scheme_and_version)&.version).to_s
         end
-        title_name = if shadowing_formula && tap
-          Utils.fully_qualified_name(formula)
-        elsif shadowed_by
-          formula.name
-        else
-          formula.full_name
-        end
-
         heads, versioned = kegs.partition { |keg| keg.version.head? }
         kegs = [
           *heads.sort_by { |keg| -keg.tab.time.to_i },
@@ -348,7 +340,9 @@ module Homebrew
         puts Utils::InfoDisplay.package_summary(
           formula_or_cask:     formula,
           title:               Utils::InfoDisplay::Title.new(
-            name:              title_name,
+            name:              Utils::InfoDisplay.title_name(
+              formula, shadowed: shadowing_formula.present?, shadows_tap: shadowed_by
+            ),
             version:           stable_version,
             installed_version:,
             installed:,

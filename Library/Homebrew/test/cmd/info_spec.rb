@@ -186,9 +186,11 @@ RSpec.describe Homebrew::Cmd::Info do
         .to output(/#{fork_name}:.*Installed: 1\.2\.3.*==> pharo: Core cask.*Not installed/m).to_stdout
     end
 
-    it "warns when the installed cask shadows the core cask" do
-      expect { described_class.new(["--cask", "pharo"]).run }
-        .to output(%r{Warning: `pharo` shadows `homebrew/cask/pharo`}).to_stdout
+    it "uses the short cask header with a shadowing warning and qualifies the requested core cask" do
+      expect { described_class.new(["--cask", "pharo", "homebrew/cask/pharo"]).run }.to output(
+        a_string_starting_with("==> pharo (Pharo): 1.2.3\nWarning: `pharo` shadows `homebrew/cask/pharo`.")
+          .and(including("\n==> homebrew/cask/pharo: 1.0\n")),
+      ).to_stdout
     end
 
     it "shows the installed fork's size for a bare name" do
@@ -737,7 +739,7 @@ RSpec.describe Homebrew::Cmd::Info do
       .not_to output(/removed from tap/).to_stdout
   end
 
-  it "shows separate blocks for an unqualified and a qualified input that resolve to the same shadowed formula" do
+  it "uses the short formula header for a bare name and qualifies the requested core formula" do
     info = described_class.new([])
     core = installed_info_formula
     keg_path = HOMEBREW_CELLAR/"testball/0.1"
@@ -759,7 +761,7 @@ RSpec.describe Homebrew::Cmd::Info do
     )
 
     expect { info.print_info }
-      .to output(%r{ataraxy-labs/tap/testball.*homebrew/core/testball.*Not installed}m).to_stdout
+      .to output(%r{\A==> testball:.*^==> homebrew/core/testball:.*Not installed}m).to_stdout
   end
 
   it "reports an unavailable name without raising" do
