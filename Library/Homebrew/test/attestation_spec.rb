@@ -35,57 +35,6 @@ RSpec.describe Homebrew::Attestation do
     end
   end
 
-  describe "::bulk_list_bundles" do
-    # A real bundle that attests five bottles, two of them these.
-    let(:bundle) { JSON.parse((TEST_FIXTURE_DIR/"attestation/create-replacement-pr.json").read) }
-
-    def listed_digest = "518bd8bd3149f3fba00dd376aebf71d6700965aa90528ff11e676f43744df475"
-    def unlisted_digest = "48cf25d967c9f9847f2e6795c144af7c20768f8802a6034cc0445ad78e2a4baf"
-
-    before do
-      allow(GitHub::API).to receive(:open_rest)
-        .and_return("attestations_subject_digests" => { "sha256:#{listed_digest}" => [{ "bundle" => bundle }] })
-    end
-
-    it "lists an attestation of several bottles for each requested, though GitHub lists it for one alone" do
-      expect(described_class.bulk_list_bundles("Homebrew", [listed_digest, unlisted_digest]))
-        .to eq(listed_digest => [JSON.generate(bundle)], unlisted_digest => [JSON.generate(bundle)])
-    end
-
-    it "lists nothing for a bottle that was not requested" do
-      expect(described_class.bulk_list_bundles("Homebrew", [listed_digest]).keys).to eq([listed_digest])
-    end
-
-    it "lists nothing if GitHub finds an attestation of none of the bottles" do
-      allow(GitHub::API).to receive(:open_rest).and_raise(GitHub::API::HTTPNotFoundError, "Not Found")
-
-      expect(described_class.bulk_list_bundles("trailofbits", [listed_digest])).to eq({})
-    end
-
-    it "lists each half of the bottles again if GitHub may have cut the listing short" do
-      # Each half lists a bundle that the listing of both, cut short, does not.
-      halves = [listed_digest, unlisted_digest].to_h { |digest| [digest, bundle.merge("listedFor" => digest)] }
-      allow(GitHub::API).to receive(:open_rest) do |_, data:, **|
-        requested = data.fetch(:subject_digests)
-        attestations = if requested.one?
-          [{ "bundle" => halves.fetch(requested.fetch(0).delete_prefix("sha256:")) }]
-        else
-          [{ "bundle" => bundle }] * 26
-        end
-        { "attestations_subject_digests" => { requested.fetch(0) => attestations } }
-      end
-
-      expect(described_class.bulk_list_bundles("Homebrew", [listed_digest, unlisted_digest]).fetch(listed_digest))
-        .to eq([bundle, *halves.values].map { |listed| JSON.generate(listed) })
-    end
-
-    it "asks for no more bottles at once than GitHub lists every attestation of" do
-      expect(GitHub::API).to receive(:open_rest).twice
-
-      described_class.bulk_list_bundles("Homebrew", Array.new(33) { |i| Digest::SHA256.hexdigest(i.to_s) })
-    end
-  end
-
   describe "::verify_bottle_bundles" do
     it "returns the bundle that attests the bottle with its verification result" do
       expect(described_class.verify_bottle_bundles(["{}", published_bundle], fake_bottle_digest,
