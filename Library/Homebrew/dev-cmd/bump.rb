@@ -1062,17 +1062,15 @@ module Homebrew
             referenced_formula_or_cask,
             name,
             full_name: false,
-            verbose:   false,
           )
         end
 
         skip_info ||= Livecheck::SkipConditions.skip_information(
           formula_or_cask,
           full_name: false,
-          verbose:   false,
         )
 
-        if skip_info.present?
+        if skip_info
           skip_status = skip_info[:status]
           skip_messages = skip_info[:messages]
           skip_message = skip_messages.join("; ") if skip_messages.present?

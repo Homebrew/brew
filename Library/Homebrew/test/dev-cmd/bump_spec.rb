@@ -1019,7 +1019,7 @@ RSpec.describe Homebrew::DevCmd::Bump do
         url "https://brew.sh/test-1.2.3-next.1.tgz"
         version "1.2.3-next.1"
       end
-      allow(Homebrew::Livecheck::SkipConditions).to receive(:skip_information).and_return({})
+      allow(Homebrew::Livecheck::SkipConditions).to receive(:skip_information).and_return(nil)
       allow(Homebrew::Livecheck).to receive(:latest_version).and_return(npm_version_info("1.2.4"))
       allow(DateTime).to receive(:now).and_return(DateTime.parse("2026-04-04T12:00:00Z"))
       stub_npm_registry(
