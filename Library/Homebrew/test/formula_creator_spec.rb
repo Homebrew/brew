@@ -92,6 +92,15 @@ RSpec.describe Homebrew::FormulaCreator do
   end
 
   describe "#write_formula!" do
+    test_each(["98fmplayer", "foo..bar", "e-n-d", "foo bar"]) do |name|
+      it "rejects the invalid formula name #{name.inspect}" do
+        formula = described_class.new(url: "https://brew.sh/foo-0.1.tgz", name:)
+
+        expect { formula.write_formula! }
+          .to raise_error(SystemExit).and output(/Invalid formula name.*--set-name/m).to_stderr
+      end
+    end
+
     it "writes upstream metadata as literal Ruby strings" do
       allow(GitHub).to receive(:repository).with("example", "foo").and_return(
         "description" => 'A "quoted" description <%# metadata %>',

@@ -116,9 +116,24 @@ module Homebrew
       raise TapUnavailableError, @tap.name unless @tap.installed?
     end
 
+    sig { returns(T.nilable(String)) }
+    def name_error
+      class_name = Formulary.class_s(name)
+      reason = if !name.match?(/\A#{HOMEBREW_TAP_FORMULA_NAME_REGEX}\z/o)
+        "Use only letters, digits and the characters + - . _ @."
+      elsif !class_name.match?(/\A[A-Z]/)
+        "Ruby class names must start with an uppercase letter."
+      elsif !class_name.match?(/\A\w+\z/) || %w[BEGIN END].include?(class_name)
+        "#{class_name.inspect} is not a valid Ruby class name."
+      end
+      "Invalid formula name #{name.inspect}.\n#{reason}" if reason
+    end
+
     sig { returns(Pathname) }
     def write_formula!
-      raise ArgumentError, "name is blank!" if @name.blank?
+      if (error = name_error)
+        odie "#{error}\nChoose a different name with `--set-name`."
+      end
       raise ArgumentError, "tap is blank!" if @tap.blank?
 
       path = @tap.new_formula_path(@name)

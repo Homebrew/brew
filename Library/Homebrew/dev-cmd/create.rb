@@ -202,9 +202,16 @@ module Homebrew
 
           # ask for confirmation if name wasn't passed explicitly
           if args.set_name.blank?
-            print "Formula name [#{formula_creator.name}]: "
-            confirmed_name = __gets
-            formula_creator.name = confirmed_name if confirmed_name.present?
+            unless formula_creator.name_error
+              print "Formula name [#{formula_creator.name}]: "
+              formula_creator.name = __gets || formula_creator.name
+            end
+
+            while (error = formula_creator.name_error)
+              opoo error
+              print "Formula name: "
+              formula_creator.name = $stdin.gets&.chomp || odie("Supply a formula name with `--set-name`.")
+            end
           end
 
           formula_creator.verify_tap_available!
