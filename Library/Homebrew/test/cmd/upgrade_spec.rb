@@ -647,6 +647,21 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
     end
   end
 
+  def expect_formula_prefetch(cmd, formulae, download_queue)
+    expect(Homebrew::DownloadQueue).to receive(:new).ordered.and_return(download_queue)
+    expect(cmd).to receive(:upgrade_outdated_formulae!)
+      .with(
+        formulae,
+        prefetch_only:        true,
+        download_queue:,
+        prefetch_names:       [],
+        prefetch_upgrades:    [],
+        show_upgrade_summary: false,
+      )
+      .ordered
+      .and_return(true)
+  end
+
   # upgrades with asking for user prompts
   it "prints formula and cask ask plans before upgrading" do
     cmd = described_class.new([])
@@ -668,18 +683,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
     expect(Homebrew::Install).to receive(:ask).with(action: "upgrade")
                                               .ordered
     expect(Cask::Upgrade).not_to receive(:show_upgrade_summary)
-    expect(Homebrew::DownloadQueue).to receive(:new).ordered.and_return(download_queue)
-    expect(cmd).to receive(:upgrade_outdated_formulae!)
-      .with(
-        [],
-        prefetch_only:        true,
-        download_queue:,
-        prefetch_names:       [],
-        prefetch_upgrades:    [],
-        show_upgrade_summary: false,
-      )
-      .ordered
-      .and_return(true)
+    expect_formula_prefetch(cmd, [], download_queue)
     expect(cmd).to receive(:prefetch_outdated_casks!)
       .with(
         [],
@@ -703,10 +707,8 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
       .ordered
       .and_return(true)
     expect(Homebrew::Reinstall).to receive(:reinstall_pkgconf_if_needed!).with(dry_run: false).ordered
-    expect(Homebrew::Cleanup).to receive(:install_clean!).with(formulae: [], casks: []).ordered
-    expect(Homebrew::Cleanup).to receive(:periodic_clean!).with(dry_run: false).ordered
-    expect(Homebrew.messages).to receive(:display_messages)
-      .with(force_caveats: true, display_times: false)
+    expect(Homebrew::Install).to receive(:finish_installation)
+      .with(formulae: [], casks: [], dry_run: false, display_times: false)
       .ordered
     expect(cmd).to receive(:show_final_upgrade_summary).with(no_args).ordered
 
@@ -792,18 +794,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
         expect(cmd).to receive(:show_final_upgrade_summary).with(dry_run: true, show_upgrade_summary: true).ordered
         expect(Homebrew::Install).to receive(:ask).with(action: "upgrade").ordered
       end
-      expect(Homebrew::DownloadQueue).to receive(:new).ordered.and_return(download_queue)
-      expect(cmd).to receive(:upgrade_outdated_formulae!)
-        .with(
-          [formula],
-          prefetch_only:        true,
-          download_queue:,
-          prefetch_names:       [],
-          prefetch_upgrades:    [],
-          show_upgrade_summary: false,
-        )
-        .ordered
-        .and_return(true)
+      expect_formula_prefetch(cmd, [formula], download_queue)
       expect(download_queue).to receive(:fetch).ordered
       expect(cmd).to receive(:upgrade_outdated_formulae!)
         .with([formula], use_prefetched: true, show_upgrade_summary: false)

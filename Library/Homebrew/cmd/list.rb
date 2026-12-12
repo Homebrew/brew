@@ -109,6 +109,7 @@ module Homebrew
           "`--built-from-source`"       => args.built_from_source?,
         }.select { |_, enabled| enabled }.keys
 
+        include_casks = args.cask? || (!args.formula? && args.no_named?)
         if args.full_name? && filter_flags.empty?
           full_formula_names = if args.cask?
             []
@@ -129,24 +130,17 @@ module Homebrew
             end
           else
             args.named.to_resolved_formulae.map(&:full_name)
-          end.sort(&Cask::List::TAP_AND_NAME_COMPARISON)
-          full_formula_names = Formatter.columns(full_formula_names) unless one_per_line
-          puts full_formula_names if full_formula_names.present?
-          if args.cask? || (!args.formula? && args.no_named?)
-            cask_names = if args.no_named?
-              Cask::Caskroom.casks
-            else
-              args.named.to_resolved_casks
-            end
-            full_cask_names = cask_names.map(&:full_name).sort(&Cask::List::TAP_AND_NAME_COMPARISON)
-            full_cask_names = Formatter.columns(full_cask_names) unless one_per_line
-            puts full_cask_names if full_cask_names.present?
+          end
+          print_full_names(full_formula_names, one_per_line:)
+          if include_casks
+            casks = args.no_named? ? Cask::Caskroom.casks : args.named.to_resolved_casks
+            print_full_names(casks.map(&:full_name), one_per_line:)
           end
         elsif args.pinned?
           list_pinned
         elsif args.versions? || args.multiple?
           filtered_list unless args.cask?
-          list_casks if args.cask? || (!args.formula? && !args.multiple? && args.no_named?)
+          list_casks if include_casks && !args.multiple?
         elsif filter_flags.any?
           raise UsageError, "Cannot use #{filter_flags.join(", ")} with formula arguments." unless args.no_named?
 
@@ -184,14 +178,15 @@ module Homebrew
           ls_args << "-r" if args.r?
           ls_args << "-t" if args.t?
 
+          show_headings = $stdout.tty? && !args.formula? && !args.cask?
           if !args.cask? && HOMEBREW_CELLAR.exist? && HOMEBREW_CELLAR.children.any?
-            ohai "Formulae" if $stdout.tty? && !args.formula?
+            ohai "Formulae" if show_headings
             system_command! "ls", args: [*ls_args, HOMEBREW_CELLAR], print_stdout: true
-            puts if $stdout.tty? && !args.formula?
+            puts if show_headings
           end
           unless args.formula?
             if Cask::Caskroom.any_casks_installed?
-              ohai "Casks" if $stdout.tty? && !args.cask?
+              ohai "Casks" if show_headings
               system_command! "ls", args: [*ls_args, Cask::Caskroom.path], print_stdout: true
             end
             warn_about_broken_caskroom_symlinks
@@ -268,6 +263,14 @@ module Homebrew
       end
 
       private
+
+      sig { params(names: T::Array[String], one_per_line: T::Boolean).void }
+      def print_full_names(names, one_per_line:)
+        return if names.empty?
+
+        names.sort!(&Cask::List::TAP_AND_NAME_COMPARISON)
+        puts(one_per_line ? names : Formatter.columns(names))
+      end
 
       # A broken symlink in the Caskroom (e.g. a dangling cask rename alias) lists
       # like an installed cask but cannot load or uninstall, so flag it.

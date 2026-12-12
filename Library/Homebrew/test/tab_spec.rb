@@ -53,36 +53,6 @@ RSpec.describe Tab do
 
   alias_matcher :be_built_with, :be_with
 
-  matcher :be_poured_from_bottle do
-    match do |actual|
-      actual.poured_from_bottle == true
-    end
-  end
-
-  matcher :be_built_as_bottle do
-    match do |actual|
-      actual.built_as_bottle == true
-    end
-  end
-
-  matcher :be_installed_on_request do
-    match do |actual|
-      actual.installed_on_request == true
-    end
-  end
-
-  matcher :be_loaded_from_api do
-    match do |actual|
-      actual.loaded_from_api == true
-    end
-  end
-
-  matcher :be_loaded_from_internal_api do
-    match do |actual|
-      actual.loaded_from_internal_api == true
-    end
-  end
-
   after do
     FileUtils.rm_rf git_repo
   end
@@ -106,47 +76,49 @@ RSpec.describe Tab do
     # < 1.1.7 runtime_dependencies were wrong so are ignored
     stub_const("HOMEBREW_VERSION", "1.1.7")
 
-    tab = described_class.empty
-
-    expect(tab.homebrew_version).to eq(HOMEBREW_VERSION)
-    expect(tab.unused_options).to be_empty
-    expect(tab.used_options).to be_empty
-    expect(tab.changed_files).to be_nil
-    expect(tab.linkage_files).to be_nil
-    expect(tab.binary_relocation_files).to be_nil
-    expect(tab).not_to be_built_as_bottle
-    expect(tab).not_to be_poured_from_bottle
-    expect(tab).not_to be_installed_on_request
-    expect(tab).not_to be_loaded_from_api
-    expect(tab).not_to be_loaded_from_internal_api
-    expect(tab).to be_stable
-    expect(tab).not_to be_head
-    expect(tab.tap).to be_nil
-    expect(tab.time).to be_nil
-    expect(tab.runtime_dependencies).to be_nil
-    expect(tab.stable_version).to be_nil
-    expect(tab.head_version).to be_nil
-    expect(tab.cxxstdlib.compiler).to eq(DevelopmentTools.default_compiler)
-    expect(tab.cxxstdlib.type).to be_nil
-    expect(tab.source["path"]).to be_nil
+    expect(described_class.empty).to have_attributes(
+      homebrew_version:         HOMEBREW_VERSION,
+      unused_options:           be_empty,
+      used_options:             be_empty,
+      changed_files:            nil,
+      linkage_files:            nil,
+      binary_relocation_files:  nil,
+      built_as_bottle:          false,
+      poured_from_bottle:       false,
+      installed_on_request:     false,
+      loaded_from_api:          false,
+      loaded_from_internal_api: false,
+      stable?:                  true,
+      head?:                    false,
+      tap:                      nil,
+      time:                     nil,
+      runtime_dependencies:     nil,
+      stable_version:           nil,
+      head_version:             nil,
+      cxxstdlib:                have_attributes(compiler: DevelopmentTools.default_compiler, type: nil),
+      source:                   include("path" => nil),
+    )
   end
 
-  specify do
-    expect(tab).to include("with-foo")
-    expect(tab).to include("without-bar")
-    expect(tab).to be_built_with("foo")
-    expect(tab).to be_built_with("qux")
-    expect(tab).not_to be_built_with("bar")
-    expect(tab).not_to be_built_with("baz")
-    expect(tab.cxxstdlib.compiler).to eq(:clang)
-    expect(tab.cxxstdlib.type).to eq(:libcxx)
-    expect(tab.tap.name).to eq("homebrew/core")
-    expect(tab.time).to eq(time)
-    expect(tab).not_to be_built_as_bottle
-    expect(tab).to be_poured_from_bottle
-    expect(tab).to be_installed_on_request
-    expect(tab).not_to be_loaded_from_api
-    expect(tab).not_to be_loaded_from_internal_api
+  test_each(%w[foo qux]) do |option|
+    it("was built with #{option}") { expect(tab).to be_built_with(option) }
+  end
+
+  test_each(%w[bar baz]) do |option|
+    it("was built without #{option}") { expect(tab).not_to be_built_with(option) }
+  end
+
+  it "records how the formula was installed" do
+    expect(tab).to include("with-foo", "without-bar").and have_attributes(
+      cxxstdlib:                have_attributes(compiler: :clang, type: :libcxx),
+      tap:                      have_attributes(name: "homebrew/core"),
+      time:,
+      built_as_bottle:          false,
+      poured_from_bottle:       true,
+      installed_on_request:     true,
+      loaded_from_api:          be_falsey,
+      loaded_from_internal_api: be_falsey,
+    )
   end
 
   specify "#initialize" do
@@ -312,84 +284,52 @@ RSpec.describe Tab do
     end
   end
 
-  describe "::from_file" do
-    it "parses a formula Tab from a file" do
-      path = Pathname.new("#{TEST_FIXTURE_DIR}/receipt.json")
-      tab = described_class.from_file(path)
-      source_path = "/usr/local/Library/Taps/homebrew/homebrew-core/Formula/foo.rb"
-      runtime_dependencies = [{ "full_name" => "foo", "version" => "1.0" }]
-      changed_files = %w[INSTALL_RECEIPT.json bin/foo].map { Pathname.new(it) }
+  def receipt_attributes
+    {
+      used_options:             match_array(used_options),
+      unused_options:           match_array(unused_options),
+      built_as_bottle:          false,
+      poured_from_bottle:       true,
+      loaded_from_api:          be_falsey,
+      loaded_from_internal_api: be_falsey,
+      stable?:                  true,
+      head?:                    false,
+      tap:                      have_attributes(name: "homebrew/core"),
+      spec:                     :stable,
+      time:                     1_403_827_774,
+      cxxstdlib:                have_attributes(compiler: :clang, type: :libcxx),
+    }
+  end
 
-      expect(tab.used_options.sort).to eq(used_options.sort)
-      expect(tab.unused_options.sort).to eq(unused_options.sort)
-      expect(tab.changed_files).to eq(changed_files)
-      expect(tab).not_to be_built_as_bottle
-      expect(tab).to be_poured_from_bottle
-      expect(tab).to be_installed_on_request
-      expect(tab).not_to be_loaded_from_api
-      expect(tab).not_to be_loaded_from_internal_api
-      expect(tab).to be_stable
-      expect(tab).not_to be_head
-      expect(tab.tap&.name).to eq("homebrew/core")
-      expect(tab.spec).to eq(:stable)
-      expect(tab.time).to eq(Time.at(1_403_827_774).to_i)
-      expect(tab.cxxstdlib.compiler).to eq(:clang)
-      expect(tab.cxxstdlib.type).to eq(:libcxx)
-      expect(tab.runtime_dependencies).to eq(runtime_dependencies)
-      expect(tab.stable_version.to_s).to eq("2.14")
-      expect(tab.head_version.to_s).to eq("HEAD-0000000")
-      expect(tab.source["path"]).to eq(source_path)
+  test_each([:from_file, :from_file_content]) do |loader|
+    it "parses a formula receipt with ::#{loader}" do
+      path = TEST_FIXTURE_DIR/"receipt.json"
+      receipt = if loader == :from_file
+        described_class.from_file(path)
+      else
+        described_class.from_file_content(path.read, path)
+      end
+
+      expect(receipt).to have_attributes(
+        **receipt_attributes,
+        changed_files:        [Pathname("INSTALL_RECEIPT.json"), Pathname("bin/foo")],
+        installed_on_request: true,
+        runtime_dependencies: [{ "full_name" => "foo", "version" => "1.0" }],
+        stable_version:       have_attributes(to_s: "2.14"),
+        head_version:         have_attributes(to_s: "HEAD-0000000"),
+        source:               include("path" => "/usr/local/Library/Taps/homebrew/homebrew-core/Formula/foo.rb"),
+      )
     end
   end
 
   describe "::from_file_content" do
-    it "parses a formula Tab from a file" do
-      path = Pathname.new("#{TEST_FIXTURE_DIR}/receipt.json")
-      tab = described_class.from_file_content(path.read, path)
-      source_path = "/usr/local/Library/Taps/homebrew/homebrew-core/Formula/foo.rb"
-      runtime_dependencies = [{ "full_name" => "foo", "version" => "1.0" }]
-      changed_files = %w[INSTALL_RECEIPT.json bin/foo].map { Pathname.new(it) }
-
-      expect(tab.used_options.sort).to eq(used_options.sort)
-      expect(tab.unused_options.sort).to eq(unused_options.sort)
-      expect(tab.changed_files).to eq(changed_files)
-      expect(tab).not_to be_built_as_bottle
-      expect(tab).to be_poured_from_bottle
-      expect(tab).to be_installed_on_request
-      expect(tab).not_to be_loaded_from_api
-      expect(tab).not_to be_loaded_from_internal_api
-      expect(tab).to be_stable
-      expect(tab).not_to be_head
-      expect(tab.tap&.name).to eq("homebrew/core")
-      expect(tab.spec).to eq(:stable)
-      expect(tab.time).to eq(Time.at(1_403_827_774).to_i)
-      expect(tab.cxxstdlib.compiler).to eq(:clang)
-      expect(tab.cxxstdlib.type).to eq(:libcxx)
-      expect(tab.runtime_dependencies).to eq(runtime_dependencies)
-      expect(tab.stable_version.to_s).to eq("2.14")
-      expect(tab.head_version.to_s).to eq("HEAD-0000000")
-      expect(tab.source["path"]).to eq(source_path)
-    end
-
     it "can parse an old formula Tab file" do
-      path = Pathname.new("#{TEST_FIXTURE_DIR}/receipt_old.json")
-      tab = described_class.from_file_content(path.read, path)
-
-      expect(tab.used_options.sort).to eq(used_options.sort)
-      expect(tab.unused_options.sort).to eq(unused_options.sort)
-      expect(tab).not_to be_built_as_bottle
-      expect(tab).to be_poured_from_bottle
-      expect(tab).not_to be_installed_on_request
-      expect(tab).not_to be_loaded_from_api
-      expect(tab).not_to be_loaded_from_internal_api
-      expect(tab).to be_stable
-      expect(tab).not_to be_head
-      expect(tab.tap&.name).to eq("homebrew/core")
-      expect(tab.spec).to eq(:stable)
-      expect(tab.time).to eq(Time.at(1_403_827_774).to_i)
-      expect(tab.cxxstdlib.compiler).to eq(:clang)
-      expect(tab.cxxstdlib.type).to eq(:libcxx)
-      expect(tab.runtime_dependencies).to be_nil
+      path = TEST_FIXTURE_DIR/"receipt_old.json"
+      expect(described_class.from_file_content(path.read, path)).to have_attributes(
+        **receipt_attributes,
+        installed_on_request: false,
+        runtime_dependencies: nil,
+      )
     end
 
     it "raises a parse exception message including the Tab filename" do
@@ -623,36 +563,43 @@ RSpec.describe Tab do
     end
   end
 
+  def bottle_attributes
+    {
+      homebrew_version:        tab.homebrew_version,
+      changed_files:           tab.changed_files,
+      linkage_files:           tab.linkage_files,
+      binary_relocation_files: tab.binary_relocation_files,
+      built_prefix:            tab.built_prefix,
+      padded_prefix:           true,
+      stdlib:                  tab.stdlib,
+      compiler:                tab.compiler,
+      runtime_dependencies:    tab.runtime_dependencies,
+      arch:                    tab.arch.to_s,
+      built_on:                include("os" => tab.built_on["os"]),
+    }
+  end
+
   specify "#to_json" do
     tab.built_prefix = "/custom/prefix"
     tab.padded_prefix = true
     tab.relocated_build_prefix = "/custom/prefix"
     tab.relocated_files = [Pathname("bin/foo")]
     json_tab = described_class.new(**JSON.parse(tab.to_json).transform_keys(&:to_sym))
-    expect(json_tab.relocated_build_prefix).to eq(tab.relocated_build_prefix)
-    expect(json_tab.relocated_files).to eq(tab.relocated_files)
-    expect(json_tab.homebrew_version).to eq(tab.homebrew_version)
-    expect(json_tab.used_options.sort).to eq(tab.used_options.sort)
-    expect(json_tab.unused_options.sort).to eq(tab.unused_options.sort)
-    expect(json_tab.built_as_bottle).to eq(tab.built_as_bottle)
-    expect(json_tab.poured_from_bottle).to eq(tab.poured_from_bottle)
-    expect(json_tab.changed_files).to eq(tab.changed_files)
-    expect(json_tab.linkage_files).to eq(tab.linkage_files)
-    expect(json_tab.binary_relocation_files).to eq(tab.binary_relocation_files)
-    expect(json_tab.built_prefix).to eq(tab.built_prefix)
-    expect(json_tab.padded_prefix).to be true
-    expect(json_tab.tap).to eq(tab.tap)
-    expect(json_tab.spec).to eq(tab.spec)
-    expect(json_tab.time).to eq(tab.time)
-    expect(json_tab.compiler).to eq(tab.compiler)
-    expect(json_tab.stdlib).to eq(tab.stdlib)
-    expect(json_tab.runtime_dependencies).to eq(tab.runtime_dependencies)
-    expect(json_tab.stable_version).to eq(tab.stable_version)
-    expect(json_tab.head_version).to eq(tab.head_version)
-    expect(json_tab.source["path"]).to eq(tab.source["path"])
-    expect(json_tab.source["scm_revision"]).to eq(tab.source["scm_revision"])
-    expect(json_tab.arch).to eq(tab.arch.to_s)
-    expect(json_tab.built_on&.dig("os")).to eq(tab.built_on["os"])
+    expect(json_tab).to have_attributes(
+      **bottle_attributes,
+      relocated_build_prefix: tab.relocated_build_prefix,
+      relocated_files:        tab.relocated_files,
+      used_options:           match_array(tab.used_options),
+      unused_options:         match_array(tab.unused_options),
+      built_as_bottle:        tab.built_as_bottle,
+      poured_from_bottle:     tab.poured_from_bottle,
+      tap:                    tab.tap,
+      spec:                   tab.spec,
+      time:                   tab.time,
+      stable_version:         tab.stable_version,
+      head_version:           tab.head_version,
+      source:                 include(tab.source.slice("path", "scm_revision")),
+    )
   end
 
   specify "#to_bottle_hash" do
@@ -660,20 +607,12 @@ RSpec.describe Tab do
     tab.padded_prefix = true
     tab.relocated_build_prefix = "/custom/prefix"
     json_tab = described_class.new(**JSON.parse(tab.to_bottle_hash.to_json).transform_keys(&:to_sym))
-    expect(json_tab.relocated_build_prefix).to be_nil
-    expect(json_tab.homebrew_version).to eq(tab.homebrew_version)
-    expect(json_tab.changed_files).to eq(tab.changed_files)
-    expect(json_tab.linkage_files).to eq(tab.linkage_files)
-    expect(json_tab.binary_relocation_files).to eq(tab.binary_relocation_files)
-    expect(json_tab.built_prefix).to eq(tab.built_prefix)
-    expect(json_tab.padded_prefix).to be true
-    expect(json_tab.source_modified_time).to eq(tab.source_modified_time)
-    expect(json_tab.stdlib).to eq(tab.stdlib)
-    expect(json_tab.compiler).to eq(tab.compiler)
-    expect(json_tab.runtime_dependencies).to eq(tab.runtime_dependencies)
-    expect(json_tab.source["scm_revision"]).to eq(tab.source["scm_revision"])
-    expect(json_tab.arch).to eq(tab.arch.to_s)
-    expect(json_tab.built_on&.dig("os")).to eq(tab.built_on["os"])
+    expect(json_tab).to have_attributes(
+      **bottle_attributes,
+      relocated_build_prefix: nil,
+      source_modified_time:   tab.source_modified_time,
+      source:                 include("scm_revision" => tab.source["scm_revision"]),
+    )
   end
 
   describe "#to_s" do

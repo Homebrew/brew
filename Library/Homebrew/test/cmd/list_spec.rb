@@ -214,6 +214,15 @@ RSpec.describe Homebrew::Cmd::List do
     FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
   end
 
+  it "lists formulae before casks and sorts full names within each group", :cask do
+    install_formula_version "testball", "0.1"
+    casks = ["alice/tools/app", "zoo", "bar"].map { |name| instance_double(Cask::Cask, full_name: name) }
+    allow(Cask::Caskroom).to receive(:casks).and_return(casks)
+
+    expect { described_class.new(["--full-name", "-1"]).run }
+      .to output("testball\nbar\nzoo\nalice/tools/app\n").to_stdout
+  end
+
   it "continues when an installation receipt is invalid" do
     install_formula_version "working", "1.0"
     keg = HOMEBREW_CELLAR/"broken/1.0"

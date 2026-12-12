@@ -821,53 +821,51 @@ RSpec.describe Formulary do
         }
       end
 
-      it "returns a Formula when given a name" do
+      def api_formula
         allow(Homebrew::API::Formula).to receive(:all_formulae).and_return formula_json_contents
-
-        formula = described_class.factory(formula_name)
-        expect(formula).to be_a(Formula)
-
-        expect(formula.keg_only_reason.reason).to eq :provided_by_macos
-        expect(formula.declared_deps.count).to eq 6
-        if OS.mac?
-          expect(formula.deps.count).to eq 5
-        else
-          expect(formula.deps.count).to eq 6
-        end
-
-        expect(formula.requirements.count).to eq 1
-        req = formula.requirements.first
-        expect(req).to be_an_instance_of XcodeRequirement
-        expect(req.version).to eq "1.0"
-        expect(req.tags).to eq [:build]
-
-        expect(formula.conflicts.map(&:name)).to include "conflicting_formula"
-        expect(formula.conflicts.map(&:reason)).to include "it does"
-        expect(formula.class.link_overwrite_paths).to include "bin/abc"
-
-        expect(formula.caveats).to eq "example caveat string\n#{Dir.home}\n#{HOMEBREW_PREFIX}"
-
-        expect(formula).to be_a_service
-        expect(formula.service.command).to eq(["#{HOMEBREW_PREFIX}/opt/formula_name/bin/beanstalkd", "test"])
-        expect(formula.service.run_type).to eq(:immediate)
-        expect(formula.service.working_dir).to eq(Dir.home)
-        expect(formula.plist_name).to eq("custom.launchd.name")
-        expect(formula.service_name).to eq("custom.systemd.name")
-
-        expect(formula.ruby_source_checksum.hexdigest).to eq("abcdefghijklmnopqrstuvwxyz")
-
-        expect do
-          formula.install
-        end.to raise_error("Cannot build from source from abstract formula.")
+        described_class.factory(formula_name)
       end
 
       it "returns a Formula loaded from the internal API" do
-        allow(Homebrew::API::Formula).to receive(:all_formulae).and_return formula_json_contents
+        expect(api_formula).to be_a(Formula).and have_attributes(
+          loaded_from_api?:          true,
+          loaded_from_internal_api?: true,
+          ruby_source_checksum:      have_attributes(hexdigest: "abcdefghijklmnopqrstuvwxyz"),
+          caveats:                   "example caveat string\n#{Dir.home}\n#{HOMEBREW_PREFIX}",
+        )
+      end
 
-        formula = described_class.factory(formula_name)
-        expect(formula).to be_a(Formula)
-        expect(formula.loaded_from_api?).to be true
-        expect(formula.loaded_from_internal_api?).to be true
+      it "loads dependencies and build requirements for the current platform" do
+        formula = api_formula
+        expect(formula.declared_deps.count).to eq(6)
+        expect(formula.deps.count).to eq(OS.mac? ? 5 : 6)
+        expect(formula.requirements).to contain_exactly(
+          an_instance_of(XcodeRequirement).and(have_attributes(version: "1.0", tags: [:build])),
+        )
+      end
+
+      it "loads conflicts and linking instructions" do
+        formula = api_formula
+        expect(formula.keg_only_reason.reason).to eq(:provided_by_macos)
+        expect(formula.conflicts).to include(have_attributes(name: "conflicting_formula", reason: "it does"))
+        expect(formula.class.link_overwrite_paths).to include("bin/abc")
+      end
+
+      it "loads service commands and platform-specific names" do
+        formula = api_formula
+        expect(formula).to be_a_service.and have_attributes(
+          plist_name:   "custom.launchd.name",
+          service_name: "custom.systemd.name",
+        )
+        expect(formula.service).to have_attributes(
+          command:     ["#{HOMEBREW_PREFIX}/opt/formula_name/bin/beanstalkd", "test"],
+          run_type:    :immediate,
+          working_dir: Dir.home,
+        )
+      end
+
+      it "cannot build an abstract formula from source" do
+        expect { api_formula.install }.to raise_error("Cannot build from source from abstract formula.")
       end
 
       it "loads local patch checksums from the API" do

@@ -150,24 +150,21 @@ RSpec.describe Version do
     expect(described_class.new("1.2.3")).to be < described_class.new("1.2.3-p34")
   end
 
-  specify "compare" do
-    expect(described_class.new("0.1").compare("==", described_class.new("0.1.0"))).to be true
-    expect(described_class.new("0.1").compare("<", described_class.new("0.2"))).to be true
-    expect(described_class.new("1.2.3").compare(">", described_class.new("1.2.2"))).to be true
-    expect(described_class.new("1.2.4").compare("<", described_class.new("1.2.4.1"))).to be true
-    expect(described_class.new("0.1").compare("!=", described_class.new("0.1.0"))).to be false
-    expect(described_class.new("0.1").compare(">=", described_class.new("0.2"))).to be false
-    expect(described_class.new("1.2.3").compare("<=", described_class.new("1.2.2"))).to be false
-    expect(described_class.new("1.2.4").compare(">=", described_class.new("1.2.4.1"))).to be false
-
-    expect(described_class.new("1.2.3").compare(">", described_class.new("1.2.3alpha4"))).to be true
-    expect(described_class.new("1.2.3").compare(">", described_class.new("1.2.3beta2"))).to be true
-    expect(described_class.new("1.2.3").compare(">", described_class.new("1.2.3rc3"))).to be true
-    expect(described_class.new("1.2.3").compare("<", described_class.new("1.2.3-p34"))).to be true
-    expect(described_class.new("1.2.3").compare("<=", described_class.new("1.2.3alpha4"))).to be false
-    expect(described_class.new("1.2.3").compare("<=", described_class.new("1.2.3beta2"))).to be false
-    expect(described_class.new("1.2.3").compare("<=", described_class.new("1.2.3rc3"))).to be false
-    expect(described_class.new("1.2.3").compare(">=", described_class.new("1.2.3-p34"))).to be false
+  test_each([
+    ["0.1", "==", "!=", "0.1.0"],
+    ["0.1", "<", ">=", "0.2"],
+    ["1.2.3", ">", "<=", "1.2.2"],
+    ["1.2.4", "<", ">=", "1.2.4.1"],
+    ["1.2.3", ">", "<=", "1.2.3alpha4"],
+    ["1.2.3", ">", "<=", "1.2.3beta2"],
+    ["1.2.3", ">", "<=", "1.2.3rc3"],
+    ["1.2.3", "<", ">=", "1.2.3-p34"],
+  ]) do |left, operator, inverse, right|
+    it "compares #{left} #{operator} #{right} and rejects the inverse" do
+      version = described_class.new(left)
+      other = described_class.new(right)
+      expect([version.compare(operator, other), version.compare(inverse, other)]).to eq([true, false])
+    end
   end
 
   specify "HEAD" do

@@ -40,33 +40,21 @@ RSpec.describe Utils::TopologicalHash do
       2.times { described_class.graph_package_dependencies(parents) }
     end
 
+    sig { params(name: String, dependency: T.nilable(String)).returns(Formula) }
+    def graph_formula(name, dependency: nil)
+      formula name do
+        T.bind(self, T.class_of(Formula))
+        url "foo"
+        version "0.5"
+        depends_on dependency if dependency
+      end
+    end
+
     it "returns a topological hash" do
-      formula1 = formula "homebrew-test-formula1" do
-        T.bind(self, T.class_of(Formula))
-        url "foo"
-        version "0.5"
-      end
-
-      formula2 = formula "homebrew-test-formula2" do
-        T.bind(self, T.class_of(Formula))
-        url "foo"
-        version "0.5"
-        depends_on "homebrew-test-formula1"
-      end
-
-      formula3 = formula "homebrew-test-formula3" do
-        T.bind(self, T.class_of(Formula))
-        url "foo"
-        version "0.5"
-        depends_on "homebrew-test-formula4"
-      end
-
-      formula4 = formula "homebrew-test-formula4" do
-        T.bind(self, T.class_of(Formula))
-        url "foo"
-        version "0.5"
-        depends_on "homebrew-test-formula3"
-      end
+      formula1 = graph_formula("homebrew-test-formula1")
+      formula2 = graph_formula("homebrew-test-formula2", dependency: formula1.name)
+      formula3 = graph_formula("homebrew-test-formula3", dependency: "homebrew-test-formula4")
+      formula4 = graph_formula("homebrew-test-formula4", dependency: formula3.name)
 
       cask1 = Cask::Cask.new("homebrew-test-cask1") do
         url "foo"
@@ -86,11 +74,11 @@ RSpec.describe Utils::TopologicalHash do
         depends_on cask: "homebrew-test-cask2"
       end
 
-      [formula1, formula2, formula3, formula4].each { |f| stub_formula_loader f }
+      formulae = [formula1, formula2, formula3, formula4]
+      formulae.each { |f| stub_formula_loader f }
       [cask1, cask2, cask3].each { |cask| stub_cask_loader cask }
 
-      packages = [formula1, formula2, formula3, formula4, cask1, cask2, cask3]
-      expect(described_class.graph_package_dependencies(packages)).to eq({
+      expect(described_class.graph_package_dependencies([*formulae, cask1, cask2, cask3])).to eq({
         formula1 => [],
         formula2 => [formula1],
         formula3 => [formula4],

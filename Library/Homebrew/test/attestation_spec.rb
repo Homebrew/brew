@@ -1210,8 +1210,7 @@ RSpec.describe Homebrew::Attestation do
 
       def policy = Homebrew::Attestation::Verifier::POLICIES.fetch(0)
 
-      test_each(%w[promise checkpoint ca missing_sct altered_sct altered_dsse log_payload log_signature
-                   log_certificate statement_type]) do |tamper|
+      test_each(%w[promise checkpoint ca missing_sct altered_sct altered_dsse statement_type]) do |tamper|
         it "rejects a bundle with #{tamper.tr("_", " ")}" do
           case tamper
           when "promise"
@@ -1246,22 +1245,29 @@ RSpec.describe Homebrew::Attestation do
           when "altered_dsse"
             envelope_signature(bundle)["sig"] = corrupt_signature(envelope_signature(bundle).fetch("sig"))
             allow(verifier).to receive(:verify_body) # The log also binds the signature.
-          when "log_payload", "log_signature", "log_certificate"
-            # Isolate the binding check from the log signatures covering the body.
-            allow(verifier).to receive_messages(verify_promise: nil, verify_inclusion: nil)
-            logged = JSON.parse(body)
-            case tamper
-            when "log_payload" then logged.fetch("spec").fetch("payloadHash")["value"] = "0" * 64
-            when "log_signature" then logged.fetch("spec").fetch("signatures").fetch(0)["signature"] =
-                                        ["other"].pack("m0")
-            when "log_certificate" then logged.fetch("spec").fetch("signatures").fetch(0)["verifier"] =
-                                          ["other"].pack("m0")
-            end
-            log_entry(bundle)["canonicalizedBody"] = [JSON.generate(logged)].pack("m0")
           when "statement_type"
             statement = JSON.parse(payload).merge("_type" => "https://in-toto.io/Statement/v0.1")
             bundle.fetch("dsseEnvelope")["payload"] = [JSON.generate(statement)].pack("m0")
           end
+
+          expect { described_class.verify_bundle(JSON.generate(bundle), digest, signing_repo) }
+            .to raise_error(Homebrew::Attestation::InvalidAttestationError)
+        end
+      end
+
+      test_each(%w[log_payload log_signature log_certificate]) do |tamper|
+        it "rejects a bundle with a mismatched #{tamper.tr("_", " ")}" do
+          # Isolate the binding check from the log signatures covering the body.
+          allow(verifier).to receive_messages(verify_promise: nil, verify_inclusion: nil)
+          logged = JSON.parse(body)
+          case tamper
+          when "log_payload" then logged.fetch("spec").fetch("payloadHash")["value"] = "0" * 64
+          when "log_signature" then logged.fetch("spec").fetch("signatures").fetch(0)["signature"] =
+                                      ["other"].pack("m0")
+          when "log_certificate" then logged.fetch("spec").fetch("signatures").fetch(0)["verifier"] =
+                                        ["other"].pack("m0")
+          end
+          log_entry(bundle)["canonicalizedBody"] = [JSON.generate(logged)].pack("m0")
 
           expect { described_class.verify_bundle(JSON.generate(bundle), digest, signing_repo) }
             .to raise_error(Homebrew::Attestation::InvalidAttestationError)

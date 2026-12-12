@@ -628,20 +628,13 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
       .with([formula_installer], dry_run: false, verbose: false, cleanup: false)
       .ordered
       .and_return([formula])
-    expect(Homebrew::Upgrade).to receive(:upgrade_dependents) do |actual_dependants, _, **options|
-      expect(actual_dependants).to eq(dependants)
-      expect(options).to include(
-        cleanup:                       false,
-        prefetched_formula_installers: [dependant_installer],
-      )
-      [dependant]
-    end.ordered
-    expect(Homebrew::Cleanup).to receive(:install_clean!)
-      .with(formulae: [formula, dependant], casks: [])
+    expect(Homebrew::Upgrade).to receive(:upgrade_dependents)
+      .with(dependants, anything, hash_including(cleanup:                       false,
+                                                 prefetched_formula_installers: [dependant_installer]))
       .ordered
-    expect(Homebrew::Cleanup).to receive(:periodic_clean!).with(dry_run: false).ordered
-    expect(Homebrew.messages).to receive(:display_messages)
-      .with(force_caveats: true, display_times: false)
+      .and_return([dependant])
+    expect(Homebrew::Install).to receive(:finish_installation)
+      .with(formulae: [formula, dependant], casks: [], dry_run: false, display_times: false)
       .ordered
 
     cmd.run

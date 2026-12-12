@@ -61,39 +61,52 @@ RSpec.describe MacOSVersion do
     expect({ version => :installed }[big_sur_major]).to eq(:installed)
   end
 
-  specify "comparisons" do
-    expect(version).to be >= :big_sur
-    expect(version).to eq :big_sur
-    # We're explicitly testing the `===` operator results here.
-    expect(version).to be === :big_sur # rubocop:disable Style/CaseEquality
-    expect(version).to be < :tahoe
+  test_each([:big_sur, "11", Version.new("11")]) do |other|
+    it "compares equal to #{other.inspect}" do
+      expect(version).to eq(other)
+    end
 
-    # This should work like a normal comparison but the result won't be added
-    # to the `@comparison_cache` hash because the object is frozen.
-    expect(frozen_version).to eq :big_sur
-    expect(frozen_version.comparison_cache).to eq({})
+    it "matches #{other.inspect} in a case expression" do
+      # We're explicitly testing the `===` operator results here.
+      expect(version).to be === other # rubocop:disable Style/CaseEquality
+    end
+  end
 
-    expect(version).to be > 10
-    expect(version).to be < 12
-    expect(version).to be > "10"
-    expect(version).to eq "11"
-    # We're explicitly testing the `===` operator results here.
-    expect(version).to be === "11" # rubocop:disable Style/CaseEquality
-    expect(version).to be < "12"
-    expect(version).to be > Version.new("10")
-    expect(version).to eq Version.new("11")
-    # We're explicitly testing the `===` operator results here.
-    expect(version).to be === Version.new("11") # rubocop:disable Style/CaseEquality
-    expect(version).to be < Version.new("12")
-    expect(described_class.new("11").inspect).to eq("#<MacOSVersion: \"11\">")
-    expect(described_class.new(MacOSVersion::SYMBOLS.values.first).outdated_release?).to be false
-    expect(described_class.new("13").outdated_release?).to be true
-    expect(described_class.new("1000").prerelease?).to be true
-    expect(described_class.new("13").unsupported_release?).to be true
-    expect(described_class.new("1000").unsupported_release?).to be true
+  it "compares releases by name" do
+    expect(version).to (be >= :big_sur).and(be < :tahoe)
+  end
+
+  context "when the version is frozen" do
+    it "compares releases without caching the result" do
+      expect(frozen_version).to eq(:big_sur).and have_attributes(comparison_cache: {})
+    end
+  end
+
+  test_each([[10, 12], ["10", "12"], [Version.new("10"), Version.new("12")]]) do |older, newer|
+    it "falls between #{older.inspect} and #{newer.inspect}" do
+      expect(version).to be_between(older, newer).exclusive
+    end
+  end
+
+  describe "#inspect" do
+    it "includes the class and version" do
+      expect(version.inspect).to eq("#<MacOSVersion: \"11\">")
+    end
   end
 
   describe "release support" do
+    it "does not consider the latest release outdated" do
+      expect(described_class.new(MacOSVersion::SYMBOLS.values.first).outdated_release?).to be false
+    end
+
+    it "classifies Ventura as outdated and unsupported" do
+      expect(described_class.new("13")).to have_attributes(outdated_release?: true, unsupported_release?: true)
+    end
+
+    it "classifies future versions as unsupported prereleases" do
+      expect(described_class.new("1000")).to have_attributes(prerelease?: true, unsupported_release?: true)
+    end
+
     it "supports Sequoia, Tahoe and Golden Gate" do
       expect(%w[15 26 27].map { |release| described_class.new(release).unsupported_release? }).to all(be false)
     end

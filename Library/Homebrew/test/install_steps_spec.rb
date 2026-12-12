@@ -904,14 +904,8 @@ RSpec.describe Homebrew::InstallSteps do
   specify "links remapped directories and children before running initdb", :aggregate_failures do
     homebrew_prefix = root/"homebrew-prefix"
     stub_const("HOMEBREW_PREFIX", homebrew_prefix)
-    root_path = root
-    versioned_context = Class.new do
-      define_method(:name) { "postgresql@17" }
-      define_method(:version) { Version.new("17.5") }
-      define_method(:prefix) { root_path/"prefix" }
-      define_method(:bin) { root_path/"prefix/bin" }
-      define_method(:var) { root_path/"var" }
-    end.new
+    versioned_context = instance_double(Formula, name: "postgresql@17", version: Version.new("17.5"),
+                                        prefix: root/"prefix", bin: root/"prefix/bin", var: root/"var")
     %w[include lib share].each do |dir|
       (root/"prefix/#{dir}/postgresql/server").mkpath
       (root/"prefix/#{dir}/postgresql/server/extension.h").write dir
@@ -923,11 +917,8 @@ RSpec.describe Homebrew::InstallSteps do
     (root/"prefix/share/postgresql/conflicting-path").write "source file"
     (homebrew_prefix/"share/postgresql@17/conflicting-path").mkpath
     (homebrew_prefix/"share/postgresql@17/conflicting-path/local").write "kept"
-    (root/"prefix/bin").mkpath
-    (root/"prefix/bin/initdb").write ""
-    FileUtils.chmod "+x", root/"prefix/bin/initdb"
-    (root/"prefix/bin/pg_config").write ""
-    FileUtils.chmod "+x", root/"prefix/bin/pg_config"
+    create_executable(root/"prefix/bin/initdb")
+    create_executable(root/"prefix/bin/pg_config")
 
     steps = Homebrew::InstallSteps::DSL.build(default_base: :var, default_source_base: :prefix) do
       symlink_tree "include/postgresql", "include/#{formula_name}"
@@ -1384,7 +1375,6 @@ RSpec.describe Homebrew::InstallSteps do
     site_packages = root/"homebrew/lib/python3.9/site-packages"
     site_packages_cellar = root/"prefix/lib/python3.9/site-packages"
     bundled = root/"prefix/lib/python3.9/ensurepip/_bundled"
-    bundled.mkpath
     setuptools_wheel = bundled/"setuptools-1.0-py3-none-any.whl"
     pip_wheel = bundled/"pip-1.0-py3-none-any.whl"
     wheel = root/"prefix/libexec/wheel-1.0-py3-none-any.whl"
@@ -1392,10 +1382,8 @@ RSpec.describe Homebrew::InstallSteps do
       path.dirname.mkpath
       path.write "wheel"
     end
-    (site_packages_cellar/"old.pth").tap do |path|
-      path.dirname.mkpath
-      path.write "old"
-    end
+    site_packages_cellar.mkpath
+    (site_packages_cellar/"old.pth").write "old"
     (site_packages/"bin").mkpath
     (site_packages/"bin/pip3.9").write "pip"
     (site_packages/"bin/wheel").write "wheel"
