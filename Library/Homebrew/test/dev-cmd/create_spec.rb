@@ -10,6 +10,25 @@ RSpec.describe Homebrew::DevCmd::Create do
 
   it_behaves_like "parseable arguments"
 
+  it "explains invalid formula names and prompts until given a usable name" do
+    create = described_class.new(["--no-fetch", "https://github.com/myon98/98fmplayer/archive/refs/tags/v0.1.14.tar.gz"])
+    allow($stdin).to receive(:gets).and_return("foo..bar\n", "fmplayer98\n", nil)
+    allow(Utils::Editor).to receive(:open)
+    allow(create).to receive(:puts)
+
+    expect { create.run }.to output("Formula name: Formula name: ").to_stdout.and(
+      output(/98fmplayer.*Ruby class names must start with an uppercase letter.*Foo\.Bar/m).to_stderr,
+    )
+  end
+
+  it "asks for --set-name when input ends without a valid formula name" do
+    create = described_class.new(["--no-fetch", "https://brew.sh/foo..bar-1.0.tgz"])
+    allow($stdin).to receive(:gets).and_return(nil)
+    allow(create).to receive(:print)
+
+    expect { create.run }.to raise_error(SystemExit).and output(/Foo\.Bar.*--set-name/m).to_stderr
+  end
+
   it "creates formula and cask files with the download's checksum", :integration_test do
     checksum = %Q(sha256 "#{TESTBALL_SHA256}")
     brew "create", "--set-name=Testball", url, "HOMEBREW_EDITOR" => "/bin/cat"
