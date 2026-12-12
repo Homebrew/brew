@@ -30,9 +30,12 @@ class FormulaPin
     Utils::Path.rmdir_if_possible(HOMEBREW_PINNED_KEGS)
   end
 
-  sig { returns(T::Boolean) }
-  def pinned?
-    path.symlink?
+  sig { params(from_tap: T::Boolean).returns(T::Boolean) }
+  def pinned?(from_tap: false)
+    pin = path
+    return false unless pin.symlink?
+
+    !from_tap || @formula.installed_prefixes(from_tap:).any? { |prefix| File.identical?(pin, prefix) }
   end
 
   sig { returns(T::Boolean) }

@@ -186,6 +186,22 @@ class AbstractTab
     Tap.fetch(tap_name) if tap_name
   end
 
+  # The receipt's qualified name if it belongs to a different package, accounting for tap migrations.
+  sig { params(package: T.any(Formula, Cask::Cask), installed_name: String).returns(T.nilable(String)) }
+  def other_tap_name(package, installed_name)
+    installed_tap = tap
+    return if !installed_tap || !package.tap || installed_tap == package.tap
+
+    qualified_name = "#{installed_tap}/#{installed_name}"
+    resolved = case package
+    when Formula then Formulary.tap_formula_name_type(qualified_name, warn: false)
+    when Cask::Cask then Cask::CaskLoader.tap_cask_token_type(qualified_name, warn: false)
+    end
+    qualified_name if resolved&.first(2) != [Utils.name_or_token(package), package.tap]
+  rescue Tap::InvalidNameError
+    nil
+  end
+
   sig { params(tap: T.nilable(T.any(Tap, String))).void }
   def tap=(tap)
     tap_name = tap.is_a?(Tap) ? tap.name : tap

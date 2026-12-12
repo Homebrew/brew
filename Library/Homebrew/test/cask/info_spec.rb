@@ -287,15 +287,17 @@ RSpec.describe Cask::Info, :cask do
     cask = Cask::Cask.new("example", tap: Tap.fetch("other/tools")) { version "2.0" }
     installed_cask = Cask::Cask.new("example", tap: Tap.fetch("original/tools")) { version "1.0" }
     (Cask::Caskroom.path/"example/1.0").mkpath
-    allow(cask).to receive_messages(installed?: true, installed_version: "1.0", outdated?: false)
-    allow(installed_cask).to receive_messages(installed?: true, installed_version: "1.0", outdated?: false)
+    caskfile = installed_cask.metadata_main_container_path/"1.0/20250101000000.000/Casks/example.json"
+    caskfile.dirname.mkpath
+    caskfile.write("{}")
+    (installed_cask.metadata_main_container_path/AbstractTab::FILENAME)
+      .write({ source: { tap: installed_cask.tap.name } }.to_json)
     allow(Cask::Caskroom).to receive(:casks).and_return([installed_cask])
-    allow(Cask::Tab).to receive(:for_cask).and_return(Cask::Tab.empty)
     allow(described_class).to receive(:repo_url).with(cask).and_return(nil)
 
     expect { described_class.info(cask, args:) }.to output(<<~EOS).to_stdout
-      ==> example: 2.0
-      Installed (as dependency)
+      ==> other/tools/example: 2.0
+      Not installed
       ==> Installed Versions
       original/tools/example 1.0 (0B)
     EOS

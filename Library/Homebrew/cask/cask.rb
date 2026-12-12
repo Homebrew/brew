@@ -295,13 +295,17 @@ module Cask
     sig { returns(String) }
     def full_name = full_token
 
-    sig { returns(T::Boolean) }
-    def installed?
-      installed_caskfile&.exist? || false
+    # Install operations share a Caskroom directory by token. Queries can also check its receipt.
+    sig { params(from_tap: T::Boolean).returns(T::Boolean) }
+    def installed?(from_tap: false)
+      caskfile = installed_caskfile
+      return false unless caskfile&.exist?
+
+      !from_tap || !installed_name_from_other_tap(caskfile)
     end
 
-    sig { returns(T::Boolean) }
-    def any_version_installed? = installed?
+    sig { params(from_tap: T::Boolean).returns(T::Boolean) }
+    def any_version_installed?(from_tap: false) = installed?(from_tap:)
 
     sig { returns(T::Boolean) }
     def font?
@@ -366,8 +370,18 @@ module Cask
       Caskroom.cask_installed_caskfile(token, old_tokens:)
     end
 
-    sig { returns(T.nilable(String)) }
-    def installed_version
+    sig { params(caskfile: T.nilable(Pathname)).returns(T.nilable(String)) }
+    def installed_name_from_other_tap(caskfile = installed_caskfile)
+      return if caskfile.nil? || tap.nil?
+
+      installed_token = CaskLoader.token_from_path(caskfile)
+      CaskLoader.load_installed_tab(installed_token).other_tap_name(self, installed_token)
+    end
+
+    sig { params(from_tap: T::Boolean).returns(T.nilable(String)) }
+    def installed_version(from_tap: false)
+      return if from_tap && installed_name_from_other_tap
+
       # <caskroom_path>/.metadata/<version>/<timestamp>/Casks/<token>.{rb,json} -> <version>
       Caskroom.cask_installed_version(token, old_tokens:)
     end
@@ -642,13 +656,7 @@ module Cask
         "autobump"                        => autobump?,
         "no_autobump_message"             => no_autobump_message,
         "skip_livecheck"                  => livecheck.skip?,
-        "installed"                       => installed_version,
-        "installed_time"                  => install_time&.to_i,
-        "bundle_version"                  => bundle_long_version,
-        "bundle_short_version"            => bundle_short_version,
-        "pinned"                          => pinned?,
-        "pinned_version"                  => pinned_version,
-        "outdated"                        => outdated?,
+        **installation_info,
         "sha256"                          => sha256,
         "artifacts"                       => artifacts_list,
         # Conditional built-in caveats depend on the current machine so are
@@ -696,13 +704,7 @@ module Cask
       end
 
       if loaded_from_api? && (json_cask = api_source) && CoreCaskTap.instance.use_api?
-        return json_cask.merge(
-          "token"          => token,
-          "installed"      => installed_version,
-          "pinned"         => pinned?,
-          "pinned_version" => pinned_version,
-          "outdated"       => outdated?,
-        )
+        return json_cask.merge("token" => token, **installation_info)
       end
 
       hash = to_h_with_language_variations
@@ -866,6 +868,20 @@ module Cask
     end
 
     private
+
+    sig { returns(T::Hash[String, T.nilable(T.any(String, Integer, T::Boolean))]) }
+    def installation_info
+      other_tap = installed_name_from_other_tap
+      {
+        "installed"            => (installed_version unless other_tap),
+        "installed_time"       => (install_time&.to_i unless other_tap),
+        "bundle_version"       => (bundle_long_version unless other_tap),
+        "bundle_short_version" => (bundle_short_version unless other_tap),
+        "pinned"               => !other_tap && pinned?,
+        "pinned_version"       => (pinned_version unless other_tap),
+        "outdated"             => !other_tap && outdated?,
+      }
+    end
 
     sig { returns(T.nilable(Homebrew::BundleVersion)) }
     def bundle_version

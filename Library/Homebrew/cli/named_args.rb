@@ -390,10 +390,10 @@ module Homebrew
               config = Cask::Config.from_args(@parent) if @cask_options
               untrusted_installed_cask = (load_untrusted_installed_cask(name, config:) if want_keg_like_cask)
               candidate_cask = untrusted_installed_cask
-              candidate_cask ||= if want_keg_like_cask || [:resolve, :resolve_cask].include?(method)
+              candidate_cask ||= if want_keg_like_cask || method == :resolve
                 Cask::CaskLoader.load_prefer_installed(name, config:, warn:)
               else
-                Cask::CaskLoader.load(name, config:, warn:)
+                Cask::CaskLoader.load(name, config:, warn:, fallback_to_installed: method == :resolve_cask)
               end
               if unreadable_error
                 onoe <<~EOS

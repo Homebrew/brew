@@ -61,25 +61,24 @@ module Utils
       heading
     end
 
-    sig { params(formula_or_cask: T.any(Formula, Cask::Cask)).returns(T::Array[String]) }
-    def self.metadata_lines(formula_or_cask)
+    sig { params(formula_or_cask: T.any(Formula, Cask::Cask), installed: T::Boolean).returns(T::Array[String]) }
+    def self.metadata_lines(formula_or_cask, installed:)
       return [] unless $stdout.tty?
 
-      case formula_or_cask
-      when Formula
-        formula_metadata_lines(formula_or_cask)
-      when Cask::Cask
-        if formula_or_cask.pinned?
-          pinned = "Pinned: #{formula_or_cask.pinned_version}"
-          if (pinned_time = pin_path_mtime(formula_or_cask.pin_path))
-            pinned << " on #{formatted_time(pinned_time)}"
-          end
-          [pinned]
+      if installed && formula_or_cask.pinned?
+        pinned = "Pinned: #{formula_or_cask.pinned_version}"
+        pin_path = if formula_or_cask.is_a?(Formula)
+          FormulaPin.new(formula_or_cask).path
         else
-          []
+          formula_or_cask.pin_path
         end
+        pinned_time = pin_path_mtime(pin_path)
+        pinned << " on #{formatted_time(pinned_time)}" if pinned_time
+        [pinned]
+      elsif !installed && formula_or_cask.is_a?(Formula) && formula_installs_from_source?(formula_or_cask)
+        ["Installs from source: yes"]
       else
-        T.absurd(formula_or_cask)
+        []
       end
     end
 
@@ -148,9 +147,9 @@ module Utils
                              incompatible:,
                              can_install: formula_or_cask.valid_platform? && !formula_or_cask.disabled? &&
                                           !incompatible),
-        (if shadowed_by && formula_or_cask.is_a?(Formula)
-           Formatter.warning("`#{formula_or_cask.name}` shadows `#{shadowed_by}/#{formula_or_cask.name}`.",
-                             label: "Warning")
+        (if shadowed_by
+           name = Utils.name_or_token(formula_or_cask)
+           Formatter.warning("`#{name}` shadows `#{shadowed_by}/#{name}`.", label: "Warning")
         end),
         formula_or_cask.desc,
         (Formatter.url(formula_or_cask.homepage) if formula_or_cask.homepage),
@@ -165,7 +164,7 @@ module Utils
         ("From: #{Formatter.url(source_url)}" if source_url),
         ("Tap: #{tap.name}" if tap && !tap.official?),
         ("License: #{SPDX.license_expression_to_string(license)}" if license.present?),
-        *metadata_lines(formula_or_cask),
+        *metadata_lines(formula_or_cask, installed: title.installed),
         installed_versions_section(installed_versions, title: installed_title, show_details: verbose),
       ].compact.join("\n")
     end
@@ -257,23 +256,6 @@ module Utils
       "Recursive Runtime (#{total_count}): #{status_counts}"
     end
 
-    sig { params(formula: Formula).returns(T::Array[String]) }
-    def self.formula_metadata_lines(formula)
-      metadata = T.let([], T::Array[String])
-      if formula.pinned?
-        pinned = "Pinned: #{formula.pinned_version}"
-        if (pinned_time = pin_path_mtime(FormulaPin.new(formula).path))
-          pinned << " on #{formatted_time(pinned_time)}"
-        end
-        metadata << pinned
-      end
-
-      if !formula.any_version_installed? && formula_installs_from_source?(formula)
-        metadata << "Installs from source: yes"
-      end
-      metadata
-    end
-
     sig { params(time: T.any(Integer, Time)).returns(String) }
     def self.formatted_time(time)
       time = Time.at(time) if time.is_a?(Integer)
@@ -335,6 +317,6 @@ module Utils
       end
     end
 
-    private_class_method :installed_versions_section, :formula_metadata_lines, :formatted_time, :pin_path_mtime
+    private_class_method :installed_versions_section, :formatted_time, :pin_path_mtime
   end
 end

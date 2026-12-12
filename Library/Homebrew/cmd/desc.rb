@@ -56,7 +56,7 @@ module Homebrew
         end
 
         desc = {}
-        args.named.to_formulae_and_casks.each do |formula_or_cask|
+        args.named.to_formulae_and_casks(method: :resolve_cask, uniq: false).each do |formula_or_cask|
           case formula_or_cask
           when Formula
             desc[formula_or_cask.full_name] = formula_or_cask.desc

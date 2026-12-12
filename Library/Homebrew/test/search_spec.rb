@@ -62,6 +62,26 @@ RSpec.describe Homebrew::Search do
     end
   end
 
+  it "keeps the installed formula tap distinct in bare and qualified search results" do
+    allow($stdout).to receive(:tty?).and_return(true)
+    fork_name = "thirdparty/foo/testball"
+    allow(Formula).to receive_messages(full_names: ["testball", fork_name], alias_full_names: [], fuzzy_search: [])
+    [CoreTap.instance, Tap.fetch("thirdparty/foo")].each do |tap|
+      testball = formula("testball", tap:) do
+        T.bind(self, T.class_of(Formula))
+        url "https://brew.sh/testball-1.0.tar.gz"
+      end
+      allow(Formulary).to receive(:factory).with(testball.full_name).and_return(testball)
+    end
+    receipt = HOMEBREW_CELLAR/"testball/1.0"/AbstractTab::FILENAME
+    receipt.dirname.mkpath
+    receipt.write({ source: { tap: "thirdparty/foo" } }.to_json)
+    marked_fork = described_class.pretty_installed(fork_name)
+
+    expect([described_class.search_formulae("testball"), described_class.search_formulae(fork_name)])
+      .to eq([["testball", marked_fork], [marked_fork]])
+  end
+
   describe "#search_formulae" do
     let(:tab) { instance_double(Tab, installed_on_request: false) }
     let(:formula) do
@@ -111,18 +131,14 @@ RSpec.describe Homebrew::Search do
   end
 
   describe "#search_casks" do
-    let(:depends_on) { instance_double(Cask::DSL::DependsOn, formula: [], cask: []) }
-    let(:tab) { instance_double(Cask::Tab, installed_on_request: false) }
-    let(:cask) do
-      instance_double(Cask::Cask, full_name: "testball", installed?: false, deprecated?: false, disabled?: false,
-                                   supports_linux?: true, incompatible?: false, depends_on:)
-    end
+    let(:cask) { Cask::Cask.new("testball") }
 
     before do
+      allow(cask).to receive_messages(deprecated?: false, disabled?: false, incompatible?: false,
+                                      supports_linux?: true)
       allow($stdout).to receive(:tty?).and_return(true)
-      allow(Tap).to receive(:each_with_object).and_return(["testball"])
+      allow(Tap).to receive(:flat_map).and_return(["testball"])
       allow(Cask::CaskLoader).to receive(:load_from_name).with("testball").and_return(cask)
-      allow(Cask::Tab).to receive(:for_cask).with(cask).and_return(tab)
     end
 
     it "annotates deprecated casks" do
@@ -166,14 +182,14 @@ RSpec.describe Homebrew::Search do
     end
 
     it "shows only the installed icon for installed casks" do
-      allow(cask).to receive(:installed?).and_return(true)
+      allow(cask).to receive(:any_version_installed?).and_return(true)
 
       expect(described_class.search_casks(/testball/))
         .to eq([described_class.pretty_installed("testball")])
     end
 
     it "does not evaluate cask source in cask file names" do
-      allow(Tap).to receive(:each_with_object)
+      allow(Tap).to receive(:flat_map)
         .and_return(['cask "testball" do HOMEBREW_CACHE.join("evaluated").write("yes") end'])
       allow(Cask::CaskLoader).to receive(:load).and_call_original
       allow(Cask::CaskLoader).to receive(:load_from_name).and_call_original
@@ -184,7 +200,7 @@ RSpec.describe Homebrew::Search do
     end
 
     it "loads tap-qualified casks by full name" do
-      allow(Tap).to receive(:each_with_object).and_return(["thirdparty/foo/testball"])
+      allow(Tap).to receive(:flat_map).and_return(["thirdparty/foo/testball"])
       allow(Cask::CaskLoader).to receive(:load).with("thirdparty/foo/testball").and_return(cask)
 
       expect(described_class.search_casks(/testball/)).to eq(["testball"])
@@ -195,6 +211,19 @@ RSpec.describe Homebrew::Search do
                'print Homebrew::Search.search_casks("homebrew/cask/nonexistent-cask").inspect'
       expect(Utils.popen_read({ "HOMEBREW_NO_INSTALL_FROM_API" => "1" },
                               RUBY_PATH, "-I", HOMEBREW_LIBRARY_PATH.to_s, "-e", script, err: :out)).to eq("[]")
+    end
+  end
+
+  describe "#search_casks with a token in two taps", :cask, :trust_store do
+    include_context "with a cask installed from a third-party tap"
+
+    it "marks only the matching tap as installed for bare and qualified searches" do
+      allow($stdout).to receive(:tty?).and_return(true)
+      allow(described_class).to receive(:ignore_cask?).and_return(false)
+      marked_fork = described_class.pretty_installed(fork_name)
+
+      expect([described_class.search_casks("pharo"), described_class.search_casks(fork_name)])
+        .to eq([["pharo", marked_fork], [marked_fork]])
     end
   end
 

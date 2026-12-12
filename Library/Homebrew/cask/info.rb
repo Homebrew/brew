@@ -11,16 +11,16 @@ module Cask
   class Info
     extend ::Utils::Output::Mixin
 
-    sig { params(cask: Cask, verbose: T::Boolean).returns(String) }
-    def self.get_info(cask, verbose: false)
+    sig { params(cask: Cask, verbose: T::Boolean, shadowed_by: T.nilable(Tap)).returns(String) }
+    def self.get_info(cask, verbose: false, shadowed_by: nil)
       require "cask/installer"
 
-      installed = cask.installed?
+      installed = cask.installed?(from_tap: true)
       outdated = installed && cask.outdated?
       summary = ::Utils::InfoDisplay.package_summary(
         formula_or_cask:     cask,
         title:               ::Utils::InfoDisplay::Title.new(
-          name:              cask.token,
+          name:              cask.full_name,
           display_names:     cask.name,
           version:           cask.version.to_s,
           installed_version: (cask.installed_version.presence if outdated),
@@ -28,6 +28,7 @@ module Cask
           outdated:,
           auto_updates:      cask.auto_updates == true,
         ),
+        shadowed_by:         shadowed_by&.name,
         installation_status: [installation_info(cask, installed:)],
         source_url:          repo_url(cask),
         installed_versions:  installed_section_rows(cask),
@@ -60,9 +61,9 @@ module Cask
       output
     end
 
-    sig { params(cask: Cask, args: Homebrew::Cmd::Info::Args).void }
-    def self.info(cask, args:)
-      puts get_info(cask, verbose: args.verbose?)
+    sig { params(cask: Cask, args: Homebrew::Cmd::Info::Args, shadowed_by: T.nilable(Tap)).void }
+    def self.info(cask, args:, shadowed_by: nil)
+      puts get_info(cask, verbose: args.verbose?, shadowed_by:)
 
       return unless cask.tap&.core_cask_tap?
 
@@ -94,7 +95,7 @@ module Cask
         other.token == base_token || other.token.start_with?("#{base_token}@")
       end
       related_casks.sort_by(&:full_name).filter_map do |installed_cask|
-        installed_version = installed_cask.installed_version
+        installed_version = installed_cask.installed_version(from_tap: true)
         next unless installed_version.present?
 
         versioned_staged_path = installed_cask.caskroom_path.join(installed_version)

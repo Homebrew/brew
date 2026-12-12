@@ -9,13 +9,14 @@ require "pkg_version"
 module Homebrew
   module MinimumVersion
     sig {
-      params(formula: Formula, minimum_version: T.nilable(String), fetch_head: T::Boolean).returns(T::Array[Keg])
+      params(formula: Formula, minimum_version: T.nilable(String), fetch_head: T::Boolean, from_tap: T::Boolean)
+        .returns(T::Array[Keg])
     }
-    def self.formula_outdated_kegs(formula, minimum_version, fetch_head:)
-      return formula.outdated_kegs(fetch_head:) if minimum_version.blank?
+    def self.formula_outdated_kegs(formula, minimum_version, fetch_head:, from_tap: false)
+      return formula.outdated_kegs(fetch_head:, from_tap:) if minimum_version.blank?
 
       minimum_pkg_version = PkgVersion.parse(minimum_version)
-      formula.installed_kegs.select do |keg|
+      formula.installed_kegs(from_tap:).select do |keg|
         keg.version_scheme < formula.version_scheme ||
           (keg.version_scheme == formula.version_scheme && keg.version < minimum_pkg_version)
       end

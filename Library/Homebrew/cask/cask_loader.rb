@@ -600,10 +600,16 @@ module Cask
     # Look up a cask by name, without interpreting paths or Ruby source.
     T::Sig::WithoutRuntime.sig {
       params(ref: String, config: T.nilable(Config),
-             warn: T::Boolean).returns(Cask)
+             warn: T::Boolean, fallback_to_installed: T::Boolean).returns(Cask)
     }
-    def self.load(ref, config: nil, warn: true)
+    def self.load(ref, config: nil, warn: true, fallback_to_installed: false)
       loader_for(ref, warn:).load(config:)
+    rescue CaskUnreadableError
+      raise
+    rescue CaskUnavailableError, TapCaskAmbiguityError
+      raise unless fallback_to_installed
+
+      load_prefer_installed(ref, config:, warn:)
     end
 
     # @api private
