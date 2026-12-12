@@ -13,6 +13,7 @@ module OS
       sig { returns(T::Boolean) }
       def use_system_ruby?
         return false if Homebrew::EnvConfig.force_vendor_ruby?
+        return false if (HOMEBREW_LIBRARY_PATH/"vendor/portable-ruby-#{::Hardware::CPU.arch}-linux").exist?
 
         rubies = [which("ruby"), which("ruby", ORIGINAL_PATHS)].compact
         system_ruby = ::Pathname.new("/usr/bin/ruby")
