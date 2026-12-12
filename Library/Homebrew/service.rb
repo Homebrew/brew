@@ -28,6 +28,7 @@ module Homebrew
     PROCESS_TYPE_INTERACTIVE = :interactive
     PROCESS_TYPE_ADAPTIVE = :adaptive
 
+    FILE_LIMIT_KEYS = [:soft, :hard].freeze
     KEEP_ALIVE_KEYS = [:always, :successful_exit, :crashed, :path].freeze
     NICE_RANGE = T.let(-20..19, T::Range[Integer])
     SOCKET_STRING_REGEX = %r{^(?<type>[a-z]+)://(?<host>.+):(?<port>[0-9]+)$}i
@@ -44,6 +45,7 @@ module Homebrew
       @environment_variables = T.let({}, T::Hash[Symbol, String])
       @error_log_path = T.let(nil, T.nilable(String))
       @formula = formula
+      @file_limit = T.let({}, T::Hash[Symbol, T.nilable(Integer)])
       @input_path = T.let(nil, T.nilable(String))
       @interval = T.let(nil, T.nilable(Integer))
       @keep_alive = T.let({}, T::Hash[Symbol, T.untyped])
@@ -195,6 +197,31 @@ module Homebrew
         @root_dir = path.to_s
       else
         @root_dir
+      end
+    end
+
+    # Set hard or soft limits on maximum number of open files
+    #
+    # @api public
+    sig {
+      params(limit: T.nilable(T.any(Integer, T::Hash[Symbol, T.nilable(Integer)])))
+        .returns(T.any(Integer, T::Hash[Symbol, T.nilable(Integer)]))
+    }
+    def file_limit(limit = nil)
+      case limit
+      when nil
+        @file_limit
+      when Integer
+        @file_limit = { soft: limit, hard: limit }
+      when Hash
+        unless (limit.keys - FILE_LIMIT_KEYS).empty?
+          raise TypeError, "Service#file_limit only allows: #{FILE_LIMIT_KEYS}"
+        end
+
+        @file_limit[:soft] = limit[:soft] if limit.key?(:soft)
+        @file_limit[:hard] = limit[:hard] if limit.key?(:hard)
+
+        @file_limit
       end
     end
 
@@ -631,6 +658,16 @@ module Homebrew
         base[:EnvironmentVariables] = env_vars
       end
 
+      if @file_limit.key?(:soft)
+        base[:SoftResourceLimits] ||= {}
+        base[:SoftResourceLimits][:NumberOfFiles] = @file_limit[:soft]
+      end
+
+      if @file_limit.key?(:hard)
+        base[:HardResourceLimits] ||= {}
+        base[:HardResourceLimits][:NumberOfFiles] = @file_limit[:hard]
+      end
+
       if keep_alive?
         if (always = @keep_alive[:always].presence)
           base[:KeepAlive] = always
@@ -685,6 +722,21 @@ module Homebrew
       end
       options << "Type=#{service_type}"
       options << "ExecStart=#{cmd}"
+
+      case @file_limit
+      in { soft: Integer => soft, **limit } if limit[:hard].nil?
+        options << "LimitNOFILESoft=#{soft}"
+      in { hard: Integer => hard, **limit }
+        soft ||= limit[:soft] || 1024
+
+        options << if soft == hard
+          "LimitNOFILE=#{hard}"
+        else
+          "LimitNOFILE=#{soft}:#{hard}"
+        end
+      else
+        # no-op
+      end
 
       if @keep_alive.present?
         if @keep_alive[:always].present? || @keep_alive[:crashed].present?

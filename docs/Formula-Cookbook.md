@@ -1349,6 +1349,7 @@ This table lists the options you can set within a `service` block. The `run` or 
 | `run_type`              | `:immediate` |  yes  |  yes  | type of service: `:immediate`, `:interval` or `:cron` |
 | `interval`              | -            |  yes  |  yes  | controls the start interval, required for the `:interval` type |
 | `cron`                  | -            |  yes  |  yes  | controls the trigger times, required for the `:cron` type |
+| `file_limit`            | `{}`           |  yes  |  yes  | set hard or soft limits on [maximum number of open files](#file_limit-options) |
 | `keep_alive`            | `false`      |  yes  |  yes  | [sets contexts](#keep_alive-options) in which the service will keep the process running |
 | `launch_only_once`      | `false`      |  yes  |  yes  | whether the command should only run once |
 | `run_at_load`           | `true`       |  yes  | no-op | whether the command should run when the service is loaded |
@@ -1404,6 +1405,60 @@ Environment variables can be set with a hash. For the `PATH` there is the helper
 service do
   run opt_bin/"beanstalkd"
   environment_variables PATH: std_service_path_env
+end
+```
+
+#### `file_limit` options
+
+The simplest usage is to specify a single number, to set both the hard limit and soft limit on the maximum number of open files to the same value:
+
+```ruby
+service do
+  run [opt_bin/"beanstalkd", "test"]
+  file_limit 4096
+end
+```
+
+This sets `HardResourceLimits.NumberOfFiles` and `SoftResourceLimits.NumberOfFiles` for launch agents, and `LimitNOFILE` for systemd unit files.
+
+Alternatively, you could set the soft limit alone:
+
+```ruby
+service do
+  run [opt_bin/"beanstalkd", "test"]
+  file_limit soft: 4096
+end
+```
+
+This sets `SoftResourceLimits.NumberOfFiles` for launch agents, and `LimitNOFILESoft` for systemd unit files.
+
+Or set the hard limit alone:
+
+```ruby
+service do
+  run [opt_bin/"beanstalkd", "test"]
+  file_limit hard: 4096
+end
+```
+
+This sets `HardResourceLimits.NumberOfFiles` for launch agents, and `LimitNOFILE` for systemd unit files; since systemd unit files cannot set hard limits alone, this also sets the soft limit to a default of 1024, to be more consistent with launchd's behavior.
+
+The final option is to set both. That can be done together:
+
+```ruby
+service do
+  run [opt_bin/"beanstalkd", "test"]
+  file_limit soft: 2048, hard: 4096
+end
+```
+
+It can also be done separately:
+
+```ruby
+service do
+  run [opt_bin/"beanstalkd", "test"]
+  file_limit soft: 2048
+  file_limit hard: 4096
 end
 ```
 

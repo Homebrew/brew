@@ -349,6 +349,83 @@ RSpec.describe Homebrew::Service do
     end
   end
 
+  describe "#file_limit" do
+    it "throws for unexpected keys" do
+      f = stub_formula do
+        T.bind(self, T.class_of(Formula))
+        service do
+          run opt_bin/"beanstalkd"
+          file_limit test: 1
+        end
+      end
+
+      expect do
+        f.service.manual_command
+      end.to raise_error TypeError, "Service#file_limit only allows: [:soft, :hard]"
+    end
+
+    it "accepts an integer value" do
+      f = stub_formula do
+        T.bind(self, T.class_of(Formula))
+        service do
+          run opt_bin/"beanstalkd"
+          file_limit 1024
+        end
+      end
+
+      expect(f.service.file_limit).to eq({ hard: 1024, soft: 1024 })
+    end
+
+    it "accepts a soft limit alone" do
+      f = stub_formula do
+        T.bind(self, T.class_of(Formula))
+        service do
+          run opt_bin/"beanstalkd"
+          file_limit soft: 512
+        end
+      end
+
+      expect(f.service.file_limit).to eq({ soft: 512 })
+    end
+
+    it "accepts a hard limit alone" do
+      f = stub_formula do
+        T.bind(self, T.class_of(Formula))
+        service do
+          run opt_bin/"beanstalkd"
+          file_limit hard: 2048
+        end
+      end
+
+      expect(f.service.file_limit).to eq({ hard: 2048 })
+    end
+
+    it "accepts soft and hard limits together" do
+      f = stub_formula do
+        T.bind(self, T.class_of(Formula))
+        service do
+          run opt_bin/"beanstalkd"
+          file_limit soft: 512, hard: 4096
+        end
+      end
+
+      expect(f.service.file_limit).to eq({ soft: 512, hard: 4096 })
+    end
+
+    it "accepts soft and hard limits separately" do
+      f = stub_formula do
+        T.bind(self, T.class_of(Formula))
+        service do
+          run opt_bin/"beanstalkd"
+          file_limit soft: 384
+          file_limit hard: 1536
+        end
+      end
+
+      expect(f.service.file_limit).to eq({ soft: 384, hard: 1536 })
+    end
+  end
+
   describe "#keep_alive" do
     it "throws for unexpected keys" do
       f = stub_formula do
@@ -518,6 +595,7 @@ RSpec.describe Homebrew::Service do
           run_type :immediate
           environment_variables PATH: std_service_path_env, FOO: "BAR", ETC_DIR: etc/"beanstalkd"
           error_log_path var/"log/beanstalkd.error.log"
+          file_limit hard: 5120
           log_path var/"log/beanstalkd.log"
           input_path var/"in/beanstalkd"
           require_root true
@@ -552,6 +630,11 @@ RSpec.describe Homebrew::Service do
         \t</dict>
         \t<key>ExitTimeOut</key>
         \t<integer>60</integer>
+        \t<key>HardResourceLimits</key>
+        \t<dict>
+        \t\t<key>NumberOfFiles</key>
+        \t\t<integer>5120</integer>
+        \t</dict>
         \t<key>KeepAlive</key>
         \t<true/>
         \t<key>Label</key>
@@ -1045,6 +1128,7 @@ RSpec.describe Homebrew::Service do
           run_type :immediate
           environment_variables PATH: std_service_path_env, FOO: "BAR"
           error_log_path var/"log/beanstalkd.error.log"
+          file_limit hard: 8192
           log_path var/"log/beanstalkd.log"
           input_path var/"in/beanstalkd"
           require_root true
@@ -1071,6 +1155,7 @@ RSpec.describe Homebrew::Service do
         [Service]
         Type=simple
         ExecStart="#{HOMEBREW_PREFIX}/opt/#{name}/bin/beanstalkd" "test"
+        LimitNOFILE=1024:8192
         Restart=on-failure
         RestartSec=30
         TimeoutStopSec=45
