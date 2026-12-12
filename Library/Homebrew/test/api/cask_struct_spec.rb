@@ -169,6 +169,20 @@ RSpec.describe Homebrew::API::CaskStruct do
       .to eq([:preflight, ["foo"], { bar: "baz" }, nil])
   end
 
+  it "preserves URL spec payloads" do
+    struct = described_class.new(
+      sha256:     "abc123",
+      version:    "1.0.0",
+      url_kwargs: { using: :url_sign, json: { url: "https://example.com/foo.dmg", flag: false }, data: {} },
+    )
+
+    expect(struct.serialize.fetch("url_kwargs")).to eq(
+      ":using" => ":url_sign",
+      ":json"  => { ":url" => "https://example.com/foo.dmg", ":flag" => false },
+      ":data"  => {},
+    )
+  end
+
   it "preserves zero values in serialized artifact arguments" do
     struct = described_class.new(
       sha256:               "abc123",

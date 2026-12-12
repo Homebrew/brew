@@ -148,8 +148,12 @@ module Homebrew
 
         hash = ::Utils.deep_stringify_symbols(hash)
         raw_artifacts = hash["raw_artifacts"]
+        # URL specs can carry a payload (`json:`/`data:`) sent verbatim, so its
+        # `false` and empty values must survive the compaction.
+        url_kwargs = hash["url_kwargs"]
         hash = ::Utils.deep_compact_blank(hash)
         hash["raw_artifacts"] = raw_artifacts if raw_artifacts.present?
+        hash["url_kwargs"] = url_kwargs if url_kwargs.present?
         hash
       end
 

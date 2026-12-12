@@ -194,6 +194,7 @@ Style/Documentation:
     - download_strategy/no_unzip_curl_download_strategy.rb
     - download_strategy/pypi_download_strategy.rb
     - download_strategy/subversion_download_strategy.rb
+    - download_strategy/url_sign_download_strategy.rb
     - download_strategy/vcs_download_strategy.rb
     - extend/ENV/super.rb
     - extend/kernel.rb

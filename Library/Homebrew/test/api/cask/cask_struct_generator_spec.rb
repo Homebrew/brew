@@ -102,6 +102,21 @@ RSpec.describe Homebrew::API::Cask::CaskStructGenerator do
     expect(output).to eq expected_output
   end
 
+  it "renames `headers` to the `header:` the `url` stanza takes" do
+    output = described_class.process_url_specs({ headers: ["x-example: 1"] })
+    expect(output).to eq({ header: ["x-example: 1"] })
+  end
+
+  it "preserves signing payloads verbatim" do
+    payload = {
+      using: :url_sign,
+      json:  { url: "https://example.com/foo.dmg", flag: false },
+      data:  {},
+    }
+    output = described_class.process_url_specs(payload)
+    expect(output).to eq payload
+  end
+
   it "drops the deprecated verified URL spec from existing metadata" do
     output = described_class.process_url_specs({ verified: "cdn.example.com/", bar: "baz" })
     expect(output).to eq({ bar: "baz" })
