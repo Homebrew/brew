@@ -533,4 +533,112 @@ RSpec.describe Cask::Artifact::AbstractInstallSteps, :cask do
     expect(cask.staged_path/"ruby-block-ran").to exist
     expect(cask.staged_path/"steps-ran").to exist
   end
+
+  context "when deleting keychain certificates during uninstall" do
+    let(:cert_cask) do
+      Cask::Cask.new("with-keychain-cert-uninstall-steps") do
+        version "1.2.3"
+        sha256 :no_check
+        url "file://#{TEST_FIXTURE_DIR}/cask/container.zip"
+
+        uninstall_postflight_steps do
+          delete_keychain_certificates "Example"
+        end
+      end
+    end
+
+    let(:command) { class_double(SystemCommand) }
+
+    before do
+      cert_cask.staged_path.mkpath
+      cert_cask.config_path.dirname.mkpath
+    end
+
+    it "skips deleting keychain certificates during upgrade" do
+      expect(command).not_to receive(:run!)
+
+      Cask::Installer.new(cert_cask, command:, upgrade: true).uninstall_artifacts(successor: cert_cask)
+    end
+
+    it "skips deleting keychain certificates during reinstall without zap" do
+      expect(command).not_to receive(:run!)
+
+      Cask::Installer.new(cert_cask, command:, reinstall: true).uninstall_artifacts(successor: cert_cask)
+    end
+
+    it "skips deleting keychain certificates in uninstall_preflight_steps during upgrade" do
+      preflight_cert_cask = Cask::Cask.new("with-preflight-keychain-cert-uninstall-steps") do
+        version "1.2.3"
+        sha256 :no_check
+        url "file://#{TEST_FIXTURE_DIR}/cask/container.zip"
+
+        uninstall_preflight_steps do
+          delete_keychain_certificates "Example"
+        end
+      end
+      preflight_cert_cask.staged_path.mkpath
+      preflight_cert_cask.config_path.dirname.mkpath
+
+      expect(command).not_to receive(:run!)
+
+      Cask::Installer.new(preflight_cert_cask, command:, upgrade: true)
+                     .uninstall_artifacts(successor: preflight_cert_cask)
+    end
+
+    it "does not spawn a sandbox when all uninstall steps are skipped during upgrade" do
+      sandbox = instance_double(Sandbox)
+      allow(Sandbox).to receive_messages(available?: true, new: sandbox)
+
+      expect(sandbox).not_to receive(:run)
+
+      Cask::Installer.new(cert_cask, command:, upgrade: true).uninstall_artifacts(successor: cert_cask)
+    end
+
+    it "deletes keychain certificates during uninstall" do
+      expect(command).to receive(:run!)
+        .with("/usr/bin/security", args: ["find-certificate", "-a", "-c", "Example", "-Z"],
+                                   sudo: true, print_stderr: true)
+        .and_return(instance_double(SystemCommand::Result, stdout: ""))
+
+      Cask::Installer.new(cert_cask, command:).uninstall_artifacts
+    end
+
+    it "deletes keychain certificates during reinstall with zap" do
+      expect(command).to receive(:run!)
+        .with("/usr/bin/security", args: ["find-certificate", "-a", "-c", "Example", "-Z"],
+                                   sudo: true, print_stderr: true)
+        .and_return(instance_double(SystemCommand::Result, stdout: ""))
+
+      Cask::Installer.new(cert_cask, command:, reinstall: true).uninstall_artifacts
+    end
+
+    it "keeps sandboxed privileged step indices aligned when skipping keychain certificate deletion" do
+      mixed_cask = Cask::Cask.new("with-mixed-uninstall-steps") do
+        version "1.2.3"
+        sha256 :no_check
+        url "file://#{TEST_FIXTURE_DIR}/cask/container.zip"
+
+        uninstall_postflight_steps do
+          delete_keychain_certificates "Example"
+          run "/usr/bin/true", sudo: true
+        end
+      end
+      sandbox = instance_double(Sandbox).as_null_object
+      mixed_cask.staged_path.mkpath
+      mixed_cask.config_path.dirname.mkpath
+
+      allow(Sandbox).to receive_messages(available?: true, new: sandbox)
+      allow(sandbox).to receive(:allow_write_path)
+      allow(Sandbox).to receive(:with_preserved_brew_file).and_yield
+      allow(sandbox).to receive(:run) do |*args, child_message_handler:, **|
+        Utils.safe_fork(child_message_handler:) { exec(*args.map(&:to_s)) }
+      end
+
+      expect(command).to receive(:run)
+        .with("/usr/bin/true", hash_including(sudo: true))
+        .once
+
+      Cask::Installer.new(mixed_cask, command:, upgrade: true).uninstall_artifacts(successor: mixed_cask)
+    end
+  end
 end
