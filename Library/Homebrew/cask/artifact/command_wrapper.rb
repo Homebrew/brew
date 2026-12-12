@@ -89,6 +89,8 @@ module Cask
       def install_phase(adopt: false, auto_updates: false, force: false, verbose: false, predecessor: nil,
                         overwrite: false, dry_run: false, command: SystemCommand)
         unless dry_run
+          # An existing wrapper may be read-only, so remove it before writing a new one.
+          FileUtils.rm_f(source)
           if (content = @content)
             source.dirname.mkpath
             source.write(content)
