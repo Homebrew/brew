@@ -114,6 +114,13 @@ RSpec.describe Cask::Upgrade, :cask do
         .to change(auto_updates, :installed_version).from("2.57").to("2.61")
     end
 
+    it "does not record a newer app's versions against the older cask version" do
+      stub_cask_bundle_version(auto_updates_path, short_version: "2.62", bundle_version: "2062")
+      described_class.upgrade_casks!(args:)
+
+      expect(auto_updates.tab.source).not_to include("bundle_short_version", "bundle_version")
+    end
+
     test_each([
       ["tunnelblick", "2.61,2061", "2.61 (build 2061)", "2061"],
       ["instantview", "2.61,R0004", "2.61 R0004", "26.01.23"],

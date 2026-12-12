@@ -569,6 +569,24 @@ RSpec.describe Cask::Cask, :cask do
 
         expect(cask.outdated_version).to eq("2.61,2056")
       end
+
+      # Brave reports 158.1.100.59 for its cask version 1.100.59.0,200.59.
+      test_each([
+        ["158.1.100.59", "200.59", "1.100.59.0,200.59"],
+        ["158.1.100.65", "200.65", nil],
+      ]) do |short_version, bundle_version, expected|
+        it "compares the recorded version when the app installed as 158.1.100.59 reports #{short_version}" do
+          cask = write_auto_updates_cask(cask_file, version: "1.100.62.0,200.62", artifacts:)
+          allow(cask).to receive_messages(
+            installed_version: "1.100.59.0,200.59",
+            tab:               Cask::Tab.new(source: { "bundle_short_version" => "158.1.100.59",
+                                                       "bundle_version"       => "200.59" }),
+          )
+          stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version:, bundle_version:)
+
+          expect(cask.outdated_version).to eq(expected)
+        end
+      end
     end
   end
 
