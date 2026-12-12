@@ -407,20 +407,20 @@ module Homebrew
     # tries the backfill for a bottle homebrew-core has not attested, which bundles
     # in hand cannot show, so a bundle that either policy accepts verifies here.
     #
-    # @return [String] the first bundle that attests the bottle
+    # @return [Array] the first bundle that attests the bottle and its verification result
     # @raise [InvalidAttestationError] if none does
     #
     # @api private
-    sig { params(bundles: T::Array[String], bottle: Bottle).returns(String) }
+    sig { params(bundles: T::Array[String], bottle: Bottle).returns([String, T::Hash[String, T.untyped]]) }
     def self.verify_core_bottle_bundles(bundles, bottle)
       digest = bottle.resource.checksum&.hexdigest
       raise InvalidAttestationError, "#{bottle.filename} has no formula checksum" if digest.nil?
 
       begin
-        verify_bottle_bundles(bundles, digest, bottle.filename, HOMEBREW_CORE_REPO).first
+        verify_bottle_bundles(bundles, digest, bottle.filename, HOMEBREW_CORE_REPO)
       rescue InvalidAttestationError => e
         begin
-          verify_bottle_bundles(bundles, digest, bottle.filename, BACKFILL_REPO, backfill_subject(bottle)).first
+          verify_bottle_bundles(bundles, digest, bottle.filename, BACKFILL_REPO, backfill_subject(bottle))
         rescue InvalidAttestationError => backfill_error
           raise InvalidAttestationError, [e.message, backfill_error.message].uniq.join("\n")
         end
@@ -528,7 +528,9 @@ module Homebrew
     # Verifies the given bottle against a cryptographic attestation of build provenance
     # from homebrew-core's CI, falling back on a "backfill" attestation for older bottles.
     #
-    # This is a specialization of `check_attestation` for homebrew-core.
+    # The bundle published in the bottle's own manifest is verified offline, with no `gh`,
+    # token or request. Only a bottle published without one is looked up with
+    # `check_attestation`.
     #
     # @return [Hash] the JSON-decoded response
     # @raise [GhAuthNeeded] on any authentication failures
@@ -537,6 +539,10 @@ module Homebrew
     # @api private
     sig { params(bottle: Bottle).returns(T::Hash[String, T.untyped]) }
     def self.check_core_attestation(bottle)
+      if (published_bundle = bottle.attestation_bundle)
+        return verify_core_bottle_bundles([published_bundle], bottle).last
+      end
+
       begin
         # Ideally, we would also constrain the signing workflow here, but homebrew-core
         # currently uses multiple signing workflows to produce bottles
@@ -575,6 +581,9 @@ module Homebrew
 
       backfill_attestation
     rescue InvalidAttestationError
+      # Publishing verified the published bundle as this does, so no lookup can replace one that is rejected.
+      raise if bottle.attestation_bundle
+
       @attestation_retry_count ||= T.let(Hash.new(0), T.nilable(T::Hash[Bottle, Integer]))
       raise if @attestation_retry_count[bottle] >= ATTESTATION_MAX_RETRIES
 
