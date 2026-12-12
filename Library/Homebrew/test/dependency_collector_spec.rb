@@ -59,7 +59,7 @@ RSpec.describe DependencyCollector do
     it "creates a resource dependency from a '.7z' URL" do
       resource = Resource.new
       resource.url("https://brew.sh/foo.7z")
-      expect(collector.add(resource)).to eq(Dependency.new("p7zip", [:build, :test, :implicit]))
+      expect(collector.add(resource)).to eq(Dependency.new("sevenzip", [:build, :test, :implicit]))
     end
 
     it "keeps test-only resource dependencies separate from cached build dependencies" do
@@ -69,7 +69,7 @@ RSpec.describe DependencyCollector do
       test_resource = Resource.new(test: true)
       test_resource.url("https://brew.sh/test.7z")
 
-      expect(collector.fetch(test_resource)).to eq(Dependency.new("p7zip", [:test, :implicit]))
+      expect(collector.fetch(test_resource)).to eq(Dependency.new("sevenzip", [:test, :implicit]))
     end
 
     it "creates a resource dependency from a '.gz' URL" do
