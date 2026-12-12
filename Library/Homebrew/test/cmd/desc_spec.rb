@@ -37,6 +37,24 @@ RSpec.describe Homebrew::Cmd::Desc do
       .and not_to_output.to_stderr
   end
 
+  context "when two taps provide the same cask token", :cask, :trust_store do
+    include_context "with a cask installed from a third-party tap"
+
+    it "keeps each cask's name, description and install status together" do
+      allow_any_instance_of(StringIO).to receive(:tty?).and_return(true)
+      ENV["HOMEBREW_NO_EMOJI"] = "1"
+
+      expect do
+        described_class.new(["--cask", fork_name]).run
+        described_class.new(["--cask", "pharo", fork_name]).run
+      end.to output(<<~EOS).to_stdout
+        third-party/tap/pharo (installed): (Pharo) Cask from a third-party tap
+        pharo: Core cask
+        third-party/tap/pharo (installed): (Pharo) Cask from a third-party tap
+      EOS
+    end
+  end
+
   it "omits a Cask without a description" do
     cask = Cask::Cask.new("no-description") do
       version "1.0"

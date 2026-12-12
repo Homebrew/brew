@@ -97,13 +97,12 @@ RSpec.describe Homebrew::Cmd::Info do
       homepage "https://example.com/"
       license "MIT"
     end
-    allow(Utils::InfoDisplay).to receive(:metadata_lines).with(test_formula).and_return(["Pinned: 1.0"])
+    allow(Utils::InfoDisplay).to receive(:metadata_lines).with(test_formula, installed: true)
+                                                         .and_return(["Pinned: 1.0"])
     expect(Utils::InfoDisplay.package_summary(
              formula_or_cask:     test_formula,
              title:               Utils::InfoDisplay::Title.new(
-               name:    "testball",
-               version: "1.0",
-               stable:  true,
+               name: "testball", version: "1.0", stable: true, installed: true,
              ),
              shadowed_by:         "homebrew/core",
              aliases:             ["tball"],
@@ -163,7 +162,7 @@ RSpec.describe Homebrew::Cmd::Info do
       desc "Some test"
     end
     info = described_class.new(["--json=v1", "testball"])
-    allow(info.args.named).to receive(:to_formulae).and_return([test_formula])
+    allow(info.args.named).to receive(:to_formulae_and_casks_and_unavailable).and_return([test_formula])
 
     expect { info.run }
       .to output(a_json_string).to_stdout
@@ -177,6 +176,39 @@ RSpec.describe Homebrew::Cmd::Info do
       .to output(a_json_string).to_stdout
       .and not_to_output.to_stderr
       .and be_a_success
+  end
+
+  context "when two taps provide the same cask token", :cask, :trust_store do
+    include_context "with a cask installed from a third-party tap"
+
+    it "shows the installed fork for a bare name and honours a qualified core name" do
+      expect { described_class.new(["--quiet", "--cask", "pharo", "homebrew/cask/pharo"]).run }
+        .to output(/#{fork_name}:.*Installed: 1\.2\.3.*==> pharo: Core cask.*Not installed/m).to_stdout
+    end
+
+    it "warns when the installed cask shadows the core cask" do
+      expect { described_class.new(["--cask", "pharo"]).run }
+        .to output(%r{Warning: `pharo` shadows `homebrew/cask/pharo`}).to_stdout
+    end
+
+    it "shows the installed fork's size for a bare name" do
+      expect { described_class.new(["--sizes", "--cask", "pharo"]).run }.to output(/#{fork_name} +0B/).to_stdout
+    end
+
+    it "attributes a pin to its installed cask" do
+      allow_any_instance_of(StringIO).to receive(:tty?).and_return(true)
+      Cask::CaskLoader.load(fork_name).pin
+
+      expect { described_class.new(["--cask", "homebrew/cask/pharo"]).run }.not_to output(/Pinned:/).to_stdout
+    end
+
+    it "identifies the installed version by full name in JSON" do
+      expect { described_class.new(["--json=v2", "--cask", "pharo", "homebrew/cask/pharo"]).run }
+        .to output(satisfy { |s|
+          JSON.parse(s).fetch("casks").to_h { |cask| cask.values_at("full_token", "installed") } ==
+            { "pharo" => nil, fork_name => "1.2.3" }
+        }).to_stdout
+    end
   end
 
   it "does not include installed casks in formula JSON" do
@@ -349,7 +381,7 @@ RSpec.describe Homebrew::Cmd::Info do
     allow(Formula).to receive(:installed).and_return([formula])
     allow(Cask::Caskroom).to receive(:casks).and_return([cask])
     expect(info).to receive(:info_formula).with(formula, shadowed_by: nil)
-    expect(info).to receive(:info_cask).with(cask)
+    expect(info).to receive(:info_cask).with(cask, shadowed_by: nil)
 
     expect { info.run }
       .to output("\n").to_stdout
@@ -787,7 +819,7 @@ RSpec.describe Homebrew::Cmd::Info do
   it "resolves the keg's own name when it differs from the formula (installed via alias)" do
     info = described_class.new([])
     formula = installed_info_formula
-    tab = instance_double(Tab, tap: Tap.fetch("stripe/stripe-cli"))
+    tab = Tab.new(source: { "tap" => "stripe/stripe-cli" })
     keg = instance_double(Keg, name: "stripe", tab:)
     allow(formula).to receive_messages(tap: Tap.fetch("homebrew/core"), installed_kegs: [keg])
     keg_formula = formula("stripe") do
@@ -839,28 +871,6 @@ RSpec.describe Homebrew::Cmd::Info do
       .and not_to_output.to_stderr
   end
 
-  it "treats a `tap/name` input as user-qualified" do
-    info = described_class.new([])
-    formula = formula("testball") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/testball-0.1.tar.gz"
-    end
-    allow(formula).to receive(:tap).and_return(Tap.fetch("homebrew/core"))
-
-    qualified = Set["homebrew/core/testball"]
-    expect(info.formula_qualified_by_user?(formula, qualified)).to be(true)
-  end
-
-  it "treats a bare unqualified input as not user-qualified" do
-    info = described_class.new([])
-    formula = formula("testball") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/testball-0.1.tar.gz"
-    end
-
-    expect(info.formula_qualified_by_user?(formula, Set.new)).to be(false)
-  end
-
   it "--json swaps an unqualified-input formula to its installed tap" do
     info = described_class.new(["--json", "testball"])
     shadowed_formula = installed_info_formula
@@ -877,7 +887,7 @@ RSpec.describe Homebrew::Cmd::Info do
       url "https://brew.sh/testball-0.1.tar.gz"
     end
     allow(installed_formula).to receive(:tap).and_return(Tap.fetch("ataraxy-labs/tap"))
-    allow(info.args.named).to receive(:to_formulae).and_return([shadowed_formula])
+    allow(info.args.named).to receive(:to_formulae_and_casks_and_unavailable).and_return([shadowed_formula])
     allow(Formulary).to receive(:factory).with("ataraxy-labs/tap/testball").and_return(installed_formula)
 
     output = +""
@@ -899,14 +909,14 @@ RSpec.describe Homebrew::Cmd::Info do
     tab.write
 
     allow(formula).to receive(:tap).and_return(Tap.fetch("homebrew/core"))
-    allow(info.args.named).to receive(:to_formulae).and_return([formula])
+    allow(info.args.named).to receive(:to_formulae_and_casks_and_unavailable).and_return([formula])
 
     output = +""
     expect { info.run }.to output(satisfy { |s|
       output << s
       true
     }).to_stdout
-    expect(JSON.parse(output).first["tap"]).to eq("homebrew/core")
+    expect(JSON.parse(output).first.values_at("tap", "installed")).to eq(["homebrew/core", []])
   end
 
   it "prints required, recursive runtime, and dependent counts in the dependencies section" do
@@ -2148,7 +2158,7 @@ RSpec.describe Homebrew::Cmd::Info do
         File.utime(pin_time, pin_time, pin_path.to_s)
         allow(FormulaPin).to receive(:new).with(test_formula).and_return(instance_double(FormulaPin, path: pin_path))
 
-        expect(Utils::InfoDisplay.metadata_lines(test_formula)).to eq([
+        expect(Utils::InfoDisplay.metadata_lines(test_formula, installed: true)).to eq([
           "Pinned: 1.0 on #{pin_time.strftime("%Y-%m-%d at %H:%M:%S")}",
         ])
       end
@@ -2168,7 +2178,7 @@ RSpec.describe Homebrew::Cmd::Info do
         File.utime(pin_time, pin_time, pin_path.to_s)
         allow(cask).to receive(:pin_path).and_return(pin_path)
 
-        expect(Utils::InfoDisplay.metadata_lines(cask)).to eq([
+        expect(Utils::InfoDisplay.metadata_lines(cask, installed: true)).to eq([
           "Pinned: 1.0 on #{pin_time.strftime("%Y-%m-%d at %H:%M:%S")}",
         ])
       end

@@ -107,9 +107,8 @@ module Homebrew
           if args.no_named?
             print_sizes
           else
-            formulae, casks = args.named.to_formulae_to_casks(method: :resolve_cask)
-            formulae = T.cast(formulae, T::Array[Formula])
-            print_sizes(formulae:, casks:)
+            packages = named_info_packages
+            print_sizes(formulae: packages.grep(Formula), casks: packages.grep(Cask::Cask))
           end
         elsif args.analytics?
           if args.days.present? && VALID_DAYS.exclude?(args.days)
@@ -142,10 +141,7 @@ module Homebrew
         elsif args.github?
           raise FormulaOrCaskUnspecifiedError if args.no_named?
 
-          Utils::Browser.open(*args.named.to_formulae_and_casks(method: :resolve_cask).map do |formula_keg_or_cask|
-            formula_or_cask = T.cast(formula_keg_or_cask, T.any(Formula, Cask::Cask))
-            github_info(formula_or_cask)
-          end)
+          Utils::Browser.open(*named_info_packages.map { |package| github_info(package) })
         elsif args.no_named?
           print_statistics
         else
@@ -191,25 +187,7 @@ module Homebrew
 
       sig { params(quiet: T::Boolean).void }
       def print_info(quiet: false)
-        objects = args.named.to_formulae_and_casks_and_unavailable(method: :resolve_cask, uniq: false)
-        user_qualified = args.named.downcased_unique_named.map { |name| name.include?("/") }
-
-        resolved = user_qualified.zip(objects).map do |qualified, obj|
-          if obj.is_a?(Formula)
-            display_resolution(obj, user_qualified: qualified)
-          else
-            [obj, nil]
-          end
-        end
-
-        resolved.uniq! do |obj, _shadowed_by|
-          case obj
-          when Formula, Cask::Cask then obj.full_name
-          else obj
-          end
-        end
-
-        resolved.each_with_index do |(obj, shadowed_by), i|
+        resolved_info_packages.each_with_index do |(obj, shadowed_by), i|
           puts unless i.zero?
 
           if obj.is_a?(FormulaOrCaskUnavailableError)
@@ -220,32 +198,26 @@ module Homebrew
             if (reason = MissingFormula.reason(obj.name, show_info: true))
               $stderr.puts reason
             end
-          elsif obj.is_a?(Formula) || obj.is_a?(Cask::Cask)
+          else
             info_formula_or_cask(obj, quiet:, shadowed_by:)
           end
         end
       end
 
-      sig { params(formula_or_cask: T.any(Formula, Cask::Cask), qualified_inputs: T::Set[String]).returns(T::Boolean) }
-      def formula_qualified_by_user?(formula_or_cask, qualified_inputs)
-        return false if qualified_inputs.empty?
-
-        [formula_or_cask.full_name, Utils.fully_qualified_name(formula_or_cask)].any? do |name|
-          qualified_inputs.include?(name.downcase)
+      sig { params(package: T.any(Formula, Cask::Cask)).returns([T.any(Formula, Cask::Cask), T.nilable(Tap)]) }
+      def installed_resolution(package)
+        installed = case package
+        when Formula
+          keg = package.installed_kegs.last
+          name = keg.tab.other_tap_name(package, keg.name) if keg
+          Formulary.factory(name) if name
+        when Cask::Cask
+          name = package.installed_name_from_other_tap
+          Cask::CaskLoader.load_prefer_installed(name, config: package.config) if name
         end
-      end
-
-      sig { params(formula: Formula).returns([Formula, T.nilable(Tap)]) }
-      def installed_resolution(formula)
-        keg = formula.installed_kegs.last
-        return [formula, nil] if keg.nil?
-
-        installed_tap = keg.tab.tap
-        return [formula, nil] if installed_tap.nil? || installed_tap == formula.tap
-
-        [Formulary.factory("#{installed_tap}/#{keg.name}"), formula.tap]
+        installed ? [installed, package.tap] : [package, nil]
       rescue FormulaUnavailableError, TapFormulaAmbiguityError
-        [formula, nil]
+        [package, nil]
       end
 
       sig { params(formula_or_cask: T.any(Formula, Cask::Cask)).returns(String) }
@@ -298,7 +270,7 @@ module Homebrew
 
       sig { params(formula: Formula).void }
       def info_formula_summary(formula)
-        kegs = formula.installed_kegs
+        kegs = formula.installed_kegs(from_tap: true)
         tab = Tab.for_formula(formula)
         version = kegs.sort_by(&:scheme_and_version)
                       .map { |keg| keg.version.to_s }
@@ -325,7 +297,7 @@ module Homebrew
         verbose = args.verbose?
         tap = formula.tap
         shadowing_formula = shadowing_installed_formula(formula)
-        kegs = shadowing_formula ? [] : formula.installed_kegs
+        kegs = formula.installed_kegs(from_tap: true)
         installed = kegs.any?
         outdated = installed && formula.outdated?
 
@@ -525,7 +497,7 @@ module Homebrew
           return
         end
 
-        args.named.to_formulae_and_casks_and_unavailable(method: :resolve_cask).each_with_index do |obj, i|
+        resolved_info_packages.each_with_index do |(obj, _), i|
           puts unless i.zero?
 
           case obj
@@ -535,17 +507,26 @@ module Homebrew
             Utils::Analytics.cask_output(obj, args:) if obj.tap&.core_cask_tap?
           when FormulaOrCaskUnavailableError
             Utils::Analytics.output(filter: obj.name, args:)
-          else
-            raise
           end
         end
       end
 
-      sig { params(formula: Formula, user_qualified: T::Boolean).returns([Formula, T.nilable(Tap)]) }
-      def display_resolution(formula, user_qualified:)
-        return [formula, nil] if user_qualified
-
-        installed_resolution(formula)
+      sig {
+        params(only: T.nilable(Symbol))
+          .returns(T::Array[[T.any(Formula, Cask::Cask, FormulaOrCaskUnavailableError), T.nilable(Tap)]])
+      }
+      def resolved_info_packages(only: args.only_formula_or_cask)
+        objects = args.named.to_formulae_and_casks_and_unavailable(only:, method: :resolve_cask, uniq: false)
+        resolved = args.named.downcased_unique_named.zip(objects).map do |name, obj|
+          case obj
+          when Formula, Cask::Cask
+            name.include?("/") ? [obj, nil] : installed_resolution(obj)
+          when FormulaOrCaskUnavailableError then [obj, nil]
+          when NoSuchKegError then raise obj
+          else raise TypeError, "Unexpected package for #{name}"
+          end
+        end
+        resolved.uniq { |obj, _| obj.is_a?(FormulaOrCaskUnavailableError) ? obj : Utils.fully_qualified_name(obj) }
       end
 
       sig { params(formula_or_cask: T.any(Formula, Cask::Cask), quiet: T::Boolean, shadowed_by: T.nilable(Tap)).void }
@@ -559,7 +540,7 @@ module Homebrew
           end
         when Cask::Cask
           if quiet
-            installed_version = formula_or_cask.installed_version
+            installed_version = formula_or_cask.installed_version(from_tap: true)
             installed = installed_version.present?
             tab = Cask::Tab.for_cask(formula_or_cask)
 
@@ -586,7 +567,7 @@ module Homebrew
               puts "Not installed"
             end
           else
-            info_cask(formula_or_cask)
+            info_cask(formula_or_cask, shadowed_by:)
           end
         end
       end
@@ -594,14 +575,7 @@ module Homebrew
       sig { params(formula: Formula).returns(T.nilable(Formula)) }
       def shadowing_installed_formula(formula)
         installed_formula, shadowed_by = installed_resolution(formula)
-        installed_formula if shadowed_by
-      end
-
-      sig { params(formula: Formula, qualified_inputs: T::Set[String]).returns(Formula) }
-      def swap_to_installed_formula(formula, qualified_inputs)
-        return formula if formula_qualified_by_user?(formula, qualified_inputs)
-
-        installed_resolution(formula).first
+        installed_formula if shadowed_by && installed_formula.is_a?(Formula)
       end
 
       sig { params(version: T.any(T::Boolean, String)).returns(Symbol) }
@@ -617,11 +591,18 @@ module Homebrew
         version_hash[version]
       end
 
+      sig { params(only: T.nilable(Symbol)).returns(T::Array[T.any(Formula, Cask::Cask)]) }
+      def named_info_packages(only: args.only_formula_or_cask)
+        resolved_info_packages(only:).map do |package, _|
+          raise package if package.is_a?(FormulaOrCaskUnavailableError)
+
+          package
+        end
+      end
+
       sig { params(json: T.any(T::Boolean, String), all_packages: T::Boolean).void }
       def print_json(json, all_packages)
         raise FormulaOrCaskUnspecifiedError if !(all_packages || args.installed?) && args.no_named?
-
-        qualified_inputs = args.named.select { |name| name.include?("/") }.to_set
 
         json = case json_version(json)
         when :v1, :default
@@ -632,7 +613,7 @@ module Homebrew
           elsif args.installed?
             Formula.installed.sort
           else
-            args.named.to_formulae.map { |f| swap_to_installed_formula(f, qualified_inputs) }
+            named_info_packages(only: :formula).grep(Formula)
           end
 
           if args.variations?
@@ -655,10 +636,8 @@ module Homebrew
             casks ||= Cask::Caskroom.casks.sort_by(&:full_name)
             [formulae, casks]
           else
-            named_formulae, named_casks = T.cast(
-              args.named.to_formulae_to_casks(method: :resolve_cask), [T::Array[Formula], T::Array[Cask::Cask]]
-            )
-            [named_formulae.map { |f| swap_to_installed_formula(f, qualified_inputs) }, named_casks]
+            packages = named_info_packages
+            [packages.grep(Formula), packages.grep(Cask::Cask)]
           end
 
           if args.variations?
@@ -698,15 +677,13 @@ module Homebrew
           end
         end
         related = [formula, parent, *siblings].compact.uniq(&:full_name)
-        installed = related.select { |f| f.installed_kegs.any? }
-        return [] if installed.empty?
-
-        ordered = installed.sort_by do |other|
-          newest_keg = other.installed_kegs.max_by(&:scheme_and_version)
-          newest_keg ? newest_keg.scheme_and_version : other.pkg_version
+        installed = related.to_h { |other| [other, other.installed_kegs(from_tap: true)] }
+        installed.reject! { |_, kegs| kegs.empty? }
+        ordered = installed.sort_by do |other, kegs|
+          kegs.max_by(&:scheme_and_version)&.scheme_and_version || other.pkg_version
         end.reverse
-        with_kegs = ordered.flat_map do |other|
-          heads, versioned = other.installed_kegs.partition { |keg| keg.version.head? }
+        with_kegs = ordered.flat_map do |other, kegs|
+          heads, versioned = kegs.partition { |keg| keg.version.head? }
           ordered_kegs = [
             *heads.sort_by { |keg| -keg.tab.time.to_i },
             *versioned.sort_by(&:scheme_and_version).reverse,
@@ -776,11 +753,11 @@ module Homebrew
         "#{dep.name} #{options}"
       end
 
-      sig { params(cask: Cask::Cask).void }
-      def info_cask(cask)
+      sig { params(cask: Cask::Cask, shadowed_by: T.nilable(Tap)).void }
+      def info_cask(cask, shadowed_by:)
         require "cask/info"
 
-        Cask::Info.info(cask, args:)
+        Cask::Info.info(cask, args:, shadowed_by:)
       end
 
       sig { params(title: String, items: T::Array[NameSize]).void }
@@ -819,7 +796,7 @@ module Homebrew
 
         unless args.casks?
           formula_sizes = formulae.map do |formula|
-            kegs = formula.installed_kegs
+            kegs = formula.installed_kegs(from_tap: true)
             size = kegs.sum(&:disk_usage)
             NameSize.new(name: formula.full_name, size:)
           end
@@ -830,7 +807,7 @@ module Homebrew
         return if casks.blank? || args.formulae?
 
         cask_sizes = casks.filter_map do |cask|
-          installed_version = cask.installed_version
+          installed_version = cask.installed_version(from_tap: true)
           next unless installed_version.present?
 
           versioned_staged_path = cask.caskroom_path.join(installed_version)

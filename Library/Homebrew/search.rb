@@ -87,7 +87,7 @@ module Homebrew
     def self.search_formulae(string_or_regex)
       if string_or_regex.is_a?(String) && string_or_regex.match?(HOMEBREW_TAP_FORMULA_REGEX)
         return begin
-          [Formulary.factory(string_or_regex).name]
+          Array(format_search_result(Formulary.factory(string_or_regex)))
         rescue FormulaUnavailableError
           []
         end
@@ -108,27 +108,18 @@ module Homebrew
       end
 
       results.filter_map do |name|
-        formula, canonical_full_name = begin
-          f = Formulary.factory(name)
-          [f, f.full_name]
+        formula = begin
+          Formulary.factory(name)
         rescue
-          [nil, name]
+          next if aliases.include?(name)
+
+          next name
         end
 
         # Ignore aliases from results when the full name was also found
-        next if aliases.include?(name) && results.include?(canonical_full_name)
+        next if aliases.include?(name) && results.include?(formula.full_name)
 
-        installed = formula&.any_version_installed? == true
-        next if formula && !formula.valid_platform? && !installed
-
-        pretty_install_status(
-          name,
-          installed:,
-          deprecated:       formula&.deprecated? == true,
-          disabled:         formula&.disabled? == true,
-          incompatible:     formula&.incompatible? == true,
-          mark_uninstalled: false,
-        )
+        format_search_result(formula, name:)
       end
     end
 
@@ -138,26 +129,16 @@ module Homebrew
 
       if string_or_regex.is_a?(String) && string_or_regex.match?(HOMEBREW_TAP_CASK_REGEX)
         return begin
-          matched_cask = Cask::CaskLoader.load(string_or_regex)
-          ignore_cask?(matched_cask) ? [] : [matched_cask.token]
+          Array(format_search_result(Cask::CaskLoader.load(string_or_regex)))
         rescue Cask::CaskUnavailableError
           []
         end
       end
 
-      cask_tokens = Tap.each_with_object([]) do |tap, array|
-        # We can exclude the core cask tap because `CoreCaskTap#cask_tokens` returns short names by default.
-        if tap.official? && !tap.core_cask_tap?
-          tap.cask_tokens.each { |token| array << token.sub(%r{^homebrew/cask.*/}, "") }
-        else
-          tap.cask_tokens.each { |token| array << token }
-        end
-      end.uniq
-
+      cask_tokens = Tap.flat_map(&:cask_tokens).uniq
       results = T.cast(search(cask_tokens, string_or_regex), T::Array[String])
       if string_or_regex.is_a?(String)
-        results += DidYouMean::SpellChecker.new(dictionary: cask_tokens)
-                                           .correct(string_or_regex)
+        results |= DidYouMean::SpellChecker.new(dictionary: cask_tokens).correct(string_or_regex)
       end
 
       results.sort.filter_map do |name|
@@ -166,20 +147,23 @@ module Homebrew
         else
           Cask::CaskLoader.load_from_name(name.to_s)
         end
-        next if ignore_cask?(cask)
-
-        pretty_install_status(
-          cask.full_name,
-          installed:        cask.installed?,
-          deprecated:       cask.deprecated?,
-          disabled:         cask.disabled?,
-          incompatible:     cask.incompatible?,
-          mark_uninstalled: false,
-        )
+        format_search_result(cask)
       rescue Homebrew::UntrustedTapError, Cask::CaskUnavailableError
         nil
       end.uniq
     end
+
+    sig { params(package: T.any(Formula, Cask::Cask), name: String).returns(T.nilable(String)) }
+    def self.format_search_result(package, name: package.full_name)
+      return if package.is_a?(Cask::Cask) && ignore_cask?(package)
+
+      installed = package.any_version_installed?(from_tap: true)
+      return if package.is_a?(Formula) && !installed && !package.valid_platform?
+
+      pretty_install_status(name, installed:, deprecated: package.deprecated?, disabled: package.disabled?,
+                                  incompatible: package.incompatible?)
+    end
+    private_class_method :format_search_result
 
     T::Sig::WithoutRuntime.sig {
       params(

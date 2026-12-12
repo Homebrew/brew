@@ -80,6 +80,29 @@ RSpec.shared_context "Homebrew Cask" do # rubocop:disable RSpec/ContextWording
   end
 end
 
+RSpec.shared_context "with a cask installed from a third-party tap" do
+  let(:fork_name) { "third-party/tap/pharo" }
+
+  before do
+    Homebrew::SimulateSystem.os = :sonoma
+    ENV["HOMEBREW_NO_INSTALL_FROM_API"] = "1"
+    core_path = CoreCaskTap.instance.new_cask_path("pharo")
+    core_path.dirname.mkpath
+    core_path.write <<~RUBY
+      cask "pharo" do
+        version "1.0"
+        sha256 :no_check
+        url "https://example.com/pharo.zip"
+        desc "Core cask"
+        app "Pharo.app"
+      end
+    RUBY
+    CoreCaskTap.instance.clear_cache
+    Homebrew::Trust.trust!(:cask, fork_name)
+    InstallHelper.stub_cask_installation(Cask::CaskLoader.load(fork_name))
+  end
+end
+
 RSpec.configure do |config|
   config.include_context "Homebrew Cask", :cask
 end

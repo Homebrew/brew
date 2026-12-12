@@ -3462,6 +3462,27 @@ RSpec.describe Formula do
       expect(f.outdated_kegs).to be_empty
     end
 
+    test_each(["1.21", "HEAD"]) do |version|
+      it "reports the tap's outdated keg in JSON when another tap's #{version} is linked" do
+        f.tap = Tap.fetch("first/tools")
+        setup_tab_for_prefix(outdated_prefix, tap: "first/tools")
+        setup_tab_for_prefix(f.rack/version, tap: "second/tools")
+
+        expect([f.outdated?, f.to_hash]).to match([
+          false, a_hash_including("outdated" => true, "installed" => [a_hash_including("version" => "1.11")])
+        ])
+      end
+    end
+
+    it "reports an unlinked keg as outdated when another tap's keg is pinned" do
+      f.tap = Tap.fetch("first/tools")
+      setup_tab_for_prefix(same_prefix, tap: "first/tools")
+      setup_tab_for_prefix(greater_prefix, tap: "second/tools")
+      f.pin
+
+      expect(f.to_hash).to include("outdated" => true, "pinned" => false)
+    end
+
     example "greater same tap installed" do
       f.tap = CoreTap.instance
       setup_tab_for_prefix(greater_prefix, tap: "homebrew/core")

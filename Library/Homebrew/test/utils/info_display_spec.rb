@@ -40,10 +40,11 @@ RSpec.describe Utils::InfoDisplay do
     end
 
     it "places cask metadata after the source" do
-      allow(described_class).to receive(:metadata_lines).with(cask).and_return(["Pinned: 1.0"])
+      allow(described_class).to receive(:metadata_lines).with(cask, installed: true).and_return(["Pinned: 1.0"])
 
       expect(described_class.package_summary(
-               formula_or_cask: cask, title: Utils::InfoDisplay::Title.new(name: "example", version: "2.0"),
+               formula_or_cask: cask,
+               title: Utils::InfoDisplay::Title.new(name: "example", version: "2.0", installed: true),
                installation_status: ["Installed"],
                source_url: "https://example.com/cask.rb", installed_versions: [], verbose: false
              )).to eq("==> example: 2.0\nInstalled\nFrom: https://example.com/cask.rb\nPinned: 1.0")

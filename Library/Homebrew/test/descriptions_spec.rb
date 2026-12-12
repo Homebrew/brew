@@ -15,7 +15,7 @@ RSpec.describe Descriptions do
 
   it "can print description for an external Formula" do
     descriptions_hash["somedev/external/foo"] = "External foo"
-    expect { descriptions.print }.to output("foo: External foo\n").to_stdout
+    expect { descriptions.print }.to output("somedev/external/foo: External foo\n").to_stdout
   end
 
   it "can print descriptions for duplicate Formulae" do
@@ -24,7 +24,7 @@ RSpec.describe Descriptions do
 
     expect { descriptions.print }.to output(
       <<~EOS,
-        homebrew/core/foo: Core foo
+        foo: Core foo
         somedev/external/foo: External foo
       EOS
     ).to_stdout
@@ -37,7 +37,7 @@ RSpec.describe Descriptions do
 
     expect { descriptions.print }.to output(
       <<~EOS,
-        homebrew/core/foo: Core foo
+        foo: Core foo
         otherdev/external/foo: Other external foo
         somedev/external/foo: External foo
       EOS
@@ -78,13 +78,28 @@ RSpec.describe Descriptions do
     descriptions_hash["homebrew/core/foo"] = "Core foo"
 
     allow(Formula).to receive(:installed).and_return(
-      [instance_double(Formula, name: "foo", full_name: "homebrew/core/foo")],
+      [instance_double(Formula, full_name: "foo")],
     )
     formula = instance_double(Formula, any_version_installed?: true, deprecated?: false, disabled?: false,
                                        incompatible?: false)
     allow(Formulary).to receive(:factory).with("homebrew/core/foo").and_return(formula)
 
     expect { descriptions.print }.to output(/foo .*: Core foo/).to_stdout
+  end
+
+  it "marks only the installed tap when two formulae share a name" do
+    allow_any_instance_of(StringIO).to receive(:tty?).and_return(true)
+    ENV["HOMEBREW_NO_EMOJI"] = "1"
+    descriptions_hash["foo"] = "Core foo"
+    descriptions_hash["somedev/external/foo"] = "External foo"
+    fork = instance_double(Formula, name: "foo", full_name: "somedev/external/foo",
+                                    disabled?: false, deprecated?: false, incompatible?: false)
+    allow(Formula).to receive(:installed).and_return([fork])
+    allow(Formulary).to receive(:factory).and_return(fork)
+
+    expect do
+      descriptions.print
+    end.to output("foo: Core foo\nsomedev/external/foo (installed): External foo\n").to_stdout
   end
 
   it "marks incompatible formulae in interactive descriptions, even deprecated ones" do
@@ -120,7 +135,7 @@ RSpec.describe Descriptions do
       )
 
       allow(Formula).to receive(:installed).and_return(
-        [instance_double(Formula, name: "foo", full_name: "homebrew/core/foo")],
+        [instance_double(Formula, full_name: "foo")],
       )
       expect(Formulary).not_to receive(:factory)
       expect(Cask::CaskLoader).not_to receive(:load)

@@ -1037,9 +1037,9 @@ class Formula # rubocop:disable Metrics/ClassLength
   # If at least one version of {Formula} is installed.
   #
   # @api public
-  sig { returns(T::Boolean) }
-  def any_version_installed?
-    installed_prefixes.any? { |keg| (keg/AbstractTab::FILENAME).file? }
+  sig { params(from_tap: T::Boolean).returns(T::Boolean) }
+  def any_version_installed?(from_tap: false)
+    installed_prefixes(from_tap:).any? { |keg| (keg/AbstractTab::FILENAME).file? }
   end
 
   # The link status symlink directory for this {Formula}.
@@ -1053,9 +1053,9 @@ class Formula # rubocop:disable Metrics/ClassLength
     linked_keg || (HOMEBREW_LINKED_KEGS/name)
   end
 
-  sig { returns(T.nilable(PkgVersion)) }
-  def latest_head_version
-    head_versions = installed_prefixes.filter_map do |pn|
+  sig { params(from_tap: T::Boolean).returns(T.nilable(PkgVersion)) }
+  def latest_head_version(from_tap: false)
+    head_versions = installed_prefixes(from_tap:).filter_map do |pn|
       pn_pkgversion = PkgVersion.parse(pn.basename.to_s)
       pn_pkgversion if pn_pkgversion.head?
     end
@@ -1162,15 +1162,18 @@ class Formula # rubocop:disable Metrics/ClassLength
   def rack = HOMEBREW_CELLAR/name
 
   # All currently installed prefix directories for formula names.
-  sig { params(formula_names: T::Array[String]).returns(T::Array[Pathname]) }
-  def installed_prefixes(formula_names = possible_names)
-    Utils::Path.formula_installed_prefixes(formula_names)
+  sig { params(formula_names: T::Array[String], from_tap: T::Boolean).returns(T::Array[Pathname]) }
+  def installed_prefixes(formula_names = possible_names, from_tap: false)
+    prefixes = Utils::Path.formula_installed_prefixes(formula_names)
+    return prefixes unless from_tap
+
+    prefixes.reject { |prefix| Tab.for_keg(prefix).other_tap_name(self, prefix.parent.basename.to_s) }
   end
 
   # All currently installed kegs for formula names.
-  sig { params(formula_names: T::Array[String]).returns(T::Array[Keg]) }
-  def installed_kegs(formula_names = possible_names)
-    installed_prefixes(formula_names).map { |dir| Keg.new(dir) }
+  sig { params(formula_names: T::Array[String], from_tap: T::Boolean).returns(T::Array[Keg]) }
+  def installed_kegs(formula_names = possible_names, from_tap: false)
+    installed_prefixes(formula_names, from_tap:).map { |dir| Keg.new(dir) }
   end
 
   # The directory where the formula's binaries should be installed.
@@ -2111,18 +2114,18 @@ class Formula # rubocop:disable Metrics/ClassLength
     !oldnames_to_migrate.empty? && !rack.exist?
   end
 
-  sig { params(fetch_head: T::Boolean).returns(T::Array[Keg]) }
-  def outdated_kegs(fetch_head: false)
+  sig { params(fetch_head: T::Boolean, from_tap: T::Boolean).returns(T::Array[Keg]) }
+  def outdated_kegs(fetch_head: false, from_tap: false)
     raise Migrator::MigrationNeededError.new(oldnames_to_migrate.fetch(0), name) if migration_needed?
 
-    cache_key = "#{full_name}-#{fetch_head}"
+    cache_key = "#{full_name}-#{fetch_head}-#{from_tap}"
     Formula.cache[:outdated_kegs] ||= {}
     Formula.cache[:outdated_kegs][cache_key] ||= begin
       all_kegs = []
       current_version = T.let(false, T::Boolean)
       latest = latest_formula
 
-      installed_kegs.each do |keg|
+      installed_kegs(from_tap:).each do |keg|
         all_kegs << keg
         version = keg.version
         next if version.head?
@@ -2135,17 +2138,17 @@ class Formula # rubocop:disable Metrics/ClassLength
 
         # this keg is the current version of the formula, but only consider it current
         # if it's actually linked - an unlinked current version means we're outdated
-        next if !keg.optlinked? && !keg.linked? && !pinned?
+        next if !keg.optlinked? && !keg.linked? && !pinned?(from_tap:)
 
         current_version = true
         break
       end
 
       if current_version ||
-         ((head_version = latest_head_version) && !head_version_outdated?(head_version, fetch_head:))
+         ((head_version = latest_head_version(from_tap:)) && !head_version_outdated?(head_version, fetch_head:))
         []
       else
-        all_kegs += old_installed_formulae.flat_map(&:installed_kegs)
+        all_kegs += old_installed_formulae.flat_map { |f| f.installed_kegs(from_tap:) }
         all_kegs.sort_by(&:scheme_and_version)
       end
     end
@@ -2204,18 +2207,18 @@ class Formula # rubocop:disable Metrics/ClassLength
   # Check whether the installed formula is outdated.
   #
   # @api internal
-  sig { params(fetch_head: T::Boolean, minimum_version: T.nilable(String)).returns(T::Boolean) }
-  def outdated?(fetch_head: false, minimum_version: nil)
+  sig { params(fetch_head: T::Boolean, minimum_version: T.nilable(String), from_tap: T::Boolean).returns(T::Boolean) }
+  def outdated?(fetch_head: false, minimum_version: nil, from_tap: false)
     # Disabled formulae cannot be upgraded, even when a newer version is available.
     return false if disabled?
 
     if minimum_version.present?
       require "minimum_version"
 
-      return Homebrew::MinimumVersion.formula_outdated_kegs(self, minimum_version, fetch_head:).present?
+      return Homebrew::MinimumVersion.formula_outdated_kegs(self, minimum_version, fetch_head:, from_tap:).present?
     end
 
-    !outdated_kegs(fetch_head:).empty?
+    !outdated_kegs(fetch_head:, from_tap:).empty?
   rescue Migrator::MigrationNeededError
     true
   end
@@ -3276,6 +3279,7 @@ class Formula # rubocop:disable Metrics/ClassLength
 
   sig { returns(T::Hash[String, T.untyped]) }
   def to_hash
+    kegs = installed_kegs(from_tap: true)
     hsh = {
       "name"                            => name,
       "full_name"                       => full_name,
@@ -3319,9 +3323,9 @@ class Formula # rubocop:disable Metrics/ClassLength
       "link_overwrite"                  => self.class.link_overwrite_paths.to_a,
       "caveats"                         => caveats_with_placeholders,
       "installed"                       => T.let([], T::Array[T::Hash[String, T.untyped]]),
-      "linked_keg"                      => linked_version&.to_s,
-      "pinned"                          => pinned?,
-      "outdated"                        => outdated?,
+      "linked_keg"                      => kegs.find(&:linked?)&.version&.to_s,
+      "pinned"                          => kegs.any? && pinned?(from_tap: true),
+      "outdated"                        => kegs.any? && outdated?(from_tap: true),
       "deprecated"                      => deprecated?,
       "deprecation_date"                => deprecation_date,
       "deprecation_reason"              => deprecation_reason,
@@ -3352,7 +3356,7 @@ class Formula # rubocop:disable Metrics/ClassLength
 
     require "sbom"
 
-    hsh["installed"] = installed_kegs.sort_by(&:scheme_and_version).map do |keg|
+    hsh["installed"] = kegs.sort_by(&:scheme_and_version).map do |keg|
       tab = keg.tab
       sbom_path = keg/SBOM::FILENAME
       {

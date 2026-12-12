@@ -58,7 +58,6 @@ class Descriptions
   def initialize(descriptions, status_data: {})
     @installed_formulae = T.let(nil, T.nilable(T::Set[String]))
     @installed_casks = T.let(nil, T.nilable(T::Set[String]))
-    @short_names = T.let(nil, T.nilable(T::Hash[String, String]))
 
     @descriptions = descriptions
     @status_data = status_data
@@ -72,12 +71,7 @@ class Descriptions
       description = @descriptions[full_name]
       next if description.nil?
 
-      short_name = short_names[full_name]
-      display_name = if short_name && short_name_counts[short_name] == 1
-        short_name
-      else
-        full_name
-      end
+      display_name = full_name.delete_prefix(description.is_a?(Array) ? "homebrew/cask/" : "homebrew/core/")
       display_name = decorate_name(full_name, display_name, description)
       if description.is_a?(Array)
         names = description[0]
@@ -104,11 +98,7 @@ class Descriptions
   def decorate_name(full_name, printed_name, description)
     return printed_name unless $stdout.tty?
 
-    installed = if description.is_a?(Array)
-      installed_casks.include?(full_name)
-    else
-      installed_formulae.include?(full_name)
-    end
+    installed = (description.is_a?(Array) ? installed_casks : installed_formulae).include?(printed_name)
     deprecated = @status_data.dig(full_name, :deprecated) == true
     disabled = @status_data.dig(full_name, :disabled) == true
     incompatible = @status_data.dig(full_name, :incompatible) == true
@@ -133,25 +123,11 @@ class Descriptions
 
   sig { returns(T::Set[String]) }
   def installed_formulae
-    @installed_formulae ||= Formula.installed.flat_map { |formula| [formula.name, formula.full_name] }.to_set
+    @installed_formulae ||= Formula.installed.to_set(&:full_name)
   end
 
   sig { returns(T::Set[String]) }
   def installed_casks
-    @installed_casks ||= Cask::Caskroom.casks.flat_map { |cask| [cask.token, cask.full_name] }.to_set
-  end
-
-  sig { returns(T::Hash[String, String]) }
-  def short_names
-    @short_names ||= @descriptions.keys.to_h { |k| [k, Utils.name_from_full_name(k)] }
-  end
-
-  sig { returns(T::Hash[String, Integer]) }
-  def short_name_counts
-    @short_name_counts ||= T.let(
-      short_names.values
-                 .tally,
-      T.nilable(T::Hash[String, Integer]),
-    )
+    @installed_casks ||= Cask::Caskroom.casks.to_set(&:full_name)
   end
 end
