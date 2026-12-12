@@ -2135,7 +2135,7 @@ RSpec.describe Homebrew::FormulaAuditor do
       auditor.audit_compatibility_version
 
       expect(auditor.problems).to include(
-        a_hash_including(message: a_string_matching(/no recursive dependent formulae increased/)),
+        a_hash_including(message: a_string_matching(/no recursive runtime dependent formulae increased/)),
       )
     end
 
@@ -2197,8 +2197,8 @@ RSpec.describe Homebrew::FormulaAuditor do
       end
 
       before do
-        allow(dependent_formula).to receive_messages(full_name:              "test/tap/bar",
-                                                     recursive_dependencies: [dependency_stub("foo")])
+        allow(dependent_formula).to receive_messages(full_name:            "test/tap/bar",
+                                                     runtime_dependencies: [dependency_stub("foo")])
         allow(Formulary).to receive(:from_tap_path).with(tap_path/"Formula/bar.rb").and_return(dependent_formula)
         stub_changed_paths(auditor, all_paths: [tap_path/"Formula/foo.rb", tap_path/"Formula/bar.rb"])
       end
@@ -2215,9 +2215,25 @@ RSpec.describe Homebrew::FormulaAuditor do
         expect(auditor.problems).to include(
           a_hash_including(
             message: a_string_matching(
-              %r{no recursive dependent formulae increased `revision` by 1.*https://docs\.brew\.sh/Formula-Cookbook#compatibility_version},
+              %r{no recursive runtime dependent formulae increased `revision` by 1.*https://docs\.brew\.sh/Formula-Cookbook#compatibility_version},
             ),
           ),
+        )
+      end
+
+      it "flags a revision bump of a dependent that only needs it for building and testing" do
+        allow(dependent_formula).to receive(:runtime_dependencies).and_call_original
+        allow(dependent_formula).to receive(:deps).and_return([Dependency.new("foo", [:build, :test])])
+        stub_committed_info(
+          auditor,
+          default:   [{ compatibility_version: 1 }, { compatibility_version: 1 }],
+          overrides: { dependent_formula => [{ revision: 1 }, { revision: 1 }] },
+        )
+
+        auditor.audit_compatibility_version
+
+        expect(auditor.problems).to include(
+          a_hash_including(message: a_string_matching(/no recursive runtime dependent formulae increased/)),
         )
       end
 
@@ -2348,7 +2364,7 @@ RSpec.describe Homebrew::FormulaAuditor do
     before do
       allow(tap).to receive_messages(formula_dir: tap_path/"Formula")
       dependencies = dependency_names.map { |name| dependency_stub(name) }
-      allow(target_formula).to receive_messages(full_name: "test/tap/bar", recursive_dependencies: dependencies)
+      allow(target_formula).to receive_messages(full_name: "test/tap/bar", runtime_dependencies: dependencies)
       allow(Formulary).to receive(:factory).and_call_original
       allow(Formulary).to receive(:from_tap_path).with(tap_path/"Formula/bar.rb").and_return(target_formula)
       allow(Formulary).to receive(:from_tap_path).with(tap_path/"Formula/foo.rb").and_return(dependency_formula)
@@ -2376,8 +2392,8 @@ RSpec.describe Homebrew::FormulaAuditor do
     context "with a revision increment" do
       before { stub_revision_increment }
 
-      it "allows revision increases when there are no recursive dependencies" do
-        allow(target_formula).to receive(:recursive_dependencies).and_return([])
+      it "allows revision increases when there are no runtime dependencies" do
+        allow(target_formula).to receive(:runtime_dependencies).and_return([])
         stub_changed_paths(auditor, all_paths: [], filtered_paths: [])
 
         auditor.audit_revision
@@ -2432,6 +2448,22 @@ RSpec.describe Homebrew::FormulaAuditor do
             ),
           ),
         )
+      end
+
+      it "ignores a changed dependency only needed for building and testing" do
+        allow(target_formula).to receive(:runtime_dependencies).and_call_original
+        allow(target_formula).to receive(:deps).and_return([Dependency.new("foo", [:build, :test])])
+        stub_committed_info(
+          auditor,
+          default:   [{ revision: current_revision - 1 }, { revision: current_revision - 1 }],
+          overrides: { dependency_formula => [{ version: "0.9", compatibility_version: 1 },
+                                              { version: "0.9", compatibility_version: 1 }] },
+        )
+        allow(dependency_formula).to receive(:compatibility_version).and_return(1)
+
+        auditor.audit_revision
+
+        expect(auditor.problems).to be_empty
       end
 
       it "accepts compatibility_version bumps of one" do

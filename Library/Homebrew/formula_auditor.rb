@@ -1051,7 +1051,7 @@ module Homebrew
       revision_increment = current_revision - previous_revision.to_i
       return if revision_increment != 1
 
-      dependency_names = formula.recursive_dependencies.map(&:name)
+      dependency_names = formula.runtime_dependencies(read_from_tab: false, undeclared: false).map(&:name)
       return if dependency_names.empty?
 
       changed_dependency_paths = changed_formulae_paths(tap, only_names: dependency_names)
@@ -1117,8 +1117,8 @@ module Homebrew
         changed_formula = Formulary.from_tap_path(path)
         next if changed_formula.name == formula.name
 
-        dependencies = changed_formula.recursive_dependencies.map(&:name)
-        # Only formulae that depend (recursively) on the audited formula can justify the bump.
+        dependencies = changed_formula.runtime_dependencies(read_from_tab: false, undeclared: false).map(&:name)
+        # Only formulae that need the audited formula at runtime (recursively) can justify the bump.
         next unless dependencies.include?(formula.name)
 
         _, base_ref_dependent_version_info = committed_version_info(formula: changed_formula)
@@ -1131,9 +1131,9 @@ module Homebrew
       return if dependent_revision_bumps.any?
 
       problem "`compatibility_version` increased from #{previous_compatibility_version} to " \
-              "#{current_compatibility_version} but no recursive dependent formulae increased " \
+              "#{current_compatibility_version} but no recursive runtime dependent formulae increased " \
               "`revision` by 1 in this PR. Only bump `compatibility_version` when at least one recursive " \
-              "dependent needs a `revision` bump. " \
+              "runtime dependent needs a `revision` bump. " \
               "See #{Formatter.url("https://docs.brew.sh/Formula-Cookbook#compatibility_version")}."
     end
 
