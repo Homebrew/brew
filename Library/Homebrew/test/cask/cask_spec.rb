@@ -528,6 +528,30 @@ RSpec.describe Cask::Cask, :cask do
       end
 
       test_each([
+        ["3.0,9809", "3.0.1,9900", true],
+        ["3.0.1,9900", "3.0,9809", false],
+        ["3.0,9809", "3.0.0,9900", true],
+        ["3.0,9809", "3.0.0,9900,9809", false],
+      ]) do |installed, tap, outdated|
+        it "compares the short versions before the builds for #{installed} and #{tap}" do
+          cask = write_auto_updates_cask(cask_file, version: tap, artifacts:)
+          allow(cask).to receive(:installed_version).and_return(installed)
+          short_version, bundle_version = installed.split(",")
+          stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version:, bundle_version:)
+
+          expect(cask.outdated?(greedy: true)).to be(outdated)
+        end
+      end
+
+      it "refreshes the receipt when a self-update adds a short version component" do
+        cask = write_auto_updates_cask(cask_file, version: "3.0.1,9900", artifacts:)
+        allow(cask).to receive(:installed_version).and_return("3.0,9809")
+        stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "3.0.1", bundle_version: "9900")
+
+        expect { |block| cask.outdated_version(greedy: true, &block) }.to yield_control
+      end
+
+      test_each([
         ["2.61,2058", "2.61,2057.0"],
         ["2.61,2058,2057.0", nil],
         ["2.61,2058,2056.0", nil],
