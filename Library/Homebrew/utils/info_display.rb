@@ -19,7 +19,7 @@ module Utils
     end
 
     class Title < T::Struct
-      const :name, String
+      const :shadowed, T::Boolean, default: false
       const :display_names, T::Array[String], default: []
       const :version, T.nilable(String), default: nil
       const :installed_version, T.nilable(String), default: nil
@@ -35,13 +35,13 @@ module Utils
     end
 
     sig {
-      params(title: Title, deprecated: T::Boolean, disabled: T::Boolean, incompatible: T::Boolean,
+      params(title: Title, name: String, deprecated: T::Boolean, disabled: T::Boolean, incompatible: T::Boolean,
              can_install: T::Boolean).returns(String)
     }
-    def self.package_title(title, deprecated: false, disabled: false, incompatible: false, can_install: true)
+    def self.package_title(title, name:, deprecated: false, disabled: false, incompatible: false, can_install: true)
       name = pretty_install_status(
-        title.name, installed: title.installed, outdated: title.outdated, warning: title.warning,
-                    removed: title.removed, deprecated:, disabled:, incompatible:, can_install:, bold: true
+        name, installed: title.installed, outdated: title.outdated, warning: title.warning,
+              removed: title.removed, deprecated:, disabled:, incompatible:, can_install:, bold: true
       )
       heading = oh1_title(name).to_s
       heading += " (#{title.display_names.join(", ")})" if title.display_names.any?
@@ -142,9 +142,10 @@ module Utils
         "Installed Versions"
       end
       incompatible = formula_or_cask.incompatible?
+      title_name = title.shadowed ? Utils.fully_qualified_name(formula_or_cask) : formula_or_cask.full_name
       [
         package_title(title, deprecated: formula_or_cask.deprecated?, disabled: formula_or_cask.disabled?,
-                             incompatible:,
+                             incompatible:, name: title_name,
                              can_install: formula_or_cask.valid_platform? && !formula_or_cask.disabled? &&
                                           !incompatible),
         (if shadowed_by

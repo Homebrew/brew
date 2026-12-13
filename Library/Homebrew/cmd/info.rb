@@ -296,7 +296,8 @@ module Homebrew
         args = self.args
         verbose = args.verbose?
         tap = formula.tap
-        shadowing_formula = shadowing_installed_formula(formula)
+        installed_formula, shadowed_tap = installed_resolution(formula)
+        shadowing_formula = installed_formula if shadowed_tap && installed_formula.is_a?(Formula)
         kegs = formula.installed_kegs(from_tap: true)
         installed = kegs.any?
         outdated = installed && formula.outdated?
@@ -311,13 +312,6 @@ module Homebrew
         end
         installed_version = if outdated
           (formula.linked_version || kegs.max_by(&:scheme_and_version)&.version).to_s
-        end
-        title_name = if shadowing_formula && tap
-          Utils.fully_qualified_name(formula)
-        elsif shadowed_by
-          formula.name
-        else
-          formula.full_name
         end
 
         heads, versioned = kegs.partition { |keg| keg.version.head? }
@@ -348,7 +342,7 @@ module Homebrew
         puts Utils::InfoDisplay.package_summary(
           formula_or_cask:     formula,
           title:               Utils::InfoDisplay::Title.new(
-            name:              title_name,
+            shadowed:          shadowing_formula.present?,
             version:           stable_version,
             installed_version:,
             installed:,
@@ -570,12 +564,6 @@ module Homebrew
             info_cask(formula_or_cask, shadowed_by:)
           end
         end
-      end
-
-      sig { params(formula: Formula).returns(T.nilable(Formula)) }
-      def shadowing_installed_formula(formula)
-        installed_formula, shadowed_by = installed_resolution(formula)
-        installed_formula if shadowed_by && installed_formula.is_a?(Formula)
       end
 
       sig { params(version: T.any(T::Boolean, String)).returns(Symbol) }

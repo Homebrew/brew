@@ -102,7 +102,7 @@ RSpec.describe Homebrew::Cmd::Info do
     expect(Utils::InfoDisplay.package_summary(
              formula_or_cask:     test_formula,
              title:               Utils::InfoDisplay::Title.new(
-               name: "testball", version: "1.0", stable: true, installed: true,
+               version: "1.0", stable: true, installed: true,
              ),
              shadowed_by:         "homebrew/core",
              aliases:             ["tball"],
@@ -189,6 +189,30 @@ RSpec.describe Homebrew::Cmd::Info do
     it "warns when the installed cask shadows the core cask" do
       expect { described_class.new(["--cask", "pharo"]).run }
         .to output(%r{Warning: `pharo` shadows `homebrew/cask/pharo`}).to_stdout
+    end
+
+    it "titles the installed fork and the shadowed core cask by their qualified names" do
+      expect { described_class.new(["--cask", "pharo", "homebrew/cask/pharo"]).run }.to output(<<~EOS).to_stdout
+        ==> #{fork_name} (Pharo): 1.2.3
+        Warning: `pharo` shadows `homebrew/cask/pharo`.
+        Cask from a third-party tap
+        https://brew.sh/
+        Installed (on request)
+        From: https://github.com/third-party/homebrew-tap/blob/HEAD/Casks/pharo.rb
+        ==> Installed Versions
+        #{fork_name} 1.2.3 (0B)
+        ==> Apps
+        ThirdParty.app
+
+        ==> homebrew/cask/pharo: 1.0
+        Core cask
+        Not installed
+        From: https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/p/pharo.rb
+        ==> Installed Versions
+        #{fork_name} 1.2.3 (0B)
+        ==> Apps
+        Pharo.app
+      EOS
     end
 
     it "shows the installed fork's size for a bare name" do
@@ -750,16 +774,32 @@ RSpec.describe Homebrew::Cmd::Info do
       T.bind(self, T.class_of(Formula))
       url "https://brew.sh/testball-0.1.tar.gz"
     end
-    allow(installed).to receive_messages(tap: Tap.fetch("ataraxy-labs/tap"), full_name: "ataraxy-labs/tap/testball")
+    allow(installed).to receive_messages(tap: Tap.fetch("ataraxy-labs/tap"), full_name: "ataraxy-labs/tap/testball",
+                                         outdated?: false)
     allow(Formulary).to receive(:factory).with("ataraxy-labs/tap/testball").and_return(installed)
     allow(info).to receive(:github_info).and_return("https://example.com/testball.rb")
+    allow_any_instance_of(Keg).to receive(:abv).and_return("1 file, 1KB")
     allow(info.args.named).to receive_messages(
       downcased_unique_named:                ["testball", "homebrew/core/testball"],
       to_formulae_and_casks_and_unavailable: [core, core],
     )
 
-    expect { info.print_info }
-      .to output(%r{ataraxy-labs/tap/testball.*homebrew/core/testball.*Not installed}m).to_stdout
+    expect { info.print_info }.to output(<<~EOS).to_stdout
+      ==> ataraxy-labs/tap/testball: stable 0.1
+      Warning: `testball` shadows `homebrew/core/testball`.
+      Installed (as dependency)
+      From: https://example.com/testball.rb
+      Tap: ataraxy-labs/tap
+      ==> Installed Versions
+      ataraxy-labs/tap/testball 0.1 (1 file, 1KB)
+
+      ==> homebrew/core/testball: stable 0.1
+      Some test
+      Not installed
+      From: https://example.com/testball.rb
+      ==> Installed Versions
+      ataraxy-labs/tap/testball 0.1 (1 file, 1KB)
+    EOS
   end
 
   it "reports an unavailable name without raising" do

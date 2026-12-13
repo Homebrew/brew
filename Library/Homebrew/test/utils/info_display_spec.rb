@@ -11,7 +11,7 @@ RSpec.describe Utils::InfoDisplay do
       expect(described_class.package_summary(
                formula_or_cask: cask,
                title: Utils::InfoDisplay::Title.new(
-                 name: "example", display_names: ["Example"], version: "2.0",
+                 display_names: ["Example"], version: "2.0",
                  installed_version: "1.0", installed: true, outdated: true, auto_updates: true
                ),
                installation_status: ["Installed"], source_url: nil,
@@ -24,7 +24,7 @@ RSpec.describe Utils::InfoDisplay do
       allow(cask).to receive(:incompatible?).and_return(true)
 
       expect(described_class.package_summary(
-               formula_or_cask: cask, title: Utils::InfoDisplay::Title.new(name: "example", version: "2.0"),
+               formula_or_cask: cask, title: Utils::InfoDisplay::Title.new(version: "2.0"),
                installation_status: [], source_url: nil, installed_versions: [], verbose: false
              )).to match(/\A.*example.*⊘.*\(incompatible\).*: 2\.0/)
     end
@@ -33,7 +33,7 @@ RSpec.describe Utils::InfoDisplay do
       ENV["HOMEBREW_COLOR"] = "1"
 
       expect(described_class.package_summary(
-               formula_or_cask: cask, title: Utils::InfoDisplay::Title.new(name: "example", version: "2.0"),
+               formula_or_cask: cask, title: Utils::InfoDisplay::Title.new(version: "2.0"),
                installation_status: [], source_url: nil, installed_versions: [], verbose: false,
                conflicts: ["b2sum", "coreutils"], installed_conflicts: ["coreutils"]
              )).to end_with(": 2.0\n#{Formatter.warning("Conflicts with installed:")}\n  coreutils")
@@ -44,7 +44,7 @@ RSpec.describe Utils::InfoDisplay do
 
       expect(described_class.package_summary(
                formula_or_cask: cask,
-               title: Utils::InfoDisplay::Title.new(name: "example", version: "2.0", installed: true),
+               title: Utils::InfoDisplay::Title.new(version: "2.0", installed: true),
                installation_status: ["Installed"],
                source_url: "https://example.com/cask.rb", installed_versions: [], verbose: false
              )).to eq("==> example: 2.0\nInstalled\nFrom: https://example.com/cask.rb\nPinned: 1.0")
@@ -54,28 +54,30 @@ RSpec.describe Utils::InfoDisplay do
   describe ".package_title" do
     it "formats formula version, status and attributes" do
       title = Utils::InfoDisplay::Title.new(
-        name: "example", version: "2.0", installed_version: "1.0", installed: true,
+        version: "2.0", installed_version: "1.0", installed: true,
         outdated: true, stable: true, bottled: true, head: true, keg_only: true
       )
 
-      expect(described_class.package_title(title)).to eq("==> example: 1.0 → stable 2.0 (bottled), HEAD [keg-only]")
+      expect(described_class.package_title(title, name: "example"))
+        .to eq("==> example: 1.0 → stable 2.0 (bottled), HEAD [keg-only]")
     end
 
     it "formats cask names and automatic updates" do
       title = Utils::InfoDisplay::Title.new(
-        name: "example", display_names: ["Example", "Another"], version: "2.0",
+        display_names: ["Example", "Another"], version: "2.0",
         installed_version: "1.0", installed: true, outdated: true, auto_updates: true
       )
 
-      expect(described_class.package_title(title)).to eq("==> example (Example, Another): 1.0 → 2.0 (auto updates)")
+      expect(described_class.package_title(title, name: "example"))
+        .to eq("==> example (Example, Another): 1.0 → 2.0 (auto updates)")
     end
 
     it "formats a HEAD-only outdated formula" do
       title = Utils::InfoDisplay::Title.new(
-        name: "example", installed_version: "1.0", installed: true, outdated: true, head: true,
+        installed_version: "1.0", installed: true, outdated: true, head: true,
       )
 
-      expect(described_class.package_title(title)).to eq("==> example: 1.0 → HEAD")
+      expect(described_class.package_title(title, name: "example")).to eq("==> example: 1.0 → HEAD")
     end
   end
 
