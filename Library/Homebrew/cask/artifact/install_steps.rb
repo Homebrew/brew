@@ -36,8 +36,10 @@ module Cask
 
       private
 
-      sig { params(command: T.class_of(SystemCommand), phase: Symbol).void }
-      def run_steps(command, phase: :install)
+      sig { params(command: T.class_of(SystemCommand), phase: Symbol, steps: Homebrew::InstallSteps::Steps).void }
+      def run_steps(command, phase: :install, steps: self.steps)
+        return if steps.empty?
+
         runner = Homebrew::InstallSteps::Runner.new(context: cask, command:)
         sandbox = cask_sandbox(network_access_allowed: steps.any? do |step|
           step["type"] == "run" && step["network_access"] == true
@@ -81,7 +83,7 @@ module Cask
         # steps must run in this parent process to reuse its ticket instead of
         # prompting once per sandbox child PTY.
         child_message_handler = proc do |message|
-          index = run_privileged_step_request(message, runner:, phase:, last_privileged_index:)
+          index = run_privileged_step_request(message, runner:, phase:, last_privileged_index:, steps:)
           next if index.nil?
 
           last_privileged_index = index
@@ -104,9 +106,10 @@ module Cask
           runner:                Homebrew::InstallSteps::Runner,
           phase:                 Symbol,
           last_privileged_index: Integer,
+          steps:                 Homebrew::InstallSteps::Steps,
         ).returns(T.nilable(Integer))
       }
-      def run_privileged_step_request(message, runner:, phase:, last_privileged_index:)
+      def run_privileged_step_request(message, runner:, phase:, last_privileged_index:, steps: self.steps)
         request = begin
           JSON.parse(message)
         rescue JSON::ParserError
@@ -141,6 +144,13 @@ module Cask
         # preserving snapshots across requests from the same step plan.
         runner.run([step], phase:, reset_guard_results: false)
         index
+      end
+
+      sig { params(successor: T.nilable(Cask), upgrade: T::Boolean).returns(Homebrew::InstallSteps::Steps) }
+      def uninstall_steps(successor:, upgrade:)
+        return steps if successor.nil? && !upgrade
+
+        steps.reject { |step| step["type"] == "delete_keychain_certificate" }
       end
     end
 
@@ -227,7 +237,7 @@ module Cask
       }
       def uninstall_phase(skip: false, force: false, verbose: false, successor: nil, upgrade: false,
                           reinstall: false, command: SystemCommand)
-        run_steps(command)
+        run_steps(command, steps: uninstall_steps(successor:, upgrade:))
       end
     end
 
@@ -246,7 +256,7 @@ module Cask
       }
       def uninstall_phase(skip: false, force: false, verbose: false, successor: nil, upgrade: false,
                           reinstall: false, command: SystemCommand)
-        run_steps(command)
+        run_steps(command, steps: uninstall_steps(successor:, upgrade:))
       end
     end
   end
