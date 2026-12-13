@@ -564,8 +564,12 @@ module Homebrew
           if github_release_data.present? && github_release_data["body"].present? &&
              added_release_info.exclude?(release_id)
             pre = "pre" if github_release_data["prerelease"].present?
+            # Avoid creating cross-references on upstream issues and pull requests.
+            body = github_release_data["body"].gsub(URI::RFC2396_PARSER.make_regexp(%w[http https])) do |url|
+              url.sub(%r{\Ahttps?://github\.com/(?=[\w-]+/[\w.-]+/(?:issues|pull)/\d+)}i, "https://redirect.github.com/")
+            end
             # maximum length of PR body is 65,536 characters so let's truncate release notes to half of that.
-            body = Formatter.truncate(github_release_data["body"], max: 32_768)
+            body = Formatter.truncate(body, max: 32_768)
 
             # Ensure the URL is properly HTML encoded to handle any quotes or other special characters
             html_url = CGI.escapeHTML(github_release_data["html_url"])

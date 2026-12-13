@@ -45,8 +45,29 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
   end
 
   describe "#github_release_notes" do
+    def url = "https://github.com/example/project/archive/refs/tags/v1.2.4.tar.gz"
+
+    it "redirects GitHub issue and pull request links in release notes" do
+      search_url = "https://github.com/search?q=https://github.com/other/repo/issues/42&type=code"
+      allow(GitHub::API).to receive(:open_rest).and_return(
+        "body"     => <<~EOS,
+          Fixes [a bug](https://github.com/example/project/issues/42#issuecomment-123)
+          Merged in https://github.com/other/repo.js/pull/7
+          https://github.com/example/project/compare/v1.2.3...v1.2.4
+          #{search_url}
+        EOS
+        "html_url" => "https://github.com/example/project/releases/tag/v1.2.4",
+      )
+
+      expect(bump_formula_pr.github_release_notes(url, Set.new)).to include(<<~EOS)
+        Fixes [a bug](https://redirect.github.com/example/project/issues/42#issuecomment-123)
+        Merged in https://redirect.github.com/other/repo.js/pull/7
+        https://github.com/example/project/compare/v1.2.3...v1.2.4
+        #{search_url}
+      EOS
+    end
+
     it "escapes release links and records the release only once" do
-      url = "https://github.com/example/project/archive/refs/tags/v1.2.4.tar.gz"
       releases = Set.new
       allow(GitHub::API).to receive(:open_rest).and_return(
         "body" => "Release changes", "html_url" => 'https://example.com/?a=1&b="2"', "prerelease" => true,
@@ -58,7 +79,6 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
     end
 
     context "when the request is blocked by an IP allow list" do
-      let(:url) { "https://github.com/example/project/archive/refs/tags/v1.2.4.tar.gz" }
       let(:allowlist_error) do
         GitHub::API::AuthenticationFailedError.new(
           :env_token,
@@ -88,7 +108,6 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
     end
 
     it "raises other authentication errors" do
-      url = "https://github.com/example/project/archive/refs/tags/v1.2.4.tar.gz"
       allow(GitHub::API).to receive(:open_rest)
         .and_raise(GitHub::API::AuthenticationFailedError.new(:env_token, "Bad credentials"))
 
