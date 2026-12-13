@@ -144,6 +144,21 @@ RSpec.describe Cask::Info, :cask do
     EOS
   end
 
+  it "lists an installed conflict under its own heading" do
+    InstallHelper.stub_cask_installation(Cask::CaskLoader.load("local-caffeine"))
+
+    expect { described_class.info(Cask::CaskLoader.load("with-conflicts-with"), args:) }.to output(<<~EOS).to_stdout
+      ==> with-conflicts-with: 1.2.3
+      https://brew.sh/with-conflicts-with
+      Conflicts with installed:
+        local-caffeine
+      Not installed
+      From: https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/w/with-conflicts-with.rb
+      ==> Apps
+      Caffeine.app
+    EOS
+  end
+
   it "prints inline summary information for casks" do
     cask = Cask::CaskLoader.load("local-transmission")
     allow_any_instance_of(StringIO).to receive(:tty?).and_return(true)

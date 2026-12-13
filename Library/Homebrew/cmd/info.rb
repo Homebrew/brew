@@ -338,7 +338,6 @@ module Homebrew
           installation_status = [Utils::InfoDisplay.installation_status(Tab.for_formula(formula))]
         end
 
-        installed_conflicts, conflicts = formula_conflicts(formula)
         puts Utils::InfoDisplay.package_summary(
           formula_or_cask:     formula,
           title:               Utils::InfoDisplay::Title.new(
@@ -358,8 +357,6 @@ module Homebrew
           shadowed_by:         shadowed_by&.name,
           aliases:             formula.aliases,
           old_names:           formula.oldnames,
-          conflicts:,
-          installed_conflicts:,
           installation_status:,
           source_url:          github_info(formula),
           tap:,
@@ -451,26 +448,6 @@ module Homebrew
         return unless formula.core_formula?
 
         Utils::Analytics.formula_output(formula, args:)
-      end
-
-      sig { params(formula: Formula).returns([T::Array[String], T::Array[String]]) }
-      def formula_conflicts(formula)
-        installed_conflicts = []
-        conflicts = formula.conflicts.filter_map do |conflict|
-          resolved = begin
-            Formulary.factory(conflict.name)
-          rescue FormulaUnavailableError
-            nil
-          end
-          next if resolved && resolved.full_name == formula.full_name
-
-          conflict_name = resolved&.full_name || conflict.name
-          reason = " (because #{conflict.reason})" if conflict.reason
-          conflict_line = "#{conflict_name}#{reason}"
-          installed_conflicts << conflict_line if resolved&.any_version_installed?
-          conflict_line
-        end
-        [installed_conflicts.sort, conflicts.sort]
       end
 
       private

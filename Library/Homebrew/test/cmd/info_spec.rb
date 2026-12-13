@@ -56,39 +56,6 @@ RSpec.describe Homebrew::Cmd::Info do
     expect([stdout, stderr, status.success?]).to eq(["", "", true])
   end
 
-  describe "#formula_conflicts" do
-    subject(:command) { described_class.new([]) }
-
-    let(:test_formula) do
-      formula("testball") do
-        T.bind(self, T.class_of(Formula))
-        url "https://example.com/testball-1.0.tar.gz"
-        conflicts_with "zlib", because: "both install the same library"
-        conflicts_with "alias"
-        conflicts_with "missing"
-      end
-    end
-
-    before do
-      allow(Formulary).to receive(:factory).with("zlib").and_return(
-        instance_double(Formula, full_name: "user/tap/zlib", any_version_installed?: false),
-      )
-      allow(Formulary).to receive(:factory).with("alias").and_return(test_formula)
-      allow(Formulary).to receive(:factory).with("missing").and_raise(FormulaUnavailableError.new("missing"))
-    end
-
-    it "sorts qualified names, preserves reasons and omits aliases of the formula itself" do
-      expect(command.formula_conflicts(test_formula))
-        .to eq([[], ["missing", "user/tap/zlib (because both install the same library)"]])
-    end
-
-    it "returns no conflicts when none are declared" do
-      allow(test_formula).to receive(:conflicts).and_return([])
-
-      expect(command.formula_conflicts(test_formula)).to eq([[], []])
-    end
-  end
-
   it "formats the common package summary" do
     test_formula = formula("testball") do
       T.bind(self, T.class_of(Formula))
@@ -96,6 +63,7 @@ RSpec.describe Homebrew::Cmd::Info do
       desc "Test formula"
       homepage "https://example.com/"
       license "MIT"
+      conflicts_with "other"
     end
     allow(Utils::InfoDisplay).to receive(:metadata_lines).with(test_formula, installed: true)
                                                          .and_return(["Pinned: 1.0"])
@@ -107,7 +75,6 @@ RSpec.describe Homebrew::Cmd::Info do
              shadowed_by:         "homebrew/core",
              aliases:             ["tball"],
              old_names:           ["old-testball"],
-             conflicts:           ["other"],
              installation_status: ["Installed (on request)"],
              source_url:          "https://github.com/user/repo/blob/HEAD/Formula/t/testball.rb",
              tap:                 Tap.fetch("example/tools"),
