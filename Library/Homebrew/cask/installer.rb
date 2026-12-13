@@ -1175,8 +1175,8 @@ module Cask
 
       conflict = CaskLoader.load(token)
       conflict if conflict.installed?
-    rescue CaskUnavailableError, Homebrew::UntrustedTapError
-      nil # Ignore conflicting Casks that are unavailable or untrusted.
+    rescue CaskUnavailableError, TapCaskAmbiguityError, Homebrew::UntrustedTapError
+      nil # Ignore conflicting Casks that are unavailable, ambiguous or untrusted.
     end
 
     # Remove Caskroom symlinks (e.g. from cask renames) that removing this cask's
