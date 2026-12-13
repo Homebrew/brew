@@ -258,6 +258,7 @@ module Homebrew
             skip_link:            args.skip_link?,
             overwrite:            args.overwrite?,
             installed_on_request:,
+            dry_run:,
           )
         end
 
