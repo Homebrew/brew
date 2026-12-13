@@ -111,8 +111,7 @@ module Homebrew
             "parallel_runtime_rspec", ("generic" if args.generic?), ("online" if args.online?), "log"
           ].compact.join(".")
 
-          log_dir = ENV["CI"] ? "tests" : HOMEBREW_CACHE
-          parallel_rspec_log_path = "#{log_dir}/#{parallel_rspec_log_name}"
+          parallel_rspec_log_path = File.join(ENV["CI"] ? "tests" : HOMEBREW_CACHE, parallel_rspec_log_name)
           worker_log_path = parallel_rspec_log_path
           parallel_args = ENV["CI"] ? %w[--combine-stderr --serialize-stdout] : %w[--nice]
 
@@ -128,9 +127,8 @@ module Homebrew
           ]
           bundle_args << "--fail-fast" if args.fail_fast?
           bundle_args << "--dry-run" if args.load_only?
-          if (profile = args.profile)
-            bundle_args << "--profile" << profile
-          end
+          profile = args.profile
+          bundle_args << "--profile" << profile if profile
           bundle_args << "--tag" << "~needs_network" unless args.online?
           bundle_args << "--tag" << "~needs_ci" unless ENV["CI"]
 
@@ -196,7 +194,7 @@ module Homebrew
           else
             system("bundle", "exec", "rspec", *bundle_args, "--", *files)
           end
-          success = $CHILD_STATUS.success?
+          Homebrew.failed = true unless $CHILD_STATUS.success?
 
           if args.stackprof?
             SystemCommand.safe_system "/bin/sh", "-c",
@@ -204,8 +202,6 @@ module Homebrew
           end
 
           Utils::Browser.open prof_filename if prof_filename
-
-          Homebrew.failed = true unless success
         end
       end
 

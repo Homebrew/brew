@@ -4,8 +4,11 @@
 require "extend/ENV"
 require "cmd/reinstall"
 require "cmd/shared_examples/args_parse"
+require "cmd/shared_examples/dependant_prefetch"
 
 RSpec.describe Homebrew::Cmd::Reinstall do
+  include_context "with dependant prefetch"
+
   it_behaves_like "parseable arguments"
 
   test_each([["--cask", "local-caffeine"], ["testball", "local-caffeine"]]) do |names|
@@ -137,7 +140,6 @@ RSpec.describe Homebrew::Cmd::Reinstall do
 
   it "starts formula prelude fetches before dependant checks when not asking" do
     cmd = described_class.new(["--yes", "testball"])
-    download_queue = instance_double(Homebrew::DownloadQueue, fetch: nil, shutdown: nil, failed_downloads: [])
     formula = formula("testball") do
       T.bind(self, T.class_of(Formula))
       url "https://brew.sh/testball-0.1.tar.gz"
@@ -164,19 +166,7 @@ RSpec.describe Homebrew::Cmd::Reinstall do
     allow(Migrator).to receive(:migrate_if_needed)
     allow(Homebrew::Install).to receive(:perform_preinstall_checks_once)
     allow(Homebrew::Reinstall).to receive(:build_install_context).and_return(reinstall_context)
-    expect(Homebrew::DownloadQueue).to receive(:new).ordered.and_return(download_queue)
-    expect(formula_installer).to receive(:download_queue=).with(download_queue).ordered
-    expect(formula_installer).to receive(:prelude_fetch).ordered
-    expect(Homebrew::Upgrade).to receive(:dependants).ordered.and_return(dependants)
-    expect(Homebrew::Upgrade).to receive(:dependent_formula_installers)
-      .ordered
-      .and_return([dependant_installer])
-    expect(Homebrew::Install).to receive(:enqueue_formulae)
-      .with([formula_installer, dependant_installer], download_queue:)
-      .ordered
-      .and_return([formula_installer, dependant_installer])
-    expect(download_queue).to receive(:fetch).ordered
-    expect(download_queue).to receive(:shutdown).ordered
+    expect_dependant_prefetch(formula_installer, dependant_installer, dependants)
     expect(Homebrew::Reinstall).to receive(:reinstall_formula).with(reinstall_context).ordered
     expect(Homebrew::Upgrade).to receive(:upgrade_dependents)
       .with(dependants, anything, hash_including(cleanup:                       false,

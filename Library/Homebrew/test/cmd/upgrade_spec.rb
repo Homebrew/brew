@@ -662,26 +662,33 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
       .and_return(true)
   end
 
+  def expect_formula_upgrade_plan(cmd, formulae)
+    expect(cmd).to receive(:upgrade_outdated_formulae!)
+      .with(formulae, dry_run: true, show_upgrade_summary: false)
+      .ordered do
+        cmd.final_upgrade_summary.version_changes << version_change("testball", "0.1", "0.2")
+        true
+      end
+  end
+
+  def expect_upgrade_prompt(cmd)
+    expect(cmd).to receive(:show_final_upgrade_summary).with(dry_run: true, show_upgrade_summary: true).ordered
+    expect(Homebrew::Install).to receive(:ask).with(action: "upgrade").ordered
+  end
+
   # upgrades with asking for user prompts
   it "prints formula and cask ask plans before upgrading" do
     cmd = described_class.new([])
     download_queue = instance_double(Homebrew::DownloadQueue, fetch: nil, failed_downloads: [], shutdown: nil,
                                      print_heading: nil)
 
-    expect(cmd).to receive(:upgrade_outdated_formulae!)
-      .with([], dry_run: true, show_upgrade_summary: false)
-      .ordered do
-        cmd.final_upgrade_summary.version_changes << version_change("testball", "0.1", "0.2")
-        true
-      end
+    expect_formula_upgrade_plan(cmd, [])
     expect(cmd).to receive(:upgrade_outdated_casks!)
       .with([], dry_run: true, skip_prefetch: false, show_upgrade_summary: false, download_queue: nil)
       .ordered
       .and_return(true)
     allow(cmd).to receive(:show_final_upgrade_summary).and_call_original
-    expect(cmd).to receive(:show_final_upgrade_summary).with(dry_run: true, show_upgrade_summary: true).ordered
-    expect(Homebrew::Install).to receive(:ask).with(action: "upgrade")
-                                              .ordered
+    expect_upgrade_prompt(cmd)
     expect(Cask::Upgrade).not_to receive(:show_upgrade_summary)
     expect_formula_prefetch(cmd, [], download_queue)
     expect(cmd).to receive(:prefetch_outdated_casks!)
@@ -781,18 +788,12 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
         .with(method: :resolve)
         .and_return([formula])
 
-      expect(cmd).to receive(:upgrade_outdated_formulae!)
-        .with([formula], dry_run: true, show_upgrade_summary: false)
-        .ordered do
-          cmd.final_upgrade_summary.version_changes << version_change("testball", "0.1", "0.2")
-          true
-        end
+      expect_formula_upgrade_plan(cmd, [formula])
       allow(cmd).to receive(:show_final_upgrade_summary).and_call_original
       if requested_name == "testball"
         expect(Homebrew::Install).not_to receive(:ask)
       else
-        expect(cmd).to receive(:show_final_upgrade_summary).with(dry_run: true, show_upgrade_summary: true).ordered
-        expect(Homebrew::Install).to receive(:ask).with(action: "upgrade").ordered
+        expect_upgrade_prompt(cmd)
       end
       expect_formula_prefetch(cmd, [formula], download_queue)
       expect(download_queue).to receive(:fetch).ordered

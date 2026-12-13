@@ -1042,17 +1042,18 @@ RSpec.describe Formulary do
         allow(Homebrew::API::Formula).to receive(:all_formulae).and_return formula_json_contents(disable_future_json)
 
         formula = described_class.factory(formula_name)
-        expect(formula).to be_a(Formula)
-        expect(formula.deprecated?).to be true
-        expect(formula.deprecation_date).to be_nil
-        expect(formula.deprecation_reason).to eq("requires something else")
-        expect(formula.deprecation_replacement_formula).to eq("foo")
-        expect(formula.deprecation_replacement_cask).to be_nil
-        expect(formula.disabled?).to be false
-        expect(formula.disable_date).to eq(future_date)
-        expect(formula.disable_reason).to be_nil
-        expect(formula.disable_replacement_formula).to be_nil
-        expect(formula.disable_replacement_cask).to be_nil
+        expect(formula).to be_a(Formula).and have_attributes(
+          deprecated?:                     true,
+          deprecation_date:                nil,
+          deprecation_reason:              "requires something else",
+          deprecation_replacement_formula: "foo",
+          deprecation_replacement_cask:    nil,
+          disabled?:                       false,
+          disable_date:                    future_date,
+          disable_reason:                  nil,
+          disable_replacement_formula:     nil,
+          disable_replacement_cask:        nil,
+        )
         expect do
           formula.install
         end.to raise_error("Cannot build from source from abstract formula.")

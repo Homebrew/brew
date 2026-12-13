@@ -344,21 +344,15 @@ module Homebrew
             return Formulary.from_bottle(name, @override_spec || :stable, force_bottle: @force_bottle, flags: @flags)
           end
 
-          unreadable_error = nil
-
           formula_or_kegs = if only != :cask
             begin
               case method
               when nil, :factory, :bottle, :resolve_cask
                 Formulary.factory(name, @override_spec || :stable, warn:, force_bottle: @force_bottle, flags: @flags)
-              when :resolve
-                resolve_formula(name)
-              when :latest_kegs
-                resolve_latest_keg(name)
-              when :default_kegs
-                resolve_default_keg(name)
-              when :kegs
-                resolve_kegs(name)[1]
+              when :resolve then resolve_formula(name)
+              when :latest_kegs then resolve_latest_keg(name)
+              when :default_kegs then resolve_default_keg(name)
+              when :kegs then resolve_kegs(name)[1]
               else
                 raise
               end
@@ -367,7 +361,7 @@ module Homebrew
                    FormulaSpecificationError => e
               # Need to rescue before `FormulaUnavailableError` (superclass of this)
               # The formula was found, but there's a problem with its implementation
-              unreadable_error ||= e
+              unreadable_error = e
               nil
             rescue NoSuchKegError, FormulaUnavailableError => e
               raise e if only == :formula

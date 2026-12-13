@@ -1661,21 +1661,23 @@ RSpec.describe Tap do
 
     tap = described_class.fetch("Homebrew", "bar")
 
+    files = %w[
+      share/man/man1/brew-tap-cmd.1
+      etc/bash_completion.d/brew-tap-cmd
+      share/zsh/site-functions/_brew-tap-cmd
+      share/fish/vendor_completions.d/brew-tap-cmd.fish
+    ].map { |path| HOMEBREW_PREFIX/path }
+
     tap.install clone_target: homebrew_foo_tap.path/".git"
 
     expect(tap).to be_installed
-    expect(HOMEBREW_PREFIX/"share/man/man1/brew-tap-cmd.1").to be_a_file
-    expect(HOMEBREW_PREFIX/"etc/bash_completion.d/brew-tap-cmd").to be_a_file
-    expect(HOMEBREW_PREFIX/"share/zsh/site-functions/_brew-tap-cmd").to be_a_file
-    expect(HOMEBREW_PREFIX/"share/fish/vendor_completions.d/brew-tap-cmd.fish").to be_a_file
+    expect(files).to all(be_a_file)
+
     tap.uninstall
 
     expect(tap).not_to be_installed
-    expect(HOMEBREW_PREFIX/"share/man/man1/brew-tap-cmd.1").not_to exist
+    expect(files.select(&:exist?)).to be_empty
     expect(HOMEBREW_PREFIX/"share/man/man1").not_to exist
-    expect(HOMEBREW_PREFIX/"etc/bash_completion.d/brew-tap-cmd").not_to exist
-    expect(HOMEBREW_PREFIX/"share/zsh/site-functions/_brew-tap-cmd").not_to exist
-    expect(HOMEBREW_PREFIX/"share/fish/vendor_completions.d/brew-tap-cmd.fish").not_to exist
   ensure
     FileUtils.rm_r(HOMEBREW_PREFIX/"etc") if (HOMEBREW_PREFIX/"etc").exist?
     FileUtils.rm_r(HOMEBREW_PREFIX/"share") if (HOMEBREW_PREFIX/"share").exist?

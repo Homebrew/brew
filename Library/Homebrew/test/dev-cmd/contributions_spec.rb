@@ -458,37 +458,28 @@ RSpec.describe Homebrew::DevCmd::Contributions do
     allow(command).to receive(:maintainer_since)
       .with(Pathname("/Homebrew/brew"), quarter_end_ref, "bob", "Bob")
       .and_return("2022-03-01")
-    allow(command).to receive(:previous_maintainer_reports).with("2025-12-01").and_return([
-      { "alice" => [true, true], "bob" => [true, false] },
-      { "alice" => [true, true], "bob" => [true, true] },
-      { "alice" => [true, true], "bob" => [true, true] },
-    ])
     csv = <<~CSV
       username,name,since,tenure days,brew merged,brew first approvals,brew issues closed,brew total,core merged,core approvals,core issues closed,core total,cask merged,cask approvals,cask issues closed,cask total,total,maintainer met,lead met,maintainer exempt,capped,role,potential new role
       bob,Bob,2022-03-01,1461,25,0,0,25,24,1,0,25,0,0,451,451,501,true,true,false,false,Maintainer,Maintainer
       alice,Alice,2024-03-01,730,4,1,45,50,0,0,0,0,0,0,0,0,50,true,false,false,false,Lead Maintainer,Lead Maintainer
     CSV
     allow(File).to receive(:write)
-    expect(File).to receive(:write).with("brew-contributions-2025-12-01-to-2026-03-01.csv", csv)
-
-    expect do
-      command.run
-    end.to output(csv).to_stdout.and output(<<~EOS).to_stderr
-      Maintainer report dates: 2025-12-01-to-2026-03-01
-      Scanning contributions for 2 maintainers...
-    EOS
-
-    allow(command).to receive(:previous_maintainer_reports).with("2025-12-01").and_return([])
-    csv_rows = csv.lines(chomp: true).map { |line| line.rpartition(",").first }.join("\n")
+    history = [
+      { "alice" => [true, true], "bob" => [true, false] },
+      { "alice" => [true, true], "bob" => [true, true] },
+      { "alice" => [true, true], "bob" => [true, true] },
+    ]
+    csv_rows = csv.lines.map { |line| line.rpartition(",").first }.join("\n")
     csv_without_history = "#{csv_rows}\n"
-    expect(File).to receive(:write).with("brew-contributions-2025-12-01-to-2026-03-01.csv", csv_without_history)
+    [[history, csv], [[], csv_without_history]].each do |reports, expected_csv|
+      allow(command).to receive(:previous_maintainer_reports).with("2025-12-01").and_return(reports)
+      expect(File).to receive(:write).with("brew-contributions-2025-12-01-to-2026-03-01.csv", expected_csv)
 
-    expect do
-      command.run
-    end.to output(csv_without_history).to_stdout.and output(<<~EOS).to_stderr
-      Maintainer report dates: 2025-12-01-to-2026-03-01
-      Scanning contributions for 2 maintainers...
-    EOS
+      expect { command.run }.to output(expected_csv).to_stdout.and output(<<~EOS).to_stderr
+        Maintainer report dates: 2025-12-01-to-2026-03-01
+        Scanning contributions for 2 maintainers...
+      EOS
+    end
   end
 
   it "reads contiguous full reports for the three preceding quarters" do

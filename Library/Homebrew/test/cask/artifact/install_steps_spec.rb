@@ -115,8 +115,8 @@ RSpec.describe Cask::Artifact::AbstractInstallSteps, :cask do
 
     Cask::Installer.new(cask, command: NeverSudoSystemCommand).install_artifacts
 
-    expect(cask.staged_path/"sandbox-ran").to exist
-    expect(original_home/"Library/Application Support/cask-home-state").to exist
+    expect([cask.staged_path/"sandbox-ran",
+            original_home/"Library/Application Support/cask-home-state"]).to all(exist)
   end
 
   it "allows network access for runs that request it" do

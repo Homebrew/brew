@@ -92,7 +92,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::HeaderMatch do
         .to eq(matches[:location])
     end
 
-    it "returns an array of version strings when given headers and a block" do
+    it "accepts a block returning a version string without a regex" do
       # Returning a string from block, no regex.
       expect(
         header_match.versions_from_content([headers[:location]]) do |headers|
@@ -109,7 +109,9 @@ RSpec.describe Homebrew::Livecheck::Strategy::HeaderMatch do
           v.null? ? nil : v.to_s
         end,
       ).to eq(matches[:location])
+    end
 
+    it "accepts a block returning a version string using a regex" do
       # Returning a string from block, explicit regex.
       expect(
         header_match.versions_from_content([headers[:location]], regexes[:latest]) do |headers, regex|
@@ -122,7 +124,9 @@ RSpec.describe Homebrew::Livecheck::Strategy::HeaderMatch do
           location ? location[regex, 1] : nil
         end,
       ).to eq(matches[:location])
+    end
 
+    it "accepts a block returning an array of version strings" do
       # Returning an array of strings from block.
       #
       # NOTE: Strategies runs `#compact` on an array from a block, so nil values

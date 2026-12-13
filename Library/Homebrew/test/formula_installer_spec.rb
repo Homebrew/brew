@@ -2555,68 +2555,36 @@ RSpec.describe FormulaInstaller do
   end
 
   describe "#install_service" do
-    it "works if service is set" do
-      formula = Testball.new
-      service = Homebrew::Service.new(formula)
-      launchd_service_path = formula.launchd_service_path
-      service_path = formula.systemd_service_path
-      formula.opt_prefix.mkpath
+    test_each([["without", false], ["with", true]]) do |condition, timed|
+      it "installs service files #{condition} a timer" do
+        formula = Testball.new
+        service = Homebrew::Service.new(formula)
+        formula.opt_prefix.mkpath
+        paths = {
+          launchd_service_path: "sh.brew.testball.plist",
+          systemd_service_path: "sh.brew.testball.service",
+        }
+        paths[:systemd_timer_path] = "sh.brew.testball.timer" if timed
+        files = paths.to_h do |method, basename|
+          path = formula.public_send(method)
+          expect(formula).to receive(method).and_call_original
+          [path, basename]
+        end
 
-      expect(formula).to receive(:service?).and_return(true)
-      expect(formula).to receive(:service).at_least(:once).and_return(service)
-      expect(formula).to receive(:launchd_service_path).and_call_original
-      expect(formula).to receive(:systemd_service_path).and_call_original
+        expect(formula).to receive(:service?).and_return(true)
+        expect(formula).to receive(:service).at_least(:once).and_return(service)
+        expect(service).to receive(:timed?).and_return(timed)
+        expect(service).to receive(:command?).and_return(true)
+        expect(service).to receive(:to_plist).and_return("plist")
+        expect(service).to receive(:to_systemd_unit).and_return("unit")
+        expect(service).to receive(:to_systemd_timer).and_return("timer") if timed
 
-      expect(service).to receive(:timed?).and_return(false)
-      expect(service).to receive(:command?).and_return(true)
-      expect(service).to receive(:to_plist).and_return("plist")
-      expect(service).to receive(:to_systemd_unit).and_return("unit")
-
-      installer = described_class.new(formula)
-      expect do
-        installer.install_service
-      end.not_to output(/Error: Failed to install service files/).to_stderr
-
-      expect([
-        launchd_service_path.basename.to_s,
-        service_path.basename.to_s,
-        launchd_service_path.exist?,
-        service_path.exist?,
-      ]).to eq(["sh.brew.testball.plist", "sh.brew.testball.service", true, true])
-    end
-
-    it "works if timed service is set" do
-      formula = Testball.new
-      service = Homebrew::Service.new(formula)
-      launchd_service_path = formula.launchd_service_path
-      service_path = formula.systemd_service_path
-      timer_path = formula.systemd_timer_path
-      formula.opt_prefix.mkpath
-
-      expect(formula).to receive(:service?).and_return(true)
-      expect(formula).to receive(:service).at_least(:once).and_return(service)
-      expect(formula).to receive(:launchd_service_path).and_call_original
-      expect(formula).to receive(:systemd_service_path).and_call_original
-      expect(formula).to receive(:systemd_timer_path).and_call_original
-
-      expect(service).to receive(:timed?).and_return(true)
-      expect(service).to receive(:command?).and_return(true)
-      expect(service).to receive(:to_plist).and_return("plist")
-      expect(service).to receive(:to_systemd_unit).and_return("unit")
-      expect(service).to receive(:to_systemd_timer).and_return("timer")
-
-      installer = described_class.new(formula)
-      expect do
-        installer.install_service
-      end.not_to output(/Error: Failed to install service files/).to_stderr
-
-      expect([
-        service_path.basename.to_s,
-        timer_path.basename.to_s,
-        launchd_service_path.exist?,
-        service_path.exist?,
-        timer_path.exist?,
-      ]).to eq(["sh.brew.testball.service", "sh.brew.testball.timer", true, true, true])
+        expect { described_class.new(formula).install_service }
+          .not_to output(/Error: Failed to install service files/).to_stderr
+        files.each do |path, basename|
+          expect(path).to have_attributes(basename: Pathname(basename), exist?: true)
+        end
+      end
     end
 
     it "returns without definition" do

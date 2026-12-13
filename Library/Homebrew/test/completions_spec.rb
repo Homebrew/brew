@@ -456,16 +456,18 @@ RSpec.describe Homebrew::Completions do
 
       it "doesn't add internal aliases to command completions" do
         file = described_class.generate_bash_completion_file(%w[install missing up update])
+        expect(file).to include(
+          'user_aliases="$(__brew_list_aliases)"',
+          'local pattern="alias: brew ([^[:space:]]+)"',
+          'alias_name="${file##*/}"',
+          "if read -r line && [[ ${line} =~ ${pattern} ]]; then",
+          '[[ $(__brew_internal_command_alias "${line}") == "${line}" ]] || continue',
+          'cmd="$(__brew_internal_command_alias "${cmd}")"',
+          '__brewcomp_words "${cmds} ${maintainer_cmds} ${user_aliases}"',
+        )
         expect(file).not_to include("cmd_aliases")
-        expect(file).to include('user_aliases="$(__brew_list_aliases)"')
-        expect(file).to include('local pattern="alias: brew ([^[:space:]]+)"')
-        expect(file).to include('alias_name="${file##*/}"')
-        expect(file).to include("if read -r line && [[ ${line} =~ ${pattern} ]]; then")
         expect(file).not_to match(/^_brew_up\(\) {$/)
         expect(file).not_to match(/^ {4}up\) _brew_up ;;/)
-        expect(file).to include('[[ $(__brew_internal_command_alias "${line}") == "${line}" ]] || continue')
-        expect(file).to include('cmd="$(__brew_internal_command_alias "${cmd}")"')
-        expect(file).to include('__brewcomp_words "${cmds} ${maintainer_cmds} ${user_aliases}"')
         expect(file).to match(/^ {4}up\) echo "update" ;;$/)
         expect(file).to match(/^ {4}update\) _brew_update ;;$/)
       end
@@ -563,17 +565,19 @@ RSpec.describe Homebrew::Completions do
     describe ".generate_zsh_completion_file" do
       it "returns the correct completion file" do
         file = described_class.generate_zsh_completion_file(%w[install missing update])
-        expect(file).to match(/^__brew_list_aliases\(\) {$/)
-        expect(file).to match(/^__brew_services\(\) {$/)
-        expect(file).to match(/^    up update$/)
-        expect(file).to match(/^__brew_internal_commands\(\) {$/)
-        expect(file).to match(/^    'install:Install a formula or cask'$/)
-        expect(file).to match(/^    'missing:Check the given formula kegs and cask installations for .*'$/)
-        expect(file).to match(/^    'update:Fetch the newest version of Homebrew and all formulae from GitHub .*'$/)
-        expect(file).to match(/^_brew_install\(\) {$/)
-        expect(file).to match(/^_brew_missing\(\) {$/)
-        expect(file).to match(/^_brew_update\(\) {$/)
-        expect(file).to match(/^_brew "\$@"$/)
+        expect(file.lines(chomp: true)).to include(
+          "__brew_list_aliases() {",
+          "__brew_services() {",
+          "    up update",
+          "__brew_internal_commands() {",
+          "    'install:Install a formula or cask'",
+          a_string_matching(/^    'missing:Check the given formula kegs and cask installations for .*'$/),
+          a_string_matching(/^    'update:Fetch the newest version of Homebrew and all formulae from GitHub .*'$/),
+          "_brew_install() {",
+          "_brew_missing() {",
+          "_brew_update() {",
+          '_brew "$@"',
+        )
       end
 
       it "maintainer-gates command completions but keeps argument completions for commands hidden from the manpage" do

@@ -277,10 +277,8 @@ RSpec.describe GitHubReleases do
         assets.reject! { |asset| url.end_with?("/#{asset.fetch("id")}") }
       end
 
-      begin
-        described_class.new.upload_bottles(bottles_hash)
-      rescue GitHub::API::Error => e
-        events << e.message
+      expect { described_class.new.upload_bottles(bottles_hash) }.to raise_error(GitHub::API::Error) do |error|
+        events << error.message
       end
       described_class.new.upload_bottles(bottles_hash)
 

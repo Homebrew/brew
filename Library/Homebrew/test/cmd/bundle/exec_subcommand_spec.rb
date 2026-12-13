@@ -367,14 +367,12 @@ RSpec.describe Homebrew::Cmd::Bundle::ExecSubcommand do
           .and_return(services_info_post.to_json)
 
         # Stop new services
-        expect(Homebrew::Bundle::Brew::Services).to receive(:stop)
-          .with("nginx", keep: true)
-          .and_return(true)
-          .ordered
-        expect(Homebrew::Bundle::Brew::Services).to receive(:stop)
-          .with("redis", keep: true)
-          .and_return(true)
-          .ordered
+        %w[nginx redis].each do |service|
+          expect(Homebrew::Bundle::Brew::Services).to receive(:stop)
+            .with(service, keep: true)
+            .and_return(true)
+            .ordered
+        end
 
         # Restart registered services we stopped due to conflicts (skip httpd as not registered)
         expect(Homebrew::Bundle::Brew::Services).to receive(:run).with("redis@6.2").and_return(true).ordered

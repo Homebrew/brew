@@ -129,6 +129,13 @@ RSpec.describe Homebrew::DevCmd::Bottle do
       patcher.save
     end
 
+    def bottle_tag
+      JSON.parse(Pathname(Dir["testball--0.1*.bottle.json"].fetch(0)).read)
+          .dig("testball", "bottle", "tags")
+          .values
+          .fetch(0)
+    end
+
     it "builds a bottle for the given Formula" do
       stderr = if !Sandbox.available?
         "Warning: Sandbox unavailable: processing downloaded files without sandboxing!\n"
@@ -154,10 +161,7 @@ RSpec.describe Homebrew::DevCmd::Bottle do
           .and be_a_success
         expect(HOMEBREW_CELLAR/"testball-bottle.tar").not_to exist
 
-        tag = JSON.parse(Pathname(Dir["testball--0.1*.bottle.json"].fetch(0)).read)
-                  .dig("testball", "bottle", "tags")
-                  .values
-                  .fetch(0)
+        tag = bottle_tag
         expect(tag.fetch("tab")).to include(
           "changed_files"           => be_an(Array),
           "linkage_files"           => be_an(Array),
@@ -176,11 +180,7 @@ RSpec.describe Homebrew::DevCmd::Bottle do
 
         expect { brew "bottle", "--no-rebuild", "--json", "--skip-relocation", "testball" }
           .to be_a_success
-        skipped_tag = JSON.parse(Pathname(Dir["testball--0.1*.bottle.json"].fetch(0)).read)
-                          .dig("testball", "bottle", "tags")
-                          .values
-                          .fetch(0)
-        expect(skipped_tag.fetch("tab").values_at(
+        expect(bottle_tag.fetch("tab").values_at(
                  "changed_files", "linkage_files", "binary_relocation_files"
                )).to eq([nil, nil, nil])
       ensure

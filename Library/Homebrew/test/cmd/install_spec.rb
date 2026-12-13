@@ -9,9 +9,12 @@ require "search"
 require "cask/installer"
 require "cask/upgrade"
 require "cmd/shared_examples/args_parse"
+require "cmd/shared_examples/dependant_prefetch"
 
 RSpec.describe Homebrew::Cmd::InstallCmd do
   include FileUtils
+
+  include_context "with dependant prefetch"
 
   it_behaves_like "parseable arguments"
 
@@ -592,17 +595,16 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
 
   it "starts formula prelude fetches before dependant checks when not asking" do
     cmd = described_class.new(["--yes", "testball"])
-    download_queue = instance_double(Homebrew::DownloadQueue, fetch: nil, shutdown: nil, failed_downloads: [])
     formula = formula("testball") do
       T.bind(self, T.class_of(Formula))
       url "https://brew.sh/testball-0.1.tar.gz"
     end
-    formula_installer = instance_double(FormulaInstaller, formula:)
+    formula_installer = FormulaInstaller.new(formula)
     dependant = formula("dependant") do
       T.bind(self, T.class_of(Formula))
       url "https://brew.sh/dependant-0.1.tar.gz"
     end
-    dependant_installer = instance_double(FormulaInstaller, formula: dependant)
+    dependant_installer = FormulaInstaller.new(dependant)
     dependants = Homebrew::Upgrade::Dependents.new(upgradeable: [dependant], pinned: [], skipped: [])
 
     allow(Tap).to receive_messages(with_formula_name: nil, with_cask_token: nil)
@@ -611,19 +613,7 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
     allow(Homebrew::Install).to receive(:perform_preinstall_checks_once)
     allow(Homebrew::Install).to receive(:check_cc_argv)
     allow(Homebrew::Install).to receive_messages(install_formula?: true, formula_installers: [formula_installer])
-    expect(Homebrew::DownloadQueue).to receive(:new).ordered.and_return(download_queue)
-    expect(formula_installer).to receive(:download_queue=).with(download_queue).ordered
-    expect(formula_installer).to receive(:prelude_fetch).with(no_args).ordered
-    expect(Homebrew::Upgrade).to receive(:dependants).ordered.and_return(dependants)
-    expect(Homebrew::Upgrade).to receive(:dependent_formula_installers)
-      .ordered
-      .and_return([dependant_installer])
-    expect(Homebrew::Install).to receive(:enqueue_formulae)
-      .with([formula_installer, dependant_installer], download_queue:)
-      .ordered
-      .and_return([formula_installer, dependant_installer])
-    expect(download_queue).to receive(:fetch).ordered
-    expect(download_queue).to receive(:shutdown).ordered
+    expect_dependant_prefetch(formula_installer, dependant_installer, dependants)
     expect(Homebrew::Install).to receive(:install_formulae)
       .with([formula_installer], dry_run: false, verbose: false, cleanup: false)
       .ordered
@@ -962,16 +952,17 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
         )
         allow(Cask::Upgrade).to receive(:outdated_casks).and_return([cask])
         allow(Homebrew::DownloadQueue).to receive(:new).and_return(download_queue)
-        allow(Homebrew::Install).to receive(:perform_preinstall_checks_once)
-        allow(Homebrew::Install).to receive(:check_cc_argv)
         allow(Homebrew::Install).to receive_messages(
-          formula_installers: [formula_installer],
-          enqueue_formulae:   [formula_installer],
+          perform_preinstall_checks_once: nil,
+          check_cc_argv:                  nil,
+          formula_installers:             [formula_installer],
+          enqueue_formulae:               [formula_installer],
+          install_formula?:               true,
+          install_formulae:               [],
         )
         allow(formula_installer).to receive(:download_queue=)
         allow(formula_installer).to receive(:prelude_fetch)
         allow(Cask::Installer).to receive(:new).and_return(installer)
-        allow(Homebrew::Install).to receive_messages(install_formula?: true, install_formulae: [])
         allow(Homebrew::Upgrade).to receive_messages(
           dependants:         Homebrew::Upgrade::Dependents.new(
             upgradeable: [],
@@ -983,8 +974,7 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
         allow(Homebrew::Cleanup).to receive(:periodic_clean!)
         allow(Homebrew.messages).to receive(:display_messages)
         allow(Cask::Upgrade).to receive(:upgrade_casks!) do |*_, **kwargs|
-          expect(kwargs[:skip_prefetch]).to be(true)
-          expect(kwargs[:show_upgrade_summary]).to be(false)
+          expect(kwargs).to include(skip_prefetch: true, show_upgrade_summary: false)
 
           package_count.times { |index| Homebrew.messages.package_installed("package-#{index}", 0.0) }
           kwargs[:summary_upgrades]&.push(version_change("codex", "0.117.0", "0.118.0")) if package_count.positive?
