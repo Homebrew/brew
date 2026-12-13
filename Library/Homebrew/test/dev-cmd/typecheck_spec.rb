@@ -64,6 +64,12 @@ RSpec.describe Homebrew::DevCmd::Typecheck do
 
         expect(invoked_arguments).not_to include("../../.github/scripts")
       end
+
+      it "ignores the spec that needs .github/scripts" do
+        typecheck.run
+
+        expect(invoked_arguments).to include("--ignore", "stale_lead_maintainer_pr_approval_spec.rb")
+      end
     end
 
     context "with --fix" do
