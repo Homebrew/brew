@@ -97,6 +97,7 @@ RSpec.describe Homebrew::Cmd::Info do
       homepage "https://example.com/"
       license "MIT"
     end
+    allow(test_formula).to receive(:tap).and_return(Tap.fetch("example/tools"))
     allow(Utils::InfoDisplay).to receive(:metadata_lines).with(test_formula, installed: true)
                                                          .and_return(["Pinned: 1.0"])
     expect(Utils::InfoDisplay.package_summary(
@@ -110,7 +111,6 @@ RSpec.describe Homebrew::Cmd::Info do
              conflicts:           ["other"],
              installation_status: ["Installed (on request)"],
              source_url:          "https://github.com/user/repo/blob/HEAD/Formula/t/testball.rb",
-             tap:                 Tap.fetch("example/tools"),
              license:             test_formula.license,
              installed_versions:  [],
              verbose:             false,
@@ -199,6 +199,7 @@ RSpec.describe Homebrew::Cmd::Info do
         https://brew.sh/
         Installed (on request)
         From: https://github.com/third-party/homebrew-tap/blob/HEAD/Casks/pharo.rb
+        Tap: third-party/tap
         ==> Installed Versions
         #{fork_name} 1.2.3 (0B)
         ==> Apps

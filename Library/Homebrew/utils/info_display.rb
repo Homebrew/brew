@@ -110,7 +110,6 @@ module Utils
         source_url:          T.nilable(String),
         installed_versions:  T::Array[InstalledVersion],
         verbose:             T::Boolean,
-        tap:                 T.nilable(Tap),
         license:             T.nilable(T.any(String, Symbol, T::Hash[T.nilable(T.any(Symbol, String)), T.untyped])),
         shadowed_by:         T.nilable(String),
         aliases:             T::Array[String],
@@ -126,7 +125,6 @@ module Utils
       source_url:,
       installed_versions:,
       verbose:,
-      tap: nil,
       license: nil,
       shadowed_by: nil,
       aliases: [],
@@ -142,6 +140,7 @@ module Utils
         "Installed Versions"
       end
       incompatible = formula_or_cask.incompatible?
+      tap = formula_or_cask.tap
       title_name = title.shadowed ? Utils.fully_qualified_name(formula_or_cask) : formula_or_cask.full_name
       [
         package_title(title, deprecated: formula_or_cask.deprecated?, disabled: formula_or_cask.disabled?,

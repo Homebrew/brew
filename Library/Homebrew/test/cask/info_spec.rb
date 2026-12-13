@@ -344,6 +344,7 @@ RSpec.describe Cask::Info, :cask do
     expect { described_class.info(cask, args:) }.to output(<<~EOS).to_stdout
       ==> other/tools/example: 2.0
       Not installed
+      Tap: other/tools
       ==> Installed Versions
       original/tools/example 1.0 (0B)
     EOS

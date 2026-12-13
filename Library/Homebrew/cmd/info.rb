@@ -362,7 +362,6 @@ module Homebrew
           installed_conflicts:,
           installation_status:,
           source_url:          github_info(formula),
-          tap:,
           license:             formula.license,
           installed_versions:  installed_section_rows(shadowing_formula || formula, verbose:),
           verbose:,
