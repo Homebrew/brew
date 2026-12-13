@@ -20,7 +20,8 @@ module Homebrew
       sig {
         params(formula: Formula, head: T::Boolean, fetch_head: T::Boolean,
                only_dependencies: T::Boolean, force: T::Boolean, quiet: T::Boolean,
-               skip_link: T::Boolean, overwrite: T::Boolean, installed_on_request: T::Boolean).returns(T::Boolean)
+               skip_link: T::Boolean, overwrite: T::Boolean, installed_on_request: T::Boolean,
+               dry_run: T::Boolean).returns(T::Boolean)
       }
       def install_formula?(
         formula,
@@ -31,7 +32,8 @@ module Homebrew
         quiet: false,
         skip_link: false,
         overwrite: false,
-        installed_on_request: true
+        installed_on_request: true,
+        dry_run: false
       )
         # HEAD-only without --HEAD is an error
         if !head && formula.stable.nil?
@@ -195,7 +197,7 @@ module Homebrew
         end
 
         # Even if we don't install this formula, mark it as requested when appropriate.
-        return false if !installed_on_request || !formula.opt_prefix.directory?
+        return false if dry_run || !installed_on_request || !formula.opt_prefix.directory?
 
         keg = Keg.new(Utils::Path.resolved_path(formula.opt_prefix))
         tab = keg.tab

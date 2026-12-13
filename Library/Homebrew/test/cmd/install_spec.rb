@@ -1061,8 +1061,14 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
     end
   end
 
-  test_each([[false, false, true], [true, false, false], [true, true, true]]) do |as_dependency, on_request, expected|
-    it "handles an installed formula with as_dependency: #{as_dependency} and on_request: #{on_request}" do
+  test_each([
+    [false, false, false, true],
+    [true, false, false, false],
+    [true, true, false, true],
+    [false, false, true, false],
+  ]) do |as_dependency, on_request, dry_run, expected|
+    it "handles an installed formula with as_dependency: #{as_dependency}, on_request: #{on_request} " \
+       "and dry_run: #{dry_run}" do
       installed_formula = formula("testball") do
         T.bind(self, T.class_of(Formula))
         url "https://brew.sh/testball-0.1.tar.gz"
@@ -1072,7 +1078,9 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
       tab = Tab.create(installed_formula)
       tab.installed_on_request = on_request
       tab.write
-      cmd = described_class.new(["--quiet", ("--as-dependency" if as_dependency), "testball"].compact)
+      cmd = described_class.new(
+        ["--quiet", ("--as-dependency" if as_dependency), ("--dry-run" if dry_run), "testball"].compact,
+      )
       allow(cmd.args.named).to receive(:to_formulae_and_casks).and_return([installed_formula])
 
       cmd.run
