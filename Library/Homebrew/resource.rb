@@ -501,6 +501,10 @@ class Resource
       nil
     end
 
+    # The Sigstore bundle published with the bottle, which only its own manifest holds.
+    sig { returns(T.nilable(String)) }
+    def attestation_bundle = manifest_annotations[GitHubPackages::ATTESTATION_ANNOTATION]
+
     # The name an index gives the manifest of this bottle's build for a tag.
     sig { params(tag: T.any(String, Symbol, Utils::Bottles::Tag)).returns(String) }
     def image_ref(tag)

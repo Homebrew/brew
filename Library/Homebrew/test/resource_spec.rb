@@ -451,6 +451,20 @@ RSpec.describe Resource do
         expect(manifest.tab).to eq("compiler" => "clang")
       end
 
+      it "reads the attestation bundle from a bottle's own manifest" do
+        cached_download.write(JSON.generate("layers" => [], "annotations" => {
+          "org.opencontainers.image.ref.name" => "1.0.all",
+          "sh.brew.bottle.digest"             => TEST_SHA256,
+          "sh.brew.attestation"               => '{"mediaType":"bundle"}',
+        }))
+
+        expect(manifest.attestation_bundle).to eq('{"mediaType":"bundle"}')
+      end
+
+      it "has no attestation bundle in a manifest published without one" do
+        expect(manifest.attestation_bundle).to be_nil
+      end
+
       it "rejects another bottle's own manifest" do
         cached_download.write(JSON.generate("layers" => [], "annotations" => {
           "org.opencontainers.image.ref.name" => "1.0.all",

@@ -143,6 +143,14 @@ module Homebrew
                    refs:       { "refs/heads/main" => backfill_cutoff, "refs/heads/backfill" => backfill_cutoff }),
       ]
       POLICIES = T.let(policies.freeze, T::Array[Policy])
+      @verification_mutex = T.let(Thread::Mutex.new, Thread::Mutex)
+
+      # The payload and signing time of each bundle verified in this process, by its
+      # SHA-256 and signing repository: one bundle can attest many bottles.
+      sig { returns(T::Hash[[String, String], [String, Time]]) }
+      def self.verified_bundles
+        @verified_bundles ||= T.let({}, T.nilable(T::Hash[[String, String], [String, Time]]))
+      end
 
       sig { params(bundle: String, digest: String, signing_repo: String).returns(Result) }
       def self.verify(bundle, digest, signing_repo)
@@ -151,20 +159,25 @@ module Homebrew
           raise InvalidAttestationError, "attestation verification failed: no trust policy for #{signing_repo}"
         end
 
-        verification_bundle = parse_bundle(bundle)
-        log_entry = verification_bundle.log_entry
-        integrated_time = Time.at(log_entry.integrated_time).utc
-        log_public_key = trusted_key(trusted_root.transparency_logs, log_entry.log_id, integrated_time)
-        verify_promise(log_entry, log_public_key)
-        verify_inclusion(log_entry.body, log_entry.inclusion_proof)
-        verify_checkpoint(log_entry.inclusion_proof, log_entry.log_id, log_public_key)
-        leaf_certificate = OpenSSL::X509::Certificate.new(verification_bundle.certificate_der)
-        certificate_chain = verify_certificate(leaf_certificate, integrated_time)
-        verify_sct(leaf_certificate, certificate_chain.fetch(1), integrated_time)
-        verify_identity(leaf_certificate, policy, integrated_time)
-        verify_dsse(leaf_certificate, verification_bundle.payload, verification_bundle.signature)
-        verify_body(log_entry.body, verification_bundle.payload, verification_bundle.signature, leaf_certificate)
-        Result.new(statement: verify_statement(verification_bundle.payload, digest), integrated_time:)
+        payload, integrated_time = @verification_mutex.synchronize do
+          verified_bundles[[OpenSSL::Digest::SHA256.hexdigest(bundle), signing_repo]] ||= begin
+            verification_bundle = parse_bundle(bundle)
+            log_entry = verification_bundle.log_entry
+            integrated_time = Time.at(log_entry.integrated_time).utc
+            log_public_key = trusted_key(trusted_root.transparency_logs, log_entry.log_id, integrated_time)
+            verify_promise(log_entry, log_public_key)
+            verify_inclusion(log_entry.body, log_entry.inclusion_proof)
+            verify_checkpoint(log_entry.inclusion_proof, log_entry.log_id, log_public_key)
+            leaf_certificate = OpenSSL::X509::Certificate.new(verification_bundle.certificate_der)
+            certificate_chain = verify_certificate(leaf_certificate, integrated_time)
+            verify_sct(leaf_certificate, certificate_chain.fetch(1), integrated_time)
+            verify_identity(leaf_certificate, policy, integrated_time)
+            verify_dsse(leaf_certificate, verification_bundle.payload, verification_bundle.signature)
+            verify_body(log_entry.body, verification_bundle.payload, verification_bundle.signature, leaf_certificate)
+            [verification_bundle.payload, integrated_time]
+          end
+        end
+        Result.new(statement: verify_statement(payload, digest), integrated_time:)
       end
 
       sig { params(json: String, symbolize_names: T::Boolean).returns(T.anything) }

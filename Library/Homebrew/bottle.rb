@@ -125,6 +125,8 @@ class Bottle
     @resource.version(@pkg_version.to_s)
     @resource.checksum = tag_spec.checksum
     @manifest_checksum = T.let(tag_spec.manifest_checksum, T.nilable(Checksum))
+    @github_packages_manifest_resource = T.let(nil, T.nilable(Resource::BottleManifest))
+    @github_packages_platform_manifest_resource = T.let(nil, T.nilable(Resource::BottleManifest))
 
     @fetch_tab_retried = T.let(false, T::Boolean)
 
@@ -147,7 +149,7 @@ class Bottle
 
     opoo "Bottle missing, falling back to the default domain..."
     root_url(HOMEBREW_BOTTLE_DEFAULT_DOMAIN)
-    @github_packages_manifest_resource = T.let(nil, T.nilable(Resource::BottleManifest))
+    @github_packages_manifest_resource = @github_packages_platform_manifest_resource = nil
     fetch_tab
     retry
   end
@@ -437,48 +439,40 @@ class Bottle
   def github_packages_manifest_resource
     # `$HOMEBREW_BOTTLE_DOMAIN` may be a legacy flat-file mirror, so its
     # bottle resource does not necessarily use the GitHub Packages strategy.
-    custom_bottle_domain = Homebrew::EnvConfig.bottle_domain_custom? &&
-                           root_url == Homebrew::EnvConfig.bottle_domain
-    return if @resource.download_strategy != CurlGitHubPackagesDownloadStrategy && !custom_bottle_domain
+    return if @resource.download_strategy != CurlGitHubPackagesDownloadStrategy && !custom_bottle_domain?
 
-    return @github_packages_manifest_resource if @github_packages_manifest_resource
-
-    resource = Resource::BottleManifest.new(self)
-
-    resource_version = @resource.version
-    odie "resource version is nil" if resource_version.nil?
-
-    version_rebuild = GitHubPackages.version_rebuild(resource_version, rebuild)
-    resource.version(version_rebuild)
-
-    image_name = GitHubPackages.image_formula_name(@name)
     # The JSON API supplies the digest of this bottle's own manifest; a
     # bottle block can only supply that of the index listing every bottle.
-    manifest_sha256 = @manifest_checksum&.hexdigest || @spec.manifest_sha256
-    # A digest names one immutable manifest; a tag can be moved to another.
-    manifest_reference = if manifest_sha256
-      "sha256:#{manifest_sha256}"
+    @github_packages_manifest_resource ||= if (manifest_checksum = @manifest_checksum)
+      manifest_resource(manifest_checksum.hexdigest, GitHubPackages::MANIFEST_MEDIA_TYPE)
     else
-      GitHubPackages.image_version_rebuild(version_rebuild)
+      manifest_resource(@spec.manifest_sha256, GitHubPackages::INDEX_MEDIA_TYPE)
     end
-    manifest_path = "#{image_name}/manifests/#{manifest_reference}"
-    resource.sha256(manifest_sha256) if manifest_sha256
-    media_type = @manifest_checksum ? "manifest" : "index"
-    resource.url(
-      "#{root_url}/#{manifest_path}",
-      using:   CurlGitHubPackagesDownloadStrategy,
-      headers: ["Accept: application/vnd.oci.image.#{media_type}.v1+json"],
+  end
+
+  # The manifest of this bottle alone, which holds its attestation bundle. A
+  # bottle whose digest did not come from the JSON API finds it in its
+  # downloaded index.
+  sig { returns(T.nilable(Resource::BottleManifest)) }
+  def github_packages_platform_manifest_resource
+    index = github_packages_manifest_resource
+    return index if index.nil? || @manifest_checksum
+    return unless index.downloaded?
+
+    @github_packages_platform_manifest_resource ||= manifest_resource(
+      index.platform_manifest_sha256s.fetch([index.image_ref(tag), resource.checksum&.hexdigest.to_s]) do
+        raise Resource::BottleManifest::Error, "Couldn't find manifest matching bottle checksum."
+      end,
+      GitHubPackages::MANIFEST_MEDIA_TYPE,
+      listed_by_index: true,
     )
-    # Give a legacy mirror the first chance to serve the manifest. Many
-    # contain only bottle archives, so retain GHCR as a fallback. By
-    # contrast, `$HOMEBREW_ARTIFACT_DOMAIN` must provide an OCI registry
-    # proxy for bottle blobs and manifests; the strategy rewrites the GHCR
-    # URL for it.
-    resource.mirror("#{HOMEBREW_BOTTLE_DEFAULT_DOMAIN}/#{manifest_path}") if custom_bottle_domain
-    T.cast(resource.downloader, CurlGitHubPackagesDownloadStrategy).resolved_basename =
-      "#{name}-#{version_rebuild}.bottle_manifest.json"
-    @github_packages_manifest_resource = T.let(resource, T.nilable(Resource::BottleManifest))
-    resource
+  end
+
+  # The Sigstore bundle published in this bottle's own manifest, once that is downloaded.
+  sig { returns(T.nilable(String)) }
+  def attestation_bundle
+    manifest = github_packages_platform_manifest_resource
+    manifest.attestation_bundle if manifest&.downloaded?
   end
 
   sig { override.returns(String) }
@@ -488,6 +482,52 @@ class Bottle
   def download_queue_name = "#{name} (#{resource.version})"
 
   private
+
+  sig { returns(T::Boolean) }
+  def custom_bottle_domain?
+    Homebrew::EnvConfig.bottle_domain_custom? && root_url == Homebrew::EnvConfig.bottle_domain
+  end
+
+  sig {
+    params(manifest_sha256: T.nilable(String), media_type: String, listed_by_index: T::Boolean)
+      .returns(Resource::BottleManifest)
+  }
+  def manifest_resource(manifest_sha256, media_type, listed_by_index: false)
+    resource = Resource::BottleManifest.new(self)
+    # `brew cleanup` keeps only the downloads their name links to, so the
+    # manifest an index lists must not take the index's name.
+    resource.name = "#{resource.name}--#{tag}" if listed_by_index
+
+    resource_version = @resource.version
+    odie "resource version is nil" if resource_version.nil?
+
+    version_rebuild = GitHubPackages.version_rebuild(resource_version, rebuild)
+    resource.version(version_rebuild)
+
+    image_name = GitHubPackages.image_formula_name(@name)
+    # A digest names one immutable manifest; a tag can be moved to another.
+    manifest_reference = if manifest_sha256
+      "sha256:#{manifest_sha256}"
+    else
+      GitHubPackages.image_version_rebuild(version_rebuild)
+    end
+    manifest_path = "#{image_name}/manifests/#{manifest_reference}"
+    resource.sha256(manifest_sha256) if manifest_sha256
+    resource.url(
+      "#{root_url}/#{manifest_path}",
+      using:   CurlGitHubPackagesDownloadStrategy,
+      headers: ["Accept: #{media_type}"],
+    )
+    # Give a legacy mirror the first chance to serve the manifest. Many
+    # contain only bottle archives, so retain GHCR as a fallback. By
+    # contrast, `$HOMEBREW_ARTIFACT_DOMAIN` must provide an OCI registry
+    # proxy for bottle blobs and manifests; the strategy rewrites the GHCR
+    # URL for it.
+    resource.mirror("#{HOMEBREW_BOTTLE_DEFAULT_DOMAIN}/#{manifest_path}") if custom_bottle_domain?
+    T.cast(resource.downloader, CurlGitHubPackagesDownloadStrategy).resolved_basename =
+      "#{name}-#{version_rebuild}.bottle_manifest.json"
+    resource
+  end
 
   sig { returns(T::Boolean) }
   def compatible_locations_from_tab?

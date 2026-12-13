@@ -597,23 +597,92 @@ RSpec.describe Homebrew::DownloadQueue do
     download_queue.fetch
   end
 
-  it "checks attestations for valid cached bottles" do
-    bottle = Bottle.allocate
-    allow(bottle).to receive_messages(
-      cached_download:,
-      download_key: cached_download,
-      checksum:               nil,
-      downloaded_and_valid?:  true,
-      downloader:             nil,
-      download_queue_message: "Bottle testball",
-      download_queue_name:    "testball",
-      download_queue_type:    "Bottle",
-    )
+  context "when checking a bottle's attestation" do
+    def index = nil
+    def platform_manifest = nil
 
-    expect(Utils::Attestation).to receive(:check_attestation).with(bottle, quiet: true)
+    def cached_bottle
+      Bottle.allocate.tap do |bottle|
+        allow(bottle).to receive_messages(
+          cached_download:,
+          download_key: cached_download,
+          checksum:                                   nil,
+          downloaded_and_valid?:                      true,
+          downloader:                                 nil,
+          download_queue_message:                     "Bottle testball",
+          download_queue_name:                        "testball",
+          download_queue_type:                        "Bottle",
+          staged_path_from_download_queue:            nil,
+          github_packages_manifest_resource:          index,
+          github_packages_platform_manifest_resource: platform_manifest,
+        )
+      end
+    end
 
-    download_queue.enqueue(bottle, check_attestation: true)
-    download_queue.fetch
+    it "checks attestations for valid cached bottles" do
+      bottle = cached_bottle
+      expect(Utils::Attestation).to receive(:check_attestation).with(bottle, quiet: true)
+
+      download_queue.enqueue(bottle, check_attestation: true)
+      download_queue.fetch
+    end
+
+    it "does not stage a bottle whose attestation is rejected", :aggregate_failures do
+      bottle = cached_bottle
+      allow(Utils::Attestation).to receive(:check_attestation).and_raise(CannotInstallFormulaError, "rejected")
+
+      expect(bottle).not_to receive(:stage_from_download_queue?)
+
+      download_queue.enqueue(bottle, check_attestation: true, stage: true)
+      expect { download_queue.fetch }.to raise_error(CannotInstallFormulaError, "rejected")
+    end
+
+    context "when the bottle's index is not downloaded" do
+      def index_download = HOMEBREW_CACHE/"downloads/testball-0.1.bottle_manifest.json"
+
+      def index
+        instance_double(Resource::BottleManifest, downloaded_and_valid?: false, download_key: index_download,
+                        cached_download: index_download, downloader: nil,
+                        download_queue_message: "Bottle Manifest testball")
+      end
+
+      it "downloads the index before checking the attestation" do
+        expect(retryable_download).to receive(:fetch).ordered.and_return(index_download)
+        expect(Utils::Attestation).to receive(:check_attestation).ordered
+
+        download_queue.enqueue(cached_bottle, check_attestation: true)
+        download_queue.fetch
+      end
+    end
+
+    context "when the bottle's own manifest is not downloaded" do
+      def platform_manifest = instance_double(Resource::BottleManifest, downloaded_and_valid?: false)
+
+      it "downloads it before checking the attestation" do
+        expect(retryable_download).to receive(:fetch).ordered.and_return(cached_download)
+        expect(Utils::Attestation).to receive(:check_attestation).ordered
+
+        download_queue.enqueue(cached_bottle, check_attestation: true)
+        download_queue.fetch
+      end
+
+      it "fails the bottle without checking the attestation when the manifest cannot be downloaded",
+         :aggregate_failures do
+        bottle = cached_bottle
+        expect(Utils::Attestation).not_to receive(:check_attestation)
+
+        download_queue.enqueue(bottle, check_attestation: true)
+        expect { download_queue.fetch }.to output(/network blew up/).to_stderr
+        expect(download_queue.failed_downloads).to eq([bottle])
+      end
+
+      it "reports a manifest with the wrong checksum as the manifest's failure" do
+        allow(retryable_download).to receive(:fetch).and_raise(checksum_mismatch)
+
+        download_queue.enqueue(cached_bottle, check_attestation: true)
+        expect { download_queue.fetch }.to raise_error(Resource::BottleManifest::Error, /SHA-256 mismatch/)
+      end
+    end
   end
 
   describe "Homebrew::DownloadQueue.default", order: :defined do
