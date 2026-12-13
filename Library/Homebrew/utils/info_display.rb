@@ -35,10 +35,10 @@ module Utils
     end
 
     sig {
-      params(name: String, title: Title, deprecated: T::Boolean, disabled: T::Boolean, incompatible: T::Boolean,
+      params(title: Title, name: String, deprecated: T::Boolean, disabled: T::Boolean, incompatible: T::Boolean,
              can_install: T::Boolean).returns(String)
     }
-    def self.package_title(name, title, deprecated: false, disabled: false, incompatible: false, can_install: true)
+    def self.package_title(title, name:, deprecated: false, disabled: false, incompatible: false, can_install: true)
       name = pretty_install_status(
         name, installed: title.installed, outdated: title.outdated, warning: title.warning,
               removed: title.removed, deprecated:, disabled:, incompatible:, can_install:, bold: true
@@ -142,10 +142,10 @@ module Utils
         "Installed Versions"
       end
       incompatible = formula_or_cask.incompatible?
+      title_name = title.shadowed ? Utils.fully_qualified_name(formula_or_cask) : formula_or_cask.full_name
       [
-        package_title(title.shadowed ? Utils.fully_qualified_name(formula_or_cask) : formula_or_cask.full_name,
-                      title, deprecated: formula_or_cask.deprecated?, disabled: formula_or_cask.disabled?,
-                             incompatible:,
+        package_title(title, deprecated: formula_or_cask.deprecated?, disabled: formula_or_cask.disabled?,
+                             incompatible:, name: title_name,
                              can_install: formula_or_cask.valid_platform? && !formula_or_cask.disabled? &&
                                           !incompatible),
         (if shadowed_by

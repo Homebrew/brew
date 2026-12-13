@@ -58,7 +58,7 @@ RSpec.describe Utils::InfoDisplay do
         outdated: true, stable: true, bottled: true, head: true, keg_only: true
       )
 
-      expect(described_class.package_title("example", title))
+      expect(described_class.package_title(title, name: "example"))
         .to eq("==> example: 1.0 → stable 2.0 (bottled), HEAD [keg-only]")
     end
 
@@ -68,7 +68,7 @@ RSpec.describe Utils::InfoDisplay do
         installed_version: "1.0", installed: true, outdated: true, auto_updates: true
       )
 
-      expect(described_class.package_title("example", title))
+      expect(described_class.package_title(title, name: "example"))
         .to eq("==> example (Example, Another): 1.0 → 2.0 (auto updates)")
     end
 
@@ -77,7 +77,7 @@ RSpec.describe Utils::InfoDisplay do
         installed_version: "1.0", installed: true, outdated: true, head: true,
       )
 
-      expect(described_class.package_title("example", title)).to eq("==> example: 1.0 → HEAD")
+      expect(described_class.package_title(title, name: "example")).to eq("==> example: 1.0 → HEAD")
     end
   end
 
