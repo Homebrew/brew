@@ -106,9 +106,7 @@ class GitHubPackages
   # GitHub Packages returns an error 500 for a larger manifest.
   manifest_size_limit = 4 * 1024 * 1024
   MANIFEST_SIZE_LIMIT = T.let(manifest_size_limit.freeze, Integer)
-  # GitHub Packages can serve the index a tag had, or an error, for a moment after a push.
-  PUSHED_TAG_READS = 5
-  private_constant :MANIFEST_SIZE_LIMIT, :PUSHED_TAG_READS
+  private_constant :MANIFEST_SIZE_LIMIT
 
   # An image built from a formula's bottles, ready to upload.
   class Image < T::Struct
@@ -549,132 +547,6 @@ class GitHubPackages
         retry
       end
     end
-  end
-
-  # The `Authorization` header to read an image's manifests with and, unless
-  # this is a dry run, to push them with.
-  sig { params(image: String, dry_run: T::Boolean).returns(String) }
-  def authorization(image, dry_run:)
-    return HOMEBREW_GITHUB_PACKAGES_AUTH if dry_run
-
-    user = Homebrew::EnvConfig.github_packages_user
-    token = Homebrew::EnvConfig.github_packages_token
-    raise UsageError, "HOMEBREW_GITHUB_PACKAGES_USER is unset." if user.blank?
-    raise UsageError, "HOMEBREW_GITHUB_PACKAGES_TOKEN is unset." if token.blank?
-
-    # `curl` is given an `Authorization` header on standard input, not as an argument.
-    credentials = "Authorization: Basic #{["#{user}:#{token}"].pack("m0")}"
-    response = Utils::Curl.curl(
-      "--header", credentials,
-      "https://#{URL_DOMAIN}/token?service=#{URL_DOMAIN}&scope=repository:#{image}:pull,push",
-      secrets: [credentials], print_stdout: false
-    )
-    token = JSON.parse(response.stdout).fetch("token")
-    "Bearer #{token}"
-  end
-
-  # A manifest as GitHub Packages serves it. Reading one downloads no bottle.
-  sig { params(authorization: String, image: String, reference: String, media_type: String).returns(String) }
-  def manifest(authorization, image, reference, media_type)
-    manifest = Utils::Curl.curl("--location", "--header", "Authorization: #{authorization}",
-                                "--header", "Accept: #{media_type}", "#{URL_PREFIX}#{image}/manifests/#{reference}",
-                                secrets: [authorization], print_stdout: false).stdout
-    if reference.start_with?("sha256:") && reference != "sha256:#{Digest::SHA256.hexdigest(manifest)}"
-      raise "#{image}@#{reference} does not match its digest!"
-    end
-
-    manifest
-  end
-
-  # Publishes attestation bundles for bottles that are already uploaded, without
-  # downloading or uploading a bottle. Each bottle gets a new manifest that only
-  # adds its bundle and the image tag gets a new index that only lists those
-  # manifests in place of the ones they replace.
-  #
-  # `index` is the image index the bottle block pins and `manifests` the
-  # manifests it lists, by SHA-256. `bundles` has the valid bundles of each to
-  # replace, the one to publish first.
-  #
-  # @return the SHA-256 of the new image index, for the bottle block to pin
-  sig {
-    params(image: String, tag: String, index: String, manifests: T::Hash[String, String],
-           bundles: T::Hash[String, T::Array[String]], dry_run: T::Boolean).returns(String)
-  }
-  def add_attestations(image, tag, index, manifests, bundles, dry_run:)
-    directory = Pathname(Dir.mktmpdir("attestations-", HOMEBREW_TEMP))
-    image_index = JSON.parse(index)
-    # Written back as it was published, the index changes below in its new manifests' digests and sizes alone.
-    if JSON.pretty_generate(image_index) != index
-      raise "#{image}:#{tag} image index cannot be rewritten byte for byte!"
-    end
-
-    authorization = self.authorization(image, dry_run:)
-    tagged_index = manifest(authorization, image, tag, INDEX_MEDIA_TYPE)
-    # The index with only the manifests the tag already lists, of an earlier run that stopped before it was pinned.
-    resumed_index = JSON.parse(index)
-    uploads = image_index.fetch("manifests").zip(resumed_index.fetch("manifests")).filter_map do |descriptor, resumed|
-      sha256 = descriptor.fetch("digest").delete_prefix("sha256:")
-      next unless (valid_bundles = bundles[sha256])
-
-      replacements = valid_bundles.map do |bundle|
-        image_manifest = JSON.parse(published = manifests.fetch(sha256))
-        annotations = image_manifest.fetch("annotations").merge(ATTESTATION_ANNOTATION => bundle).sort.to_h
-        # Without its bundle the new manifest is the published one, byte for byte.
-        unchanged = image_manifest.merge("annotations" => annotations.except(ATTESTATION_ANNOTATION))
-        if JSON.pretty_generate(unchanged) != published
-          raise "#{image}@sha256:#{sha256} would change in more than its attestation bundle!"
-        end
-
-        write_hash(directory, image_manifest.merge("annotations" => annotations))
-      end
-      # An earlier run that stopped before its bottle block was pinned may have published
-      # another of the bundles, which a later listing no longer puts first.
-      published = replacements.find { |replacement, _| tagged_index.include?("sha256:#{replacement}") }
-      new_sha256, size = published || replacements.fetch(0)
-      raise "Image manifest too large!" if size >= MANIFEST_SIZE_LIMIT
-
-      [descriptor, (resumed if published)].each { |d| d&.merge!("digest" => "sha256:#{new_sha256}", "size" => size) }
-      ["sha256:#{new_sha256}", MANIFEST_MEDIA_TYPE, directory/new_sha256]
-    end
-    index_sha256, index_size = write_hash(directory, image_index)
-    raise "Image index too large!" if index_size >= MANIFEST_SIZE_LIMIT
-
-    tagged_sha256 = Digest::SHA256.hexdigest(tagged_index)
-    # An earlier run published this index and stopped before its bottle block was pinned.
-    return index_sha256 if tagged_sha256 == index_sha256
-    # e.g. `--keep-old` added bottles to the index and their bottle block is not yet merged.
-    if tagged_index != JSON.pretty_generate(resumed_index)
-      raise "#{image}:#{tag} is no longer the image index its bottle block pins!"
-    end
-
-    # The index goes last, so that it never lists a manifest GitHub Packages does not have.
-    [*uploads, [tag, INDEX_MEDIA_TYPE, directory/index_sha256]].each do |reference, media_type, path|
-      url = "#{URL_PREFIX}#{image}/manifests/#{reference}"
-      if dry_run
-        puts "curl --request PUT --header 'Content-Type: #{media_type}' --data-binary @#{path} #{url}"
-      else
-        Utils::Curl.curl("--request", "PUT", "--header", "Authorization: #{authorization}",
-                         "--header", "Content-Type: #{media_type}", "--data-binary", "@#{path}", url,
-                         secrets: [authorization], print_stdout: false)
-      end
-    end
-    unless dry_run
-      reads = 0
-      begin
-        if Digest::SHA256.hexdigest(manifest(authorization, image, tag, INDEX_MEDIA_TYPE)) != index_sha256
-          raise "#{image}:#{tag} is not the image index that was pushed!"
-        end
-      rescue RuntimeError
-        raise if (reads += 1) >= PUSHED_TAG_READS
-
-        Utils.exponential_backoff_sleep(reads)
-        retry
-      end
-    end
-
-    index_sha256
-  ensure
-    FileUtils.rm_rf directory if directory && !dry_run
   end
 
   private
