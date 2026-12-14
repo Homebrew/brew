@@ -52,7 +52,7 @@ RSpec.describe Homebrew::Bundle::Cargo do
       expect(described_class.package_outdated?("example-tool")).to be(true)
     end
 
-    it "checks an exact registry search result without fetching the crate" do
+    it "checks an exact registry search result without fetching the crate", :aggregate_failures do
       allow(SystemCommand).to receive(:run).and_return(
         instance_double(SystemCommand::Result, success?: true, stdout: "example-tool = \"1.1.0\" # A tool\n"),
       )
@@ -202,8 +202,10 @@ RSpec.describe Homebrew::Bundle::Cargo do
   describe "entries" do
     it "accepts a source option" do
       entry = described_class.entry("source-tool", source: "ssh://git@example.com/tools/example-repo.git")
-      expect(entry.name).to eql("source-tool")
-      expect(entry.options).to eql({ source: "ssh://git@example.com/tools/example-repo.git" })
+      expect(entry).to have_attributes(
+        name:    eql("source-tool"),
+        options: eql({ source: "ssh://git@example.com/tools/example-repo.git" }),
+      )
     end
 
     it "accepts a source that selects a git reference" do
@@ -259,7 +261,7 @@ RSpec.describe Homebrew::Bundle::Cargo do
     end
 
     describe "#installed_and_up_to_date?" do
-      it "passes the source through when checking a crate installed from a source" do
+      it "passes the source through when checking a crate installed from a source", :aggregate_failures do
         expect(described_class).to receive(:package_installed?)
           .with("source-tool", source: "ssh://git@example.com/tools/example-repo.git")
           .and_return(true)
@@ -271,7 +273,7 @@ RSpec.describe Homebrew::Bundle::Cargo do
         ).to be(true)
       end
 
-      it "passes a nil source through for a registry crate" do
+      it "passes a nil source through for a registry crate", :aggregate_failures do
         expect(described_class).to receive(:package_installed?)
           .with("third-tool", source: nil)
           .and_return(true)
@@ -311,8 +313,7 @@ RSpec.describe Homebrew::Bundle::Cargo do
       end
 
       specify do
-        expect(dumper.packages).to be_empty
-        expect(dumper.dump).to eql("")
+        expect(dumper).to have_attributes(packages: be_empty, dump: eql(""))
       end
     end
 
@@ -322,7 +323,7 @@ RSpec.describe Homebrew::Bundle::Cargo do
         allow(described_class).to receive(:package_manager_executable).and_return(Pathname.new("cargo"))
       end
 
-      it "returns package list" do
+      it "returns package list", :aggregate_failures do
         expect(described_class).to receive(:command_output)
           .with(Pathname("cargo"), args: ["install", "--list"], print_stderr: true) do
           expect(ENV.fetch("CARGO_HOME", nil)).to eq("~/.cargo")
@@ -413,7 +414,7 @@ RSpec.describe Homebrew::Bundle::Cargo do
         allow(described_class).to receive(:package_manager_executable).and_return(nil)
       end
 
-      it "tries to install rust" do
+      it "tries to install rust", :aggregate_failures do
         expect(Homebrew::Bundle).to \
           receive(:system).with(HOMEBREW_BREW_FILE, "install", "--formula", "rust", verbose: false)
                           .and_return(true)
@@ -434,7 +435,7 @@ RSpec.describe Homebrew::Bundle::Cargo do
           .and_return([{ name: "third-tool", source: nil }])
       end
 
-      it "skips" do
+      it "skips", :aggregate_failures do
         expect(Homebrew::Bundle).not_to receive(:system)
         expect(described_class.preinstall!("third-tool")).to be(false)
       end
@@ -476,7 +477,7 @@ RSpec.describe Homebrew::Bundle::Cargo do
         )
       end
 
-      it "installs package" do
+      it "installs package", :aggregate_failures do
         expect(Homebrew::Bundle).to receive(:system) do |*args, verbose:|
           expect(ENV.fetch("CARGO_HOME", nil)).to eq("~/.cargo")
           expect(ENV.fetch("CARGO_INSTALL_ROOT", nil)).to eq("~/.cargo/bin")
@@ -490,7 +491,7 @@ RSpec.describe Homebrew::Bundle::Cargo do
         expect(described_class.install!("third-tool")).to be(true)
       end
 
-      it "installs multiple registry crates in one native batch" do
+      it "installs multiple registry crates in one native batch", :aggregate_failures do
         entries = [
           Homebrew::Bundle::Dsl::Entry.new(:cargo, "third-tool"),
           Homebrew::Bundle::Dsl::Entry.new(:cargo, "example-tool"),
@@ -503,7 +504,7 @@ RSpec.describe Homebrew::Bundle::Cargo do
         expect(described_class.install_batch!(entries, verbose: false)).to be(true)
       end
 
-      it "installs a package from a git source by package name" do
+      it "installs a package from a git source by package name", :aggregate_failures do
         source = "ssh://git@example.com/tools/example-repo.git"
         expect(Homebrew::Bundle).to receive(:system) do |*args, verbose:|
           expect(args).to eq(["/tmp/rust/bin/cargo", "install", "--locked", "--git", source, "source-tool"])
@@ -514,7 +515,7 @@ RSpec.describe Homebrew::Bundle::Cargo do
         expect(described_class.install!("source-tool", source:)).to be(true)
       end
 
-      it "installs a package from a git branch" do
+      it "installs a package from a git branch", :aggregate_failures do
         expect(Homebrew::Bundle).to receive(:system) do |*args, verbose:|
           _ = verbose
           expect(args).to eq(["/tmp/rust/bin/cargo", "install", "--locked", "--git",
@@ -527,7 +528,7 @@ RSpec.describe Homebrew::Bundle::Cargo do
         ).to be(true)
       end
 
-      it "installs a package from a pinned git revision" do
+      it "installs a package from a pinned git revision", :aggregate_failures do
         expect(Homebrew::Bundle).to receive(:system) do |*args, verbose:|
           _ = verbose
           expect(args).to eq(["/tmp/rust/bin/cargo", "install", "--locked", "--git",

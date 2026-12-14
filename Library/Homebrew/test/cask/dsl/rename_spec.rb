@@ -9,8 +9,7 @@ RSpec.describe Cask::DSL::Rename do
 
   describe "#initialize" do
     it "sets the from and to attributes" do
-      expect(rename.from).to eq("Source File*.pkg")
-      expect(rename.to).to eq("Target File.pkg")
+      expect(rename).to have_attributes(from: "Source File*.pkg", to: "Target File.pkg")
     end
   end
 
@@ -51,7 +50,7 @@ RSpec.describe Cask::DSL::Rename do
         (staged_path / "Test App v2.0.0.pkg").write("other content")
       end
 
-      it "renames the first matching file" do
+      it "renames the first matching file", :aggregate_failures do
         rename.perform_rename(staged_path)
 
         expect(staged_path / "Test App.pkg").to exist
@@ -69,7 +68,7 @@ RSpec.describe Cask::DSL::Rename do
         (staged_path / "Exact File.dmg").write("dmg content")
       end
 
-      it "renames the exact file" do
+      it "renames the exact file", :aggregate_failures do
         rename.perform_rename(staged_path)
 
         expect(staged_path / "New Name.dmg").to exist
@@ -86,7 +85,7 @@ RSpec.describe Cask::DSL::Rename do
         (staged_path / "source.txt").write("content")
       end
 
-      it "creates the subdirectory and renames the file" do
+      it "creates the subdirectory and renames the file", :aggregate_failures do
         rename.perform_rename(staged_path)
 
         expect(staged_path / "subdir" / "target.txt").to exist
@@ -110,7 +109,7 @@ RSpec.describe Cask::DSL::Rename do
       let(:from) { "missing.txt" }
       let(:to) { "target.txt" }
 
-      it "does nothing" do
+      it "does nothing", :aggregate_failures do
         expect { rename.perform_rename(staged_path) }.not_to raise_error
         expect(staged_path / "target.txt").not_to exist
       end

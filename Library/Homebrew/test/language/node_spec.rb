@@ -11,7 +11,7 @@ RSpec.describe Language::Node do
       described_class.env_set = false
     end
 
-    it "calls prepend_path when node formula exists only during the first call" do
+    it "calls prepend_path when node formula exists only during the first call", :aggregate_failures do
       node = formula "node" do
         T.bind(self, T.class_of(Formula))
         url "node-test-v1.0"
@@ -46,9 +46,7 @@ RSpec.describe Language::Node do
         system "true"
         allow(Utils).to receive(:popen_read).with(*npm_pack_cmd).and_return("pack.tgz\n")
         described_class.pack_for_installation
-        expect(path.read).not_to include("prepare")
-        expect(path.read).not_to include("prepack")
-        expect(path.read).to include("test")
+        expect(path.read).to exclude("prepare").and exclude("prepack").and include("test")
       end
     end
   end

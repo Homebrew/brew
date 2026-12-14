@@ -51,7 +51,7 @@ RSpec.describe GitHub::API do
       .to match([[], include('Link: <https://api.github.com/next>; rel="next"')])
   end
 
-  it "omits credentials from unauthenticated requests" do
+  it "omits credentials from unauthenticated requests", :aggregate_failures do
     allow(described_class).to receive(:credentials).and_return("a" * 40)
     expect(Utils::Curl).to receive(:curl_output) do |*args, secrets:, **|
       expect(args).not_to include(a_string_starting_with("Authorization:"))

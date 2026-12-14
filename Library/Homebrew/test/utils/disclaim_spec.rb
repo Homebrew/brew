@@ -21,7 +21,7 @@ RSpec.describe Utils::Disclaim do
     allow(Kernel).to receive(:exec) { throw :exec }
   end
 
-  it "disclaims responsibility and replaces the launcher process" do
+  it "disclaims responsibility and replaces the launcher process", :aggregate_failures do
     expect(functions.fetch("posix_spawnattr_init")).to receive(:call).ordered
     expect(functions.fetch("posix_spawnattr_setflags")).to receive(:call).with(anything, 0x0040).ordered
     expect(functions.fetch("responsibility_spawnattrs_setdisclaim")).to receive(:call).with(anything, 1).ordered
@@ -73,7 +73,7 @@ RSpec.describe Utils::Disclaim do
     end
   end
 
-  it "keeps the sandbox command when the private API is unavailable" do
+  it "keeps the sandbox command when the private API is unavailable", :aggregate_failures do
     allow(Fiddle::Handle::DEFAULT).to receive(:[]).with("responsibility_spawnattrs_setdisclaim")
                                                   .and_raise(Fiddle::DLError)
     expect(functions.fetch("posix_spawnattr_init")).not_to receive(:call)
@@ -87,7 +87,7 @@ RSpec.describe Utils::Disclaim do
     end.to output(/privacy permission isolation is unavailable/).to_stderr
   end
 
-  it "keeps the sandbox command when the private API rejects the request" do
+  it "keeps the sandbox command when the private API rejects the request", :aggregate_failures do
     allow(functions.fetch("responsibility_spawnattrs_setdisclaim")).to receive(:call).and_return(Errno::EINVAL::Errno)
     expect(functions.fetch("posix_spawn")).not_to receive(:call)
     expect(functions.fetch("posix_spawnattr_destroy")).to receive(:call)

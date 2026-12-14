@@ -7,7 +7,7 @@ require "cmd/shared_examples/args_parse"
 RSpec.describe Homebrew::Cmd::Pin do
   it_behaves_like "parseable arguments"
 
-  it "pins Formula and Cask versions", :cask, :integration_test do
+  it "pins Formula and Cask versions", :aggregate_failures, :cask, :integration_test do
     setup_test_formula "testball", tab_attributes: { installed_on_request: true }
     cask = Cask::CaskLoader.load("local-caffeine")
     InstallHelper.stub_cask_installation(cask)
@@ -33,7 +33,7 @@ RSpec.describe Homebrew::Cmd::Pin do
     cask.unpin
   end
 
-  it "fails with an uninstalled Formula" do
+  it "fails with an uninstalled Formula", :aggregate_failures do
     package = instance_double(Formula, pinned?: false, pinnable?: false, full_name: "testball")
     cmd = described_class.new(["testball"])
     allow(cmd.args.named).to receive(:to_resolved_formulae_to_casks).and_return([[package], []])

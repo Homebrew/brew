@@ -59,7 +59,7 @@ RSpec.describe Utils::Analytics::Releases do
                           "commits" => 1, "pull_requests" => 1))
   end
 
-  it "only reads new release ranges when a tag is added" do
+  it "only reads new release ranges when a tag is added", :aggregate_failures do
     report = described_class.new(repository)
     report.report
     previous = Utils.safe_popen_read(*git, "rev-parse", "HEAD").strip

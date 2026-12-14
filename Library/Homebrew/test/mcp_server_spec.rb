@@ -133,15 +133,13 @@ RSpec.describe Homebrew::McpServer do
     it "responds to logging/setLevel with debug" do
       request = { "id" => id, "method" => "logging/setLevel", "params" => { "level" => "debug" } }
       result = server.handle_request(request)
-      expect(server.debug_logging?).to be(true)
-      expect(result).to eq({ jsonrpc:, id:, result: {} })
+      expect([server.debug_logging?, result]).to match([be(true), eq({ jsonrpc:, id:, result: {} })])
     end
 
     it "responds to logging/setLevel with non-debug" do
       request = { "id" => id, "method" => "logging/setLevel", "params" => { "level" => "info" } }
       result = server.handle_request(request)
-      expect(server.debug_logging?).to be(false)
-      expect(result).to eq({ jsonrpc:, id:, result: {} })
+      expect([server.debug_logging?, result]).to match([be(false), eq({ jsonrpc:, id:, result: {} })])
     end
 
     it "responds to notifications/initialized" do
@@ -205,7 +203,7 @@ RSpec.describe Homebrew::McpServer do
       end
     end
 
-    it "rejects non-object tool arguments without spawning brew" do
+    it "rejects non-object tool arguments without spawning brew", :aggregate_failures do
       expect(Open3).not_to receive(:popen2e)
       request = {
         "id"     => id,
@@ -216,7 +214,7 @@ RSpec.describe Homebrew::McpServer do
       expect(result.dig(:error, :code)).to eq(Homebrew::McpServer::INVALID_PARAMS_CODE)
     end
 
-    it "rejects an empty name without spawning brew" do
+    it "rejects an empty name without spawning brew", :aggregate_failures do
       expect(Open3).not_to receive(:popen2e)
       request = {
         "id"     => id,
@@ -340,7 +338,7 @@ RSpec.describe Homebrew::McpServer do
       })
     end
 
-    it "rejects an inline cask definition argument without spawning brew" do
+    it "rejects an inline cask definition argument without spawning brew", :aggregate_failures do
       expect(Open3).not_to receive(:popen2e)
       request = {
         "id"     => id,
@@ -358,7 +356,7 @@ RSpec.describe Homebrew::McpServer do
       })
     end
 
-    it "rejects an inline cask definition passed as search text" do
+    it "rejects an inline cask definition passed as search text", :aggregate_failures do
       expect(Open3).not_to receive(:popen2e)
       request = {
         "id"     => id,
@@ -368,7 +366,7 @@ RSpec.describe Homebrew::McpServer do
       expect(server.handle_request(request).dig(:result, :isError)).to be(true)
     end
 
-    it "rejects an invalid package_type without spawning brew" do
+    it "rejects an invalid package_type without spawning brew", :aggregate_failures do
       expect(Open3).not_to receive(:popen2e)
       request = {
         "id"     => id,
@@ -562,7 +560,7 @@ RSpec.describe Homebrew::McpServer do
       end.to raise_error(SystemExit)
     end
 
-    it "exits on error" do
+    it "exits on error", :aggregate_failures do
       stdin.puts
       stdin.rewind
       allow(stdin).to receive(:gets).and_raise(StandardError, "fail")

@@ -109,8 +109,7 @@ RSpec.describe "pkg-config", :needs_ci, type: :system do
                   .reduce(:merge!)
     version = "#{version["major"]}.#{version["minor"]}.#{version["patch"]}"
 
-    expect(pc_version("ncurses")).to eq(version)
-    expect(pc_version("ncursesw")).to eq(version)
+    expect([pc_version("ncurses"), pc_version("ncursesw")]).to all(eq(version))
   end
 
   it "returns the correct version for sqlite3" do

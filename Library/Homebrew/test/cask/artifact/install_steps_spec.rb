@@ -35,7 +35,7 @@ RSpec.describe Cask::Artifact::AbstractInstallSteps, :cask do
     end
   end
 
-  it "runs structured steps through installer artifact phases" do
+  it "runs structured steps through installer artifact phases", :aggregate_failures do
     cask.staged_path.mkpath
     cask.config_path.dirname.mkpath
     (cask.staged_path/"move-source").write "moved"
@@ -67,7 +67,7 @@ RSpec.describe Cask::Artifact::AbstractInstallSteps, :cask do
     expect(run_step).not_to include("print_stdout", "suppress_stderr", "writable_paths", "network_access")
   end
 
-  it "sandboxes complete step blocks, including system commands" do
+  it "sandboxes complete step blocks, including system commands", :aggregate_failures do
     original_home = mktmpdir
     ENV["HOME"] = original_home.to_s
     cask = Cask::Cask.new("with-sandboxed-install-steps") do
@@ -119,7 +119,7 @@ RSpec.describe Cask::Artifact::AbstractInstallSteps, :cask do
             original_home/"Library/Application Support/cask-home-state"]).to all(exist)
   end
 
-  it "allows network access for runs that request it" do
+  it "allows network access for runs that request it", :aggregate_failures do
     cask = Cask::Cask.new("with-networked-install-step") do
       version "1.2.3"
       sha256 :no_check
@@ -142,7 +142,7 @@ RSpec.describe Cask::Artifact::AbstractInstallSteps, :cask do
   end
 
   context "when install steps may require sudo" do
-    it "runs privileged steps from separate sandbox phases in the parent process" do
+    it "runs privileged steps from separate sandbox phases in the parent process", :aggregate_failures do
       cask = Cask::Cask.new("with-parent-privileged-install-steps") do
         version "1.2.3"
         sha256 :no_check
@@ -299,7 +299,7 @@ RSpec.describe Cask::Artifact::AbstractInstallSteps, :cask do
       end.to raise_error(IndexError)
     end
 
-    it "rejects replayed privileged step requests" do
+    it "rejects replayed privileged step requests", :aggregate_failures do
       cask = Cask::Cask.new("with-replayed-parent-step-request") do
         version "1.2.3"
         sha256 :no_check
@@ -333,7 +333,7 @@ RSpec.describe Cask::Artifact::AbstractInstallSteps, :cask do
       end.to raise_error(ArgumentError, "Privileged cask install steps must be requested in order.")
     end
 
-    it "re-evaluates privileged step guards in the parent" do
+    it "re-evaluates privileged step guards in the parent", :aggregate_failures do
       cask = Cask::Cask.new("with-guarded-parent-step-request") do
         version "1.2.3"
         sha256 :no_check
@@ -367,7 +367,7 @@ RSpec.describe Cask::Artifact::AbstractInstallSteps, :cask do
       Cask::Installer.new(cask, command:).install_artifacts
     end
 
-    it "preserves parent guard snapshots across privileged step requests" do
+    it "preserves parent guard snapshots across privileged step requests", :aggregate_failures do
       guard_path = mktmpdir/"guard"
       cask = Cask::Cask.new("with-shared-guard-parent-step-requests") do
         version "1.2.3"
@@ -495,13 +495,15 @@ RSpec.describe Cask::Artifact::AbstractInstallSteps, :cask do
         allow(Sandbox).to receive_messages(available?: true, new: sandbox)
         allow(sandbox).to receive(:allow_write_path)
         allow(Sandbox).to receive(:with_preserved_brew_file).and_yield
-        expect(sandbox).not_to receive(:allow_process_exec)
-        expect(sandbox).to receive(:run) do |*_, passthrough_stdin:, child_message_handler:|
-          expect(passthrough_stdin).to be(false)
-          expect(child_message_handler).to be_a(Proc)
-        end
+        aggregate_failures do
+          expect(sandbox).not_to receive(:allow_process_exec)
+          expect(sandbox).to receive(:run) do |*_, passthrough_stdin:, child_message_handler:|
+            expect(passthrough_stdin).to be(false)
+            expect(child_message_handler).to be_a(Proc)
+          end
 
-        Cask::Installer.new(cask, command: NeverSudoSystemCommand).install_artifacts
+          Cask::Installer.new(cask, command: NeverSudoSystemCommand).install_artifacts
+        end
       end
     end
   end
@@ -530,8 +532,7 @@ RSpec.describe Cask::Artifact::AbstractInstallSteps, :cask do
 
     Cask::Installer.new(cask, command: NeverSudoSystemCommand).install_artifacts
 
-    expect(cask.staged_path/"ruby-block-ran").to exist
-    expect(cask.staged_path/"steps-ran").to exist
+    expect([cask.staged_path/"ruby-block-ran", cask.staged_path/"steps-ran"]).to all(exist)
   end
 
   context "when deleting keychain certificates during uninstall" do

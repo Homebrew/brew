@@ -25,7 +25,7 @@ RSpec.describe Cask::Artifact::AppImage, :cask do
   end
 
   describe "install_phase" do
-    it "moves the real AppImage to appimagedir and back-links from the Caskroom" do
+    it "moves the real AppImage to appimagedir and back-links from the Caskroom", :aggregate_failures do
       install_phase
 
       expect(target_path).to be_a_file
@@ -34,7 +34,7 @@ RSpec.describe Cask::Artifact::AppImage, :cask do
       expect(source_path.readlink).to eq(target_path)
     end
 
-    it "makes a non-executable AppImage executable at the target" do
+    it "makes a non-executable AppImage executable at the target", :aggregate_failures do
       FileUtils.chmod "-x", source_path
       expect(source_path).not_to be_executable
 
@@ -43,7 +43,7 @@ RSpec.describe Cask::Artifact::AppImage, :cask do
       expect(target_path).to be_executable
     end
 
-    it "installs the embedded desktop entry, pointing it at the AppImage and its icon" do
+    it "installs the embedded desktop entry, pointing it at the AppImage and its icon", :aggregate_failures do
       install_phase
 
       expect((cask.staged_path/"naked.desktop").readlink).to eq(desktop_entry)
@@ -104,7 +104,7 @@ RSpec.describe Cask::Artifact::AppImage, :cask do
     end
 
     describe "when a self-updater replaces the target in place" do
-      it "keeps the Caskroom back-link valid and pointing at the new contents" do
+      it "keeps the Caskroom back-link valid and pointing at the new contents", :aggregate_failures do
         install_phase
 
         replacement = "#!/bin/sh\necho \"AppImage v2\"\n"
@@ -123,7 +123,7 @@ RSpec.describe Cask::Artifact::AppImage, :cask do
       desktop_entry.write("[Desktop Entry]\n")
     end
 
-    it "refuses to overwrite it before moving the AppImage" do
+    it "refuses to overwrite it before moving the AppImage", :aggregate_failures do
       expect { install_phase }.to raise_error(Cask::CaskError, /already a desktop entry/)
       expect(target_path).not_to exist
     end
@@ -177,8 +177,7 @@ RSpec.describe Cask::Artifact::AppImage, :cask do
     it "adopts an identical existing AppImage without auto_updates" do
       install_phase
 
-      expect(target_path).to be_a_file
-      expect(source_path).to be_a_symlink
+      expect([target_path, source_path]).to match([be_a_file, be_a_symlink])
     end
 
     describe "when the cask auto_updates" do
@@ -191,14 +190,13 @@ RSpec.describe Cask::Artifact::AppImage, :cask do
       it "adopts the existing AppImage without comparing contents" do
         install_phase
 
-        expect(target_path).to be_a_file
-        expect(source_path).to be_a_symlink
+        expect([target_path, source_path]).to match([be_a_file, be_a_symlink])
       end
     end
   end
 
   describe "uninstall_phase" do
-    it "removes the target AppImage" do
+    it "removes the target AppImage", :aggregate_failures do
       install_phase
 
       expect(target_path).to exist
@@ -248,7 +246,7 @@ RSpec.describe Cask::Artifact::AppImage, :cask do
       FileUtils.ln_sf source_path, target_path
     end
 
-    it "removes both the target symlink and the Caskroom file without raising" do
+    it "removes both the target symlink and the Caskroom file without raising", :aggregate_failures do
       expect(source_path).to be_a_file
       expect(target_path).to be_a_symlink
 
@@ -258,7 +256,8 @@ RSpec.describe Cask::Artifact::AppImage, :cask do
       expect(source_path).not_to exist
     end
 
-    it "removes the dangling target without raising when a self-updater already deleted the versioned source" do
+    it "removes the dangling target without raising when a self-updater already deleted the versioned source",
+       :aggregate_failures do
       # The exact breakage this stanza fixes: `source` is gone and the
       # `target` symlink is left dangling.
       source_path.delete
@@ -278,7 +277,7 @@ RSpec.describe Cask::Artifact::AppImage, :cask do
         artifact.uninstall_phase(command:, force: install_options.fetch(:force), upgrade: true)
       end
 
-      it "removes the target symlink but preserves the source for the backup" do
+      it "removes the target symlink but preserves the source for the backup", :aggregate_failures do
         expect(source_path).to be_a_file
         expect(target_path).to be_a_symlink
 

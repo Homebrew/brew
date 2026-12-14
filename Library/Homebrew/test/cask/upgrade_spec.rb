@@ -50,7 +50,7 @@ RSpec.describe Cask::Upgrade, :cask do
     end
   end
 
-  it "warns and excludes casks with no version for the current platform" do
+  it "warns and excludes casks with no version for the current platform", :aggregate_failures do
     cask = Homebrew::SimulateSystem.with(os: :linux) do
       Cask::Cask.new("macos-only") do
         on_macos do
@@ -81,7 +81,7 @@ RSpec.describe Cask::Upgrade, :cask do
       allow(Cask::Caskroom).to receive(:casks).and_return([auto_updates])
     end
 
-    it "updates the installed definition, receipt and Caskroom paths without reinstalling" do
+    it "updates the installed definition, receipt and Caskroom paths without reinstalling", :aggregate_failures do
       install_time = old_cask.install_time
       receipt = JSON.parse(old_cask.tab.tabfile.read)
       described_class.upgrade_casks!(args:)
@@ -186,7 +186,7 @@ RSpec.describe Cask::Upgrade, :cask do
       expect { described_class.upgrade_casks!(args:) }.not_to change(auto_updates, :installed_version)
     end
 
-    it "restores the staged files and links if writing the receipt fails" do
+    it "restores the staged files and links if writing the receipt fails", :aggregate_failures do
       allow(auto_updates.tab.tabfile).to receive(:atomic_write).and_raise(Errno::ENOSPC)
 
       expect { described_class.upgrade_casks!(args:) }.to output(/No space left/).to_stderr
@@ -233,7 +233,8 @@ RSpec.describe Cask::Upgrade, :cask do
     end
 
     describe "without --greedy" do
-      it 'includes "auto_updates true" casks when the installed bundle version is older than the tap version' do
+      it 'includes "auto_updates true" casks when the installed bundle version is older than the tap version',
+         :aggregate_failures do
         expect(described_class).not_to receive(:upgrade_cask)
         expect(described_class).to receive(:show_upgrade_summary) do |cask_upgrades, dry_run:|
           expect(dry_run).to be(true)
@@ -253,7 +254,8 @@ RSpec.describe Cask::Upgrade, :cask do
         expect_original_apps
       end
 
-      it 'excludes "auto_updates true" casks when HOMEBREW_NO_UPGRADE_AUTO_UPDATES_CASKS is set' do
+      it 'excludes "auto_updates true" casks when HOMEBREW_NO_UPGRADE_AUTO_UPDATES_CASKS is set',
+         :aggregate_failures do
         allow(Homebrew::EnvConfig).to receive(:upgrade_auto_updates_casks?).and_call_original
 
         expect(described_class).not_to receive(:upgrade_cask)
@@ -297,7 +299,8 @@ RSpec.describe Cask::Upgrade, :cask do
         end
       end
 
-      it 'excludes "auto_updates true" casks when the installed bundle matches the tap version' do
+      it 'excludes "auto_updates true" casks when the installed bundle matches the tap version',
+         :aggregate_failures do
         stub_cask_bundle_version(auto_updates_path, short_version: "2.61", bundle_version: "2061")
 
         expect(described_class).not_to receive(:upgrade_cask)
@@ -328,11 +331,11 @@ RSpec.describe Cask::Upgrade, :cask do
           args:,
         )
 
-        expect(summary_upgrades).to include(version_change("local-caffeine", "1.2.2", "1.2.3"))
-        expect(summary_deprecated).to include("local-caffeine")
+        expect([summary_upgrades, summary_deprecated])
+          .to match([include(version_change("local-caffeine", "1.2.2", "1.2.3")), include("local-caffeine")])
       end
 
-      it "passes the quit option to cask upgrades" do
+      it "passes the quit option to cask upgrades", :aggregate_failures do
         expect(described_class).to receive(:upgrade_cask) do |_, _, **options|
           expect(options[:quit]).to be(false)
         end
@@ -346,7 +349,7 @@ RSpec.describe Cask::Upgrade, :cask do
         )
       end
 
-      it "records upgraded casks without a caveat mode option" do
+      it "records upgraded casks without a caveat mode option", :aggregate_failures do
         upgraded_casks = []
 
         expect(described_class).to receive(:upgrade_cask) do |_, _, **options|
@@ -364,7 +367,7 @@ RSpec.describe Cask::Upgrade, :cask do
         expect(upgraded_casks).to eq([local_caffeine])
       end
 
-      it "excludes pinned Casks" do
+      it "excludes pinned Casks", :aggregate_failures do
         local_caffeine.pin
         summary_pinned = []
 
@@ -387,7 +390,7 @@ RSpec.describe Cask::Upgrade, :cask do
         end
       end
 
-      it "fails and skips explicitly named pinned Casks" do
+      it "fails and skips explicitly named pinned Casks", :aggregate_failures do
         local_caffeine.pin
 
         begin
@@ -404,7 +407,7 @@ RSpec.describe Cask::Upgrade, :cask do
         end
       end
 
-      it "would update only the Casks specified in the command line" do
+      it "would update only the Casks specified in the command line", :aggregate_failures do
         expect(described_class).not_to receive(:upgrade_cask)
         expect(described_class).to receive(:show_upgrade_summary)
           .with([version_change("local-caffeine", "1.2.2", "1.2.3")], dry_run: true)
@@ -416,7 +419,8 @@ RSpec.describe Cask::Upgrade, :cask do
         expect_original_apps
       end
 
-      it 'would update "auto_updates" and "latest" Casks when their tokens are provided in the command line' do
+      it 'would update "auto_updates" and "latest" Casks when their tokens are provided in the command line',
+         :aggregate_failures do
         expect(described_class).not_to receive(:upgrade_cask)
         expect(described_class).to receive(:show_upgrade_summary)
           .with([version_change("local-caffeine", "1.2.2", "1.2.3"),
@@ -431,7 +435,7 @@ RSpec.describe Cask::Upgrade, :cask do
     end
 
     describe "with --greedy it checks additional Casks" do
-      it 'would include the Casks with "auto_updates true" or "version latest"' do
+      it 'would include the Casks with "auto_updates true" or "version latest"', :aggregate_failures do
         version_latest = Cask::CaskLoader.load("version-latest")
 
         expect(described_class).not_to receive(:upgrade_cask)
@@ -451,7 +455,7 @@ RSpec.describe Cask::Upgrade, :cask do
         expect(version_latest.outdated_download_sha?).to be(true)
       end
 
-      it 'would update outdated Casks with "auto_updates true"' do
+      it 'would update outdated Casks with "auto_updates true"', :aggregate_failures do
         expect(described_class).not_to receive(:upgrade_cask)
         expect(described_class).to receive(:show_upgrade_summary)
           .with([version_change("auto-updates", "2.57", "2.61")], dry_run: true)
@@ -463,7 +467,7 @@ RSpec.describe Cask::Upgrade, :cask do
         expect_original_apps
       end
 
-      it 'would update outdated Casks with "version latest"' do
+      it 'would update outdated Casks with "version latest"', :aggregate_failures do
         version_latest = Cask::CaskLoader.load("version-latest")
 
         version_latest_paths = [
@@ -510,14 +514,16 @@ RSpec.describe Cask::Upgrade, :cask do
         allow(Cask::CaskLoader).to receive(:load_from_installed_caskfile)
           .with(auto_updates.installed_caskfile, any_args)
           .and_raise(Cask::CaskInvalidError.new(auto_updates.token, "broken DSL"))
-        expect(Cask::CaskLoader).to receive(:recover_from_installed_caskfile).at_least(:once).and_call_original
+        aggregate_failures do
+          expect(Cask::CaskLoader).to receive(:recover_from_installed_caskfile).at_least(:once).and_call_original
 
-        described_class.upgrade_casks!(auto_updates, args:)
-        expect(auto_updates.installed_version).to eq(recorded_version)
+          described_class.upgrade_casks!(auto_updates, args:)
+          expect(auto_updates.installed_version).to eq(recorded_version)
+        end
       end
     end
 
-    it "warns and skips when the installed caskfile raises CaskUnreadableError" do
+    it "warns and skips when the installed caskfile raises CaskUnreadableError", :aggregate_failures do
       allow(Cask::CaskLoader).to receive(:load_from_installed_caskfile).and_call_original
       allow(Cask::CaskLoader)
         .to receive(:load_from_installed_caskfile)
@@ -542,7 +548,7 @@ RSpec.describe Cask::Upgrade, :cask do
       end.to output(/The cask 'auto-updates' cannot be upgraded as-is/).to_stderr
     end
 
-    it "fails and skips an explicitly named cask that is not fully installed" do
+    it "fails and skips an explicitly named cask that is not fully installed", :aggregate_failures do
       # Stub installed? to return false after outdated detection
       # to simulate a cask with a broken metadata directory
       installed_calls = 0
@@ -560,7 +566,7 @@ RSpec.describe Cask::Upgrade, :cask do
       Homebrew.failed = false
     end
 
-    it "warns and skips a cask passed to an upgrade without named casks" do
+    it "warns and skips a cask passed to an upgrade without named casks", :aggregate_failures do
       # `brew upgrade` passes its prefetched outdated casks without naming them
       installed_calls = 0
       allow(auto_updates).to receive(:installed?) do
@@ -597,7 +603,7 @@ RSpec.describe Cask::Upgrade, :cask do
       stub_cask_bundle_version(auto_updates_path, short_version: "2.57")
     end
 
-    it 'prefetches "auto_updates true" casks with quarantine until signed identity is checked' do
+    it 'prefetches "auto_updates true" casks with quarantine until signed identity is checked', :aggregate_failures do
       installer = instance_double(Cask::Installer, cask: auto_updates, check_requirements: nil,
                                                    enqueue_downloads: nil, enqueue_dependency_downloads: nil)
 
@@ -824,7 +830,7 @@ RSpec.describe Cask::Upgrade, :cask do
     end
   end
 
-  it "warns and skips disabled casks" do
+  it "warns and skips disabled casks", :aggregate_failures do
     cask = Cask::CaskLoader.from_path(cask_path("livecheck/livecheck-disabled"))
     InstallHelper.stub_cask_installation(cask)
     allow(cask).to receive(:outdated?).with(greedy: true).and_return(true)
@@ -930,7 +936,7 @@ RSpec.describe Cask::Upgrade, :cask do
       Cask::Installer.new(Cask::CaskLoader.from_path(cask_path("outdated/local-caffeine"))).install
     end
 
-    it "upgrades without reading quarantine metadata" do
+    it "upgrades without reading quarantine metadata", :aggregate_failures do
       allow(Cask::Quarantine).to receive(:available?).and_return(false)
       expect(Cask::Quarantine).not_to receive(:detect)
 
@@ -944,7 +950,7 @@ RSpec.describe Cask::Upgrade, :cask do
       InstallHelper.stub_cask_installation(Cask::CaskLoader.from_path(cask_path("outdated/local-caffeine")))
     end
 
-    it "uses the forced upgrade metadata for the next upgrade" do
+    it "uses the forced upgrade metadata for the next upgrade", :aggregate_failures do
       receipt_path = local_caffeine.metadata_main_container_path/AbstractTab::FILENAME
       receipt_path.unlink
       allow(Cask::CaskLoader::FromAPILoader).to receive(:try_new).and_call_original
@@ -983,7 +989,7 @@ RSpec.describe Cask::Upgrade, :cask do
     end
   end
 
-  it "keeps the installed version of a :latest cask when the upgrade stops before staging" do
+  it "keeps the installed version of a :latest cask when the upgrade stops before staging", :aggregate_failures do
     version_latest = Cask::CaskLoader.load("version-latest")
 
     Cask::Installer.new(version_latest).install
@@ -1002,7 +1008,7 @@ RSpec.describe Cask::Upgrade, :cask do
       Cask::Installer.new(Cask::CaskLoader.from_path(cask_path("outdated/local-caffeine"))).install
     end
 
-    it "keeps the old cask receipt" do
+    it "keeps the old cask receipt", :aggregate_failures do
       receipt_path = local_caffeine.metadata_main_container_path/AbstractTab::FILENAME
 
       expect(JSON.parse(receipt_path.read).dig("source", "version")).to eq("1.2.2")
@@ -1036,7 +1042,7 @@ RSpec.describe Cask::Upgrade, :cask do
       EOS
     end
 
-    it "restores the old Cask if the upgrade failed" do
+    it "restores the old Cask if the upgrade failed", :aggregate_failures do
       will_fail_if_upgraded = Cask::CaskLoader.load("will-fail-if-upgraded")
       will_fail_if_upgraded_path = Pathname(will_fail_if_upgraded.config.appdir).join("container")
 
@@ -1054,7 +1060,7 @@ RSpec.describe Cask::Upgrade, :cask do
       expect(will_fail_if_upgraded.staged_path).not_to exist
     end
 
-    it "does not restore the old Cask if the upgrade failed pre-install" do
+    it "does not restore the old Cask if the upgrade failed pre-install", :aggregate_failures do
       bad_checksum = Cask::CaskLoader.load("bad-checksum")
       bad_checksum_path = Pathname(bad_checksum.config.appdir).join("Caffeine.app")
 
@@ -1072,7 +1078,7 @@ RSpec.describe Cask::Upgrade, :cask do
       expect(bad_checksum.staged_path).not_to exist
     end
 
-    it "removes the pre-staged download if the upgrade failed before staging" do
+    it "removes the pre-staged download if the upgrade failed before staging", :aggregate_failures do
       will_fail_if_upgraded = Cask::CaskLoader.load("will-fail-if-upgraded")
       allow_any_instance_of(Cask::Installer).to receive(:start_upgrade).and_raise("quit failed")
 
@@ -1084,7 +1090,7 @@ RSpec.describe Cask::Upgrade, :cask do
       expect(HOMEBREW_TEMP_CASKROOM/"will-fail-if-upgraded").not_to exist
     end
 
-    it "removes the pre-staged download if rolling back the upgrade also failed" do
+    it "removes the pre-staged download if rolling back the upgrade also failed", :aggregate_failures do
       will_fail_if_upgraded = Cask::CaskLoader.load("will-fail-if-upgraded")
       allow_any_instance_of(Cask::Installer).to receive(:start_upgrade).and_raise("quit failed")
       allow_any_instance_of(Cask::Installer).to receive(:purge_versioned_files).and_raise("rollback failed")
@@ -1105,7 +1111,7 @@ RSpec.describe Cask::Upgrade, :cask do
       end.to output(/Error: will-fail-if-upgraded: /).to_stderr
     end
 
-    it "keeps the old Cask if reinstalling its artifacts while rolling back failed" do
+    it "keeps the old Cask if reinstalling its artifacts while rolling back failed", :aggregate_failures do
       will_fail_if_upgraded = Cask::CaskLoader.load("will-fail-if-upgraded")
       will_fail_if_upgraded_path = Pathname(will_fail_if_upgraded.config.appdir).join("container")
       allow_any_instance_of(Cask::Installer).to receive(:start_upgrade).and_wrap_original do |original, **kwargs|
@@ -1148,7 +1154,7 @@ RSpec.describe Cask::Upgrade, :cask do
       expect(local_transmission_path).to be_a_directory
     end
 
-    it "does not end the upgrade process" do
+    it "does not end the upgrade process", :aggregate_failures do
       summary_upgrades = []
       upgraded_tokens = []
       expect_installed_casks("2.60")
@@ -1182,7 +1188,7 @@ RSpec.describe Cask::Upgrade, :cask do
       end
     end
 
-    it "continues upgrading compatible casks" do
+    it "continues upgrading compatible casks", :aggregate_failures do
       summary_upgrades = []
       upgraded_tokens = []
       incompatible_installer = instance_double(Cask::Installer)
@@ -1217,7 +1223,7 @@ RSpec.describe Cask::Upgrade, :cask do
       expect(summary_upgrades).to eq([version_change("local-transmission-zip", "2.60", "2.61")])
     end
 
-    it "reports prefetched requirement errors alongside compatible casks" do
+    it "reports prefetched requirement errors alongside compatible casks", :aggregate_failures do
       summary_upgrades = []
       upgraded_tokens = []
       cask_error = Cask::CaskError.new(

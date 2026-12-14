@@ -439,7 +439,7 @@ RSpec.describe Homebrew::Cmd::Update do
         .except(:curl_args)).to eq(success: false, body: "cached", etag: '"old"', temp_etag: false)
     end
 
-    it "ignores an ETag saved for a different API domain" do
+    it "ignores an ETag saved for a different API domain", :aggregate_failures do
       expect(fetch_with_curl_response(status_code: 200, body: "fresh", etag: '"new"',
                                       saved_url: "https://mirror.example/api/formula.jws.json")[:curl_args])
         .to eq [["--etag-save", new_etag_path.to_s]]
@@ -488,7 +488,7 @@ RSpec.describe Homebrew::Cmd::Update do
     )
   end
 
-  it "passes all arguments through to delegated upgrades" do
+  it "passes all arguments through to delegated upgrades", :aggregate_failures do
     args_file = test_root/"brew-args.txt"
     brew_wrapper = test_root/"brew-wrapper"
     setup_update_utils
@@ -571,9 +571,7 @@ RSpec.describe Homebrew::Cmd::Update do
       },
     )
 
-    expect(status.success?).to be true
-    expect(stderr).to be_empty
-    expect(args_file.read).to eq("update-report\n--auto-update\n")
+    expect([status.success?, stderr, args_file.read]).to match([be(true), be_empty, "update-report\n--auto-update\n"])
   end
 
   describe "when the cached packages API is up to date" do
@@ -631,7 +629,7 @@ RSpec.describe Homebrew::Cmd::Update do
     end
   end
 
-  it "keeps the current API file's saved ETag when removing other OS versions' API files" do
+  it "keeps the current API file's saved ETag when removing other OS versions' API files", :aggregate_failures do
     api_internal = test_root/"cache/api/internal"
     setup_update_utils
     api_internal.mkpath
@@ -683,7 +681,7 @@ RSpec.describe Homebrew::Cmd::Update do
     )
   end
 
-  it "does not query redirected remote metadata for no-op tap updates" do
+  it "does not query redirected remote metadata for no-op tap updates", :aggregate_failures do
     args_file = test_root/"brew-args.txt"
     fetches_file = test_root/"fetches.txt"
     metadata_queries_file = test_root/"metadata-queries.txt"
@@ -788,7 +786,7 @@ RSpec.describe Homebrew::Cmd::Update do
     expect(metadata_queries_file).not_to exist
   end
 
-  it "treats redirected tap SHA API checks as updates" do
+  it "treats redirected tap SHA API checks as updates", :aggregate_failures do
     args_file = test_root/"brew-args.txt"
     update_env_file = test_root/"update-env.txt"
     fetches_file = test_root/"fetches.txt"
@@ -911,7 +909,7 @@ RSpec.describe Homebrew::Cmd::Update do
     expect(metadata_queries_file.read).to eq("https://api.github.com/repos/old/homebrew-foo\n")
   end
 
-  it "queries redirected remote metadata only for taps" do
+  it "queries redirected remote metadata only for taps", :aggregate_failures do
     args_file = test_root/"brew-args.txt"
     curl_input_file = test_root/"curl-input.txt"
     metadata_queries_file = test_root/"metadata-queries.txt"

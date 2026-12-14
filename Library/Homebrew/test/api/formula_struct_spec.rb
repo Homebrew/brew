@@ -162,9 +162,11 @@ RSpec.describe Homebrew::API::FormulaStruct do
 
       struct = described_class.deserialize(hash, bottle_tag:)
 
-      expect(struct.bottle?).to be(true)
-      expect(struct.bottle_checksums).to eq([{ cellar: :any, arm64_sequoia: "checksum1" }])
-      expect(struct.executables).to eq(["foo"])
+      expect(struct).to have_attributes(
+        bottle?:          be(true),
+        bottle_checksums: eq([{ cellar: :any, arm64_sequoia: "checksum1" }]),
+        executables:      eq(["foo"]),
+      )
     end
 
     it "passes a bottle's own manifest checksum on with its checksum" do
@@ -196,8 +198,7 @@ RSpec.describe Homebrew::API::FormulaStruct do
 
       struct = described_class.deserialize(hash, bottle_tag:)
 
-      expect(struct.bottle?).to be(false)
-      expect(struct.bottle_checksums).to eq([])
+      expect(struct).to have_attributes(bottle?: be(false), bottle_checksums: [])
     end
 
     it "sets predicate _present fields from _args presence" do
@@ -214,9 +215,7 @@ RSpec.describe Homebrew::API::FormulaStruct do
 
       struct = described_class.deserialize(hash, bottle_tag:)
 
-      expect(struct.deprecate?).to be(true)
-      expect(struct.keg_only?).to be(true)
-      expect(struct.disable?).to be(false)
+      expect(struct).to have_attributes(deprecate?: be(true), keg_only?: be(true), disable?: be(false))
     end
 
     it "formats _url_args into [String, Hash] pairs" do
@@ -232,8 +231,10 @@ RSpec.describe Homebrew::API::FormulaStruct do
 
       struct = described_class.deserialize(hash, bottle_tag:)
 
-      expect(struct.stable?).to be(true)
-      expect(struct.stable_url_args).to eq(["https://example.com/foo-1.0.tar.gz", {}])
+      expect(struct).to have_attributes(
+        stable?:         be(true),
+        stable_url_args: eq(["https://example.com/foo-1.0.tar.gz", {}]),
+      )
     end
 
     it "formats uses_from_macos into arg pairs" do
@@ -266,8 +267,7 @@ RSpec.describe Homebrew::API::FormulaStruct do
 
       struct = described_class.deserialize(hash, bottle_tag:)
 
-      expect(struct.service?).to be(true)
-      expect(struct.service_args).to eq([[:run_type, :immediate]])
+      expect(struct).to have_attributes(service?: be(true), service_args: eq([[:run_type, :immediate]]))
     end
 
     context "with only a service name or run command" do

@@ -24,8 +24,7 @@ RSpec.describe Homebrew::API do
          ENV.fetch("HOMEBREW_AUTOMATICALLY_SET_NO_INSTALL_FROM_API", nil)]
       end
 
-      expect(values).to eq(["1", "1"])
-      expect(ENV.fetch("HOMEBREW_NO_INSTALL_FROM_API", nil)).to be_nil
+      expect([values, ENV.fetch("HOMEBREW_NO_INSTALL_FROM_API", nil)]).to match([eq(["1", "1"]), be_nil])
     end
   end
 
@@ -91,7 +90,7 @@ RSpec.describe Homebrew::API do
         EOS
       end
 
-      it "preserves malformed JSON instead of downloading it again" do
+      it "preserves malformed JSON instead of downloading it again", :aggregate_failures do
         target = cache_dir/"bar.json"
         mock_curl_download stdout: json
 
@@ -101,7 +100,7 @@ RSpec.describe Homebrew::API do
         expect(target.read).to eq "tmp"
       end
 
-      it "preserves a cached file that fails signature verification" do
+      it "preserves a cached file that fails signature verification", :aggregate_failures do
         target = cache_dir/"foo.jws.json"
         target.write json
 
@@ -139,7 +138,7 @@ RSpec.describe Homebrew::API do
       end.to raise_error(SystemExit)
     end
 
-    it "does not refresh the cache mtime when the download fails" do
+    it "does not refresh the cache mtime when the download fails", :aggregate_failures do
       target = cache_dir/"bar.json"
       target.write json
       stale_mtime = Time.now - 7200
@@ -187,7 +186,7 @@ RSpec.describe Homebrew::API do
         described_class.fetch_json_api_file("bar.json", target:, stale_seconds: 3600)
       end
 
-      it "sends the saved ETag instead of the cache mtime and stores the new one" do
+      it "sends the saved ETag instead of the cache mtime and stores the new one", :aggregate_failures do
         etag_path.write 'W/"old"'
         stub_curl(status: 200, etag: 'W/"new"')
         fetch
@@ -215,9 +214,8 @@ RSpec.describe Homebrew::API do
         etag_path.write 'W/"old"'
         stub_curl(status: 304)
         fetch
-        expect(etag_path.read).to eq 'W/"old"'
-        expect(new_etag_path).not_to exist
-        expect(target.mtime).to be > Time.now - 60
+        expect([etag_path.read, new_etag_path,
+                target.mtime]).to match(['W/"old"', not_to_exist, (be > Time.now - 60)])
       end
 
       it "ignores a leftover temp ETag from an earlier run" do
@@ -259,7 +257,7 @@ RSpec.describe Homebrew::API do
         expect(etag_path).not_to exist
       end
 
-      it "keeps the saved ETag when the download fails" do
+      it "keeps the saved ETag when the download fails", :aggregate_failures do
         etag_path.write 'W/"old"'
         allow(Utils::Curl).to receive(:curl_download).and_raise(ErrorDuringExecution.new(["curl"], status: 1))
         expect { fetch }.to output(/falling back to cached version/).to_stderr
@@ -329,7 +327,8 @@ RSpec.describe Homebrew::API do
         expect(etag_path).to exist
       end
 
-      it "uses only --time-cond and removes the saved ETag after a 200 when curl is older than 7.68.0" do
+      it "uses only --time-cond and removes the saved ETag after a 200 when curl is older than 7.68.0",
+         :aggregate_failures do
         stub_const("HOMEBREW_CURL_SUPPORTS_ETAGS", false)
         etag_path.write 'W/"old"'
         stub_curl(status: 200)
@@ -339,7 +338,7 @@ RSpec.describe Homebrew::API do
         expect(etag_path).not_to exist
       end
 
-      it "downloads unconditionally from the fallback API domain" do
+      it "downloads unconditionally from the fallback API domain", :aggregate_failures do
         allow(Homebrew::EnvConfig).to receive(:api_domain).and_return("https://example.invalid/api")
         etag_url_path.write "https://example.invalid/api/bar.json"
         etag_path.write 'W/"old"'
@@ -361,7 +360,7 @@ RSpec.describe Homebrew::API do
       end
     end
 
-    it "refreshes the cache mtime when a fallback to the default API domain succeeds" do
+    it "refreshes the cache mtime when a fallback to the default API domain succeeds", :aggregate_failures do
       target = cache_dir/"bar.json"
       target.write json
       stale_mtime = Time.now - 7200
@@ -462,12 +461,12 @@ RSpec.describe Homebrew::API do
       expect(described_class.cached_packages_delay_hours).to be_nil
     end
 
-    it "verifies the envelope and writes a payload cache" do
+    it "verifies the envelope and writes a payload cache", :aggregate_failures do
       expect(fetch_target).to eq("foo" => "bar")
       expect(payload_cache).to exist
     end
 
-    it "does not write a payload cache for endpoints without one" do
+    it "does not write a payload cache for endpoints without one", :aggregate_failures do
       other_target = cache_dir/"internal/other.jws.json"
       other_target.write envelope_json('{"foo":"bar"}')
 
@@ -543,7 +542,7 @@ RSpec.describe Homebrew::API do
   end
 
   describe "::download_executables_file_from_github_packages!" do
-    it "downloads executables.txt from the homebrew-core package" do
+    it "downloads executables.txt from the homebrew-core package", :aggregate_failures do
       target = mktmpdir/"executables.txt"
       stub_const("HOMEBREW_GITHUB_PACKAGES_AUTH", "Bearer QQ==")
       manifest = {
@@ -591,32 +590,28 @@ RSpec.describe Homebrew::API do
     end
 
     it "writes the executables database when it does not exist" do
-      expect(write_executables_file!(regenerate: false)).to be true
-      expect(target.read).to eq("foo:foo-bin\n")
+      expect([write_executables_file!(regenerate: false), target.read]).to match([be(true), "foo:foo-bin\n"])
     end
 
     it "does not rebuild an executables database newer than its source when not regenerating" do
       target.write "stale:stale-bin\n"
       FileUtils.touch target, mtime: source.mtime + 1
 
-      expect(write_executables_file!(regenerate: false)).to be false
-      expect(target.read).to eq("stale:stale-bin\n")
+      expect([write_executables_file!(regenerate: false), target.read]).to match([be(false), "stale:stale-bin\n"])
     end
 
     it "rebuilds the executables database when the source is newer" do
       target.write "stale:stale-bin\n"
       FileUtils.touch source, mtime: target.mtime + 1
 
-      expect(write_executables_file!(regenerate: false)).to be true
-      expect(target.read).to eq("foo:foo-bin\n")
+      expect([write_executables_file!(regenerate: false), target.read]).to match([be(true), "foo:foo-bin\n"])
     end
 
     it "rewrites the executables database when regenerating" do
       target.write "stale:stale-bin\n"
       FileUtils.touch target, mtime: source.mtime + 1
 
-      expect(write_executables_file!(regenerate: true)).to be true
-      expect(target.read).to eq("foo:foo-bin\n")
+      expect([write_executables_file!(regenerate: true), target.read]).to match([be(true), "foo:foo-bin\n"])
     end
   end
 

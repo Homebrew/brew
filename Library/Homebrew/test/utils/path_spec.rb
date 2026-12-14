@@ -7,8 +7,10 @@ require "utils/path"
 RSpec.describe Utils::Path do
   describe "inclusion" do
     it "provides private path helpers and public Formula helpers" do
-      expect(described_class.private_instance_methods).to include(:resolved_path)
-      expect(described_class.public_instance_methods).to include(:formula_opt_bin)
+      expect(described_class).to have_attributes(
+        private_instance_methods: include(:resolved_path),
+        public_instance_methods:  include(:formula_opt_bin),
+      )
     end
   end
 
@@ -30,11 +32,13 @@ RSpec.describe Utils::Path do
     end
 
     it "handles . and .. in paths correctly" do
-      expect(described_class.child_of?("/foo", "/foo/./bar")).to be(true)
-      expect(described_class.child_of?("/foo/bar", "/foo/../foo/bar/baz")).to be(true)
+      expect([
+        described_class.child_of?("/foo", "/foo/./bar"),
+        described_class.child_of?("/foo/bar", "/foo/../foo/bar/baz"),
+      ]).to all(be(true))
     end
 
-    it "handles relative paths correctly" do
+    it "handles relative paths correctly", :aggregate_failures do
       expect(described_class.child_of?("foo", "./bar/baz")).to be(false)
       expect(described_class.child_of?("../foo", "./bar/baz/../../../foo/bar/baz")).to be(true)
     end
@@ -158,24 +162,21 @@ RSpec.describe Utils::Path do
     it "removes an empty directory" do
       dir = mktmpdir
 
-      expect(described_class.rmdir_if_possible(dir)).to be(true)
-      expect(dir).not_to exist
+      expect([described_class.rmdir_if_possible(dir), dir]).to match([be(true), not_to_exist])
     end
 
     it "does not remove a directory containing files" do
       dir = mktmpdir
       (dir/"file").write("content")
 
-      expect(described_class.rmdir_if_possible(dir)).to be(false)
-      expect(dir).to be_a_directory
+      expect([described_class.rmdir_if_possible(dir), dir]).to match([be(false), be_a_directory])
     end
 
     it "ignores a .DS_Store file" do
       dir = mktmpdir
       (dir/".DS_Store").write("")
 
-      expect(described_class.rmdir_if_possible(dir)).to be(true)
-      expect(dir).not_to exist
+      expect([described_class.rmdir_if_possible(dir), dir]).to match([be(true), not_to_exist])
     end
   end
 
@@ -201,7 +202,7 @@ RSpec.describe Utils::Path do
   end
 
   describe "::resolved_path_exists?" do
-    it "returns whether a symlink target exists" do
+    it "returns whether a symlink target exists", :aggregate_failures do
       dir = mktmpdir
       target = dir/"target"
       link = dir/"link"
@@ -228,7 +229,7 @@ RSpec.describe Utils::Path do
   end
 
   describe "::ensure_writable" do
-    it "makes a file writable and restores its permissions" do
+    it "makes a file writable and restores its permissions", :aggregate_failures do
       skip "User is root so everything is writable." if Process.euid.zero?
 
       file = mktmpdir/"file"
@@ -328,7 +329,8 @@ RSpec.describe Utils::Path do
   end
 
   describe "::formula_any_version_installed?" do
-    it "checks whether any formula keg has an install receipt without loading a Formula object" do
+    it "checks whether any formula keg has an install receipt without loading a Formula object",
+       :aggregate_failures do
       tmpdir = mktmpdir
       stub_const("HOMEBREW_CELLAR", tmpdir)
       expect(described_class.formula_any_version_installed?("foo")).to be(false)

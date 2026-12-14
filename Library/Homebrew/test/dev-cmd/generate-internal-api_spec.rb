@@ -111,7 +111,7 @@ RSpec.describe Homebrew::DevCmd::GenerateInternalApi do
         .and_return(instance_double(Homebrew::API::CaskStruct, serialize: { "token" => "old" }))
     end
 
-    it "regenerates metadata and package data on every run" do
+    it "regenerates metadata and package data on every run", :aggregate_failures do
       expect(Formulary.factory("foo")).to receive(:to_hash_with_variations)
         .with(include_compiler_variations: true)
         .twice

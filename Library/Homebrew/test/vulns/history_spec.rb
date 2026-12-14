@@ -137,7 +137,7 @@ RSpec.describe Homebrew::Vulns::History do
     end
   end
 
-  it "keeps cached incomplete history unavailable on another platform" do
+  it "keeps cached incomplete history unavailable on another platform", :aggregate_failures do
     allow(formula_versions).to receive(:rev_list).and_yield("r0", "Formula/r/requests.rb")
     expect(Utils).to receive(:popen_read).once.with(
       "git", "-C", requests.tap!.path.to_s, "diff-tree", "--root", "--no-commit-id",
@@ -159,7 +159,7 @@ RSpec.describe Homebrew::Vulns::History do
     [requests, other].each { |formula| history.walk(formula) { nil } }
   end
 
-  it "keeps a cached shallow tap unavailable" do
+  it "keeps a cached shallow tap unavailable", :aggregate_failures do
     expect(requests.tap!).to receive(:shallow?).once.and_return(true)
     results = Array.new(2) { history.walk(requests) { :stop } }
 
@@ -245,7 +245,7 @@ RSpec.describe Homebrew::Vulns::History do
     history.walk(requests, complete: true) { nil }
   end
 
-  it "starts the named lifetime at a rename without walking the old formula name" do
+  it "starts the named lifetime at a rename without walking the old formula name", :aggregate_failures do
     allow(FormulaVersions).to receive(:new).and_call_original
 
     Dir.mktmpdir do |dir|
@@ -458,7 +458,7 @@ RSpec.describe Homebrew::Vulns::History do
         RUBY
       end
 
-      it "preserves the removed Linux resource's affected interval with reuse on and off" do
+      it "preserves the removed Linux resource's affected interval with reuse on and off", :aggregate_failures do
         full = reconciled_platforms(reuse: false)
         expect(Formulary).to receive(:from_contents).exactly(6).times.and_call_original
         reused = reconciled_platforms(reuse: true)
@@ -468,7 +468,7 @@ RSpec.describe Homebrew::Vulns::History do
         }
       end
 
-      it "reloads the dependent old revision without rereading its source" do
+      it "reloads the dependent old revision without rereading its source", :aggregate_failures do
         expect(Utils).not_to receive(:popen_read).with("git", "cat-file", "blob", anything)
         expect(Formulary).to receive(:from_contents).exactly(5).times.and_call_original
         expect(walk_platforms(reuse: true)).to eq [
@@ -491,7 +491,7 @@ RSpec.describe Homebrew::Vulns::History do
         RUBY
       end
 
-      it "preserves the removed macOS resource's affected interval with reuse on and off" do
+      it "preserves the removed macOS resource's affected interval with reuse on and off", :aggregate_failures do
         full = reconciled_platforms(reuse: false)
         expect(Formulary).to receive(:from_contents).exactly(6).times.and_call_original
         reused = reconciled_platforms(reuse: true)
@@ -501,7 +501,7 @@ RSpec.describe Homebrew::Vulns::History do
         }
       end
 
-      it "retains the old macOS resource while reusing only the independent revision" do
+      it "retains the old macOS resource while reusing only the independent revision", :aggregate_failures do
         expect(Formulary).to receive(:from_contents).exactly(5).times.and_call_original
         expect(walk_platforms(reuse: true)).to eq [
           [nil, [["3.0", []], ["1.0", ["certifi"]]]], [nil, [["3.0", []], ["1.0", ["certifi"]]]],
@@ -521,7 +521,7 @@ RSpec.describe Homebrew::Vulns::History do
         RUBY
       end
 
-      it "loads the classified source without reading the same Git blob again" do
+      it "loads the classified source without reading the same Git blob again", :aggregate_failures do
         expect(Utils).not_to receive(:popen_read).with("git", "cat-file", "blob", anything)
 
         expect(walk_platforms(reuse: true)).to eq Array.new(4) {
@@ -539,7 +539,7 @@ RSpec.describe Homebrew::Vulns::History do
         expect(proof).to eq [true, false]
       end
 
-      it "preserves the complete reconciled interval while loading each revision once" do
+      it "preserves the complete reconciled interval while loading each revision once", :aggregate_failures do
         observations = 0
         allow_any_instance_of(Homebrew::Vulns::Match).to receive(:reconciliation_observation)
           .and_wrap_original do |original, *args|

@@ -53,9 +53,11 @@ RSpec.describe Homebrew::Vulns::CVSS do
     end
 
     it "returns nil for garbage input" do
-      expect(described_class.base_score("")).to be_nil
-      expect(described_class.base_score("INVALID-CVSS")).to be_nil
-      expect(described_class.base_score("CVSS:3.1/")).to be_nil
+      expect([
+        described_class.base_score(""),
+        described_class.base_score("INVALID-CVSS"),
+        described_class.base_score("CVSS:3.1/"),
+      ]).to all(be_nil)
     end
   end
 

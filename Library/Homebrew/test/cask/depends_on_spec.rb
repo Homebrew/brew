@@ -17,7 +17,7 @@ RSpec.describe "Satisfy Dependencies and Requirements", :cask do
   describe "depends_on cask" do
     let(:dependency) { Cask::CaskLoader.load(cask.depends_on.cask.first) }
 
-    it "installs the dependency of a Cask and the Cask itself" do
+    it "installs the dependency of a Cask and the Cask itself", :aggregate_failures do
       expect { install }.not_to raise_error
       expect(cask).to be_installed
       expect(dependency).to be_installed

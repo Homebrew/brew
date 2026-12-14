@@ -126,7 +126,7 @@ RSpec.describe FormulaInstaller do
     end
   end
 
-  specify "build tools error" do
+  specify "build tools error", :aggregate_failures do
     allow(DevelopmentTools).to receive(:installed?).and_return(false)
 
     # Testball doesn't have a bottle block, so use it to test this behavior

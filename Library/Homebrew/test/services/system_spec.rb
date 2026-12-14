@@ -12,7 +12,7 @@ RSpec.describe Homebrew::Services::System do
   before { reset_services_memoization! }
 
   describe "#launchctl" do
-    it "returns the launchctl command location when available and nil when unavailable" do
+    it "returns the launchctl command location when available and nil when unavailable", :aggregate_failures do
       launchctl = bindir/"launchctl"
       launchctl.write <<~SH
         #!/bin/sh
@@ -34,7 +34,7 @@ RSpec.describe Homebrew::Services::System do
   end
 
   describe "#launchctl?" do
-    it "returns true when launchctl is available and false when unavailable" do
+    it "returns true when launchctl is available and false when unavailable", :aggregate_failures do
       launchctl = bindir/"launchctl"
       launchctl.write <<~SH
         #!/bin/sh
@@ -56,7 +56,7 @@ RSpec.describe Homebrew::Services::System do
   end
 
   describe "#systemctl?" do
-    it "returns true when systemctl is available and false when unavailable" do
+    it "returns true when systemctl is available and false when unavailable", :aggregate_failures do
       systemctl = bindir/"systemctl"
       systemctl.write <<~SH
         #!/bin/sh
@@ -171,8 +171,7 @@ RSpec.describe Homebrew::Services::System do
     it "returns failure when launchctl is not available" do
       allow(described_class).to receive(:launchctl).and_return(nil)
       _, success, type = described_class.launchctl_find_service(label)
-      expect(success).to be false
-      expect(type).to eq(:launchctl_list)
+      expect([success, type]).to match([be(false), :launchctl_list])
     end
   end
 

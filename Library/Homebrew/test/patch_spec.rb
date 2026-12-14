@@ -116,8 +116,7 @@ RSpec.describe Patch do
         directory "subdir"
       end
 
-      expect(patch).to be_a LocalPatch
-      expect(T.cast(patch, LocalPatch).directory).to eq("subdir")
+      expect(patch).to be_a(LocalPatch).and have_attributes(directory: "subdir")
     end
 
     it "rejects local file patches with apply" do
@@ -147,11 +146,15 @@ RSpec.describe Patch do
   end
 
   describe ".resolves_type" do
-    it "classifies CVE, GHSA and OSV identifiers as security and everything else as defect" do
-      expect(described_class.resolves_type("CVE-2024-1234")).to eq("security")
-      expect(described_class.resolves_type("GHSA-xr7r-f8xq-vfvv")).to eq("security")
-      expect(described_class.resolves_type("OSV-2023-298")).to eq("security")
-      expect(described_class.resolves_type("https://github.com/foo/bar/issues/1")).to eq("defect")
+    test_each([
+      ["CVE-2024-1234", "security"],
+      ["GHSA-xr7r-f8xq-vfvv", "security"],
+      ["OSV-2023-298", "security"],
+      ["https://github.com/foo/bar/issues/1", "defect"],
+    ]) do |input, expected|
+      it "classifies CVE, GHSA and OSV identifiers as security and everything else as defect for #{input.inspect}" do
+        expect(described_class.resolves_type(input)).to eq(expected)
+      end
     end
   end
 
@@ -446,7 +449,7 @@ RSpec.describe Patch do
       end
     end
 
-    it "returns applied patch files" do
+    it "returns applied patch files", :aggregate_failures do
       patch.resource.apply("patch1.diff")
       expect(patch.patch_files).to eq(["patch1.diff"])
 
@@ -499,7 +502,7 @@ RSpec.describe Patch do
       end
     end
 
-    it "refuses to apply a patch whose target escapes the source tree" do
+    it "refuses to apply a patch whose target escapes the source tree", :aggregate_failures do
       patch = described_class.new(:p1, <<~EOS)
         Index: a/../evil
         ===================================================================
@@ -515,7 +518,7 @@ RSpec.describe Patch do
       end
     end
 
-    it "does not let a Perforce target escape the source tree" do
+    it "does not let a Perforce target escape the source tree", :aggregate_failures do
       patch = described_class.new(:p1, <<~EOS)
         ==== a/../evil ====
         @@ -0,0 +1 @@
@@ -530,7 +533,7 @@ RSpec.describe Patch do
       end
     end
 
-    it "does not let a standard target escape the source tree" do
+    it "does not let a standard target escape the source tree", :aggregate_failures do
       patch = described_class.new(:p1, <<~EOS)
         --- a/../evil
         +++ b/../evil
@@ -546,7 +549,7 @@ RSpec.describe Patch do
       end
     end
 
-    it "does not let an absolute target escape the source tree" do
+    it "does not let an absolute target escape the source tree", :aggregate_failures do
       mktmpdir do |dir|
         (dir/"source").mkpath
         escape = dir/"evil"
@@ -564,7 +567,7 @@ RSpec.describe Patch do
       end
     end
 
-    it "does not let one escaping target in a multi-file patch escape the source tree" do
+    it "does not let one escaping target in a multi-file patch escape the source tree", :aggregate_failures do
       patch = described_class.new(:p1, <<~EOS)
         --- a/decoy.c
         +++ b/decoy.c

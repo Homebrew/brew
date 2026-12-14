@@ -258,18 +258,17 @@ RSpec.describe Requirement do
     it "returns true if the names and tags are equal" do
       other = klass.new
 
-      expect(requirement).to eql(other)
-      expect(requirement).to eq(other)
+      expect(requirement).to eql(other).and eq(other)
     end
 
-    it "returns false if names differ" do
+    it "returns false if names differ", :aggregate_failures do
       other = klass.new
       allow(other).to receive(:name).and_return("foo")
       expect(requirement).not_to eql(other)
       expect(requirement).not_to eq(other)
     end
 
-    it "returns false if tags differ" do
+    it "returns false if tags differ", :aggregate_failures do
       other = klass.new([:optional])
 
       expect(requirement).not_to eql(other)

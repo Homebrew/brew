@@ -47,7 +47,7 @@ RSpec.describe Homebrew::DevCmd::Extract do
       { name: target.name, path: }
     end
 
-    it "retrieves the most recent version of formula", :integration_test do
+    it "retrieves the most recent version of formula", :aggregate_failures, :integration_test do
       path = target[:path]/"Formula/testball@0.2.rb"
       expect { brew "extract", "testball", target[:name] }
         .to output(/^#{path}$/).to_stdout
@@ -58,7 +58,7 @@ RSpec.describe Homebrew::DevCmd::Extract do
       expect(target[:path]/"noop-a.diff").not_to exist
     end
 
-    it "retrieves the specified version of formula" do
+    it "retrieves the specified version of formula", :aggregate_failures do
       path = target[:path]/"Formula/testball@0.1.rb"
       expect { described_class.new(["testball", target[:name], "--version=0.1"]).run }
         .to output(/^#{path}$/).to_stdout
@@ -67,7 +67,7 @@ RSpec.describe Homebrew::DevCmd::Extract do
       expect(target[:path]/"noop-a.diff").to exist
     end
 
-    it "retrieves the compatible version of formula" do
+    it "retrieves the compatible version of formula", :aggregate_failures do
       path = target[:path]/"Formula/testball@0.rb"
       expect { described_class.new(["testball", target[:name], "--version=0"]).run }
         .to output(/^#{path}$/).to_stdout

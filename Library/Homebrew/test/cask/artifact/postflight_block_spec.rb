@@ -23,8 +23,7 @@ RSpec.describe Cask::Artifact::PostflightBlock, :cask do
         artifact.install_phase(command: NeverSudoSystemCommand, force: false)
       end
 
-      expect(called).to be true
-      expect(yielded_arg).to be_a(Cask::DSL::Postflight)
+      expect([called, yielded_arg]).to match([be(true), be_a(Cask::DSL::Postflight)])
     end
   end
 
@@ -51,8 +50,7 @@ RSpec.describe Cask::Artifact::PostflightBlock, :cask do
         artifact.uninstall_phase(command: NeverSudoSystemCommand, force: false)
       end
 
-      expect(called).to be true
-      expect(yielded_arg).to be_a(Cask::DSL::UninstallPostflight)
+      expect([called, yielded_arg]).to match([be(true), be_a(Cask::DSL::UninstallPostflight)])
     end
   end
 end

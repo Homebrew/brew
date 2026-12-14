@@ -50,7 +50,7 @@ RSpec.describe Utils do
   end
 
   describe "::git_head" do
-    it "returns the revision at HEAD" do
+    it "returns the revision at HEAD", :aggregate_failures do
       expect(described_class.git_head(HOMEBREW_CACHE)).to eq(head_revision)
       expect(described_class.git_head(HOMEBREW_CACHE, length: 5)).to eq(head_revision[0...5])
       HOMEBREW_CACHE.cd do
@@ -63,7 +63,7 @@ RSpec.describe Utils do
   end
 
   describe "::git_short_head" do
-    it "returns the short revision at HEAD" do
+    it "returns the short revision at HEAD", :aggregate_failures do
       expect(described_class.git_short_head(HOMEBREW_CACHE)).to eq(short_head_revision)
       expect(described_class.git_short_head(HOMEBREW_CACHE, length: 5)).to eq(head_revision[0...5])
       HOMEBREW_CACHE.cd do
@@ -78,7 +78,7 @@ RSpec.describe Utils do
   describe "::git_branch" do
     include_examples "git_repository helper function", :git_branch
 
-    it "returns the current Git branch" do
+    it "returns the current Git branch", :aggregate_failures do
       expect(described_class.git_branch(HOMEBREW_CACHE)).to eq(branch_name)
       HOMEBREW_CACHE.cd do
         expect(described_class.git_branch).to eq(branch_name)

@@ -43,7 +43,7 @@ RSpec.describe Dependencies do
     expect(dependencies.to_ary).to eq([dep])
   end
 
-  specify "type helpers" do
+  specify "type helpers", :aggregate_failures do
     foo = Dependency.new("foo")
     bar = Dependency.new("bar", [:optional])
     baz = Dependency.new("baz", [:build])
@@ -57,7 +57,7 @@ RSpec.describe Dependencies do
     expect(dependencies.default.sort_by(&:name)).to eq([foo, baz, quux, qux].sort_by(&:name))
   end
 
-  specify "equality" do
+  specify "equality", :aggregate_failures do
     a = described_class.new
     b = described_class.new
 
@@ -75,14 +75,14 @@ RSpec.describe Dependencies do
     expect(a).not_to eql(b)
   end
 
-  specify "#empty?" do
+  specify "#empty?", :aggregate_failures do
     expect(dependencies).to be_empty
 
     dependencies << Dependency.new("foo")
     expect(dependencies).not_to be_empty
   end
 
-  specify "#inspect" do
+  specify "#inspect", :aggregate_failures do
     expect(dependencies.inspect).to eq("#<Dependencies: []>")
 
     dependencies << Dependency.new("foo")

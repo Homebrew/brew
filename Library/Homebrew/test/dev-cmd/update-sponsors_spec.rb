@@ -214,9 +214,11 @@ RSpec.describe Homebrew::DevCmd::UpdateSponsors do
           open_collective: sponsorships,
         )
 
-        expect { command.run }.to raise_error(SystemExit)
-          .and output(/No sponsorship amounts found! Ensure you have sufficient permissions!/).to_stderr
-        expect(readme.read).to eq("Homebrew is generously supported by Old Sponsor.\n")
+        aggregate_failures do
+          expect { command.run }.to raise_error(SystemExit)
+            .and output(/No sponsorship amounts found! Ensure you have sufficient permissions!/).to_stderr
+          expect(readme.read).to eq("Homebrew is generously supported by Old Sponsor.\n")
+        end
       end
     end
 
@@ -401,12 +403,14 @@ RSpec.describe Homebrew::DevCmd::UpdateSponsors do
       allow(command).to receive(:system_command).and_return(
         instance_double(SystemCommand::Result, status: instance_double(Process::Status, success?: true)),
       )
-      if failure
-        allow(Sponsors).to receive(:patreon).and_raise("Patreon unavailable")
-        expect { command.run }.to raise_error("Patreon unavailable")
-        expect(readme.read).to eq("Homebrew is generously supported by Existing Sponsor.\n")
-      else
-        expect { command.run }.to output("No changes to list of sponsors.\n").to_stdout
+      aggregate_failures do
+        if failure
+          allow(Sponsors).to receive(:patreon).and_raise("Patreon unavailable")
+          expect { command.run }.to raise_error("Patreon unavailable")
+          expect(readme.read).to eq("Homebrew is generously supported by Existing Sponsor.\n")
+        else
+          expect { command.run }.to output("No changes to list of sponsors.\n").to_stdout
+        end
       end
     end
   end

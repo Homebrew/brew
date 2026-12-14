@@ -18,7 +18,7 @@ RSpec.describe Repology do
       instance_double(SystemCommand::Result, success?: success, stdout:, stderr:, exit_status:)
     end
 
-    it "URL-encodes the project name and passes --fail" do
+    it "URL-encodes the project name and passes --fail", :aggregate_failures do
       expect(Utils::Curl).to receive(:curl_output) do |*args, **|
         expect(args).to include("--fail", "#{Repology::API_BASE}/project/gtk%2B3")
         stub_curl(success: true, stdout: "[]")
@@ -43,7 +43,7 @@ RSpec.describe Repology do
   end
 
   describe ".query_api" do
-    it "URL-encodes the pagination cursor" do
+    it "URL-encodes the pagination cursor", :aggregate_failures do
       expect(Utils::Curl).to receive(:curl_output) do |*args, **|
         expect(args.last).to eq "#{Repology::API_BASE}/projects/gtk%2B3/" \
                                 "?inrepo=#{Repology::HOMEBREW_CORE}&outdated=1"

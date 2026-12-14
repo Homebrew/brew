@@ -19,15 +19,17 @@ RSpec.describe Homebrew::DevCmd::Unpack do
         existing_file = stage_dir/"existing.txt"
         existing_file.write("existing contents")
 
-        expect { described_class.new(["--cask", "local-caffeine", "--force", "--destdir=#{unpack_dir}"]).run }
-          .to raise_error(ChecksumMismatchError) do
-            expect(existing_file.read).to eq("existing contents")
-          end
+        aggregate_failures do
+          expect { described_class.new(["--cask", "local-caffeine", "--force", "--destdir=#{unpack_dir}"]).run }
+            .to raise_error(ChecksumMismatchError) do
+              expect(existing_file.read).to eq("existing contents")
+            end
+        end
       end
     end
   end
 
-  it "unpacks a given Formula and Cask archive", :cask, :integration_test do
+  it "unpacks a given Formula and Cask archive", :aggregate_failures, :cask, :integration_test do
     setup_test_formula "testball"
 
     mktmpdir do |path|

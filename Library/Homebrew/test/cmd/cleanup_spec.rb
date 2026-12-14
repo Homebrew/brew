@@ -17,7 +17,7 @@ RSpec.describe Homebrew::Cmd::CleanupCmd do
   it_behaves_like "parseable arguments"
 
   describe "--prune=all", :cask, :integration_test do
-    it "removes all files in Homebrew's cache" do
+    it "removes all files in Homebrew's cache", :aggregate_failures do
       setup_test_formula "testball"
       (HOMEBREW_CACHE/"test").write "test"
 

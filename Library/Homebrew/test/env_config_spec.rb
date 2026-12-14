@@ -400,7 +400,7 @@ RSpec.describe Homebrew::EnvConfig do
       expect(env_config.make_jobs).to eql("4")
     end
 
-    it "returns default if negative" do
+    it "returns default if negative", :aggregate_failures do
       ENV["HOMEBREW_MAKE_JOBS"] = "-1"
       expect(Hardware::CPU).to receive(:cores).and_return(16)
       expect(env_config.make_jobs).to eql("16")

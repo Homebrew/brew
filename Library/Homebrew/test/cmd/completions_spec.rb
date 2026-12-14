@@ -16,7 +16,7 @@ RSpec.describe Homebrew::Cmd::CompletionsCmd do
       .to raise_error(Homebrew::CLI::MaxNamedArgumentsError)
   end
 
-  it "links completions", :integration_test do
+  it "links completions", :aggregate_failures, :integration_test do
     HOMEBREW_REPOSITORY.cd do
       system "git", "init"
     end

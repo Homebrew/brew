@@ -220,7 +220,7 @@ RSpec.describe Homebrew::Cmd::Bundle::CheckSubcommand, :no_api do
       allow(Homebrew::Bundle::Brew::Services).to receive(:started?).with("def").and_return(false)
     end
 
-    it "does not raise error when no service needs to be started" do
+    it "does not raise error when no service needs to be started", :aggregate_failures do
       Homebrew::Bundle::Checker.reset!
       allow_any_instance_of(Pathname).to receive(:read).and_return("brew 'abc'")
 
@@ -306,17 +306,17 @@ RSpec.describe Homebrew::Cmd::Bundle::CheckSubcommand, :no_api do
       allow(Homebrew::Bundle::Checker).to receive(:taps_to_tap).and_return(["asdf"])
     end
 
-    it "does not check for casks" do
+    it "does not check for casks", :aggregate_failures do
       expect(Homebrew::Bundle::Checker).not_to receive(:casks_to_install)
       expect { do_check }.to raise_error(SystemExit)
     end
 
-    it "does not check for formulae" do
+    it "does not check for formulae", :aggregate_failures do
       expect(Homebrew::Bundle::Checker).not_to receive(:formulae_to_install)
       expect { do_check }.to raise_error(SystemExit)
     end
 
-    it "does not check for apps" do
+    it "does not check for apps", :aggregate_failures do
       expect(Homebrew::Bundle::Checker).not_to receive(:apps_to_install)
       expect { do_check }.to raise_error(SystemExit)
     end
@@ -328,12 +328,12 @@ RSpec.describe Homebrew::Cmd::Bundle::CheckSubcommand, :no_api do
       allow(Homebrew::Bundle::Checker).to receive(:registered_extensions_to_install).and_return(["asdf"])
     end
 
-    it "does not check for formulae" do
+    it "does not check for formulae", :aggregate_failures do
       expect(Homebrew::Bundle::Checker).not_to receive(:formulae_to_install)
       expect { do_check }.to raise_error(SystemExit)
     end
 
-    it "does not check for apps" do
+    it "does not check for apps", :aggregate_failures do
       expect(Homebrew::Bundle::Checker).not_to receive(:apps_to_install)
       expect { do_check }.to raise_error(SystemExit)
     end
@@ -349,14 +349,14 @@ RSpec.describe Homebrew::Cmd::Bundle::CheckSubcommand, :no_api do
                          formulae_to_install: ["one"])
     end
 
-    it "does not start formulae" do
+    it "does not start formulae", :aggregate_failures do
       expect(Homebrew::Bundle::Checker).not_to receive(:formulae_to_start)
       expect { do_check }.to raise_error(SystemExit)
     end
   end
 
   context "when verbose mode is not enabled" do
-    it "stops checking after the first missing formula" do
+    it "stops checking after the first missing formula", :aggregate_failures do
       allow(Homebrew::Bundle::Cask).to receive(:casks).and_return([])
       allow(Homebrew::Bundle::Brew).to receive(:upgradable_formulae).and_return([])
       allow_any_instance_of(Pathname).to receive(:read).and_return("brew 'abc'\nbrew 'def'")
@@ -366,7 +366,7 @@ RSpec.describe Homebrew::Cmd::Bundle::CheckSubcommand, :no_api do
       expect { do_check }.to raise_error(SystemExit)
     end
 
-    it "stops checking after the first missing cask", :needs_macos do
+    it "stops checking after the first missing cask", :aggregate_failures, :needs_macos do
       allow_any_instance_of(Pathname).to receive(:read).and_return("cask 'abc'\ncask 'def'")
 
       expect_any_instance_of(Homebrew::Bundle::Cask).to \
@@ -374,7 +374,7 @@ RSpec.describe Homebrew::Cmd::Bundle::CheckSubcommand, :no_api do
       expect { do_check }.to raise_error(SystemExit)
     end
 
-    it "stops checking after the first missing mac app", :needs_macos do
+    it "stops checking after the first missing mac app", :aggregate_failures, :needs_macos do
       allow_any_instance_of(Pathname).to receive(:read).and_return("mas 'foo', id: 123\nmas 'bar', id: 456")
 
       expect_any_instance_of(Homebrew::Bundle::MacAppStore).to \
@@ -382,7 +382,7 @@ RSpec.describe Homebrew::Cmd::Bundle::CheckSubcommand, :no_api do
       expect { do_check }.to raise_error(SystemExit)
     end
 
-    it "stops checking after the first VSCode extension" do
+    it "stops checking after the first VSCode extension", :aggregate_failures do
       allow_any_instance_of(Pathname).to receive(:read).and_return("vscode 'abc'\nvscode 'def'")
 
       expect_any_instance_of(Homebrew::Bundle::VscodeExtension).to \

@@ -21,7 +21,7 @@ RSpec.describe Cask::Artifact::App, :cask do
       InstallHelper.install_without_artifacts(cask)
     end
 
-    it "installs both apps using the proper target directory" do
+    it "installs both apps using the proper target directory", :aggregate_failures do
       install_phase
 
       expect(target_path_mini).to be_a_directory
@@ -37,7 +37,7 @@ RSpec.describe Cask::Artifact::App, :cask do
       def source_path_mini = cask.staged_path.join("Caffeines", "Caffeine Mini.app")
       def source_path_pro = cask.staged_path.join("Caffeines", "Caffeine Pro.app")
 
-      it "installs both apps using the proper target directory" do
+      it "installs both apps using the proper target directory", :aggregate_failures do
         install_phase
 
         expect(target_path_mini).to be_a_directory
@@ -48,7 +48,7 @@ RSpec.describe Cask::Artifact::App, :cask do
       end
     end
 
-    it "only uses apps when they are specified" do
+    it "only uses apps when they are specified", :aggregate_failures do
       FileUtils.cp_r source_path_mini, source_path_mini.sub("Caffeine Mini.app", "Caffeine Deluxe.app")
 
       install_phase
@@ -61,7 +61,7 @@ RSpec.describe Cask::Artifact::App, :cask do
     end
 
     describe "avoids clobbering an existing app" do
-      it "when the first app of two already exists" do
+      it "when the first app of two already exists", :aggregate_failures do
         target_path_mini.mkpath
 
         expect do
@@ -75,7 +75,7 @@ RSpec.describe Cask::Artifact::App, :cask do
         expect(File.identical?(source_path_mini, target_path_mini)).to be false
       end
 
-      it "when the second app of two already exists" do
+      it "when the second app of two already exists", :aggregate_failures do
         target_path_pro.mkpath
 
         expect do

@@ -79,7 +79,7 @@ RSpec.describe Migrator do
     end
   end
 
-  specify "#move_to_new_directory" do
+  specify "#move_to_new_directory", :aggregate_failures do
     keg.unlink
     migrator.move_to_new_directory
 
@@ -90,7 +90,7 @@ RSpec.describe Migrator do
     expect(old_keg_record).not_to be_a_directory
   end
 
-  specify "#backup_oldname_cellar" do
+  specify "#backup_oldname_cellar", :aggregate_failures do
     FileUtils.rm_r(old_keg_record.parent)
     (new_keg_record/"bin").mkpath
 
@@ -100,7 +100,7 @@ RSpec.describe Migrator do
     expect(old_keg_record/"bin").to be_a_directory
   end
 
-  specify "#repin" do
+  specify "#repin", :aggregate_failures do
     (new_keg_record/"bin").mkpath
     expected_relative = new_keg_record.relative_path_from HOMEBREW_PINNED_KEGS
 
@@ -111,7 +111,7 @@ RSpec.describe Migrator do
     expect(migrator.old_pin_record).not_to exist
   end
 
-  specify "#unlink_oldname" do
+  specify "#unlink_oldname", :aggregate_failures do
     expect(HOMEBREW_LINKED_KEGS.children.count).to eq(1)
     expect((HOMEBREW_PREFIX/"opt").children.count).to eq(1)
 
@@ -132,8 +132,7 @@ RSpec.describe Migrator do
 
     migrator.link_newname
 
-    expect(HOMEBREW_LINKED_KEGS.children.count).to eq(1)
-    expect((HOMEBREW_PREFIX/"opt").children.count).to eq(1)
+    expect([HOMEBREW_LINKED_KEGS.children.count, (HOMEBREW_PREFIX/"opt").children.count]).to all(eq(1))
   end
 
   specify "#link_oldname_opt" do
@@ -160,7 +159,7 @@ RSpec.describe Migrator do
     expect(Tab.for_keg(new_keg_record).source["path"]).to eq(new_formula.path.to_s)
   end
 
-  specify "#migrate" do
+  specify "#migrate", :aggregate_failures do
     tab = Tab.empty
     tab.tabfile = HOMEBREW_CELLAR/"oldname/0.1/INSTALL_RECEIPT.json"
     tab.source["path"] = old_formula.path.to_s
@@ -219,7 +218,7 @@ RSpec.describe Migrator do
 
   describe "#backup_oldname" do
     context "when cellar exists" do
-      it "backs up the old name" do
+      it "backs up the old name", :aggregate_failures do
         migrator.backup_oldname
         expect(old_keg_record.parent).to be_a_directory
         expect(old_keg_record.parent.subdirs).not_to be_empty
@@ -231,7 +230,7 @@ RSpec.describe Migrator do
     end
 
     context "when cellar is removed" do
-      it "backs up the old name" do
+      it "backs up the old name", :aggregate_failures do
         (new_keg_record/"bin").mkpath
         keg.unlink
         keg.uninstall
@@ -246,7 +245,7 @@ RSpec.describe Migrator do
     end
 
     context "when cellar is linked" do
-      it "backs up the old name" do
+      it "backs up the old name", :aggregate_failures do
         (new_keg_record/"bin").mkpath
         keg.unlink
         keg.uninstall

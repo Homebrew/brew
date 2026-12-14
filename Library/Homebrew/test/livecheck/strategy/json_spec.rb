@@ -70,7 +70,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Json do
         .to raise_error(RuntimeError, "Content could not be parsed as JSON.")
     end
 
-    it "returns an array of version strings when given content and a block" do
+    it "returns an array of version strings when given content and a block", :aggregate_failures do
       # Returning a string from block
       expect(json.versions_from_content(content_simple) { |json| json["version"] }).to eq(matches[:simple])
       expect(json.versions_from_content(content_simple, regex) do |json|
@@ -123,7 +123,9 @@ RSpec.describe Homebrew::Livecheck::Strategy::Json do
         json["versions"].select { |item| item["version"]&.match?(regex) }
                         .map { |item| item["version"][regex, 1] }
       end).to eq(match_data[:cached])
+    end
 
+    it "finds versions in content using a block without a regex" do
       # NOTE: A regex should be provided using the `#regex` method in a
       #       `livecheck` block but we're using a regex literal in the
       #       `strategy` block here simply to ensure this method works as

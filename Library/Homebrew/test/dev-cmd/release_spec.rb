@@ -46,13 +46,12 @@ RSpec.describe Homebrew::DevCmd::Release do
 
           Thanks to our top sponsors, Top One and Top \[Two\] \\, for supporting Homebrew.
         MARKDOWN
-        if version_flag && has_sponsors
-          expect { described_class.new([version_flag]).run }.to output(/#{Regexp.escape(expected)}/).to_stdout
+        message = if version_flag && has_sponsors
+          output(/#{Regexp.escape(expected)}/).to_stdout
         else
-          expect do
-            described_class.new([version_flag].compact).run
-          end.not_to output(/Thanks to our top sponsors/).to_stdout
+          not_to_output(/Thanks to our top sponsors/).to_stdout
         end
+        expect { described_class.new([version_flag].compact).run }.to message
       end
     end
 
@@ -92,7 +91,7 @@ RSpec.describe Homebrew::DevCmd::Release do
       end
     end
 
-    it "requires an up-to-date origin/main before triggering the release workflow" do
+    it "requires an up-to-date origin/main before triggering the release workflow", :aggregate_failures do
       command = described_class.new(["--force"])
 
       allow(Homebrew::EnvConfig).to receive(:no_auto_update?).and_return(false)

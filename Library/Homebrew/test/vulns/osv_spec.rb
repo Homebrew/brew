@@ -22,7 +22,7 @@ RSpec.describe Homebrew::Vulns::OSV, :needs_utils_curl do
       ]
     end
 
-    it "returns an array of vuln arrays aligned with the input" do
+    it "returns an array of vuln arrays aligned with the input", :aggregate_failures do
       body = {
         results: [
           { vulns: [{ id: "CVE-2024-1111" }] },
@@ -40,7 +40,7 @@ RSpec.describe Homebrew::Vulns::OSV, :needs_utils_curl do
       expect(results.fetch(2).map { |v| v["id"] }).to eq ["CVE-2024-2222", "CVE-2024-3333"]
     end
 
-    it "posts each package under its given ecosystem, omitting version when nil" do
+    it "posts each package under its given ecosystem, omitting version when nil", :aggregate_failures do
       mixed = [
         { ecosystem: "GIT", name: "https://github.com/a/a", version: "v1" },
         { ecosystem: "PyPI", name: "requests", version: "2.31.0" },
@@ -69,12 +69,12 @@ RSpec.describe Homebrew::Vulns::OSV, :needs_utils_curl do
         .to raise_error(an_instance_of(Homebrew::Vulns::OSV::ApiError))
     end
 
-    it "returns empty for empty input without hitting the network" do
+    it "returns empty for empty input without hitting the network", :aggregate_failures do
       expect(Utils::Curl).not_to receive(:curl_output)
       expect(described_class.query_batch([])).to eq []
     end
 
-    it "splits requests larger than BATCH_SIZE and reassembles results in order" do
+    it "splits requests larger than BATCH_SIZE and reassembles results in order", :aggregate_failures do
       stub_const("#{described_class}::BATCH_SIZE", 2)
       expect(Utils::Curl).to receive(:curl_output).twice.and_return(
         curl_result(stdout: { results: [{ vulns: [{ id: "A" }] }, { vulns: [{ id: "B" }] }] }.to_json),
@@ -113,7 +113,7 @@ RSpec.describe Homebrew::Vulns::OSV, :needs_utils_curl do
         .to raise_error(Homebrew::Vulns::OSV::ApiError, /expected 2 results, got 1/)
     end
 
-    it "follows per-result next_page_token, resubmitting only paged queries" do
+    it "follows per-result next_page_token, resubmitting only paged queries", :aggregate_failures do
       page1 = {
         results: [
           { vulns: [{ id: "A1" }] },
@@ -186,9 +186,11 @@ RSpec.describe Homebrew::Vulns::OSV, :needs_utils_curl do
 
       vuln = described_class.vulnerability("CVE-2024-1234")
 
-      expect(vuln["id"]).to eq "CVE-2024-1234"
-      expect(vuln["summary"]).to eq "Test vulnerability"
-      expect(vuln["details"]).to eq "Full details here"
+      expect(vuln).to include(
+        "id"      => "CVE-2024-1234",
+        "summary" => "Test vulnerability",
+        "details" => "Full details here",
+      )
     end
 
     it "distinguishes a confirmed HTTP 404 from other request failures" do
@@ -212,7 +214,7 @@ RSpec.describe Homebrew::Vulns::OSV, :needs_utils_curl do
         .to raise_error(an_instance_of(Homebrew::Vulns::OSV::ApiError))
     end
 
-    it "URL-encodes the id in the request path" do
+    it "URL-encodes the id in the request path", :aggregate_failures do
       requested = T.let("", String)
       expect(Utils::Curl).to receive(:curl_output) do |*args, **_options|
         requested = args.fetch(-1)

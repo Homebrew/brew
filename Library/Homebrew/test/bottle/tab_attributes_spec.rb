@@ -41,7 +41,7 @@ RSpec.describe Bottle do
         .to eq([true, { "built_on" => { "os_version" => "macOS 27.0" } }])
     end
 
-    it "does not keep retrying invalid metadata across repeated accesses", timeout: 5 do
+    it "does not keep retrying invalid metadata across repeated accesses", :aggregate_failures, timeout: 5 do
       manifest.fetch("manifests").fetch(0).fetch("annotations").delete("sh.brew.bottle.digest")
       expect(manifest_resource).to receive(:clear_cache).once.and_call_original
 
@@ -58,7 +58,7 @@ RSpec.describe Bottle do
       bottle.tab_attributes
     end
 
-    it "keeps metadata fetching lazy when nothing is cached" do
+    it "keeps metadata fetching lazy when nothing is cached", :aggregate_failures do
       manifest_resource.clear_cache
       expect(manifest_resource.downloader).not_to receive(:fetch)
 

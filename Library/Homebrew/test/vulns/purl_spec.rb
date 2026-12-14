@@ -15,9 +15,7 @@ RSpec.describe Homebrew::Vulns::Purl do
 
     it "lowercases the type and treats empty namespace/version as absent" do
       purl = described_class.new(type: "PyPI", name: "requests", namespace: "", version: "")
-      expect(purl.type).to eq "pypi"
-      expect(purl.namespace).to be_nil
-      expect(purl.version).to be_nil
+      expect(purl).to have_attributes(type: "pypi", namespace: be_nil, version: be_nil)
     end
 
     it "freezes the stored components" do
@@ -39,14 +37,12 @@ RSpec.describe Homebrew::Vulns::Purl do
 
     it "lowercases a Hex name and namespace" do
       purl = described_class.new(type: "hex", namespace: "Acme", name: "Phoenix")
-      expect(purl.namespace).to eq "acme"
-      expect(purl.name).to eq "phoenix"
+      expect(purl).to have_attributes(namespace: "acme", name: "phoenix")
     end
 
     it "uppercases a CPAN namespace and preserves the distribution name" do
       purl = described_class.new(type: "cpan", namespace: "abigail", name: "Regexp-Common")
-      expect(purl.namespace).to eq "ABIGAIL"
-      expect(purl.name).to eq "Regexp-Common"
+      expect(purl).to have_attributes(namespace: "ABIGAIL", name: "Regexp-Common")
     end
 
     it "does not alter case for cargo, gem, hackage, cran or npm" do
@@ -71,7 +67,7 @@ RSpec.describe Homebrew::Vulns::Purl do
   end
 
   describe "#to_s" do
-    it "builds pkg:gem with and without a version, returning a frozen string" do
+    it "builds pkg:gem with and without a version, returning a frozen string", :aggregate_failures do
       bare = described_class.new(type: "gem", name: "rails").to_s
       expect(bare).to eq "pkg:gem/rails"
       expect(bare).to be_frozen
@@ -142,8 +138,7 @@ RSpec.describe Homebrew::Vulns::Purl do
     it "considers two purls equal when their canonical strings match" do
       a = described_class.new(type: "PyPI", name: "Foo_Bar", version: "1.0")
       b = described_class.new(type: "pypi", name: "foo-bar", version: "1.0")
-      expect(a).to eq b
-      expect(a.hash).to eq b.hash
+      expect(a).to eq(b).and have_attributes(hash: eq(b.hash))
     end
 
     it "is not equal to a purl with a different version" do

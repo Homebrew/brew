@@ -7,13 +7,10 @@ RSpec.describe DeprecatedOption do
   subject(:option) { described_class.new("foo", "bar") }
 
   specify do
-    expect(option.old).to eq("foo")
-    expect(option.old_flag).to eq("--foo")
-    expect(option.current).to eq("bar")
-    expect(option.current_flag).to eq("--bar")
+    expect(option).to have_attributes(old: "foo", old_flag: "--foo", current: "bar", current_flag: "--bar")
   end
 
-  specify "equality" do
+  specify "equality", :aggregate_failures do
     foobar = described_class.new("foo", "bar")
     boofar = described_class.new("boo", "far")
     expect(foobar).to eq(option)

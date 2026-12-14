@@ -20,7 +20,7 @@ RSpec.describe Homebrew::Unlink do
       instance_double(Formula, linked?: true, keg_only?: true, any_installed_keg: linked_keg_only_keg)
     end
 
-    it "only unlinks linked keg-only sibling formulae for non-keg-only formulae" do
+    it "only unlinks linked keg-only sibling formulae for non-keg-only formulae", :aggregate_failures do
       allow(formula).to receive(:link_overwrite_formulae)
         .and_return([linked_keg_only_formula, linked_non_keg_only_formula, unlinked_formula])
       expect(described_class).to receive(:unlink).with(linked_keg_only_keg, verbose: true, lock: true).once
@@ -29,7 +29,7 @@ RSpec.describe Homebrew::Unlink do
       described_class.unlink_link_overwrite_formulae(formula, verbose: true)
     end
 
-    it "unlinks all linked sibling formulae for keg-only formulae" do
+    it "unlinks all linked sibling formulae for keg-only formulae", :aggregate_failures do
       allow(formula).to receive_messages(keg_only?:               true,
                                          link_overwrite_formulae: [linked_keg_only_formula,
                                                                    linked_non_keg_only_formula,

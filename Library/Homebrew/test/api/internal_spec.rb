@@ -279,7 +279,7 @@ RSpec.describe Homebrew::API::Internal do
       allow(Utils::Curl).to receive(:curl_download).and_raise("sidecar-served loads must not download")
     end
 
-    it "builds an index on first load and serves formula structs from it afterwards" do
+    it "builds an index on first load and serves formula structs from it afterwards", :aggregate_failures do
       expect(described_class.formula_struct("foo")).to eq formula_structs.fetch("foo")
       index_path = Homebrew::API::PackagesIndex.path_for(described_class.cached_packages_json_file_path)
       expect(index_path).to exist
@@ -305,7 +305,7 @@ RSpec.describe Homebrew::API::Internal do
     end
   end
 
-  it "uses separate caches and endpoints when SimulateSystem tags change" do
+  it "uses separate caches and endpoints when SimulateSystem tags change", :aggregate_failures do
     allow(Utils::Curl).to receive(:curl_download) do |*_args, **kwargs|
       data = JSON.parse(packages_json)
       data["formulae"]["foo"]["stable_version"] = if kwargs[:to].basename.to_s.include?("arm64_sequoia")

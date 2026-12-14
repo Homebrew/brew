@@ -15,7 +15,8 @@ RSpec.describe Homebrew::Vulns::Identify do
       expect(described_class.repo_url(url)).to eq "https://github.com/owner/repo"
     end
 
-    it "extracts a GitHub repo from a .git URL, lowercasing the path (OSV normalises github.com)" do
+    it "extracts a GitHub repo from a .git URL, lowercasing the path (OSV normalises github.com)",
+       :aggregate_failures do
       expect(described_class.repo_url("https://github.com/AomediaOrg/aom.git"))
         .to eq "https://github.com/aomediaorg/aom"
       expect(described_class.repo_url("https://github.com/FFmpeg/FFmpeg.git"))
@@ -111,8 +112,7 @@ RSpec.describe Homebrew::Vulns::Identify do
     end
 
     it "returns nil for nil input" do
-      expect(described_class.repo_url(nil)).to be_nil
-      expect(described_class.repo_url(nil, nil)).to be_nil
+      expect([described_class.repo_url(nil), described_class.repo_url(nil, nil)]).to all(be_nil)
     end
   end
 
@@ -147,8 +147,7 @@ RSpec.describe Homebrew::Vulns::Identify do
     end
 
     it "returns nil when no tag pattern matches" do
-      expect(described_class.tag("https://example.com/source.tar.gz")).to be_nil
-      expect(described_class.tag(nil)).to be_nil
+      expect([described_class.tag("https://example.com/source.tar.gz"), described_class.tag(nil)]).to all(be_nil)
     end
   end
 
@@ -257,8 +256,7 @@ RSpec.describe Homebrew::Vulns::Identify do
       end
 
       it "decodes multi-byte percent escapes without an encoding error" do
-        expect(described_class.decode("caf%C3%A9")).to eq "café"
-        expect(described_class.decode("%80").bytes).to eq [0x80]
+        expect([described_class.decode("caf%C3%A9"), described_class.decode("%80").bytes]).to eq(["café", [0x80]])
       end
 
       it "returns nil when the tarball filename does not match the path name" do

@@ -139,7 +139,7 @@ RSpec.describe Homebrew::Vulns::AdvisoryOverrides do
       .to raise_error(Homebrew::Vulns::AdvisoryOverrides::Error, /registry_package must be a mapping/)
   end
 
-  it "loads formula skips and candidate-specific state and fix corrections" do
+  it "loads formula skips and candidate-specific state and fix corrections", :aggregate_failures do
     overrides = described_class.new({
       "linux-headers" => { "skip" => true },
       "safety"        => { "advisories" => {

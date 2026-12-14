@@ -59,7 +59,7 @@ RSpec.describe Homebrew::DevCmd::GenerateCaskCiMatrix do
       .and raise_error(SystemExit)
   end
 
-  it "generates a cask matrix in a clean process", :cask, :integration_test, :no_api do
+  it "generates a cask matrix in a clean process", :aggregate_failures, :cask, :integration_test, :no_api do
     CoreCaskTap.instance.path.cd do
       system "git", "init", "--quiet"
       system "git", "-c", "user.name=Homebrew Tests", "-c", "user.email=tests@brew.sh",

@@ -7,7 +7,7 @@ require "dev-cmd/edit"
 RSpec.describe Homebrew::DevCmd::Edit do
   it_behaves_like "parseable arguments"
 
-  it "opens a given Formula and prints a Cask's path", :cask, :integration_test do
+  it "opens a given Formula and prints a Cask's path", :aggregate_failures, :cask, :integration_test do
     HOMEBREW_REPOSITORY.cd do
       system "git", "init"
     end

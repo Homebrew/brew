@@ -10,7 +10,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
 
   it_behaves_like "parseable arguments"
 
-  it "lists all requested packages when an upgrade dry run requires trust" do
+  it "lists all requested packages when an upgrade dry run requires trust", :aggregate_failures do
     cmd = described_class.new(["--dry-run", "testball", "thirdparty/foo/bar"])
     allow(cmd.args.named).to receive(:to_formulae_and_casks_and_unavailable)
       .with(method: :resolve)
@@ -152,7 +152,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
     end
   end
 
-  it "upgrades a Formula and Cask", :cask, :integration_test do
+  it "upgrades a Formula and Cask", :aggregate_failures, :cask, :integration_test do
     formula_name = "testball_bottle"
     formula_rack = HOMEBREW_CELLAR/formula_name
 
@@ -193,7 +193,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
     end
   end
 
-  it "does not upgrade a Formula whose download has a checksum mismatch", :integration_test do
+  it "does not upgrade a Formula whose download has a checksum mismatch", :aggregate_failures, :integration_test do
     formula_name = "testball"
     formula_rack = HOMEBREW_CELLAR/formula_name
     tarball = TEST_FIXTURE_DIR/"tarballs/testball-0.1.tbz"
@@ -213,7 +213,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
   end
 
   # links newer version when upgrade was interrupted
-  it "links a newer Formula version when upgrade was interrupted" do
+  it "links a newer Formula version when upgrade was interrupted", :aggregate_failures do
     formula_name = "testball_bottle"
     formula_rack = HOMEBREW_CELLAR/formula_name
     write_formula formula_name, <<~RUBY
@@ -235,7 +235,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
   end
 
   # refuses to upgrade a forbidden formula
-  it "refuses to upgrade a forbidden Formula" do
+  it "refuses to upgrade a forbidden Formula", :aggregate_failures do
     formula_name = "testball_bottle"
     formula_rack = HOMEBREW_CELLAR/formula_name
     write_formula formula_name, <<~RUBY
@@ -309,7 +309,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
       .to eq([version_change("head-formula", "HEAD-1234567", "HEAD-7654321")])
   end
 
-  it "skips fetched HEAD formula upgrades when the resolved commit is unchanged", :no_api do
+  it "skips fetched HEAD formula upgrades when the resolved commit is unchanged", :aggregate_failures, :no_api do
     install_head_formula_version "head-formula", "1234567"
     allow_any_instance_of(Formula).to receive(:latest_head_pkg_version)
       .and_return(PkgVersion.parse("HEAD-1234567"))
@@ -498,7 +498,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
     end
   end
 
-  it "does not summarize dry-run formula upgrades blocked by pinned dependencies" do
+  it "does not summarize dry-run formula upgrades blocked by pinned dependencies", :aggregate_failures do
     setup_pinned_dependency_upgrade
 
     expect do
@@ -513,7 +513,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
     Formula["pinned-dep"].unpin if Formula["pinned-dep"].pinned?
   end
 
-  it "does not warn about pinned formulae before ask-mode pinned dependency failures" do
+  it "does not warn about pinned formulae before ask-mode pinned dependency failures", :aggregate_failures do
     setup_pinned_dependency_upgrade
 
     expect do
@@ -555,7 +555,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
       .to_stderr
   end
 
-  it "reports unavailable names via ofail and continues upgrading" do
+  it "reports unavailable names via ofail and continues upgrading", :aggregate_failures do
     error = FormulaOrCaskUnavailableError.new("nonexistent")
     formula = instance_double(Formula, full_name: "testball")
 
@@ -573,7 +573,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
     expect(Homebrew).to have_failed
   end
 
-  it "catches cask upgrade errors and sets Homebrew.failed" do
+  it "catches cask upgrade errors and sets Homebrew.failed", :aggregate_failures do
     allow(Cask::Upgrade).to receive(:upgrade_casks!).and_raise(Cask::CaskError.new("test cask error"))
 
     cmd = described_class.new(["--cask"])
@@ -583,7 +583,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
     expect(Homebrew).to have_failed
   end
 
-  it "records a named self-updated cask after the dry run", :cask do
+  it "records a named self-updated cask after the dry run", :aggregate_failures, :cask do
     cask = Cask::CaskLoader.load("auto-updates")
     InstallHelper.stub_cask_installation(Cask::CaskLoader.from_path(cask_path("outdated/auto-updates")))
     stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "2.61", bundle_version: "2061")
@@ -614,7 +614,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
     cmd.run
   end
 
-  it "does not ask again when upgrading discovered outdated casks" do
+  it "does not ask again when upgrading discovered outdated casks", :aggregate_failures do
     cmd = described_class.new(["--cask"])
 
     expect(Homebrew::Install).not_to receive(:ask_casks)
@@ -623,7 +623,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
     cmd.upgrade_outdated_casks!([])
   end
 
-  it "passes --no-quit to cask upgrades" do
+  it "passes --no-quit to cask upgrades", :aggregate_failures do
     cmd = described_class.new(["--cask", "--no-quit"])
 
     expect(Cask::Upgrade).to receive(:upgrade_casks!) do |*_, **kwargs|
@@ -634,7 +634,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
     cmd.upgrade_outdated_casks!([])
   end
 
-  it "passes HOMEBREW_NO_UPGRADE_QUIT_CASKS to cask upgrades" do
+  it "passes HOMEBREW_NO_UPGRADE_QUIT_CASKS to cask upgrades", :aggregate_failures do
     with_env("HOMEBREW_NO_UPGRADE_QUIT_CASKS" => "1") do
       cmd = described_class.new(["--cask"])
 
@@ -677,7 +677,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
   end
 
   # upgrades with asking for user prompts
-  it "prints formula and cask ask plans before upgrading" do
+  it "prints formula and cask ask plans before upgrading", :aggregate_failures do
     cmd = described_class.new([])
     download_queue = instance_double(Homebrew::DownloadQueue, fetch: nil, failed_downloads: [], shutdown: nil,
                                      print_heading: nil)
@@ -722,7 +722,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
     cmd.run
   end
 
-  it "does not ask before upgrading when nothing would upgrade" do
+  it "does not ask before upgrading when nothing would upgrade", :aggregate_failures do
     cmd = described_class.new([])
 
     expect(cmd).to receive(:upgrade_outdated_formulae!)
@@ -749,7 +749,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
     cmd.run
   end
 
-  it "does not prompt for confirmation in dry-run mode" do
+  it "does not prompt for confirmation in dry-run mode", :aggregate_failures do
     cmd = described_class.new(["--dry-run"])
 
     expect(Homebrew::Install).not_to receive(:ask)
@@ -788,29 +788,31 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
         .with(method: :resolve)
         .and_return([formula])
 
-      expect_formula_upgrade_plan(cmd, [formula])
-      allow(cmd).to receive(:show_final_upgrade_summary).and_call_original
-      if requested_name == "testball"
-        expect(Homebrew::Install).not_to receive(:ask)
-      else
-        expect_upgrade_prompt(cmd)
-      end
-      expect_formula_prefetch(cmd, [formula], download_queue)
-      expect(download_queue).to receive(:fetch).ordered
-      expect(cmd).to receive(:upgrade_outdated_formulae!)
-        .with([formula], use_prefetched: true, show_upgrade_summary: false)
-        .ordered
-        .and_return(true)
-      allow(Homebrew::Cleanup).to receive(:periodic_clean!)
-      allow(Homebrew::Reinstall).to receive(:reinstall_pkgconf_if_needed!)
-      allow(Homebrew.messages).to receive(:display_messages)
+      aggregate_failures do
+        expect_formula_upgrade_plan(cmd, [formula])
+        allow(cmd).to receive(:show_final_upgrade_summary).and_call_original
+        if requested_name == "testball"
+          expect(Homebrew::Install).not_to receive(:ask)
+        else
+          expect_upgrade_prompt(cmd)
+        end
+        expect_formula_prefetch(cmd, [formula], download_queue)
+        expect(download_queue).to receive(:fetch).ordered
+        expect(cmd).to receive(:upgrade_outdated_formulae!)
+          .with([formula], use_prefetched: true, show_upgrade_summary: false)
+          .ordered
+          .and_return(true)
+        allow(Homebrew::Cleanup).to receive(:periodic_clean!)
+        allow(Homebrew::Reinstall).to receive(:reinstall_pkgconf_if_needed!)
+        allow(Homebrew.messages).to receive(:display_messages)
 
-      expected_summary = if requested_name == "testball"
-        ""
-      else
-        "==> Would upgrade 1 requested outdated package\ntestball 0.1 -> 0.2\n"
+        expected_summary = if requested_name == "testball"
+          ""
+        else
+          "==> Would upgrade 1 requested outdated package\ntestball 0.1 -> 0.2\n"
+        end
+        expect { cmd.run }.to output(expected_summary).to_stdout
       end
-      expect { cmd.run }.to output(expected_summary).to_stdout
     end
   end
 
@@ -892,7 +894,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
     end
   end
 
-  it "omits formula download sizes in dry-run source build upgrade summaries" do
+  it "omits formula download sizes in dry-run source build upgrade summaries", :aggregate_failures do
     write_formula "testball", <<~RUBY
       url "https://brew.sh/testball-0.2"
     RUBY
@@ -910,7 +912,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
       .to eq([version_change("testball", "0.1", "0.2")])
   end
 
-  it "prints dry-run cleanup output from one formula cleanup run" do
+  it "prints dry-run cleanup output from one formula cleanup run", :aggregate_failures do
     formula = formula("testball") do
       T.bind(self, T.class_of(Formula))
       url "https://brew.sh/testball-0.2"
@@ -1107,7 +1109,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
     EOS
   end
 
-  it "uses the final summary for dry-run upgrade lists" do
+  it "uses the final summary for dry-run upgrade lists", :aggregate_failures do
     cmd = described_class.new(["--dry-run", "--yes"])
 
     expect(cmd).to receive(:upgrade_outdated_formulae!)
@@ -1123,7 +1125,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
     cmd.run
   end
 
-  it "fetches combined downloads without a premature upgrade summary" do
+  it "fetches combined downloads without a premature upgrade summary", :aggregate_failures do
     cmd = described_class.new(["-y"])
     download_queue = instance_double(Homebrew::DownloadQueue, fetch: nil, failed_downloads: [], shutdown: nil,
                                      print_heading: nil)
@@ -1173,7 +1175,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
     expect { cmd.run }.not_to output.to_stdout
   end
 
-  it "prefetches a named formula-only upgrade before installing" do
+  it "prefetches a named formula-only upgrade before installing", :aggregate_failures do
     formula = formula("testball") do
       T.bind(self, T.class_of(Formula))
       url "https://brew.sh/testball-0.2"
@@ -1205,7 +1207,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
     cmd.run
   end
 
-  it "prefetches a named cask-only upgrade before installing" do
+  it "prefetches a named cask-only upgrade before installing", :aggregate_failures do
     cask = Cask::Cask.new("codex")
     installer = Cask::Installer.allocate
     allow(installer).to receive(:enqueue_dependency_downloads)
@@ -1249,7 +1251,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
     cmd.run
   end
 
-  it "prefetches discovered dependants with primary formulae" do
+  it "prefetches discovered dependants with primary formulae", :aggregate_failures do
     primary = formula("primary") do
       T.bind(self, T.class_of(Formula))
       url "https://brew.sh/primary-2.0"
@@ -1294,7 +1296,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
     expect(prefetch_names).to eq(%w[primary dependant])
   end
 
-  it "asks before fetching formulae and casks in the same download queue" do
+  it "asks before fetching formulae and casks in the same download queue", :aggregate_failures do
     cmd = described_class.new([])
     download_queue = instance_double(Homebrew::DownloadQueue, fetch: nil, failed_downloads: [], shutdown: nil,
                                      print_heading: nil)
@@ -1384,7 +1386,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
     expect(sequence).to eq(["Fetching downloads for: deno, openssl@3 and openssl@4", "prefetch"])
   end
 
-  it "uses prefetched compatible casks and carries requirement errors into upgrade" do
+  it "uses prefetched compatible casks and carries requirement errors into upgrade", :aggregate_failures do
     cmd = described_class.new(["--yes"])
     download_queue = instance_double(Homebrew::DownloadQueue, fetch: nil, failed_downloads: [], shutdown: nil,
                                      print_heading: nil)
@@ -1419,7 +1421,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
     cmd.run
   end
 
-  it "skips incompatible casks during combined prefetch" do
+  it "skips incompatible casks during combined prefetch", :aggregate_failures do
     cmd = described_class.new(["--yes"])
     download_queue = instance_double(Homebrew::DownloadQueue)
     incompatible_cask = instance_double(
@@ -1476,7 +1478,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
     expect(prefetch_errors.map(&:to_s)).to eq(["bad-cask: This cask requires Linux."])
   end
 
-  it "drops casks whose downloads could not be enqueued from the prefetch" do
+  it "drops casks whose downloads could not be enqueued from the prefetch", :aggregate_failures do
     cmd = described_class.new(["--yes"])
     download_queue = instance_double(Homebrew::DownloadQueue)
     cask = instance_double(
@@ -1511,7 +1513,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
     expect([prefetch_names, prefetch_upgrades, prefetch_casks, prefetch_installers]).to all(be_empty)
   end
 
-  it "passes a bottle manifest heading to the tab prefetch queue" do
+  it "passes a bottle manifest heading to the tab prefetch queue", :aggregate_failures do
     formula = formula("deno") do
       T.bind(self, T.class_of(Formula))
       url "https://brew.sh/deno-2.7.11.tar.gz"
@@ -1613,7 +1615,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
     upgraded
   end
 
-  it "does not print removed caveats method errors for installed casks", :cask do
+  it "does not print removed caveats method errors for installed casks", :aggregate_failures, :cask do
     cask = Cask::CaskLoader.from_path(cask_path("local-caffeine"))
     installer = InstallHelper.install_with_caskfile(cask)
     installed_caskfile = installer.metadata_subdir/"#{cask.token}.json"
@@ -1713,11 +1715,13 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
     cmd.record_formula_upgrade_summary(context)
     summary = cmd.final_upgrade_summary
 
-    expect(summary.version_changes).to include(version_change("testball", "0.1", "0.2"))
-    expect(summary.pinned_formulae).to include(version_change("pinnedball", "1.0"))
-    expect(summary.deprecated).to include("oldball")
-    expect(summary.disabled).to include("disabledball")
-    expect(summary.source_build_formulae).to include("sourceball")
+    expect(summary).to have_attributes(
+      version_changes:       include(version_change("testball", "0.1", "0.2")),
+      pinned_formulae:       include(version_change("pinnedball", "1.0")),
+      deprecated:            include("oldball"),
+      disabled:              include("disabledball"),
+      source_build_formulae: include("sourceball"),
+    )
   end
 
   it "records formula upgrade versions before upgrading" do

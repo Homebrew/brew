@@ -21,7 +21,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::ExtractPlist do
 
   describe "Item" do
     describe "#to_h" do
-      it "returns a hash containing non-nil values" do
+      it "returns a hash containing non-nil values", :aggregate_failures do
         expect(items["first"].to_h).to eq({
           bundle_version: { version: "1.2" },
         })
@@ -51,7 +51,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::ExtractPlist do
       expect(extract_plist.versions_from_content(items)).to eq(versions)
     end
 
-    it "returns an array of version strings when given Items and a block" do
+    it "returns an array of version strings when given Items and a block", :aggregate_failures do
       # Returning a string from block
       expect(
         extract_plist.versions_from_content(items) do |items|
@@ -69,7 +69,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::ExtractPlist do
       ).to eq(versions)
     end
 
-    it "returns an array of version strings when given `Item`s, a regex and a block" do
+    it "returns an array of version strings when given `Item`s, a regex and a block", :aggregate_failures do
       # Returning a string from block
       multipart_items = {
         "first"  => Homebrew::Livecheck::Strategy::ExtractPlist::Item.new(
@@ -119,7 +119,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::ExtractPlist do
       extract_plist.cask_with_url(cask, cask.livecheck.url, cask.livecheck.options.url_options)
     end
 
-    it "returns a cask using the url and supported options from the `livecheck` block" do
+    it "returns a cask using the url and supported options from the `livecheck` block", :aggregate_failures do
       cask = Cask::CaskLoader.from_path(cask_path("livecheck/livecheck-extract-plist-with-url"))
       cask.livecheck.url(
         cask.livecheck.url,
@@ -143,7 +143,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::ExtractPlist do
       expect(returned_cask_url.user_agent).to eq(url_options[:user_agent])
     end
 
-    it "errors if the `livecheck` block uses options not supported by `Cask::URL`" do
+    it "errors if the `livecheck` block uses options not supported by `Cask::URL`", :aggregate_failures do
       cask = Cask::CaskLoader.from_path(cask_path("livecheck/livecheck-extract-plist-with-url"))
       livecheck_url = cask.livecheck.url
       cask.livecheck.url(
@@ -196,7 +196,9 @@ RSpec.describe Homebrew::Livecheck::Strategy::ExtractPlist do
     it "finds versions using provided content" do
       expect(extract_plist.find_versions(cask:, content:))
         .to eq(match_data[:cached])
+    end
 
+    it "finds versions using provided content with a strategy block" do
       # This `strategy` block is unnecessary but it's intended to test using a
       # regex in a `strategy` block.
       expect(extract_plist.find_versions(cask:, content:) do |items|

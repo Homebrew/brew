@@ -19,7 +19,7 @@ RSpec.describe Homebrew::TestBot::Casks, :cask do
     allow(Utils::Bottles).to receive(:tag).and_return(Utils::Bottles::Tag.from_symbol(:arm64_tahoe))
   end
 
-  it "plans conflict removal, audit and installation in a macOS dry run" do
+  it "plans conflict removal, audit and installation in a macOS dry run", :aggregate_failures do
     installer = instance_double(Cask::Installer, installed_conflicts: ["old-caffeine"])
     allow(Cask::Installer).to receive(:new).and_return(installer)
     expect(Cask::CI::Check).not_to receive(:all)
@@ -34,7 +34,7 @@ RSpec.describe Homebrew::TestBot::Casks, :cask do
                   "install --cask local-caffeine", "Check uninstall local-caffeine")
   end
 
-  it "reinstalls a formula removed by a conflict and records its post-install failures", :integration_test do
+  it "reinstalls a conflicting formula and records post-install failures", :aggregate_failures, :integration_test do
     ENV.delete("HOMEBREW_NO_AUTOREMOVE")
     setup_test_formula "testball_bottle", 'post_install_steps { run "/usr/bin/false" }'
     {
@@ -65,7 +65,8 @@ RSpec.describe Homebrew::TestBot::Casks, :cask do
     expect(Tab.for_formula(Formula["testball_bottle"]).poured_from_bottle).to be(true)
   end
 
-  it "continues after conflicts and dependency errors and installs with API formulae and checked-out casks" do
+  it "continues after conflicts and dependency errors and installs with API formulae and checked-out casks",
+     :aggregate_failures do
     (CoreCaskTap.instance.cask_dir/"with-caffeine.rb").write('cask("with-caffeine") { sha256 :invalid }')
     ENV.delete("HOMEBREW_NO_INSTALL_FROM_API")
     allow(CoreTap.instance).to receive(:path).and_return(mktmpdir/"absent-core")
@@ -101,13 +102,15 @@ RSpec.describe Homebrew::TestBot::Casks, :cask do
       runner = described_class.new(dry_run:)
       runner.run!(%w[broken with-depends-on-linux-bare local-caffeine], added_casks: [], args:)
 
-      expect(runner.failed_steps.map(&:output)).to contain_exactly(/undefined method 'unknown_stanza'/)
-      expect(runner.steps.map(&:command)).to eq([
-        ["Load cask", "broken"],
-        %w[brew fetch --cask --retry local-caffeine],
-        ["brew", "audit", "--cask", cask.token, "--online",
-         "--except=signing,hosting_with_livecheck,livecheck_https_availability,livecheck_version,min_os"],
-      ])
+      aggregate_failures do
+        expect(runner.failed_steps.map(&:output)).to contain_exactly(/undefined method 'unknown_stanza'/)
+        expect(runner.steps.map(&:command)).to eq([
+          ["Load cask", "broken"],
+          %w[brew fetch --cask --retry local-caffeine],
+          ["brew", "audit", "--cask", cask.token, "--online",
+           "--except=signing,hosting_with_livecheck,livecheck_https_availability,livecheck_version,min_os"],
+        ])
+      end
     end
   end
 
@@ -119,7 +122,8 @@ RSpec.describe Homebrew::TestBot::Casks, :cask do
     expect(runner.steps.map { |step| [step.name, step.status] }).to eq([["fetch", :failed], ["audit", :passed]])
   end
 
-  it "resolves a third-party cask's core dependency through the API without a cask checkout", :trust_store do
+  it "resolves a third-party cask's core dependency through the API without a cask checkout", :aggregate_failures,
+     :trust_store do
     tap = Tap.fetch("third-party/tap")
     Homebrew::Trust.trust!(:tap, tap)
     root = Cask::CaskLoader.load("third-party/tap/third-party-cask")

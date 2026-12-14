@@ -7,7 +7,7 @@ require "dev-cmd/benchmark"
 RSpec.describe Homebrew::DevCmd::Benchmark do
   it_behaves_like "parseable arguments"
 
-  it "benchmarks a Formula", :integration_test do
+  it "benchmarks a Formula", :aggregate_failures, :integration_test do
     formula_file = setup_test_formula "testball"
     (HOMEBREW_PREFIX/"bin/brew").write <<~SH
       #!/bin/sh
@@ -44,7 +44,7 @@ RSpec.describe Homebrew::DevCmd::Benchmark do
     end
   end
 
-  it "rotates workloads and records hyperfine and phase timings" do
+  it "rotates workloads and records hyperfine and phase timings", :aggregate_failures do
     directory = mktmpdir
     hyperfine = mktmpdir/"hyperfine"
     hyperfine.write("#!/bin/sh\n")

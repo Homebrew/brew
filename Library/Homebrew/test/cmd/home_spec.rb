@@ -24,7 +24,7 @@ RSpec.describe Homebrew::Cmd::Home do
 
   it_behaves_like "parseable arguments"
 
-  it "opens the homepages for a given Formula and Cask", :cask, :integration_test do
+  it "opens the homepages for a given Formula and Cask", :aggregate_failures, :cask, :integration_test do
     setup_test_formula "testballhome", <<~RUBY
       homepage "#{testballhome_homepage}"
     RUBY
@@ -39,7 +39,7 @@ RSpec.describe Homebrew::Cmd::Home do
       .and be_a_success
   end
 
-  it "opens the homepage for a given Formula" do
+  it "opens the homepage for a given Formula", :aggregate_failures do
     stub_formula_loader testballhome, call_original: true
     cmd = described_class.new(["testballhome"])
     expect(Utils::Browser).to receive(:open).with(testballhome_homepage)
@@ -49,7 +49,7 @@ RSpec.describe Homebrew::Cmd::Home do
       .and not_to_output.to_stderr
   end
 
-  it "opens the homepage for a given Cask", :cask do
+  it "opens the homepage for a given Cask", :aggregate_failures, :cask do
     cmd = described_class.new([local_caffeine_name.to_s])
     expect(Utils::Browser).to receive(:open).with(local_caffeine_homepage)
 
@@ -64,7 +64,7 @@ RSpec.describe Homebrew::Cmd::Home do
       .and not_to_output.to_stderr
   end
 
-  it "opens the homepages for a given formula and Cask", :cask do
+  it "opens the homepages for a given formula and Cask", :aggregate_failures, :cask do
     stub_formula_loader testballhome, call_original: true
     cmd = described_class.new(["testballhome", local_caffeine_name.to_s])
     expect(Utils::Browser).to receive(:open).with(testballhome_homepage, local_caffeine_homepage)

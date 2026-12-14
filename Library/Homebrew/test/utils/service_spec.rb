@@ -26,7 +26,7 @@ RSpec.describe Utils::Service do
       expect(described_class.running?(f)).to be true
     end
 
-    it "checks the compatible macOS label when the current label is not running" do
+    it "checks the compatible macOS label when the current label is not running", :aggregate_failures do
       f = formula do
         T.bind(self, T.class_of(Formula))
         url "foo-1.0"
@@ -42,7 +42,7 @@ RSpec.describe Utils::Service do
       expect(described_class.running?(f)).to be true
     end
 
-    it "uses systemctl is-active when systemctl is available" do
+    it "uses systemctl is-active when systemctl is available", :aggregate_failures do
       f = formula do
         T.bind(self, T.class_of(Formula))
         url "foo-1.0"
@@ -55,7 +55,7 @@ RSpec.describe Utils::Service do
       expect(described_class.running?(f)).to be true
     end
 
-    it "checks the compatible systemd label when the current label is not running" do
+    it "checks the compatible systemd label when the current label is not running", :aggregate_failures do
       f = formula do
         T.bind(self, T.class_of(Formula))
         url "foo-1.0"
@@ -109,16 +109,18 @@ RSpec.describe Utils::Service do
     end
 
     it "quotes strings with special characters escaped correctly" do
-      expect(described_class.systemd_quote("\a\b\f\n\r\t\v\\"))
-        .to eq '"\\a\\b\\f\\n\\r\\t\\v\\\\"'
-      expect(described_class.systemd_quote("\"' ")).to eq "\"\\\"' \""
+      expect([described_class.systemd_quote("\a\b\f\n\r\t\v\\"), described_class.systemd_quote("\"' ")])
+        .to eq(['"\\a\\b\\f\\n\\r\\t\\v\\\\"', "\"\\\"' \""])
     end
 
-    it "does not escape characters that do not need escaping" do
-      expect(described_class.systemd_quote("daemon off;")).to eq '"daemon off;"'
-      expect(described_class.systemd_quote("--timeout=3")).to eq '"--timeout=3"'
-      expect(described_class.systemd_quote("--answer=foo bar"))
-        .to eq '"--answer=foo bar"'
+    test_each([
+      ["daemon off;", '"daemon off;"'],
+      ["--timeout=3", '"--timeout=3"'],
+      ["--answer=foo bar", '"--answer=foo bar"'],
+    ]) do |input, expected|
+      it "does not escape characters that do not need escaping for #{input.inspect}" do
+        expect(described_class.systemd_quote(input)).to eq(expected)
+      end
     end
   end
 end

@@ -60,7 +60,7 @@ RSpec.describe Homebrew::AbstractCommand do
   end
 
   describe "command paths" do
-    it "match command name" do
+    it "match command name", :aggregate_failures do
       ["cmd", "dev-cmd"].each do |dir|
         Dir[File.join(__dir__, "../#{dir}", "*.rb")].each do |file|
           filename = File.basename(file, ".rb")

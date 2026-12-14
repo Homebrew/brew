@@ -111,8 +111,7 @@ RSpec.describe Homebrew::TestBot::TestFormulae do
         test_formulae.cleanup_package_manager_caches
       end
 
-      expect(HOMEBREW_CACHE/"go_mod_cache").not_to exist
-      expect(HOMEBREW_CACHE/"npm_cache").to exist
+      expect([HOMEBREW_CACHE/"go_mod_cache", HOMEBREW_CACHE/"npm_cache"]).to match([not_to_exist, exist])
     end
   end
 

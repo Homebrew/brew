@@ -10,8 +10,7 @@ RSpec.describe CxxStdlib do
 
   describe "#type_string" do
     specify "formatting" do
-      expect(clang.type_string).to eq("libstdc++")
-      expect(lcxx.type_string).to eq("libc++")
+      expect([clang.type_string, lcxx.type_string]).to eq(["libstdc++", "libc++"])
     end
   end
 end

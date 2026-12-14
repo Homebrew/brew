@@ -115,7 +115,7 @@ RSpec.describe Cask::Artifact::Uninstall, :cask do
       end
     end
 
-    it "removes a real user launchctl job without sudo", :integration_test, :needs_macos do
+    it "removes a real user launchctl job without sudo", :aggregate_failures, :integration_test, :needs_macos do
       service = "org.homebrew.test.launchctl-#{SecureRandom.hex(12)}"
       list_service = -> { SystemCommand.run("/bin/launchctl", args: ["list", service], print_stderr: false) }
       cask = Cask::CaskLoader.from_path(cask_path("with-uninstall-launchctl"))
@@ -217,7 +217,7 @@ RSpec.describe Cask::Artifact::Uninstall, :cask do
     context "when the cask opts into both directives on upgrade" do
       include_context "with recorded uninstall directives", "with-uninstall-both-on-upgrade"
 
-      it "invokes both quit and signal during upgrade when on_upgrade: :signal" do
+      it "invokes both quit and signal during upgrade when on_upgrade: :signal", :aggregate_failures do
         artifact.uninstall_phase(upgrade: true, command: fake_system_command)
         expect(artifact).to dispatch_directive(:quit)
         expect(artifact).to dispatch_directive(:signal)
@@ -227,7 +227,7 @@ RSpec.describe Cask::Artifact::Uninstall, :cask do
     context "when the cask opts into quitting alone on upgrade" do
       include_context "with recorded uninstall directives", "with-uninstall-quit-only-on-upgrade"
 
-      it "invokes quit but not signal during upgrade without on_upgrade: :signal" do
+      it "invokes quit but not signal during upgrade without on_upgrade: :signal", :aggregate_failures do
         artifact.uninstall_phase(upgrade: true, command: fake_system_command)
         expect(artifact).to dispatch_directive(:quit)
         expect(artifact).not_to dispatch_directive(:signal)
@@ -246,7 +246,7 @@ RSpec.describe Cask::Artifact::Uninstall, :cask do
       allow(artifact).to receive(:quit).and_return(instance_double(SystemCommand::Result, success?: true))
     end
 
-    it "does not quit the application hosting the `brew` process" do
+    it "does not quit the application hosting the `brew` process", :aggregate_failures do
       allow(artifact).to receive(:running?).with("com.example.app").and_return(true)
       allow(Cask::Artifact::AbstractUninstall).to receive(:ancestor_bundle_ids).and_return(["com.Example.App"])
 
@@ -286,7 +286,7 @@ RSpec.describe Cask::Artifact::Uninstall, :cask do
       artifact.uninstall_quit("com.example*", upgrade: true, command: fake_system_command)
     end
 
-    it "does not list running applications without a GUI" do
+    it "does not list running applications without a GUI", :aggregate_failures do
       allow(User.current).to receive(:gui?).and_return(false)
 
       expect(artifact).not_to receive(:running_bundle_ids)
@@ -339,7 +339,7 @@ RSpec.describe Cask::Artifact::Uninstall, :cask do
       artifact.uninstall_phase(command: fake_system_command)
     end
 
-    it "does not signal the application hosting the `brew` process" do
+    it "does not signal the application hosting the `brew` process", :aggregate_failures do
       allow(artifact).to receive(:running_processes).with("my.fancy.package")
                                                     .and_return([[123, 0, "my.fancy.package"]])
       allow(artifact).to receive(:running_bundle_ids).and_return(["my.fancy.package"])
@@ -351,7 +351,7 @@ RSpec.describe Cask::Artifact::Uninstall, :cask do
         .to output(/Skipping signalling application 'my.fancy.package'/).to_stderr
     end
 
-    it "signals the running processes of every application matching a wildcard" do
+    it "signals the running processes of every application matching a wildcard", :aggregate_failures do
       allow(artifact).to receive(:running_bundle_ids)
         .and_return(["my.fancy.package", "my.fancy.package.helper", "my.other.package"])
       allow(artifact).to receive(:running_processes).with("my.fancy.package")
@@ -389,7 +389,7 @@ RSpec.describe Cask::Artifact::Uninstall, :cask do
       allow(klass).to receive(:parent_pid) { |child| tree[child] }
     end
 
-    it "resolves the bundle IDs of the processes between brew and launchd" do
+    it "resolves the bundle IDs of the processes between brew and launchd", :aggregate_failures do
       stub_process_tree({ pid => 300, 300 => 200, 200 => 1 })
       expect(klass).to receive(:bundle_identifier_for_pid).with(pid).ordered.and_return(nil)
       expect(klass).to receive(:bundle_identifier_for_pid).with(300).ordered.and_return(nil)
@@ -398,7 +398,7 @@ RSpec.describe Cask::Artifact::Uninstall, :cask do
       expect(klass.ancestor_bundle_ids).to eq ["com.example.terminal"]
     end
 
-    it "stops walking when a parent cannot be resolved" do
+    it "stops walking when a parent cannot be resolved", :aggregate_failures do
       stub_process_tree({ pid => 300 })
       expect(klass).to receive(:bundle_identifier_for_pid).with(pid).ordered.and_return(nil)
       expect(klass).to receive(:bundle_identifier_for_pid).with(300).ordered.and_return("com.example.terminal")
@@ -406,14 +406,14 @@ RSpec.describe Cask::Artifact::Uninstall, :cask do
       expect(klass.ancestor_bundle_ids).to eq ["com.example.terminal"]
     end
 
-    it "stops walking when the process tree loops back on itself" do
+    it "stops walking when the process tree loops back on itself", :aggregate_failures do
       stub_process_tree({ pid => 300, 300 => 200, 200 => 300 })
       expect(klass).to receive(:bundle_identifier_for_pid).exactly(3).times.and_return(nil)
 
       expect(klass.ancestor_bundle_ids).to be_empty
     end
 
-    it "looks up the ancestry once for each brew invocation" do
+    it "looks up the ancestry once for each brew invocation", :aggregate_failures do
       stub_process_tree({ pid => 300, 300 => 1 })
       allow(klass).to receive(:bundle_identifier_for_pid).and_return("com.example.terminal")
 
@@ -454,7 +454,7 @@ RSpec.describe Cask::Artifact::Uninstall, :cask do
       expect(artifact.bundle_ids_to_reopen).to be_empty
     end
 
-    it "does not track when quit times out" do
+    it "does not track when quit times out", :aggregate_failures do
       allow(artifact).to receive(:running?).with(bundle_id).and_return(true)
       allow(artifact).to receive(:quit).with(bundle_id)
                                        .and_return(instance_double(SystemCommand::Result, success?: false))
@@ -485,7 +485,7 @@ RSpec.describe Cask::Artifact::Uninstall, :cask do
         FileUtils.rm_rf empty_directory
       end
 
-      it "is supported" do
+      it "is supported", :aggregate_failures do
         expect(empty_directory_tree).to exist
         expect(ds_store).to exist
 

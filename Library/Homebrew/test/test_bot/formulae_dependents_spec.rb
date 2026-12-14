@@ -213,7 +213,7 @@ RSpec.describe Homebrew::TestBot::FormulaeDependents do
       ]
     end
 
-    it "limits total source build dependents to upper bound and orders on analytics" do
+    it "limits total source build dependents to upper bound and orders on analytics", :aggregate_failures do
       expect(formulae_dependents.split_source_dependents(dependents, 1)).to eq [
         [dependents_hash.fetch(6)],
         7.upto(14).map { dependents_hash.fetch(it) },

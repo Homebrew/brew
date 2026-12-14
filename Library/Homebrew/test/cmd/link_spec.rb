@@ -7,7 +7,7 @@ require "cmd/shared_examples/args_parse"
 RSpec.describe Homebrew::Cmd::Link do
   it_behaves_like "parseable arguments"
 
-  it "uses formula-aware conflict handling when linking a Formula" do
+  it "uses formula-aware conflict handling when linking a Formula", :aggregate_failures do
     formula = formula "testball" do
       T.bind(self, T.class_of(Formula))
       url "foo-1.0"
@@ -25,7 +25,7 @@ RSpec.describe Homebrew::Cmd::Link do
     expect { cmd.run }.to output(/Linking .*1 symlinks created\./).to_stdout
   end
 
-  it "links a given Cask's symlinked artifacts", :cask do
+  it "links a given Cask's symlinked artifacts", :aggregate_failures, :cask do
     cask = Cask::CaskLoader.from_path(cask_path("with-binary"))
     InstallHelper.install_without_artifacts_with_caskfile(cask)
     cmd = described_class.new(["--cask", "with-binary"])
@@ -46,7 +46,7 @@ RSpec.describe Homebrew::Cmd::Link do
     expect { cmd.run }.to raise_error(Cask::CaskError, /brew link --cask --overwrite with-binary/)
   end
 
-  it "links a given Formula", :integration_test do
+  it "links a given Formula", :aggregate_failures, :integration_test do
     setup_test_formula "testball", tab_attributes: { installed_on_request: true }
     Formula["testball"].any_installed_keg&.unlink
     Formula["testball"].bin.mkpath

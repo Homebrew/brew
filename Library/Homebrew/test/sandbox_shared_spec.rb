@@ -230,7 +230,7 @@ RSpec.describe Sandbox do
       expect { sandbox.capture("true") }.to output("Sandbox warning\n").to_stderr
     end
 
-    it "interrupts helpers even after they close their output pipes" do
+    it "interrupts helpers even after they close their output pipes", :aggregate_failures do
       directory = mktmpdir
       helper_pid = directory/"pid"
       result = directory/"result"
@@ -372,7 +372,7 @@ RSpec.describe Sandbox do
       2.times { described_class.use_for?("running install hooks") }
     end
 
-    it "can quietly fall back when the sandbox is unavailable" do
+    it "can quietly fall back when the sandbox is unavailable", :aggregate_failures do
       allow(described_class).to receive(:available?).and_return(false)
       expect(described_class).not_to receive(:opoo)
 
@@ -392,7 +392,7 @@ RSpec.describe Sandbox do
   describe "::run_or_fork" do
     let(:command_sandbox) { instance_double(described_class) }
 
-    it "configures and uses the sandbox when available" do
+    it "configures and uses the sandbox when available", :aggregate_failures do
       allow(described_class).to receive_messages(new: command_sandbox, use_for?: true)
       expect(command_sandbox).to receive(:run).with("command", "argument", retain_tmp: true, debug: true)
 
@@ -402,7 +402,7 @@ RSpec.describe Sandbox do
       end
     end
 
-    it "forks without configuring a sandbox when unavailable" do
+    it "forks without configuring a sandbox when unavailable", :aggregate_failures do
       allow(described_class).to receive(:use_for?).and_return(false)
       expect(described_class).not_to receive(:new)
       expect(Utils).to receive(:safe_fork)
@@ -430,7 +430,7 @@ RSpec.describe Sandbox do
       allow(sandbox).to receive(:record_sandbox_log)
     end
 
-    it "gives the child a private writable socket directory and removes it afterwards" do
+    it "gives the child a private writable socket directory and removes it afterwards", :aggregate_failures do
       sandbox.allow_write_system_temp
       sandbox.deny_all_network
       expect(sandbox).to receive(:sandbox_command) do |args, tmpdir|
@@ -459,19 +459,19 @@ RSpec.describe Sandbox do
       expect(HOMEBREW_TEMP.children.length).to eq(1)
     end
 
-    it "retains temporary files on failure when debugging" do
+    it "retains temporary files on failure when debugging", :aggregate_failures do
       expect { sandbox.run RbConfig.ruby, "-e", "exit 1", debug: true }.to raise_error(ErrorDuringExecution)
       expect(HOMEBREW_TEMP.children.length).to eq(1)
     end
 
-    it "retains temporary files on interruption when debugging" do
+    it "retains temporary files on interruption when debugging", :aggregate_failures do
       allow(sandbox).to receive(:sandbox_command).and_raise(Interrupt)
 
       expect { sandbox.run "command", debug: true }.to raise_error(Interrupt)
       expect(HOMEBREW_TEMP.children.length).to eq(1)
     end
 
-    it "does not retain temporary files for fatal exceptions when debugging" do
+    it "does not retain temporary files for fatal exceptions when debugging", :aggregate_failures do
       allow(sandbox).to receive(:sandbox_command).and_raise(NoMemoryError)
 
       expect { sandbox.run "command", debug: true }.to raise_error(NoMemoryError)
@@ -480,7 +480,7 @@ RSpec.describe Sandbox do
   end
 
   describe "::with_preserved_brew_file" do
-    it "restores bin/brew after a sandboxed process replaces it" do
+    it "restores bin/brew after a sandboxed process replaces it", :aggregate_failures do
       prefix = mktmpdir
       stub_const("HOMEBREW_PREFIX", prefix)
       brew_file = prefix/"bin/brew"
@@ -521,7 +521,7 @@ RSpec.describe Sandbox do
   end
 
   describe "#add_install_hook_rules" do
-    it "applies common install hook restrictions" do
+    it "applies common install hook restrictions", :aggregate_failures do
       expect(sandbox).to receive(:allow_write_temp_and_cache).ordered
       expect(sandbox).to receive(:deny_write_homebrew_repository).ordered
       expect(sandbox).to receive(:deny_read_home).ordered
@@ -560,7 +560,7 @@ RSpec.describe Sandbox do
       )
     end
 
-    it "runs a command with the requested writable path" do
+    it "runs a command with the requested writable path", :aggregate_failures do
       expect(command_sandbox).to receive(:allow_write_temp_and_cache).ordered
       expect(command_sandbox).to receive(:allow_write_path).with(writable_path.realpath).ordered
       expect(command_sandbox).to receive(:deny_read_home).ordered
@@ -584,7 +584,7 @@ RSpec.describe Sandbox do
       described_class.run_command("make", writable_path:, deny_network: true)
     end
 
-    it "does not run unsandboxed when sandboxing is unavailable" do
+    it "does not run unsandboxed when sandboxing is unavailable", :aggregate_failures do
       allow(described_class).to receive_messages(available?: false, failure_reason: "sandbox unavailable")
       expect(command_sandbox).not_to receive(:run)
 
@@ -592,7 +592,7 @@ RSpec.describe Sandbox do
         .to raise_error(RuntimeError, "sandbox unavailable")
     end
 
-    it "raises a usage error when the writable path does not exist" do
+    it "raises a usage error when the writable path does not exist", :aggregate_failures do
       missing_path = writable_path/"missing"
       expect(command_sandbox).not_to receive(:run)
 
@@ -600,7 +600,7 @@ RSpec.describe Sandbox do
         .to raise_error(UsageError, "Invalid usage: `#{missing_path}` is not a writable directory.")
     end
 
-    it "raises a usage error when the writable path is not a directory" do
+    it "raises a usage error when the writable path is not a directory", :aggregate_failures do
       file_path = writable_path/"file"
       FileUtils.touch file_path
       expect(command_sandbox).not_to receive(:run)
@@ -736,9 +736,11 @@ RSpec.describe Sandbox do
 
       sandbox.allow_read_if_exists path: file
 
-      rule = sandbox.profile.rules.fetch(-1)
-      expect(rule).to have_attributes(allow: true, operation: "file-read*")
-      expect(rule.filter).to have_attributes(path: file.realpath.to_s, type: :literal)
+      expect(sandbox.profile.rules.fetch(-1)).to have_attributes(
+        allow:     true,
+        operation: "file-read*",
+        filter:    have_attributes(path: file.realpath.to_s, type: :literal),
+      )
     end
 
     it "skips missing paths" do
@@ -761,9 +763,12 @@ RSpec.describe Sandbox do
 
       sandbox.allow_process_exec file, no_sandbox: true
 
-      rule = sandbox.profile.rules.fetch(-1)
-      expect(rule).to have_attributes(allow: true, operation: "process-exec", modifier: "no-sandbox")
-      expect(rule.filter).to have_attributes(path: file.realpath.to_s, type: :literal)
+      expect(sandbox.profile.rules.fetch(-1)).to have_attributes(
+        allow:     true,
+        operation: "process-exec",
+        modifier:  "no-sandbox",
+        filter:    have_attributes(path: file.realpath.to_s, type: :literal),
+      )
     end
   end
 
@@ -774,9 +779,11 @@ RSpec.describe Sandbox do
 
       sandbox.deny_read_path dir
 
-      rule = sandbox.profile.rules.fetch(-1)
-      expect(rule).to have_attributes(allow: false, operation: "file-read*")
-      expect(rule.filter).to have_attributes(path: dir.realpath.to_s, type: :subpath)
+      expect(sandbox.profile.rules.fetch(-1)).to have_attributes(
+        allow:     false,
+        operation: "file-read*",
+        filter:    have_attributes(path: dir.realpath.to_s, type: :subpath),
+      )
     end
   end
 
@@ -801,9 +808,11 @@ RSpec.describe Sandbox do
     it "denies reads from the real home" do
       sandbox.deny_read_home
 
-      rule = sandbox.profile.rules.fetch(-1)
-      expect(rule).to have_attributes(allow: false, operation: "file-read*")
-      expect(rule.filter).to have_attributes(path: home.realpath.to_s, type: :subpath)
+      expect(sandbox.profile.rules.fetch(-1)).to have_attributes(
+        allow:     false,
+        operation: "file-read*",
+        filter:    have_attributes(path: home.realpath.to_s, type: :subpath),
+      )
     end
 
     test_each([
@@ -915,8 +924,9 @@ RSpec.describe Sandbox do
       sandbox.deny_read_home
 
       denied = sandbox.profile.rules.map { |rule| rule.filter&.path }
-      expect(denied).to include(*(sensitive_dirs + sensitive_files).map { |path| path.realpath.to_s })
-      expect(denied).not_to include(*allowed_dirs.map { |path| path.realpath.to_s })
+      expect(denied)
+        .to include(*(sensitive_dirs + sensitive_files).map { |path| path.realpath.to_s })
+        .and exclude(*allowed_dirs.map { |path| path.realpath.to_s })
     end
 
     it "blocks sensitive paths when Git credentials are excepted" do
@@ -1018,8 +1028,9 @@ RSpec.describe Sandbox do
       sandbox.deny_read_home
 
       denied = sandbox.profile.rules.map { |rule| rule.filter&.path }
-      expect(denied).to include((home/".ssh").realpath.to_s)
-      expect(denied).not_to include(teams_log.realpath.to_s, backslash_dir.realpath.to_s)
+      expect(denied)
+        .to include((home/".ssh").realpath.to_s)
+        .and exclude(teams_log.realpath.to_s, backslash_dir.realpath.to_s)
     end
 
     it "does not deny sensitive symlinks that resolve outside home" do
@@ -1065,11 +1076,10 @@ RSpec.describe Sandbox do
       end
 
       denied = sandbox.profile.rules.map { |rule| rule.filter&.path }
-      expect(denied).to include((home/".ssh").realpath.to_s)
-      expect(denied).not_to include(trust_file.realpath.to_s)
+      expect(denied).to include((home/".ssh").realpath.to_s).and exclude(trust_file.realpath.to_s)
     end
 
-    it "keeps the XDG trust store readable so sandboxed builds can re-check tap trust" do
+    it "keeps the XDG trust store readable so sandboxed builds can re-check tap trust", :aggregate_failures do
       stub_const("HOMEBREW_CACHE", home/"Library/Caches/Homebrew")
       config_home = home/".config/homebrew"
       gh_config = home/".config/gh"
@@ -1096,8 +1106,8 @@ RSpec.describe Sandbox do
       sandbox.deny_read_home
 
       denied = sandbox.profile.rules.map { |rule| rule.filter&.path }
-      expect(denied).not_to include(developer.realpath.to_s, swiftpm.realpath.to_s)
-      expect(denied).to include((home/".ssh").realpath.to_s)
+      expect(denied).to exclude(developer.realpath.to_s,
+                                swiftpm.realpath.to_s).and include((home/".ssh").realpath.to_s)
     end
   end
 
@@ -1108,9 +1118,11 @@ RSpec.describe Sandbox do
 
       sandbox.allow_write_path_if_exists dir
 
-      rule = sandbox.profile.rules.fetch(0)
-      expect(rule).to have_attributes(allow: true, operation: "file-write*")
-      expect(rule.filter).to have_attributes(path: dir.realpath.to_s, type: :subpath)
+      expect(sandbox.profile.rules.fetch(0)).to have_attributes(
+        allow:     true,
+        operation: "file-write*",
+        filter:    have_attributes(path: dir.realpath.to_s, type: :subpath),
+      )
     end
 
     it "skips missing paths" do

@@ -156,7 +156,7 @@ RSpec.describe Homebrew::Cmd::Doctor do
     expect(Homebrew::Diagnostic::Checks.new.check_for_unreadable_installed_formula).to be_nil
   end
 
-  specify "does not print removed caveats method errors for installed casks", :cask do
+  specify "does not print removed caveats method errors for installed casks", :aggregate_failures, :cask do
     cask = Cask::CaskLoader.from_path(cask_path("local-caffeine"))
     installer = InstallHelper.install_with_caskfile(cask)
     installed_caskfile = installer.metadata_subdir/"#{cask.token}.json"

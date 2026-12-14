@@ -56,7 +56,7 @@ RSpec.describe Homebrew::DevCmd::Verify do
       allow(Homebrew).to receive(:failed=)
     end
 
-    it "verifies bottles from supported third-party taps" do
+    it "verifies bottles from supported third-party taps", :aggregate_failures do
       expect(Homebrew::Attestation).to receive(:check_formula_attestation)
         .with(bottle)
         .and_return({})
@@ -65,7 +65,7 @@ RSpec.describe Homebrew::DevCmd::Verify do
         .to output(/has a valid attestation/).to_stdout
     end
 
-    it "prints only JSON to stdout with `--json`" do
+    it "prints only JSON to stdout with `--json`", :aggregate_failures do
       allow(args).to receive(:json?).and_return(true)
       expect(Homebrew::Attestation).to receive(:check_formula_attestation)
         .with(bottle)
@@ -75,7 +75,7 @@ RSpec.describe Homebrew::DevCmd::Verify do
         .to output("[{}]\n").to_stdout
     end
 
-    it "marks the command as failed for unsupported taps" do
+    it "marks the command as failed for unsupported taps", :aggregate_failures do
       expect(Homebrew::Attestation).to receive(:check_formula_attestation)
         .with(bottle)
         .and_raise(Homebrew::Attestation::UnsupportedTapError, "tap cannot be attested safely")
@@ -85,7 +85,7 @@ RSpec.describe Homebrew::DevCmd::Verify do
         .to output(/tap cannot be attested safely/).to_stderr
     end
 
-    it "marks the command as failed when the GitHub API rate limit is exceeded" do
+    it "marks the command as failed when the GitHub API rate limit is exceeded", :aggregate_failures do
       expect(Homebrew::Attestation).to receive(:check_formula_attestation)
         .with(bottle)
         .and_raise(Homebrew::Attestation::RateLimitExceededError, "GitHub API rate limit exceeded")

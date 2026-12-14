@@ -102,7 +102,7 @@ RSpec.describe "patching", type: :system do
     ).to be_patched
   end
 
-  specify "external_patch_dsl_rejects_unverified_cached_download" do
+  specify "external_patch_dsl_rejects_unverified_cached_download", :aggregate_failures do
     patch_url = "file://#{patch_fixture("noop-a")}"
 
     f = formula do
@@ -294,7 +294,7 @@ RSpec.describe "patching", type: :system do
     ).to be_patched
   end
 
-  specify "single_patch_dsl_with_strip_with_apply" do
+  specify "single_patch_dsl_with_strip_with_apply", :aggregate_failures do
     patch_url = "file://#{tarball_fixture("testball-0.1-patches.tgz")}"
     patch_sha256 = tarball_fixture_sha256("testball-0.1-patches.tgz")
 

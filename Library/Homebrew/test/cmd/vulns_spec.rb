@@ -20,7 +20,7 @@ RSpec.describe Homebrew::Cmd::Vulns do
   describe "#formulae" do
     let(:installed) { instance_double(Formula, full_name: "curl", recursive_dependencies: []) }
 
-    it "scans installed formulae when no arguments are given, never Formula.all" do
+    it "scans installed formulae when no arguments are given, never Formula.all", :aggregate_failures do
       rack = HOMEBREW_CELLAR/"curl"
       allow(Formula).to receive(:racks).and_return([rack])
       allow(Formulary).to receive(:from_rack).with(rack).and_return(installed)
@@ -48,7 +48,7 @@ RSpec.describe Homebrew::Cmd::Vulns do
     end
   end
 
-  it "reads the default Brewfile when --brewfile is passed without a path" do
+  it "reads the default Brewfile when --brewfile is passed without a path", :aggregate_failures do
     require "bundle/brewfile"
     entry = instance_double(Homebrew::Bundle::Dsl::Entry, type: :brew, name: "act")
     dsl = instance_double(Homebrew::Bundle::Dsl, entries: [entry])
@@ -62,7 +62,7 @@ RSpec.describe Homebrew::Cmd::Vulns do
     expect(described_class.new(["--brewfile=Brewfile.dev"]).formulae).to eq [formula]
   end
 
-  it "validates --severity before enumerating formulae" do
+  it "validates --severity before enumerating formulae", :aggregate_failures do
     cmd = described_class.new(["--severity=urgent"])
     expect(cmd).not_to receive(:formulae)
     expect { cmd.run }.to raise_error(UsageError)
@@ -100,19 +100,19 @@ RSpec.describe Homebrew::Cmd::Vulns do
         .to raise_error(UsageError, /`--max-summary` must be a non-negative integer/)
     end
 
-    it "validates options before constructing the scanner" do
+    it "validates options before constructing the scanner", :aggregate_failures do
       expect(Homebrew::Vulns::Scanner).not_to receive(:new)
       expect { described_class.new(["--max-summary=bad", "--json"]).run }.to raise_error(UsageError)
       expect { described_class.new(["--severity=urgent"]).run }.to raise_error(UsageError)
     end
 
-    it "prints text output and does not set Homebrew.failed when nothing is found" do
+    it "prints text output and does not set Homebrew.failed when nothing is found", :aggregate_failures do
       stub_scan([])
       expect { described_class.new([]).run }.to output(/No vulnerabilities found/).to_stdout
       expect(Homebrew.failed?).to be false
     end
 
-    it "sets Homebrew.failed when open vulnerabilities are found" do
+    it "sets Homebrew.failed when open vulnerabilities are found", :aggregate_failures do
       stub_scan([Homebrew::Vulns::Scanner::Finding.new(
         name: "act", version: "0.2.84", tag: "v0.2.84", repo_url: "https://github.com/nektos/act",
         open: [Homebrew::Vulns::Vulnerability.new("id" => "CVE-2024-1234")], patched: []
@@ -121,7 +121,7 @@ RSpec.describe Homebrew::Cmd::Vulns do
       expect(Homebrew.failed?).to be true
     end
 
-    it "does not set Homebrew.failed when only patched vulnerabilities exist" do
+    it "does not set Homebrew.failed when only patched vulnerabilities exist", :aggregate_failures do
       stub_scan([Homebrew::Vulns::Scanner::Finding.new(
         name: "act", version: "0.2.84", tag: "v0.2.84", repo_url: "https://github.com/nektos/act",
         open: [], patched: [Homebrew::Vulns::Vulnerability.new("id" => "CVE-2016-2399")]
@@ -144,7 +144,8 @@ RSpec.describe Homebrew::Cmd::Vulns do
       JSON
     end
 
-    it "warns to stderr and fails when installed versions could not be checked, even with --json" do
+    it "warns to stderr and fails when installed versions could not be checked, even with --json",
+       :aggregate_failures do
       results = Homebrew::Vulns::Scanner::Results.new(
         findings: [], checked: 1, skipped_formulae: [], outdated_without_sbom: ["openssl@3"],
       )
@@ -299,7 +300,7 @@ RSpec.describe Homebrew::Cmd::Vulns do
         described_class.new(["--json"]).run
       end
 
-      it "reports the skipped keg and fails" do
+      it "reports the skipped keg and fails", :aggregate_failures do
         expect { described_class.new(["--json"]).run }
           .to output(%r{untrusted tap.*not scanned.*someone/tap/foo.*brew trust}m).to_stderr
         expect(Homebrew.failed?).to be true

@@ -171,10 +171,12 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Homepage do
         }]
 
         expected_offenses.zip([inspect_source(source).last]).each do |expected, actual|
-          expect(actual.message).to eq(expected[:message])
-          expect(actual.severity).to eq(expected[:severity])
-          expect(actual.line).to eq(expected[:line])
-          expect(actual.column).to eq(expected[:column])
+          expect(actual).to have_attributes(
+            message:  eq(expected[:message]),
+            severity: eq(expected[:severity]),
+            line:     eq(expected[:line]),
+            column:   eq(expected[:column]),
+          )
         end
       end
     end

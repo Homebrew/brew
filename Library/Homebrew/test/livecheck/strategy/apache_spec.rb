@@ -169,7 +169,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Apache do
       }
     end
 
-    it "finds versions in provided content" do
+    it "finds versions in provided content", :aggregate_failures do
       expect(apache.find_versions(url: apache_urls[:version_dir], content: content[:directories]))
         .to eq(match_data[:cached_dirs])
 

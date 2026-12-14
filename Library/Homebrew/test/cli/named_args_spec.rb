@@ -124,7 +124,8 @@ RSpec.describe Homebrew::CLI::NamedArgs do
       expect(described_class.new("foo", "baz").to_formulae_and_casks).to eq [foo, baz]
     end
 
-    it "reports a matching cask without loading it when resolving a qualified formula", :trust_store do
+    it "reports a matching cask without loading it when resolving a qualified formula", :aggregate_failures,
+       :trust_store do
       tap = Tap.fetch("thirdparty", "packages")
       name = "#{tap.name}/testball"
       tap.formula_dir.mkpath
@@ -213,7 +214,7 @@ RSpec.describe Homebrew::CLI::NamedArgs do
       end.to raise_error(FormulaOrCaskUnavailableError)
     end
 
-    it "returns formula when formula is present and cask is unreadable" do
+    it "returns formula when formula is present and cask is unreadable", :aggregate_failures do
       stub_formula_loader foo
       setup_unredable_cask "foo"
 
@@ -223,7 +224,7 @@ RSpec.describe Homebrew::CLI::NamedArgs do
       end.to output(/Failed to load cask: foo/).to_stderr
     end
 
-    it "returns cask when formula is unreadable and cask is present" do
+    it "returns cask when formula is unreadable and cask is present", :aggregate_failures do
       setup_unredable_formula "foo"
       stub_cask_loader foo_cask
 
@@ -270,8 +271,7 @@ RSpec.describe Homebrew::CLI::NamedArgs do
 
       resolved_formulae, casks = described_class.new("foo", "baz").to_resolved_formulae_to_casks
 
-      expect(resolved_formulae).to eq [foo]
-      expect(casks).to eq [baz]
+      expect([resolved_formulae, casks]).to eq([[foo], [baz]])
     end
   end
 
@@ -294,9 +294,10 @@ RSpec.describe Homebrew::CLI::NamedArgs do
       expect(described_class.new("foo", "bar").to_kegs.map(&:name)).to eq ["foo", "foo", "bar"]
     end
 
-    specify do
-      expect(described_class.new("foo").to_kegs.map { |k| k.version.version.to_s }.sort).to eq ["1.0", "2.0"]
-      expect(described_class.new.to_kegs).to be_empty
+    test_each([[["foo"], ["1.0", "2.0"]], [[], []]]) do |args, versions|
+      it "returns the installed keg versions for #{args.inspect}" do
+        expect(described_class.new(*args).to_kegs.map { |k| k.version.version.to_s }.sort).to eq(versions)
+      end
     end
 
     it "raises an error when a Keg is unavailable" do
@@ -367,8 +368,8 @@ RSpec.describe Homebrew::CLI::NamedArgs do
 
     it "resolves the latest kegs with #resolve_latest_keg" do
       latest_kegs = described_class.new("foo", "bar", "baz").to_latest_kegs
-      expect(latest_kegs.map(&:name)).to eq ["foo", "bar", "baz"]
-      expect(latest_kegs.map { |k| k.version.version.to_s }).to eq ["2.0", "1.0", "HEAD-2"]
+      expect([latest_kegs.map(&:name), latest_kegs.map { |k| k.version.version.to_s }])
+        .to eq([["foo", "bar", "baz"], ["2.0", "1.0", "HEAD-2"]])
     end
 
     it "when there are no matching kegs returns an empty array" do
@@ -395,16 +396,18 @@ RSpec.describe Homebrew::CLI::NamedArgs do
 
       kegs, casks = described_class.new("foo", "baz").to_kegs_to_casks
 
-      expect(kegs.map(&:name)).to eq ["foo"]
-      expect(casks).to eq [baz]
+      expect([kegs.map(&:name), casks]).to eq([["foo"], [baz]])
     end
   end
 
   describe "#homebrew_tap_cask_names" do
-    specify do
-      expect(described_class.new("foo", "homebrew/cask/local-caffeine").homebrew_tap_cask_names)
-        .to eq ["homebrew/cask/local-caffeine"]
-      expect(described_class.new("foo").homebrew_tap_cask_names).to be_empty
+    test_each([
+      [%w[foo homebrew/cask/local-caffeine], ["homebrew/cask/local-caffeine"]],
+      [["foo"], []],
+    ]) do |args, names|
+      it "selects Homebrew cask names from #{args.inspect}" do
+        expect(described_class.new(*args).homebrew_tap_cask_names).to eq(names)
+      end
     end
   end
 
@@ -421,7 +424,7 @@ RSpec.describe Homebrew::CLI::NamedArgs do
       allow(Cask::CaskLoader).to receive(:path).and_call_original
     end
 
-    it "returns taps, cask formula and existing paths" do
+    it "returns taps, cask formula and existing paths", :aggregate_failures do
       expect(Formulary).to receive(:path).with("foo").and_return(formula_path)
       expect(Cask::CaskLoader).to receive(:path).with("baz").and_return(cask_path)
 
@@ -429,21 +432,21 @@ RSpec.describe Homebrew::CLI::NamedArgs do
         .to eq [Tap.fetch("homebrew/core").path, formula_path, cask_path, existing_path]
     end
 
-    it "returns both cask and formula paths if they exist" do
+    it "returns both cask and formula paths if they exist", :aggregate_failures do
       expect(Formulary).to receive(:path).with("foo").and_return(formula_path)
       expect(Cask::CaskLoader).to receive(:path).with("baz").and_return(cask_path)
 
       expect(described_class.new("foo", "baz").to_paths).to eq [formula_path, cask_path]
     end
 
-    it "returns only formulae when `only: :formula` is specified" do
+    it "returns only formulae when `only: :formula` is specified", :aggregate_failures do
       expect(Formulary).to receive(:path).with("foo").and_return(formula_path)
 
       expect(described_class.new("foo",
                                  "baz").to_paths(only: :formula)).to eq [formula_path, Formulary.path("baz")]
     end
 
-    it "returns only casks when `only: :cask` is specified" do
+    it "returns only casks when `only: :cask` is specified", :aggregate_failures do
       expect(Cask::CaskLoader).to receive(:path).with("foo").and_return(cask_path)
 
       expect(described_class.new("foo", "baz").to_paths(only: :cask)).to eq [cask_path, Cask::CaskLoader.path("baz")]

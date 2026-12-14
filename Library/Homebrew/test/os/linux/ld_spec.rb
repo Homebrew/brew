@@ -48,28 +48,25 @@ RSpec.describe OS::Linux::Ld do
   describe "::sysconfdir" do
     it "returns path.sysconfdir" do
       allow(described_class).to receive(:ld_so_diagnostics).and_return(diagnostics)
-      expect(described_class.sysconfdir).to eq("/usr/local/etc")
-      expect(described_class.sysconfdir(brewed: false)).to eq("/usr/local/etc")
+      expect([described_class.sysconfdir, described_class.sysconfdir(brewed: false)]).to all(eq("/usr/local/etc"))
     end
 
     it "returns fallback on blank diagnostics" do
       allow(described_class).to receive(:ld_so_diagnostics).and_return("")
-      expect(described_class.sysconfdir).to eq("/etc")
-      expect(described_class.sysconfdir(brewed: false)).to eq("/etc")
+      expect([described_class.sysconfdir, described_class.sysconfdir(brewed: false)]).to all(eq("/etc"))
     end
   end
 
   describe "::system_dirs" do
     it "returns all path.system_dirs" do
       allow(described_class).to receive(:ld_so_diagnostics).and_return(diagnostics)
-      expect(described_class.system_dirs).to eq(["/lib64", "/var/lib"])
-      expect(described_class.system_dirs(brewed: false)).to eq(["/lib64", "/var/lib"])
+      expect([described_class.system_dirs, described_class.system_dirs(brewed: false)])
+        .to all(eq(["/lib64", "/var/lib"]))
     end
 
     it "returns an empty array on blank diagnostics" do
       allow(described_class).to receive(:ld_so_diagnostics).and_return("")
-      expect(described_class.system_dirs).to eq([])
-      expect(described_class.system_dirs(brewed: false)).to eq([])
+      expect([described_class.system_dirs, described_class.system_dirs(brewed: false)]).to all(eq([]))
     end
   end
 

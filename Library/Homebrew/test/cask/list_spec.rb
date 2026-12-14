@@ -125,30 +125,13 @@ RSpec.describe Cask::List, :cask do
   end
 
   describe "TAP_AND_NAME_COMPARISON" do
-    describe "both strings are only names" do
-      it "alphabetizes the strings" do
-        expect(%w[a b].sort(&Cask::List::TAP_AND_NAME_COMPARISON)).to eq(%w[a b])
-        expect(%w[b a].sort(&Cask::List::TAP_AND_NAME_COMPARISON)).to eq(%w[a b])
+    test_each([%w[a b], %w[a/z/z b/z/z], %w[z/a/z z/b/z], %w[z/z/a z/z/b], %w[z a/z/z]]) do |sorted|
+      it "keeps #{sorted.inspect} in order" do
+        expect(sorted.sort(&Cask::List::TAP_AND_NAME_COMPARISON)).to eq(sorted)
       end
-    end
 
-    describe "both strings include tap" do
-      it "alphabetizes the strings" do
-        expect(%w[a/z/z b/z/z].sort(&Cask::List::TAP_AND_NAME_COMPARISON)).to eq(%w[a/z/z b/z/z])
-        expect(%w[b/z/z a/z/z].sort(&Cask::List::TAP_AND_NAME_COMPARISON)).to eq(%w[a/z/z b/z/z])
-
-        expect(%w[z/a/z z/b/z].sort(&Cask::List::TAP_AND_NAME_COMPARISON)).to eq(%w[z/a/z z/b/z])
-        expect(%w[z/b/z z/a/z].sort(&Cask::List::TAP_AND_NAME_COMPARISON)).to eq(%w[z/a/z z/b/z])
-
-        expect(%w[z/z/a z/z/b].sort(&Cask::List::TAP_AND_NAME_COMPARISON)).to eq(%w[z/z/a z/z/b])
-        expect(%w[z/z/b z/z/a].sort(&Cask::List::TAP_AND_NAME_COMPARISON)).to eq(%w[z/z/a z/z/b])
-      end
-    end
-
-    describe "only one string includes tap" do
-      it "prefers the string without tap" do
-        expect(%w[a/z/z z].sort(&Cask::List::TAP_AND_NAME_COMPARISON)).to eq(%w[z a/z/z])
-        expect(%w[z a/z/z].sort(&Cask::List::TAP_AND_NAME_COMPARISON)).to eq(%w[z a/z/z])
+      it "sorts #{sorted.reverse.inspect} with untapped names first" do
+        expect(sorted.reverse.sort(&Cask::List::TAP_AND_NAME_COMPARISON)).to eq(sorted)
       end
     end
   end

@@ -85,8 +85,10 @@ RSpec.describe Utils::Git do
     end
 
     it "returns empty when file doesn't exist" do
-      expect(described_class.file_at_commit(HOMEBREW_CACHE, "foo.txt", file_hash_one)).to eq("")
-      expect(described_class.file_at_commit(HOMEBREW_CACHE, "LICENSE.txt", file_hash_one)).to eq("")
+      expect([
+        described_class.file_at_commit(HOMEBREW_CACHE, "foo.txt", file_hash_one),
+        described_class.file_at_commit(HOMEBREW_CACHE, "LICENSE.txt", file_hash_one),
+      ]).to all(eq(""))
     end
   end
 
@@ -256,7 +258,7 @@ RSpec.describe Utils::Git do
         expect { described_class.ensure_installed! }.to raise_error("Git is unavailable")
       end
 
-      it "keeps using the git shim after the formula install helper" do
+      it "keeps using the git shim after the formula install helper", :aggregate_failures do
         ENV.delete("HOMEBREW_TEST_GENERIC_OS")
         expect(described_class).to receive(:available?).and_return(false)
         allow(CoreTap.instance).to receive(:installed?).and_return(true)

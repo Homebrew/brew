@@ -60,7 +60,7 @@ RSpec.describe SharedAudits do
   end
 
   describe "::eol_data" do
-    it "returns a parsed JSON object if the product is found" do
+    it "returns a parsed JSON object if the product is found", :aggregate_failures do
       mock_curl_output stdout: eol_json_text
       expect(described_class.eol_data("product", "cycle")&.dig("result", "isEol")).to be(true)
       expect(described_class.eol_data("product", "cycle")&.dig("result", "eolFrom")).to eq("2025-01-01")
@@ -246,9 +246,11 @@ RSpec.describe SharedAudits do
       https://sr.ht/~foo/bar
     ]) do |homepage|
       it "does not look up the git forge homepage #{homepage}" do
-        expect(Utils::Curl).not_to receive(:curl_output)
-        expect(SystemCommand).not_to receive(:run)
-        expect(described_class.new_domain_problem(homepage)).to be_nil
+        aggregate_failures do
+          expect(Utils::Curl).not_to receive(:curl_output)
+          expect(SystemCommand).not_to receive(:run)
+          expect(described_class.new_domain_problem(homepage)).to be_nil
+        end
       end
     end
   end

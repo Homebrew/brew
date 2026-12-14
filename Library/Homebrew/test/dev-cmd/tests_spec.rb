@@ -37,7 +37,7 @@ RSpec.describe Homebrew::DevCmd::Tests do
         allow(Utils::Git).to receive(:changed_files).and_return([changed_file])
       end
 
-      it "does not invoke RSpec" do
+      it "does not invoke RSpec", :aggregate_failures do
         expect(tests).not_to receive(:system)
 
         expect { tests.run }.to output(/No tests are available to run on this operating system/).to_stderr
@@ -50,7 +50,7 @@ RSpec.describe Homebrew::DevCmd::Tests do
         ["--only=#{native_spec},#{native_spec}:9"]
       end
 
-      it "fails instead of reporting success without running the test" do
+      it "fails instead of reporting success without running the test", :aggregate_failures do
         expect(tests).not_to receive(:system)
 
         expect { tests.run }.to raise_error(UsageError, /No tests are available to run on this operating system/)
@@ -96,7 +96,7 @@ RSpec.describe Homebrew::DevCmd::Tests do
     context "when sharding tests" do
       let(:args) { ["--shard=2/2"] }
 
-      it "runs only the selected shard" do
+      it "runs only the selected shard", :aggregate_failures do
         ENV["CI"] = "1"
         allow(Dir).to receive(:glob).with("test/**/*_spec.rb")
                                     .and_return(%w[test/a_spec.rb test/b_spec.rb test/c_spec.rb test/d_spec.rb])
@@ -334,7 +334,7 @@ RSpec.describe Homebrew::DevCmd::Tests do
       )
     end
 
-    it "reports only the selected line when RSpec filters out every example" do
+    it "reports only the selected line when RSpec filters out every example", :aggregate_failures do
       mktmpdir do |dir|
         spec = dir/"filtered_spec.rb"
         spec.write <<~RUBY
@@ -406,14 +406,14 @@ RSpec.describe Homebrew::DevCmd::Tests do
       allow(Homebrew::API).to receive(:fetch_api_files!)
     end
 
-    it "keeps generic cache files out of the sandboxed test home" do
+    it "keeps generic cache files out of the sandboxed test home", :aggregate_failures do
       tests.setup_environment!
 
       expect(ENV.fetch("XDG_CACHE_HOME")).to eq("#{HOMEBREW_CACHE}/tests")
       expect(ENV.fetch("XDG_CACHE_HOME")).not_to start_with("#{Dir.home}/")
     end
 
-    it "keeps generic tool state out of the sandboxed test home" do
+    it "keeps generic tool state out of the sandboxed test home", :aggregate_failures do
       tests.setup_environment!
 
       expect(ENV.fetch("XDG_STATE_HOME")).to eq("#{HOMEBREW_CACHE}/tests-state")

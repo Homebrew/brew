@@ -65,12 +65,10 @@ RSpec.describe Livecheck do
 
   describe "#skip" do
     it "sets @skip to true when no argument is provided" do
-      expect(livecheck_f.skip).to be true
-      expect(livecheck_f.skip?).to be true
-      expect(livecheck_f.skip_msg).to be_nil
+      expect(livecheck_f).to have_attributes(skip: be(true), skip?: be(true), skip_msg: be_nil)
     end
 
-    it "sets @skip to true and @skip_msg to the provided String" do
+    it "sets @skip to true and @skip_msg to the provided String", :aggregate_failures do
       expect(livecheck_f.skip("foo")).to be true
       expect(livecheck_f.skip?).to be true
       expect(livecheck_f.skip_msg).to eq("foo")
@@ -78,7 +76,7 @@ RSpec.describe Livecheck do
   end
 
   describe "#skip?" do
-    it "returns the value of @skip" do
+    it "returns the value of @skip", :aggregate_failures do
       expect(livecheck_f.skip?).to be false
 
       livecheck_f.skip
@@ -88,21 +86,18 @@ RSpec.describe Livecheck do
 
   describe "#strategy" do
     it "returns nil if not set" do
-      expect(livecheck_f.strategy).to be_nil
-      expect(livecheck_f.strategy_block).to be_nil
+      expect([livecheck_f.strategy, livecheck_f.strategy_block]).to all(be_nil)
     end
 
     it "returns the Symbol if set" do
       livecheck_f.strategy(:page_match)
-      expect(livecheck_f.strategy).to eq(:page_match)
-      expect(livecheck_f.strategy_block).to be_nil
+      expect(livecheck_f).to have_attributes(strategy: :page_match, strategy_block: be_nil)
     end
 
     it "sets `strategy_block` when provided" do
       block = proc { |page, regex| page.scan(regex).map { |match| match[0].tr("_", ".") } }
       livecheck_f.strategy(:page_match, &block)
-      expect(livecheck_f.strategy).to eq(:page_match)
-      expect(livecheck_f.strategy_block).to eq(block)
+      expect(livecheck_f).to have_attributes(strategy: :page_match, strategy_block: eq(block))
     end
   end
 
@@ -223,7 +218,7 @@ RSpec.describe Livecheck do
       expect(livecheck_f.url).to eq(url_string)
     end
 
-    it "returns the URL symbol if valid" do
+    it "returns the URL symbol if valid", :aggregate_failures do
       livecheck_f.url(:head)
       expect(livecheck_f.url).to eq(:head)
 
@@ -237,7 +232,7 @@ RSpec.describe Livecheck do
       expect(livecheck_c.url).to eq(:url)
     end
 
-    it "sets `url` options when provided" do
+    it "sets `url` options when provided", :aggregate_failures do
       referer_url = "https://example.com/referer"
       cookies = { "cookie_key" => "cookie_value" }
       header_str = "Accept: */*"
@@ -405,9 +400,7 @@ RSpec.describe Livecheck do
         end
       end
       url_with_version = "https://brew.sh/0.0.1"
-      expect(f_version.livecheck.url).to eq(url_with_version)
-      expect(c_version.livecheck.url).to eq(url_with_version)
-      expect(r_version.livecheck.url).to eq(url_with_version)
+      expect([f_version.livecheck.url, c_version.livecheck.url, r_version.livecheck.url]).to all(eq(url_with_version))
     end
   end
 

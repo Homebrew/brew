@@ -235,7 +235,7 @@ RSpec.describe "package postinstall", type: :system do
         .to eq([0, [prefix/"Library/settings.local"]]), stderr
     end
 
-    it "removes obsolete commands and keeps local exclusions and backups when replacing Git" do
+    it "removes obsolete commands and keeps local exclusions and backups when replacing Git", :aggregate_failures do
       cmd = prefix/"Library/Homebrew/cmd"
       cmd.mkpath
       (cmd/"obsolete.rb").write "old command"
@@ -309,10 +309,12 @@ RSpec.describe "package postinstall", type: :system do
         FileUtils.touch [prefix/"Library/personal.local", prefix/"Library/scratch.local"]
 
         _, stderr, status = result
-        expect([status.exitstatus, prefix.glob("Library/*.local"), prefix.glob(".homebrew-pkg-backup.*").any?])
-          .to eq([0, [prefix/"Library/personal.local"], replace]), stderr
-        expect(git("-C", prefix, "config", "--local", "--name-only", "--list").lines(chomp: true))
-          .not_to include("core.excludesfile")
+        aggregate_failures do
+          expect([status.exitstatus, prefix.glob("Library/*.local"), prefix.glob(".homebrew-pkg-backup.*").any?])
+            .to eq([0, [prefix/"Library/personal.local"], replace]), stderr
+          expect(git("-C", prefix, "config", "--local", "--name-only", "--list").lines(chomp: true))
+            .not_to include("core.excludesfile")
+        end
       end
     end
 
@@ -350,7 +352,7 @@ RSpec.describe "package postinstall", type: :system do
       private_dir&.chmod(0755)
     end
 
-    it "publishes a consistent release checkout after a concurrent branch switch" do
+    it "publishes a consistent release checkout after a concurrent branch switch", :aggregate_failures do
       previous_git "checkout", "--force", "local-work"
       (prefix/".gitignore").append_lines "# local-work"
       previous_git "commit", "-qam", "local ignore"
@@ -386,7 +388,7 @@ RSpec.describe "package postinstall", type: :system do
               git("-C", prefix, "describe", "--tags", "--exact-match")]).to eq([0, original, "1.0.1"]), stderr
     end
 
-    it "falls back to an untagged packaged commit when the release fetch stalls" do
+    it "falls back to an untagged packaged commit when the release fetch stalls", :aggregate_failures do
       git "-C", payload, "commit", "--allow-empty", "-qm", "untagged package"
       packaged = git("-C", payload, "rev-parse", "HEAD")
       server = TCPServer.new("127.0.0.1", 0)
@@ -419,7 +421,7 @@ RSpec.describe "package postinstall", type: :system do
               git("-C", prefix, "fsck", "--full", "--no-dangling")]).to eq([0, 1, ""]), stderr
     end
 
-    it "preserves the original refs, HEAD and index when updating the index fails" do
+    it "preserves the original refs, HEAD and index when updating the index fails", :aggregate_failures do
       previous_git "symbolic-ref", "HEAD", "refs/heads/local-work"
       refs = previous_git "show-ref", "--head"
       previous = prefix/".homebrew-pkg-previous.git"
@@ -457,7 +459,8 @@ RSpec.describe "package postinstall", type: :system do
         .to eq([0, 1, "1.0.1", ""]), stderr
     end
 
-    it "reports permission failures in the prefix and cache and completes the upgrade", :needs_macos do
+    it "reports permission failures in the prefix and cache and completes the upgrade", :aggregate_failures,
+       :needs_macos do
       cache = test_root/"Library/Caches/Homebrew"
       cache.mkpath
       files = [prefix/"locked-prefix-file", cache/"locked-cache-file"]

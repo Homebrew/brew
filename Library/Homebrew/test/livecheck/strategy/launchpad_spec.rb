@@ -54,10 +54,10 @@ RSpec.describe Homebrew::Livecheck::Strategy::Launchpad do
   end
 
   describe "::match?" do
-    it "returns true for a Launchpad URL" do
-      expect(launchpad.match?(launchpad_urls[:version_dir])).to be true
-      expect(launchpad.match?(launchpad_urls[:trunk])).to be true
-      expect(launchpad.match?(launchpad_urls[:code_subdomain])).to be true
+    test_each([:version_dir, :trunk, :code_subdomain]) do |type|
+      it "returns true for a Launchpad URL (#{type})" do
+        expect(launchpad.match?(launchpad_urls[type])).to be(true)
+      end
     end
 
     it "returns false for a non-Launchpad URL" do
@@ -67,9 +67,11 @@ RSpec.describe Homebrew::Livecheck::Strategy::Launchpad do
 
   describe "::generate_input_values" do
     it "returns a hash containing url and regex for a Launchpad URL" do
-      expect(launchpad.generate_input_values(launchpad_urls[:version_dir])).to eq(generated)
-      expect(launchpad.generate_input_values(launchpad_urls[:trunk])).to eq(generated)
-      expect(launchpad.generate_input_values(launchpad_urls[:code_subdomain])).to eq(generated)
+      expect([
+        launchpad.generate_input_values(launchpad_urls[:version_dir]),
+        launchpad.generate_input_values(launchpad_urls[:trunk]),
+        launchpad.generate_input_values(launchpad_urls[:code_subdomain]),
+      ]).to all(eq(generated))
     end
 
     it "returns an empty hash for a non-Launchpad URL" do
@@ -95,7 +97,9 @@ RSpec.describe Homebrew::Livecheck::Strategy::Launchpad do
     it "finds versions in provided content" do
       expect(launchpad.find_versions(url: launchpad_urls[:trunk], content:))
         .to eq(match_data[:cached])
+    end
 
+    it "finds versions in provided content with a strategy block" do
       # This `strategy` block is unnecessary but it's intended to test using a
       # generated regex in a `strategy` block.
       expect(launchpad.find_versions(url: launchpad_urls[:trunk], content:) do |page, regex|

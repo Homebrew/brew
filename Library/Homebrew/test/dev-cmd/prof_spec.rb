@@ -13,7 +13,7 @@ RSpec.describe Homebrew::DevCmd::Prof do
       allow(Utils::GemSetup).to receive(:setup_gem_environment!)
     end
 
-    it "does not open HTML profiles outside a TTY" do
+    it "does not open HTML profiles outside a TTY", :aggregate_failures do
       prof = described_class.new(["help"])
 
       allow($stdout).to receive(:tty?).and_return(false)
@@ -51,7 +51,7 @@ RSpec.describe Homebrew::DevCmd::Prof do
       prof.run
     end
 
-    it "records phase timings without loading a sampling profiler" do
+    it "records phase timings without loading a sampling profiler", :aggregate_failures do
       prof = described_class.new(["--timings", "help"])
 
       expect(Utils::GemSetup).not_to receive(:install_bundler_gems!)
@@ -100,7 +100,7 @@ RSpec.describe Homebrew::DevCmd::Prof do
         .and be_a_success
     end
 
-    it "records fetch phases" do
+    it "records fetch phases", :aggregate_failures do
       setup_test_formula "testball"
 
       expect do

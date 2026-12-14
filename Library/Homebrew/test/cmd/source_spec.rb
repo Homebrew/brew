@@ -7,7 +7,7 @@ require "cmd/shared_examples/args_parse"
 RSpec.describe Homebrew::Cmd::Source do
   it_behaves_like "parseable arguments"
 
-  it "opens Homebrew and Formula source repositories", :integration_test do
+  it "opens Homebrew and Formula source repositories", :aggregate_failures, :integration_test do
     setup_test_formula "testball", <<~RUBY
       url "https://github.com/Homebrew/testball/archive/refs/tags/v0.1.tar.gz"
     RUBY
@@ -108,7 +108,7 @@ RSpec.describe Homebrew::Cmd::Source do
   end
 
   describe "#pypi_repo_url" do
-    it "finds repository for PyPI URL" do
+    it "finds repository for PyPI URL", :aggregate_failures do
       expect(Utils::Curl).to receive(:curl_output)
         .with(*Utils::Curl.curl_args(show_error: false, retries: 2), "https://pypi.org/pypi/numpy/json")
         .and_return([
@@ -132,7 +132,7 @@ RSpec.describe Homebrew::Cmd::Source do
         .to eq("https://github.com/numpy/numpy")
     end
 
-    it "returns nil for PyPI package without project information" do
+    it "returns nil for PyPI package without project information", :aggregate_failures do
       expect(Utils::Curl).to receive(:curl_output)
         .with(*Utils::Curl.curl_args(show_error: false, retries: 2), "https://pypi.org/pypi/foobar/json")
         .and_return([
@@ -161,7 +161,7 @@ RSpec.describe Homebrew::Cmd::Source do
   end
 
   describe "#npm_repo_url" do
-    it "finds repository for npm URL" do
+    it "finds repository for npm URL", :aggregate_failures do
       ["vite", "@org/vite"].each do |package|
         encoded_package = URI.encode_uri_component(package)
         expect(Utils::Curl).to receive(:curl_output)
@@ -183,7 +183,7 @@ RSpec.describe Homebrew::Cmd::Source do
       end
     end
 
-    it "returns nil for npm package without repository information" do
+    it "returns nil for npm package without repository information", :aggregate_failures do
       expect(Utils::Curl).to receive(:curl_output)
         .with(*Utils::Curl.curl_args(show_error: false, retries: 2), "https://registry.npmjs.org/vite/latest")
         .and_return([

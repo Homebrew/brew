@@ -23,7 +23,7 @@ RSpec.describe Homebrew::AbstractSubcommand do
       stub_const("SubcommandTestCmd", Class.new(Homebrew::AbstractCommand))
     end
 
-    it "defines parser metadata from subcommand_args" do
+    it "defines parser metadata from subcommand_args", :aggregate_failures do
       parser = Homebrew::CLI::Parser.new(SubcommandTestCmd) do
         TestSubcommand.define(self)
       end
@@ -40,7 +40,7 @@ RSpec.describe Homebrew::AbstractSubcommand do
       expect(TestSubcommand.new(args).args).to be_a(Homebrew::CLI::Args)
     end
 
-    it "finds subcommands nested under a command class" do
+    it "finds subcommands nested under a command class", :aggregate_failures do
       nested_subcommand = Class.new(Homebrew::AbstractSubcommand) do
         subcommand_args { named_args :none }
         def run; end
@@ -95,8 +95,7 @@ RSpec.describe Homebrew::AbstractSubcommand do
 
       args_module = nested_subcommand.args_module
 
-      expect(args_module).to be_a(Module)
-      expect(nested_subcommand.args_module).to be(args_module)
+      expect([args_module, nested_subcommand.args_module]).to match([be_a(Module), be(args_module)])
     end
 
     it "extends the parsed args with its module, so `is_a?` genuinely holds" do
@@ -109,8 +108,7 @@ RSpec.describe Homebrew::AbstractSubcommand do
       args = Homebrew::CLI::Args.new
       wrapped_args = nested_subcommand.new(args).args
 
-      expect(wrapped_args).to be_a(nested_subcommand.args_module)
-      expect(wrapped_args).to be_a(Homebrew::CLI::Args)
+      expect(wrapped_args).to be_a(nested_subcommand.args_module).and be_a(Homebrew::CLI::Args)
     end
   end
 

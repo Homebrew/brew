@@ -70,7 +70,7 @@ RSpec.describe Homebrew::Cmd::Desc do
       .and not_to_output.to_stderr
   end
 
-  it "successfully searches without API by default" do
+  it "successfully searches without API by default", :aggregate_failures do
     expect(Homebrew::Search).to receive(:search_descriptions)
       .with("testball", anything, search_type: Descriptions::SearchField::Either)
 
@@ -84,7 +84,7 @@ RSpec.describe Homebrew::Cmd::Desc do
     end
   end
 
-  it "successfully searches with API" do
+  it "successfully searches with API", :aggregate_failures do
     expect(Homebrew::Search).to receive(:search_descriptions)
       .with("testball", anything, search_type: Descriptions::SearchField::Either)
 

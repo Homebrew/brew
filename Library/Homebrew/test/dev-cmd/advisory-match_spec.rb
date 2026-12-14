@@ -43,7 +43,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     cmd
   end
 
-  it "stops record emission when alias preparation fails" do
+  it "stops record emission when alias preparation fails", :aggregate_failures do
     command = cmd_for("--no-history", "requests")
     emitter = Homebrew::DevCmd::AdvisoryMatch::Emitter.new
     allow(command).to receive(:text_mode?).and_return(false)
@@ -173,14 +173,14 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
         reconcile_record { |path, _| expect(File.exist?(path)).to be false }
       end
 
-      it "holds the record when the stored resource never existed" do
+      it "holds the record when the stored resource never existed", :aggregate_failures do
         allow(versions).to receive(:formula_at_revision) { |_, _, &block| block.call(historical_formula(nil)) }
 
         expect { reconcile_record { |path, original| expect(File.read(path)).to eq original } }
           .to output(/resource_not_found: 1/).to_stdout
       end
 
-      it "holds when fresh queries no longer return the stored advisory" do
+      it "holds when fresh queries no longer return the stored advisory", :aggregate_failures do
         allow(Homebrew::Vulns::OSV).to receive(:query_batch) { |packages| packages.map { [] } }
         expect { reconcile_record { |path, original| expect(File.read(path)).to eq original } }
           .to output(/resource_not_rediscovered: 1/).to_stdout
@@ -205,7 +205,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
         end
       end
 
-      it "holds if the resource is not witnessed on one platform" do
+      it "holds if the resource is not witnessed on one platform", :aggregate_failures do
         linux_formula = formula("requests") do
           T.bind(self, T.class_of(Formula))
           url "https://github.com/psf/requests/archive/refs/tags/v2.29.0.tar.gz"
@@ -228,7 +228,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
         reconcile_record { |path, original| expect(File.read(path)).to eq original }
       end
 
-      it "honours a preservation override before supplemental queries or history" do
+      it "honours a preservation override before supplemental queries or history", :aggregate_failures do
         overrides = Homebrew::Vulns::AdvisoryOverrides.new({ "requests" => { "advisories" => {
           "GHSA-certifi" => { "preserve_homebrew_ranges" => true },
         } } })
@@ -241,7 +241,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
         reconcile_record { |path, original| expect(File.read(path)).to eq original }
       end
 
-      it "honours a skipped formula with a stored removed-resource record" do
+      it "honours a skipped formula with a stored removed-resource record", :aggregate_failures do
         stored
         allow(Homebrew::Vulns::Match).to receive(:new).and_call_original
         Dir.mktmpdir do |dir|
@@ -256,7 +256,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
         end
       end
 
-      it "holds the formula if the supplemental resource query fails" do
+      it "holds the formula if the supplemental resource query fails", :aggregate_failures do
         allow(Homebrew::Vulns::OSV).to receive(:query_batch) do |packages|
           raise Homebrew::Vulns::OSV::Error, "unavailable" if packages.any? { |pkg| pkg[:name] == "certifi" }
 
@@ -301,7 +301,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
         .to output("  History loads: 1 failed formula revisions across 1 formulae (1 platform loads)\n").to_stdout
     end
 
-    it "reconciles a CPANSA fallback without an upstream hold after a supplemental 404" do
+    it "reconciles a CPANSA fallback without an upstream hold after a supplemental 404", :aggregate_failures do
       perl = formula("perl-example") do
         T.bind(self, T.class_of(Formula))
         url "https://cpan.metacpan.org/authors/id/X/XY/XYZ/Example-2.0.tar.gz"
@@ -333,7 +333,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
       end
     end
 
-    it "loads a real preservation override before any history walk" do
+    it "loads a real preservation override before any history walk", :aggregate_failures do
       stored
       allow(Homebrew::Vulns::Match).to receive(:new).and_call_original
       Dir.mktmpdir do |dir|
@@ -369,7 +369,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
       end
     end
 
-    it "holds failed upstream fetches instead of deleting a partially matched record" do
+    it "holds failed upstream fetches instead of deleting a partially matched record", :aggregate_failures do
       stored
       allow(Homebrew::Vulns::Match).to receive(:new).and_call_original
       allow(Homebrew::Vulns::OSV).to receive(:vulnerability).and_raise(Homebrew::Vulns::OSV::ApiError, "unavailable")
@@ -381,7 +381,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
         .to output(/upstream_unavailable: 1/).to_stdout
     end
 
-    it "holds the formula when a later platform cannot fetch upstream records" do
+    it "holds the formula when a later platform cannot fetch upstream records", :aggregate_failures do
       stored
       allow(matcher).to receive(:advisories_for).and_raise(Homebrew::Vulns::OSV::ApiError, "503")
       expect do
@@ -407,7 +407,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
       end
     end
 
-    it "does not fill a reviewed unaffected gap during reconciliation" do
+    it "does not fill a reviewed unaffected gap during reconciliation", :aggregate_failures do
       stored.fetch("affected").fetch(0).fetch("ranges").fetch(0)["events"] = [
         { "introduced" => "0" }, { "fixed" => "2.21.0" },
         { "introduced" => "2.27.0" }, { "fixed" => "2.31.0" }
@@ -430,7 +430,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
       reconcile_record { |path, original| expect(File.read(path)).to eq original }
     end
 
-    it "keeps unknown platforms held even when another platform is affected" do
+    it "keeps unknown platforms held even when another platform is affected", :aggregate_failures do
       allow(matcher).to receive(:reconcile_history) do
         if Homebrew::SimulateSystem.simulating_or_running_on_linux?
           history_result(state: :unresolved, reasons: [:history_unavailable])
@@ -472,7 +472,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
       reconcile_record { |path, _| expect(File).not_to exist(path) }
     end
 
-    it "leaves a corrected record byte-identical on a later reconciliation" do
+    it "leaves a corrected record byte-identical on a later reconciliation", :aggregate_failures do
       allow(Time).to receive(:now).and_return(Time.utc(2025))
       reconcile_record do |path, _original|
         corrected = File.read(path)
@@ -487,7 +487,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
       end
     end
 
-    it "does not recreate a deleted record on a later reconciliation" do
+    it "does not recreate a deleted record on a later reconciliation", :aggregate_failures do
       allow(matcher).to receive(:reconcile_history).and_return(result.with(state: :never_affected))
       reconcile_record do |path, _original|
         dir = File.dirname(path)
@@ -499,13 +499,13 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
       end
     end
 
-    it "does not reconcile a generated record" do
+    it "does not reconcile a generated record", :aggregate_failures do
       stored.fetch("database_specific")["source"] = "generated"
       expect(matcher).not_to receive(:reconcile_history)
       reconcile_record { |path, original| expect(File.read(path)).to eq original }
     end
 
-    it "does not reconcile a patch fix even if its source is matched" do
+    it "does not reconcile a patch fix even if its source is matched", :aggregate_failures do
       stored.fetch("affected").fetch(0).fetch("ecosystem_specific")["fix"] = "patch"
       expect(matcher).not_to receive(:reconcile_history)
       reconcile_record { |path, original| expect(File.read(path)).to eq original }
@@ -537,7 +537,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
       end
     end
 
-    it "rejects changed stored provenance before walking history" do
+    it "rejects changed stored provenance before walking history", :aggregate_failures do
       stored.fetch("database_specific").fetch("upstream_evidence").fetch(0)["name"] = "another-package"
       expect(matcher).not_to receive(:reconcile_history)
       reconcile_record { |path, original| expect(File.read(path)).to eq original }
@@ -550,7 +550,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
       reconcile_record { |path, original| expect(File.read(path)).to eq original }
     end
 
-    it "classifies an open reconciliation result as reopened" do
+    it "classifies an open reconciliation result as reopened", :aggregate_failures do
       allow(matcher).to receive(:reconcile_history).and_return(
         result.with(intervals: [result.intervals.fetch(0).with(fixed: nil).serialize]),
       )
@@ -558,7 +558,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
         .to output(/reopened: 1/).to_stdout
     end
 
-    it "distinguishes an invalid interval from range expansion" do
+    it "distinguishes an invalid interval from range expansion", :aggregate_failures do
       allow(matcher).to receive(:reconcile_history).and_return(
         result.with(intervals: [result.intervals.fetch(0).with(introduced: "2.28.1").serialize]),
       )
@@ -566,13 +566,13 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
         .to output(/invalid_interval: 1/).to_stdout
     end
 
-    it "reports a generated alias as protected" do
+    it "reports a generated alias as protected", :aggregate_failures do
       stored.fetch("database_specific")["source"] = "generated"
       expect { reconcile_record { |path, original| expect(File.read(path)).to eq original } }
         .to output(/alias_protected: 1/).to_stdout
     end
 
-    it "does not replace multiple intervals" do
+    it "does not replace multiple intervals", :aggregate_failures do
       stored.fetch("affected").fetch(0).fetch("ranges").fetch(0).fetch("events") << { "introduced" => "2.32.0" }
       expect(matcher).not_to receive(:reconcile_history)
       reconcile_record { |path, original| expect(File.read(path)).to eq original }
@@ -687,7 +687,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     end
   end
 
-  it "fails closed when an alias family already has multiple matched records" do
+  it "fails closed when an alias family already has multiple matched records", :aggregate_failures do
     stub_osv_hit("GHSA-old", aliases: ["CVE-2024-1234"], fixed: "2.28.1")
 
     Dir.mktmpdir do |dir|
@@ -716,7 +716,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     end
   end
 
-  it "uses a terminal alias to decide whether reintroduction history is required" do
+  it "uses a terminal alias to decide whether reintroduction history is required", :aggregate_failures do
     stub_osv_hit("GHSA-old", aliases: ["CVE-2024-1234"], fixed: "2.32.0")
     matcher = Homebrew::Vulns::Match.new
     expect(matcher).to receive(:first_reintroduced_version).and_return("2.31.0")
@@ -748,7 +748,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     end
   end
 
-  it "protects a generated alias without emitting a matched duplicate" do
+  it "protects a generated alias without emitting a matched duplicate", :aggregate_failures do
     stub_osv_hit("GHSA-old", aliases: ["CVE-2024-1234"], fixed: "2.28.1")
 
     Dir.mktmpdir do |dir|
@@ -773,7 +773,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     end
   end
 
-  it "rejects overlapping alias groups before writing either family" do
+  it "rejects overlapping alias groups before writing either family", :aggregate_failures do
     Dir.mktmpdir do |dir|
       shared_path = File.join(dir, "BREW-requests-GHSA-shared.json")
       File.write(shared_path, JSON.generate({
@@ -798,7 +798,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     end
   end
 
-  it "fails closed when an alias filename and record id disagree" do
+  it "fails closed when an alias filename and record id disagree", :aggregate_failures do
     stub_osv_hit("GHSA-old", aliases: ["CVE-2024-1234"], fixed: "2.28.1")
 
     Dir.mktmpdir do |dir|
@@ -822,7 +822,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     end
   end
 
-  it "fails closed when an alias database_specific value is not an object" do
+  it "fails closed when an alias database_specific value is not an object", :aggregate_failures do
     stub_osv_hit("GHSA-old", aliases: ["CVE-2024-1234"], fixed: "2.28.1")
 
     Dir.mktmpdir do |dir|
@@ -846,7 +846,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     end
   end
 
-  it "fails closed when an alias package value is not an object" do
+  it "fails closed when an alias package value is not an object", :aggregate_failures do
     stub_osv_hit("GHSA-old", aliases: ["CVE-2024-1234"], fixed: "2.28.1")
 
     Dir.mktmpdir do |dir|
@@ -870,7 +870,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     end
   end
 
-  it "fails closed when an alias has multiple affected entries" do
+  it "fails closed when an alias has multiple affected entries", :aggregate_failures do
     stub_osv_hit("GHSA-old", aliases: ["CVE-2024-1234"], fixed: "2.28.1")
 
     Dir.mktmpdir do |dir|
@@ -904,7 +904,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     end
   end
 
-  it "writes matched records to --output=<dir> with merge_existing semantics" do
+  it "writes matched records to --output=<dir> with merge_existing semantics", :aggregate_failures do
     stub_osv_hit("CVE-2024-1234", fixed: "2.28.1")
 
     Dir.mktmpdir do |dir|
@@ -1246,7 +1246,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
       expect(JSON.parse(File.read(path)).dig("database_specific", "upstream_evidence")).not_to be_nil
     end
 
-    it "rejects a fixed boundary preceding a single reviewed open introduction" do
+    it "rejects a fixed boundary preceding a single reviewed open introduction", :aggregate_failures do
       existing[:affected].first[:ranges].first[:events] = [{ introduced: "2.29.0" }]
       File.write(path, JSON.generate(existing))
       original = File.read(path)
@@ -1325,7 +1325,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     expect(outcomes).to eq [true, true, true]
   end
 
-  it "fails closed when a reviewed primary package identity changes" do
+  it "fails closed when a reviewed primary package identity changes", :aggregate_failures do
     Dir.mktmpdir do |dir|
       path = File.join(dir, "BREW-requests-CVE-2024-1234.json")
       existing = {
@@ -1431,7 +1431,8 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     end
   end
 
-  it "skips history for existing terminal records with unchanged provenance under --new-history" do
+  it "skips history for existing terminal records with unchanged provenance under --new-history",
+     :aggregate_failures do
     stub_osv_hit("CVE-2024-1234", fixed: "2.28.1")
 
     Dir.mktmpdir do |dir|
@@ -1462,7 +1463,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     end
   end
 
-  it "reuses an independent current formula's hits without additional OSV queries" do
+  it "reuses an independent current formula's hits without additional OSV queries", :aggregate_failures do
     stub_osv_hit("CVE-2024-1234", fixed: "2.28.1")
     requests.path.write <<~RUBY
       class Requests < Formula
@@ -1482,7 +1483,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     cmd_for("requests", "--json").run
   end
 
-  it "still stops at the first held platform when the current source is independent" do
+  it "still stops at the first held platform when the current source is independent", :aggregate_failures do
     stub_osv_hit("CVE-2024-1234", fixed: "2.28.1")
     requests.path.write "class Requests < Formula; end"
     matcher = Homebrew::Vulns::Match.new
@@ -1508,7 +1509,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     cmd_for("requests", "--json").run
   end
 
-  it "stops loading platforms once every new candidate is unresolved" do
+  it "stops loading platforms once every new candidate is unresolved", :aggregate_failures do
     stub_osv_hit("CVE-2024-1234", fixed: "2.28.1")
     matcher = Homebrew::Vulns::Match.new
     allow(Homebrew::Vulns::Match).to receive(:new).and_return(matcher)
@@ -1693,7 +1694,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     end
   end
 
-  it "uses both historical boundaries for a new record with --new-history" do
+  it "uses both historical boundaries for a new record with --new-history", :aggregate_failures do
     stub_osv_hit("CVE-2024-1234", fixed: "2.28.1")
     matcher = Homebrew::Vulns::Match.new
     expect(matcher).to receive(:reconcile_history).exactly(4).times.and_return(history_result)
@@ -1739,7 +1740,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     end
   end
 
-  it "skips a new record when formula history is unavailable" do
+  it "skips a new record when formula history is unavailable", :aggregate_failures do
     stub_osv_hit("CVE-2024-1234", fixed: "2.28.1")
     matcher = Homebrew::Vulns::Match.new
     expect(matcher).to receive(:reconcile_history).once
@@ -1756,7 +1757,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     end
   end
 
-  it "does not emit a fixed record when its introduction cannot be established" do
+  it "does not emit a fixed record when its introduction cannot be established", :aggregate_failures do
     stub_osv_hit("CVE-2024-1234", fixed: "2.28.1")
     matcher = Homebrew::Vulns::Match.new
     allow(matcher).to receive(:reconcile_history)
@@ -1782,7 +1783,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     expect(JSON.parse(capture_stdout { cmd_for("requests", "--json").run })).to eq []
   end
 
-  it "preserves the reviewed introduction of an existing affected record" do
+  it "preserves the reviewed introduction of an existing affected record", :aggregate_failures do
     stub_osv_hit("CVE-2024-1234", fixed: "2.32.0")
     matcher = Homebrew::Vulns::Match.new
     expect(matcher).not_to receive(:first_introduced_version)
@@ -1820,7 +1821,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     end
   end
 
-  it "leaves an existing open range unchanged when formula history is unavailable" do
+  it "leaves an existing open range unchanged when formula history is unavailable", :aggregate_failures do
     stub_osv_hit("CVE-2024-1234", fixed: "2.28.1")
     matcher = Homebrew::Vulns::Match.new
     expect(matcher).to receive(:first_fixed_version).and_return(:history_unavailable)
@@ -1844,7 +1845,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     end
   end
 
-  it "leaves an existing open range unchanged while the current version has an affected build" do
+  it "leaves an existing open range unchanged while the current version has an affected build", :aggregate_failures do
     stub_osv_hit("CVE-2024-1234", fixed: "2.28.1")
     matcher = Homebrew::Vulns::Match.new
     expect(matcher).to receive(:first_fixed_version).and_return(:shared_fixed_version)
@@ -1868,7 +1869,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     end
   end
 
-  it "rejects an unknown fixed-history result" do
+  it "rejects an unknown fixed-history result", :aggregate_failures do
     stub_osv_hit("CVE-2024-1234", fixed: "2.28.1")
     matcher = Homebrew::Vulns::Match.new
     expect(matcher).to receive(:first_fixed_version).and_return(:future_result)
@@ -1885,7 +1886,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     end
   end
 
-  it "walks history when an existing matched record has no ranges" do
+  it "walks history when an existing matched record has no ranges", :aggregate_failures do
     stub_osv_hit("CVE-2024-1234", fixed: "2.28.1")
     matcher = Homebrew::Vulns::Match.new
     expect(matcher).to receive(:reconcile_history).exactly(4).times.and_return(history_result)
@@ -1911,7 +1912,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     end
   end
 
-  it "walks history and closes an existing open range with --new-history" do
+  it "walks history and closes an existing open range with --new-history", :aggregate_failures do
     stub_osv_hit("CVE-2024-1234", fixed: "2.28.1")
     matcher = Homebrew::Vulns::Match.new
     expect(matcher).to receive(:first_fixed_version).and_return("2.28.1")
@@ -1939,7 +1940,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     end
   end
 
-  it "walks history and reopens an existing terminal range with --new-history" do
+  it "walks history and reopens an existing terminal range with --new-history", :aggregate_failures do
     stub_osv_hit("CVE-2024-1234", fixed: "2.32.0")
     matcher = Homebrew::Vulns::Match.new
     expect(matcher).to receive(:first_reintroduced_version).and_return("2.31.0")
@@ -1969,7 +1970,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     end
   end
 
-  it "leaves a terminal range unchanged when history cannot prove a reintroduction" do
+  it "leaves a terminal range unchanged when history cannot prove a reintroduction", :aggregate_failures do
     stub_osv_hit("CVE-2024-1234", fixed: "2.32.0")
     matcher = Homebrew::Vulns::Match.new
     expect(matcher).to receive(:first_reintroduced_version).and_return(:not_reintroduced)
@@ -2030,7 +2031,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     end
   end
 
-  it "leaves a terminal range unchanged when the new boundary precedes the reviewed boundary" do
+  it "leaves a terminal range unchanged when the new boundary precedes the reviewed boundary", :aggregate_failures do
     stub_osv_hit("CVE-2024-1234", fixed: "2.32.0")
     matcher = Homebrew::Vulns::Match.new
     expect(matcher).to receive(:first_reintroduced_version).and_return("2.29.0")
@@ -2058,7 +2059,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     end
   end
 
-  it "fails closed when an existing record is malformed" do
+  it "fails closed when an existing record is malformed", :aggregate_failures do
     stub_osv_hit("CVE-2024-1234", fixed: "2.28.1")
     matcher = Homebrew::Vulns::Match.new
     expect(matcher).not_to receive(:first_fixed_version)
@@ -2086,7 +2087,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     end
   end
 
-  it "does not close an existing open range with --no-history" do
+  it "does not close an existing open range with --no-history", :aggregate_failures do
     stub_osv_hit("CVE-2024-1234", fixed: "2.28.1")
     matcher = Homebrew::Vulns::Match.new
     expect(matcher).not_to receive(:first_fixed_version)
@@ -2133,7 +2134,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     end
   end
 
-  it "derives the introduction for a new record that is still affected" do
+  it "derives the introduction for a new record that is still affected", :aggregate_failures do
     stub_osv_hit("CVE-2024-1234", fixed: "2.32.0")
     matcher = Homebrew::Vulns::Match.new
     expect(matcher).not_to receive(:first_fixed_version)
@@ -2184,7 +2185,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
       allow(Homebrew::Vulns::Match).to receive(:new).and_return(matcher)
     end
 
-    it "emits the current ambiguity as a JSON review lead instead of dropping the hit" do
+    it "emits the current ambiguity as a JSON review lead instead of dropping the hit", :aggregate_failures do
       expect(matcher).not_to receive(:first_fixed_version)
       expect(matcher).not_to receive(:first_introduced_version)
       records = JSON.parse(capture_stdout { cmd_for("openclaw-cli", "--json", formulae: [current]).run })
@@ -2195,7 +2196,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
         .to eq [1, "medium", { "fix" => nil }, "prerelease_boundary"]
     end
 
-    it "writes an uncomparable lead for a new candidate under --new-history" do
+    it "writes an uncomparable lead for a new candidate under --new-history", :aggregate_failures do
       expect(matcher).not_to receive(:first_fixed_version)
       expect(matcher).not_to receive(:first_introduced_version)
       Dir.mktmpdir do |dir|
@@ -2209,7 +2210,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
       end
     end
 
-    it "refreshes a reviewed interval after a state override resolves current ambiguity" do
+    it "refreshes a reviewed interval after a state override resolves current ambiguity", :aggregate_failures do
       hit = matcher.advisories_for(current).fetch(0)
       record = matcher.to_brew_record(current, hit)
       record[:database_specific].delete(:review_reason)
@@ -2241,7 +2242,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
       end
     end
 
-    it "still requires reviewed ranges for a new record with an ambiguous state override" do
+    it "still requires reviewed ranges for a new record with an ambiguous state override", :aggregate_failures do
       expect(FormulaVersions).not_to receive(:new)
       allow(Homebrew::Vulns::Match).to receive(:new).and_call_original
       Dir.mktmpdir do |dir|
@@ -2294,7 +2295,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     end
   end
 
-  it "does not overwrite an existing source: generated record" do
+  it "does not overwrite an existing source: generated record", :aggregate_failures do
     stub_osv_hit("CVE-2024-1234", fixed: "2.28.1")
 
     Dir.mktmpdir do |dir|
@@ -2316,7 +2317,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     end
   end
 
-  it "emits records as JSON with --json" do
+  it "emits records as JSON with --json", :aggregate_failures do
     stub_osv_hit("GHSA-old", aliases: ["CVE-2024-1234"], fixed: "2.28.1")
 
     records = JSON.parse(capture_stdout { cmd_for("requests", "--json", "--no-history").run })
@@ -2333,7 +2334,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
       .to_stdout
   end
 
-  it "loads the Repology index from --repology=<file> instead of the published feed" do
+  it "loads the Repology index from --repology=<file> instead of the published feed", :aggregate_failures do
     stub_osv_hit("CVE-2024-1234", fixed: "2.28.1")
 
     Dir.mktmpdir do |dir|
@@ -2348,7 +2349,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     end
   end
 
-  it "loads reviewed candidate corrections from --overrides=<file>" do
+  it "loads reviewed candidate corrections from --overrides=<file>", :aggregate_failures do
     stub_osv_hit("CVE-2024-1234", fixed: "2.31.0")
 
     Dir.mktmpdir do |dir|
@@ -2370,7 +2371,8 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     end
   end
 
-  it "requires manual ranges for a new record when state overrides conflict with upstream history" do
+  it "requires manual ranges for a new record when state overrides conflict with upstream history",
+     :aggregate_failures do
     %w[affected fixed].each do |state|
       affected = state == "affected"
       stub_osv_hit("CVE-2024-1234", fixed: affected ? "2.28.1" : "2.32.0")
@@ -2396,7 +2398,8 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     end
   end
 
-  it "distinguishes uncheckable evidence from a state override conflicting with upstream history" do
+  it "distinguishes uncheckable evidence from a state override conflicting with upstream history",
+     :aggregate_failures do
     allow(Homebrew::Vulns::OSV).to receive(:query_batch).and_return([[{ "id" => "CVE-2024-1234" }], []])
     allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("CVE-2024-1234").and_return(
       { "id" => "CVE-2024-1234", "affected" => [{
@@ -2427,7 +2430,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     end
   end
 
-  it "uses an affected override before transition detection in --new-history mode" do
+  it "uses an affected override before transition detection in --new-history mode", :aggregate_failures do
     stub_osv_hit("CVE-2024-1234", fixed: "2.31.0")
     expect(FormulaVersions).not_to receive(:new)
 
@@ -2469,7 +2472,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
       .to raise_error(Errno::ENOENT)
   end
 
-  it "reports an OSV outage and finishes the emitter without raising" do
+  it "reports an OSV outage and finishes the emitter without raising", :aggregate_failures do
     allow(Homebrew::Vulns::OSV).to receive(:query_batch)
       .and_raise(Homebrew::Vulns::OSV::ApiError, "503")
 
@@ -2478,7 +2481,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     expect(Homebrew.failed?).to be true
   end
 
-  it "iterates every core formula with --all and streams to --output" do
+  it "iterates every core formula with --all and streams to --output", :aggregate_failures do
     requests
     core_tap = instance_double(CoreTap, installed?: true, name: "homebrew/core",
                                formula_names: ["requests", "broken"])
@@ -2516,14 +2519,14 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
       end
     end
 
-    it "loads only listed core formulae once and keeps live Repology lookups disabled" do
+    it "loads only listed core formulae once and keeps live Repology lookups disabled", :aggregate_failures do
       expect(Formulary).to receive(:factory).with("requests").once.and_return(requests)
       expect(Formulary).not_to receive(:factory).with("unselected")
       expect(Homebrew::Vulns::Repology).not_to receive(:lookup)
       run_formula_list("requests\nrequests\n")
     end
 
-    it "leaves removed formulae unqueried" do
+    it "leaves removed formulae unqueried", :aggregate_failures do
       expect(Homebrew::Vulns::OSV).not_to receive(:query_batch)
       expect { run_formula_list("removed\n") }.to output(%r{removed: no longer in homebrew/core}).to_stderr
     end
@@ -2547,7 +2550,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     end
 
     context "with --new-history" do
-      it "writes only the selected formula without overrides" do
+      it "writes only the selected formula without overrides", :aggregate_failures do
         stub_osv_hit("CVE-2024-1234", fixed: "2.28.1")
         matcher = Homebrew::Vulns::Match.new(bulk: true)
         allow(matcher).to receive(:reconcile_history).and_return(history_result(introduced: "2.20.0"))
@@ -2619,8 +2622,8 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
 
     output = capture_stdout { described_class.new(["--index"]).run }
     index = JSON.parse(output)
-    expect(index.dig("requests", "git_repo")).to eq "https://github.com/psf/requests"
-    expect(index.dig("requests", "primary_package", "ecosystem")).to eq "PyPI"
+    expect([index.dig("requests", "git_repo"), index.dig("requests", "primary_package", "ecosystem")])
+      .to eq(["https://github.com/psf/requests", "PyPI"])
   end
 
   context "with --rejected-candidates" do
@@ -2650,7 +2653,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
       FileUtils.remove_entry(dir)
     end
 
-    it "reports a rejected new candidate without extra platform queries or history" do
+    it "reports a rejected new candidate without extra platform queries or history", :aggregate_failures do
       expect(matcher).not_to receive(:advisories_for)
       expect(matcher).not_to receive(:reconcile_history)
 
@@ -2674,7 +2677,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
         .to eq [baseline, baseline_output, "s"]
     end
 
-    it "does not skip an existing record with no reviewed range" do
+    it "does not skip an existing record with no reviewed range", :aggregate_failures do
       stored.fetch("affected").fetch(0)["ranges"] = []
       File.write(record_path, JSON.generate(stored))
       expect(matcher).to receive(:reconcile_history).exactly(4).times.and_return(history_result)
@@ -2684,7 +2687,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
         .to match [[{ "introduced" => "2.27.0" }, { "fixed" => "2.28.1" }], a_string_matching(/4 history walks/)]
     end
 
-    it "does not skip an existing unreviewed alias of a rejected canonical ID" do
+    it "does not skip an existing unreviewed alias of a rejected canonical ID", :aggregate_failures do
       stored["id"] = "BREW-requests-GHSA-example"
       stored.fetch("affected").fetch(0)["ranges"] = []
       alias_path = File.join(dir, "#{stored.fetch("id")}.json")
@@ -2696,7 +2699,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
         .to eq [{ "introduced" => "2.27.0" }, { "fixed" => "2.28.1" }]
     end
 
-    it "does not treat a listed non-canonical alias as a rejected record ID" do
+    it "does not treat a listed non-canonical alias as a rejected record ID", :aggregate_failures do
       File.write(rejected_path, "BREW-requests-GHSA-example\n")
       expect(matcher).to receive(:reconcile_history).exactly(4).times.and_return(history_result)
 
@@ -2711,7 +2714,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
         .to output(/1 rejected candidates skipped before history\n    #{record_id}\n\z/).to_stdout
     end
 
-    it "matches record IDs case-sensitively and without prefix matching" do
+    it "matches record IDs case-sensitively and without prefix matching", :aggregate_failures do
       File.write(rejected_path, "#{record_id.downcase}\n#{record_id}-extra\n")
       expect(matcher).to receive(:reconcile_history).exactly(4).times.and_return(history_result)
 
@@ -2719,7 +2722,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
       expect(File.exist?(record_path)).to be true
     end
 
-    it "keeps the part-1 output and four-platform walk when the flag is absent" do
+    it "keeps the part-1 output and four-platform walk when the flag is absent", :aggregate_failures do
       expect(matcher).to receive(:reconcile_history).exactly(4).times.and_return(history_result)
 
       output = capture_stdout { cmd_for("requests", "--output", dir, "--new-history").run }
@@ -2728,7 +2731,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
       expect(output).not_to include("rejected candidates")
     end
 
-    it "keeps full history for an allowed candidate when the rejected hit comes first" do
+    it "keeps full history for an allowed candidate when the rejected hit comes first", :aggregate_failures do
       stub_osv_hit("CVE-2024-5678", fixed: "2.28.1")
       ids = %w[CVE-2024-1234 CVE-2024-5678]
       allow(Homebrew::Vulns::OSV).to receive(:query_batch).and_return([ids.map { |id| { "id" => id } }, []])
@@ -2744,7 +2747,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
         .to eq [["BREW-requests-CVE-2024-5678.json"], Array.new(4, "CVE-2024-5678")]
     end
 
-    it "keeps full history for an allowed candidate when the rejected hit comes last" do
+    it "keeps full history for an allowed candidate when the rejected hit comes last", :aggregate_failures do
       stub_osv_hit("CVE-2024-5678", fixed: "2.28.1")
       ids = %w[CVE-2024-5678 CVE-2024-1234]
       allow(Homebrew::Vulns::OSV).to receive(:query_batch).and_return([ids.map { |id| { "id" => id } }, []])
@@ -2760,7 +2763,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
         .to eq [["BREW-requests-CVE-2024-5678.json"], Array.new(4, "CVE-2024-5678")]
     end
 
-    it "still reports malformed existing records during alias preparation" do
+    it "still reports malformed existing records during alias preparation", :aggregate_failures do
       File.write(record_path, "{")
       expect { command.run }.to output(/malformed alias/).to_stderr
       expect([Homebrew.failed?, File.read(record_path)]).to eq [true, "{"]
@@ -2784,7 +2787,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     context "with --no-history" do
       def history_option = "--no-history"
 
-      it "leaves unchecked authoring unchanged" do
+      it "leaves unchecked authoring unchanged", :aggregate_failures do
         expect(matcher).not_to receive(:reconcile_history)
         command.run
         expect(File.exist?(record_path)).to be true
@@ -2799,7 +2802,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
                 "--rejected-candidates", rejected_path)
       end
 
-      it "still reconciles an existing rejected record" do
+      it "still reconciles an existing rejected record", :aggregate_failures do
         File.write(record_path, JSON.generate(stored))
         expect(matcher).to receive(:reconcile_history).exactly(4).times.and_return(history_result)
 

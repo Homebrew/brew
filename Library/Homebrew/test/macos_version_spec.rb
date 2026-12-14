@@ -11,7 +11,7 @@ RSpec.describe MacOSVersion do
   let(:frozen_version) { described_class.new("11").freeze }
 
   describe "::kernel_major_version" do
-    it "returns the kernel major version" do
+    it "returns the kernel major version", :aggregate_failures do
       expect(described_class.kernel_major_version(version)).to eq "20"
       expect(described_class.kernel_major_version(tahoe_major)).to eq "25"
       expect(described_class.kernel_major_version(big_sur_major)).to eq "20"
@@ -125,7 +125,7 @@ RSpec.describe MacOSVersion do
   end
 
   describe "after Big Sur" do
-    specify "comparison with :big_sur" do
+    specify "comparison with :big_sur", :aggregate_failures do
       expect(big_sur_major).to eq :big_sur
       expect(big_sur_major).to be <= :big_sur
       expect(big_sur_major).to be >= :big_sur
@@ -200,7 +200,7 @@ RSpec.describe MacOSVersion do
     end
   end
 
-  specify "#to_sym" do
+  specify "#to_sym", :aggregate_failures do
     version_symbol = :big_sur
 
     # We call this more than once to exercise the caching logic
@@ -215,7 +215,7 @@ RSpec.describe MacOSVersion do
     expect(MacOSVersion::NULL.to_sym).to eq(:dunno)
   end
 
-  specify "#pretty_name" do
+  specify "#pretty_name", :aggregate_failures do
     version_pretty_name = "Big Sur"
 
     expect(described_class.new("11").pretty_name).to eq("Big Sur")

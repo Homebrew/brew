@@ -7,7 +7,7 @@ RSpec.describe OS::Mac::CLTSDKLocator do
   let(:big_sur_sdk) { OS::Mac::SDK.new(MacOSVersion.new("11"), "/some/path/MacOSX.sdk", :clt) }
   let(:monterey_sdk) { OS::Mac::SDK.new(MacOSVersion.new("12"), "/some/path/MacOSX12.sdk", :clt) }
 
-  specify "#sdk_for" do
+  specify "#sdk_for", :aggregate_failures do
     allow(locator).to receive(:all_sdks).and_return([big_sur_sdk, monterey_sdk])
 
     expect(locator.sdk_for(MacOSVersion.new("11"))).to eq(big_sur_sdk)
@@ -50,7 +50,7 @@ RSpec.describe OS::Mac::CLTSDKLocator do
     let(:big_sur_sdk_prefix) { TEST_FIXTURE_DIR/"sdks/big_sur" }
     let(:malformed_sdk_prefix) { TEST_FIXTURE_DIR/"sdks/malformed" }
 
-    it "reads the SDKSettings.json version of unversioned SDKs folders" do
+    it "reads the SDKSettings.json version of unversioned SDKs folders", :aggregate_failures do
       allow(locator).to receive(:sdk_prefix).and_return(big_sur_sdk_prefix.to_s)
 
       sdks = locator.all_sdks

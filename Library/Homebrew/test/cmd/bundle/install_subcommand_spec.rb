@@ -69,7 +69,7 @@ RSpec.describe Homebrew::Cmd::Bundle::InstallSubcommand do
       expect(install_subcommand.dsl.entries.first.name).to eql("phinze/cask")
     end
 
-    it "does not raise an error when skippable" do
+    it "does not raise an error when skippable", :aggregate_failures do
       expect(Homebrew::Bundle::Brew).not_to receive(:install!)
 
       allow(Homebrew::Bundle::Skipper).to receive(:skip?).and_return(true)

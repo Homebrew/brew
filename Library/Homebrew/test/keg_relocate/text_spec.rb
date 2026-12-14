@@ -38,7 +38,7 @@ RSpec.describe Keg do
     relocation
   end
 
-  specify "::text_matches_in_file" do
+  specify "::text_matches_in_file", :aggregate_failures do
     setup_file
 
     result = described_class.text_matches_in_file(file, placeholder, [], [], nil)
@@ -121,8 +121,7 @@ RSpec.describe Keg do
       changed = keg.replace_text_in_files(setup_relocation(placeholders: true),
                                           files: [Pathname("../escape.txt"), outside])
 
-      expect(outside.read).to eq "#{placeholder}/file.txt\n"
-      expect(changed).to be_empty
+      expect([outside.read, changed]).to match(["#{placeholder}/file.txt\n", be_empty])
     end
 
     specify "ignores recorded paths that escape the keg through a symlinked parent" do
@@ -135,8 +134,7 @@ RSpec.describe Keg do
       changed = keg.replace_text_in_files(setup_relocation(placeholders: true),
                                           files: [Pathname("linked/victim.txt")])
 
-      expect(victim.read).to eq "#{placeholder}/file.txt\n"
-      expect(changed).to be_empty
+      expect([victim.read, changed]).to match(["#{placeholder}/file.txt\n", be_empty])
     end
 
     specify "ignores recorded paths that do not exist" do

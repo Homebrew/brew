@@ -48,7 +48,7 @@ RSpec.describe Cask::Appcast do
       expect(described_class.find(app)).to have_attributes(url: "https://example.com/appcast.xml", strategy: :sparkle)
     end
 
-    it "refuses a Sparkle feed URL that cURL could read as an option", :needs_macos do
+    it "refuses a Sparkle feed URL that cURL could read as an option", :aggregate_failures, :needs_macos do
       write_info_plist url: "--config=/tmp/evil"
       expect(Utils::Curl).not_to receive(:curl_output)
       expect(described_class.find(app)).to be_nil

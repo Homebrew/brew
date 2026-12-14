@@ -7,7 +7,7 @@ require "cmd/shared_examples/args_parse"
 RSpec.describe Homebrew::Cmd::Postinstall do
   it_behaves_like "parseable arguments"
 
-  it "runs a Formula's post-install steps", :integration_test do
+  it "runs a Formula's post-install steps", :aggregate_failures, :integration_test do
     setup_test_formula "testball", <<~RUBY, tab_attributes: { installed_on_request: true }
       def post_install
         (prefix/"postinstall-ran").write "yes"
@@ -21,7 +21,7 @@ RSpec.describe Homebrew::Cmd::Postinstall do
     expect(Formula["testball"].prefix/"postinstall-ran").to be_a_file
   end
 
-  it "runs post-install steps through `FormulaInstaller`" do
+  it "runs post-install steps through `FormulaInstaller`", :aggregate_failures do
     cmd = described_class.new(["foo"])
     formula = instance_double(Formula, install_etc_var: nil, post_install_steps_defined?: true,
                                        post_install_defined?: false, to_s: "foo")

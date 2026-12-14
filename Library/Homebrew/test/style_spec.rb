@@ -309,7 +309,7 @@ RSpec.describe Homebrew::Style do
   end
 
   describe ".run_shellcheck" do
-    it "runs shellcheck in parallel chunks and merges their JSON results" do
+    it "runs shellcheck in parallel chunks and merges their JSON results", :aggregate_failures do
       dir = mktmpdir
       log = dir/"shellcheck-args.log"
       fake_shellcheck = dir/"shellcheck"
@@ -363,7 +363,7 @@ RSpec.describe Homebrew::Style do
       RUBY
     end
 
-    it "passes --disable-uncorrectable when --todo is enabled" do
+    it "passes --disable-uncorrectable when --todo is enabled", :aggregate_failures do
       result = double(status: double(exitstatus: 0), stdout: '{"files":[]}')
 
       expect(described_class).to receive(:system_command) do |_cmd, args:, **|

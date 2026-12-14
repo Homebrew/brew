@@ -20,7 +20,7 @@ RSpec.describe Homebrew::Vulns::Repology do
   end
 
   describe "#meta and #formulae" do
-    it "exposes the meta block and formula names" do
+    it "exposes the meta block and formula names", :aggregate_failures do
       expect(index.meta["osv_distros"]).to include "Debian"
       expect(index.meta["ambiguous_projects"]).to eq({ "antlr" => ["antlr", "antlr4-cpp-runtime"] })
       expect(index.formulae).to contain_exactly("curl", "libgee", "ack", "postgresql")
@@ -50,8 +50,7 @@ RSpec.describe Homebrew::Vulns::Repology do
 
     it "returns frozen values" do
       result = index.distro_packages_for("libgee")
-      expect(result).to be_frozen
-      expect(result["Debian"]).to be_frozen
+      expect([result, result["Debian"]]).to all(be_frozen)
     end
 
     it "drops malformed entries when coercing" do
@@ -276,7 +275,7 @@ RSpec.describe Homebrew::Vulns::Repology do
   end
 
   describe ".load" do
-    it "reads a fresh cache file without downloading" do
+    it "reads a fresh cache file without downloading", :aggregate_failures do
       Dir.mktmpdir do |dir|
         cache = Pathname(dir)
         FileUtils.cp fixture, cache/"repology.json"
@@ -285,7 +284,7 @@ RSpec.describe Homebrew::Vulns::Repology do
       end
     end
 
-    it "falls back to a stale cache when the download fails" do
+    it "falls back to a stale cache when the download fails", :aggregate_failures do
       Dir.mktmpdir do |dir|
         cache = Pathname(dir)
         stale = cache/"repology.json"

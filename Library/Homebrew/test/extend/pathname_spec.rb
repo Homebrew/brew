@@ -38,7 +38,7 @@ RSpec.describe Pathname do
   end
 
   describe ".env_script_all_files" do
-    it "creates scripts for files with mixed environment key types" do
+    it "creates scripts for files with mixed environment key types", :aggregate_failures do
       mktmpdir do |input_dir|
         FileUtils.touch input_dir/"foo"
         FileUtils.touch input_dir/"bar"

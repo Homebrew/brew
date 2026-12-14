@@ -27,7 +27,7 @@ RSpec.describe Version::Parser do
       expect { described_class.new(/[._-](\d+(?:\.\d+)+)/) }.not_to raise_error
     end
 
-    specify "::process_spec" do
+    specify "::process_spec", :aggregate_failures do
       expect(described_class.process_spec(Pathname("#{TEST_TMPDIR}/testdir-0.1.test")))
         .to eq("#{TEST_TMPDIR}/testdir-0.1.test")
 
@@ -51,7 +51,7 @@ RSpec.describe Version::Parser do
     end
 
     describe "::process_spec" do
-      it "works with SourceForge URLs with /download suffix" do
+      it "works with SourceForge URLs with /download suffix", :aggregate_failures do
         expect(described_class.process_spec(Pathname("https://sourceforge.net/foo_bar-1.21.tar.gz/download")))
           .to eq("foo_bar-1.21")
 

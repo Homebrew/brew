@@ -5,7 +5,7 @@ require "os/mac/ffi/foundation"
 
 RSpec.describe MacOS::FFI::Foundation, :needs_macos do
   describe ".trash_item" do
-    it "moves a file to the user's Trash" do
+    it "moves a file to the user's Trash", :aggregate_failures do
       trashed_path = T.let(nil, T.nilable(String))
 
       mktmpdir do |tmpdir|

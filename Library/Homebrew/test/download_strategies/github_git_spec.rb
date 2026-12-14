@@ -11,15 +11,14 @@ RSpec.describe GitHubGitDownloadStrategy do
   let(:version) { nil }
 
   it "parses the URL and sets the corresponding instance variables" do
-    expect(strategy.user).to eq("homebrew")
-    expect(strategy.repo).to eq("brew")
+    expect(strategy).to have_attributes(user: "homebrew", repo: "brew")
   end
 
   describe "#commit_outdated?" do
     let(:version) { Version.new("HEAD") }
     let(:cached_location) { strategy.cached_location }
 
-    it "fetches the repository if the GitHub API is unavailable" do
+    it "fetches the repository if the GitHub API is unavailable", :aggregate_failures do
       allow(GitHub).to receive_messages(last_commit: nil, multiple_short_commits_exist?: false)
       expect(strategy).to receive(:fetch_last_commit).and_return("f68266e")
 
@@ -35,7 +34,8 @@ RSpec.describe GitHubGitDownloadStrategy do
       expect(strategy.commit_outdated?(stale_commit)).to be true
     end
 
-    it "fetches the repository for a HEAD version without a commit if the GitHub API is unavailable" do
+    it "fetches the repository for a HEAD version without a commit if the GitHub API is unavailable",
+       :aggregate_failures do
       allow(GitHub).to receive(:last_commit).and_return(nil)
       expect(strategy).to receive(:fetch_last_commit).and_return("f68266e")
 

@@ -309,9 +309,11 @@ RSpec.describe "Bash" do
       it "rejects `#{variable}` values that curl would parse as options" do
         stdout, stderr, status = run_brew_sh(variable, "-K/tmp/config")
 
-        expect(stdout).to eq("")
-        expect(stderr).to include("#{variable} must not start with '-': '-K/tmp/config'.")
-        expect(status.success?).to be(false)
+        aggregate_failures do
+          expect(stdout).to eq("")
+          expect(stderr).to include("#{variable} must not start with '-': '-K/tmp/config'.")
+          expect(status.success?).to be(false)
+        end
       end
 
       it "accepts `#{variable}` URLs that do not start with `-`" do

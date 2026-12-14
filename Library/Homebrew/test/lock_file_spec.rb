@@ -15,7 +15,7 @@ RSpec.describe LockFile do
       expect { lock_file.lock }.to raise_error(Errno::ELOOP)
     end
 
-    it "ensures the lock file is created" do
+    it "ensures the lock file is created", :aggregate_failures do
       expect(lock_file.path).not_to exist
       lock_file.lock
       expect(lock_file.path).to exist
@@ -77,7 +77,7 @@ RSpec.describe LockFile do
       end
     end
 
-    it "allows deleting a lock file only by the instance that locked it" do
+    it "allows deleting a lock file only by the instance that locked it", :aggregate_failures do
       lock_file.lock
       expect(lock_file.path).to exist
 

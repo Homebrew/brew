@@ -44,7 +44,7 @@ RSpec.describe Keg do
       allow(file).to receive_messages(dylib?: true, mach_o_executable?: false, mach_o_bundle?: false)
     end
 
-    it "checks raw load-command names without resolving variable references" do
+    it "checks raw load-command names without resolving variable references", :aggregate_failures do
       expect(file).to receive(:dynamically_linked_libraries)
         .with(resolve_variable_references: false)
         .and_return(["@rpath/liba.dylib", "#{HOMEBREW_PREFIX}/lib/libb.dylib"])
@@ -63,7 +63,7 @@ RSpec.describe Keg do
       allow(MacOS).to receive(:version).and_return(MacOSVersion.new("11"))
     end
 
-    it "signs patched binaries using ruby-macho on Apple Silicon" do
+    it "signs patched binaries using ruby-macho on Apple Silicon", :aggregate_failures do
       allow(Hardware::CPU).to receive(:arm?).and_return(true)
       expect(keg).not_to receive(:system_command).with("codesign", any_args)
       expect(SystemCommand).not_to receive(:quiet_system).with("codesign", any_args)
@@ -72,7 +72,7 @@ RSpec.describe Keg do
       keg.codesign_patched_binary(file)
     end
 
-    it "re-signs binaries whose signature has been broken using codesign on Intel" do
+    it "re-signs binaries whose signature has been broken using codesign on Intel", :aggregate_failures do
       allow(Hardware::CPU).to receive(:arm?).and_return(false)
       expect(MachO).not_to receive(:codesign!)
       expect(keg).to receive(:system_command)
@@ -86,7 +86,7 @@ RSpec.describe Keg do
       keg.codesign_patched_binary(file)
     end
 
-    it "does not sign unsigned binaries on Intel" do
+    it "does not sign unsigned binaries on Intel", :aggregate_failures do
       allow(Hardware::CPU).to receive(:arm?).and_return(false)
       expect(MachO).not_to receive(:codesign!)
       expect(keg).to receive(:system_command)
@@ -160,14 +160,14 @@ RSpec.describe Keg do
       expect(keg.relocate_dynamic_linkage(relocation)).to eq([Pathname("bin/test")])
     end
 
-    it "saves each changed file once and codesigns changed files together" do
+    it "saves each changed file once and codesigns changed files together", :aggregate_failures do
       expect(file).to receive(:save_changes).once
       expect(keg).to receive(:codesign_patched_binaries).with([keg_path/"bin/test"])
 
       keg.relocate_dynamic_linkage(relocation)
     end
 
-    it "codesigns saved files when relocating a later file fails" do
+    it "codesigns saved files when relocating a later file fails", :aggregate_failures do
       failed_file = MachOPathname.wrap(keg_path/"bin/failed")
       allow(Utils::Path).to receive(:ensure_writable).with(failed_file.to_path).and_yield
       allow(failed_file).to receive_messages(dylib?: true, dylib_id: "#{HOMEBREW_PREFIX}/lib/foo")
@@ -179,7 +179,7 @@ RSpec.describe Keg do
       expect { keg.relocate_dynamic_linkage(relocation) }.to raise_error(MachO::HeaderPadError)
     end
 
-    it "relocates only recorded linkage files without walking the keg" do
+    it "relocates only recorded linkage files without walking the keg", :aggregate_failures do
       allow(MachOPathname).to receive(:wrap).and_return(file)
       expect(keg).not_to receive(:mach_o_files)
 
@@ -204,14 +204,14 @@ RSpec.describe Keg do
 
     after { keg.unlink }
 
-    it "saves each fixed file once and codesigns fixed files together" do
+    it "saves each fixed file once and codesigns fixed files together", :aggregate_failures do
       expect(file).to receive(:save_changes).once
       expect(keg).to receive(:codesign_patched_binaries).with([file])
 
       keg.fix_dynamic_linkage
     end
 
-    it "codesigns saved files when fixing a later file fails" do
+    it "codesigns saved files when fixing a later file fails", :aggregate_failures do
       failed_file = MachOPathname.wrap(keg_path/"bin/failed")
       allow(Utils::Path).to receive(:ensure_writable).with(failed_file.to_path).and_yield
       allow(failed_file).to receive_messages(dylib?: true, dylib_id: "@rpath/foo")

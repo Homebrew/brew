@@ -21,9 +21,10 @@ RSpec.describe TestRunnerFormula do
   end
 
   describe "#include_uninstalled" do
-    specify do
-      expect(described_class.new(testball).include_uninstalled).to be(false)
-      expect(described_class.new(testball, include_uninstalled: true).include_uninstalled).to be(true)
+    test_each([[{}, false], [{ include_uninstalled: true }, true]]) do |options, expected|
+      it "returns #{expected} with #{options}" do
+        expect(described_class.new(testball, **options).include_uninstalled).to be(expected)
+      end
     end
   end
 
@@ -42,10 +43,12 @@ RSpec.describe TestRunnerFormula do
 
     context "when a formula does not require macOS" do
       it "returns false" do
-        expect(described_class.new(testball).macos_only?).to be(false)
-        expect(runner_with(:linux).macos_only?).to be(false)
-        expect(runner_with({ arch: :x86_64 }).macos_only?).to be(false)
-        expect(runner_with({ arch: :arm64 }).macos_only?).to be(false)
+        expect([
+          described_class.new(testball),
+          runner_with(:linux),
+          runner_with({ arch: :x86_64 }),
+          runner_with({ arch: :arm64 }),
+        ]).to all(have_attributes(macos_only?: be(false)))
       end
     end
 
@@ -59,10 +62,12 @@ RSpec.describe TestRunnerFormula do
   describe "#macos_compatible?" do
     context "when a formula is compatible with macOS" do
       it "returns true" do
-        expect(described_class.new(testball).macos_compatible?).to be(true)
-        expect(runner_with(:macos).macos_compatible?).to be(true)
-        expect(runner_with({ arch: :x86_64 }).macos_compatible?).to be(true)
-        expect(runner_with({ arch: :arm64 }).macos_compatible?).to be(true)
+        expect([
+          described_class.new(testball),
+          runner_with(:macos),
+          runner_with({ arch: :x86_64 }),
+          runner_with({ arch: :arm64 }),
+        ]).to all(have_attributes(macos_compatible?: be(true)))
       end
     end
 
@@ -88,11 +93,13 @@ RSpec.describe TestRunnerFormula do
 
     context "when a formula does not require Linux" do
       it "returns false" do
-        expect(described_class.new(testball).linux_only?).to be(false)
-        expect(runner_with(:macos).linux_only?).to be(false)
-        expect(runner_with({ arch: :x86_64 }).linux_only?).to be(false)
-        expect(runner_with({ arch: :arm64 }).linux_only?).to be(false)
-        expect(runner_with({ macos: :ventura }).linux_only?).to be(false)
+        expect([
+          described_class.new(testball),
+          runner_with(:macos),
+          runner_with({ arch: :x86_64 }),
+          runner_with({ arch: :arm64 }),
+          runner_with({ macos: :ventura }),
+        ]).to all(have_attributes(linux_only?: be(false)))
       end
     end
   end
@@ -100,17 +107,21 @@ RSpec.describe TestRunnerFormula do
   describe "#linux_compatible?" do
     context "when a formula is compatible with Linux" do
       it "returns true" do
-        expect(described_class.new(testball).linux_compatible?).to be(true)
-        expect(runner_with(:linux).linux_compatible?).to be(true)
-        expect(runner_with({ arch: :x86_64 }).linux_compatible?).to be(true)
-        expect(runner_with({ arch: :arm64 }).linux_compatible?).to be(true)
+        expect([
+          described_class.new(testball),
+          runner_with(:linux),
+          runner_with({ arch: :x86_64 }),
+          runner_with({ arch: :arm64 }),
+        ]).to all(have_attributes(linux_compatible?: be(true)))
       end
     end
 
     context "when a formula is not compatible with Linux" do
       it "returns false" do
-        expect(runner_with(:macos).linux_compatible?).to be(false)
-        expect(runner_with({ macos: :ventura }).linux_compatible?).to be(false)
+        expect([
+          runner_with(:macos),
+          runner_with({ macos: :ventura }),
+        ]).to all(have_attributes(linux_compatible?: be(false)))
       end
     end
   end
@@ -130,10 +141,12 @@ RSpec.describe TestRunnerFormula do
 
     context "when a formula does not require a specific architecture" do
       it "returns false" do
-        expect(described_class.new(testball).x86_64_only?).to be(false)
-        expect(runner_with(:macos).x86_64_only?).to be(false)
-        expect(runner_with(:linux).x86_64_only?).to be(false)
-        expect(runner_with({ macos: :ventura }).x86_64_only?).to be(false)
+        expect([
+          described_class.new(testball),
+          runner_with(:macos),
+          runner_with(:linux),
+          runner_with({ macos: :ventura }),
+        ]).to all(have_attributes(x86_64_only?: be(false)))
       end
     end
   end
@@ -141,11 +154,13 @@ RSpec.describe TestRunnerFormula do
   describe "#x86_64_compatible?" do
     context "when a formula is compatible with the Intel architecture" do
       it "returns true" do
-        expect(described_class.new(testball).x86_64_compatible?).to be(true)
-        expect(runner_with(:macos).x86_64_compatible?).to be(true)
-        expect(runner_with(:linux).x86_64_compatible?).to be(true)
-        expect(runner_with({ arch: :x86_64 }).x86_64_compatible?).to be(true)
-        expect(runner_with({ macos: :ventura }).x86_64_compatible?).to be(true)
+        expect([
+          described_class.new(testball),
+          runner_with(:macos),
+          runner_with(:linux),
+          runner_with({ arch: :x86_64 }),
+          runner_with({ macos: :ventura }),
+        ]).to all(have_attributes(x86_64_compatible?: be(true)))
       end
     end
 
@@ -171,10 +186,12 @@ RSpec.describe TestRunnerFormula do
 
     context "when a formula does not require a specific architecture" do
       it "returns false" do
-        expect(described_class.new(testball).arm64_only?).to be(false)
-        expect(runner_with(:macos).arm64_only?).to be(false)
-        expect(runner_with(:linux).arm64_only?).to be(false)
-        expect(runner_with({ macos: :ventura }).arm64_only?).to be(false)
+        expect([
+          described_class.new(testball),
+          runner_with(:macos),
+          runner_with(:linux),
+          runner_with({ macos: :ventura }),
+        ]).to all(have_attributes(arm64_only?: be(false)))
       end
     end
   end
@@ -182,11 +199,13 @@ RSpec.describe TestRunnerFormula do
   describe "#arm64_compatible?" do
     context "when a formula is compatible with an ARM64 architecture" do
       it "returns true" do
-        expect(described_class.new(testball).arm64_compatible?).to be(true)
-        expect(runner_with(:macos).arm64_compatible?).to be(true)
-        expect(runner_with(:linux).arm64_compatible?).to be(true)
-        expect(runner_with({ arch: :arm64 }).arm64_compatible?).to be(true)
-        expect(runner_with({ macos: :ventura }).arm64_compatible?).to be(true)
+        expect([
+          described_class.new(testball),
+          runner_with(:macos),
+          runner_with(:linux),
+          runner_with({ arch: :arm64 }),
+          runner_with({ macos: :ventura }),
+        ]).to all(have_attributes(arm64_compatible?: be(true)))
       end
     end
 
@@ -200,8 +219,7 @@ RSpec.describe TestRunnerFormula do
   describe "#versioned_macos_requirement" do
     it "returns a MacOSRequirement with a specified version" do
       requirement = runner_with({ macos: :ventura }).versioned_macos_requirement
-      expect(requirement).to be_a(MacOSRequirement)
-      expect(requirement&.version_specified?).to be(true)
+      expect([requirement, requirement&.version_specified?]).to match([be_a(MacOSRequirement), be(true)])
     end
 
     context "when a formula has an unversioned MacOSRequirement" do
@@ -212,10 +230,12 @@ RSpec.describe TestRunnerFormula do
 
     context "when a formula has no declared MacOSRequirement" do
       it "returns nil" do
-        expect(described_class.new(testball).versioned_macos_requirement).to be_nil
-        expect(runner_with(:linux).versioned_macos_requirement).to be_nil
-        expect(runner_with({ arch: :x86_64 }).versioned_macos_requirement).to be_nil
-        expect(runner_with({ arch: :arm64 }).versioned_macos_requirement).to be_nil
+        expect([
+          described_class.new(testball),
+          runner_with(:linux),
+          runner_with({ arch: :x86_64 }),
+          runner_with({ arch: :arm64 }),
+        ]).to all(have_attributes(versioned_macos_requirement: be_nil))
       end
     end
   end
@@ -243,7 +263,7 @@ RSpec.describe TestRunnerFormula do
     end
 
     context "when a formula has no declared MacOSRequirement" do
-      it "returns true" do
+      it "returns true", :aggregate_failures do
         MacOSVersion::SYMBOLS.each_value do |v|
           version = MacOSVersion.new(v)
           expect(described_class.new(testball).compatible_with?(version)).to be(true)
@@ -317,7 +337,7 @@ RSpec.describe TestRunnerFormula do
     let(:testball_user) { setup_test_runner_formula("testball_user", ["testball"]) }
 
     context "when a formula has no dependents" do
-      it "returns an empty array" do
+      it "returns an empty array", :aggregate_failures do
         expect(described_class.new(testball).dependents(**current_system)).to eq([])
         expect(runner_with(:macos).dependents(**current_system)).to eq([])
         expect(runner_with(:linux).dependents(**current_system)).to eq([])
@@ -328,7 +348,7 @@ RSpec.describe TestRunnerFormula do
     end
 
     context "when a formula has dependents" do
-      it "returns an array of direct dependents" do
+      it "returns an array of direct dependents", :aggregate_failures do
         recursive_testball_dependent = setup_test_runner_formula("recursive_testball_dependent", ["testball_user"])
         allow(Formula).to receive(:all).and_return([testball_user, recursive_testball_dependent])
 

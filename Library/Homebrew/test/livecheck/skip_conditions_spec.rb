@@ -478,7 +478,7 @@ RSpec.describe Homebrew::Livecheck::SkipConditions do
     end
 
     context "when a formula has a `livecheck` block containing `skip`" do
-      it "skips" do
+      it "skips", :aggregate_failures do
         expect(skip_conditions.skip_information(formulae[:skip]))
           .to eq(status_hashes[:formula][:skip])
 
@@ -542,7 +542,7 @@ RSpec.describe Homebrew::Livecheck::SkipConditions do
     end
 
     context "when a cask has a `livecheck` block containing `skip`" do
-      it "skips" do
+      it "skips", :aggregate_failures do
         expect(skip_conditions.skip_information(casks[:skip]))
           .to eq(status_hashes[:cask][:skip])
 
@@ -613,7 +613,7 @@ RSpec.describe Homebrew::Livecheck::SkipConditions do
     end
 
     context "when a formula has a `livecheck` block containing `skip`" do
-      it "skips" do
+      it "skips", :aggregate_failures do
         expect(skip_conditions.referenced_skip_information(formulae[:skip], original_name))
           .to eq(status_hashes[:formula][:skip].merge({ formula: original_name }))
 
@@ -660,7 +660,7 @@ RSpec.describe Homebrew::Livecheck::SkipConditions do
     end
 
     context "when a cask has a `livecheck` block containing `skip`" do
-      it "skips" do
+      it "skips", :aggregate_failures do
         expect(skip_conditions.referenced_skip_information(casks[:skip], original_name))
           .to eq(status_hashes[:cask][:skip].merge({ cask: original_name }))
 
@@ -736,7 +736,7 @@ RSpec.describe Homebrew::Livecheck::SkipConditions do
     end
 
     context "when a formula has a `livecheck` block containing `skip`" do
-      it "prints skip information" do
+      it "prints skip information", :aggregate_failures do
         expect { skip_conditions.print_skip_information(status_hashes[:formula][:skip]) }
           .to output("test_skip: skipped\n").to_stdout
           .and not_to_output.to_stderr
@@ -748,7 +748,7 @@ RSpec.describe Homebrew::Livecheck::SkipConditions do
     end
 
     context "when a formula produces multiple messages" do
-      it "prints skip information" do
+      it "prints skip information", :aggregate_failures do
         expect do
           skip_conditions.print_skip_information(status_hashes[:formula][:skip_with_messages])
         end.to output(
@@ -796,7 +796,7 @@ RSpec.describe Homebrew::Livecheck::SkipConditions do
     end
 
     context "when the cask has a `livecheck` block containing `skip`" do
-      it "prints skip information" do
+      it "prints skip information", :aggregate_failures do
         expect { skip_conditions.print_skip_information(status_hashes[:cask][:skip]) }
           .to output("test_skip: skipped\n").to_stdout
           .and not_to_output.to_stderr
@@ -808,7 +808,7 @@ RSpec.describe Homebrew::Livecheck::SkipConditions do
     end
 
     context "when a cask produces multiple messages" do
-      it "prints skip information" do
+      it "prints skip information", :aggregate_failures do
         expect do
           skip_conditions.print_skip_information(status_hashes[:cask][:skip_with_messages])
         end.to output(

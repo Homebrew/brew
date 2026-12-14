@@ -44,7 +44,7 @@ RSpec.describe Utils::Svn do
       end
     end
 
-    it "returns svn version or nil" do
+    it "returns svn version or nil", :aggregate_failures do
       expect(described_class).to receive(:system_command)
         .with(HOMEBREW_SHIMS_PATH/"shared/svn", args: ["--version"], print_stderr: false)
         .and_return(svn_result("svn, version 1.14.5\n", success: true))
@@ -71,7 +71,7 @@ RSpec.describe Utils::Svn do
         allow(described_class).to receive(:available?).and_return(true)
       end
 
-      it "returns false when remote does not exist" do
+      it "returns false when remote does not exist", :aggregate_failures do
         expect(described_class).to receive(:system_command)
           .with("svn", args: ["ls", "blah", "--depth", "empty"], print_stderr: false)
           .and_return(svn_result(success: false))

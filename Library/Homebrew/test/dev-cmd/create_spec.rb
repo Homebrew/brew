@@ -29,7 +29,7 @@ RSpec.describe Homebrew::DevCmd::Create do
     expect { create.run }.to raise_error(SystemExit).and output(/Foo\.Bar.*--set-name/m).to_stderr
   end
 
-  it "creates formula and cask files with the download's checksum", :integration_test do
+  it "creates formula and cask files with the download's checksum", :aggregate_failures, :integration_test do
     checksum = %Q(sha256 "#{TESTBALL_SHA256}")
     brew "create", "--set-name=Testball", url, "HOMEBREW_EDITOR" => "/bin/cat"
 

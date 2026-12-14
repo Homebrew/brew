@@ -83,7 +83,7 @@ RSpec.describe Utils::Analytics::PackageFeeds do
     )
   end
 
-  it "uses merged changes once and excludes bottles, resources, aliases and renames" do
+  it "uses merged changes once and excludes bottles, resources, aliases and renames", :aggregate_failures do
     path = formula
     added = commit
     git("switch", "--quiet", "-c", "release")
@@ -126,8 +126,8 @@ RSpec.describe Utils::Analytics::PackageFeeds do
     formula(extra: "on_linux do\n    version \"2.1\"\n  end")
     commit
     result = feeds
-    expect(result.fetch("updated").length).to eq(1)
-    expect(result.fetch("updated").first.fetch("versions")).to eq(["1.0", "2.1"])
+    expect([result.fetch("updated").length,
+            result.fetch("updated").first.fetch("versions")]).to eq([1, ["1.0", "2.1"]])
   end
 
   def edited_move(version)
@@ -166,8 +166,8 @@ RSpec.describe Utils::Analytics::PackageFeeds do
     reintroduced = commit
 
     result = feeds
-    expect(result.fetch("new").map { |entry| entry.fetch("commit") }).to eq([reintroduced, added])
-    expect(result.fetch("updated")).to be_empty
+    expect([result.fetch("new").map { |entry| entry.fetch("commit") }, result.fetch("updated")])
+      .to match([eq([reintroduced, added]), be_empty])
   end
 
   it "validates each formula path even when source blobs are identical" do
@@ -177,7 +177,7 @@ RSpec.describe Utils::Analytics::PackageFeeds do
     expect { feeds }.to raise_error(%r{Cannot read formula metadata for Formula/zother.rb})
   end
 
-  it "continues through history pages containing no formula changes" do
+  it "continues through history pages containing no formula changes", :aggregate_failures do
     stub_const("Utils::Analytics::PackageFeeds::BATCH_SIZE", 1)
     formula
     commit
@@ -190,7 +190,7 @@ RSpec.describe Utils::Analytics::PackageFeeds do
     expect(result.fetch("updated").map { |entry| entry.fetch("versions") }).to eq([["2.0"]])
   end
 
-  it "caps the feeds at 50 additions and 500 updates even within a single commit" do
+  it "caps the feeds at 50 additions and 500 updates even within a single commit", :aggregate_failures do
     501.times { |index| formula("package-#{index}") }
     commit
     501.times { |index| formula("package-#{index}", version: "2.0") }

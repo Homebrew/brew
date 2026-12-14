@@ -25,13 +25,14 @@ RSpec.describe Sandbox::Landlock do
     it "reports the supported Landlock ABI" do
       allow(described_class).to receive(:landlock_create_ruleset).with(nil, 0, 1).and_return(4)
 
-      expect(described_class).to be_available
-      expect(described_class.state).to eq(:available)
-      expect(described_class.abi_version).to eq(4)
-      expect(described_class.failure_reason).to be_nil
+      expect(described_class).to be_available.and have_attributes(
+        state:          :available,
+        abi_version:    4,
+        failure_reason: be_nil,
+      )
     end
 
-    it "returns false for a kernel without Landlock support" do
+    it "returns false for a kernel without Landlock support", :aggregate_failures do
       allow(described_class).to receive(:landlock_create_ruleset).with(nil, 0, 1).and_return(-1)
       allow(described_class).to receive(:last_error).and_return(Errno::ENOSYS::Errno)
 
@@ -40,7 +41,7 @@ RSpec.describe Sandbox::Landlock do
       expect(described_class.failure_reason).to include("not supported by this Linux kernel")
     end
 
-    it "returns false when Landlock is disabled by the kernel configuration" do
+    it "returns false when Landlock is disabled by the kernel configuration", :aggregate_failures do
       allow(described_class).to receive(:landlock_create_ruleset).with(nil, 0, 1).and_return(-1)
       allow(described_class).to receive(:last_error).and_return(Errno::EOPNOTSUPP::Errno)
 
@@ -49,14 +50,14 @@ RSpec.describe Sandbox::Landlock do
       expect(described_class.failure_reason).to include("disabled by this Linux kernel")
     end
 
-    it "returns false when Linux sandboxing is disabled" do
+    it "returns false when Linux sandboxing is disabled", :aggregate_failures do
       allow(Homebrew::EnvConfig).to receive(:sandbox_linux?).and_return(false)
 
       expect(described_class).not_to be_available
       expect(described_class.state).to eq(:config_disabled)
     end
 
-    it "returns false when Fiddle is unavailable" do
+    it "returns false when Fiddle is unavailable", :aggregate_failures do
       allow(described_class).to receive(:require).with("fiddle").and_raise(LoadError)
 
       expect(described_class).not_to be_available
@@ -70,7 +71,7 @@ RSpec.describe Sandbox::Landlock do
       expect(described_class).to be_available
     end
 
-    it "returns false for an ABI that always denies cross-directory renames" do
+    it "returns false for an ABI that always denies cross-directory renames", :aggregate_failures do
       allow(described_class).to receive(:landlock_create_ruleset).with(nil, 0, 1).and_return(1)
 
       expect(described_class).not_to be_available
@@ -128,7 +129,7 @@ RSpec.describe Sandbox::Landlock do
       expect { landlock.apply! }.not_to raise_error
     end
 
-    it "rejects an ABI without cross-directory rename restrictions" do
+    it "rejects an ABI without cross-directory rename restrictions", :aggregate_failures do
       allow(described_class).to receive_messages(abi_version:    1,
                                                  failure_reason: "Landlock ABI 2 or later is required; found ABI 1.")
       expect(described_class).not_to receive(:landlock_create_ruleset)
@@ -151,7 +152,7 @@ RSpec.describe Sandbox::Landlock do
       path_rules
     end
 
-    it "restricts writes and network access using the supported ABI" do
+    it "restricts writes and network access using the supported ABI", :aggregate_failures do
       sandbox.allow_write_path writable_dir
       sandbox.deny_all_network
       landlock.command(["true"], tmpdir.to_s)
@@ -176,7 +177,7 @@ RSpec.describe Sandbox::Landlock do
       ])
     end
 
-    it "handles reads, directory listings, and execution outside denied hierarchies" do
+    it "handles reads, directory listings, and execution outside denied hierarchies", :aggregate_failures do
       readable_dir = mktmpdir
       readable_file = readable_dir/"file"
       readable_file.write("content")
@@ -205,7 +206,7 @@ RSpec.describe Sandbox::Landlock do
       ])
     end
 
-    it "skips readable paths removed after command setup" do
+    it "skips readable paths removed after command setup", :aggregate_failures do
       readable_dir = mktmpdir
       denied_dir = mktmpdir
       sandbox.deny_read_path denied_dir
@@ -223,7 +224,7 @@ RSpec.describe Sandbox::Landlock do
       expect { landlock.apply! }.not_to raise_error
     end
 
-    it "allows pseudo-terminal device access" do
+    it "allows pseudo-terminal device access", :aggregate_failures do
       landlock.command(["true"], tmpdir.to_s)
 
       allow(described_class).to receive_messages(abi_version: 10, landlock_create_ruleset: 17,
@@ -243,7 +244,7 @@ RSpec.describe Sandbox::Landlock do
       landlock.apply!
     end
 
-    it "allows standard device and POSIX IPC paths" do
+    it "allows standard device and POSIX IPC paths", :aggregate_failures do
       denied_dir = mktmpdir
       sandbox.deny_read_path denied_dir
       allow(landlock).to receive(:readable_paths).with([denied_dir]).and_return([])
@@ -273,7 +274,7 @@ RSpec.describe Sandbox::Landlock do
       landlock.apply!
     end
 
-    it "skips unavailable device and IPC paths" do
+    it "skips unavailable device and IPC paths", :aggregate_failures do
       landlock.command(["true"], tmpdir.to_s)
 
       allow(File).to receive(:exist?).with("/dev/full").and_return(false)
@@ -389,7 +390,7 @@ RSpec.describe Sandbox::Landlock do
           .to output(/found ABI 2\. This kernel cannot restrict network access/).to_stderr
       end
 
-      it "omits unsupported access rights from device path rules" do
+      it "omits unsupported access rights from device path rules", :aggregate_failures do
         allow(File).to receive(:exist?).with("/dev/full").and_return(true)
         landlock.command(["true"], tmpdir.to_s)
 
@@ -413,7 +414,7 @@ RSpec.describe Sandbox::Landlock do
   end
 
   describe "#command" do
-    it "retains read and write grants for undeclared var descendants on Linux" do
+    it "retains read and write grants for undeclared var descendants on Linux", :aggregate_failures do
       root = mktmpdir
       (root/"var/homebrew/locks").mkpath
       (root/"home").mkpath
@@ -464,7 +465,7 @@ RSpec.describe Sandbox::Landlock do
         .to contain_exactly(directory/"share/example.desktop", directory/"lib/example.dylib")
     end
 
-    it "prepares missing writable directories and removes them after running" do
+    it "prepares missing writable directories and removes them after running", :aggregate_failures do
       writable_dir = mktmpdir/"created"
       sandbox.allow_write_path writable_dir
 

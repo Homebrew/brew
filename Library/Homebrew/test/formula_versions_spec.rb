@@ -580,7 +580,8 @@ RSpec.describe FormulaVersions do
     expect(result).to eq ["1.0", []]
   end
 
-  it "loads deprecated install steps without emitting annotations or losing historical metadata" do
+  it "loads deprecated install steps without emitting annotations or losing historical metadata",
+     :aggregate_failures do
     ENV["GITHUB_ACTIONS"] = "true"
     ENV.delete("HOMEBREW_TESTS")
     current = formula("legacy-install-steps") do

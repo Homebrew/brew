@@ -13,8 +13,7 @@ RSpec.describe Homebrew::TestBot::Test do
 
       step = test_instance.test("git", "-C", Pathname.new("/some/path"), "status")
 
-      expect(step.command).to eq(["git", "-C", "/some/path", "status"])
-      expect(step).to be_passed
+      expect([step.command, step]).to match([eq(["git", "-C", "/some/path", "status"]), be_passed])
     end
 
     it "allows nil environment values" do

@@ -112,7 +112,7 @@ RSpec.describe Formula do
       expect(testpath/"existing").to exist
     end
 
-    it "preserves an environment-supplied directory when the test fails" do
+    it "preserves an environment-supplied directory when the test fails", :aggregate_failures do
       ENV["HOMEBREW_TEST_PATH"] = testpath.to_s
       (testpath/"existing").write("keep")
       allow(f).to receive(:test).and_raise("test failed")
@@ -121,7 +121,7 @@ RSpec.describe Formula do
       expect(testpath/"existing").to exist
     end
 
-    it "preserves an environment-supplied directory when entering it fails" do
+    it "preserves an environment-supplied directory when entering it fails", :aggregate_failures do
       ENV["HOMEBREW_TEST_PATH"] = testpath.to_s
       (testpath/"existing").write("keep")
       allow(Dir).to receive(:chdir).and_call_original
@@ -194,7 +194,7 @@ RSpec.describe Formula do
 
       def full_name = "#{tap.user}/#{tap.repository}/#{name}"
 
-      specify "formula instantiation" do
+      specify "formula instantiation", :aggregate_failures do
         expect(f.name).to eq(name)
         expect(f.specified_name).to eq(name)
         expect(f.full_name).to eq(full_name)
@@ -207,7 +207,7 @@ RSpec.describe Formula do
         expect { klass.new }.to raise_error(ArgumentError)
       end
 
-      specify "formula instantiation with alias" do
+      specify "formula instantiation with alias", :aggregate_failures do
         expect(f_alias.name).to eq(name)
         expect(f_alias.full_name).to eq(full_name)
         expect(f_alias.path).to eq(path)
@@ -262,13 +262,12 @@ RSpec.describe Formula do
     end
 
     specify do
-      expect(f2.versioned_formula?).to be true
-      expect(f.versioned_formula?).to be false
+      expect([f2.versioned_formula?, f.versioned_formula?]).to match([be(true), be(false)])
     end
   end
 
   describe ".python_major_minor_version" do
-    it "delegates to Language::Python.major_minor_version" do
+    it "delegates to Language::Python.major_minor_version", :aggregate_failures do
       version = instance_double(Version, "version")
       expect(Language::Python).to receive(:major_minor_version).with("python3").and_return(version)
 
@@ -558,7 +557,7 @@ RSpec.describe Formula do
       end
     end
 
-    it "returns only existing sibling full and non-full names" do
+    it "returns only existing sibling full and non-full names", :aggregate_failures do
       expect(f.full_formulae_names).to eq ["foo-full"]
       expect(f_full.full_formulae_names).to eq ["foo"]
       expect(f_versioned.full_formulae_names).to eq []
@@ -598,7 +597,7 @@ RSpec.describe Formula do
       end
     end
 
-    it "returns the matching unversioned sibling name" do
+    it "returns the matching unversioned sibling name", :aggregate_failures do
       expect(f.unversioned_formula_name).to be_nil
       expect(f_versioned.unversioned_formula_name).to eq("foo")
       expect(f_full.unversioned_formula_name).to eq("foo-full")
@@ -839,7 +838,7 @@ RSpec.describe Formula do
     end
   end
 
-  example "installed alias with core" do
+  example "installed alias with core", :aggregate_failures do
     f = formula do
       T.bind(self, T.class_of(Formula))
       url "foo-1.0"
@@ -870,7 +869,7 @@ RSpec.describe Formula do
     expect(f.full_installed_specified_name).to eq(alias_name)
   end
 
-  example "installed alias with tap" do
+  example "installed alias with tap", :aggregate_failures do
     tap = Tap.fetch("user", "repo")
     name = "foo"
     path = tap.path/"Formula/#{name}.rb"
@@ -909,8 +908,7 @@ RSpec.describe Formula do
 
   specify "#prefix" do
     f = Testball.new
-    expect(f.prefix).to eq(HOMEBREW_CELLAR/f.name/"0.1")
-    expect(f.prefix).to be_a(Pathname)
+    expect(f.prefix).to eq(HOMEBREW_CELLAR/f.name/"0.1").and be_a(Pathname)
   end
 
   example "revised prefix" do
@@ -923,7 +921,7 @@ RSpec.describe Formula do
     expect(f.class.compatibility_version).to eq(1)
   end
 
-  specify "#any_version_installed?" do
+  specify "#any_version_installed?", :aggregate_failures do
     f = formula do
       T.bind(self, T.class_of(Formula))
       url "foo"
@@ -949,7 +947,7 @@ RSpec.describe Formula do
     expect(f.formula_opt_bin("foo")).to eq(HOMEBREW_PREFIX/"opt/foo/bin")
   end
 
-  specify "#migration_needed" do
+  specify "#migration_needed", :aggregate_failures do
     f = Testball.new("newname")
     f.oldnames = ["oldname"]
     f.tap = CoreTap.instance
@@ -1127,13 +1125,15 @@ RSpec.describe Formula do
         tab.source["versions"] = { "stable" => installed_stable_version }
         tab.write
 
-        expect(downloader).to receive(:fetch).once.and_call_original
-        expect(f.latest_head_pkg_version(fetch_head: true).to_s).to eq("HEAD-#{new_commit}")
+        aggregate_failures do
+          expect(downloader).to receive(:fetch).once.and_call_original
+          expect(f.latest_head_pkg_version(fetch_head: true).to_s).to eq("HEAD-#{new_commit}")
+        end
       end
     end
   end
 
-  specify "equality" do
+  specify "equality", :aggregate_failures do
     x = Testball.new
     y = Testball.new
 
@@ -1142,7 +1142,7 @@ RSpec.describe Formula do
     expect(x.hash).to eq(y.hash)
   end
 
-  specify "inequality" do
+  specify "inequality", :aggregate_failures do
     x = Testball.new("foo")
     y = Testball.new("bar")
 
@@ -1169,8 +1169,7 @@ RSpec.describe Formula do
       end
       f.build = BuildOptions.new(Options.new, f.options)
 
-      expect(f.alias_path).to eq(alias_path)
-      expect(f.installed_alias_path).to be_nil
+      expect(f).to have_attributes(alias_path: eq(alias_path), installed_alias_path: be_nil)
     end
 
     example "alias paths with tab with non alias source path" do
@@ -1183,8 +1182,7 @@ RSpec.describe Formula do
       end
       f.build = Tab.new(source: { "path" => source_path.to_s })
 
-      expect(f.alias_path).to eq(alias_path)
-      expect(f.installed_alias_path).to be_nil
+      expect(f).to have_attributes(alias_path: eq(alias_path), installed_alias_path: be_nil)
     end
 
     example "alias paths with tab with alias source path" do
@@ -1199,8 +1197,7 @@ RSpec.describe Formula do
       CoreTap.instance.alias_dir.mkpath
       FileUtils.ln_sf f.path, source_path
 
-      expect(f.alias_path).to eq(alias_path)
-      expect(f.installed_alias_path).to eq(source_path)
+      expect(f).to have_attributes(alias_path: eq(alias_path), installed_alias_path: eq(source_path))
     end
   end
 
@@ -1335,7 +1332,7 @@ RSpec.describe Formula do
     expect(klass.homepage_browsed).to be_nil
   end
 
-  specify "spec integration" do
+  specify "spec integration", :aggregate_failures do
     f = formula do
       T.bind(self, T.class_of(Formula))
       homepage "https://brew.sh"
@@ -1355,7 +1352,7 @@ RSpec.describe Formula do
     expect(f.head.version).to eq(Version.new("HEAD"))
   end
 
-  specify "#active_spec=" do
+  specify "#active_spec=", :aggregate_failures do
     f = formula do
       T.bind(self, T.class_of(Formula))
       url "foo"
@@ -1377,11 +1374,10 @@ RSpec.describe Formula do
       url "foo-1.0"
     end
 
-    expect(f.class.stable).to be_a(SoftwareSpec)
-    expect(f.class.head).to be_a(SoftwareSpec)
+    expect([f.class.stable, f.class.head]).to all(be_a(SoftwareSpec))
   end
 
-  specify "instance specs have different references" do
+  specify "instance specs have different references", :aggregate_failures do
     f = Testball.new
     f2 = Testball.new
 
@@ -1408,7 +1404,7 @@ RSpec.describe Formula do
 
     let(:executable) { Pathname.new("/usr/bin/foo") }
 
-    it "uses a system executable without checking the version by default" do
+    it "uses a system executable without checking the version by default", :aggregate_failures do
       allow(f).to receive(:which).with("foo", ORIGINAL_PATHS).and_return(executable)
 
       expect(SystemCommand).not_to receive(:run)
@@ -1455,8 +1451,7 @@ RSpec.describe Formula do
       depends_on "foo"
     end
 
-    expect(f.class.stable.deps.first.name).to eq("foo")
-    expect(f.class.head.deps.first.name).to eq("foo")
+    expect([f.class.stable.deps.first.name, f.class.head.deps.first.name]).to all(eq("foo"))
   end
 
   describe "#pkg_version" do
@@ -1524,7 +1519,7 @@ RSpec.describe Formula do
     expect(f.desc).to eq("a formula")
   end
 
-  specify "#post_install_defined?" do
+  specify "#post_install_defined?", :aggregate_failures do
     f1 = formula do
       T.bind(self, T.class_of(Formula))
       url "foo-1.0"
@@ -1543,7 +1538,7 @@ RSpec.describe Formula do
     expect(f2).not_to have_post_install_defined
   end
 
-  specify "#fetch_defined?" do
+  specify "#fetch_defined?", :aggregate_failures do
     f1 = formula do
       T.bind(self, T.class_of(Formula))
       url "foo-1.0"
@@ -1562,7 +1557,7 @@ RSpec.describe Formula do
     expect(f2).not_to have_fetch_defined
   end
 
-  specify "#run_post_install prevents build tools from reading user configuration" do
+  specify "#run_post_install prevents build tools from reading user configuration", :aggregate_failures do
     env = {}
     f = formula do
       T.bind(self, T.class_of(Formula))
@@ -1586,7 +1581,7 @@ RSpec.describe Formula do
     )
   end
 
-  specify "#run_post_install runs install steps before the remaining hook" do
+  specify "#run_post_install runs install steps before the remaining hook", :aggregate_failures do
     f = formula do
       T.bind(self, T.class_of(Formula))
       url "foo-1.0"
@@ -1601,7 +1596,7 @@ RSpec.describe Formula do
     f.run_post_install
   end
 
-  specify "#post_install_steps" do
+  specify "#post_install_steps", :aggregate_failures do
     f = formula do
       T.bind(self, T.class_of(Formula))
       url "foo-1.0"
@@ -1667,8 +1662,7 @@ RSpec.describe Formula do
       # rubocop:enable Lint/EmptyBlock
     end
 
-    expect(f.post_install_steps).to be_empty
-    expect(f.post_install_steps_defined?).to be(true)
+    expect(f).to have_attributes(post_install_steps: be_empty, post_install_steps_defined?: be(true))
   end
 
   specify "#post_install_steps can coexist with #post_install" do
@@ -1685,8 +1679,7 @@ RSpec.describe Formula do
       def post_install; end
     end
 
-    expect(f.post_install_steps_defined?).to be(true)
-    expect(f.post_install_defined?).to be(true)
+    expect([f.post_install_steps_defined?, f.post_install_defined?]).to all(be(true))
   end
 
   describe "#run_post_install_steps" do
@@ -1790,10 +1783,12 @@ RSpec.describe Formula do
       end
     end
 
-    expect(f.livecheck.skip?).to be true
-    expect(f.livecheck.skip_msg).to eq("foo")
-    expect(f.livecheck.url).to eq("https://brew.sh/test/releases")
-    expect(f.livecheck.regex).to eq(/test-v?(\d+(?:\.\d+)+)\.t/i)
+    expect(f.livecheck).to have_attributes(
+      skip?:    be(true),
+      skip_msg: "foo",
+      url:      "https://brew.sh/test/releases",
+      regex:    eq(/test-v?(\d+(?:\.\d+)+)\.t/i),
+    )
   end
 
   describe "#livecheck_defined?" do
@@ -1881,7 +1876,7 @@ RSpec.describe Formula do
       expect(f.service.to_hash.keys).to contain_exactly(:run, :run_type)
     end
 
-    specify "service with only custom names" do
+    specify "service with only custom names", :aggregate_failures do
       f = formula do
         T.bind(self, T.class_of(Formula))
         url "https://brew.sh/test-1.0.tbz"
@@ -1967,9 +1962,11 @@ RSpec.describe Formula do
         def plist_name = "custom.override.name"
       end
 
-      expect(f.plist_name).to eq("custom.override.name")
-      expect(f.plist_names).to eq(["custom.override.name"])
-      expect(f.launchd_service_paths).to eq([HOMEBREW_PREFIX/"opt/formula_name/custom.override.name.plist"])
+      expect(f).to have_attributes(
+        plist_name:            "custom.override.name",
+        plist_names:           eq(["custom.override.name"]),
+        launchd_service_paths: eq([HOMEBREW_PREFIX/"opt/formula_name/custom.override.name.plist"]),
+      )
     end
 
     specify "service with an overridden service_name" do
@@ -1980,12 +1977,14 @@ RSpec.describe Formula do
         def service_name = "custom.override.name"
       end
 
-      expect(f.service_name).to eq("custom.override.name")
-      expect(f.service_names).to eq(["custom.override.name"])
-      expect(f.systemd_service_paths).to eq([HOMEBREW_PREFIX/"opt/formula_name/custom.override.name.service"])
+      expect(f).to have_attributes(
+        service_name:          "custom.override.name",
+        service_names:         eq(["custom.override.name"]),
+        systemd_service_paths: eq([HOMEBREW_PREFIX/"opt/formula_name/custom.override.name.service"]),
+      )
     end
 
-    specify "service helpers return data" do
+    specify "service helpers return data", :aggregate_failures do
       f = formula do
         T.bind(self, T.class_of(Formula))
         url "https://brew.sh/test-1.0.tbz"
@@ -2013,7 +2012,7 @@ RSpec.describe Formula do
     end
   end
 
-  specify "dependencies" do
+  specify "dependencies", :aggregate_failures do
     # don't try to load/fetch gcc/glibc
     allow(DevelopmentTools).to receive_messages(needs_libc_formula?: false, needs_compiler_formula?: false)
 
@@ -2061,7 +2060,7 @@ RSpec.describe Formula do
   end
 
   describe "#runtime_dependencies" do
-    specify "runtime dependencies with optional deps from tap" do
+    specify "runtime dependencies with optional deps from tap", :aggregate_failures do
       tap_loader = double
 
       # don't try to load/fetch gcc/glibc
@@ -2208,7 +2207,7 @@ RSpec.describe Formula do
       expect(f.runtime_installed_formula_dependents).to be_empty
     end
 
-    it "does not load a formula for each dependency" do
+    it "does not load a formula for each dependency", :aggregate_failures do
       dependent = installed_formula("bar", [f.name])
       allow(described_class).to receive(:installed).and_return([dependent])
 
@@ -2240,7 +2239,7 @@ RSpec.describe Formula do
       f.runtime_installed_formula_dependents
     end
 
-    it "reads each install receipt once for several formulae" do
+    it "reads each install receipt once for several formulae", :aggregate_failures do
       other = formula("other") do
         T.bind(self, T.class_of(Formula))
         url "other-1.0"
@@ -2282,7 +2281,8 @@ RSpec.describe Formula do
       expect(f.missing_dependencies.map(&:name)).to eq(["baz"])
     end
 
-    it "does not load untrusted dependencies when the tab has no runtime_dependencies data", :trust_store do
+    it "does not load untrusted dependencies when the tab has no runtime_dependencies data", :aggregate_failures,
+       :trust_store do
       dependency_name = "untrusted/tap/dependency"
       formula = formula("foo") do
         T.bind(self, T.class_of(Formula))
@@ -2299,7 +2299,7 @@ RSpec.describe Formula do
       expect(formula.missing_dependencies(hide: ["dependency"]).map(&:name)).to eq([dependency_name])
     end
 
-    it "does not expand unqualified dependencies from untrusted taps", :trust_store do
+    it "does not expand unqualified dependencies from untrusted taps", :aggregate_failures, :trust_store do
       dependency_name = "dependency"
       formula = formula("foo") do
         T.bind(self, T.class_of(Formula))
@@ -2322,7 +2322,7 @@ RSpec.describe Formula do
       expect(formula.missing_dependencies(hide: [dependency_name]).map(&:name)).to eq([dependency_name])
     end
 
-    it "checks canonical names for untrusted aliases and respects hide", :trust_store do
+    it "checks canonical names for untrusted aliases and respects hide", :aggregate_failures, :trust_store do
       dependency_name = "untrusted/tap/old"
       formula = formula("foo") do
         T.bind(self, T.class_of(Formula))
@@ -2458,7 +2458,7 @@ RSpec.describe Formula do
     end
   end
 
-  specify "requirements" do
+  specify "requirements", :aggregate_failures do
     # don't try to load/fetch gcc/glibc
     allow(DevelopmentTools).to receive_messages(needs_libc_formula?: false, needs_compiler_formula?: false)
 
@@ -2500,7 +2500,7 @@ RSpec.describe Formula do
     expect(Set.new(requirements)).to eq(Set[])
   end
 
-  specify "#to_hash" do
+  specify "#to_hash", :aggregate_failures do
     f1 = formula "foo" do
       T.bind(self, T.class_of(Formula))
       url "foo-1.0"
@@ -2960,8 +2960,7 @@ RSpec.describe Formula do
     it "returns the correct variations hash" do
       h = Formulary.factory("foo-variations").to_hash_with_variations
 
-      expect(h).to be_a(Hash)
-      expect(JSON.pretty_generate(h["variations"])).to eq expected_variations.strip
+      expect([h, JSON.pretty_generate(h["variations"])]).to match([be_a(Hash), eq(expected_variations.strip)])
     end
 
     it "includes compiler-dependent dependencies in system variations" do
@@ -3003,7 +3002,7 @@ RSpec.describe Formula do
       tab.write
     end
 
-    it "returns Kegs eligible for cleanup" do
+    it "returns Kegs eligible for cleanup", :aggregate_failures do
       f1 = Class.new(Testball) do
         version("1.0")
       end.new
@@ -3036,7 +3035,7 @@ RSpec.describe Formula do
         .to eq([f2, f1].map { |f| Keg.new(f.prefix) })
     end
 
-    specify "with pinned Keg" do
+    specify "with pinned Keg", :aggregate_failures do
       f1 = Class.new(Testball) { version("0.1") }.new
       f2 = Class.new(Testball) { version("0.2") }.new
       f3 = Class.new(Testball) { version("0.3") }.new
@@ -3343,7 +3342,7 @@ RSpec.describe Formula do
       new_formula.build = tab
     end
 
-    specify "alias changes when not installed with alias" do
+    specify "alias changes when not installed with alias", :aggregate_failures do
       tab.source["path"] = Formulary.core_path(f.name).to_s
 
       expect(f.current_installed_alias_target).to be_nil
@@ -3354,7 +3353,7 @@ RSpec.describe Formula do
       expect(f.old_installed_formulae).to be_empty
     end
 
-    specify "alias changes when not changed" do
+    specify "alias changes when not changed", :aggregate_failures do
       tab.source["path"] = alias_path.to_s
       stub_formula_loader(f, alias_name)
 
@@ -3369,7 +3368,7 @@ RSpec.describe Formula do
       expect(f.old_installed_formulae).to be_empty
     end
 
-    specify "alias changes when new alias target" do
+    specify "alias changes when new alias target", :aggregate_failures do
       tab.source["path"] = alias_path.to_s
       stub_formula_loader(new_formula, alias_name)
 
@@ -3384,7 +3383,7 @@ RSpec.describe Formula do
       expect(f.old_installed_formulae).to be_empty
     end
 
-    specify "alias changes when old formulae installed" do
+    specify "alias changes when old formulae installed", :aggregate_failures do
       tab.source["path"] = alias_path.to_s
       stub_formula_loader(new_formula, alias_name)
 
@@ -3589,7 +3588,7 @@ RSpec.describe Formula do
       expect(f.outdated_kegs).to be_empty
     end
 
-    example "outdated mixed taps greater version installed" do
+    example "outdated mixed taps greater version installed", :aggregate_failures do
       f.tap = CoreTap.instance
       setup_tab_for_prefix(outdated_prefix, tap: "homebrew/core")
       setup_tab_for_prefix(greater_prefix, tap: "user/repo")
@@ -3602,7 +3601,7 @@ RSpec.describe Formula do
       expect(f.outdated_kegs).to be_empty
     end
 
-    example "outdated mixed taps outdated version installed" do
+    example "outdated mixed taps outdated version installed", :aggregate_failures do
       f.tap = CoreTap.instance
 
       extra_outdated_prefix = HOMEBREW_CELLAR/f.name/"1.0"
@@ -3619,7 +3618,7 @@ RSpec.describe Formula do
       expect(f.outdated_kegs).not_to be_empty
     end
 
-    example "outdated same version tap installed" do
+    example "outdated same version tap installed", :aggregate_failures do
       f.tap = CoreTap.instance
       setup_tab_for_prefix(same_prefix, tap: "homebrew/core")
 
@@ -3631,7 +3630,7 @@ RSpec.describe Formula do
       expect(f.outdated_kegs).to be_empty
     end
 
-    example "outdated installed head less than stable" do
+    example "outdated installed head less than stable", :aggregate_failures do
       tab = setup_tab_for_prefix(head_prefix, versions: { "stable" => "1.0" })
 
       expect(f.outdated_kegs).not_to be_empty
@@ -3655,7 +3654,7 @@ RSpec.describe Formula do
       end
       let(:testball_repo) { HOMEBREW_PREFIX/"testball_repo" }
 
-      example do
+      it "recognises an up-to-date HEAD installation after fetching", :aggregate_failures do
         outdated_stable_prefix = HOMEBREW_CELLAR/"testball/1.0"
         head_prefix_a = HOMEBREW_CELLAR/"testball/HEAD"
         head_prefix_b = HOMEBREW_CELLAR/"testball/HEAD-aaaaaaa_1"
@@ -3694,7 +3693,7 @@ RSpec.describe Formula do
     end
 
     describe "#mkdir" do
-      it "creates intermediate directories" do
+      it "creates intermediate directories", :aggregate_failures do
         dst = mktmpdir
         f.mkdir dst/"foo/bar/baz" do
           expect(dst/"foo/bar/baz").to exist, "foo/bar/baz was not created"
@@ -3731,7 +3730,7 @@ RSpec.describe Formula do
         end
       end
 
-      example do
+      it "checks installed versions against the current version scheme", :aggregate_failures do
         prefix_a = HOMEBREW_CELLAR/"testball/20141009"
         setup_tab_for_prefix(prefix_a, versions: { "stable" => "20141009", "version_scheme" => 1 })
 
@@ -3763,7 +3762,7 @@ RSpec.describe Formula do
         end
       end
 
-      example do
+      it "checks the version scheme of a HEAD installation", :aggregate_failures do
         head_prefix = HOMEBREW_CELLAR/"testball/HEAD"
 
         setup_tab_for_prefix(head_prefix, versions: { "stable" => "1.0", "version_scheme" => 1 })
@@ -3899,8 +3898,7 @@ RSpec.describe Formula do
         depends_on :linux
       end
 
-      expect(f.supports_macos?).to be false
-      expect(f.supports_linux?).to be true
+      expect(f).to have_attributes(supports_macos?: be(false), supports_linux?: be(true))
     end
 
     it "deprecates bare and versioned macOS requirements" do
@@ -4024,40 +4022,35 @@ RSpec.describe Formula do
     it "doesn't call code on Sequoia" do
       Homebrew::SimulateSystem.with os: :sequoia do
         f.install
-        expect(f.foo).to eq(0)
-        expect(f.bar).to eq(0)
+        expect([f.foo, f.bar]).to all(eq(0))
       end
     end
 
     it "calls code on Linux" do
       Homebrew::SimulateSystem.with os: :linux do
         f.install
-        expect(f.foo).to eq(1)
-        expect(f.bar).to eq(1)
+        expect([f.foo, f.bar]).to all(eq(1))
       end
     end
 
     it "calls code within `on_system :linux, macos: :tahoe` on Tahoe" do
       Homebrew::SimulateSystem.with os: :tahoe do
         f.install
-        expect(f.foo).to eq(1)
-        expect(f.bar).to eq(0)
+        expect(f).to have_attributes(foo: 1, bar: 0)
       end
     end
 
     it "calls code within `on_system :linux, macos: :sonoma_or_older` on Sonoma" do
       Homebrew::SimulateSystem.with os: :sonoma do
         f.install
-        expect(f.foo).to eq(0)
-        expect(f.bar).to eq(1)
+        expect(f).to have_attributes(foo: 0, bar: 1)
       end
     end
 
     it "calls code within `on_system :linux, macos: :sonoma_or_older` on Ventura" do
       Homebrew::SimulateSystem.with os: :ventura do
         f.install
-        expect(f.foo).to eq(0)
-        expect(f.bar).to eq(1)
+        expect(f).to have_attributes(foo: 0, bar: 1)
       end
     end
   end
@@ -4194,10 +4187,12 @@ RSpec.describe Formula do
 
     it "generates completion scripts" do
       f.brew { f.install }
-      expect(f.bash_completion/"foo").to be_a_file
-      expect(f.zsh_completion/"_foo").to be_a_file
-      expect(f.fish_completion/"foo.fish").to be_a_file
-      expect(f.pwsh_completion/"_foo.ps1").to be_a_file
+      expect([
+        f.bash_completion/"foo",
+        f.zsh_completion/"_foo",
+        f.fish_completion/"foo.fish",
+        f.pwsh_completion/"_foo.ps1",
+      ]).to all(be_a_file)
     end
   end
 
@@ -4234,7 +4229,7 @@ RSpec.describe Formula do
         .to eq(build: true, postinstall: false, test: true)
     end
 
-    it "does not change network access when allowing an invalid phase" do
+    it "does not change network access when allowing an invalid phase", :aggregate_failures do
       f = Class.new(Testball)
 
       expect { f.allow_network_access! [:build, :foo] }.to raise_error(ArgumentError)
@@ -4368,26 +4363,32 @@ RSpec.describe Formula do
 
       it "is not deprecated before deprecation date" do
         allow(Date).to receive(:today).and_return(Date.parse(deprecation_date) - 1)
-        expect(f.deprecated?).to be(false)
-        expect(f.deprecation_reason).to be_nil
-        expect(f.disabled?).to be(false)
-        expect(f.disable_reason).to be_nil
+        expect(f).to have_attributes(
+          deprecated?:        be(false),
+          deprecation_reason: be_nil,
+          disabled?:          be(false),
+          disable_reason:     be_nil,
+        )
       end
 
       it "is deprecated on deprecation date" do
         allow(Date).to receive(:today).and_return(Date.parse(deprecation_date))
-        expect(f.deprecated?).to be(true)
-        expect(f.deprecation_reason).to be(:unmaintained)
-        expect(f.disabled?).to be(false)
-        expect(f.disable_reason).to be_nil
+        expect(f).to have_attributes(
+          deprecated?:        be(true),
+          deprecation_reason: be(:unmaintained),
+          disabled?:          be(false),
+          disable_reason:     be_nil,
+        )
       end
 
       it "is disabled on disable date" do
         allow(Date).to receive(:today).and_return(Date.parse(disable_date))
-        expect(f.deprecated?).to be(true)
-        expect(f.deprecation_reason).to be(:unmaintained)
-        expect(f.disabled?).to be(true)
-        expect(f.disable_reason).to be(:unsupported)
+        expect(f).to have_attributes(
+          deprecated?:        be(true),
+          deprecation_reason: be(:unmaintained),
+          disabled?:          be(true),
+          disable_reason:     be(:unsupported),
+        )
       end
     end
 
@@ -4405,26 +4406,32 @@ RSpec.describe Formula do
 
       it "is not deprecated before deprecation date" do
         allow(Date).to receive(:today).and_return(Date.parse(deprecation_date) - 1)
-        expect(f.deprecated?).to be(false)
-        expect(f.deprecation_reason).to be_nil
-        expect(f.disabled?).to be(false)
-        expect(f.disable_reason).to be_nil
+        expect(f).to have_attributes(
+          deprecated?:        be(false),
+          deprecation_reason: be_nil,
+          disabled?:          be(false),
+          disable_reason:     be_nil,
+        )
       end
 
       it "is deprecated on deprecation date" do
         allow(Date).to receive(:today).and_return(Date.parse(deprecation_date))
-        expect(f.deprecated?).to be(true)
-        expect(f.deprecation_reason).to be(:unmaintained)
-        expect(f.disabled?).to be(false)
-        expect(f.disable_reason).to be_nil
+        expect(f).to have_attributes(
+          deprecated?:        be(true),
+          deprecation_reason: be(:unmaintained),
+          disabled?:          be(false),
+          disable_reason:     be_nil,
+        )
       end
 
       it "is disabled on disable date" do
         allow(Date).to receive(:today).and_return(Date.parse(disable_date))
-        expect(f.deprecated?).to be(true)
-        expect(f.deprecation_reason).to be(:unmaintained)
-        expect(f.disabled?).to be(true)
-        expect(f.disable_reason).to be(:unsupported)
+        expect(f).to have_attributes(
+          deprecated?:        be(true),
+          deprecation_reason: be(:unmaintained),
+          disabled?:          be(true),
+          disable_reason:     be(:unsupported),
+        )
       end
     end
 
@@ -4440,22 +4447,23 @@ RSpec.describe Formula do
 
       it "is deprecated before disable date" do
         allow(Date).to receive(:today).and_return(Date.parse(disable_date) << 12)
-        expect(f.deprecated?).to be(true)
-        expect(f.deprecation_reason).to be(:unsupported)
-        expect(f.disabled?).to be(false)
-        expect(f.disable_reason).to be_nil
+        expect(f).to have_attributes(
+          deprecated?:        be(true),
+          deprecation_reason: be(:unsupported),
+          disabled?:          be(false),
+          disable_reason:     be_nil,
+        )
       end
 
       it "is disabled on disable date" do
         allow(Date).to receive(:today).and_return(Date.parse(disable_date))
-        expect(f.disabled?).to be(true)
-        expect(f.disable_reason).to be(:unsupported)
+        expect(f).to have_attributes(disabled?: be(true), disable_reason: be(:unsupported))
       end
     end
   end
 
   describe ".all" do
-    it "skips formulas that raise FormulaSpecificationError" do
+    it "skips formulas that raise FormulaSpecificationError", :aggregate_failures do
       allow(described_class).to receive_messages(core_names: ["testball"], tap_files: [])
       allow(Formulary).to receive(:factory).with("testball").and_raise(
         FormulaSpecificationError, "testball: formula requires at least a URL"
@@ -4465,7 +4473,7 @@ RSpec.describe Formula do
       expect(described_class.all).to eq([])
     end
 
-    it "skips untrusted tap formulae when trust is enabled" do
+    it "skips untrusted tap formulae when trust is enabled", :aggregate_failures do
       tap = Tap.fetch("thirdparty", "foo")
       formula_path = tap.formula_dir/"untrusted.rb"
       formula_path.dirname.mkpath
@@ -4561,14 +4569,14 @@ RSpec.describe Formula do
   describe "#std_go_args" do
     include_context "with a Go formula"
 
-    it "defaults to stripping binaries" do
+    it "defaults to stripping binaries", :aggregate_failures do
       expect(f.std_go_args).to include("-ldflags=-s -w")
 
       ldflags = "-X main.version=1.0.0"
       expect(f.std_go_args(ldflags:)).to include("-ldflags=-s -w #{ldflags}")
     end
 
-    it "does not strip binaries when building with debug symbols" do
+    it "does not strip binaries when building with debug symbols", :aggregate_failures do
       allow(ENV).to receive(:debug_symbols?).and_return(true)
       expect(f.std_go_args).not_to include(a_string_starting_with("-ldflags"))
 

@@ -5,7 +5,8 @@ require "dev-cmd/test-bot"
 
 RSpec.describe Homebrew::TestBot do
   describe "::run!" do
-    it "trusts a third-party tap and preserves earlier failures when the tests pass", :trust_store do
+    it "trusts a third-party tap and preserves earlier failures when the tests pass", :aggregate_failures,
+       :trust_store do
       tap = Tap.fetch("thirdparty", "foo")
       tap.path.mkpath
       args = Homebrew::Cmd::TestBotCmd.new(["--tap=#{tap.name}"]).args
@@ -45,7 +46,7 @@ RSpec.describe Homebrew::TestBot do
       FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
     end
 
-    it "trusts a third-party tap in the local test-bot config home", :trust_store do
+    it "trusts a third-party tap in the local test-bot config home", :aggregate_failures, :trust_store do
       old_umask = T.let(nil, T.nilable(Integer))
       tap = Tap.fetch("thirdparty", "foo")
       tap.path.mkpath

@@ -21,8 +21,7 @@ RSpec.describe Dependency do
     it "yields dependent and dependency pairs" do
       i = 0
       described_class.expand(formula) do |dependent, dep|
-        expect(dependent).to eq(formula)
-        expect(formula.deps[i]).to eq(dep)
+        expect([dependent, formula.deps[i]]).to eq([formula, dep])
         i += 1
         nil
       end
@@ -69,8 +68,7 @@ RSpec.describe Dependency do
     formula.deps << foo2 << baz2
     deps = [foo2, bar, baz2, qux]
     expanded = described_class.expand(formula)
-    expect(expanded.map(&:tags)).to eq(deps.map(&:tags))
-    expect(expanded).to eq(deps)
+    expect([expanded.map(&:tags), expanded]).to eq([deps.map(&:tags), deps])
   end
 
   it "merges tags without duplicating them" do
@@ -110,7 +108,7 @@ RSpec.describe Dependency do
     expect(deps).to eq([foo, baz])
   end
 
-  it "reuses formulae from the provided formula cache" do
+  it "reuses formulae from the provided formula cache", :aggregate_failures do
     shared_formula = instance_double(Formula, deps: [], name: "shared", full_name: "shared")
     shared_dep = described_class.new("shared")
     repeated_shared_dep = described_class.new("shared")
@@ -131,7 +129,7 @@ RSpec.describe Dependency do
     expect(deps.map(&:name)).to eq(%w[shared foo bar])
   end
 
-  it "does not reuse formulae for uses_from_macos dependencies with different bounds" do
+  it "does not reuse formulae for uses_from_macos dependencies with different bounds", :aggregate_failures do
     first_formula = instance_double(Formula, deps: [], name: "shared", full_name: "shared")
     second_formula = instance_double(Formula, deps: [], name: "shared", full_name: "shared")
     first_dep = UsesFromMacOSDependency.new("shared", [], bounds: { since: :ventura })
@@ -167,8 +165,7 @@ RSpec.describe Dependency do
   end
 
   it "returns only the dependencies given as a collection as second argument" do
-    expect(formula.deps).to eq([foo, bar, baz, qux])
-    expect(described_class.expand(formula, [bar, baz])).to eq([bar, baz])
+    expect([formula.deps, described_class.expand(formula, [bar, baz])]).to eq([[foo, bar, baz, qux], [bar, baz]])
   end
 
   it "doesn't raise an error when a dependency is cyclic" do
@@ -195,7 +192,7 @@ RSpec.describe Dependency do
     expect(deps).to eq([bar])
   end
 
-  it "cleans the expand stack" do
+  it "cleans the expand stack", :aggregate_failures do
     foo = build_dep(:foo)
     allow(foo).to receive(:to_formula).and_raise(FormulaUnavailableError, foo.name)
     f = instance_double(Formula, name: "f", deps: [foo])

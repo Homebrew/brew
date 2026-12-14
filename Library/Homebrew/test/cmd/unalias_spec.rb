@@ -7,7 +7,7 @@ require "cmd/shared_examples/args_parse"
 RSpec.describe Homebrew::Cmd::Unalias do
   it_behaves_like "parseable arguments"
 
-  it "unsets an alias", :integration_test do
+  it "unsets an alias", :aggregate_failures, :integration_test do
     (HOMEBREW_PREFIX/"bin").mkpath
     Homebrew::Aliases.init
 

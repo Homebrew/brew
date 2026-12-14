@@ -53,8 +53,10 @@ RSpec.describe Homebrew::BumpVersionParser do
     let(:new_version_arm_intel) { described_class.new(arm: arm_version, intel: intel_version) }
 
     it "correctly parses arm and intel versions" do
-      expect(new_version_arm_intel.arm).to eq(Cask::DSL::Version.new(arm_version.to_s))
-      expect(new_version_arm_intel.intel).to eq(Cask::DSL::Version.new(intel_version.to_s))
+      expect(new_version_arm_intel).to have_attributes(
+        arm:   eq(Cask::DSL::Version.new(arm_version.to_s)),
+        intel: eq(Cask::DSL::Version.new(intel_version.to_s)),
+      )
     end
   end
 
@@ -68,13 +70,14 @@ RSpec.describe Homebrew::BumpVersionParser do
       )
     end
 
-    specify do
-      expect(new_version.general).to eq(Cask::DSL::Version.new(general_version.to_s))
-      expect(new_version_version.general).to eq(Cask::DSL::Version.new(general_version.to_s))
-      expect(new_version.arm).to eq(Cask::DSL::Version.new(arm_version.to_s))
-      expect(new_version_version.arm).to eq(Cask::DSL::Version.new(arm_version.to_s))
-      expect(new_version.intel).to eq(Cask::DSL::Version.new(intel_version.to_s))
-      expect(new_version_version.intel).to eq(Cask::DSL::Version.new(intel_version.to_s))
+    it "parses both strings and Version objects" do
+      expect([new_version, new_version_version]).to all(
+        have_attributes(
+          general: Cask::DSL::Version.new(general_version),
+          arm:     Cask::DSL::Version.new(arm_version),
+          intel:   Cask::DSL::Version.new(intel_version),
+        ),
+      )
     end
 
     context "when the version is latest" do
@@ -115,26 +118,18 @@ RSpec.describe Homebrew::BumpVersionParser do
     end
 
     context "when comparing objects with different versions" do
-      it "returns false" do
-        different_general_version = described_class.new(general: "3.2.1", arm: arm_version,
-                                                        intel: intel_version)
-        different_arm_version = described_class.new(general: general_version, arm: "4.3.2",
-                                                    intel: intel_version)
-        different_intel_version = described_class.new(general: general_version, arm: arm_version,
-                                                      intel: "5.4.3")
-        different_general_arm_versions = described_class.new(general: "3.2.1", arm: "4.3.2",
-                                                             intel: intel_version)
-        different_arm_intel_versions = described_class.new(general: general_version, arm: "4.3.2",
-                                                           intel: "5.4.3")
-        different_general_intel_versions = described_class.new(general: "3.2.1", arm: arm_version,
-                                                               intel: "5.4.3")
-
-        expect(new_version == different_general_version).to be(false)
-        expect(new_version == different_arm_version).to be(false)
-        expect(new_version == different_intel_version).to be(false)
-        expect(new_version == different_general_arm_versions).to be(false)
-        expect(new_version == different_arm_intel_versions).to be(false)
-        expect(new_version == different_general_intel_versions).to be(false)
+      test_each([
+        { general: "3.2.1" },
+        { arm: "4.3.2" },
+        { intel: "5.4.3" },
+        { general: "3.2.1", arm: "4.3.2" },
+        { arm: "4.3.2", intel: "5.4.3" },
+        { general: "3.2.1", intel: "5.4.3" },
+      ]) do |differences|
+        it "returns false when #{differences.keys.join(" and ")} differ" do
+          expect(new_version == described_class.new(general: general_version, arm: arm_version,
+                                                    intel: intel_version, **differences)).to be(false)
+        end
       end
     end
   end

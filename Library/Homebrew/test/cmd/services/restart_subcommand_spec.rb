@@ -13,7 +13,7 @@ RSpec.describe Homebrew::Cmd::Services::RestartSubcommand do
                          "Invalid usage: Formula(e) missing, please provide a formula name or use `--all`."
     end
 
-    it "starts if services are not loaded" do
+    it "starts if services are not loaded", :aggregate_failures do
       expect(Homebrew::Services::Cli).not_to receive(:run)
       expect(Homebrew::Services::Cli).not_to receive(:stop)
       expect(Homebrew::Services::Cli).to receive(:start).once
@@ -24,7 +24,7 @@ RSpec.describe Homebrew::Cmd::Services::RestartSubcommand do
       end.not_to raise_error
     end
 
-    it "starts if services are loaded with file" do
+    it "starts if services are loaded with file", :aggregate_failures do
       expect(Homebrew::Services::Cli).not_to receive(:run)
       expect(Homebrew::Services::Cli).to receive(:start).once
       expect(Homebrew::Services::Cli).to receive(:stop).once
@@ -36,7 +36,7 @@ service_file_present?: true)
       end.not_to raise_error
     end
 
-    it "runs if services are loaded without file" do
+    it "runs if services are loaded without file", :aggregate_failures do
       expect(Homebrew::Services::Cli).not_to receive(:start)
       expect(Homebrew::Services::Cli).to receive(:run).once
       expect(Homebrew::Services::Cli).to receive(:stop).once

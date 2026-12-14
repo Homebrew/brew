@@ -307,8 +307,7 @@ RSpec.describe "Utils::Curl" do
 
     it "returns curl shim path when `use_homebrew_curl` is `false` or omitted" do
       curl_shim_path = HOMEBREW_SHIMS_PATH/"shared/curl"
-      expect(curl_executable(use_homebrew_curl: false)).to eq(curl_shim_path)
-      expect(curl_executable).to eq(curl_shim_path)
+      expect([curl_executable(use_homebrew_curl: false), curl_executable]).to all(eq(curl_shim_path))
     end
   end
 
@@ -328,7 +327,7 @@ RSpec.describe "Utils::Curl" do
     expect([curl_with_workarounds("https://example.com/"), selection_cache.exist?]).to eq([result, true])
   end
 
-  it "preserves tool selection when a download times out" do
+  it "preserves tool selection when a download times out", :aggregate_failures do
     selection_cache = HOMEBREW_CACHE/"tool-selection/curl"
     selection_cache.dirname.mkpath
     selection_cache.write "cached selection"
@@ -382,23 +381,21 @@ RSpec.describe "Utils::Curl" do
         path = tmpfile.path
         ENV["HOMEBREW_CURLRC"] = path
         # We still expect --disable
-        expect(curl_args(*args).first).to eq("--disable")
-        expect(curl_args(*args).join(" ")).to include("--config #{path}")
+        expect([curl_args(*args).first, curl_args(*args).join(" ")])
+          .to match(["--disable", include("--config #{path}")])
       end
     ensure
       ENV["HOMEBREW_CURLRC"] = nil
     end
 
-    it "uses `--connect-timeout` when `:connect_timeout` is Numeric" do
-      expect(curl_args(*args, connect_timeout: 123).join(" ")).to include("--connect-timeout 123")
-      expect(curl_args(*args, connect_timeout: 123.4).join(" ")).to include("--connect-timeout 123.4")
-      expect(curl_args(*args, connect_timeout: 123.4567).join(" ")).to include("--connect-timeout 123.457")
-    end
+    test_each([[123, "123"], [123.4, "123.4"], [123.4567, "123.457"]]) do |timeout, formatted|
+      it "formats a connect timeout of #{timeout}" do
+        expect(curl_args(*args, connect_timeout: timeout).join(" ")).to include("--connect-timeout #{formatted}")
+      end
 
-    it "uses `--max-time` when `:max_time` is Numeric" do
-      expect(curl_args(*args, max_time: 123).join(" ")).to include("--max-time 123")
-      expect(curl_args(*args, max_time: 123.4).join(" ")).to include("--max-time 123.4")
-      expect(curl_args(*args, max_time: 123.4567).join(" ")).to include("--max-time 123.457")
+      it "formats a maximum time of #{timeout}" do
+        expect(curl_args(*args, max_time: timeout).join(" ")).to include("--max-time #{formatted}")
+      end
     end
 
     it "uses `--retry 3` when HOMEBREW_CURL_RETRIES is unset" do
@@ -415,32 +412,33 @@ RSpec.describe "Utils::Curl" do
     end
 
     it "doesn't use `--retry` when `:retries` is nil or a non-positive Integer" do
-      expect(curl_args(*args, retries: nil).join(" ")).not_to include("--retry")
-      expect(curl_args(*args, retries: 0).join(" ")).not_to include("--retry")
-      expect(curl_args(*args, retries: -1).join(" ")).not_to include("--retry")
+      expect([
+        curl_args(*args, retries: nil).join(" "),
+        curl_args(*args, retries: 0).join(" "),
+        curl_args(*args, retries: -1).join(" "),
+      ]).to all(exclude("--retry"))
     end
 
     it "uses `--retry-max-time` when `:retry_max_time` is Numeric" do
-      expect(curl_args(*args, retry_max_time: 123).join(" ")).to include("--retry-max-time 123")
-      expect(curl_args(*args, retry_max_time: 123.4).join(" ")).to include("--retry-max-time 123")
+      expect([curl_args(*args, retry_max_time: 123).join(" "), curl_args(*args, retry_max_time: 123.4).join(" ")])
+        .to all(include("--retry-max-time 123"))
     end
 
     it "uses `--show-error` when :show_error is `true`" do
-      expect(curl_args(*args, show_error: true)).to include("--show-error")
-      expect(curl_args(*args, show_error: false)).not_to include("--show-error")
+      expect([curl_args(*args, show_error: true), curl_args(*args, show_error: false)])
+        .to match([include("--show-error"), exclude("--show-error")])
     end
 
     it "uses `--cookie` with argument when :cookies is present" do
-      cookies = { "cookie_key" => "cookie_value" }
-      expect(curl_args(*args, cookies:).join(" "))
-        .not_to include("--cookie #{File::NULL}")
-      expect(curl_args(*args, cookies:).join(" "))
-        .to include("--cookie cookie_key=cookie_value")
+      expect(curl_args(*args, cookies: { "cookie_key" => "cookie_value" }).join(" "))
+        .to include("--cookie cookie_key=cookie_value").and exclude("--cookie #{File::NULL}")
     end
 
-    it "uses `--header` with argument when :header is present" do
-      expect(curl_args(*args, header: "Accept: */*").join(" "))
-        .to include("--header Accept: */*")
+    it "uses `--header` for a single header" do
+      expect(curl_args(*args, header: "Accept: */*").join(" ")).to include("--header Accept: */*")
+    end
+
+    it "repeats `--header` for multiple headers" do
       expect(curl_args(*args, header: ["Accept: */*", "X-Requested-With: XMLHttpRequest"]).join(" "))
         .to include("--header Accept: */* --header X-Requested-With: XMLHttpRequest")
     end
@@ -458,16 +456,16 @@ RSpec.describe "Utils::Curl" do
     end
 
     it "uses HOMEBREW_USER_AGENT_FAKE_SAFARI when `:user_agent` is `:browser` or `:fake`" do
-      expect(curl_args(*args, user_agent: :browser).join(" "))
-        .to include("--user-agent #{HOMEBREW_USER_AGENT_FAKE_SAFARI}")
-      expect(curl_args(*args, user_agent: :fake).join(" "))
-        .to include("--user-agent #{HOMEBREW_USER_AGENT_FAKE_SAFARI}")
+      expect([curl_args(*args, user_agent: :browser).join(" "), curl_args(*args, user_agent: :fake).join(" ")])
+        .to all(include("--user-agent #{HOMEBREW_USER_AGENT_FAKE_SAFARI}"))
     end
 
     it "uses HOMEBREW_USER_AGENT_CURL when `:user_agent` is `:default` or omitted" do
-      expect(curl_args(*args, user_agent: :default).join(" ")).to include("--user-agent #{HOMEBREW_USER_AGENT_CURL}")
-      expect(curl_args(*args, user_agent: nil).join(" ")).to include("--user-agent #{HOMEBREW_USER_AGENT_CURL}")
-      expect(curl_args(*args).join(" ")).to include("--user-agent #{HOMEBREW_USER_AGENT_CURL}")
+      expect([
+        curl_args(*args, user_agent: :default).join(" "),
+        curl_args(*args, user_agent: nil).join(" "),
+        curl_args(*args).join(" "),
+      ]).to all(include("--user-agent #{HOMEBREW_USER_AGENT_CURL}"))
     end
 
     it "uses provided user agent string when `:user_agent` is a `String`" do
@@ -476,20 +474,20 @@ RSpec.describe "Utils::Curl" do
         .to include("--user-agent #{user_agent_string}")
     end
 
-    it "errors when `:user_agent` is not a String or supported Symbol" do
+    it "errors when `:user_agent` is not a String or supported Symbol", :aggregate_failures do
       expect { curl_args(*args, user_agent: :an_unsupported_symbol) }
         .to raise_error(TypeError, ":user_agent must be :browser/:fake, :default, :curl, or a String")
       expect { curl_args(*args, user_agent: 123) }.to raise_error(TypeError)
     end
 
-    it "uses `--fail` unless `:show_output` is `true`" do
+    it "uses `--fail` unless `:show_output` is `true`", :aggregate_failures do
       expect(curl_args(*args, show_output: false).join(" ")).to include("--fail")
       expect(curl_args(*args, show_output: nil).join(" ")).to include("--fail")
       expect(curl_args(*args).join(" ")).to include("--fail")
       expect(curl_args(*args, show_output: true).join(" ")).not_to include("--fail")
     end
 
-    it "uses `--progress-bar` outside of a `--verbose` context" do
+    it "uses `--progress-bar` outside of a `--verbose` context", :aggregate_failures do
       expect(curl_args(*args).join(" ")).to include("--progress-bar")
       with_context verbose: true do
         expect(curl_args(*args).join(" ")).not_to include("--progress-bar")
@@ -531,7 +529,7 @@ RSpec.describe "Utils::Curl" do
         allow($stdout).to receive(:tty?).and_return(true)
       end
 
-      it "doesn't use `--silent` outside of a `--quiet` context" do
+      it "doesn't use `--silent` outside of a `--quiet` context", :aggregate_failures do
         with_context quiet: false do
           expect(curl_args(*args).join(" ")).not_to include("--silent")
         end
@@ -545,11 +543,13 @@ RSpec.describe "Utils::Curl" do
 
   describe "::url_protected_by_cloudflare?" do
     it "returns `true` when a URL is protected by Cloudflare" do
-      expect(url_protected_by_cloudflare?(details[:cloudflare][:single_cookie])).to be(true)
-      expect(url_protected_by_cloudflare?(details[:cloudflare][:multiple_cookies])).to be(true)
+      expect([
+        url_protected_by_cloudflare?(details[:cloudflare][:single_cookie]),
+        url_protected_by_cloudflare?(details[:cloudflare][:multiple_cookies]),
+      ]).to all(be(true))
     end
 
-    it "returns `false` when a URL is not protected by Cloudflare" do
+    it "returns `false` when a URL is not protected by Cloudflare", :aggregate_failures do
       expect(url_protected_by_cloudflare?(details[:cloudflare][:no_server])).to be(false)
       expect(url_protected_by_cloudflare?(details[:cloudflare][:wrong_server])).to be(false)
       expect(url_protected_by_cloudflare?(details[:normal][:no_cookie])).to be(false)
@@ -564,14 +564,14 @@ RSpec.describe "Utils::Curl" do
   end
 
   describe "::url_protected_by_incapsula?" do
-    it "returns `true` when a URL is protected by Cloudflare" do
+    it "returns `true` when a URL is protected by Cloudflare", :aggregate_failures do
       expect(url_protected_by_incapsula?(details[:incapsula][:single_cookie_visid_incap])).to be(true)
       expect(url_protected_by_incapsula?(details[:incapsula][:single_cookie_incap_ses])).to be(true)
       expect(url_protected_by_incapsula?(details[:incapsula][:multiple_cookies_visid_incap])).to be(true)
       expect(url_protected_by_incapsula?(details[:incapsula][:multiple_cookies_incap_ses])).to be(true)
     end
 
-    it "returns `false` when a URL is not protected by Incapsula" do
+    it "returns `false` when a URL is not protected by Incapsula", :aggregate_failures do
       expect(url_protected_by_incapsula?(details[:normal][:no_cookie])).to be(false)
       expect(url_protected_by_incapsula?(details[:normal][:ok])).to be(false)
       expect(url_protected_by_incapsula?(details[:normal][:single_cookie])).to be(false)
@@ -647,7 +647,7 @@ RSpec.describe "Utils::Curl" do
       expect(curl_version).to match(/^v?\d+(?:\.\d+)+$/)
     end
 
-    it "only runs the curl subprocess on the first call" do
+    it "only runs the curl subprocess on the first call", :aggregate_failures do
       allow(self).to receive(:curl_path).and_return("/usr/bin/curl")
       expect(self).to receive(:curl_with_workarounds).once.and_return(
         instance_double(SystemCommand::Result, success?: true, stdout: "curl 8.7.1 (x86_64-apple-darwin)"),
@@ -669,7 +669,7 @@ RSpec.describe "Utils::Curl" do
   end
 
   describe "::curl_supports_fail_with_body?" do
-    it "returns `true` if curl version is 7.76.0 or higher" do
+    it "returns `true` if curl version is 7.76.0 or higher", :aggregate_failures do
       allow_any_instance_of(Utils::Curl).to receive(:curl_version).and_return(Version.new("7.76.0"))
       expect(curl_supports_fail_with_body?).to be(true)
 
@@ -948,8 +948,7 @@ RSpec.describe "Utils::Curl" do
         .and_return([output, "", instance_double(Process::Status, success?: false, exitstatus: 0)])
 
       response = curl_http_content_headers_and_checksum("https://brew.sh/", head_only: true)
-      expect(response[:etag]).to eq("bbb")
-      expect(response[:final_url]).to eq("https://brew.sh/b")
+      expect(response).to include(etag: "bbb", final_url: "https://brew.sh/b")
     end
 
     describe "body encoding" do
@@ -1131,13 +1130,13 @@ RSpec.describe "Utils::Curl" do
       expect(destination.read).to eq("partial")
     end
 
-    it "preserves the original error as the cause" do
+    it "preserves the original error as the cause", :aggregate_failures do
       expect { curl_download(url, to: destination) }.to raise_error(DownloadWriteError) { |error|
         expect(error.cause).to eq(write_error)
       }
     end
 
-    it "propagates network failures unchanged" do
+    it "propagates network failures unchanged", :aggregate_failures do
       network_error = ErrorDuringExecution.new(["curl", url], status: 7)
       allow(self).to receive(:curl).and_raise(network_error)
 
@@ -1293,37 +1292,29 @@ RSpec.describe "Utils::Curl" do
       body
     end
 
-    it "returns a correct hash when curl output contains response(s) and body" do
-      expect(parse_curl_output("#{response_text[:ok]}#{body[:default]}"))
-        .to eq({ responses: [response_hash[:ok]], body: body[:default] })
-      expect(parse_curl_output("#{response_text[:ok]}#{body[:with_carriage_returns]}"))
-        .to eq({ responses: [response_hash[:ok]], body: body[:with_carriage_returns] })
-      expect(parse_curl_output("#{response_text[:ok]}#{body[:with_http_status_line]}"))
-        .to eq({ responses: [response_hash[:ok]], body: body[:with_http_status_line] })
-      expect(parse_curl_output("#{response_text[:redirection_to_ok]}#{body[:default]}"))
-        .to eq({ responses: [response_hash[:redirection], response_hash[:ok]], body: body[:default] })
-      expect(parse_curl_output("#{response_text[:redirections_to_ok]}#{body[:default]}"))
-        .to eq({
-          responses: [
-            response_hash[:redirection2],
-            response_hash[:redirection1],
-            response_hash[:redirection],
-            response_hash[:ok],
-          ],
-          body:      body[:default],
-        })
+    test_each([:default, :with_carriage_returns, :with_http_status_line]) do |type|
+      it "parses a response with a #{type} body" do
+        expect(parse_curl_output("#{response_text[:ok]}#{body[type]}"))
+          .to eq({ responses: [response_hash[:ok]], body: body[type] })
+      end
+
+      it "parses a #{type} body without HTTP response text" do
+        expect(parse_curl_output(body[type])).to eq({ responses: [], body: body[type] })
+      end
+    end
+
+    test_each([
+      [:redirection_to_ok, [:redirection, :ok]],
+      [:redirections_to_ok, [:redirection2, :redirection1, :redirection, :ok]],
+    ]) do |type, responses|
+      it "keeps the response order for #{type}" do
+        expect(parse_curl_output("#{response_text[type]}#{body[:default]}"))
+          .to eq({ responses: responses.map { |key| response_hash[key] }, body: body[:default] })
+      end
     end
 
     it "returns a correct hash when curl output contains HTTP response text and no body" do
       expect(parse_curl_output(response_text[:ok])).to eq({ responses: [response_hash[:ok]], body: "" })
-    end
-
-    it "returns a correct hash when curl output contains body and no HTTP response text" do
-      expect(parse_curl_output(body[:default])).to eq({ responses: [], body: body[:default] })
-      expect(parse_curl_output(body[:with_carriage_returns]))
-        .to eq({ responses: [], body: body[:with_carriage_returns] })
-      expect(parse_curl_output(body[:with_http_status_line]))
-        .to eq({ responses: [], body: body[:with_http_status_line] })
     end
 
     it "returns correct hash when curl output is blank" do
@@ -1338,12 +1329,10 @@ RSpec.describe "Utils::Curl" do
   end
 
   describe "::parse_curl_response" do
-    it "returns a correct hash when given HTTP response text" do
-      expect(parse_curl_response(response_text[:ok])).to eq(response_hash[:ok])
-      expect(parse_curl_response(response_text[:ok_no_status_text])).to eq(response_hash[:ok_no_status_text])
-      expect(parse_curl_response(response_text[:ok_blank_header_value])).to eq(response_hash[:ok_blank_header_value])
-      expect(parse_curl_response(response_text[:redirection])).to eq(response_hash[:redirection])
-      expect(parse_curl_response(response_text[:duplicate_header])).to eq(response_hash[:duplicate_header])
+    test_each([:ok, :ok_no_status_text, :ok_blank_header_value, :redirection, :duplicate_header]) do |type|
+      it "parses the #{type} response" do
+        expect(parse_curl_response(response_text[type])).to eq(response_hash[type])
+      end
     end
 
     it "skips over response header lines with blank header name" do
@@ -1356,38 +1345,24 @@ RSpec.describe "Utils::Curl" do
   end
 
   describe "::curl_response_last_location" do
-    it "returns the last location header when given an array of HTTP response hashes" do
-      expect(curl_response_last_location([
-        response_hash[:redirection],
-        response_hash[:ok],
-      ])).to eq(response_hash[:redirection][:headers]["location"])
-
-      expect(curl_response_last_location([
-        response_hash[:redirection2],
-        response_hash[:redirection1],
-        response_hash[:redirection],
-        response_hash[:ok],
-      ])).to eq(response_hash[:redirection][:headers]["location"])
+    test_each([
+      [:redirection, :ok],
+      [:redirection2, :redirection1, :redirection, :ok],
+    ]) do |types|
+      it "returns the last location header from #{types.inspect}" do
+        expect(curl_response_last_location(types.map { |type| response_hash[type] }))
+          .to eq(response_hash[:redirection][:headers]["location"])
+      end
     end
 
-    it "returns the location as given, by default or when absolutize is false" do
-      expect(curl_response_last_location([
-        response_hash[:redirection_no_scheme],
-        response_hash[:ok],
-      ])).to eq(response_hash[:redirection_no_scheme][:headers]["location"])
-
-      expect(curl_response_last_location([
-        response_hash[:redirection_root_relative],
-        response_hash[:ok],
-      ])).to eq(response_hash[:redirection_root_relative][:headers]["location"])
-
-      expect(curl_response_last_location([
-        response_hash[:redirection_parent_relative],
-        response_hash[:ok],
-      ])).to eq(response_hash[:redirection_parent_relative][:headers]["location"])
+    test_each([:redirection_no_scheme, :redirection_root_relative, :redirection_parent_relative]) do |type|
+      it "preserves the location for #{type} by default" do
+        expect(curl_response_last_location([response_hash[type], response_hash[:ok]]))
+          .to eq(response_hash[type][:headers]["location"])
+      end
     end
 
-    it "returns an absolute URL when absolutize is true and a base URL is provided" do
+    it "returns an absolute URL when absolutize is true and a base URL is provided", :aggregate_failures do
       redirect_headers = response_hash[:redirection_no_scheme][:headers]
       expect(
         curl_response_last_location(
@@ -1427,7 +1402,7 @@ RSpec.describe "Utils::Curl" do
       expect(curl_response_last_location([response_hash[:ok]])).to be_nil
     end
 
-    it "uses the last location when the header was sent more than once" do
+    it "uses the last location when the header was sent more than once", :aggregate_failures do
       duplicated = {
         status_code: "301",
         headers:     { "location" => ["https://brew.sh/a", "/b"] },
@@ -1460,7 +1435,7 @@ RSpec.describe "Utils::Curl" do
       ).to eq("https://brew.sh/b")
     end
 
-    it "returns the URL relative to base when locations are relative" do
+    it "returns the URL relative to base when locations are relative", :aggregate_failures do
       expect(
         curl_response_follow_redirections(
           [response_hash[:redirection_root_relative], response_hash[:ok]],
@@ -1487,7 +1462,7 @@ RSpec.describe "Utils::Curl" do
       ).to eq("https://brew.sh/test1/example/example/")
     end
 
-    it "returns new base when there are absolute location(s)" do
+    it "returns new base when there are absolute location(s)", :aggregate_failures do
       expect(
         curl_response_follow_redirections(
           [response_hash[:redirection], response_hash[:ok]],

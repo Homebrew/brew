@@ -140,7 +140,7 @@ RSpec.describe Utils do
       end.to raise_error(Interrupt)
     end
 
-    it "reaps the child when a parent message handler raises" do
+    it "reaps the child when a parent message handler raises", :aggregate_failures do
       child_pid = T.let(nil, T.nilable(Integer))
       handler = proc do |message|
         child_pid = message.to_i

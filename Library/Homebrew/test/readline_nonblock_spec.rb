@@ -40,12 +40,13 @@ RSpec.describe ReadlineNonblock do
             break
           end
         end
-        expect(lines).to eq(File.readlines(tmpdir/"test.txt"))
-        expect(lines).to eq ["First line\n", "Second line\n", "\n", "Fourth line\n", "Fifth line"]
+        expect(lines)
+          .to eq(File.readlines(tmpdir/"test.txt"))
+          .and eq(["First line\n", "Second line\n", "\n", "Fourth line\n", "Fifth line"])
       end
     end
 
-    it "handles long lines" do
+    it "handles long lines", :aggregate_failures do
       IO.pipe do |read_io, write_io|
         line_length = 10000
         write_io.write("a" * line_length)

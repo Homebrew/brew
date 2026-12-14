@@ -190,7 +190,7 @@ RSpec.describe Cask::Info, :cask do
     EOS
   end
 
-  it "prints inline summary information for casks" do
+  it "prints inline summary information for casks", :aggregate_failures do
     cask = Cask::CaskLoader.load("local-transmission")
     allow_any_instance_of(StringIO).to receive(:tty?).and_return(true)
     allow(cask).to receive_messages(supports_linux?: false)
@@ -304,7 +304,7 @@ RSpec.describe Cask::Info, :cask do
     end
   end
 
-  it "loads only matching installed casks, including renamed siblings" do
+  it "loads only matching installed casks, including renamed siblings", :aggregate_failures do
     cask = Cask::Cask.new("example") { version "3.0" }
     tap = Tap.fetch("homebrew/cask")
     allow(Cask::Caskroom).to receive(:tokens).and_return(%w[example@dev old-example unrelated])
@@ -318,7 +318,7 @@ RSpec.describe Cask::Info, :cask do
     EOS
   end
 
-  it "does not inspect tap renames when no casks are installed" do
+  it "does not inspect tap renames when no casks are installed", :aggregate_failures do
     cask = Cask::Cask.new("example") { version "3.0" }
     allow(Cask::Caskroom).to receive(:tokens).and_return([])
     expect(Tap).not_to receive(:to_a)
@@ -487,7 +487,7 @@ RSpec.describe Cask::Info, :cask do
       .to output(expected_output).to_stdout
   end
 
-  it "lists command wrappers under Binaries only with --verbose" do
+  it "lists command wrappers under Binaries only with --verbose", :aggregate_failures do
     cask = Cask::Cask.new("with-command-wrapper") do
       version "1.2.3"
       sha256 :no_check
@@ -668,7 +668,7 @@ RSpec.describe Cask::Info, :cask do
     EOS
   end
 
-  it "prints install information for an installed Cask loaded from the API" do
+  it "prints install information for an installed Cask loaded from the API", :aggregate_failures do
     mktmpdir do |caskroom|
       verbose_args = Homebrew::Cmd::Info.new(["--verbose"]).args
       FileUtils.mkdir caskroom/"2.61"
@@ -706,7 +706,7 @@ RSpec.describe Cask::Info, :cask do
     end
   end
 
-  it "prints install information for an installed Cask loaded from the internal API" do
+  it "prints install information for an installed Cask loaded from the internal API", :aggregate_failures do
     mktmpdir do |caskroom|
       verbose_args = Homebrew::Cmd::Info.new(["--verbose"]).args
       FileUtils.mkdir caskroom/"2.61"

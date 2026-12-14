@@ -75,7 +75,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::HeaderMatch do
       expect(header_match.versions_from_content([headers[:no_version]])).to eq([])
     end
 
-    it "returns an array of version strings when given headers" do
+    it "returns an array of version strings when given headers", :aggregate_failures do
       expect(header_match.versions_from_content([headers[:content_disposition]])).to eq(matches[:content_disposition])
       expect(header_match.versions_from_content([headers[:location]])).to eq(matches[:location])
       expect(header_match.versions_from_content([headers[:content_disposition_and_location]]))
@@ -100,6 +100,9 @@ RSpec.describe Homebrew::Livecheck::Strategy::HeaderMatch do
           v.null? ? nil : v.to_s
         end,
       ).to eq(matches[:location])
+    end
+
+    it "accepts a block returning a version from all headers without a regex" do
       expect(
         header_match.versions_from_content([headers[:location]]) do |all_headers|
           location = all_headers[0]&.[]("location")
@@ -118,6 +121,9 @@ RSpec.describe Homebrew::Livecheck::Strategy::HeaderMatch do
           headers["location"]&.[](regex, 1)
         end,
       ).to eq(matches[:location])
+    end
+
+    it "accepts a block returning a version from all headers using a regex" do
       expect(
         header_match.versions_from_content([headers[:location]], regexes[:latest]) do |all_headers, regex|
           location = all_headers[0]&.[]("location")
@@ -139,6 +145,9 @@ RSpec.describe Homebrew::Livecheck::Strategy::HeaderMatch do
           headers.transform_values { |header| header[regex, 1] }.values
         end,
       ).to eq(matches[:content_disposition_and_location])
+    end
+
+    it "accepts a block returning an array of versions from all headers" do
       expect(
         header_match.versions_from_content(
           [headers[:content_disposition_and_location]],
@@ -204,7 +213,9 @@ RSpec.describe Homebrew::Livecheck::Strategy::HeaderMatch do
     it "finds versions in provided content" do
       expect(header_match.find_versions(url: http_url, content:))
         .to eq(match_data[:cached])
+    end
 
+    it "finds versions in provided content with a strategy block" do
       # This `strategy` block is unnecessary but it's intended to test using a
       # regex in a `strategy` block.
       expect(
@@ -227,10 +238,10 @@ RSpec.describe Homebrew::Livecheck::Strategy::HeaderMatch do
     end
 
     it "returns default match_data when content is blank" do
-      expect(header_match.find_versions(url: http_url, content: "[]"))
-        .to eq(match_data[:cached_default])
-      expect(header_match.find_versions(url: http_url, content: "[{}]"))
-        .to eq(match_data[:cached_default])
+      expect([
+        header_match.find_versions(url: http_url, content: "[]"),
+        header_match.find_versions(url: http_url, content: "[{}]"),
+      ]).to all(eq(match_data[:cached_default]))
     end
   end
 end

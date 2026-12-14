@@ -22,7 +22,8 @@ RSpec.describe Homebrew::TestBot do
     # expect a String (repository path). Passing HOMEBREW_REPOSITORY (Pathname) would cause
     # "Parameter 'repository': Expected type String, got type Pathname" in strict typing.
     describe "#run!" do
-      it "passes a String to checkout_branch_if_needed, reset_if_needed, and clean_if_needed when tap is set" do
+      it "passes a String to checkout_branch_if_needed, reset_if_needed, and clean_if_needed when tap is set",
+         :aggregate_failures do
         cleanup = described_class.new(
           tap:       CoreTap.instance,
           git:       "git",
@@ -91,8 +92,7 @@ RSpec.describe Homebrew::TestBot do
               Homebrew::Trust.trust!(:tap, tap)
               cleanup.run!(args:)
 
-              expect(Homebrew::Trust.trust_file).to exist
-              expect(Homebrew::Trust.trusted_tap?(tap)).to be(true)
+              expect([Homebrew::Trust.trust_file, Homebrew::Trust.trusted_tap?(tap)]).to match([exist, be(true)])
             end
           end
         end

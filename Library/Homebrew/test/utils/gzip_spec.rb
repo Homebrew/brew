@@ -7,7 +7,7 @@ RSpec.describe Utils::Gzip do
   include FileUtils
 
   describe "compress_with_options" do
-    it "uses the explicitly specified mtime, orig_name and output path when passed" do
+    it "uses the explicitly specified mtime, orig_name and output path when passed", :aggregate_failures do
       mktmpdir do |path|
         mtime = Time.at(12345).utc
         orig_name = "someotherfile"
@@ -25,7 +25,7 @@ output:)).to eq(output)
       end
     end
 
-    it "uses SOURCE_DATE_EPOCH as mtime when not explicitly specified" do
+    it "uses SOURCE_DATE_EPOCH as mtime when not explicitly specified", :aggregate_failures do
       mktmpdir do |path|
         ENV["SOURCE_DATE_EPOCH"] = "23456"
         file_content = "Hello world"
@@ -48,8 +48,7 @@ output:)).to eq(output)
 
         results = described_class.compress(*files, reproducible: false)
         3.times do |n|
-          expect(results[n].to_s).to eq("#{files[n]}.gz")
-          expect(Pathname.new("#{files[n]}.gz")).to exist
+          expect([results[n].to_s, Pathname.new("#{files[n]}.gz")]).to match(["#{files[n]}.gz", exist])
         end
       end
     end
@@ -68,8 +67,8 @@ output:)).to eq(output)
 
         results = described_class.compress(*files, mtime:)
         3.times do |n|
-          expect(results[n].to_s).to eq("#{files[n]}.gz")
-          expect(Digest::SHA256.hexdigest(File.read(results.fetch(n)))).to eq(expected_checksums[n])
+          expect([results[n].to_s, Digest::SHA256.hexdigest(File.read(results.fetch(n)))])
+            .to eq(["#{files[n]}.gz", expected_checksums[n]])
         end
       end
     end
@@ -88,8 +87,8 @@ output:)).to eq(output)
 
         results = described_class.compress(*files)
         3.times do |n|
-          expect(results[n].to_s).to eq("#{files[n]}.gz")
-          expect(Digest::SHA256.hexdigest(File.read(results.fetch(n)))).to eq(expected_checksums[n])
+          expect([results[n].to_s, Digest::SHA256.hexdigest(File.read(results.fetch(n)))])
+            .to eq(["#{files[n]}.gz", expected_checksums[n]])
         end
       end
     end

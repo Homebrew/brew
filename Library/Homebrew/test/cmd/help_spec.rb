@@ -65,7 +65,7 @@ RSpec.describe Homebrew::Cmd::HelpCmd, :integration_test do
       FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"trusthelp"
     end
 
-    it "requires trust for an external command from a third-party tap" do
+    it "requires trust for an external command from a third-party tap", :aggregate_failures do
       tap_path = HOMEBREW_TAP_DIRECTORY/"trusthelp/homebrew-foo"
       tap_path.mkpath
       tap_path.cd do

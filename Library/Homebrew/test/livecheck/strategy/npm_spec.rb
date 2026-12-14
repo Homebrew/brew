@@ -35,9 +35,10 @@ RSpec.describe Homebrew::Livecheck::Strategy::Npm do
   end
 
   describe "::match?" do
-    it "returns true for an npm URL" do
-      expect(npm.match?(npm_urls[:typical])).to be true
-      expect(npm.match?(npm_urls[:org_scoped])).to be true
+    test_each([:typical, :org_scoped]) do |type|
+      it "returns true for an npm URL (#{type})" do
+        expect(npm.match?(npm_urls[type])).to be(true)
+      end
     end
 
     it "returns false for a non-npm URL" do
@@ -46,9 +47,10 @@ RSpec.describe Homebrew::Livecheck::Strategy::Npm do
   end
 
   describe "::generate_input_values" do
-    it "returns a hash containing url and regex for an npm URL" do
-      expect(npm.generate_input_values(npm_urls[:typical])).to eq(generated[:typical])
-      expect(npm.generate_input_values(npm_urls[:org_scoped])).to eq(generated[:org_scoped])
+    test_each([:typical, :org_scoped]) do |type|
+      it "returns a hash containing url and regex for an npm URL (#{type})" do
+        expect(npm.generate_input_values(npm_urls[type])).to eq(generated[type])
+      end
     end
 
     it "returns an empty hash for a non-npm URL" do

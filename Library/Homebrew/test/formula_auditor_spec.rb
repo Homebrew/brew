@@ -1262,7 +1262,7 @@ RSpec.describe Homebrew::FormulaAuditor do
       fa.audit_specs
     end
 
-    it "requires `branch:` to be specified for Git head URLs" do
+    it "requires `branch:` to be specified for Git head URLs", :aggregate_failures do
       head_url = "https://github.com/Homebrew/homebrew-test-bot.git"
       fa = formula_auditor "foo", <<~RUBY, online: true
         class Foo < Formula
@@ -2044,7 +2044,7 @@ RSpec.describe Homebrew::FormulaAuditor do
       expect(paths).to eq([tap_path/"Formula/f/foo.rb"])
     end
 
-    it "diffs against the merge-base with origin/HEAD" do
+    it "diffs against the merge-base with origin/HEAD", :aggregate_failures do
       (tap_path/"Formula/f/foo.rb").dirname.mkpath
       (tap_path/"Formula/f/foo.rb").write(test_formula_source(name: "foo"))
       allow(tap).to receive(:formula_files_by_name).and_return({ "foo" => tap_path/"Formula/f/foo.rb" })

@@ -71,7 +71,7 @@ RSpec.describe Homebrew::InstallSteps do
     path.chmod 0755
   end
 
-  specify "changes the resolved dylib ID and restores its mode" do
+  specify "changes the resolved dylib ID and restores its mode", :aggregate_failures do
     dylib = root/"lib/libfoo.1.dylib"
     source = root/"lib/libfoo.dylib"
     dylib.dirname.mkpath
@@ -201,7 +201,7 @@ RSpec.describe Homebrew::InstallSteps do
     expect { Homebrew::InstallSteps::Runner.new(context:).run(steps) }.to raise_error(Errno::ENOENT)
   end
 
-  specify "runs mkdir_p recursively" do
+  specify "runs mkdir_p recursively", :aggregate_failures do
     steps = Homebrew::InstallSteps::DSL.build(default_base: :var) do
       mkdir_p "nested/example"
     end
@@ -427,7 +427,7 @@ RSpec.describe Homebrew::InstallSteps do
     expect([(root/"var/existing").read, (root/"var/missing").read]).to eq(["original\n", "new\n"])
   end
 
-  specify "preserves meaningful blank values" do
+  specify "preserves meaningful blank values", :aggregate_failures do
     steps = Homebrew::InstallSteps::DSL.build(default_base: :var) do
       inreplace "remove.txt", "remove", ""
       run "helper", args: [""], env: { "EMPTY" => "" }
@@ -545,7 +545,7 @@ RSpec.describe Homebrew::InstallSteps do
     expect((root/"var/copied.txt").read).to eq("copied")
   end
 
-  specify "replaces copied paths by default and can reject replacement" do
+  specify "replaces copied paths by default and can reject replacement", :aggregate_failures do
     rejecting_steps = Homebrew::InstallSteps::DSL.build(default_source_base: :staged_path,
                                                         default_target_base: :var) do
       copy "source.txt", "copied.txt", overwrite: false
@@ -753,7 +753,7 @@ RSpec.describe Homebrew::InstallSteps do
                              ))
   end
 
-  specify "runs commands with serialised input and output paths" do
+  specify "runs commands with serialised input and output paths", :aggregate_failures do
     steps = Homebrew::InstallSteps::DSL.build(default_base: :var) do
       run "filter", base: :bin, stdin_path: "input.txt", stdout_path: "output.txt", chdir: "work"
     end
@@ -773,7 +773,7 @@ RSpec.describe Homebrew::InstallSteps do
     expect((root/"var/output.txt").read).to eq("output")
   end
 
-  specify "allows a run step to fail when it must not succeed" do
+  specify "allows a run step to fail when it must not succeed", :aggregate_failures do
     steps = Homebrew::InstallSteps::DSL.build(default_base: :var) do
       run "helper", base: :libexec, must_succeed: false
     end
@@ -802,7 +802,7 @@ RSpec.describe Homebrew::InstallSteps do
     expect(root/"var/output.txt").not_to exist
   end
 
-  specify "can ignore process termination failure after retries" do
+  specify "can ignore process termination failure after retries", :aggregate_failures do
     steps = Homebrew::InstallSteps::DSL.build do
       terminate_process "/Applications/Example.app", match: :full, attempts: 3,
                                                        notices: ["Closing {{name}}"],
@@ -982,7 +982,7 @@ RSpec.describe Homebrew::InstallSteps do
     expect(root/"var/mysql").to be_a_directory
   end
 
-  specify "raises on unknown data directory initialisers" do
+  specify "raises on unknown data directory initialisers", :aggregate_failures do
     steps = Homebrew::InstallSteps::DSL.build(default_base: :var) do
       init_data_dir "unknown", using: :unknown_database
     end
@@ -994,7 +994,7 @@ RSpec.describe Homebrew::InstallSteps do
     expect(root/"var/unknown").not_to exist
   end
 
-  specify "runs named desktop and cache rebuild actions" do
+  specify "runs named desktop and cache rebuild actions", :aggregate_failures do
     stub_const("HOMEBREW_PREFIX", root/"homebrew")
     %w[
       opt/glib/bin/glib-compile-schemas
@@ -1351,7 +1351,7 @@ RSpec.describe Homebrew::InstallSteps do
     end
   end
 
-  specify "dispatches CPython and PyPy bootstrap" do
+  specify "dispatches CPython and PyPy bootstrap", :aggregate_failures do
     steps = Homebrew::InstallSteps::DSL.build do
       bootstrap_cpython
       bootstrap_pypy abi_version: "3.10"
@@ -1513,7 +1513,7 @@ RSpec.describe Homebrew::InstallSteps do
     end
   end
 
-  specify "deletes matching keychain certificates by SHA-256 hash" do
+  specify "deletes matching keychain certificates by SHA-256 hash", :aggregate_failures do
     steps = Homebrew::InstallSteps::DSL.build do
       delete_keychain_certificates "Charles"
     end
@@ -1535,7 +1535,7 @@ RSpec.describe Homebrew::InstallSteps do
     runner.run(steps)
   end
 
-  specify "only deletes the keychain certificate matching a local certificate" do
+  specify "only deletes the keychain certificate matching a local certificate", :aggregate_failures do
     certificate = root/"home/Library/Application Support/betwixt/ssl/certs/ca.pem"
     certificate.dirname.mkpath
     certificate.write "certificate"
@@ -1559,7 +1559,7 @@ RSpec.describe Homebrew::InstallSteps do
     runner.run(steps)
   end
 
-  specify "skips keychain certificate deletion when a local certificate is missing" do
+  specify "skips keychain certificate deletion when a local certificate is missing", :aggregate_failures do
     certificate = root/"missing.pem"
     steps = Homebrew::InstallSteps::DSL.build do
       delete_keychain_certificates "NodeMITMProxyCA", fingerprint_of: certificate
@@ -1572,7 +1572,7 @@ RSpec.describe Homebrew::InstallSteps do
     runner.run(steps)
   end
 
-  specify "sets permissions and ownership for existing cask step paths" do
+  specify "sets permissions and ownership for existing cask step paths", :aggregate_failures do
     steps = Homebrew::InstallSteps::DSL.build(default_base: :staged_path) do
       set_permissions ["Prepared.app", "Missing.app"], "0755"
       set_permissions "Prepared.file", "0644", recursive: false
@@ -1623,7 +1623,7 @@ RSpec.describe Homebrew::InstallSteps do
     Homebrew::InstallSteps::Runner.new(context:, command:).run(steps)
   end
 
-  specify "raises when App Management permissions are missing for ownership steps" do
+  specify "raises when App Management permissions are missing for ownership steps", :aggregate_failures do
     steps = Homebrew::InstallSteps::DSL.build(default_base: :staged_path) do
       set_ownership "Owned.app"
     end
@@ -1665,7 +1665,7 @@ RSpec.describe Homebrew::InstallSteps do
     expect(root/"stage/Nested/source-file").to exist
   end
 
-  specify "uses sudo only when an if-needed symlink target is not writable" do
+  specify "uses sudo only when an if-needed symlink target is not writable", :aggregate_failures do
     steps = Homebrew::InstallSteps::DSL.build(default_target_base: :staged_path) do
       symlink "target", "writable/linked-target", source_base: :relative, sudo: :if_needed
       symlink "target", "protected/linked-target", source_base: :relative, sudo: :if_needed
@@ -1779,7 +1779,7 @@ RSpec.describe Homebrew::InstallSteps do
       expect(target).to be_a_symlink
     end
 
-    it "preserves the symlink and propagates a failed elevated inspection" do
+    it "preserves the symlink and propagates a failed elevated inspection", :aggregate_failures do
       allow(command).to receive(:run!).with("/usr/bin/readlink", args: anything, sudo: true)
                                       .and_raise(ErrorDuringExecution.new([], status: 1))
 

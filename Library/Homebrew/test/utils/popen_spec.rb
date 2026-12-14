@@ -8,7 +8,7 @@ require "socket"
 RSpec.describe Utils do
   describe "::popen" do
     shared_examples "interruptible popen" do
-      it "kills an interrupted command and its descendants" do
+      it "kills an interrupted command and its descendants", :aggregate_failures do
         error = Timeout::ExitException.new("test expired")
 
         UNIXServer.open((mktmpdir/"socket").to_s) do |server|
@@ -69,15 +69,15 @@ RSpec.describe Utils do
 
   describe "::popen_read" do
     it "reads the standard output of a given command" do
-      expect(described_class.popen_read("sh", "-c", "echo success").chomp).to eq("success")
-      expect($CHILD_STATUS).to be_a_success
+      expect([described_class.popen_read("sh", "-c", "echo success").chomp, $CHILD_STATUS])
+        .to match(["success", be_a_success])
     end
 
     it "appends `args:` to the positional arguments" do
       expect(described_class.popen_read("sh", "-c", args: ["echo success"]).chomp).to eq("success")
     end
 
-    it "can be given a block to manually read from the pipe" do
+    it "can be given a block to manually read from the pipe", :aggregate_failures do
       expect(
         described_class.popen_read("sh", "-c", "echo success") do |pipe|
           pipe.read.chomp
@@ -87,9 +87,8 @@ RSpec.describe Utils do
     end
 
     it "fails when the command does not exist" do
-      expect(described_class.popen_read("./nonexistent", err: :out))
-        .to eq("brew: command not found: ./nonexistent\n")
-      expect($CHILD_STATUS).to be_a_failure
+      expect([described_class.popen_read("./nonexistent", err: :out), $CHILD_STATUS])
+        .to match(["brew: command not found: ./nonexistent\n", be_a_failure])
     end
 
     it "captures merged stderr when spawning instead of forking" do
@@ -126,7 +125,7 @@ RSpec.describe Utils do
       expect($CHILD_STATUS).to be_a_success
     end
 
-    it "returns the command's standard output before writing" do
+    it "returns the command's standard output before writing", :aggregate_failures do
       child_stdout = described_class.popen_write("cat", foo, "-") do |pipe|
         pipe.write "Bar\n"
       end
@@ -137,7 +136,7 @@ RSpec.describe Utils do
       EOS
     end
 
-    it "returns the command's standard output after writing" do
+    it "returns the command's standard output after writing", :aggregate_failures do
       child_stdout = described_class.popen_write("cat", "-", foo) do |pipe|
         pipe.write "Bar\n"
       end
@@ -148,7 +147,7 @@ RSpec.describe Utils do
       EOS
     end
 
-    it "supports interleaved writing between two reads" do
+    it "supports interleaved writing between two reads", :aggregate_failures do
       child_stdout = described_class.popen_write("cat", foo, "-", foo) do |pipe|
         pipe.write "Bar\n"
       end
@@ -163,25 +162,24 @@ RSpec.describe Utils do
 
   describe "::safe_popen_read" do
     it "does not raise an error if the command succeeds" do
-      expect(described_class.safe_popen_read("sh", "-c", "true")).to eq("")
-      expect($CHILD_STATUS).to be_a_success
+      expect([described_class.safe_popen_read("sh", "-c", "true"), $CHILD_STATUS]).to match(["", be_a_success])
     end
 
-    it "raises an error if the command fails" do
+    it "raises an error if the command fails", :aggregate_failures do
       expect { described_class.safe_popen_read("sh", "-c", "false") }.to raise_error(ErrorDuringExecution)
       expect($CHILD_STATUS).to be_a_failure
     end
   end
 
   describe "::safe_popen_write" do
-    it "does not raise an error if the command succeeds" do
+    it "does not raise an error if the command succeeds", :aggregate_failures do
       expect do
         described_class.safe_popen_write("grep", "success") { |pipe| pipe.write "success\n" }
       end.not_to raise_error
       expect($CHILD_STATUS).to be_a_success
     end
 
-    it "raises an error if the command fails" do
+    it "raises an error if the command fails", :aggregate_failures do
       expect do
         described_class.safe_popen_write("grep", "success") { |pipe| pipe.write "failure\n" }
       end.to raise_error(ErrorDuringExecution)

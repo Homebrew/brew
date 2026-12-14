@@ -8,10 +8,6 @@ module Test
         MachOPathname.wrap("#{TEST_FIXTURE_DIR}/mach/#{name}.dylib")
       end
 
-      def bundle_path(name)
-        MachOPathname.wrap("#{TEST_FIXTURE_DIR}/mach/#{name}.bundle")
-      end
-
       def cask_path(name)
         fixture("cask/Casks/#{name}.rb")
       end

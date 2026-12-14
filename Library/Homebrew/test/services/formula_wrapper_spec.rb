@@ -334,9 +334,7 @@ RSpec.describe Homebrew::Services::FormulaWrapper do
         .with("homebrew.mxcl.mysql")
         .and_return(["pid = 123", true, :launchctl_print])
 
-      expect(service.loaded?).to be(true)
-      expect(service.pid).to eq(123)
-      expect(service.active_service_name).to eq("homebrew.mxcl.mysql")
+      expect(service).to have_attributes(loaded?: be(true), pid: 123, active_service_name: "homebrew.mxcl.mysql")
     end
 
     it "finds a service loaded with a package-provided plist label" do
@@ -368,7 +366,7 @@ RSpec.describe Homebrew::Services::FormulaWrapper do
       expect([service.loaded?, service.active_service_name]).to eq([true, "org.example.mysql"])
     end
 
-    it "stops probing compatible labels after finding a running service" do
+    it "stops probing compatible labels after finding a running service", :aggregate_failures do
       allow(Homebrew::Services::System).to receive_messages(launchctl?: true, systemctl?: false)
       allow(formula).to receive(:plist_names).and_return(["sh.brew.mysql", "homebrew.mxcl.mysql"])
       expect(Homebrew::Services::System).to receive(:launchctl_find_service)
@@ -399,7 +397,7 @@ RSpec.describe Homebrew::Services::FormulaWrapper do
       expect(service.loaded?).to be(false)
     end
 
-    it "systemD - checks timer status for timed services" do
+    it "systemD - checks timer status for timed services", :aggregate_failures do
       allow(Homebrew::Services::System).to receive_messages(launchctl?: false, systemctl?: true)
       allow(service).to receive(:timed?).and_return(true)
       expect(Homebrew::Services::System::Systemctl).to receive(:quiet_run)
@@ -415,7 +413,7 @@ RSpec.describe Homebrew::Services::FormulaWrapper do
       expect(service.loaded?).to be(true)
     end
 
-    it "finds a timed compatible systemd service running while its timer is inactive" do
+    it "finds a timed compatible systemd service running while its timer is inactive", :aggregate_failures do
       allow(Homebrew::Services::System).to receive_messages(launchctl?: false, systemctl?: true)
       allow(service).to receive(:timed?).and_return(true)
       allow(Homebrew::Services::System::Systemctl).to receive(:quiet_run).and_return(false)
@@ -426,7 +424,7 @@ RSpec.describe Homebrew::Services::FormulaWrapper do
       expect(service.loaded_service_names).to eq(["homebrew.mysql"])
     end
 
-    it "finds a service loaded with the compatible systemd label" do
+    it "finds a service loaded with the compatible systemd label", :aggregate_failures do
       allow(Homebrew::Services::System).to receive_messages(launchctl?: false, systemctl?: true)
       expect(Homebrew::Services::System::Systemctl).to receive(:quiet_run)
         .with("status", "sh.brew.mysql.service")
@@ -438,7 +436,7 @@ RSpec.describe Homebrew::Services::FormulaWrapper do
       expect(service.loaded_service_names).to eq(["homebrew.mysql"])
     end
 
-    it "caches compatible systemd loaded-name probes" do
+    it "caches compatible systemd loaded-name probes", :aggregate_failures do
       allow(Homebrew::Services::System).to receive_messages(launchctl?: false, systemctl?: true)
       expect(Homebrew::Services::System::Systemctl).to receive(:quiet_run)
         .with("status", "sh.brew.mysql.service")
@@ -479,7 +477,7 @@ RSpec.describe Homebrew::Services::FormulaWrapper do
       expect(service.active_service_name).to eq("homebrew.mysql")
     end
 
-    it "reports a failed legacy systemd service when the canonical unit is absent" do
+    it "reports a failed legacy systemd service when the canonical unit is absent", :aggregate_failures do
       output = <<~EOS
         ● homebrew.mysql.service - Homebrew MySQL service
              Loaded: loaded (/tmp/homebrew.mysql.service; enabled)
@@ -644,11 +642,13 @@ RSpec.describe Homebrew::Services::FormulaWrapper do
       discovered_service = described_class.from("/tmp/sh.brew.mysql.plist")
       raise "Expected service to be discovered" unless discovered_service
 
-      expect(discovered_service.service_names).to eq(["sh.brew.mysql"])
-      expect(discovered_service.dest).to eq(Pathname("/tmp_home/Library/LaunchAgents/sh.brew.mysql.plist"))
+      expect(discovered_service).to have_attributes(
+        service_names: eq(["sh.brew.mysql"]),
+        dest:          eq(Pathname("/tmp_home/Library/LaunchAgents/sh.brew.mysql.plist")),
+      )
     end
 
-    it "keeps status discovery scoped to the exact label it discovers" do
+    it "keeps status discovery scoped to the exact label it discovers", :aggregate_failures do
       source_dir = mktmpdir
       service_files = [source_dir/"sh.brew.mysql.plist", source_dir/"homebrew.mxcl.mysql.plist"]
       service_files.zip(["sh.brew.mysql", "homebrew.mxcl.mysql"]).each do |file, label|
@@ -857,7 +857,7 @@ RSpec.describe Homebrew::Services::FormulaWrapper do
       expect(service.to_hash).to eq(expected)
     end
 
-    it "represents running non-service values" do
+    it "represents running non-service values", :aggregate_failures do
       ENV["HOME"] = "/tmp_home"
       allow(Homebrew::Services::System).to receive_messages(launchctl?: true, systemctl?: false)
       expect(service).to receive(:service?).twice.and_return(false)
@@ -879,7 +879,7 @@ RSpec.describe Homebrew::Services::FormulaWrapper do
       expect(service.to_hash).to eq(expected)
     end
 
-    it "represents service values" do
+    it "represents service values", :aggregate_failures do
       ENV["HOME"] = "/tmp_home"
       allow(Homebrew::Services::System).to receive_messages(launchctl?: true, systemctl?: false)
       expect(service).to receive(:service?).twice.and_return(true)

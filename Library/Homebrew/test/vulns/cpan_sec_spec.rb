@@ -24,14 +24,15 @@ RSpec.describe Homebrew::Vulns::CPANSec do
         .to raise_error(Homebrew::Vulns::CachedFeed::Error, /missing 'dists' key/)
     end
 
-    it "raises Error when the top-level value is not a JSON object" do
+    it "raises Error when the top-level value is not a JSON object", :aggregate_failures do
       expect { described_class.new([]) }.to raise_error(Homebrew::Vulns::CachedFeed::Error, /not a JSON object/)
       expect { described_class.new(nil) }.to raise_error(Homebrew::Vulns::CachedFeed::Error, /not a JSON object/)
     end
 
     it "treats a null or absent meta as an empty hash" do
-      expect(described_class.new({ "dists" => {}, "meta" => nil }).meta).to eq({})
-      expect(described_class.new({ "dists" => {} }).meta).to eq({})
+      expect([described_class.new({ "dists" => {}, "meta" => nil }).meta,
+              described_class.new({ "dists" => {} }).meta])
+        .to all(eq({}))
     end
   end
 
@@ -64,11 +65,13 @@ RSpec.describe Homebrew::Vulns::CPANSec do
 
     it "coerces cves and affected_versions to string arrays and defaults absent optional fields" do
       second = cpansa.advisories_for("DBI")[1]
-      expect(second.id).to eq "CPANSA-DBI-2014-01"
-      expect(second.cves).to eq ["CVE-2014-10402", "CVE-2014-10401"]
-      expect(second.affected_versions).to eq [">=0.64,<1.632"]
-      expect(second.description).to be_nil
-      expect(second.references).to eq []
+      expect(second).to have_attributes(
+        id:                "CPANSA-DBI-2014-01",
+        cves:              eq(["CVE-2014-10402", "CVE-2014-10401"]),
+        affected_versions: eq([">=0.64,<1.632"]),
+        description:       be_nil,
+        references:        [],
+      )
     end
 
     it "returns all advisories for a distribution in file order" do
@@ -101,27 +104,28 @@ RSpec.describe Homebrew::Vulns::CPANSec do
       expect(status).to have_attributes(affected?: false, fixed_in: "12.24")
     end
 
-    it "evaluates comma-joined AND terms" do
+    it "evaluates comma-joined AND terms", :aggregate_failures do
       status = described_class.range_status(adv(affected: [">=0.64,<1.632"], fixed: [">=1.632"]), "1.5")
       expect(status.affected?).to be true
       expect(described_class.range_status(adv(affected: [">=0.64,<1.632"], fixed: []), "0.5").affected?)
         .to be false
     end
 
-    it "treats multiple array entries as OR" do
+    it "treats multiple array entries as OR", :aggregate_failures do
       a = adv(affected: ["<1.0", ">=2.0,<2.5"], fixed: [">=1.0,<2.0", ">=2.5"])
       expect(described_class.range_status(a, "0.9").affected?).to be true
       expect(described_class.range_status(a, "2.1")).to have_attributes(affected?: true, fixed_in: "2.5")
       expect(described_class.range_status(a, "1.5").affected?).to be false
     end
 
-    it "treats a bare version term as equality and an empty affected_versions as always affected" do
+    it "treats a bare version term as equality and an empty affected_versions as always affected",
+       :aggregate_failures do
       expect(described_class.range_status(adv(affected: ["1.0"], fixed: []), "1.0").affected?).to be true
       expect(described_class.range_status(adv(affected: ["1.0"], fixed: []), "1.1").affected?).to be false
       expect(described_class.range_status(adv(affected: [], fixed: []), "1.0").affected?).to be true
     end
 
-    it "does not report a version in the gap between affected and a strict >fix as :fixed" do
+    it "does not report a version in the gap between affected and a strict >fix as :fixed", :aggregate_failures do
       status = described_class.range_status(adv(affected: ["<1.0"], fixed: [">1.0"]), "1.0")
       expect(status.state).to eq :not_applicable
       expect(described_class.range_status(adv(affected: ["<1.0"], fixed: [">1.0"]), "1.1").state).to eq :fixed
@@ -134,7 +138,7 @@ RSpec.describe Homebrew::Vulns::CPANSec do
   end
 
   describe ".load" do
-    it "reads a fresh cache file without downloading" do
+    it "reads a fresh cache file without downloading", :aggregate_failures do
       Dir.mktmpdir do |dir|
         cache = Pathname(dir)
         FileUtils.cp fixture, cache/"cpansa.json"
@@ -144,7 +148,7 @@ RSpec.describe Homebrew::Vulns::CPANSec do
       end
     end
 
-    it "downloads to a temp file and atomically replaces a stale cache" do
+    it "downloads to a temp file and atomically replaces a stale cache", :aggregate_failures do
       Dir.mktmpdir do |dir|
         cache = Pathname(dir)
         stale = cache/"cpansa.json"
@@ -160,7 +164,7 @@ RSpec.describe Homebrew::Vulns::CPANSec do
       end
     end
 
-    it "downloads when the cache file is absent" do
+    it "downloads when the cache file is absent", :aggregate_failures do
       Dir.mktmpdir do |dir|
         cache = Pathname(dir)
         expect(Utils::Curl).to receive(:curl_download) do |*_args, to:|
@@ -170,7 +174,7 @@ RSpec.describe Homebrew::Vulns::CPANSec do
       end
     end
 
-    it "falls back to a stale cache when the download fails, leaving it intact" do
+    it "falls back to a stale cache when the download fails, leaving it intact", :aggregate_failures do
       Dir.mktmpdir do |dir|
         cache = Pathname(dir)
         stale = cache/"cpansa.json"
@@ -187,7 +191,7 @@ RSpec.describe Homebrew::Vulns::CPANSec do
       end
     end
 
-    it "falls back to a stale cache when the fetched file is invalid, leaving it intact" do
+    it "falls back to a stale cache when the fetched file is invalid, leaving it intact", :aggregate_failures do
       Dir.mktmpdir do |dir|
         cache = Pathname(dir)
         stale = cache/"cpansa.json"
@@ -204,7 +208,7 @@ RSpec.describe Homebrew::Vulns::CPANSec do
       end
     end
 
-    it "raises when the download fails and no cache exists" do
+    it "raises when the download fails and no cache exists", :aggregate_failures do
       Dir.mktmpdir do |dir|
         expect(Utils::Curl).to receive(:curl_download)
           .and_raise(ErrorDuringExecution.new(["curl"], status: 6))

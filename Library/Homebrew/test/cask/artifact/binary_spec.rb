@@ -36,8 +36,7 @@ RSpec.describe Cask::Artifact::Binary, :cask do
       artifact.install_phase(command: NeverSudoSystemCommand, force: false)
     end
 
-    expect(expected_path).to be_a_symlink
-    expect(expected_path.readlink).to exist
+    expect(expected_path).to be_a_symlink.and have_attributes(readlink: exist)
   end
 
   context "when the binary is not executable" do
@@ -49,7 +48,7 @@ RSpec.describe Cask::Artifact::Binary, :cask do
 
     let(:expected_path) { cask.config.binarydir.join("naked_non_executable") }
 
-    it "makes the binary executable" do
+    it "makes the binary executable", :aggregate_failures do
       expect(FileUtils).to receive(:chmod)
         .with("+x", cask.staged_path.join("naked_non_executable"))
         .and_call_original
@@ -63,7 +62,7 @@ RSpec.describe Cask::Artifact::Binary, :cask do
     end
   end
 
-  it "avoids clobbering an existing binary by linking over it" do
+  it "avoids clobbering an existing binary by linking over it", :aggregate_failures do
     FileUtils.touch expected_path
 
     expect do
@@ -75,7 +74,7 @@ RSpec.describe Cask::Artifact::Binary, :cask do
     expect(expected_path).not_to be :symlink?
   end
 
-  it "avoids clobbering an existing symlink" do
+  it "avoids clobbering an existing symlink", :aggregate_failures do
     expected_path.make_symlink("/tmp")
 
     expect do
@@ -87,7 +86,7 @@ RSpec.describe Cask::Artifact::Binary, :cask do
     expect(File.readlink(expected_path)).to eq("/tmp")
   end
 
-  it "skips linking when the target is already a symlink to the source" do
+  it "skips linking when the target is already a symlink to the source", :aggregate_failures do
     artifact = artifacts.first
     expected_path.make_symlink(artifact.source)
 
@@ -133,8 +132,7 @@ RSpec.describe Cask::Artifact::Binary, :cask do
         artifact.install_phase(command: NeverSudoSystemCommand, force: false)
       end
 
-      expect(expected_path).to be_a_symlink
-      expect(expected_path.readlink).to exist
+      expect(expected_path).to be_a_symlink.and have_attributes(readlink: exist)
     end
   end
 end

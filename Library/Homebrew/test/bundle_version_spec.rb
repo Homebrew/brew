@@ -5,24 +5,23 @@ require "bundle_version"
 
 RSpec.describe Homebrew::BundleVersion do
   describe "#<=>" do
-    it "compares both the `short_version` and `version`" do
-      expect(described_class.new("1.2.3", "3000")).to be < described_class.new("1.2.3", "4000")
-      expect(described_class.new("1.2.3", "4000")).to be <= described_class.new("1.2.3", "4000")
-      expect(described_class.new("1.2.3", "4000")).to be >= described_class.new("1.2.3", "4000")
-      expect(described_class.new("1.2.4", "4000")).to be > described_class.new("1.2.3", "4000")
-    end
-
-    it "compares `version` first" do
-      expect(described_class.new("1.2.4", "3000")).to be < described_class.new("1.2.3", "4000")
-    end
-
-    it "does not fail when `short_version` or `version` is missing" do
-      expect(described_class.new("1.06", nil)).to be < described_class.new("1.12", "1.12")
-      expect(described_class.new("1.06", "471")).to be > described_class.new(nil, "311")
-      expect(described_class.new("1.2.3", nil)).to be < described_class.new("1.2.4", nil)
-      expect(described_class.new(nil, "1.2.3")).to be < described_class.new(nil, "1.2.4")
-      expect(described_class.new("1.2.3", nil)).to be < described_class.new(nil, "1.2.3")
-      expect(described_class.new(nil, "1.2.3")).to be > described_class.new("1.2.3", nil)
+    test_each([
+      ["1.2.3", "3000", :<, "1.2.3", "4000"],
+      ["1.2.3", "4000", :<=, "1.2.3", "4000"],
+      ["1.2.3", "4000", :>=, "1.2.3", "4000"],
+      ["1.2.4", "4000", :>, "1.2.3", "4000"],
+      ["1.2.4", "3000", :<, "1.2.3", "4000"],
+      ["1.06", nil, :<, "1.12", "1.12"],
+      ["1.06", "471", :>, nil, "311"],
+      ["1.2.3", nil, :<, "1.2.4", nil],
+      [nil, "1.2.3", :<, nil, "1.2.4"],
+      ["1.2.3", nil, :<, nil, "1.2.3"],
+      [nil, "1.2.3", :>, "1.2.3", nil],
+    ]) do |short, version, operator, other_short, other_version|
+      it "compares #{[short, version]} #{operator} #{[other_short, other_version]}" do
+        other = described_class.new(other_short, other_version)
+        expect(described_class.new(short, version).public_send(operator, other)).to be(true)
+      end
     end
   end
 
@@ -50,13 +49,14 @@ RSpec.describe Homebrew::BundleVersion do
   end
 
   describe "#to_h" do
-    it "returns a hash containing non-nil instance variables" do
-      expect(described_class.new("1.2.3", "3000").to_h)
-        .to eq({ short_version: "1.2.3", version: "3000" })
-      expect(described_class.new(nil, "3000").to_h)
-        .to eq({ version: "3000" })
-      expect(described_class.new("1.2.3", nil).to_h)
-        .to eq({ short_version: "1.2.3" })
+    test_each([
+      ["1.2.3", "3000", { short_version: "1.2.3", version: "3000" }],
+      [nil, "3000", { version: "3000" }],
+      ["1.2.3", nil, { short_version: "1.2.3" }],
+    ]) do |short_version, version, expected|
+      it "includes only non-nil values for #{[short_version, version]}" do
+        expect(described_class.new(short_version, version).to_h).to eq(expected)
+      end
     end
   end
 end

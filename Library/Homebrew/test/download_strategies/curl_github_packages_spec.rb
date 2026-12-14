@@ -55,7 +55,7 @@ RSpec.describe CurlGitHubPackagesDownloadStrategy do
       FileUtils.touch strategy.temporary_path
     end
 
-    it "calls curl with anonymous authentication headers" do
+    it "calls curl with anonymous authentication headers", :aggregate_failures do
       expect(strategy).to receive(:system_command) do |_command, options|
         expect(options[:input]).to eq("Authorization: Bearer QQ==\n")
         expect(options[:args]).not_to include("--max-redirs")
@@ -89,7 +89,7 @@ RSpec.describe CurlGitHubPackagesDownloadStrategy do
     end
     let(:specs) { { bottle: true } }
 
-    it "uses the resolved basename without discovering existing cache files" do
+    it "uses the resolved basename without discovering existing cache files", :aggregate_failures do
       strategy.resolved_basename = "foo--1.2.3.arm64_ventura.bottle.tar.gz"
 
       expect(Pathname).not_to receive(:glob)
@@ -102,7 +102,7 @@ RSpec.describe CurlGitHubPackagesDownloadStrategy do
       let(:url) { "https://#{GitHubPackages::URL_DOMAIN}/v2/homebrew/core/foo/manifests/1.2.3" }
       let(:specs) { {} }
 
-      it "uses it without discovering cache files" do
+      it "uses it without discovering cache files", :aggregate_failures do
         strategy.resolved_basename = "foo-1.2.3.bottle_manifest.json"
         cached_location = HOMEBREW_CACHE/"downloads/#{Digest::SHA256.hexdigest(url)}--foo-1.2.3.bottle_manifest.json"
         cached_location.dirname.mkpath
@@ -148,7 +148,7 @@ RSpec.describe CurlGitHubPackagesDownloadStrategy do
       let(:cache) { HOMEBREW_CACHE/"custom-cache" }
       let(:specs) { { bottle: true, cache: } }
 
-      it "keeps cached downloads under HOMEBREW_CACHE downloads" do
+      it "keeps cached downloads under HOMEBREW_CACHE downloads", :aggregate_failures do
         strategy.resolved_basename = "foo--1.2.3.arm64_ventura.bottle.tar.gz"
 
         expect(strategy.cached_location)

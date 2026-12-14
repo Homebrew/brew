@@ -42,7 +42,7 @@ RSpec.describe GitDownloadStrategy do
       allow(strategy).to receive(:system_command!).and_raise(error)
     end
 
-    it "preserves the selection and original download error" do
+    it "preserves the selection and original download error", :aggregate_failures do
       expect { strategy.git_download_command!(args: ["fetch"]) }
         .to raise_error(error) { expect(selection_cache).to exist }
     end
@@ -641,7 +641,7 @@ RSpec.describe GitDownloadStrategy do
       expect(strategy.source_modified_time.to_i).to eq(1_485_115_153)
     end
 
-    it "nulls the global Git config so sandboxed staging reads do not fail" do
+    it "nulls the global Git config so sandboxed staging reads do not fail", :aggregate_failures do
       expect(strategy).to receive(:system_command)
         .with(
           "git",
@@ -674,7 +674,7 @@ RSpec.describe GitDownloadStrategy do
       expect(strategy.last_commit).to eq("f68266e")
     end
 
-    it "nulls the global Git config so sandboxed staging reads do not fail" do
+    it "nulls the global Git config so sandboxed staging reads do not fail", :aggregate_failures do
       expect(strategy).to receive(:system_command)
         .with(
           "git",

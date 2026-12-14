@@ -54,7 +54,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::PageMatch do
       expect(page_match.versions_from_content(content, nil)).to eq([])
     end
 
-    it "returns an array of version strings when given content" do
+    it "returns an array of version strings when given content", :aggregate_failures do
       expect(page_match.versions_from_content(content, regex)).to eq(matches)
 
       # Regexes should use a capture group around the version but a regex
@@ -62,7 +62,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::PageMatch do
       expect(page_match.versions_from_content(content, /\d+(?:\.\d+)+/i)).to eq(matches)
     end
 
-    it "returns an array of version strings when given content and a block" do
+    it "returns an array of version strings when given content and a block", :aggregate_failures do
       # Returning a string from block
       expect(page_match.versions_from_content(content, regex) { "1.2.3" }).to eq(["1.2.3"])
 
@@ -104,7 +104,9 @@ RSpec.describe Homebrew::Livecheck::Strategy::PageMatch do
 
     it "finds versions in provided content" do
       expect(page_match.find_versions(url: http_url, regex:, content:)).to eq(match_data[:cached])
+    end
 
+    it "finds versions in provided content with a strategy block" do
       # NOTE: Ideally, a regex should always be provided to `#find_versions`
       #       for `PageMatch` but there are currently some `livecheck` blocks in
       #       casks where `#regex` isn't used and the regex only exists within a

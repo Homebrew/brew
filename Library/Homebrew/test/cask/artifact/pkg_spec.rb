@@ -60,7 +60,7 @@ RSpec.describe Cask::Artifact::Pkg, :cask do
   describe "choices" do
     let(:cask) { Cask::CaskLoader.from_path(cask_path("with-choices")) }
 
-    it "passes the choice changes xml to the system installer" do
+    it "passes the choice changes xml to the system installer", :aggregate_failures do
       pkg = cask.artifacts.find { |a| a.is_a?(described_class) }
 
       file = instance_double(Tempfile, path: Pathname.new("/tmp/choices.xml"))

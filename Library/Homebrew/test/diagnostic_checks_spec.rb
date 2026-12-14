@@ -7,8 +7,8 @@ RSpec.describe Homebrew::Diagnostic::Checks do
   subject(:checks) { described_class.new }
 
   specify "#append_indented_list" do
-    expect(checks.append_indented_list([], "foo:\n")).to eq("foo:\n")
-    expect(checks.append_indented_list(%w[/a /b], "foo:\n")).to eq("foo:\n  /a\n  /b\n")
+    expect([checks.append_indented_list([], "foo:\n"), checks.append_indented_list(%w[/a /b], "foo:\n")])
+      .to eq(["foo:\n", "foo:\n  /a\n  /b\n"])
   end
 
   specify "#check_for_installed_developer_tools uses installation instructions" do
@@ -98,12 +98,11 @@ RSpec.describe Homebrew::Diagnostic::Checks do
     ENV["PATH"] = ENV.fetch("PATH").gsub \
       %r{(?:^|#{File::PATH_SEPARATOR})#{HOMEBREW_PREFIX}/bin}o, ""
 
-    expect(checks.check_user_path_1&.to_s).to be_nil
-    expect(checks.check_user_path_2&.to_s)
-      .to match("Homebrew's \"bin\" was not found in your PATH.")
+    expect([checks.check_user_path_1&.to_s, checks.check_user_path_2&.to_s])
+      .to match([be_nil, match("Homebrew's \"bin\" was not found in your PATH.")])
   end
 
-  specify "#check_user_path_3" do
+  specify "#check_user_path_3", :aggregate_failures do
     sbin = HOMEBREW_PREFIX/"sbin"
     (sbin/"something").mkpath
 
@@ -189,7 +188,7 @@ RSpec.describe Homebrew::Diagnostic::Checks do
     end
   end
 
-  specify "#check_untrusted_taps" do
+  specify "#check_untrusted_taps", :aggregate_failures do
     foo_tap = instance_double(Tap, name: "thirdparty/foo")
     bar_tap = instance_double(Tap, name: "thirdparty/bar")
     foo_rack = HOMEBREW_CELLAR/"foo-formula"
@@ -266,7 +265,7 @@ RSpec.describe Homebrew::Diagnostic::Checks do
     end
   end
 
-  specify "#check_untrusted_taps skips when tap trust is explicitly disabled" do
+  specify "#check_untrusted_taps skips when tap trust is explicitly disabled", :aggregate_failures do
     allow(Homebrew::EnvConfig).to receive(:no_require_tap_trust?).and_return(true)
     expect(Homebrew::Trust).not_to receive(:wholly_untrusted_taps)
 
@@ -581,7 +580,7 @@ RSpec.describe Homebrew::Diagnostic::Checks do
     EOS
   end
 
-  specify "#check_for_unnecessary_core_tap" do
+  specify "#check_for_unnecessary_core_tap", :aggregate_failures do
     ENV.delete("HOMEBREW_DEVELOPER")
 
     expect_any_instance_of(CoreTap).to receive(:installed?).and_return(true)
@@ -589,7 +588,7 @@ RSpec.describe Homebrew::Diagnostic::Checks do
     expect(checks.check_for_unnecessary_core_tap&.to_s).to match("You have an unnecessary local Core tap")
   end
 
-  specify "#check_for_unnecessary_cask_tap" do
+  specify "#check_for_unnecessary_cask_tap", :aggregate_failures do
     ENV.delete("HOMEBREW_DEVELOPER")
 
     expect_any_instance_of(CoreCaskTap).to receive(:installed?).and_return(true)

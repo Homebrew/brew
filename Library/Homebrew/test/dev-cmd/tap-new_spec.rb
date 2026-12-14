@@ -19,7 +19,7 @@ RSpec.describe Homebrew::DevCmd::TapNew do
     FileUtils.rm_rf(tap.path) if tap
   end
 
-  it "initializes a new tap with a README file and GitHub Actions CI", :integration_test do
+  it "initializes a new tap with a README file and GitHub Actions CI", :aggregate_failures, :integration_test do
     ENV["HOMEBREW_GIT_NAME"] = "Homebrew Test"
     ENV["HOMEBREW_GIT_EMAIL"] = "test@example.com"
 

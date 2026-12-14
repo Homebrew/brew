@@ -12,30 +12,29 @@ RSpec.describe Version do
 
   describe Version::Token do
     specify do
-      expect(described_class.create("foo").inspect).to eq('#<Version::StringToken "foo">')
-      expect(described_class.create("foo").to_s).to eq("foo")
+      expect(described_class.create("foo")).to have_attributes(inspect: '#<Version::StringToken "foo">', to_s: "foo")
     end
 
     it "can be compared against nil" do
-      expect(described_class.create("2")).to be > nil
-      expect(described_class.create("p194")).to be > nil
+      expect([described_class.create("2"), described_class.create("p194")]).to all(be > nil)
     end
 
     it "can be compared against `Version::NULL_TOKEN`" do
-      expect(described_class.create("2")).to be > Version::NULL_TOKEN
-      expect(described_class.create("p194")).to be > Version::NULL_TOKEN
+      expect([described_class.create("2"), described_class.create("p194")]).to all(be > Version::NULL_TOKEN)
     end
 
-    it "can be compared against strings" do
-      expect(described_class.create("2")).to eq "2"
-      expect(described_class.create("p194")).to eq "p194"
-      expect(described_class.create("1")).to eq 1
+    test_each([["2", "2"], ["p194", "p194"], ["1", 1]]) do |input, expected|
+      it "compares a token with #{expected.inspect}" do
+        expect(described_class.create(input)).to eq(expected)
+      end
     end
 
-    specify "comparison returns nil for non-token" do
-      v = described_class.create("1")
-      expect(v <=> Object.new).to be_nil
-      expect { v > Object.new }.to raise_error(ArgumentError)
+    it "returns nil when comparing a non-token with <=>" do
+      expect(described_class.create("1") <=> Object.new).to be_nil
+    end
+
+    it "raises when comparing a non-token with >" do
+      expect { described_class.create("1") > Object.new }.to raise_error(ArgumentError)
     end
 
     describe "#to_str" do
@@ -76,10 +75,12 @@ RSpec.describe Version do
   describe "when the version is `NULL`" do
     subject(:null_version) { Version::NULL }
 
-    specify do
-      expect(null_version).to be < described_class.new("1")
-      expect(null_version).not_to be > described_class.new("0")
-      expect(null_version).not_to eql(null_version)
+    it "sorts before version 1 and no later than version 0" do
+      expect([null_version < described_class.new("1"), null_version > described_class.new("0")]).to eq([true, false])
+    end
+
+    it "does not equal itself" do
+      expect(null_version.eql?(null_version)).to be(false)
     end
 
     describe "#to_s" do
@@ -133,21 +134,8 @@ RSpec.describe Version do
     subject(:null_version) { Version::NULL_TOKEN }
 
     specify do
-      expect(null_version.inspect).to eq("#<Version::NullToken>")
-      expect(null_version).to eq Version::NULL_TOKEN
+      expect(null_version).to eq(Version::NULL_TOKEN).and have_attributes(inspect: "#<Version::NullToken>")
     end
-  end
-
-  specify "comparison" do
-    expect(described_class.new("0.1")).to eq described_class.new("0.1.0")
-    expect(described_class.new("0.1")).to be < described_class.new("0.2")
-    expect(described_class.new("1.2.3")).to be > described_class.new("1.2.2")
-    expect(described_class.new("1.2.4")).to be < described_class.new("1.2.4.1")
-
-    expect(described_class.new("1.2.3")).to be > described_class.new("1.2.3alpha4")
-    expect(described_class.new("1.2.3")).to be > described_class.new("1.2.3beta2")
-    expect(described_class.new("1.2.3")).to be > described_class.new("1.2.3rc3")
-    expect(described_class.new("1.2.3")).to be < described_class.new("1.2.3-p34")
   end
 
   test_each([
@@ -163,17 +151,67 @@ RSpec.describe Version do
     it "compares #{left} #{operator} #{right} and rejects the inverse" do
       version = described_class.new(left)
       other = described_class.new(right)
-      expect([version.compare(operator, other), version.compare(inverse, other)]).to eq([true, false])
+      expect([
+        version.public_send(operator, other),
+        version.compare(operator, other),
+        version.compare(inverse, other),
+      ]).to eq([true, true, false])
     end
   end
 
-  specify "HEAD" do
-    expect(described_class.new("HEAD")).to be > described_class.new("1.2.3")
-    expect(described_class.new("HEAD-abcdef")).to be > described_class.new("1.2.3")
-    expect(described_class.new("1.2.3")).to be < described_class.new("HEAD")
-    expect(described_class.new("1.2.3")).to be < described_class.new("HEAD-fedcba")
-    expect(described_class.new("HEAD-abcdef")).to eq described_class.new("HEAD-fedcba")
-    expect(described_class.new("HEAD")).to eq described_class.new("HEAD-fedcba")
+  test_each([
+    # HEAD
+    ["HEAD", ">", "1.2.3"],
+    ["HEAD-abcdef", ">", "1.2.3"],
+    ["1.2.3", "<", "HEAD"],
+    ["1.2.3", "<", "HEAD-fedcba"],
+    ["HEAD-abcdef", "==", "HEAD-fedcba"],
+    ["HEAD", "==", "HEAD-fedcba"],
+    # Comparing beta versions
+    ["1.2.3beta2", "==", "1.2.3b2"],
+    ["1.2.3beta2", "==", "1.2.3B2"],
+    ["1.2.3beta2", ">", "1.2.3beta1"],
+    ["1.2.3beta2", "<", "1.2.3beta3"],
+    ["1.2.3beta2", "<", "1.2.3beta10"],
+    ["1.2.3beta2", ">", "1.2.3alpha4"],
+    ["1.2.3beta2", "<", "1.2.3rc3"],
+    ["1.2.3beta2", "<", "1.2.3"],
+    ["1.2.3beta2", "<", "1.2.3-p34"],
+    # Comparing RC versions
+    ["1.2.3rc3", "==", "1.2.3RC3"],
+    ["1.2.3rc3", ">", "1.2.3rc2"],
+    ["1.2.3rc3", "<", "1.2.3rc4"],
+    ["1.2.3rc3", "<", "1.2.3rc10"],
+    ["1.2.3rc3", ">", "1.2.3alpha4"],
+    ["1.2.3rc3", ">", "1.2.3beta2"],
+    ["1.2.3rc3", "<", "1.2.3"],
+    ["1.2.3rc3", "<", "1.2.3-p34"],
+    # Comparing patch-level versions
+    ["1.2.3-p34", "==", "1.2.3-P34"],
+    ["1.2.3-p34", ">", "1.2.3-p33"],
+    ["1.2.3-p34", "<", "1.2.3-p35"],
+    ["1.2.3-p34", ">", "1.2.3-p9"],
+    ["1.2.3-p34", ">", "1.2.3alpha4"],
+    ["1.2.3-p34", ">", "1.2.3beta2"],
+    ["1.2.3-p34", ">", "1.2.3rc3"],
+    ["1.2.3-p34", ">", "1.2.3"],
+    # Comparing post-level versions
+    ["1.2.3.post34", ">", "1.2.3.post33"],
+    ["1.2.3.post34", "<", "1.2.3.post35"],
+    ["1.2.3.post34", ">", "1.2.3rc35"],
+    ["1.2.3.post34", ">", "1.2.3alpha35"],
+    ["1.2.3.post34", ">", "1.2.3beta35"],
+    ["1.2.3.post34", ">", "1.2.3"],
+    # Comparing unevenly-padded versions
+    ["2.1.0-p194", "<", "2.1-p195"],
+    ["2.1-p195", ">", "2.1.0-p194"],
+    ["2.1-p194", "<", "2.1.0-p195"],
+    ["2.1.0-p195", ">", "2.1-p194"],
+    ["2-p194", "<", "2.1-p195"],
+  ]) do |left, operator, right|
+    it "compares #{left} #{operator} #{right}" do
+      expect(described_class.new(left).public_send(operator, described_class.new(right))).to be(true)
+    end
   end
 
   it "compares pre-releases and lettered releases in both directions" do
@@ -204,61 +242,6 @@ RSpec.describe Version do
     end
   end
 
-  specify "comparing beta versions" do
-    expect(described_class.new("1.2.3beta2")).to eq described_class.new("1.2.3b2")
-    expect(described_class.new("1.2.3beta2")).to eq described_class.new("1.2.3B2")
-    expect(described_class.new("1.2.3beta2")).to be > described_class.new("1.2.3beta1")
-    expect(described_class.new("1.2.3beta2")).to be < described_class.new("1.2.3beta3")
-    expect(described_class.new("1.2.3beta2")).to be < described_class.new("1.2.3beta10")
-
-    expect(described_class.new("1.2.3beta2")).to be > described_class.new("1.2.3alpha4")
-    expect(described_class.new("1.2.3beta2")).to be < described_class.new("1.2.3rc3")
-    expect(described_class.new("1.2.3beta2")).to be < described_class.new("1.2.3")
-    expect(described_class.new("1.2.3beta2")).to be < described_class.new("1.2.3-p34")
-  end
-
-  specify "comparing RC versions" do
-    expect(described_class.new("1.2.3rc3")).to eq described_class.new("1.2.3RC3")
-    expect(described_class.new("1.2.3rc3")).to be > described_class.new("1.2.3rc2")
-    expect(described_class.new("1.2.3rc3")).to be < described_class.new("1.2.3rc4")
-    expect(described_class.new("1.2.3rc3")).to be < described_class.new("1.2.3rc10")
-
-    expect(described_class.new("1.2.3rc3")).to be > described_class.new("1.2.3alpha4")
-    expect(described_class.new("1.2.3rc3")).to be > described_class.new("1.2.3beta2")
-    expect(described_class.new("1.2.3rc3")).to be < described_class.new("1.2.3")
-    expect(described_class.new("1.2.3rc3")).to be < described_class.new("1.2.3-p34")
-  end
-
-  specify "comparing patch-level versions" do
-    expect(described_class.new("1.2.3-p34")).to eq described_class.new("1.2.3-P34")
-    expect(described_class.new("1.2.3-p34")).to be > described_class.new("1.2.3-p33")
-    expect(described_class.new("1.2.3-p34")).to be < described_class.new("1.2.3-p35")
-    expect(described_class.new("1.2.3-p34")).to be > described_class.new("1.2.3-p9")
-
-    expect(described_class.new("1.2.3-p34")).to be > described_class.new("1.2.3alpha4")
-    expect(described_class.new("1.2.3-p34")).to be > described_class.new("1.2.3beta2")
-    expect(described_class.new("1.2.3-p34")).to be > described_class.new("1.2.3rc3")
-    expect(described_class.new("1.2.3-p34")).to be > described_class.new("1.2.3")
-  end
-
-  specify "comparing post-level versions" do
-    expect(described_class.new("1.2.3.post34")).to be > described_class.new("1.2.3.post33")
-    expect(described_class.new("1.2.3.post34")).to be < described_class.new("1.2.3.post35")
-
-    expect(described_class.new("1.2.3.post34")).to be > described_class.new("1.2.3rc35")
-    expect(described_class.new("1.2.3.post34")).to be > described_class.new("1.2.3alpha35")
-    expect(described_class.new("1.2.3.post34")).to be > described_class.new("1.2.3beta35")
-    expect(described_class.new("1.2.3.post34")).to be > described_class.new("1.2.3")
-  end
-
-  specify "comparing unevenly-padded versions" do
-    expect(described_class.new("2.1.0-p194")).to be < described_class.new("2.1-p195")
-    expect(described_class.new("2.1-p195")).to be > described_class.new("2.1.0-p194")
-    expect(described_class.new("2.1-p194")).to be < described_class.new("2.1.0-p195")
-    expect(described_class.new("2.1.0-p195")).to be > described_class.new("2.1-p194")
-    expect(described_class.new("2-p194")).to be < described_class.new("2.1-p195")
-  end
-
   it "orders a release with a trailing zero after its release candidate" do
     expect(described_class.new("1.0.0")).to be > described_class.new("1.0rc1")
   end
@@ -272,23 +255,24 @@ RSpec.describe Version do
   end
 
   it "can be compared against strings" do
-    expect(described_class.new("2.1.0-p194")).to eq "2.1.0-p194"
-    expect(described_class.new("1")).to eq 1
+    expect([described_class.new("2.1.0-p194"), described_class.new("1")]).to eq(["2.1.0-p194", 1])
   end
 
   it "can be compared against tokens" do
-    expect(described_class.new("2.1.0-p194")).to be > Version::Token.create("2")
-    expect(described_class.new("1")).to eq Version::Token.create("1")
+    expect([described_class.new("2.1.0-p194"), described_class.new("1")])
+      .to match([(be > Version::Token.create("2")), eq(Version::Token.create("1"))])
   end
 
   it "can be compared against Version::NULL_TOKEN" do
     expect(described_class.new("2.1.0-p194")).to be > Version::NULL_TOKEN
   end
 
-  specify "comparison returns nil for non-version" do
-    v = described_class.new("1.0")
-    expect(v <=> Object.new).to be_nil
-    expect { v > Object.new }.to raise_error(ArgumentError)
+  it "returns nil when comparing a non-version with <=>" do
+    expect(described_class.new("1.0") <=> Object.new).to be_nil
+  end
+
+  it "raises when comparing a non-version with >" do
+    expect { described_class.new("1.0") > Object.new }.to raise_error(ArgumentError)
   end
 
   specify "erlang versions" do
@@ -297,27 +281,22 @@ RSpec.describe Version do
     expect(versions.sort_by { |v| described_class.new(v) }).to eq(versions)
   end
 
-  specify "hash equality" do
-    v1 = described_class.new("0.1.0")
-    v2 = described_class.new("0.1.0")
-    v3 = described_class.new("0.1.1")
-
-    expect(v1).to eql(v2)
-    expect(v1).not_to eql(v3)
-    expect(v1.hash).to eq(v2.hash)
-    expect(v1.hash).not_to eq(v3.hash)
-
-    h = { v1 => :foo }
-    expect(h[v2]).to eq(:foo)
+  test_each([["0.1.0", true], ["0.1.1", false]]) do |other, equal|
+    it "compares 0.1.0 and #{other} consistently for hash keys" do
+      version = described_class.new("0.1.0")
+      other_version = described_class.new(other)
+      expect([version.eql?(other_version), version.hash == other_version.hash]).to all(be(equal))
+    end
   end
 
-  it "finds equivalent versions in a hash" do
-    [
-      %w[R16B R16B00],
-      %w[1.2 1.2.0],
-      %w[1.0.0alpha01 1A1],
-      %w[HEAD-abcdef HEAD-fedcba],
-    ].each do |stored, lookup|
+  test_each([
+    %w[0.1.0 0.1.0],
+    %w[R16B R16B00],
+    %w[1.2 1.2.0],
+    %w[1.0.0alpha01 1A1],
+    %w[HEAD-abcdef HEAD-fedcba],
+  ]) do |stored, lookup|
+    it "finds #{stored} in a hash using #{lookup}" do
       expect({ described_class.new(stored) => :installed }[described_class.new(lookup)]).to eq(:installed)
     end
   end
@@ -328,21 +307,17 @@ RSpec.describe Version do
 
   describe "::new" do
     it "parses a version from a string" do
-      v = described_class.new("1.20")
-      expect(v).not_to be_head
-      expect(v.to_str).to eq("1.20")
+      expect(described_class.new("1.20")).to have_attributes(head?: be_falsey, to_str: "1.20")
     end
 
     specify "HEAD with commit" do
       v = described_class.new("HEAD-abcdef")
-      expect(v.commit).to eq("abcdef")
-      expect(v.to_str).to eq("HEAD-abcdef")
+      expect(v).to have_attributes(commit: "abcdef", to_str: "HEAD-abcdef")
     end
 
     specify "HEAD without commit" do
       v = described_class.new("HEAD")
-      expect(v.commit).to be_nil
-      expect(v.to_str).to eq("HEAD")
+      expect(v).to have_attributes(commit: be_nil, to_str: "HEAD")
     end
   end
 
@@ -354,8 +329,7 @@ RSpec.describe Version do
     it "is true if the version was detected from a URL" do
       version = described_class.detect("https://example.org/archive-1.0.0.tar.gz")
 
-      expect(version).to eq "1.0.0"
-      expect(version).to be_detected_from_url
+      expect(version).to eq("1.0.0").and be_detected_from_url
     end
   end
 
@@ -363,98 +337,101 @@ RSpec.describe Version do
     v1 = described_class.new("HEAD-abcdef")
     v2 = described_class.new("HEAD")
 
-    expect(v1).to be_head
-    expect(v2).to be_head
+    expect([v1, v2]).to all(be_head)
   end
 
-  specify "#update_commit" do
-    v1 = described_class.new("HEAD-abcdef")
-    v2 = described_class.new("HEAD")
-
-    v1.update_commit("ffffff")
-    expect(v1.commit).to eq("ffffff")
-    expect(v1.to_str).to eq("HEAD-ffffff")
-
-    v2.update_commit("ffffff")
-    expect(v2.commit).to eq("ffffff")
-    expect(v2.to_str).to eq("HEAD-ffffff")
+  test_each(%w[HEAD-abcdef HEAD]) do |head|
+    it "updates the commit of #{head}" do
+      version = described_class.new(head)
+      version.update_commit("ffffff")
+      expect(version).to have_attributes(commit: "ffffff", to_str: "HEAD-ffffff")
+    end
   end
 
   describe "#major" do
-    it "returns major version token" do
-      expect(described_class.new("1").major).to eq Version::Token.create("1")
-      expect(described_class.new("1.2").major).to eq Version::Token.create("1")
-      expect(described_class.new("1.2.3").major).to eq Version::Token.create("1")
-      expect(described_class.new("1.2.3alpha").major).to eq Version::Token.create("1")
-      expect(described_class.new("1.2.3alpha4").major).to eq Version::Token.create("1")
-      expect(described_class.new("1.2.3beta4").major).to eq Version::Token.create("1")
-      expect(described_class.new("1.2.3pre4").major).to eq Version::Token.create("1")
-      expect(described_class.new("1.2.3rc4").major).to eq Version::Token.create("1")
-      expect(described_class.new("1.2.3-p4").major).to eq Version::Token.create("1")
+    test_each(%w[1 1.2 1.2.3 1.2.3alpha 1.2.3alpha4 1.2.3beta4 1.2.3pre4 1.2.3rc4 1.2.3-p4]) do |version|
+      it "returns the major version token for #{version}" do
+        expect(described_class.new(version).major).to eq Version::Token.create("1")
+      end
     end
   end
 
   describe "#minor" do
-    it "returns minor version token" do
-      expect(described_class.new("1").minor).to be_nil
-      expect(described_class.new("1.2").minor).to eq Version::Token.create("2")
-      expect(described_class.new("1.2.3").minor).to eq Version::Token.create("2")
-      expect(described_class.new("1.2.3alpha").minor).to eq Version::Token.create("2")
-      expect(described_class.new("1.2.3alpha4").minor).to eq Version::Token.create("2")
-      expect(described_class.new("1.2.3beta4").minor).to eq Version::Token.create("2")
-      expect(described_class.new("1.2.3pre4").minor).to eq Version::Token.create("2")
-      expect(described_class.new("1.2.3rc4").minor).to eq Version::Token.create("2")
-      expect(described_class.new("1.2.3-p4").minor).to eq Version::Token.create("2")
+    test_each([
+      ["1", nil],
+      ["1.2", "2"],
+      ["1.2.3", "2"],
+      ["1.2.3alpha", "2"],
+      ["1.2.3alpha4", "2"],
+      ["1.2.3beta4", "2"],
+      ["1.2.3pre4", "2"],
+      ["1.2.3rc4", "2"],
+      ["1.2.3-p4", "2"],
+    ]) do |version, expected|
+      it "returns minor version token for #{version.inspect}" do
+        expect(described_class.new(version).minor).to eq(expected && Version::Token.create(expected))
+      end
     end
   end
 
   describe "#patch" do
-    it "returns patch version token" do
-      expect(described_class.new("1").patch).to be_nil
-      expect(described_class.new("1.2").patch).to be_nil
-      expect(described_class.new("1.2.3").patch).to eq Version::Token.create("3")
-      expect(described_class.new("1.2.3alpha").patch).to eq Version::Token.create("3")
-      expect(described_class.new("1.2.3alpha4").patch).to eq Version::Token.create("3")
-      expect(described_class.new("1.2.3beta4").patch).to eq Version::Token.create("3")
-      expect(described_class.new("1.2.3pre4").patch).to eq Version::Token.create("3")
-      expect(described_class.new("1.2.3rc4").patch).to eq Version::Token.create("3")
-      expect(described_class.new("1.2.3-p4").patch).to eq Version::Token.create("3")
-      expect(described_class.new("R16B02").patch).to eq Version::Token.create("B02")
+    test_each([
+      ["1", nil],
+      ["1.2", nil],
+      ["1.2.3", "3"],
+      ["1.2.3alpha", "3"],
+      ["1.2.3alpha4", "3"],
+      ["1.2.3beta4", "3"],
+      ["1.2.3pre4", "3"],
+      ["1.2.3rc4", "3"],
+      ["1.2.3-p4", "3"],
+      ["R16B02", "B02"],
+    ]) do |version, expected|
+      it "returns patch version token for #{version.inspect}" do
+        expect(described_class.new(version).patch).to eq(expected && Version::Token.create(expected))
+      end
     end
   end
 
   describe "#major_minor" do
-    it "returns major.minor version" do
-      expect(described_class.new("1").major_minor).to eq described_class.new("1")
-      expect(described_class.new("1.2").major_minor).to eq described_class.new("1.2")
-      expect(described_class.new("1.2.3").major_minor).to eq described_class.new("1.2")
-      expect(described_class.new("1.2.3alpha").major_minor).to eq described_class.new("1.2")
-      expect(described_class.new("1.2.3alpha4").major_minor).to eq described_class.new("1.2")
-      expect(described_class.new("1.2.3beta4").major_minor).to eq described_class.new("1.2")
-      expect(described_class.new("1.2.3pre4").major_minor).to eq described_class.new("1.2")
-      expect(described_class.new("1.2.3rc4").major_minor).to eq described_class.new("1.2")
-      expect(described_class.new("1.2.3-p4").major_minor).to eq described_class.new("1.2")
+    test_each([
+      ["1", "1"],
+      ["1.2", "1.2"],
+      ["1.2.3", "1.2"],
+      ["1.2.3alpha", "1.2"],
+      ["1.2.3alpha4", "1.2"],
+      ["1.2.3beta4", "1.2"],
+      ["1.2.3pre4", "1.2"],
+      ["1.2.3rc4", "1.2"],
+      ["1.2.3-p4", "1.2"],
+    ]) do |version, expected|
+      it "returns major.minor version for #{version.inspect}" do
+        expect(described_class.new(version).major_minor).to eq(described_class.new(expected))
+      end
     end
   end
 
   describe "#major_minor_patch" do
-    it "returns major.minor.patch version" do
-      expect(described_class.new("1").major_minor_patch).to eq described_class.new("1")
-      expect(described_class.new("1.2").major_minor_patch).to eq described_class.new("1.2")
-      expect(described_class.new("1.2.3").major_minor_patch).to eq described_class.new("1.2.3")
-      expect(described_class.new("1.2.3alpha").major_minor_patch).to eq described_class.new("1.2.3")
-      expect(described_class.new("1.2.3alpha4").major_minor_patch).to eq described_class.new("1.2.3")
-      expect(described_class.new("1.2.3beta4").major_minor_patch).to eq described_class.new("1.2.3")
-      expect(described_class.new("1.2.3pre4").major_minor_patch).to eq described_class.new("1.2.3")
-      expect(described_class.new("1.2.3rc4").major_minor_patch).to eq described_class.new("1.2.3")
-      expect(described_class.new("1.2.3-p4").major_minor_patch).to eq described_class.new("1.2.3")
+    test_each([
+      ["1", "1"],
+      ["1.2", "1.2"],
+      ["1.2.3", "1.2.3"],
+      ["1.2.3alpha", "1.2.3"],
+      ["1.2.3alpha4", "1.2.3"],
+      ["1.2.3beta4", "1.2.3"],
+      ["1.2.3pre4", "1.2.3"],
+      ["1.2.3rc4", "1.2.3"],
+      ["1.2.3-p4", "1.2.3"],
+    ]) do |version, expected|
+      it "returns major.minor.patch version for #{version.inspect}" do
+        expect(described_class.new(version).major_minor_patch).to eq(described_class.new(expected))
+      end
     end
   end
 
   describe "::parse" do
     it "returns a NULL version when the URL cannot be parsed" do
-      expect(described_class.parse("https://brew.sh/blah.tar")).to be_null
-      expect(described_class.parse("foo")).to be_null
+      expect([described_class.parse("https://brew.sh/blah.tar"), described_class.parse("foo")]).to all(be_null)
     end
   end
 
@@ -539,15 +516,64 @@ RSpec.describe Version do
         .to be_detected_from("http://www.sfr-fresh.com/linux/misc/dos2unix-3.1.tar.gz")
     end
 
-    specify "version internal dash" do
-      expect(described_class.new("1.1-2"))
-        .to be_detected_from("https://brew.sh/foo-arse-1.1-2.tar.gz")
-      expect(described_class.new("3.3.04-1"))
-        .to be_detected_from("https://brew.sh/3.3.04-1.tar.gz")
-      expect(described_class.new("1.2-20200102"))
-        .to be_detected_from("https://brew.sh/v1.2-20200102.tar.gz")
-      expect(described_class.new("3.6.6-0.2"))
-        .to be_detected_from("https://brew.sh/v3.6.6-0.2.tar.gz")
+    test_each([
+      # Version internal dash
+      ["1.1-2", "https://brew.sh/foo-arse-1.1-2.tar.gz"],
+      ["3.3.04-1", "https://brew.sh/3.3.04-1.tar.gz"],
+      ["1.2-20200102", "https://brew.sh/v1.2-20200102.tar.gz"],
+      ["3.6.6-0.2", "https://brew.sh/v3.6.6-0.2.tar.gz"],
+      # Version sourceforge download
+      ["1.21", "https://sourceforge.net/foo_bar-1.21.tar.gz/download"],
+      ["1.21", "https://sf.net/foo_bar-1.21.tar.gz/download"],
+      # Debian style dotless
+      ["1", "https://deb.debian.org/debian/pool/main/e/example/example_1.orig.tar.gz"],
+      ["20040914", "https://deb.debian.org/debian/pool/main/e/example/example_20040914.orig.tar.gz"],
+      # Unstable version style
+      ["1.3.0-beta.1", "https://registry.npmjs.org/@angular/cli/-/cli-1.3.0-beta.1.tgz"],
+      ["2.074.0-beta1", "https://github.com/dlang/dmd/archive/v2.074.0-beta1.tar.gz"],
+      ["2.074.0-rc1", "https://github.com/dlang/dmd/archive/v2.074.0-rc1.tar.gz"],
+      ["5.0.0-alpha10", "https://github.com/premake/premake-core/releases/download/v5.0.0-alpha10/premake-5.0.0-alpha10-src.zip"],
+      # Jenkins version style
+      ["1.486", "https://mirrors.jenkins-ci.org/war/1.486/jenkins.war"],
+      ["0.10.11", "https://github.com/hechoendrupal/DrupalConsole/releases/download/0.10.11/drupal.phar"],
+      # Char prefixed, url-only version style
+      ["1.9.293", "https://github.com/clojure/clojurescript/releases/download/r1.9.293/cljs.jar"],
+      ["0.6.1", "https://github.com/fibjs/fibjs/releases/download/v0.6.1/fullsrc.zip"],
+      ["1.9", "https://wwwlehre.dhbw-stuttgart.de/~sschulz/WORK/E_DOWNLOAD/V_1.9/E.tgz"],
+      # W.x.y.z url-only version style
+      ["2.3.2.0", "https://github.com/JustArchi/ArchiSteamFarm/releases/download/2.3.2.0/ASF.zip"],
+      ["1.7.5.2", "https://people.gnome.org/~newren/eg/download/1.7.5.2/eg"],
+      # Dash version style
+      ["3.4", "https://www.antlr.org/download/antlr-3.4-complete.jar"],
+      ["9.2", "https://cdn.nuxeo.com/nuxeo-9.2/nuxeo-server-9.2-tomcat.zip"],
+      ["0.181", "https://search.maven.org/remotecontent?filepath=com/facebook/presto/presto-cli/0.181/presto-cli-0.181-executable.jar"],
+      ["1.2.3", "https://search.maven.org/remotecontent?filepath=org/apache/orc/orc-tools/1.2.3/orc-tools-1.2.3-uber.jar"],
+      # Ghc version style
+      ["7.0.4", "https://www.haskell.org/ghc/dist/7.0.4/ghc-7.0.4-x86_64-apple-darwin.tar.bz2"],
+      ["7.0.4", "https://www.haskell.org/ghc/dist/7.0.4/ghc-7.0.4-i386-apple-darwin.tar.bz2"],
+      # Win version style
+      ["0.9.17", "https://ftpmirror.gnu.org/libmicrohttpd/libmicrohttpd-0.9.17-w32.zip"],
+      ["1.29", "https://ftpmirror.gnu.org/libidn/libidn-1.29-win64.zip"],
+      # With arch
+      ["4.0.18-1", "https://ftpmirror.gnu.org/mtools/mtools-4.0.18-1.i686.rpm"],
+      ["5.5.7-5", "https://ftpmirror.gnu.org/autogen/autogen-5.5.7-5.i386.rpm"],
+      ["2.8", "https://ftpmirror.gnu.org/libtasn1/libtasn1-2.8-x86.zip"],
+      ["2.8", "https://ftpmirror.gnu.org/libtasn1/libtasn1-2.8-x64.zip"],
+      ["4.0.18", "https://ftpmirror.gnu.org/mtools/mtools_4.0.18_i386.deb"],
+      # Opam version
+      ["2.18.3", "https://opam.ocaml.org/archives/lablgtk.2.18.3+opam.tar.gz"],
+      ["1.9", "https://opam.ocaml.org/archives/sha.1.9+opam.tar.gz"],
+      ["0.99.2", "https://opam.ocaml.org/archives/ppx_tools.0.99.2+opam.tar.gz"],
+      ["1.0.2", "https://opam.ocaml.org/archives/easy-format.1.0.2+opam.tar.gz"],
+      # No extension version
+      ["1.8.12", "https://waf.io/waf-1.8.12"],
+      ["0.7.1", "https://codeload.github.com/gsamokovarov/jump/tar.gz/v0.7.1"],
+      ["0.9.1234", "https://my.datomic.com/downloads/free/0.9.1234"],
+      ["1.2.3", "https://my.datomic.com/downloads/free/1.2.3"],
+    ]) do |version, url|
+      it "detects #{version} in #{url}" do
+        expect(described_class.new(version)).to be_detected_from(url)
+      end
     end
 
     specify "version single digit" do
@@ -568,13 +594,6 @@ RSpec.describe Version do
     specify "version regular" do
       expect(described_class.new("1.21"))
         .to be_detected_from("https://brew.sh/foo_bar-1.21.tar.gz")
-    end
-
-    specify "version sourceforge download" do
-      expect(described_class.new("1.21"))
-        .to be_detected_from("https://sourceforge.net/foo_bar-1.21.tar.gz/download")
-      expect(described_class.new("1.21"))
-        .to be_detected_from("https://sf.net/foo_bar-1.21.tar.gz/download")
     end
 
     specify "version github" do
@@ -637,13 +656,6 @@ RSpec.describe Version do
         .to be_detected_from("https://ftp.de.debian.org/debian/pool/main/m/mmv/mmv_1.01b.orig.tar.gz")
     end
 
-    specify "debian style dotless" do
-      expect(described_class.new("1"))
-        .to be_detected_from("https://deb.debian.org/debian/pool/main/e/example/example_1.orig.tar.gz")
-      expect(described_class.new("20040914"))
-        .to be_detected_from("https://deb.debian.org/debian/pool/main/e/example/example_20040914.orig.tar.gz")
-    end
-
     specify "bottle style" do
       expect(described_class.new("4.8.0"))
         .to be_detected_from("https://homebrew.bintray.com/bottles/qt-4.8.0.big_sur.bottle.tar.gz")
@@ -689,62 +701,10 @@ RSpec.describe Version do
         .to be_detected_from("https://brew.sh/dada-v2017-04-17.tar.gz")
     end
 
-    specify "unstable version style" do
-      expect(described_class.new("1.3.0-beta.1"))
-        .to be_detected_from("https://registry.npmjs.org/@angular/cli/-/cli-1.3.0-beta.1.tgz")
-      expect(described_class.new("2.074.0-beta1"))
-        .to be_detected_from("https://github.com/dlang/dmd/archive/v2.074.0-beta1.tar.gz")
-      expect(described_class.new("2.074.0-rc1"))
-        .to be_detected_from("https://github.com/dlang/dmd/archive/v2.074.0-rc1.tar.gz")
-      expect(described_class.new("5.0.0-alpha10"))
-        .to be_detected_from(
-          "https://github.com/premake/premake-core/releases/download/v5.0.0-alpha10/premake-5.0.0-alpha10-src.zip",
-        )
-    end
-
-    specify "jenkins version style" do
-      expect(described_class.new("1.486"))
-        .to be_detected_from("https://mirrors.jenkins-ci.org/war/1.486/jenkins.war")
-      expect(described_class.new("0.10.11"))
-        .to be_detected_from("https://github.com/hechoendrupal/DrupalConsole/releases/download/0.10.11/drupal.phar")
-    end
-
-    specify "char prefixed, url-only version style" do
-      expect(described_class.new("1.9.293"))
-        .to be_detected_from("https://github.com/clojure/clojurescript/releases/download/r1.9.293/cljs.jar")
-      expect(described_class.new("0.6.1"))
-        .to be_detected_from("https://github.com/fibjs/fibjs/releases/download/v0.6.1/fullsrc.zip")
-      expect(described_class.new("1.9"))
-        .to be_detected_from("https://wwwlehre.dhbw-stuttgart.de/~sschulz/WORK/E_DOWNLOAD/V_1.9/E.tgz")
-    end
-
     specify "GitHub release tag takes precedence over asset filename" do
       url = "https://github.com/dvorka-oss/hstr/releases/download/v3.2/hstr-3.2.0-tarball.tgz"
 
       expect(described_class.detect(url).to_s).to eq("3.2")
-    end
-
-    specify "w.x.y.z url-only version style" do
-      expect(described_class.new("2.3.2.0"))
-        .to be_detected_from("https://github.com/JustArchi/ArchiSteamFarm/releases/download/2.3.2.0/ASF.zip")
-      expect(described_class.new("1.7.5.2"))
-        .to be_detected_from("https://people.gnome.org/~newren/eg/download/1.7.5.2/eg")
-    end
-
-    specify "dash version style" do
-      expect(described_class.new("3.4"))
-        .to be_detected_from("https://www.antlr.org/download/antlr-3.4-complete.jar")
-      expect(described_class.new("9.2"))
-        .to be_detected_from("https://cdn.nuxeo.com/nuxeo-9.2/nuxeo-server-9.2-tomcat.zip")
-      expect(described_class.new("0.181"))
-        .to be_detected_from(
-          "https://search.maven.org/remotecontent?filepath=" \
-          "com/facebook/presto/presto-cli/0.181/presto-cli-0.181-executable.jar",
-        )
-      expect(described_class.new("1.2.3"))
-        .to be_detected_from(
-          "https://search.maven.org/remotecontent?filepath=org/apache/orc/orc-tools/1.2.3/orc-tools-1.2.3-uber.jar",
-        )
     end
 
     specify "apache version style" do
@@ -757,13 +717,6 @@ RSpec.describe Version do
     specify "jpeg version style" do
       expect(described_class.new("8d"))
         .to be_detected_from("https://www.ijg.org/files/jpegsrc.v8d.tar.gz")
-    end
-
-    specify "ghc version style" do
-      expect(described_class.new("7.0.4"))
-        .to be_detected_from("https://www.haskell.org/ghc/dist/7.0.4/ghc-7.0.4-x86_64-apple-darwin.tar.bz2")
-      expect(described_class.new("7.0.4"))
-        .to be_detected_from("https://www.haskell.org/ghc/dist/7.0.4/ghc-7.0.4-i386-apple-darwin.tar.bz2")
     end
 
     specify "pypy version style" do
@@ -850,13 +803,6 @@ RSpec.describe Version do
         .to be_detected_from("http://loop-aes.sourceforge.net/aespipe/aespipe-v2.4c.tar.bz2")
     end
 
-    specify "win version style" do
-      expect(described_class.new("0.9.17"))
-        .to be_detected_from("https://ftpmirror.gnu.org/libmicrohttpd/libmicrohttpd-0.9.17-w32.zip")
-      expect(described_class.new("1.29"))
-        .to be_detected_from("https://ftpmirror.gnu.org/libidn/libidn-1.29-win64.zip")
-    end
-
     specify "breseq version style" do
       expect(described_class.new("0.35.1"))
         .to be_detected_from(
@@ -876,41 +822,6 @@ RSpec.describe Version do
           "https://github.com/trinityrnaseq/trinityrnaseq" \
           "/releases/download/v2.10.0/trinityrnaseq-v2.10.0.FULL.tar.gz",
         )
-    end
-
-    specify "with arch" do
-      expect(described_class.new("4.0.18-1"))
-        .to be_detected_from("https://ftpmirror.gnu.org/mtools/mtools-4.0.18-1.i686.rpm")
-      expect(described_class.new("5.5.7-5"))
-        .to be_detected_from("https://ftpmirror.gnu.org/autogen/autogen-5.5.7-5.i386.rpm")
-      expect(described_class.new("2.8"))
-        .to be_detected_from("https://ftpmirror.gnu.org/libtasn1/libtasn1-2.8-x86.zip")
-      expect(described_class.new("2.8"))
-        .to be_detected_from("https://ftpmirror.gnu.org/libtasn1/libtasn1-2.8-x64.zip")
-      expect(described_class.new("4.0.18"))
-        .to be_detected_from("https://ftpmirror.gnu.org/mtools/mtools_4.0.18_i386.deb")
-    end
-
-    specify "opam version" do
-      expect(described_class.new("2.18.3"))
-        .to be_detected_from("https://opam.ocaml.org/archives/lablgtk.2.18.3+opam.tar.gz")
-      expect(described_class.new("1.9"))
-        .to be_detected_from("https://opam.ocaml.org/archives/sha.1.9+opam.tar.gz")
-      expect(described_class.new("0.99.2"))
-        .to be_detected_from("https://opam.ocaml.org/archives/ppx_tools.0.99.2+opam.tar.gz")
-      expect(described_class.new("1.0.2"))
-        .to be_detected_from("https://opam.ocaml.org/archives/easy-format.1.0.2+opam.tar.gz")
-    end
-
-    specify "no extension version" do
-      expect(described_class.new("1.8.12"))
-        .to be_detected_from("https://waf.io/waf-1.8.12")
-      expect(described_class.new("0.7.1"))
-        .to be_detected_from("https://codeload.github.com/gsamokovarov/jump/tar.gz/v0.7.1")
-      expect(described_class.new("0.9.1234"))
-        .to be_detected_from("https://my.datomic.com/downloads/free/0.9.1234")
-      expect(described_class.new("1.2.3"))
-        .to be_detected_from("https://my.datomic.com/downloads/free/1.2.3")
     end
 
     specify "dash separated version" do

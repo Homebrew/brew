@@ -431,7 +431,7 @@ RSpec.describe Homebrew::Cmd::TapInfo do
         allow(Cask::CaskLoader).to receive(:load).with("homebrew/foo/uninstalled-cask").and_return(cask)
       end
 
-      it "lists every formula and cask, marking only the installed ones" do
+      it "lists every formula and cask, marking only the installed ones", :aggregate_failures do
         expect { tap_info.print_tap_listings(tap) }
           .to output(
             /Commands.*mycmd.*==> Formulae.*foo.*✔.*uninstalled-formula.*==> Casks.*bar.*✔.*uninstalled-cask/m,
@@ -491,7 +491,7 @@ RSpec.describe Homebrew::Cmd::TapInfo do
         allow(Cask::Caskroom).to receive(:tokens).and_return([])
       end
 
-      it "lists every formula and cask without uninstalled markers" do
+      it "lists every formula and cask without uninstalled markers", :aggregate_failures do
         expect { tap_info.print_tap_listings(tap) }
           .to output(/==> Formulae.*baz.*foo.*==> Casks.*bar/m).to_stdout
         expect { tap_info.print_tap_listings(tap) }.not_to output(/✘/).to_stdout

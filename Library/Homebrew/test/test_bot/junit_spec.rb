@@ -8,7 +8,7 @@ RSpec.describe Homebrew::TestBot::Junit do
   # environments that don't load REXML elsewhere (e.g. Linux CI) raise
   # "uninitialized constant Homebrew::TestBot::Junit::REXML".
   describe "#initialize and #build and #write" do
-    it "loads REXML and produces valid JUnit XML without NameError" do
+    it "loads REXML and produces valid JUnit XML without NameError", :aggregate_failures do
       start_time = Time.utc(2024, 1, 15, 12, 0, 0)
       step = instance_double(
         Homebrew::TestBot::Step,

@@ -7,26 +7,30 @@ RSpec.describe Utils::Bottles::Tag do
   it "can parse macOS symbols with archs" do
     symbol = :arm64_big_sur
     tag = described_class.from_symbol(symbol)
-    expect(tag.system).to eq(:big_sur)
-    expect(tag.arch).to eq(:arm64)
-    expect(tag.to_macos_version).to eq(MacOSVersion.from_symbol(:big_sur))
-    expect(tag.macos?).to be true
-    expect(tag.linux?).to be false
-    expect(tag.to_sym).to eq(symbol)
+    expect(tag).to have_attributes(
+      system:           :big_sur,
+      arch:             :arm64,
+      to_macos_version: eq(MacOSVersion.from_symbol(:big_sur)),
+      macos?:           be(true),
+      linux?:           be(false),
+      to_sym:           eq(symbol),
+    )
   end
 
   it "can parse macOS symbols without archs" do
     symbol = :big_sur
     tag = described_class.from_symbol(symbol)
-    expect(tag.system).to eq(:big_sur)
-    expect(tag.arch).to eq(:x86_64)
-    expect(tag.to_macos_version).to eq(MacOSVersion.from_symbol(:big_sur))
-    expect(tag.macos?).to be true
-    expect(tag.linux?).to be false
-    expect(tag.to_sym).to eq(symbol)
+    expect(tag).to have_attributes(
+      system:           :big_sur,
+      arch:             :x86_64,
+      to_macos_version: eq(MacOSVersion.from_symbol(:big_sur)),
+      macos?:           be(true),
+      linux?:           be(false),
+      to_sym:           eq(symbol),
+    )
   end
 
-  it "can parse Linux symbols" do
+  it "can parse Linux symbols", :aggregate_failures do
     symbol = :x86_64_linux
     tag = described_class.from_symbol(symbol)
     expect(tag.system).to eq(:linux)
@@ -59,9 +63,10 @@ RSpec.describe Utils::Bottles::Tag do
   end
 
   describe "#standardized_arch" do
-    specify do
-      expect(described_class.new(system: :all, arch: :intel).standardized_arch).to eq(:x86_64)
-      expect(described_class.new(system: :all, arch: :arm).standardized_arch).to eq(:arm64)
+    test_each([[:intel, :x86_64], [:arm, :arm64]]) do |arch, expected|
+      it "standardises #{arch} to #{expected}" do
+        expect(described_class.new(system: :all, arch:).standardized_arch).to eq(expected)
+      end
     end
   end
 

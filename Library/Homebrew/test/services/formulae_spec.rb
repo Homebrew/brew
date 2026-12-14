@@ -10,7 +10,7 @@ RSpec.describe Homebrew::Services::Formulae do
       expect(described_class.services_list).to eq([])
     end
 
-    it "list with available formulae" do
+    it "list with available formulae", :aggregate_failures do
       formula = instance_double(Homebrew::Services::FormulaWrapper)
       expected = [
         {

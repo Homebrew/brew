@@ -13,7 +13,7 @@ RSpec.describe Bottle do
   end
 
   describe "#compatible_locations?" do
-    it "fetches tab metadata before rejecting a padded bottle" do
+    it "fetches tab metadata before rejecting a padded bottle", :aggregate_failures do
       tag = Utils::Bottles::Tag.from_symbol(:arm64_tahoe)
       bottle_spec = BottleSpecification.new
       bottle_spec.sha256(tag.to_sym => "deadbeef" * 8)
@@ -132,7 +132,7 @@ RSpec.describe Bottle do
       expect(bottle.cached_download).not_to exist
     end
 
-    it "does not extract a cached bottle until its checksum is verified" do
+    it "does not extract a cached bottle until its checksum is verified", :aggregate_failures do
       valid_content = "valid"
       bottle_spec = BottleSpecification.new
       bottle_spec.root_url(HOMEBREW_BOTTLE_DEFAULT_DOMAIN)
@@ -278,7 +278,7 @@ RSpec.describe Bottle do
       bottle&.clear_cache
     end
 
-    it "does not queue-stage a cached bottle until its checksum is verified" do
+    it "does not queue-stage a cached bottle until its checksum is verified", :aggregate_failures do
       valid_content = "valid"
       bottle = cached_bottle(Digest::SHA256.hexdigest(valid_content), "mismatched")
       unpack_strategy = bottle_extractor

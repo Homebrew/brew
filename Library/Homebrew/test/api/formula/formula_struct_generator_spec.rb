@@ -203,7 +203,7 @@ RSpec.describe Homebrew::API::Formula::FormulaStructGenerator do
       end
     end
 
-    it "falls back to stable deps when head_dependencies is absent" do
+    it "falls back to stable deps when head_dependencies is absent", :aggregate_failures do
       hash.update({
         "dependencies"             => ["foo"],
         "recommended_dependencies" => [],
@@ -256,14 +256,18 @@ RSpec.describe Homebrew::API::Formula::FormulaStructGenerator do
       end
 
       it "replaces them when not generating JSON" do
-        expect(struct.caveats).to eq "Message about /tmp/homebrew/Cellar/foo/1.0.0/bin/foo"
-        expect(struct.service_args).to eq [[:log_path, "/tmp/homebrew/var/log/foo.log"]]
+        expect(struct).to have_attributes(
+          caveats:      "Message about /tmp/homebrew/Cellar/foo/1.0.0/bin/foo",
+          service_args: eq([[:log_path, "/tmp/homebrew/var/log/foo.log"]]),
+        )
       end
 
       it "preserves them when generating JSON" do
         allow(Formula).to receive(:generating_hash?).and_return(true)
-        expect(struct.caveats).to eq caveats_with_placeholder
-        expect(struct.service_args).to eq [[:log_path, "$HOMEBREW_PREFIX/var/log/foo.log"]]
+        expect(struct).to have_attributes(
+          caveats:      eq(caveats_with_placeholder),
+          service_args: eq([[:log_path, "$HOMEBREW_PREFIX/var/log/foo.log"]]),
+        )
       end
     end
   end

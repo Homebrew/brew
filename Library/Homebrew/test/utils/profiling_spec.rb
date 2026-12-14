@@ -17,8 +17,7 @@ RSpec.describe Utils::Profiling do
 
       described_class.inject_stats!(klass, /^check_/)
 
-      expect(klass.new.check_something).to eq("result")
-      expect($times).to have_key(:check_something)
+      expect([klass.new.check_something, $times]).to match(["result", have_key(:check_something)])
     end
 
     it "does not recurse when a prepended module calls super" do
@@ -32,8 +31,7 @@ RSpec.describe Utils::Profiling do
 
       described_class.inject_stats!(klass, /^check_/)
 
-      expect(klass.new.check_example).to eq("base_extended")
-      expect($times).to have_key(:check_example)
+      expect([klass.new.check_example, $times]).to match(["base_extended", have_key(:check_example)])
     end
   end
 end

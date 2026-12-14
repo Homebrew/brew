@@ -111,7 +111,7 @@ RSpec.describe Homebrew::Cmd::Outdated do
     end
   end
 
-  it "excludes non-outdated auto-updating casks without --greedy-auto-updates", :cask do
+  it "excludes non-outdated auto-updating casks without --greedy-auto-updates", :aggregate_failures, :cask do
     cask = Cask::CaskLoader.from_path(cask_path("auto-updates"))
     cmd = described_class.new([])
 
@@ -121,7 +121,7 @@ RSpec.describe Homebrew::Cmd::Outdated do
     expect(cmd.select_outdated([cask])).to be_empty
   end
 
-  it "checks auto-updating casks with --greedy-auto-updates", :cask do
+  it "checks auto-updating casks with --greedy-auto-updates", :aggregate_failures, :cask do
     cask = Cask::CaskLoader.from_path(cask_path("auto-updates"))
     cmd = described_class.new(["--greedy-auto-updates"])
 
@@ -206,7 +206,7 @@ RSpec.describe Homebrew::Cmd::Outdated do
       .and be_a_success
   end
 
-  it "reports a formula installed below the minimum version" do
+  it "reports a formula installed below the minimum version", :aggregate_failures do
     write_formula "minimum-version-formula", <<~RUBY
       url "https://brew.sh/minimum-version-formula-1.2.3"
     RUBY
@@ -227,7 +227,7 @@ RSpec.describe Homebrew::Cmd::Outdated do
       .not_to output.to_stdout
   end
 
-  it "reports a cask installed below --minimum-version", :cask do
+  it "reports a cask installed below --minimum-version", :aggregate_failures, :cask do
     InstallHelper.stub_cask_installation(Cask::CaskLoader.from_path(cask_path("outdated/local-caffeine")))
 
     expect { described_class.new(["--cask", "local-caffeine", "--minimum-version=1.2.3"]).run }
@@ -258,7 +258,7 @@ RSpec.describe Homebrew::Cmd::Outdated do
       .not_to output.to_stdout
   end
 
-  it "outputs JSON for a formula installed below --minimum-version" do
+  it "outputs JSON for a formula installed below --minimum-version", :aggregate_failures do
     write_formula "minimum-version-formula", <<~RUBY
       url "https://brew.sh/minimum-version-formula-1.2.3"
     RUBY
@@ -280,7 +280,7 @@ RSpec.describe Homebrew::Cmd::Outdated do
     expect(Homebrew).to have_failed
   end
 
-  it "outputs JSON for a cask installed below --minimum-version", :cask do
+  it "outputs JSON for a cask installed below --minimum-version", :aggregate_failures, :cask do
     InstallHelper.stub_cask_installation(Cask::CaskLoader.from_path(cask_path("outdated/local-caffeine")))
 
     expected_json = JSON.pretty_generate({

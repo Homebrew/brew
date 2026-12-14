@@ -280,7 +280,7 @@ RSpec.describe GitHubRunnerMatrix, :no_api do
       end)
     end
 
-    it "includes active macOS 11 Portable Ruby runners" do
+    it "includes active macOS 11 Portable Ruby runners", :aggregate_failures do
       runners = described_class.new([setup_test_runner_formula("portable-ruby")], [], all_supported:    false,
                                                                                       dependent_matrix: false)
                                .active_runner_specs_hash
@@ -357,9 +357,8 @@ RSpec.describe GitHubRunnerMatrix, :no_api do
                                             all_supported:    false,
                                             dependent_matrix: false)
 
-        expect(runner_matrix.runners.all?(&:active)).to be(false)
-        expect(runner_matrix.runners.any?(&:active)).to be(true)
-        expect(get_runner_names(runner_matrix)).to eq(["Linux arm64", "Linux x86_64"])
+        expect([runner_matrix.runners.map(&:active).uniq, get_runner_names(runner_matrix)])
+          .to match([contain_exactly(true, false), eq(["Linux arm64", "Linux x86_64"])])
       end
 
       it "activates only the macOS runners when testing formulae require macOS" do
@@ -367,9 +366,8 @@ RSpec.describe GitHubRunnerMatrix, :no_api do
                                             all_supported:    false,
                                             dependent_matrix: false)
 
-        expect(runner_matrix.runners.all?(&:active)).to be(false)
-        expect(runner_matrix.runners.any?(&:active)).to be(true)
-        expect(get_runner_names(runner_matrix)).to eq(get_runner_names(runner_matrix, :macos?))
+        expect([runner_matrix.runners.map(&:active).uniq, get_runner_names(runner_matrix)])
+          .to match([contain_exactly(true, false), eq(get_runner_names(runner_matrix, :macos?))])
       end
 
       it "activates only the Intel runners when testing formulae require Intel" do
@@ -377,9 +375,8 @@ RSpec.describe GitHubRunnerMatrix, :no_api do
                                             all_supported:    false,
                                             dependent_matrix: false)
 
-        expect(runner_matrix.runners.all?(&:active)).to be(false)
-        expect(runner_matrix.runners.any?(&:active)).to be(true)
-        expect(get_runner_names(runner_matrix)).to eq(get_runner_names(runner_matrix, :x86_64?))
+        expect([runner_matrix.runners.map(&:active).uniq, get_runner_names(runner_matrix)])
+          .to match([contain_exactly(true, false), eq(get_runner_names(runner_matrix, :x86_64?))])
       end
 
       it "activates only the ARM runners when testing formulae require ARM" do
@@ -387,9 +384,8 @@ RSpec.describe GitHubRunnerMatrix, :no_api do
                                             all_supported:    false,
                                             dependent_matrix: false)
 
-        expect(runner_matrix.runners.all?(&:active)).to be(false)
-        expect(runner_matrix.runners.any?(&:active)).to be(true)
-        expect(get_runner_names(runner_matrix)).to eq(get_runner_names(runner_matrix, :arm64?))
+        expect([runner_matrix.runners.map(&:active).uniq, get_runner_names(runner_matrix)])
+          .to match([contain_exactly(true, false), eq(get_runner_names(runner_matrix, :arm64?))])
       end
 
       it "activates only the suitable macOS runners when testing formulae require a macOS version" do
@@ -398,9 +394,8 @@ RSpec.describe GitHubRunnerMatrix, :no_api do
                                             all_supported:    false,
                                             dependent_matrix: false)
 
-        expect(runner_matrix.runners.all?(&:active)).to be(false)
-        expect(runner_matrix.runners.any?(&:active)).to be(true)
-        expect(get_runner_names(runner_matrix).sort).to eq(["macOS #{v}-arm64"])
+        expect([runner_matrix.runners.map(&:active).uniq, get_runner_names(runner_matrix).sort])
+          .to match([contain_exactly(true, false), eq(["macOS #{v}-arm64"])])
       end
     end
 
@@ -423,7 +418,7 @@ RSpec.describe GitHubRunnerMatrix, :no_api do
           .to be(true)
       end
 
-      it "splits active runners into shards when dependents have no requirements" do
+      it "splits active runners into shards when dependents have no requirements", :aggregate_failures do
         macos = GitHubRunnerMatrix::NEWEST_HOMEBREW_CORE_MACOS_RUNNER
         macos_version = MacOSVersion.from_symbol(macos)
         stub_const("GitHubRunnerMatrix::OLDEST_HOMEBREW_CORE_MACOS_RUNNER", macos)
@@ -457,36 +452,32 @@ RSpec.describe GitHubRunnerMatrix, :no_api do
         allow(Formula).to receive(:all).and_return([testball, testball_depender_linux].map(&:formula))
 
         runner_matrix = described_class.new([testball], [], all_supported: false, dependent_matrix: true)
-        expect(runner_matrix.runners.all?(&:active)).to be(false)
-        expect(runner_matrix.runners.any?(&:active)).to be(true)
-        expect(get_runner_names(runner_matrix)).to eq(get_runner_names(runner_matrix, :linux?))
+        expect([runner_matrix.runners.map(&:active).uniq, get_runner_names(runner_matrix)])
+          .to match([contain_exactly(true, false), eq(get_runner_names(runner_matrix, :linux?))])
       end
 
       it "activates only macOS runners when dependents require macOS" do
         allow(Formula).to receive(:all).and_return([testball, testball_depender_macos].map(&:formula))
 
         runner_matrix = described_class.new([testball], [], all_supported: false, dependent_matrix: true)
-        expect(runner_matrix.runners.all?(&:active)).to be(false)
-        expect(runner_matrix.runners.any?(&:active)).to be(true)
-        expect(get_runner_names(runner_matrix)).to eq(get_runner_names(runner_matrix, :macos?))
+        expect([runner_matrix.runners.map(&:active).uniq, get_runner_names(runner_matrix)])
+          .to match([contain_exactly(true, false), eq(get_runner_names(runner_matrix, :macos?))])
       end
 
       it "activates only Intel runners when dependents require an Intel architecture" do
         allow(Formula).to receive(:all).and_return([testball, testball_depender_intel].map(&:formula))
 
         runner_matrix = described_class.new([testball], [], all_supported: false, dependent_matrix: true)
-        expect(runner_matrix.runners.all?(&:active)).to be(false)
-        expect(runner_matrix.runners.any?(&:active)).to be(true)
-        expect(get_runner_names(runner_matrix)).to eq(get_runner_names(runner_matrix, :x86_64?))
+        expect([runner_matrix.runners.map(&:active).uniq, get_runner_names(runner_matrix)])
+          .to match([contain_exactly(true, false), eq(get_runner_names(runner_matrix, :x86_64?))])
       end
 
       it "activates only ARM runners when dependents require an ARM architecture" do
         allow(Formula).to receive(:all).and_return([testball, testball_depender_arm].map(&:formula))
 
         runner_matrix = described_class.new([testball], [], all_supported: false, dependent_matrix: true)
-        expect(runner_matrix.runners.all?(&:active)).to be(false)
-        expect(runner_matrix.runners.any?(&:active)).to be(true)
-        expect(get_runner_names(runner_matrix)).to eq(get_runner_names(runner_matrix, :arm64?))
+        expect([runner_matrix.runners.map(&:active).uniq, get_runner_names(runner_matrix)])
+          .to match([contain_exactly(true, false), eq(get_runner_names(runner_matrix, :arm64?))])
       end
 
       it "activates no runners when dependents are disabled" do
@@ -552,7 +543,7 @@ RSpec.describe GitHubRunnerMatrix, :no_api do
           .to be(true)
       end
 
-      it "activates the applicable runners when dependent formulae require Linux" do
+      it "activates the applicable runners when dependent formulae require Linux", :aggregate_failures do
         allow(Formula).to receive(:all).and_return([testball, testball_depender_linux].map(&:formula))
 
         matrix = described_class.new([testball], ["deleted"], all_supported: false, dependent_matrix: true)

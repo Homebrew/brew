@@ -42,12 +42,10 @@ RSpec.describe Homebrew::Cmd::AsConsoleUser do
       "HOMEBREW_LIBRARY"   => (repository_root/"Library").to_s,
     )
 
-    expect(status.exitstatus).to eq 1
-    expect(stdout).to be_empty
-    expect(stderr).to eq("help as-console-user\n")
+    expect([status.exitstatus, stdout, stderr]).to match([1, be_empty, "help as-console-user\n"])
   end
 
-  it "rejects a root console user" do
+  it "rejects a root console user", :aggregate_failures do
     stdout, stderr, status = run_as_console_user_shell(
       <<~SH,
         source "#{as_console_user_script}"
@@ -63,7 +61,7 @@ RSpec.describe Homebrew::Cmd::AsConsoleUser do
     expect(stderr).to eq("Error: No supported macOS console user is logged in.\n")
   end
 
-  it "rejects a loginwindow console user" do
+  it "rejects a loginwindow console user", :aggregate_failures do
     stdout, stderr, status = run_as_console_user_shell(
       <<~SH,
         source "#{as_console_user_script}"
@@ -79,7 +77,7 @@ RSpec.describe Homebrew::Cmd::AsConsoleUser do
     expect(stderr).to eq("Error: No supported macOS console user is logged in.\n")
   end
 
-  it "rejects non-macOS systems" do
+  it "rejects non-macOS systems", :aggregate_failures do
     stdout, stderr, status = run_as_console_user_shell(
       <<~SH,
         source "#{as_console_user_script}"
@@ -121,9 +119,7 @@ RSpec.describe Homebrew::Cmd::AsConsoleUser do
       "HOMEBREW_PKG_USER_PLIST" => homebrew_pkg_user_plist.to_s,
     )
 
-    expect(status.success?).to be true
-    expect(stdout).to eq("munki\n")
-    expect(stderr).to be_empty
+    expect([status.success?, stdout, stderr]).to match([be(true), "munki\n", be_empty])
   end
 
   it "requires the package user plist to have a single link" do
@@ -160,9 +156,7 @@ RSpec.describe Homebrew::Cmd::AsConsoleUser do
       "HOMEBREW_PKG_USER_PLIST" => homebrew_pkg_user_plist.to_s,
     )
 
-    expect(status.success?).to be true
-    expect(stdout).to eq("munki\n")
-    expect(stderr).to be_empty
+    expect([status.success?, stdout, stderr]).to match([be(true), "munki\n", be_empty])
   end
 
   it "ignores a package user plist not owned by root" do
@@ -180,9 +174,7 @@ RSpec.describe Homebrew::Cmd::AsConsoleUser do
       "HOMEBREW_PKG_USER_PLIST" => homebrew_pkg_user_plist.to_s,
     )
 
-    expect(status.exitstatus).to eq 1
-    expect(stdout).to be_empty
-    expect(stderr).to be_empty
+    expect([status.exitstatus, stdout, stderr]).to match([1, be_empty, be_empty])
   end
 
   it "ignores a package user plist with loose permissions" do
@@ -200,9 +192,7 @@ RSpec.describe Homebrew::Cmd::AsConsoleUser do
       "HOMEBREW_PKG_USER_PLIST" => homebrew_pkg_user_plist.to_s,
     )
 
-    expect(status.exitstatus).to eq 1
-    expect(stdout).to be_empty
-    expect(stderr).to be_empty
+    expect([status.exitstatus, stdout, stderr]).to match([1, be_empty, be_empty])
   end
 
   it "ignores a package user plist carrying an ACL" do
@@ -220,9 +210,7 @@ RSpec.describe Homebrew::Cmd::AsConsoleUser do
       "HOMEBREW_PKG_USER_PLIST" => homebrew_pkg_user_plist.to_s,
     )
 
-    expect(status.exitstatus).to eq 1
-    expect(stdout).to be_empty
-    expect(stderr).to be_empty
+    expect([status.exitstatus, stdout, stderr]).to match([1, be_empty, be_empty])
   end
 
   it "ignores a package user plist that is a symlink" do
@@ -242,9 +230,7 @@ RSpec.describe Homebrew::Cmd::AsConsoleUser do
       "HOMEBREW_PKG_USER_PLIST" => homebrew_pkg_user_plist.to_s,
     )
 
-    expect(status.exitstatus).to eq 1
-    expect(stdout).to be_empty
-    expect(stderr).to be_empty
+    expect([status.exitstatus, stdout, stderr]).to match([1, be_empty, be_empty])
   end
 
   it "falls back to the console user without a package user plist" do
@@ -254,9 +240,7 @@ RSpec.describe Homebrew::Cmd::AsConsoleUser do
       homebrew-package-user
     SH
 
-    expect(status.success?).to be true
-    expect(stdout).to eq("mike\n")
-    expect(stderr).to be_empty
+    expect([status.success?, stdout, stderr]).to match([be(true), "mike\n", be_empty])
   end
 
   it "rejects package user lookup without a package user or console user" do
@@ -266,12 +250,10 @@ RSpec.describe Homebrew::Cmd::AsConsoleUser do
       homebrew-package-user
     SH
 
-    expect(status.exitstatus).to eq 1
-    expect(stdout).to be_empty
-    expect(stderr).to be_empty
+    expect([status.exitstatus, stdout, stderr]).to match([1, be_empty, be_empty])
   end
 
-  it "dispatches the nested brew command as the console user" do
+  it "dispatches the nested brew command as the console user", :aggregate_failures do
     args_file = test_root/"sudo-args.txt"
     console_home = test_root/"console-home"
     console_home.mkpath

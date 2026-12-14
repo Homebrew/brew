@@ -235,7 +235,7 @@ RSpec.describe Homebrew::Cmd::Info do
     end
   end
 
-  it "does not include installed casks in formula JSON" do
+  it "does not include installed casks in formula JSON", :aggregate_failures do
     formula = installed_info_formula
 
     allow(Formula).to receive(:installed).and_return([formula])
@@ -254,7 +254,7 @@ RSpec.describe Homebrew::Cmd::Info do
     expect(json["casks"]).to be_empty
   end
 
-  it "does not include casks in formula JSON for all packages" do
+  it "does not include casks in formula JSON for all packages", :aggregate_failures do
     formula = installed_info_formula
 
     allow(Formula).to receive(:all).and_return([formula])
@@ -397,7 +397,7 @@ RSpec.describe Homebrew::Cmd::Info do
     end
   end
 
-  it "prints verbose installed inventory as full info" do
+  it "prints verbose installed inventory as full info", :aggregate_failures do
     info = described_class.new(["--verbose", "--installed"])
     formula = installed_info_formula
     cask = installed_info_cask
@@ -412,7 +412,7 @@ RSpec.describe Homebrew::Cmd::Info do
       .and not_to_output.to_stderr
   end
 
-  it "uses matching casks in each verbose inventory summary" do
+  it "uses matching casks in each verbose inventory summary", :aggregate_failures do
     casks = %w[example example@dev].map do |token|
       cask = Cask::Cask.new(token) { version "1.0" }
       (Cask::Caskroom.path/token/"1.0").mkpath
@@ -464,7 +464,7 @@ RSpec.describe Homebrew::Cmd::Info do
       .and not_to_output.to_stderr
   end
 
-  it "uses slim formula information when quiet is passed" do
+  it "uses slim formula information when quiet is passed", :aggregate_failures do
     test_formula = formula("testball") do
       T.bind(self, T.class_of(Formula))
       url "https://brew.sh/testball-0.1.tar.gz"
@@ -911,7 +911,7 @@ RSpec.describe Homebrew::Cmd::Info do
       .and not_to_output.to_stderr
   end
 
-  it "--json swaps an unqualified-input formula to its installed tap" do
+  it "--json swaps an unqualified-input formula to its installed tap", :aggregate_failures do
     info = described_class.new(["--json", "testball"])
     shadowed_formula = installed_info_formula
 
@@ -938,7 +938,7 @@ RSpec.describe Homebrew::Cmd::Info do
     expect(JSON.parse(output).first["tap"]).to eq("ataraxy-labs/tap")
   end
 
-  it "--json honours a tap-qualified input without swapping" do
+  it "--json honours a tap-qualified input without swapping", :aggregate_failures do
     info = described_class.new(["--json", "homebrew/core/testball"])
     formula = installed_info_formula
 
@@ -1245,7 +1245,7 @@ RSpec.describe Homebrew::Cmd::Info do
     info.info_formula(formula)
   end
 
-  it "uses formula dependencies without rereading the receipt when the list is missing" do
+  it "uses formula dependencies without rereading the receipt when the list is missing", :aggregate_failures do
     rack = HOMEBREW_CELLAR/"dependent"
     keg_path = rack/"1.0"
     keg_path.mkpath
@@ -2228,7 +2228,7 @@ RSpec.describe Homebrew::Cmd::Info do
   describe "::github_remote_path" do
     let(:remote) { "https://github.com/Homebrew/homebrew-core" }
 
-    specify "returns correct URLs" do
+    specify "returns correct URLs", :aggregate_failures do
       expect(described_class.new([]).github_remote_path(remote, "Formula/git.rb"))
         .to eq("https://github.com/Homebrew/homebrew-core/blob/HEAD/Formula/git.rb")
 

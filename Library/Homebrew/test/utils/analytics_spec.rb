@@ -28,13 +28,13 @@ RSpec.describe Utils::Analytics do
   describe "::default_package_tags" do
     let(:ci) { ", CI" if ENV["CI"] }
 
-    it "returns a custom prefix tag when HOMEBREW_PREFIX is a custom prefix" do
+    it "returns a custom prefix tag when HOMEBREW_PREFIX is a custom prefix", :aggregate_failures do
       expect(Homebrew).to receive(:default_prefix?).and_return(false).at_least(:once)
       expect(described_class.default_package_tags).to have_key(:prefix)
       expect(described_class.default_package_tags[:prefix]).to eq "custom-prefix"
     end
 
-    it "returns the physical processor when HOMEBREW_PREFIX is a custom prefix" do
+    it "returns the physical processor when HOMEBREW_PREFIX is a custom prefix", :aggregate_failures do
       expect(Homebrew).to receive(:default_prefix?).and_return(false).at_least(:once)
       expect(described_class.default_package_tags).to have_key(:arch)
       expect(described_class.default_package_tags[:arch]).to eq HOMEBREW_PHYSICAL_PROCESSOR
@@ -42,7 +42,7 @@ RSpec.describe Utils::Analytics do
       expect(described_class.default_package_tags[:prefix]).to eq "custom-prefix"
     end
 
-    it "does not include prefix when HOMEBREW_PREFIX is the default prefix" do
+    it "does not include prefix when HOMEBREW_PREFIX is the default prefix", :aggregate_failures do
       expect(Homebrew).to receive(:default_prefix?).and_return(true).at_least(:once)
       expect(described_class.default_package_tags).to have_key(:prefix)
       expect(described_class.default_package_tags[:prefix]).to eq HOMEBREW_PREFIX.to_s
@@ -53,7 +53,7 @@ RSpec.describe Utils::Analytics do
       expect(described_class.default_package_tags).to have_key(:ci)
     end
 
-    it "includes developer when ENV['HOMEBREW_DEVELOPER'] is set" do
+    it "includes developer when ENV['HOMEBREW_DEVELOPER'] is set", :aggregate_failures do
       expect(Homebrew::EnvConfig).to receive(:developer?).and_return(true)
       expect(described_class.default_package_tags).to have_key(:developer)
     end
@@ -175,7 +175,7 @@ RSpec.describe Utils::Analytics do
       expect(lines.map { |line| line.split.last }).to eq(["123", "124"])
     end
 
-    it "reports shared dependencies once and preserves a requested formula's own options" do
+    it "reports shared dependencies once and preserves a requested formula's own options", :aggregate_failures do
       shared = formula_installer("shared", on_request: false)
       bar = formula_installer("bar", dependencies: [shared])
       foo = formula_installer("foo", dependencies: [shared, formula_installer("bar", on_request: false)])
@@ -243,7 +243,7 @@ RSpec.describe Utils::Analytics do
   end
 
   describe "::deferred_curl" do
-    it "forwards args and silences subprocess output outside debug mode" do
+    it "forwards args and silences subprocess output outside debug mode", :aggregate_failures do
       ENV.delete("HOMEBREW_ANALYTICS_DEBUG")
 
       allow(Utils::Curl).to receive(:curl_executable).and_return("/usr/bin/curl")
@@ -319,7 +319,7 @@ RSpec.describe Utils::Analytics do
       Homebrew::DevCmd::Audit.new(["--tap=homebrew/core"])
     end
 
-    it "passes to the influxdb method" do
+    it "passes to the influxdb method", :aggregate_failures do
       ENV.delete("HOMEBREW_NO_ANALYTICS_THIS_RUN")
       ENV.delete("HOMEBREW_NO_ANALYTICS")
       ENV["HOMEBREW_ANALYTICS_DEBUG"] = "true"
@@ -332,7 +332,7 @@ RSpec.describe Utils::Analytics do
       described_class.report_command_run(command_instance)
     end
 
-    it "samples one environment configuration for selected commands" do
+    it "samples one environment configuration for selected commands", :aggregate_failures do
       ENV.delete("HOMEBREW_NO_ANALYTICS_THIS_RUN")
       ENV.delete("HOMEBREW_NO_ANALYTICS")
       ENV["HOMEBREW_ANALYTICS_DEBUG"] = "true"

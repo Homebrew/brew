@@ -40,7 +40,7 @@ RSpec.describe Cask::Artifact::AbstractArtifact, :cask do
       expect(payload_paths.map { |path| path.dirname.dirname }).to eq([HOMEBREW_PREFIX/"var/homebrew/sandbox"])
     end
 
-    it "protects Homebrew state after allowing artifact writes" do
+    it "protects Homebrew state after allowing artifact writes", :aggregate_failures do
       expect(sandbox).to receive(:allow_write_path).with(cask.staged_path).ordered
       expect(sandbox).to receive(:protect_homebrew_state).ordered
       expect(sandbox).to receive(:run).ordered
@@ -112,7 +112,7 @@ RSpec.describe Cask::Artifact::AbstractArtifact, :cask do
   end
 
   describe "#sort_order" do
-    it "includes generated and platform-specific artifacts" do
+    it "includes generated and platform-specific artifacts", :aggregate_failures do
       sort_order = Cask::Artifact::App.allocate.sort_order
 
       expect(sort_order).to include(

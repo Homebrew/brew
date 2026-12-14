@@ -13,24 +13,19 @@ RSpec.describe Options do
   it "removes duplicate options" do
     options << Option.new("foo")
     options << Option.new("foo")
-    expect(options).to include("--foo")
-    expect(options.count).to eq(1)
+    expect(options).to include("--foo").and have_attributes(count: 1)
   end
 
   it "preserves existing member when adding a duplicate" do
     a = Option.new("foo", "bar")
     b = Option.new("foo", "qux")
     options << a << b
-    expect(options.count).to eq(1)
-    expect(options.first).to be(a)
-    expect(options.first.description).to eq(a.description)
+    expect([options.count, options.first, options.first.description]).to match([1, be(a), eq(a.description)])
   end
 
   specify "#include?" do
     options << Option.new("foo")
-    expect(options).to include("--foo")
-    expect(options).to include("foo")
-    expect(options).to include(Option.new("foo"))
+    expect(options).to include("--foo", "foo", Option.new("foo"))
   end
 
   describe "#+" do
@@ -92,7 +87,7 @@ RSpec.describe Options do
     expect(described_class.create(array).sort).to eq([option1, option2].sort)
   end
 
-  specify "#to_s" do
+  specify "#to_s", :aggregate_failures do
     expect(options.to_s).to eq("")
     options << Option.new("first")
     expect(options.to_s).to eq("--first")
@@ -100,7 +95,7 @@ RSpec.describe Options do
     expect(options.to_s).to eq("--first --second")
   end
 
-  specify "#inspect" do
+  specify "#inspect", :aggregate_failures do
     expect(options.inspect).to eq("#<Options: []>")
     options << Option.new("foo")
     expect(options.inspect).to eq("#<Options: [#<Option: \"--foo\">]>")

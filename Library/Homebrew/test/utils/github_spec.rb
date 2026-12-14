@@ -84,7 +84,7 @@ RSpec.describe GitHub do
   end
 
   describe "::API.commit" do
-    it "fetches the main branch commit by default" do
+    it "fetches the main branch commit by default", :aggregate_failures do
       commit = { "sha" => "abc123" }
 
       expect(GitHub::API).to receive(:open_rest).with(
@@ -95,7 +95,7 @@ RSpec.describe GitHub do
       expect(GitHub::API.commit("Homebrew", "brew")).to eq(commit)
     end
 
-    it "fetches a commit for a branch ref with path separators" do
+    it "fetches a commit for a branch ref with path separators", :aggregate_failures do
       commit = { "sha" => "def456" }
 
       expect(GitHub::API).to receive(:open_rest).with(
@@ -125,7 +125,7 @@ RSpec.describe GitHub do
   end
 
   describe "::search_issues" do
-    it "queries GitHub issues with the passed parameters" do
+    it "queries GitHub issues with the passed parameters", :aggregate_failures do
       issue = { "title" => "Shall we move more things to taps?" }
 
       expect(GitHub::API).to receive(:open_rest) do |uri|
@@ -144,7 +144,7 @@ RSpec.describe GitHub do
   end
 
   describe "::create_issue_comment" do
-    it "posts a GitHub issue comment" do
+    it "posts a GitHub issue comment", :aggregate_failures do
       response = { "html_url" => "https://github.com/Homebrew/homebrew-core/issues/123#issuecomment-1" }
 
       expect(GitHub::API).to receive(:open_rest).with(

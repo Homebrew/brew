@@ -58,7 +58,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::ElectronBuilder do
       }
     end
 
-    it "finds versions in content using a block" do
+    it "finds versions in content using a block", :aggregate_failures do
       expect(electron_builder.find_versions(url: http_url, content:))
         .to eq(match_data[:cached])
 

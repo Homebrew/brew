@@ -22,7 +22,7 @@ RSpec.describe BottleSpecification do
       end
     end
 
-    it "works with cellar" do
+    it "works with cellar", :aggregate_failures do
       checksums = [
         { cellar: :any_skip_relocation, tag: :arm64_tahoe, digest: "deadbeef" * 8 },
         { cellar: :any, tag: :tahoe, digest: "faceb00c" * 8 },

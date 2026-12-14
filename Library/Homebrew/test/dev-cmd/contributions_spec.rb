@@ -68,7 +68,7 @@ RSpec.describe Homebrew::DevCmd::Contributions do
     )
   end
 
-  it "counts only the first approver in brew and each approver in core and cask" do
+  it "counts only the first approver in brew and each approver in core and cask", :aggregate_failures do
     command = described_class.new([])
     allow(GitHub::API).to receive(:paginate_graphql) do |query, variables:, &block|
       expect(query).to include("mergedAt", "author { login }")
@@ -310,7 +310,7 @@ RSpec.describe Homebrew::DevCmd::Contributions do
     ])
   end
 
-  it "filters historical Maintainers for a requested maintainer report user" do
+  it "filters historical Maintainers for a requested maintainer report user", :aggregate_failures do
     command = described_class.new(["--maintainer-report-csv=2025-3", "--user=ALICE"])
     repository_path = Pathname("/Homebrew/brew")
     repository_refs = { "Homebrew/brew" => [repository_path, "origin/HEAD"] }
@@ -398,7 +398,7 @@ RSpec.describe Homebrew::DevCmd::Contributions do
       EOS
   end
 
-  it "rejects empty maintainer report user values" do
+  it "rejects empty maintainer report user values", :aggregate_failures do
     command = described_class.new(["--maintainer-report-csv=2025-3", "--user=alice,,bob"])
 
     expect(Utils::GemSetup).not_to receive(:install_bundler_gems!)
@@ -407,7 +407,7 @@ RSpec.describe Homebrew::DevCmd::Contributions do
       .and output(/`--user` must not contain empty values/).to_stderr
   end
 
-  it "reports activity criteria with and without historical reports" do
+  it "reports activity criteria with and without historical reports", :aggregate_failures do
     command = described_class.new(["--maintainer-report-csv=2026-1"])
     quarter_end_ref = "quarter-end-ref"
     repository_refs = Homebrew::DevCmd::Contributions::PRIMARY_REPOS.to_h do |repository|
@@ -522,7 +522,7 @@ RSpec.describe Homebrew::DevCmd::Contributions do
                           "lead" => [true, true], "uneven" => [true, false])
   end
 
-  it "warns when the immediately preceding report is unavailable" do
+  it "warns when the immediately preceding report is unavailable", :aggregate_failures do
     command = described_class.new(["--maintainer-report-csv=2026-1"])
 
     expect do
@@ -846,7 +846,7 @@ RSpec.describe Homebrew::DevCmd::Contributions do
     )
   end
 
-  it "writes filtered maintainer reports without overwriting the full report" do
+  it "writes filtered maintainer reports without overwriting the full report", :aggregate_failures do
     command = described_class.new([
       "--maintainer-report-csv=2026-1",
       "--user=BOB,39449589+alice@users.noreply.github.com",
@@ -962,7 +962,7 @@ RSpec.describe Homebrew::DevCmd::Contributions do
     )
   end
 
-  it "uses merge dates for repositories without local Git history" do
+  it "uses merge dates for repositories without local Git history", :aggregate_failures do
     command = described_class.new(["--user=alice", "--repositories=Homebrew/untapped"])
     repository = "Homebrew/untapped"
     allow(GitHub).to receive(:search_approved_pull_requests_in_user_or_organisation).and_return([])
@@ -986,7 +986,7 @@ RSpec.describe Homebrew::DevCmd::Contributions do
     )
   end
 
-  it "distributes organisation-wide merged PR searches by repository" do
+  it "distributes organisation-wide merged PR searches by repository", :aggregate_failures do
     command = described_class.new(["--user=alice", "--repositories=Homebrew/brew,Homebrew/homebrew-core"])
     repositories = %w[Homebrew/brew Homebrew/homebrew-core]
     allow(GitHub).to receive(:search_approved_pull_requests_in_user_or_organisation).and_return([])
@@ -1010,7 +1010,7 @@ RSpec.describe Homebrew::DevCmd::Contributions do
     )
   end
 
-  it "scopes capped merged PR searches by repository until Lead activity is known" do
+  it "scopes capped merged PR searches by repository until Lead activity is known", :aggregate_failures do
     command = described_class.new(["--user=alice"])
     repositories = Homebrew::DevCmd::Contributions::PRIMARY_REPOS.to_h do |repository|
       [repository, [Pathname("/#{repository}"), "origin/HEAD"]]
@@ -1046,7 +1046,7 @@ RSpec.describe Homebrew::DevCmd::Contributions do
     end).to eq("Homebrew/brew" => 25, "Homebrew/homebrew-core" => 0, "Homebrew/homebrew-cask" => 100)
   end
 
-  it "uses a GitHub username resolved from a public email address" do
+  it "uses a GitHub username resolved from a public email address", :aggregate_failures do
     command = described_class.new(["--user=alice@example.com", "--repositories=Homebrew/untapped"])
     repository = "Homebrew/untapped"
     allow(GitHub).to receive(:search)
@@ -1075,7 +1075,7 @@ RSpec.describe Homebrew::DevCmd::Contributions do
     )
   end
 
-  it "uses the username embedded in a GitHub no-reply email address" do
+  it "uses the username embedded in a GitHub no-reply email address", :aggregate_failures do
     command = described_class.new(["--user=39449589+krehel@users.noreply.github.com"])
 
     expect(GitHub).not_to receive(:search)
@@ -1083,7 +1083,7 @@ RSpec.describe Homebrew::DevCmd::Contributions do
       .to eq("krehel")
   end
 
-  it "counts authored squash-merged PRs in repositories with local Git history" do
+  it "counts authored squash-merged PRs in repositories with local Git history", :aggregate_failures do
     command = described_class.new(["--user=alice", "--repositories=Homebrew/homebrew-core"])
     repository = "Homebrew/homebrew-core"
     repository_refs = { repository => [Pathname("/Homebrew/homebrew-core"), "origin/HEAD"] }
@@ -1114,7 +1114,7 @@ RSpec.describe Homebrew::DevCmd::Contributions do
     )
   end
 
-  it "counts a self-merged PR once" do
+  it "counts a self-merged PR once", :aggregate_failures do
     command = described_class.new(["--user=alice", "--repositories=Homebrew/homebrew-core"])
     repository = "Homebrew/homebrew-core"
     repository_refs = { repository => [Pathname("/Homebrew/homebrew-core"), "origin/HEAD"] }
@@ -1150,7 +1150,7 @@ RSpec.describe Homebrew::DevCmd::Contributions do
     )
   end
 
-  it "counts a GitHub-authored PR once when Git only identifies its merger" do
+  it "counts a GitHub-authored PR once when Git only identifies its merger", :aggregate_failures do
     command = described_class.new(["--user=alice", "--repositories=Homebrew/homebrew-core"])
     repository = "Homebrew/homebrew-core"
     repository_refs = { repository => [Pathname("/Homebrew/homebrew-core"), "origin/HEAD"] }
@@ -1326,7 +1326,7 @@ RSpec.describe Homebrew::DevCmd::Contributions do
     expect(counts.fetch("alice").fetch(:coauthor)).to eq(1)
   end
 
-  it "skips approval queries after Git meets the Lead repository thresholds" do
+  it "skips approval queries after Git meets the Lead repository thresholds", :aggregate_failures do
     command = described_class.new(["--user=alice"])
     repositories = {
       "Homebrew/brew"          => [Pathname("/Homebrew/brew"), "origin/HEAD"],
@@ -1354,7 +1354,7 @@ RSpec.describe Homebrew::DevCmd::Contributions do
            )).to eq("alice" => { "Homebrew/brew" => counts, "Homebrew/homebrew-core" => counts })
   end
 
-  it "scopes capped review searches by repository until Lead activity is known" do
+  it "scopes capped review searches by repository until Lead activity is known", :aggregate_failures do
     command = described_class.new(["--user=alice"])
     repositories = Homebrew::DevCmd::Contributions::PRIMARY_REPOS.to_h do |repository|
       [repository, [Pathname("/#{repository}"), "origin/HEAD"]]
@@ -1687,7 +1687,7 @@ RSpec.describe Homebrew::DevCmd::Contributions do
     expect(result).to be_nil
   end
 
-  it "caches completed GitHub searches in the prunable Homebrew cache" do
+  it "caches completed GitHub searches in the prunable Homebrew cache", :aggregate_failures do
     command = described_class.new(["--maintainer-report-csv=2026-1"])
     results = [{ "repository_url" => "#{GitHub::API_URL}/repos/Homebrew/brew" }]
     calls = 0
@@ -1750,7 +1750,7 @@ RSpec.describe Homebrew::DevCmd::Contributions do
     end.to output(/Deleting contributions cache .* containing Hash rather than Array/).to_stderr
   end
 
-  it "caches GitHub profile lookups" do
+  it "caches GitHub profile lookups", :aggregate_failures do
     command = described_class.new(["--user=alice"])
     expect(GitHub::API).to receive(:open_rest)
       .with(GitHub.url_to("users", "alice"))

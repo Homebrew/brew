@@ -32,7 +32,7 @@ RSpec.describe Cask::Artifact::Manpage, :cask do
     context "with autodetected section" do
       let(:cask_token) { "with-autodetected-manpage-section" }
 
-      it "links the manpage to the proper directory" do
+      it "links the manpage to the proper directory", :aggregate_failures do
         install_phase.call
 
         expect(File).to be_identical cask.config.manpagedir.join("man1/manpage.1"),

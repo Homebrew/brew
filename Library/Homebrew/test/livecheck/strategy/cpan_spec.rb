@@ -58,11 +58,10 @@ RSpec.describe Homebrew::Livecheck::Strategy::Cpan do
   end
 
   describe "::match?" do
-    it "returns true for a CPAN URL" do
-      expect(cpan.match?(cpan_urls[:no_subdirectory])).to be true
-      expect(cpan.match?(cpan_urls[:with_subdirectory])).to be true
-      expect(cpan.match?(cpan_urls[:no_subdirectory_www])).to be true
-      expect(cpan.match?(cpan_urls[:with_subdirectory_www])).to be true
+    test_each([:no_subdirectory, :with_subdirectory, :no_subdirectory_www, :with_subdirectory_www]) do |type|
+      it "returns true for a CPAN URL (#{type})" do
+        expect(cpan.match?(cpan_urls[type])).to be(true)
+      end
     end
 
     it "returns false for a non-CPAN URL" do
@@ -71,11 +70,15 @@ RSpec.describe Homebrew::Livecheck::Strategy::Cpan do
   end
 
   describe "::generate_input_values" do
-    it "returns a hash containing url and regex for a CPAN URL" do
-      expect(cpan.generate_input_values(cpan_urls[:no_subdirectory])).to eq(generated[:no_subdirectory])
-      expect(cpan.generate_input_values(cpan_urls[:with_subdirectory])).to eq(generated[:with_subdirectory])
-      expect(cpan.generate_input_values(cpan_urls[:no_subdirectory_www])).to eq(generated[:no_subdirectory])
-      expect(cpan.generate_input_values(cpan_urls[:with_subdirectory_www])).to eq(generated[:with_subdirectory])
+    test_each([
+      [:no_subdirectory, :no_subdirectory],
+      [:with_subdirectory, :with_subdirectory],
+      [:no_subdirectory_www, :no_subdirectory],
+      [:with_subdirectory_www, :with_subdirectory],
+    ]) do |type, expected|
+      it "generates the URL and regex for #{type}" do
+        expect(cpan.generate_input_values(cpan_urls[type])).to eq(generated[expected])
+      end
     end
 
     it "returns an empty hash for a non-CPAN URL" do
@@ -101,7 +104,9 @@ RSpec.describe Homebrew::Livecheck::Strategy::Cpan do
     it "finds versions in provided content" do
       expect(cpan.find_versions(url: cpan_urls[:no_subdirectory], content:))
         .to eq(match_data[:cached])
+    end
 
+    it "finds versions in provided content with a strategy block" do
       # This `strategy` block is unnecessary but it's intended to test using a
       # generated regex in a `strategy` block.
       expect(cpan.find_versions(url: cpan_urls[:no_subdirectory], content:) do |page, regex|

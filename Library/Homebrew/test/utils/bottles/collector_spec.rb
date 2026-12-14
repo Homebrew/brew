@@ -10,7 +10,7 @@ RSpec.describe Utils::Bottles::Collector do
   let(:sonoma) { Utils::Bottles::Tag.from_symbol(:sonoma) }
 
   describe "#specification_for" do
-    it "returns passed tags" do
+    it "returns passed tags", :aggregate_failures do
       collector.add(sonoma, checksum: Checksum.new("foo_checksum"), cellar: "foo_cellar")
       collector.add(sequoia, checksum: Checksum.new("bar_checksum"), cellar: "bar_cellar")
       spec = collector.specification_for(sequoia)
@@ -31,24 +31,22 @@ RSpec.describe Utils::Bottles::Collector do
 
     it "uses older tags when needed", :needs_macos do
       collector.add(sonoma, checksum: Checksum.new("foo_checksum"), cellar: "foo_cellar")
-      expect(collector.find_matching_tag(sonoma)).to eq(sonoma)
-      expect(collector.find_matching_tag(sequoia)).to eq(sonoma)
+      expect([collector.find_matching_tag(sonoma), collector.find_matching_tag(sequoia)]).to all(eq(sonoma))
     end
 
     it "does not use older tags when requested not to", :needs_macos do
       allow(Homebrew::EnvConfig).to receive_messages(developer?: true, skip_or_later_bottles?: true)
       allow(OS::Mac.version).to receive(:prerelease?).and_return(true)
       collector.add(sonoma, checksum: Checksum.new("foo_checksum"), cellar: "foo_cellar")
-      expect(collector.find_matching_tag(sonoma)).to eq(sonoma)
-      expect(collector.find_matching_tag(sequoia)).to be_nil
+      expect([collector.find_matching_tag(sonoma),
+              collector.find_matching_tag(sequoia)]).to match([eq(sonoma), be_nil])
     end
 
     it "ignores HOMEBREW_SKIP_OR_LATER_BOTTLES on release versions", :needs_macos do
       allow(Homebrew::EnvConfig).to receive(:skip_or_later_bottles?).and_return(true)
       allow(OS::Mac.version).to receive(:prerelease?).and_return(false)
       collector.add(sonoma, checksum: Checksum.new("foo_checksum"), cellar: "foo_cellar")
-      expect(collector.find_matching_tag(sonoma)).to eq(sonoma)
-      expect(collector.find_matching_tag(sequoia)).to eq(sonoma)
+      expect([collector.find_matching_tag(sonoma), collector.find_matching_tag(sequoia)]).to all(eq(sonoma))
     end
   end
 end

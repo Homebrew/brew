@@ -201,7 +201,7 @@ RSpec.describe Homebrew::DevCmd::MirrorAttestations do
     context "when the bottle's manifest already has a bundle that verifies" do
       let(:published_annotations) { { "sh.brew.attestation" => bundle } }
 
-      it "leaves the bottle alone" do
+      it "leaves the bottle alone", :aggregate_failures do
         expect(github_packages).not_to receive(:add_attestations)
 
         expect { described_class.new([]).run }.to output(/^\| Already published \| 1 \|$/).to_stdout
@@ -213,7 +213,7 @@ RSpec.describe Homebrew::DevCmd::MirrorAttestations do
         { "sh.brew.attestation" => (TEST_FIXTURE_DIR/"attestation/publish-commit-bottles.json").read }
       end
 
-      it "fails the formula without replacing the bundle" do
+      it "fails the formula without replacing the bundle", :aggregate_failures do
         expect(github_packages).not_to receive(:add_attestations)
 
         expect { described_class.new([]).run }.to output(/^\| Failed \| 1 \|$/).to_stdout
@@ -265,7 +265,7 @@ RSpec.describe Homebrew::DevCmd::MirrorAttestations do
         ).to_stdout
       end
 
-      it "names the bottle to rebottle and publishes nothing" do
+      it "names the bottle to rebottle and publishes nothing", :aggregate_failures do
         allow(Homebrew::Attestation).to receive(:required?).and_return(true)
         expect(github_packages).not_to receive(:add_attestations)
 
@@ -275,7 +275,7 @@ RSpec.describe Homebrew::DevCmd::MirrorAttestations do
       end
     end
 
-    it "fails once the run is over if a formula's bottles could not be mirrored" do
+    it "fails once the run is over if a formula's bottles could not be mirrored", :aggregate_failures do
       allow(github_packages).to receive(:add_attestations).and_raise("homebrew/core/figlet:2.2.5 moved")
       expect { described_class.new([]).run }.to output(/^\| Failed \| 1 \|$.*^- figlet: .*moved$/m).to_stdout
 
@@ -294,7 +294,7 @@ RSpec.describe Homebrew::DevCmd::MirrorAttestations do
       expect { described_class.new([]).run }.to output(/^\| Published by this run \| 1 \|$/).to_stdout
     end
 
-    it "does not retry without GitHub credentials" do
+    it "does not retry without GitHub credentials", :aggregate_failures do
       allow(Utils).to receive(:exponential_backoff_sleep)
       expect(Homebrew::Attestation).to receive(:bulk_list_bundles).once
                                                                   .and_raise(GitHub::API::MissingAuthenticationError)

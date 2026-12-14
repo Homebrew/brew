@@ -29,8 +29,7 @@ RSpec.describe Homebrew::Bundle::MacAppStore do
       end
 
       specify do
-        expect(dumper.apps).to be_empty
-        expect(dumper.dump).to eql("")
+        expect(dumper).to have_attributes(apps: be_empty, dump: eql(""))
       end
     end
 
@@ -42,8 +41,7 @@ RSpec.describe Homebrew::Bundle::MacAppStore do
       end
 
       specify do
-        expect(dumper.apps).to be_empty
-        expect(dumper.dump).to eql("")
+        expect(dumper).to have_attributes(apps: be_empty, dump: eql(""))
       end
     end
 
@@ -159,8 +157,10 @@ RSpec.describe Homebrew::Bundle::MacAppStore do
       end
 
       specify do
-        expect(dumper.apps).to eql(expected_app_details_array)
-        expect(dumper.dump).to eq(expected_mas_dumped_output.strip)
+        expect(dumper).to have_attributes(
+          apps: eql(expected_app_details_array),
+          dump: eq(expected_mas_dumped_output.strip),
+        )
       end
     end
 
@@ -232,7 +232,7 @@ RSpec.describe Homebrew::Bundle::MacAppStore do
     end
 
     describe ".installed_app_ids" do
-      it "queries installed app IDs through the checked command" do
+      it "queries installed app IDs through the checked command", :aggregate_failures do
         described_class.reset!
         allow(described_class).to receive(:package_manager_executable).and_return(Pathname("mas"))
         expect(SystemCommand).to receive(:run!).with(Pathname("mas"), args: ["list"], print_stderr: false)
@@ -243,7 +243,7 @@ RSpec.describe Homebrew::Bundle::MacAppStore do
     end
 
     describe ".app_id_installed_and_up_to_date?" do
-      it "returns result" do
+      it "returns result", :aggregate_failures do
         allow(described_class).to receive_messages(installed_app_ids: [123, 456],
                                                    outdated_app_ids:  [456])
         expect(described_class.app_id_installed_and_up_to_date?(123)).to be(true)
@@ -256,7 +256,7 @@ RSpec.describe Homebrew::Bundle::MacAppStore do
         allow(described_class).to receive(:package_manager_executable).and_return(nil)
       end
 
-      it "tries to install mas" do
+      it "tries to install mas", :aggregate_failures do
         expect(Homebrew::Bundle).to receive(:system).with(HOMEBREW_BREW_FILE, "install", "mas",
                                                           verbose: false).and_return(true)
         expect { described_class.preinstall!("foo", 123) }.to raise_error(RuntimeError)
@@ -274,21 +274,21 @@ RSpec.describe Homebrew::Bundle::MacAppStore do
         allow(described_class).to receive(:package_manager_executable).and_return(Pathname.new("mas"))
       end
 
-      it ".outdated_app_ids returns app ids" do
+      it ".outdated_app_ids returns app ids", :aggregate_failures do
         expect(described_class).to receive(:command_output).with(Pathname("mas"),
                                                                  args: ["outdated"]).and_return(inventory_output)
         described_class.reset!
         expect(described_class.outdated_app_ids).to eq(["123"])
       end
 
-      it "skips when app is installed" do
+      it "skips when app is installed", :aggregate_failures do
         allow(described_class).to receive_messages(installed_app_ids: [123], outdated_app_ids: [])
 
         expect(Homebrew::Bundle).not_to receive(:system)
         expect(described_class.preinstall!("foo", 123)).to be(false)
       end
 
-      it "upgrades when app is outdated" do
+      it "upgrades when app is outdated", :aggregate_failures do
         allow(described_class).to receive_messages(installed_app_ids: [123], outdated_app_ids: [123])
 
         expect(Homebrew::Bundle).to receive(:system).with(Pathname("mas"), "upgrade", "123", verbose: false)
@@ -304,14 +304,14 @@ RSpec.describe Homebrew::Bundle::MacAppStore do
         allow(described_class).to receive_messages(installed_app_ids: [], apps: [])
       end
 
-      it "installs app" do
+      it "installs app", :aggregate_failures do
         expect(Homebrew::Bundle).to receive(:system).with(Pathname("mas"), "install", "123", verbose: false)
                                                     .and_return(true)
         expect(described_class.preinstall!("foo", 123)).to be(true)
         expect(described_class.install!("foo", 123)).to be(true)
       end
 
-      it "falls back to `mas get` when `mas install` fails" do
+      it "falls back to `mas get` when `mas install` fails", :aggregate_failures do
         expect(Homebrew::Bundle).to receive(:system).with(Pathname("mas"), "install", "123", verbose: false)
                                                     .and_return(false)
         expect(Homebrew::Bundle).to receive(:system).with(Pathname("mas"), "get", "123", verbose: false)
@@ -320,7 +320,7 @@ RSpec.describe Homebrew::Bundle::MacAppStore do
         expect(described_class.install!("foo", 123)).to be(true)
       end
 
-      it "installs multiple apps in one native batch" do
+      it "installs multiple apps in one native batch", :aggregate_failures do
         entries = [
           Homebrew::Bundle::Dsl::Entry.new(:mas, "foo", id: 123),
           Homebrew::Bundle::Dsl::Entry.new(:mas, "bar", id: 456),
@@ -352,7 +352,7 @@ RSpec.describe Homebrew::Bundle::MacAppStore do
       expect(items.map { |item| described_class.cleanup_item_name(item) }).to eql(["bar (456)"])
     end
 
-    it "uninstalls apps by ID" do
+    it "uninstalls apps by ID", :aggregate_failures do
       items = described_class.cleanup_items([Homebrew::Bundle::Dsl::Entry.new(:mas, "foo", id: 123)])
       expect(Homebrew::Bundle).to receive(:system).with(Pathname("mas"), "uninstall", "456", verbose: false)
                                                   .and_return(true)
@@ -360,7 +360,7 @@ RSpec.describe Homebrew::Bundle::MacAppStore do
       expect { described_class.cleanup!(items) }.to output("Uninstalled 1 app\n").to_stdout
     end
 
-    it "reports failed removals by readable app name without changing PATH" do
+    it "reports failed removals by readable app name without changing PATH", :aggregate_failures do
       Homebrew.failed = false
       ENV["PATH"] = "/usr/bin:/bin"
       items = described_class.cleanup_items([Homebrew::Bundle::Dsl::Entry.new(:mas, "foo", id: 123)])

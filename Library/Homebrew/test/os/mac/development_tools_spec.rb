@@ -9,7 +9,7 @@ RSpec.describe DevelopmentTools, :needs_macos do
       described_class.remove_instance_variable(:@locate) if described_class.instance_variable_defined?(:@locate)
     end
 
-    it "doesn't call xcrun when Xcode and the CLT are not installed" do
+    it "doesn't call xcrun when Xcode and the CLT are not installed", :aggregate_failures do
       allow(File).to receive(:executable?).and_call_original
       allow(File).to receive(:executable?).with("/usr/bin/missing-tool").and_return(false)
       allow(OS::Mac::Xcode).to receive(:installed?).and_return(false)
@@ -20,7 +20,7 @@ RSpec.describe DevelopmentTools, :needs_macos do
       expect(described_class.locate("missing-tool")).to be_nil
     end
 
-    it "uses xcrun when developer tools are installed" do
+    it "uses xcrun when developer tools are installed", :aggregate_failures do
       allow(File).to receive(:executable?).and_call_original
       allow(File).to receive(:executable?).with("/usr/bin/xcode-tool").and_return(false)
       allow(File).to receive(:executable?).with("/Xcode/usr/bin/xcode-tool").and_return(true)

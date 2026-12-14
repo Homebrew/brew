@@ -73,7 +73,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Crate do
       }
     end
 
-    it "finds versions in fetched content" do
+    it "finds versions in fetched content", :aggregate_failures do
       allow(Homebrew::Livecheck::Strategy).to receive(:page_content).and_return({ content: })
 
       expect(Homebrew::Livecheck::Strategy).to receive(:page_content)
@@ -84,7 +84,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Crate do
       expect(crate.find_versions(url: crate_url)).to eq(match_data[:fetched])
     end
 
-    it "finds versions in fetched content using explicit user_agent" do
+    it "finds versions in fetched content using explicit user_agent", :aggregate_failures do
       allow(Homebrew::Livecheck::Strategy).to receive(:page_content).and_return({ content: })
 
       options = Homebrew::Livecheck::Options.new(user_agent: :curl)
@@ -95,7 +95,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Crate do
         .to eq(match_data[:fetched])
     end
 
-    it "finds versions in provided content" do
+    it "finds versions in provided content", :aggregate_failures do
       expect(crate.find_versions(url: crate_url, regex:, content:))
         .to eq(match_data[:cached].merge({ regex: }))
 
@@ -110,7 +110,9 @@ RSpec.describe Homebrew::Livecheck::Strategy::Crate do
 
         match[1]
       end).to eq(match_data[:cached].merge({ regex: }))
+    end
 
+    it "finds versions in provided content using a block without a regex" do
       expect(crate.find_versions(url: crate_url, content:) do |json|
         next if json["yanked"] == true
         next if (match = json["vers"]&.match(regex)).blank?
@@ -119,7 +121,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Crate do
       end).to eq(match_data[:cached])
     end
 
-    it "returns default match_data when block doesn't return version information" do
+    it "returns default match_data when block doesn't return version information", :aggregate_failures do
       no_match_regex = /will_not_match/i
 
       expect(crate.find_versions(url: crate_url, content: '{"other":true}'))
@@ -136,10 +138,8 @@ RSpec.describe Homebrew::Livecheck::Strategy::Crate do
     end
 
     it "returns default match_data when content is blank" do
-      expect(crate.find_versions(url: crate_url, content: "{}"))
-        .to eq(match_data[:cached_default])
-      expect(crate.find_versions(url: crate_url, content: ""))
-        .to eq(match_data[:cached_default])
+      expect([crate.find_versions(url: crate_url, content: "{}"), crate.find_versions(url: crate_url, content: "")])
+        .to all(eq(match_data[:cached_default]))
     end
   end
 end

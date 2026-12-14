@@ -7,7 +7,7 @@ require "dev-cmd/linkage"
 RSpec.describe Homebrew::DevCmd::Linkage do
   it_behaves_like "parseable arguments"
 
-  it "checks installed Formulae", :integration_test do
+  it "checks installed Formulae", :aggregate_failures, :integration_test do
     setup_test_formula "testball", tab_attributes: { installed_on_request: true }
 
     expect { brew "linkage" }

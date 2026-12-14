@@ -79,8 +79,8 @@ RSpec.describe SystemCommand do
 
   describe ".quiet_system" do
     it "returns the command status" do
-      expect(described_class.quiet_system("true")).to be true
-      expect(described_class.quiet_system("false")).to be false
+      expect([described_class.quiet_system("true"), described_class.quiet_system("false")])
+        .to match([be(true), be(false)])
     end
 
     it "returns false for a nil executable" do
@@ -115,7 +115,7 @@ RSpec.describe SystemCommand do
   describe SystemCommand::Helpers do
     subject(:helpers) { Class.new { include SystemCommand::Helpers }.new }
 
-    it "provides positional system helpers" do
+    it "provides positional system helpers", :aggregate_failures do
       expect(SystemCommand).to receive(:safe_system).with("true", args: [])
       expect(SystemCommand).to receive(:quiet_system).with("true", args: []).and_return(true)
 
@@ -389,7 +389,7 @@ RSpec.describe SystemCommand do
   end
 
   context "when the timeout expires" do
-    it "kills the whole process group, including descendants ignoring TERM" do
+    it "kills the whole process group, including descendants ignoring TERM", :aggregate_failures do
       pid_file = mktmpdir/"pid"
       script = "(trap '' TERM; exec sleep 30) & echo $! > #{pid_file}; wait"
       expect { described_class.run("/bin/sh", args: ["-c", script], timeout: 0.5) }.to raise_error(Timeout::Error)
@@ -432,7 +432,7 @@ RSpec.describe SystemCommand do
       end.not_to raise_error
     end
 
-    it "uses `Process.spawn` rather than `fork`" do
+    it "uses `Process.spawn` rather than `fork`", :aggregate_failures do
       command = described_class.new("true")
       expect(command).not_to receive(:fork)
       expect(Process).to receive(:spawn).and_call_original

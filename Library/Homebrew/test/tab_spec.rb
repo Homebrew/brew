@@ -127,12 +127,12 @@ RSpec.describe Tab do
     expect(tab.homebrew_version).to eq("1.2.3")
   end
 
-  specify "#installed_on_request_present?" do
+  specify "#installed_on_request_present?", :aggregate_failures do
     expect(described_class.new).not_to be_installed_on_request_present
     expect(described_class.new(installed_on_request: false)).to be_installed_on_request_present
   end
 
-  specify "#parsed_homebrew_version" do
+  specify "#parsed_homebrew_version", :aggregate_failures do
     tab = described_class.new
     expect(tab.parsed_homebrew_version).to be Version::NULL
 
@@ -159,7 +159,7 @@ RSpec.describe Tab do
     end
   end
 
-  specify "#runtime_dependencies" do
+  specify "#runtime_dependencies", :aggregate_failures do
     tab = described_class.new
     expect(tab.runtime_dependencies).to be_nil
 
@@ -341,7 +341,7 @@ RSpec.describe Tab do
   end
 
   describe "::create" do
-    it "creates a formula Tab" do
+    it "creates a formula Tab", :aggregate_failures do
       # < 1.1.7 runtime dependencies were wrong so are ignored
       stub_const("HOMEBREW_VERSION", "1.1.7")
 
@@ -393,7 +393,7 @@ RSpec.describe Tab do
       expect(tab.source["scm_revision"]).to be_nil
     end
 
-    it "records a dependency's bottle rebuild without checking its bottle locations" do
+    it "records a dependency's bottle rebuild without checking its bottle locations", :aggregate_failures do
       # don't try to load gcc/glibc
       allow(DevelopmentTools).to receive_messages(needs_libc_formula?: false, needs_compiler_formula?: false)
 
@@ -529,7 +529,7 @@ RSpec.describe Tab do
       expect(tab.tabfile).to be_nil
     end
 
-    it "can create a Tab for a Formula with multiple Kegs" do
+    it "can create a Tab for a Formula with multiple Kegs", :aggregate_failures do
       f.prefix.mkpath
       f_tab_path.write f_tab_content
 
@@ -546,7 +546,7 @@ RSpec.describe Tab do
       expect(tab.tabfile).to eq(f_tab_path)
     end
 
-    it "can create a Tab for a Formula with an outdated Kegs" do
+    it "can create a Tab for a Formula with an outdated Kegs", :aggregate_failures do
       f.prefix.mkpath
       f_tab_path.write f_tab_content
 
@@ -685,7 +685,6 @@ RSpec.describe Tab do
   specify "::remap_deprecated_options" do
     deprecated_options = [DeprecatedOption.new("with-foo", "with-foo-new")]
     remapped_options = described_class.remap_deprecated_options(deprecated_options, tab.used_options)
-    expect(remapped_options).to include(Option.new("without-bar"))
-    expect(remapped_options).to include(Option.new("with-foo-new"))
+    expect(remapped_options).to include(Option.new("without-bar"), Option.new("with-foo-new"))
   end
 end

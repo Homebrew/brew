@@ -59,7 +59,7 @@ RSpec.describe Cask::Tab, :cask do
     end
   end
 
-  specify "defaults" do
+  specify "defaults", :aggregate_failures do
     stub_const("HOMEBREW_VERSION", "4.3.7")
 
     tab = described_class.empty
@@ -75,7 +75,7 @@ RSpec.describe Cask::Tab, :cask do
     expect(tab.source["path"]).to be_nil
   end
 
-  specify "#runtime_dependencies" do
+  specify "#runtime_dependencies", :aggregate_failures do
     tab = described_class.new
     expect(tab.runtime_dependencies).to be_nil
 
@@ -124,7 +124,7 @@ RSpec.describe Cask::Tab, :cask do
       expect(described_class.runtime_deps_hash(cask)).to eq({})
     end
 
-    specify "with all types of dependencies" do
+    specify "with all types of dependencies", :aggregate_failures do
       cask = Cask::CaskLoader.load("with-depends-on-everything")
 
       unar = Class.new(Formula) do
@@ -151,7 +151,7 @@ RSpec.describe Cask::Tab, :cask do
     end
   end
 
-  specify "other attributes" do
+  specify "other attributes", :aggregate_failures do
     expect(tab.tap.name).to eq("homebrew/cask")
     expect(tab.time).to eq(time)
     expect(tab).not_to be_loaded_from_api
@@ -161,7 +161,7 @@ RSpec.describe Cask::Tab, :cask do
   end
 
   describe "::from_file" do
-    it "parses a cask Tab from a file" do
+    it "parses a cask Tab from a file", :aggregate_failures do
       path = Pathname.new("#{TEST_FIXTURE_DIR}/cask_receipt.json")
       tab = described_class.from_file(path)
       source_path = "/opt/homebrew/Library/Taps/homebrew/homebrew-cask/Casks/f/foo.rb"
@@ -202,7 +202,7 @@ RSpec.describe Cask::Tab, :cask do
   end
 
   describe "::from_file_content" do
-    it "parses a cask Tab from a file" do
+    it "parses a cask Tab from a file", :aggregate_failures do
       path = Pathname.new("#{TEST_FIXTURE_DIR}/cask_receipt.json")
       tab = described_class.from_file_content(path.read, path)
       source_path = "/opt/homebrew/Library/Taps/homebrew/homebrew-cask/Casks/f/foo.rb"
@@ -251,7 +251,7 @@ RSpec.describe Cask::Tab, :cask do
   end
 
   describe "::create" do
-    it "creates a cask Tab" do
+    it "creates a cask Tab", :aggregate_failures do
       cask = Cask::CaskLoader.load("local-caffeine")
       expected_artifacts = [
         { app: ["Caffeine.app"] },

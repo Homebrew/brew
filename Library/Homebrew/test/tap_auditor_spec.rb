@@ -61,14 +61,11 @@ RSpec.describe Homebrew::TapAuditor, "#audit" do
       end
 
       it "detects the invalid format" do
-        expect(problems.count).to eq(1)
-        expect(problems.first[:message]).to eq(
-          <<~EOS,
-            cask_renames.json contains entries with '.rb' file extensions.
-            Rename entries should use formula/cask names only, without '.rb' extensions.
-            Invalid entries: "oldcask.rb": "newcask"
-          EOS
-        )
+        expect(problems.map { |problem| problem[:message] }).to eq([<<~EOS])
+          cask_renames.json contains entries with '.rb' file extensions.
+          Rename entries should use formula/cask names only, without '.rb' extensions.
+          Invalid entries: "oldcask.rb": "newcask"
+        EOS
       end
     end
 
@@ -79,7 +76,7 @@ RSpec.describe Homebrew::TapAuditor, "#audit" do
         write_cask("newcask")
       end
 
-      it "detects the invalid format" do
+      it "detects the invalid format", :aggregate_failures do
         expect(problems.count).to eq(2)
 
         invalid_format_problem = problems.find do |p|
@@ -109,13 +106,10 @@ RSpec.describe Homebrew::TapAuditor, "#audit" do
       let(:renames_data) { { "oldcask" => "nonexistent" } }
 
       it "detects the missing target" do
-        expect(problems.count).to eq(1)
-        expect(problems.first[:message]).to eq(
-          <<~EOS,
-            cask_renames.json contains renames to casks that do not exist in the homebrew/foo tap.
-            Invalid targets: nonexistent
-          EOS
-        )
+        expect(problems.map { |problem| problem[:message] }).to eq([<<~EOS])
+          cask_renames.json contains renames to casks that do not exist in the homebrew/foo tap.
+          Invalid targets: nonexistent
+        EOS
       end
     end
 
@@ -132,14 +126,11 @@ RSpec.describe Homebrew::TapAuditor, "#audit" do
       end
 
       it "detects the chained renames" do
-        expect(problems.count).to eq(1)
-        expect(problems.first[:message]).to eq(
-          <<~EOS,
-            cask_renames.json contains chained renames that should be collapsed.
-            Chained renames don't work automatically; each old name should point directly to the final target:
-              "oldcask": "finalcask" (instead of chained rename)
-          EOS
-        )
+        expect(problems.map { |problem| problem[:message] }).to eq([<<~EOS])
+          cask_renames.json contains chained renames that should be collapsed.
+          Chained renames don't work automatically; each old name should point directly to the final target:
+            "oldcask": "finalcask" (instead of chained rename)
+        EOS
       end
     end
 
@@ -157,7 +148,7 @@ RSpec.describe Homebrew::TapAuditor, "#audit" do
         write_cask("finalcask")
       end
 
-      it "suggests final target" do
+      it "suggests final target", :aggregate_failures do
         expect(problems.count).to eq(2)
 
         chained_problem = problems.find { |p| p[:message].include?("chained renames") }
@@ -193,14 +184,11 @@ RSpec.describe Homebrew::TapAuditor, "#audit" do
       end
 
       it "reports chained rename error, not invalid target error" do
-        expect(problems.count).to eq(1)
-        expect(problems.first[:message]).to eq(
-          <<~EOS,
-            cask_renames.json contains chained renames that should be collapsed.
-            Chained renames don't work automatically; each old name should point directly to the final target:
-              "veryoldcask": "finalcask" (instead of chained rename)
-          EOS
-        )
+        expect(problems.map { |problem| problem[:message] }).to eq([<<~EOS])
+          cask_renames.json contains chained renames that should be collapsed.
+          Chained renames don't work automatically; each old name should point directly to the final target:
+            "veryoldcask": "finalcask" (instead of chained rename)
+        EOS
       end
     end
 
@@ -213,13 +201,10 @@ RSpec.describe Homebrew::TapAuditor, "#audit" do
       end
 
       it "detects the conflict" do
-        expect(problems.count).to eq(1)
-        expect(problems.first[:message]).to eq(
-          <<~EOS,
-            cask_renames.json contains old names that conflict with existing casks in the homebrew/foo tap.
-            Renames only work after the old casks are deleted. Conflicting names: newcask
-          EOS
-        )
+        expect(problems.map { |problem| problem[:message] }).to eq([<<~EOS])
+          cask_renames.json contains old names that conflict with existing casks in the homebrew/foo tap.
+          Renames only work after the old casks are deleted. Conflicting names: newcask
+        EOS
       end
     end
 
@@ -253,14 +238,11 @@ RSpec.describe Homebrew::TapAuditor, "#audit" do
       end
 
       it "detects the invalid format" do
-        expect(problems.count).to eq(1)
-        expect(problems.first[:message]).to eq(
-          <<~EOS,
-            formula_renames.json contains entries with '.rb' file extensions.
-            Rename entries should use formula/cask names only, without '.rb' extensions.
-            Invalid entries: "oldformula.rb": "newformula"
-          EOS
-        )
+        expect(problems.map { |problem| problem[:message] }).to eq([<<~EOS])
+          formula_renames.json contains entries with '.rb' file extensions.
+          Rename entries should use formula/cask names only, without '.rb' extensions.
+          Invalid entries: "oldformula.rb": "newformula"
+        EOS
       end
     end
 
@@ -277,14 +259,11 @@ RSpec.describe Homebrew::TapAuditor, "#audit" do
       end
 
       it "detects the chained renames" do
-        expect(problems.count).to eq(1)
-        expect(problems.first[:message]).to eq(
-          <<~EOS,
-            formula_renames.json contains chained renames that should be collapsed.
-            Chained renames don't work automatically; each old name should point directly to the final target:
-              "oldformula": "finalformula" (instead of chained rename)
-          EOS
-        )
+        expect(problems.map { |problem| problem[:message] }).to eq([<<~EOS])
+          formula_renames.json contains chained renames that should be collapsed.
+          Chained renames don't work automatically; each old name should point directly to the final target:
+            "oldformula": "finalformula" (instead of chained rename)
+        EOS
       end
     end
 

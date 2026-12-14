@@ -15,7 +15,7 @@ RSpec.describe Pathname do
   include FileUtils
 
   describe EagerInitializeExtension do
-    it "defines the lazy memoised ivars on every new Pathname" do
+    it "defines the lazy memoised ivars on every new Pathname", :aggregate_failures do
       pathname = Pathname.new(file.to_s)
       [:@disk_usage, :@file_count].each do |ivar|
         expect(pathname.instance_variable_defined?(ivar)).to be(true), "expected #{ivar} to be defined"
@@ -75,7 +75,7 @@ RSpec.describe Pathname do
   end
 
   describe "#rmdir_if_possible" do
-    it "deprecates the Pathname helper" do
+    it "deprecates the Pathname helper", :aggregate_failures do
       expect(Utils::Output).to receive(:odeprecated)
         .with("Pathname#rmdir_if_possible", "Utils::Path.rmdir_if_possible")
       expect(Utils::Path).to receive(:rmdir_if_possible).with(dir).and_return(true)
@@ -85,7 +85,7 @@ RSpec.describe Pathname do
   end
 
   describe "#cp_path_sub" do
-    it "deprecates the Pathname helper" do
+    it "deprecates the Pathname helper", :aggregate_failures do
       expect(Utils::Output).to receive(:odeprecated)
         .with("Pathname#cp_path_sub", "Utils::Path.cp_path_sub")
       expect(Utils::Path).to receive(:cp_path_sub).with(file, src, dst)
@@ -95,7 +95,7 @@ RSpec.describe Pathname do
   end
 
   describe "#install_info" do
-    it "deprecates the Pathname helper" do
+    it "deprecates the Pathname helper", :aggregate_failures do
       expect(Utils::Output).to receive(:odeprecated)
         .with("Pathname#install_info", "Utils::Path.install_info")
       expect(Utils::Path).to receive(:install_info).with(file)
@@ -105,7 +105,7 @@ RSpec.describe Pathname do
   end
 
   describe "#uninstall_info" do
-    it "deprecates the Pathname helper" do
+    it "deprecates the Pathname helper", :aggregate_failures do
       expect(Utils::Output).to receive(:odeprecated)
         .with("Pathname#uninstall_info", "Utils::Path.uninstall_info")
       expect(Utils::Path).to receive(:uninstall_info).with(file)
@@ -115,7 +115,7 @@ RSpec.describe Pathname do
   end
 
   describe "#append_lines" do
-    it "appends lines to a file" do
+    it "appends lines to a file", :aggregate_failures do
       touch file
 
       file.append_lines("CONTENT")
@@ -130,7 +130,7 @@ RSpec.describe Pathname do
       EOS
     end
 
-    it "raises an error if the file does not exist" do
+    it "raises an error if the file does not exist", :aggregate_failures do
       expect(file).not_to exist
       expect { file.append_lines("CONTENT") }.to raise_error(RuntimeError)
     end
@@ -160,7 +160,7 @@ RSpec.describe Pathname do
   end
 
   describe "#ensure_writable" do
-    it "deprecates the Pathname helper" do
+    it "deprecates the Pathname helper", :aggregate_failures do
       expect(Utils::Output).to receive(:odeprecated)
         .with("Pathname#ensure_writable", "Utils::Path.ensure_writable")
       expect(Utils::Path).to receive(:ensure_writable).with(file).and_yield
@@ -170,7 +170,7 @@ RSpec.describe Pathname do
   end
 
   describe "#text_executable?" do
-    it "deprecates the Pathname helper" do
+    it "deprecates the Pathname helper", :aggregate_failures do
       expect(Utils::Output).to receive(:odeprecated)
         .with("Pathname#text_executable?", "Utils::Path.text_executable?")
       expect(Utils::Path).to receive(:text_executable?).with(file).and_return(true)
@@ -180,7 +180,7 @@ RSpec.describe Pathname do
   end
 
   describe "#resolved_path" do
-    it "deprecates the Pathname helper" do
+    it "deprecates the Pathname helper", :aggregate_failures do
       expect(Utils::Output).to receive(:odeprecated)
         .with("Pathname#resolved_path", "Utils::Path.resolved_path")
       expect(Utils::Path).to receive(:resolved_path).with(file).and_return(file)
@@ -190,7 +190,7 @@ RSpec.describe Pathname do
   end
 
   describe "#resolved_path_exists?" do
-    it "deprecates the Pathname helper" do
+    it "deprecates the Pathname helper", :aggregate_failures do
       expect(Utils::Output).to receive(:odeprecated)
         .with("Pathname#resolved_path_exists?", "Utils::Path.resolved_path_exists?")
       expect(Utils::Path).to receive(:resolved_path_exists?).with(file).and_return(true)
@@ -200,20 +200,23 @@ RSpec.describe Pathname do
   end
 
   describe "#extname" do
-    specify do
-      expect(described_class.new("foo-0.1.tar.gz").extname).to eq(".tar.gz")
-      expect(described_class.new("foo-0.1.cpio.gz").extname).to eq(".cpio.gz")
-      expect(described_class.new("foo-0.1").extname).to eq("")
-      expect(described_class.new("foo-1.0-rc1").extname).to eq("")
-      expect(described_class.new("foo-1.2.3").extname).to eq ""
-      expect(described_class.new("snap7-full-1.4.2.7z").extname).to eq ".7z"
+    test_each([
+      ["foo-0.1.tar.gz", ".tar.gz"],
+      ["foo-0.1.cpio.gz", ".cpio.gz"],
+      ["foo-0.1", ""],
+      ["foo-1.0-rc1", ""],
+      ["foo-1.2.3", ""],
+      ["snap7-full-1.4.2.7z", ".7z"],
+    ]) do |filename, extension|
+      it "extracts #{extension.inspect} from #{filename}" do
+        expect(described_class.new(filename).extname).to eq(extension)
+      end
     end
   end
 
   describe "#stem" do
     it "returns the basename without double extensions" do
-      expect(Pathname("foo-0.1.tar.gz").stem).to eq("foo-0.1")
-      expect(Pathname("foo-0.1.cpio.gz").stem).to eq("foo-0.1")
+      expect([Pathname("foo-0.1.tar.gz").stem, Pathname("foo-0.1.cpio.gz").stem]).to all(eq("foo-0.1"))
     end
   end
 
@@ -230,28 +233,23 @@ RSpec.describe Pathname do
     it "installs a file to a directory with its basename" do
       touch file
       dst.install(file)
-      expect(dst/file.basename).to exist
-      expect(file).not_to exist
+      expect([dst/file.basename, file]).to match([exist, not_to_exist])
     end
 
     it "creates intermediate directories" do
       touch file
-      expect(dir).not_to be_a_directory
-      dir.install(file)
-      expect(dir).to be_a_directory
+      expect { dir.install(file) }.to change(dir, :directory?).from(false).to(true)
     end
 
     it "can install a file" do
       dst.install src/"a.txt"
-      expect(dst/"a.txt").to exist, "a.txt was not installed"
-      expect(dst/"b.txt").not_to exist, "b.txt was installed."
+      expect([dst/"a.txt", dst/"b.txt"]).to match([exist, not_to_exist])
     end
 
     it "can install an array of files" do
       dst.install [src/"a.txt", src/"b.txt"]
 
-      expect(dst/"a.txt").to exist, "a.txt was not installed"
-      expect(dst/"b.txt").to exist, "b.txt was not installed"
+      expect([dst/"a.txt", dst/"b.txt"]).to all(exist)
     end
 
     it "can install a directory" do
@@ -260,25 +258,20 @@ RSpec.describe Pathname do
       mv Dir[src/"*.txt"], bin
       dst.install bin
 
-      expect(dst/"bin/a.txt").to exist, "a.txt was not installed"
-      expect(dst/"bin/b.txt").to exist, "b.txt was not installed"
+      expect([dst/"bin/a.txt", dst/"bin/b.txt"]).to all(exist)
     end
 
     it "supports renaming files" do
       dst.install src/"a.txt" => "c.txt"
 
-      expect(dst/"c.txt").to exist, "c.txt was not installed"
-      expect(dst/"a.txt").not_to exist, "a.txt was installed but not renamed"
-      expect(dst/"b.txt").not_to exist, "b.txt was installed"
+      expect([dst/"c.txt", dst/"a.txt", dst/"b.txt"]).to match([exist, not_to_exist, not_to_exist])
     end
 
     it "supports renaming multiple files" do
       dst.install(src/"a.txt" => "c.txt", src/"b.txt" => Pathname("d.txt"))
 
-      expect(dst/"c.txt").to exist, "c.txt was not installed"
-      expect(dst/"d.txt").to exist, "d.txt was not installed"
-      expect(dst/"a.txt").not_to exist, "a.txt was installed but not renamed"
-      expect(dst/"b.txt").not_to exist, "b.txt was installed but not renamed"
+      expect([dst/"c.txt", dst/"d.txt", dst/"a.txt",
+              dst/"b.txt"]).to match([exist, exist, not_to_exist, not_to_exist])
     end
 
     it "supports renaming directories" do
@@ -287,12 +280,10 @@ RSpec.describe Pathname do
       mv Dir[src/"*.txt"], bin
       dst.install bin => "libexec"
 
-      expect(dst/"bin").not_to exist, "bin was installed but not renamed"
-      expect(dst/"libexec/a.txt").to exist, "a.txt was not installed"
-      expect(dst/"libexec/b.txt").to exist, "b.txt was not installed"
+      expect([dst/"bin", dst/"libexec/a.txt", dst/"libexec/b.txt"]).to match([not_to_exist, exist, exist])
     end
 
-    it "can install directories as relative symlinks" do
+    it "can install directories as relative symlinks", :aggregate_failures do
       bin = src/"bin"
       bin.mkpath
       mv Dir[src/"*.txt"], bin
@@ -307,11 +298,11 @@ RSpec.describe Pathname do
 
     it "can install relative paths as symlinks" do
       dst.install_symlink "foo" => Pathname("bar"), "baz" => "qux"
-      expect((dst/"bar").readlink).to eq(described_class.new("foo"))
-      expect((dst/"qux").readlink).to eq(described_class.new("baz"))
+      expect([(dst/"bar").readlink, (dst/"qux").readlink])
+        .to eq([described_class.new("foo"), described_class.new("baz")])
     end
 
-    it "can install relative symlinks in a symlinked directory" do
+    it "can install relative symlinks in a symlinked directory", :aggregate_failures do
       mkdir_p dst/"1/2"
       dst.install_symlink "1/2" => "12"
       expect((dst/"12").readlink).to eq(described_class.new("1/2"))
@@ -332,8 +323,7 @@ RSpec.describe Pathname do
       file.write "b"
       dst.install file
 
-      expect(File.read(dst/file.basename)).to eq("a")
-      expect(File.read(dst/"#{file.basename}.default")).to eq("b")
+      expect([File.read(dst/file.basename), File.read(dst/"#{file.basename}.default")]).to eq(["a", "b"])
     end
 
     it "renames the installed directory" do

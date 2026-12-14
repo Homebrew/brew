@@ -14,7 +14,7 @@ RSpec.describe Downloadable::VerificationCache do
     file.write("contents")
   end
 
-  it "hashes an unchanged file at most once across verifications and digest reads" do
+  it "hashes an unchanged file at most once across verifications and digest reads", :aggregate_failures do
     expect(Digest::SHA256).to receive(:file).once.and_call_original
 
     cache.verify(file, checksum)
@@ -41,7 +41,7 @@ RSpec.describe Downloadable::VerificationCache do
     expect(cache.sha256(file)).to eq(Digest::SHA256.hexdigest("CONTENTS"))
   end
 
-  it "raises for a checksum mismatch without rehashing the unchanged file" do
+  it "raises for a checksum mismatch without rehashing the unchanged file", :aggregate_failures do
     bad_checksum = Checksum.new("bad0" * 16)
     expect(Digest::SHA256).to receive(:file).once.and_call_original
 
@@ -62,7 +62,7 @@ RSpec.describe Downloadable::VerificationCache do
     cache.verify(symlink, checksum)
   end
 
-  it "hashes a file again after its remembered digest is invalidated" do
+  it "hashes a file again after its remembered digest is invalidated", :aggregate_failures do
     expect(Digest::SHA256).to receive(:file).twice.and_call_original
 
     cache.sha256(file)

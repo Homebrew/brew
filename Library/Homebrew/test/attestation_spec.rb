@@ -84,7 +84,7 @@ RSpec.describe Homebrew::Attestation do
     context "when `gh` is in the formula list" do
       let(:gh) { Formula["gh"] }
 
-      it "moves `gh` formulae to the front of the list" do
+      it "moves `gh` formulae to the front of the list", :aggregate_failures do
         expect(described_class).not_to receive(:gh_executable)
 
         [
@@ -98,14 +98,14 @@ RSpec.describe Homebrew::Attestation do
     end
 
     context "when the formula list is empty" do
-      it "checks for the `gh` executable" do
+      it "checks for the `gh` executable", :aggregate_failures do
         expect(described_class).to receive(:gh_executable).once
         expect(described_class.sort_formulae_for_install([].freeze)).to eq([])
       end
     end
 
     context "when `gh` is not in the formula list" do
-      it "checks for the `gh` executable" do
+      it "checks for the `gh` executable", :aggregate_failures do
         expect(described_class).to receive(:gh_executable).once
         expect(described_class.sort_formulae_for_install([other].freeze)).to eq([other])
       end
@@ -325,7 +325,7 @@ RSpec.describe Homebrew::Attestation do
         .and_return(fake_gh)
     end
 
-    it "raises without any gh credentials" do
+    it "raises without any gh credentials", :aggregate_failures do
       expect(GitHub::API).to receive(:credentials)
         .and_return(nil)
 
@@ -335,7 +335,7 @@ RSpec.describe Homebrew::Attestation do
       end.to raise_error(Homebrew::Attestation::GhAuthNeeded)
     end
 
-    it "raises when gh subprocess fails" do
+    it "raises when gh subprocess fails", :aggregate_failures do
       expect(GitHub::API).to receive(:credentials)
         .and_return(fake_gh_creds)
 
@@ -378,7 +378,7 @@ RSpec.describe Homebrew::Attestation do
       end.to raise_error(Homebrew::Attestation::RateLimitExceededError)
     end
 
-    it "raises auth error when gh subprocess fails with auth exit code" do
+    it "raises auth error when gh subprocess fails with auth exit code", :aggregate_failures do
       expect(GitHub::API).to receive(:credentials)
         .and_return(fake_gh_creds)
 
@@ -396,7 +396,7 @@ RSpec.describe Homebrew::Attestation do
       end.to raise_error(Homebrew::Attestation::GhAuthInvalid)
     end
 
-    it "raises when gh returns invalid JSON" do
+    it "raises when gh returns invalid JSON", :aggregate_failures do
       expect(GitHub::API).to receive(:credentials)
         .and_return(fake_gh_creds)
 
@@ -413,7 +413,7 @@ RSpec.describe Homebrew::Attestation do
       end.to raise_error(Homebrew::Attestation::InvalidAttestationError)
     end
 
-    it "raises when gh returns other subjects" do
+    it "raises when gh returns other subjects", :aggregate_failures do
       expect(GitHub::API).to receive(:credentials)
         .and_return(fake_gh_creds)
 
@@ -430,7 +430,7 @@ RSpec.describe Homebrew::Attestation do
       end.to raise_error(Homebrew::Attestation::InvalidAttestationError)
     end
 
-    it "checks subject prefix when the bottle is an :all bottle" do
+    it "checks subject prefix when the bottle is an :all bottle", :aggregate_failures do
       expect(GitHub::API).to receive(:credentials)
         .and_return(fake_gh_creds)
 
@@ -774,7 +774,7 @@ RSpec.describe Homebrew::Attestation do
       described_class.check_core_attestation fake_bottle
     end
 
-    it "calls gh with args for backfill when homebrew-core attestation is missing" do
+    it "calls gh with args for backfill when homebrew-core attestation is missing", :aggregate_failures do
       expect(described_class).to receive(:system_command!)
         .with(fake_gh, args: ["attestation", "verify", fake_bottle.cached_download, "--repo",
                               Homebrew::Attestation::HOMEBREW_CORE_REPO, "--format", "json"],
@@ -837,7 +837,7 @@ RSpec.describe Homebrew::Attestation do
       end
     end
 
-    it "raises when the backfilled attestation is too new" do
+    it "raises when the backfilled attestation is too new", :aggregate_failures do
       expect(described_class).to receive(:system_command!)
         .with(fake_gh, args: ["attestation", "verify", fake_bottle.cached_download, "--repo",
                               Homebrew::Attestation::HOMEBREW_CORE_REPO, "--format", "json"],
@@ -1325,7 +1325,7 @@ RSpec.describe Homebrew::Attestation do
         end
       end
 
-      it "rejects a bundle with another OIDC issuer" do
+      it "rejects a bundle with another OIDC issuer", :aggregate_failures do
         # Changing the issuer also invalidates the certificate, SCT and log binding.
         allow(verifier).to receive_messages(verify_certificate: [leaf, issuer], verify_sct: nil, verify_body: nil)
         replace_issuer("1.3.6.1.4.1.57264.1.1", "https://example.com")
@@ -1631,11 +1631,13 @@ RSpec.describe Homebrew::Attestation do
           described_class.verify_bundle(input, "0" * 64, signing_repo)
         end
 
-        expect { Utils::Attestation.check_attestation(fake_bottle, quiet: true) }
-          .to raise_error(CannotInstallFormulaError) { |error|
-            expect(error.message.scan("HOMEBREW_NO_VERIFY_ATTESTATIONS=1"))
-              .to eq(["HOMEBREW_NO_VERIFY_ATTESTATIONS=1"])
-          }
+        aggregate_failures do
+          expect { Utils::Attestation.check_attestation(fake_bottle, quiet: true) }
+            .to raise_error(CannotInstallFormulaError) { |error|
+              expect(error.message.scan("HOMEBREW_NO_VERIFY_ATTESTATIONS=1"))
+                .to eq(["HOMEBREW_NO_VERIFY_ATTESTATIONS=1"])
+            }
+        end
       end
     end
   end

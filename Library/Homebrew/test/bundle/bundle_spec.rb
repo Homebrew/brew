@@ -85,7 +85,7 @@ RSpec.describe Homebrew::Bundle do
         allow(Tab).to receive(:for_name).with("myformula").and_return(tab)
       end
 
-      it "sets installed_on_request=true and writes" do
+      it "sets installed_on_request=true and writes", :aggregate_failures do
         expect(tab).to receive(:installed_on_request=).with(true)
         expect(tab).to receive(:write)
         mark_installed!
@@ -114,7 +114,7 @@ RSpec.describe Homebrew::Bundle do
         allow(Tab).to receive(:for_name).with("alreadymarked").and_return(tab)
       end
 
-      it "skips writing" do
+      it "skips writing", :aggregate_failures do
         expect(tab).not_to receive(:installed_on_request=)
         expect(tab).not_to receive(:write)
         mark_installed!

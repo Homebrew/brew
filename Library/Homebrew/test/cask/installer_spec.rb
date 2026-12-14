@@ -16,7 +16,8 @@ RSpec.describe Cask::Installer, :cask do
   end
 
   describe "#start_upgrade" do
-    it "checks App Management access for apps owned by another user before uninstalling artifacts" do
+    it "checks App Management access for apps owned by another user before uninstalling artifacts",
+       :aggregate_failures do
       cask = Cask::CaskLoader.from_path(cask_path("local-caffeine"))
       installer = described_class.new(cask, command: NeverSudoSystemCommand)
       app = cask.artifacts.grep(Cask::Artifact::App).fetch(0)
@@ -74,7 +75,7 @@ RSpec.describe Cask::Installer, :cask do
   end
 
   describe "#extract_primary_container" do
-    it "respects the installer's download integrity setting" do
+    it "respects the installer's download integrity setting", :aggregate_failures do
       cask = Cask::CaskLoader.from_path(cask_path("local-caffeine"))
       installer = described_class.new(cask, verify_download_integrity: false)
       download = instance_double(Cask::Download)
@@ -209,7 +210,7 @@ RSpec.describe Cask::Installer, :cask do
   end
 
   describe "#uninstall" do
-    it "does not uninstall artifacts during a dry run" do
+    it "does not uninstall artifacts during a dry run", :aggregate_failures do
       cask = Cask::CaskLoader.from_path(cask_path("local-caffeine"))
       installer = described_class.new(cask)
 
@@ -233,8 +234,7 @@ RSpec.describe Cask::Installer, :cask do
 
       installer.prelude
 
-      expect(call_order.first).to eq(:languages)
-      expect(call_order).to include(:requirements)
+      expect([call_order.first, call_order]).to match([:languages, include(:requirements)])
     end
   end
 
@@ -251,8 +251,7 @@ RSpec.describe Cask::Installer, :cask do
 
       described_class.new(caffeine).install
 
-      expect(call_order.first).to eq(:languages)
-      expect(call_order).to include(:install_phase)
+      expect([call_order.first, call_order]).to match([:languages, include(:install_phase)])
     end
 
     it "downloads and installs a nice fresh Cask" do
@@ -260,11 +259,13 @@ RSpec.describe Cask::Installer, :cask do
 
       described_class.new(caffeine).install
 
-      expect(Cask::Caskroom.path.join("local-caffeine", caffeine.version)).to be_a_directory
-      expect(Pathname(caffeine.config.appdir).join("Caffeine.app")).to be_a_directory
+      expect([
+        Cask::Caskroom.path.join("local-caffeine", caffeine.version),
+        Pathname(caffeine.config.appdir).join("Caffeine.app"),
+      ]).to all(be_a_directory)
     end
 
-    it "works with HFS+ dmg-based Casks" do
+    it "works with HFS+ dmg-based Casks", :aggregate_failures do
       asset = Cask::CaskLoader.from_path(cask_path("container-dmg"))
       stub_dmg_extraction { |path| FileUtils.touch path/"container" }
 
@@ -274,7 +275,7 @@ RSpec.describe Cask::Installer, :cask do
       expect(Pathname(asset.config.appdir).join("container")).to be_a_file
     end
 
-    it "works with tar-gz-based Casks" do
+    it "works with tar-gz-based Casks", :aggregate_failures do
       asset = Cask::CaskLoader.from_path(cask_path("container-tar-gz"))
 
       described_class.new(asset).install
@@ -283,7 +284,7 @@ RSpec.describe Cask::Installer, :cask do
       expect(Pathname(asset.config.appdir).join("container")).to be_a_file
     end
 
-    it "works with xar-based Casks" do
+    it "works with xar-based Casks", :aggregate_failures do
       unless which("xar")
         allow_any_instance_of(UnpackStrategy::Xar).to receive(:extract_to_dir) do |_strategy, unpack_dir, **|
           FileUtils.touch unpack_dir/"container"
@@ -300,7 +301,7 @@ RSpec.describe Cask::Installer, :cask do
       expect(Pathname(asset.config.appdir).join("container")).to be_a_file
     end
 
-    it "works with pure bzip2-based Casks" do
+    it "works with pure bzip2-based Casks", :aggregate_failures do
       asset = Cask::CaskLoader.from_path(cask_path("container-bzip2"))
       # The bzip2 container depends on the `bzip2` formula via its unpack
       # strategy. Exercise dependency resolution without pouring a real
@@ -316,7 +317,7 @@ RSpec.describe Cask::Installer, :cask do
       expect(Pathname(asset.config.appdir).join("container")).to be_a_file
     end
 
-    it "works with pure gzip-based Casks" do
+    it "works with pure gzip-based Casks", :aggregate_failures do
       asset = Cask::CaskLoader.from_path(cask_path("container-gzip"))
 
       described_class.new(asset).install
@@ -429,7 +430,7 @@ RSpec.describe Cask::Installer, :cask do
       end.to raise_error(/--require-sha/)
     end
 
-    it "records caveats without printing them inline" do
+    it "records caveats without printing them inline", :aggregate_failures do
       with_caveats = Cask::CaskLoader.from_path(cask_path("with-caveats"))
       allow(with_caveats).to receive(:supports_linux?).and_return(true)
       allow(with_caveats.depends_on.macos).to receive(:satisfied?).and_return(true)
@@ -445,7 +446,7 @@ RSpec.describe Cask::Installer, :cask do
       expect(with_caveats).to be_installed
     end
 
-    it "prints installer :manual instructions when present" do
+    it "prints installer :manual instructions when present", :aggregate_failures do
       with_installer_manual = Cask::CaskLoader.from_path(cask_path("with-installer-manual"))
 
       expect do
@@ -471,7 +472,7 @@ RSpec.describe Cask::Installer, :cask do
       expect(with_macosx_dir.staged_path.join("__MACOSX")).not_to be_a_directory
     end
 
-    it "allows already-installed Casks which auto-update to be installed if force is provided" do
+    it "allows already-installed Casks which auto-update to be installed if force is provided", :aggregate_failures do
       with_auto_updates = Cask::CaskLoader.from_path(cask_path("auto-updates"))
 
       expect(with_auto_updates).not_to be_installed
@@ -493,7 +494,7 @@ RSpec.describe Cask::Installer, :cask do
       expect(auto_updates.tab.source).not_to include("bundle_short_version", "bundle_version")
     end
 
-    it "allows already-installed Casks to be installed if force is provided" do
+    it "allows already-installed Casks to be installed if force is provided", :aggregate_failures do
       transmission = Cask::CaskLoader.from_path(cask_path("local-transmission-zip"))
 
       expect(transmission).not_to be_installed
@@ -505,7 +506,7 @@ RSpec.describe Cask::Installer, :cask do
       end.not_to raise_error
     end
 
-    it "installs a cask from a dmg file", :needs_macos do
+    it "installs a cask from a dmg file", :aggregate_failures, :needs_macos do
       transmission = Cask::CaskLoader.from_path(cask_path("local-transmission"))
       stub_dmg_extraction { |path| (path/"Transmission.app").mkpath }
 
@@ -606,7 +607,7 @@ RSpec.describe Cask::Installer, :cask do
       end
     end
 
-    it "zap method reinstall cask" do
+    it "zap method reinstall cask", :aggregate_failures do
       caffeine = Cask::CaskLoader.from_path(cask_path("local-caffeine"))
       described_class.new(caffeine).install
 
@@ -658,7 +659,7 @@ RSpec.describe Cask::Installer, :cask do
   end
 
   describe "#backup" do
-    it "does not raise when the staged version directory is already missing" do
+    it "does not raise when the staged version directory is already missing", :aggregate_failures do
       caffeine = Cask::CaskLoader.from_path(cask_path("local-caffeine"))
       installer = described_class.new(caffeine)
       installer.install
@@ -682,12 +683,11 @@ RSpec.describe Cask::Installer, :cask do
 
         described_class.new(cask).uninstall
 
-        expect(rmdir_directory/"nested").not_to exist
-        expect(rmdir_directory).to exist
+        expect([rmdir_directory/"nested", rmdir_directory]).to match([not_to_exist, exist])
       end
     end
 
-    it "fully uninstalls a Cask" do
+    it "fully uninstalls a Cask", :aggregate_failures do
       caffeine = Cask::CaskLoader.from_path(cask_path("local-caffeine"))
       installer = described_class.new(caffeine)
 
@@ -714,7 +714,7 @@ RSpec.describe Cask::Installer, :cask do
         .to eq([false, true, false])
     end
 
-    it "uninstalls all versions if force is set" do
+    it "uninstalls all versions if force is set", :aggregate_failures do
       caffeine = Cask::CaskLoader.from_path(cask_path("local-caffeine"))
       mutated_version = "#{caffeine.version}.1"
 
@@ -736,7 +736,7 @@ RSpec.describe Cask::Installer, :cask do
   end
 
   describe "uninstall_existing_cask" do
-    it "uninstalls when cask file is outdated" do
+    it "uninstalls when cask file is outdated", :aggregate_failures do
       caffeine = Cask::CaskLoader.from_path(cask_path("local-caffeine"))
       described_class.new(caffeine).install
 
@@ -915,7 +915,7 @@ RSpec.describe Cask::Installer, :cask do
   end
 
   describe "#prelude" do
-    it "raises on forbidden cask before downloading" do
+    it "raises on forbidden cask before downloading", :aggregate_failures do
       ENV["HOMEBREW_FORBIDDEN_CASKS"] = cask_name = "homebrew-forbidden-cask"
       cask = Cask::Cask.new(cask_name) do
         url "file://#{TEST_FIXTURE_DIR}/cask/container.tar.gz"
@@ -974,7 +974,7 @@ RSpec.describe Cask::Installer, :cask do
   end
 
   describe "#enqueue_downloads" do
-    it "uses API cask metadata for API-loaded cask downloads" do
+    it "uses API cask metadata for API-loaded cask downloads", :aggregate_failures do
       cask = Cask::Cask.new("api-cask", loaded_from_api: true, loaded_from_internal_api: true) do
         url "https://example.com/source-cask.zip"
         version "0.9"
@@ -998,7 +998,7 @@ RSpec.describe Cask::Installer, :cask do
       installer.enqueue_downloads
     end
 
-    it "enqueues the selected language download from API data" do
+    it "enqueues the selected language download from API data", :aggregate_failures do
       source_cask = Cask::CaskLoader.load("with-languages")
       cask_struct = Homebrew::API::Cask::CaskStructGenerator.generate_cask_struct_hash(
         source_cask.to_hash_with_variations,
@@ -1022,7 +1022,7 @@ RSpec.describe Cask::Installer, :cask do
       installer.enqueue_downloads
     end
 
-    it "stages the main cask download outside Caskroom before install" do
+    it "stages the main cask download outside Caskroom before install", :aggregate_failures do
       cask = Cask::CaskLoader.from_path(cask_path("local-caffeine"))
       download_queue = Homebrew::DownloadQueue.new(pour: true)
       installer = described_class.new(cask, download_queue:, defer_fetch: true)
@@ -1049,7 +1049,7 @@ RSpec.describe Cask::Installer, :cask do
       expect(cask).to be_installed
     end
 
-    it "removes the pre-staged download if the install failed before staging" do
+    it "removes the pre-staged download if the install failed before staging", :aggregate_failures do
       cask = Cask::CaskLoader.from_path(cask_path("local-caffeine"))
       download_queue = Homebrew::DownloadQueue.new(pour: true)
       installer = described_class.new(cask, download_queue:, defer_fetch: true)
@@ -1070,7 +1070,7 @@ RSpec.describe Cask::Installer, :cask do
       expect(installer.downloader.staged_path_from_download_queue_marker).not_to exist
     end
 
-    it "removes the pre-staged download if restoring the backup also failed" do
+    it "removes the pre-staged download if restoring the backup also failed", :aggregate_failures do
       cask = Cask::CaskLoader.from_path(cask_path("local-caffeine"))
       download_queue = Homebrew::DownloadQueue.new(pour: true)
       installer = described_class.new(cask, download_queue:, defer_fetch: true)
@@ -1141,7 +1141,7 @@ RSpec.describe Cask::Installer, :cask do
       expect(cask.staged_path/"Caffeine.app").to be_a_directory
     end
 
-    it "does not stage queued downloads with missing unpack dependencies" do
+    it "does not stage queued downloads with missing unpack dependencies", :aggregate_failures do
       cask = Cask::CaskLoader.from_path(cask_path("container-bzip2"))
       download_queue = Homebrew::DownloadQueue.new(pour: true)
       installer = described_class.new(cask, download_queue:, defer_fetch: true)
@@ -1176,7 +1176,7 @@ RSpec.describe Cask::Installer, :cask do
       installer.enqueue_dependency_downloads
     end
 
-    it "reuses formula dependencies fetched before installation" do
+    it "reuses formula dependencies fetched before installation", :aggregate_failures do
       cask = Cask::CaskLoader.from_path(cask_path("local-caffeine"))
       dependency = formula("cask-dependency") do
         T.bind(self, T.class_of(Formula))
@@ -1234,7 +1234,7 @@ RSpec.describe Cask::Installer, :cask do
   end
 
   describe "#load_installed_caskfile!" do
-    it "uses recovered installed metadata before falling back to the current cask" do
+    it "uses recovered installed metadata before falling back to the current cask", :aggregate_failures do
       cask = Cask::CaskLoader.from_path(cask_path("local-caffeine"))
       recovered_cask = Cask::Cask.new(cask.token) do
         version "1.0"
@@ -1283,11 +1283,11 @@ RSpec.describe Cask::Installer, :cask do
       installer = described_class.new(cask)
       installer.process_rename_operations
 
-      expect(staged_path / "Renamed App.app").to be_a_directory
-      expect(staged_path / "Original App.app").not_to exist
+      expect([staged_path / "Renamed App.app", staged_path / "Original App.app"])
+        .to match([be_a_directory, not_to_exist])
     end
 
-    it "handles multiple rename operations in order" do
+    it "handles multiple rename operations in order", :aggregate_failures do
       # Create test file
       (staged_path / "Original.app").mkpath
 
@@ -1308,7 +1308,7 @@ RSpec.describe Cask::Installer, :cask do
       expect(staged_path / "First Rename.app").not_to exist
     end
 
-    it "handles glob patterns in rename operations" do
+    it "handles glob patterns in rename operations", :aggregate_failures do
       # Create test file with version
       (staged_path / "Test App v1.2.3.pkg").write("test content")
 
@@ -1328,7 +1328,7 @@ RSpec.describe Cask::Installer, :cask do
       expect(staged_path / "Test App v1.2.3.pkg").not_to exist
     end
 
-    it "does nothing when no files match rename pattern" do
+    it "does nothing when no files match rename pattern", :aggregate_failures do
       # Create a different file
       (staged_path / "Different.app").mkpath
 

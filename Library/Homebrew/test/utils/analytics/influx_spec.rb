@@ -266,7 +266,7 @@ RSpec.describe Utils::Analytics::Influx do
       end
     end
 
-    it "ranks sampled environment configurations by non-default use" do
+    it "ranks sampled environment configurations by non-default use", :aggregate_failures do
       ENV.delete("HOMEBREW_NO_ANALYTICS")
       ENV["HOMEBREW_INFLUXDB_TOKEN"] = "token"
       records = [

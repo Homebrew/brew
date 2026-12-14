@@ -8,7 +8,7 @@ RSpec.describe Homebrew::FreePort do
   subject(:instance) { Object.new.extend(described_class) }
 
   describe "#free_port" do
-    it "returns a free TCP/IP port" do
+    it "returns a free TCP/IP port", :aggregate_failures do
       # IANA recommends:
       # - User ports:   1024–49151
       # - Dynamic ports: 49152–65535

@@ -585,7 +585,7 @@ RSpec.describe Sandbox, :needs_macos do
       expect { sandbox.run "/usr/bin/open", "-W", "-n", app }.to raise_error(ErrorDuringExecution)
     end
 
-    it "prevents LaunchServices from registering a URL handler" do
+    it "prevents LaunchServices from registering a URL handler", :aggregate_failures do
       lsregister = "/System/Library/Frameworks/CoreServices.framework/Frameworks/" \
                    "LaunchServices.framework/Support/lsregister"
       identifier = "org.homebrew.sandbox-#{SecureRandom.uuid}"
@@ -615,7 +615,7 @@ RSpec.describe Sandbox, :needs_macos do
       end
     end
 
-    it "fails when writing to file not specified with ##allow_write" do
+    it "fails when writing to file not specified with ##allow_write", :aggregate_failures do
       expect do
         sandbox.run "touch", file
       end.to raise_error(ErrorDuringExecution)
@@ -695,7 +695,7 @@ RSpec.describe Sandbox, :needs_macos do
       allow(Dir).to receive(:home).with(ENV.fetch("USER")).and_return(home)
     end
 
-    it "allows writing to directories used by Xcode" do
+    it "allows writing to directories used by Xcode", :aggregate_failures do
       developer = (home/"Library/Developer").mkpath
       swiftpm = (home/"Library/Caches/org.swift.swiftpm").mkpath
 

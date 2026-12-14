@@ -77,7 +77,7 @@ RSpec.describe Homebrew::Livecheck do
 
   describe "::livecheck_strategy_names" do
     context "when provided with a strategy class" do
-      it "returns demodulized class name" do
+      it "returns demodulized class name", :aggregate_failures do
         # We run this twice with the same argument to exercise the caching logic
         expect(livecheck.livecheck_strategy_names(Homebrew::Livecheck::Strategy::PageMatch)).to eq("PageMatch")
         expect(livecheck.livecheck_strategy_names(Homebrew::Livecheck::Strategy::PageMatch)).to eq("PageMatch")
@@ -87,7 +87,7 @@ RSpec.describe Homebrew::Livecheck do
 
   describe "::livecheck_find_versions_parameters" do
     context "when provided with a strategy class" do
-      it "returns parameter names" do
+      it "returns parameter names", :aggregate_failures do
         strategy_class = Class.new do
           extend Homebrew::Livecheck::Strategic
 
@@ -106,8 +106,8 @@ RSpec.describe Homebrew::Livecheck do
   describe "::resolve_livecheck_reference" do
     context "when a formula/cask has a `livecheck` block without formula/cask methods" do
       it "returns [nil, []]" do
-        expect(livecheck.resolve_livecheck_reference(f)).to eq([nil, []])
-        expect(livecheck.resolve_livecheck_reference(c)).to eq([nil, []])
+        expect([livecheck.resolve_livecheck_reference(f), livecheck.resolve_livecheck_reference(c)])
+          .to all(eq([nil, []]))
       end
     end
   end
@@ -203,7 +203,7 @@ RSpec.describe Homebrew::Livecheck do
       expect(livecheck.livecheck_url_to_string(livecheck_url, f_livecheck_url.resources.first)).to eq(livecheck_url)
     end
 
-    it "returns a URL symbol when given a valid livecheck_url symbol" do
+    it "returns a URL symbol when given a valid livecheck_url symbol", :aggregate_failures do
       expect(livecheck.livecheck_url_to_string(:head, f_livecheck_url)).to eq(head_url)
       expect(livecheck.livecheck_url_to_string(:homepage, f_livecheck_url)).to eq(homepage_url)
       expect(livecheck.livecheck_url_to_string(:homepage, c_livecheck_url)).to eq(homepage_url)
@@ -236,7 +236,7 @@ RSpec.describe Homebrew::Livecheck do
   end
 
   describe "::checkable_urls" do
-    it "returns the list of URLs to check" do
+    it "returns the list of URLs to check", :aggregate_failures do
       f_duplicate_urls = formula("test_duplicate_urls") do
         T.bind(self, T.class_of(Formula))
         desc "Test formula with a duplicate URL"
@@ -289,7 +289,7 @@ RSpec.describe Homebrew::Livecheck do
       RUBY
     end
 
-    it "returns `true` when the host matches a `using: :homebrew_curl` URL" do
+    it "returns `true` when the host matches a `using: :homebrew_curl` URL", :aggregate_failures do
       expect(livecheck.use_homebrew_curl?(f_homebrew_curl, livecheck_url)).to be(true)
       expect(livecheck.use_homebrew_curl?(f_homebrew_curl, homepage_url)).to be(true)
       expect(livecheck.use_homebrew_curl?(f_homebrew_curl, stable_url)).to be(true)
@@ -308,11 +308,13 @@ RSpec.describe Homebrew::Livecheck do
     end
 
     it "returns `false` if the host differs from `using: :homebrew_curl` URLs" do
-      expect(livecheck.use_homebrew_curl?(f_homebrew_curl, example_url)).to be(false)
-      expect(livecheck.use_homebrew_curl?(c_homebrew_curl, example_url)).to be(false)
+      expect([
+        livecheck.use_homebrew_curl?(f_homebrew_curl, example_url),
+        livecheck.use_homebrew_curl?(c_homebrew_curl, example_url),
+      ]).to all(be(false))
     end
 
-    it "returns `false` if a `using: homebrew_curl` URL is not present" do
+    it "returns `false` if a `using: homebrew_curl` URL is not present", :aggregate_failures do
       expect(livecheck.use_homebrew_curl?(f, livecheck_url)).to be(false)
       expect(livecheck.use_homebrew_curl?(f, homepage_url)).to be(false)
       expect(livecheck.use_homebrew_curl?(f, stable_url)).to be(false)
@@ -324,8 +326,10 @@ RSpec.describe Homebrew::Livecheck do
     end
 
     it "returns `false` if the URL string does not contain a valid host" do
-      expect(livecheck.use_homebrew_curl?(f_homebrew_curl, "test")).to be(false)
-      expect(livecheck.use_homebrew_curl?(f_homebrew_curl, "https://[")).to be(false)
+      expect([
+        livecheck.use_homebrew_curl?(f_homebrew_curl, "test"),
+        livecheck.use_homebrew_curl?(f_homebrew_curl, "https://["),
+      ]).to all(be(false))
     end
   end
 
@@ -433,7 +437,7 @@ RSpec.describe Homebrew::Livecheck do
       end
     end
 
-    it "can use a default check when there is no livecheck block" do
+    it "can use a default check when there is no livecheck block", :aggregate_failures do
       # Only check the Git URL, so we can ensure the strategy doesn't make
       # network requests
       allow(livecheck).to receive(:checkable_urls).with(f_no_livecheck).and_return([github_url])
@@ -500,7 +504,7 @@ RSpec.describe Homebrew::Livecheck do
         end
       end
 
-      it "uses options from the referenced `livecheck` block" do
+      it "uses options from the referenced `livecheck` block", :aggregate_failures do
         f_reference = referencing_formula("test_options")
         c_reference = Cask::CaskLoader.from_content(+<<-RUBY)
           cask "test_reference" do
@@ -546,7 +550,7 @@ RSpec.describe Homebrew::Livecheck do
         end
       end
 
-      it "merges options from the initial `livecheck` block into referenced options" do
+      it "merges options from the initial `livecheck` block into referenced options", :aggregate_failures do
         overridden_url = "https://brew.sh/test-override-referenced-url/"
         f_reference_with_overrides = referencing_formula("test_options", override_url: overridden_url)
         options_hash = {
@@ -587,7 +591,7 @@ RSpec.describe Homebrew::Livecheck do
         expect(f_jv_version_info&.dig(:meta, :url, :options)).to eq(options_hash)
       end
 
-      it "uses values from a referenced package without a `livecheck` block" do
+      it "uses values from a referenced package without a `livecheck` block", :aggregate_failures do
         f_reference_no_livecheck = referencing_formula("test_no_livecheck")
         # Only check the Git URL, so we can ensure the strategy doesn't make
         # network requests
@@ -621,7 +625,7 @@ RSpec.describe Homebrew::Livecheck do
       end
     end
 
-    it "sets `latest_throttled` to the highest throttled version" do
+    it "sets `latest_throttled` to the highest throttled version", :aggregate_failures do
       c_throttle_rate = Cask::CaskLoader.from_content(+<<-RUBY)
         cask "test_throttle_rate" do
           version "0.0.1"
@@ -678,7 +682,8 @@ RSpec.describe Homebrew::Livecheck do
       expect(c_result&.dig(:latest_throttled)).to eq(Version.new("0.0.4"))
     end
 
-    it "does not set `latest_throttled` when there are no throttled versions and throttle interval has not elapsed" do
+    it "does not set `latest_throttled` when there are no throttled versions and throttle interval has not elapsed",
+       :aggregate_failures do
       allow(Homebrew::Livecheck::Strategy).to receive(:page_content).and_return({ content: base_content })
       allow(livecheck).to receive(:throttle_interval_elapsed?).and_return(false)
       latest_version = Version.new("0.0.2")
@@ -694,7 +699,8 @@ RSpec.describe Homebrew::Livecheck do
       expect(c_result[:latest_throttled]).to be_nil
     end
 
-    it "sets `latest_throttled` to `latest` when there are no throttled versions and throttle interval has elapsed" do
+    it "sets `latest_throttled` to `latest` when there are no throttled versions and throttle interval has elapsed",
+       :aggregate_failures do
       allow(Homebrew::Livecheck::Strategy).to receive(:page_content).and_return({ content: base_content })
       allow(livecheck).to receive(:throttle_interval_elapsed?).and_return(true)
       latest_version = Version.new("0.0.2")
@@ -760,8 +766,10 @@ RSpec.describe Homebrew::Livecheck do
     end
 
     it "returns true if patch version is divisible by `throttle_rate`" do
-      expect(livecheck.throttle_allows_bump?(f, version, throttle_rate: 3)).to be(true)
-      expect(livecheck.throttle_allows_bump?(f, "1.2.3", throttle_rate: 3)).to be(true)
+      expect([
+        livecheck.throttle_allows_bump?(f, version, throttle_rate: 3),
+        livecheck.throttle_allows_bump?(f, "1.2.3", throttle_rate: 3),
+      ]).to all(be(true))
     end
 
     it "returns false if patch version is not divisible by `throttle_rate` and `throttle_days` is not set" do
@@ -791,8 +799,8 @@ RSpec.describe Homebrew::Livecheck do
 
   describe "::throttle_interval_elapsed" do
     it "returns false if days is not positive" do
-      expect(livecheck.throttle_interval_elapsed?(f, 0)).to be(false)
-      expect(livecheck.throttle_interval_elapsed?(f, -1)).to be(false)
+      expect([livecheck.throttle_interval_elapsed?(f, 0), livecheck.throttle_interval_elapsed?(f, -1)])
+        .to all(be(false))
     end
 
     it "returns false if last_updated_timestamp can't be determined" do

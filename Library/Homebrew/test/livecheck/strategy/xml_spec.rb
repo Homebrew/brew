@@ -127,8 +127,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Xml do
 
     it "returns `nil` if the retrieved text is blank" do
       blank_parent = parent_child_doc.get_elements("/elements/blank-parent").first
-      expect(xml.element_text(blank_parent)).to be_nil
-      expect(xml.element_text(blank_parent, "blank-child")).to be_nil
+      expect([xml.element_text(blank_parent), xml.element_text(blank_parent, "blank-child")]).to all(be_nil)
     end
   end
 
@@ -164,7 +163,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Xml do
       expect(xml.versions_from_content("", regex) { "1.2.3" }).to eq([])
     end
 
-    it "returns an array of version strings when given content and a block" do
+    it "returns an array of version strings when given content and a block", :aggregate_failures do
       # Returning a string from block
       expect(xml.versions_from_content(content_simple) do |xml|
         xml.elements["version"]&.text
@@ -233,7 +232,9 @@ RSpec.describe Homebrew::Livecheck::Strategy::Xml do
       expect(xml.find_versions(url: http_url, regex:, content: content_version_text) do |xml, regex|
         xml.get_elements("/versions/version").map { |item| item.text[regex, 1] }
       end).to eq(match_data[:cached])
+    end
 
+    it "finds versions in content using a block without a regex" do
       # NOTE: A regex should be provided using the `#regex` method in a
       #       `livecheck` block but we're using a regex literal in the
       #       `strategy` block here simply to ensure this method works as

@@ -17,7 +17,7 @@ RSpec.describe Homebrew::DevCmd::WhichUpdate do
     end
   end
 
-  it "rejects repositories with extra path segments" do
+  it "rejects repositories with extra path segments", :aggregate_failures do
     mktmpdir do |path|
       database = path/"executables.txt"
 
@@ -32,7 +32,7 @@ RSpec.describe Homebrew::DevCmd::WhichUpdate do
     end
   end
 
-  it "removes formulae from pull request files" do
+  it "removes formulae from pull request files", :aggregate_failures do
     mktmpdir do |path|
       database = path/"executables.txt"
       database.write ""
@@ -66,7 +66,7 @@ RSpec.describe Homebrew::DevCmd::WhichUpdate do
     end
   end
 
-  it "updates versionless formula entries from bottle JSON", :integration_test do
+  it "updates versionless formula entries from bottle JSON", :aggregate_failures, :integration_test do
     mktmpdir do |path|
       database = path/"executables.txt"
       database.write <<~EOS

@@ -17,7 +17,7 @@ RSpec.describe SubversionDownloadStrategy do
       allow(strategy).to receive(:repo_url).and_return("#{url}/old")
     end
 
-    it "preserves the selected tool and original download error" do
+    it "preserves the selected tool and original download error", :aggregate_failures do
       selection_cache = HOMEBREW_CACHE/"tool-selection/svn"
       selection_cache.dirname.mkpath
       selection_cache.write "cached selection"
@@ -58,7 +58,7 @@ RSpec.describe SubversionDownloadStrategy do
     context "with :revisions set" do
       let(:specs) { { revisions: { trunk: "10", "external" => "11" } } }
 
-      it "keeps checkout operands after options" do
+      it "keeps checkout operands after options", :aggregate_failures do
         external_url = "-example"
 
         allow(strategy).to receive(:silent_command)

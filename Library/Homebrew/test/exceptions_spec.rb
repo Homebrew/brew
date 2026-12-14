@@ -164,7 +164,7 @@ RSpec.describe "Exception" do
 
     it(:to_s) { expect(error.to_s).to eq("Failed executing: badprg arg1 2 arg3 arg4") }
 
-    it "reports each failed formula separately and keeps the worst tier for the exit summary" do
+    it "reports each failed formula separately and keeps the worst tier for the exit summary", :aggregate_failures do
       require "diagnostic"
       tap = Tap.fetch("example", "tools")
       allow(tap).to receive(:issues_url).and_return("https://example.com/issues")

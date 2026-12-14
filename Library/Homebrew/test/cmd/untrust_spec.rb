@@ -8,7 +8,7 @@ require "trust"
 RSpec.describe Homebrew::Cmd::Untrust, :trust_store do
   it_behaves_like "parseable arguments"
 
-  it "untrusts a given tap", :integration_test do
+  it "untrusts a given tap", :aggregate_failures, :integration_test do
     trust_home = Pathname(TEST_TMPDIR)/"untrust-tap"
     trust_home.mkpath
     (trust_home/"trust.json").write(<<~JSON)
@@ -33,14 +33,14 @@ RSpec.describe Homebrew::Cmd::Untrust, :trust_store do
       .to output("Official tap homebrew/core is always trusted.\n").to_stdout
   end
 
-  it "untrusts a command with the plural switch alias" do
+  it "untrusts a command with the plural switch alias", :aggregate_failures do
     expect(Homebrew::Trust).to receive(:untrust!).with(:command, "thirdparty/foo/hello").and_return(true)
 
     expect { described_class.new(["--commands", "thirdparty/foo/hello"]).run }
       .to output("Untrusted command: thirdparty/foo/hello\n").to_stdout
   end
 
-  it "untrusts legacy and remote-qualified entries for custom-remote tap items" do
+  it "untrusts legacy and remote-qualified entries for custom-remote tap items", :aggregate_failures do
     tap = Tap.fetch("thirdparty", "custom")
     tap.path.mkpath
     system "git", "-C", tap.path.to_s, "init"
@@ -57,7 +57,7 @@ RSpec.describe Homebrew::Cmd::Untrust, :trust_store do
     FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
   end
 
-  it "untrusts items stored under a custom remote whose case differs" do
+  it "untrusts items stored under a custom remote whose case differs", :aggregate_failures do
     tap = Tap.fetch("thirdparty", "custom")
     tap.path.mkpath
     system "git", "-C", tap.path.to_s, "init"
@@ -72,7 +72,7 @@ RSpec.describe Homebrew::Cmd::Untrust, :trust_store do
     FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
   end
 
-  it "untrusts trusted items from a tap" do
+  it "untrusts trusted items from a tap", :aggregate_failures do
     expect(Homebrew::Trust).to receive(:untrust!).with(:tap, "thirdparty/foo").and_return(false)
     allow(Homebrew::Trust).to receive(:trusted_entries).with(:formula).and_return(["thirdparty/foo/bar"])
     allow(Homebrew::Trust).to receive(:trusted_entries).with(:cask).and_return(["thirdparty/foo/baz"])

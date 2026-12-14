@@ -47,7 +47,7 @@ RSpec.describe Cask::Reinstall, :cask do
     end.to output(output).to_stdout.and output(/==> Fetching downloads for: local-caffeine/).to_stderr
   end
 
-  it "allows reinstalling a Cask" do
+  it "allows reinstalling a Cask", :aggregate_failures do
     Cask::Installer.new(Cask::CaskLoader.from_path(cask_path("local-transmission-zip"))).install
 
     expect(Cask::CaskLoader.from_path(cask_path("local-transmission-zip"))).to be_installed
@@ -87,8 +87,8 @@ RSpec.describe Cask::Reinstall, :cask do
       replacement_cask, target_path = cask_with_existing_app
       original_inode = target_path.stat.ino
 
-      expect(described_class.reinstall_casks(replacement_cask, adopt: true)).to eq([replacement_cask])
-      expect(target_path.stat.ino).to eq(original_inode)
+      expect([described_class.reinstall_casks(replacement_cask, adopt: true), target_path.stat.ino])
+        .to eq([[replacement_cask], original_inode])
     end
 
     test_each([false, true].product([false, true])) do |supplied_installers, existing_app|
@@ -105,21 +105,23 @@ RSpec.describe Cask::Reinstall, :cask do
                                                             download_queue:, defer_fetch: true)]
         end
 
-        expect do
-          described_class.reinstall_casks(failing_cask, adopt: true, binaries: true,
-                                                       download_queue:, cask_installers:)
-        end.to output(/missing-binary.*not there/).to_stderr
+        aggregate_failures do
+          expect do
+            described_class.reinstall_casks(failing_cask, adopt: true, binaries: true,
+                                                         download_queue:, cask_installers:)
+          end.to output(/missing-binary.*not there/).to_stderr
 
-        if original_stat
-          expect(target_path.stat.ino).to eq(original_stat.ino)
-        else
-          expect(target_path).not_to exist
+          if original_stat
+            expect(target_path.stat.ino).to eq(original_stat.ino)
+          else
+            expect(target_path).not_to exist
+          end
         end
       end
     end
   end
 
-  it "continues reinstalling remaining casks when one raises" do
+  it "continues reinstalling remaining casks when one raises", :aggregate_failures do
     cask1 = Cask::CaskLoader.from_path(cask_path("local-caffeine"))
     cask2 = Cask::CaskLoader.from_path(cask_path("local-transmission-zip"))
 
@@ -150,7 +152,7 @@ RSpec.describe Cask::Reinstall, :cask do
     expect(described_class.reinstall_casks(cask, skip_prefetch: true, cask_installers: [])).to be_empty
   end
 
-  it "returns reinstalled casks without a caveat mode option" do
+  it "returns reinstalled casks without a caveat mode option", :aggregate_failures do
     cask = Cask::CaskLoader.from_path(cask_path("local-caffeine"))
     installer = instance_double(Cask::Installer, cask:, install: nil)
 
@@ -190,7 +192,7 @@ RSpec.describe Cask::Reinstall, :cask do
     described_class.reinstall_casks(cask)
   end
 
-  it "allows reinstalling a non installed Cask" do
+  it "allows reinstalling a non installed Cask", :aggregate_failures do
     expect(Cask::CaskLoader.from_path(cask_path("local-transmission-zip"))).not_to be_installed
 
     described_class.reinstall_casks(Cask::CaskLoader.load("local-transmission-zip"))

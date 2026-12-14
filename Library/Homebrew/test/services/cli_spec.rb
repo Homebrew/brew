@@ -73,7 +73,7 @@ RSpec.describe Homebrew::Services::Cli do
       end.to output("Warning: Service example_service not managed by `brew services` => skipping\n").to_stderr
     end
 
-    it "tries but is unable to kill a non existing service" do
+    it "tries but is unable to kill a non existing service", :aggregate_failures do
       service = instance_double(
         service_string,
         name:                 "example_service",
@@ -97,7 +97,7 @@ RSpec.describe Homebrew::Services::Cli do
   end
 
   describe "#remove_unused_service_files" do
-    it "removes unused timer files" do
+    it "removes unused timer files", :aggregate_failures do
       path = mktmpdir
       active_timer = path/"sh.brew.name.timer"
       stale_timer = path/"sh.brew.stale.timer"
@@ -129,7 +129,7 @@ RSpec.describe Homebrew::Services::Cli do
         .to eq([[], true, true])
     end
 
-    it "removes unused canonical macOS service files" do
+    it "removes unused canonical macOS service files", :aggregate_failures do
       path = mktmpdir
       active_service = path/"sh.brew.name.plist"
       stale_service = path/"sh.brew.stale.plist"
@@ -161,11 +161,10 @@ RSpec.describe Homebrew::Services::Cli do
       allow(Homebrew::Services::System).to receive_messages(launchctl?: true, path:)
       allow(services_cli).to receive(:running).and_return(["homebrew.mxcl.name"])
 
-      expect(services_cli.remove_unused_service_files).to be_empty
-      expect(active_service).to exist
+      expect([services_cli.remove_unused_service_files, active_service]).to match([be_empty, exist])
     end
 
-    it "keeps a loaded macOS service file with an arbitrary internal label" do
+    it "keeps a loaded macOS service file with an arbitrary internal label", :aggregate_failures do
       path = mktmpdir
       active_service = path/"sh.brew.name.plist"
       active_service.write <<~XML
@@ -190,7 +189,7 @@ RSpec.describe Homebrew::Services::Cli do
   end
 
   describe "#run" do
-    it "checks missing file causes error" do
+    it "checks missing file causes error", :aggregate_failures do
       expect(Homebrew::Services::System).not_to receive(:root?)
       service = instance_double(Homebrew::Services::FormulaWrapper, name: "service_name")
       expect do
@@ -219,7 +218,7 @@ RSpec.describe Homebrew::Services::Cli do
       end.to output(expected_output).to_stdout
     end
 
-    it "does not run a service already loaded with the compatible macOS label" do
+    it "does not run a service already loaded with the compatible macOS label", :aggregate_failures do
       allow(Homebrew::Services::System).to receive(:launchctl?).and_return(true)
       service = instance_double(
         service_string,
@@ -237,7 +236,8 @@ RSpec.describe Homebrew::Services::Cli do
       end.to output(/already loaded as `homebrew.mxcl.name`/).to_stdout
     end
 
-    it "reports a pending migration for a generated service loaded with the legacy systemd label" do
+    it "reports a pending migration for a generated service loaded with the legacy systemd label",
+       :aggregate_failures do
       allow(Homebrew::Services::System).to receive_messages(launchctl?: false, systemctl?: true)
       service = instance_double(
         service_string,
@@ -256,7 +256,7 @@ RSpec.describe Homebrew::Services::Cli do
       end.to output(/already loaded as `homebrew\.name`.*migration is pending/).to_stdout
     end
 
-    it "reports a pending migration for a stopped legacy systemd service" do
+    it "reports a pending migration for a stopped legacy systemd service", :aggregate_failures do
       allow(Homebrew::Services::System).to receive_messages(launchctl?: false, systemctl?: true)
       service = instance_double(
         service_string,
@@ -276,7 +276,7 @@ RSpec.describe Homebrew::Services::Cli do
   end
 
   describe "#start" do
-    it "checks missing file causes error" do
+    it "checks missing file causes error", :aggregate_failures do
       expect(Homebrew::Services::System).not_to receive(:root?)
       service = instance_double(Homebrew::Services::FormulaWrapper, name: "service_name")
       expect do
@@ -323,7 +323,7 @@ RSpec.describe Homebrew::Services::Cli do
         allow(services_cli).to receive(:install_service_file)
       end
 
-      it "reports a pending migration for a running service using the legacy label" do
+      it "reports a pending migration for a running service using the legacy label", :aggregate_failures do
         allow(Homebrew::Services::System).to receive(:launchctl?).and_return(true)
         allow(service).to receive_messages(
           active_service_name:     "homebrew.mxcl.name",
@@ -342,7 +342,7 @@ RSpec.describe Homebrew::Services::Cli do
         end.to output(expected_output).to_stdout
       end
 
-      it "does not promise to migrate a package-provided legacy label" do
+      it "does not promise to migrate a package-provided legacy label", :aggregate_failures do
         allow(Homebrew::Services::System).to receive(:launchctl?).and_return(true)
         allow(service).to receive_messages(
           active_service_name:     "homebrew.mxcl.name",
@@ -396,7 +396,7 @@ RSpec.describe Homebrew::Services::Cli do
       services_cli.stop([])
     end
 
-    it "stops compatible systemd timers before services when kept" do
+    it "stops compatible systemd timers before services when kept", :aggregate_failures do
       allow(Homebrew::Services::System).to receive(:systemctl?).and_return(true)
       expect(Homebrew::Services::System::Systemctl).to receive(:quiet_run)
         .with("stop", "homebrew.name.timer")
@@ -423,7 +423,7 @@ RSpec.describe Homebrew::Services::Cli do
       end.to output(/Successfully stopped `name`/).to_stdout
     end
 
-    it "stops and removes timed systemd timer files" do
+    it "stops and removes timed systemd timer files", :aggregate_failures do
       allow(Homebrew::Services::System).to receive(:systemctl?).and_return(true)
       expect(Homebrew::Services::System::Systemctl).to receive(:quiet_run)
         .with("disable", "--now", "sh.brew.name.timer")
@@ -458,7 +458,7 @@ RSpec.describe Homebrew::Services::Cli do
       expect(timer_dest).not_to exist
     end
 
-    it "stops and removes the compatible systemd service label" do
+    it "stops and removes the compatible systemd service label", :aggregate_failures do
       allow(Homebrew::Services::System).to receive_messages(launchctl?: false, systemctl?: true)
       expect(Homebrew::Services::System::Systemctl).to receive(:quiet_run)
         .with("disable", "--now", "homebrew.name")
@@ -490,7 +490,7 @@ RSpec.describe Homebrew::Services::Cli do
       expect(destinations).not_to include(an_object_satisfying(&:exist?))
     end
 
-    it "preserves a compatible systemd service file when stopping fails" do
+    it "preserves a compatible systemd service file when stopping fails", :aggregate_failures do
       allow(Homebrew::Services::System).to receive_messages(launchctl?: false, systemctl?: true)
       expect(Homebrew::Services::System::Systemctl).to receive(:quiet_run)
         .with("disable", "--now", "homebrew.name")
@@ -518,7 +518,7 @@ RSpec.describe Homebrew::Services::Cli do
       expect(destination).to exist
     end
 
-    it "cleans up after an accepted asynchronous systemd stop" do
+    it "cleans up after an accepted asynchronous systemd stop", :aggregate_failures do
       allow(Homebrew::Services::System).to receive_messages(launchctl?: false, systemctl?: true)
       expect(Homebrew::Services::System::Systemctl).to receive(:quiet_run)
         .with("--no-block", "disable", "--now", "homebrew.name")
@@ -546,7 +546,7 @@ RSpec.describe Homebrew::Services::Cli do
       expect(destination).not_to exist
     end
 
-    it "stops a compatible systemd service whose timer is inactive" do
+    it "stops a compatible systemd service whose timer is inactive", :aggregate_failures do
       allow(Homebrew::Services::System).to receive_messages(launchctl?: false, systemctl?: true)
       expect(Homebrew::Services::System::Systemctl).to receive(:quiet_run)
         .with("stop", "homebrew.name.timer")
@@ -575,7 +575,7 @@ RSpec.describe Homebrew::Services::Cli do
       end.to output(/Successfully stopped `name` \(label: homebrew\.name\)/).to_stdout
     end
 
-    it "stops and removes both compatible macOS service labels" do
+    it "stops and removes both compatible macOS service labels", :aggregate_failures do
       allow(Homebrew::Services::System).to receive_messages(
         launchctl?:               true,
         systemctl?:               false,
@@ -614,7 +614,7 @@ RSpec.describe Homebrew::Services::Cli do
       expect(destinations).not_to include(an_object_satisfying(&:exist?))
     end
 
-    it "reports and preserves a package plist when its label remains loaded" do
+    it "reports and preserves a package plist when its label remains loaded", :aggregate_failures do
       allow(Homebrew::Services::System).to receive_messages(
         launchctl?:                 true,
         systemctl?:                 false,
@@ -667,7 +667,7 @@ RSpec.describe Homebrew::Services::Cli do
       end.to output(expected_output).to_stdout
     end
 
-    it "reports the compatible macOS label that was killed and stops after success" do
+    it "reports the compatible macOS label that was killed and stops after success", :aggregate_failures do
       service = instance_double(
         service_string,
         name:                 "name",
@@ -693,7 +693,7 @@ RSpec.describe Homebrew::Services::Cli do
       end.to output(/Successfully killed `name` \(label: homebrew\.mxcl\.name\)/).to_stdout
     end
 
-    it "reports the compatible systemd label that was killed" do
+    it "reports the compatible systemd label that was killed", :aggregate_failures do
       service = instance_double(
         service_string,
         name:                 "name",
@@ -713,7 +713,7 @@ RSpec.describe Homebrew::Services::Cli do
       end.to output(/Successfully killed `name` \(label: homebrew\.name\)/).to_stdout
     end
 
-    it "kills a compatible systemd service whose timer is inactive" do
+    it "kills a compatible systemd service whose timer is inactive", :aggregate_failures do
       service = instance_double(
         service_string,
         name:                 "name",
@@ -816,7 +816,7 @@ RSpec.describe Homebrew::Services::Cli do
       expect([primary_dest.read, compatible_dest.exist?]).to eq(["service", false])
     end
 
-    it "disables compatible systemd service files before replacing them" do
+    it "disables compatible systemd service files before replacing them", :aggregate_failures do
       allow(Homebrew::Services::System).to receive_messages(launchctl?: false, systemctl?: true)
       allow(Homebrew::Services::System::Systemctl).to receive(:quiet_run).and_return(true)
       expect(Homebrew::Services::System::Systemctl).to receive(:quiet_run)
@@ -849,7 +849,7 @@ RSpec.describe Homebrew::Services::Cli do
       expect([primary_dest.read, compatible_dest.exist?]).to eq(["service", false])
     end
 
-    it "installs timed systemd timer files" do
+    it "installs timed systemd timer files", :aggregate_failures do
       allow(Homebrew::Services::System).to receive(:systemctl?).and_return(true)
       expect(Homebrew::Services::System::Systemctl).to receive(:quiet_run)
         .with("disable", "homebrew.name.timer")
@@ -1072,7 +1072,7 @@ RSpec.describe Homebrew::Services::Cli do
   end
 
   describe "#service_load" do
-    it "checks non-root for login" do
+    it "checks non-root for login", :aggregate_failures do
       expect(Homebrew::Services::System).to receive(:launchctl?).once.and_return(false)
       expect(Homebrew::Services::System).to receive(:systemctl?).once.and_return(false)
       expect(Homebrew::Services::System).to receive(:root?).once.and_return(true)
@@ -1091,7 +1091,7 @@ RSpec.describe Homebrew::Services::Cli do
       end.to output("==> Successfully ran `name` (label: service.name)\n").to_stdout
     end
 
-    it "checks root for startup" do
+    it "checks root for startup", :aggregate_failures do
       expect(Homebrew::Services::System).to receive(:launchctl?).once.and_return(false)
       expect(Homebrew::Services::System).to receive(:systemctl?).once.and_return(false)
       expect(Homebrew::Services::System).to receive(:root?).twice.and_return(false)
@@ -1109,7 +1109,7 @@ RSpec.describe Homebrew::Services::Cli do
       end.to output("==> Successfully ran `name` (label: service.name)\n").to_stdout
     end
 
-    it "warns root for login without `--sudo-service-user`" do
+    it "warns root for login without `--sudo-service-user`", :aggregate_failures do
       expect(Homebrew::Services::System).to receive(:launchctl?).once.and_return(false)
       expect(Homebrew::Services::System).to receive(:systemctl?).once.and_return(false)
       expect(Homebrew::Services::System).to receive(:root?).once.and_return(true)
@@ -1130,7 +1130,7 @@ RSpec.describe Homebrew::Services::Cli do
       EOS
     end
 
-    it "does not warn root for login when given `--sudo-service-user`" do
+    it "does not warn root for login when given `--sudo-service-user`", :aggregate_failures do
       expect(Homebrew::Services::System).to receive(:launchctl?).once.and_return(false)
       expect(Homebrew::Services::System).to receive(:systemctl?).once.and_return(false)
       expect(Homebrew::Services::System).to receive(:root?).twice.and_return(true)
@@ -1150,7 +1150,7 @@ RSpec.describe Homebrew::Services::Cli do
       end.not_to output(/must be run as non-root to start at user login!/).to_stderr
     end
 
-    it "errors then exits when given a `--sudo-service-user` which does not exist" do
+    it "errors then exits when given a `--sudo-service-user` which does not exist", :aggregate_failures do
       allow(services_cli).to receive(:sudo_service_user).and_return("not_a_real_user")
       expect(Homebrew::Services::System).to receive(:user_exists?).with("not_a_real_user").and_return(false)
       expect do
@@ -1168,7 +1168,7 @@ RSpec.describe Homebrew::Services::Cli do
                                                                                      .and raise_error(SystemExit)
     end
 
-    it "continues loading when given a `--sudo-service-user` which exists" do
+    it "continues loading when given a `--sudo-service-user` which exists", :aggregate_failures do
       expect(Homebrew::Services::System).to receive(:launchctl?).once.and_return(false)
       expect(Homebrew::Services::System).to receive(:systemctl?).once.and_return(false)
       expect(Homebrew::Services::System).to receive(:root?).twice.and_return(true)
@@ -1190,7 +1190,7 @@ RSpec.describe Homebrew::Services::Cli do
       end.to output("==> Successfully started `name` (label: service.name)\n").to_stdout
     end
 
-    it "triggers launchctl" do
+    it "triggers launchctl", :aggregate_failures do
       expect(Homebrew::Services::System).to receive(:launchctl?).once.and_return(true)
       expect(Homebrew::Services::System).not_to receive(:systemctl?)
       expect(Homebrew::Services::System).to receive(:root?).twice.and_return(false)
@@ -1212,7 +1212,7 @@ RSpec.describe Homebrew::Services::Cli do
       end.to output("==> Successfully ran `name` (label: service.name)\n").to_stdout
     end
 
-    it "runs a compatible macOS source service file" do
+    it "runs a compatible macOS source service file", :aggregate_failures do
       allow(Homebrew::Services::System).to receive_messages(launchctl?: true, root?: false, systemctl?: false)
 
       service_file = mktmpdir/"sh.brew.name.plist"
@@ -1292,7 +1292,7 @@ RSpec.describe Homebrew::Services::Cli do
         .to eq(["generated service with overrides", ".plist", false])
     end
 
-    it "creates service path directories before loading" do
+    it "creates service path directories before loading", :aggregate_failures do
       expect(Homebrew::Services::System).to receive(:launchctl?).once.and_return(true)
       expect(Homebrew::Services::System).not_to receive(:systemctl?)
       expect(Homebrew::Services::System).to receive(:root?).twice.and_return(false)
@@ -1323,7 +1323,7 @@ RSpec.describe Homebrew::Services::Cli do
       end.to output("==> Successfully ran `name` (label: service.name)\n").to_stdout
     end
 
-    it "triggers systemctl" do
+    it "triggers systemctl", :aggregate_failures do
       expect(Homebrew::Services::System).to receive(:launchctl?).once.and_return(false)
       expect(Homebrew::Services::System).to receive(:systemctl?).once.and_return(true)
       expect(Homebrew::Services::System).to receive(:root?).twice.and_return(false)
@@ -1345,7 +1345,7 @@ RSpec.describe Homebrew::Services::Cli do
       end.to output("==> Successfully ran `name` (label: service.name)\n").to_stdout
     end
 
-    it "represents correct action" do
+    it "represents correct action", :aggregate_failures do
       expect(Homebrew::Services::System).to receive(:launchctl?).once.and_return(false)
       expect(Homebrew::Services::System).to receive(:systemctl?).once.and_return(true)
       expect(Homebrew::Services::System).to receive(:root?).twice.and_return(false)

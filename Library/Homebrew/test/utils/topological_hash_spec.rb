@@ -50,7 +50,7 @@ RSpec.describe Utils::TopologicalHash do
       end
     end
 
-    it "returns a topological hash" do
+    it "returns a topological hash", :aggregate_failures do
       formula1 = graph_formula("homebrew-test-formula1")
       formula2 = graph_formula("homebrew-test-formula2", dependency: formula1.name)
       formula3 = graph_formula("homebrew-test-formula3", dependency: "homebrew-test-formula4")

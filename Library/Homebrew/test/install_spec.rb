@@ -7,7 +7,7 @@ require "dependency"
 require "test/support/fixtures/testball"
 
 RSpec.describe Homebrew::Install do
-  specify "::perform_preinstall_checks runs non-fatal preinstall diagnostics" do
+  specify "::perform_preinstall_checks runs non-fatal preinstall diagnostics", :aggregate_failures do
     allow(described_class).to receive(:check_prefix)
     allow(described_class).to receive(:check_cpu)
     allow(described_class).to receive(:attempt_directory_creation)
@@ -25,7 +25,7 @@ RSpec.describe Homebrew::Install do
     described_class.perform_preinstall_checks
   end
 
-  specify "::check_prefix enforces macOS prefixes only on macOS" do
+  specify "::check_prefix enforces macOS prefixes only on macOS", :aggregate_failures do
     stub_const("HOMEBREW_PREFIX", Pathname("/opt/homebrew"))
     stub_const("HOMEBREW_MACOS_ARM_DEFAULT_PREFIX", "/opt/homebrew")
     allow(Hardware::CPU).to receive_messages(intel?: true, in_rosetta2?: false)
@@ -51,7 +51,7 @@ RSpec.describe Homebrew::Install do
   end
 
   describe "::fetch_formulae" do
-    it "skips formulae whose fetch steps raise and continues with the rest" do
+    it "skips formulae whose fetch steps raise and continues with the rest", :aggregate_failures do
       good_fi = FormulaInstaller.new(formula("good-bottle") do
         T.bind(self, T.class_of(Formula))
         url "foo-1.0"
@@ -130,7 +130,8 @@ RSpec.describe Homebrew::Install do
   end
 
   describe "::reject_failed_downloads" do
-    it "skips the formula whose download failed, keeps the rest and unmarks the failure as fetched" do
+    it "skips the formula whose download failed, keeps the rest and unmarks the failure as fetched",
+       :aggregate_failures do
       bottle_spec = BottleSpecification.new
       bottle_spec.sha256(arm64_big_sur: "deadbeef" * 8)
       bad_formula = formula("bad-bottle") do
@@ -167,8 +168,8 @@ RSpec.describe Homebrew::Install do
       )
       FormulaInstaller.fetched.merge([bad_formula, good_formula])
 
-      expect(described_class.unmark_failed_formulae([failed_download])).to eq([bad_formula.full_name])
-      expect(FormulaInstaller.fetched).to contain_exactly(good_formula)
+      expect([described_class.unmark_failed_formulae([failed_download]), FormulaInstaller.fetched])
+        .to match([eq([bad_formula.full_name]), contain_exactly(good_formula)])
     end
 
     it "does not clear a same-named formula from another tap" do
@@ -185,8 +186,8 @@ RSpec.describe Homebrew::Install do
 
       FormulaInstaller.fetched.merge([bad_formula, other_formula])
 
-      expect(described_class.unmark_failed_formulae([failed_resource])).to eq([bad_formula.full_name])
-      expect(FormulaInstaller.fetched).to contain_exactly(other_formula)
+      expect([described_class.unmark_failed_formulae([failed_resource]), FormulaInstaller.fetched])
+        .to match([eq([bad_formula.full_name]), contain_exactly(other_formula)])
     end
   end
 
@@ -440,7 +441,7 @@ RSpec.describe Homebrew::Install do
       end
     end
 
-    it "returns installed formulae without cleaning them inline when cleanup is deferred" do
+    it "returns installed formulae without cleaning them inline when cleanup is deferred", :aggregate_failures do
       formula = formula("good-bottle") do
         T.bind(self, T.class_of(Formula))
         url "foo-1.0"
@@ -453,7 +454,7 @@ RSpec.describe Homebrew::Install do
       expect(described_class.install_formulae([formula_installer], cleanup: false)).to eq([formula])
     end
 
-    it "skips a formula whose install raises and continues with the rest" do
+    it "skips a formula whose install raises and continues with the rest", :aggregate_failures do
       bad_fi = instance_double(FormulaInstaller, formula: formula("bad-bottle") do
         T.bind(self, T.class_of(Formula))
         url "foo-1.0"
@@ -471,7 +472,7 @@ RSpec.describe Homebrew::Install do
         .to output(/Error: bad-bottle: gzip decompression failed/).to_stderr
     end
 
-    it "skips a formula whose build fails and continues with the rest" do
+    it "skips a formula whose build fails and continues with the rest", :aggregate_failures do
       bad_formula = formula("bad-build") do
         T.bind(self, T.class_of(Formula))
         url "foo-1.0"
@@ -509,7 +510,7 @@ RSpec.describe Homebrew::Install do
   end
 
   describe "::finish_installation" do
-    it "cleans packages before reporting caveats" do
+    it "cleans packages before reporting caveats", :aggregate_failures do
       formula = instance_double(Formula)
       cask = instance_double(Cask::Cask)
 
@@ -526,7 +527,7 @@ RSpec.describe Homebrew::Install do
   end
 
   describe "::enqueue_cask_installers" do
-    it "returns the installers whose downloads were enqueued" do
+    it "returns the installers whose downloads were enqueued", :aggregate_failures do
       installer = instance_double(Cask::Installer)
 
       expect(installer).to receive(:enqueue_downloads)
@@ -534,7 +535,7 @@ RSpec.describe Homebrew::Install do
       expect(described_class.enqueue_cask_installers([installer])).to eq([installer])
     end
 
-    it "skips casks whose enqueue raises and continues with the rest" do
+    it "skips casks whose enqueue raises and continues with the rest", :aggregate_failures do
       bad_installer = instance_double(Cask::Installer, cask: instance_double(Cask::Cask, to_s: "bad-cask"))
       allow(bad_installer).to receive(:download_failed!)
       allow(bad_installer).to receive(:enqueue_downloads)
@@ -546,7 +547,8 @@ RSpec.describe Homebrew::Install do
       end.to output(/Error: bad-cask: bad URI/).to_stderr
     end
 
-    it "marks casks whose enqueue raises as failed so a dependant cask stops before installing them" do
+    it "marks casks whose enqueue raises as failed so a dependant cask stops before installing them",
+       :aggregate_failures do
       installer = instance_double(Cask::Installer, cask: instance_double(Cask::Cask, to_s: "disabled-cask"))
       allow(installer).to receive(:enqueue_downloads).and_raise(Cask::CaskError, "disabled-cask has been disabled")
 
@@ -557,7 +559,7 @@ RSpec.describe Homebrew::Install do
   end
 
   describe "::fetch_cask_dependencies" do
-    it "enqueues dependency downloads once the cask downloads have been fetched" do
+    it "enqueues dependency downloads once the cask downloads have been fetched", :aggregate_failures do
       installer = instance_double(Cask::Installer)
       download_queue = instance_double(Homebrew::DownloadQueue, failed_downloads: [])
 
@@ -567,7 +569,7 @@ RSpec.describe Homebrew::Install do
       described_class.fetch_cask_dependencies([installer], download_queue:)
     end
 
-    it "marks casks whose downloads failed before resolving dependencies" do
+    it "marks casks whose downloads failed before resolving dependencies", :aggregate_failures do
       downloader = instance_double(Cask::Download)
       installer = instance_double(Cask::Installer, downloader:, enqueue_dependency_downloads: nil)
       download_queue = instance_double(Homebrew::DownloadQueue, failed_downloads: [downloader], fetch: nil)
@@ -579,7 +581,7 @@ RSpec.describe Homebrew::Install do
       described_class.fetch_cask_dependencies([installer], download_queue:)
     end
 
-    it "skips casks whose dependency resolution raises and continues with the rest" do
+    it "skips casks whose dependency resolution raises and continues with the rest", :aggregate_failures do
       bad_installer = instance_double(Cask::Installer, cask: instance_double(Cask::Cask, to_s: "bad-cask"))
       allow(bad_installer).to receive(:enqueue_dependency_downloads).and_raise("unexpected nil primary_container")
       good_installer = instance_double(Cask::Installer)
@@ -603,7 +605,7 @@ RSpec.describe Homebrew::Install do
       described_class.mark_failed_cask_downloads([installer], download_queue:)
     end
 
-    it "marks dependency cask installers whose downloads failed" do
+    it "marks dependency cask installers whose downloads failed", :aggregate_failures do
       dependency_downloader = instance_double(Cask::Download)
       dependency_installer = instance_double(Cask::Installer, downloader:       dependency_downloader,
                                                               download_failed?: false)

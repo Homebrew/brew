@@ -6,7 +6,7 @@ require "test/support/fixtures/testball"
 
 RSpec.describe Homebrew::Reinstall do
   describe ".build_install_context" do
-    it "leaves the current keg in place until reinstalling", :integration_test do
+    it "leaves the current keg in place until reinstalling", :aggregate_failures, :integration_test do
       setup_test_formula "testball", tab_attributes: { installed_on_request: true }
       formula = Formula["testball"]
       keg = Keg.new(formula.prefix)
@@ -58,7 +58,7 @@ RSpec.describe Homebrew::Reinstall do
       )
     end
 
-    it "restores and relinks a backup keg when reinstalling fails", :integration_test do
+    it "restores and relinks a backup keg when reinstalling fails", :aggregate_failures, :integration_test do
       setup_test_formula "testball", tab_attributes: { installed_on_request: true }
       formula = Formula["testball"]
       keg = Keg.new(formula.prefix)
@@ -75,7 +75,7 @@ RSpec.describe Homebrew::Reinstall do
       expect(keg.linked?).to be(true)
     end
 
-    it "does not back up the keg when reinstall was already attempted", :integration_test do
+    it "does not back up the keg when reinstall was already attempted", :aggregate_failures, :integration_test do
       setup_test_formula "testball", tab_attributes: { installed_on_request: true }
       formula = Formula["testball"]
       keg = Keg.new(formula.prefix)
@@ -97,7 +97,7 @@ RSpec.describe Homebrew::Reinstall do
   end
 
   describe ".backup" do
-    it "removes a stale reinstall backup keg" do
+    it "removes a stale reinstall backup keg", :aggregate_failures do
       keg_path = HOMEBREW_CELLAR/"testball/0.1"
       (keg_path/"bin").mkpath
       keg = Keg.new(keg_path)

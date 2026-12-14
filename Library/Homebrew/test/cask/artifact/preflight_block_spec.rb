@@ -23,8 +23,7 @@ RSpec.describe Cask::Artifact::PreflightBlock, :cask do
         artifact.install_phase(command: NeverSudoSystemCommand, force: false)
       end
 
-      expect(called).to be true
-      expect(yielded_arg).to be_a Cask::DSL::Preflight
+      expect([called, yielded_arg]).to match([be(true), be_a(Cask::DSL::Preflight)])
     end
   end
 
@@ -44,8 +43,7 @@ RSpec.describe Cask::Artifact::PreflightBlock, :cask do
         artifact.uninstall_phase(command: NeverSudoSystemCommand, force: false)
       end
 
-      expect(called).to be true
-      expect(yielded_arg).to be_a Cask::DSL::UninstallPreflight
+      expect([called, yielded_arg]).to match([be(true), be_a(Cask::DSL::UninstallPreflight)])
     end
   end
 end

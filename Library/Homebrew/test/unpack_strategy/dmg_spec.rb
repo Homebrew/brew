@@ -46,7 +46,7 @@ RSpec.describe UnpackStrategy::Dmg do
       end
     end
 
-    it "does not treat an unrelated attach failure as a license agreement" do
+    it "does not treat an unrelated attach failure as a license agreement", :aggregate_failures do
       allow(described_class).to receive(:diskutil_image?).and_return(false)
       unpack_strategy = described_class.new(path)
       attach_result = instance_double(SystemCommand::Result, success?: false, stdout: "")
@@ -152,7 +152,7 @@ RSpec.describe UnpackStrategy::Dmg do
       (mktmpdir/name).tap { |image| image.binwrite(xml.b + trailer) }
     end
 
-    it "attaches without answering a license agreement" do
+    it "attaches without answering a license agreement", :aggregate_failures do
       unpack_strategy = described_class.new(path)
       attach_result = instance_double(SystemCommand::Result, success?: true, plist: { "system-entities" => [] })
 
@@ -175,7 +175,7 @@ RSpec.describe UnpackStrategy::Dmg do
       let(:licensed_path) { udif_image("licensed.dmg", license_plist) }
       let(:raw_image) { satisfy { |image| image.is_a?(Pathname) && image.extname == ".img" } }
 
-      it "strips it with diskutil before attaching" do
+      it "strips it with diskutil before attaching", :aggregate_failures do
         unpack_strategy = described_class.new(licensed_path)
         result = instance_double(SystemCommand::Result, success?: true, plist: { "system-entities" => [] })
 
@@ -215,7 +215,7 @@ RSpec.describe UnpackStrategy::Dmg do
         unpack_strategy.mount { nil }
       end
 
-      it "falls back to hdiutil when diskutil can't strip it" do
+      it "falls back to hdiutil when diskutil can't strip it", :aggregate_failures do
         unpack_strategy = described_class.new(licensed_path)
         failed_result = instance_double(SystemCommand::Result, success?: false, stderr: "")
         attach_result = instance_double(SystemCommand::Result, success?: true, plist: { "system-entities" => [] })
@@ -260,7 +260,7 @@ RSpec.describe UnpackStrategy::Dmg do
       end
     end
 
-    it "falls back to hdiutil when diskutil refuses the image" do
+    it "falls back to hdiutil when diskutil refuses the image", :aggregate_failures do
       unpack_strategy = described_class.new(path)
       refused_result = instance_double(SystemCommand::Result, success?: false, stderr: "")
       attach_result = instance_double(SystemCommand::Result, success?: true, plist: { "system-entities" => [] })

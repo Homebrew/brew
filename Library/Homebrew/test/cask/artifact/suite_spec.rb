@@ -25,7 +25,7 @@ RSpec.describe Cask::Artifact::Suite, :cask do
     expect(target_path.join("Caffeine.app")).to exist
   end
 
-  it "avoids clobbering an existing suite by moving over it" do
+  it "avoids clobbering an existing suite by moving over it", :aggregate_failures do
     target_path.mkpath
 
     expect do

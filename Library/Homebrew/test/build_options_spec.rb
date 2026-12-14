@@ -13,14 +13,22 @@ RSpec.describe BuildOptions do
   alias_matcher :be_built_with, :be_with
   alias_matcher :be_built_without, :be_without
 
-  specify do
-    expect(build_options).to be_built_with("foo")
-    expect(build_options).to be_built_with("bar")
-    expect(build_options).to be_built_with("baz")
-    expect(build_options).to be_built_without("qux")
-    expect(build_options).to be_built_without("xyz")
-    expect(build_options.used_options).to include("--with-foo")
-    expect(build_options.used_options).to include("--with-bar")
-    expect(build_options.unused_options).to include("--without-baz")
+  test_each(%w[foo bar baz]) do |option|
+    it "builds with #{option}" do
+      expect(build_options).to be_built_with(option)
+    end
+  end
+
+  test_each(%w[qux xyz]) do |option|
+    it "builds without #{option}" do
+      expect(build_options).to be_built_without(option)
+    end
+  end
+
+  it "distinguishes used and unused options" do
+    expect(build_options).to have_attributes(
+      used_options:   include("--with-foo", "--with-bar"),
+      unused_options: include("--without-baz"),
+    )
   end
 end

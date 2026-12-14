@@ -30,7 +30,7 @@ RSpec.describe Homebrew::Reinstall do
     end
 
     context "when dry_run is true" do
-      it "prints a warning and does not reinstall" do
+      it "prints a warning and does not reinstall", :aggregate_failures do
         allow(Homebrew::Pkgconf).to receive_messages(
           macos_sdk_mismatch:       :mismatch,
           mismatch_warning_message: "warning",
@@ -43,7 +43,7 @@ RSpec.describe Homebrew::Reinstall do
     end
 
     context "when there is a mismatch and reinstall succeeds" do
-      it "reinstalls pkgconf and prints success" do
+      it "reinstalls pkgconf and prints success", :aggregate_failures do
         allow(Homebrew::Pkgconf).to receive(:macos_sdk_mismatch).and_return(:mismatch)
         expect(described_class).to receive(:reinstall_formula).with(context)
         expect(described_class).to receive(:ohai).with(/Reinstalled pkgconf/)
@@ -66,7 +66,7 @@ RSpec.describe Homebrew::Reinstall do
       end
     end
 
-    it "does not reinstall or report success when fetching fails" do
+    it "does not reinstall or report success when fetching fails", :aggregate_failures do
       allow(Homebrew::Pkgconf).to receive(:macos_sdk_mismatch).and_return(["26", "27"])
       allow(Homebrew::Install).to receive(:fetch_formulae).with([formula_installer]).and_return([])
       expect(described_class).not_to receive(:reinstall_formula)

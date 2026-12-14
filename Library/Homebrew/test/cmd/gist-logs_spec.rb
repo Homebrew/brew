@@ -89,8 +89,7 @@ RSpec.describe Homebrew::Cmd::GistLogs do
       long_s = "x" * 40
 
       s = described_class.truncate_text_to_approximate_size(long_s, n)
-      expect(s.length).to eq(n)
-      expect(s).to match(/^x+#{Regexp.escape(glue)}x+$/)
+      expect([s.length, s]).to match([eq(n), match(/^x+#{Regexp.escape(glue)}x+$/)])
     end
 
     it "respects front_weight: 0.0" do

@@ -12,7 +12,7 @@ RSpec.describe Homebrew::RetryableDownload do
     end
   end
 
-  it "does not retry a local write failure" do
+  it "does not retry a local write failure", :aggregate_failures do
     allow(resource.downloader).to receive(:curl_headers).and_return({ responses: [] })
     expect(resource.downloader).to receive(:curl).once
                                                  .and_raise(ErrorDuringExecution.new(["curl"], status: 23))

@@ -30,7 +30,7 @@ RSpec.describe CompilerFailure do
       )
     end
 
-    it "creates a failure when given a hash" do
+    it "creates a failure when given a hash", :aggregate_failures do
       failure = described_class.create(gcc: "7")
       expect(failure).to fail_with(
         instance_double(CompilerSelector::Compiler, "Compiler", type: :gcc, name: "gcc-7", version: Version.new("7")),
@@ -47,7 +47,7 @@ RSpec.describe CompilerFailure do
       )
     end
 
-    it "creates a failure when given a hash and a block with aversion" do
+    it "creates a failure when given a hash and a block with aversion", :aggregate_failures do
       failure = described_class.create(gcc: "7") { version "7.1" }
       expect(failure).to fail_with(
         instance_double(CompilerSelector::Compiler, "Compiler", type: :gcc, name: "gcc-7", version: Version.new("7")),

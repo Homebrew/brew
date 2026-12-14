@@ -9,7 +9,7 @@ RSpec.describe Cask::Utils do
   let(:file) { dir/"file" }
 
   describe "::gain_permissions_mkpath" do
-    it "creates a directory" do
+    it "creates a directory", :aggregate_failures do
       expect(path).not_to exist
       described_class.gain_permissions_mkpath(path, command:)
       expect(path).to be_a_directory
@@ -18,7 +18,7 @@ RSpec.describe Cask::Utils do
     end
 
     context "when parent directory is not writable" do
-      it "creates a directory with `sudo`" do
+      it "creates a directory with `sudo`", :aggregate_failures do
         FileUtils.chmod "-w", dir
         expect(dir).not_to be_writable
 
@@ -41,7 +41,7 @@ RSpec.describe Cask::Utils do
   end
 
   describe "::gain_permissions_remove" do
-    it "removes the symlink, not the file it points to" do
+    it "removes the symlink, not the file it points to", :aggregate_failures do
       path.dirname.mkpath
       FileUtils.touch path
       FileUtils.ln_s path, link
@@ -60,7 +60,7 @@ RSpec.describe Cask::Utils do
       expect(path).not_to exist
     end
 
-    it "removes the symlink, not the directory it points to" do
+    it "removes the symlink, not the directory it points to", :aggregate_failures do
       path.mkpath
       FileUtils.ln_s path, link
 
@@ -80,7 +80,7 @@ RSpec.describe Cask::Utils do
   end
 
   describe "::gain_permissions_rmdir" do
-    it "changes the permissions of the symlink, not the directory it points to" do
+    it "changes the permissions of the symlink, not the directory it points to", :aggregate_failures do
       path.mkpath
       (path/"sub").mkpath
       path.chmod(0500)
@@ -148,7 +148,7 @@ RSpec.describe Cask::Utils do
   end
 
   describe "::gain_permissions" do
-    it "does not gain ownership when the current user already owns the path" do
+    it "does not gain ownership when the current user already owns the path", :aggregate_failures do
       FileUtils.touch file
       allow(command).to receive(:run)
       expect(command).not_to receive(:run).with("chown", any_args)
@@ -158,7 +158,7 @@ RSpec.describe Cask::Utils do
       end.to raise_error(Errno::EACCES)
     end
 
-    it "does not follow a symlink given with a trailing slash" do
+    it "does not follow a symlink given with a trailing slash", :aggregate_failures do
       link.make_symlink(path.tap(&:mkpath))
       allow(command).to receive(:run)
       expect(command).to receive(:run).with("chmod", hash_including(args: ["-h", "--", "u+rwx", link]))

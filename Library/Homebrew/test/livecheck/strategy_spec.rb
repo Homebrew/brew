@@ -100,7 +100,7 @@ RSpec.describe Homebrew::Livecheck::Strategy do
     end
 
     context "when a `strategy` block is required and one is provided" do
-      it "returns an array of usable strategies including the specified strategy" do
+      it "returns an array of usable strategies including the specified strategy", :aggregate_failures do
         # The strategies array is naturally in alphabetic order when all
         # applicable strategies have the same priority
         expect(strategy.from_url(url, livecheck_strategy: :json, block_provided: true))
@@ -114,9 +114,11 @@ RSpec.describe Homebrew::Livecheck::Strategy do
 
     context "when a `strategy` block is required and one is not provided" do
       it "returns an array of usable strategies not including the specified strategy" do
-        expect(strategy.from_url(url, livecheck_strategy: :json, block_provided: false)).to eq([])
-        expect(strategy.from_url(url, livecheck_strategy: :xml, block_provided: false)).to eq([])
-        expect(strategy.from_url(url, livecheck_strategy: :yaml, block_provided: false)).to eq([])
+        expect([
+          strategy.from_url(url, livecheck_strategy: :json, block_provided: false),
+          strategy.from_url(url, livecheck_strategy: :xml, block_provided: false),
+          strategy.from_url(url, livecheck_strategy: :yaml, block_provided: false),
+        ]).to all(eq([]))
       end
     end
   end
@@ -129,7 +131,7 @@ RSpec.describe Homebrew::Livecheck::Strategy do
     let(:form_string_content_length) { "Content-Length: #{form_string.length}" }
     let(:json_string_content_length) { "Content-Length: #{json_string.length}" }
 
-    it "returns an array including `--data` and an encoded form data string" do
+    it "returns an array including `--data` and an encoded form data string", :aggregate_failures do
       expect(strategy.post_args(post_form: post_hash))
         .to eq(["--data", form_string, "--header", form_string_content_length])
 
@@ -184,7 +186,7 @@ RSpec.describe Homebrew::Livecheck::Strategy do
       ])
     end
 
-    it "only allows HTTPS redirects" do
+    it "only allows HTTPS redirects", :aggregate_failures do
       expect(strategy).to receive(:curl_headers).with(
         "--max-redirs",
         "5",
@@ -216,7 +218,7 @@ RSpec.describe Homebrew::Livecheck::Strategy do
       ).to eq([responses.first[:headers]])
     end
 
-    it "handles `header` `url` options" do
+    it "handles `header` `url` options", :aggregate_failures do
       allow(strategy).to receive(:curl_headers).and_return({ responses:, body: })
 
       expect(
@@ -280,7 +282,7 @@ RSpec.describe Homebrew::Livecheck::Strategy do
       ).to eq([responses.first[:headers]])
     end
 
-    it "returns an empty array if `curl_headers` only raises an `ErrorDuringExecution` error" do
+    it "returns an empty array if `curl_headers` only raises an `ErrorDuringExecution` error", :aggregate_failures do
       allow(strategy).to receive(:curl_headers).and_raise(ErrorDuringExecution.new([], status: 1))
 
       # TODO: Remove this line when removing the user agent fallback logic
@@ -289,7 +291,7 @@ RSpec.describe Homebrew::Livecheck::Strategy do
       expect(strategy.page_headers(url)).to eq([])
     end
 
-    it "returns an empty array if `curl_headers` returns a hash without responses" do
+    it "returns an empty array if `curl_headers` returns a hash without responses", :aggregate_failures do
       allow(strategy).to receive(:curl_headers).and_return({})
 
       # TODO: Remove this line when removing the user agent fallback logic
@@ -379,7 +381,7 @@ RSpec.describe Homebrew::Livecheck::Strategy do
       expect(strategy.page_content(url)).to eq({ content: body })
     end
 
-    it "only allows HTTPS redirects" do
+    it "only allows HTTPS redirects", :aggregate_failures do
       allow_any_instance_of(Utils::Curl).to receive(:curl_version).and_return(curl_version)
 
       expect(strategy).to receive(:curl_output).with(
@@ -405,7 +407,7 @@ RSpec.describe Homebrew::Livecheck::Strategy do
       expect(strategy.page_content(url)).to eq({ content: body })
     end
 
-    it "handles `compressed` `url` option" do
+    it "handles `compressed` `url` option", :aggregate_failures do
       allow_any_instance_of(Utils::Curl).to receive(:curl_version).and_return(curl_version)
       allow_any_instance_of(Utils::Curl).to receive(:curl_output).and_return(
         [response_text[:ok], nil, success_status],
@@ -445,7 +447,7 @@ RSpec.describe Homebrew::Livecheck::Strategy do
       ).to eq({ content: body })
     end
 
-    it "handles `header` `url` option" do
+    it "handles `header` `url` option", :aggregate_failures do
       allow_any_instance_of(Utils::Curl).to receive(:curl_version).and_return(curl_version)
       allow(strategy).to receive(:curl_output).and_return([response_text[:ok], nil, success_status])
 
@@ -526,7 +528,7 @@ RSpec.describe Homebrew::Livecheck::Strategy do
       expect(strategy.page_content(url)).to eq({ messages: [error_message] })
     end
 
-    it "returns default error `messages` in the return hash on failure when `stderr` is `nil`" do
+    it "returns default error `messages` in the return hash on failure when `stderr` is `nil`", :aggregate_failures do
       allow_any_instance_of(Utils::Curl).to receive(:curl_version).and_return(curl_version)
       allow(strategy).to receive(:curl_output).and_return([nil, nil, failure_status])
 
@@ -572,7 +574,7 @@ RSpec.describe Homebrew::Livecheck::Strategy do
   end
 
   describe "::handle_block_return" do
-    it "returns an array of version strings when given a valid value" do
+    it "returns an array of version strings when given a valid value", :aggregate_failures do
       expect(strategy.handle_block_return("1.2.3")).to eq(["1.2.3"])
       expect(strategy.handle_block_return(["1.2.3", "1.2.4"])).to eq(["1.2.3", "1.2.4"])
       expect(strategy.handle_block_return([Version.new("1.2.3"), "1.2.4"])).to eq(["1.2.3", "1.2.4"])

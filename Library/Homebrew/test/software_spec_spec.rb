@@ -132,7 +132,7 @@ RSpec.describe SoftwareSpec do
   end
 
   describe "#deprecated_option" do
-    it "allows specifying deprecated options" do
+    it "allows specifying deprecated options", :aggregate_failures do
       spec.deprecated_option("foo" => "bar")
       expect(spec.deprecated_options).not_to be_empty
       expect(spec.deprecated_options.first.old).to eq("foo")
@@ -141,10 +141,12 @@ RSpec.describe SoftwareSpec do
 
     it "allows specifying deprecated options as a Hash from an Array/String to an Array/String" do
       spec.deprecated_option(["foo1", "foo2"] => "bar1", "foo3" => ["bar2", "bar3"])
-      expect(spec.deprecated_options).to include(DeprecatedOption.new("foo1", "bar1"))
-      expect(spec.deprecated_options).to include(DeprecatedOption.new("foo2", "bar1"))
-      expect(spec.deprecated_options).to include(DeprecatedOption.new("foo3", "bar2"))
-      expect(spec.deprecated_options).to include(DeprecatedOption.new("foo3", "bar3"))
+      expect(spec.deprecated_options).to include(
+        DeprecatedOption.new("foo1", "bar1"),
+        DeprecatedOption.new("foo2", "bar1"),
+        DeprecatedOption.new("foo3", "bar2"),
+        DeprecatedOption.new("foo3", "bar3"),
+      )
     end
 
     it "raises an error when empty" do
@@ -184,7 +186,7 @@ RSpec.describe SoftwareSpec do
         end
       end
 
-      it "allows specifying dependencies" do
+      it "allows specifying dependencies", :aggregate_failures do
         spec.uses_from_macos("foo")
 
         expect(spec.declared_deps).not_to be_empty
@@ -194,7 +196,7 @@ RSpec.describe SoftwareSpec do
         expect(spec.deps.first).not_to be_use_macos_install
       end
 
-      it "works with tags" do
+      it "works with tags", :aggregate_failures do
         spec.uses_from_macos("foo" => :build)
 
         expect(spec.declared_deps).not_to be_empty
@@ -205,7 +207,7 @@ RSpec.describe SoftwareSpec do
         expect(spec.deps.first).not_to be_use_macos_install
       end
 
-      it "handles dependencies when simulating generic macOS" do
+      it "handles dependencies when simulating generic macOS", :aggregate_failures do
         Homebrew::SimulateSystem.with(os: :macos) do
           spec.uses_from_macos("foo")
 
@@ -217,7 +219,7 @@ RSpec.describe SoftwareSpec do
         end
       end
 
-      it "handles dependencies with tags when simulating generic macOS" do
+      it "handles dependencies with tags when simulating generic macOS", :aggregate_failures do
         Homebrew::SimulateSystem.with(os: :macos) do
           spec.uses_from_macos("foo" => :build)
 
@@ -229,7 +231,7 @@ RSpec.describe SoftwareSpec do
         end
       end
 
-      it "ignores OS version specifications" do
+      it "ignores OS version specifications", :aggregate_failures do
         spec.uses_from_macos("foo", since: :sequoia)
         spec.uses_from_macos("bar" => :build, :since => :sequoia)
 
@@ -252,7 +254,7 @@ RSpec.describe SoftwareSpec do
         end
       end
 
-      it "adds a macOS dependency if the OS version meets requirements" do
+      it "adds a macOS dependency if the OS version meets requirements", :aggregate_failures do
         spec.uses_from_macos("foo", since: :sonoma)
 
         expect(spec.deps).to be_empty
@@ -261,7 +263,7 @@ RSpec.describe SoftwareSpec do
         expect(spec.declared_deps.first).to be_use_macos_install
       end
 
-      it "adds a macOS dependency if the OS version doesn't meet requirements" do
+      it "adds a macOS dependency if the OS version doesn't meet requirements", :aggregate_failures do
         spec.uses_from_macos("foo", since: :sequoia)
 
         expect(spec.declared_deps).not_to be_empty
@@ -271,7 +273,7 @@ RSpec.describe SoftwareSpec do
         expect(spec.deps.first).not_to be_use_macos_install
       end
 
-      it "works with tags" do
+      it "works with tags", :aggregate_failures do
         spec.uses_from_macos("foo" => :build, :since => :sequoia)
 
         expect(spec.declared_deps).not_to be_empty
@@ -285,7 +287,7 @@ RSpec.describe SoftwareSpec do
         expect(dep).not_to be_use_macos_install
       end
 
-      it "doesn't add an effective dependency if no OS version is specified" do
+      it "doesn't add an effective dependency if no OS version is specified", :aggregate_failures do
         spec.uses_from_macos("foo")
         spec.uses_from_macos("bar" => :build)
 
@@ -307,8 +309,7 @@ RSpec.describe SoftwareSpec do
       it "treats invalid OS versions as macOS-provided dependencies" do
         spec.uses_from_macos("foo", since: :bar)
 
-        expect(spec.deps).to be_empty
-        expect(spec.declared_deps.first).to be_use_macos_install
+        expect([spec.deps, spec.declared_deps.first]).to match([be_empty, be_use_macos_install])
       end
     end
   end
@@ -322,8 +323,7 @@ RSpec.describe SoftwareSpec do
   describe "#patch" do
     it "adds a patch" do
       spec.patch(:p1, :DATA)
-      expect(spec.patches.count).to eq(1)
-      expect(spec.patches.first.strip).to eq(:p1)
+      expect([spec.patches.count, spec.patches.first.strip]).to eq([1, :p1])
     end
 
     it "doesn't add a patch with no url" do

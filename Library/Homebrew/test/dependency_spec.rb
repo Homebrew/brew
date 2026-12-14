@@ -29,7 +29,7 @@ RSpec.describe Dependency do
   end
 
   describe "::merge_repeats" do
-    it "merges duplicate dependencies" do
+    it "merges duplicate dependencies", :aggregate_failures do
       dep = described_class.new("foo", [:build])
       dep2 = described_class.new("foo", ["bar"])
       dep3 = described_class.new("xyz", ["abc"])
@@ -52,7 +52,7 @@ RSpec.describe Dependency do
       end
     end
 
-    it "merges temporality tags" do
+    it "merges temporality tags", :aggregate_failures do
       normal_dep = described_class.new("foo")
       build_dep = described_class.new("foo", [:build])
 
@@ -62,7 +62,7 @@ RSpec.describe Dependency do
     end
   end
 
-  specify "equality" do
+  specify "equality", :aggregate_failures do
     foo1 = described_class.new("foo")
     foo2 = described_class.new("foo")
     expect(foo1).to eq(foo2)
@@ -146,7 +146,7 @@ RSpec.describe Dependency do
   end
 
   describe "with no_linkage tag" do
-    it "marks dependency as no_linkage" do
+    it "marks dependency as no_linkage", :aggregate_failures do
       dep = described_class.new("foo", [:no_linkage])
       expect(dep).to be_no_linkage
       expect(dep).to be_required
