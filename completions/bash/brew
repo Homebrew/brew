@@ -3830,6 +3830,7 @@ _brew_verify() {
       --json
       --os
       --quiet
+      --tap
       --verbose
       "
       return
