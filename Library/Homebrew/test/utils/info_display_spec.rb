@@ -89,11 +89,11 @@ RSpec.describe Utils::InfoDisplay do
       expect(described_class.package_title(title, name: "example")).to eq("==> example: 1.0 → HEAD")
     end
 
-    it "ends with the package type" do
+    it "names the package type before the keg-only label" do
       title = Utils::InfoDisplay::Title.new(version: "2.0", stable: true, keg_only: true, package_type: "Formula")
 
       expect(described_class.package_title(title, name: "example"))
-        .to eq("==> example: stable 2.0 [keg-only] (Formula)")
+        .to eq("==> example: stable 2.0 (Formula) [keg-only]")
     end
   end
 

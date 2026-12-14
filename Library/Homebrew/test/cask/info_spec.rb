@@ -567,7 +567,7 @@ RSpec.describe Cask::Info, :cask do
     expect do
       described_class.info(Cask::CaskLoader.load("with-auto-updates"), args:)
     end.to output(<<~EOS).to_stdout
-      #{uninstalled_title("with-auto-updates")} (AutoUpdates): 1.0 (auto updates) (Cask)
+      #{uninstalled_title("with-auto-updates")} (AutoUpdates): 1.0 (Cask) (auto updates)
       https://brew.sh/autoupdates
       Not installed
       From: https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/w/with-auto-updates.rb
