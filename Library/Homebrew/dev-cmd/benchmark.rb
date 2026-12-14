@@ -40,6 +40,7 @@ module Homebrew
         const :batch_size, Integer
         const :wall_time_seconds, Float
         const :phase_totals_microseconds, T::Hash[String, Integer]
+        const :first_install_seconds, T.nilable(Float), default: nil
       end
 
       cmd_args do
@@ -56,20 +57,37 @@ module Homebrew
           uninstalled and the archive-cold workloads re-download every bottle in the
           batch. Mean wall times and `$HOMEBREW_PHASE_TIMINGS` phase totals are printed
           and written to `benchmark/results.json`.
+
+          With `--multi-install`, additionally benchmark installing at least two named
+          formulae together. Their dependencies are installed beforehand and left behind;
+          the named formulae are uninstalled between runs and on exit. The results
+          include the time from Homebrew's Ruby startup to the first completed formula
+          installation, including any dependencies installed during the timed command.
+
+          To limit download speed, set `$HOMEBREW_CURLRC` to an absolute path to a curl
+          config file containing e.g. `limit-rate = 1M`. The limit applies per transfer.
         EOS
         switch "--exec",
                description: "Run `hyperfine` with the arguments given after `--` instead of " \
                             "Homebrew's own workloads, e.g. `brew benchmark --exec -- 'brew --version'`."
         flag "--runs=",
              description: "Number of repetitions of each workload. Defaults to 3."
+        switch "--multi-install",
+               description: "Also benchmark installing all named formulae together."
 
         conflicts "--exec", "--runs"
+        conflicts "--exec", "--multi-install"
 
         named_args :formula, min: 1
       end
 
       sig { override.void }
       def run
+        formulae = args.named
+        if args.multi_install? && formulae.uniq.length < 2
+          raise UsageError, "`--multi-install` requires at least two distinct formulae."
+        end
+
         # Resolve `hyperfine` before any workload is prepared: installing it later
         # would refill the API metadata a cold workload has just removed.
         hyperfine = which("hyperfine", ENV.fetch("HOMEBREW_PATH")) || (HOMEBREW_PREFIX/"bin/hyperfine")
@@ -84,8 +102,7 @@ module Homebrew
         runs = args.runs || "3"
         raise UsageError, "`--runs` must be a positive integer." unless runs.match?(/\A[1-9]\d*\z/)
 
-        formulae = args.named
-        install_formula = formulae.fetch(0)
+        install_formulae = args.multi_install? ? formulae : formulae.first(1)
         installed = system_command(
           HOMEBREW_BREW_FILE,
           args:         ["list", "--versions", "--formula", *formulae],
@@ -93,8 +110,6 @@ module Homebrew
           print_stderr: false,
         ).stdout.lines(chomp: true)
         raise UsageError, "Formulae must be uninstalled: #{installed.join(", ")}" if installed.any?
-
-        brew!("install", "--only-dependencies", "--formula", install_formula)
 
         scenarios = [
           *%w[metadata_cold archive_cold archive_warm fully_warm].map do |workload|
@@ -106,9 +121,15 @@ module Homebrew
               Scenario.new(operation: "fetch", workload:, formulae: formulae.first(batch_size))
             end,
         ]
+        if args.multi_install?
+          scenarios.concat(%w[metadata_cold archive_cold archive_warm fully_warm].map do |workload|
+            Scenario.new(operation: "install", workload:, formulae:)
+          end)
+        end
         samples = T.let([], T::Array[Sample])
 
         begin
+          brew!("install", "--only-dependencies", "--formula", *install_formulae)
           Dir.mktmpdir("brew-benchmark") do |temporary_directory|
             runs.to_i.times do |iteration|
               run = iteration + 1
@@ -119,13 +140,13 @@ module Homebrew
                 workload_name = scenario.workload.tr("_", " ")
                 ohai "#{workload_name} #{scenario.operation}",
                      "run #{run}, #{scenario.formulae.length} formulae"
-                prepare(scenario, install_formula)
+                prepare(scenario, install_formulae)
                 samples << measure(hyperfine, scenario, run, samples.length + 1, Pathname(temporary_directory))
               end
             end
           end
         ensure
-          remove_formula(install_formula)
+          remove_formulae(install_formulae)
         end
 
         output = Pathname("benchmark/results.json").expand_path
@@ -137,11 +158,22 @@ module Homebrew
           "runs"           => runs.to_i,
           "formulae"       => formulae,
           "phases"         => PHASES,
-          "samples"        => samples.map(&:serialize),
+          "samples"        => samples.map do |sample|
+            sample.serialize.tap do |data|
+              if args.multi_install?
+                data["first_install_seconds"] = sample.first_install_seconds
+              else
+                data.delete("first_install_seconds")
+              end
+            end
+          end,
         })
         output.write("#{report}\n")
         ohai "Benchmark results"
-        puts "#{"operation".ljust(10)}#{"workload".ljust(15)}#{"batch".rjust(5)}#{"wall".rjust(10)}  slowest phases"
+        first_heading = ""
+        first_heading = "first".rjust(10) if args.multi_install?
+        puts "#{"operation".ljust(10)}#{"workload".ljust(15)}#{"batch".rjust(5)}#{"wall".rjust(10)}" \
+             "#{first_heading}  slowest phases"
         samples.group_by { |sample| [sample.operation, sample.workload, sample.batch_size] }
                .each do |(operation, workload, batch_size), workload_samples|
           means = PHASES.union(workload_samples.flat_map { |sample| sample.phase_totals_microseconds.keys })
@@ -158,22 +190,31 @@ module Homebrew
           wall = workload_samples.sum(&:wall_time_seconds) / workload_samples.length
           workload_column = workload.tr("_", " ").ljust(15)
           wall_column = format("%.3fs", wall).rjust(10)
+          first_times = workload_samples.filter_map(&:first_install_seconds)
+          first_column = ""
+          if args.multi_install?
+            first_column = if first_times.empty?
+              "-".rjust(10)
+            else
+              format("%.3fs", first_times.sum / first_times.length).rjust(10)
+            end
+          end
           puts "#{operation.ljust(10)}#{workload_column}#{batch_size.to_s.rjust(5)}" \
-               "#{wall_column}  #{slowest.join(", ")}"
+               "#{wall_column}#{first_column}  #{slowest.join(", ")}"
         end
         ohai "Full results written to #{output}"
       end
 
       private
 
-      sig { params(scenario: Scenario, install_formula: String).void }
-      def prepare(scenario, install_formula)
+      sig { params(scenario: Scenario, install_formulae: T::Array[String]).void }
+      def prepare(scenario, install_formulae)
         if scenario.workload == "fully_warm"
           brew!(*command_args(scenario))
           return
         end
 
-        remove_formula(install_formula)
+        remove_formulae(install_formulae)
         case scenario.workload
         when "metadata_cold"
           brew!("fetch", "--formula", *scenario.formulae)
@@ -220,11 +261,19 @@ module Homebrew
         )
 
         phase_totals = PHASES.to_h { |phase| [phase, 0] }
-        JSON.parse(phase_output.read).fetch("events").each do |event|
+        events = JSON.parse(phase_output.read).fetch("events")
+        events.each do |event|
           phase = event.fetch("phase")
+          next if phase == "install_finish"
+
           phase_totals[phase] = phase_totals.fetch(phase, 0) + event.fetch("duration")
         end
         result = JSON.parse(hyperfine_output.read).fetch("results").fetch(0)
+        first_install = if args.multi_install? && scenario.operation == "install"
+          events.filter_map do |event|
+            event.fetch("start") + event.fetch("duration") if event.fetch("phase") == "install_finish"
+          end.min
+        end
 
         Sample.new(
           iteration:,
@@ -233,6 +282,7 @@ module Homebrew
           batch_size:                scenario.formulae.length,
           wall_time_seconds:         result.dig("summary", "time_wall_clock", "mean") || result.fetch("mean"),
           phase_totals_microseconds: phase_totals,
+          first_install_seconds:     first_install && (first_install / 1_000_000.0),
         )
       end
 
@@ -242,9 +292,9 @@ module Homebrew
       sig { params(args: String).returns(String) }
       def brew!(*args) = system_command!(HOMEBREW_BREW_FILE, args:, env: BENCHMARK_ENV, print_stderr: false).stdout
 
-      sig { params(formula: String).void }
-      def remove_formula(formula)
-        brew!("uninstall", "--force", "--ignore-dependencies", "--formula", formula)
+      sig { params(formulae: T::Array[String]).void }
+      def remove_formulae(formulae)
+        brew!("uninstall", "--force", "--ignore-dependencies", "--formula", *formulae)
       end
     end
   end

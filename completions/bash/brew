@@ -527,6 +527,7 @@ _brew_benchmark() {
       --debug
       --exec
       --help
+      --multi-install
       --quiet
       --runs
       --verbose

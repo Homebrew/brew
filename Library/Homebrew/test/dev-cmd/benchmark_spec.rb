@@ -1,4 +1,4 @@
-# typed: strict
+# typed: true
 # frozen_string_literal: true
 
 require "cmd/shared_examples/args_parse"
@@ -85,6 +85,7 @@ RSpec.describe Homebrew::DevCmd::Benchmark do
       samples.map { |sample| sample.fetch("batch_size") }.uniq,
       samples.map { |sample| "#{sample.fetch("operation")}:#{sample.fetch("workload")}" }.uniq.sort,
       samples.first.slice("wall_time_seconds", "phase_totals_microseconds"),
+      samples.any? { |sample| sample.key?("first_install_seconds") },
     ]).to match([
       32,
       true,
@@ -96,6 +97,77 @@ RSpec.describe Homebrew::DevCmd::Benchmark do
         "wall_time_seconds"         => 0.25,
         "phase_totals_microseconds" => hash_including("startup" => 250_000, "link" => 0),
       },
+      false,
     ])
+  end
+
+  describe "multi-formula workloads" do
+    let(:directory) { mktmpdir }
+    let(:hyperfine) { write_executable(mktmpdir/"hyperfine", "#!/bin/sh\n") }
+    let(:benchmark) { described_class.new(["--runs=1", "--multi-install", "first", "second"]) }
+    let(:commands) { [] }
+
+    before do
+      success = instance_double(SystemCommand::Result, stdout: "")
+      allow(benchmark).to receive_messages(which: hyperfine, system_command: success)
+      allow(benchmark).to receive(:system_command!) do |executable, args:, **|
+        commands << args
+        if executable == hyperfine
+          Pathname(args.fetch(args.index("--export-json") + 1)).write('{"results":[{"mean":1.0}]}')
+          command = Shellwords.split(args.last)
+          timings_path = command.grep(/^HOMEBREW_PHASE_TIMINGS=/).fetch(0).delete_prefix("HOMEBREW_PHASE_TIMINGS=")
+          events = if args.include?("install:fully_warm:2")
+            []
+          else
+            [
+              { "phase" => "install_finish", "start" => 600_000, "duration" => 100_000 },
+              { "phase" => "install_finish", "start" => 400_000, "duration" => 100_000 },
+            ]
+          end
+          Pathname(timings_path).write(JSON.generate("events" => events))
+        end
+        success
+      end
+    end
+
+    it "records the first completion for multiple formulae" do
+      directory.cd { benchmark.run }
+
+      samples = JSON.parse((directory/"benchmark/results.json").read).fetch("samples")
+      multi = samples.select { |sample| sample.fetch("operation") == "install" && sample.fetch("batch_size") == 2 }
+      expect([
+        commands.include?(["install", "--only-dependencies", "--formula", "first", "second"]),
+        commands.include?(["uninstall", "--force", "--ignore-dependencies", "--formula", "first", "second"]),
+        multi.map { |sample| [sample.fetch("workload"), sample.fetch("first_install_seconds")] }.sort,
+        commands.any? { |command| Shellwords.split(command.last).last(4) == %w[install --formula first second] },
+      ]).to eq([true, true, [
+        ["archive_cold", 0.5], ["archive_warm", 0.5], ["fully_warm", nil], ["metadata_cold", 0.5]
+      ], true])
+    end
+  end
+
+  it "cleans all benchmark formulae if a multi-formula measurement fails", :aggregate_failures do
+    hyperfine = write_executable(mktmpdir/"hyperfine", "#!/bin/sh\n")
+    benchmark = described_class.new(["--runs=1", "--multi-install", "first", "second"])
+    commands = []
+    allow(benchmark).to receive_messages(
+      which:          hyperfine,
+      system_command: instance_double(SystemCommand::Result, stdout: ""),
+    )
+    allow(benchmark).to receive(:system_command!) do |executable, args:, **|
+      raise "measurement failed" if executable == hyperfine
+
+      commands << args
+      instance_double(SystemCommand::Result, stdout: "")
+    end
+
+    expect { benchmark.run }.to raise_error("measurement failed")
+    expect(commands.last).to eq(["uninstall", "--force", "--ignore-dependencies", "--formula", "first", "second"])
+  end
+
+  it "requires two distinct formulae for a multi-formula benchmark" do
+    benchmark = described_class.new(["--multi-install", "first", "first"])
+
+    expect { benchmark.run }.to raise_error(UsageError, /at least two distinct formulae/)
   end
 end

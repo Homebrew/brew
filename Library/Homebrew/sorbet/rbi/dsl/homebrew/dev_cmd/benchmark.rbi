@@ -14,6 +14,9 @@ class Homebrew::DevCmd::Benchmark::Args < Homebrew::CLI::Args
   sig { returns(T::Boolean) }
   def exec?; end
 
+  sig { returns(T::Boolean) }
+  def multi_install?; end
+
   sig { returns(T.nilable(String)) }
   def runs; end
 end

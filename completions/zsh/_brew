@@ -590,8 +590,9 @@ _brew_autoremove() {
 _brew_benchmark() {
   _arguments \
     '--debug[Display any debugging information]' \
-    '(--runs)--exec[Run `hyperfine` with the arguments given after `--` instead of Homebrew'\''s own workloads, e.g. `brew benchmark --exec -- '\''brew --version'\''`]' \
+    '(--runs --multi-install)--exec[Run `hyperfine` with the arguments given after `--` instead of Homebrew'\''s own workloads, e.g. `brew benchmark --exec -- '\''brew --version'\''`]' \
     '--help[Show this message]' \
+    '(--exec)--multi-install[Also benchmark installing all named formulae together]' \
     '--quiet[Make some output more quiet]' \
     '(--exec)--runs[Number of repetitions of each workload. Defaults to 3]' \
     '--verbose[Make some output more verbose]' \

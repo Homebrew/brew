@@ -2911,7 +2911,7 @@ checks. Will exit with a non-zero status if any errors are found.
 
 : Treat all named arguments as casks.
 
-### `benchmark` \[`--exec`\] \[`--runs=`\] *`formula`* \[...\]
+### `benchmark` \[*`options`*\] *`formula`* \[...\]
 
 Benchmark this `brew` with `hyperfine`, installing `hyperfine` first if it is
 missing. Each of the metadata-cold, archive-cold, archive-warm and fully-warm
@@ -2926,6 +2926,15 @@ uninstalled and the archive-cold workloads re-download every bottle in the
 batch. Mean wall times and `$HOMEBREW_PHASE_TIMINGS` phase totals are printed
 and written to `benchmark/results.json`.
 
+With `--multi-install`, additionally benchmark installing at least two named
+formulae together. Their dependencies are installed beforehand and left behind;
+the named formulae are uninstalled between runs and on exit. The results include
+the time from Homebrew's Ruby startup to the first completed formula
+installation, including any dependencies installed during the timed command.
+
+To limit download speed, set `$HOMEBREW_CURLRC` to an absolute path to a curl
+config file containing e.g. `limit-rate = 1M`. The limit applies per transfer.
+
 `--exec`
 
 : Run `hyperfine` with the arguments given after `--` instead of Homebrew's own
@@ -2934,6 +2943,10 @@ and written to `benchmark/results.json`.
 `--runs`
 
 : Number of repetitions of each workload. Defaults to 3.
+
+`--multi-install`
+
+: Also benchmark installing all named formulae together.
 
 ### `bottle` \[*`options`*\] *`installed_formula`*\|*`file`* \[...\]
 

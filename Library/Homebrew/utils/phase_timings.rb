@@ -72,6 +72,7 @@ module Homebrew
       instrument(FormulaInstaller, :compute_dependencies, "dependency_resolution")
       instrument(FormulaInstaller, :pour, "pour")
       instrument(FormulaInstaller, :link, "link")
+      instrument(FormulaInstaller, :finish, "install_finish")
       instrument(FormulaInstaller, :clean, "cleanup")
       instrument(FormulaInstaller, :post_install, "postinstall")
       instrument(Homebrew::DownloadQueue, :enqueue, "download_enqueue")
