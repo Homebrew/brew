@@ -49,7 +49,8 @@ module Homebrew
                description: "Warn instead of raising an error if the bottle upload fails. " \
                             "Useful for repairing bottle uploads that previously failed."
         switch "--retain-bottle-dir",
-               description: "Does not clean up the tmp directory for the bottle so it can be used later."
+               description: "Does not clean up the tmp directory for the bottle so it can be used later, " \
+                            "if it downloaded any."
         flag   "--committer=",
                description: "Specify a committer name and email in `git`'s standard author format.",
                odisabled:   true

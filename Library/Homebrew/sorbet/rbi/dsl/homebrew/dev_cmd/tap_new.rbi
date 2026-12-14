@@ -18,5 +18,11 @@ class Homebrew::DevCmd::TapNew::Args < Homebrew::CLI::Args
   def github_packages?; end
 
   sig { returns(T::Boolean) }
+  def github_releases?; end
+
+  sig { returns(T::Boolean) }
   def no_git?; end
+
+  sig { returns(T::Boolean) }
+  def private?; end
 end

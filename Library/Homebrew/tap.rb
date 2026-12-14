@@ -33,6 +33,8 @@ class Tap # rubocop:disable Metrics/ClassLength
   private_constant :HOMEBREW_TAP_FORMULA_RENAMES_FILE
   HOMEBREW_TAP_MIGRATIONS_FILE = "tap_migrations.json"
   private_constant :HOMEBREW_TAP_MIGRATIONS_FILE
+  # Holds `{ "required": true }` in a tap that publishes an attestation with every bottle.
+  HOMEBREW_TAP_ATTESTATIONS_FILE = "attestations.json"
   HOMEBREW_TAP_AUTOBUMP_FILE = ".github/autobump.txt"
   private_constant :HOMEBREW_TAP_AUTOBUMP_FILE
   HOMEBREW_TAP_SYNCED_VERSIONS_FORMULAE_FILE = "synced_versions_formulae.json"

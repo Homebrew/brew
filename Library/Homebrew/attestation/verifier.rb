@@ -160,10 +160,9 @@ module Homebrew
 
       sig { params(bundle: String, digest: String, signing_repo: String).returns(Result) }
       def self.verify(bundle, digest, signing_repo)
-        policy = POLICIES.find { |candidate| candidate.repository == signing_repo }
-        unless policy
-          raise InvalidAttestationError, "attestation verification failed: no trust policy for #{signing_repo}"
-        end
+        # Only its repository is known of a third-party tap, so its policy has no IDs, workflows or refs.
+        policy = POLICIES.find { |candidate| candidate.repository.casecmp?(signing_repo) } ||
+                 Policy.new(repository: signing_repo, repository_id: "", owner_id: "", workflows: [], refs: {})
 
         payload, integrated_time = @verification_mutex.synchronize do
           verified_bundles[[OpenSSL::Digest::SHA256.hexdigest(bundle), signing_repo]] ||= begin
