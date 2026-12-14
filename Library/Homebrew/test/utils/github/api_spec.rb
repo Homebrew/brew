@@ -51,6 +51,19 @@ RSpec.describe GitHub::API do
       .to match([[], include('Link: <https://api.github.com/next>; rel="next"')])
   end
 
+  it "requests compressed responses" do
+    allow(described_class).to receive(:credentials).and_return(nil)
+    curl_args = T.let([], T::Array[String])
+    allow(Utils::Curl).to receive(:curl_output) do |*args, **|
+      curl_args = args
+      instance_double(SystemCommand::Result, stdout: "{}\n200",
+                                             status: instance_double(Process::Status, success?: true))
+    end
+
+    described_class.open_rest("https://api.github.com/example")
+    expect(curl_args).to include("--compressed")
+  end
+
   it "omits credentials from unauthenticated requests", :aggregate_failures do
     allow(described_class).to receive(:credentials).and_return("a" * 40)
     expect(Utils::Curl).to receive(:curl_output) do |*args, secrets:, **|
