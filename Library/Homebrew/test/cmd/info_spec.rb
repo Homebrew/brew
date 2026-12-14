@@ -124,8 +124,8 @@ RSpec.describe Homebrew::Cmd::Info do
                "Old Names: old-testball",
                "Conflicts with:\n  other",
                "Installed (on request)",
-               "From: #{Formatter.url("https://github.com/user/repo/blob/HEAD/Formula/t/testball.rb")}",
                "Tap: example/tools",
+               "From: #{Formatter.url("https://github.com/user/repo/blob/HEAD/Formula/t/testball.rb")}",
                "License: MIT",
                "Pinned: 1.0",
              ].join("\n"),
@@ -198,8 +198,8 @@ RSpec.describe Homebrew::Cmd::Info do
         Cask from a third-party tap
         https://brew.sh/
         Installed (on request)
-        From: https://github.com/third-party/homebrew-tap/blob/HEAD/Casks/pharo.rb
         Tap: third-party/tap
+        From: https://github.com/third-party/homebrew-tap/blob/HEAD/Casks/pharo.rb
         ==> Installed Versions
         #{fork_name} 1.2.3 (0B)
         ==> Apps
@@ -789,8 +789,8 @@ RSpec.describe Homebrew::Cmd::Info do
       ==> ataraxy-labs/tap/testball: stable 0.1
       Warning: `testball` shadows `homebrew/core/testball`.
       Installed (as dependency)
-      From: https://example.com/testball.rb
       Tap: ataraxy-labs/tap
+      From: https://example.com/testball.rb
       ==> Installed Versions
       ataraxy-labs/tap/testball 0.1 (1 file, 1KB)
 
