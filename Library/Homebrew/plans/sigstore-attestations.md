@@ -62,8 +62,9 @@ Pull requests must always fill in the repository's pull request template
   to run `brew update`, where to report it and how to opt out.
   `UnsupportedTapError` is ignored, as is a bottle with no attestation
   on a system Homebrew no longer builds bottles for (decision 14).
-- `env_config.rb`: `HOMEBREW_VERIFY_ATTESTATIONS` opts in and
-  `HOMEBREW_NO_VERIFY_ATTESTATIONS` opts out. Homebrew/brew CI
+- `env_config.rb`: `HOMEBREW_VERIFY_ATTESTATIONS` opts in, as does
+  `HOMEBREW_DEVELOPER`, and `HOMEBREW_NO_VERIFY_ATTESTATIONS` opts out.
+  Homebrew/brew CI
   (`.github/workflows/tests.yml`) and `brew test-bot --only-formulae` for
   Homebrew/core opt in.
 - `dev-cmd/verify.rb`: `brew verify` fetches the manifest holding a
@@ -793,7 +794,7 @@ runner and one residential connection.
 | 15 | brew | 7 to 8 | Done: a daily workflow authenticates the trusted root over TUF and verifies the newest bottles with `main` and the latest stable tag; rotation policy documented |
 | 16 | brew | 9 | Done: failure injection specs, `brew verify` from manifests alone, failure messages that say what to do and docs |
 | 17 | brew, homebrew-core | 9 | Done: `brew verify --tap` sweeps every bottle of a tap and checks the API's digests; a daily Homebrew/core workflow runs it |
-| 18 | brew | 11 | Default for Homebrew developers |
+| 18 | brew | 11 | Done: `HOMEBREW_DEVELOPER` implies verification |
 | 19 | brew | 12 | Default for unstable users |
 | 20 | brew | 13 | Default for stable users |
 | 21 | brew | stretch | Third-party tap policy and publishing |
@@ -1466,8 +1467,18 @@ nothing else depends on them.
 
 ### Rollout (weeks 10 to 13)
 
-18. **Default for Homebrew developers:** `HOMEBREW_DEVELOPER` implies
-    verification.
+18. **Default for Homebrew developers.** Done: `HOMEBREW_DEVELOPER`
+    implies verification, in `EnvConfig.verify_attestations?`, and
+    `HOMEBREW_NO_VERIFY_ATTESTATIONS` still turns it off. Only the
+    variable counts, not the developer mode that running a developer
+    command switches on, so nobody is opted in by `brew verify` itself.
+    `brew test-bot` sets the variable for most of what it runs, so the
+    CI of every tap now verifies the Homebrew/core bottles those steps
+    install. An install asks for verification of Homebrew/core bottles
+    only (`FormulaInstaller#verify_bottle_attestation?`): a bottle of
+    another tap went down the same path, which fetched its manifest
+    only for `UnsupportedTapError` to be ignored and could fail the
+    install on that fetch.
 19. **Default for unstable users:** every checkout that is not on a stable
     tag.
 20. **Default for stable users:** everyone. `HOMEBREW_VERIFY_ATTESTATIONS`
