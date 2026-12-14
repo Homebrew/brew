@@ -287,9 +287,29 @@ RSpec.describe Homebrew::Attestation do
         .to raise_error(Homebrew::Attestation::InvalidAttestationError, /None of in-toto subjects matches/)
     end
 
-    it "rejects a repository without a trust policy" do
-      expect { described_class.verify_bundle(JSON.generate(bundle), digest, "thirdparty/homebrew-tap") }
-        .to raise_error(Homebrew::Attestation::InvalidAttestationError, /no trust policy/)
+    context "with a repository that has no trust policy of its own, like a third-party tap's" do
+      before { stub_const("Homebrew::Attestation::Verifier::POLICIES", []) }
+
+      it "verifies a bundle that the repository signed, in whatever case it is named" do
+        expect(verified_digests("publish-commit-bottles", digest, "homebrew/Homebrew-Core")).to include(digest)
+      end
+
+      it "rejects a bundle that another repository signed" do
+        expect { described_class.verify_bundle(JSON.generate(bundle), digest, "thirdparty/homebrew-tap") }
+          .to raise_error(Homebrew::Attestation::InvalidAttestationError, /source repository does not match/)
+      end
+    end
+
+    it "holds a repository to its own trust policy in whatever case it is named" do
+      stub_const("Homebrew::Attestation::Verifier::POLICIES", [
+        Homebrew::Attestation::Verifier::Policy.new(
+          repository: signing_repo, repository_id: "52855516", owner_id: "1503512",
+          workflows: ["dispatch-rebottle.yml"], refs: { "refs/heads/main" => nil }
+        ),
+      ])
+
+      expect { verified_digests("publish-commit-bottles", digest, "homebrew/HOMEBREW-CORE") }
+        .to raise_error(Homebrew::Attestation::InvalidAttestationError, /SANs do not match/)
     end
 
     it "rejects a tampered statement" do
