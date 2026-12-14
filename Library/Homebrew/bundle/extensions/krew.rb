@@ -65,7 +65,11 @@ module Homebrew
           _ = with
 
           with_package_manager_env do |krew|
-            Bundle.system(krew.to_s, package_installed?(name) ? "upgrade" : "install", name, verbose:)
+            if package_installed?(name)
+              Bundle.system(krew.to_s, "upgrade", File.basename(name), verbose:)
+            else
+              Bundle.system(krew.to_s, "install", name, verbose:)
+            end
           end
         end
 
@@ -111,7 +115,7 @@ module Homebrew
 
         sig { override.params(name: String, executable: Pathname).returns(T::Boolean) }
         def uninstall_package!(name, executable: Pathname.new(""))
-          Bundle.system(executable.to_s, "uninstall", name, verbose: false)
+          Bundle.system(executable.to_s, "uninstall", File.basename(name), verbose: false)
         end
       end
     end

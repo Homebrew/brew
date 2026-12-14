@@ -16,12 +16,14 @@ RSpec.describe Homebrew::Bundle::Krew do
   describe "upgrades" do
     it_behaves_like "an upgradable extension", "example-tool"
 
-    it "upgrades an installed plugin through Krew" do
-      allow(described_class).to receive_messages(package_manager_executable: Pathname("kubectl-krew"),
-                                                 installed_packages:         ["example-tool"])
-      expect(Homebrew::Bundle).to receive(:system).with("kubectl-krew", "upgrade", "example-tool", verbose: false)
-                                                  .and_return(true)
-      described_class.install_package!("example-tool")
+    test_each(%w[example-tool custom/example-tool]) do |name|
+      it "upgrades #{name} using only the plugin name" do
+        allow(described_class).to receive_messages(package_manager_executable: Pathname("kubectl-krew"),
+                                                   installed_packages:         [name])
+        expect(Homebrew::Bundle).to receive(:system).with("kubectl-krew", "upgrade", "example-tool", verbose: false)
+                                                    .and_return(true)
+        described_class.install_package!(name)
+      end
     end
   end
 
@@ -330,7 +332,7 @@ RSpec.describe Homebrew::Bundle::Krew do
       ).to be(false)
     end
 
-    it "uninstalls plugins", :aggregate_failures do
+    it "uninstalls a custom index plugin using only the plugin name", :aggregate_failures do
       expect(Homebrew::Bundle).to receive(:system) do |*args, verbose:|
         expect(ENV.fetch("PATH", "")).to start_with("/usr/local/bin:")
         expect(args).to eq(["/usr/local/bin/kubectl-krew", "uninstall", "third-tool"])
@@ -338,7 +340,7 @@ RSpec.describe Homebrew::Bundle::Krew do
         true
       end
 
-      expect { described_class.cleanup!(["third-tool"]) }.to output("Uninstalled 1 krew plugin\n").to_stdout
+      expect { described_class.cleanup!(["custom/third-tool"]) }.to output("Uninstalled 1 krew plugin\n").to_stdout
     end
   end
 end
