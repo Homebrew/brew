@@ -848,6 +848,27 @@ RSpec.describe Cask::DSL, :cask, :no_api do
       FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
     end
 
+    it "does not list an uninstalled conflicting cask with an invalid definition as installed", :trust_store do
+      tap = Tap.fetch("thirdparty", "foo")
+      cask_file = tap.cask_dir/"conflicting-cask.rb"
+      cask_file.dirname.mkpath
+      cask_file.write <<~RUBY
+        cask "conflicting-cask" do
+          removed_dsl_method "1.0"
+        end
+      RUBY
+      Homebrew::Trust.trust!(:cask, "#{tap}/conflicting-cask")
+
+      cask = Cask::Cask.new("requested-cask") do
+        version "1.0"
+        conflicts_with cask: "#{tap}/conflicting-cask"
+      end
+
+      expect(Cask::Installer.new(cask).installed_conflicts).to be_empty
+    ensure
+      FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
+    end
+
     it "raises for an installed conflicting cask from an untrusted tap without loading it", :trust_store do
       tap = Tap.fetch("thirdparty", "foo")
       cask_file = tap.cask_dir/"conflicting-cask.rb"

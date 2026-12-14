@@ -247,7 +247,7 @@ module Cask
     def installed_conflicts
       @cask.conflicts_with&.dig(:cask).to_a.select do |token|
         installed_cask_conflict(token)
-      rescue TapCaskAmbiguityError
+      rescue TapCaskAmbiguityError, CaskInvalidError
         false
       end
     end
