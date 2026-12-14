@@ -76,6 +76,14 @@ RSpec.describe Utils::InfoDisplay do
         .to eq([[], ["missing", "user/tap/zlib (because both install the same library)"]])
     end
 
+    it "lists ambiguous and untrusted conflicts by their declared names" do
+      allow(Formulary).to receive(:factory).with("zlib").and_raise(TapFormulaAmbiguityError.new("zlib", []))
+      allow(Formulary).to receive(:factory).with("missing").and_raise(Homebrew::UntrustedTapError, "untrusted")
+
+      expect(described_class.package_conflicts(test_formula))
+        .to eq([[], ["missing", "zlib (because both install the same library)"]])
+    end
+
     it "returns no conflicts when none are declared" do
       allow(test_formula).to receive(:conflicts).and_return([])
 

@@ -175,7 +175,7 @@ module Utils
         conflicts = formula_or_cask.conflicts.filter_map do |conflict|
           resolved = begin
             Formulary.factory(conflict.name)
-          rescue FormulaUnavailableError
+          rescue FormulaUnavailableError, TapFormulaAmbiguityError, Homebrew::UntrustedTapError
             nil
           end
           next if resolved && resolved.full_name == formula_or_cask.full_name
