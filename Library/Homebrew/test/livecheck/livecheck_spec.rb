@@ -212,40 +212,26 @@ RSpec.describe Homebrew::Livecheck do
       expect(livecheck.livecheck_url_to_string(:url, f_livecheck_url.resources.first)).to eq(resource_url)
     end
 
-    it "returns nil when not given a string or valid symbol" do
-      c_no_checkable_urls = build_c_no_checkable_urls
-
-      f_stable_url_only = build_f_stable_url_only
-
-      error_text = "`url :%<symbol>s` does not reference a checkable URL"
-
-      # Invalid symbol in any context
-      expect { livecheck.livecheck_url_to_string(:invalid_symbol, f_livecheck_url) }
-        .to raise_error(ArgumentError, format(error_text, symbol: :invalid_symbol))
-      expect { livecheck.livecheck_url_to_string(:invalid_symbol, c_livecheck_url) }
-        .to raise_error(ArgumentError, format(error_text, symbol: :invalid_symbol))
-      expect { livecheck.livecheck_url_to_string(:invalid_symbol, f_livecheck_url.resources.first) }
-        .to raise_error(ArgumentError, format(error_text, symbol: :invalid_symbol))
-
-      # Valid symbol in provided context but referenced URL is not present
-      expect { livecheck.livecheck_url_to_string(:head, f_stable_url_only) }
-        .to raise_error(ArgumentError, format(error_text, symbol: :head))
-      expect { livecheck.livecheck_url_to_string(:homepage, f_stable_url_only) }
-        .to raise_error(ArgumentError, format(error_text, symbol: :homepage))
-      expect { livecheck.livecheck_url_to_string(:homepage, c_no_checkable_urls) }
-        .to raise_error(ArgumentError, format(error_text, symbol: :homepage))
-      expect { livecheck.livecheck_url_to_string(:url, c_no_checkable_urls) }
-        .to raise_error(ArgumentError, format(error_text, symbol: :url))
-
-      # Valid symbol but not in the provided context
-      expect { livecheck.livecheck_url_to_string(:head, c_livecheck_url) }
-        .to raise_error(ArgumentError, format(error_text, symbol: :head))
-      expect { livecheck.livecheck_url_to_string(:homepage, f_livecheck_url.resources.first) }
-        .to raise_error(ArgumentError, format(error_text, symbol: :homepage))
-      expect { livecheck.livecheck_url_to_string(:stable, c_livecheck_url) }
-        .to raise_error(ArgumentError, format(error_text, symbol: :stable))
-      expect { livecheck.livecheck_url_to_string(:url, f_livecheck_url) }
-        .to raise_error(ArgumentError, format(error_text, symbol: :url))
+    it "rejects URL symbols that do not reference a checkable URL" do
+      resource = f_livecheck_url.resources.first
+      [
+        # Invalid symbol in any context
+        [f_livecheck_url, :invalid_symbol],
+        [c_livecheck_url, :invalid_symbol],
+        [resource, :invalid_symbol],
+        # Valid symbol in provided context but referenced URL is not present
+        [build_f_stable_url_only, :head, :homepage],
+        [build_c_no_checkable_urls, :homepage, :url],
+        # Valid symbol but not in the provided context
+        [c_livecheck_url, :head, :stable],
+        [resource, :homepage],
+        [f_livecheck_url, :url],
+      ].each do |package, *symbols|
+        symbols.each do |symbol|
+          expect { livecheck.livecheck_url_to_string(symbol, package) }
+            .to raise_error(ArgumentError, "`url :#{symbol}` does not reference a checkable URL")
+        end
+      end
     end
   end
 
@@ -544,55 +530,20 @@ RSpec.describe Homebrew::Livecheck do
             options: Homebrew::Livecheck::Options.new(**options_hash),
           ).and_return({ content: base_content })
 
-        expect do
-          livecheck.latest_version(
-            f_reference,
-            referenced_formula_or_cask: f_options,
-            livecheck_references:       [f_options],
-            debug:                      true,
+        [[:formula, f_reference, f_options], [:cask, c_reference, c_options]].each do |type, package, reference|
+          args = { referenced_formula_or_cask: reference, livecheck_references: [reference] }
+          expect { livecheck.latest_version(package, **args, debug: true) }.to output(
+            a_string_matching(/#{type.capitalize} Ref:\s+test_options/)
+              .and(matching(/URL \(homepage\):\s+#{homepage_url}/))
+              .and(matching(/URL Options:\s+#{options_hash}/)),
+          ).to_stdout
+
+          info = livecheck.latest_version(package, **args, json: true, verbose: true)
+          expect(info&.dig(:meta)).to include(
+            references: [{ type => "test_options" }],
+            url:        include(symbol: :homepage, original: homepage_url, options: options_hash),
           )
-        end.to output(
-          a_string_matching(/Formula Ref:\s+test_options/)
-            .and(matching(/URL \(homepage\):\s+#{homepage_url}/))
-            .and(matching(/URL Options:\s+#{options_hash}/)),
-        ).to_stdout
-
-        f_jv_version_info = livecheck.latest_version(
-          f_reference,
-          referenced_formula_or_cask: f_options,
-          livecheck_references:       [f_options],
-          json:                       true,
-          verbose:                    true,
-        )
-        expect(f_jv_version_info&.dig(:meta, :references)).to eq([{ formula: "test_options" }])
-        expect(f_jv_version_info&.dig(:meta, :url, :symbol)).to eq(:homepage)
-        expect(f_jv_version_info&.dig(:meta, :url, :original)).to eq(homepage_url)
-        expect(f_jv_version_info&.dig(:meta, :url, :options)).to eq(options_hash)
-
-        expect do
-          livecheck.latest_version(
-            c_reference,
-            referenced_formula_or_cask: c_options,
-            livecheck_references:       [c_options],
-            debug:                      true,
-          )
-        end.to output(
-          a_string_matching(/Cask Ref:\s+test_options/)
-            .and(matching(/URL \(homepage\):\s+#{homepage_url}/))
-            .and(matching(/URL Options:\s+#{options_hash}/)),
-        ).to_stdout
-
-        c_jv_version_info = livecheck.latest_version(
-          c_reference,
-          referenced_formula_or_cask: c_options,
-          livecheck_references:       [c_options],
-          json:                       true,
-          verbose:                    true,
-        )
-        expect(c_jv_version_info&.dig(:meta, :references)).to eq([{ cask: "test_options" }])
-        expect(c_jv_version_info&.dig(:meta, :url, :symbol)).to eq(:homepage)
-        expect(c_jv_version_info&.dig(:meta, :url, :original)).to eq(homepage_url)
-        expect(c_jv_version_info&.dig(:meta, :url, :options)).to eq(options_hash)
+        end
       end
 
       it "merges options from the initial `livecheck` block into referenced options" do

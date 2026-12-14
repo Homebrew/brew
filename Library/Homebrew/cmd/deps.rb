@@ -113,14 +113,8 @@ module Homebrew
 
         SimulateSystem.with(os:, arch:) do
           inputs = input_formulae_and_casks
-          installed = args.installed? || dependents(inputs).all?(&:any_version_installed?)
-          unless installed
-            not_using_runtime_dependencies_reason = if args.installed?
-              "not all the named formulae were installed"
-            else
-              "`--installed` was not passed"
-            end
-
+          if !args.installed? && !dependents(inputs).all?(&:any_version_installed?)
+            not_using_runtime_dependencies_reason = "`--installed` was not passed"
             @use_runtime_dependencies = false
           end
 
@@ -155,14 +149,7 @@ module Homebrew
             dependents = if inputs.any?
               sorted_dependents(inputs)
             elsif args.installed?
-              case args.only_formula_or_cask
-              when :formula
-                sorted_dependents(Formula.installed)
-              when :cask
-                sorted_dependents(Cask::Caskroom.casks)
-              else
-                sorted_dependents(Formula.installed + Cask::Caskroom.casks)
-              end
+              installed_dependents
             else
               raise FormulaUnspecifiedError
             end
@@ -214,15 +201,7 @@ module Homebrew
           if inputs.empty?
             raise FormulaUnspecifiedError unless args.installed?
 
-            sorted_dependents_formulae_and_casks = case args.only_formula_or_cask
-            when :formula
-              sorted_dependents(Formula.installed)
-            when :cask
-              sorted_dependents(Cask::Caskroom.casks)
-            else
-              sorted_dependents(Formula.installed + Cask::Caskroom.casks)
-            end
-            puts_deps(sorted_dependents_formulae_and_casks, recursive:)
+            puts_deps(installed_dependents, recursive:)
             return
           end
 
@@ -271,6 +250,18 @@ module Homebrew
       }
       def sorted_dependents(formulae_or_casks)
         dependents(formulae_or_casks).sort_by(&:name)
+      end
+
+      sig { returns(T::Array[T.any(Formula, CaskDependent)]) }
+      def installed_dependents
+        case args.only_formula_or_cask
+        when :formula
+          sorted_dependents(Formula.installed)
+        when :cask
+          sorted_dependents(Cask::Caskroom.casks)
+        else
+          sorted_dependents(Formula.installed + Cask::Caskroom.casks)
+        end
       end
 
       sig { params(deps: T::Array[T.any(Dependency, Requirement)]).void }

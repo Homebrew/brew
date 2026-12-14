@@ -102,6 +102,16 @@ RSpec.describe Homebrew::DevCmd::Bump do
     expect(downloads.children).to eq([downloads/"existing"])
   end
 
+  def commit_tap_files(tap)
+    tap.path.cd do
+      system("git", "init", "--initial-branch=main", exception: true)
+      system("git", "config", "user.name", "Homebrew Tests", exception: true)
+      system("git", "config", "user.email", "tests@brew.sh", exception: true)
+      system("git", "add", ".", exception: true)
+      system("git", "commit", "-m", "Initial", exception: true)
+    end
+  end
+
   it "commits a prepared formula and its versioned alias on the local bump branch" do
     ENV["HOMEBREW_NO_INSTALL_FROM_API"] = "1"
     tap = CoreTap.instance
@@ -114,13 +124,7 @@ RSpec.describe Homebrew::DevCmd::Bump do
     tap.alias_dir.mkpath
     (tap.alias_dir/"testball@0").make_symlink(peer.relative_path_from(tap.alias_dir))
     (tap.alias_dir/"testball@1").make_symlink(path.relative_path_from(tap.alias_dir))
-    tap.path.cd do
-      system("git", "init", "--initial-branch=main", exception: true)
-      system("git", "config", "user.name", "Homebrew Tests", exception: true)
-      system("git", "config", "user.email", "tests@brew.sh", exception: true)
-      system("git", "add", ".", exception: true)
-      system("git", "commit", "-m", "Initial", exception: true)
-    end
+    commit_tap_files(tap)
     versioned = path.read.sub("1.0", "2.0")
     proposal = mktmpdir/"proposal.json"
     event = mktmpdir/"event.json"
@@ -200,13 +204,7 @@ RSpec.describe Homebrew::DevCmd::Bump do
         url "https://brew.sh/test-cask-\#{version.csv.first}.dmg"
       end
     RUBY
-    tap.path.cd do
-      system("git", "init", "--initial-branch=main", exception: true)
-      system("git", "config", "user.name", "Homebrew Tests", exception: true)
-      system("git", "config", "user.email", "tests@brew.sh", exception: true)
-      system("git", "add", ".", exception: true)
-      system("git", "commit", "-m", "Initial", exception: true)
-    end
+    commit_tap_files(tap)
     updated = path.read.sub("1.0,10", "1.1,20").sub("a" * 64, "c" * 64)
     proposal = mktmpdir/"proposal.json"
     event = mktmpdir/"event.json"

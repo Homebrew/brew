@@ -322,20 +322,16 @@ module Homebrew
               end
               if is_usr_local_prefix
                 relocatable = false if keg_contain_absolute_symlink_starting_with?(prefix, keg)
-                if tap.disabled_new_usr_local_relocation_formulae.exclude?(formula.name)
-                  keg.new_usr_local_replacement_pairs.each_value do |value|
-                    relocatable = false if keg_contain?(
-                      value.fetch(:old), keg, ignores,
-                      binary_relocation_files:, binary_relocation_diagnostics:
-                    )
-                  end
+                paths = if tap.disabled_new_usr_local_relocation_formulae.exclude?(formula.name)
+                  keg.new_usr_local_replacement_pairs.values.map { it.fetch(:old) }
                 else
-                  ["#{prefix}/etc", "#{prefix}/var", "#{prefix}/share/vim"].each do |path|
-                    relocatable = false if keg_contain?(
-                      path, keg, ignores,
-                      binary_relocation_files:, binary_relocation_diagnostics:
-                    )
-                  end
+                  ["#{prefix}/etc", "#{prefix}/var", "#{prefix}/share/vim"]
+                end
+                paths.each do |path|
+                  relocatable = false if keg_contain?(
+                    path, keg, ignores,
+                    binary_relocation_files:, binary_relocation_diagnostics:
+                  )
                 end
               end
               skip_relocation = relocatable && !keg.require_relocation?
@@ -839,12 +835,10 @@ module Homebrew
           path = formula.path
 
           old_bottle_spec = formula.bottle_specification
-          old_pkg_version = formula.pkg_version
-          if formula.tap
-            FormulaVersions.new(formula).formula_at_revision("origin/HEAD") do |upstream_formula|
-              old_pkg_version = upstream_formula.pkg_version
-            end
+          old_pkg_version = if formula.tap
+            FormulaVersions.new(formula).formula_at_revision("origin/HEAD", &:pkg_version)
           end
+          old_pkg_version ||= formula.pkg_version
 
           old_bottle_spec_matches = bottle_hash["formula"]["pkg_version"] == old_pkg_version.to_s &&
                                     bottle.root_url == old_bottle_spec.root_url &&
@@ -880,15 +874,10 @@ module Homebrew
           no_bottle_changes = if !args.no_all_checks? && old_bottle_spec_matches &&
                                  bottle.rebuild != old_bottle_spec.rebuild
             bottle.collector.tags.all? do |tag|
-              tag_spec = bottle.collector.specification_for(tag)
-              next false if tag_spec.blank?
-
-              old_tag_spec = old_bottle_spec.collector.specification_for(tag)
-              next false if old_tag_spec.blank?
-
-              next false if tag_spec.cellar != old_tag_spec.cellar
-
-              tag_spec.checksum.hexdigest == old_tag_spec.checksum.hexdigest
+              tag_spec = bottle.tag_specification_for(tag)
+              old_tag_spec = old_bottle_spec.tag_specification_for(tag)
+              tag_spec && old_tag_spec && tag_spec.cellar == old_tag_spec.cellar &&
+                tag_spec.checksum.hexdigest == old_tag_spec.checksum.hexdigest
             end
           end
 
@@ -912,11 +901,9 @@ module Homebrew
               end.to_h
               all_bottle_tag_hash["sbom"] = { "tags" => sbom_tags } if sbom_tags.present?
 
-              all_bottle_formula_hash = bottle_hash.dup
-              all_bottle_formula_hash["bottle"]["cellar"] = cellar
-              all_bottle_formula_hash["bottle"]["tags"] = { all: all_bottle_tag_hash }
-
-              all_bottle_hash = { formula_name => all_bottle_formula_hash }
+              bottle_hash["bottle"]["cellar"] = cellar
+              bottle_hash["bottle"]["tags"] = { all: all_bottle_tag_hash }
+              all_bottle_hash = { formula_name => bottle_hash }
 
               puts "Copying #{filename} to #{all_filename}" if args.verbose?
               FileUtils.cp filename.to_s, all_filename.to_s

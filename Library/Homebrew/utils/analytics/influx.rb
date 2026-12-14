@@ -152,12 +152,13 @@ module Utils
         end
 
         categories.map do |category|
+          env_config = category == :homebrew_env_config
           additional_where = all_core_formulae_json ? " AND tap_name ~ '^homebrew/'" : ""
           dimensions = CATEGORY_DIMENSIONS.fetch(category, DEFAULT_CATEGORY_DIMENSIONS)
           dimension_key = dimensions.dimension_key
           # Events predating the user-set-aware `env_config_state` tag
           # counted brew's own exports as configuration, so drop them.
-          additional_where += " AND env_config_state IS NOT NULL" if category == :homebrew_env_config
+          additional_where += " AND env_config_state IS NOT NULL" if env_config
           additional_where += " AND on_request = 'true'" if category == :formula_install_on_request
 
           package_renames = self.package_renames(dimension_key)
@@ -178,7 +179,7 @@ module Utils
 
           each_influx_record(query) do |record|
             count = record["count"]
-            if category == :homebrew_env_config
+            if env_config
               state = record["env_config_state"]
               env_config_name = record["env_config"].to_s
               # Drop malformed events from non-standard clients and events
@@ -254,7 +255,7 @@ module Utils
 
           # Combine identical values
           count_keys = [:count]
-          count_keys += [:non_default_count, :set_default_count, :unset_count] if category == :homebrew_env_config
+          count_keys += [:non_default_count, :set_default_count, :unset_count] if env_config
           json[:items] = json[:items].group_by { |item| item[dimension_key] }.map do |_, items|
             items.fetch(0).merge(count_keys.to_h { |key| [key, items.sum { |item| item[key] }] })
           end
@@ -270,25 +271,18 @@ module Utils
               end
             end
           else
-            json[:items].sort_by! do |item|
-              if category == :homebrew_env_config
-                -item[:non_default_count].to_f / item[:count]
-              else
-                -item[:count]
-              end
+            json[:items].each do |item|
+              count = env_config ? item[:non_default_count] : item[:count]
+              total = env_config ? item[:count] : json[:total_count]
+              item[:percent] = count.to_f / total
             end
 
-            json[:items].each_with_index do |item, index|
+            sort_key = env_config ? :percent : :count
+            json[:items].sort_by! { |item| -item[sort_key] }.each_with_index do |item, index|
               item[:number] = index + 1
-
-              percent = if category == :homebrew_env_config
-                (item[:non_default_count].to_f / item[:count]) * 100
-              else
-                (item[:count].to_f / json[:total_count]) * 100
-              end
-              item[:percent] = Utils::Analytics.format_percent(percent).delete_suffix(".00")
+              item[:percent] = Utils::Analytics.format_percent(item[:percent] * 100).delete_suffix(".00")
               count_keys.each { |key| item[key] = Utils::Analytics.format_count(item[key]) }
-              next if category != :homebrew_env_config
+              next unless env_config
 
               item[:default_value] = Homebrew::EnvConfig.default_description(item[dimension_key].to_sym)
             end

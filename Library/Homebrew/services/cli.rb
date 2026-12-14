@@ -297,19 +297,7 @@ module Homebrew
                 else
                   time_slept = 0
                   sleep_time = 1
-                  exit_status = SystemCommand.run(
-                    launchctl,
-                    args:         ["bootout", "#{domain_target}/#{service_name}"],
-                    print_stderr: false,
-                    debug:        false,
-                    verbose:      false,
-                  ).exit_status
-                  while dont_wait_statuses.exclude?(exit_status) &&
-                        (exit_status == Errno::EINPROGRESS::Errno ||
-                         System.launchctl_service_running?(service_name)) &&
-                        (max_wait.zero? || time_slept < max_wait)
-                    sleep(sleep_time)
-                    time_slept += sleep_time
+                  loop do
                     exit_status = SystemCommand.run(
                       launchctl,
                       args:         ["bootout", "#{domain_target}/#{service_name}"],
@@ -317,6 +305,13 @@ module Homebrew
                       debug:        false,
                       verbose:      false,
                     ).exit_status
+                    break if dont_wait_statuses.include?(exit_status)
+                    break if exit_status != Errno::EINPROGRESS::Errno &&
+                             !System.launchctl_service_running?(service_name)
+                    break if !max_wait.zero? && time_slept >= max_wait
+
+                    sleep(sleep_time)
+                    time_slept += sleep_time
                   end
                 end
                 SystemCommand.quiet_system launchctl, "stop", service_name if

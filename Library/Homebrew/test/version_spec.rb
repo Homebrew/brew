@@ -179,6 +179,11 @@ RSpec.describe Version do
   it "compares pre-releases and lettered releases in both directions" do
     [
       %w[1alpha 1beta 1 1a],
+      %w[1.2.3alpha 1.2.3 1.2.3a],
+      %w[1.2.3alpha3 1.2.3alpha4 1.2.3alpha5 1.2.3alpha10],
+      %w[1.2.3alpha4 1.2.3beta2 1.2.3rc3 1.2.3 1.2.3-p34],
+      %w[1.2.3pre8 1.2.3pre9 1.2.3pre10],
+      %w[1.2.3alpha2 1.2.3alpha4 1.2.3beta3 1.2.3beta5 1.2.3pre3 1.2.3rc2 1.2.3 1.2.3-p2],
       %w[1.1.1-pre9 1.1.1 1.1.1a], # OpenSSL
       %w[1.3.9rc1 1.3.9rc2 1.3.9rc3 1.3.9 1.3.9a 1.3.9b 1.3.9c 1.3.9d 1.3.9e], # ProFTPD
       %w[R16 R16a R16A01 R16b R16B-2 R16B01 R16b02 R16B03.0], # Erlang/OTP
@@ -189,19 +194,14 @@ RSpec.describe Version do
     end
   end
 
-  specify "comparing alpha versions" do
-    expect(described_class.new("1.2.3alpha")).to be < described_class.new("1.2.3")
-    expect(described_class.new("1.2.3")).to be < described_class.new("1.2.3a")
-    expect(described_class.new("1.2.3alpha4")).to eq described_class.new("1.2.3a4")
-    expect(described_class.new("1.2.3alpha4")).to eq described_class.new("1.2.3A4")
-    expect(described_class.new("1.2.3alpha4")).to be > described_class.new("1.2.3alpha3")
-    expect(described_class.new("1.2.3alpha4")).to be < described_class.new("1.2.3alpha5")
-    expect(described_class.new("1.2.3alpha4")).to be < described_class.new("1.2.3alpha10")
-
-    expect(described_class.new("1.2.3alpha4")).to be < described_class.new("1.2.3beta2")
-    expect(described_class.new("1.2.3alpha4")).to be < described_class.new("1.2.3rc3")
-    expect(described_class.new("1.2.3alpha4")).to be < described_class.new("1.2.3")
-    expect(described_class.new("1.2.3alpha4")).to be < described_class.new("1.2.3-p34")
+  test_each([
+    ["1.2.3alpha4", "1.2.3a4"],
+    ["1.2.3alpha4", "1.2.3A4"],
+    ["1.2.3pre9", "1.2.3PRE9"],
+  ]) do |left, right|
+    it "treats #{left} and #{right} as equivalent" do
+      expect(described_class.new(left)).to eq described_class.new(right)
+    end
   end
 
   specify "comparing beta versions" do
@@ -215,21 +215,6 @@ RSpec.describe Version do
     expect(described_class.new("1.2.3beta2")).to be < described_class.new("1.2.3rc3")
     expect(described_class.new("1.2.3beta2")).to be < described_class.new("1.2.3")
     expect(described_class.new("1.2.3beta2")).to be < described_class.new("1.2.3-p34")
-  end
-
-  specify "comparing pre versions" do
-    expect(described_class.new("1.2.3pre9")).to eq described_class.new("1.2.3PRE9")
-    expect(described_class.new("1.2.3pre9")).to be > described_class.new("1.2.3pre8")
-    expect(described_class.new("1.2.3pre8")).to be < described_class.new("1.2.3pre9")
-    expect(described_class.new("1.2.3pre9")).to be < described_class.new("1.2.3pre10")
-
-    expect(described_class.new("1.2.3pre3")).to be > described_class.new("1.2.3alpha2")
-    expect(described_class.new("1.2.3pre3")).to be > described_class.new("1.2.3alpha4")
-    expect(described_class.new("1.2.3pre3")).to be > described_class.new("1.2.3beta3")
-    expect(described_class.new("1.2.3pre3")).to be > described_class.new("1.2.3beta5")
-    expect(described_class.new("1.2.3pre3")).to be < described_class.new("1.2.3rc2")
-    expect(described_class.new("1.2.3pre3")).to be < described_class.new("1.2.3")
-    expect(described_class.new("1.2.3pre3")).to be < described_class.new("1.2.3-p2")
   end
 
   specify "comparing RC versions" do

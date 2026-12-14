@@ -5,18 +5,27 @@ require "utils/text"
 
 RSpec.describe Utils::Text do
   describe ".to_sentence" do
-    specify do
-      expect(described_class.to_sentence([])).to eq("")
-      expect(described_class.to_sentence(["one"])).to eq("one")
-      expect(described_class.to_sentence(["one", "two"])).to eq("one and two")
-      expect(described_class.to_sentence(["one", "two", "three"])).to eq("one, two and three")
-      expect(described_class.to_sentence([1])).to eq("1")
-      expect(described_class.to_sentence([nil, "one", "", "two", "three"])).to eq(", one, , two and three")
+    test_each([
+      [[], ""],
+      [["one"], "one"],
+      [["one", "two"], "one and two"],
+      [["one", "two", "three"], "one, two and three"],
+      [[1], "1"],
+      [[nil, "one", "", "two", "three"], ", one, , two and three"],
+    ]) do |words, sentence|
+      it "joins #{words.inspect}" do
+        expect(described_class.to_sentence(words)).to eq(sentence)
+      end
+    end
+
+    it "uses the specified conjunction" do
       expect(described_class.to_sentence(["one", "two", "three"], conjunction: "or")).to eq("one, two or three")
-      expect(described_class.to_sentence([""])).not_to be_frozen
-      expect(described_class.to_sentence(["one"])).not_to be_frozen
-      expect(described_class.to_sentence(["one", "two"])).not_to be_frozen
-      expect(described_class.to_sentence(["one", "two", "three"])).not_to be_frozen
+    end
+
+    test_each([[""], ["one"], ["one", "two"], ["one", "two", "three"]]) do |words|
+      it "returns a mutable string for #{words.inspect}" do
+        expect(described_class.to_sentence(words)).not_to be_frozen
+      end
     end
 
     it "creates a new string" do

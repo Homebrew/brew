@@ -61,7 +61,7 @@ Metrics/AbcSize:
   Max: 195
 
 Metrics/BlockLength:
-  Max: 100
+  Max: 95
   CountAsOne: [array, hash, heredoc]
   AllowedMethods:
     - refine
@@ -129,12 +129,12 @@ Performance/OpenStruct:
 
 RSpec/ExampleLength:
   Enabled: true
-  Max: 45
+  Max: 40
   CountAsOne: [array, hash, heredoc]
 
 RSpec/MultipleExpectations:
   Enabled: true
-  Max: 12
+  Max: 10
 
 RSpec/MultipleMemoizedHelpers:
   Enabled: true

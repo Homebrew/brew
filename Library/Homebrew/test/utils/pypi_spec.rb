@@ -121,19 +121,22 @@ RSpec.describe PyPI do
     end
 
     describe "initialize" do
-      specify do
-        expect(described_class.new("foo").name).to eq "foo"
-        expect(described_class.new("foo[bar]").name).to eq "foo"
-        expect(described_class.new("foo[bar]").extras).to eq ["bar"]
-        expect(described_class.new("foo[bar,baz]").extras).to eq ["bar", "baz"]
-        expect(described_class.new("foo==1.2.3").name).to eq "foo"
-        expect(described_class.new("foo==1.2.3").version).to eq "1.2.3"
-        expect(described_class.new("foo[bar]==1.2.3").extras).to eq ["bar"]
-        expect(described_class.new("foo[bar,baz]==1.2.3").extras).to eq ["bar", "baz"]
-        expect(described_class.new("foo[bar]==1.2.3").version).to eq "1.2.3"
-        expect(described_class.new("foo[bar,baz]==1.2.3").version).to eq "1.2.3"
-        expect(described_class.new(pypi_package_url, is_url: true).name).to eq "snakemake"
-        expect(described_class.new(pypi_package_url, is_url: true).version).to eq "5.29.0"
+      test_each([
+        ["foo", { name: "foo" }],
+        ["foo[bar]", { name: "foo", extras: ["bar"] }],
+        ["foo[bar,baz]", { extras: ["bar", "baz"] }],
+        ["foo==1.2.3", { name: "foo", version: "1.2.3" }],
+        ["foo[bar]==1.2.3", { extras: ["bar"], version: "1.2.3" }],
+        ["foo[bar,baz]==1.2.3", { extras: ["bar", "baz"], version: "1.2.3" }],
+      ]) do |requirement, attributes|
+        it "parses #{requirement}" do
+          expect(described_class.new(requirement)).to have_attributes(attributes)
+        end
+      end
+
+      it "parses the name and version from a PyPI URL" do
+        expect(described_class.new(pypi_package_url, is_url: true))
+          .to have_attributes(name: "snakemake", version: "5.29.0")
       end
     end
 

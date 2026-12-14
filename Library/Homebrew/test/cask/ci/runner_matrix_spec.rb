@@ -424,8 +424,26 @@ RSpec.describe Cask::CI::RunnerMatrix do
         end
       end
 
-      it "returns an array with combinations of OS and `depends_on arch` value" do
-        c_on_linux_depends_on_intel = Cask::Cask.new("test-on-linux-depends-on-intel") do
+      it "runs an Intel-only cask on Intel Linux" do
+        cask = Cask::Cask.new("test-on-system-depends-on-intel") do
+          os macos: "darwin", linux: "linux"
+
+          version "0.0.1,2"
+
+          url "https://brew.sh/test-0.0.1.dmg"
+          name "Test"
+          desc "Test cask"
+          homepage "https://brew.sh"
+
+          depends_on arch: :x86_64
+        end
+
+        expect(described_class.filter_runners(cask))
+          .to eq({ { arch: :intel, name: "ubuntu-latest", symbol: :linux } => 1.0 })
+      end
+
+      it "restricts only Linux runners for an Intel dependency on Linux" do
+        cask = Cask::Cask.new("test-on-linux-depends-on-intel") do
           os macos: "darwin", linux: "linux"
 
           version "0.0.1,2"
@@ -439,19 +457,26 @@ RSpec.describe Cask::CI::RunnerMatrix do
             depends_on arch: :x86_64
           end
         end
-        c_on_system_depends_on_intel = Cask::Cask.new("test-on-system-depends-on-intel") do
-          os macos: "darwin", linux: "linux"
 
-          version "0.0.1,2"
+        expect(described_class.filter_runners(cask))
+          .to eq({
+            { arch: :arm, name: "macos-15", symbol: :sequoia }      => 0.0,
+            { arch: :arm, name: "macos-26", symbol: :tahoe }        => 0.0,
+            { arch: :arm, name: "xcode-27", symbol: :golden_gate }  => 1.0,
+            { arch: :intel, name: "ubuntu-latest", symbol: :linux } => 1.0,
+          })
+      end
 
-          url "https://brew.sh/test-0.0.1.dmg"
-          name "Test"
-          desc "Test cask"
-          homepage "https://brew.sh"
+      it "skips macOS runners for an Intel dependency on macOS" do
+        expect(described_class.filter_runners(c_on_macos_depends_on_intel))
+          .to eq({
+            { arch: :intel, name: "ubuntu-latest", symbol: :linux } => 1.0,
+            { arch: :arm, name: arm_linux_runner, symbol: :linux }  => 1.0,
+          })
+      end
 
-          depends_on arch: :x86_64
-        end
-        c_on_macos_depends_on_arm = Cask::Cask.new("test-on-macos-depends-on-arm") do
+      it "keeps all runners for an ARM dependency on macOS" do
+        cask = Cask::Cask.new("test-on-macos-depends-on-arm") do
           os macos: "darwin", linux: "linux"
 
           version "0.0.1,2"
@@ -465,24 +490,8 @@ RSpec.describe Cask::CI::RunnerMatrix do
             depends_on arch: :arm64
           end
         end
-        expect(described_class.filter_runners(c_on_system_depends_on_intel))
-          .to eq({ { arch: :intel, name: "ubuntu-latest", symbol: :linux } => 1.0 })
 
-        expect(described_class.filter_runners(c_on_linux_depends_on_intel))
-          .to eq({
-            { arch: :arm, name: "macos-15", symbol: :sequoia }      => 0.0,
-            { arch: :arm, name: "macos-26", symbol: :tahoe }        => 0.0,
-            { arch: :arm, name: "xcode-27", symbol: :golden_gate }  => 1.0,
-            { arch: :intel, name: "ubuntu-latest", symbol: :linux } => 1.0,
-          })
-
-        expect(described_class.filter_runners(c_on_macos_depends_on_intel))
-          .to eq({
-            { arch: :intel, name: "ubuntu-latest", symbol: :linux } => 1.0,
-            { arch: :arm, name: arm_linux_runner, symbol: :linux }  => 1.0,
-          })
-
-        expect(described_class.filter_runners(c_on_macos_depends_on_arm))
+        expect(described_class.filter_runners(cask))
           .to eq({
             { arch: :arm, name: "macos-15", symbol: :sequoia }      => 0.0,
             { arch: :arm, name: "macos-26", symbol: :tahoe }        => 0.0,
@@ -490,7 +499,9 @@ RSpec.describe Cask::CI::RunnerMatrix do
             { arch: :arm, name: arm_linux_runner, symbol: :linux }  => 1.0,
             { arch: :intel, name: "ubuntu-latest", symbol: :linux } => 1.0,
           })
+      end
 
+      it "runs on ARM Linux when macOS requires Intel and Linux requires ARM" do
         expect(described_class.filter_runners(c_on_system_depends_on_mixed))
           .to eq({ { arch: :arm, name: arm_linux_runner, symbol: :linux } => 1.0 })
       end

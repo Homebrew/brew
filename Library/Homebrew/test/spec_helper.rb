@@ -397,15 +397,8 @@ RSpec.configure do |config| # rubocop:disable Metrics/BlockLength
         $stdin.reopen(File::NULL)
       end
 
-      begin
-        timeout = example.metadata.fetch(:timeout, 60)
-        Timeout.timeout(timeout) do
-          example.run
-        end
-      rescue Timeout::Error => e
-        example.example.set_exception(e)
-      end
-    rescue SystemExit => e
+      Timeout.timeout(example.metadata.fetch(:timeout, 60)) { example.run }
+    rescue Timeout::Error, SystemExit => e
       example.example.set_exception(e)
     ensure
       ENV.replace(@__env)

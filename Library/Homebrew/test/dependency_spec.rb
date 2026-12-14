@@ -39,28 +39,17 @@ RSpec.describe Dependency do
       expect(merged.to_h { |d| [d.name, d.tags] }).to eq("foo" => ["bar"], "xyz" => ["abc"])
     end
 
-    it "merges necessity tags" do
-      required_dep = described_class.new("foo")
-      recommended_dep = described_class.new("foo", [:recommended])
-      optional_dep = described_class.new("foo", [:optional])
+    test_each([
+      [[], [:recommended], true],
+      [[], [:optional], true],
+      [[:recommended], [:optional], false],
+    ]) do |first, second, required|
+      it "merges necessity tags #{first} and #{second}" do
+        deps = [first, second].map { |tags| described_class.new("foo", tags) }
 
-      deps = described_class.merge_repeats([required_dep, recommended_dep])
-      expect(deps.count).to eq(1)
-      expect(deps.first).to be_required
-      expect(deps.first).not_to be_recommended
-      expect(deps.first).not_to be_optional
-
-      deps = described_class.merge_repeats([required_dep, optional_dep])
-      expect(deps.count).to eq(1)
-      expect(deps.first).to be_required
-      expect(deps.first).not_to be_recommended
-      expect(deps.first).not_to be_optional
-
-      deps = described_class.merge_repeats([recommended_dep, optional_dep])
-      expect(deps.count).to eq(1)
-      expect(deps.first).not_to be_required
-      expect(deps.first).to be_recommended
-      expect(deps.first).not_to be_optional
+        expect(described_class.merge_repeats(deps))
+          .to contain_exactly(have_attributes(required?: required, recommended?: !required, optional?: false))
+      end
     end
 
     it "merges temporality tags" do

@@ -239,10 +239,8 @@ module Homebrew
             next
           end
 
-          has_terminal_range = reviewed_state == :terminal
-          transition = (status&.fixed? && reviewed_state == :open) ||
-                       (status&.affected? && has_terminal_range)
-          if args.no_history? && transition
+          reintroduction = status&.affected? && reviewed_state == :terminal
+          if args.no_history? && ((status&.fixed? && reviewed_state == :open) || reintroduction)
             opoo "#{record_id}: reviewed range transition needs history; leaving it unchanged"
             next
           end
@@ -250,11 +248,8 @@ module Homebrew
           walk_history = !args.no_history? && status&.fixed?
           walk_history &&= basis_changed || emitter.history_required?(record_id) if args.new_history?
           emitter.record_history_walk if walk_history
-          first_fixed = matcher.first_fixed_version(formula, hit) if walk_history
-          fixed_boundary = case first_fixed
-          when String, nil
-            # nil means no history walk was required.
-            first_fixed
+          fixed_boundary = matcher.first_fixed_version(formula, hit) if walk_history
+          case fixed_boundary
           when :never_affected
             next
           when :history_unavailable, :shared_fixed_version
@@ -263,10 +258,10 @@ module Homebrew
               history_unavailable:  "#{record_id}: formula history is unavailable; skipping automatic update",
               shared_fixed_version: "#{record_id}: #{formula.pkg_version} also has an affected build; " \
                                     "skipping automatic update until a later version",
-            }.fetch(first_fixed))
+            }.fetch(fixed_boundary))
             next
-          else
-            raise TypeError, "unexpected fixed-history result: #{first_fixed.inspect}"
+          when Symbol
+            raise TypeError, "unexpected fixed-history result: #{fixed_boundary.inspect}"
           end
 
           if fixed_boundary && !emitter.fixed_boundary_valid?(record_id, fixed_boundary)
@@ -275,7 +270,7 @@ module Homebrew
           end
 
           first_introduced = T.let(nil, T.nilable(String))
-          if status&.affected? && has_terminal_range
+          if reintroduction
             emitter.record_history_walk
             reintroduced = matcher.first_reintroduced_version(formula, hit)
             if reintroduced == :history_unavailable

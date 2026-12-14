@@ -1052,9 +1052,6 @@ RSpec.describe Homebrew::InstallSteps do
   end
 
   specify "configures GCC runtime files on Linux", :aggregate_failures do
-    steps = Homebrew::InstallSteps::DSL.build do
-      configure_gcc_runtime
-    end
     gcc_context = context
     gcc_context.define_singleton_method(:name) { "gcc" }
     libgcc = root/"gcc/lib/gcc/15"
@@ -1090,7 +1087,7 @@ RSpec.describe Homebrew::InstallSteps do
     expect(FileUtils).to receive(:ln_sf).with([crti.to_s], libgcc).and_call_original
     expect(FileUtils).to receive(:rm_f).with(["#{specs}.orig", specs]).and_call_original
 
-    runner.run(steps)
+    runner.run(Homebrew::InstallSteps::DSL.build { configure_gcc_runtime })
 
     expect(libgcc/"crti.o").to be_a_symlink
     expect((libgcc/"crti.o").readlink).to eq(crti)
@@ -1400,11 +1397,8 @@ RSpec.describe Homebrew::InstallSteps do
       framework_compat.dirname.mkpath
       framework_compat.write "    homebrew_prefix = None\n"
     end
-    steps = Homebrew::InstallSteps::DSL.build do
-      bootstrap_cpython
-    end
 
-    runner.run(steps)
+    runner.run(Homebrew::InstallSteps::DSL.build { bootstrap_cpython })
 
     expect(site_packages_cellar).to be_a_symlink
     expect(site_packages_cellar.realpath).to eq(site_packages.realpath)
@@ -1439,10 +1433,9 @@ RSpec.describe Homebrew::InstallSteps do
       archive.dirname.mkpath
       Zlib::GzipWriter.open(archive.to_s) do |gzip|
         Gem::Package::TarWriter.new(gzip) do |tar|
-          contents = package
           tar.mkdir "#{package}-1.0", 0755
-          tar.add_file_simple "#{package}-1.0/setup.py", 0644, contents.bytesize do |file|
-            file.write contents
+          tar.add_file_simple "#{package}-1.0/setup.py", 0644, package.bytesize do |file|
+            file.write package
           end
         end
       end
@@ -1457,11 +1450,8 @@ RSpec.describe Homebrew::InstallSteps do
     allow(runner).to receive(:run_command) do |_, *args|
       installed_packages << (Pathname.pwd/"setup.py").read if args.include?("setup.py")
     end
-    steps = Homebrew::InstallSteps::DSL.build do
-      bootstrap_pypy abi_version: "3.10"
-    end
 
-    runner.run(steps)
+    runner.run(Homebrew::InstallSteps::DSL.build { bootstrap_pypy abi_version: "3.10" })
 
     site_packages = root/"homebrew/lib/pypy3.10/site-packages"
     libexec_site_packages = root/"prefix/libexec/lib/pypy3.10/site-packages"

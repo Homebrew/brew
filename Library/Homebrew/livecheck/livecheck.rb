@@ -112,22 +112,12 @@ module Homebrew
         puts(i.positive? ? "\n----------\n\n" : "") if debug
 
         # Check skip conditions for a referenced formula/cask
+        skip_options = { full_name: use_full_name, verbose:, extract_plist: }
         if referenced_formula_or_cask
-          skip_info = SkipConditions.referenced_skip_information(
-            referenced_formula_or_cask,
-            name,
-            full_name:     use_full_name,
-            verbose:,
-            extract_plist:,
-          )
+          skip_info = SkipConditions.referenced_skip_information(referenced_formula_or_cask, name, **skip_options)
         end
 
-        skip_info ||= SkipConditions.skip_information(
-          formula_or_cask,
-          full_name:     use_full_name,
-          verbose:,
-          extract_plist:,
-        )
+        skip_info ||= SkipConditions.skip_information(formula_or_cask, **skip_options)
         if skip_info.present?
           next skip_info if json && !newer_only
 
@@ -204,30 +194,29 @@ module Homebrew
         latest_str = latest.to_s
         latest = LivecheckVersion.create(formula_or_cask, latest)
 
-        info = {}
-        info[formula ? :formula : :cask] = name
         # HEAD-only formulae compare commit hashes rather than ordered versions.
         outdated = if head_only
           current != latest
         else
           current < latest
         end
-        info[:version] = {
-          current:             current_str,
-          latest:              latest_str,
-          latest_throttled:    version_info&.dig(:latest_throttled),
-          outdated:,
-          newer_than_upstream: (formula&.stable? || cask) && (current > latest),
-        }.compact
-        info[:meta] = {
-          livecheck_defined: formula_or_cask.livecheck_defined?,
+        next if newer_only && !outdated
+
+        info = {
+          (formula ? :formula : :cask) => name,
+          version: {
+            current:             current_str,
+            latest:              latest_str,
+            latest_throttled:    version_info&.dig(:latest_throttled),
+            outdated:,
+            newer_than_upstream: (formula&.stable? || cask) && (current > latest),
+          }.compact,
+          meta:    { livecheck_defined: formula_or_cask.livecheck_defined? },
         }
         info[:meta][:head_only] = true if head_only
         info[:meta].merge!(version_info[:meta]) if version_info.present? && version_info.key?(:meta)
 
         info[:resources] = resource_version_info if check_for_resources
-
-        next if newer_only && !outdated
 
         has_a_newer_upstream_version = true
 
@@ -564,9 +553,6 @@ module Homebrew
             next
           end
         end
-        puts if debug && strategy.blank? && livecheck_reference != :parent
-        next if strategy.blank? && livecheck_reference != :parent
-
         puts "Homebrew curl?:   Yes" if debug && livecheck_options.homebrew_curl
 
         if livecheck_reference == :parent
@@ -614,21 +600,15 @@ module Homebrew
 
         return status_hash(resource, "error", [NO_VERSIONS_MSG], verbose:) if res_latest.blank?
 
-        is_outdated = res_current < res_latest
-        is_newer_than_upstream = res_current > res_latest
-
         resource_version_info = {
           resource: resource.name,
           version:  {
             current:             res_current.to_s,
             latest:              res_latest.to_s,
-            outdated:            is_outdated,
-            newer_than_upstream: is_newer_than_upstream,
+            outdated:            res_current < res_latest,
+            newer_than_upstream: res_current > res_latest,
           },
-        }
-
-        resource_version_info[:meta] = {
-          livecheck_defined: livecheck_defined,
+          meta:     { livecheck_defined: },
         }
         if livecheck_reference == :parent
           resource_owner = resource.owner

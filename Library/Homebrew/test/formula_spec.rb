@@ -159,30 +159,27 @@ RSpec.describe Formula do
     def alias_name = "baz@1"
 
     specify "formula instantiation" do
-      expect(f.name).to eq(name)
-      expect(f.specified_name).to eq(name)
-      expect(f.full_name).to eq(name)
-      expect(f.full_specified_name).to eq(name)
-      expect(f.path).to eq(path)
-      expect(f.alias_path).to be_nil
-      expect(f.alias_name).to be_nil
-      expect(f.full_alias_name).to be_nil
-      expect(f.specified_path).to eq(path)
-      [:build, :test, :postinstall].each { |phase| expect(f.network_access_allowed?(phase)).to be(true) }
-      expect { klass.new }.to raise_error(ArgumentError)
+      expect(f).to have_attributes(
+        name:, specified_name: name, full_name: name, full_specified_name: name,
+        path:, specified_path: path, alias_path: nil, alias_name: nil, full_alias_name: nil
+      )
     end
 
     specify "formula instantiation with alias" do
-      expect(f_alias.name).to eq(name)
-      expect(f_alias.full_name).to eq(name)
-      expect(f_alias.path).to eq(path)
-      expect(f_alias.alias_path).to eq(CoreTap.instance.alias_dir/alias_name)
-      expect(f_alias.alias_name).to eq(alias_name)
-      expect(f_alias.specified_name).to eq(alias_name)
-      expect(f_alias.specified_path).to eq(Pathname(CoreTap.instance.alias_dir/alias_name))
-      expect(f_alias.full_alias_name).to eq(alias_name)
-      expect(f_alias.full_specified_name).to eq(alias_name)
-      [:build, :test, :postinstall].each { |phase| expect(f_alias.network_access_allowed?(phase)).to be(true) }
+      alias_path = CoreTap.instance.alias_dir/alias_name
+      expect(f_alias).to have_attributes(
+        name:, full_name: name, path:, alias_path:, alias_name:, specified_name: alias_name,
+        specified_path: alias_path, full_alias_name: alias_name, full_specified_name: alias_name
+      )
+    end
+
+    test_each([:build, :test, :postinstall]) do |phase|
+      it "allows network access during #{phase} with or without an alias" do
+        expect([f, f_alias].map { |formula| formula.network_access_allowed?(phase) }).to eq([true, true])
+      end
+    end
+
+    it "requires constructor arguments" do
       expect { klass.new }.to raise_error(ArgumentError)
     end
 

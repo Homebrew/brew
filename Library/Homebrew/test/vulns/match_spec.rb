@@ -932,20 +932,21 @@ RSpec.describe Homebrew::Vulns::Match do
 
       record = matcher.to_brew_record(requests, hit, now:)
 
-      expect(record[:id]).to eq "BREW-requests-CVE-2024-1234"
+      expect(record).to include(
+        id:                "BREW-requests-CVE-2024-1234",
+        upstream:          ["CVE-2024-1234", "GHSA-abcd"],
+        severity:          [{ "type" => "CVSS_V3", "score" => "..." }],
+        references:        [{ "type" => "ADVISORY", "url" => "https://x" }],
+        database_specific: include(source: "matched", strategy: "registry", confidence: "high"),
+      )
       expect(matcher.record_id(requests, hit))
         .to eq Homebrew::Vulns::OsvExport.record_for(requests, "CVE-2024-1234", now:)[:id]
-      expect(record[:upstream]).to eq ["CVE-2024-1234", "GHSA-abcd"]
-      expect(record[:severity]).to eq [{ "type" => "CVSS_V3", "score" => "..." }]
-      expect(record[:references]).to eq [{ "type" => "ADVISORY", "url" => "https://x" }]
-      aff = record[:affected].first
-      expect(aff[:package]).to eq(ecosystem: "Homebrew", name: "requests", purl: "pkg:brew/requests")
-      expect(aff[:ranges]).to eq [{ type:   "ECOSYSTEM",
-                                    events: [{ introduced: "0" }, { fixed: requests.pkg_version.to_s }] }]
-      expect(aff[:ecosystem_specific]).to eq(fix: "bump", range_state: "fixed", upstream_fixed_in: "2.28.1")
-      expect(record.dig(:database_specific, :source)).to eq "matched"
-      expect(record.dig(:database_specific, :strategy)).to eq "registry"
-      expect(record.dig(:database_specific, :confidence)).to eq "high"
+      expect(record[:affected].first).to include(
+        package:            { ecosystem: "Homebrew", name: "requests", purl: "pkg:brew/requests" },
+        ranges:             [{ type:   "ECOSYSTEM",
+                               events: [{ introduced: "0" }, { fixed: requests.pkg_version.to_s }] }],
+        ecosystem_specific: { fix: "bump", range_state: "fixed", upstream_fixed_in: "2.28.1" },
+      )
     end
 
     it "does not mark a shared current label fixed when its complete history is open" do
