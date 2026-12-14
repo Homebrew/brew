@@ -115,6 +115,8 @@ module Utils
         shadowed_by:         T.nilable(String),
         aliases:             T::Array[String],
         old_names:           T::Array[String],
+        conflicts:           T::Array[String],
+        installed_conflicts: T::Array[String],
       ).returns(String)
     }
     def self.package_summary(
@@ -128,7 +130,9 @@ module Utils
       license: nil,
       shadowed_by: nil,
       aliases: [],
-      old_names: []
+      old_names: [],
+      conflicts: [],
+      installed_conflicts: []
     )
       deprecation = DeprecateDisable.message(formula_or_cask)
       deprecation = deprecation.chomp.sub(/\A./, &:upcase) if deprecation.present?
@@ -139,7 +143,6 @@ module Utils
       end
       incompatible = formula_or_cask.incompatible?
       title_name = title.shadowed ? Utils.fully_qualified_name(formula_or_cask) : formula_or_cask.full_name
-      installed_conflicts, conflicts = package_conflicts(formula_or_cask)
       [
         package_title(title, deprecated: formula_or_cask.deprecated?, disabled: formula_or_cask.disabled?,
                              incompatible:, name: title_name,
@@ -165,37 +168,6 @@ module Utils
         *metadata_lines(formula_or_cask, installed: title.installed),
         installed_versions_section(installed_versions, title: installed_title, show_details: verbose),
       ].compact.join("\n")
-    end
-
-    sig { params(formula_or_cask: T.any(Formula, Cask::Cask)).returns([T::Array[String], T::Array[String]]) }
-    def self.package_conflicts(formula_or_cask)
-      case formula_or_cask
-      when Formula
-        installed_conflicts = []
-        conflicts = formula_or_cask.conflicts.filter_map do |conflict|
-          resolved = begin
-            Formulary.factory(conflict.name)
-          rescue FormulaUnavailableError, TapFormulaAmbiguityError, Homebrew::UntrustedTapError
-            nil
-          end
-          next if resolved && resolved.full_name == formula_or_cask.full_name
-
-          conflict_name = resolved&.full_name || conflict.name
-          reason = " (because #{conflict.reason})" if conflict.reason
-          conflict_line = "#{conflict_name}#{reason}"
-          installed = if resolved
-            resolved.any_version_installed?
-          else
-            Formula.rack_installed?(conflict.name)
-          end
-          installed_conflicts << conflict_line if installed
-          conflict_line
-        end
-      when Cask::Cask
-        conflicts = formula_or_cask.conflicts_with&.dig(:cask).to_a
-        installed_conflicts = Cask::Installer.new(formula_or_cask).installed_conflicts
-      end
-      [installed_conflicts.sort, conflicts.sort]
     end
 
     sig {

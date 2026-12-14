@@ -29,6 +29,8 @@ module Cask
           auto_updates:      cask.auto_updates == true,
         ),
         shadowed_by:         shadowed_by&.name,
+        conflicts:           cask.conflicts_with&.dig(:cask).to_a.sort,
+        installed_conflicts: Installer.new(cask).installed_conflicts.sort,
         installation_status: [installation_info(cask, installed:)],
         source_url:          repo_url(cask),
         installed_versions:  installed_section_rows(cask),

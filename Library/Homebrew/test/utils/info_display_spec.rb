@@ -31,12 +31,11 @@ RSpec.describe Utils::InfoDisplay do
 
     it "lists only installed conflicts under a warning heading" do
       ENV["HOMEBREW_COLOR"] = "1"
-      allow(described_class).to receive(:package_conflicts).with(cask)
-                                                           .and_return([["coreutils"], ["b2sum", "coreutils"]])
 
       expect(described_class.package_summary(
                formula_or_cask: cask, title: Utils::InfoDisplay::Title.new(version: "2.0"),
-               installation_status: [], source_url: nil, installed_versions: [], verbose: false
+               installation_status: [], source_url: nil, installed_versions: [], verbose: false,
+               conflicts: ["b2sum", "coreutils"], installed_conflicts: ["coreutils"]
              )).to end_with(": 2.0\n#{Formatter.warning("Conflicts with installed:")}\n  coreutils")
     end
 
@@ -49,65 +48,6 @@ RSpec.describe Utils::InfoDisplay do
                installation_status: ["Installed"],
                source_url: "https://example.com/cask.rb", installed_versions: [], verbose: false
              )).to eq("==> example: 2.0\nInstalled\nFrom: https://example.com/cask.rb\nPinned: 1.0")
-    end
-  end
-
-  describe ".package_conflicts" do
-    let(:test_formula) do
-      formula("testball") do
-        T.bind(self, T.class_of(Formula))
-        url "https://example.com/testball-1.0.tar.gz"
-        conflicts_with "zlib", because: "both install the same library"
-        conflicts_with "alias"
-        conflicts_with "missing"
-      end
-    end
-
-    before do
-      allow(Formulary).to receive(:factory).with("zlib").and_return(
-        instance_double(Formula, full_name: "user/tap/zlib", any_version_installed?: false),
-      )
-      allow(Formulary).to receive(:factory).with("alias").and_return(test_formula)
-      allow(Formulary).to receive(:factory).with("missing").and_raise(FormulaUnavailableError.new("missing"))
-    end
-
-    it "sorts qualified names, preserves reasons and omits aliases of the formula itself" do
-      expect(described_class.package_conflicts(test_formula))
-        .to eq([[], ["missing", "user/tap/zlib (because both install the same library)"]])
-    end
-
-    it "lists ambiguous and untrusted conflicts by their declared names" do
-      allow(Formulary).to receive(:factory).with("zlib").and_raise(TapFormulaAmbiguityError.new("zlib", []))
-      allow(Formulary).to receive(:factory).with("missing").and_raise(Homebrew::UntrustedTapError, "untrusted")
-
-      expect(described_class.package_conflicts(test_formula))
-        .to eq([[], ["missing", "zlib (because both install the same library)"]])
-    end
-
-    it "returns an installed conflict that cannot be loaded" do
-      allow(Formulary).to receive(:factory).with("missing").and_raise(Homebrew::UntrustedTapError, "untrusted")
-      (HOMEBREW_CELLAR/"missing/1.0").mkpath
-
-      expect(described_class.package_conflicts(test_formula))
-        .to eq([["missing"], ["missing", "user/tap/zlib (because both install the same library)"]])
-    end
-
-    it "returns no conflicts when none are declared" do
-      allow(test_formula).to receive(:conflicts).and_return([])
-
-      expect(described_class.package_conflicts(test_formula)).to eq([[], []])
-    end
-
-    it "sorts the conflicts of a cask and returns the installed ones", :cask do
-      InstallHelper.stub_cask_installation(Cask::CaskLoader.load("local-caffeine"))
-      cask = Cask::Cask.new("example") do
-        version "2.0"
-        conflicts_with cask: "local-transmission"
-        conflicts_with cask: "local-caffeine"
-      end
-
-      expect(described_class.package_conflicts(cask))
-        .to eq([["local-caffeine"], ["local-caffeine", "local-transmission"]])
     end
   end
 

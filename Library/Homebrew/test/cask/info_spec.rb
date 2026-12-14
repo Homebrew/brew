@@ -159,6 +159,22 @@ RSpec.describe Cask::Info, :cask do
     EOS
   end
 
+  it "sorts conflicts that are not installed" do
+    cask = Cask::Cask.new("example") do
+      version "3.0"
+      conflicts_with cask: "local-transmission"
+      conflicts_with cask: "local-caffeine"
+    end
+
+    expect { described_class.info(cask, args:) }.to output(<<~EOS).to_stdout
+      ==> example: 3.0
+      Conflicts with:
+        local-caffeine
+        local-transmission
+      Not installed
+    EOS
+  end
+
   it "prints inline summary information for casks" do
     cask = Cask::CaskLoader.load("local-transmission")
     allow_any_instance_of(StringIO).to receive(:tty?).and_return(true)
