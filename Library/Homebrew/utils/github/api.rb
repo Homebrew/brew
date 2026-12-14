@@ -314,7 +314,7 @@ module GitHub
       end
 
       require "utils/curl"
-      args = ["--header", "Accept: application/vnd.github+json",
+      args = ["--compressed", "--header", "Accept: application/vnd.github+json",
               *Utils::Curl.curl_http_code_write_out_args(prefix: "\n")]
 
       if authenticated
