@@ -245,7 +245,11 @@ module Cask
     # Installed casks to remove before exercising this cask in CI.
     sig { returns(T::Array[String]) }
     def installed_conflicts
-      @cask.conflicts_with&.dig(:cask).to_a.select { |token| installed_cask_conflict(token) }
+      @cask.conflicts_with&.dig(:cask).to_a.select do |token|
+        installed_cask_conflict(token)
+      rescue TapCaskAmbiguityError
+        false
+      end
     end
 
     sig { void }
@@ -1175,8 +1179,8 @@ module Cask
 
       conflict = CaskLoader.load(token)
       conflict if conflict.installed?
-    rescue CaskUnavailableError, TapCaskAmbiguityError, Homebrew::UntrustedTapError
-      nil # Ignore conflicting Casks that are unavailable, ambiguous or untrusted.
+    rescue CaskUnavailableError, Homebrew::UntrustedTapError
+      nil # Ignore conflicting Casks that are unavailable or untrusted.
     end
 
     # Remove Caskroom symlinks (e.g. from cask renames) that removing this cask's

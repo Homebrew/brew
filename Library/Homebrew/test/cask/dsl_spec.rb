@@ -826,7 +826,7 @@ RSpec.describe Cask::DSL, :cask, :no_api do
       FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
     end
 
-    it "ignores an uninstalled conflicting cask found in several taps" do
+    it "does not list an uninstalled conflicting cask found in several taps as installed" do
       [Tap.fetch("thirdparty", "foo"), Tap.fetch("thirdparty", "bar")].each do |tap|
         cask_file = tap.cask_dir/"conflicting-cask.rb"
         cask_file.dirname.mkpath
@@ -842,6 +842,7 @@ RSpec.describe Cask::DSL, :cask, :no_api do
         conflicts_with cask: "conflicting-cask"
       end
 
+      expect { Cask::Installer.new(cask).check_conflicts }.to raise_error(Cask::TapCaskAmbiguityError)
       expect(Cask::Installer.new(cask).installed_conflicts).to be_empty
     ensure
       FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
