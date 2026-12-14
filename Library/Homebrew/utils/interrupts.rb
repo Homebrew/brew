@@ -21,7 +21,10 @@ module Utils
         ensure
           Signal.trap(:INT, old_sigint_handler)
 
-          Kernel.raise Interrupt if interrupted
+          # Signals are handled on the main thread, so hand the deferred interrupt back to it:
+          # raised on another thread (e.g. a download queue worker taking a download lock)
+          # it would only stop that thread and the rest of brew would carry on.
+          Thread.main.raise Interrupt if interrupted
         end
       end
     end
