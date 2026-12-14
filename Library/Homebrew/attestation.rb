@@ -16,6 +16,12 @@ module Homebrew
     # @api private
     BACKFILL_REPO = "trailofbits/homebrew-brew-verify"
 
+    # The GitHub repository that a tap's remote names, whose workflows sign the tap's bottles.
+    #
+    # @api private
+    GITHUB_REPOSITORY_REGEX =
+      %r{\A(?:https://github\.com/|ssh://git@github\.com/|git@github\.com:)([^/]+/[^/]+?)(?:\.git)?/*\z}
+
     # No backfill attestations after this date are considered valid.
     #
     # This date is shortly after the backfill operation for homebrew-core
@@ -176,6 +182,8 @@ module Homebrew
     # The provenance must have been signed under the trust policy of
     # `signing_repo`: by one of its allow-listed workflows and refs, on a
     # GitHub-hosted runner, for the repository and owner with the expected IDs.
+    # A repository with no policy of its own, i.e. a third-party tap's, only
+    # has to be the one a GitHub Actions workflow signed for.
     #
     # @return [Hash] the verified statement and signing time, shaped like a
     #   `gh attestation verify --format json` result

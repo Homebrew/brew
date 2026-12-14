@@ -121,8 +121,12 @@ Pull requests must always fill in the repository's pull request template
   `actions/attest` over the bottle tarballs immediately before
   `brew pr-upload`, so the bundle is on the runner (the action's
   `bundle-path` output) when bottles are uploaded.
-- The `brew tap-new` workflow template (`tap-new-publish.yml`) attests after
-  `brew pr-pull` has already uploaded.
+- The `brew tap-new` workflow template (`tap-new-publish.yml`) attests
+  between `brew pr-pull --no-upload` and `brew pr-upload`, and in a GitHub
+  Packages tap, which `brew tap-new` creates by default, passes the
+  bundles with `--attestation-bundle`. A `--github-releases` tap has no
+  manifest to hold a bundle, so its attestations are only in GitHub's
+  attestation store.
 
 ### Measurements
 
@@ -447,17 +451,31 @@ from the list costs an install: publishing applies the same policy first.
     so nothing else waits for them. Their manifests are pinned regardless:
     `brew pr-upload` writes `manifest_sha256` for every tap, and a pinned
     manifest's bundle cannot be removed on the registry side. Attestation
-    stays opt-in for a tap, but how a tap opts in is left to PR 21. The
-    digest cannot be the signal, as every tap that uploads gets one. The
-    aim is that existing taps gain attestations with nothing asked of
-    their authors, or failing that by default from the `brew tap-new`
-    workflows, and that a tap's workflow is checked for that logic to tell
-    whether its bottles must verify. Bundles are verified against the
-    tap's own repository as today and there is no API fallback. A
-    published bundle that does not verify is fatal. Until a tap is known
-    to attest, a bottle with no bundle is not verified and does not fail,
-    and a block with no digest is fetched by tag, so its bundle can be
-    removed unnoticed: an accepted risk in the threat model above.
+    stays opt-in for a tap. A tap opts in with an `attestations.json`
+    file in its root that holds `{ "required": true }`, as decided on
+    15 December 2026: `brew tap-new` writes it for a GitHub Packages tap
+    and an existing tap's author adds it once its bottles are attested.
+    The digest could not be the mark, as every tap that uploads gets one,
+    and reading a tap's workflows for `--attestation-bundle` was rejected.
+    Nothing reads the file until PR 22. Whoever can write to the tap
+    could delete it, which is accepted, as decided on 16 December 2026:
+    they can change the formula too, so a record of it in the user's
+    trust store would stop nothing. A private repository cannot attest
+    this way, as GitHub signs its attestations with an instance that
+    has no transparency log, so `brew tap-new --private` generates
+    workflows that attest nothing. Bundles are verified against the
+    GitHub repository
+    that the tap's remote names, or the one that the bottles are
+    uploaded to when `brew pr-upload` has a remote that is not on
+    GitHub, and there is no API fallback.
+    That is all a tap's policy checks: any workflow, ref or runner of the
+    repository can sign, as whoever can write to it can change the
+    formula and its checksum anyway. `brew pr-upload` refuses a bundle
+    that does not verify. Until PR 22 nothing verifies a tap's bottle
+    when it is installed, so whoever can replace that bottle and its
+    checksum need not sign it, and a block with no digest is fetched by
+    tag, so its bundle can be removed unnoticed: accepted risks in the
+    threat model above.
 13. Only bottles of current formula versions matter. Superseded versions
     are neither mirrored nor counted in coverage.
 14. An attestation is required only on systems Homebrew still builds
@@ -809,7 +827,7 @@ is cut seven days later at the earliest.
 | 18 | brew | 11 | Done: `HOMEBREW_DEVELOPER` implies verification |
 | 19 | brew | 12 | Done, as one pull request with PR 20: on by default, which merging to `main` brings to unstable users |
 | 20 | brew | 13 | Done with PR 19: the first stable tag that contains it brings it to everyone |
-| 21 | brew | stretch | Third-party tap policy and publishing |
+| 21 | brew | stretch | Done: tap policy, `brew pr-upload` verifies under it, `brew tap-new` workflows attest before uploading |
 | 22 | brew | stretch | Verify third-party tap bottles |
 
 Adjacent PRs may merge where that keeps a change coherent. Week 10 ships no
@@ -1528,31 +1546,44 @@ weakened, if a regression appears.
 
 ### Third-party taps (stretch)
 
-21. **Third-party tap policy and publishing.** Add a tap's own policy to
-    the verifier: signed by the repository the tap's remote names, which
-    `Attestation.check_formula_attestation` already derives. `brew pr-upload`
-    verifies a third-party tap's bundles under it, as PR 8 does under
-    Homebrew/core's, so nothing is published that PR 22 would reject. Get
-    bundles published with as little asked of tap authors as possible.
-    Preferred, and untested: existing taps need no change, because
-    `brew pr-upload` attests the bottles itself wherever the job can
-    request an OIDC token, which the `id-token: write` permission of
-    today's `brew tap-new` publish workflow allows. Otherwise the
-    `brew tap-new` workflow template attests before uploading and passes
-    the bundle by default. Settle here what marks a tap as attesting (see
-    the open questions) and document it and the distribution contract for
-    tap authors in `docs/Bottles.md`.
+21. **Third-party tap policy and publishing.** Done. A repository with no
+    policy of its own in the verifier is held to a tap's: the bundle has
+    to be signed by a GitHub Actions workflow of that repository, named
+    in any case as Homebrew names taps in lower case. Workflow, ref,
+    runner and numeric IDs are not checked, as nothing knows them for an
+    arbitrary tap. A repository that has a policy is held to it however
+    its name is cased. `brew pr-upload --attestation-bundle` verifies a
+    third-party tap's bundles under the repository that the bottle JSON's
+    `tap_git_remote` names, or failing that the one its root URL does,
+    so nothing is published that PR 22 would reject. The `brew tap-new`
+    publish workflow now runs `brew pr-pull --no-upload`, then
+    `actions/attest`, then `brew pr-upload`, so no bottle is uploaded
+    before it is attested, and a GitHub Packages tap passes the bundles.
+    `brew tap-new` now creates such a tap by default, as decided on
+    14 December 2026, so that a new tap attests with nothing asked of
+    its author: a package that a workflow creates with the job's token
+    takes the visibility of its repository. `--github-releases` creates
+    the former default, whose workflows hold no `--attestation-bundle`.
+    Bottles on GitHub Releases have no manifest and get no verifiable
+    bundle, as decided the same day. `brew tap-new` also writes
+    `attestations.json` for a GitHub Packages tap, which says that the
+    tap attests every bottle (decision 12), and `docs/Bottles.md` tells
+    the authors of existing taps what to add. Bottles of such a tap have
+    to be published by its workflow: `brew pr-pull` run locally uploads
+    them with no bundle, so the tap guide says not to. Nothing refuses
+    them until PR 22. Not done:
+    `brew pr-upload` attesting by itself, which would have spared
+    existing taps a workflow change but needs a Sigstore signer in Ruby
+    where the workflows have `actions/attest`. The workflow has not run
+    in a real tap.
 22. **Verify third-party tap bottles.** Read a tap bottle's bundle from
     its manifest and verify it under PR 21's policy. A bundle that does
     not verify is fatal, as is a manifest that does not match the block's
-    `manifest_sha256`. A bottle with no bundle fails only if PR 21's
-    signal says its tap attests; otherwise it is not verified and does not
-    fail. An index fetched by tag is the one cached manifest that can go
-    stale, so it is fetched again before a bottle it lists counts as
-    having no bundle. Specs cover a bundle removed from a manifest
-    fetched by tag, a pinned manifest with no bundle from a tap that
-    attests and from one that does not, a bundle from another repository
-    and a tap with a custom remote.
+    `manifest_sha256`. A bottle with no bundle, or whose own manifest
+    cannot be fetched, fails if its tap says that it attests (decision
+    12). Otherwise it is not verified and does not fail. Specs cover
+    both, a bundle from another repository and a tap with a custom
+    remote.
 
 ### Bottle manifest digest
 
@@ -1723,12 +1754,6 @@ Considered instead of the DSL change:
 
 ## Open questions
 
-- What marks a third-party tap as attesting, so that a bottle of its with
-  no bundle fails? Not `manifest_sha256`, which every tap that uploads
-  gets. Candidates are the attestation logic in the tap's publishing
-  workflow, which `brew tap-new` would include by default, and
-  `brew pr-upload` attesting by itself so that existing taps need no
-  change. PR 21 decides.
 - Are Homebrew's CI and the catalogue sweep enough to judge the gates, or is
   an anonymous analytics event for verification failures wanted?
 - For a bottle with no valid attestation that can be rebottled, is that always acceptable or

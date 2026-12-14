@@ -359,8 +359,12 @@ class GitHubPackages
             attestation_bundles, tar_gz_sha256,
             Bottle::Filename.new(formula_name, PkgVersion.parse(bottle_hash["formula"]["pkg_version"]),
                                  bottle_tag, rebuild),
-            # Homebrew/core is the only tap with a trust policy.
-            formula_core_tap ? Homebrew::Attestation::HOMEBREW_CORE_REPO : source_org_repo
+            if formula_core_tap
+              Homebrew::Attestation::HOMEBREW_CORE_REPO
+            else
+              bottle_hash["formula"]["tap_git_remote"].to_s[Homebrew::Attestation::GITHUB_REPOSITORY_REGEX, 1] ||
+                source_org_repo
+            end
           ).first
         rescue Homebrew::Attestation::InvalidAttestationError => e
           odie "#{local_file} has no valid attestation bundle!\n#{e.message}"
