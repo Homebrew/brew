@@ -2,7 +2,6 @@
 # frozen_string_literal: true
 
 require "bundle"
-require "attestation"
 require "bundle/dsl"
 require "bundle/installer"
 require "trust"
@@ -703,23 +702,6 @@ RSpec.describe Homebrew::Bundle::Installer do
       described_class.install!([formula_entry, tap_entry], quiet: true)
 
       expect(order).to eq(["homebrew/foo", "install"])
-    end
-
-    it "resolves `gh` before installing anything when verifying attestations" do
-      order = []
-      allow(Homebrew::EnvConfig).to receive(:verify_attestations?).and_return(true)
-      allow(Homebrew::Attestation).to receive(:gh_executable) do
-        order << "gh"
-        Pathname("/fake/gh")
-      end
-      allow(Homebrew::Bundle).to receive(:brew) do |*args, **_options|
-        order << args.first
-        true
-      end
-
-      described_class.install!([formula_entry], quiet: true)
-
-      expect([order, order.index("gh")]).to match([include("gh"), (be < order.index("install"))])
     end
   end
 

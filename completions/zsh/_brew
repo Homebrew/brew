@@ -269,7 +269,7 @@ __brew_internal_commands() {
     'upgrade:Upgrade outdated, unpinned packages using the same options they were originally installed with, plus any appended brew formula options'
     'uses:Show formulae and casks that specify formula as a dependency; that is, show dependents of formula'
     'vendor-gems:Install and commit Homebrew'\''s vendored gems'
-    'verify:Verify the build provenance of bottles using GitHub'\''s attestation tools'
+    'verify:Verify the build provenance of `homebrew/core` bottles against the Sigstore attestations published with them'
     'version-install:Extract a specific version of formula into a personal tap and install it'
     'vulns:Check formula for known security vulnerabilities using the OSV.dev database'
     'which-formula:Show which formula(e) provides the given command'

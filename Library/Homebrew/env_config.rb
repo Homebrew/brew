@@ -671,7 +671,7 @@ module Homebrew
       },
       HOMEBREW_NO_VERIFY_ATTESTATIONS:           {
         description: "If set, Homebrew will not verify cryptographic attestations of build provenance for bottles " \
-                     "from `homebrew/core` or supported third-party taps.",
+                     "from `homebrew/core`.",
         boolean:     :set,
       },
       HOMEBREW_PIP_INDEX_URL:                    {
@@ -798,8 +798,8 @@ module Homebrew
         boolean:     true,
       },
       HOMEBREW_VERIFY_ATTESTATIONS:              {
-        description: "If set, Homebrew will use the `gh` tool to verify cryptographic attestations " \
-                     "of build provenance for bottles from `homebrew/core` or supported third-party taps.",
+        description: "If set, Homebrew will verify cryptographic attestations of build provenance for bottles " \
+                     "from `homebrew/core`.",
         boolean:     :set,
         disabled_by: :HOMEBREW_NO_VERIFY_ATTESTATIONS,
       },

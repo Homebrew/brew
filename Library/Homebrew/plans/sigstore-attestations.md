@@ -38,49 +38,36 @@ Pull requests must always fill in the repository's pull request template
 
 ### Client
 
-- `attestation.rb`: `Homebrew::Attestation.check_core_attestation`
+- `attestation.rb`: `Homebrew::Attestation.check_formula_attestation`
   verifies the bundle published with a Homebrew/core bottle
   (`Bottle#attestation_bundle`) in Ruby, with no credentials, `gh` or
-  request, and a published bundle that is rejected is final. Only a
-  bottle published without a bundle still takes the older path:
-  `Homebrew::Attestation.check_attestation` verifies bundles listed by
-  `Attestation.prefetch` in Ruby and otherwise shells out to
-  `gh attestation verify`. It raises `GhAuthNeeded` without
-  `GitHub::API.credentials`. `gh_executable` installs `gh` on demand and
-  `sort_formulae_for_install` (called from `cmd/install.rb`,
-  `cmd/upgrade.rb` and `cmd/reinstall.rb`) forces `gh` to install first.
-  `Bundle::Installer.prepare_attestation_verification!` and the `gh`
-  exemption in `FormulaInstaller#verify_bottle_attestation?` exist for
-  the same bootstrapping cycle.
-- `Attestation.prefetch` lists bundles for a whole install plan through
-  `POST /orgs/{org}/attestations/bulk-list` for `Attestation.verify_bundle`.
-  It needs a token and is called from `Install.fetch_formulae`,
-  `Install.prelude_fetch_formulae` and `FormulaInstaller#fetch_dependencies`.
-- Policy for a listed bundle is the expected claims table below, applied
-  by `Attestation.verify_bottle_bundles`, which publishing shares. A bottle
-  with no listed bundle, or whose listed bundles are all rejected, is looked
-  up through `gh --repo Homebrew/homebrew-core` with no workflow or ref
-  constraint. Both paths require the file to match the formula checksum and
-  a subject name equal to the bottle filename (any tag of the same name and
-  version for `:all` bottles), and fall back to
-  `trailofbits/homebrew-brew-verify` backfill attestations with the subject
-  `<SHA-256 of bottle URL>--<filename>` and `BACKFILL_CUTOFF`. Invalid
-  attestations are retried five times with exponential back-off.
+  request. A bottle published without a bundle raises
+  `MissingAttestationError` and a bottle from any other tap
+  `UnsupportedTapError`. Nothing in an install shells out to `gh`, reads
+  a GitHub token or calls GitHub's attestation API.
+- Policy is the expected claims table below, applied by
+  `Attestation.verify_bottle_bundles`, which publishing shares. The
+  statement must name the formula checksum and a subject equal to the
+  bottle filename (any tag of the same name and version for `:all`
+  bottles), under Homebrew/core's policy or, failing that, the policy
+  for `trailofbits/homebrew-brew-verify` backfill attestations with the
+  subject `<SHA-256 of bottle URL>--<filename>` and `BACKFILL_CUTOFF`.
+  An invalid bundle is deterministic, so nothing is retried.
+- `Attestation.bulk_list_bundles` is left for `brew mirror-attestations`
+  alone, which lists what it publishes with a token. PR 17 removes both.
 - `download_queue.rb`: `DownloadQueue#enqueue(check_attestation:)` joins
   the bottle's download with that of the manifest holding its bundle and
   runs `Utils::Attestation.check_attestation` once both are there, as the
-  bottle's `:verifying` phase. Staging waits for it. A bottle published
-  without a bundle still costs one `gh` process unless its bundle was
-  listed.
+  bottle's `:verifying` phase. Staging waits for it.
 - `utils/attestation.rb` maps failures to `CannotInstallFormulaError`.
-  `UnsupportedTapError` is ignored, as is a third-party tap bottle with no
-  attestation (decision 14), and `GhAuthInvalid` silently disables
-  verification unless the user opted in.
+  `UnsupportedTapError` is ignored, as is a bottle with no attestation
+  on a system Homebrew no longer builds bottles for (decision 14).
 - `env_config.rb`: `HOMEBREW_VERIFY_ATTESTATIONS` opts in and
   `HOMEBREW_NO_VERIFY_ATTESTATIONS` opts out. Homebrew/brew CI
   (`.github/workflows/tests.yml`) and `brew test-bot --only-formulae` for
-  Homebrew/core opt in; `test_bot/formulae.rb` special-cases `gh`.
-- `dev-cmd/verify.rb`: `brew verify` requires `gh`.
+  Homebrew/core opt in.
+- `dev-cmd/verify.rb`: `brew verify` fetches a bottle and the manifest
+  holding its bundle and verifies it as an install does.
 - `Bottle#github_packages_manifest_resource` (`Resource::BottleManifest`)
   fetches the OCI image index anonymously through the mutable tag
   `manifests/<version>[-<rebuild>]`. It has no expected digest, so it is only
@@ -373,9 +360,9 @@ workflows stopped accepting `master` on 9 November 2026
 ([Homebrew/homebrew-core#324453](https://github.com/Homebrew/homebrew-core/pull/324453)),
 so a `master` signature is only valid before 10 November 2026: a `master`
 branch created later cannot sign. Some backfill bundles were signed from a
-`backfill` branch, which `BACKFILL_CUTOFF` bounds like the rest. Until PR 13
-a bundle the Ruby policy rejects is retried through `gh`, so a workflow or
-ref missing from the list costs a retry, not an install.
+`backfill` branch, which `BACKFILL_CUTOFF` bounds like the rest. Since PR 13
+nothing retries a bundle the policy rejects, so a workflow or ref missing
+from the list costs an install: publishing applies the same policy first.
 
 ## Design decisions
 
@@ -793,7 +780,7 @@ runner and one residential connection.
 | 10 | homebrew-core | 6 | Done: bundles passed to `brew pr-upload` |
 | 11 | brew, homebrew-core | 6 | brew done: `brew mirror-attestations`, digest required by `brew audit` and `brew generate-internal-api`; workflow done and four formulae mirrored; the rest of the catalogue left |
 | 12 | brew | 7 | Done: published bundles retrieved and verified through the download queue; `Attestation.prefetch` call sites left to PR 13 |
-| 13 | brew | 7 | Remove the `gh`, token and API paths |
+| 13 | brew | 7 | Done: the `gh`, token and API paths removed, merged once the mirror reported full coverage |
 | 14 | brew | 8 | Offline cache |
 | 15 | brew | 7 to 8 | Refresh done: a daily workflow authenticates the trusted root over TUF; canary and rotation policy left |
 | 16 | brew | 9 | Failure injection, `brew verify`, diagnostics and docs |
@@ -1101,8 +1088,8 @@ nothing else depends on them.
     dry run had built, digest for digest, and every published bundle
     verified. A second run that day did the same for the one bottle of
     `ca-certificates`.
-    `bulk_list_bundles` stays in `attestation.rb`
-    until PR 13 removes its other caller, `Attestation.prefetch`. A bottle
+    `bulk_list_bundles` stays in `attestation.rb` for this command alone
+    now that PR 13 has removed `Attestation.prefetch`. A bottle
     whose attestations GitHub lists without a bundle of their own is
     reported as having none.
 
@@ -1199,17 +1186,36 @@ nothing else depends on them.
     direct manifest fetch of PR 3 and through the index fetch. A real
     `brew install hello` with `HOMEBREW_VERIFY_ATTESTATIONS` set and no
     GitHub credentials verified and poured.
-13. **Remove the `gh`, token and API paths** once the mirror reports
-    full coverage: `gh_executable`, `sort_formulae_for_install` and its
-    three callers, `prepare_attestation_verification!`, `prefetch`, its
-    call sites and its helpers, the `Gh*` and rate-limit errors and
-    their messages, the `gh` exemptions in `FormulaInstaller` and
-    test-bot and the retry loop (network retries belong to
-    `RetryableDownload`; an invalid bundle is deterministic). Update the
-    `HOMEBREW_VERIFY_ATTESTATIONS` description and regenerate the
-    manpage and completions. This also ends the `gh` check of
-    third-party tap bottles for users who opted in: they are not
-    verified again until PR 22.
+13. **Remove the `gh`, token and API paths.** Done, and merged only
+    once the mirror reported full coverage: from here a Homebrew/core
+    bottle published without a bundle fails to install wherever
+    verification is on and decision 14 does not excuse it, so merging
+    earlier would have failed most installs in Homebrew/brew CI and
+    `brew test-bot --only-formulae`. Gone are `gh_executable`,
+    `sort_formulae_for_install` and its three callers,
+    `prepare_attestation_verification!`, `prefetch`, its call sites and
+    its helpers, `check_attestation` and `check_core_attestation`, the
+    `Gh*` and rate-limit errors and their messages, the `gh` exemptions
+    in `FormulaInstaller` and test-bot and the retry loop (network
+    retries belong to `RetryableDownload`; an invalid bundle is
+    deterministic). `check_formula_attestation` verifies the published
+    bundle of a Homebrew/core bottle and nothing else. `brew verify`
+    fetches the bottle's manifests itself and no longer needs `gh`. The
+    `HOMEBREW_VERIFY_ATTESTATIONS` description, the manpage, the
+    completions and the security documentation no longer mention `gh`.
+    `bulk_list_bundles` stays for `brew mirror-attestations` until
+    PR 17. This also ends the `gh` check of third-party tap bottles for
+    users who opted in: they are not verified again until PR 22.
+    `portable_formula!` in test-bot no longer turns verification off
+    for portable builds. It did so first for `glibc@2.13` and then for
+    old macOS, which cannot run `gh`. A portable build pours
+    `ca-certificates` on old macOS and, on Linux, `linux-headers@4.4`
+    with `glibc@2.17` (arm64) or `glibc@2.13` (x86_64). On
+    11 December 2026 each verified from its published bundle:
+    `glibc@2.13` since its rebottle the day before and
+    `linux-headers@4.4` since the mirror published its two that day.
+    No portable build was run on old macOS or in the Linux containers
+    before merging.
 14. **Offline cache.** The cached per-platform manifest is the bundle
     cache. It is found without the network: by the API's digest or, for a
     client that starts from a bottle block, through the cached index that
