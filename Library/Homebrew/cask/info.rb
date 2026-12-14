@@ -17,6 +17,12 @@ module Cask
 
       installed = cask.installed?(from_tap: true)
       outdated = installed && cask.outdated?
+      installed_conflicts = begin
+        Installer.new(cask).installed_conflicts.sort
+      rescue => e
+        odebug e
+        []
+      end
       summary = ::Utils::InfoDisplay.package_summary(
         formula_or_cask:     cask,
         title:               ::Utils::InfoDisplay::Title.new(
@@ -30,7 +36,7 @@ module Cask
         ),
         shadowed_by:         shadowed_by&.name,
         conflicts:           cask.conflicts_with&.dig(:cask).to_a.sort,
-        installed_conflicts: Installer.new(cask).installed_conflicts.sort,
+        installed_conflicts:,
         installation_status: [installation_info(cask, installed:)],
         source_url:          repo_url(cask),
         installed_versions:  installed_section_rows(cask),

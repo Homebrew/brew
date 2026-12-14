@@ -175,6 +175,21 @@ RSpec.describe Cask::Info, :cask do
     EOS
   end
 
+  it "lists a conflict that cannot be loaded" do
+    allow(Cask::CaskLoader).to receive(:load).with("local-caffeine").and_raise("invalid definition")
+    cask = Cask::Cask.new("example") do
+      version "3.0"
+      conflicts_with cask: "local-caffeine"
+    end
+
+    expect { described_class.info(cask, args:) }.to output(<<~EOS).to_stdout
+      ==> example: 3.0
+      Conflicts with:
+        local-caffeine
+      Not installed
+    EOS
+  end
+
   it "prints inline summary information for casks" do
     cask = Cask::CaskLoader.load("local-transmission")
     allow_any_instance_of(StringIO).to receive(:tty?).and_return(true)

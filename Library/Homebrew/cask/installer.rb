@@ -245,11 +245,7 @@ module Cask
     # Installed casks to remove before exercising this cask in CI.
     sig { returns(T::Array[String]) }
     def installed_conflicts
-      @cask.conflicts_with&.dig(:cask).to_a.select do |token|
-        installed_cask_conflict(token)
-      rescue TapCaskAmbiguityError, CaskInvalidError
-        false
-      end
+      @cask.conflicts_with&.dig(:cask).to_a.select { |token| installed_cask_conflict(token) }
     end
 
     sig { void }
