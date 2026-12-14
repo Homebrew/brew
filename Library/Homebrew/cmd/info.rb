@@ -354,6 +354,7 @@ module Homebrew
             bottled:,
             head:              formula.head.present?,
             keg_only:          formula.keg_only?,
+            package_type:      "Formula",
           ),
           shadowed_by:         shadowed_by&.name,
           aliases:             formula.aliases,

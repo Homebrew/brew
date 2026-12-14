@@ -32,6 +32,7 @@ module Utils
       const :head, T::Boolean, default: false
       const :keg_only, T::Boolean, default: false
       const :auto_updates, T::Boolean, default: false
+      const :package_type, T.nilable(String), default: nil
     end
 
     sig {
@@ -58,6 +59,7 @@ module Utils
       heading += ": #{versions.join(", ")}"
       heading += " [keg-only]" if title.keg_only
       heading += " (auto updates)" if title.auto_updates
+      heading += " (#{title.package_type})" if title.package_type
       heading
     end
 
