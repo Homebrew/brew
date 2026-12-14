@@ -459,7 +459,7 @@ module Homebrew
         conflicts = formula.conflicts.filter_map do |conflict|
           resolved = begin
             Formulary.factory(conflict.name)
-          rescue FormulaUnavailableError, TapFormulaAmbiguityError, Homebrew::UntrustedTapError
+          rescue FormulaUnavailableError
             nil
           end
           next if resolved && resolved.full_name == formula.full_name
@@ -467,12 +467,7 @@ module Homebrew
           conflict_name = resolved&.full_name || conflict.name
           reason = " (because #{conflict.reason})" if conflict.reason
           conflict_line = "#{conflict_name}#{reason}"
-          installed = if resolved
-            resolved.any_version_installed?
-          else
-            Formula.rack_installed?(conflict.name)
-          end
-          installed_conflicts << conflict_line if installed
+          installed_conflicts << conflict_line if resolved&.any_version_installed?
           conflict_line
         end
         [installed_conflicts.sort, conflicts.sort]
