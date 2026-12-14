@@ -126,7 +126,7 @@ When you deviate from these supported paths, such as building from source or ins
 Checksums prove that the downloaded bytes match the reviewed metadata.
 Bottle provenance attestations add a different check: who built those bytes and from what source.
 Homebrew CI emits an attestation with `actions/attest` for every bottle it publishes, binding the bottle's checksum to the GitHub Actions identity and build context that published it, and publishes it with the bottle on GitHub Packages.
-Homebrew ships bottle attestation verification in `Library/Homebrew/attestation.rb`; when `HOMEBREW_VERIFY_ATTESTATIONS` is set, Homebrew verifies `homebrew/core` bottle build provenance before installation.
+Homebrew ships bottle attestation verification in `Library/Homebrew/attestation.rb`; when `HOMEBREW_VERIFY_ATTESTATIONS` or `HOMEBREW_DEVELOPER` is set, Homebrew verifies `homebrew/core` bottle build provenance before installation.
 It does so in Ruby and offline against the attestation in the manifest it fetches for every bottle, which needs neither a GitHub token nor the `gh` tool nor a request it would not otherwise make.
 A bottle is only installed if its attestation is for the checksum in the formula, was signed on a GitHub-hosted runner by one of the `Homebrew/homebrew-core` workflows that publish bottles, from its `main` branch, and was recorded in Sigstore's transparency log.
 One whose attestation is missing or does not verify is refused with a message that says what failed and what to do about it.

@@ -799,7 +799,7 @@ module Homebrew
       },
       HOMEBREW_VERIFY_ATTESTATIONS:              {
         description: "If set, Homebrew will verify cryptographic attestations of build provenance for bottles " \
-                     "from `homebrew/core`.",
+                     "from `homebrew/core`. It does so by default when `$HOMEBREW_DEVELOPER` is set.",
         boolean:     :set,
         disabled_by: :HOMEBREW_NO_VERIFY_ATTESTATIONS,
       },
@@ -862,6 +862,7 @@ module Homebrew
       :HOMEBREW_DOWNLOAD_CONCURRENCY,
       :HOMEBREW_FORBID_PACKAGES_FROM_PATHS,
       :HOMEBREW_MAKE_JOBS,
+      :HOMEBREW_VERIFY_ATTESTATIONS,
     ]).freeze, T::Set[Symbol])
 
     # This tracks process-local warnings, so it must remain mutable.
@@ -1043,6 +1044,13 @@ module Homebrew
     sig { returns(T::Boolean) }
     def forbid_packages_from_paths?
       true
+    end
+
+    sig { returns(T::Boolean) }
+    def verify_attestations?
+      return false if EnvConfig.no_verify_attestations?
+
+      ENV["HOMEBREW_VERIFY_ATTESTATIONS"].present? || EnvConfig.developer?
     end
 
     sig { returns(T::Boolean) }

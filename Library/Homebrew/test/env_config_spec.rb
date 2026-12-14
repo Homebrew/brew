@@ -660,6 +660,28 @@ RSpec.describe Homebrew::EnvConfig do
       ENV["HOMEBREW_NO_VERIFY_ATTESTATIONS"] = "1"
       expect(env_config.verify_attestations?).to be(false)
     end
+
+    it "returns true if HOMEBREW_VERIFY_ATTESTATIONS is set" do
+      ENV["HOMEBREW_DEVELOPER"] = nil
+      ENV["HOMEBREW_VERIFY_ATTESTATIONS"] = "1"
+      expect(env_config.verify_attestations?).to be(true)
+    end
+
+    it "returns true for Homebrew developers" do
+      ENV["HOMEBREW_DEVELOPER"] = "1"
+      expect(env_config.verify_attestations?).to be(true)
+    end
+
+    it "returns false for Homebrew developers if HOMEBREW_NO_VERIFY_ATTESTATIONS is set" do
+      ENV["HOMEBREW_DEVELOPER"] = "1"
+      ENV["HOMEBREW_NO_VERIFY_ATTESTATIONS"] = "1"
+      expect(env_config.verify_attestations?).to be(false)
+    end
+
+    it "returns false for everyone else" do
+      ENV["HOMEBREW_DEVELOPER"] = nil
+      expect(env_config.verify_attestations?).to be(false)
+    end
   end
 
   describe ".eval_all?" do
