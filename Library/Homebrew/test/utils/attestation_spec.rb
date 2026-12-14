@@ -48,7 +48,38 @@ RSpec.describe Utils::Attestation do
       end
     end
 
-    context "with a bottle from a tap whose bottles cannot be attested" do
+    context "with a bottle from a third-party tap" do
+      let(:tap) { Tap.fetch("thirdparty", "tap") }
+      let(:system_tag) { :arm64_linux }
+
+      it "installs a bottle that has no attestation without a warning" do
+        expect { described_class.check_attestation(bottle, quiet: true) }.not_to output.to_stderr
+      end
+    end
+
+    context "with a bottle that has no attestation from a third-party tap that attests" do
+      let(:tap) { Tap.fetch("thirdparty", "tap") }
+
+      it "does not install the bottle" do
+        allow(tap).to receive(:attestations_required?).and_return(true)
+
+        expect { described_class.check_attestation(bottle, quiet: true) }
+          .to raise_error(CannotInstallFormulaError, /no build provenance.*please report it:\n[^\n]*\n\nTo skip/m)
+      end
+    end
+
+    context "with a bottle from a third-party tap whose attestation does not verify" do
+      let(:tap) { Tap.fetch("thirdparty", "tap") }
+      let(:error) { Homebrew::Attestation::InvalidAttestationError }
+
+      it "does not install the bottle and says to report it to the tap" do
+        expect { described_class.check_attestation(bottle, quiet: true) }
+          .to raise_error(CannotInstallFormulaError,
+                          %r{invalid build provenance.*github\.com/thirdparty/homebrew-tap/issues}m)
+      end
+    end
+
+    context "with a bottle from a tap whose bottles cannot have attestations" do
       let(:error) { Homebrew::Attestation::UnsupportedTapError }
 
       it "installs the bottle without a warning" do

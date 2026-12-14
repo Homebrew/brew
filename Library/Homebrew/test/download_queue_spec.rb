@@ -1013,6 +1013,9 @@ RSpec.describe Homebrew::DownloadQueue do
     context "when the bottle's own manifest is not downloaded" do
       def platform_manifest = instance_double(Resource::BottleManifest, downloaded_and_valid?: false)
 
+      # A bottle of a tap that attests, as a Homebrew/core one is.
+      before { allow(Homebrew::Attestation).to receive(:attesting_tap?).and_return(true) }
+
       it "downloads it before checking the attestation", :aggregate_failures do
         expect(retryable_download).to receive(:fetch).ordered.and_return(cached_download)
         expect(Utils::Attestation).to receive(:check_attestation).ordered
@@ -1029,6 +1032,15 @@ RSpec.describe Homebrew::DownloadQueue do
         download_queue.enqueue(bottle, check_attestation: true)
         expect { download_queue.fetch }.to output(/network blew up/).to_stderr
         expect(download_queue.failed_downloads).to eq([bottle])
+      end
+
+      it "checks a bottle of a tap that does not attest without its own manifest when that cannot be downloaded" do
+        bottle = cached_bottle
+        allow(Homebrew::Attestation).to receive(:attesting_tap?).and_return(false)
+        expect(Utils::Attestation).to receive(:check_attestation).with(bottle, quiet: true)
+
+        download_queue.enqueue(bottle, check_attestation: true)
+        download_queue.fetch
       end
 
       it "reports a manifest with the wrong checksum as the manifest's failure" do
