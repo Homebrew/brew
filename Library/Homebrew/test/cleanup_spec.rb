@@ -1420,7 +1420,8 @@ RSpec.describe Homebrew::Cleanup do
         FileUtils.touch(CoreTap.instance.new_formula_path("testball"))
       end
 
-      it "does not remove the file when bottle resource version is nil" do
+      # Gives the `testball` that its rack loads a bottle of the given version.
+      def stub_testball(bottle_version:, **stubs)
         allow(Formulary).to receive(:from_rack).with(HOMEBREW_CELLAR/"testball_bottle_manifest", from_cache: true)
                                                .and_return(nil)
         allow(Formulary).to receive(:from_rack).and_call_original
@@ -1428,39 +1429,45 @@ RSpec.describe Homebrew::Cleanup do
                                                .and_wrap_original do |m, *args, **kwargs|
           formula = m.call(*args, **kwargs)
           if formula
-            bottle_nil_version = instance_double(Bottle,
-                                                 resource: instance_double(Resource, version: nil),
-                                                 rebuild:  0)
-            allow(formula).to receive(:bottle).and_return(bottle_nil_version)
+            bottle = instance_double(Bottle, resource: instance_double(Resource, version: bottle_version), rebuild: 1)
+            allow(formula).to receive_messages(bottle:, **stubs)
           end
           formula
         end
+      end
+
+      # The manifest an index lists is also named for its bottle's tag.
+      def cached_manifests
+        %w[arm64_big_sur--1.0-1 1.0 arm64_big_sur--2.0-1].map do |label|
+          (HOMEBREW_CACHE/"testball_bottle_manifest--#{label}").tap { |path| FileUtils.touch path }
+        end
+      end
+
+      it "does not remove the file when bottle resource version is nil" do
+        stub_testball(bottle_version: nil)
         cleanup.cleanup_cache([{ path: bottle_manifest_path, type: nil }])
         expect(bottle_manifest_path).to exist
       end
 
       it "removes only the files whose path version differs from bottle version_rebuild" do
-        # The manifest an index lists is also named for its bottle's tag.
-        manifests = %w[arm64_big_sur--1.0 arm64_big_sur--2.0 2.0].map do |label|
-          HOMEBREW_CACHE/"testball_bottle_manifest--#{label}"
-        end
-        FileUtils.touch manifests
-        allow(Formulary).to receive(:from_rack).with(HOMEBREW_CELLAR/"testball_bottle_manifest", from_cache: true)
-                                               .and_return(nil)
-        allow(Formulary).to receive(:from_rack).and_call_original
-        allow(Formulary).to receive(:from_rack).with(HOMEBREW_CELLAR/"testball", from_cache: true)
-                                               .and_wrap_original do |m, *args, **kwargs|
-          formula = m.call(*args, **kwargs)
-          if formula
-            bottle_double = instance_double(Bottle,
-                                            resource: instance_double(Resource, version: Version.new("1.0")),
-                                            rebuild:  0)
-            allow(formula).to receive(:bottle).and_return(bottle_double)
-          end
-          formula
-        end
+        manifests = cached_manifests
+        stub_testball(bottle_version: Version.new("1.0"))
         cleanup.cleanup_cache(manifests.map { |path| { path:, type: nil } })
         expect(manifests.select(&:exist?)).to eq(manifests.first(1))
+      end
+
+      it "keeps a manifest newer than the formula until the latest version is installed, like the bottle" do
+        manifests = cached_manifests
+        stub_testball(bottle_version: Version.new("1.0"), latest_version_installed?: false)
+        cleanup.cleanup_cache(manifests.map { |path| { path:, type: nil } })
+        expect(manifests.select(&:exist?)).to eq(manifests.values_at(0, 2))
+      end
+
+      it "removes every manifest with `scrub` when the latest version is not installed, like the bottle" do
+        manifests = cached_manifests
+        stub_testball(bottle_version: Version.new("1.0"), latest_version_installed?: false)
+        described_class.new(scrub: true).cleanup_cache(manifests.map { |path| { path:, type: nil } })
+        expect(manifests).to all(not_to_exist)
       end
     end
   end
