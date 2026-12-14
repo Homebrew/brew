@@ -32,6 +32,7 @@ module Utils
       const :head, T::Boolean, default: false
       const :keg_only, T::Boolean, default: false
       const :auto_updates, T::Boolean, default: false
+      const :package_type, T.nilable(String), default: nil
     end
 
     sig {
@@ -56,8 +57,9 @@ module Utils
         versions[0] = "#{title.installed_version} → #{versions[0]}"
       end
       heading += ": #{versions.join(", ")}"
-      heading += " [keg-only]" if title.keg_only
       heading += " (auto updates)" if title.auto_updates
+      heading += " (#{title.package_type})" if title.package_type
+      heading += " [keg-only]" if title.keg_only
       heading
     end
 
@@ -110,7 +112,6 @@ module Utils
         source_url:          T.nilable(String),
         installed_versions:  T::Array[InstalledVersion],
         verbose:             T::Boolean,
-        tap:                 T.nilable(Tap),
         license:             T.nilable(T.any(String, Symbol, T::Hash[T.nilable(T.any(Symbol, String)), T.untyped])),
         shadowed_by:         T.nilable(String),
         aliases:             T::Array[String],
@@ -126,7 +127,6 @@ module Utils
       source_url:,
       installed_versions:,
       verbose:,
-      tap: nil,
       license: nil,
       shadowed_by: nil,
       aliases: [],
@@ -142,6 +142,7 @@ module Utils
         "Installed Versions"
       end
       incompatible = formula_or_cask.incompatible?
+      tap = formula_or_cask.tap
       title_name = title.shadowed ? Utils.fully_qualified_name(formula_or_cask) : formula_or_cask.full_name
       [
         package_title(title, deprecated: formula_or_cask.deprecated?, disabled: formula_or_cask.disabled?,
@@ -162,8 +163,8 @@ module Utils
         end),
         ("Conflicts with:\n  #{conflicts.join("\n  ")}" if installed_conflicts.empty? && conflicts.any?),
         *installation_status,
-        ("From: #{Formatter.url(source_url)}" if source_url),
         ("Tap: #{tap.name}" if tap && !tap.official?),
+        ("From: #{Formatter.url(source_url)}" if source_url),
         ("License: #{SPDX.license_expression_to_string(license)}" if license.present?),
         *metadata_lines(formula_or_cask, installed: title.installed),
         installed_versions_section(installed_versions, title: installed_title, show_details: verbose),

@@ -186,7 +186,10 @@ RSpec.describe Homebrew::MissingFormula do
       let(:formula) { "local-caffeine" }
       let(:show_info) { true }
 
-      it { is_expected.to match(/Found a cask named "local-caffeine" instead.\n\n==> local-caffeine: 1.2.3\n/) }
+      it do
+        expect(reason)
+          .to match(/Found a cask named "local-caffeine" instead.\n\n==> local-caffeine: 1.2.3 \(Cask\)\n/)
+      end
     end
 
     context "with a formula name that is not a cask" do

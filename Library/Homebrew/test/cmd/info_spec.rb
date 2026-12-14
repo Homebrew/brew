@@ -97,6 +97,7 @@ RSpec.describe Homebrew::Cmd::Info do
       homepage "https://example.com/"
       license "MIT"
     end
+    allow(test_formula).to receive(:tap).and_return(Tap.fetch("example/tools"))
     allow(Utils::InfoDisplay).to receive(:metadata_lines).with(test_formula, installed: true)
                                                          .and_return(["Pinned: 1.0"])
     expect(Utils::InfoDisplay.package_summary(
@@ -110,7 +111,6 @@ RSpec.describe Homebrew::Cmd::Info do
              conflicts:           ["other"],
              installation_status: ["Installed (on request)"],
              source_url:          "https://github.com/user/repo/blob/HEAD/Formula/t/testball.rb",
-             tap:                 Tap.fetch("example/tools"),
              license:             test_formula.license,
              installed_versions:  [],
              verbose:             false,
@@ -124,8 +124,8 @@ RSpec.describe Homebrew::Cmd::Info do
                "Old Names: old-testball",
                "Conflicts with:\n  other",
                "Installed (on request)",
-               "From: #{Formatter.url("https://github.com/user/repo/blob/HEAD/Formula/t/testball.rb")}",
                "Tap: example/tools",
+               "From: #{Formatter.url("https://github.com/user/repo/blob/HEAD/Formula/t/testball.rb")}",
                "License: MIT",
                "Pinned: 1.0",
              ].join("\n"),
@@ -193,18 +193,19 @@ RSpec.describe Homebrew::Cmd::Info do
 
     it "titles the installed fork and the shadowed core cask by their qualified names" do
       expect { described_class.new(["--cask", "pharo", "homebrew/cask/pharo"]).run }.to output(<<~EOS).to_stdout
-        ==> #{fork_name} (Pharo): 1.2.3
+        ==> #{fork_name} (Pharo): 1.2.3 (Cask)
         Warning: `pharo` shadows `homebrew/cask/pharo`.
         Cask from a third-party tap
         https://brew.sh/
         Installed (on request)
+        Tap: third-party/tap
         From: https://github.com/third-party/homebrew-tap/blob/HEAD/Casks/pharo.rb
         ==> Installed Versions
         #{fork_name} 1.2.3 (0B)
         ==> Apps
         ThirdParty.app
 
-        ==> homebrew/cask/pharo: 1.0
+        ==> homebrew/cask/pharo: 1.0 (Cask)
         Core cask
         Not installed
         From: https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/p/pharo.rb
@@ -427,7 +428,7 @@ RSpec.describe Homebrew::Cmd::Info do
                                              .and_return(casks)
 
     expect { described_class.new(["--installed", "--cask", "--verbose"]).run }.to output(<<~EOS).to_stdout
-      ==> example: 1.0
+      ==> example: 1.0 (Cask)
       Installed (as dependency)
       ==> Installed Versions
       example     1.0 (0B)
@@ -435,7 +436,7 @@ RSpec.describe Homebrew::Cmd::Info do
       example@dev 1.0 (0B)
         Caskroom: #{Cask::Caskroom.path}/example@dev/1.0
 
-      ==> example@dev: 1.0
+      ==> example@dev: 1.0 (Cask)
       Installed (as dependency)
       ==> Installed Versions
       example     1.0 (0B)
@@ -512,7 +513,7 @@ RSpec.describe Homebrew::Cmd::Info do
 
       it "prints the complete output" do
         expected_output = <<~EOS
-          ==> testball: stable 1.0
+          ==> testball: stable 1.0 (Formula)
           A test formula
           https://example.com/testball
           Installed (as dependency)
@@ -532,7 +533,7 @@ RSpec.describe Homebrew::Cmd::Info do
 
       it "prints the complete output" do
         expected_output = <<~EOS
-          ==> testball: stable 1.0
+          ==> testball: stable 1.0 (Formula)
           A test formula
           https://example.com/testball
           Installed (as dependency)
@@ -588,7 +589,7 @@ RSpec.describe Homebrew::Cmd::Info do
     allow(info).to receive(:github_info).with(test_formula).and_return("https://example.com/testball.rb")
 
     expected_output = <<~EOS
-      ==> testball: stable 1.0
+      ==> testball: stable 1.0 (Formula)
       A test formula
       https://example.com/testball
       Deprecated!
@@ -660,7 +661,7 @@ RSpec.describe Homebrew::Cmd::Info do
     end
 
     expect { info.info_formula(md5sha1sum) }.to output(<<~EOS).to_stdout
-      ==> md5sha1sum: stable 0.9.5
+      ==> md5sha1sum: stable 0.9.5 (Formula)
       Conflicts with installed:
         coreutils (because both install `md5sum` and `sha1sum` binaries)
       Not installed
@@ -785,15 +786,15 @@ RSpec.describe Homebrew::Cmd::Info do
     )
 
     expect { info.print_info }.to output(<<~EOS).to_stdout
-      ==> ataraxy-labs/tap/testball: stable 0.1
+      ==> ataraxy-labs/tap/testball: stable 0.1 (Formula)
       Warning: `testball` shadows `homebrew/core/testball`.
       Installed (as dependency)
-      From: https://example.com/testball.rb
       Tap: ataraxy-labs/tap
+      From: https://example.com/testball.rb
       ==> Installed Versions
       ataraxy-labs/tap/testball 0.1 (1 file, 1KB)
 
-      ==> homebrew/core/testball: stable 0.1
+      ==> homebrew/core/testball: stable 0.1 (Formula)
       Some test
       Not installed
       From: https://example.com/testball.rb
@@ -1843,7 +1844,7 @@ RSpec.describe Homebrew::Cmd::Info do
     tab.write
 
     expect { info.info_formula(formula) }
-      .to output(/\A==> testball: 0\.1 → stable 0\.1_1\n/).to_stdout
+      .to output(/\A==> testball: 0\.1 → stable 0\.1_1 \(Formula\)\n/).to_stdout
       .and not_to_output.to_stderr
   end
 
@@ -2338,7 +2339,7 @@ RSpec.describe Homebrew::Cmd::Info do
 
       expect { info.info_formula(main_formula) }
         .to output(<<~EOS).to_stdout
-          ==> testball: stable 1.0
+          ==> testball: stable 1.0 (Formula)
           Installed (as dependency)
           From: https://example.com/testball.rb
           ==> Installed Versions
@@ -2370,7 +2371,7 @@ RSpec.describe Homebrew::Cmd::Info do
 
       expect { info.info_formula(main_formula) }
         .to output(<<~EOS).to_stdout
-          ==> testball: 1.0 → stable 2.0
+          ==> testball: 1.0 → stable 2.0 (Formula)
           Installed (as dependency)
           From: https://example.com/testball.rb
           ==> Installed Versions
@@ -2510,7 +2511,7 @@ RSpec.describe Homebrew::Cmd::Info do
 
       expect { info.info_formula(main_formula) }
         .to output(<<~EOS).to_stdout
-          ==> testball: stable 1.0
+          ==> testball: stable 1.0 (Formula)
           Installed (as dependency)
           From: https://example.com/testball.rb
           ==> Installed Kegs and Versions

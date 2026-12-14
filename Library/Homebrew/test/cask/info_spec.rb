@@ -70,7 +70,7 @@ RSpec.describe Cask::Info, :cask do
     expect do
       described_class.info(Cask::CaskLoader.load("local-transmission"), args:)
     end.to output(<<~EOS).to_stdout
-      #{uninstalled_title("local-transmission")} (Transmission): 2.61
+      #{uninstalled_title("local-transmission")} (Transmission): 2.61 (Cask)
       BitTorrent client
       https://transmissionbt.com/
       Not installed
@@ -87,7 +87,7 @@ RSpec.describe Cask::Info, :cask do
     expect do
       described_class.info(Cask::CaskLoader.load("with-depends-on-cask-multiple"), args:)
     end.to output(<<~EOS).to_stdout
-      #{uninstalled_title("with-depends-on-cask-multiple")}: 1.2.3
+      #{uninstalled_title("with-depends-on-cask-multiple")}: 1.2.3 (Cask)
       #{Formatter.url("https://brew.sh/with-depends-on-cask-multiple")}
       Not installed
       From: #{Formatter.url("https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/w/with-depends-on-cask-multiple.rb")}
@@ -129,7 +129,7 @@ RSpec.describe Cask::Info, :cask do
     allow(DeprecateDisable).to receive(:message).with(cask) { +"deprecated!\nReplacement:\n  example\n" }
 
     expect { described_class.info(cask, args:) }.to output(<<~EOS).to_stdout
-      ==> local-transmission (Transmission): 2.61
+      ==> local-transmission (Transmission): 2.61 (Cask)
       BitTorrent client
       https://transmissionbt.com/
       Deprecated!
@@ -148,7 +148,7 @@ RSpec.describe Cask::Info, :cask do
     InstallHelper.stub_cask_installation(Cask::CaskLoader.load("local-caffeine"))
 
     expect { described_class.info(Cask::CaskLoader.load("with-conflicts-with"), args:) }.to output(<<~EOS).to_stdout
-      ==> with-conflicts-with: 1.2.3
+      ==> with-conflicts-with: 1.2.3 (Cask)
       https://brew.sh/with-conflicts-with
       Conflicts with installed:
         local-caffeine
@@ -167,7 +167,7 @@ RSpec.describe Cask::Info, :cask do
     end
 
     expect { described_class.info(cask, args:) }.to output(<<~EOS).to_stdout
-      ==> example: 3.0
+      ==> example: 3.0 (Cask)
       Conflicts with:
         local-caffeine
         local-transmission
@@ -183,7 +183,7 @@ RSpec.describe Cask::Info, :cask do
     end
 
     expect { described_class.info(cask, args:) }.to output(<<~EOS).to_stdout
-      ==> example: 3.0
+      ==> example: 3.0 (Cask)
       Conflicts with:
         local-caffeine
       Not installed
@@ -215,7 +215,7 @@ RSpec.describe Cask::Info, :cask do
     allow(Cask::Tab).to receive(:for_cask).with(cask).and_return(Cask::Tab.empty)
 
     expect { described_class.info(cask, args:) }.to output(<<~EOS).to_stdout
-      ==> local-transmission #{Formatter.success("↑")} (Transmission): 2.60 → 2.61
+      ==> local-transmission #{Formatter.success("↑")} (Transmission): 2.60 → 2.61 (Cask)
       BitTorrent client
       https://transmissionbt.com/
       Installed (as dependency)
@@ -253,7 +253,7 @@ RSpec.describe Cask::Info, :cask do
 
     it "shows a concise sibling section without --verbose" do
       expected_output = <<~EOS
-        #{uninstalled_title("example")}: 3.0
+        #{uninstalled_title("example")}: 3.0 (Cask)
         Not installed
         ==> Installed Versions
         #{installed("example@dev")} 3.2.0-RC3 (844MB)
@@ -267,7 +267,7 @@ RSpec.describe Cask::Info, :cask do
       verbose_args = Homebrew::Cmd::Info.new(["--verbose"]).args
       installed_at = Time.at(time).strftime("%Y-%m-%d at %H:%M:%S")
       expected_output = <<~EOS
-        #{uninstalled_title("example")}: 3.0
+        #{uninstalled_title("example")}: 3.0 (Cask)
         Not installed
         ==> Installed Versions
         #{installed("example@dev")} 3.2.0-RC3 (844MB)
@@ -283,7 +283,7 @@ RSpec.describe Cask::Info, :cask do
       allow(installed_cask).to receive_messages(outdated?: true, version: Cask::DSL::Version.new("4.0"))
 
       expect { described_class.info(cask, args:) }.to output(<<~EOS).to_stdout
-        #{uninstalled_title("example")}: 3.0
+        #{uninstalled_title("example")}: 3.0 (Cask)
         Not installed
         ==> Installed Versions
         example@dev #{Formatter.success("↑")} 3.2.0-RC3 → 4.0 (844MB)
@@ -295,7 +295,7 @@ RSpec.describe Cask::Info, :cask do
       allow(installed_cask).to receive(:caskroom_path).and_return(missing_path.parent)
 
       expect { described_class.info(cask, args:) }.to output(<<~EOS).to_stdout
-        #{uninstalled_title("example")}: 3.0
+        #{uninstalled_title("example")}: 3.0 (Cask)
         Not installed
         ==> Installed Versions
         #{installed("example@dev")} 3.2.0-RC3
@@ -313,7 +313,7 @@ RSpec.describe Cask::Info, :cask do
     expect(Cask::Caskroom).to receive(:casks).with(tokens: %w[example@dev old-example]).and_return([])
 
     expect { described_class.info(cask, args:) }.to output(<<~EOS).to_stdout
-      ==> example: 3.0
+      ==> example: 3.0 (Cask)
       Not installed
     EOS
   end
@@ -324,7 +324,7 @@ RSpec.describe Cask::Info, :cask do
     expect(Tap).not_to receive(:to_a)
 
     expect { described_class.info(cask, args:) }.to output(<<~EOS).to_stdout
-      ==> example: 3.0
+      ==> example: 3.0 (Cask)
       Not installed
     EOS
   end
@@ -342,8 +342,9 @@ RSpec.describe Cask::Info, :cask do
     allow(described_class).to receive(:repo_url).with(cask).and_return(nil)
 
     expect { described_class.info(cask, args:) }.to output(<<~EOS).to_stdout
-      ==> other/tools/example: 2.0
+      ==> other/tools/example: 2.0 (Cask)
       Not installed
+      Tap: other/tools
       ==> Installed Versions
       original/tools/example 1.0 (0B)
     EOS
@@ -364,7 +365,7 @@ RSpec.describe Cask::Info, :cask do
 
     it "shows the missing path without --verbose" do
       expect { described_class.info(cask, args:) }.to output(<<~EOS).to_stdout
-        ==> example: 1.0
+        ==> example: 1.0 (Cask)
         Installed (as dependency)
         ==> Installed Versions
         example 1.0
@@ -376,7 +377,7 @@ RSpec.describe Cask::Info, :cask do
       verbose_args = Homebrew::Cmd::Info.new(["--verbose"]).args
       installed_at = Time.at(time).strftime("%Y-%m-%d at %H:%M:%S")
       expect { described_class.info(cask, args: verbose_args) }.to output(<<~EOS).to_stdout
-        ==> example: 1.0
+        ==> example: 1.0 (Cask)
         Installed (as dependency)
         ==> Installed Versions
         example 1.0
@@ -400,7 +401,7 @@ RSpec.describe Cask::Info, :cask do
     context "without --verbose" do
       it "prints the complete output" do
         expected_output = <<~EOS
-          ==> with-binary (With Binary): 1.2.3
+          ==> with-binary (With Binary): 1.2.3 (Cask)
           Cask with a binary stanza
           https://brew.sh/with-binary
           Installed (as dependency)
@@ -421,7 +422,7 @@ RSpec.describe Cask::Info, :cask do
 
       it "prints the complete output" do
         expected_output = <<~EOS
-          ==> with-binary (With Binary): 1.2.3
+          ==> with-binary (With Binary): 1.2.3 (Cask)
           Cask with a binary stanza
           https://brew.sh/with-binary
           Installed (as dependency)
@@ -462,7 +463,7 @@ RSpec.describe Cask::Info, :cask do
     allow(Cask::Caskroom).to receive(:casks).and_return([])
 
     expected_output = <<~EOS
-      ==> grouped-artifacts: 1.0
+      ==> grouped-artifacts: 1.0 (Cask)
       Not installed
       ==> Apps
       Example.app -> Renamed.app
@@ -506,7 +507,7 @@ RSpec.describe Cask::Info, :cask do
     expect do
       described_class.info(Cask::CaskLoader.load("with-depends-on-cask-multiple"), args:)
     end.to output(<<~EOS).to_stdout
-      #{uninstalled_title("with-depends-on-cask-multiple")}: 1.2.3
+      #{uninstalled_title("with-depends-on-cask-multiple")}: 1.2.3 (Cask)
       #{Formatter.url("https://brew.sh/with-depends-on-cask-multiple")}
       Not installed
       From: #{Formatter.url("https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/w/with-depends-on-cask-multiple.rb")}
@@ -539,7 +540,7 @@ RSpec.describe Cask::Info, :cask do
     expect do
       described_class.info(Cask::CaskLoader.load("with-depends-on-everything"), args:)
     end.to output(<<~EOS).to_stdout
-      #{uninstalled_title("with-depends-on-everything")}: 1.2.3
+      #{uninstalled_title("with-depends-on-everything")}: 1.2.3 (Cask)
       #{Formatter.url("https://brew.sh/with-depends-on-everything")}
       Not installed
       From: #{Formatter.url("https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/w/with-depends-on-everything.rb")}
@@ -566,7 +567,7 @@ RSpec.describe Cask::Info, :cask do
     expect do
       described_class.info(Cask::CaskLoader.load("with-auto-updates"), args:)
     end.to output(<<~EOS).to_stdout
-      #{uninstalled_title("with-auto-updates")} (AutoUpdates): 1.0 (auto updates)
+      #{uninstalled_title("with-auto-updates")} (AutoUpdates): 1.0 (auto updates) (Cask)
       https://brew.sh/autoupdates
       Not installed
       From: https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/w/with-auto-updates.rb
@@ -598,7 +599,7 @@ RSpec.describe Cask::Info, :cask do
     expect do
       described_class.info(Cask::CaskLoader.load("with-caveats"), args:)
     end.to output(<<~EOS).to_stdout
-      #{uninstalled_title("with-caveats")}: 1.2.3
+      #{uninstalled_title("with-caveats")}: 1.2.3 (Cask)
       https://brew.sh/
       Not installed
       From: https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/w/with-caveats.rb
@@ -624,7 +625,7 @@ RSpec.describe Cask::Info, :cask do
     expect do
       described_class.info(Cask::CaskLoader.load("with-conditional-caveats"), args:)
     end.to output(<<~EOS).to_stdout
-      #{uninstalled_title("with-conditional-caveats")}: 1.2.3
+      #{uninstalled_title("with-conditional-caveats")}: 1.2.3 (Cask)
       https://brew.sh/
       Not installed
       From: https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/w/with-conditional-caveats.rb
@@ -640,7 +641,7 @@ RSpec.describe Cask::Info, :cask do
     expect do
       described_class.info(Cask::CaskLoader.load("with-languages"), args:)
     end.to output(<<~EOS).to_stdout
-      #{uninstalled_title("with-languages")} (Caffeine): 1.2.3
+      #{uninstalled_title("with-languages")} (Caffeine): 1.2.3 (Cask)
       https://brew.sh/
       Not installed
       From: https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/w/with-languages.rb
@@ -658,7 +659,7 @@ RSpec.describe Cask::Info, :cask do
     expect do
       described_class.info(Cask::CaskLoader.load("without-languages"), args:)
     end.to output(<<~EOS).to_stdout
-      #{uninstalled_title("without-languages")}: 1.2.3
+      #{uninstalled_title("without-languages")}: 1.2.3 (Cask)
       https://brew.sh/
       Not installed
       From: https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/w/without-languages.rb
@@ -690,7 +691,7 @@ RSpec.describe Cask::Info, :cask do
       expect do
         described_class.info(cask, args: verbose_args)
       end.to output(<<~EOS).to_stdout
-        ==> #{installed("local-transmission")} (Transmission): 2.61
+        ==> #{installed("local-transmission")} (Transmission): 2.61 (Cask)
         BitTorrent client
         https://transmissionbt.com/
         Installed (as dependency)
@@ -728,7 +729,7 @@ RSpec.describe Cask::Info, :cask do
       expect do
         described_class.info(cask, args: verbose_args)
       end.to output(<<~EOS).to_stdout
-        ==> #{installed("local-transmission")} (Transmission): 2.61
+        ==> #{installed("local-transmission")} (Transmission): 2.61 (Cask)
         BitTorrent client
         https://transmissionbt.com/
         Installed (as dependency)
@@ -750,7 +751,7 @@ RSpec.describe Cask::Info, :cask do
     expect do
       described_class.info(Cask::CaskLoader.load("with-non-executable-binary"), args:)
     end.to output(<<~EOS).to_stdout
-      #{uninstalled_title("with-non-executable-binary")}: 1.2.3
+      #{uninstalled_title("with-non-executable-binary")}: 1.2.3 (Cask)
       https://brew.sh/with-binary
       Not installed
       From: https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/w/with-non-executable-binary.rb
@@ -764,7 +765,7 @@ RSpec.describe Cask::Info, :cask do
     expect do
       described_class.info(Cask::CaskLoader.load("with-non-executable-binary"), args: verbose_args)
     end.to output(<<~EOS).to_stdout
-      #{uninstalled_title("with-non-executable-binary")}: 1.2.3
+      #{uninstalled_title("with-non-executable-binary")}: 1.2.3 (Cask)
       https://brew.sh/with-binary
       Not installed
       From: https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/w/with-non-executable-binary.rb

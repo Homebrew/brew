@@ -39,6 +39,15 @@ RSpec.describe Utils::InfoDisplay do
              )).to end_with(": 2.0\n#{Formatter.warning("Conflicts with installed:")}\n  coreutils")
     end
 
+    it "names the tap of a third-party cask" do
+      tapped_cask = Cask::Cask.new("example", tap: Tap.fetch("other/tools")) { version "2.0" }
+
+      expect(described_class.package_summary(
+               formula_or_cask: tapped_cask, title: Utils::InfoDisplay::Title.new(version: "2.0"),
+               installation_status: [], source_url: nil, installed_versions: [], verbose: false
+             )).to eq("==> other/tools/example: 2.0\nTap: other/tools")
+    end
+
     it "places cask metadata after the source" do
       allow(described_class).to receive(:metadata_lines).with(cask, installed: true).and_return(["Pinned: 1.0"])
 
@@ -78,6 +87,13 @@ RSpec.describe Utils::InfoDisplay do
       )
 
       expect(described_class.package_title(title, name: "example")).to eq("==> example: 1.0 → HEAD")
+    end
+
+    it "names the package type before the keg-only label" do
+      title = Utils::InfoDisplay::Title.new(version: "2.0", stable: true, keg_only: true, package_type: "Formula")
+
+      expect(described_class.package_title(title, name: "example"))
+        .to eq("==> example: stable 2.0 (Formula) [keg-only]")
     end
   end
 
