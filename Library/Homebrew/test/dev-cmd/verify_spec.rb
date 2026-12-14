@@ -91,13 +91,28 @@ RSpec.describe Homebrew::DevCmd::Verify do
         .to output(/tap cannot be attested safely/).to_stderr
     end
 
-    it "only warns about a bottle that has no attestation and is for a system that needs none" do
-      allow(bottle).to receive(:tag).and_return(Utils::Bottles::Tag.from_symbol(:big_sur))
-      allow(Homebrew::Attestation).to receive(:check_formula_attestation)
-        .and_raise(Homebrew::Attestation::MissingAttestationError, "attestation not found")
+    context "with a bottle that has no attestation" do
+      before do
+        allow(Homebrew::Attestation).to receive(:check_formula_attestation)
+          .and_raise(Homebrew::Attestation::MissingAttestationError, "attestation not found")
+      end
 
-      expect { command.run }
-        .to output(/Warning: .* has no attestation, which bottles for big_sur do not need\./).to_stderr
+      it "only warns about one for a system that needs none" do
+        allow(bottle).to receive(:tag).and_return(Utils::Bottles::Tag.from_symbol(:big_sur))
+        allow(Homebrew::Attestation).to receive(:bottle_tap).and_return(CoreTap.instance)
+
+        expect { command.run }
+          .to output(/Warning: .* has no attestation, which a bottle of its tap for big_sur does not need\./)
+          .to_stderr
+      end
+
+      it "only warns about one from a third-party tap that does not attest" do
+        allow(Homebrew::Attestation).to receive(:bottle_tap).and_return(Tap.fetch("thirdparty", "tap"))
+
+        expect { command.run }
+          .to output(/Warning: .* has no attestation, which a bottle of its tap for arm64_linux does not need\./)
+          .to_stderr
+      end
     end
 
     context "with a bottle manifest listed in an index" do

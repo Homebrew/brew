@@ -155,8 +155,16 @@ A mirror or proxy is therefore not trusted, needs no GitHub token and has no att
 A tap whose bottles are on GitHub Packages can publish an attestation with each of them in the same way.
 The `publish.yml` workflow that `brew tap-new` generates does so by default: it runs `brew pr-pull --no-upload`, attests the bottles with [`actions/attest`](https://github.com/actions/attest) and passes that action's `bundle-path` output to `brew pr-upload --attestation-bundle`.
 `brew pr-upload` then refuses to upload a bottle unless one of the bundles attests it and was signed by a GitHub Actions workflow of the repository that the tap's remote names.
-If that remote is not a GitHub repository, the bundle has to be from the repository that the bottles are uploaded to.
+If that remote is not a GitHub repository, the bundle has to be from the repository that the bottles are uploaded to, and `brew` does not verify such a tap's bottles when installing them.
 An existing tap gains attestations by taking those steps from the [workflow template](https://github.com/Homebrew/brew/blob/HEAD/.github/workflows/tap-new-publish.yml).
+
+A tap says that every one of its bottles has an attestation with an `attestations.json` file in its root that holds `{ "required": true }`.
+`brew tap-new` writes it for a tap on GitHub Packages.
+Add it to an existing tap only once every bottle has been published again with an attestation.
+
+`brew` verifies the attestation that a tap's bottle was published with before it pours the bottle, against the GitHub repository that the tap's remote names.
+An attestation that does not verify is fatal.
+A bottle that has none, or whose manifest cannot be fetched, is refused if its tap has that `attestations.json` and installs unverified as before if it has not.
 
 Bottles on GitHub Releases have no manifest to hold a bundle, so their attestations are only in GitHub's attestation store, which `brew` does not read.
 A private repository cannot publish this way: GitHub signs its attestations with its own Sigstore instance, which has no transparency log, and `brew pr-upload` accepts only bundles of the public one.

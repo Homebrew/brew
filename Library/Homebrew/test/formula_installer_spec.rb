@@ -864,10 +864,10 @@ RSpec.describe FormulaInstaller do
         installer.enqueue_fetch
       end
 
-      it "enqueues a third-party tap's bottle unverified, sparing it a manifest that is not checked" do
+      it "enqueues a third-party tap's bottle with verification of whatever attestation it has" do
         allow(formula).to receive(:tap).and_return(Tap.fetch("thirdparty", "tap"))
         allow(installer).to receive(:fetch_dependencies)
-        expect(download_queue).to receive(:enqueue).with(bottle, check_attestation: false)
+        expect(download_queue).to receive(:enqueue).with(bottle, check_attestation: true)
 
         installer.enqueue_fetch
       end

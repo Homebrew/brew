@@ -672,8 +672,7 @@ module Homebrew
         boolean:     true,
       },
       HOMEBREW_NO_VERIFY_ATTESTATIONS:           {
-        description: "If set, Homebrew will not verify cryptographic attestations of build provenance for bottles " \
-                     "from `homebrew/core`.",
+        description: "If set, Homebrew will not verify cryptographic attestations of build provenance for bottles.",
         boolean:     :set,
         # odeprecated: true,
       },
@@ -802,7 +801,7 @@ module Homebrew
       },
       HOMEBREW_VERIFY_ATTESTATIONS:              {
         description: "Ignored. Homebrew verifies cryptographic attestations of build provenance for bottles " \
-                     "from `homebrew/core` unless `$HOMEBREW_NO_VERIFY_ATTESTATIONS` is set.",
+                     "unless `$HOMEBREW_NO_VERIFY_ATTESTATIONS` is set.",
         boolean:     :set,
         hidden:      true,
         # odeprecated: true,

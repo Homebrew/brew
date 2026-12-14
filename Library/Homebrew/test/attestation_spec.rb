@@ -22,16 +22,44 @@ RSpec.describe Homebrew::Attestation do
   before { Homebrew::Attestation::Verifier.verified_bundles.clear }
 
   describe "::required?" do
+    let(:core_bottle) do
+      build_bottle(owner: formula("figlet") do
+        T.bind(self, T.class_of(Formula))
+        url "https://brew.sh/figlet-1.0.tar.gz"
+      end)
+    end
+
+    let(:tap) { Tap.fetch("thirdparty", "tap") }
+    let(:tap_bottle) do
+      build_bottle(owner: formula("figlet", tap:) do
+        T.bind(self, T.class_of(Formula))
+        url "https://brew.sh/figlet-1.0.tar.gz"
+      end)
+    end
+
+    test_each_hash({
+      "requires none of a bottle of a third-party tap that does not attest" => false,
+      "requires one of a bottle of a third-party tap that says it attests"  => true,
+    }) do |requirement, declared|
+      it requirement do
+        allow(tap).to receive(:attestations_required?).and_return(declared)
+
+        expect(described_class.required?(Utils::Bottles::Tag.from_symbol(:arm64_linux), tap_bottle)).to be(declared)
+      end
+    end
+
     it "requires an attestation only of bottles for systems Homebrew still builds bottles for" do
       oldest_supported = MacOSVersion.new(HOMEBREW_MACOS_OLDEST_SUPPORTED).to_sym
       tags = [:"arm64_#{oldest_supported}", :arm64_linux, :x86_64_linux, :all, :arm64_big_sur, oldest_supported]
 
-      expect(tags.select { |tag| described_class.required?(Utils::Bottles::Tag.from_symbol(tag), "figlet") })
+      expect(tags.select { |tag| described_class.required?(Utils::Bottles::Tag.from_symbol(tag), core_bottle) })
         .to eq(tags.first(4))
     end
 
     it "requires an attestation of the bottles of `portable-ruby`, which are still built for an old macOS" do
-      expect(described_class.required?(Utils::Bottles::Tag.from_symbol(:big_sur), "portable-ruby")).to be(true)
+      allow(core_bottle).to receive(:name).and_return("portable-ruby")
+
+      expect(described_class.required?(Utils::Bottles::Tag.from_symbol(:big_sur), core_bottle)).to be(true)
     end
   end
 
@@ -109,18 +137,61 @@ RSpec.describe Homebrew::Attestation do
         .to raise_error(Homebrew::Attestation::MissingAttestationError, /none published/)
     end
 
-    context "with bottles from other taps" do
-      before do
-        allow(fake_bottle.resource).to receive(:owner)
-          .and_return(formula("fformula-name", tap: Tap.fetch("thirdparty", "tap")) do
-            T.bind(self, T.class_of(Formula))
-            url "https://brew.sh/fformula-name-1.0.tar.gz"
-          end)
+    context "with a bottle from a third-party tap" do
+      let(:tap) { Tap.fetch("thirdparty", "tap") }
+      let(:fake_bottle) do
+        build_bottle(owner: formula("gmp", tap:) do
+          T.bind(self, T.class_of(Formula))
+          url "https://brew.sh/gmp-6.3.0.tar.gz"
+        end)
       end
 
-      it "does not verify them" do
+      before do
+        # The repository that signed the fixture stands in for the tap's.
+        allow(tap).to receive(:remote).and_return("git@github.com:homebrew/homebrew-core.git")
+        allow(fake_bottle).to receive(:github_packages_manifest_resource)
+          .and_return(instance_double(Resource::BottleManifest))
+      end
+
+      it "verifies the bottle under the policy of the repository that its tap's custom remote names" do
+        expect(described_class.check_formula_attestation(fake_bottle).dig("verificationResult", "verifiedTimestamps"))
+          .to eq([{ "timestamp" => "2026-09-02T14:33:41Z" }])
+      end
+
+      it "rejects a bundle that another repository than the tap's signed" do
+        allow(tap).to receive(:remote).and_call_original
+
         expect { described_class.check_formula_attestation fake_bottle }
-          .to raise_error(Homebrew::Attestation::UnsupportedTapError, %r{not from Homebrew/core})
+          .to raise_error(Homebrew::Attestation::InvalidAttestationError, /source repository does not match/)
+      end
+
+      it "reports a bottle that was published without a bundle as having no attestation" do
+        allow(fake_bottle).to receive(:attestation_bundle).and_return(nil)
+
+        expect { described_class.check_formula_attestation fake_bottle }
+          .to raise_error(Homebrew::Attestation::MissingAttestationError, /none published/)
+      end
+
+      it "reports a bottle that cannot have an attestation, from a tap that attests, as having none" do
+        allow(tap).to receive(:attestations_required?).and_return(true)
+        allow(fake_bottle).to receive_messages(github_packages_manifest_resource: nil, attestation_bundle: nil)
+
+        expect { described_class.check_formula_attestation fake_bottle }
+          .to raise_error(Homebrew::Attestation::MissingAttestationError, /none published/)
+      end
+
+      it "does not verify a bottle of a tap whose remote is not a GitHub repository" do
+        allow(tap).to receive(:remote).and_return("https://gitlab.com/thirdparty/homebrew-tap")
+
+        expect { described_class.check_formula_attestation fake_bottle }
+          .to raise_error(Homebrew::Attestation::UnsupportedTapError, /cannot have attestations/)
+      end
+
+      it "does not verify a bottle that is not on GitHub Packages" do
+        allow(fake_bottle).to receive(:github_packages_manifest_resource).and_return(nil)
+
+        expect { described_class.check_formula_attestation fake_bottle }
+          .to raise_error(Homebrew::Attestation::UnsupportedTapError, /cannot have attestations/)
       end
     end
   end
