@@ -252,6 +252,8 @@ module Homebrew
         ENV.delete("HOMEBREW_ASK")
         ENV["HOMEBREW_NO_AUTO_UPDATE"] = "1"
         ENV["HOMEBREW_NO_ANALYTICS_THIS_RUN"] = "1"
+        # The fixtures' bottles have no attestation; the specs that verify one say so.
+        ENV["HOMEBREW_NO_VERIFY_ATTESTATIONS"] = "1"
         ENV["HOMEBREW_TEST_GENERIC_OS"] = "1" if args.generic?
         ENV["HOMEBREW_TEST_ONLINE"] = "1" if args.online?
 

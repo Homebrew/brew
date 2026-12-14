@@ -126,7 +126,7 @@ pour_bottle? only_if: :clt_installed
 
 ## Attestations and mirrors
 
-A `homebrew/core` bottle is published with a [build provenance attestation](Homebrew-Security-and-Supply-Chain.md#bottle-provenance-attestations), which `brew` verifies before it pours the bottle when attestation verification is enabled.
+A `homebrew/core` bottle is published with a [build provenance attestation](Homebrew-Security-and-Supply-Chain.md#bottle-provenance-attestations), which `brew` verifies before it pours the bottle.
 The attestation is not a separate download.
 It is a Sigstore bundle, as JSON text, in the `sh.brew.attestation` annotation of the bottle's own OCI image manifest, beside the `sh.brew.tab` annotation that `brew` reads for every bottle.
 The image index that lists the bottles of a formula version does not hold it.
