@@ -165,6 +165,27 @@ RSpec.describe Homebrew::DevCmd::PrPull do
 
         cd(third_party_tap.path) { command.run }
       end
+
+      def retained_bottle_path(needs_bottles:)
+        ENV["GITHUB_ACTIONS"] = "true"
+        (output = mktmpdir/"output").write("")
+        ENV["GITHUB_OUTPUT"] = output.to_s
+        command = described_class.new(["1", "--tap=#{third_party_tap.name}", "--head-sha=#{"a" * 40}",
+                                       "--no-commit", "--no-upload", "--retain-bottle-dir"])
+        allow(command).to receive(:formulae_need_bottles?).and_return(needs_bottles)
+        allow(GitHub).to receive_messages(get_artifact_urls: ["https://example.com/bottles.zip"])
+        allow(GitHub).to receive(:download_artifact) { FileUtils.touch "foo--2.0.arm64_tahoe.bottle.json" }
+        cd(third_party_tap.path) { command.run }
+        output.read[/^bottle_path=(.*)$/, 1]
+      end
+
+      it "names the directory of the bottles that it retains" do
+        expect(Pathname(retained_bottle_path(needs_bottles: true))/"foo--2.0.arm64_tahoe.bottle.json").to exist
+      end
+
+      it "names no bottle directory when the pull request needs no bottles" do
+        expect(retained_bottle_path(needs_bottles: false)).to be_nil
+      end
     end
   end
 

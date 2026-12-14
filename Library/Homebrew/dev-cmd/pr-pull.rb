@@ -49,7 +49,8 @@ module Homebrew
                description: "Warn instead of raising an error if the bottle upload fails. " \
                             "Useful for repairing bottle uploads that previously failed."
         switch "--retain-bottle-dir",
-               description: "Does not clean up the tmp directory for the bottle so it can be used later."
+               description: "Does not clean up the tmp directory for the bottle so it can be used later, " \
+                            "if it downloaded any."
         flag   "--committer=",
                description: "Specify a committer name and email in `git`'s standard author format.",
                odisabled:   true
@@ -158,7 +159,8 @@ module Homebrew
             download_artifacts!(user, repo, pr, head_sha:)
           end
         ensure
-          if args.retain_bottle_dir? && GitHub::Actions.env_set?
+          # A pull request whose formulae need no bottles, such as one for casks only, has none to keep.
+          if args.retain_bottle_dir? && GitHub::Actions.env_set? && Pathname(dir).glob("*.bottle.json").any?
             ohai "Bottle files retained at:", dir
             File.open(ENV.fetch("GITHUB_OUTPUT"), "a") do |f|
               f.puts "bottle_path=#{dir}"
