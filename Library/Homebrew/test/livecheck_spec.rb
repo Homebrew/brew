@@ -3,6 +3,7 @@
 
 require "formula"
 require "livecheck"
+require "livecheck/livecheck"
 
 RSpec.describe Livecheck do
   let(:f) do
@@ -102,6 +103,72 @@ RSpec.describe Livecheck do
       livecheck_f.strategy(:page_match, &block)
       expect(livecheck_f.strategy).to eq(:page_match)
       expect(livecheck_f.strategy_block).to eq(block)
+    end
+  end
+
+  describe "#strategy_matches" do
+    let(:matches) { { "1.2.3" => Version.new("1.2.3") } }
+
+    # Use the real parameters, as they're read from the (stubbed) `find_versions` and memoised.
+    before do
+      [Homebrew::Livecheck::Strategy::ExtractPlist, Homebrew::Livecheck::Strategy::PageMatch].each do |strategy_class|
+        find_versions = strategy_class.method(:find_versions)
+        parameters = (T::Utils.signature_for_method(find_versions)&.parameters || find_versions.parameters)
+                     .map(&:second)
+        allow(Homebrew::Livecheck).to receive(:livecheck_find_versions_parameters)
+          .with(strategy_class)
+          .and_return(parameters)
+      end
+    end
+
+    it "runs a strategy needing a cask with the cask that owns the `livecheck` block" do
+      allow(Homebrew::Livecheck::Strategy::ExtractPlist).to receive(:find_versions)
+        .with(cask: c, url: "https://brew.sh/test-1.2.3.dmg", options: livecheck_c.options)
+        .and_return({ matches: })
+
+      expect(livecheck_c.strategy_matches(:extract_plist, url: "https://brew.sh/test-1.2.3.dmg")).to eq(matches)
+    end
+
+    it "is callable from a `strategy` block" do
+      c_strategy = Cask::Cask.new("c-strategy") do
+        version "1.2.2"
+
+        url "https://brew.sh/test-1.2.2.dmg"
+        name "Test"
+        desc "Test cask"
+        homepage "https://brew.sh"
+
+        livecheck do
+          url :homepage
+          strategy :page_match do |page|
+            strategy_matches(:extract_plist, url: page).values
+          end
+        end
+      end
+      allow(Homebrew::Livecheck::Strategy::ExtractPlist).to receive(:find_versions)
+        .with(cask: c_strategy, url: "https://brew.sh/test-1.2.3.dmg", options: c_strategy.livecheck.options)
+        .and_return({ matches: })
+
+      expect(c_strategy.livecheck.strategy_block&.call("https://brew.sh/test-1.2.3.dmg")).to eq(matches.values)
+    end
+
+    it "does not pass a cask to strategies that don't use one" do
+      regex = /test-(\d+(?:\.\d+)+)\.dmg/i
+      allow(Homebrew::Livecheck::Strategy::PageMatch).to receive(:find_versions)
+        .with(url: "https://brew.sh/test-1.2.3.dmg", regex:, options: livecheck_c.options)
+        .and_return({ matches: })
+
+      expect(livecheck_c.strategy_matches(:page_match, url: "https://brew.sh/test-1.2.3.dmg", regex:)).to eq(matches)
+    end
+
+    it "raises an error for a strategy that needs a cask outside a cask" do
+      expect { livecheck_f.strategy_matches(:extract_plist, url: "https://brew.sh/test-1.2.3.dmg") }
+        .to raise_error(ArgumentError, ":extract_plist can only be used in a cask")
+    end
+
+    it "raises an error for an invalid strategy" do
+      expect { livecheck_c.strategy_matches(:not_a_strategy, url: "https://brew.sh/test-1.2.3.dmg") }
+        .to raise_error(ArgumentError, ":not_a_strategy is not a valid strategy")
     end
   end
 

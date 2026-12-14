@@ -241,6 +241,36 @@ class Livecheck
     end
   end
 
+  # Runs another strategy from within a `strategy` block and returns its
+  # matches, e.g. to check the app version in a download whose URL is found
+  # on a page.
+  sig {
+    params(
+      strategy: Symbol,
+      url:      String,
+      regex:    T.nilable(Regexp),
+      block:    T.nilable(Proc),
+    ).returns(T::Hash[String, Version])
+  }
+  def strategy_matches(strategy, url:, regex: nil, &block)
+    require "livecheck/livecheck"
+
+    strategy_class = Homebrew::Livecheck::Strategy.from_symbol(strategy)
+    raise ArgumentError, "#{strategy.inspect} is not a valid strategy" unless strategy_class
+
+    cask = @package_or_resource if @package_or_resource.is_a?(Cask::Cask)
+    parameters = Homebrew::Livecheck.livecheck_find_versions_parameters(strategy_class)
+    if parameters.include?(:cask) && cask.nil?
+      raise ArgumentError, "#{strategy.inspect} can only be used in a cask"
+    end
+
+    strategy_data = strategy_class.find_versions(
+      **{ cask:, url:, regex:, options: @options }.slice(*parameters).compact,
+      &block
+    )
+    T.cast(strategy_data[:matches], T::Hash[String, Version])
+  end
+
   delegate url_options: :@options
   delegate arch: :@package_or_resource
   delegate os: :@package_or_resource

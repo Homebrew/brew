@@ -445,6 +445,25 @@ end
 
 Note that if a package uses this livecheck strategy it will be excluded from [autobumping](Autobump.md) as this strategy has negative impact on CI time.
 
+#### Running another strategy from a `strategy` block
+
+When the URL to check has to be found first (e.g. a download URL containing a major version from a page), a `strategy` block can run another strategy on that URL with `strategy_matches`.
+It takes the strategy's symbol, a `url:` and optionally a `regex:` and block, and returns a hash of matched version strings to `Version` objects.
+In a cask, strategies that need the cask (like `:extract_plist`) are given the cask that owns the `livecheck` block, so there's no need to load it again.
+
+```ruby
+livecheck do
+  url :homepage
+  regex(/href=.*?Example[._-]v?(\d+)\.dmg/i)
+  strategy :page_match do |page, regex|
+    major_version = page[regex, 1]
+    next if major_version.blank?
+
+    strategy_matches(:extract_plist, url: "https://www.example.com/Example-#{major_version}.dmg").values
+  end
+end
+```
+
 ### `throttle`
 
 For software with extremely frequent releases that don't all need to be published as formula/cask updates, livecheck can be set to reduce how many versions it surfaces by using `throttle`. In this example, only versions whose last component is divisible by 10 will be returned.
