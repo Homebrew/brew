@@ -2403,7 +2403,7 @@ __fish_brew_complete_arg 'vendor-install' -l quiet -d 'Make some output more qui
 __fish_brew_complete_arg 'vendor-install' -l verbose -d 'Make some output more verbose'
 
 
-__fish_brew_complete_cmd 'verify' 'Verify the build provenance of `homebrew/core` bottles against the Sigstore attestations published with them'
+__fish_brew_complete_cmd 'verify' 'Verify the build provenance of bottles against the Sigstore attestations published with them'
 __fish_brew_complete_arg 'verify' -l arch -d 'Verify bottles for the given CPU architecture. (Pass `all` to verify for all architectures.)'
 __fish_brew_complete_arg 'verify' -l bottle-tag -d 'Verify the bottle for the given tag'
 __fish_brew_complete_arg 'verify' -l debug -d 'Display any debugging information'

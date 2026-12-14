@@ -2733,7 +2733,7 @@ Update the specified list of vendored gems to the latest version\.
 \fB\-\-no\-commit\fP
 Do not generate a new commit upon completion\.
 .SS "\fBverify\fP \fR[\fIoptions\fP] \fR[\fIformula\fP \.\.\.]"
-Verify the build provenance of \fBhomebrew/core\fP bottles against the Sigstore attestations published with them\. This fetches each bottle\[u2019]s manifest, which holds its attestation, and verifies it for the bottle\[u2019]s checksum in the formula\. It does not download the bottles: \fBbrew fetch\fP checks one against that checksum\. A bottle that has no attestation is only warned about if it is for a system that Homebrew no longer builds bottles for\.
+Verify the build provenance of bottles against the Sigstore attestations published with them\. This fetches each bottle\[u2019]s manifest, which holds its attestation, and verifies it for the bottle\[u2019]s checksum in the formula\. It does not download the bottles: \fBbrew fetch\fP checks one against that checksum\. A bottle that has no attestation is only warned about if it is from a tap that does not attest its bottles or for a system that Homebrew no longer builds bottles for\.
 .TP
 \fB\-\-os\fP
 Verify bottles for the given operating system\. (Pass \fBall\fP to verify for all operating systems\.)
@@ -3315,7 +3315,7 @@ If set, \fBbrew upgrade\fP will not automatically upgrade casks with \fBauto_upd
 If set, \fBbrew upgrade\fP will not quit running applications for casks during upgrades\.
 .TP
 \fBHOMEBREW_NO_VERIFY_ATTESTATIONS\fP
-If set, Homebrew will not verify cryptographic attestations of build provenance for bottles from \fBhomebrew/core\fP\&\.
+If set, Homebrew will not verify cryptographic attestations of build provenance for bottles\.
 .TP
 \fBHOMEBREW_PIP_INDEX_URL\fP
 If set, \fBbrew install\fP \fIformula\fP will use this URL to download PyPI package resources\.

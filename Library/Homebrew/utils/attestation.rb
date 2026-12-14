@@ -14,16 +14,18 @@ module Utils
       ohai "Verifying attestation for #{bottle.name}" unless quiet
       Homebrew::Attestation.check_formula_attestation bottle
     rescue Homebrew::Attestation::UnsupportedTapError
-      # A tap bottle that cannot be verified installs like one that has no attestation.
+      # A bottle of a tap whose bottles cannot have attestations installs unverified.
       nil
     rescue Homebrew::Attestation::MissingAttestationError, Homebrew::Attestation::InvalidAttestationError => e
       attestation = if e.is_a?(Homebrew::Attestation::MissingAttestationError)
-        return unless Homebrew::Attestation.required?(Utils::Bottles.tag, bottle.name)
+        return unless Homebrew::Attestation.required?(Utils::Bottles.tag, bottle)
 
         "no"
       else
         "an invalid"
       end
+      tap = Homebrew::Attestation.bottle_tap(bottle)
+      issues_url = tap&.issues_url || tap&.remote
       raise CannotInstallFormulaError, <<~EOS
         The bottle for #{bottle.name} has #{attestation} build provenance attestation.
 
@@ -37,7 +39,7 @@ module Utils
 
         An outdated Homebrew cannot verify every new bottle, so run `brew update`
         and try again. If the bottle is still rejected, please report it:
-          #{CoreTap.instance.issues_url}
+          #{issues_url}
 
         To skip attestation verification, set `HOMEBREW_NO_VERIFY_ATTESTATIONS=1`.
       EOS

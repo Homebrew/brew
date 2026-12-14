@@ -1004,10 +1004,31 @@ RSpec.describe Homebrew::DownloadQueue do
         download_queue.enqueue(cached_bottle, check_attestation: true)
         download_queue.fetch
       end
+
+      it "checks a bottle of a tap that does not attest when its index cannot be downloaded" do
+        bottle = cached_bottle
+        allow(Homebrew::Attestation).to receive(:attesting_tap?).and_return(false)
+        expect(Utils::Attestation).to receive(:check_attestation).with(bottle, quiet: true)
+
+        download_queue.enqueue(bottle, check_attestation: true)
+        download_queue.fetch
+      end
+
+      it "fails a bottle of a tap that attests when its index cannot be downloaded", :aggregate_failures do
+        bottle = cached_bottle
+        allow(Homebrew::Attestation).to receive(:attesting_tap?).and_return(true)
+        expect(Utils::Attestation).not_to receive(:check_attestation)
+
+        download_queue.enqueue(bottle, check_attestation: true)
+        expect { download_queue.fetch }.to output(/network blew up/).to_stderr
+      end
     end
 
     context "when the bottle's own manifest is not downloaded" do
       def platform_manifest = instance_double(Resource::BottleManifest, downloaded_and_valid?: false)
+
+      # A bottle of a tap that attests, as a Homebrew/core one is.
+      before { allow(Homebrew::Attestation).to receive(:attesting_tap?).and_return(true) }
 
       it "downloads it before checking the attestation", :aggregate_failures do
         expect(retryable_download).to receive(:fetch).ordered.and_return(cached_download)
@@ -1025,6 +1046,15 @@ RSpec.describe Homebrew::DownloadQueue do
         download_queue.enqueue(bottle, check_attestation: true)
         expect { download_queue.fetch }.to output(/network blew up/).to_stderr
         expect(download_queue.failed_downloads).to eq([bottle])
+      end
+
+      it "checks a bottle of a tap that does not attest without its own manifest when that cannot be downloaded" do
+        bottle = cached_bottle
+        allow(Homebrew::Attestation).to receive(:attesting_tap?).and_return(false)
+        expect(Utils::Attestation).to receive(:check_attestation).with(bottle, quiet: true)
+
+        download_queue.enqueue(bottle, check_attestation: true)
+        download_queue.fetch
       end
 
       it "reports a manifest with the wrong checksum as the manifest's failure" do

@@ -4320,12 +4320,13 @@ Install and commit Homebrew's vendored gems.
 
 ### `verify` \[*`options`*\] \[*`formula`* ...\]
 
-Verify the build provenance of `homebrew/core` bottles against the Sigstore
-attestations published with them. This fetches each bottle's manifest, which
-holds its attestation, and verifies it for the bottle's checksum in the formula.
-It does not download the bottles: `brew fetch` checks one against that checksum.
-A bottle that has no attestation is only warned about if it is for a system that
-Homebrew no longer builds bottles for.
+Verify the build provenance of bottles against the Sigstore attestations
+published with them. This fetches each bottle's manifest, which holds its
+attestation, and verifies it for the bottle's checksum in the formula. It does
+not download the bottles: `brew fetch` checks one against that checksum. A
+bottle that has no attestation is only warned about if it is from a tap that
+does not attest its bottles or for a system that Homebrew no longer builds
+bottles for.
 
 `--os`
 
@@ -5160,7 +5161,7 @@ For MDM configuration, package restrictions and policy ownership, see:
 `HOMEBREW_NO_VERIFY_ATTESTATIONS`
 
 : If set, Homebrew will not verify cryptographic attestations of build
-  provenance for bottles from `homebrew/core`.
+  provenance for bottles.
 
 `HOMEBREW_PIP_INDEX_URL`
 
