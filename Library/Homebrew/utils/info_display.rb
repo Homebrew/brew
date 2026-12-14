@@ -186,7 +186,7 @@ module Utils
           installed = if resolved
             resolved.any_version_installed?
           else
-            (HOMEBREW_CELLAR/Utils.name_from_full_name(conflict.name)).directory?
+            Formula.rack_installed?(conflict.name)
           end
           installed_conflicts << conflict_line if installed
           conflict_line
