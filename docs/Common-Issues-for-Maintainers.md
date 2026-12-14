@@ -54,7 +54,8 @@ If a single run fails, check that its workflow ran from `main`, as a bottle sign
 If every publication fails, the bundles' form or Sigstore's keys have moved ahead of `brew`:
 
 1. If an `actions/attest` update merged recently, revert it and follow [Updating the attestation action](BrewTestBot-For-Maintainers.md#updating-the-attestation-action).
-2. Otherwise run the [Update Sigstore trusted root](https://github.com/Homebrew/brew/actions/workflows/sigstore-trusted-root.yml) workflow of Homebrew/brew, which also runs daily. If `Library/Homebrew/attestation/trusted_root.json` is stale it opens a pull request: merge that and wait for the `ghcr.io/homebrew/brew:main` image to be rebuilt.
+2. Otherwise run the [Update Sigstore trusted root](https://github.com/Homebrew/brew/actions/workflows/sigstore-trusted-root.yml) workflow of Homebrew/brew, which also runs daily.
+   If `Library/Homebrew/attestation/trusted_root.json` is stale it opens a pull request: merge that, wait for the `ghcr.io/homebrew/brew:main` image to be rebuilt and follow the rest of the [rotation policy](Homebrew-brew-Maintainer-Guide.md#rotation-policy).
 
 ## Unfamiliar build failures
 

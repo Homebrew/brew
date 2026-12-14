@@ -50,3 +50,39 @@ To help find the root cause for a particular flaky test, CodeCov provides links 
 Homebrew's manpages and shell completions are generated automatically by the `brew generate-man-completions` command. Contributors are welcome to run this command and commit the changes in a PR, but they don't have to. If they don't, a follow-up PR to make the necessary changes will be opened automatically by [@BrewTestBot](https://github.com/BrewTestBot) once the original PR is merged. These follow-up PRs can be merged immediately if the changes seem correct.
 
 An update can be requested manually by triggering the workflow from the [Update sponsors, maintainers, manpage and completions](https://github.com/Homebrew/brew/actions/workflows/sponsors-maintainers-man-completions.yml) section under the "Actions" tab. Click on the "Run workflow" dropdown and then the "Run workflow" button. A PR will be opened shortly if there are any changes.
+
+## Sigstore trusted root
+
+`brew` verifies [bottle attestations](Homebrew-Security-and-Supply-Chain.md#bottle-provenance-attestations) offline against Sigstore's trusted root: the certificate authorities, transparency logs and timestamp authorities whose signatures it accepts.
+The trusted root is pinned in `Library/Homebrew/attestation/trusted_root.json`, so users only get a newer one with a newer `brew`, which for most of them is the next stable release.
+A bottle signed with a key that the pinned trusted root lacks fails verification, as does one whose attestation has a form the verifier does not know.
+
+The [Update Sigstore trusted root](https://github.com/Homebrew/brew/actions/workflows/sigstore-trusted-root.yml) workflow checks for both every day and opens an issue when a scheduled run fails:
+
+- `trusted-root` fetches the trusted root that Sigstore publishes, authenticated over TUF from the root of trust pinned in `Library/Homebrew/attestation/tuf/root.json`, and opens a pull request when it has changed.
+- `canary (HEAD)` and `canary (stable)` run `brew verify` on bottles of the `homebrew/core` formulae changed most recently, with `main` and with the latest stable release.
+  A stable release up to 7.0.21 verifies through `gh` and not against the pinned trusted root, so until a later one is out a passing `canary (stable)` shows nothing about that root.
+
+### Rotation policy
+
+Sigstore distributes a new key or log in its trusted root before signers are directed to it, without documenting how long before.
+It keeps the old ones with the period each was valid for, so bottles published earlier still verify.
+Treat an update of the trusted root as urgent:
+
+1. Merge the `attestation: update Sigstore trusted root.` pull request within a day of it being opened.
+   Its checks verify real attestations from every signing workflow against the new trusted root and its `canary (HEAD)` job verifies the newest bottles.
+2. [Create a stable release](Releases.md) once it is merged instead of waiting for other changes.
+3. Never edit either pinned file by hand: a trusted root is only trustworthy as TUF delivered it.
+
+A stable release has to contain whatever new bottles need for at least a day before those bottles are published.
+By default `brew` updates itself at most once every 24 hours (`HOMEBREW_AUTO_UPDATE_SECS`), so a user installing a new bottle may be running the stable release of a day earlier.
+Sigstore decides when a rotation takes effect, which is why the steps above are urgent.
+Homebrew decides when its own bottles change form, which is when `homebrew/core` [updates the attestation action](BrewTestBot-For-Maintainers.md#updating-the-attestation-action): leave a week between the stable release that first verifies the new form and that update.
+
+### When the canary fails
+
+- `canary (HEAD)` failed: `brew pr-upload` verified these bottles with `main` before it published them, so something has changed since.
+  Re-run the job to rule out an outage of GitHub Packages or the JSON API, then look for a recent change to `Library/Homebrew/attestation.rb` or `Library/Homebrew/attestation/` and revert it.
+- Only `canary (stable)` failed: the latest stable release cannot verify bottles that `main` can.
+  [Create a stable release](Releases.md) now.
+  Users on the older release can run `brew update` or, until they do, set `HOMEBREW_NO_VERIFY_ATTESTATIONS=1`.

@@ -3,7 +3,7 @@ on:
   push:
     paths:
       - .github/workflows/sigstore-trusted-root.yml
-      - Library/Homebrew/attestation/tuf/**
+      - Library/Homebrew/attestation/**
     branches-ignore:
       - main
       - master
@@ -111,8 +111,49 @@ jobs:
           working-directory: ${{ steps.set-up-homebrew.outputs.repository-path }}
           token: ${{ secrets.HOMEBREW_GITHUB_PUBLIC_REPO_TOKEN }}
 
+  canary:
+    if: github.repository == 'Homebrew/brew'
+    strategy:
+      fail-fast: false
+      matrix:
+        # The commit the workflow runs for and the release that most users have.
+        brew: [HEAD, stable]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set up Homebrew
+        id: set-up-homebrew
+        uses: Homebrew/actions/setup-homebrew@b5774e604ae5b43db5b6eb59a831cb604f1ce660 # 2026.12.07.1
+        with:
+          core: false
+          cask: false
+
+      - name: Check out the latest stable tag
+        if: matrix.brew == 'stable'
+        working-directory: ${{ steps.set-up-homebrew.outputs.repository-path }}
+        run: git checkout --force "refs/tags/$(git tag --list --sort=-version:refname | head -n1)"
+
+      - name: Verify the newest Homebrew/core bottles
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEWEST_COMMITS: 10
+        run: |
+          # Whatever signed the newest bottles is what the pinned trusted root
+          # and the verifier have to accept, so verify the bottles of the
+          # formulae that the newest commits changed.
+          mapfile -t formulae < <(
+            gh api "repos/Homebrew/homebrew-core/compare/HEAD~${NEWEST_COMMITS}...HEAD" --jq '
+              .files[] | select(.status == "modified") | .filename |
+              capture("^Formula/.+/(?<name>[^/]+)\\.rb$").name
+            '
+          )
+
+          brew verify "${formulae[@]}" | tee "${RUNNER_TEMP}/verify.log"
+
+          # A formula with no bottle for this runner is only warned about.
+          grep --quiet "has a valid attestation" "${RUNNER_TEMP}/verify.log"
+
   issue:
-    needs: trusted-root
+    needs: [trusted-root, canary]
     if: always() && github.event_name == 'schedule' && github.repository == 'Homebrew/brew'
     runs-on: ubuntu-slim
     env:
@@ -128,8 +169,21 @@ jobs:
           body: >
             The Sigstore trusted root workflow [failed](${{ env.RUN_URL }}). The pinned trusted root was not checked for updates.
           type: Bug
-          update-existing: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}
+          update-existing: ${{ needs.trusted-root.result != 'success' }}
           close-existing: ${{ needs.trusted-root.result == 'success' }}
           close-from-author: github-actions[bot]
           close-comment: >
             The Sigstore trusted root workflow [succeeded](${{ env.RUN_URL }}). Closing this issue.
+
+      - name: Open, update, or close Sigstore attestation canary issue
+        uses: Homebrew/actions/create-or-update-issue@b5774e604ae5b43db5b6eb59a831cb604f1ce660 # 2026.12.07.1
+        with:
+          title: Newest bottles failed attestation verification
+          body: >
+            The Sigstore attestation canary [failed](${{ env.RUN_URL }}): `brew verify` did not accept the newest Homebrew/core bottles on `main` or on the latest stable tag. See [what to do](https://docs.brew.sh/Homebrew-brew-Maintainer-Guide#when-the-canary-fails).
+          type: Bug
+          update-existing: ${{ needs.canary.result != 'success' }}
+          close-existing: ${{ needs.canary.result == 'success' }}
+          close-from-author: github-actions[bot]
+          close-comment: >
+            The Sigstore attestation canary [succeeded](${{ env.RUN_URL }}). Closing this issue.

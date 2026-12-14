@@ -89,7 +89,9 @@ Pull requests must always fill in the repository's pull request template
   it is tried against.
 - `sigstore-trusted-root.yml` checks that trusted root against
   Sigstore's TUF repository daily, with python-tuf, and opens a pull
-  request when it has changed.
+  request when it has changed. Its canary jobs verify the newest
+  Homebrew/core bottles daily with `main` and with the latest stable
+  tag. `docs/Homebrew-brew-Maintainer-Guide.md` has the rotation policy.
 
 ### Publishing
 
@@ -480,8 +482,8 @@ from the list costs an install: publishing applies the same policy first.
 
 Chosen on 13 November 2026: the bundle is an annotation on the bottle's
 per-platform manifest, and the client fetches that manifest alone. PR 7
-confirmed what GitHub Packages serves and counts; pushing such a manifest
-is still to be tried with a token.
+confirmed what GitHub Packages serves and counts and PR 8 pushes such
+manifests.
 
 - `brew pr-upload` writes each bottle's bundle into its per-platform
   manifest, not the index, and the digest of the index into the bottle
@@ -774,7 +776,7 @@ runner and one residential connection.
 | 4 | brew | 2 | Done: Homebrew's verifier replaces the vendored Sigstore dependencies |
 | 5 | brew | 2 | Done: `Attestation.verify_bundle`, offline, against a pinned trusted root |
 | 6 | brew | 3 | Done: trust policy enforced, listed bundles verified in Ruby |
-| 7 | brew | 4 to 5 | Format contract done; push checks left, which need a token |
+| 7 | brew | 4 to 5 | Done: format contract; publishing itself made the push checks |
 | 8 | brew | 6 | Done: `brew pr-upload --attestation-bundle` publishes bundles |
 | 9 | brew | 3 | Done: `brew pr-upload` writes the manifest digest at upload |
 | 10 | homebrew-core | 6 | Done: bundles passed to `brew pr-upload` |
@@ -782,7 +784,7 @@ runner and one residential connection.
 | 12 | brew | 7 | Done: published bundles retrieved and verified through the download queue; `Attestation.prefetch` call sites left to PR 13 |
 | 13 | brew | 7 | Done: the `gh`, token and API paths removed, merged once the mirror reported full coverage |
 | 14 | brew | 8 | Done: a cached bottle is verified offline from its cached manifests, which `brew cleanup` removes with it |
-| 15 | brew | 7 to 8 | Refresh done: a daily workflow authenticates the trusted root over TUF; canary and rotation policy left |
+| 15 | brew | 7 to 8 | Done: a daily workflow authenticates the trusted root over TUF and verifies the newest bottles with `main` and the latest stable tag; rotation policy documented |
 | 16 | brew | 9 | Failure injection, `brew verify`, diagnostics and docs |
 | 17 | brew, homebrew-core | 9 | Catalogue sweep |
 | 18 | brew | 11 | Default for Homebrew developers |
@@ -814,9 +816,9 @@ nothing else depends on them.
    formulae were pinned by hand, from the index each tag pointed to and
    only where that index listed every bottle checksum in the block. From
    PR 9 every newly bottled formula is pinned, which had reached 804 of
-   8,574 `arm64_tahoe` bottles by 27 November 2026. The rest are still to
-   be pinned by the same pass, which a trial run completed for 8,726 of
-   8,735 formulae; none of this checks attestations, which PR 11 does.
+   8,574 `arm64_tahoe` bottles by 27 November 2026. The same pass has
+   since pinned the rest, after a trial run completed for 8,726 of 8,735
+   formulae; none of this checks attestations, which PR 11 does.
    The trial found four disabled formulae with no index for their version
    (`freeling`, `promtail`, `pypy3.10` and `vineyard`): each one's version
    or revision changed after its last bottle, which CI does not rebuild
@@ -905,25 +907,18 @@ nothing else depends on them.
 
 ### Distribution (weeks 4 to 6)
 
-7. **Distribution experiment and format contract.** Everything that can
-   be checked without a token is done and recorded above: the contract
+7. **Distribution experiment and format contract.** Done. Everything
+   that could be checked without a token is recorded above: the contract
    (annotation key, lookup algorithm and limits), serving by digest,
    retention of superseded indexes, what `--keep-old` rewrites change,
    what released clients read, download counting, proxies and manifest
-   sizes. Left, in a scratch GitHub Packages namespace with a token:
-   push a per-platform manifest carrying a bundle and an index that lists
-   it through the existing `skopeo` flow and confirm both are served byte
-   for byte; rewrite a published bottle's manifests as PR 11 will, a new
-   per-platform manifest and index for a bottle whose blob is already
-   uploaded, and confirm that nothing else changes and that the replaced
-   per-platform manifest, which only the superseded index then lists,
-   stays served; and fetch by digest through an Artifactory-style
-   `HOMEBREW_ARTIFACT_DOMAIN` proxy. The first of these checks needs no
-   new code: download a current Homebrew/core bottle and its bundle and
-   upload both with `brew pr-upload --attestation-bundle` and a
-   `--root-url` in the scratch namespace, as the trust policy follows the
-   formula's tap and not where its bottles are uploaded. No production
-   code.
+   sizes. The push checks planned for a scratch GitHub Packages namespace
+   were overtaken by publishing itself: PRs 8 and 10 push a per-platform
+   manifest carrying a bundle and the index that lists it through the
+   existing `skopeo` flow, PR 11 rewrote the manifests of bottles whose
+   blobs were already uploaded and installs verify what the registry
+   serves. A fetch by digest through an Artifactory-style
+   `HOMEBREW_ARTIFACT_DOMAIN` proxy was not tried. No production code.
 8. **Publish bundles from `brew pr-upload`.** Done:
    `brew pr-upload --attestation-bundle=<file>` takes the JSON Lines file
    that the `bundle-path` output of `actions/attest` names. For every
@@ -990,9 +985,8 @@ nothing else depends on them.
     is reverted, the other three workflows having never stopped, and the
     update waits for a `brew` that verifies the new form, with the
     rejected bundle as its fixture (design decision 1). That `brew` has to
-    be in `ghcr.io/homebrew/brew:main` and, once verification is a
-    default, in a stable tag for the lead time PR 15 sets, as an older
-    client rejects the new form. `docs/BrewTestBot-For-Maintainers.md` and
+    be in `ghcr.io/homebrew/brew:main` and in a stable tag for the week
+    item 15 sets, as an older client rejects the new form. `docs/BrewTestBot-For-Maintainers.md` and
     `docs/Common-Issues-for-Maintainers.md` give maintainers the steps.
 11. **Mirror existing attestations.** Done, and removed again: what
     follows describes the command and workflow as they ran.
@@ -1303,11 +1297,42 @@ nothing else depends on them.
     the trusted root already pinned. Dependabot updates the client once
     Homebrew/.github, which `dependabot.yml` is synced from, lists
     `attestation/tuf` under its `uv` entry: a one-line change to its
-    template written with this one. Left: a daily canary
-    verifies the newest Homebrew/core bundle against the pinned root, so
-    a Sigstore rotation or GitHub's move to Rekor v2 is seen before
-    users are affected. Document the rotation policy and the lead time
-    stable tags need.
+    template written with this one.
+
+    The canary and the rotation policy are done too. Two `canary` jobs
+    of the same workflow run `brew verify` on the bottles of the
+    Homebrew/core formulae that its ten newest commits changed: with the
+    commit the workflow runs for and with the latest stable tag, which
+    is what most users verify with. A rotation or a new bundle form
+    shows first in whatever signed the newest bottles. The names come
+    from GitHub's compare API and the bottles through the JSON API, as
+    for a user. A formula with no bottle for the runner is skipped and a
+    run that verifies none fails. A push that changes anything under
+    `attestation/` now runs the workflow, so the pull request that
+    updates the trusted root shows the newest bottles verifying against
+    the new one. A scheduled failure opens an issue of its own. Run by
+    hand on macOS on 14 December 2026, the same steps verified nine
+    bottles and skipped `webkitgtk`, which has none for macOS. Both jobs
+    passed on the first push of their branch the same day.
+    `brew verify` only stopped needing `gh` and a token in PR 13, which
+    no stable tag has yet (7.0.21 is the latest), so until the next tag
+    the stable job verifies through `gh` and says nothing about the
+    pinned root.
+
+    `docs/Homebrew-brew-Maintainer-Guide.md` has the rotation policy:
+    merge a trusted root update within a day, tag a stable release
+    straight after and never edit the pinned files by hand. The lead
+    time is a day: `brew` updates itself at most every 24 hours by
+    default, so a stable tag has to carry what new bottles need for a
+    day before they are published. Sigstore times its own rotations and
+    documents no notice period, only that new keys are distributed
+    before signers are directed to them, hence the urgency. In the
+    pinned root Rekor v1 has had one key since 2021 and Fulcio and its
+    certificate transparency log one each since 2022; Rekor v2 moves to
+    a new log instance and key about every six months. Where Homebrew
+    sets the date, the `actions/attest` update of item 10, the lead time
+    is a week in a stable tag: a number proposed here, to be agreed in
+    review.
 16. **Failure injection, `brew verify`, diagnostics and docs.** Specs for
     modified, missing, replayed and stale manifests, annotations,
     blobs and cache entries, and for registry outages, timeouts and rate
@@ -1523,7 +1548,7 @@ Considered instead of the DSL change:
 | GitHub Packages limits manifest annotations or removes manifests that no tag reaches | PR 7 found a 646 KB annotation served today, three times the largest possible bundle, and every superseded index it sampled kept since 2021; a current bottle's per-platform manifest is always listed by a tagged index. Not yet observed: a per-platform manifest that only a superseded index lists, which PR 7's push checks and PR 11's first formulae cover |
 | Rewriting the manifests of every current bottle breaks installs | PR 11 adds only the bundle, compares everything else before and after, starts with a handful of formulae and is resumable |
 | Some current bottles have no valid attestation | PR 11 census and coverage report; rebottle until none remain for systems still built for; the developers gate also needs the bottles for an older macOS that six formulae give such systems, none of which needs a rebottle; of the rest, a bottle with no attestation installs unverified where none is required and one with an invalid attestation fails everywhere (decision 14) |
-| A Sigstore key rotation or GitHub's move to Rekor v2 outpaces stable tags | PR 15 refresh and canary; `verify_bundle` rejects Rekor v2 until a real DSSE fixture and reviewed timestamp-authority support are available (design decision 1) |
+| A Sigstore key rotation or GitHub's move to Rekor v2 outpaces stable tags | PR 15 refresh, canary on the latest stable tag and rotation policy; `verify_bundle` rejects Rekor v2 until a real DSSE fixture and reviewed timestamp-authority support are available (design decision 1) |
 | A stale trusted root or a new bundle form stops every publish once PR 10 lands | Intended, as installs are unaffected (design decision 6); PR 15's refresh from week 7; the `actions/attest` pin changes in one workflow first (item 10); reverting PR 10 resumes publishing |
 | Homebrew's verifier lacks the former gem's outside review and use by other consumers | OpenSSL cryptography, exact input form, real and tampered fixtures, differential and mutation checks; independent security review, fuzzing and macOS/Linux catalogue coverage before rollout |
 | API generation fails when GitHub Packages is unreachable or a pinned index is missing | Indexes are cached by digest, so a run fetches only new ones; a failed run leaves the previous API published; generation already depends on GitHub Packages for the executables database |
@@ -1546,9 +1571,6 @@ Considered instead of the DSL change:
   workflow, which `brew tap-new` would include by default, and
   `brew pr-upload` attesting by itself so that existing taps need no
   change. PR 21 decides.
-- Should the `gh` check of third-party tap bottles, which users who opted
-  in get today, outlive PR 13 until PR 22 replaces it? The plan removes it
-  with the rest of the `gh` path.
 - Are Homebrew's CI and the catalogue sweep enough to judge the gates, or is
   an anonymous analytics event for verification failures wanted?
 - For a bottle with no valid attestation that can be rebottled, is that always acceptable or
