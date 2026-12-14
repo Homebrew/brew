@@ -121,7 +121,7 @@ RSpec.describe Utils::AST::CaskAST do
       RUBY
     end
 
-    it "replaces matching hash argument values" do
+    it "replaces matching hash argument values", :aggregate_failures do
       cask_ast = described_class.new <<~RUBY
         cask "foo" do
           version "1.0"
@@ -145,7 +145,7 @@ RSpec.describe Utils::AST::CaskAST do
       RUBY
     end
 
-    it "replaces matching stanza arguments only inside on_arm blocks" do
+    it "replaces matching stanza arguments only inside on_arm blocks", :aggregate_failures do
       cask_ast = described_class.new <<~RUBY
         cask "foo" do
           on_arm do
@@ -170,7 +170,7 @@ RSpec.describe Utils::AST::CaskAST do
       RUBY
     end
 
-    it "replaces matching stanza arguments only inside on_intel blocks" do
+    it "replaces matching stanza arguments only inside on_intel blocks", :aggregate_failures do
       cask_ast = described_class.new <<~RUBY
         cask "foo" do
           on_arm do
@@ -195,7 +195,7 @@ RSpec.describe Utils::AST::CaskAST do
       RUBY
     end
 
-    it "keeps replacing all matching stanza arguments without a scope" do
+    it "keeps replacing all matching stanza arguments without a scope", :aggregate_failures do
       cask_ast = described_class.new <<~RUBY
         cask "foo" do
           on_arm do
@@ -220,7 +220,7 @@ RSpec.describe Utils::AST::CaskAST do
       RUBY
     end
 
-    it "replaces matching stanza values within an on-system block" do
+    it "replaces matching stanza values within an on-system block", :aggregate_failures do
       cask_ast = described_class.new <<~RUBY
         cask "foo" do
           on_arm do

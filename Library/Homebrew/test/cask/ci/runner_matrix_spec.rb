@@ -96,7 +96,7 @@ RSpec.describe Cask::CI::RunnerMatrix do
     context "with a macOS variant and labels skipping install, livecheck and homepage audits" do
       let(:labels) { %w[ci-skip-install ci-skip-homepage ci-skip-livecheck] }
 
-      it "merges the label's exceptions on every runner" do
+      it "merges the label's exceptions on every runner", :aggregate_failures do
         homepage = "homepage_https_availability,homepage_domain_age"
         exceptions = "#{homepage},#{Cask::CI::RunnerMatrix::LIVECHECK_AUDITS.join(",")}"
         expect(audit_args_by_runner).to eq(
@@ -111,7 +111,7 @@ RSpec.describe Cask::CI::RunnerMatrix do
       end
     end
 
-    it "scopes bare added tokens to the default tap" do
+    it "scopes bare added tokens to the default tap", :aggregate_failures do
       jobs = described_class.generate(CoreCaskTap.instance, %w[test other/tap/test another/tap/test],
                                       added_casks: %w[test another/tap/test], labels: [], skip_install: false,
                                       new_cask: false)
@@ -173,7 +173,7 @@ RSpec.describe Cask::CI::RunnerMatrix do
     let(:arm_linux_runner) { OS::LINUX_CI_ARM_RUNNER }
 
     context "when cask does not have on_system blocks/calls or `depends_on arch`" do
-      it "returns an array including everything" do
+      it "returns an array including everything", :aggregate_failures do
         c_app_only_macos = Cask::Cask.new("test-on-macos-guarded-stanza") do
           os macos: "darwin", linux: "linux"
           version "0.0.1,2"
@@ -286,7 +286,7 @@ RSpec.describe Cask::CI::RunnerMatrix do
         end
       end
 
-      it "filters macOS runners by the minimum and maximum macOS requirements" do
+      it "filters macOS runners by the minimum and maximum macOS requirements", :aggregate_failures do
         c_minimum_and_maximum_macos = Cask::Cask.new("test-minimum-and-maximum-macos") do
           version "0.0.1,2"
 

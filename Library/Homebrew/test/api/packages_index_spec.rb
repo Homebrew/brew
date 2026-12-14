@@ -30,7 +30,7 @@ RSpec.describe Homebrew::API::PackagesIndex do
     described_class.load(target, payload:, source_stat: target.stat)
   end
 
-  it "serves entries and top-level values from a written index" do
+  it "serves entries and top-level values from a written index", :aggregate_failures do
     write_index!
     index = load_index
 

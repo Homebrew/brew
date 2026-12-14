@@ -18,8 +18,7 @@ RSpec.describe Formula do
         uses_from_macos("foo")
       end
 
-      expect(f.class.stable.deps.first.name).to eq("foo")
-      expect(f.class.head.deps.first.name).to eq("foo")
+      expect([f.class.stable.deps.first.name, f.class.head.deps.first.name]).to all(eq("foo"))
     end
 
     it "ignores OS version specifications" do
@@ -30,13 +29,12 @@ RSpec.describe Formula do
         uses_from_macos "foo", since: :sequoia
       end
 
-      expect(f.class.stable.deps.first.name).to eq("foo")
-      expect(f.class.head.deps.first.name).to eq("foo")
+      expect([f.class.stable.deps.first.name, f.class.head.deps.first.name]).to all(eq("foo"))
     end
   end
 
   describe "#on_linux" do
-    it "adds a dependency on Linux only" do
+    it "adds a dependency on Linux only", :aggregate_failures do
       f = formula do
         T.bind(self, T.class_of(Formula))
         homepage "https://brew.sh"
@@ -79,9 +77,7 @@ RSpec.describe Formula do
         end
       end
 
-      expect(f.patchlist.length).to eq(1)
-      expect(f.patchlist.first.strip).to eq(:p1)
-      expect(f.patchlist.first.url).to eq("patch_linux")
+      expect([f.patchlist.length, f.patchlist.first.strip, f.patchlist.first.url]).to eq([1, :p1, "patch_linux"])
     end
 
     it "uses on_linux within a resource block" do
@@ -98,8 +94,7 @@ RSpec.describe Formula do
           end
         end
       end
-      expect(f.resources.length).to eq(1)
-      expect(f.resources.first.url).to eq("on_linux")
+      expect([f.resources.length, f.resources.first.url]).to eq([1, "on_linux"])
     end
   end
 
@@ -120,7 +115,7 @@ RSpec.describe Formula do
   end
 
   describe "#shared_library" do
-    it "generates a shared library string" do
+    it "generates a shared library string", :aggregate_failures do
       f = Testball.new
       expect(f.shared_library("foobar")).to eq("foobar.so")
       expect(f.shared_library("foobar", 2)).to eq("foobar.so.2")

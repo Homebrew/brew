@@ -109,7 +109,7 @@ RSpec.describe Tap do
     end
   end
 
-  specify "::fetch" do
+  specify "::fetch", :aggregate_failures do
     expect(described_class.fetch("Homebrew", "core")).to be_a(CoreTap)
     expect(described_class.fetch("Homebrew", "homebrew")).to be_a(CoreTap)
     tap = described_class.fetch("Homebrew", "foo")
@@ -200,7 +200,7 @@ RSpec.describe Tap do
       expect(described_class.allowed_taps).to contain_exactly("https://gitlab.com/other/repo")
     end
 
-    it "warns about and ignores an invalid tap name" do
+    it "warns about and ignores an invalid tap name", :aggregate_failures do
       allow(Homebrew::EnvConfig).to receive(:allowed_taps).and_return("not-a-tap")
       expect { expect(described_class.allowed_taps).to be_empty }.to output(/Invalid tap name/).to_stderr
     end
@@ -403,7 +403,7 @@ RSpec.describe Tap do
     end
   end
 
-  specify "attributes" do
+  specify "attributes", :aggregate_failures do
     expect(homebrew_foo_tap.user).to eq("Homebrew")
     expect(homebrew_foo_tap.repository).to eq("foo")
     expect(homebrew_foo_tap.name).to eq("homebrew/foo")
@@ -413,7 +413,7 @@ RSpec.describe Tap do
     expect(homebrew_foo_tap).not_to be_a_core_tap
   end
 
-  specify "#issues_url" do
+  specify "#issues_url", :aggregate_failures do
     t = described_class.fetch("someone", "foo")
     path = HOMEBREW_TAP_DIRECTORY/"someone/homebrew-foo"
     path.mkpath
@@ -431,7 +431,7 @@ RSpec.describe Tap do
     FileUtils.rm_rf(path.parent)
   end
 
-  specify "files" do
+  specify "files", :aggregate_failures do
     setup_tap_files
 
     allow(Homebrew::Trust).to receive(:trusted_tap?).with(homebrew_foo_tap).and_return(true)
@@ -495,7 +495,7 @@ RSpec.describe Tap do
   end
 
   describe "#remote" do
-    it "returns the remote URL", :needs_network do
+    it "returns the remote URL", :aggregate_failures, :needs_network do
       setup_git_repo
 
       expect(homebrew_foo_tap.remote).to eq("https://github.com/Homebrew/homebrew-foo")
@@ -522,7 +522,7 @@ RSpec.describe Tap do
   end
 
   describe "#remote_repo" do
-    it "returns the remote https repository" do
+    it "returns the remote https repository", :aggregate_failures do
       setup_git_repo
 
       expect(homebrew_foo_tap.remote_repository).to eq("Homebrew/homebrew-foo")
@@ -536,7 +536,7 @@ RSpec.describe Tap do
       expect(services_tap.remote_repository).to eq("Homebrew/homebrew-bar")
     end
 
-    it "returns the remote ssh repository" do
+    it "returns the remote ssh repository", :aggregate_failures do
       setup_git_repo
 
       expect(homebrew_foo_tap.remote_repository).to eq("Homebrew/homebrew-foo")
@@ -574,8 +574,7 @@ RSpec.describe Tap do
 
     context "if no remote is available" do
       it "returns true" do
-        expect(tap.remote).to be_nil
-        expect(tap.custom_remote?).to be true
+        expect(tap).to have_attributes(remote: be_nil, custom_remote?: be(true))
       end
     end
 
@@ -605,7 +604,7 @@ RSpec.describe Tap do
   end
 
   describe "#update_remote_from_git_redirect!" do
-    it "refuses a forged redirect from a real SSH clone", :trust_store do
+    it "refuses a forged redirect from a real SSH clone", :aggregate_failures, :trust_store do
       repository = "redirect-#{SecureRandom.hex(8)}"
       tap = described_class.fetch("attacker", repository)
       victim_path = described_class.fetch("victim", repository).path
@@ -633,7 +632,7 @@ RSpec.describe Tap do
       FileUtils.rm_rf source_repo.parent if source_repo
     end
 
-    it "refuses an untrusted third-party rename from a non-GitHub remote", :trust_store do
+    it "refuses an untrusted third-party rename from a non-GitHub remote", :aggregate_failures, :trust_store do
       repository = "redirect-#{SecureRandom.hex(8)}"
       tap = described_class.fetch("attacker", repository)
       old_path = tap.path
@@ -810,7 +809,7 @@ RSpec.describe Tap do
       FileUtils.rm_rf tap.path.parent if tap
     end
 
-    it "refuses to promote an untrusted checkout to an official tap", :trust_store do
+    it "refuses to promote an untrusted checkout to an official tap", :aggregate_failures, :trust_store do
       repository = "redirect-#{SecureRandom.hex(8)}"
       tap = described_class.fetch("untrustedredirect", repository)
       old_path = tap.path
@@ -856,7 +855,8 @@ RSpec.describe Tap do
       FileUtils.rm_rf new_path if new_path
     end
 
-    it "moves default GitHub taps to the redirected name and invalidates old trust", :trust_store do
+    it "moves default GitHub taps to the redirected name and invalidates old trust", :aggregate_failures,
+       :trust_store do
       require "trust"
 
       tap = described_class.fetch("oldowner", "foo")
@@ -969,7 +969,7 @@ RSpec.describe Tap do
         expect(Cask::Caskroom.casks(tokens: ["local-caffeine"]).fetch(0)).to be_outdated
       end
 
-      it "warns and updates the other receipts when one cannot be read" do
+      it "warns and updates the other receipts when one cannot be read", :aggregate_failures do
         formula_tabfile.write "not JSON"
         Tab.clear_cache
 
@@ -978,7 +978,7 @@ RSpec.describe Tap do
         expect(JSON.parse(cask_tabfile.read).dig("source", "tap")).to eq("newreceipts/foo")
       end
 
-      it "warns and updates the other receipts when another cask cannot be loaded" do
+      it "warns and updates the other receipts when another cask cannot be loaded", :aggregate_failures do
         config_file = HOMEBREW_PREFIX/"Caskroom/other-cask/.metadata/config.json"
         config_file.dirname.mkpath
         config_file.write "not JSON"
@@ -1014,7 +1014,7 @@ RSpec.describe Tap do
       end
     end
 
-    it "prints tap redirect and untrust messages", :trust_store do
+    it "prints tap redirect and untrust messages", :aggregate_failures, :trust_store do
       require "trust"
 
       tap = described_class.fetch("oldoutput", "foo")
@@ -1035,7 +1035,7 @@ RSpec.describe Tap do
       FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"newoutput"
     end
 
-    it "refuses to promote a core cask checkout from a legacy remote", :trust_store do
+    it "refuses to promote a core cask checkout from a legacy remote", :aggregate_failures, :trust_store do
       tap = CoreCaskTap.instance
       tap.path.mkpath
       system "git", "-C", tap.path.to_s, "init"
@@ -1117,7 +1117,7 @@ RSpec.describe Tap do
       FileUtils.rm_rf new_path if new_path
     end
 
-    it "refuses an off-allowlist redirect and preserves the original remote" do
+    it "refuses an off-allowlist redirect and preserves the original remote", :aggregate_failures do
       allow(Homebrew::EnvConfig).to receive(:allowed_taps).and_return("https://allowed.example/homebrew-foo")
       tap = described_class.fetch("allowed", "foo")
       tap.path.mkpath
@@ -1136,7 +1136,7 @@ RSpec.describe Tap do
       FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"allowed"
     end
 
-    it "refuses a redirect to a forbidden tap and preserves the original remote" do
+    it "refuses a redirect to a forbidden tap and preserves the original remote", :aggregate_failures do
       allow(Homebrew::EnvConfig).to receive(:forbidden_taps).and_return("attacker/foo")
       tap = described_class.fetch("oldowner", "foo")
       tap.path.mkpath
@@ -1155,7 +1155,7 @@ RSpec.describe Tap do
       FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"oldowner"
     end
 
-    it "applies a redirect to a tap allowed by name", :trust_store do
+    it "applies a redirect to a tap allowed by name", :aggregate_failures, :trust_store do
       require "trust"
 
       allow(Homebrew::EnvConfig).to receive(:allowed_taps).and_return("newowner/foo")
@@ -1244,8 +1244,10 @@ RSpec.describe Tap do
     touch path/"README"
     setup_git_repo
 
-    expect(homebrew_foo_tap.git_head).to eq("0453e16c8e3fac73104da50927a86221ca0740c2")
-    expect(homebrew_foo_tap.git_last_commit).to match(/\A\d+ .+ ago\Z/)
+    expect(homebrew_foo_tap).to have_attributes(
+      git_head:        "0453e16c8e3fac73104da50927a86221ca0740c2",
+      git_last_commit: match(/\A\d+ .+ ago\Z/),
+    )
   end
 
   describe "#clear_cache" do
@@ -1373,14 +1375,14 @@ RSpec.describe Tap do
       expect(hook_ran_path).not_to exist
     end
 
-    it "raises an error when the Tap is already tapped" do
+    it "raises an error when the Tap is already tapped", :aggregate_failures do
       setup_git_repo
       already_tapped_tap = described_class.fetch("Homebrew", "foo")
       expect(already_tapped_tap).to be_installed
       expect { already_tapped_tap.install }.to raise_error(TapAlreadyTappedError)
     end
 
-    it "raises an error when the Tap is already tapped with the right remote" do
+    it "raises an error when the Tap is already tapped with the right remote", :aggregate_failures do
       setup_git_repo
       already_tapped_tap = described_class.fetch("Homebrew", "foo")
       expect(already_tapped_tap).to be_installed
@@ -1388,7 +1390,8 @@ RSpec.describe Tap do
       expect { already_tapped_tap.install clone_target: right_remote }.to raise_error(TapAlreadyTappedError)
     end
 
-    it "refuses a name-allowed tap cloned from a custom remote (no HOMEBREW_ALLOWED_TAPS bypass)" do
+    it "refuses a name-allowed tap cloned from a custom remote (no HOMEBREW_ALLOWED_TAPS bypass)",
+       :aggregate_failures do
       allow(Homebrew::EnvConfig).to receive(:allowed_taps).and_return("user/repo")
       tap = described_class.fetch("user", "repo")
 
@@ -1396,7 +1399,7 @@ RSpec.describe Tap do
       expect(tap).not_to be_installed
     end
 
-    it "raises an error when the remote doesn't match" do
+    it "raises an error when the remote doesn't match", :aggregate_failures do
       setup_git_repo
       already_tapped_tap = described_class.fetch("Homebrew", "foo")
       expect(already_tapped_tap).to be_installed
@@ -1511,7 +1514,7 @@ RSpec.describe Tap do
       (CoreTap.instance.path/"Formula").mkpath
     end
 
-    it "creates a tap from another brew worktree when that has the source repository" do
+    it "creates a tap from another brew worktree when that has the source repository", :aggregate_failures do
       tap = CoreCaskTap.instance
       source_repository = HOMEBREW_PREFIX.parent/"source-repository"
       source_worktree = HOMEBREW_PREFIX.parent/"source-worktree"
@@ -1596,7 +1599,8 @@ RSpec.describe Tap do
       FileUtils.rm_rf CoreCaskTap.instance.path
     end
 
-    it "raises an error when run `brew tap --custom-remote` without a custom remote (already installed)" do
+    it "raises an error when run `brew tap --custom-remote` without a custom remote (already installed)",
+       :aggregate_failures do
       setup_git_repo
       already_tapped_tap = described_class.fetch("Homebrew", "foo")
       expect(already_tapped_tap).to be_installed
@@ -1606,7 +1610,8 @@ RSpec.describe Tap do
       end.to raise_error(TapNoCustomRemoteError)
     end
 
-    it "raises an error when run `brew tap --custom-remote` without a custom remote (not installed)" do
+    it "raises an error when run `brew tap --custom-remote` without a custom remote (not installed)",
+       :aggregate_failures do
       not_tapped_tap = described_class.fetch("Homebrew", "bar")
       expect(not_tapped_tap).not_to be_installed
 
@@ -1615,7 +1620,7 @@ RSpec.describe Tap do
       end.to raise_error(TapNoCustomRemoteError)
     end
 
-    specify "Git error" do
+    specify "Git error", :aggregate_failures do
       tap = described_class.fetch("user", "repo")
 
       expect do
@@ -1654,7 +1659,7 @@ RSpec.describe Tap do
     end
   end
 
-  specify "#install and #uninstall" do
+  specify "#install and #uninstall", :aggregate_failures do
     setup_tap_files
     setup_git_repo
     setup_completion link: true
@@ -1695,10 +1700,12 @@ RSpec.describe Tap do
     (HOMEBREW_PREFIX/"share/zsh/site-functions/_brew-tap-cmd").delete
     (HOMEBREW_PREFIX/"share/fish/vendor_completions.d/brew-tap-cmd.fish").delete
     tap.link_completions_and_manpages
-    expect(HOMEBREW_PREFIX/"share/man/man1/brew-tap-cmd.1").to be_a_file
-    expect(HOMEBREW_PREFIX/"etc/bash_completion.d/brew-tap-cmd").to be_a_file
-    expect(HOMEBREW_PREFIX/"share/zsh/site-functions/_brew-tap-cmd").to be_a_file
-    expect(HOMEBREW_PREFIX/"share/fish/vendor_completions.d/brew-tap-cmd.fish").to be_a_file
+    expect([
+      HOMEBREW_PREFIX/"share/man/man1/brew-tap-cmd.1",
+      HOMEBREW_PREFIX/"etc/bash_completion.d/brew-tap-cmd",
+      HOMEBREW_PREFIX/"share/zsh/site-functions/_brew-tap-cmd",
+      HOMEBREW_PREFIX/"share/fish/vendor_completions.d/brew-tap-cmd.fish",
+    ]).to all(be_a_file)
     tap.uninstall
   ensure
     tap.uninstall if tap&.installed?
@@ -1706,7 +1713,7 @@ RSpec.describe Tap do
     FileUtils.rm_r(HOMEBREW_PREFIX/"share") if (HOMEBREW_PREFIX/"share").exist?
   end
 
-  specify "#link_completions_and_manpages when completions are disabled for non-official tap" do
+  specify "#link_completions_and_manpages when completions are disabled for non-official tap", :aggregate_failures do
     tap = T.let(nil, T.untyped)
     setup_tap_files
     setup_git_repo
@@ -1739,17 +1746,19 @@ RSpec.describe Tap do
     (HOMEBREW_PREFIX/"share/zsh/site-functions/_brew-tap-cmd").delete
     (HOMEBREW_PREFIX/"share/fish/vendor_completions.d/brew-tap-cmd.fish").delete
     tap.link_completions_and_manpages
-    expect(HOMEBREW_PREFIX/"share/man/man1/brew-tap-cmd.1").to be_a_file
-    expect(HOMEBREW_PREFIX/"etc/bash_completion.d/brew-tap-cmd").to be_a_file
-    expect(HOMEBREW_PREFIX/"share/zsh/site-functions/_brew-tap-cmd").to be_a_file
-    expect(HOMEBREW_PREFIX/"share/fish/vendor_completions.d/brew-tap-cmd.fish").to be_a_file
+    expect([
+      HOMEBREW_PREFIX/"share/man/man1/brew-tap-cmd.1",
+      HOMEBREW_PREFIX/"etc/bash_completion.d/brew-tap-cmd",
+      HOMEBREW_PREFIX/"share/zsh/site-functions/_brew-tap-cmd",
+      HOMEBREW_PREFIX/"share/fish/vendor_completions.d/brew-tap-cmd.fish",
+    ]).to all(be_a_file)
     tap.uninstall
   ensure
     FileUtils.rm_r(HOMEBREW_PREFIX/"etc") if (HOMEBREW_PREFIX/"etc").exist?
     FileUtils.rm_r(HOMEBREW_PREFIX/"share") if (HOMEBREW_PREFIX/"share").exist?
   end
 
-  specify "#config" do
+  specify "#config", :aggregate_failures do
     setup_git_repo
 
     expect(homebrew_foo_tap.config[:foo]).to be_nil
@@ -1938,7 +1947,7 @@ RSpec.describe Tap do
   end
 
   describe "#formula_file?" do
-    it "matches files from Formula/" do
+    it "matches files from Formula/", :aggregate_failures do
       tap = described_class.fetch("hard/core")
       FileUtils.mkdir_p(tap.path/"Formula")
 
@@ -1963,7 +1972,7 @@ RSpec.describe Tap do
       FileUtils.rm_rf(tap.path.parent) if tap
     end
 
-    it "matches files from HomebrewFormula/" do
+    it "matches files from HomebrewFormula/", :aggregate_failures do
       tap = described_class.fetch("hard/core")
       FileUtils.mkdir_p(tap.path/"HomebrewFormula")
 
@@ -1988,7 +1997,7 @@ RSpec.describe Tap do
       FileUtils.rm_rf(tap.path.parent) if tap
     end
 
-    it "matches files from the top-level directory" do
+    it "matches files from the top-level directory", :aggregate_failures do
       tap = described_class.fetch("hard/core")
       FileUtils.mkdir_p(tap.path)
 
@@ -2011,7 +2020,7 @@ RSpec.describe Tap do
   end
 
   describe "#cask_file?" do
-    it "matches files from Casks/" do
+    it "matches files from Casks/", :aggregate_failures do
       tap = described_class.fetch("hard/core")
 
       %w[
@@ -2037,7 +2046,7 @@ RSpec.describe Tap do
   describe CoreTap do
     subject(:core_tap) { described_class.instance }
 
-    specify "attributes" do
+    specify "attributes", :aggregate_failures do
       expect(core_tap.user).to eq("Homebrew")
       expect(core_tap.repository).to eq("core")
       expect(core_tap.name).to eq("homebrew/core")
@@ -2051,7 +2060,7 @@ RSpec.describe Tap do
       expect { core_tap.uninstall }.to raise_error(RuntimeError)
     end
 
-    specify "#autobump reads public formula API metadata" do
+    specify "#autobump reads public formula API metadata", :aggregate_failures do
       core_tap.remove_instance_variable(:@autobump) if core_tap.instance_variable_defined?(:@autobump)
       expect(Homebrew::API::Internal).not_to receive(:formula_hashes)
       allow(Homebrew::API::Formula).to receive(:all_formulae).and_return({
@@ -2077,7 +2086,7 @@ RSpec.describe Tap do
       expect(core_tap.autobump).to eq(["autobumped", "partially-disabled", "variations"])
     end
 
-    specify "#autobump reads public cask API metadata" do
+    specify "#autobump reads public cask API metadata", :aggregate_failures do
       cask_tap = CoreCaskTap.instance
       cask_tap.remove_instance_variable(:@autobump) if cask_tap.instance_variable_defined?(:@autobump)
       expect(Homebrew::API::Formula).not_to receive(:all_formulae)
@@ -2132,29 +2141,33 @@ RSpec.describe Tap do
       alias_file.parent.mkpath
       ln_s formula_file, alias_file
 
-      expect(core_tap.formula_files).to eq([formula_file])
-      expect(core_tap.formula_names).to eq(["foo"])
-      expect(core_tap.alias_files).to eq([alias_file])
-      expect(core_tap.aliases).to eq(["bar"])
-      expect(core_tap.alias_table).to eq("bar" => "foo")
-      expect(core_tap.alias_reverse_table).to eq("foo" => ["bar"])
-
-      expect(core_tap.formula_renames).to eq formula_list_file_contents
-      expect(core_tap.tap_migrations).to eq formula_list_file_contents
-      expect(core_tap.audit_exceptions).to eq({ formula_list: formula_list_file_contents })
-      expect(core_tap.style_exceptions).to eq({ formula_hash: formula_list_file_contents })
+      expect(core_tap).to have_attributes(
+        formula_files:       eq([formula_file]),
+        formula_names:       eq(["foo"]),
+        alias_files:         eq([alias_file]),
+        aliases:             eq(["bar"]),
+        alias_table:         eq({ "bar" => "foo" }),
+        alias_reverse_table: eq({ "foo" => ["bar"] }),
+        formula_renames:     eq(formula_list_file_contents),
+        tap_migrations:      eq(formula_list_file_contents),
+        audit_exceptions:    eq({ formula_list: formula_list_file_contents }),
+        style_exceptions:    eq({ formula_hash: formula_list_file_contents }),
+      )
     end
   end
 
   describe "#repository_var_suffix" do
-    specify do
+    it "returns the core tap suffix" do
       expect(CoreTap.instance.repository_var_suffix).to eq "_HOMEBREW_HOMEBREW_CORE"
-      expect(
-        described_class.fetch("my", "tap-with-dashes").repository_var_suffix,
-      ).to eq "_MY_HOMEBREW_TAP_WITH_DASHES"
-      expect(
-        described_class.fetch("my", "tap-with-@-symbol").repository_var_suffix,
-      ).to eq "_MY_HOMEBREW_TAP_WITH___SYMBOL"
+    end
+
+    test_each([
+      ["tap-with-dashes", "_MY_HOMEBREW_TAP_WITH_DASHES"],
+      ["tap-with-@-symbol", "_MY_HOMEBREW_TAP_WITH___SYMBOL"],
+    ]) do |name, suffix|
+      it "replaces punctuation in #{name} with underscores" do
+        expect(described_class.fetch("my", name).repository_var_suffix).to eq(suffix)
+      end
     end
   end
 

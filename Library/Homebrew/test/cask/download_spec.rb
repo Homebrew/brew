@@ -56,7 +56,7 @@ RSpec.describe Cask::Download, :cask do
   end
 
   describe "#fetch" do
-    it "fails before downloading if sha256 :no_check is used with --require-sha" do
+    it "fails before downloading if sha256 :no_check is used with --require-sha", :aggregate_failures do
       no_checksum = Cask::CaskLoader.from_path(cask_path("no-checksum"))
       download = described_class.new(no_checksum, require_sha: true)
 
@@ -88,7 +88,7 @@ RSpec.describe Cask::Download, :cask do
   end
 
   describe "#stage_from_download_queue?" do
-    it "does not mutate download state" do
+    it "does not mutate download state", :aggregate_failures do
       cask = Cask::CaskLoader.from_path(cask_path("local-caffeine"))
       download = described_class.new(cask)
 
@@ -141,7 +141,7 @@ RSpec.describe Cask::Download, :cask do
   end
 
   describe "#purge_staged_from_download_queue" do
-    it "removes stale markers with permission-aware removal" do
+    it "removes stale markers with permission-aware removal", :aggregate_failures do
       cask = Cask::CaskLoader.from_path(cask_path("local-caffeine"))
       download = described_class.new(cask)
       staged_marker = download.staged_path_from_download_queue_marker
@@ -158,7 +158,7 @@ RSpec.describe Cask::Download, :cask do
   end
 
   describe "#downloaded_and_valid?" do
-    it "quarantines valid cached downloads" do
+    it "quarantines valid cached downloads", :aggregate_failures do
       cached_download = HOMEBREW_CACHE/"downloads/cask.zip"
       cached_download.dirname.mkpath
       cached_download.write("already downloaded")

@@ -5,7 +5,7 @@ require "pkg_version"
 
 RSpec.describe PkgVersion do
   describe "::parse" do
-    it "parses versions from a string" do
+    it "parses versions from a string", :aggregate_failures do
       expect(described_class.parse("1.0_1")).to eq(described_class.new(Version.new("1.0"), 1))
       expect(described_class.parse("1.0_1")).to eq(described_class.new(Version.new("1.0"), 1))
       expect(described_class.parse("1.0")).to eq(described_class.new(Version.new("1.0"), 0))
@@ -15,7 +15,7 @@ RSpec.describe PkgVersion do
     end
   end
 
-  specify "#==" do
+  specify "#==", :aggregate_failures do
     expect(described_class.parse("1.0_0")).to eq described_class.parse("1.0")
     version_to_compare = described_class.parse("1.0_1")
     expect(version_to_compare == described_class.parse("1.0_1")).to be true
@@ -49,7 +49,7 @@ RSpec.describe PkgVersion do
   end
 
   describe "#to_s" do
-    it "returns a string of the form 'version_revision'" do
+    it "returns a string of the form 'version_revision'", :aggregate_failures do
       expect(described_class.new(Version.new("1.0"), 0).to_s).to eq("1.0")
       expect(described_class.new(Version.new("1.0"), 1).to_s).to eq("1.0_1")
       expect(described_class.new(Version.new("1.0"), 0).to_s).to eq("1.0")
@@ -64,7 +64,7 @@ RSpec.describe PkgVersion do
     let(:version_one_dot_one_revision_one) { described_class.new(Version.new("1.1"), 1) }
     let(:version_one_revision_zero) { described_class.new(Version.new("1.0"), 0) }
 
-    it "returns a hash based on the version and revision" do
+    it "returns a hash based on the version and revision", :aggregate_failures do
       expect(version_one_revision_one.hash).to eq(described_class.new(Version.new("1.0"), 1).hash)
       expect(version_one_revision_one.hash).not_to eq(version_one_dot_one_revision_one.hash)
       expect(version_one_revision_one.hash).not_to eq(version_one_revision_zero.hash)

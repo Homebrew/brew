@@ -69,7 +69,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Yaml do
         .to raise_error(RuntimeError, "Content could not be parsed as YAML.")
     end
 
-    it "returns an array of version strings when given content and a block" do
+    it "returns an array of version strings when given content and a block", :aggregate_failures do
       # Returning a string from block
       expect(yaml.versions_from_content(content_simple) { |yaml| yaml["version"] }).to eq(matches[:simple])
       expect(yaml.versions_from_content(content_simple, regex) do |yaml|
@@ -127,7 +127,9 @@ RSpec.describe Homebrew::Livecheck::Strategy::Yaml do
         yaml["versions"].select { |item| item["version"]&.match?(regex) }
                         .map { |item| item["version"][regex, 1] }
       end).to eq(match_data[:cached])
+    end
 
+    it "finds versions in content using a block without a regex" do
       # NOTE: A regex should be provided using the `#regex` method in a
       #       `livecheck` block but we're using a regex literal in the
       #       `strategy` block here simply to ensure this method works as

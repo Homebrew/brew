@@ -31,12 +31,15 @@ RSpec.describe Homebrew::Cmd::TestBotCmd do
       it "runs the cask lifecycle for #{selection.join(" ")} without running the bottle stages" do
         ENV.delete("GITHUB_ACTIONS")
         args = described_class.new(%w[--dry-run --junit --added-casks=local-caffeine] + selection).args
-        mktmpdir.cd do
-          expect { Homebrew::TestBot::TestRunner.run!(CoreCaskTap.instance, git: "git", args:) }
-            .to output(/local-caffeine --online --new.*uninstall --cask local-caffeine\nAll steps passed!/m).to_stdout
-          report = REXML::Document.new(File.read("brew-test-bot.xml"))
-          expect(REXML::XPath.first(report, "//testcase[@name='install --cask local-caffeine']/@time").to_s)
-            .to eq("0.0")
+        aggregate_failures do
+          mktmpdir.cd do
+            expect { Homebrew::TestBot::TestRunner.run!(CoreCaskTap.instance, git: "git", args:) }
+              .to output(/local-caffeine --online --new.*uninstall --cask local-caffeine\nAll steps passed!/m)
+              .to_stdout
+            report = REXML::Document.new(File.read("brew-test-bot.xml"))
+            expect(REXML::XPath.first(report, "//testcase[@name='install --cask local-caffeine']/@time").to_s)
+              .to eq("0.0")
+          end
         end
       end
     end
@@ -50,12 +53,14 @@ RSpec.describe Homebrew::Cmd::TestBotCmd do
       it "audits the selected new cask with #{expected} without detecting packages again" do
         args = described_class.new(%w[--only-casks --dry-run --testing-casks=local-caffeine,local-transmission-zip
                                       --added-casks=local-caffeine --skip-install] + switches).args
-        expect(Homebrew::TestBot::PackagesDetect).not_to receive(:new)
-        mktmpdir.cd do
-          changed = "audit --cask local-transmission-zip"
-          changed += " --online" unless switches.include?("--skip-online-checks")
-          expect { Homebrew::TestBot::TestRunner.run!(nil, git: "git", args:) }
-            .to output(/local-caffeine #{expected}\n.*#{changed}\n/m).to_stdout
+        aggregate_failures do
+          expect(Homebrew::TestBot::PackagesDetect).not_to receive(:new)
+          mktmpdir.cd do
+            changed = "audit --cask local-transmission-zip"
+            changed += " --online" unless switches.include?("--skip-online-checks")
+            expect { Homebrew::TestBot::TestRunner.run!(nil, git: "git", args:) }
+              .to output(/local-caffeine #{expected}\n.*#{changed}\n/m).to_stdout
+          end
         end
       end
     end

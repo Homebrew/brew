@@ -36,23 +36,20 @@ RSpec.describe Homebrew::Vulns::Output do
     it "distinguishes the clean message when only patched findings exist" do
       f = finding(name: "libquicktime", version: "1.2.4", patched: [vuln("CVE-2016-2399")])
       out = render(results([f]))
-      expect(out).to include "No open vulnerabilities found."
-      expect(out).not_to include "No vulnerabilities found.\n"
+      expect(out).to include("No open vulnerabilities found.").and exclude("No vulnerabilities found.\n")
     end
 
     it "lists skipped package names when list_skipped is true" do
       res = Homebrew::Vulns::Scanner::Results.new(findings: [], checked: 1, skipped_formulae: ["aom", "libssh2"])
       out = render(res, list_skipped: true)
-      expect(out).to include "(2 packages skipped - no supported source URL):"
-      expect(out).to include "  aom\n  libssh2"
+      expect(out).to include("(2 packages skipped - no supported source URL):", "  aom\n  libssh2")
     end
 
     it "prints formula, version, vuln id, severity and summary" do
       f = finding(name: "vim", version: "9.1.2050",
                   open: [vuln("CVE-2024-1234", severity: "HIGH", summary: "Heap overflow")])
       out = render(results([f]))
-      expect(out).to include "vim (9.1.2050)"
-      expect(out).to include "CVE-2024-1234 (HIGH) - Heap overflow"
+      expect(out).to include("vim (9.1.2050)", "CVE-2024-1234 (HIGH) - Heap overflow")
     end
 
     it "prints fixed versions when present" do
@@ -70,25 +67,23 @@ RSpec.describe Homebrew::Vulns::Output do
     it "truncates summaries at max_summary" do
       f = finding(name: "vim", version: "9.1", open: [vuln("CVE-1", summary: "A" * 100)])
       out = render(results([f]), max_summary: 60)
-      expect(out).to include "#{"A" * 60}..."
-      expect(out).not_to include "A" * 100
+      expect(out).to include("#{"A" * 60}...").and exclude("A" * 100)
     end
 
     it "disables truncation when max_summary is 0" do
       f = finding(name: "vim", version: "9.1", open: [vuln("CVE-1", summary: "A" * 100)])
       out = render(results([f]), max_summary: 0)
-      expect(out).to include "A" * 100
-      expect(out).not_to include "A..."
+      expect(out).to include("A" * 100).and exclude("A...")
     end
 
-    it "omits the summary segment when the summary is nil" do
+    it "omits the summary segment when the summary is nil", :aggregate_failures do
       f = finding(name: "vim", version: "9.1", open: [vuln("CVE-2024-1234", severity: nil)])
       out = render(results([f]))
       expect(out).to include "CVE-2024-1234 (UNKNOWN)"
       expect(out).not_to match(/CVE-2024-1234 \(UNKNOWN\) - $/)
     end
 
-    it "strips terminal escape sequences from OSV-sourced fields" do
+    it "strips terminal escape sequences from OSV-sourced fields", :aggregate_failures do
       summary = "safe \e[2J\e[31mred\e[0m \e]0;pwned\a c1 \u{009b}2Jblue\u{009d}0;owned\a \rhidden\b text"
       f = finding(name: "vim", version: "9.1",
                   open: [vuln("CVE-2024-1234\e[2J", summary:, fixed: ["1.2.3\e[31m"])])
@@ -111,9 +106,10 @@ RSpec.describe Homebrew::Vulns::Output do
                   open:    [vuln("CVE-2024-9999", severity: "CRITICAL")],
                   patched: [vuln("CVE-2016-2399"), vuln("GHSA-aaaa-bbbb-cccc")])
       out = render(results([f]))
-      expect(out).to include "Found 1 vulnerability in 1 package"
-      expect(out).to include "2 resolved by formula patches"
-      expect(out).to include "libquicktime: CVE-2016-2399, GHSA-aaaa-bbbb-cccc"
+      expect(out)
+        .to include("Found 1 vulnerability in 1 package")
+        .and include("2 resolved by formula patches")
+        .and include("libquicktime: CVE-2016-2399, GHSA-aaaa-bbbb-cccc")
     end
 
     it "sorts formulae by highest severity first, and vulns within each formula the same" do
@@ -121,14 +117,16 @@ RSpec.describe Homebrew::Vulns::Output do
       crit = finding(name: "zz", version: "1",
                      open: [vuln("CVE-MED", severity: "MEDIUM"), vuln("CVE-CRIT", severity: "CRITICAL")])
       out = render(results([low, crit]))
-      expect(out.index("zz (1)")).to be < out.index("aa (1)")
-      expect(out.index("CVE-CRIT")).to be < out.index("CVE-MED")
+      expect([out.index("zz (1)"), out.index("CVE-CRIT")])
+        .to match([(be < out.index("aa (1)")), (be < out.index("CVE-MED"))])
     end
 
     it "reports checked and skipped counts" do
       out = render(results([], checked: 5, skipped_formulae: ["a", "b"]))
-      expect(out).to include "Checking 5 packages for vulnerabilities"
-      expect(out).to include "(2 packages skipped - no supported source URL)"
+      expect(out).to include(
+        "Checking 5 packages for vulnerabilities",
+        "(2 packages skipped - no supported source URL)",
+      )
     end
   end
 

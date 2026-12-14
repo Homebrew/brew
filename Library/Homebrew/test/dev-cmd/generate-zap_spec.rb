@@ -171,8 +171,7 @@ RSpec.describe Homebrew::DevCmd::GenerateZap do
         results = generate_zap.scan_directories(["Library/Preferences"],
                                                 home_relative: true, patterns: ["foo"])
 
-        expect(results.size).to eq(1)
-        expect(results.first).to include("com.example.Foo.plist")
+        expect(results).to have_attributes(size: 1, first: include("com.example.Foo.plist"))
       end
     end
 
@@ -209,8 +208,7 @@ RSpec.describe Homebrew::DevCmd::GenerateZap do
 
         results = generate_zap.scan_home_root(["foo"])
 
-        expect(results.size).to eq(1)
-        expect(results.first).to include(".foo")
+        expect(results).to have_attributes(size: 1, first: include(".foo"))
       end
     end
   end
@@ -278,7 +276,7 @@ RSpec.describe Homebrew::DevCmd::GenerateZap do
       expect(result).to eq(["~/Library/Application Scripts/com.example.foo*"])
     end
 
-    it "collapses multiple groups in the same directory independently" do
+    it "collapses multiple groups in the same directory independently", :aggregate_failures do
       paths = [
         "~/Library/Preferences/com.example.foo",
         "~/Library/Preferences/com.example.foo.plist",
@@ -347,18 +345,17 @@ RSpec.describe Homebrew::DevCmd::GenerateZap do
                                           ],
                                           delete: [],
                                           rmdir:  [])
-      expect(output).to include("zap trash: [")
-      expect(output).to include('"~/Library/Caches/com.example.foo"')
-      expect(output).to include('"~/Library/Preferences/com.example.foo.plist"')
+      expect(output)
+        .to include("zap trash: [")
+        .and include('"~/Library/Caches/com.example.foo"')
+        .and include('"~/Library/Preferences/com.example.foo.plist"')
     end
 
     it "includes multiple directive types" do
       output = generate_zap.format_stanza(trash:  ["~/Library/Preferences/com.example.foo.plist"],
                                           delete: ["/Library/Preferences/com.example.foo.plist"],
                                           rmdir:  ["~/Library/Application Support/Foo"])
-      expect(output).to include("trash:")
-      expect(output).to include("delete:")
-      expect(output).to include("rmdir:")
+      expect(output).to include("trash:", "delete:", "rmdir:")
     end
   end
 

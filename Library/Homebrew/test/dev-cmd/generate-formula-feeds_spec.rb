@@ -57,7 +57,7 @@ RSpec.describe Homebrew::DevCmd::GenerateFormulaFeeds do
     end
   end
 
-  it "leaves the previous output intact when formula metadata cannot be read" do
+  it "leaves the previous output intact when formula metadata cannot be read", :aggregate_failures do
     output_path.write("previous data")
     path.write("class Example < Formula\n  invalid_metadata!\nend\n")
     system "git", "-C", repository, "add", ".", exception: true

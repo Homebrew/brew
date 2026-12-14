@@ -26,7 +26,7 @@ RSpec.describe Homebrew::Cmd::Prefix do
 
   it_behaves_like "parseable arguments"
 
-  it "prints Homebrew's prefix and a Formula's prefix", :integration_test do
+  it "prints Homebrew's prefix and a Formula's prefix", :aggregate_failures, :integration_test do
     expect { brew_sh "--prefix" }
       .to output("#{ENV.fetch("HOMEBREW_PREFIX")}\n").to_stdout
       .and not_to_output.to_stderr
@@ -57,7 +57,7 @@ RSpec.describe Homebrew::Cmd::Prefix do
     end
   end
 
-  it "leaves an old name whose rack symlink points at another formula to the Ruby command" do
+  it "leaves an old name whose rack symlink points at another formula to the Ruby command", :aggregate_failures do
     keg = HOMEBREW_CELLAR/"testball/0.1"
     keg.mkpath
     # `brew migrate` leaves the old name's rack behind as a symlink.

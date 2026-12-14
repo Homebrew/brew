@@ -8,7 +8,7 @@ RSpec.describe Homebrew::PhaseTimings do
 
   after { output_path.unlink if output_path.exist? }
 
-  it "writes machine-readable phase events" do
+  it "writes machine-readable phase events", :aggregate_failures do
     described_class.start!(
       output_path:,
       started_at:  Process.clock_gettime(Process::CLOCK_MONOTONIC).to_f,

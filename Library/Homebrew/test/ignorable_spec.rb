@@ -58,7 +58,7 @@ RSpec.describe Ignorable do
       expect(exception).to have_attributes(backtrace: yielded_backtrace)
     end
 
-    it "runs the block's ensure blocks when the handler raises" do
+    it "runs the block's ensure blocks when the handler raises", :aggregate_failures do
       ensured = T.let(false, T::Boolean)
       expect do
         described_class.hook_raise(on_ignorable: ->(e) { raise e }) do

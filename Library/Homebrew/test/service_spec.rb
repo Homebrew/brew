@@ -98,8 +98,7 @@ RSpec.describe Homebrew::Service do
       end
 
       plist = f.service.to_plist
-      expect(plist).to include("<key>ThrottleInterval</key>")
-      expect(plist).to include("<integer>15</integer>")
+      expect(plist).to include("<key>ThrottleInterval</key>", "<integer>15</integer>")
     end
 
     # Launchd says that it ignores ThrottleInterval values of zero but it's not actually true.
@@ -114,8 +113,7 @@ RSpec.describe Homebrew::Service do
       end
 
       plist = f.service.to_plist
-      expect(plist).to include("<key>ThrottleInterval</key>")
-      expect(plist).to include("<integer>0</integer>")
+      expect(plist).to include("<key>ThrottleInterval</key>", "<integer>0</integer>")
     end
 
     it "does not include throttle_interval in plist when not set" do
@@ -232,7 +230,7 @@ RSpec.describe Homebrew::Service do
       end.to raise_error TypeError, "Service#nice: require_root true is required for negative nice values"
     end
 
-    it "allows negative nice values when require_root is set" do
+    it "allows negative nice values when require_root is set", :aggregate_failures do
       f = stub_formula do
         T.bind(self, T.class_of(Formula))
         service do
@@ -246,7 +244,7 @@ RSpec.describe Homebrew::Service do
       expect { f.service.to_plist }.not_to raise_error
     end
 
-    it "does not require require_root for positive nice values" do
+    it "does not require require_root for positive nice values", :aggregate_failures do
       f = stub_formula do
         T.bind(self, T.class_of(Formula))
         service do
@@ -268,8 +266,7 @@ RSpec.describe Homebrew::Service do
         end
       end
 
-      expect(f.service.nice).to be(0)
-      expect(f.service.requires_root?).to be(false)
+      expect(f.service).to have_attributes(nice: be(0), requires_root?: be(false))
     end
 
     it "includes nice value in plist output" do
@@ -282,8 +279,7 @@ RSpec.describe Homebrew::Service do
       end
 
       plist = f.service.to_plist
-      expect(plist).to include("<key>Nice</key>")
-      expect(plist).to include("<integer>5</integer>")
+      expect(plist).to include("<key>Nice</key>", "<integer>5</integer>")
     end
 
     it "includes nice value in systemd unit output" do
@@ -1749,7 +1745,7 @@ RSpec.describe Homebrew::Service do
       end
     end
 
-    it "skips lines without = and strips whitespace around =" do
+    it "skips lines without = and strips whitespace around =", :aggregate_failures do
       f = stub_formula do
         T.bind(self, T.class_of(Formula))
         service do
@@ -1798,10 +1794,12 @@ RSpec.describe Homebrew::Service do
         ENV
 
         plist = f.service.to_plist
-        expect(plist).to include("<key>OLLAMA_HOST</key>")
-        expect(plist).to include("<string>0.0.0.0</string>")
-        expect(plist).to include("<key>FOO</key>")
-        expect(plist).to include("<string>BAR</string>")
+        expect(plist).to include(
+          "<key>OLLAMA_HOST</key>",
+          "<string>0.0.0.0</string>",
+          "<key>FOO</key>",
+          "<string>BAR</string>",
+        )
       end
     end
 
@@ -1823,12 +1821,11 @@ RSpec.describe Homebrew::Service do
         ENV
 
         unit = f.service.to_systemd_unit
-        expect(unit).to include("Environment=\"FOO=BAR\"")
-        expect(unit).to include("Environment=\"OLLAMA_HOST=0.0.0.0\"")
+        expect(unit).to include("Environment=\"FOO=BAR\"", "Environment=\"OLLAMA_HOST=0.0.0.0\"")
       end
     end
 
-    it "skips world-writable env files" do
+    it "skips world-writable env files", :aggregate_failures do
       f = stub_formula do
         T.bind(self, T.class_of(Formula))
         service do
@@ -1850,7 +1847,7 @@ RSpec.describe Homebrew::Service do
       end
     end
 
-    it "skips group-writable env files" do
+    it "skips group-writable env files", :aggregate_failures do
       f = stub_formula do
         T.bind(self, T.class_of(Formula))
         service do

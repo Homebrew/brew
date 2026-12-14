@@ -15,7 +15,7 @@ RSpec.describe Utils::AST do
       RUBY
     end
 
-    it "accepts existing stanza text" do
+    it "accepts existing stanza text", :aggregate_failures do
       expect(described_class.stanza_text(:revision, "revision 1")).to eq("revision 1")
       expect(described_class.stanza_text(:license, "license :public_domain")).to eq("license :public_domain")
       expect(described_class.stanza_text(:license, 'license "MIT"')).to eq('license "MIT"')
@@ -34,13 +34,13 @@ RSpec.describe Utils::AST do
       expect(described_class.stanza_text(:license, "MIT")).to eq('license "MIT"')
     end
 
-    it "adds indent to stanza text if specified" do
+    it "adds indent to stanza text if specified", :aggregate_failures do
       expect(described_class.stanza_text(:revision, "revision 1", indent: 2)).to eq("  revision 1")
       expect(described_class.stanza_text(:license, 'license "MIT"', indent: 2)).to eq('  license "MIT"')
       expect(described_class.stanza_text(:license, compound_license, indent: 2)).to eq(compound_license)
     end
 
-    it "does not add indent if already indented" do
+    it "does not add indent if already indented", :aggregate_failures do
       expect(described_class.stanza_text(:revision, "  revision 1", indent: 2)).to eq("  revision 1")
       expect(
         described_class.stanza_text(:license, compound_license, indent: 2),

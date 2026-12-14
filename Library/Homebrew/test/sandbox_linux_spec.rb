@@ -20,7 +20,7 @@ RSpec.describe Sandbox, :needs_linux do
       expect(file).to exist
     end
 
-    it "fails when writing to a path that has not been allowed" do
+    it "fails when writing to a path that has not been allowed", :aggregate_failures do
       file = mktmpdir/"foo"
 
       expect do

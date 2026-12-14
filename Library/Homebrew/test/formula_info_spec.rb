@@ -4,7 +4,7 @@
 require "formula_info"
 
 RSpec.describe FormulaInfo, :integration_test do
-  it "tests the FormulaInfo class" do
+  it "tests the FormulaInfo class", :aggregate_failures do
     setup_test_formula "testball"
     info = described_class.lookup("testball")
     raise "#{described_class}.lookup(testball) returned nil" if info.nil?

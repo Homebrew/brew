@@ -34,7 +34,7 @@ RSpec.describe Homebrew::DevCmd::LivecheckCmd do
     end
   end
 
-  it "uses the watchlist before all trusted packages" do
+  it "uses the watchlist before all trusted packages", :aggregate_failures do
     allow(Utils::GemSetup).to receive(:install_bundler_gems!)
     expect(Formula).not_to receive(:all)
     expect(Cask::Cask).not_to receive(:all)

@@ -21,7 +21,7 @@ RSpec.describe Cleaner do
       f.prefix.mkpath
     end
 
-    it "cleans files" do
+    it "cleans files", :aggregate_failures do
       f.bin.mkpath
       f.lib.mkpath
 
@@ -51,7 +51,7 @@ RSpec.describe Cleaner do
       expect(f.prefix).not_to be_a_directory
     end
 
-    it "prunes empty directories" do
+    it "prunes empty directories", :aggregate_failures do
       subdir = f.bin/"subdir"
       subdir.mkpath
 
@@ -61,7 +61,7 @@ RSpec.describe Cleaner do
       expect(subdir).not_to be_a_directory
     end
 
-    it "removes a symlink when its target was pruned before" do
+    it "removes a symlink when its target was pruned before", :aggregate_failures do
       dir = f.prefix/"b"
       symlink = f.prefix/"a"
 
@@ -75,7 +75,7 @@ RSpec.describe Cleaner do
       expect(symlink).not_to exist
     end
 
-    it "removes symlinks pointing to an empty directory" do
+    it "removes symlinks pointing to an empty directory", :aggregate_failures do
       dir = f.prefix/"b"
       symlink = f.prefix/"c"
 
@@ -157,9 +157,7 @@ RSpec.describe Cleaner do
 
       cleaner.clean
 
-      expect(file).not_to exist
-      expect(arch_file).not_to exist
-      expect(name_file).to exist
+      expect([file, arch_file, name_file]).to match([not_to_exist, not_to_exist, exist])
     end
 
     it "removes '*.dist-info/direct_url.json' files" do
@@ -175,9 +173,7 @@ RSpec.describe Cleaner do
 
       cleaner.clean
 
-      expect(file).not_to exist
-      expect(unrelated_file).to exist
-      expect(unrelated_dir_file).to exist
+      expect([file, unrelated_file, unrelated_dir_file]).to match([not_to_exist, exist, exist])
     end
 
     it "removes '*.dist-info/RECORD' files" do
@@ -193,9 +189,7 @@ RSpec.describe Cleaner do
 
       cleaner.clean
 
-      expect(file).not_to exist
-      expect(unrelated_file).to exist
-      expect(unrelated_dir_file).to exist
+      expect([file, unrelated_file, unrelated_dir_file]).to match([not_to_exist, exist, exist])
     end
 
     it "modifies '*.dist-info/INSTALLER' files" do
@@ -235,8 +229,7 @@ RSpec.describe Cleaner do
 
       described_class.new(f).clean
 
-      expect(f.bin).to be_a_directory
-      expect(subdir).to be_a_directory
+      expect([f.bin, subdir]).to all(be_a_directory)
     end
 
     it "allows skipping broken symlinks" do
@@ -250,7 +243,7 @@ RSpec.describe Cleaner do
       expect(symlink).to be_a_symlink
     end
 
-    it "allows skipping symlinks pointing to an empty directory" do
+    it "allows skipping symlinks pointing to an empty directory", :aggregate_failures do
       f = stub_formula_skip_clean("c")
       dir = f.prefix/"b"
       symlink = f.prefix/"c"
@@ -265,7 +258,7 @@ RSpec.describe Cleaner do
       expect(symlink).not_to exist
     end
 
-    it "allows skipping symlinks whose target was pruned before" do
+    it "allows skipping symlinks whose target was pruned before", :aggregate_failures do
       f = stub_formula_skip_clean("a")
       dir = f.prefix/"b"
       symlink = f.prefix/"a"
@@ -316,8 +309,7 @@ RSpec.describe Cleaner do
 
       described_class.new(f).clean
 
-      expect(dir1).to exist
-      expect(dir2).not_to exist
+      expect([dir1, dir2]).to match([exist, not_to_exist])
     end
   end
 end

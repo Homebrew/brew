@@ -28,7 +28,7 @@ RSpec.describe CurlApacheMirrorDownloadStrategy do
       allow(strategy).to receive(:curl_output).and_raise(Timeout::Error)
     end
 
-    it "bounds the Apache request used to resolve the cache filename" do
+    it "bounds the Apache request used to resolve the cache filename", :aggregate_failures do
       expect(strategy).to receive(:curl_output)
         .with("--silent", "--location", "#{url}&asjson=1", timeout: 3)
         .and_raise(Timeout::Error)
@@ -43,7 +43,7 @@ RSpec.describe CurlApacheMirrorDownloadStrategy do
         cached_path.write("cached")
       end
 
-      it "bounds the Apache request used to find backup mirrors" do
+      it "bounds the Apache request used to find backup mirrors", :aggregate_failures do
         expect(strategy).to receive(:curl_output)
           .with("--silent", "--location", "#{url}&asjson=1", timeout: 3)
           .and_raise(Timeout::Error)
@@ -88,7 +88,7 @@ RSpec.describe CurlApacheMirrorDownloadStrategy do
     context "when Apache mirror resolution exhausts the timeout" do
       let(:lookup_duration) { 3 }
 
-      it "does not start the mirror header request" do
+      it "does not start the mirror header request", :aggregate_failures do
         expect(strategy).not_to receive(:curl_headers)
         expect { strategy.resolved_time_file_size(timeout: 3) }.to raise_error(Timeout::Error)
       end

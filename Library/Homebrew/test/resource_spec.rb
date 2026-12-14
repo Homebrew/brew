@@ -29,36 +29,32 @@ RSpec.describe Resource do
 
     it "can set the URL with specifications" do
       resource.url("foo", branch: "master")
-      expect(resource.url).to eq("foo")
-      expect(resource.specs).to eq(branch: "master")
+      expect(resource).to have_attributes(url: "foo", specs: eq({ branch: "master" }))
     end
 
     it "can set the URL with a custom download strategy class" do
       strategy = Class.new(AbstractDownloadStrategy)
       resource.url("foo", using: strategy)
-      expect(resource.url).to eq("foo")
-      expect(resource.download_strategy).to eq(strategy)
+      expect(resource).to have_attributes(url: "foo", download_strategy: eq(strategy))
     end
 
     it "can set the URL with specifications and a custom download strategy class" do
       strategy = Class.new(AbstractDownloadStrategy)
       resource.url("foo", using: strategy, branch: "master")
-      expect(resource.url).to eq("foo")
-      expect(resource.specs).to eq(branch: "master")
-      expect(resource.download_strategy).to eq(strategy)
+      expect(resource).to have_attributes(url: "foo", specs: eq({ branch: "master" }),
+                                          download_strategy: eq(strategy))
     end
 
     it "can set the URL with a custom download strategy symbol" do
       resource.url("foo", using: :git)
-      expect(resource.url).to eq("foo")
-      expect(resource.download_strategy).to eq(GitDownloadStrategy)
+      expect(resource).to have_attributes(url: "foo", download_strategy: eq(GitDownloadStrategy))
     end
 
     it "raises an error if the download strategy class is unknown" do
       expect { resource.url("foo", using: Class.new) }.to raise_error(TypeError)
     end
 
-    it "does not mutate the specifications hash" do
+    it "does not mutate the specifications hash", :aggregate_failures do
       specs = { using: :git, branch: "master" }
       resource.url("foo", **specs)
       expect(resource.specs).to eq(branch: "master")
@@ -73,20 +69,21 @@ RSpec.describe Resource do
     end
 
     specify "when `livecheck` block is set" do
-      expect(livecheck_resource.livecheck.url).to eq("https://brew.sh/test/releases")
-      expect(livecheck_resource.livecheck.regex).to eq(/foo[._-]v?\d+(?:\.\d+)+\.t/i)
+      expect(livecheck_resource.livecheck).to have_attributes(
+        url:   "https://brew.sh/test/releases",
+        regex: eq(/foo[._-]v?\d+(?:\.\d+)+\.t/i),
+      )
     end
   end
 
   describe "#livecheck_defined?" do
     specify do
-      expect(resource.livecheck_defined?).to be false
-      expect(livecheck_resource.livecheck_defined?).to be true
+      expect([resource.livecheck_defined?, livecheck_resource.livecheck_defined?]).to match([be(false), be(true)])
     end
   end
 
   describe "#version" do
-    it "sets the version" do
+    it "sets the version", :aggregate_failures do
       resource.version("1.0")
       expect(resource.version).to eq(Version.parse("1.0"))
       expect(resource.version).not_to be_detected_from_url
@@ -94,21 +91,18 @@ RSpec.describe Resource do
 
     it "can detect the version from a URL" do
       resource.url("https://brew.sh/foo-1.0.tar.gz")
-      expect(resource.version).to eq(Version.parse("1.0"))
-      expect(resource.version).to be_detected_from_url
+      expect(resource.version).to eq(Version.parse("1.0")).and be_detected_from_url
     end
 
     it "can set the version with a scheme" do
       klass = Class.new(Version)
       resource.version klass.new("1.0")
-      expect(resource.version).to eq(Version.parse("1.0"))
-      expect(resource.version).to be_a(klass)
+      expect(resource.version).to eq(Version.parse("1.0")).and be_a(klass)
     end
 
     it "can set the version from a tag" do
       resource.url("https://brew.sh/foo-1.0.tar.gz", tag: "v1.0.2")
-      expect(resource.version).to eq(Version.parse("1.0.2"))
-      expect(resource.version).to be_detected_from_url
+      expect(resource.version).to eq(Version.parse("1.0.2")).and be_detected_from_url
     end
 
     it "returns nil if unset" do
@@ -140,7 +134,7 @@ RSpec.describe Resource do
   end
 
   describe "#download_strategy" do
-    it "returns the download strategy" do
+    it "returns the download strategy", :aggregate_failures do
       strategy = Class.new(AbstractDownloadStrategy)
       expect(DownloadStrategyDetector)
         .to receive(:detect).with("foo", nil).and_return(strategy)
@@ -188,7 +182,7 @@ RSpec.describe Resource do
       expect(queued.fetch(resource)).to eq(:queued)
     end
 
-    it "expands deferred environment placeholders while downloading" do
+    it "expands deferred environment placeholders while downloading", :aggregate_failures do
       expect(url).to include(EnvSensitive::DEFERRED_PLACEHOLDER_PREFIX)
       expect(resource.downloader).to receive(:system_command)
         .with(
@@ -203,7 +197,7 @@ RSpec.describe Resource do
       resource.fetch(verify_download_integrity: false)
     end
 
-    it "does not expand placeholders for custom curl download strategies" do
+    it "does not expand placeholders for custom curl download strategies", :aggregate_failures do
       expect(url).to include(EnvSensitive::DEFERRED_PLACEHOLDER_PREFIX)
       resource.url(url, using: Class.new(CurlDownloadStrategy))
       allow(resource.downloader).to receive(:curl_headers).with(any_args)
@@ -248,7 +242,7 @@ RSpec.describe Resource do
       expect(resource.source_modified_time).to eq(last_modified)
     end
 
-    it "refuses to unpack a cached download that does not match the checksum and removes it" do
+    it "refuses to unpack a cached download that does not match the checksum and removes it", :aggregate_failures do
       resource.sha256("bad0" * 16)
       resource.cached_download.dirname.mkpath
       FileUtils.cp tarball, resource.cached_download
@@ -326,8 +320,7 @@ RSpec.describe Resource do
   describe "#patch" do
     it "adds a patch" do
       resource.patch(:p1, :DATA)
-      expect(resource.patches.count).to eq(1)
-      expect(resource.patches.first.strip).to eq(:p1)
+      expect([resource.patches.count, resource.patches.first.strip]).to eq([1, :p1])
     end
   end
 
@@ -512,7 +505,7 @@ RSpec.describe Resource do
     other_resource.verify_download_integrity(fn)
   end
 
-  specify "#verify_download_integrity_missing" do
+  specify "#verify_download_integrity_missing", :aggregate_failures do
     fn = Pathname.new("test")
 
     allow(fn).to receive(:file?).and_return(true)

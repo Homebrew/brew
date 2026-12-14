@@ -62,19 +62,19 @@ RSpec.describe Homebrew::Completions do
     end
 
     describe ".link!" do
-      it "sets homebrew.linkcompletions to true" do
+      it "sets homebrew.linkcompletions to true", :aggregate_failures do
         setup_completions_setting false
         expect { described_class.link! }.not_to raise_error
         expect(read_completions_setting).to eq "true"
       end
 
-      it "sets homebrew.linkcompletions to true if unset" do
+      it "sets homebrew.linkcompletions to true if unset", :aggregate_failures do
         delete_completions_setting
         expect { described_class.link! }.not_to raise_error
         expect(read_completions_setting).to eq "true"
       end
 
-      it "keeps homebrew.linkcompletions set to true" do
+      it "keeps homebrew.linkcompletions set to true", :aggregate_failures do
         setup_completions_setting true
         expect { described_class.link! }.not_to raise_error
         expect(read_completions_setting).to eq "true"
@@ -82,19 +82,19 @@ RSpec.describe Homebrew::Completions do
     end
 
     describe ".unlink!" do
-      it "sets homebrew.linkcompletions to false" do
+      it "sets homebrew.linkcompletions to false", :aggregate_failures do
         setup_completions_setting true
         expect { described_class.unlink! }.not_to raise_error
         expect(read_completions_setting).to eq "false"
       end
 
-      it "sets homebrew.linkcompletions to false if unset" do
+      it "sets homebrew.linkcompletions to false if unset", :aggregate_failures do
         delete_completions_setting
         expect { described_class.unlink! }.not_to raise_error
         expect(read_completions_setting).to eq "false"
       end
 
-      it "keeps homebrew.linkcompletions set to false" do
+      it "keeps homebrew.linkcompletions set to false", :aggregate_failures do
         setup_completions_setting false
         expect { described_class.unlink! }.not_to raise_error
         expect(read_completions_setting).to eq "false"
@@ -282,7 +282,7 @@ RSpec.describe Homebrew::Completions do
         expect(options["--verbose"]).to eq "Print the verification and post-install steps."
       end
 
-      it "returns options for a nested subcommand" do
+      it "returns options for a nested subcommand", :aggregate_failures do
         stub_nested_completion_command(nested_completion_command, nested_completion_subcommands)
 
         root_options = described_class.command_options(nested_completion_command)
@@ -369,7 +369,7 @@ RSpec.describe Homebrew::Completions do
         expect(completion).to match(/__brew_complete_installed_formulae\n  __brew_complete_installed_casks\n}$/)
       end
 
-      it "returns appropriate completion for a command with nested subcommands" do
+      it "returns appropriate completion for a command with nested subcommands", :aggregate_failures do
         stub_nested_completion_command(nested_completion_command, nested_completion_subcommands)
         completion = described_class.generate_bash_subcommand_completion(nested_completion_command)
 
@@ -440,7 +440,7 @@ RSpec.describe Homebrew::Completions do
         expect(Open3.capture3("/bin/bash", "-c", script).first).to eq("alpha*\nalpha space\nalpha\\path\n")
       end
 
-      it "returns the correct completion file" do
+      it "returns the correct completion file", :aggregate_failures do
         file = described_class.generate_bash_completion_file(%w[install missing update])
         expect(file).to match(/^__brewcomp\(\) {$/)
         expect(file).to match(/^__brew_complete_services\(\) {$/)
@@ -454,7 +454,7 @@ RSpec.describe Homebrew::Completions do
         expect(file).to match(/^complete -o bashdefault -o default -F _brew brew$/)
       end
 
-      it "doesn't add internal aliases to command completions" do
+      it "doesn't add internal aliases to command completions", :aggregate_failures do
         file = described_class.generate_bash_completion_file(%w[install missing up update])
         expect(file).to include(
           'user_aliases="$(__brew_list_aliases)"',
@@ -472,7 +472,7 @@ RSpec.describe Homebrew::Completions do
         expect(file).to match(/^ {4}update\) _brew_update ;;$/)
       end
 
-      it "keeps argument completions for commands hidden from the manpage" do
+      it "keeps argument completions for commands hidden from the manpage", :aggregate_failures do
         file = described_class.generate_bash_completion_file(%w[generate-internal-api])
         expect(file).to include("if [[ -n ${HOMEBREW_DEVELOPER:-} ]]")
         expect(file).to include('maintainer_cmds="generate-internal-api"')
@@ -523,15 +523,10 @@ RSpec.describe Homebrew::Completions do
 
       it "returns appropriate completion for a command with multiple named arg types" do
         completion = described_class.generate_zsh_subcommand_completion("livecheck")
-        expect(completion).to match(
-          /'*:formula:__brew_formulae'/,
-        )
-        expect(completion).to match(
-          /'*:cask:__brew_casks'\n}$/,
-        )
+        expect(completion).to match(/'*:formula:__brew_formulae'/).and match(/'*:cask:__brew_casks'\n}$/)
       end
 
-      it "returns appropriate completion for a command with nested subcommands" do
+      it "returns appropriate completion for a command with nested subcommands", :aggregate_failures do
         stub_nested_completion_command(nested_completion_command, nested_completion_subcommands)
         completion = described_class.generate_zsh_subcommand_completion(nested_completion_command)
 
@@ -547,7 +542,7 @@ RSpec.describe Homebrew::Completions do
         expect(completion).to include("*:service:__brew_services")
       end
 
-      it "doesn't generate internal alias completion functions" do
+      it "doesn't generate internal alias completion functions", :aggregate_failures do
         file = described_class.generate_zsh_completion_file(%w[up update])
         expect(file).not_to match(/^# brew up$/)
         expect(file).not_to match(/^_brew_up\(\) {$/)
@@ -580,7 +575,8 @@ RSpec.describe Homebrew::Completions do
         )
       end
 
-      it "maintainer-gates command completions but keeps argument completions for commands hidden from the manpage" do
+      it "maintainer-gates command completions but keeps argument completions for commands hidden from the manpage",
+         :aggregate_failures do
         file = described_class.generate_zsh_completion_file(%w[generate-internal-api])
         expect(file).to include("if [[ -n ${HOMEBREW_DEVELOPER:-} ]]; then")
         expect(file).to match(/^      'generate-internal-api:Generate internal API data files for .*'$/)
@@ -621,7 +617,7 @@ RSpec.describe Homebrew::Completions do
         COMPLETION
       end
 
-      it "returns appropriate completion for a command with multiple named arg types" do
+      it "returns appropriate completion for a command with multiple named arg types", :aggregate_failures do
         completion = described_class.generate_fish_subcommand_completion("upgrade")
         expected_line_start = "__fish_brew_complete_arg 'upgrade; and not __fish_seen_argument"
         expect(completion).to match(
@@ -632,7 +628,7 @@ RSpec.describe Homebrew::Completions do
         )
       end
 
-      it "returns appropriate completion for a command with nested subcommands" do
+      it "returns appropriate completion for a command with nested subcommands", :aggregate_failures do
         stub_nested_completion_command(nested_completion_command, nested_completion_subcommands)
         completion = described_class.generate_fish_subcommand_completion(nested_completion_command)
 
@@ -649,14 +645,16 @@ RSpec.describe Homebrew::Completions do
 
       it "maintainer-gates command completions but keeps argument completions for commands hidden from the manpage" do
         completion = described_class.generate_fish_subcommand_completion("generate-internal-api")
-        expect(completion).to include("set -q HOMEBREW_DEVELOPER")
-        expect(completion).to include("-a 'generate-internal-api'")
-        expect(completion).to include("__fish_brew_complete_arg 'generate-internal-api' -l dry-run")
+        expect(completion).to include(
+          "set -q HOMEBREW_DEVELOPER",
+          "-a 'generate-internal-api'",
+          "__fish_brew_complete_arg 'generate-internal-api' -l dry-run",
+        )
       end
     end
 
     describe ".generate_fish_completion_file" do
-      it "returns the correct completion file" do
+      it "returns the correct completion file", :aggregate_failures do
         file = described_class.generate_fish_completion_file(%w[install missing update])
         expect(file).to match(/^function __fish_brew_complete_cmd/)
         expect(file).to match(/^__fish_brew_complete_cmd 'install' 'Install a formula or cask'$/)
@@ -664,7 +662,7 @@ RSpec.describe Homebrew::Completions do
         expect(file).to match(/^__fish_brew_complete_cmd 'update' 'Fetch the newest version of Homebrew .*'$/)
       end
 
-      it "omits internal aliases from command completions" do
+      it "omits internal aliases from command completions", :aggregate_failures do
         file = described_class.generate_fish_completion_file(%w[up update])
         expect(file).not_to match(/^__fish_brew_complete_cmd 'up'/)
         expect(file).not_to match(/^__fish_brew_complete_arg 'up'/)

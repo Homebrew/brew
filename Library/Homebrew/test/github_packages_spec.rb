@@ -112,7 +112,7 @@ RSpec.describe GitHubPackages do
       expect(events).to eq([{ "foo" => "index-sha256" }, "Uploaded"])
     end
 
-    it "does not replace an image index that changed after `--keep-old` built on it" do
+    it "does not replace an image index that changed after `--keep-old` built on it", :aggregate_failures do
       github_packages = described_class.new
 
       allow(Homebrew::EnvConfig).to receive_messages(
@@ -326,20 +326,21 @@ RSpec.describe GitHubPackages do
         .to output(%r{manifests/sha256:\h{64}\n.*index\.v1\+json.*manifests/1\.0\n\z}m).to_stdout
     end
 
-    it "pushes nothing in a dry run" do
+    it "pushes nothing in a dry run", :aggregate_failures do
       expect(Utils::Curl).not_to receive(:curl)
 
       expect { add_attestations(dry_run: true) }.to output.to_stdout
     end
 
-    it "pushes nothing again once the tag has the image index an earlier run pushed" do
+    it "pushes nothing again once the tag has the image index an earlier run pushed", :aggregate_failures do
       index_sha256 = add_attestations
       expect(Utils::Curl).not_to receive(:curl)
 
       expect(add_attestations).to eq(index_sha256)
     end
 
-    it "pushes nothing again once the tag has the image index of an earlier run that chose another bundle" do
+    it "pushes nothing again once the tag has the image index of an earlier run that chose another bundle",
+       :aggregate_failures do
       index_sha256 = add_attestations
       bundles.unshift("{\"mediaType\":\"a bundle listed since\"}")
       expect(Utils::Curl).not_to receive(:curl)
@@ -355,7 +356,7 @@ RSpec.describe GitHubPackages do
       expect(pushed.fetch("1.0")).not_to include(*manifests.keys)
     end
 
-    it "refuses to replace an image index other than the one the bottle block pins" do
+    it "refuses to replace an image index other than the one the bottle block pins", :aggregate_failures do
       allow(github_packages).to receive(:manifest).and_return("an image index `--keep-old` added bottles to")
       expect(Utils::Curl).not_to receive(:curl)
 
@@ -431,7 +432,7 @@ RSpec.describe GitHubPackages do
       end
     end
 
-    it "omits platform metadata from image index descriptors for all bottles" do
+    it "omits platform metadata from image index descriptors for all bottles", :aggregate_failures do
       mktmpdir.cd do
         bottle = Pathname("testball--1.0.all.bottle.tar.gz")
         Zlib::GzipWriter.open(bottle) { |gz| gz.write("test") }

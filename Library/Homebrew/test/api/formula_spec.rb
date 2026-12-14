@@ -81,7 +81,7 @@ RSpec.describe Homebrew::API::Formula do
       expect((cache_dir/"internal/executables.txt").read).to eq("foo:foo-bin food\n")
     end
 
-    it "removes the executables database if formula JSON has no executable entries" do
+    it "removes the executables database if formula JSON has no executable entries", :aggregate_failures do
       allow(Utils::Curl).to receive(:curl_download) do |*args, **kwargs|
         raise "unexpected download URL: #{args.last}" unless args.last.end_with?("formula.jws.json")
 
@@ -105,7 +105,7 @@ RSpec.describe Homebrew::API::Formula do
       expect(cache_dir/"internal/executables.txt").not_to exist
     end
 
-    it "does not download the executables database while reading formula JSON" do
+    it "does not download the executables database while reading formula JSON", :aggregate_failures do
       allow(Utils::Curl).to receive(:curl_download) do |*args, **kwargs|
         raise "unexpected download URL: #{args.last}" unless args.last.end_with?("formula.jws.json")
 
@@ -158,7 +158,7 @@ RSpec.describe Homebrew::API::Formula do
       described_class.source_download(f)
     end
 
-    it "verifies a cached source file before trusting its symlink" do
+    it "verifies a cached source file before trusting its symlink", :aggregate_failures do
       target = mktmpdir/"testball_target.rb"
       target.write("mismatched")
       symlink = mktmpdir/"testball.rb"
@@ -171,7 +171,7 @@ RSpec.describe Homebrew::API::Formula do
       expect(symlink).not_to exist
     end
 
-    it "removes a freshly downloaded source file that fails verification" do
+    it "removes a freshly downloaded source file that fails verification", :aggregate_failures do
       missing = mktmpdir/"testball.rb"
       checksum = Checksum.new(Digest::SHA256.hexdigest("valid"))
       allow(f).to receive(:ruby_source_checksum).and_return(checksum)
@@ -183,7 +183,7 @@ RSpec.describe Homebrew::API::Formula do
       expect { described_class.source_download(f) }.to raise_error(ChecksumMismatchError)
     end
 
-    it "reuses a cached source file that matches its checksum" do
+    it "reuses a cached source file that matches its checksum", :aggregate_failures do
       content = "valid"
       target = mktmpdir/"testball_target.rb"
       target.write(content)
@@ -230,8 +230,7 @@ RSpec.describe Homebrew::API::Formula do
       allow_any_instance_of(Homebrew::API::SourceDownload).to receive(:symlink_location).and_return(source_path)
 
       result = described_class.source_download_formula(f)
-      expect(result).to be_a(Formula)
-      expect(result.name).to eq("testball")
+      expect(result).to be_a(Formula).and have_attributes(name: "testball")
     end
 
     context "with local patch files" do

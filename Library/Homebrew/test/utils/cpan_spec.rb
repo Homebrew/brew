@@ -24,10 +24,12 @@ RSpec.describe CPAN do
     def package_from_non_cpan_url = described_class.new("SomePackage", non_cpan_package_url)
 
     describe "initialize" do
-      specify do
+      it "extracts the module name and version from a CPAN URL" do
+        expect(package_from_cpan_url).to have_attributes(name: "Scalar::Util", current_version: "1.68")
+      end
+
+      it "extracts the version from a tgz URL" do
         cpan_tgz_url = "https://cpan.metacpan.org/authors/id/S/ST/STBEY/Example-Module-1.23.tgz"
-        expect(package_from_cpan_url.name).to eq "Scalar::Util"
-        expect(package_from_cpan_url.current_version).to eq "1.68"
         expect(described_class.new("Example::Module", cpan_tgz_url).current_version).to eq "1.23"
       end
     end
@@ -45,8 +47,8 @@ RSpec.describe CPAN do
 
     describe ".valid_cpan_package?" do
       specify do
-        expect(package_from_cpan_url.valid_cpan_package?).to be true
-        expect(package_from_non_cpan_url.valid_cpan_package?).to be false
+        expect([package_from_cpan_url.valid_cpan_package?, package_from_non_cpan_url.valid_cpan_package?])
+          .to match([be(true), be(false)])
       end
     end
 
@@ -62,7 +64,7 @@ RSpec.describe CPAN do
         )
       end
 
-      it "returns and caches release metadata" do
+      it "returns and caches release metadata", :aggregate_failures do
         expect(Utils::Curl).to receive(:curl_output)
           .with("https://fastapi.metacpan.org/v1/download_url/Scalar::Util", "--location", "--fail")
           .once
@@ -73,7 +75,7 @@ RSpec.describe CPAN do
           .to eq([expected, expected])
       end
 
-      it "does not query MetaCPAN for non-CPAN resources" do
+      it "does not query MetaCPAN for non-CPAN resources", :aggregate_failures do
         expect(Utils::Curl).not_to receive(:curl_output)
 
         expect(package_from_non_cpan_url.latest_cpan_info).to be_nil
@@ -241,7 +243,7 @@ RSpec.describe CPAN do
                                                       .sub("c" * 64, "d" * 64)
     end
 
-    it "fails without modifying formulas containing non-CPAN resources" do
+    it "fails without modifying formulas containing non-CPAN resources", :aggregate_failures do
       expect(Utils::Curl).not_to receive(:curl_output)
 
       expect do
@@ -258,7 +260,7 @@ RSpec.describe CPAN do
       end.to output(updated_resource_output).to_stdout
     end
 
-    it "fails without modifying formulas containing CPAN resource livecheck blocks" do
+    it "fails without modifying formulas containing CPAN resource livecheck blocks", :aggregate_failures do
       expect(Utils::Curl).not_to receive(:curl_output)
 
       expect do
@@ -328,7 +330,8 @@ RSpec.describe CPAN do
       end.to output("  # RESOURCE-ERROR: Unable to resolve \"Scalar::Util\"\n").to_stdout
     end
 
-    it "writes error comments and marks the command failed when unresolved resources are ignored" do
+    it "writes error comments and marks the command failed when unresolved resources are ignored",
+       :aggregate_failures do
       allow(Utils::Curl).to receive(:curl_output).and_return(curl_result(success: false))
       test_formula
       Homebrew.failed = false

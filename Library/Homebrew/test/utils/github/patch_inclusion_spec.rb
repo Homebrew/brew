@@ -74,14 +74,14 @@ RSpec.describe GitHub::PatchInclusion do
     end).to all(be_nil)
   end
 
-  it "retains patches without querying GitHub when the API is disabled" do
+  it "retains patches without querying GitHub when the API is disabled", :aggregate_failures do
     ENV["HOMEBREW_NO_GITHUB_API"] = "1"
 
     expect(GitHub::API).not_to receive(:open_rest)
     expect(checker.removal_reason(patch_url, source_url:)).to be_nil
   end
 
-  it "caches release resolution and ancestry comparisons" do
+  it "caches release resolution and ancestry comparisons", :aggregate_failures do
     expect(GitHub::API).to receive(:open_rest).with(
       "https://api.github.com/repos/example/project/commits/refs%2Ftags%2Fv2.0",
     ).once.and_return("sha" => release_sha)
@@ -90,7 +90,7 @@ RSpec.describe GitHub::PatchInclusion do
     2.times { checker.removal_reason(patch_url, source_url:) }
   end
 
-  it "warns without retrying when GitHub cannot resolve a ref" do
+  it "warns without retrying when GitHub cannot resolve a ref", :aggregate_failures do
     expect(GitHub::API).to receive(:open_rest).once.and_raise(GitHub::API::HTTPNotFoundError, "Not Found")
 
     expect { 2.times { checker.removal_reason(patch_url, source_url:) } }.to output(/Retaining patch/).to_stderr

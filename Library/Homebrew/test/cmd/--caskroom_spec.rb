@@ -7,7 +7,7 @@ require "cmd/shared_examples/args_parse"
 RSpec.describe Homebrew::Cmd::Caskroom do
   it_behaves_like "parseable arguments"
 
-  it "prints Homebrew's Caskroom and a Cask's Caskroom", :cask, :integration_test do
+  it "prints Homebrew's Caskroom and a Cask's Caskroom", :aggregate_failures, :cask, :integration_test do
     expect { brew_sh "--caskroom" }
       .to output("#{ENV.fetch("HOMEBREW_PREFIX")}/Caskroom\n").to_stdout
       .and not_to_output.to_stderr

@@ -32,7 +32,7 @@ RSpec.describe Cask::Artifact::GeneratedCompletion, :cask do
   end
 
   describe "#install_phase" do
-    it "generates completion scripts for all supported shells" do
+    it "generates completion scripts for all supported shells", :aggregate_failures do
       artifact = cask.artifacts.grep(described_class).first
 
       allow(Sandbox).to receive(:available?).and_return(true)
@@ -59,7 +59,7 @@ RSpec.describe Cask::Artifact::GeneratedCompletion, :cask do
       expect((cask.config.pwsh_completion/"_foo.ps1").read).to eq("pwsh completion\n")
     end
 
-    it "sandboxes completion generation without network access" do
+    it "sandboxes completion generation without network access", :aggregate_failures do
       artifact = cask.artifacts.grep(described_class).first
       sandboxes = []
       calls = []
@@ -113,7 +113,7 @@ RSpec.describe Cask::Artifact::GeneratedCompletion, :cask do
       expect(captured_payload.fetch("completions")).to all(include("print_stderr" => false))
     end
 
-    it "suppresses completion command stderr without the sandbox" do
+    it "suppresses completion command stderr without the sandbox", :aggregate_failures do
       artifact = cask.artifacts.grep(described_class).first
 
       allow(Sandbox).to receive(:available?).and_return(false)
@@ -129,7 +129,7 @@ RSpec.describe Cask::Artifact::GeneratedCompletion, :cask do
     end
 
     context "when generation fails for one shell" do
-      it "warns and continues generating other shells" do
+      it "warns and continues generating other shells", :aggregate_failures do
         artifact = cask.artifacts.grep(described_class).first
         (staged_path/"bin/foo").write <<~SH
           #!/bin/sh
@@ -172,10 +172,12 @@ RSpec.describe Cask::Artifact::GeneratedCompletion, :cask do
 
       artifact.uninstall_phase(command: NeverSudoSystemCommand)
 
-      expect(cask.config.bash_completion/"foo").not_to exist
-      expect(cask.config.zsh_completion/"_foo").not_to exist
-      expect(cask.config.fish_completion/"foo.fish").not_to exist
-      expect(cask.config.pwsh_completion/"_foo.ps1").not_to exist
+      expect([
+        cask.config.bash_completion/"foo",
+        cask.config.zsh_completion/"_foo",
+        cask.config.fish_completion/"foo.fish",
+        cask.config.pwsh_completion/"_foo.ps1",
+      ]).to all(not_to_exist)
     end
   end
 
@@ -190,7 +192,7 @@ RSpec.describe Cask::Artifact::GeneratedCompletion, :cask do
       end
     end
 
-    it "generates only for the specified shell with the correct format" do
+    it "generates only for the specified shell with the correct format", :aggregate_failures do
       artifact = cask.artifacts.grep(described_class).first
       captured_payload = T.let({}, T::Hash[String, T.untyped])
 

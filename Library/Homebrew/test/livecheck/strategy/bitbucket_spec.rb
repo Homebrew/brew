@@ -83,9 +83,10 @@ RSpec.describe Homebrew::Livecheck::Strategy::Bitbucket do
   end
 
   describe "::match?" do
-    it "returns true for a Bitbucket URL" do
-      expect(bitbucket.match?(bitbucket_urls[:get])).to be true
-      expect(bitbucket.match?(bitbucket_urls[:downloads])).to be true
+    test_each([:get, :downloads]) do |type|
+      it "returns true for a Bitbucket URL (#{type})" do
+        expect(bitbucket.match?(bitbucket_urls[type])).to be(true)
+      end
     end
 
     it "returns false for a non-Bitbucket URL" do
@@ -94,9 +95,10 @@ RSpec.describe Homebrew::Livecheck::Strategy::Bitbucket do
   end
 
   describe "::generate_input_values" do
-    it "returns a hash containing url and regex for a Bitbucket URL" do
-      expect(bitbucket.generate_input_values(bitbucket_urls[:get])).to eq(generated[:get])
-      expect(bitbucket.generate_input_values(bitbucket_urls[:downloads])).to eq(generated[:downloads])
+    test_each([:get, :downloads]) do |type|
+      it "returns a hash containing url and regex for a Bitbucket URL (#{type})" do
+        expect(bitbucket.generate_input_values(bitbucket_urls[type])).to eq(generated[type])
+      end
     end
 
     it "returns an empty hash for a non-Bitbucket URL" do
@@ -122,7 +124,9 @@ RSpec.describe Homebrew::Livecheck::Strategy::Bitbucket do
     it "finds versions in provided content" do
       expect(bitbucket.find_versions(url: bitbucket_urls[:downloads], content:))
         .to eq(match_data[:cached])
+    end
 
+    it "finds versions in provided content with a strategy block" do
       # This `strategy` block is unnecessary but it's intended to test using a
       # generated regex in a `strategy` block.
       expect(bitbucket.find_versions(url: bitbucket_urls[:downloads], content:) do |page, regex|

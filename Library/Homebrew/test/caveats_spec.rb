@@ -45,7 +45,7 @@ RSpec.describe Caveats do
         allow(Utils::Service).to receive_messages(launchctl?: true, systemctl?: true)
       end
 
-      it "gives information about service" do
+      it "gives information about service", :aggregate_failures do
         f = formula do
           T.bind(self, T.class_of(Formula))
           url "foo-1.0"
@@ -61,7 +61,7 @@ RSpec.describe Caveats do
         expect(caveats).to include("background service")
       end
 
-      it "prints warning when no service daemon is found" do
+      it "prints warning when no service daemon is found", :aggregate_failures do
         f = formula do
           T.bind(self, T.class_of(Formula))
           url "foo-1.0"
@@ -75,7 +75,7 @@ RSpec.describe Caveats do
         expect(described_class.new(f).caveats).to include("service which can only be used on macOS or systemd!")
       end
 
-      it "prints service startup information when service.require_root is true" do
+      it "prints service startup information when service.require_root is true", :aggregate_failures do
         f = formula do
           T.bind(self, T.class_of(Formula))
           url "foo-1.0"
@@ -89,7 +89,7 @@ RSpec.describe Caveats do
         expect(described_class.new(f).caveats).to include("startup")
       end
 
-      it "prints service login information" do
+      it "prints service login information", :aggregate_failures do
         f = formula do
           T.bind(self, T.class_of(Formula))
           url "foo-1.0"
@@ -102,7 +102,7 @@ RSpec.describe Caveats do
         expect(described_class.new(f).caveats).to include("restart at login")
       end
 
-      it "gives information about require_root restarting services after upgrade" do
+      it "gives information about require_root restarting services after upgrade", :aggregate_failures do
         f = formula do
           T.bind(self, T.class_of(Formula))
           url "foo-1.0"
@@ -117,7 +117,7 @@ RSpec.describe Caveats do
         expect(f_obj.caveats).to include("  sudo brew services restart #{f.full_name}")
       end
 
-      it "gives information about user restarting services after upgrade" do
+      it "gives information about user restarting services after upgrade", :aggregate_failures do
         f = formula do
           T.bind(self, T.class_of(Formula))
           url "foo-1.0"
@@ -131,7 +131,7 @@ RSpec.describe Caveats do
         expect(f_obj.caveats).to include("  brew services restart #{f.full_name}")
       end
 
-      it "gives information about require_root starting services after upgrade" do
+      it "gives information about require_root starting services after upgrade", :aggregate_failures do
         f = formula do
           T.bind(self, T.class_of(Formula))
           url "foo-1.0"
@@ -146,7 +146,7 @@ RSpec.describe Caveats do
         expect(f_obj.caveats).to include("  sudo brew services start #{f.full_name}")
       end
 
-      it "gives information about user starting services after upgrade" do
+      it "gives information about user starting services after upgrade", :aggregate_failures do
         f = formula do
           T.bind(self, T.class_of(Formula))
           url "foo-1.0"
@@ -173,11 +173,10 @@ RSpec.describe Caveats do
         cmd = "#{HOMEBREW_CELLAR}/formula_name/1.0/bin/cmd"
         caveats = described_class.new(f).caveats
 
-        expect(caveats).to include("if you don't want/need a background service")
-        expect(caveats).to include("VAR=\"foo\" #{cmd} start")
+        expect(caveats).to include("if you don't want/need a background service", "VAR=\"foo\" #{cmd} start")
       end
 
-      it "prints info when there are custom service files" do
+      it "prints info when there are custom service files", :aggregate_failures do
         f = formula do
           T.bind(self, T.class_of(Formula))
           url "foo-1.0"
@@ -238,8 +237,7 @@ RSpec.describe Caveats do
         Pathname.new(f.share/"pkgconfig").mkpath
         Pathname.new(f.lib/"pkgconfig").mkpath
 
-        expect(caveats).to include("#{f.opt_lib}/pkgconfig")
-        expect(caveats).to include("#{f.opt_share}/pkgconfig")
+        expect(caveats).to include("#{f.opt_lib}/pkgconfig", "#{f.opt_share}/pkgconfig")
       end
     end
 
@@ -263,7 +261,7 @@ RSpec.describe Caveats do
 
       let(:caveats) { described_class.new(f).caveats }
 
-      it "adds the correct amount of new lines to the output" do
+      it "adds the correct amount of new lines to the output", :aggregate_failures do
         allow(Utils::Service).to receive_messages(running?: false, systemctl?: true)
         expect(caveats).to include("something else")
         expect(caveats).to include("keg-only")
@@ -391,8 +389,10 @@ RSpec.describe Caveats do
         allow_any_instance_of(Object).to receive(:which).with("foo", ORIGINAL_PATHS).and_return(sibling_shadower)
 
         text = described_class.new(keg_only_f).shadowed_path_text
-        expect(text).to include("linked foo@2.0 commands in #{sibling_shadower.dirname}:\nfoo\n")
-        expect(text).to include("Run `brew link foo@1.0`")
+        expect(text).to include(
+          "linked foo@2.0 commands in #{sibling_shadower.dirname}:\nfoo\n",
+          "Run `brew link foo@1.0`",
+        )
       end
 
       it "warns when a keg-only formula has been linked" do
@@ -475,9 +475,10 @@ RSpec.describe Caveats do
         allow_any_instance_of(Object).to receive(:which).with("foo", ORIGINAL_PATHS).and_return(sibling_shadower)
 
         text = described_class.new(f).shadowed_path_text
-        expect(text).to include("linked #{f.name}@1.0 commands in #{sibling_shadower.dirname}:\nfoo\n")
-        expect(text).to include("Run `brew link #{f.name}`")
-        expect(text).not_to include("shadowed by commands")
+        expect(text)
+          .to include("linked #{f.name}@1.0 commands in #{sibling_shadower.dirname}:\nfoo\n")
+          .and include("Run `brew link #{f.name}`")
+          .and exclude("shadowed by commands")
       end
 
       it "annotates only the sibling line when shadowers are mixed" do
@@ -499,9 +500,11 @@ RSpec.describe Caveats do
         allow_any_instance_of(Object).to receive(:which).with("bar", ORIGINAL_PATHS).and_return(bar_shadower)
 
         text = described_class.new(f).shadowed_path_text
-        expect(text).to include("linked #{f.name}@1.0 commands in #{sibling_shadower.dirname}:\nfoo\n")
-        expect(text).to include("shadowed by commands in #{bar_shadower.dirname}:\nbar\n")
-        expect(text).to include("Run `brew link #{f.name}`")
+        expect(text).to include(
+          "linked #{f.name}@1.0 commands in #{sibling_shadower.dirname}:\nfoo\n",
+          "shadowed by commands in #{bar_shadower.dirname}:\nbar\n",
+          "Run `brew link #{f.name}`",
+        )
       end
     end
 

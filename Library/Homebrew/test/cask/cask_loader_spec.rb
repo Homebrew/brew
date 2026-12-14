@@ -33,25 +33,25 @@ RSpec.describe Cask::CaskLoader, :cask do
           .and_return(cask_renames)
       end
 
-      it "warns about the short token without the API", :no_api do
+      it "warns about the short token without the API", :aggregate_failures, :no_api do
         expect do
           expect(described_class.loader_for("version-newest")).to be_a Cask::CaskLoader::FromPathLoader
         end.to output(/version-newest was renamed to version-latest/).to_stderr
       end
 
-      it "warns about the full token without the API", :no_api do
+      it "warns about the full token without the API", :aggregate_failures, :no_api do
         expect do
           expect(described_class.loader_for("homebrew/cask/version-newest")).to be_a Cask::CaskLoader::FromPathLoader
         end.to output(/version-newest was renamed to version-latest/).to_stderr
       end
 
-      it "warns when using the short token when using the API" do
+      it "warns when using the short token when using the API", :aggregate_failures do
         expect do
           expect(described_class.loader_for("version-newest")).to be_a Cask::CaskLoader::FromAPILoader
         end.to output(/version-newest was renamed to version-latest/).to_stderr
       end
 
-      it "warns about the full token with the API" do
+      it "warns about the full token with the API", :aggregate_failures do
         expect do
           expect(described_class.loader_for("homebrew/cask/version-newest")).to be_a Cask::CaskLoader::FromAPILoader
         end.to output(/version-newest was renamed to version-latest/).to_stderr
@@ -128,7 +128,7 @@ RSpec.describe Cask::CaskLoader, :cask do
         end.to output(%r{Cask #{old_tap}/#{token} was renamed to #{new_tap}/#{token}\.}).to_stderr
       end
 
-      it "raises when the migrated tap is not installed" do
+      it "raises when the migrated tap is not installed", :aggregate_failures do
         FileUtils.rm_rf new_tap.path
 
         expect(new_tap).not_to receive(:ensure_installed!)
@@ -234,7 +234,7 @@ RSpec.describe Cask::CaskLoader, :cask do
         .to eq([{ app: ["Stubbed.app"] }])
     end
 
-    it "does not consult the API when api_fallback is disabled" do
+    it "does not consult the API when api_fallback is disabled", :aggregate_failures do
       expect(Homebrew::API).not_to receive(:cask_token?)
 
       expect(described_class.load_from_installed_caskfile(caskfile, api_fallback: false).artifacts_list)
@@ -279,21 +279,21 @@ RSpec.describe Cask::CaskLoader, :cask do
                                                                                       tap:   bar_tap))
     end
 
-    it "returns the correct cask when no tap is specified and no tab exists" do
+    it "returns the correct cask when no tap is specified and no tab exists", :aggregate_failures do
       allow_any_instance_of(Cask::Cask).to receive(:tab).and_return(blank_tab)
       expect(described_class).to receive(:load).with("test-cask", load_args)
 
       expect(described_class.load_prefer_installed("test-cask").tap).to eq(foo_tap)
     end
 
-    it "returns the correct cask when no tap is specified and the tab is unreadable" do
+    it "returns the correct cask when no tap is specified and the tab is unreadable", :aggregate_failures do
       allow_any_instance_of(Cask::Cask).to receive(:tab).and_raise(JSON::ParserError)
       expect(described_class).to receive(:load).with("test-cask", load_args)
 
       expect(described_class.load_prefer_installed("test-cask").tap).to eq(foo_tap)
     end
 
-    it "returns the correct cask when no tap is specified and the tab's tap is invalid" do
+    it "returns the correct cask when no tap is specified and the tab's tap is invalid", :aggregate_failures do
       invalid_tab = instance_double(Cask::Tab)
       allow(invalid_tab).to receive(:tap).and_raise(Tap::InvalidNameError)
       allow_any_instance_of(Cask::Cask).to receive(:tab).and_return(invalid_tab)
@@ -302,21 +302,21 @@ RSpec.describe Cask::CaskLoader, :cask do
       expect(described_class.load_prefer_installed("test-cask").tap).to eq(foo_tap)
     end
 
-    it "returns the correct cask when no tap is specified but a tab exists" do
+    it "returns the correct cask when no tap is specified but a tab exists", :aggregate_failures do
       allow_any_instance_of(Cask::Cask).to receive(:tab).and_return(installed_tab)
       expect(described_class).to receive(:load).with("user/bar/test-cask", load_args)
 
       expect(described_class.load_prefer_installed("test-cask").tap).to eq(bar_tap)
     end
 
-    it "returns the correct cask when a tap is specified and no tab exists" do
+    it "returns the correct cask when a tap is specified and no tab exists", :aggregate_failures do
       allow_any_instance_of(Cask::Cask).to receive(:tab).and_return(blank_tab)
       expect(described_class).to receive(:load).with("user/bar/test-cask", load_args)
 
       expect(described_class.load_prefer_installed("user/bar/test-cask").tap).to eq(bar_tap)
     end
 
-    it "returns the correct cask when no tap is specified and a tab exists" do
+    it "returns the correct cask when no tap is specified and a tab exists", :aggregate_failures do
       allow_any_instance_of(Cask::Cask).to receive(:tab).and_return(installed_tab)
       expect(described_class).to receive(:load).with("user/foo/test-cask", load_args)
 
@@ -390,8 +390,7 @@ RSpec.describe Cask::CaskLoader, :cask do
       with_env(HOMEBREW_SECRET_TOKEN: "password") do
         cask = Cask::CaskLoader::FromPathLoader.new(cask_file).load(config: nil)
 
-        expect(cask.desc).to eq("Secret masked")
-        expect(ENV.fetch("HOMEBREW_SECRET_TOKEN", nil)).to eq("password")
+        expect([cask.desc, ENV.fetch("HOMEBREW_SECRET_TOKEN", nil)]).to eq(["Secret masked", "password"])
       end
     end
 
@@ -437,7 +436,7 @@ RSpec.describe Cask::CaskLoader, :cask do
       FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
     end
 
-    it "refuses untrusted third-party tap casks when trust is enabled", :trust_store do
+    it "refuses untrusted third-party tap casks when trust is enabled", :aggregate_failures, :trust_store do
       tap = Tap.fetch("thirdparty", "foo")
       cask_token = "sensitive-env"
       cask_file = tap.cask_dir/"#{cask_token}.rb"
@@ -502,7 +501,7 @@ RSpec.describe Cask::CaskLoader, :cask do
         expect { loader.load(config: nil) }.to raise_error(Cask::CaskInvalidError)
       end
 
-      it "does not set Homebrew.failed" do
+      it "does not set Homebrew.failed", :aggregate_failures do
         loader = Cask::CaskLoader::FromPathLoader.new(cask_file)
         expect { loader.load(config: nil) }.to raise_error(Cask::CaskInvalidError)
         expect(Homebrew).not_to be_failed
@@ -754,7 +753,7 @@ RSpec.describe Cask::CaskLoader, :cask do
 
     before { allow(Cask::Caskroom).to receive(:path).and_return(caskroom) }
 
-    it "reconstructs the installed version and artifacts from its receipt" do
+    it "reconstructs the installed version and artifacts from its receipt", :aggregate_failures do
       token = "recoverable"
       caskfile = caskroom/token/".metadata/1.0/20250101000000.000/Casks/#{token}.rb"
       caskfile.dirname.mkpath
@@ -777,7 +776,7 @@ RSpec.describe Cask::CaskLoader, :cask do
       ])
     end
 
-    it "does not reconstruct missing uninstall flight blocks" do
+    it "does not reconstruct missing uninstall flight blocks", :aggregate_failures do
       token = "flight-block"
       caskfile = caskroom/token/".metadata/1.0/20250101000000.000/Casks/#{token}.rb"
       caskfile.dirname.mkpath

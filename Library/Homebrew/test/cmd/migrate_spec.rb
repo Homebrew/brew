@@ -7,7 +7,7 @@ require "cmd/shared_examples/args_parse"
 RSpec.describe Homebrew::Cmd::Migrate do
   it_behaves_like "parseable arguments"
 
-  it "migrates a renamed Formula and Cask", :cask, :integration_test, :no_api do
+  it "migrates a renamed Formula and Cask", :aggregate_failures, :cask, :integration_test, :no_api do
     old_formula_path = setup_test_formula "testball1", tab_attributes: { installed_on_request: true }
     setup_test_formula "testball2"
     Keg.new(::Formula["testball1"].prefix).link

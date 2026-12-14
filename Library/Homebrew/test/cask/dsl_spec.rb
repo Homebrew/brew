@@ -21,7 +21,7 @@ RSpec.describe Cask::DSL, :cask, :no_api do
   end
 
   describe "stanzas" do
-    it "lets you set url, homepage and version" do
+    it "lets you set url, homepage and version", :aggregate_failures do
       expect(cask.url.to_s).to eq("https://brew.sh/TestCask-1.2.3.dmg")
       expect(cask.homepage).to eq("https://brew.sh/")
       expect(cask.version.to_s).to eq("1.2.3")
@@ -79,7 +79,7 @@ RSpec.describe Cask::DSL, :cask, :no_api do
     context "when it contains no DSL version" do
       let(:token) { "no-dsl-version" }
 
-      it "does not require a DSL version in the header" do
+      it "does not require a DSL version in the header", :aggregate_failures do
         expect(cask.token).to eq("no-dsl-version")
         expect(cask.url.to_s).to eq("https://brew.sh/TestCask-1.2.3.dmg")
         expect(cask.homepage).to eq("https://brew.sh/")
@@ -327,8 +327,7 @@ RSpec.describe Cask::DSL, :cask, :no_api do
       end
 
       it "returns false" do
-        expect(cask.autobump?).to be(false)
-        expect(cask.no_autobump_message).to eq("some reason")
+        expect(cask).to have_attributes(autobump?: be(false), no_autobump_message: "some reason")
       end
     end
 
@@ -483,7 +482,7 @@ RSpec.describe Cask::DSL, :cask, :no_api do
   end
 
   describe "caveats stanza" do
-    it "allows caveats to be specified via a method define" do
+    it "allows caveats to be specified via a method define", :aggregate_failures do
       cask = Cask::Cask.new("plain-cask")
 
       expect(cask.caveats).to be_empty
@@ -643,9 +642,8 @@ RSpec.describe Cask::DSL, :cask, :no_api do
 
       it "creates a MacOSRequirement without a version" do
         macos_requirement = cask.depends_on.macos
-        expect(macos_requirement).to be_a(MacOSRequirement)
-        expect(macos_requirement.version_specified?).to be false
-        expect(macos_requirement.to_h).to eq({})
+        expect(macos_requirement).to be_a(MacOSRequirement).and have_attributes(version_specified?: be(false),
+                                                                                to_h:               {})
       end
     end
 
@@ -684,8 +682,10 @@ RSpec.describe Cask::DSL, :cask, :no_api do
             end
           end
 
-          expect(cask.depends_on.macos).to eq(MacOSRequirement.new([:ventura], comparator: ">="))
-          expect(cask.depends_on.requires_macos?).to be true
+          expect(cask.depends_on).to have_attributes(
+            macos:           eq(MacOSRequirement.new([:ventura], comparator: ">=")),
+            requires_macos?: be(true),
+          )
         end
       end
     end
@@ -789,7 +789,7 @@ RSpec.describe Cask::DSL, :cask, :no_api do
       Cask::CaskLoader.from_path(cask_path("with-conflicts-with"))
     end
 
-    it "raises an error when a conflicting cask is already installed" do
+    it "raises an error when a conflicting cask is already installed", :aggregate_failures do
       InstallHelper.stub_cask_installation(local_caffeine)
 
       expect(local_caffeine).to be_installed
@@ -801,7 +801,7 @@ RSpec.describe Cask::DSL, :cask, :no_api do
       expect(with_conflicts_with).not_to be_installed
     end
 
-    it "ignores an uninstalled conflicting cask from an untrusted tap", :trust_store do
+    it "ignores an uninstalled conflicting cask from an untrusted tap", :aggregate_failures, :trust_store do
       tap = Tap.fetch("thirdparty", "foo")
       cask_file = tap.cask_dir/"conflicting-cask.rb"
       cask_file.dirname.mkpath
@@ -826,7 +826,8 @@ RSpec.describe Cask::DSL, :cask, :no_api do
       FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
     end
 
-    it "raises for an installed conflicting cask from an untrusted tap without loading it", :trust_store do
+    it "raises for an installed conflicting cask from an untrusted tap without loading it", :aggregate_failures,
+       :trust_store do
       tap = Tap.fetch("thirdparty", "foo")
       cask_file = tap.cask_dir/"conflicting-cask.rb"
       cask_file.dirname.mkpath
@@ -889,7 +890,7 @@ RSpec.describe Cask::DSL, :cask, :no_api do
     context "when script" do
       let(:token) { "with-installer-script" }
 
-      it "allows installer script to be specified" do
+      it "allows installer script to be specified", :aggregate_failures do
         expect(cask.artifacts.to_a.first.path).to eq(Pathname("/usr/bin/true"))
         expect(cask.artifacts.to_a.first.args[:args]).to eq(["--flag"])
         expect(cask.artifacts.to_a.second.path).to eq(Pathname("/usr/bin/false"))
@@ -902,8 +903,7 @@ RSpec.describe Cask::DSL, :cask, :no_api do
 
       it "allows installer manual to be specified" do
         installer = cask.artifacts.first
-        expect(installer.manual_install).to be true
-        expect(installer.path).to eq(Pathname("Caffeine.app"))
+        expect(installer).to have_attributes(manual_install: be(true), path: eq(Pathname("Caffeine.app")))
       end
     end
   end
@@ -987,12 +987,11 @@ RSpec.describe Cask::DSL, :cask, :no_api do
         rename "Source*.pkg", "Target.pkg"
       end
 
-      expect(cask.rename.length).to eq(1)
-      expect(cask.rename.first.from).to eq("Source*.pkg")
-      expect(cask.rename.first.to).to eq("Target.pkg")
+      expect([cask.rename.length, cask.rename.first.from,
+              cask.rename.first.to]).to eq([1, "Source*.pkg", "Target.pkg"])
     end
 
-    it "allows setting multiple rename operations" do
+    it "allows setting multiple rename operations", :aggregate_failures do
       cask = Cask::Cask.new("multi-rename-cask") do
         rename "App*.pkg", "App.pkg"
         rename "Doc*.dmg", "Doc.dmg"

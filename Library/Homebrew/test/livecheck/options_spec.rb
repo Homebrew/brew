@@ -56,27 +56,22 @@ RSpec.describe Homebrew::Livecheck::Options do
   describe "#to_h" do
     it "returns a Hash of all instance variables" do
       # `T::Struct.serialize` omits `nil` values
-      expect(options.new.to_h).to eq({})
-
-      expect(options.new(**args).to_h).to eq(args)
+      expect([options.new.to_h, options.new(**args).to_h]).to eq([{}, args])
     end
   end
 
   describe "#to_hash" do
     it "returns a Hash of all instance variables, using String keys" do
       # `T::Struct.serialize` omits `nil` values
-      expect(options.new.to_hash).to eq({})
-
-      expect(options.new(**args).to_hash).to eq(args.transform_keys(&:to_s))
+      expect([options.new.to_hash, options.new(**args).to_hash]).to eq([{}, args.transform_keys(&:to_s)])
     end
   end
 
   describe "#merge" do
     it "returns an Options object with merged values and doesn't modify `self`" do
       o1 = options.new(**args)
-      expect(o1.merge(options.new(**other_post_json_args)))
-        .to eq(options.new(**post_json_merged_hash))
-      expect(o1).to eq(base_options)
+      expect([o1.merge(options.new(**other_post_json_args)), o1])
+        .to eq([options.new(**post_json_merged_hash), base_options])
     end
   end
 
@@ -89,7 +84,7 @@ RSpec.describe Homebrew::Livecheck::Options do
 
     let(:merged_options) { options.new(**args, **other_args) }
 
-    it "merges values from `other` into `self` and returns `self`" do
+    it "merges values from `other` into `self` and returns `self`", :aggregate_failures do
       o1 = options.new(**args)
       expect(o1.merge!(options.new(**other_args))).to eq(merged_options)
       expect(o1).to eq(merged_options)
@@ -103,7 +98,7 @@ RSpec.describe Homebrew::Livecheck::Options do
       expect(o3).to eq(base_options)
     end
 
-    it "unsets the opposite value when `other` sets `post_form` or `post_json`" do
+    it "unsets the opposite value when `other` sets `post_form` or `post_json`", :aggregate_failures do
       o1 = options.new(**args)
       expect(o1.merge!(options.new(**other_post_json_args))).to eq(options.new(**post_json_merged_hash))
 
@@ -126,7 +121,7 @@ RSpec.describe Homebrew::Livecheck::Options do
       expect(other_options.post_form).to eq(other_args[:post_form])
     end
 
-    it "raises an error if `other` sets both `post_form` and `post_json`" do
+    it "raises an error if `other` sets both `post_form` and `post_json`", :aggregate_failures do
       o1 = options.new(**args)
       expect { o1.merge!(options.new(post_form: post_hash, post_json: post_hash)) }
         .to raise_error(ArgumentError, /both `post_form` and `post_json`/)
@@ -139,7 +134,7 @@ RSpec.describe Homebrew::Livecheck::Options do
   end
 
   describe "#==" do
-    it "returns true if all instance variables are the same" do
+    it "returns true if all instance variables are the same", :aggregate_failures do
       obj_with_args1 = options.new(**args)
       obj_with_args2 = options.new(**args)
       expect(obj_with_args1 == obj_with_args2).to be true
@@ -160,15 +155,13 @@ RSpec.describe Homebrew::Livecheck::Options do
 
   describe "#empty?" do
     specify do
-      expect(options.new.empty?).to be true
-      expect(options.new(**args).empty?).to be false
+      expect([options.new.empty?, options.new(**args).empty?]).to match([be(true), be(false)])
     end
   end
 
   describe "#present?" do
     specify do
-      expect(options.new.present?).to be false
-      expect(options.new(**args).present?).to be true
+      expect([options.new.present?, options.new(**args).present?]).to match([be(false), be(true)])
     end
   end
 end

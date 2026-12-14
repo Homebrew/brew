@@ -21,8 +21,7 @@ RSpec.describe Homebrew::Bundle::Tap do
       end
 
       specify do
-        expect(dumper.tap_names).to be_empty
-        expect(dumper.dump).to eql("")
+        expect(dumper).to have_attributes(tap_names: be_empty, dump: eql(""))
       end
     end
 
@@ -125,7 +124,7 @@ RSpec.describe Homebrew::Bundle::Tap do
         allow(described_class).to receive(:installed_taps).and_return(["homebrew/cask"])
       end
 
-      it "skips" do
+      it "skips", :aggregate_failures do
         expect(Homebrew::Bundle).not_to receive(:system)
         expect(described_class.preinstall!("homebrew/cask")).to be(false)
       end
@@ -136,14 +135,14 @@ RSpec.describe Homebrew::Bundle::Tap do
         allow(described_class).to receive(:installed_taps).and_return([])
       end
 
-      it "taps" do
+      it "taps", :aggregate_failures do
         expect(Homebrew::Bundle).to receive(:system).with(HOMEBREW_BREW_FILE, "tap", "homebrew/cask",
                                                           verbose: false).and_return(true)
         expect(described_class.preinstall!("homebrew/cask")).to be(true)
         expect(described_class.install!("homebrew/cask")).to be(true)
       end
 
-      it "clears cached tap contents after tapping" do
+      it "clears cached tap contents after tapping", :aggregate_failures do
         tap = Tap.fetch("bundle-test/rootformula")
         FileUtils.rm_rf(tap.path)
         tap.clear_cache
@@ -167,7 +166,7 @@ RSpec.describe Homebrew::Bundle::Tap do
         end
       end
 
-      it "taps with clone target" do
+      it "taps with clone target", :aggregate_failures do
         expect(Homebrew::Bundle).to \
           receive(:system).with(HOMEBREW_BREW_FILE, "tap", "homebrew/cask", "clone_target_path",
                                 verbose: false).and_return(true)
@@ -175,7 +174,7 @@ RSpec.describe Homebrew::Bundle::Tap do
         expect(described_class.install!("homebrew/cask", clone_target: "clone_target_path")).to be(true)
       end
 
-      it "fails with clone target" do
+      it "fails with clone target", :aggregate_failures do
         expect(Homebrew::Bundle).to \
           receive(:system).with(HOMEBREW_BREW_FILE, "tap", "homebrew/cask", "clone_target_path",
                                 verbose: false).and_return(false)

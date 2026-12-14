@@ -111,9 +111,11 @@ RSpec.describe Cask::Installer, :cask do
     it "retains backups when installation and restoration fail" do
       allow_any_instance_of(Cask::Artifact::PostflightSteps).to receive(:install_phase).and_raise("restore failed")
 
-      expect { run_operation(operation) }.to raise_error("restore failed")
-        .and output(/Temporary files retained at:/).to_stderr
-      expect((temporary_paths.fetch(0)/"#{old_cask.token}-envs/demo/marker").read).to eq("preserve me\n")
+      aggregate_failures do
+        expect { run_operation(operation) }.to raise_error("restore failed")
+          .and output(/Temporary files retained at:/).to_stderr
+        expect((temporary_paths.fetch(0)/"#{old_cask.token}-envs/demo/marker").read).to eq("preserve me\n")
+      end
     end
 
     it "fails and retains temporary storage when an expected backup disappears" do
@@ -124,9 +126,11 @@ RSpec.describe Cask::Installer, :cask do
         method.call(**args)
       end
 
-      expect { run_operation(operation) }.to raise_error(/Expected cask backup is missing:/)
-        .and output(/Temporary files retained at:/).to_stderr
-      expect(temporary_paths.fetch(0)).to be_a_directory
+      aggregate_failures do
+        expect { run_operation(operation) }.to raise_error(/Expected cask backup is missing:/)
+          .and output(/Temporary files retained at:/).to_stderr
+        expect(temporary_paths.fetch(0)).to be_a_directory
+      end
     end
 
     it "does not require a backup when there was no data to preserve" do

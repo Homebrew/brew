@@ -37,21 +37,24 @@ RSpec.describe SPDX do
 
     it "downloads latest license data" do
       described_class.download_latest_license_data! to: download_dir
-      expect(download_dir/"spdx_licenses.json").to exist
-      expect(download_dir/"spdx_exceptions.json").to exist
+      expect([download_dir/"spdx_licenses.json", download_dir/"spdx_exceptions.json"]).to all(exist)
     end
   end
 
   describe ".parse_license_expression" do
-    specify do
-      expect(described_class.parse_license_expression("MIT").first).to eq ["MIT"]
-      expect(described_class.parse_license_expression("Apache-2.0+").first).to eq ["Apache-2.0+"]
-      expect(described_class.parse_license_expression(any_of: ["MIT", "0BSD"]).first).to eq ["MIT", "0BSD"]
-      expect(described_class.parse_license_expression(all_of: ["MIT", "0BSD"]).first).to eq ["MIT", "0BSD"]
-      expect(described_class.parse_license_expression(any_of: ["MIT", "EPL-1.0+"]).first).to eq ["MIT", "EPL-1.0+"]
-      expect(described_class.parse_license_expression(["MIT", "EPL-1.0+"]).first).to eq ["MIT", "EPL-1.0+"]
-      expect(described_class.parse_license_expression(:public_domain).first).to eq [:public_domain]
-      expect(described_class.parse_license_expression(:cannot_represent).first).to eq [:cannot_represent]
+    test_each([
+      ["MIT", ["MIT"]],
+      ["Apache-2.0+", ["Apache-2.0+"]],
+      [{ any_of: ["MIT", "0BSD"] }, ["MIT", "0BSD"]],
+      [{ all_of: ["MIT", "0BSD"] }, ["MIT", "0BSD"]],
+      [{ any_of: ["MIT", "EPL-1.0+"] }, ["MIT", "EPL-1.0+"]],
+      [["MIT", "EPL-1.0+"], ["MIT", "EPL-1.0+"]],
+      [:public_domain, [:public_domain]],
+      [:cannot_represent, [:cannot_represent]],
+    ]) do |expression, licenses|
+      it "extracts the licenses from #{expression.inspect}" do
+        expect(described_class.parse_license_expression(expression).first).to eq(licenses)
+      end
     end
 
     it "returns license and exception" do

@@ -7,7 +7,7 @@ require "cmd/unlink"
 RSpec.describe Homebrew::Cmd::UnlinkCmd do
   it_behaves_like "parseable arguments"
 
-  it "unlinks a given Cask's symlinked artifacts", :cask do
+  it "unlinks a given Cask's symlinked artifacts", :aggregate_failures, :cask do
     cask = Cask::CaskLoader.from_path(cask_path("with-binary"))
     InstallHelper.install_without_artifacts_with_caskfile(cask)
     binary = cask.config.binarydir/"binary"
@@ -20,7 +20,7 @@ RSpec.describe Homebrew::Cmd::UnlinkCmd do
     expect(binary).not_to be_a_symlink
   end
 
-  it "leaves symlinks the Cask no longer owns alone", :cask do
+  it "leaves symlinks the Cask no longer owns alone", :aggregate_failures, :cask do
     cask = Cask::CaskLoader.from_path(cask_path("with-binary"))
     InstallHelper.install_without_artifacts_with_caskfile(cask)
     binary = cask.config.binarydir/"binary"

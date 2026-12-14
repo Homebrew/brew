@@ -93,7 +93,7 @@ RSpec.describe Formula do
       allow(OS::Mac).to receive(:version).and_return(MacOSVersion.from_symbol(:sonoma))
     end
 
-    it "adds a macOS dependency to all specs if the OS version meets requirements" do
+    it "adds a macOS dependency to all specs if the OS version meets requirements", :aggregate_failures do
       f = formula "foo" do
         T.bind(self, T.class_of(Formula))
         url "foo-1.0"
@@ -109,7 +109,7 @@ RSpec.describe Formula do
       expect(f.class.head.declared_deps.first.name).to eq("foo")
     end
 
-    it "adds a dependency to any spec if the OS version doesn't meet requirements" do
+    it "adds a dependency to any spec if the OS version doesn't meet requirements", :aggregate_failures do
       f = formula "foo" do
         T.bind(self, T.class_of(Formula))
         url "foo-1.0"
@@ -127,7 +127,7 @@ RSpec.describe Formula do
   end
 
   describe "#on_macos" do
-    it "adds a dependency on macos only" do
+    it "adds a dependency on macos only", :aggregate_failures do
       f = formula do
         T.bind(self, T.class_of(Formula))
         homepage "https://brew.sh"
@@ -170,9 +170,7 @@ RSpec.describe Formula do
         end
       end
 
-      expect(f.patchlist.length).to eq(1)
-      expect(f.patchlist.first.strip).to eq(:p1)
-      expect(f.patchlist.first.url).to eq("patch_macos")
+      expect([f.patchlist.length, f.patchlist.first.strip, f.patchlist.first.url]).to eq([1, :p1, "patch_macos"])
     end
 
     it "uses on_macos within a resource block" do
@@ -189,8 +187,7 @@ RSpec.describe Formula do
           end
         end
       end
-      expect(f.resources.length).to eq(1)
-      expect(f.resources.first.url).to eq("resource_macos")
+      expect([f.resources.length, f.resources.first.url]).to eq([1, "resource_macos"])
     end
   end
 
@@ -220,7 +217,7 @@ RSpec.describe Formula do
   end
 
   describe "#shared_library" do
-    it "generates a shared library string" do
+    it "generates a shared library string", :aggregate_failures do
       f = Testball.new
       expect(f.shared_library("foobar")).to eq("foobar.dylib")
       expect(f.shared_library("foobar", 2)).to eq("foobar.2.dylib")

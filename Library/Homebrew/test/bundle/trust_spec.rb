@@ -117,8 +117,7 @@ RSpec.describe Homebrew::Bundle::Trust do
       install_tap("thirdparty/custom", "https://gitlab.com/other/repo")
       installed = described_class.entries(entries)
 
-      expect(untapped).to eq([[:formula, "https://gitlab.com/other/repo/bar"]])
-      expect(installed).to eq(untapped)
+      expect([untapped, installed]).to all(eq([[:formula, "https://gitlab.com/other/repo/bar"]]))
     ensure
       FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
     end
@@ -135,13 +134,12 @@ RSpec.describe Homebrew::Bundle::Trust do
       install_tap("thirdparty/custom", remote)
       installed = described_class.entries([brew_entry("thirdparty/custom/bar")])
 
-      expect(declared).to eq([[:formula, "https://gitlab.com/other/repo.git/bar"]])
-      expect(installed).to eq(declared)
+      expect([declared, installed]).to all(eq([[:formula, "https://gitlab.com/other/repo.git/bar"]]))
     ensure
       FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
     end
 
-    it "uses the installed remote for an installed custom tap with no declared clone target" do
+    it "uses the installed remote for an installed custom tap with no declared clone target", :aggregate_failures do
       install_tap("thirdparty/custom", "https://gitlab.com/other/repo")
 
       expect(described_class.entries([tap_entry("thirdparty/custom", trusted: true)]))

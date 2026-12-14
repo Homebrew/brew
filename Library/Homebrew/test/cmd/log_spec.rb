@@ -7,7 +7,7 @@ require "cmd/shared_examples/args_parse"
 RSpec.describe Homebrew::Cmd::Log do
   it_behaves_like "parseable arguments"
 
-  it "shows the Git log for a given Formula and Cask", :cask, :integration_test do
+  it "shows the Git log for a given Formula and Cask", :aggregate_failures, :cask, :integration_test do
     setup_test_formula "testball"
 
     core_tap = CoreTap.instance

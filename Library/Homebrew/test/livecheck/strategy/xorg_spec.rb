@@ -116,14 +116,10 @@ RSpec.describe Homebrew::Livecheck::Strategy::Xorg do
   end
 
   describe "::match?" do
-    it "returns true for an X.Org URL" do
-      expect(xorg.match?(xorg_urls[:app])).to be true
-      expect(xorg.match?(xorg_urls[:font])).to be true
-      expect(xorg.match?(xorg_urls[:lib])).to be true
-      expect(xorg.match?(xorg_urls[:ftp_lib])).to be true
-      expect(xorg.match?(xorg_urls[:pub_doc])).to be true
-      expect(xorg.match?(xorg_urls[:freedesktop])).to be true
-      expect(xorg.match?(xorg_urls[:mesa])).to be true
+    test_each([:app, :font, :lib, :ftp_lib, :pub_doc, :freedesktop, :mesa]) do |type|
+      it "returns true for an X.Org URL (#{type})" do
+        expect(xorg.match?(xorg_urls[type])).to be(true)
+      end
     end
 
     it "returns false for a non-X.Org URL" do
@@ -132,14 +128,10 @@ RSpec.describe Homebrew::Livecheck::Strategy::Xorg do
   end
 
   describe "::generate_input_values" do
-    it "returns a hash containing url and regex for an X.org URL" do
-      expect(xorg.generate_input_values(xorg_urls[:app])).to eq(generated[:app])
-      expect(xorg.generate_input_values(xorg_urls[:font])).to eq(generated[:font])
-      expect(xorg.generate_input_values(xorg_urls[:lib])).to eq(generated[:lib])
-      expect(xorg.generate_input_values(xorg_urls[:ftp_lib])).to eq(generated[:ftp_lib])
-      expect(xorg.generate_input_values(xorg_urls[:pub_doc])).to eq(generated[:pub_doc])
-      expect(xorg.generate_input_values(xorg_urls[:freedesktop])).to eq(generated[:freedesktop])
-      expect(xorg.generate_input_values(xorg_urls[:mesa])).to eq(generated[:mesa])
+    test_each([:app, :font, :lib, :ftp_lib, :pub_doc, :freedesktop, :mesa]) do |type|
+      it "returns a hash containing url and regex for an X.org URL (#{type})" do
+        expect(xorg.generate_input_values(xorg_urls[type])).to eq(generated[type])
+      end
     end
 
     it "returns an empty hash for a non-X.org URL" do
@@ -178,7 +170,9 @@ RSpec.describe Homebrew::Livecheck::Strategy::Xorg do
     it "finds versions in provided content" do
       expect(xorg.find_versions(url: xorg_urls[:app], content:))
         .to eq(match_data[:cached])
+    end
 
+    it "finds versions in provided content with a strategy block" do
       # This `strategy` block is unnecessary but it's intended to test using a
       # generated regex in a `strategy` block.
       expect(xorg.find_versions(url: xorg_urls[:app], content:) do |page, regex|

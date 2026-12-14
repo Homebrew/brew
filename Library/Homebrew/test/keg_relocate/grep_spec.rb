@@ -44,7 +44,7 @@ RSpec.describe Keg do
   end
 
   describe "#binary_file?" do
-    specify "test if file has null bytes" do
+    specify "test if file has null bytes", :aggregate_failures do
       setup_binary_file
 
       expect(keg.binary_file?(binary_file)).to be true

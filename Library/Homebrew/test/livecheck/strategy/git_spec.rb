@@ -248,13 +248,13 @@ RSpec.describe Homebrew::Livecheck::Strategy::Git do
       expect(git.versions_from_content("")).to eq([])
     end
 
-    it "returns an array of version strings when given content" do
+    it "returns an array of version strings when given content", :aggregate_failures do
       expect(git.versions_from_content(content[:normal])).to eq(matches[:default])
       expect(git.versions_from_content(content[:normal], regexes[:standard])).to eq(matches[:standard_regex])
       expect(git.versions_from_content(content[:normal], regexes[:brew])).to eq(matches[:brew_regex])
     end
 
-    it "returns an array of version strings when given content and a block" do
+    it "returns an array of version strings when given content and a block", :aggregate_failures do
       # Returning a string from block, default strategy regex
       expect(git.versions_from_content(content[:normal]) { matches[:default].first }).to eq([matches[:default].first])
 
@@ -311,9 +311,8 @@ RSpec.describe Homebrew::Livecheck::Strategy::Git do
     it "finds versions in fetched content" do
       allow(git).to receive(:ls_remote_tags).and_return({ content: content[:normal] })
 
-      expect(git.find_versions(url: git_url, regex: regexes[:brew]))
-        .to eq(match_data[:fetched])
-      expect(git.find_versions(url: git_url)).to eq(match_data[:fetched_default_regex])
+      expect([git.find_versions(url: git_url, regex: regexes[:brew]), git.find_versions(url: git_url)])
+        .to eq([match_data[:fetched], match_data[:fetched_default_regex]])
     end
 
     it "returns match_data with error messages from ls_remote_tags" do
@@ -327,7 +326,9 @@ RSpec.describe Homebrew::Livecheck::Strategy::Git do
     it "finds versions in provided content" do
       expect(git.find_versions(url: git_url, regex: regexes[:brew], content: content[:normal]))
         .to eq(match_data[:cached])
+    end
 
+    it "finds versions in provided content with a strategy block" do
       # A regex should be passed into a `strategy` block (instead of using a
       # regex literal within the `strategy` block) but we're using this
       # approach for the sake of testing.

@@ -89,7 +89,7 @@ RSpec.describe Homebrew::Cleanup do
   end
 
   describe "::install_formula_clean!" do
-    it "does not report a formula when nothing was cleaned" do
+    it "does not report a formula when nothing was cleaned", :aggregate_failures do
       formula = Testball.new
 
       allow(described_class).to receive(:install_cleanup_formulae).with([formula]).and_return([formula])
@@ -100,7 +100,7 @@ RSpec.describe Homebrew::Cleanup do
       end
     end
 
-    it "reports a formula when it was cleaned" do
+    it "reports a formula when it was cleaned", :aggregate_failures do
       formula = Testball.new
       stale_path = mktmpdir/"testball--0.0"
       stale_path.write "stale"
@@ -122,7 +122,7 @@ RSpec.describe Homebrew::Cleanup do
   end
 
   describe "::install_clean!" do
-    it "does not report formulae and casks when nothing was cleaned", :cask do
+    it "does not report formulae and casks when nothing was cleaned", :aggregate_failures, :cask do
       formula = Testball.new
       cask = Cask::Cask.new("local-caffeine")
 
@@ -140,7 +140,7 @@ RSpec.describe Homebrew::Cleanup do
       end
     end
 
-    it "reports cleanup paths in real time without package headings", :cask do
+    it "reports cleanup paths in real time without package headings", :aggregate_failures, :cask do
       formula = Testball.new
       cask = Cask::Cask.new("local-caffeine")
       stale_path = mktmpdir/"testball--0.0"
@@ -216,15 +216,13 @@ RSpec.describe Homebrew::Cleanup do
     it "removes .DS_Store and lock files" do
       cleanup.clean!
 
-      expect(ds_store).not_to exist
-      expect(lock_file).not_to exist
+      expect([ds_store, lock_file]).to all(not_to_exist)
     end
 
     it "doesn't remove anything if `dry_run` is true" do
       described_class.new(dry_run: true).clean!
 
-      expect(ds_store).to exist
-      expect(lock_file).to exist
+      expect([ds_store, lock_file]).to all(exist)
     end
 
     it "removes leftover `.reinstall` kegs in the Cellar" do
@@ -259,7 +257,7 @@ RSpec.describe Homebrew::Cleanup do
       cleanup.clean!
     end
 
-    it "doesn't load untrusted installed formulae while cleaning the cache" do
+    it "doesn't load untrusted installed formulae while cleaning the cache", :aggregate_failures do
       cache_file = HOMEBREW_CACHE/"untrusted--1.0"
       cache_file.write "cached"
       (HOMEBREW_CELLAR/"untrusted/1.0").mkpath
@@ -372,7 +370,7 @@ RSpec.describe Homebrew::Cleanup do
       described_class.autoremove(dry_run: true)
     end
 
-    it "does not print or uninstall formulae required by installed dependents" do
+    it "does not print or uninstall formulae required by installed dependents", :aggregate_failures do
       expect(Homebrew::Uninstall).not_to receive(:uninstall_kegs)
 
       expect { described_class.autoremove }.not_to output.to_stdout
@@ -444,7 +442,7 @@ RSpec.describe Homebrew::Cleanup do
           .to output(/Would autoremove 2 unneeded formulae:\napp\ncmake\n\z/).to_stdout
       end
 
-      it "includes dependencies made unneeded by the uninstall of a formula and cask" do
+      it "includes dependencies made unneeded by the uninstall of a formula and cask", :aggregate_failures do
         app = installed_formula("app", requested: true, runtime: ["formula-dep"])
         formula_dep = installed_formula("formula-dep", poured: true)
         cask_dep = installed_formula("cask-dep", poured: true)
@@ -592,8 +590,7 @@ RSpec.describe Homebrew::Cleanup do
 
     it "keeps required empty directories" do
       cleanup.prune_prefix_symlinks_and_directories
-      expect(lib).to exist
-      expect(lib.children).to be_empty
+      expect(lib).to exist.and have_attributes(children: be_empty)
     end
 
     it "removes broken symlinks" do
@@ -601,8 +598,7 @@ RSpec.describe Homebrew::Cleanup do
       FileUtils.touch lib/"baz"
 
       cleanup.prune_prefix_symlinks_and_directories
-      expect(lib).to exist
-      expect(lib.children).to eq([lib/"baz"])
+      expect(lib).to exist.and have_attributes(children: eq([lib/"baz"]))
     end
 
     it "removes empty directories" do
@@ -613,8 +609,7 @@ RSpec.describe Homebrew::Cleanup do
       FileUtils.touch file
 
       cleanup.prune_prefix_symlinks_and_directories
-      expect(dir).not_to exist
-      expect(file).to exist
+      expect([dir, file]).to match([not_to_exist, exist])
     end
 
     context "when libexec exists" do
@@ -690,7 +685,7 @@ RSpec.describe Homebrew::Cleanup do
         expect(dir).not_to exist
       end
 
-      it "doesn't remove anything and only prints removal steps if `dry_run` is true" do
+      it "doesn't remove anything and only prints removal steps if `dry_run` is true", :aggregate_failures do
         expect do
           described_class.new(dry_run: true).prune_prefix_symlinks_and_directories
         end.to output(<<~EOS).to_stdout
@@ -707,7 +702,7 @@ RSpec.describe Homebrew::Cleanup do
       end
     end
 
-    it "removes broken symlinks for uninstalled migrated Casks" do
+    it "removes broken symlinks for uninstalled migrated Casks", :aggregate_failures do
       caskroom = Cask::Caskroom.path
       old_cask_dir = caskroom/"old"
       new_cask_dir = caskroom/"new"
@@ -755,7 +750,7 @@ RSpec.describe Homebrew::Cleanup do
     end
   end
 
-  specify "::cleanup_formula" do
+  specify "::cleanup_formula", :aggregate_failures do
     f1 = Class.new(Testball) do
       version "1.0"
     end.new
@@ -842,7 +837,7 @@ RSpec.describe Homebrew::Cleanup do
       expect(HOMEBREW_TEMP_CASKROOM/"local-caffeine").not_to exist
     end
 
-    it "warns and continues when a leftover cannot be removed" do
+    it "warns and continues when a leftover cannot be removed", :aggregate_failures do
       read_only = HOMEBREW_TEMP_CASKROOM/"a-read-only/1.0/App.app/Contents"
       (read_only/"file").dirname.mkpath
       FileUtils.touch read_only/"file"
@@ -907,7 +902,7 @@ RSpec.describe Homebrew::Cleanup do
         expect(download).to exist
       end
 
-      it "warns and does not remove the download when the token is in an untrusted tap" do
+      it "warns and does not remove the download when the token is in an untrusted tap", :aggregate_failures do
         allow(Cask::CaskLoader).to receive(:load_from_name).and_call_original
         allow(Cask::CaskLoader).to receive(:load_from_name).with(cask.token, warn: false)
                                                            .and_raise(Homebrew::UntrustedTapError, "untrusted tap")
@@ -1180,8 +1175,7 @@ RSpec.describe Homebrew::Cleanup do
 
       cleanup.cleanup_cache
 
-      expect(old_file).not_to exist
-      expect(new_file).to exist
+      expect([old_file, new_file]).to match([not_to_exist, exist])
     end
 
     it "cleans up 'glide_home'" do
@@ -1231,9 +1225,7 @@ RSpec.describe Homebrew::Cleanup do
 
       described_class.new(days: 0).cleanup_cache
 
-      expect(git).not_to exist
-      expect(gist).to exist
-      expect(svn).not_to exist
+      expect([git, gist, svn]).to match([not_to_exist, exist, not_to_exist])
     end
 
     it "does not clean up directories that are not VCS checkouts" do
@@ -1387,7 +1379,7 @@ RSpec.describe Homebrew::Cleanup do
       expect([patch_file.exist?, nested_patch_file.exist?]).to eq([true, true])
     end
 
-    it "keeps current API formula source paths when tap git head matches" do
+    it "keeps current API formula source paths when tap git head matches", :aggregate_failures do
       source_file = HOMEBREW_CACHE/"api-source/Homebrew/homebrew-core/abc123/Formula/testball.rb"
       nested_source_file = HOMEBREW_CACHE/"api-source/Homebrew/homebrew-core/abc123/Formula/a/testball.rb"
       package = instance_double(Formula, tap_git_head: "abc123")
@@ -1431,23 +1423,17 @@ RSpec.describe Homebrew::Cleanup do
       it "cleans up file if outdated" do
         allow(Utils::Bottles).to receive(:file_outdated?).with(any_args).and_return(true)
         cleanup.cleanup_cache
-        expect(bottle).not_to exist
-        expect(testball).not_to exist
-        expect(testball_resource).not_to exist
+        expect([bottle, testball, testball_resource]).to all(not_to_exist)
       end
 
       it "cleans up file if `scrub` is true and formula not installed" do
         described_class.new(scrub: true).cleanup_cache
-        expect(bottle).not_to exist
-        expect(testball).not_to exist
-        expect(testball_resource).not_to exist
+        expect([bottle, testball, testball_resource]).to all(not_to_exist)
       end
 
       it "cleans up file if stale" do
         cleanup.cleanup_cache
-        expect(bottle).not_to exist
-        expect(testball).not_to exist
-        expect(testball_resource).not_to exist
+        expect([bottle, testball, testball_resource]).to all(not_to_exist)
       end
     end
 

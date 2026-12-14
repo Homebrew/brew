@@ -168,8 +168,7 @@ RSpec.describe Tty do
 
   describe "::width" do
     specify do
-      expect(described_class.width).to be_a(Integer)
-      expect(described_class.width).to be >= 0
+      expect(described_class.width).to be_a(Integer).and(be >= 0)
     end
   end
 
@@ -177,8 +176,8 @@ RSpec.describe Tty do
     it "truncates the text to the terminal width, minus 4, to account for '==> '" do
       allow(described_class).to receive(:width).and_return(15)
 
-      expect(described_class.truncate("foobar something very long")).to eq("foobar some")
-      expect(described_class.truncate("truncate")).to eq("truncate")
+      expect([described_class.truncate("foobar something very long"), described_class.truncate("truncate")])
+        .to eq(["foobar some", "truncate"])
     end
 
     it "doesn't truncate the text if the terminal is unsupported, i.e. the width is 0" do
@@ -187,20 +186,27 @@ RSpec.describe Tty do
     end
   end
 
+  sig { returns(T::Array[String]) }
+  def colour_codes
+    [
+      described_class.to_s,
+      described_class.red.to_s,
+      described_class.green.to_s,
+      described_class.yellow.to_s,
+      described_class.blue.to_s,
+      described_class.magenta.to_s,
+      described_class.cyan.to_s,
+      described_class.default.to_s,
+    ]
+  end
+
   context "when $stdout is not a TTY" do
     before do
       allow($stdout).to receive(:tty?).and_return(false)
     end
 
     it "returns an empty string for all colors" do
-      expect(described_class.to_s).to eq("")
-      expect(described_class.red.to_s).to eq("")
-      expect(described_class.green.to_s).to eq("")
-      expect(described_class.yellow.to_s).to eq("")
-      expect(described_class.blue.to_s).to eq("")
-      expect(described_class.magenta.to_s).to eq("")
-      expect(described_class.cyan.to_s).to eq("")
-      expect(described_class.default.to_s).to eq("")
+      expect(colour_codes).to all(eq(""))
     end
   end
 
@@ -210,26 +216,13 @@ RSpec.describe Tty do
     end
 
     it "returns ANSI escape codes for colors" do
-      expect(described_class.to_s).to eq("")
-      expect(described_class.red.to_s).to eq("\033[31m")
-      expect(described_class.green.to_s).to eq("\033[32m")
-      expect(described_class.yellow.to_s).to eq("\033[33m")
-      expect(described_class.blue.to_s).to eq("\033[34m")
-      expect(described_class.magenta.to_s).to eq("\033[35m")
-      expect(described_class.cyan.to_s).to eq("\033[36m")
-      expect(described_class.default.to_s).to eq("\033[39m")
+      expect(colour_codes).to eq(["", "\033[31m", "\033[32m", "\033[33m", "\033[34m", "\033[35m", "\033[36m",
+                                  "\033[39m"])
     end
 
     it "returns an empty string for all colors when HOMEBREW_NO_COLOR is set" do
       ENV["HOMEBREW_NO_COLOR"] = "1"
-      expect(described_class.to_s).to eq("")
-      expect(described_class.red.to_s).to eq("")
-      expect(described_class.green.to_s).to eq("")
-      expect(described_class.yellow.to_s).to eq("")
-      expect(described_class.blue.to_s).to eq("")
-      expect(described_class.magenta.to_s).to eq("")
-      expect(described_class.cyan.to_s).to eq("")
-      expect(described_class.default.to_s).to eq("")
+      expect(colour_codes).to all(eq(""))
     end
   end
 end

@@ -42,7 +42,7 @@ RSpec.describe Homebrew::Cmd::Bundle::DumpSubcommand do
       end.to raise_error(RuntimeError)
     end
 
-    it "exits before doing any work" do
+    it "exits before doing any work", :aggregate_failures do
       expect(Homebrew::Bundle::Tap).not_to receive(:dump)
       expect(Homebrew::Bundle::Brew).not_to receive(:dump)
       expect(Homebrew::Bundle::Cask).not_to receive(:dump)
@@ -52,7 +52,7 @@ RSpec.describe Homebrew::Cmd::Bundle::DumpSubcommand do
     end
   end
 
-  it "does not dump disabled types by default" do
+  it "does not dump disabled types by default", :aggregate_failures do
     args_object = args_for_subcommand(:dump, describe?: false, no_restart?: false, no_formulae?: true, no_mas?: true)
     context = bundle_subcommand_context(:dump)
 
@@ -67,7 +67,7 @@ RSpec.describe Homebrew::Cmd::Bundle::DumpSubcommand do
     described_class.new(args_object, context:).run
   end
 
-  it "treats --no-tap as --no-dump-tap" do
+  it "treats --no-tap as --no-dump-tap", :aggregate_failures do
     args_object = args_for_subcommand(:dump, describe?: false, no_restart?: false, no_taps?: true)
     context = bundle_subcommand_context(:dump)
 
@@ -78,7 +78,7 @@ RSpec.describe Homebrew::Cmd::Bundle::DumpSubcommand do
     described_class.new(args_object, context:).run
   end
 
-  it "does not dump types disabled by environment" do
+  it "does not dump types disabled by environment", :aggregate_failures do
     args_object = args_for_subcommand(:dump, describe?: false, no_restart?: false, no_dump_brew?: true,
                                              no_dump_mas?: true)
     context = bundle_subcommand_context(:dump)
@@ -112,7 +112,7 @@ RSpec.describe Homebrew::Cmd::Bundle::DumpSubcommand do
       allow(DevelopmentTools).to receive_messages(needs_libc_formula?: false, needs_compiler_formula?: false)
     end
 
-    it "doesn't raise error" do
+    it "doesn't raise error", :aggregate_failures do
       io = instance_double(File, write: true)
       expect_any_instance_of(Pathname).to receive(:open).with("w").and_yield(io)
       expect(io).to receive(:write)

@@ -20,7 +20,7 @@ RSpec.describe Homebrew::Cmd::TabCmd do
 
   it_behaves_like "parseable arguments"
 
-  it "marks a Formula and Cask as installed on request", :cask, :integration_test do
+  it "marks a Formula and Cask as installed on request", :aggregate_failures, :cask, :integration_test do
     setup_test_formula "foo",
                        tab_attributes: { "installed_on_request" => false }
     foo = Formula["foo"]
@@ -41,7 +41,7 @@ RSpec.describe Homebrew::Cmd::TabCmd do
     expect(cask_installed_on_request?(cask)).to be true
   end
 
-  it "marks or unmarks a Cask as installed on request with a missing tab", :cask do
+  it "marks or unmarks a Cask as installed on request with a missing tab", :aggregate_failures, :cask do
     cask = Cask::CaskLoader.from_path(cask_path("local-caffeine"))
     InstallHelper.install_with_caskfile(cask)
     tab_path = cask.metadata_main_container_path/AbstractTab::FILENAME

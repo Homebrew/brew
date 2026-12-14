@@ -38,7 +38,7 @@ RSpec.describe Cask::Artifact::Zap, :cask do
       FileUtils.rm_rf empty_directory
     end
 
-    it "is supported" do
+    it "is supported", :aggregate_failures do
       expect(empty_directory_tree).to exist
       expect(ds_store).to exist
 
@@ -59,7 +59,7 @@ RSpec.describe Cask::Artifact::Zap, :cask do
 
       after { FileUtils.rm_rf target }
 
-      it "leaves the link and its target alone" do
+      it "leaves the link and its target alone", :aggregate_failures do
         expect do
           described_class.dispatch_directives([artifact], command: fake_system_command, deferred: true)
         end.not_to raise_error

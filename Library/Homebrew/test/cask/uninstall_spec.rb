@@ -37,7 +37,7 @@ RSpec.describe Cask::Uninstall, :cask do
       end.not_to raise_error
     end
 
-    it "does not uninstall a pinned Cask" do
+    it "does not uninstall a pinned Cask", :aggregate_failures do
       caffeine = Cask::CaskLoader.from_path(cask_path("local-caffeine"))
       InstallHelper.stub_cask_installation(caffeine)
       caffeine.pin
@@ -61,7 +61,7 @@ RSpec.describe Cask::Uninstall, :cask do
       end.not_to change(caffeine, :pinned?).from(true)
     end
 
-    it "can uninstall and unlink multiple Casks at once" do
+    it "can uninstall and unlink multiple Casks at once", :aggregate_failures do
       caffeine = Cask::CaskLoader.from_path(cask_path("local-caffeine"))
       transmission = Cask::CaskLoader.from_path(cask_path("local-transmission-zip"))
 
@@ -79,7 +79,8 @@ RSpec.describe Cask::Uninstall, :cask do
       expect(Pathname(transmission.config.appdir).join("Caffeine.app")).not_to exist
     end
 
-    it "can uninstall Casks when the uninstall script is missing, but only when using `--force`" do
+    it "can uninstall Casks when the uninstall script is missing, but only when using `--force`",
+       :aggregate_failures do
       cask = Cask::CaskLoader.from_path(cask_path("with-uninstall-script-app"))
       allow(Sandbox).to receive(:use_for?).and_return(false)
 
@@ -101,7 +102,7 @@ RSpec.describe Cask::Uninstall, :cask do
       expect(cask).not_to be_installed
     end
 
-    it "continues uninstalling remaining casks when one fails" do
+    it "continues uninstalling remaining casks when one fails", :aggregate_failures do
       caffeine = Cask::CaskLoader.from_path(cask_path("local-caffeine"))
       transmission = Cask::CaskLoader.from_path(cask_path("local-transmission-zip"))
 
@@ -153,7 +154,7 @@ RSpec.describe Cask::Uninstall, :cask do
         end
       end
 
-      it "uninstalls one version at a time" do
+      it "uninstalls one version at a time", :aggregate_failures do
         described_class.uninstall_casks(Cask::Cask.new("versioned-cask"))
 
         expect(caskroom_path.join(first_installed_version)).to exist
@@ -197,8 +198,7 @@ RSpec.describe Cask::Uninstall, :cask do
       it "can still uninstall them" do
         described_class.uninstall_casks(Cask::Cask.new("ive-been-renamed"))
 
-        expect(app).not_to exist
-        expect(caskroom_path).not_to exist
+        expect([app, caskroom_path]).to all(not_to_exist)
       end
     end
 
@@ -215,7 +215,7 @@ RSpec.describe Cask::Uninstall, :cask do
         allow(Homebrew::API).to receive_messages(cask_token?: false, cask_renames: {})
       end
 
-      it "removes Homebrew's records and warns that installed files may remain" do
+      it "removes Homebrew's records and warns that installed files may remain", :aggregate_failures do
         expect do
           described_class.uninstall_casks(Cask::Cask.new(token))
         end.to output(/files installed by the Cask may remain/).to_stderr

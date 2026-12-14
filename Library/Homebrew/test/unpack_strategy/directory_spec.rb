@@ -66,8 +66,7 @@ RSpec.describe UnpackStrategy::Directory do
         FileUtils.mkdir unpack_dir/"existing_folder"
 
         described_class.new(path, move:).extract(to: unpack_dir)
-        expect(unpack_dir/"existing_file").to be_a_file
-        expect(unpack_dir/"existing_folder").to be_a_directory
+        expect([unpack_dir/"existing_file", unpack_dir/"existing_folder"]).to match([be_a_file, be_a_directory])
       end
 
       it "overwrites destination files/symlinks with source files/symlinks" do
@@ -76,8 +75,7 @@ RSpec.describe UnpackStrategy::Directory do
         (unpack_dir/"file").write "existing contents"
 
         described_class.new(path, move:).extract(to: unpack_dir)
-        expect((unpack_dir/"file").read).to be_empty
-        expect((unpack_dir/"symlink").readlink).to eq Pathname("file")
+        expect([(unpack_dir/"file").read, (unpack_dir/"symlink").readlink]).to match([be_empty, eq(Pathname("file"))])
       end
 
       it "fails when overwriting a directory with a file" do

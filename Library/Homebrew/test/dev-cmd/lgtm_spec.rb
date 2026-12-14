@@ -47,7 +47,8 @@ RSpec.describe Homebrew::DevCmd::Lgtm do
         allow(Formulary).to receive(:factory).with("homebrew/core/newball").and_return(new_formula)
       end
 
-      it "audits formulae without online checks by default and skips tests for uninstalled formulae" do
+      it "audits formulae without online checks by default and skips tests for uninstalled formulae",
+         :aggregate_failures do
         expect(SystemCommand)
           .to receive(:safe_system)
           .with(HOMEBREW_BREW_FILE, args: ["typecheck", "homebrew/core"])
@@ -121,7 +122,7 @@ RSpec.describe Homebrew::DevCmd::Lgtm do
         allow(Formulary).to receive(:factory).with("homebrew/core/newball").and_return(new_formula)
       end
 
-      it "audits changed formulae with --online and new formulae with --new" do
+      it "audits changed formulae with --online and new formulae with --new", :aggregate_failures do
         expect(SystemCommand)
           .to receive(:safe_system)
           .with(HOMEBREW_BREW_FILE, args: ["typecheck", "homebrew/core"])
@@ -168,7 +169,7 @@ default_remote: nil)
                                             .and_return("Casks/new-cask.rb\n")
       end
 
-      it "audits casks without online checks by default" do
+      it "audits casks without online checks by default", :aggregate_failures do
         expect(SystemCommand)
           .to receive(:safe_system)
           .with(HOMEBREW_BREW_FILE, args: ["typecheck", "homebrew/cask"])
@@ -212,7 +213,7 @@ default_remote: nil)
                                             .and_return("Casks/new-cask.rb\n")
       end
 
-      it "audits changed casks with --online and new casks with --new" do
+      it "audits changed casks with --online and new casks with --new", :aggregate_failures do
         expect(SystemCommand)
           .to receive(:safe_system)
           .with(HOMEBREW_BREW_FILE, args: ["typecheck", "homebrew/cask"])
@@ -253,7 +254,7 @@ default_remote: nil)
                                             .and_return("Formula/newball.rb\n")
       end
 
-      it "warns that untracked formulae and casks are skipped" do
+      it "warns that untracked formulae and casks are skipped", :aggregate_failures do
         expect(SystemCommand)
           .to receive(:safe_system)
           .with(HOMEBREW_BREW_FILE, args: ["typecheck", "homebrew/core"])
@@ -296,7 +297,7 @@ default_remote: nil)
       FileUtils.rm_rf test_root
     end
 
-    it "uses a repository-local cache when HOMEBREW_CACHE is not writable" do
+    it "uses a repository-local cache when HOMEBREW_CACHE is not writable", :aggregate_failures do
       stdout, stderr, status = Bundler.with_unbundled_env do
         Open3.capture3(
           {

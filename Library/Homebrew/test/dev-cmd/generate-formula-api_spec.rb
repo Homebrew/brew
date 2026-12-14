@@ -39,7 +39,7 @@ RSpec.describe Homebrew::DevCmd::GenerateFormulaApi do
     end
   end
 
-  it "writes formula executables to generated formula data" do
+  it "writes formula executables to generated formula data", :aggregate_failures do
     allow(Homebrew::Vulns::AdvisoryDatabase).to receive(:load).and_return(nil)
 
     Dir.mktmpdir do |tmpdir|
@@ -52,7 +52,7 @@ RSpec.describe Homebrew::DevCmd::GenerateFormulaApi do
     end
   end
 
-  it "attaches vulnerabilities from the advisory-database corpus to the public formula JSON" do
+  it "attaches vulnerabilities from the advisory-database corpus to the public formula JSON", :aggregate_failures do
     advisories = Homebrew::Vulns::AdvisoryDatabase.new({
       "meta"       => {},
       "advisories" => {
@@ -80,7 +80,7 @@ RSpec.describe Homebrew::DevCmd::GenerateFormulaApi do
     end
   end
 
-  it "omits the vulnerabilities field and warns when the advisory feed cannot be loaded" do
+  it "omits the vulnerabilities field and warns when the advisory feed cannot be loaded", :aggregate_failures do
     allow(Homebrew::Vulns::AdvisoryDatabase).to receive(:load)
       .and_raise(Homebrew::Vulns::CachedFeed::Error, "boom")
 

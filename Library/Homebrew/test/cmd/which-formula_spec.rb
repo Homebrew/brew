@@ -113,9 +113,7 @@ RSpec.describe Homebrew::Cmd::WhichFormula do
         "bash", (HOMEBREW_LIBRARY_PATH/"cmd/which-formula.sh").to_s
       )
 
-      expect(status).to be_success
-      expect(stdout).to be_empty
-      expect(stderr).to be_empty
+      expect([status, stdout, stderr]).to match([be_success, be_empty, be_empty])
     end
   end
 end

@@ -108,7 +108,7 @@ RSpec.describe Keg do
     end
   end
 
-  specify "#empty_installation?" do
+  specify "#empty_installation?", :aggregate_failures do
     %w[.DS_Store INSTALL_RECEIPT.json LICENSE.txt].each do |file|
       touch keg/file
     end
@@ -125,7 +125,7 @@ RSpec.describe Keg do
     expect(keg).not_to be_an_empty_installation
   end
 
-  specify "#oldname_opt_records" do
+  specify "#oldname_opt_records", :aggregate_failures do
     expect(keg.oldname_opt_records).to be_empty
     oldname_opt_record = HOMEBREW_PREFIX/"opt/oldfoo"
     oldname_opt_record.make_relative_symlink(HOMEBREW_CELLAR/"foo/1.0")
@@ -149,7 +149,7 @@ RSpec.describe Keg do
       expect(oldname_opt_record).not_to be_a_symlink
     end
 
-    it "handles multiple opt records correctly" do
+    it "handles multiple opt records correctly", :aggregate_failures do
       related_records = [
         oldname_opt_record,
         HOMEBREW_PREFIX/"opt/oldfoo@1",
@@ -172,7 +172,7 @@ RSpec.describe Keg do
   end
 
   describe "#link" do
-    it "links a Keg" do
+    it "links a Keg", :aggregate_failures do
       expect(keg.link).to eq(3)
       (HOMEBREW_PREFIX/"bin").children.each do |c|
         expect(c.readlink).to be_relative
@@ -182,7 +182,7 @@ RSpec.describe Keg do
     context "with dry run set to true" do
       let(:options) { { dry_run: true } }
 
-      it "only prints what would be done" do
+      it "only prints what would be done", :aggregate_failures do
         expect do
           expect(keg.link(**options)).to eq(0)
         end.to output(<<~EOF).to_stdout
@@ -225,7 +225,7 @@ RSpec.describe Keg do
       end
     end
 
-    it "fails when already linked without unlinking" do
+    it "fails when already linked without unlinking", :aggregate_failures do
       keg.link
 
       expect { keg.link }.to raise_error(Keg::AlreadyLinkedError)
@@ -254,7 +254,7 @@ RSpec.describe Keg do
         allow(Cask::Caskroom).to receive(:casks).and_return([Cask::Cask.new("dotnet-sdk") { binary source }])
       end
 
-      it "overwrites the cask's symlink with a trailing warning" do
+      it "overwrites the cask's symlink with a trailing warning", :aggregate_failures do
         dst.make_symlink(cask_binary)
 
         expect { keg.link }.to output(<<~EOS).to_stderr
@@ -266,7 +266,7 @@ RSpec.describe Keg do
         expect(dst.readlink).to eq((keg/"bin/helloworld").relative_path_from(dst.dirname))
       end
 
-      it "warns about the cask's symlink when overwriting and forgets it afterwards" do
+      it "warns about the cask's symlink when overwriting and forgets it afterwards", :aggregate_failures do
         dst.make_symlink(cask_binary)
 
         expect { keg.link(overwrite: true) }.to output(/Overwrote symlinks from the dotnet-sdk cask/).to_stderr
@@ -274,7 +274,7 @@ RSpec.describe Keg do
         expect { keg.link }.not_to output.to_stderr
       end
 
-      it "restores the cask's symlink in a pruned directory when a later file conflicts" do
+      it "restores the cask's symlink in a pruned directory when a later file conflicts", :aggregate_failures do
         completion = HOMEBREW_PREFIX/"share/fish/vendor_completions.d/helloworld.fish"
         (keg/"share/fish/vendor_completions.d").mkpath
         touch keg/"share/fish/vendor_completions.d/helloworld.fish"
@@ -291,7 +291,7 @@ RSpec.describe Keg do
         expect { keg.link(dry_run: true, overwrite: true) }.not_to output.to_stderr
       end
 
-      it "restores the cask's symlink when linking fails with any error" do
+      it "restores the cask's symlink when linking fails with any error", :aggregate_failures do
         dst.make_symlink(cask_binary)
         (keg/"share/info").mkpath
         touch keg/"share/info/helloworld.info"
@@ -314,17 +314,15 @@ RSpec.describe Keg do
 
       it "overwrite existing files" do
         touch dst
-        expect(keg.link(**options)).to eq(3)
-        expect(keg).to be_linked
+        expect([keg.link(**options), keg]).to match([3, be_linked])
       end
 
       it "overwrites broken symlinks" do
         dst.make_symlink "nowhere"
-        expect(keg.link(**options)).to eq(3)
-        expect(keg).to be_linked
+        expect([keg.link(**options), keg]).to match([3, be_linked])
       end
 
-      it "still supports dryrun" do
+      it "still supports dryrun", :aggregate_failures do
         touch dst
 
         options[:dry_run] = true
@@ -339,7 +337,7 @@ RSpec.describe Keg do
       end
     end
 
-    it "also creates an opt link" do
+    it "also creates an opt link", :aggregate_failures do
       expect(keg).not_to be_optlinked
       keg.link
       expect(keg).to be_optlinked
@@ -412,8 +410,7 @@ RSpec.describe Keg do
       (keg/"lib"/"pkgconfig").make_symlink "example"
       keg.link
 
-      expect(Utils::Path.resolved_path(link)).to be_a_symlink
-      expect(link.lstat).to be_a_symlink
+      expect([Utils::Path.resolved_path(link), link.lstat]).to all(be_a_symlink)
     end
 
     context "when keg symlinks to another keg" do
@@ -448,14 +445,14 @@ RSpec.describe Keg do
   end
 
   describe "#unlink" do
-    it "unlinks a Keg" do
+    it "unlinks a Keg", :aggregate_failures do
       keg.link
       expect(dst).to be_a_symlink
       expect(keg.unlink).to eq(3)
       expect(dst).not_to be_a_symlink
     end
 
-    it "prints linked paths during a dry run" do
+    it "prints linked paths during a dry run", :aggregate_failures do
       keg.link
 
       expect do
@@ -469,7 +466,7 @@ RSpec.describe Keg do
       expect(dst).to be_a_symlink
     end
 
-    it "prunes symlinked directories during a dry run" do
+    it "prunes symlinked directories during a dry run", :aggregate_failures do
       src = keg/"bin/linked_dir"
       src.mkpath
       link = HOMEBREW_PREFIX/"bin/linked_dir"
@@ -493,7 +490,7 @@ RSpec.describe Keg do
       expect(HOMEBREW_PREFIX/"lib/foo").not_to be_a_directory
     end
 
-    it "ignores .DS_Store when pruning empty directories" do
+    it "ignores .DS_Store when pruning empty directories", :aggregate_failures do
       mkpath HOMEBREW_PREFIX/"lib/foo/bar"
       touch HOMEBREW_PREFIX/"lib/foo/.DS_Store"
       mkpath keg/"lib/foo/bar"
@@ -548,7 +545,7 @@ RSpec.describe Keg do
       expect(keg.unlink).to eq(2)
     end
 
-    it "doesn't remove links to symlinks" do
+    it "doesn't remove links to symlinks", :aggregate_failures do
       a = HOMEBREW_CELLAR/"a"/"1.0"
       b = HOMEBREW_CELLAR/"b"/"1.0"
 
@@ -591,7 +588,7 @@ RSpec.describe Keg do
       expect { keg.uninstall(dry_run: true) }.not_to change(keg, :exist?).from(true)
     end
 
-    it "keeps a versioned opt alias that points at a newer keg" do
+    it "keeps a versioned opt alias that points at a newer keg", :aggregate_failures do
       new_keg = setup_test_keg("foo", "2.0")
       write_aliases(keg, ["foo@1.0"])
 
@@ -663,7 +660,7 @@ RSpec.describe Keg do
       expect(versioned_keg).to be_optlinked
     end
 
-    it "creates an opt link" do
+    it "creates an opt link", :aggregate_failures do
       oldname_opt_record = HOMEBREW_PREFIX/"opt/oldfoo"
       oldname_opt_record.make_relative_symlink(HOMEBREW_CELLAR/"foo/1.0")
       keg_record = HOMEBREW_CELLAR/"foo"/"2.0"
@@ -698,7 +695,7 @@ RSpec.describe Keg do
   describe "#relativize_prefix_symlinks!" do
     let(:keg_path) { HOMEBREW_CELLAR/"foo/1.0" }
 
-    it "rewrites absolute symlinks into the prefix and cellar as relative ones" do
+    it "rewrites absolute symlinks into the prefix and cellar as relative ones", :aggregate_failures do
       (HOMEBREW_PREFIX/"opt/bar/lib").mkpath
       touch keg_path/"bin/hiworld"
       ln_s keg_path/"bin/hiworld", keg_path/"bin/self"
@@ -738,7 +735,7 @@ RSpec.describe Keg do
   end
 
   describe "#delete_node_gyp_debris!" do
-    it "deletes intermediate node-gyp objects but keeps addons and other objects" do
+    it "deletes intermediate node-gyp objects but keeps addons and other objects", :aggregate_failures do
       keg_path = HOMEBREW_CELLAR/"foo/1.0"
       build_dir = keg_path/"libexec/lib/node_modules/foo/build/Release"
       (build_dir/"obj.target/foo").mkpath
@@ -826,7 +823,7 @@ RSpec.describe Keg do
   end
 
   describe "#homebrew_created_file?" do
-    it "identifies Homebrew service files" do
+    it "identifies Homebrew service files", :aggregate_failures do
       plist_file = instance_double(Pathname, extname: ".plist", basename: Pathname.new("homebrew.foo.plist"))
       service_file = instance_double(Pathname, extname: ".service", basename: Pathname.new("homebrew.foo.service"))
       timer_file = instance_double(Pathname, extname: ".timer", basename: Pathname.new("homebrew.foo.timer"))
@@ -854,7 +851,7 @@ RSpec.describe Keg do
     end
   end
 
-  specify "#link and #unlink" do
+  specify "#link and #unlink", :aggregate_failures do
     expect(keg).not_to be_linked
     keg.link
     expect(keg).to be_linked

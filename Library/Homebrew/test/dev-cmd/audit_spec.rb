@@ -369,7 +369,8 @@ RSpec.describe Homebrew::DevCmd::Audit do
       described_class.new(["--tap=homebrew/test", "--skip-style", "--os=all", "--arch=all"]).run
     end
 
-    it "enables API access when auditing external formulae after it was automatically disabled" do
+    it "enables API access when auditing external formulae after it was automatically disabled",
+       :aggregate_failures do
       formula_file = tap_path/"Formula/example.rb"
       formula_file.dirname.mkpath
       formula_file.write <<~RUBY

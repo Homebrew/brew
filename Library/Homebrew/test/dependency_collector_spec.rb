@@ -20,8 +20,7 @@ RSpec.describe DependencyCollector do
     specify "dependency creation" do
       collector.add "foo" => :build
       collector.add "bar" => ["--universal", :optional]
-      expect(find_dependency("foo")).to be_an_instance_of(Dependency)
-      expect(find_dependency("bar").tags.count).to eq(2)
+      expect([find_dependency("foo"), find_dependency("bar").tags.count]).to match([be_an_instance_of(Dependency), 2])
     end
 
     it "returns the created dependency" do

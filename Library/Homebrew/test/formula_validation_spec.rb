@@ -55,7 +55,7 @@ RSpec.describe Formula do
       end.to fail_with_invalid :url
     end
 
-    it "validates the `version`" do
+    it "validates the `version`", :aggregate_failures do
       expect do
         formula do
           T.bind(self, T.class_of(Formula))

@@ -82,22 +82,24 @@ RSpec.describe Cask::Artifact::App, :cask do
 
           install_phase
 
-          expect(%w[installer.sh uninstaller.sh].map { |name| (target_path/name).stat.mode & 0777 })
-            .to eq([0755, 0755])
-          if platform == :stubbed
-            expect(prepared_steps).to eq([{
-              "type" => "set_permissions", "permissions" => mode, "non_recursive" => true,
-              "paths" => %w[installer.sh uninstaller.sh].map do |name|
-                { "base" => "staged_path", "path" => "caffeine_darwin/#{name}" }
-              end
-            }])
-          end
+          aggregate_failures do
+            expect(%w[installer.sh uninstaller.sh].map { |name| (target_path/name).stat.mode & 0777 })
+              .to eq([0755, 0755])
+            if platform == :stubbed
+              expect(prepared_steps).to eq([{
+                "type" => "set_permissions", "permissions" => mode, "non_recursive" => true,
+                "paths" => %w[installer.sh uninstaller.sh].map do |name|
+                  { "base" => "staged_path", "path" => "caffeine_darwin/#{name}" }
+                end
+              }])
+            end
 
-          expect(command).not_to receive(:run!).with("/usr/bin/sandbox-exec", any_args)
-          expect(command).to receive(:run)
-            .with(target_path/"installer.sh", hash_including(args: ["1.2.3"], sudo: true))
-            .and_return(instance_double(SystemCommand::Result, success?: true))
-          postflight.install_phase(command:)
+            expect(command).not_to receive(:run!).with("/usr/bin/sandbox-exec", any_args)
+            expect(command).to receive(:run)
+              .with(target_path/"installer.sh", hash_including(args: ["1.2.3"], sudo: true))
+              .and_return(instance_double(SystemCommand::Result, success?: true))
+            postflight.install_phase(command:)
+          end
         end
       end
 
@@ -115,11 +117,13 @@ RSpec.describe Cask::Artifact::App, :cask do
           end))
 
           install_phase
-          expect((second_app.source/"installer.sh").stat.mode & 0777).to eq(0644)
-          second_app.install_phase(command:)
+          aggregate_failures do
+            expect((second_app.source/"installer.sh").stat.mode & 0777).to eq(0644)
+            second_app.install_phase(command:)
 
-          expect([target_path, second_app.target].map { |path| (path/"installer.sh").stat.mode & 0777 })
-            .to eq([0755, 0755])
+            expect([target_path, second_app.target].map { |path| (path/"installer.sh").stat.mode & 0777 })
+              .to eq([0755, 0755])
+          end
         end
       end
 
@@ -202,7 +206,7 @@ RSpec.describe Cask::Artifact::App, :cask do
       end
     end
 
-    it "installs the given app using the proper target directory" do
+    it "installs the given app using the proper target directory", :aggregate_failures do
       expect(Sandbox).not_to receive(:use_for?)
       install_phase
 
@@ -282,12 +286,11 @@ RSpec.describe Cask::Artifact::App, :cask do
 
         install_phase
 
-        expect(target_path).to be_a_directory
-        expect(appsubdir.join("Caffeine.app")).to be_a_symlink
+        expect([target_path, appsubdir.join("Caffeine.app")]).to match([be_a_directory, be_a_symlink])
       end
     end
 
-    it "only uses apps when they are specified" do
+    it "only uses apps when they are specified", :aggregate_failures do
       staged_app_copy = source_path.sub("Caffeine.app", "Caffeine Deluxe.app")
       FileUtils.cp_r source_path, staged_app_copy
 
@@ -303,7 +306,7 @@ RSpec.describe Cask::Artifact::App, :cask do
     describe "when the target is a broken symlink" do
       before { create_broken_target_symlink }
 
-      it "leaves the target alone" do
+      it "leaves the target alone", :aggregate_failures do
         expect { install_phase }.to raise_error(
           Cask::CaskError, "It seems there is already an App at '#{target_path}'."
         )
@@ -316,7 +319,7 @@ RSpec.describe Cask::Artifact::App, :cask do
 
       let(:install_options) { super().merge(force: true) }
 
-      it "overwrites the existing app" do
+      it "overwrites the existing app", :aggregate_failures do
         stdout = <<~EOS
           ==> Removing App '#{target_path}'
           ==> Moving App 'Caffeine.app' to '#{target_path}'
@@ -352,7 +355,7 @@ RSpec.describe Cask::Artifact::App, :cask do
   describe "install_phase when the target already exists" do
     before { target_path.mkpath }
 
-    it "avoids clobbering an existing app" do
+    it "avoids clobbering an existing app", :aggregate_failures do
       expect { install_phase }.to raise_error(
         Cask::CaskError,
         "It seems there is already an App at '#{target_path}'.",
@@ -372,7 +375,8 @@ RSpec.describe Cask::Artifact::App, :cask do
 
     let(:install_options) { super().merge(adopt: true) }
 
-    it "avoids clobbering the existing app if brew manages updates when the cask does not auto_updates" do
+    it "avoids clobbering the existing app if brew manages updates when the cask does not auto_updates",
+       :aggregate_failures do
       stdout = <<~EOS
         ==> Adopting existing App at '#{target_path}'
       EOS
@@ -401,7 +405,7 @@ RSpec.describe Cask::Artifact::App, :cask do
 
       let(:install_options) { super().merge(auto_updates: true) }
 
-      it "adopts the existing app" do
+      it "adopts the existing app", :aggregate_failures do
         stdout = <<~EOS
           ==> Adopting existing App at '#{target_path}'
         EOS
@@ -421,7 +425,7 @@ RSpec.describe Cask::Artifact::App, :cask do
       end
     end
 
-    it "adopts the existing app when the target compares the same as the source" do
+    it "adopts the existing app when the target compares the same as the source", :aggregate_failures do
       target_path.delete
       FileUtils.cp_r source_path, target_path
 
@@ -451,7 +455,7 @@ RSpec.describe Cask::Artifact::App, :cask do
 
     let(:install_options) { super().merge(force: true) }
 
-    it "target is both writable and user-owned overwrites the existing app" do
+    it "target is both writable and user-owned overwrites the existing app", :aggregate_failures do
       stdout = <<~EOS
         ==> Removing App '#{target_path}'
         ==> Moving App 'Caffeine.app' to '#{target_path}'
@@ -482,7 +486,7 @@ RSpec.describe Cask::Artifact::App, :cask do
         FileUtils.chmod 0755, target_path
       end
 
-      it "overwrites the existing app" do
+      it "overwrites the existing app", :aggregate_failures do
         expect(command).to receive(:run).and_call_original.at_least(:once)
 
         stdout = <<~EOS
@@ -515,7 +519,7 @@ RSpec.describe Cask::Artifact::App, :cask do
       FileUtils.chmod 0755, source_path if source_path.exist?
     end
 
-    it "deletes managed apps" do
+    it "deletes managed apps", :aggregate_failures do
       install_phase
 
       expect(target_path).to exist
@@ -595,7 +599,7 @@ RSpec.describe Cask::Artifact::App, :cask do
       install_phase
     end
 
-    it "restores the installed app and its Caskroom link after a partial removal" do
+    it "restores the installed app and its Caskroom link after a partial removal", :aggregate_failures do
       plist = target_path/"Contents/Info.plist"
       original = plist.read
       allow(Cask::Utils).to receive(:gain_permissions_remove).and_call_original
@@ -613,7 +617,7 @@ RSpec.describe Cask::Artifact::App, :cask do
       expect((source_path/"Contents/Info.plist").read).to eq(original)
     end
 
-    it "keeps the installed app and its Caskroom link when the backup copy fails" do
+    it "keeps the installed app and its Caskroom link when the backup copy fails", :aggregate_failures do
       allow(command).to receive(:run!).and_call_original
       allow(command).to receive(:run!).with("/bin/cp", any_args) do |_, args:, **|
         FileUtils.cp_r(target_path, args.last)
@@ -636,7 +640,7 @@ RSpec.describe Cask::Artifact::App, :cask do
     end
 
     # Fix for https://github.com/Homebrew/homebrew-cask/issues/102721
-    it "reuses the same directory" do
+    it "reuses the same directory", :aggregate_failures do
       contents_path = target_path.join("Contents/Info.plist")
 
       expect(target_path).to exist
@@ -657,7 +661,7 @@ RSpec.describe Cask::Artifact::App, :cask do
     end
 
     describe "when quarantine support is unavailable" do
-      it "reinstalls into the reused directory without copying xattrs", :needs_macos do
+      it "reinstalls into the reused directory without copying xattrs", :aggregate_failures, :needs_macos do
         allow(Cask::Quarantine).to receive(:available?).and_return(false)
         expect(MacOS::FFI).not_to receive(:copy_xattrs)
 
@@ -702,7 +706,7 @@ RSpec.describe Cask::Artifact::App, :cask do
         end
       end
 
-      it "uninstalls and reinstalls the app" do
+      it "uninstalls and reinstalls the app", :aggregate_failures do
         target_contents_path = target_path.join("Contents")
 
         expect(File).to receive(:write).with(target_path / ".homebrew-write-test",
@@ -721,7 +725,7 @@ RSpec.describe Cask::Artifact::App, :cask do
         allow(app.target).to receive_messages(writable?: false, owned?: false)
       end
 
-      it "reuses the same directory" do
+      it "reuses the same directory", :aggregate_failures do
         source_contents_path = source_path.join("Contents")
         target_contents_path = target_path.join("Contents")
 
@@ -742,7 +746,7 @@ RSpec.describe Cask::Artifact::App, :cask do
         expect(target_contents_path).to exist
       end
 
-      it "uninstalls and reinstalls the app when the system blocks modifying apps" do
+      it "uninstalls and reinstalls the app when the system blocks modifying apps", :aggregate_failures do
         target_contents_path = target_path.join("Contents")
 
         allow(command).to receive(:run!).with(any_args).and_call_original

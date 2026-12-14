@@ -13,13 +13,13 @@ RSpec.describe Homebrew::DevCmd::GenerateCaskToken do
       .to output(/^Proposed token:\s+software$/).to_stdout
   end
 
-  it "warns without failing for a token containing digits" do
+  it "warns without failing for a token containing digits", :aggregate_failures do
     allow(CoreCaskTap.instance).to receive(:cask_tokens).and_return([])
     expect { described_class.new(["1Password"]).run }.to output(/contains digits/).to_stderr
     expect(Homebrew).not_to be_failed
   end
 
-  it "fails for a token that already exists" do
+  it "fails for a token that already exists", :aggregate_failures do
     allow(CoreCaskTap.instance).to receive(:cask_tokens).and_return(["example"])
     expect { described_class.new(["Example App"]).run }.to output(/already exists/).to_stderr
     expect(Homebrew).to be_failed

@@ -65,7 +65,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Pypi do
       }
     end
 
-    it "finds versions in provided content" do
+    it "finds versions in provided content", :aggregate_failures do
       expect(pypi.find_versions(url: pypi_url, regex:, content: content))
         .to eq(match_data[:cached_regex])
 
@@ -82,13 +82,15 @@ RSpec.describe Homebrew::Livecheck::Strategy::Pypi do
 
         match[1]
       end).to eq(match_data[:cached_regex])
+    end
 
+    it "finds versions in provided content using a block without a regex" do
       expect(pypi.find_versions(url: pypi_url, content: content) do |json|
         json.dig("info", "version").presence
       end).to eq(match_data[:cached])
     end
 
-    it "returns default match_data when block doesn't return version information" do
+    it "returns default match_data when block doesn't return version information", :aggregate_failures do
       no_match_regex = /will_not_match/i
 
       expect(pypi.find_versions(url: pypi_url, content: '{"info":{"version":""}}'))
@@ -105,10 +107,10 @@ RSpec.describe Homebrew::Livecheck::Strategy::Pypi do
     end
 
     it "returns default match_data when content is blank" do
-      expect(pypi.find_versions(url: pypi_url, content: "{}") { "1.2.3" })
-        .to eq(match_data[:cached_default])
-      expect(pypi.find_versions(url: pypi_url, content: "") { "1.2.3" })
-        .to eq(match_data[:cached_default])
+      expect([
+        pypi.find_versions(url: pypi_url, content: "{}") { "1.2.3" },
+        pypi.find_versions(url: pypi_url, content: "") { "1.2.3" },
+      ]).to all(eq(match_data[:cached_default]))
     end
   end
 end

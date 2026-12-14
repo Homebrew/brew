@@ -39,8 +39,7 @@ RSpec.describe "Tapioca Config", type: :system do
       described_class.new(pipeline, file.root, Cask::Config).decorate
 
       output = Tapioca::DEFAULT_RBI_FORMATTER.print_file(file)
-      expect(output).to include("def input_methoddir; end")
-      expect(output).not_to include("def flatpakdir; end")
+      expect(output).to include("def input_methoddir; end").and exclude("def flatpakdir; end")
     end
   end
 end

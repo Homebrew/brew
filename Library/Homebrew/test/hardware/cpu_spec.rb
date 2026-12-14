@@ -18,7 +18,7 @@ RSpec.describe Hardware::CPU do
       expect(cpu_types).to include(described_class.type)
     end
 
-    it "falls back when hw.cputype cannot be detected on a Mac", :needs_macos do
+    it "falls back when hw.cputype cannot be detected on a Mac", :aggregate_failures, :needs_macos do
       expect(described_class).to receive(:sysctl_int).with("hw.cputype").and_return(0)
 
       # Unlike the previous test, we can usually assume this will never be `dunno` on a Mac.

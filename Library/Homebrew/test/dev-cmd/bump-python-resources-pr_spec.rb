@@ -8,7 +8,7 @@ require "utils/pypi"
 RSpec.describe Homebrew::DevCmd::BumpPythonResourcesPr do
   it_behaves_like "parseable arguments"
 
-  it "updates vulnerable resources, prepares a PR, and restores a dry run" do
+  it "updates vulnerable resources, prepares a PR, and restores a dry run", :aggregate_failures do
     mktmpdir do |directory|
       formula_path = directory/"test.rb"
       old_url = "https://files.pythonhosted.org/packages/vulnerable-1.0.tar.gz"
@@ -67,7 +67,7 @@ RSpec.describe Homebrew::DevCmd::BumpPythonResourcesPr do
     end
   end
 
-  it "reports and preserves a successful non-dry-run update" do
+  it "reports and preserves a successful non-dry-run update", :aggregate_failures do
     mktmpdir do |directory|
       formula_path = directory/"test.rb"
       old_url = "https://files.pythonhosted.org/packages/vulnerable-1.0.tar.gz"
@@ -119,7 +119,7 @@ RSpec.describe Homebrew::DevCmd::BumpPythonResourcesPr do
     end
   end
 
-  it "restores the formula when resource updating raises an error" do
+  it "restores the formula when resource updating raises an error", :aggregate_failures do
     mktmpdir do |directory|
       formula_path = directory/"test.rb"
       old_url = "https://files.pythonhosted.org/packages/vulnerable-1.0.tar.gz"

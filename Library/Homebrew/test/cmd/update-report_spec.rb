@@ -57,7 +57,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
       .and output(/update-report should not be called directly!/).to_stderr_from_any_process
   end
 
-  it "copies update revisions once for duplicate redirect records" do
+  it "copies update revisions once for duplicate redirect records", :aggregate_failures do
     redirected_remotes_file = mktmpdir/"redirected-remotes"
     redirected_remotes_file.write("/tmp/homebrew-foo\thttps://github.com/new/homebrew-foo.git\n" * 2)
 
@@ -79,7 +79,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
     expect(ENV.fetch("HOMEBREW_UPDATE_AFTER_NEW_HOMEBREW_FOO")).to eq("456")
   end
 
-  it "refuses an off-allowlist redirect and rolls the tap back to its pre-update revision" do
+  it "refuses an off-allowlist redirect and rolls the tap back to its pre-update revision", :aggregate_failures do
     tap, before_revision, branch = setup_redirected_tap("foo")
     redirected_remotes_file = mktmpdir/"redirected-remotes"
     redirected_remotes_file.write("#{tap.path}\thttps://attacker.example/homebrew-foo\n")
@@ -105,7 +105,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
     FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"allowed"
   end
 
-  it "preserves local changes when rolling back a denied redirect" do
+  it "preserves local changes when rolling back a denied redirect", :aggregate_failures do
     tap, before_revision, = setup_redirected_tap("dirty")
     (tap.path/"before").write("local edit")
     (tap.path/"notes").write("untracked")
@@ -125,7 +125,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
     FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"allowed"
   end
 
-  it "leaves receipts on the old tap when a renaming redirect is denied and rolled back" do
+  it "leaves receipts on the old tap when a renaming redirect is denied and rolled back", :aggregate_failures do
     tap, before_revision, = setup_redirected_tap("receipts")
     tabfile = HOMEBREW_CELLAR/"redirected-formula/1.0/INSTALL_RECEIPT.json"
     tabfile.dirname.mkpath
@@ -149,7 +149,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
     FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"allowed"
   end
 
-  it "rolls back the updated branch without rewinding a developer branch" do
+  it "rolls back the updated branch without rewinding a developer branch", :aggregate_failures do
     tap, before_revision, branch = setup_redirected_tap("branch")
     system "git", "-C", tap.path.to_s, "checkout", "-q", "-b", "my-work", before_revision
     (tap.path/"work").write("developer commit")
@@ -205,7 +205,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
     context "when running the report" do
       include_context "when running the report"
 
-      it "warns about Homebrew/brew after the report and before the auto-update's blank line" do
+      it "warns about Homebrew/brew after the report and before the auto-update's blank line", :aggregate_failures do
         allow(Utils).to receive(:popen_read).and_return("1.0.0\n")
         ENV["HOMEBREW_UPDATE_BEFORE"] = "a" * 40
         ENV["HOMEBREW_UPDATE_AFTER"] = "d" * 40
@@ -221,7 +221,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
         update_report.run
       end
 
-      it "warns about a tap even when nothing was reported as updated" do
+      it "warns about a tap even when nothing was reported as updated", :aggregate_failures do
         system "git", "-C", tap.path.to_s, "checkout", "-q", "-b", "my-work", before_revision
         system "git", "-C", tap.path.to_s, "remote", "remove", "origin"
         ENV["HOMEBREW_UPDATE_BEFORE"] = "a" * 40
@@ -289,7 +289,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
     end
   end
 
-  it "rolls back a denied redirect after a conflicted stash pop" do
+  it "rolls back a denied redirect after a conflicted stash pop", :aggregate_failures do
     tap, before_revision, branch = setup_redirected_tap("conflict")
     (tap.path/"before").write("local edit")
     system "git", "-C", tap.path.to_s, "stash", "push", "-q"
@@ -318,7 +318,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
     FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"allowed"
   end
 
-  it "continues rolling back other taps when one repository is locked" do
+  it "continues rolling back other taps when one repository is locked", :aggregate_failures do
     locked_tap, locked_before, = setup_redirected_tap("locked")
     clean_tap, clean_before, = setup_redirected_tap("clean")
     (locked_tap.path/".git/index.lock").write("")
@@ -344,7 +344,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
     FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"allowed"
   end
 
-  it "rolls back every denied tap when several off-allowlist redirects are in the file" do
+  it "rolls back every denied tap when several off-allowlist redirects are in the file", :aggregate_failures do
     foo_tap, foo_before, foo_branch = setup_redirected_tap("foo")
     bar_tap, bar_before, bar_branch = setup_redirected_tap("bar")
     redirected_remotes_file = mktmpdir/"redirected-remotes"
@@ -379,7 +379,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
     FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"allowed"
   end
 
-  it "rolls back the remote-tracking ref for a denied redirect when HEAD is detached" do
+  it "rolls back the remote-tracking ref for a denied redirect when HEAD is detached", :aggregate_failures do
     tap, before_revision, branch = setup_redirected_tap("foo")
     # Detached HEAD makes `symbolic-ref HEAD` empty, so the rollback must fall back to origin/HEAD.
     system "git", "-C", tap.path.to_s, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/#{branch}"
@@ -525,7 +525,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
     ])
   end
 
-  it "skips Cask metadata backups from interrupted upgrades" do
+  it "skips Cask metadata backups from interrupted upgrades", :aggregate_failures do
     caskroom = mktmpdir/"Caskroom"
     caskfile = caskroom/"example/.metadata/2.0/20250101000000.000/Casks/example.json"
     backup_caskfile = caskroom/"example/.metadata/1.0.upgrading/20240101000000.000/Casks/example.json"
@@ -545,7 +545,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
     expect([JSON.parse(caskfile.read), backup_caskfile.read]).to eq([{}, "{}"])
   end
 
-  it "skips Cask metadata from older versions" do
+  it "skips Cask metadata from older versions", :aggregate_failures do
     caskroom = mktmpdir/"Caskroom"
     caskfile = caskroom/"test-cask/.metadata/2.0/20250201000000.000/Casks/test-cask.rb"
     old_caskfile = caskroom/"test-cask/.metadata/1.0/20250101000000.000/Casks/test-cask.json"
@@ -572,7 +572,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
     ]).to eq([false, {}, "{}"])
   end
 
-  it "migrates renamed Cask metadata without following old token symlinks" do
+  it "migrates renamed Cask metadata without following old token symlinks", :aggregate_failures do
     caskroom = mktmpdir/"Caskroom"
     caskfile = caskroom/"new-cask/.metadata/2.0/20250101000000.000/Casks/new-cask.rb"
     caskfile.dirname.mkpath
@@ -634,7 +634,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
     ])
   end
 
-  it "repairs existing JSON metadata once" do
+  it "repairs existing JSON metadata once", :aggregate_failures do
     caskroom = mktmpdir/"Caskroom"
     caskfile = caskroom/"stubbed/.metadata/1.0/20250101000000.000/Casks/stubbed.json"
     caskfile.dirname.mkpath
@@ -653,7 +653,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
     })
   end
 
-  it "migrates the aged Caskroom fixture eras and preserves their artifacts" do
+  it "migrates the aged Caskroom fixture eras and preserves their artifacts", :aggregate_failures do
     # The fixture holds installed metadata byte-for-byte as older Homebrew versions wrote it.
     caskroom = Cask::Caskroom.path
     FileUtils.cp_r TEST_FIXTURE_DIR/"cask/aged_caskroom", caskroom
@@ -763,16 +763,15 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
     specify "without Formula changes" do
       perform_update("update_git_diff_output_without_formulae_changes")
 
-      expect(hub.select_formula_or_cask(:M)).to be_empty
-      expect(hub.select_formula_or_cask(:A)).to be_empty
-      expect(hub.select_formula_or_cask(:D)).to be_empty
+      expect([hub.select_formula_or_cask(:M), hub.select_formula_or_cask(:A), hub.select_formula_or_cask(:D)])
+        .to all(be_empty)
     end
 
     specify "with Formula changes" do
       perform_update("update_git_diff_output_with_formulae_changes")
 
-      expect(hub.select_formula_or_cask(:M)).to eq(%w[xar yajl])
-      expect(hub.select_formula_or_cask(:A)).to eq(%w[antiword bash-completion ddrescue dict lua])
+      expect([hub.select_formula_or_cask(:M), hub.select_formula_or_cask(:A)])
+        .to eq([%w[xar yajl], %w[antiword bash-completion ddrescue dict lua]])
     end
 
     specify "with removed Formulae" do
@@ -781,7 +780,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
       expect(hub.select_formula_or_cask(:D)).to eq(%w[libgsasl])
     end
 
-    specify "with changed file type" do
+    specify "with changed file type", :aggregate_failures do
       perform_update("update_git_diff_output_with_changed_filetype")
 
       expect(hub.select_formula_or_cask(:M)).to eq(%w[elixir])
@@ -789,7 +788,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
       expect(hub.select_formula_or_cask(:D)).to eq(%w[libgsasl])
     end
 
-    specify "with renamed Formula" do
+    specify "with renamed Formula", :aggregate_failures do
       allow(tap).to receive(:formula_renames).and_return("cv" => "progress")
       perform_update("update_git_diff_output_with_formula_rename")
 
@@ -812,12 +811,11 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
       specify "with restructured Tap" do
         perform_update("update_git_diff_output_with_restructured_tap")
 
-        expect(hub.select_formula_or_cask(:A)).to be_empty
-        expect(hub.select_formula_or_cask(:D)).to be_empty
-        expect(hub.renamed_formulae).to be_empty
+        expect([hub.select_formula_or_cask(:A), hub.select_formula_or_cask(:D), hub.renamed_formulae])
+          .to all(be_empty)
       end
 
-      specify "with renamed Formula and restructured Tap" do
+      specify "with renamed Formula and restructured Tap", :aggregate_failures do
         allow(tap).to receive(:formula_renames).and_return("xchat" => "xchat2")
         perform_update("update_git_diff_output_with_formula_rename_and_restructuring")
 
@@ -829,12 +827,11 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
       specify "with simulated 'homebrew/php' restructuring" do
         perform_update("update_git_diff_simulate_homebrew_php_restructuring")
 
-        expect(hub.select_formula_or_cask(:A)).to be_empty
-        expect(hub.select_formula_or_cask(:D)).to be_empty
-        expect(hub.renamed_formulae).to be_empty
+        expect([hub.select_formula_or_cask(:A), hub.select_formula_or_cask(:D), hub.renamed_formulae])
+          .to all(be_empty)
       end
 
-      specify "with Formula changes" do
+      specify "with Formula changes", :aggregate_failures do
         perform_update("update_git_diff_output_with_tap_formulae_changes")
 
         expect(hub.select_formula_or_cask(:A)).to eq(%w[foo/bar/lua])
@@ -857,8 +854,10 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
         allow(reporter_instance).to receive(:report).and_return({ D: ["foo/bar/old-formula"] })
 
         # Verify the migration would be detected as formula-to-cask migration
-        expect(tap.tap_migrations).to eq({ "old-formula" => "foo/bar/new-cask" })
-        expect(tap.cask_tokens).to include("new-cask")
+        expect(tap).to have_attributes(
+          tap_migrations: eq({ "old-formula" => "foo/bar/new-cask" }),
+          cask_tokens:    include("new-cask"),
+        )
       end
     end
 
@@ -867,7 +866,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
 
       before { allow(other_tap).to receive(:installed?).and_return(false) }
 
-      it "recommends trusting just the migrated package then migrating a rename" do
+      it "recommends trusting just the migrated package then migrating a rename", :aggregate_failures do
         expect(other_tap).not_to receive(:ensure_installed!)
         expect { reporter.ensure_trusted_tap_installed!("oldfoo", "newfoo", other_tap) }
           .to output(%r{brew trust foo/bar/newfoo.*brew migrate oldfoo}m).to_stderr
@@ -886,7 +885,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
     end
 
     describe "#ensure_trusted_migration_target!" do
-      it "refuses to install an untrusted migration target" do
+      it "refuses to install an untrusted migration target", :aggregate_failures do
         allow(Homebrew::Trust).to receive(:trusted?).with(:formula, "foo/bar/payload").and_return(false)
 
         expect do
@@ -978,14 +977,14 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
 
       before { stub_cask_migration_report }
 
-      it "updates the tap in the installed cask's receipt" do
+      it "updates the tap in the installed cask's receipt", :aggregate_failures do
         expect(reporter).not_to receive(:system)
         reporter.migrate_tap_migration
 
         expect(JSON.parse(tabfile.read).dig("source", "tap")).to eq("homebrew/cask")
       end
 
-      it "skips casks installed from a different tap" do
+      it "skips casks installed from a different tap", :aggregate_failures do
         tab = Cask::Tab.from_file(tabfile)
         tab.tap = "other/tap"
         tab.write
@@ -996,7 +995,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
         expect(JSON.parse(tabfile.read).dig("source", "tap")).to eq("other/tap")
       end
 
-      it "skips untrusted cask targets" do
+      it "skips untrusted cask targets", :aggregate_failures do
         allow(Homebrew::Trust).to receive(:trusted?).with(:cask, "homebrew/cask/old-cask").and_return(false)
 
         expect(reporter).not_to receive(:system)
@@ -1014,7 +1013,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
 
       let(:migration_target) { "homebrew/cask/old-cask" }
 
-      it "updates the tap in the installed cask's receipt" do
+      it "updates the tap in the installed cask's receipt", :aggregate_failures do
         expect(reporter).not_to receive(:system)
         reporter.migrate_tap_migration
 
@@ -1029,7 +1028,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
 
       include_context "with third-party cask tap fixtures"
 
-      it "updates the tap in the installed cask's receipt" do
+      it "updates the tap in the installed cask's receipt", :aggregate_failures do
         expect(reporter).not_to receive(:system)
         reporter.migrate_tap_migration
 
@@ -1060,7 +1059,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
 
       let(:migration_target) { "baz/qux/new-cask" }
 
-      it "follows the renamed cask after the source tap is removed" do
+      it "follows the renamed cask after the source tap is removed", :aggregate_failures do
         expect(reporter).not_to receive(:system)
         reporter.migrate_tap_migration
         FileUtils.rm_r(tap.path)
@@ -1072,7 +1071,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
         ]).to eq(["baz/qux", true, [["baz/qux/new-cask", "https://example.com/new-cask.zip"]]])
       end
 
-      it "reports a failed token migration and continues with later migrations" do
+      it "reports a failed token migration and continues with later migrations", :aggregate_failures do
         (new_tap.path/"Casks/another-cask.rb").write ""
         another_tabfile = HOMEBREW_PREFIX/"Caskroom/another-cask/.metadata/INSTALL_RECEIPT.json"
         another_tabfile.dirname.mkpath
@@ -1091,7 +1090,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
         ]).to eq(["foo/bar", "baz/qux"])
       end
 
-      it "preserves a destination from another tap and recommends reinstalling" do
+      it "preserves a destination from another tap and recommends reinstalling", :aggregate_failures do
         destination_tabfile = HOMEBREW_PREFIX/"Caskroom/new-cask/.metadata/INSTALL_RECEIPT.json"
         destination_tabfile.dirname.mkpath
         destination_tab = Cask::Tab.empty
@@ -1121,7 +1120,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
                             api_dir_prefix:       HOMEBREW_CACHE/"api")
       end
 
-      it "ignore lines that haven't changed" do
+      it "ignore lines that haven't changed", :aggregate_failures do
         expect(Utils).to receive(:popen_read).and_return(<<~DIFF)
           foo
           +bar
@@ -1134,7 +1133,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
         DIFF
       end
 
-      it "handles moved lines" do
+      it "handles moved lines", :aggregate_failures do
         expect(Utils).to receive(:popen_read).and_return(<<~DIFF)
           +baz
           foo
@@ -1176,7 +1175,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
       allow(hub).to receive(:select_formula_or_cask).and_return([])
     end
 
-    it "migrates installed cask renames once" do
+    it "migrates installed cask renames once", :aggregate_failures do
       cask = instance_double(Cask::Cask)
 
       expect(Cask::Caskroom).to receive(:casks).once.and_return([cask])

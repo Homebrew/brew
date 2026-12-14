@@ -8,7 +8,7 @@ RSpec.describe Cask::Utils::Trash do
     let(:path) { Pathname("/tmp/example") }
     let(:trashed_path) { "/Users/example/.Trash/example" }
 
-    it "uses the Foundation trash implementation by default" do
+    it "uses the Foundation trash implementation by default", :aggregate_failures do
       expect(MacOS::FFI::Foundation).to receive(:trash_paths)
         .with([path.to_s])
         .and_return([[trashed_path], []])
@@ -18,7 +18,7 @@ RSpec.describe Cask::Utils::Trash do
       end
     end
 
-    it "retries untrashable paths after gaining permissions" do
+    it "retries untrashable paths after gaining permissions", :aggregate_failures do
       expect(MacOS::FFI::Foundation).to receive(:trash_paths)
         .with([path.to_s])
         .and_return([[], [path.to_s]])
@@ -46,7 +46,7 @@ RSpec.describe Cask::Utils::Trash do
       ENV["XDG_DATA_HOME"] = xdg_data_home.to_s
     end
 
-    it "moves files into the XDG trash and writes a trashinfo file" do
+    it "moves files into the XDG trash and writes a trashinfo file", :aggregate_failures do
       path.dirname.mkpath
       path.write("example")
       allow(Time).to receive(:now).and_return(Time.local(2026, 4, 25, 13, 14, 15))

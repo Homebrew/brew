@@ -61,11 +61,13 @@ RSpec.describe Homebrew::Cmd::Untap do
     test_each([nil, "--force"].product([true, false])) do |flag, trusted|
       it "untaps and keeps a same-named keg from another tap (flag: #{flag.inspect}, trusted: #{trusted})" do
         Homebrew::Trust.trust!(:tap, tap) if trusted
-        expect(tap).to receive(:uninstall).with(manual: true)
+        aggregate_failures do
+          expect(tap).to receive(:uninstall).with(manual: true)
 
-        described_class.new([flag, tap.name].compact).run
+          described_class.new([flag, tap.name].compact).run
 
-        expect(keg_path).to exist
+          expect(keg_path).to exist
+        end
       end
 
       it "uninstalls kegs whose formula fails to load (flag: #{flag.inspect}, trusted: #{trusted})" do
@@ -75,11 +77,13 @@ RSpec.describe Homebrew::Cmd::Untap do
         JSON
         allow(Homebrew::Ask).to receive(:confirm?).with(action: "changes").and_return(true)
 
-        expect(tap).to receive(:uninstall).with(manual: true)
+        aggregate_failures do
+          expect(tap).to receive(:uninstall).with(manual: true)
 
-        described_class.new([flag, tap.name].compact).run
+          described_class.new([flag, tap.name].compact).run
 
-        expect(keg_path).not_to exist
+          expect(keg_path).not_to exist
+        end
       end
     end
 
@@ -100,13 +104,15 @@ RSpec.describe Homebrew::Cmd::Untap do
             (installed_caskfile.dirname/"local-caffeine.rb").write 'raise "Untrusted installed cask was evaluated"'
             installed_caskfile.unlink
           end
-          expect(Homebrew::Ask).to receive(:confirm?).with(action: "changes").and_return(true)
+          aggregate_failures do
+            expect(Homebrew::Ask).to receive(:confirm?).with(action: "changes").and_return(true)
 
-          described_class.new([tap.name]).run
+            described_class.new([tap.name]).run
 
-          expect(tap).not_to be_installed
-          expect(cask).not_to be_installed
-          expect(Pathname(cask.config.appdir)/"Caffeine.app").not_to exist
+            expect(tap).not_to be_installed
+            expect(cask).not_to be_installed
+            expect(Pathname(cask.config.appdir)/"Caffeine.app").not_to exist
+          end
         end
       end
 
@@ -117,11 +123,13 @@ RSpec.describe Homebrew::Cmd::Untap do
           tap.cask_dir.mkpath
           (tap.cask_dir/"local-caffeine.rb").write 'raise "Untrusted cask must not be evaluated"'
 
-          expect(tap).to receive(:uninstall).with(manual: true)
+          aggregate_failures do
+            expect(tap).to receive(:uninstall).with(manual: true)
 
-          described_class.new([flag, tap.name].compact).run
+            described_class.new([flag, tap.name].compact).run
 
-          expect(cask).to be_installed
+            expect(cask).to be_installed
+          end
         end
       end
     end
@@ -139,11 +147,13 @@ RSpec.describe Homebrew::Cmd::Untap do
           {"source":{"tap":"#{tap.name}"}}
         JSON
 
-        expect(tap).to receive(:uninstall).with(manual: true)
+        aggregate_failures do
+          expect(tap).to receive(:uninstall).with(manual: true)
 
-        described_class.new(["--force", tap.name]).run
+          described_class.new(["--force", tap.name]).run
 
-        expect([former_keg_path.exist?, keg_path.exist?]).to eq([false, current_name_installed])
+          expect([former_keg_path.exist?, keg_path.exist?]).to eq([false, current_name_installed])
+        end
       end
     end
 
@@ -174,15 +184,17 @@ RSpec.describe Homebrew::Cmd::Untap do
         (dependent_prefix/AbstractTab::FILENAME).write JSON.generate(homebrew_version:     HOMEBREW_VERSION,
                                                                      runtime_dependencies:)
 
-        expect { described_class.new(["--force", tap.name]).run }
-          .to output(/Refusing to uninstall.*testball.*required #{required} dependent/m).to_stderr
-        expect(keg_path).to exist
+        aggregate_failures do
+          expect { described_class.new(["--force", tap.name]).run }
+            .to output(/Refusing to uninstall.*testball.*required #{required} dependent/m).to_stderr
+          expect(keg_path).to exist
+        end
       ensure
         Homebrew.failed = false
       end
     end
 
-    it "does not untap while an untrusted installation remains" do
+    it "does not untap while an untrusted installation remains", :aggregate_failures do
       (keg_path/AbstractTab::FILENAME).write <<~JSON
         {"source":{"tap":"#{tap.name}"}}
       JSON
@@ -212,7 +224,7 @@ RSpec.describe Homebrew::Cmd::Untap do
     end
   end
 
-  it "continues untapping remaining taps when uninstallation is declined" do
+  it "continues untapping remaining taps when uninstallation is declined", :aggregate_failures do
     tap1 = Tap.fetch("homebrew", "foo")
     tap2 = Tap.fetch("homebrew", "bar")
 
@@ -239,7 +251,7 @@ RSpec.describe Homebrew::Cmd::Untap do
     Homebrew.failed = false
   end
 
-  it "lists installed packages before offering to uninstall them and untap" do
+  it "lists installed packages before offering to uninstall them and untap", :aggregate_failures do
     tap = Tap.fetch("homebrew", "foo")
     rack = HOMEBREW_CELLAR/"testball"
     keg = instance_double(Keg, rack:, tab: instance_double(Tab, tap:))
@@ -269,7 +281,7 @@ RSpec.describe Homebrew::Cmd::Untap do
     EOS
   end
 
-  it "force-uninstalls installed packages without prompting before untapping" do
+  it "force-uninstalls installed packages without prompting before untapping", :aggregate_failures do
     tap = Tap.fetch("homebrew", "foo")
     rack = HOMEBREW_CELLAR/"testball"
     keg = instance_double(Keg, rack:, tab: instance_double(Tab, tap:))
@@ -293,7 +305,7 @@ RSpec.describe Homebrew::Cmd::Untap do
     expect { cmd.run }.not_to output.to_stdout
   end
 
-  it "does not untap when an installation remains" do
+  it "does not untap when an installation remains", :aggregate_failures do
     tap = Tap.fetch("homebrew", "foo")
     cask = instance_double(Cask::Cask, full_name: "homebrew/foo/testcask", token: "testcask")
     cmd = described_class.new(["homebrew/foo"])

@@ -44,8 +44,8 @@ RSpec.describe Homebrew::Vulns::AdvisoryDatabase do
     it "wraps each record for the formula in a Vulnerability" do
       d = db({ "unzip" => [record("BREW-unzip-CVE-1", "unzip",
                                   events: [{ "introduced" => "0" }, { "fixed" => "6.0_29" }])] })
-      expect(d.records_for("unzip").map(&:id)).to eq ["BREW-unzip-CVE-1"]
-      expect(d.records_for("unzip").first).to be_a Homebrew::Vulns::Vulnerability
+      expect([d.records_for("unzip").map(&:id), d.records_for("unzip").first])
+        .to match([eq(["BREW-unzip-CVE-1"]), be_a(Homebrew::Vulns::Vulnerability)])
     end
 
     it "returns [] for a formula with no records" do
@@ -72,7 +72,8 @@ RSpec.describe Homebrew::Vulns::AdvisoryDatabase do
       })
     end
 
-    it "partitions into open (still in range), patched (fix: patch, past range), and fixed_count" do
+    it "partitions into open (still in range), patched (fix: patch, past range), and fixed_count",
+       :aggregate_failures do
       status = corpus.status_for("unzip", "6.0_29")
 
       expect(status["open"].map { |e| e["id"] }).to eq ["BREW-unzip-CVE-2021-4217"]
@@ -85,9 +86,8 @@ RSpec.describe Homebrew::Vulns::AdvisoryDatabase do
 
     it "counts a patch record whose fixed boundary is above pkg_version as open" do
       status = corpus.status_for("unzip", "6.0_28")
-      expect(status["open"].map { |e| e["id"] })
-        .to contain_exactly("BREW-unzip-CVE-2014-8139", "BREW-unzip-CVE-2021-4217")
-      expect(status["patched"]).to eq []
+      expect([status["open"].map { |e| e["id"] }, status["patched"]])
+        .to match([contain_exactly("BREW-unzip-CVE-2014-8139", "BREW-unzip-CVE-2021-4217"), []])
     end
 
     it "returns nil when the corpus has no records for the formula" do
@@ -102,9 +102,7 @@ RSpec.describe Homebrew::Vulns::AdvisoryDatabase do
                events: [{ "introduced" => "2.0" }, { "fixed" => "3.0" }], fix: "patch"),
       ] })
       status = d.status_for("foo", "1.0")
-      expect(status["open"]).to eq []
-      expect(status["patched"]).to eq []
-      expect(status["fixed_count"]).to eq 0
+      expect(status).to include("open" => [], "patched" => [], "fixed_count" => 0)
     end
 
     it "compacts nil fields out of each entry hash" do
@@ -121,8 +119,7 @@ RSpec.describe Homebrew::Vulns::AdvisoryDatabase do
   describe "#formulae and #meta" do
     it "exposes the index keys and meta block" do
       d = db({ "a" => [], "b" => [] })
-      expect(d.formulae).to contain_exactly("a", "b")
-      expect(d.meta["count"]).to eq 0
+      expect([d.formulae, d.meta["count"]]).to match([contain_exactly("a", "b"), 0])
     end
   end
 end

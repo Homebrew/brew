@@ -72,8 +72,8 @@ RSpec.describe Homebrew::DevCmd::Test do
 
       cmd.run
 
-      expect(events).to eq(["fixture", :fetch, :shutdown, *(fetch_failed ? [] : [:sandbox])])
-      expect(Homebrew.failed?).to eq(fetch_failed)
+      expect([events, Homebrew.failed?])
+        .to eq([["fixture", :fetch, :shutdown, *(fetch_failed ? [] : [:sandbox])], fetch_failed])
     end
   end
 
@@ -142,7 +142,7 @@ RSpec.describe Homebrew::DevCmd::Test do
     EOS
   end
 
-  it "tests a given Formula without process-listing warnings", :integration_test do
+  it "tests a given Formula without process-listing warnings", :aggregate_failures, :integration_test do
     skip "Nested sandboxing is not supported." if Sandbox.nested_sandbox?
 
     setup_test_formula "testball", <<~'RUBY', tab_attributes: { installed_on_request: true }

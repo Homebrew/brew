@@ -76,7 +76,7 @@ RSpec.describe Cask::Quarantine do
       )
     end
 
-    it "sets the quarantine attribute on a file in a temporary directory" do
+    it "sets the quarantine attribute on a file in a temporary directory", :aggregate_failures do
       mktmpdir do |tmpdir|
         download_path = tmpdir/"Test.dmg"
         download_path.write("test")
@@ -105,7 +105,7 @@ RSpec.describe Cask::Quarantine do
       end
     end
 
-    it "uses FFI quarantining by default" do
+    it "uses FFI quarantining by default", :aggregate_failures do
       require "os/mac/ffi"
 
       download_path = Pathname("/tmp/Test.dmg")
@@ -338,7 +338,7 @@ RSpec.describe Cask::Quarantine do
       'identifier "sh.brew.test-app" and anchor apple generic and certificate leaf[subject.OU] = "ABCDE12345"'
     end
 
-    it "returns the validated designated requirement without invoking codesign" do
+    it "returns the validated designated requirement without invoking codesign", :aggregate_failures do
       allow(MacOS::FFI::Security).to receive(:designated_requirement).with(file.to_s).and_return(requirement)
       expect(klass).not_to receive(:system_command)
 
@@ -357,7 +357,7 @@ RSpec.describe Cask::Quarantine do
     let(:requirement) { 'identifier "sh.brew.test-app" and anchor apple' }
     let(:identity) { Cask::Quarantine::SigningIdentity.new(requirement:) }
 
-    it "checks the new app against the previous version's designated requirement" do
+    it "checks the new app against the previous version's designated requirement", :aggregate_failures do
       expect(MacOS::FFI::Security).to receive(:requirement_match).with(file.to_s, requirement).and_return(true)
 
       expect(klass.signing_identity_match(file, identity)).to be(true)

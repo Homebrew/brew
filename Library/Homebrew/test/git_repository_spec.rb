@@ -83,7 +83,8 @@ RSpec.describe GitRepository do
   end
 
   describe "#head_info" do
-    it "returns the HEAD commit hash, relative commit time and branch name in one Git invocation" do
+    it "returns the HEAD commit hash, relative commit time and branch name in one Git invocation",
+       :aggregate_failures do
       expect(git_repo.head_info).to eq([git_repo.head_ref, git_repo.last_committed, branch_name])
 
       clone_path.cd do
@@ -96,7 +97,7 @@ RSpec.describe GitRepository do
   end
 
   describe "when the origin has a branch and tag with the same name" do
-    it "disambiguates branch_name, origin_branch_name, and default_origin_branch?" do
+    it "disambiguates branch_name, origin_branch_name, and default_origin_branch?", :aggregate_failures do
       expect(git_repo.branch_name).to eq(branch_name)
       expect(git_repo.origin_branch_name).to eq(branch_name)
       expect(git_repo.default_origin_branch?).to be true
@@ -134,7 +135,7 @@ RSpec.describe GitRepository do
       expect(git_repo.branch_name).to eq("heads/feature")
     end
 
-    it "raises on unexpected ref prefixes" do
+    it "raises on unexpected ref prefixes", :aggregate_failures do
       allow(git_repo).to receive(:popen_git)
         .with("rev-parse", "--symbolic-full-name", "HEAD", safe: false)
         .and_return("refs/tags/#{tag_name}")

@@ -70,7 +70,7 @@ RSpec.describe Homebrew::DevCmd::DetermineTestRunners do
     expect(File.readlines(github_output, chomp: true)).to eq(%w[runners=[] runners_present=false])
   end
 
-  it "preserves base-branch transition coverage after the bottle block is removed", :integration_test do
+  it "keeps base-branch transition coverage for a removed bottle block", :aggregate_failures, :integration_test do
     path = setup_test_formula "testball", bottle_block: <<~RUBY
       bottle do
         sha256 arm64_golden_gate: "#{"a" * 64}"

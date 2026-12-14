@@ -88,7 +88,7 @@ RSpec.describe CurlPostDownloadStrategy do
           .and_return([resolved_url, "foo.tar.gz", nil, nil, nil, true])
       end
 
-      it "raises before downloading" do
+      it "raises before downloading", :aggregate_failures do
         expect(strategy).not_to receive(:curl_download)
 
         expect { strategy.fetch }

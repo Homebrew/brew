@@ -32,7 +32,7 @@ RSpec.describe Homebrew::DevCmd::GenerateCaskFeeds do
 
   it_behaves_like "parseable arguments"
 
-  it "writes cask entries through the command", :integration_test do
+  it "writes cask entries through the command", :aggregate_failures, :integration_test do
     output_path = mktmpdir/"feeds.json"
 
     expect { brew "generate-cask-feeds", "--output=#{output_path}" }

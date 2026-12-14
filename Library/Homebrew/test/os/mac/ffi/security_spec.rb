@@ -4,7 +4,7 @@
 require "os/mac/ffi/security"
 
 RSpec.describe MacOS::FFI::Security, :needs_macos do
-  it "uses designated requirements to identify signed code" do
+  it "uses designated requirements to identify signed code", :aggregate_failures do
     requirement = described_class.designated_requirement("/bin/ls")
     expect(requirement).not_to be_nil
 

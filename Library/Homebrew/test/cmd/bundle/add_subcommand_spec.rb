@@ -37,7 +37,7 @@ RSpec.describe Homebrew::Cmd::Bundle::AddSubcommand do
       )
     end
 
-    it "adds entries to the given Brewfile" do
+    it "adds entries to the given Brewfile", :aggregate_failures do
       expect { add }.not_to raise_error
       expect(File.read(file)).to include("#{type} \"#{args.first}\"")
     end
@@ -56,7 +56,7 @@ RSpec.describe Homebrew::Cmd::Bundle::AddSubcommand do
       RUBY
     end
 
-    it "adds entries to the given Brewfile" do
+    it "adds entries to the given Brewfile", :aggregate_failures do
       expect { add }.not_to raise_error
       expect(File.read(file)).to include("#{type} \"#{args.first}\"")
     end
@@ -123,7 +123,7 @@ RSpec.describe Homebrew::Cmd::Bundle::AddSubcommand do
     end
   end
 
-  it "adds a cask and its description comment", :cask, :integration_test do
+  it "adds a cask and its description comment", :aggregate_failures, :cask, :integration_test do
     mktmpdir do |path|
       brewfile = path/"Brewfile"
       brewfile.write ""

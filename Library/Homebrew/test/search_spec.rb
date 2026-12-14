@@ -26,7 +26,7 @@ RSpec.describe Homebrew::Search do
     context "when given a block" do
       let(:collection) { [["with-dashes", "withdashes"]] }
 
-      it "searches by the selected argument" do
+      it "searches by the selected argument", :aggregate_failures do
         expect(described_class.search(collection, /withdashes/) { |_, short_name| short_name }).not_to be_empty
         expect(described_class.search(collection, /withdashes/) { |long_name, _| long_name }).to be_empty
       end
@@ -44,8 +44,8 @@ RSpec.describe Homebrew::Search do
       end
 
       it "does not simplify strings with @ and + characters" do
-        expect(described_class.search(collection, "with@alpha")).to eq ["with@alpha"]
-        expect(described_class.search(collection, "with+plus")).to eq ["with+plus"]
+        expect([described_class.search(collection, "with@alpha"), described_class.search(collection, "with+plus")])
+          .to eq([["with@alpha"], ["with+plus"]])
       end
     end
 

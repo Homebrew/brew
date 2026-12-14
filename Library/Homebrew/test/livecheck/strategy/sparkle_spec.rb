@@ -309,7 +309,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Sparkle do
       expect(sparkle.items_from_content("")).to eq([])
     end
 
-    it "returns an array of Items when given XML data" do
+    it "returns an array of Items when given XML data", :aggregate_failures do
       items_from_appcast = sparkle.items_from_content(xml[:appcast])
       expect(items_from_appcast).to eq(item_arrays[:appcast])
       expect(items_from_appcast[0].title).to eq(item_hashes[:v123][:title])
@@ -351,7 +351,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Sparkle do
   describe "::versions_from_content" do
     let(:subbed_items) { item_arrays[:appcast_sorted].map { |item| item.nice_version.sub("1", "0") } }
 
-    it "returns an array of version strings when given content" do
+    it "returns an array of version strings when given content", :aggregate_failures do
       versions = [items[:v123].nice_version]
       expect(sparkle.versions_from_content(xml[:appcast])).to eq(versions)
       expect(sparkle.versions_from_content(xml[:omitted_items])).to eq([])
@@ -364,7 +364,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Sparkle do
       expect(sparkle.versions_from_content(xml[:no_items])).to eq([])
     end
 
-    it "returns an array of version strings when given content and a block" do
+    it "returns an array of version strings when given content and a block", :aggregate_failures do
       # Returning a string from block
       expect(
         sparkle.versions_from_content(xml[:appcast]) do |item|
@@ -386,7 +386,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Sparkle do
       ).to eq([items[:v121].nice_version])
     end
 
-    it "returns an array of version strings when given content, a regex and a block" do
+    it "returns an array of version strings when given content, a regex and a block", :aggregate_failures do
       # Returning a string from the block
       title_regex = /Version\s+v?(\d+(?:\.\d+)+)\s*$/i
       expect(
@@ -476,7 +476,9 @@ RSpec.describe Homebrew::Livecheck::Strategy::Sparkle do
     it "finds versions in provided content" do
       expect(sparkle.find_versions(url: appcast_url, content: xml[:appcast]))
         .to eq(match_data[:cached])
+    end
 
+    it "finds versions in provided content with a strategy block" do
       # This `strategy` block is unnecessary but it's intended to test using a
       # regex in a `strategy` block.
       expect(sparkle.find_versions(url: appcast_url, regex: appcast_regex, content: xml[:appcast]) do |item, regex|

@@ -23,7 +23,7 @@ RSpec.describe Cask::Cask, :cask do
   end
 
   describe ".all" do
-    it "skips untrusted tap casks when trust is enabled" do
+    it "skips untrusted tap casks when trust is enabled", :aggregate_failures do
       tap = Tap.fetch("thirdparty", "foo")
       cask_path = tap.cask_dir/"untrusted.rb"
       cask_path.dirname.mkpath
@@ -49,7 +49,7 @@ RSpec.describe Cask::Cask, :cask do
       expect(described_class.all).to eq([])
     end
 
-    it "skips invalid casks instead of aborting" do
+    it "skips invalid casks instead of aborting", :aggregate_failures do
       tap = Tap.fetch("thirdparty", "foo")
       cask_path = tap.cask_dir/"mismatch.rb"
       cask_path.dirname.mkpath
@@ -73,7 +73,7 @@ RSpec.describe Cask::Cask, :cask do
       FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
     end
 
-    it "does not load cask source from core cask tokens" do
+    it "does not load cask source from core cask tokens", :aggregate_failures do
       allow(CoreCaskTap.instance).to receive(:cask_tokens)
         .and_return(['cask "core-source" do HOMEBREW_CACHE.join("evaluated").write("yes") end'])
       allow(Tap).to receive(:reject).and_return([])
@@ -114,7 +114,7 @@ RSpec.describe Cask::Cask, :cask do
   end
 
   describe "#pinned?" do
-    it "ignores and replaces a dangling pin" do
+    it "ignores and replaces a dangling pin", :aggregate_failures do
       HOMEBREW_PINNED_CASKS.mkpath
       cask.pin_path.make_relative_symlink(cask.caskroom_path/"missing")
 
@@ -137,8 +137,7 @@ RSpec.describe Cask::Cask, :cask do
 
       cask.pin
 
-      expect(cask).to be_pinned
-      expect(cask.pin_path).to be_a_symlink
+      expect(cask).to be_pinned.and have_attributes(pin_path: be_a_symlink)
     end
   end
 
@@ -149,11 +148,10 @@ RSpec.describe Cask::Cask, :cask do
 
     it "returns an instance of the Cask for the given token" do
       c = Cask::CaskLoader.load("local-caffeine")
-      expect(c).to be_a(described_class)
-      expect(c.token).to eq("local-caffeine")
+      expect(c).to be_a(described_class).and have_attributes(token: "local-caffeine")
     end
 
-    it "returns an instance of the Cask from a specific file location" do
+    it "returns an instance of the Cask from a specific file location", :aggregate_failures do
       c = Cask::CaskLoader.from_path("#{tap_path}/Casks/local-caffeine.rb")
       expect(c).to be_a(described_class)
       expect(c).not_to be_loaded_from_api
@@ -161,7 +159,7 @@ RSpec.describe Cask::Cask, :cask do
       expect(c.token).to eq("local-caffeine")
     end
 
-    it "returns an instance of the Cask from a JSON file" do
+    it "returns an instance of the Cask from a JSON file", :aggregate_failures do
       c = Cask::CaskLoader.from_path("#{TEST_FIXTURE_DIR}/cask/caffeine.json")
       expect(c).to be_a(described_class)
       expect(c).to be_loaded_from_api
@@ -169,7 +167,7 @@ RSpec.describe Cask::Cask, :cask do
       expect(c.token).to eq("caffeine")
     end
 
-    it "returns an instance of the Cask from an internal JSON file" do
+    it "returns an instance of the Cask from an internal JSON file", :aggregate_failures do
       c = Cask::CaskLoader.from_path("#{TEST_FIXTURE_DIR}/cask/caffeine.internal.json")
       expect(c).to be_a(described_class)
       expect(c).to be_loaded_from_api
@@ -190,13 +188,12 @@ RSpec.describe Cask::Cask, :cask do
 
     it "returns an instance of the Cask from a relative file location" do
       c = Cask::CaskLoader.from_path(relative_tap_path/"Casks/local-caffeine.rb")
-      expect(c).to be_a(described_class)
-      expect(c.token).to eq("local-caffeine")
+      expect(c).to be_a(described_class).and have_attributes(token: "local-caffeine")
     end
 
     it "uses exact match when loading by token" do
-      expect(Cask::CaskLoader.load("test-opera").token).to eq("test-opera")
-      expect(Cask::CaskLoader.load("test-opera-mail").token).to eq("test-opera-mail")
+      expect([Cask::CaskLoader.load("test-opera").token, Cask::CaskLoader.load("test-opera-mail").token])
+        .to eq(["test-opera", "test-opera-mail"])
     end
 
     it "raises an error when attempting to load a Cask that doesn't exist" do
@@ -216,13 +213,13 @@ RSpec.describe Cask::Cask, :cask do
   end
 
   describe "outdated" do
-    it "ignores the Casks that have auto_updates true (without --greedy)" do
+    it "ignores the Casks that have auto_updates true (without --greedy)", :aggregate_failures do
       c = Cask::CaskLoader.load("auto-updates")
       expect(c).not_to be_outdated
       expect(c.outdated_version).to be_nil
     end
 
-    it "ignores the Casks that have version :latest (without --greedy)" do
+    it "ignores the Casks that have version :latest (without --greedy)", :aggregate_failures do
       c = Cask::CaskLoader.load("version-latest-string")
       expect(c).not_to be_outdated
       expect(c.outdated_version).to be_nil
@@ -400,7 +397,7 @@ RSpec.describe Cask::Cask, :cask do
         expect(cask.outdated_version).to be_nil
       end
 
-      it "matches a bundle version candidate that is not first in the CSV list" do
+      it "matches a bundle version candidate that is not first in the CSV list", :aggregate_failures do
         tap_version = "2.61,3000,2057"
         cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
         allow(cask).to receive(:installed_version).and_return("2.57")
@@ -619,12 +616,11 @@ RSpec.describe Cask::Cask, :cask do
       let(:cask) { described_class.new("basic-cask") }
 
       context "when version #{installed_version.inspect} is installed and the tap version is #{tap_version}" do
-        it {
+        it "returns #{expected_output.inspect} as the outdated version" do
           allow(cask).to receive_messages(installed_version:,
                                           version:           Cask::DSL::Version.new(tap_version))
-          expect(cask).to receive(:outdated_version).and_call_original
           expect(cask.outdated_version).to eq expected_output
-        }
+        end
       end
     end
 
@@ -644,13 +640,12 @@ RSpec.describe Cask::Cask, :cask do
 
       context "when versions #{installed_version} are installed and the " \
               "tap version is #{tap_version}, greedy is #{greedy} and outdated_sha is #{outdated_sha}" do
-        it {
+        it "returns #{expected_output.inspect} as the outdated version" do
           allow(cask).to receive_messages(installed_version:,
                                           version:                Cask::DSL::Version.new(tap_version),
                                           outdated_download_sha?: outdated_sha)
-          expect(cask).to receive(:outdated_version).and_call_original
           expect(cask.outdated_version(greedy:)).to eq expected_output
-        }
+        end
       end
     end
 
@@ -782,15 +777,18 @@ RSpec.describe Cask::Cask, :cask do
   end
 
   describe "#supports_linux?" do
-    it "uses explicit OS dependencies and defaults to Linux support" do
-      expect(Cask::CaskLoader.load("with-depends-on-macos-bare").supports_linux?).to be false
-      expect(Cask::CaskLoader.load("with-depends-on-maximum-macos").supports_linux?).to be false
-      expect(Cask::CaskLoader.load("with-depends-on-macos-in-on-macos").supports_linux?).to be true
-      expect(Cask::CaskLoader.load("with-depends-on-linux-bare").supports_linux?).to be true
-
-      expect(Cask::CaskLoader.load("with-non-executable-binary").supports_linux?).to be true
-      expect(Cask::CaskLoader.load("basic-cask").supports_linux?).to be true
-      expect(Cask::CaskLoader.load("with-installer-manual").supports_linux?).to be true
+    test_each([
+      ["with-depends-on-macos-bare", false],
+      ["with-depends-on-maximum-macos", false],
+      ["with-depends-on-macos-in-on-macos", true],
+      ["with-depends-on-linux-bare", true],
+      ["with-non-executable-binary", true],
+      ["basic-cask", true],
+      ["with-installer-manual", true],
+    ]) do |token, supported|
+      it "returns #{supported} for #{token}" do
+        expect(Cask::CaskLoader.load(token).supports_linux?).to be(supported)
+      end
     end
   end
 
@@ -837,7 +835,7 @@ RSpec.describe Cask::Cask, :cask do
   end
 
   describe "#outdated_info" do
-    it "includes pinned cask details" do
+    it "includes pinned cask details", :aggregate_failures do
       cask = Cask::CaskLoader.load("local-caffeine")
       allow(cask).to receive_messages(outdated_version: "1.2.2", pinned?: true, pinned_version: "1.2.2")
 
@@ -856,7 +854,7 @@ RSpec.describe Cask::Cask, :cask do
     end
 
     context "when loaded from cask file" do
-      it "returns expected hash" do
+      it "returns expected hash", :aggregate_failures do
         Homebrew::SimulateSystem.os = :sonoma
 
         cask = Cask::CaskLoader.load("everything")
@@ -876,8 +874,7 @@ RSpec.describe Cask::Cask, :cask do
           "everything", from_json: JSON.parse(expected_json)
         ).load(config: nil).to_h
 
-        expect(hash).to be_a(Hash)
-        expect(JSON.pretty_generate(hash)).to eq(expected_json)
+        expect([hash, JSON.pretty_generate(hash)]).to match([be_a(Hash), eq(expected_json)])
       end
     end
   end
@@ -1152,24 +1149,23 @@ RSpec.describe Cask::Cask, :cask do
       c = Cask::CaskLoader.load("multiple-versions")
       h = c.to_hash_with_variations
 
-      expect(h).to be_a(Hash)
-      expect(JSON.pretty_generate(h["variations"])).to eq expected_versions_variations.strip
+      expect([h,
+              JSON.pretty_generate(h["variations"])]).to match([be_a(Hash), eq(expected_versions_variations.strip)])
     end
 
     it "returns the correct variations hash for a cask different sha256s on each arch" do
       c = Cask::CaskLoader.load("sha256-arch")
       h = c.to_hash_with_variations
 
-      expect(h).to be_a(Hash)
-      expect(JSON.pretty_generate(h["variations"])).to eq expected_sha256_variations.strip
+      expect([h, JSON.pretty_generate(h["variations"])]).to match([be_a(Hash), eq(expected_sha256_variations.strip)])
     end
 
     it "returns the correct variations hash for a cask different sha256s on each arch and os" do
       c = Cask::CaskLoader.load("sha256-os")
       h = c.to_hash_with_variations
 
-      expect(h).to be_a(Hash)
-      expect(JSON.pretty_generate(h["variations"])).to eq expected_sha256_variations_os.strip
+      expect([h,
+              JSON.pretty_generate(h["variations"])]).to match([be_a(Hash), eq(expected_sha256_variations_os.strip)])
     end
 
     it "emits variations without checksums for Linux architectures a cask omits" do
@@ -1436,7 +1432,7 @@ RSpec.describe Cask::Cask, :cask do
 
     # NOTE: The calls to `Cask.generating_hash!` and `Cask.generated_hash!`
     #       are not idempotent so they can only be used in one test.
-    it "returns the correct hash placeholders" do
+    it "returns the correct hash placeholders", :aggregate_failures do
       described_class.generating_hash!
       expect(described_class).to be_generating_hash
       c = Cask::CaskLoader.load("placeholders")
@@ -1456,7 +1452,7 @@ RSpec.describe Cask::Cask, :cask do
           .gsub("$APPDIR", "#{TEST_TMPDIR}/cask-appdir")
       end
 
-      it "returns expected hash with variations" do
+      it "returns expected hash with variations", :aggregate_failures do
         cask = Cask::CaskLoader::FromAPILoader.new("everything-with-variations", from_json: JSON.parse(expected_json))
                                               .load(config: nil)
 

@@ -26,7 +26,7 @@ RSpec.describe Keg do
   end
 
   describe "#relocate_build_prefix" do
-    specify "replace prefix in binary files" do
+    specify "replace prefix in binary files", :aggregate_failures do
       setup_binary_file
 
       keg.relocate_build_prefix(keg, dir, newdir)
@@ -102,7 +102,7 @@ RSpec.describe Keg do
         expect(binary_file.binread).to eq original.sub(instructions, relocated_instructions)
       end
 
-      it "preserves hardlinks and relocates both contiguous and split prefixes" do
+      it "preserves hardlinks and relocates both contiguous and split prefixes", :aggregate_failures do
         binary_file.open("ab") { |file| file.write("\x00#{old_prefix}/etc/fonts\x00") }
         FileUtils.ln binary_file, dir/"hardlink.bin"
         original = binary_file.binread
@@ -211,7 +211,7 @@ RSpec.describe Keg do
       expect(binary_file.binread).to eq "\x00#{new_prefix}/lib\x00suffix\x00"
     end
 
-    specify "patches hardlinks once and keeps them linked" do
+    specify "patches hardlinks once and keeps them linked", :aggregate_failures do
       setup_binary_file
       hardlink = dir/"hardlink.bin"
       FileUtils.ln binary_file, hardlink
@@ -223,7 +223,7 @@ RSpec.describe Keg do
       expect(hardlink.binread).to include newdir.to_s
     end
 
-    specify "patches every name of a hardlinked file recorded once in metadata" do
+    specify "patches every name of a hardlinked file recorded once in metadata", :aggregate_failures do
       setup_binary_file
       hardlink = dir/"hardlink.bin"
       FileUtils.ln binary_file, hardlink
@@ -252,7 +252,7 @@ RSpec.describe Keg do
       expect(binary_file.binread).to include dir.to_s
     end
 
-    specify "refuses a longer prefix before touching any file" do
+    specify "refuses a longer prefix before touching any file", :aggregate_failures do
       setup_binary_file
       original = binary_file.binread
 
@@ -293,8 +293,8 @@ RSpec.describe Keg do
       keg.relocate_build_prefix(keg, dir, newdir, files: [Pathname("program")])
 
       separators = "/" * (dir.to_s.length - newdir.to_s.length + 1)
-      expect(elf.binread).to include "#{newdir}#{separators}lib/x\x00"
-      expect(File.binread(elf, 6, suffix_offset)).to eq "lib/x\x00"
+      expect([elf.binread, File.binread(elf, 6, suffix_offset)])
+        .to match([include("#{newdir}#{separators}lib/x\x00"), "lib/x\x00"])
     end
 
     specify "keeps suffix offsets after exact-prefix path list entries" do

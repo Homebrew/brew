@@ -18,7 +18,7 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
 
   it_behaves_like "parseable arguments"
 
-  it "updates a Formula without creating a pull request", :integration_test do
+  it "updates a Formula without creating a pull request", :aggregate_failures, :integration_test do
     formula_path = setup_test_formula "testball"
     CoreTap.instance.path.cd do
       system "git", "init"
@@ -67,7 +67,7 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
       EOS
     end
 
-    it "escapes release links and records the release only once" do
+    it "escapes release links and records the release only once", :aggregate_failures do
       releases = Set.new
       allow(GitHub::API).to receive(:open_rest).and_return(
         "body" => "Release changes", "html_url" => 'https://example.com/?a=1&b="2"', "prerelease" => true,
@@ -172,15 +172,16 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
       command.prepare_formula_bump("patchball", Formula["patchball"], CoreTap.instance,
                                    "Homebrew/homebrew-core", added_release_info: Set.new, patch_inclusion:)
 
-      expect(formula_path.read).to include(source_url, other_url)
-      expect(formula_path.read).not_to include(patch_url, "# Backport a build fix.", "\n\n\n")
+      expect(formula_path.read)
+        .to include(source_url, other_url)
+        .and exclude(patch_url, "# Backport a build fix.", "\n\n\n")
     end
 
     context "when writing a pull request proposal" do
       let(:directory) { mktmpdir }
       let(:options) { ["--write-pr-to=#{directory}"] }
 
-      it "exports the audited change and restores the checkout without publishing" do
+      it "exports the audited change and restores the checkout without publishing", :aggregate_failures do
         original = formula_path.read
         expect(Homebrew::Bump).not_to receive(:create_pr)
         allow(CoreTap.instance).to receive(:git_head).and_return("a" * 40)
@@ -197,7 +198,7 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
     context "with a dry run" do
       let(:options) { ["--dry-run"] }
 
-      it "reports the removal without changing the formula" do
+      it "reports the removal without changing the formula", :aggregate_failures do
         original = formula_path.read
 
         expect(Homebrew::Bump).to receive(:create_pr).with(
@@ -213,7 +214,7 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
     context "when audit fails" do
       let(:options) { [] }
 
-      it "restores both the original version and its patch" do
+      it "restores both the original version and its patch", :aggregate_failures do
         original = formula_path.read
         allow(command).to receive(:run_audit).and_return(true)
 
@@ -272,18 +273,20 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
           system(failed ? "/usr/bin/false" : "/usr/bin/true")
         end
 
-        expect { command.run }.to raise_error(SystemExit)
-          .and output("Error: `brew audit` failed for #{failed_formula}!\n").to_stderr
-        expect(formulae.map { |formula| formula.path.read }).to eq(original_contents)
-        expect(tap.alias_dir.children.to_h { |path| [path.basename.to_s, path.readlink] })
-          .to eq(formulae.to_h { |formula| ["#{formula.name}@1", formula.path] })
+        aggregate_failures do
+          expect { command.run }.to raise_error(SystemExit)
+            .and output("Error: `brew audit` failed for #{failed_formula}!\n").to_stderr
+          expect(formulae.map { |formula| formula.path.read }).to eq(original_contents)
+          expect(tap.alias_dir.children.to_h { |path| [path.basename.to_s, path.readlink] })
+            .to eq(formulae.to_h { |formula| ["#{formula.name}@1", formula.path] })
+        end
       end
     end
 
     context "when exporting" do
       let(:options) { ["--no-audit", "--write-pr-to=#{mktmpdir}"] }
 
-      it "restores earlier and partially prepared formulae when release notes fail" do
+      it "restores earlier and partially prepared formulae when release notes fail", :aggregate_failures do
         originals = formulae.map { |formula| formula.path.read }
         allow(command).to receive(:github_release_notes)
           .and_invoke(->(*_) { "" }, ->(*_) { raise IOError, "notes" })
@@ -292,7 +295,7 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
         expect(formulae.map { |formula| formula.path.read }).to eq(originals)
       end
 
-      it "preserves an occupied alias and undoes earlier moves" do
+      it "preserves an occupied alias and undoes earlier moves", :aggregate_failures do
         destination = tap.alias_dir/"second@2"
         destination.make_symlink("missing")
         aliases = tap.alias_dir.children.to_h { |path| [path, path.readlink] }
@@ -301,7 +304,7 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
         expect(tap.alias_dir.children.to_h { |path| [path, path.readlink] }).to eq(aliases)
       end
 
-      it "restores the other files and aliases when a formula cannot be restored" do
+      it "restores the other files and aliases when a formula cannot be restored", :aggregate_failures do
         other_paths = formulae.values_at(0, 2).map(&:path)
         originals = other_paths.map(&:read)
         aliases = tap.alias_dir.children.to_h { |path| [path, path.readlink] }
@@ -321,7 +324,8 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
 
       after { FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"user" }
 
-      it "audits and restores the tapped formula without overwriting the same-named core formula" do
+      it "audits and restores the tapped formula without overwriting the same-named core formula",
+         :aggregate_failures do
         core_path = CoreTap.instance.new_formula_path("first")
         core_path.dirname.mkpath
         core_contents = "class First < Formula\n  url \"https://brew.sh/core-1.0.tar.gz\"\nend\n"
@@ -348,7 +352,7 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
       let(:options) { ["--write-only"] }
       let(:formulae) { super().first(1) }
 
-      it "keeps the bumped formula and renamed alias when audit fails" do
+      it "keeps the bumped formula and renamed alias when audit fails", :aggregate_failures do
         allow(command).to receive(:system) { system "/usr/bin/false" }
 
         expect { command.run }.to raise_error(SystemExit)
@@ -362,7 +366,7 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
     context "with a dry run" do
       let(:options) { ["--dry-run"] }
 
-      it "leaves formula contents and versioned aliases untouched" do
+      it "leaves formula contents and versioned aliases untouched", :aggregate_failures do
         original_contents = formulae.map { |formula| formula.path.read }
 
         command.run
@@ -441,7 +445,7 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
       expect(formula_path.read).to include('url "https://brew.sh/test-1.2.4.tgz"')
     end
 
-    it "adds updated mirrors as string literals" do
+    it "adds updated mirrors as string literals", :aggregate_failures do
       formula_path = CoreTap.instance.new_formula_path("couchdb")
       formula_path.dirname.mkpath
       formula_path.write <<~RUBY
@@ -484,7 +488,7 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
                                            "sha256 #{resource_path.sha256.inspect}\n"
     end
 
-    it "adds a forced version as a string literal" do
+    it "adds a forced version as a string literal", :aggregate_failures do
       # An upstream version string shaped like a `version` stanza would otherwise
       # be spliced into the formula as Ruby source rather than as data. The
       # interpolation is escaped, and inert if it were ever evaluated.
@@ -577,7 +581,7 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
       expect(valid_patch_bump?(base, base.sub("#{other_patch}\n", ""))).to be(false)
     end
 
-    it "uses the proposed Git tag and revision to check patch inclusion" do
+    it "uses the proposed Git tag and revision to check patch inclusion", :aggregate_failures do
       git = "https://github.com/example/project.git"
       sha = "f" * 40
       base = formula_contents.sub("Formula\n", "Formula\nurl '#{git}', tag: 'v1', revision: '#{"0" * 40}'\n")
@@ -856,12 +860,12 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
     let(:resource) { f.resource("parent") }
     let(:version) { "1.2.4" }
 
-    it "only updates `:parent` resource" do
+    it "only updates `:parent` resource", :aggregate_failures do
       expect(bump_formula_pr).to receive(:update_resource_block!).with(f, resource, version).and_return(:success)
       expect(bump_formula_pr.update_matching_version_resources!(f, version:)).to eq({ "parent" => :success })
     end
 
-    it "does not update `:parent` resource if set in `--resource-versions`" do
+    it "does not update `:parent` resource if set in `--resource-versions`", :aggregate_failures do
       resource_versions = { "parent" => { current_version: "1.2.3", latest_version: version } }
       expect(bump_formula_pr).not_to receive(:update_resource_block!)
       expect(bump_formula_pr.update_matching_version_resources!(f, version:, resource_versions:)).to eq({})
@@ -881,7 +885,7 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
     end
     let(:r) { f.resource("foo") }
 
-    it "updates to requested version" do
+    it "updates to requested version", :aggregate_failures do
       version = "2.1.0"
       resource_versions = { "foo" => { current_version: "1.2.3", latest_version: version } }
       expect(bump_formula_pr).to receive(:update_resource_block!).with(f, r, version).and_return(:success)
@@ -920,7 +924,7 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
       expect(formula_path.read).to include("version #{payload.inspect}")
     end
 
-    it "updates tag and revision for a git resource" do
+    it "updates tag and revision for a git resource", :aggregate_failures do
       formula_path = CoreTap.instance.new_formula_path("gitresourceball")
       formula_path.dirname.mkpath
       formula_path.write <<~RUBY
@@ -949,7 +953,7 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
       expect(formula_path.read).to include("revision: \"#{"b" * 40}\"")
     end
 
-    it "updates revision for a git resource without a tag" do
+    it "updates revision for a git resource without a tag", :aggregate_failures do
       old_revision = "b" * 40
       new_revision = "a" * 40
       formula_path = CoreTap.instance.new_formula_path("gitresourceball")
@@ -981,7 +985,7 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
       expect(formula_path.read).to include("revision: \"#{new_revision}\"", "version \"#{new_revision}\"")
     end
 
-    it "updates the URL for a non-git resource carrying a tag" do
+    it "updates the URL for a non-git resource carrying a tag", :aggregate_failures do
       formula_path = CoreTap.instance.new_formula_path("tarballwithtag")
       formula_path.dirname.mkpath
       formula_path.write <<~RUBY
@@ -1064,14 +1068,14 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
       expect(bump_formula_pr.update_resources!(formula, resource_versions:)).to eq({ "foo" => :revision_unresolved })
     end
 
-    it "downgrades to requested version" do
+    it "downgrades to requested version", :aggregate_failures do
       version = "0.1.2"
       resource_versions = { "foo" => { current_version: "1.2.3", latest_version: version } }
       expect(bump_formula_pr).to receive(:update_resource_block!).with(f, r, version).and_return(:success)
       expect(bump_formula_pr.update_resources!(f, resource_versions:)).to eq({ "foo" => :downgraded })
     end
 
-    it "returns update failures" do
+    it "returns update failures", :aggregate_failures do
       version = "0.1.2"
       resource_versions = { "foo" => { current_version: "1.2.3", latest_version: version } }
       expect(bump_formula_pr).to receive(:update_resource_block!).with(f, r, version).and_return(:url_unchanged)

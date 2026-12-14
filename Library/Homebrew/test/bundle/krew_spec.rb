@@ -88,15 +88,17 @@ RSpec.describe Homebrew::Bundle::Krew do
     test_each([:packages, :installed_packages]) do |inventory_method|
       it "retries malformed #{inventory_method} without reset" do
         write_inventory(output: "example-tool\n \n")
-        expect { described_class.public_send(inventory_method) }
-          .to raise_error(RuntimeError, "Invalid Krew inventory: plugin names cannot contain whitespace")
-        write_inventory(output: inventory_output)
+        aggregate_failures do
+          expect { described_class.public_send(inventory_method) }
+            .to raise_error(RuntimeError, "Invalid Krew inventory: plugin names cannot contain whitespace")
+          write_inventory(output: inventory_output)
 
-        expect(described_class.public_send(inventory_method)).to eq(inventory_records)
+          expect(described_class.public_send(inventory_method)).to eq(inventory_records)
+        end
       end
     end
 
-    it "preserves an existing Brewfile when a successful command returns malformed inventory" do
+    it "preserves an existing Brewfile when a successful command returns malformed inventory", :aggregate_failures do
       brewfile = mktmpdir/"Brewfile"
       brewfile.write "# original\n"
       write_inventory(output: "example-tool\n \n")
@@ -137,7 +139,7 @@ RSpec.describe Homebrew::Bundle::Krew do
       Homebrew::Bundle::Npm.reset!
     end
 
-    it "preserves the destination when a later selected extension fails" do
+    it "preserves the destination when a later selected extension fails", :aggregate_failures do
       brewfile.write "# original\n"
       expect do
         Homebrew::Bundle::Dumper.dump_brewfile(
@@ -148,7 +150,7 @@ RSpec.describe Homebrew::Bundle::Krew do
       expect(brewfile.read).to eq("# original\n")
     end
 
-    it "does not query unselected managers or require PowerShell" do
+    it "does not query unselected managers or require PowerShell", :aggregate_failures do
       expect(Homebrew::Bundle::Winget).not_to receive(:package_manager_executable)
       expect(described_class).not_to receive(:package_manager_executable)
       Homebrew::Bundle::Dumper.dump_brewfile(
@@ -169,8 +171,7 @@ RSpec.describe Homebrew::Bundle::Krew do
       end
 
       it "returns an empty list and dumps an empty string" do
-        expect(dumper.packages).to be_empty
-        expect(dumper.dump).to eql("")
+        expect(dumper).to have_attributes(packages: be_empty, dump: eql(""))
       end
     end
 
@@ -227,14 +228,14 @@ RSpec.describe Homebrew::Bundle::Krew do
                                                    package_manager_installed?: false)
       end
 
-      it "tries to install krew" do
+      it "tries to install krew", :aggregate_failures do
         expect(Homebrew::Bundle).to \
           receive(:system).with(HOMEBREW_BREW_FILE, "install", "--formula", "krew", verbose: false)
                           .and_return(true)
         expect { described_class.preinstall!("example-tool") }.to raise_error(RuntimeError)
       end
 
-      it "preserves upgrade_formulae while bootstrapping krew" do
+      it "preserves upgrade_formulae while bootstrapping krew", :aggregate_failures do
         Homebrew::Bundle.upgrade_formulae = "foo,bar"
 
         expect(Homebrew::Bundle).to \
@@ -257,7 +258,7 @@ RSpec.describe Homebrew::Bundle::Krew do
     context "when kubectl-krew is installed" do
       include_context "when kubectl-krew is installed"
 
-      it "skips when plugin is installed" do
+      it "skips when plugin is installed", :aggregate_failures do
         allow(described_class).to receive(:installed_packages).and_return(["example-tool"])
 
         expect(Homebrew::Bundle).not_to receive(:system)
@@ -278,7 +279,7 @@ RSpec.describe Homebrew::Bundle::Krew do
         )
       end
 
-      it "installs plugin" do
+      it "installs plugin", :aggregate_failures do
         expect(Homebrew::Bundle).to receive(:system) do |*args, verbose:|
           expect(ENV.fetch("PATH", "")).to start_with("/usr/local/bin:")
           expect(args).to eq(["/usr/local/bin/kubectl-krew", "install", "example-tool"])
@@ -289,7 +290,7 @@ RSpec.describe Homebrew::Bundle::Krew do
         expect(described_class.install!("example-tool")).to be(true)
       end
 
-      it "updates dump output after install" do
+      it "updates dump output after install", :aggregate_failures do
         expect(Homebrew::Bundle).to receive(:system) do |*args, verbose:|
           expect(args).to eq(["/usr/local/bin/kubectl-krew", "install", "example-tool"])
           expect(verbose).to be(false)
@@ -329,7 +330,7 @@ RSpec.describe Homebrew::Bundle::Krew do
       ).to be(false)
     end
 
-    it "uninstalls plugins" do
+    it "uninstalls plugins", :aggregate_failures do
       expect(Homebrew::Bundle).to receive(:system) do |*args, verbose:|
         expect(ENV.fetch("PATH", "")).to start_with("/usr/local/bin:")
         expect(args).to eq(["/usr/local/bin/kubectl-krew", "uninstall", "third-tool"])

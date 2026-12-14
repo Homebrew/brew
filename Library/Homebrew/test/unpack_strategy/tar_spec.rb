@@ -31,7 +31,7 @@ RSpec.describe UnpackStrategy::Tar do
       EOS
     end
 
-    it "preserves tar's original failure as the cause" do
+    it "preserves tar's original failure as the cause", :aggregate_failures do
       allow(strategy).to receive(:system_command!).and_raise(disk_space_error)
 
       expect { strategy.extract(to: unpack_dir) }.to raise_error(ExtractionDiskSpaceError) { |error|
@@ -52,7 +52,7 @@ RSpec.describe UnpackStrategy::Tar do
       expect { strategy.extract(to: unpack_dir) }.to raise_error(ExtractionDiskSpaceError)
     end
 
-    it "does not misreport a corrupt archive as insufficient disk space" do
+    it "does not misreport a corrupt archive as insufficient disk space", :aggregate_failures do
       error = ErrorDuringExecution.new(["tar"], status: 2,
                                                 output: [[:stderr, "tar: Unrecognized archive format\n"]])
       allow(strategy).to receive(:system_command!).and_raise(error)

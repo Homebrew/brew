@@ -137,14 +137,16 @@ RSpec.describe Descriptions do
       allow(Formula).to receive(:installed).and_return(
         [instance_double(Formula, full_name: "foo")],
       )
-      expect(Formulary).not_to receive(:factory)
-      expect(Cask::CaskLoader).not_to receive(:load)
+      aggregate_failures do
+        expect(Formulary).not_to receive(:factory)
+        expect(Cask::CaskLoader).not_to receive(:load)
 
-      expect { descriptions.print }.to output(/foo .*#{status}.*: Core foo/).to_stdout
+        expect { descriptions.print }.to output(/foo .*#{status}.*: Core foo/).to_stdout
+      end
     end
   end
 
-  it "prefers cached incompatible metadata over deprecated without loading formulae" do
+  it "prefers cached incompatible metadata over deprecated without loading formulae", :aggregate_failures do
     allow_any_instance_of(StringIO).to receive(:tty?).and_return(true)
     descriptions_hash["homebrew/core/foo"] = "Core foo"
 

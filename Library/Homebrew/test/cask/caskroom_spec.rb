@@ -83,7 +83,7 @@ RSpec.describe Cask::Caskroom do
       end
     end
 
-    it "skips sudo on Linux when the parent is user-writable", :needs_linux do
+    it "skips sudo on Linux when the parent is user-writable", :aggregate_failures, :needs_linux do
       Dir.mktmpdir do |dir|
         path = Pathname(dir)/"Caskroom"
         allow(described_class).to receive(:path).and_return(path)
@@ -163,7 +163,7 @@ RSpec.describe Cask::Caskroom do
   end
 
   describe ".cask_installed?" do
-    it "checks cask metadata without loading a Cask object" do
+    it "checks cask metadata without loading a Cask object", :aggregate_failures do
       Dir.mktmpdir do |dir|
         allow(described_class).to receive(:path).and_return(Pathname(dir))
         expect(described_class.cask_installed?("foo")).to be(false)
@@ -220,7 +220,7 @@ RSpec.describe Cask::Caskroom do
       end
     end
 
-    it "loads only the requested installed tokens" do
+    it "loads only the requested installed tokens", :aggregate_failures do
       Dir.mktmpdir do |dir|
         allow(described_class).to receive(:path).and_return(Pathname(dir))
         setup_cask_metadata(Pathname(dir), "selected-cask")
@@ -283,7 +283,7 @@ RSpec.describe Cask::Caskroom do
       FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
     end
 
-    it "finds a renamed installed sibling without loading unrelated casks" do
+    it "finds a renamed installed sibling without loading unrelated casks", :aggregate_failures do
       tap = Tap.fetch("thirdparty", "foo")
       cask_path = tap.cask_dir/"example@dev.rb"
       cask_path.dirname.mkpath
@@ -329,8 +329,7 @@ RSpec.describe Cask::Caskroom do
         setup_cask_metadata(Pathname(dir), token, version: "1.0")
 
         casks = described_class.casks
-        expect(casks.map(&:token)).to eq([token])
-        expect(casks.first&.installed_version).to eq("1.0")
+        expect([casks.map(&:token), casks.first&.installed_version]).to eq([[token], "1.0"])
       end
     ensure
       FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
@@ -555,7 +554,7 @@ RSpec.describe Cask::Caskroom do
       })
     end
 
-    it "keeps intentional empty artifacts in installed JSON" do
+    it "keeps intentional empty artifacts in installed JSON", :aggregate_failures do
       caskfile = write_installed_caskfile("stage-only", JSON.generate({ "artifacts" => [] }), extension: "json")
       expect(Cask::CaskLoader::FromAPILoader).not_to receive(:try_new)
 

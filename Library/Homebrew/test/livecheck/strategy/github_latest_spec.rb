@@ -50,9 +50,10 @@ RSpec.describe Homebrew::Livecheck::Strategy::GithubLatest do
       expect(github_latest.match?(github_urls[:release_asset])).to be true
     end
 
-    it "returns true for a GitHub tag archive URL" do
-      expect(github_latest.match?(github_urls[:short_tag_archive])).to be true
-      expect(github_latest.match?(github_urls[:long_tag_archive])).to be true
+    test_each([:short_tag_archive, :long_tag_archive]) do |type|
+      it "returns true for a GitHub tag archive URL (#{type})" do
+        expect(github_latest.match?(github_urls[type])).to be(true)
+      end
     end
 
     it "returns true for a GitHub repository upload URL" do
@@ -70,8 +71,10 @@ RSpec.describe Homebrew::Livecheck::Strategy::GithubLatest do
     end
 
     it "returns a hash containing a url and regex for a GitHub tag archive URL" do
-      expect(github_latest.generate_input_values(github_urls[:short_tag_archive])).to eq(generated[:def_rest])
-      expect(github_latest.generate_input_values(github_urls[:long_tag_archive])).to eq(generated[:def_rest])
+      expect([
+        github_latest.generate_input_values(github_urls[:short_tag_archive]),
+        github_latest.generate_input_values(github_urls[:long_tag_archive]),
+      ]).to all(eq(generated[:def_rest]))
     end
 
     it "returns a hash containing a url and regex for a GitHub repository upload URL" do
@@ -164,11 +167,15 @@ RSpec.describe Homebrew::Livecheck::Strategy::GithubLatest do
     end
 
     it "finds versions in provided content" do
-      brew_regex = /^v?(\d+(?:\.\d+)+)$/i
       allow(GitHub::API).to receive(:credentials).and_return(nil)
 
       expect(github_latest.find_versions(url: github_urls[:brew_tag_archive], content:))
         .to eq(match_data[:cached])
+    end
+
+    it "finds versions in provided content with a strategy block" do
+      brew_regex = /^v?(\d+(?:\.\d+)+)$/i
+      allow(GitHub::API).to receive(:credentials).and_return(nil)
 
       # This `strategy` block is unnecessary but it's intended to test using a
       # regex in a `strategy` block.

@@ -95,7 +95,7 @@ RSpec.describe UnpackStrategy do
 
       let(:writable) { false }
 
-      it "makes them writable but not world-writable" do
+      it "makes them writable but not world-writable", :aggregate_failures do
         strategy.extract_nestedly(to: unpack_dir)
 
         expect(unpack_dir/directories).to be_writable

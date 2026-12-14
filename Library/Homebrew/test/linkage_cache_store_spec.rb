@@ -11,14 +11,14 @@ RSpec.describe LinkageCacheStore do
 
   describe "#keg_exists?" do
     context "when `keg_name` exists in cache" do
-      it "returns `true`" do
+      it "returns `true`", :aggregate_failures do
         expect(database).to receive(:get).with(keg_name).and_return("")
         expect(linkage_cache.keg_exists?).to be(true)
       end
     end
 
     context "when `keg_name` does not exist in cache" do
-      it "returns `false`" do
+      it "returns `false`", :aggregate_failures do
         expect(database).to receive(:get).with(keg_name).and_return(nil)
         expect(linkage_cache.keg_exists?).to be(false)
       end
@@ -49,7 +49,7 @@ RSpec.describe LinkageCacheStore do
 
   describe "#fetch" do
     context "when `HASH_LINKAGE_TYPES.include?(type)`" do
-      it "returns a `Hash` of values" do
+      it "returns a `Hash` of values", :aggregate_failures do
         expect(database).to receive(:get).with(keg_name).and_return(nil)
         expect(linkage_cache.fetch(:keg_files_dylibs)).to be_an_instance_of(Hash)
       end

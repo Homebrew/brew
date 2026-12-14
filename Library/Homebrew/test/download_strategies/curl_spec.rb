@@ -89,7 +89,7 @@ RSpec.describe CurlDownloadStrategy do
 
     after { ENV.delete("HOMEBREW_PRIVATE_TOKEN") }
 
-    it "does not expand the placeholder outside Downloadable#fetch" do
+    it "does not expand the placeholder outside Downloadable#fetch", :aggregate_failures do
       expect(header).to include(EnvSensitive::DEFERRED_PLACEHOLDER_PREFIX)
       expect(strategy._curl_args).to include(header)
       expect(strategy._curl_args).to include("--max-redirs", "0")
@@ -106,7 +106,7 @@ RSpec.describe CurlDownloadStrategy do
 
     after { ENV.delete("HOMEBREW_PRIVATE_TOKEN") }
 
-    it "does not expand the placeholder outside Downloadable#fetch" do
+    it "does not expand the placeholder outside Downloadable#fetch", :aggregate_failures do
       expect(url).to include(EnvSensitive::DEFERRED_PLACEHOLDER_PREFIX)
       expect(strategy).to receive(:system_command)
         .with(
@@ -161,7 +161,7 @@ RSpec.describe CurlDownloadStrategy do
       allow(strategy).to receive(:curl_headers).and_raise(Timeout::Error)
     end
 
-    it "bounds the request used to resolve the cache filename" do
+    it "bounds the request used to resolve the cache filename", :aggregate_failures do
       expect(strategy).to receive(:curl_headers)
         .with(url, wanted_headers: ["content-disposition"], deadline: start_time + 1)
         .and_raise(Timeout::Error)
@@ -217,7 +217,7 @@ RSpec.describe CurlDownloadStrategy do
     context "when the destination cannot be written" do
       let(:specs) { { mirrors: ["https://mirror.example.com/foo.tar.gz"] } }
 
-      it "does not try a mirror after a local write failure" do
+      it "does not try a mirror after a local write failure", :aggregate_failures do
         expect(strategy).to receive(:curl).once
                                           .and_raise(ErrorDuringExecution.new(["curl", url], status: 23))
 
@@ -348,7 +348,7 @@ RSpec.describe CurlDownloadStrategy do
 
       after { ENV.delete("HOMEBREW_PRIVATE_TOKEN") }
 
-      it "keeps location handling but refuses redirects while sending caller-supplied headers" do
+      it "keeps location handling but refuses redirects while sending caller-supplied headers", :aggregate_failures do
         expect(strategy).to receive(:system_command) do |_command, options|
           if options[:args].include?("PRIVATE-TOKEN: glpat-secret")
             expect(options[:args]).to include("--location", "--max-redirs", "0")
@@ -366,7 +366,7 @@ RSpec.describe CurlDownloadStrategy do
 
       before { stub_cross_host_redirect }
 
-      it "does not forward caller-supplied headers to the new host" do
+      it "does not forward caller-supplied headers to the new host", :aggregate_failures do
         expect(strategy).to receive(:system_command) do |_command, options|
           expect(options[:args]).not_to include("PRIVATE-TOKEN: glpat-secret")
           instance_double(SystemCommand::Result, success?: true, stdout: "", assert_success!: nil)
@@ -612,7 +612,7 @@ RSpec.describe CurlDownloadStrategy do
     context "when the /v2 artifact domain is unreachable" do
       let(:artifact_domain) { "https://mirror.example.com/v2/oci" }
 
-      it "falls back to the original ghcr.io URL" do
+      it "falls back to the original ghcr.io URL", :aggregate_failures do
         artifact_url = "https://mirror.example.com/v2/oci/homebrew/core/spec/manifests/0.0"
 
         # First call: artifact domain URL fails
@@ -634,7 +634,7 @@ RSpec.describe CurlDownloadStrategy do
     end
 
     context "when the artifact domain is unreachable" do
-      it "falls back to the original ghcr.io URL" do
+      it "falls back to the original ghcr.io URL", :aggregate_failures do
         artifact_url = "#{artifact_domain}/#{resource_path}"
 
         # First call: artifact domain URL fails
@@ -660,7 +660,7 @@ RSpec.describe CurlDownloadStrategy do
         allow(Homebrew::EnvConfig).to receive(:artifact_domain_no_fallback?).and_return(true)
       end
 
-      it "does not fall back to the original URL" do
+      it "does not fall back to the original URL", :aggregate_failures do
         artifact_url = "#{artifact_domain}/#{resource_path}"
 
         expect(strategy).to receive(:_fetch)
@@ -879,8 +879,7 @@ RSpec.describe CurlDownloadStrategy do
       end
 
       it "falls back to the file extension in the URL" do
-        expect(cached_location.extname).to eq(".zip")
-        expect(cached_location.to_path.length).to be_between(0, 255)
+        expect([cached_location.extname, cached_location.to_path.length]).to match([".zip", be_between(0, 255)])
       end
     end
   end

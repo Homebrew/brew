@@ -189,7 +189,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Urls do
   end
 
   context "when auditing URLs" do
-    it "reports all offenses in `offense_list`" do
+    it "reports all offenses in `offense_list`", :aggregate_failures do
       offense_list.each do |offense_info|
         allow_any_instance_of(RuboCop::Cop::FormulaCop).to receive(:formula_tap)
                                                        .and_return(offense_info["formula_tap"])

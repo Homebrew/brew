@@ -22,7 +22,7 @@ RSpec.describe Keg, :needs_linux do
       .to eq([Pathname("bin/test")])
   end
 
-  it "relocates only recorded linkage files without walking the keg" do
+  it "relocates only recorded linkage files without walking the keg", :aggregate_failures do
     expect(keg).not_to receive(:elf_files)
 
     relocation = keg.prepare_relocation_to_placeholders.freeze

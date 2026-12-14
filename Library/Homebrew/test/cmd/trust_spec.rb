@@ -16,7 +16,7 @@ RSpec.describe Homebrew::Cmd::Trust, :trust_store do
 
   it_behaves_like "parseable arguments"
 
-  it "notes official taps are always trusted", :integration_test do
+  it "notes official taps are always trusted", :aggregate_failures, :integration_test do
     expect { brew "trust", "homebrew/core" }
       .to output("Official tap homebrew/core is always trusted.\n").to_stdout
       .and be_a_success
@@ -24,7 +24,7 @@ RSpec.describe Homebrew::Cmd::Trust, :trust_store do
     expect(Homebrew::Trust.trusted?(:tap, "homebrew/core")).to be(false)
   end
 
-  it "trusts a command with the plural switch alias" do
+  it "trusts a command with the plural switch alias", :aggregate_failures do
     expect { described_class.new(["--commands", "thirdparty/foo/hello"]).run }
       .to output("Trusted command: thirdparty/foo/hello\n").to_stdout
 
@@ -46,20 +46,20 @@ RSpec.describe Homebrew::Cmd::Trust, :trust_store do
       FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
     end
 
-    it "trusts the whole tap by its remote URL" do
+    it "trusts the whole tap by its remote URL", :aggregate_failures do
       expect { described_class.new(["--tap", "thirdparty/custom"]).run }
         .to output("Trusted tap: https://gitlab.com/other/repo\n").to_stdout
       expect(Homebrew::Trust.trusted_entries(:tap)).to contain_exactly("https://gitlab.com/other/repo")
     end
 
-    it "trusts an individual formula by its remote-qualified entry" do
+    it "trusts an individual formula by its remote-qualified entry", :aggregate_failures do
       expect { described_class.new(["--formula", "thirdparty/custom/bar"]).run }
         .to output("Trusted formula: https://gitlab.com/other/repo/bar\n").to_stdout
       expect(Homebrew::Trust.trusted_entries(:formula)).to contain_exactly("https://gitlab.com/other/repo/bar")
     end
   end
 
-  it "trusts a not-yet-installed tap directly by its non-GitHub remote URL" do
+  it "trusts a not-yet-installed tap directly by its non-GitHub remote URL", :aggregate_failures do
     expect { described_class.new(["--tap", "https://gitlab.com/absent/repo"]).run }
       .to output("Trusted tap: https://gitlab.com/absent/repo\n").to_stdout
     expect(Homebrew::Trust.trusted_entries(:tap)).to contain_exactly("https://gitlab.com/absent/repo")
@@ -67,7 +67,7 @@ RSpec.describe Homebrew::Cmd::Trust, :trust_store do
     Homebrew::Trust.clear!(:tap)
   end
 
-  it "canonicalises a GitHub default-remote URL to the tap name" do
+  it "canonicalises a GitHub default-remote URL to the tap name", :aggregate_failures do
     expect { described_class.new(["--tap", "https://github.com/thirdparty/homebrew-foo"]).run }
       .to output("Trusted tap: thirdparty/foo\n").to_stdout
     expect(Homebrew::Trust.trusted_entries(:tap)).to contain_exactly("thirdparty/foo")
@@ -75,7 +75,7 @@ RSpec.describe Homebrew::Cmd::Trust, :trust_store do
     Homebrew::Trust.clear!(:tap)
   end
 
-  it "rejects a bare @-string instead of trusting it as a tap" do
+  it "rejects a bare @-string instead of trusting it as a tap", :aggregate_failures do
     expect { described_class.new(["foo@bar"]).run }
       .to raise_error(UsageError, /fully-qualified/)
     expect(Homebrew::Trust.trusted_entries(:tap)).to be_empty

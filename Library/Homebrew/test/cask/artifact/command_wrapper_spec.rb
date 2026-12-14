@@ -51,7 +51,7 @@ RSpec.describe Cask::Artifact::CommandWrapper, :cask do
     expect(target).to be_a_symlink
   end
 
-  it "lists the target in a dry run without writing the wrapper" do
+  it "lists the target in a dry run without writing the wrapper", :aggregate_failures do
     expect do
       artifact.install_phase(command: NeverSudoSystemCommand, force: false, dry_run: true)
     end.to output("#{target}\n").to_stdout

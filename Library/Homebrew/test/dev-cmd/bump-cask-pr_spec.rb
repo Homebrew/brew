@@ -27,7 +27,7 @@ RSpec.describe Homebrew::DevCmd::BumpCaskPr do
     expect([command.args.version_arm, command.args.version_linux_intel]).to eq(["2.0", "1.6"])
   end
 
-  it "updates a Cask without creating a pull request", :cask, :integration_test do
+  it "updates a Cask without creating a pull request", :aggregate_failures, :cask, :integration_test do
     CoreCaskTap.instance.path.cd do
       system "git", "init"
       system "git", "remote", "add", "origin", "https://github.com/Homebrew/homebrew-cask"
@@ -41,7 +41,7 @@ RSpec.describe Homebrew::DevCmd::BumpCaskPr do
   end
 
   describe "#run" do
-    it "exports a pull request proposal and restores the checkout without publishing" do
+    it "exports a pull request proposal and restores the checkout without publishing", :aggregate_failures do
       cask_path = CoreCaskTap.instance.new_cask_path("test")
       cask_path.dirname.mkpath
       cask_path.write <<~RUBY
@@ -157,7 +157,7 @@ RSpec.describe Homebrew::DevCmd::BumpCaskPr do
     end
 
     context "when cask does not have on_system blocks/calls or `depends_on arch`" do
-      it "returns an array only including macOS/ARM" do
+      it "returns an array only including macOS/ARM", :aggregate_failures do
         Homebrew::SimulateSystem.with(os: :linux) do
           expect(os_arch_options(c, new_version))
             .to eq([[newest_macos, :arm]])
@@ -184,7 +184,7 @@ RSpec.describe Homebrew::DevCmd::BumpCaskPr do
         end
       end
 
-      it "returns an array only including macOS/`depends_on arch` value" do
+      it "returns an array only including macOS/`depends_on arch` value", :aggregate_failures do
         Homebrew::SimulateSystem.with(os: :linux, arch: :arm) do
           expect(os_arch_options(c_depends_on_intel, new_version))
             .to eq([[newest_macos, :intel]])
@@ -198,7 +198,8 @@ RSpec.describe Homebrew::DevCmd::BumpCaskPr do
     end
 
     context "when cask has on_system blocks/calls but does not have `depends_on arch`" do
-      it "returns an array with combinations of `OnSystem::BASE_OS_OPTIONS` and `OnSystem::ARCH_OPTIONS`" do
+      it "returns an array with combinations of `OnSystem::BASE_OS_OPTIONS` and `OnSystem::ARCH_OPTIONS`",
+         :aggregate_failures do
         Homebrew::SimulateSystem.with(os: :linux) do
           expect(os_arch_options(c_on_system, new_version))
             .to eq([
@@ -237,7 +238,8 @@ RSpec.describe Homebrew::DevCmd::BumpCaskPr do
         end
       end
 
-      it "returns an array with combinations of `OnSystem::BASE_OS_OPTIONS` and `OnSystem::ARCH_OPTIONS`" do
+      it "returns an array with combinations of `OnSystem::BASE_OS_OPTIONS` and `OnSystem::ARCH_OPTIONS`",
+         :aggregate_failures do
         Homebrew::SimulateSystem.with(os: :linux, arch: :arm) do
           expect(os_arch_options(c_on_system_depends_on_intel, new_version))
             .to eq([
@@ -261,7 +263,7 @@ RSpec.describe Homebrew::DevCmd::BumpCaskPr do
     end
 
     context "when cask has `depends_on arch` scoped to an `on_os` block" do
-      it "returns all arch combinations for `OnSystem::BASE_OS_OPTIONS`" do
+      it "returns all arch combinations for `OnSystem::BASE_OS_OPTIONS`", :aggregate_failures do
         Homebrew::SimulateSystem.with(os: older_macos, arch: :arm) do
           cask = Cask::Cask.new("test-on-macos-scoped-depends-on-arm") do
             os macos: "darwin", linux: "linux"
@@ -339,7 +341,7 @@ RSpec.describe Homebrew::DevCmd::BumpCaskPr do
       def new_version_arm_intel = Homebrew::BumpVersionParser.new(arm: "1.2.3", intel: "1.2.2")
       def new_version_intel_arm = Homebrew::BumpVersionParser.new(arm: "1.2.2", intel: "1.2.3")
 
-      it "returns only the selected macOS architectures" do
+      it "returns only the selected macOS architectures", :aggregate_failures do
         Homebrew::SimulateSystem.with(os: :linux) do
           expect(os_arch_options(c_arm_intel, new_version_arm))
             .to eq([[newest_macos, :arm]])
@@ -398,7 +400,7 @@ RSpec.describe Homebrew::DevCmd::BumpCaskPr do
       require "utils/ast"
     end
 
-    it "is idempotent when the replacement has already been applied" do
+    it "is idempotent when the replacement has already been applied", :aggregate_failures do
       bumped = bump_cask_pr.replace_cask_stanza_value(contents, :version, "1.0", "2.0")
       expect(bumped).to include('version "2.0"')
       expect { bump_cask_pr.replace_cask_stanza_value(bumped, :version, "1.0", "2.0") }

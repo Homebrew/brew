@@ -62,7 +62,7 @@ RSpec.describe Homebrew::Cmd::Bundle do
     expect(context.ask).to be(true)
   end
 
-  it "disables ask mode for subcommands" do
+  it "disables ask mode for subcommands", :aggregate_failures do
     with_env(HOMEBREW_ASK: nil, HOMEBREW_NO_ASK: nil) do
       args = described_class.new(%w[cleanup]).args
       expect(Homebrew::Cmd::Bundle::CleanupSubcommand).to receive(:new) do |_, context:, **|

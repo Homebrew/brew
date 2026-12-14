@@ -104,7 +104,7 @@ RSpec.describe Utils::Autoremove do
     end
 
     context "when tab has runtime_dependencies data" do
-      it "uses tab dep names without calling installed_runtime_formula_dependencies" do
+      it "uses tab dep names without calling installed_runtime_formula_dependencies", :aggregate_failures do
         allow(tab_from_keg).to receive_messages(
           runtime_dependencies: [{ "full_name" => "one" }, { "full_name" => "two" }], poured_from_bottle: true,
         )

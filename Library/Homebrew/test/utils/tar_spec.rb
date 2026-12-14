@@ -15,7 +15,7 @@ RSpec.describe Utils::Tar do
   end
 
   describe ".available?" do
-    it "returns true if tar or gnu-tar is available" do
+    it "returns true if tar or gnu-tar is available", :aggregate_failures do
       if described_class.executable
         expect(described_class).to be_available
       else

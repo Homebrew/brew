@@ -133,7 +133,7 @@ RSpec.describe Homebrew::DevCmd::PrPull do
       RUBY
     end
 
-    it "squashes a formula or cask correctly" do
+    it "squashes a formula or cask correctly", :aggregate_failures do
       secondary_author = "Someone Else <me@example.com>"
       (tap.path/"Formula").mkpath
       formula_file.write(formula)
@@ -191,7 +191,7 @@ RSpec.describe Homebrew::DevCmd::PrPull do
         )
       end
 
-      it "aborts the cherry-pick when cherry_picked is true" do
+      it "aborts the cherry-pick when cherry_picked is true", :aggregate_failures do
         cd(tap.path) do
           allow(pr_pull).to receive(:system).and_call_original
           expect(pr_pull).to receive(:system).with("git", "-C", tap.path.to_s, "cherry-pick", "--abort")
@@ -201,7 +201,7 @@ RSpec.describe Homebrew::DevCmd::PrPull do
         end
       end
 
-      it "does not abort the cherry-pick when cherry_picked is false" do
+      it "does not abort the cherry-pick when cherry_picked is false", :aggregate_failures do
         cd(tap.path) do
           allow(pr_pull).to receive(:system).and_call_original
           expect(pr_pull).not_to receive(:system).with("git", "-C", tap.path.to_s, "cherry-pick", "--abort")
@@ -214,7 +214,7 @@ RSpec.describe Homebrew::DevCmd::PrPull do
   end
 
   describe "#signoff!" do
-    it "signs off a formula or cask" do
+    it "signs off a formula or cask", :aggregate_failures do
       (tap.path/"Formula").mkpath
       formula_file.write(formula)
       cd tap.path do

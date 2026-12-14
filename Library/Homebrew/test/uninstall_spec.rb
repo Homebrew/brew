@@ -76,7 +76,7 @@ RSpec.describe Homebrew::Uninstall do
   end
 
   describe "::handle_unsatisfied_dependents" do
-    specify "when `ignore_dependencies` is false" do
+    specify "when `ignore_dependencies` is false", :aggregate_failures do
       expect do
         described_class.handle_unsatisfied_dependents(kegs_by_rack)
       end.to output(/Error/).to_stderr
@@ -179,7 +179,7 @@ RSpec.describe Homebrew::Uninstall do
       expect { described_class.handle_unsatisfied_dependents(kegs_by_rack) }.not_to output.to_stderr
     end
 
-    specify "when `ignore_dependencies` is true" do
+    specify "when `ignore_dependencies` is true", :aggregate_failures do
       expect do
         described_class.handle_unsatisfied_dependents(kegs_by_rack, ignore_dependencies: true)
       end.not_to output.to_stderr

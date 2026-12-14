@@ -87,7 +87,7 @@ RSpec.describe Homebrew::Bootsnap do
   end
 
   describe "::prewarm!" do
-    it "compiles caches for common command load graphs in a detached background process" do
+    it "compiles caches for common command load graphs in a detached background process", :aggregate_failures do
       with_env(HOMEBREW_BOOTSNAP_GEM_PATH: "gem/path", HOMEBREW_NO_BOOTSNAP: nil, HOMEBREW_TESTS: nil) do
         expect(Process).to receive(:spawn).with(
           *HOMEBREW_RUBY_EXEC_ARGS, "-I", $LOAD_PATH.join(File::PATH_SEPARATOR),
@@ -108,7 +108,7 @@ RSpec.describe Homebrew::Bootsnap do
       end
     end
 
-    it "does not error when starting the prewarm process fails" do
+    it "does not error when starting the prewarm process fails", :aggregate_failures do
       with_env(HOMEBREW_BOOTSNAP_GEM_PATH: "gem/path", HOMEBREW_NO_BOOTSNAP: nil, HOMEBREW_TESTS: nil) do
         expect(Process).to receive(:spawn).and_raise(Errno::EAGAIN)
         expect(Process).not_to receive(:detach)
@@ -117,7 +117,7 @@ RSpec.describe Homebrew::Bootsnap do
       end
     end
 
-    it "does not error when detaching the prewarm process fails" do
+    it "does not error when detaching the prewarm process fails", :aggregate_failures do
       with_env(HOMEBREW_BOOTSNAP_GEM_PATH: "gem/path", HOMEBREW_NO_BOOTSNAP: nil, HOMEBREW_TESTS: nil) do
         expect(Process).to receive(:spawn).and_return(12345)
         expect(Process).to receive(:detach).with(12345).and_raise(Errno::ECHILD)

@@ -21,7 +21,7 @@ RSpec.describe Keg::Relocation do
     relocation
   end
 
-  specify "#add_replacement_pair" do
+  specify "#add_replacement_pair", :aggregate_failures do
     relocation = setup_relocation
 
     expect(relocation.replacement_pair_for(:prefix)).to eq [escaped_prefix, "@@HOMEBREW_PREFIX@@"]
@@ -30,7 +30,7 @@ RSpec.describe Keg::Relocation do
     expect(relocation.replacement_pair_for(:library_placeholder)).to eq ["@@HOMEBREW_LIBRARY@@", library]
   end
 
-  specify "#replace_text!" do
+  specify "#replace_text!", :aggregate_failures do
     relocation = setup_relocation
 
     text = +"foo"
@@ -56,7 +56,7 @@ RSpec.describe Keg::Relocation do
     REPLACED
   end
 
-  specify "::path_to_regex" do
+  specify "::path_to_regex", :aggregate_failures do
     expect(described_class.path_to_regex(prefix)).to eq escaped_prefix
     expect(described_class.path_to_regex("foo.bar")).to eq(/(?:(?<=-F|-I|-L|-isystem)|(?<![a-zA-Z0-9]))foo\.bar/)
     expect(described_class.path_to_regex(/#{cellar}/o)).to eq escaped_cellar

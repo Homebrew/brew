@@ -23,8 +23,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::RubyGems do
 
   describe "::match?" do
     it "returns true for a RubyGems URL" do
-      expect(ruby_gems.match?(ruby_gems_url)).to be true
-      expect(ruby_gems.match?(platform_ruby_gems_url)).to be true
+      expect([ruby_gems.match?(ruby_gems_url), ruby_gems.match?(platform_ruby_gems_url)]).to all(be(true))
     end
 
     it "returns false for a non-RubyGems URL" do
@@ -34,8 +33,9 @@ RSpec.describe Homebrew::Livecheck::Strategy::RubyGems do
 
   describe "::generate_input_values" do
     it "returns a hash containing url for a RubyGems URL" do
-      expect(ruby_gems.generate_input_values(ruby_gems_url)).to eq(generated)
-      expect(ruby_gems.generate_input_values(platform_ruby_gems_url)).to eq(generated)
+      expect([ruby_gems.generate_input_values(ruby_gems_url),
+              ruby_gems.generate_input_values(platform_ruby_gems_url)])
+        .to all(eq(generated))
     end
 
     it "returns an empty hash for a non-RubyGems URL" do

@@ -49,7 +49,7 @@ RSpec.describe Homebrew::DevCmd::GenerateBottleCiMatrix do
                                     .and output(/testball already has a bottle for arm64_linux/).to_stderr
   end
 
-  it "generates the dispatched bottle runner matrix", :integration_test do
+  it "generates the dispatched bottle runner matrix", :aggregate_failures, :integration_test do
     setup_test_formula "testball"
 
     mktmpdir do |path|

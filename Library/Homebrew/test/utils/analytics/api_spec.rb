@@ -207,7 +207,7 @@ RSpec.describe Utils::Analytics::API do
     expect(described_class.new.repository_advisories("Homebrew/brew")).to eq(%w[2025-01-01 2026-01-01])
   end
 
-  it "rejects advisory refreshes without changing the cache when the GitHub API is disabled" do
+  it "rejects advisory refreshes without changing the cache when the GitHub API is disabled", :aggregate_failures do
     cache = HOMEBREW_CACHE/"analytics/github/Homebrew/brew/advisories.json"
     cache.dirname.mkpath
     cache.write(JSON.generate({ fetched_at: "2025-01-01T00:00:00Z", dates: ["2024-12-31"] }))
@@ -227,7 +227,7 @@ RSpec.describe Utils::Analytics::API do
     expect(described_class.new.repository_advisories("Homebrew/brew")).to eq(["2024-12-31"])
   end
 
-  it "does not advance activity caches when the GitHub API is disabled" do
+  it "does not advance activity caches when the GitHub API is disabled", :aggregate_failures do
     cache = HOMEBREW_CACHE/"analytics/github/Homebrew/brew/2026-01-01-2026-10-23.json"
     cache.dirname.mkpath
     cache.write(JSON.generate({ "pull_requests_opened" => 100, "issues_opened" => 20,

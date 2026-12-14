@@ -36,7 +36,7 @@ RSpec.describe Homebrew::Cmd::Deps, :integration_test, :no_api do
 
   it_behaves_like "parseable arguments"
 
-  it "outputs Formula and Cask dependencies on separate lines", :cask do
+  it "outputs Formula and Cask dependencies on separate lines", :aggregate_failures, :cask do
     setup_test_formula "installed"
     setup_test_formula "unar"
     expect do

@@ -295,7 +295,7 @@ RSpec.describe Utils::Output do
   end
 
   describe "#pretty_duration" do
-    it "converts seconds to a human-readable string" do
+    it "converts seconds to a human-readable string", :aggregate_failures do
       expect(described_class.pretty_duration(1)).to eq("1 second")
       expect(described_class.pretty_duration(2.5)).to eq("2 seconds")
       expect(described_class.pretty_duration(42)).to eq("42 seconds")
@@ -310,7 +310,7 @@ RSpec.describe Utils::Output do
   end
 
   describe "#ofail" do
-    it "sets Homebrew.failed to true" do
+    it "sets Homebrew.failed to true", :aggregate_failures do
       expect do
         described_class.ofail "foo"
       end.to output("Error: foo\n").to_stderr
@@ -320,7 +320,7 @@ RSpec.describe Utils::Output do
   end
 
   describe "#opoo_without_github_actions_annotation" do
-    it "prints a warning without a GitHub Actions annotation" do
+    it "prints a warning without a GitHub Actions annotation", :aggregate_failures do
       with_env(GITHUB_ACTIONS: "true") do
         expect(GitHub::Actions).not_to receive(:puts_annotation_if_env_set!)
 

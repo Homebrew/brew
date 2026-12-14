@@ -56,7 +56,7 @@ RSpec.describe Homebrew::Cmd::ReadallCmd do
     described_class.new(["--os=linux", "--arch=arm"]).run
   end
 
-  it "skips macOS-only casks when loading tap casks on Linux" do
+  it "skips macOS-only casks when loading tap casks on Linux", :aggregate_failures do
     tap_path = CoreCaskTap.instance.path
     macos_only_cask_file = tap_path/"Casks/macos-only-example.rb"
     linux_cask_file = tap_path/"Casks/linux-example.rb"
@@ -101,7 +101,7 @@ RSpec.describe Homebrew::Cmd::ReadallCmd do
   end
 
   describe "Readall.valid_ruby_syntax?" do
-    it "returns true for valid Ruby files" do
+    it "returns true for valid Ruby files", :aggregate_failures do
       file = mktmpdir/"valid.rb"
       file.write "puts 1\n"
 
@@ -110,7 +110,7 @@ RSpec.describe Homebrew::Cmd::ReadallCmd do
       expect(success).to be true
     end
 
-    it "prints errors for files with invalid syntax" do
+    it "prints errors for files with invalid syntax", :aggregate_failures do
       file = mktmpdir/"invalid.rb"
       file.write "def foo(\n"
 
@@ -119,7 +119,7 @@ RSpec.describe Homebrew::Cmd::ReadallCmd do
       expect(success).to be false
     end
 
-    it "prints warnings for files with questionable syntax" do
+    it "prints warnings for files with questionable syntax", :aggregate_failures do
       file = mktmpdir/"warning.rb"
       file.write "def foo\n  bar = 1\n  nil\nend\n"
 
@@ -128,7 +128,7 @@ RSpec.describe Homebrew::Cmd::ReadallCmd do
       expect(success).to be false
     end
 
-    it "aggregates failures across parallel worker processes" do
+    it "aggregates failures across parallel worker processes", :aggregate_failures do
       dir = mktmpdir
       files = (1..9).map do |i|
         file = dir/"valid#{i}.rb"
@@ -145,7 +145,7 @@ RSpec.describe Homebrew::Cmd::ReadallCmd do
     end
   end
 
-  it "validates tap files in parallel worker processes" do
+  it "validates tap files in parallel worker processes", :aggregate_failures do
     tap_path = CoreCaskTap.instance.path
     cask_files = (1..8).map do |i|
       file = tap_path/"Casks/linux-example#{i}.rb"
@@ -177,7 +177,7 @@ RSpec.describe Homebrew::Cmd::ReadallCmd do
     expect(success).to be false
   end
 
-  it "explains nil sha256 values when loading tap casks on Linux" do
+  it "explains nil sha256 values when loading tap casks on Linux", :aggregate_failures do
     tap_path = CoreCaskTap.instance.path
     linux_cask_file = tap_path/"Casks/linux-example.rb"
     linux_cask_file.dirname.mkpath
@@ -206,7 +206,7 @@ RSpec.describe Homebrew::Cmd::ReadallCmd do
     expect(success).to be false
   end
 
-  it "reports Linux architectures missing a checksum despite an `on_macos` macOS dependency" do
+  it "reports Linux architectures missing a checksum despite an `on_macos` macOS dependency", :aggregate_failures do
     tap_path = CoreCaskTap.instance.path
     cross_os_cask_file = tap_path/"Casks/cross-os-example.rb"
     cross_os_cask_file.dirname.mkpath
@@ -242,7 +242,7 @@ RSpec.describe Homebrew::Cmd::ReadallCmd do
     expect(success).to be false
   end
 
-  it "allows Linux architectures excluded by `depends_on arch:`" do
+  it "allows Linux architectures excluded by `depends_on arch:`", :aggregate_failures do
     tap_path = CoreCaskTap.instance.path
     linux_intel_cask_file = tap_path/"Casks/linux-intel-example.rb"
     linux_intel_cask_file.dirname.mkpath

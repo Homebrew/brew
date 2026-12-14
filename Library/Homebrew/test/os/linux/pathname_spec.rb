@@ -19,8 +19,7 @@ RSpec.describe Pathname do
 
   describe "#interpreter" do
     it "returns interpreter" do
-      expect(exec.interpreter).to eq "/lib64/ld-linux-x86-64.so.2"
-      expect(sho.interpreter).to be_nil
+      expect([exec.interpreter, sho.interpreter]).to match(["/lib64/ld-linux-x86-64.so.2", be_nil])
     end
   end
 
@@ -39,7 +38,7 @@ RSpec.describe Pathname do
   end
 
   describe "#rpath" do
-    it "returns rpath" do
+    it "returns rpath", :aggregate_failures do
       expect(sho.rpath).to eq "runpath"
       expect(exec.rpath).to eq "@@HOMEBREW_PREFIX@@/lib"
       expect(ELFPathname.wrap(elf_dir/"libhello.so.0").rpath).to be_nil
@@ -109,8 +108,7 @@ RSpec.describe Pathname do
 
           modified_elf = ELFPathname.wrap(elf.dirname/"mod.#{elf.basename}")
           FileUtils.cp(elf, modified_elf.to_path)
-          expect(modified_elf.interpreter).to eq interpreter
-          expect(modified_elf.rpath).to eq "@@HOMEBREW_PREFIX@@/lib"
+          expect(modified_elf).to have_attributes(interpreter: eq(interpreter), rpath: "@@HOMEBREW_PREFIX@@/lib")
         end
       end
     end
@@ -123,8 +121,7 @@ RSpec.describe Pathname do
 
           modified_elf = ELFPathname.wrap(elf.dirname/"mod.#{elf.basename}")
           FileUtils.cp(elf, modified_elf.to_path)
-          expect(modified_elf.interpreter).to eq "@@HOMEBREW_PREFIX@@/lib/ld.so"
-          expect(modified_elf.rpath).to eq rpath
+          expect(modified_elf).to have_attributes(interpreter: "@@HOMEBREW_PREFIX@@/lib/ld.so", rpath: eq(rpath))
         end
       end
     end
@@ -138,8 +135,7 @@ RSpec.describe Pathname do
 
           modified_elf = ELFPathname.wrap(elf.dirname/"mod.#{elf.basename}")
           FileUtils.cp(elf, modified_elf.to_path)
-          expect(modified_elf.interpreter).to eq interpreter
-          expect(modified_elf.rpath).to eq rpath
+          expect(modified_elf).to have_attributes(interpreter: eq(interpreter), rpath: eq(rpath))
         end
       end
     end

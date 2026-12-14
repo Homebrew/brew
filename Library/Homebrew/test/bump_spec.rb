@@ -61,19 +61,21 @@ RSpec.describe Homebrew::Bump do
         it "uses the environment token to push to the #{remote} over HTTPS" do
           no_fork = remote == "origin"
           url = no_fork ? tap.default_remote : "https://github.com/fork/homebrew-repo"
-          expect(described_class).to receive(:system_command!) do |_, args:, **|
-            expect(args.last(4)).to eq(["push", "--set-upstream", url, "bump-foo:bump-foo"])
-            expect(args.join(" ")).not_to include("test-bump-token")
-            expect(SystemCommand.run!(
-              "git", args: [*args.take_while { |arg| arg != "push" }, "credential", "fill"],
-              input: "url=#{url}\n\n", env: { "GIT_TERMINAL_PROMPT" => "0" }
-            ).stdout.lines(chomp: true)).to include("username=x-access-token", "password=test-bump-token")
+          aggregate_failures do
+            expect(described_class).to receive(:system_command!) do |_, args:, **|
+              expect(args.last(4)).to eq(["push", "--set-upstream", url, "bump-foo:bump-foo"])
+              expect(args.join(" ")).not_to include("test-bump-token")
+              expect(SystemCommand.run!(
+                "git", args: [*args.take_while { |arg| arg != "push" }, "credential", "fill"],
+                input: "url=#{url}\n\n", env: { "GIT_TERMINAL_PROMPT" => "0" }
+              ).stdout.lines(chomp: true)).to include("username=x-access-token", "password=test-bump-token")
+            end
+            described_class.create_pr(info, no_fork:)
           end
-          described_class.create_pr(info, no_fork:)
         end
       end
 
-      it "rejects a configured push URL containing the API token before checkout" do
+      it "rejects a configured push URL containing the API token before checkout", :aggregate_failures do
         allow(described_class).to receive(:system_command!)
         allow(Utils).to receive(:popen_read).and_call_original
         allow(Utils).to receive(:popen_read).with("git", "remote", "get-url", "--push", "origin")
@@ -82,7 +84,7 @@ RSpec.describe Homebrew::Bump do
         expect { described_class.create_pr(info, no_fork: true) }.to raise_error(ArgumentError, /push URL/)
       end
 
-      it "uses the origin's credentials for a shallow fetch when the push URL uses SSH" do
+      it "uses the origin's credentials for a shallow fetch when the push URL uses SSH", :aggregate_failures do
         (tap.path/".git/shallow").write ""
         SystemCommand.run!("git", args:  ["remote", "set-url", "--push", "origin", "git@github.com:fork/repo"],
                                   chdir: tap.path)

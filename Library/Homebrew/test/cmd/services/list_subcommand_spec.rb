@@ -5,7 +5,7 @@ require "cmd/services"
 
 RSpec.describe Homebrew::Cmd::Services::ListSubcommand do
   describe "#run" do
-    it "fails with empty list" do
+    it "fails with empty list", :aggregate_failures do
       expect(Homebrew::Services::Formulae).to receive(:services_list).and_return([])
       expect do
         allow($stderr).to receive(:tty?).and_return(true)
@@ -13,14 +13,14 @@ RSpec.describe Homebrew::Cmd::Services::ListSubcommand do
       end.to output(a_string_including("No services available to control with `brew services`")).to_stderr
     end
 
-    it "outputs empty JSON array with empty list and --json" do
+    it "outputs empty JSON array with empty list and --json", :aggregate_failures do
       expect(Homebrew::Services::Formulae).to receive(:services_list).and_return([])
       expect do
         described_class.new(Homebrew::Cmd::Services.new(%w[list --json]).args).run
       end.to output("[]\n").to_stdout
     end
 
-    it "succeeds with list" do
+    it "succeeds with list", :aggregate_failures do
       out = "Name    Status User File\nservice started         user /dev/null\n"
       formula = {
         name:   "service",
@@ -35,7 +35,7 @@ RSpec.describe Homebrew::Cmd::Services::ListSubcommand do
       end.to output(out).to_stdout
     end
 
-    it "succeeds with list - JSON" do
+    it "succeeds with list - JSON", :aggregate_failures do
       formula = {
         name:        "service",
         user:        "user",

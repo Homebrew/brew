@@ -21,7 +21,7 @@ RSpec.describe Homebrew::Cmd::Uses do
       .and be_a_success
   end
 
-  it "evaluates all trusted formulae" do
+  it "evaluates all trusted formulae", :aggregate_failures do
     used_formula = instance_double(Formula, full_name: "foo")
     cmd = described_class.new(["--formula", "foo"])
 

@@ -42,7 +42,7 @@ RSpec.describe Homebrew::Cmd::Bundle::RemoveSubcommand do
       )
     end
 
-    it "removes entries from the given Brewfile" do
+    it "removes entries from the given Brewfile", :aggregate_failures do
       expect { remove }.not_to raise_error
       expect(File.read(file)).not_to include("#{type} \"#{args.first}\"")
     end
@@ -57,7 +57,7 @@ RSpec.describe Homebrew::Cmd::Bundle::RemoveSubcommand do
         BREWFILE
       end
 
-      it "removes both the entry and its description comment" do
+      it "removes both the entry and its description comment", :aggregate_failures do
         expect { remove }.not_to raise_error
 
         expect(File.read(file)).to eq <<~BREWFILE
@@ -77,7 +77,7 @@ RSpec.describe Homebrew::Cmd::Bundle::RemoveSubcommand do
         BREWFILE
       end
 
-      it "removes the entry but not the preceding comment" do
+      it "removes the entry but not the preceding comment", :aggregate_failures do
         expect { remove }.not_to raise_error
 
         expect(File.read(file)).to eq <<~BREWFILE
@@ -101,7 +101,7 @@ RSpec.describe Homebrew::Cmd::Bundle::RemoveSubcommand do
       BREWFILE
     end
 
-    it "removes all matching entries from the given Brewfile" do
+    it "removes all matching entries from the given Brewfile", :aggregate_failures do
       expect { remove }.not_to raise_error
       expect(File.read(file)).not_to include(args.first)
     end
@@ -118,7 +118,7 @@ RSpec.describe Homebrew::Cmd::Bundle::RemoveSubcommand do
       end
       let(:args) { ["foobar"] }
 
-      it "suggests using `--formula` to match against formula aliases" do
+      it "suggests using `--formula` to match against formula aliases", :aggregate_failures do
         expect(Formulary).to receive(:factory).with("foobar").and_return(foo)
         expect { remove }.not_to raise_error
         expect(File.read(file)).to eq(content)
@@ -128,7 +128,7 @@ RSpec.describe Homebrew::Cmd::Bundle::RemoveSubcommand do
     end
   end
 
-  it "removes a cask and its description comment", :cask, :integration_test do
+  it "removes a cask and its description comment", :aggregate_failures, :cask, :integration_test do
     mktmpdir do |path|
       brewfile = path/"Brewfile"
       brewfile.write <<~BREWFILE

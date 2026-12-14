@@ -27,13 +27,15 @@ RSpec.describe Homebrew::API::CaskStruct do
 
       struct = described_class.from_hash(hash)
 
-      expect(struct.sha256).to eq("abc123")
-      expect(struct.version).to eq("1.0.0")
-      expect(struct.names).to eq(["Test Cask"])
-      expect(struct.desc).to eq("A test cask")
-      expect(struct.homepage).to eq("https://example.com")
-      expect(struct.auto_updates).to be(true)
-      expect(struct.languages).to eq(["en"])
+      expect(struct).to have_attributes(
+        sha256:       "abc123",
+        version:      "1.0.0",
+        names:        eq(["Test Cask"]),
+        desc:         "A test cask",
+        homepage:     "https://example.com",
+        auto_updates: be(true),
+        languages:    eq(["en"]),
+      )
     end
 
     it "ignores unknown/extra keys" do

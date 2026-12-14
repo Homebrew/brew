@@ -82,7 +82,7 @@ RSpec.describe PATH do
   end
 
   describe "#each" do
-    it "loops through each path" do
+    it "loops through each path", :aggregate_failures do
       enum = described_class.new("/path1", "/path2").each
 
       expect(enum.next).to eq("/path1")

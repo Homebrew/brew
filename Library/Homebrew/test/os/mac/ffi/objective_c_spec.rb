@@ -4,7 +4,7 @@
 require "os/mac/ffi/objective_c"
 
 RSpec.describe MacOS::FFI::ObjectiveC, :needs_macos do
-  it "looks up Objective-C classes, selectors and sends messages" do
+  it "looks up Objective-C classes, selectors and sends messages", :aggregate_failures do
     file_manager_class = described_class.class_get("NSFileManager")
     expect(file_manager_class.null?).to be(false)
 

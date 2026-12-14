@@ -43,8 +43,7 @@ RSpec.describe Homebrew::Diagnostic::Finding do
 
     it "defaults remediation to nil and tier to 1" do
       finding = described_class.new("Something is wrong")
-      expect(finding.remediation).to be_nil
-      expect(finding.tier).to eq(1)
+      expect(finding).to have_attributes(remediation: be_nil, tier: 1)
     end
   end
 

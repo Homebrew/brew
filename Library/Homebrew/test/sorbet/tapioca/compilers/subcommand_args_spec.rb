@@ -54,7 +54,7 @@ RSpec.describe Tapioca::Compilers::SubcommandArgs do
         .to include("sig { returns(T.nilable(T::Array[String])) }\n  def hidden_packages; end")
     end
 
-    it "limits the command's own `Args` class to command-wide options" do
+    it "limits the command's own `Args` class to command-wide options", :aggregate_failures do
       output = decorated_rbi(described_class, TapiocaArgsTestCmd)
 
       expect(output).to include("def global?; end")
@@ -69,7 +69,7 @@ RSpec.describe Tapioca::Compilers::SubcommandArgs do
                                 .find { |subcommand| subcommand.subcommand_name == name }
   end
 
-  it "scopes a subcommand's `Args` module to its own options, tracking every switch alias" do
+  it "scopes a subcommand's `Args` module to its own options, tracking every switch alias", :aggregate_failures do
     output = decorated_rbi(described_class, subcommand_named("install"))
 
     expect(output).to include(
@@ -90,8 +90,6 @@ RSpec.describe Tapioca::Compilers::SubcommandArgs do
   it "keeps a sibling subcommand's option aliases off this subcommand's `Args` class" do
     output = decorated_rbi(described_class, subcommand_named("remove"))
 
-    expect(output).to include("def force?; end")
-    expect(output).not_to include("def f?; end")
-    expect(output).not_to include("def legacy_cleanup?; end")
+    expect(output).to include("def force?; end").and exclude("def f?; end").and exclude("def legacy_cleanup?; end")
   end
 end

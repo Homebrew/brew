@@ -279,7 +279,7 @@ RSpec.describe SBOM do
         )
       end
 
-      it "omits host-specific packages when bottling" do
+      it "omits host-specific packages when bottling", :aggregate_failures do
         spdx = sbom.to_spdx_sbom(bottling: true)
         package_ids = spdx[:packages].map { |package| package[:SPDXID] }
 
@@ -296,7 +296,7 @@ RSpec.describe SBOM do
         )
       end
 
-      it "emits host-specific packages in a pour supplement" do
+      it "emits host-specific packages in a pour supplement", :aggregate_failures do
         package_ids = sbom.to_spdx_supplement.fetch("packages").map { |package| package.fetch(:SPDXID) }
 
         expect(package_ids).to include(
@@ -339,7 +339,7 @@ RSpec.describe SBOM do
         )
       end
 
-      it "updates only pour-time creation metadata" do
+      it "updates only pour-time creation metadata", :aggregate_failures do
         spdxfile = mktmpdir/SBOM::FILENAME
         spdxfile.write(JSON.pretty_generate(sbom.to_spdx_sbom))
         original_spdx = JSON.parse(spdxfile.read)
@@ -354,7 +354,7 @@ RSpec.describe SBOM do
         expect(updated_spdx.except("creationInfo")).to eq(original_spdx.except("creationInfo"))
       end
 
-      it "merges pour supplements without validating full SBOMs" do
+      it "merges pour supplements without validating full SBOMs", :aggregate_failures do
         spdxfile = mktmpdir/SBOM::FILENAME
         spdxfile.write(JSON.pretty_generate(
                          "creationInfo"      => {},
@@ -377,7 +377,7 @@ RSpec.describe SBOM do
         expect(updated_spdx.fetch("relationships")).to eq(supplement.fetch("relationships"))
       end
 
-      it "skips malformed pour metadata SBOMs" do
+      it "skips malformed pour metadata SBOMs", :aggregate_failures do
         spdxfile = mktmpdir/SBOM::FILENAME
         spdxfile.write("{")
 
@@ -387,7 +387,7 @@ RSpec.describe SBOM do
         expect(spdxfile.read).to eq("{")
       end
 
-      it "skips pour metadata SBOMs without creation info objects" do
+      it "skips pour metadata SBOMs without creation info objects", :aggregate_failures do
         spdxfile = mktmpdir/SBOM::FILENAME
         spdxfile.write(JSON.pretty_generate("creationInfo" => []))
         original_spdx = spdxfile.read

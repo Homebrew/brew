@@ -108,9 +108,7 @@ RSpec.describe Cask::CaskLoader::FromAPILoader, :cask do
         JSON
 
         loader = Cask::CaskLoader::FromNameLoader.try_new(old_token)
-        expect(loader).to be_a(described_class)
-        expect(loader&.token).to eq api_token
-        expect(loader&.path).not_to exist
+        expect([loader, loader&.token, loader&.path]).to match([be_a(described_class), eq(api_token), not_to_exist])
       end
 
       it "returns the tap migration rename by old full name" do
@@ -120,9 +118,7 @@ RSpec.describe Cask::CaskLoader::FromAPILoader, :cask do
         JSON
 
         loader = Cask::CaskLoader::FromTapLoader.try_new("#{foo_tap}/#{old_token}")
-        expect(loader).to be_a(described_class)
-        expect(loader&.token).to eq api_token
-        expect(loader&.path).not_to exist
+        expect([loader, loader&.token, loader&.path]).to match([be_a(described_class), eq(api_token), not_to_exist])
       end
     end
   end
@@ -153,7 +149,7 @@ RSpec.describe Cask::CaskLoader::FromAPILoader, :cask do
         FileUtils.rm_rf foo_tap.path
       end
 
-      it "returns the tap migration rename by old token" do
+      it "returns the tap migration rename by old token", :aggregate_failures do
         old_token = "#{internal_api_token}-old"
         (foo_tap.path/"tap_migrations.json").write <<~JSON
           { "#{old_token}": "homebrew/cask/#{internal_api_token}" }
@@ -165,7 +161,7 @@ RSpec.describe Cask::CaskLoader::FromAPILoader, :cask do
         expect(loader&.path).not_to exist
       end
 
-      it "returns the tap migration rename by old full name" do
+      it "returns the tap migration rename by old full name", :aggregate_failures do
         old_token = "#{internal_api_token}-old"
         (foo_tap.path/"tap_migrations.json").write <<~JSON
           { "#{old_token}": "homebrew/cask/#{internal_api_token}" }
@@ -364,19 +360,21 @@ RSpec.describe Cask::CaskLoader::FromAPILoader, :cask do
       let(:cask_from_internal_api) { internal_api_loader.load(config: nil) }
 
       it "loads from JSON API" do
-        expect(cask_from_api).to be_a(Cask::Cask)
-        expect(cask_from_api.token).to eq(api_token)
-        expect(cask_from_api.loaded_from_api?).to be(true)
-        expect(cask_from_api.loaded_from_internal_api?).to be(false)
-        expect(cask_from_api.sourcefile_path).to eq(Homebrew::API::Cask.cached_json_file_path)
+        expect(cask_from_api).to be_a(Cask::Cask).and have_attributes(
+          token:                     eq(api_token),
+          loaded_from_api?:          be(true),
+          loaded_from_internal_api?: be(false),
+          sourcefile_path:           eq(Homebrew::API::Cask.cached_json_file_path),
+        )
       end
 
       it "loads from internal JSON API" do
-        expect(cask_from_internal_api).to be_a(Cask::Cask)
-        expect(cask_from_internal_api.token).to eq(internal_api_token)
-        expect(cask_from_internal_api.loaded_from_api?).to be(true)
-        expect(cask_from_internal_api.loaded_from_internal_api?).to be(true)
-        expect(cask_from_internal_api.sourcefile_path).to eq(Homebrew::API::Internal.cached_packages_json_file_path)
+        expect(cask_from_internal_api).to be_a(Cask::Cask).and have_attributes(
+          token:                     eq(internal_api_token),
+          loaded_from_api?:          be(true),
+          loaded_from_internal_api?: be(true),
+          sourcefile_path:           eq(Homebrew::API::Internal.cached_packages_json_file_path),
+        )
       end
     end
 
@@ -415,7 +413,7 @@ RSpec.describe Cask::CaskLoader::FromAPILoader, :cask do
     context "with install step stanzas when running install steps loaded from internal JSON API" do
       include_context "with internal API setup", "with-install-steps"
 
-      it "runs the loaded steps" do
+      it "runs the loaded steps", :aggregate_failures do
         cask = internal_api_loader.load(config: nil)
         cask.staged_path.mkpath
         cask.config_path.dirname.mkpath

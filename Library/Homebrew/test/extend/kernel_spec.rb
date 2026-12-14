@@ -32,14 +32,14 @@ RSpec.describe Kernel do
   end
 
   describe "#with_env" do
-    it "sets environment variables within the block" do
+    it "sets environment variables within the block", :aggregate_failures do
       expect(ENV.fetch("PATH")).not_to eq("/bin")
       with_env(PATH: "/bin") do
         expect(ENV.fetch("PATH", nil)).to eq("/bin")
       end
     end
 
-    it "restores ENV after the block" do
+    it "restores ENV after the block", :aggregate_failures do
       with_env(PATH: "/bin") do
         expect(ENV.fetch("PATH", nil)).to eq("/bin")
       end
@@ -48,7 +48,7 @@ RSpec.describe Kernel do
       expect(path).not_to eq("/bin")
     end
 
-    it "restores ENV if an exception is raised" do
+    it "restores ENV if an exception is raised", :aggregate_failures do
       expect do
         with_env(PATH: "/bin") do
           raise StandardError, "boom"

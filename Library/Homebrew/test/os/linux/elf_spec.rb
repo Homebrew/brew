@@ -11,7 +11,7 @@ RSpec.describe OS::Linux::Elf do
       expect(described_class.expand_elf_dst(str, ref, repl)).to eq(expected)
     end
 
-    it "expands tokens that are wrapped in curly braces" do
+    it "expands tokens that are wrapped in curly braces", :aggregate_failures do
       str = "${ORIGIN}/../lib"
       ref = "ORIGIN"
       repl = "/opt/homebrew/bin"
@@ -33,7 +33,7 @@ RSpec.describe OS::Linux::Elf do
       expect(described_class.expand_elf_dst(str, ref, repl)).to eq(expected)
     end
 
-    it "rejects and passes through tokens containing additional characters" do
+    it "rejects and passes through tokens containing additional characters", :aggregate_failures do
       str = "$ORIGINAL/../lib"
       ref = "ORIGIN"
       repl = "/opt/homebrew/bin"
@@ -71,7 +71,7 @@ RSpec.describe OS::Linux::Elf do
       expect(described_class.expand_elf_dst(str, ref, repl)).to eq(expected)
     end
 
-    it "rejects and passes through tokens with mismatched curly braces" do
+    it "rejects and passes through tokens with mismatched curly braces", :aggregate_failures do
       str = "${ORIGIN/../lib"
       ref = "ORIGIN"
       repl = "/opt/homebrew/bin"

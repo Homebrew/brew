@@ -46,7 +46,7 @@ RSpec.describe MacOSRequirement do
     context "when running on Linux", :needs_linux do
       let(:macos_newest_supported) { MacOSVersion.new(HOMEBREW_MACOS_NEWEST_SUPPORTED) }
 
-      it "returns false" do
+      it "returns false", :aggregate_failures do
         expect(requirement.satisfied?).to be false
         requirement = described_class.new([macos_newest_supported.to_sym])
         expect(requirement.satisfied?).to be false
@@ -56,7 +56,7 @@ RSpec.describe MacOSRequirement do
     end
   end
 
-  specify "#minimum_version" do
+  specify "#minimum_version", :aggregate_failures do
     no_requirement = described_class.new
     max_requirement = described_class.new([:tahoe], comparator: "<=")
     min_requirement = described_class.new([:tahoe], comparator: ">=")
@@ -69,7 +69,7 @@ RSpec.describe MacOSRequirement do
     expect(range_requirement.minimum_version).to eq "14"
   end
 
-  specify "#maximum_version" do
+  specify "#maximum_version", :aggregate_failures do
     no_requirement = described_class.new
     max_requirement = described_class.new([:tahoe], comparator: "<=")
     min_requirement = described_class.new([:tahoe], comparator: ">=")
@@ -82,7 +82,7 @@ RSpec.describe MacOSRequirement do
     expect(range_requirement.maximum_version).to eq tahoe_major
   end
 
-  specify "#allows?" do
+  specify "#allows?", :aggregate_failures do
     no_requirement = described_class.new
     max_requirement = described_class.new([:sequoia], comparator: "<=")
     min_requirement = described_class.new([:ventura], comparator: ">=")
@@ -102,7 +102,7 @@ RSpec.describe MacOSRequirement do
     def max_requirement = described_class.new([:monterey], comparator: "<=")
 
     context "when running on macOS", :needs_macos do
-      it "reflects the dependent type" do
+      it "reflects the dependent type", :aggregate_failures do
         expect(min_requirement.message)
           .to eq "This formula does not run on macOS versions older than Tahoe."
         expect(min_requirement.message(type: :cask))
@@ -115,7 +115,7 @@ RSpec.describe MacOSRequirement do
     end
 
     context "when running on Linux", :needs_linux do
-      it "always outputs incompatible OS" do
+      it "always outputs incompatible OS", :aggregate_failures do
         expect(min_requirement.message).to eq "This formula requires macOS."
         expect(min_requirement.message(type: :cask)).to eq "This cask requires macOS."
         expect(max_requirement.message(type: :cask)).to eq "This cask requires macOS."

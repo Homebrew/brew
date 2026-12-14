@@ -9,7 +9,7 @@ RSpec.describe Utils::Clang, :needs_macos do
 
   after { FileUtils.rm_rf config_dir }
 
-  specify "writes Clang system configuration files" do
+  specify "writes Clang system configuration files", :aggregate_failures do
     macos_version = MacOSVersion.new("14")
     allow(MacOS).to receive(:version).and_return(macos_version)
 

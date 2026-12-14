@@ -9,7 +9,7 @@ RSpec.describe CacheStoreDatabase do
   describe "self.use" do
     let(:type) { :test }
 
-    it "creates a new `DatabaseCache` instance" do
+    it "creates a new `DatabaseCache` instance", :aggregate_failures do
       cache_store = instance_double(described_class, "cache_store", write_if_dirty!: nil)
       expect(described_class).to receive(:new).with(type).and_return(cache_store)
       expect(cache_store).to receive(:write_if_dirty!)
@@ -87,7 +87,7 @@ RSpec.describe CacheStoreDatabase do
   describe "#set" do
     let(:db) { instance_double(Hash, "db", :[]= => nil) }
 
-    it "sets the value in the `CacheStoreDatabase`" do
+    it "sets the value in the `CacheStoreDatabase`", :aggregate_failures do
       allow(File).to receive(:write)
       allow(sample_db).to receive_messages(created?: true, db:)
 
@@ -101,7 +101,7 @@ RSpec.describe CacheStoreDatabase do
     context "with a database created" do
       let(:db) { instance_double(Hash, "db", :[] => "bar") }
 
-      it "gets value in the `CacheStoreDatabase` corresponding to the key" do
+      it "gets value in the `CacheStoreDatabase` corresponding to the key", :aggregate_failures do
         expect(db).to receive(:has_key?).with(:foo).and_return(true)
         allow(sample_db).to receive_messages(created?: true, db:)
         expect(db).to have_key(:foo)

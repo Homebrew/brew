@@ -31,7 +31,7 @@ RSpec.describe Cask::CaskLoader, :cask do
         end
       end
 
-      it "resolves renames without warnings when requested" do
+      it "resolves renames without warnings when requested", :aggregate_failures do
         allow(CoreCaskTap.instance).to receive(:cask_renames).and_return("old-transmission" => "local-transmission")
 
         expect do

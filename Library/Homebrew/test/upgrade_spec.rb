@@ -31,7 +31,7 @@ RSpec.describe Homebrew::Upgrade do
         .to output(/Would upgrade.*python@3.14 3.7.1 -> 3.14.6/m).to_stdout
     end
 
-    it "reports a failed upgrade instead of aborting the rest of the batch" do
+    it "reports a failed upgrade instead of aborting the rest of the batch", :aggregate_failures do
       formula_installer = instance_double(FormulaInstaller, formula: Testball.new)
       allow(Homebrew::Install).to receive(:install_formula).and_raise("gzip decompression failed")
 
@@ -42,7 +42,7 @@ RSpec.describe Homebrew::Upgrade do
   end
 
   describe "::upgrade_formulae" do
-    it "can defer cleanup until the batch has finished installing" do
+    it "can defer cleanup until the batch has finished installing", :aggregate_failures do
       formula_installer = instance_double(FormulaInstaller, formula: Testball.new)
 
       allow(described_class).to receive(:upgrade_formula).with(
@@ -175,7 +175,7 @@ RSpec.describe Homebrew::Upgrade do
   end
 
   describe "::dependent_formula_installers" do
-    it "excludes primary formulae without a caveat mode option" do
+    it "excludes primary formulae without a caveat mode option", :aggregate_failures do
       primary = Testball.new
       dependant = formula("dependant") do
         T.bind(self, T.class_of(Formula))
@@ -220,7 +220,7 @@ RSpec.describe Homebrew::Upgrade do
         .to contain_exactly(installed_dependent)
     end
 
-    it "installs prefetched dependants without fetching again" do
+    it "installs prefetched dependants without fetching again", :aggregate_failures do
       dependant = formula("dependant") do
         T.bind(self, T.class_of(Formula))
         url "https://brew.sh/dependant-2.0"
@@ -246,7 +246,7 @@ RSpec.describe Homebrew::Upgrade do
              )).to eq([dependant])
     end
 
-    it "rechecks prefetched dependants after primary formulae are installed" do
+    it "rechecks prefetched dependants after primary formulae are installed", :aggregate_failures do
       dependant = Testball.new
       formula_installer = FormulaInstaller.new(dependant)
       dependants = Homebrew::Upgrade::Dependents.new(upgradeable: [dependant], pinned: [], skipped: [])

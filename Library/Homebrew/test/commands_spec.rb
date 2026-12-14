@@ -57,7 +57,7 @@ RSpec.describe Commands do
     expect(described_class.path("../brew")).to be_nil
   end
 
-  specify "::internal_commands" do
+  specify "::internal_commands", :aggregate_failures do
     cmds = described_class.internal_commands
     expect(cmds).to include("rbcmd"), "Ruby commands files should be recognized"
     expect(cmds).to include("shcmd"), "Shell commands files should be recognized"
@@ -90,14 +90,14 @@ RSpec.describe Commands do
     expect(mismatched).to be_empty
   end
 
-  specify "::internal_developer_commands" do
+  specify "::internal_developer_commands", :aggregate_failures do
     cmds = described_class.internal_developer_commands
     expect(cmds).to include("rbdevcmd"), "Ruby commands files should be recognized"
     expect(cmds).to include("shdevcmd"), "Shell commands files should be recognized"
     expect(cmds).not_to include("rbcmd"), "Non-dev commands shouldn't be included"
   end
 
-  specify "::external_commands" do
+  specify "::external_commands", :aggregate_failures do
     mktmpdir do |dir|
       %w[t0.rb brew-t1 brew-t2.rb brew-t3.py].each do |file|
         path = "#{dir}/#{file}"
@@ -214,15 +214,15 @@ RSpec.describe Commands do
   end
 
   describe "::path" do
-    specify "returns the path for an internal command" do
+    specify "returns the path for an internal command", :aggregate_failures do
       expect(described_class.path("rbcmd")).to eq(Commands::HOMEBREW_CMD_PATH/"rbcmd.rb")
       expect(described_class.path("shcmd")).to eq(Commands::HOMEBREW_CMD_PATH/"shcmd.sh")
       expect(described_class.path("idontexist1234")).to be_nil
     end
 
     specify "returns the path for an internal developer-command" do
-      expect(described_class.path("rbdevcmd")).to eq(Commands::HOMEBREW_DEV_CMD_PATH/"rbdevcmd.rb")
-      expect(described_class.path("shdevcmd")).to eq(Commands::HOMEBREW_DEV_CMD_PATH/"shdevcmd.sh")
+      expect([described_class.path("rbdevcmd"), described_class.path("shdevcmd")])
+        .to eq([Commands::HOMEBREW_DEV_CMD_PATH/"rbdevcmd.rb", Commands::HOMEBREW_DEV_CMD_PATH/"shdevcmd.sh"])
     end
 
     specify "returns nil for a command name that escapes the command directories" do

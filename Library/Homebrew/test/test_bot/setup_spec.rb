@@ -7,7 +7,7 @@ RSpec.describe Homebrew::TestBot::Setup do
   subject(:setup) { described_class.new }
 
   describe "#run!" do
-    it "is successful" do
+    it "is successful", :aggregate_failures do
       expect(setup).to receive(:test)
         .exactly(3)
         .times

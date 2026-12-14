@@ -93,25 +93,27 @@ RSpec.describe Homebrew::Bundle::VscodeExtension do
         Homebrew.failed = false
         ENV["PATH"] = "/usr/bin:/bin"
         allow(described_class).to receive(:package_manager_executable).and_return(Pathname("code"))
-        expect(Kernel).to receive(:system)
-          .with("code", "--uninstall-extension", "publisher.first")
-          .ordered do
-            expect(ENV.fetch("PATH")).to eq("/usr/bin:/bin")
-            result
-          end
-        expect(Kernel).to receive(:system)
-          .with("code", "--uninstall-extension", "publisher.second")
-          .ordered
-          .and_return(true)
+        aggregate_failures do
+          expect(Kernel).to receive(:system)
+            .with("code", "--uninstall-extension", "publisher.first")
+            .ordered do
+              expect(ENV.fetch("PATH")).to eq("/usr/bin:/bin")
+              result
+            end
+          expect(Kernel).to receive(:system)
+            .with("code", "--uninstall-extension", "publisher.second")
+            .ordered
+            .and_return(true)
 
-        expect do
-          described_class.cleanup!(%w[publisher.first publisher.second])
-        end.to(
-          change(Homebrew, :failed?).from(false)
-            .to(true)
-            .and(output(a_string_including("publisher.first")).to_stderr)
-            .and(output("Uninstalled 1 vscode extension\n").to_stdout),
-        )
+          expect do
+            described_class.cleanup!(%w[publisher.first publisher.second])
+          end.to(
+            change(Homebrew, :failed?).from(false)
+              .to(true)
+              .and(output(a_string_including("publisher.first")).to_stderr)
+              .and(output("Uninstalled 1 vscode extension\n").to_stdout),
+          )
+        end
       end
     end
   end
@@ -126,8 +128,7 @@ RSpec.describe Homebrew::Bundle::VscodeExtension do
       end
 
       specify do
-        expect(dumper.extensions).to be_empty
-        expect(dumper.dump).to eql("")
+        expect(dumper).to have_attributes(extensions: be_empty, dump: eql(""))
       end
     end
 
@@ -181,7 +182,7 @@ RSpec.describe Homebrew::Bundle::VscodeExtension do
         allow(Homebrew::Bundle).to receive(:cask_installed?).and_return(true)
       end
 
-      it "tries to install vscode" do
+      it "tries to install vscode", :aggregate_failures do
         expect(Homebrew::Bundle).to \
           receive(:system).with(HOMEBREW_BREW_FILE, "install", "--cask", "visual-studio-code", verbose: false)
                           .and_return(true)
@@ -200,12 +201,12 @@ RSpec.describe Homebrew::Bundle::VscodeExtension do
         allow(described_class).to receive(:installed_extensions).and_return(["foo"])
       end
 
-      it "skips" do
+      it "skips", :aggregate_failures do
         expect(Homebrew::Bundle).not_to receive(:system)
         expect(described_class.preinstall!("foo", no_upgrade: true)).to be(false)
       end
 
-      it "skips ignoring case" do
+      it "skips ignoring case", :aggregate_failures do
         expect(Homebrew::Bundle).not_to receive(:system)
         expect(described_class.preinstall!("Foo", no_upgrade: true)).to be(false)
       end
@@ -216,14 +217,14 @@ RSpec.describe Homebrew::Bundle::VscodeExtension do
         allow(described_class).to receive(:installed_extensions).and_return([])
       end
 
-      it "installs extension" do
+      it "installs extension", :aggregate_failures do
         expect(Homebrew::Bundle).to \
           receive(:system).with(Pathname("code"), "--install-extension", "foo", verbose: false).and_return(true)
         expect(described_class.preinstall!("foo")).to be(true)
         expect(described_class.install!("foo")).to be(true)
       end
 
-      it "installs multiple extensions in one native batch" do
+      it "installs multiple extensions in one native batch", :aggregate_failures do
         entries = [
           Homebrew::Bundle::Dsl::Entry.new(:vscode, "example.foo"),
           Homebrew::Bundle::Dsl::Entry.new(:vscode, "example.bar"),

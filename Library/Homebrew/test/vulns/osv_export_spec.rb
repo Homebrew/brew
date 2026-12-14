@@ -39,7 +39,7 @@ RSpec.describe Homebrew::Vulns::OsvExport do
   end
 
   describe ".ranges_terminal?" do
-    it "accepts every OSV terminal event and rejects open or malformed ranges" do
+    it "accepts every OSV terminal event and rejects open or malformed ranges", :aggregate_failures do
       %w[fixed last_affected limit].each do |terminal|
         ranges = [{ "events" => [{ "introduced" => "0" }, { terminal => "2.0" }] }]
         expect(described_class.ranges_terminal?(ranges)).to be true
@@ -191,7 +191,8 @@ RSpec.describe Homebrew::Vulns::OsvExport do
       end
     end
 
-    it "idempotently reopens every kind of terminal reviewed range from an explicit reintroduction" do
+    it "idempotently reopens every kind of terminal reviewed range from an explicit reintroduction",
+       :aggregate_failures do
       %w[fixed last_affected limit].each do |terminal|
         Dir.mktmpdir do |dir|
           path = File.join(dir, "BREW-x-CVE-1.json")
@@ -236,7 +237,7 @@ RSpec.describe Homebrew::Vulns::OsvExport do
       expect(outcomes).to eq("fixed" => false, "last_affected" => false, "limit" => true)
     end
 
-    it "adds Homebrew version events only to ECOSYSTEM ranges" do
+    it "adds Homebrew version events only to ECOSYSTEM ranges", :aggregate_failures do
       Dir.mktmpdir do |dir|
         path = File.join(dir, "BREW-x-CVE-1.json")
         git_events = [{ "introduced" => "a" * 40 }, { "fixed" => "b" * 40 }]
@@ -262,7 +263,7 @@ RSpec.describe Homebrew::Vulns::OsvExport do
       end
     end
 
-    it "rejects a reintroduction that does not follow the reviewed terminal boundary" do
+    it "rejects a reintroduction that does not follow the reviewed terminal boundary", :aggregate_failures do
       Dir.mktmpdir do |dir|
         path = File.join(dir, "BREW-x-CVE-1.json")
         existing = {
@@ -384,7 +385,7 @@ RSpec.describe Homebrew::Vulns::OsvExport do
   end
 
   describe ".record_for" do
-    it "builds a minimal record without upstream data" do
+    it "builds a minimal record without upstream data", :aggregate_failures do
       record = described_class.record_for(nvi, "CVE-2015-2305", now:)
 
       expect(record[:schema_version]).to eq "1.7.3"
@@ -397,7 +398,7 @@ RSpec.describe Homebrew::Vulns::OsvExport do
       expect(record).not_to have_key(:references)
     end
 
-    it "populates affected package and range" do
+    it "populates affected package and range", :aggregate_failures do
       affected = described_class.record_for(nvi, "CVE-2015-2305", now:)[:affected].first
 
       expect(affected[:package][:ecosystem]).to eq "Homebrew"
@@ -406,7 +407,7 @@ RSpec.describe Homebrew::Vulns::OsvExport do
       expect(affected[:ranges].first[:events]).to eq [{ introduced: "0" }, { fixed: "1.81.6_6" }]
     end
 
-    it "lists only the patches that resolve the given id in ecosystem_specific" do
+    it "lists only the patches that resolve the given id in ecosystem_specific", :aggregate_failures do
       eco = described_class.record_for(nvi, "CVE-2015-2305", now:).dig(:affected, 0, :ecosystem_specific)
 
       expect(eco[:fix]).to eq "patch"
@@ -466,11 +467,13 @@ RSpec.describe Homebrew::Vulns::OsvExport do
 
       record = described_class.record_for(nvi, "CVE-2015-2305", upstream:, now:)
 
-      expect(record[:summary]).to eq "Integer overflow in regcomp"
-      expect(record[:details]).to eq "Long description."
-      expect(record[:upstream]).to eq ["CVE-2015-2305", "GHSA-aaaa-bbbb-cccc"]
-      expect(record[:severity]).to eq upstream["severity"]
-      expect(record[:references]).to eq upstream["references"]
+      expect(record).to include(
+        summary:    "Integer overflow in regcomp",
+        details:    "Long description.",
+        upstream:   eq(["CVE-2015-2305", "GHSA-aaaa-bbbb-cccc"]),
+        severity:   eq(upstream["severity"]),
+        references: eq(upstream["references"]),
+      )
     end
 
     it "deduplicates references that differ only by percent-encoding, preserving distinct types" do
@@ -505,8 +508,7 @@ RSpec.describe Homebrew::Vulns::OsvExport do
 
       affected = described_class.record_for(glibc, "CVE-2024-2961", now:).dig(:affected, 0)
 
-      expect(affected[:package][:purl]).to eq "pkg:brew/glibc%402.13"
-      expect(affected[:package][:name]).to eq "glibc@2.13"
+      expect([affected[:package][:purl], affected[:package][:name]]).to eq(["pkg:brew/glibc%402.13", "glibc@2.13"])
     end
 
     it "percent-encodes + in the purl" do
@@ -522,8 +524,7 @@ RSpec.describe Homebrew::Vulns::OsvExport do
 
       affected = described_class.record_for(libsigcxx, "CVE-2024-0002", now:).dig(:affected, 0)
 
-      expect(affected[:package][:purl]).to eq "pkg:brew/libsigc%2B%2B"
-      expect(affected[:package][:name]).to eq "libsigc++"
+      expect([affected[:package][:purl], affected[:package][:name]]).to eq(["pkg:brew/libsigc%2B%2B", "libsigc++"])
     end
 
     it "uses an explicit fixed boundary over the current pkg_version" do
@@ -551,7 +552,7 @@ RSpec.describe Homebrew::Vulns::OsvExport do
   end
 
   describe ".run" do
-    it "writes one file per (formula, CVE) pair" do
+    it "writes one file per (formula, CVE) pair", :aggregate_failures do
       allow(Homebrew::Vulns::OSV).to receive(:vulnerability).and_return({})
 
       Dir.mktmpdir do |dir|
@@ -570,7 +571,7 @@ RSpec.describe Homebrew::Vulns::OsvExport do
       end
     end
 
-    it "calls first_fixed only for records with no existing file" do
+    it "calls first_fixed only for records with no existing file", :aggregate_failures do
       allow(Homebrew::Vulns::OSV).to receive(:vulnerability).and_return({})
       calls = []
       first_fixed = lambda { |f, id|
@@ -627,7 +628,7 @@ RSpec.describe Homebrew::Vulns::OsvExport do
       end
     end
 
-    it "fetches each upstream vuln id once, even when shared across formulae" do
+    it "fetches each upstream vuln id once, even when shared across formulae", :aggregate_failures do
       shared = [{ "url"      => "https://example.com/fix.patch",
                   "resolves" => [{ "type" => "security", "id" => "CVE-2024-9999" }] }]
       a = formula("a") do
@@ -674,7 +675,8 @@ RSpec.describe Homebrew::Vulns::OsvExport do
         described_class.run([[formula, formula.serialized_patches]], dir, now: earlier)
       end
 
-      it "preserves the existing fixed boundary and published timestamp when core bumps the version" do
+      it "preserves the existing fixed boundary and published timestamp when core bumps the version",
+         :aggregate_failures do
         Dir.mktmpdir do |dir|
           seed(dir, nvi)
           expect(nvi_bumped.pkg_version.to_s).to eq "1.81.6_7"
@@ -687,7 +689,7 @@ RSpec.describe Homebrew::Vulns::OsvExport do
         end
       end
 
-      it "does not rewrite when nothing has changed" do
+      it "does not rewrite when nothing has changed", :aggregate_failures do
         Dir.mktmpdir do |dir|
           seed(dir, nvi)
 
@@ -699,7 +701,7 @@ RSpec.describe Homebrew::Vulns::OsvExport do
         end
       end
 
-      it "updates modified when refreshed upstream data differs" do
+      it "updates modified when refreshed upstream data differs", :aggregate_failures do
         Dir.mktmpdir do |dir|
           seed(dir, nvi)
           allow(Homebrew::Vulns::OSV).to receive(:vulnerability)
@@ -715,7 +717,7 @@ RSpec.describe Homebrew::Vulns::OsvExport do
         end
       end
 
-      it "leaves an existing enriched record untouched when the upstream fetch fails" do
+      it "leaves an existing enriched record untouched when the upstream fetch fails", :aggregate_failures do
         Dir.mktmpdir do |dir|
           allow(Homebrew::Vulns::OSV).to receive(:vulnerability)
             .and_return({ "summary" => "Cached summary", "aliases" => ["GHSA-aaaa-bbbb-cccc"] })
@@ -741,12 +743,11 @@ RSpec.describe Homebrew::Vulns::OsvExport do
           described_class.run([[nvi, nvi.serialized_patches]], dir, now:)
 
           record = JSON.parse(File.read(path))
-          expect(record["published"]).to eq "2026-06-01T00:00:00Z"
-          expect(record["modified"]).to eq "2026-06-28T12:00:00Z"
+          expect(record).to include("published" => "2026-06-01T00:00:00Z", "modified" => "2026-06-28T12:00:00Z")
         end
       end
 
-      it "does not rewrite when the existing file has a different key order" do
+      it "does not rewrite when the existing file has a different key order", :aggregate_failures do
         Dir.mktmpdir do |dir|
           seed(dir, nvi)
           path = "#{dir}/BREW-nvi-CVE-2015-2305.json"
@@ -771,13 +772,13 @@ RSpec.describe Homebrew::Vulns::OsvExport do
 
           described_class.run([[nvi, nvi.serialized_patches]], dir, now:)
 
-          expect(File.read(curated)).to eq JSON.generate(id: "BREW-2026-0001")
-          expect(File.exist?(orphan)).to be true
+          expect([File.read(curated), File.exist?(orphan)])
+            .to match([eq(JSON.generate(id: "BREW-2026-0001")), be(true)])
         end
       end
     end
 
-    it "still writes a record when the upstream fetch fails" do
+    it "still writes a record when the upstream fetch fails", :aggregate_failures do
       allow(Homebrew::Vulns::OSV).to receive(:vulnerability).and_raise(Homebrew::Vulns::OSV::ApiError)
 
       Dir.mktmpdir do |dir|

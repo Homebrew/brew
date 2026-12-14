@@ -62,14 +62,14 @@ RSpec.describe Homebrew::Diagnostic::Checks do
     expect(checks.fatal_build_from_source_checks).not_to include("check_linux_sandbox")
   end
 
-  specify "#check_linux_sandbox returns nil when Linux sandboxing is disabled" do
+  specify "#check_linux_sandbox returns nil when Linux sandboxing is disabled", :aggregate_failures do
     expect(Sandbox).not_to receive(:failure_reason)
     allow(Homebrew::EnvConfig).to receive(:sandbox_linux?).and_return(false)
 
     expect(checks.check_linux_sandbox&.to_s).to be_nil
   end
 
-  specify "#check_linux_sandbox returns nil when the Linux sandbox is available" do
+  specify "#check_linux_sandbox returns nil when the Linux sandbox is available", :aggregate_failures do
     allow(Sandbox).to receive(:state).and_return(:available)
     expect(Sandbox).not_to receive(:failure_reason)
 
@@ -78,7 +78,7 @@ RSpec.describe Homebrew::Diagnostic::Checks do
     end
   end
 
-  specify "#check_linux_sandbox returns nil inside Docker outside GitHub Actions" do
+  specify "#check_linux_sandbox returns nil inside Docker outside GitHub Actions", :aggregate_failures do
     allow(OS::Linux).to receive(:inside_docker?).and_return(true)
     expect(Sandbox).not_to receive(:state)
 
@@ -105,7 +105,7 @@ RSpec.describe Homebrew::Diagnostic::Checks do
     end
   end
 
-  specify "#check_linux_sandbox describes missing Fiddle" do
+  specify "#check_linux_sandbox describes missing Fiddle", :aggregate_failures do
     allow(Sandbox).to receive_messages(
       state:          :missing_fiddle,
       failure_reason: "Landlock requires Ruby's bundled Fiddle library.",

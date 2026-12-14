@@ -5,7 +5,7 @@ require "github_releases"
 
 RSpec.describe GitHubReleases do
   describe "#upload_bottles" do
-    it "reports progress when uploading many bottles" do
+    it "reports progress when uploading many bottles", :aggregate_failures do
       events = []
       bottles_hash = %w[foo bar baz].to_h do |formula_name|
         [formula_name, {
@@ -225,7 +225,7 @@ RSpec.describe GitHubReleases do
       ])
     end
 
-    it "retries a partially uploaded shared draft without losing other assets" do
+    it "retries a partially uploaded shared draft without losing other assets", :aggregate_failures do
       events = []
       assets = T.let([{ "id" => 999, "name" => "notes.txt" }], T::Array[T::Hash[String, T.any(Integer, String)]])
       draft_release = { "id" => 456, "draft" => true, "assets" => assets }

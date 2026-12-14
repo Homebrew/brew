@@ -136,7 +136,7 @@ RSpec.describe Homebrew::DevCmd::Bottle do
           .fetch(0)
     end
 
-    it "builds a bottle for the given Formula" do
+    it "builds a bottle for the given Formula", :aggregate_failures do
       stderr = if !Sandbox.available?
         "Warning: Sandbox unavailable: processing downloaded files without sandboxing!\n"
       elsif Sandbox.nested_sandbox?
@@ -260,7 +260,7 @@ RSpec.describe Homebrew::DevCmd::Bottle do
       FileUtils.rm_f "#{TEST_TMPDIR}/testball-1.0.arm64_monterey.bottle.json"
     end
 
-    it "adds the bottle block to a formula that has none" do
+    it "adds the bottle block to a formula that has none", :aggregate_failures do
       core_tap.path.cd do
         system "git", "-c", "init.defaultBranch=master", "init"
         setup_test_formula "testball"
@@ -323,7 +323,7 @@ RSpec.describe Homebrew::DevCmd::Bottle do
       RUBY
     end
 
-    it "replaces the bottle block in a formula that already has a bottle block" do
+    it "replaces the bottle block in a formula that already has a bottle block", :aggregate_failures do
       core_tap.path.cd do
         system "git", "-c", "init.defaultBranch=master", "init"
         setup_test_formula "testball", bottle_block: <<~RUBY
@@ -393,7 +393,8 @@ RSpec.describe Homebrew::DevCmd::Bottle do
       RUBY
     end
 
-    it "updates the bottle block in a formula that already has a bottle block when using --keep-old" do
+    it "updates the bottle block in a formula that already has a bottle block when using --keep-old",
+       :aggregate_failures do
       core_tap.path.cd do
         system "git", "-c", "init.defaultBranch=master", "init"
         setup_test_formula "testball", bottle_block: <<~RUBY
@@ -464,7 +465,7 @@ RSpec.describe Homebrew::DevCmd::Bottle do
       RUBY
     end
 
-    it "writes an all bottle JSON for matching platform bottles" do
+    it "writes an all bottle JSON for matching platform bottles", :aggregate_failures do
       core_tap.path.cd do
         system "git", "-c", "init.defaultBranch=master", "init"
         setup_test_formula "testball"
@@ -516,7 +517,7 @@ RSpec.describe Homebrew::DevCmd::Bottle do
       end
     end
 
-    it "merges when an all bottle cannot be created" do
+    it "merges when an all bottle cannot be created", :aggregate_failures do
       core_tap.path.cd do
         system "git", "-c", "init.defaultBranch=master", "init"
         setup_test_formula "testball", bottle_block: <<~RUBY
@@ -546,7 +547,7 @@ RSpec.describe Homebrew::DevCmd::Bottle do
       expect(formula_contents).not_to include("all:")
     end
 
-    it "warns the dispatched pull request when an all bottle cannot be created" do
+    it "warns the dispatched pull request when an all bottle cannot be created", :aggregate_failures do
       core_tap.path.cd do
         system "git", "-c", "init.defaultBranch=master", "init"
         setup_test_formula "testball", bottle_block: <<~RUBY

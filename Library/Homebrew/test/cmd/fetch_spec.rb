@@ -107,7 +107,7 @@ RSpec.describe Homebrew::Cmd::FetchCmd do
     end
   end
 
-  it "silently skips a formula's fetch hook until its dependencies are installed" do
+  it "silently skips a formula's fetch hook until its dependencies are installed", :aggregate_failures do
     cmd = described_class.new(["--build-from-source", "foo"])
     dependency = formula("bar") do
       T.bind(self, T.class_of(Formula))
@@ -145,7 +145,7 @@ RSpec.describe Homebrew::Cmd::FetchCmd do
     cmd.run
   end
 
-  it "uses API bottle metadata before loading simple core formulae" do
+  it "uses API bottle metadata before loading simple core formulae", :aggregate_failures do
     cmd = described_class.new(["fast-fetch"])
     download_queue = instance_double(Homebrew::DownloadQueue, fetch: nil, shutdown: nil)
     bottle_tag = with_env(HOMEBREW_TEST_GENERIC_OS: nil) { Utils::Bottles.tag }
@@ -184,7 +184,7 @@ RSpec.describe Homebrew::Cmd::FetchCmd do
     expect(enqueued_downloads).to include(an_instance_of(Bottle))
   end
 
-  it "uses API cask metadata before loading simple core casks" do
+  it "uses API cask metadata before loading simple core casks", :aggregate_failures do
     cmd = described_class.new(["--cask", "fast-cask"])
     download_queue = instance_double(Homebrew::DownloadQueue, fetch: nil, shutdown: nil)
     cask_struct = Homebrew::API::CaskStruct.new(
@@ -211,7 +211,7 @@ RSpec.describe Homebrew::Cmd::FetchCmd do
     expect(enqueued_downloads).to include(an_instance_of(Cask::Download))
   end
 
-  it "downloads Formula and Cask URLs concurrently", :cask, :integration_test do
+  it "downloads Formula and Cask URLs concurrently", :aggregate_failures, :cask, :integration_test do
     setup_test_formula "testball1"
     setup_test_formula "testball2"
 

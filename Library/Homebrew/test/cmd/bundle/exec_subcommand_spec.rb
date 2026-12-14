@@ -58,7 +58,7 @@ RSpec.describe Homebrew::Cmd::Bundle::ExecSubcommand do
       end.to raise_error(RuntimeError)
     end
 
-    it "prepends the path of the requested command to PATH before running" do
+    it "prepends the path of the requested command to PATH before running", :aggregate_failures do
       expect(described_class).to receive(:exec).with("bundle", "install").and_return(nil)
       expect(
         described_class,
@@ -81,8 +81,10 @@ RSpec.describe Homebrew::Cmd::Bundle::ExecSubcommand do
       shared_examples "allows command execution" do |command|
         it "does not raise" do
           allow(described_class).to receive(:exec).with(command).and_return(nil)
-          expect(described_class).not_to receive(:which)
-          expect { described_class.run_external_command(command) }.not_to raise_error
+          aggregate_failures do
+            expect(described_class).not_to receive(:which)
+            expect { described_class.run_external_command(command) }.not_to raise_error
+          end
         end
       end
 
@@ -103,7 +105,7 @@ RSpec.describe Homebrew::Cmd::Bundle::ExecSubcommand do
         ENV["HOMEBREW_RBENV_ROOT"] = rbenv_root.to_s
       end
 
-      it "prepends the path of the rbenv shims to PATH before running" do
+      it "prepends the path of the rbenv shims to PATH before running", :aggregate_failures do
         allow(described_class).to receive(:exec).with("/usr/bin/true").and_return(0)
         allow(ENV).to receive(:fetch).with(any_args).and_call_original
         allow(ENV).to receive(:prepend_path).with(any_args).once.and_call_original
@@ -144,7 +146,8 @@ RSpec.describe Homebrew::Cmd::Bundle::ExecSubcommand do
       expect { described_class.run_external_command("bundle", "install") }.not_to raise_error
     end
 
-    it "runs the check subcommand with a real `Bundle::Args` extended with `CheckSubcommand::Args`" do
+    it "runs the check subcommand with a real `Bundle::Args` extended with `CheckSubcommand::Args`",
+       :aggregate_failures do
       allow(Homebrew::Bundle::Checker).to receive(:check)
         .and_return(Homebrew::Bundle::Checker::CheckResult.new(work_to_be_done: false, errors: []))
       allow(Homebrew::Cmd::Bundle::CheckSubcommand).to receive(:new).and_wrap_original do |original, args, **kwargs|
@@ -157,7 +160,7 @@ RSpec.describe Homebrew::Cmd::Bundle::ExecSubcommand do
       described_class.run_external_command("bundle", "install", check: true)
     end
 
-    it "uses the formula version from the environment variable" do
+    it "uses the formula version from the environment variable", :aggregate_failures do
       openssl_version = "1.1.1"
       ENV["PATH"] = "/opt/homebrew/opt/openssl/bin:/usr/bin:/bin"
       ENV["MANPATH"] = "/opt/homebrew/opt/openssl/man"
@@ -184,7 +187,7 @@ RSpec.describe Homebrew::Cmd::Bundle::ExecSubcommand do
         }
       end
 
-      it "escapes the formula name when replacing opt paths" do
+      it "escapes the formula name when replacing opt paths", :aggregate_failures do
         ENV["PKG_CONFIG_PATH"] = "/opt/homebrew/opt/gtk+3/lib/pkgconfig:/usr/lib/pkgconfig"
         ENV["GTK3_DIR"] = "/opt/homebrew/opt/gtk+3"
         ENV["HOMEBREW_BUNDLE_FORMULA_VERSION_GTKX3"] = "3.24.0"
@@ -321,63 +324,65 @@ RSpec.describe Homebrew::Cmd::Bundle::ExecSubcommand do
       it "handles service lifecycle correctly" do
         # The order of operations is important. This unwieldy looking test is so it tests that.
 
-        # Return original service state
-        expect(Utils).to receive(:safe_popen_read)
-          .with(HOMEBREW_BREW_FILE, "services", "info", "--json", args: ["nginx", "httpd", "redis", "redis@6.2"])
-          .and_return(services_info_pre.to_json)
+        aggregate_failures do
+          # Return original service state
+          expect(Utils).to receive(:safe_popen_read)
+            .with(HOMEBREW_BREW_FILE, "services", "info", "--json", args: ["nginx", "httpd", "redis", "redis@6.2"])
+            .and_return(services_info_pre.to_json)
 
-        # Stop original nginx
-        expect(Homebrew::Bundle::Brew::Services).to receive(:stop)
-          .with("nginx", keep: true)
-          .and_return(true)
-          .ordered
-
-        # Stop nginx conflicts
-        expect(Homebrew::Bundle::Brew::Services).to receive(:stop)
-          .with("httpd", keep: true)
-          .and_return(true)
-          .ordered
-
-        # Start new nginx
-        expect(Homebrew::Bundle::Brew::Services).to receive(:run)
-          .with("nginx", file: nginx_service_file)
-          .and_return(true)
-          .ordered
-
-        # No need to stop original redis (not started)
-
-        # Stop redis conflicts
-        expect(Homebrew::Bundle::Brew::Services).to receive(:stop)
-          .with("redis@6.2", keep: true)
-          .and_return(true)
-          .ordered
-
-        # Start new redis
-        expect(Homebrew::Bundle::Brew::Services).to receive(:run)
-          .with("redis", file: redis_service_file)
-          .and_return(true)
-          .ordered
-
-        # Run exec commands
-        expect(Kernel).to receive(:system).with("/usr/bin/true").and_return(true).ordered
-
-        # Return new service state
-        expect(Utils).to receive(:safe_popen_read)
-          .with(HOMEBREW_BREW_FILE, "services", "info", "--json", args: ["nginx", "httpd", "redis", "redis@6.2"])
-          .and_return(services_info_post.to_json)
-
-        # Stop new services
-        %w[nginx redis].each do |service|
+          # Stop original nginx
           expect(Homebrew::Bundle::Brew::Services).to receive(:stop)
-            .with(service, keep: true)
+            .with("nginx", keep: true)
             .and_return(true)
             .ordered
+
+          # Stop nginx conflicts
+          expect(Homebrew::Bundle::Brew::Services).to receive(:stop)
+            .with("httpd", keep: true)
+            .and_return(true)
+            .ordered
+
+          # Start new nginx
+          expect(Homebrew::Bundle::Brew::Services).to receive(:run)
+            .with("nginx", file: nginx_service_file)
+            .and_return(true)
+            .ordered
+
+          # No need to stop original redis (not started)
+
+          # Stop redis conflicts
+          expect(Homebrew::Bundle::Brew::Services).to receive(:stop)
+            .with("redis@6.2", keep: true)
+            .and_return(true)
+            .ordered
+
+          # Start new redis
+          expect(Homebrew::Bundle::Brew::Services).to receive(:run)
+            .with("redis", file: redis_service_file)
+            .and_return(true)
+            .ordered
+
+          # Run exec commands
+          expect(Kernel).to receive(:system).with("/usr/bin/true").and_return(true).ordered
+
+          # Return new service state
+          expect(Utils).to receive(:safe_popen_read)
+            .with(HOMEBREW_BREW_FILE, "services", "info", "--json", args: ["nginx", "httpd", "redis", "redis@6.2"])
+            .and_return(services_info_post.to_json)
+
+          # Stop new services
+          %w[nginx redis].each do |service|
+            expect(Homebrew::Bundle::Brew::Services).to receive(:stop)
+              .with(service, keep: true)
+              .and_return(true)
+              .ordered
+          end
+
+          # Restart registered services we stopped due to conflicts (skip httpd as not registered)
+          expect(Homebrew::Bundle::Brew::Services).to receive(:run).with("redis@6.2").and_return(true).ordered
+
+          described_class.run_external_command("/usr/bin/true", services: true)
         end
-
-        # Restart registered services we stopped due to conflicts (skip httpd as not registered)
-        expect(Homebrew::Bundle::Brew::Services).to receive(:run).with("redis@6.2").and_return(true).ordered
-
-        described_class.run_external_command("/usr/bin/true", services: true)
       end
     end
 

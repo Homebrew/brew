@@ -91,8 +91,10 @@ RSpec.describe Cask::Config, :cask do
     it "drops legacy hyphenated keys" do
       config = described_class.from_json(legacy_keys_json, ignore_invalid_keys: true)
 
-      expect(config.env).to eq(appdir: Pathname("/path/to/apps"))
-      expect(config.vst_plugindir).to eq(Pathname(TEST_TMPDIR).join("cask-vst_plugindir"))
+      expect(config).to have_attributes(
+        env:           eq({ appdir: Pathname("/path/to/apps") }),
+        vst_plugindir: eq(Pathname(TEST_TMPDIR).join("cask-vst_plugindir")),
+      )
     end
 
     it "does not warn about legacy hyphenated keys" do
@@ -163,8 +165,10 @@ RSpec.describe Cask::Config, :cask do
     it "normalizes hyphenated option names to underscored keys" do
       ENV["HOMEBREW_CASK_OPTS"] = "--vst-plugindir=/path/to/vst/plugins"
 
-      expect(config.env).to eq(vst_plugindir: Pathname("/path/to/vst/plugins"))
-      expect(config.vst_plugindir).to eq(Pathname("/path/to/vst/plugins"))
+      expect(config).to have_attributes(
+        env:           eq({ vst_plugindir: Pathname("/path/to/vst/plugins") }),
+        vst_plugindir: eq(Pathname("/path/to/vst/plugins")),
+      )
     end
 
     it "accepts underscored option names" do

@@ -7,7 +7,7 @@ require "cmd/unpin"
 RSpec.describe Homebrew::Cmd::Unpin do
   it_behaves_like "parseable arguments"
 
-  it "unpins Formula and Cask versions", :cask, :integration_test do
+  it "unpins Formula and Cask versions", :aggregate_failures, :cask, :integration_test do
     setup_test_formula "testball", tab_attributes: { installed_on_request: true }
     Formula["testball"].pin
     cask = Cask::CaskLoader.load("local-caffeine")
@@ -22,7 +22,7 @@ RSpec.describe Homebrew::Cmd::Unpin do
     expect(cask).not_to be_pinned
   end
 
-  it "removes a dangling Cask pin", :cask do
+  it "removes a dangling Cask pin", :aggregate_failures, :cask do
     cask = Cask::CaskLoader.load("local-caffeine")
     InstallHelper.stub_cask_installation(cask)
     cask.pin

@@ -18,7 +18,7 @@ RSpec.describe Homebrew::Cmd::Reinstall do
     end
   end
 
-  it "reports unavailable names via ofail and continues reinstalling" do
+  it "reports unavailable names via ofail and continues reinstalling", :aggregate_failures do
     error = FormulaOrCaskUnavailableError.new("nonexistent")
     formula = instance_double(Formula, full_name: "testball", pinned?: false)
     allow(formula).to receive(:latest_formula).and_return(formula)
@@ -36,7 +36,7 @@ RSpec.describe Homebrew::Cmd::Reinstall do
     expect(Homebrew).to have_failed
   end
 
-  it "does not reinstall a pinned Cask" do
+  it "does not reinstall a pinned Cask", :aggregate_failures do
     cask = Cask::Cask.new("local-caffeine")
     allow(cask).to receive_messages(pinned?: true, full_name: "local-caffeine")
 
@@ -52,7 +52,7 @@ RSpec.describe Homebrew::Cmd::Reinstall do
       .to output(/local-caffeine is pinned\. You must unpin it to reinstall\./).to_stderr
   end
 
-  it "cleans a reinstalled cask before displaying deferred caveats" do
+  it "cleans a reinstalled cask before displaying deferred caveats", :aggregate_failures do
     cask = Cask::Cask.new("local-caffeine")
     allow(cask).to receive(:pinned?).and_return(false)
     cmd = described_class.new(["--yes", "local-caffeine"])
@@ -88,7 +88,7 @@ RSpec.describe Homebrew::Cmd::Reinstall do
     cmd.run
   end
 
-  it "asks for casks before shared prefetch when reinstalling formulae and casks" do
+  it "asks for casks before shared prefetch when reinstalling formulae and casks", :aggregate_failures do
     cmd = described_class.new(["--adopt", "testball", "local-caffeine"])
     formula = formula("testball") do
       T.bind(self, T.class_of(Formula))
@@ -138,7 +138,7 @@ RSpec.describe Homebrew::Cmd::Reinstall do
     cmd.run
   end
 
-  it "starts formula prelude fetches before dependant checks when not asking" do
+  it "starts formula prelude fetches before dependant checks when not asking", :aggregate_failures do
     cmd = described_class.new(["--yes", "testball"])
     formula = formula("testball") do
       T.bind(self, T.class_of(Formula))
@@ -180,7 +180,7 @@ RSpec.describe Homebrew::Cmd::Reinstall do
     cmd.run
   end
 
-  it "reinstalls the remaining formulae after one fails" do
+  it "reinstalls the remaining formulae after one fails", :aggregate_failures do
     cmd = described_class.new(["--yes", "one", "two"])
     download_queue = instance_double(Homebrew::DownloadQueue, fetch: nil, shutdown: nil, failed_downloads: [])
     dependants = Homebrew::Upgrade::Dependents.new(upgradeable: [], pinned: [], skipped: [])
@@ -218,7 +218,7 @@ RSpec.describe Homebrew::Cmd::Reinstall do
     expect { cmd.run }.to output(/Error: one: gzip decompression failed/).to_stderr
   end
 
-  it "reinstalls a Formula and Cask", :cask, :integration_test do
+  it "reinstalls a Formula and Cask", :aggregate_failures, :cask, :integration_test do
     formula_name = "testball_bottle"
     formula_prefix = HOMEBREW_CELLAR/formula_name/"0.1"
     formula_bin = formula_prefix/"bin"

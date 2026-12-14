@@ -7,7 +7,7 @@ require "cmd/shared_examples/args_parse"
 RSpec.describe Homebrew::Cmd::Missing do
   it_behaves_like "parseable arguments"
 
-  it "prints missing Formula and Cask dependencies", :cask, :integration_test, :no_api do
+  it "prints missing Formula and Cask dependencies", :aggregate_failures, :cask, :integration_test, :no_api do
     setup_test_formula "foo"
     setup_test_formula "bar"
 
@@ -39,7 +39,7 @@ RSpec.describe Homebrew::Cmd::Missing do
       EOS
   end
 
-  it "prints missing cask dependencies", :cask, :no_api do
+  it "prints missing cask dependencies", :aggregate_failures, :cask, :no_api do
     cask = instance_double(Cask::Cask, full_name: "with-depends-on-everything",
                                        to_s:      "with-depends-on-everything")
     tab = instance_double(Cask::Tab, runtime_dependencies: {
@@ -61,7 +61,7 @@ RSpec.describe Homebrew::Cmd::Missing do
     expect(Homebrew).to have_failed
   end
 
-  it "prints missing cask dependencies for named casks", :cask, :no_api do
+  it "prints missing cask dependencies for named casks", :aggregate_failures, :cask, :no_api do
     cmd = described_class.new(["with-depends-on-everything"])
     cask = instance_double(Cask::Cask, full_name: "with-depends-on-everything",
                                        to_s:      "with-depends-on-everything")

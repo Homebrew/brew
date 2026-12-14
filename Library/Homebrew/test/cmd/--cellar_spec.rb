@@ -7,7 +7,7 @@ require "cmd/shared_examples/args_parse"
 RSpec.describe Homebrew::Cmd::Cellar do
   it_behaves_like "parseable arguments"
 
-  it "prints Homebrew's Cellar and a Formula's Cellar", :integration_test do
+  it "prints Homebrew's Cellar and a Formula's Cellar", :aggregate_failures, :integration_test do
     setup_test_formula "testball"
 
     expect { brew_sh "--cellar" }

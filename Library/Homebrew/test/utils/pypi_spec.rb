@@ -143,18 +143,12 @@ RSpec.describe PyPI do
     describe ".version=" do
       it "sets for package names" do
         package = described_class.new("snakemake==5.28.0")
-        expect(package.version).to eq "5.28.0"
-
-        package.version = "5.29.0"
-        expect(package.version).to eq "5.29.0"
+        expect { package.version = "5.29.0" }.to change(package, :version).from("5.28.0").to("5.29.0")
       end
 
       it "sets for PyPI package URLs" do
         package = described_class.new(old_pypi_package_url, is_url: true)
-        expect(package.version).to eq "5.28.0"
-
-        package.version = "5.29.0"
-        expect(package.version).to eq "5.29.0"
+        expect { package.version = "5.29.0" }.to change(package, :version).from("5.28.0").to("5.29.0")
       end
 
       it "fails for non-PYPI package URLs" do
@@ -165,23 +159,29 @@ RSpec.describe PyPI do
     end
 
     describe ".valid_pypi_package?" do
-      specify do
-        expect(package.valid_pypi_package?).to be true
-        expect(package_from_pypi_url.valid_pypi_package?).to be true
+      it "accepts package names and PyPI URLs" do
+        expect([package, package_from_pypi_url]).to all(have_attributes(valid_pypi_package?: true))
+      end
+
+      it "rejects non-PyPI URLs" do
         expect(package_from_non_pypi_url.valid_pypi_package?).to be false
       end
     end
 
     describe ".pypi_info" do
-      specify do
+      it "resolves the same name with and without extras" do
         stub_pypi_release("5.29.0", pypi_package_url, package_checksum, path: "snakemake/json")
-        stub_pypi_release("5.29.0", pypi_package_url, package_checksum)
-        stub_pypi_release("5.28.0", old_pypi_package_url, old_package_checksum)
+        expect([package.pypi_info.first, package_with_extra.pypi_info.first]).to all(eq("snakemake"))
+      end
 
-        expect(package.pypi_info.first).to eq "snakemake"
-        expect(package_with_extra.pypi_info.first).to eq "snakemake"
+      it "gets release information for a pinned version" do
+        stub_pypi_release("5.28.0", old_pypi_package_url, old_package_checksum)
         expect(package_with_version.pypi_info).to eq ["snakemake", old_pypi_package_url, old_package_checksum,
                                                       "5.28.0"]
+      end
+
+      it "gets release information from a PyPI URL" do
+        stub_pypi_release("5.29.0", pypi_package_url, package_checksum)
         expect(package_from_pypi_url.pypi_info).to eq ["snakemake", pypi_package_url, package_checksum, "5.29.0"]
       end
 
@@ -211,11 +211,13 @@ RSpec.describe PyPI do
     end
 
     describe ".to_s" do
-      specify do
-        expect(package.to_s).to eq "snakemake"
-        expect(package_with_version.to_s).to eq "snakemake==5.28.0"
-        expect(package_with_extra.to_s).to eq "snakemake[foo]"
-        expect(package_with_extra_and_version.to_s).to eq "snakemake[foo]==5.28.0"
+      test_each(%w[snakemake snakemake==5.28.0 snakemake[foo] snakemake[foo]==5.28.0]) do |requirement|
+        it "preserves #{requirement}" do
+          expect(described_class.new(requirement).to_s).to eq(requirement)
+        end
+      end
+
+      it "includes the version from a PyPI URL" do
         expect(package_from_pypi_url.to_s).to eq "snakemake==5.29.0"
       end
     end
@@ -317,7 +319,7 @@ RSpec.describe PyPI do
           .to eq("http://user:p$a=ss@proxy.example:3128|")
       end
 
-      it "redacts authenticated proxies from failure output and serialised errors" do
+      it "redacts authenticated proxies from failure output and serialised errors", :aggregate_failures do
         ENV["HTTPS_PROXY"] = "http://user:p$a=ss@proxy.example:3128"
 
         expect do
@@ -381,7 +383,7 @@ RSpec.describe PyPI do
         .to raise_error(RuntimeError, /another sandbox/)
     end
 
-    it "filters packages uploaded within the last day" do
+    it "filters packages uploaded within the last day", :aggregate_failures do
       system "true"
 
       allow(Utils).to receive(:popen_read).and_raise("unsandboxed metadata")
@@ -410,7 +412,7 @@ RSpec.describe PyPI do
         .to eq(["snakemake", pypi_package_url, old_package_checksum, "5.29.0"])
     end
 
-    it "passes the ignored-cooldown package to pip by its direct URL" do
+    it "passes the ignored-cooldown package to pip by its direct URL", :aggregate_failures do
       system "true"
 
       main = PyPI::Package.new("snakemake==5.29.0")
@@ -429,7 +431,7 @@ RSpec.describe PyPI do
       expect(described_class.pip_report([main, dependency], ignore_cooldown_package: main)).to eq([])
     end
 
-    it "preserves extras on the ignored-cooldown package's direct URL" do
+    it "preserves extras on the ignored-cooldown package's direct URL", :aggregate_failures do
       system "true"
 
       main = PyPI::Package.new("snakemake[foo]==5.29.0")
@@ -447,7 +449,7 @@ RSpec.describe PyPI do
       expect(described_class.pip_report([main], ignore_cooldown_package: main)).to eq([])
     end
 
-    it "keeps the ignored-cooldown package cooled when its sdist URL is unavailable" do
+    it "keeps the ignored-cooldown package cooled when its sdist URL is unavailable", :aggregate_failures do
       system "true"
 
       main = PyPI::Package.new("snakemake==5.29.0")
@@ -496,7 +498,8 @@ RSpec.describe PyPI do
       expect(described_class.update_python_resources!(formula, quiet: true)).to be true
     end
 
-    it "keeps an existing PyPI source archive confirmed by pip without querying the release API" do
+    it "keeps an existing PyPI source archive confirmed by pip without querying the release API",
+       :aggregate_failures do
       contents = <<~RUBY
         class Foo < Formula
           url "https://files.pythonhosted.org/packages/foo-1.0.tar.gz"
@@ -524,7 +527,7 @@ RSpec.describe PyPI do
       expect(path.read).to eq(contents)
     end
 
-    it "works on a formula with non-PyPI stable URL and pypi_packages defined" do
+    it "works on a formula with non-PyPI stable URL and pypi_packages defined", :aggregate_failures do
       url = "https://github.com/example/foo/archive/refs/tags/v1.0.tar.gz"
       path.write <<~RUBY
         class Foo < Formula
@@ -644,7 +647,7 @@ RSpec.describe PyPI do
       end
     end
 
-    it "keeps resources with livecheck blocks" do
+    it "keeps resources with livecheck blocks", :aggregate_failures do
       livecheck_resource = <<~RUBY
         resource "aws-lambda-rie" do
           url "https://github.com/aws/aws-lambda-runtime-interface-emulator/archive/refs/tags/v1.0.tar.gz"

@@ -5,7 +5,7 @@ require "os/mac/ffi/xattr"
 
 RSpec.describe MacOS::FFI, :needs_macos do
   describe ".copy_xattrs" do
-    it "replaces destination extended attributes with source extended attributes" do
+    it "replaces destination extended attributes with source extended attributes", :aggregate_failures do
       mktmpdir do |tmpdir|
         source = tmpdir/"source"
         destination = tmpdir/"destination"

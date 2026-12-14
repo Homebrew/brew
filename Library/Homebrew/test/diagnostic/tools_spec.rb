@@ -120,7 +120,7 @@ RSpec.describe Homebrew::Diagnostic::Checks do
       end
     end
 
-    it "reports failed checks after exactly one retry and leaves their caches invalidated" do
+    it "reports failed checks after exactly one retry and leaves their caches invalidated", :aggregate_failures do
       result = instance_double(SystemCommand::Result, success?: false, stdout: "")
       expect(checks).to receive(:system_command).exactly(4).times.and_return(result)
 
@@ -134,7 +134,7 @@ RSpec.describe Homebrew::Diagnostic::Checks do
       expect { checks.check_tools }.to change { ENV.fetch("HOMEBREW_CURL_VERSION", nil) }.from("999.0.0").to(nil)
     end
 
-    it "retries timed-out checks once before reporting failure" do
+    it "retries timed-out checks once before reporting failure", :aggregate_failures do
       expect(checks).to receive(:system_command).exactly(4).times.and_raise(Timeout::Error)
 
       expect(checks.check_tools.map(&:text)).to all(include("after refreshing its cached selection"))

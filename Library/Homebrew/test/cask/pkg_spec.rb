@@ -13,7 +13,7 @@ RSpec.describe Cask::Pkg, :cask do
     end
     let(:pkg) { described_class.new("my.fake.pkg", fake_system_command) }
 
-    it "removes files and dirs referenced by the pkg" do
+    it "removes files and dirs referenced by the pkg", :aggregate_failures do
       root_dir = mktmpdir
       some_files = Array.new(3) { |i| root_dir/"plain_file#{i}" }
       some_specials = Array.new(3) { |i| root_dir/"special_file#{i}" }
@@ -45,7 +45,7 @@ RSpec.describe Cask::Pkg, :cask do
     end
 
     describe "pkgutil" do
-      it "forgets the pkg" do
+      it "forgets the pkg", :aggregate_failures do
         allow(fake_system_command).to receive(:run!).with(
           "/usr/sbin/pkgutil",
           args: ["--pkg-info-plist", "my.fake.pkg"],
@@ -67,7 +67,7 @@ RSpec.describe Cask::Pkg, :cask do
       end
     end
 
-    it "removes broken symlinks" do
+    it "removes broken symlinks", :aggregate_failures do
       fake_root = mktmpdir
       fake_dir  = mktmpdir
       fake_file = fake_dir.join("ima_file").tap do |path|
@@ -92,7 +92,7 @@ RSpec.describe Cask::Pkg, :cask do
       FileUtils.rm_rf(fake_root) if fake_root
     end
 
-    it "snags permissions on ornery dirs, but returns them afterwards" do
+    it "snags permissions on ornery dirs, but returns them afterwards", :aggregate_failures do
       fake_root = mktmpdir
       fake_dir = mktmpdir
       fake_file = fake_dir.join("ima_unrelated_file").tap { |path| FileUtils.touch(path) }
@@ -166,7 +166,7 @@ RSpec.describe Cask::Pkg, :cask do
       XML
     end
 
-    it "correctly parses a Property List" do
+    it "correctly parses a Property List", :aggregate_failures do
       pkg_id = "my.fancy.package.main"
       fake_system_command = class_double(SystemCommand)
       pkg = described_class.new(pkg_id, fake_system_command)

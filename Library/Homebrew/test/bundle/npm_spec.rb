@@ -106,8 +106,7 @@ RSpec.describe Homebrew::Bundle::Npm do
       end
 
       specify do
-        expect(dumper.packages).to be_empty
-        expect(dumper.dump).to eql("")
+        expect(dumper).to have_attributes(packages: be_empty, dump: eql(""))
       end
     end
 
@@ -131,7 +130,7 @@ RSpec.describe Homebrew::Bundle::Npm do
         expect(dumper.packages).to eql(%w[third-tool other-tool])
       end
 
-      it "adds npm's directory to PATH when listing packages" do
+      it "adds npm's directory to PATH when listing packages", :aggregate_failures do
         npm = mktmpdir/"bin/npm"
         npm.dirname.mkpath
         npm.write("")
@@ -233,7 +232,7 @@ RSpec.describe Homebrew::Bundle::Npm do
       expect(described_class.check(entries)).to eq(["npm Package third-tool needs to be upgraded."])
     end
 
-    it "checks the requested global installs in one npm call" do
+    it "checks the requested global installs in one npm call", :aggregate_failures do
       root = mktmpdir.realpath
       linked_root = mktmpdir/"node_modules"
       linked_root.make_symlink(root)
@@ -268,13 +267,13 @@ RSpec.describe Homebrew::Bundle::Npm do
       expect(described_class.check(entries)).to be_empty
     end
 
-    it "skips checking outdated packages with no_upgrade" do
+    it "skips checking outdated packages with no_upgrade", :aggregate_failures do
       expect(described_class).not_to receive(:outdated_packages)
 
       expect(described_class.check(entries, no_upgrade: true)).to be_empty
     end
 
-    it "reports missing packages without checking outdated packages" do
+    it "reports missing packages without checking outdated packages", :aggregate_failures do
       allow(described_class).to receive(:installed_packages).and_return([])
       expect(described_class).not_to receive(:outdated_packages)
 
@@ -372,7 +371,7 @@ RSpec.describe Homebrew::Bundle::Npm do
       expect { described_class.cleanup!(["example"]) }.not_to change(Homebrew, :failed?)
     end
 
-    it "counts successful commands and continues after failure" do
+    it "counts successful commands and continues after failure", :aggregate_failures do
       { "first" => true, "second" => false, "third" => true }.each do |name, success|
         expect(Homebrew::Bundle).to receive(:system)
           .with("/usr/bin/false", "uninstall", "-g", name, verbose: false)
@@ -406,7 +405,7 @@ RSpec.describe Homebrew::Bundle::Npm do
         allow(described_class).to receive(:package_manager_executable).and_return(nil)
       end
 
-      it "tries to install node" do
+      it "tries to install node", :aggregate_failures do
         expect(Homebrew::Bundle).to \
           receive(:system).with(HOMEBREW_BREW_FILE, "install", "--formula", "node", verbose: false)
                           .and_return(true)
@@ -432,7 +431,7 @@ RSpec.describe Homebrew::Bundle::Npm do
     context "when package is installed" do
       include_context "when package is installed"
 
-      it "skips" do
+      it "skips", :aggregate_failures do
         expect(Homebrew::Bundle).not_to receive(:system)
         expect(described_class.preinstall!("third-tool")).to be(false)
       end
@@ -453,13 +452,13 @@ RSpec.describe Homebrew::Bundle::Npm do
         expect(described_class.install_verb("third-tool")).to eq("Upgrading")
       end
 
-      it "skips checking outdated packages with no_upgrade" do
+      it "skips checking outdated packages with no_upgrade", :aggregate_failures do
         expect(described_class).not_to receive(:outdated_packages)
 
         expect(described_class.preinstall!("third-tool", no_upgrade: true)).to be(false)
       end
 
-      it "upgrades using npm install" do
+      it "upgrades using npm install", :aggregate_failures do
         expect(Homebrew::Bundle).to receive(:system)
           .with("npm", "install", *Language::Node.npm_install_security_args, "-g", "third-tool", verbose: true)
           .and_return(true)
@@ -468,7 +467,7 @@ RSpec.describe Homebrew::Bundle::Npm do
           .to output("Upgrading third-tool npm package. It is installed but not up-to-date.\n").to_stdout
       end
 
-      it "batches upgrades and new installs with the appropriate messages" do
+      it "batches upgrades and new installs with the appropriate messages", :aggregate_failures do
         entries = [
           Homebrew::Bundle::Dsl::Entry.new(:npm, "third-tool"),
           Homebrew::Bundle::Dsl::Entry.new(:npm, "other-tool"),
@@ -490,7 +489,7 @@ RSpec.describe Homebrew::Bundle::Npm do
         )
       end
 
-      it "installs package" do
+      it "installs package", :aggregate_failures do
         expect(Homebrew::Bundle).to receive(:system)
           .with(
             "/opt/homebrew/bin/npm",
@@ -507,7 +506,7 @@ RSpec.describe Homebrew::Bundle::Npm do
         expect(described_class.install!("third-tool")).to be(true)
       end
 
-      it "installs multiple packages in npm's native batch" do
+      it "installs multiple packages in npm's native batch", :aggregate_failures do
         entries = [
           Homebrew::Bundle::Dsl::Entry.new(:npm, "third-tool"),
           Homebrew::Bundle::Dsl::Entry.new(:npm, "other-tool"),

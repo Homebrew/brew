@@ -46,8 +46,7 @@ RSpec.describe Cask::DSL::Caveats, :cask do
         requires_rosetta
       end
 
-      expect(caveats.to_s).to eq(expected_caveats_str)
-      expect(caveats.to_s_without_conditional).to be_empty
+      expect(caveats).to have_attributes(to_s: eq(expected_caveats_str), to_s_without_conditional: be_empty)
     end
 
     it "keeps non-conditional built-in caveats" do
@@ -88,8 +87,7 @@ RSpec.describe Cask::DSL::Caveats, :cask do
         requires_rosetta
       end
 
-      expect(caveats.invoked?(:requires_rosetta)).to be true
-      expect(caveats.to_s).to be_empty
+      expect([caveats.invoked?(:requires_rosetta), caveats.to_s]).to match([be(true), be_empty])
     end
 
     it "returns false for non-invoked caveats" do

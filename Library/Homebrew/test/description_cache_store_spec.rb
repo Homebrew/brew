@@ -99,7 +99,7 @@ RSpec.describe DescriptionCacheStore do
       cache_store.update_from_formula_names!([formula_name])
     end
 
-    it "sets the formulae descriptions" do
+    it "sets the formulae descriptions", :aggregate_failures do
       f = formula do
         T.bind(self, T.class_of(Formula))
         url "url-1"
@@ -111,7 +111,7 @@ RSpec.describe DescriptionCacheStore do
       cache_store.update_from_formula_names!([f.name])
     end
 
-    it "deletes untrusted formulae descriptions" do
+    it "deletes untrusted formulae descriptions", :aggregate_failures do
       expect(Formulary).to receive(:factory).with(formula_name).and_raise(Homebrew::UntrustedTapError)
       expect(database).to receive(:empty?).and_return(false)
       expect(database).to receive(:delete).with(formula_name)
@@ -121,7 +121,7 @@ RSpec.describe DescriptionCacheStore do
   end
 
   describe "#delete_from_formula_names!" do
-    it "deletes the formulae descriptions" do
+    it "deletes the formulae descriptions", :aggregate_failures do
       expect(database).to receive(:empty?).and_return(false)
       expect(database).to receive(:delete).with(formula_name)
       cache_store.delete_from_formula_names!([formula_name])
@@ -204,7 +204,7 @@ RSpec.describe DescriptionCacheStore do
         cache_store.update_from_cask_tokens!(["test-cask"])
       end
 
-      it "sets the cask descriptions" do
+      it "sets the cask descriptions", :aggregate_failures do
         c = Cask::Cask.new("cask-names-desc") do
           url "url-1"
           name "Name 1"
@@ -217,7 +217,7 @@ RSpec.describe DescriptionCacheStore do
         cache_store.update_from_cask_tokens!([c.token])
       end
 
-      it "deletes untrusted cask descriptions" do
+      it "deletes untrusted cask descriptions", :aggregate_failures do
         token = "thirdparty/tap/untrusted-cask"
         expect(Cask::CaskLoader).to receive(:load).with(token, any_args).and_raise(Homebrew::UntrustedTapError)
         expect(database).to receive(:empty?).and_return(false)

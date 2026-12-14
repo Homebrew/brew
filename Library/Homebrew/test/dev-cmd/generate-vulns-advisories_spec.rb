@@ -7,7 +7,7 @@ require "dev-cmd/generate-vulns-advisories"
 RSpec.describe Homebrew::DevCmd::GenerateVulnsAdvisories do
   it_behaves_like "parseable arguments"
 
-  it "writes advisories for core formulae with security patch resolves" do
+  it "writes advisories for core formulae with security patch resolves", :aggregate_failures do
     nvi = formula("nvi") do
       T.bind(self, T.class_of(Formula))
       url "https://deb.debian.org/debian/pool/main/n/nvi/nvi_1.81.6.orig.tar.gz"
@@ -54,7 +54,7 @@ RSpec.describe Homebrew::DevCmd::GenerateVulnsAdvisories do
     end
   end
 
-  it "writes nothing with --dry-run" do
+  it "writes nothing with --dry-run", :aggregate_failures do
     nvi = formula("nvi") do
       T.bind(self, T.class_of(Formula))
       url "https://example.com/nvi-1.81.6.tar.gz"

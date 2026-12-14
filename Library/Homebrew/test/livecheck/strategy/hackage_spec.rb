@@ -50,9 +50,10 @@ RSpec.describe Homebrew::Livecheck::Strategy::Hackage do
   end
 
   describe "::match?" do
-    it "returns true for a Hackage URL" do
-      expect(hackage.match?(hackage_urls[:package])).to be true
-      expect(hackage.match?(hackage_urls[:downloads])).to be true
+    test_each([:package, :downloads]) do |type|
+      it "returns true for a Hackage URL (#{type})" do
+        expect(hackage.match?(hackage_urls[type])).to be(true)
+      end
     end
 
     it "returns false for a non-Hackage URL" do
@@ -62,8 +63,10 @@ RSpec.describe Homebrew::Livecheck::Strategy::Hackage do
 
   describe "::generate_input_values" do
     it "returns a hash containing url and regex for a Hackage URL" do
-      expect(hackage.generate_input_values(hackage_urls[:package])).to eq(generated)
-      expect(hackage.generate_input_values(hackage_urls[:downloads])).to eq(generated)
+      expect([
+        hackage.generate_input_values(hackage_urls[:package]),
+        hackage.generate_input_values(hackage_urls[:downloads]),
+      ]).to all(eq(generated))
     end
 
     it "returns an empty hash for a non-Hackage URL" do
@@ -89,7 +92,9 @@ RSpec.describe Homebrew::Livecheck::Strategy::Hackage do
     it "finds versions in provided content" do
       expect(hackage.find_versions(url: hackage_urls[:package], content:))
         .to eq(match_data[:cached])
+    end
 
+    it "finds versions in provided content with a strategy block" do
       # This `strategy` block is unnecessary but it's intended to test using a
       # generated regex in a `strategy` block.
       expect(hackage.find_versions(url: hackage_urls[:package], content:) do |page, regex|

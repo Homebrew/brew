@@ -179,7 +179,7 @@ RSpec.describe Homebrew::Bundle::Uv do
         ).to be(false)
       end
 
-      it "returns true when package and options match" do
+      it "returns true when package and options match", :aggregate_failures do
         expect(described_class).to receive(:package_installed?)
           .with("example-tool", with: ["example-dependency<10"], source: nil)
           .and_return(true)
@@ -191,7 +191,7 @@ RSpec.describe Homebrew::Bundle::Uv do
         ).to be(true)
       end
 
-      it "passes the source through when checking a tool installed from a source" do
+      it "passes the source through when checking a tool installed from a source", :aggregate_failures do
         expect(described_class).to receive(:package_installed?)
           .with("other-tool", with: [], source: "git+https://example.com/tools/other-tool.git")
           .and_return(true)
@@ -224,7 +224,7 @@ RSpec.describe Homebrew::Bundle::Uv do
         ]
       end
 
-      it "checks uv entries and passes normalized options to installer checks" do
+      it "checks uv entries and passes normalized options to installer checks", :aggregate_failures do
         expect(described_class).to receive(:package_installed?)
           .with("other-tool", with: [], source: nil)
           .and_return(true)
@@ -257,8 +257,7 @@ RSpec.describe Homebrew::Bundle::Uv do
       end
 
       it "returns empty packages and dump output" do
-        expect(dumper.packages).to be_empty
-        expect(dumper.dump).to eql("")
+        expect(dumper).to have_attributes(packages: be_empty, dump: eql(""))
       end
     end
 
@@ -332,7 +331,7 @@ RSpec.describe Homebrew::Bundle::Uv do
         expect(dumper.dump).to eq('uv "v-other-tool"')
       end
 
-      it "parses a git source from the version specifier and dumps it" do
+      it "parses a git source from the version specifier and dumps it", :aggregate_failures do
         stub_tool_list(<<~OUTPUT)
           other-tool v0.14.14 [required:  git+https://example.com/tools/other-tool.git]
           - other-tool
@@ -381,8 +380,7 @@ RSpec.describe Homebrew::Bundle::Uv do
           - other-tool
         OUTPUT
 
-        expect(dumper.packages.first&.dig(:source)).to be_nil
-        expect(dumper.dump).to eq('uv "other-tool"')
+        expect([dumper.packages.first&.dig(:source), dumper.dump]).to match([be_nil, 'uv "other-tool"'])
       end
 
       it "dumps both with and source segments" do
@@ -417,8 +415,7 @@ RSpec.describe Homebrew::Bundle::Uv do
       it "returns empty packages when no tools are installed" do
         stub_tool_list("")
 
-        expect(dumper.packages).to be_empty
-        expect(dumper.dump).to eq("")
+        expect(dumper).to have_attributes(packages: be_empty, dump: "")
       end
 
       it "handles multiple with dependencies" do
@@ -436,8 +433,8 @@ RSpec.describe Homebrew::Bundle::Uv do
           - other-tool
         OUTPUT
 
-        expect(dumper.packages.first&.dig(:with)).to eq(["example-dependency>=0.27, <0.29"])
-        expect(dumper.dump).to eq('uv "other-tool", with: ["example-dependency>=0.27, <0.29"]')
+        expect([dumper.packages.first&.dig(:with), dumper.dump])
+          .to eq([["example-dependency>=0.27, <0.29"], 'uv "other-tool", with: ["example-dependency>=0.27, <0.29"]'])
       end
 
       it "preserves extras for the main tool requirement" do
@@ -446,8 +443,8 @@ RSpec.describe Homebrew::Bundle::Uv do
           - example-tool
         OUTPUT
 
-        expect(dumper.packages.first).to include(name: "example-tool[all,standard]")
-        expect(dumper.dump).to eq('uv "example-tool[all,standard]"')
+        expect([dumper.packages.first, dumper.dump])
+          .to match([include({ name: "example-tool[all,standard]" }), 'uv "example-tool[all,standard]"'])
       end
     end
   end
@@ -470,7 +467,7 @@ RSpec.describe Homebrew::Bundle::Uv do
         allow(described_class).to receive(:package_manager_executable).and_return(nil)
       end
 
-      it "tries to install uv" do
+      it "tries to install uv", :aggregate_failures do
         expect(Homebrew::Bundle).to \
           receive(:system).with(HOMEBREW_BREW_FILE, "install", "--formula", "uv", verbose: false)
                           .and_return(true)
@@ -497,12 +494,12 @@ RSpec.describe Homebrew::Bundle::Uv do
         ])
       end
 
-      it "skips install" do
+      it "skips install", :aggregate_failures do
         expect(Homebrew::Bundle).not_to receive(:system)
         expect(described_class.preinstall!("example-tool", with: ["example-dependency<10"])).to be(false)
       end
 
-      it "skips install for package with no options" do
+      it "skips install for package with no options", :aggregate_failures do
         allow(described_class).to receive(:installed_packages).and_return([
           {
             name:   "other-tool",
@@ -598,7 +595,7 @@ RSpec.describe Homebrew::Bundle::Uv do
         allow(described_class).to receive_messages(packages: [], installed_packages: [])
       end
 
-      it "installs package with no options" do
+      it "installs package with no options", :aggregate_failures do
         expect(Homebrew::Bundle).to receive(:system)
           .with("/tmp/uv/bin/uv", "tool", "install", "other-tool", verbose: false)
           .and_return(true)
@@ -651,7 +648,7 @@ RSpec.describe Homebrew::Bundle::Uv do
         described_class.install!("other-tool")
       end
 
-      it "installs package with all supported options" do
+      it "installs package with all supported options", :aggregate_failures do
         expect(Homebrew::Bundle).to receive(:system)
           .with("/tmp/uv/bin/uv", "tool", "install", "example-tool",
                 "--with", "example-dependency<10",
@@ -661,7 +658,7 @@ RSpec.describe Homebrew::Bundle::Uv do
         expect(described_class.install!("example-tool", with: ["example-dependency<10"])).to be(true)
       end
 
-      it "installs a package from its source" do
+      it "installs a package from its source", :aggregate_failures do
         source = "git+https://example.com/tools/other-tool.git"
         expect(Homebrew::Bundle).to receive(:system)
           .with("/tmp/uv/bin/uv", "tool", "install", source, verbose: false)
@@ -671,7 +668,7 @@ RSpec.describe Homebrew::Bundle::Uv do
         expect(described_class.install!("other-tool", source:)).to be(true)
       end
 
-      it "updates dump output after install in the same process" do
+      it "updates dump output after install in the same process", :aggregate_failures do
         expect(Homebrew::Bundle).to receive(:system)
           .with("/tmp/uv/bin/uv", "tool", "install", "example-tool",
                 "--with", "example-dependency<10",

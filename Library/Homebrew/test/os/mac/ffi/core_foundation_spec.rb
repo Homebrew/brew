@@ -4,7 +4,7 @@
 require "os/mac/ffi/core_foundation"
 
 RSpec.describe MacOS::FFI::CoreFoundation, :needs_macos do
-  it "creates CoreFoundation strings, dictionaries and file URLs" do
+  it "creates CoreFoundation strings, dictionaries and file URLs", :aggregate_failures do
     described_class.with_release_pool do |pool|
       string = pool.track(described_class.string_create("/tmp"))
       expect(string.null?).to be(false)
@@ -26,7 +26,7 @@ RSpec.describe MacOS::FFI::CoreFoundation, :needs_macos do
       expect(described_class.with_release_pool { |_pool| "result" }).to eq("result")
     end
 
-    it "releases tracked objects in reverse order once the block finishes" do
+    it "releases tracked objects in reverse order once the block finishes", :aggregate_failures do
       released = []
       allow(described_class).to receive(:release) { |ptr| released << ptr }
 
@@ -41,7 +41,7 @@ RSpec.describe MacOS::FFI::CoreFoundation, :needs_macos do
       expect(released).to eq([second, first])
     end
 
-    it "releases tracked objects when the block raises" do
+    it "releases tracked objects when the block raises", :aggregate_failures do
       released = []
       allow(described_class).to receive(:release) { |ptr| released << ptr }
 
@@ -56,7 +56,7 @@ RSpec.describe MacOS::FFI::CoreFoundation, :needs_macos do
       expect(released).to eq([pointer])
     end
 
-    it "does not track NULL pointers" do
+    it "does not track NULL pointers", :aggregate_failures do
       released = []
       allow(described_class).to receive(:release) { |ptr| released << ptr }
 

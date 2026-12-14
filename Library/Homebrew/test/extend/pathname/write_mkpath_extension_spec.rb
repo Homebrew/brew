@@ -11,7 +11,7 @@ end
 RSpec.describe WriteMkpathExtension do
   let(:file_content) { "sample contents" }
 
-  it "creates parent directories if they do not exist" do
+  it "creates parent directories if they do not exist", :aggregate_failures do
     mktmpdir do |tmpdir|
       file = PathnameCopy.new(tmpdir/"foo/bar/baz.txt")
       expect(file.dirname).not_to exist
@@ -29,7 +29,7 @@ RSpec.describe WriteMkpathExtension do
     end
   end
 
-  it "allows overwrite if offset is provided" do
+  it "allows overwrite if offset is provided", :aggregate_failures do
     mktmpdir do |tmpdir|
       file = PathnameCopy.new(tmpdir/"file.txt")
       file.write(file_content)
@@ -40,7 +40,7 @@ RSpec.describe WriteMkpathExtension do
     end
   end
 
-  it "allows append mode ('a')" do
+  it "allows append mode ('a')", :aggregate_failures do
     mktmpdir do |tmpdir|
       file = PathnameCopy.new(tmpdir/"file.txt")
       file.write(file_content)
@@ -51,7 +51,7 @@ RSpec.describe WriteMkpathExtension do
     end
   end
 
-  it "allows append mode ('a+')" do
+  it "allows append mode ('a+')", :aggregate_failures do
     mktmpdir do |tmpdir|
       file = PathnameCopy.new(tmpdir/"file.txt")
       file.write(file_content)

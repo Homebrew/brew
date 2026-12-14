@@ -13,7 +13,7 @@ RSpec.describe Cask::Artifact::App, :cask do
     let(:source_path) { cask.staged_path.join("Caffeine.app") }
     let(:target_path) { Pathname(cask.config.appdir).join("AnotherName.app") }
 
-    it "installs the given apps using the proper target directory" do
+    it "installs the given apps using the proper target directory", :aggregate_failures do
       source_path.mkpath
 
       expect(source_path).to be_a_directory
@@ -42,12 +42,11 @@ RSpec.describe Cask::Artifact::App, :cask do
 
         install_phase
 
-        expect(target_path).to be_a_directory
-        expect(appsubdir.join("Caffeine.app")).to be_a_symlink
+        expect([target_path, appsubdir.join("Caffeine.app")]).to match([be_a_directory, be_a_symlink])
       end
     end
 
-    it "only uses apps when they are specified" do
+    it "only uses apps when they are specified", :aggregate_failures do
       source_path.mkpath
       staged_app_copy = source_path.sub("Caffeine.app", "Caffeine Deluxe.app")
       staged_app_copy.mkpath
@@ -61,7 +60,7 @@ RSpec.describe Cask::Artifact::App, :cask do
       expect(cask.staged_path.join("Caffeine Deluxe.app")).to be_a_directory
     end
 
-    it "avoids clobbering an existing app by moving over it" do
+    it "avoids clobbering an existing app by moving over it", :aggregate_failures do
       source_path.mkpath
       target_path.mkpath
 

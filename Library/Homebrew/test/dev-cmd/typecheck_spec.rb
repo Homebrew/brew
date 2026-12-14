@@ -16,7 +16,7 @@ RSpec.describe Homebrew::DevCmd::Typecheck do
       allow(Dir).to receive(:glob).and_return([rbi_file.to_s])
     end
 
-    it "trims RuboCop RBI file to only include allowlisted classes" do
+    it "trims RuboCop RBI file to only include allowlisted classes", :aggregate_failures do
       old_content = rbi_file.read
 
       typecheck.trim_rubocop_rbi(path: rbi_file.to_s)

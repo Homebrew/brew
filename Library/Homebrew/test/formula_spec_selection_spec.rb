@@ -49,8 +49,7 @@ RSpec.describe Formula do
         head "foo"
       end
 
-      expect(f.stable).to be_nil
-      expect(f).to be_head
+      expect([f.stable, f]).to match([be_nil, be_head])
     end
 
     it "selects HEAD when requested" do

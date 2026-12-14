@@ -22,9 +22,7 @@ RSpec.describe SystemCommand::Result do
     it "can be destructed like `Open3.capture3`" do
       out, err, status = result
 
-      expect(out).to eq "output\n"
-      expect(err).to eq "error\n"
-      expect(status).to be_a_success
+      expect([out, err, status]).to match(["output\n", "error\n", be_a_success])
     end
   end
 
@@ -153,7 +151,7 @@ RSpec.describe SystemCommand::Result do
     context "when there's a hdiutil stdout" do
       let(:stdout) { plist }
 
-      it "successfully parses it" do
+      it "successfully parses it", :aggregate_failures do
         expect(result_plist.keys).to eq(["system-entities"])
         expect(result_plist["system-entities"].length).to eq(3)
         expect(result_plist["system-entities"].map { |e| e["dev-entry"] })

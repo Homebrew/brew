@@ -16,7 +16,7 @@ RSpec.describe Homebrew::Cmd::Analytics do
       .to raise_error(Homebrew::CLI::MaxNamedArgumentsError)
   end
 
-  it "disables analytics when HOMEBREW_NO_ANALYTICS is unset", :integration_test do
+  it "disables analytics when HOMEBREW_NO_ANALYTICS is unset", :aggregate_failures, :integration_test do
     HOMEBREW_REPOSITORY.cd do
       system "git", "init"
     end

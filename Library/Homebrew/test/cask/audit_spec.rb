@@ -75,8 +75,7 @@ RSpec.describe Cask::Audit, :cask do
       let(:audit_options) { { new_cask: true } }
 
       specify do
-        expect(audit).to be_online
-        expect(audit).to be_strict
+        expect(audit).to be_online.and be_strict
       end
     end
 
@@ -695,9 +694,10 @@ RSpec.describe Cask::Audit, :cask do
 
     context "when cask locale is invalid" do
       it "error with invalid locale" do
-        expect(run).to error_with(/Locale 'ZH-CN' is invalid\./)
-        expect(run).to error_with(/Locale 'zh-' is invalid\./)
-        expect(run).to error_with(/Locale 'zh-cn' is invalid\./)
+        expect(run)
+          .to error_with(/Locale 'ZH-CN' is invalid\./)
+          .and error_with(/Locale 'zh-' is invalid\./)
+          .and error_with(/Locale 'zh-cn' is invalid\./)
       end
     end
   end
@@ -727,7 +727,7 @@ RSpec.describe Cask::Audit, :cask do
           RUBY
         end
 
-        it "does not fail" do
+        it "does not fail", :aggregate_failures do
           expect(download_double).not_to receive(:fetch)
           expect(UnpackStrategy).not_to receive(:detect)
           expect(run).not_to error_with(/Audit\.app/)
@@ -791,7 +791,7 @@ RSpec.describe Cask::Audit, :cask do
         allow(Cask::Quarantine).to receive(:available?).and_return(false)
       end
 
-      it "skips signing audit with warning" do
+      it "skips signing audit with warning", :aggregate_failures do
         allow(cask).to receive(:tap).and_return(tap)
 
         expect(audit).to receive(:odebug).with("Quarantine support is not available, skipping signing audit")
@@ -1032,7 +1032,7 @@ RSpec.describe Cask::Audit, :cask do
     context "when the cask is not new" do
       let(:audit_options) { super().merge(new_cask: false) }
 
-      it "does not check the homepage domain" do
+      it "does not check the homepage domain", :aggregate_failures do
         expect(SharedAudits).not_to receive(:new_domain_problem)
         expect(run).to pass
       end
@@ -1048,7 +1048,7 @@ RSpec.describe Cask::Audit, :cask do
         end
       end
 
-      it "does not check the homepage domain" do
+      it "does not check the homepage domain", :aggregate_failures do
         expect(SharedAudits).not_to receive(:new_domain_problem)
         expect(run).to pass
       end
@@ -2030,8 +2030,8 @@ RSpec.describe Cask::Audit, :cask do
       before { (tmpdir/"Artifact Case.app").mkpath }
 
       it "corrects the case of the artifact stanza and marks the problem corrected" do
-        expect(run.errors.map { |error| error[:corrected] }).to eq([true])
-        expect(cask.sourcefile_path.read).to include('app "Artifact Case.app"')
+        expect([run.errors.map { |error| error[:corrected] }, cask.sourcefile_path.read])
+          .to match([eq([true]), include('app "Artifact Case.app"')])
       end
     end
 
@@ -2148,8 +2148,8 @@ RSpec.describe Cask::Audit, :cask do
     end
 
     it "sets the minimum macOS version in the cask and marks the problem corrected" do
-      expect(run.errors.map { |error| error[:corrected] }).to eq([true])
-      expect(cask.sourcefile_path.read).to include("depends_on macos: :sequoia")
+      expect([run.errors.map { |error| error[:corrected] }, cask.sourcefile_path.read])
+        .to match([eq([true]), include("depends_on macos: :sequoia")])
     end
 
     it "restores the cask when the rewrite no longer loads" do
@@ -2160,8 +2160,7 @@ RSpec.describe Cask::Audit, :cask do
       )
       old_contents = cask.sourcefile_path.read
 
-      expect(run.errors.map { |error| error[:corrected] }).to eq([false])
-      expect(cask.sourcefile_path.read).to eq(old_contents)
+      expect([run.errors.map { |error| error[:corrected] }, cask.sourcefile_path.read]).to eq([[false], old_contents])
     end
 
     context "when the cask sets a lower `maximum_macos`" do
@@ -2412,14 +2411,14 @@ RSpec.describe Cask::Audit, :cask do
     end
 
     context "when the download succeeds" do
-      it "passes" do
+      it "passes", :aggregate_failures do
         expect(download_double).to receive(:fetch).with(timeout: 600).and_return(Pathname.new("/tmp/test.zip"))
         expect(run).to pass
       end
     end
 
     context "when the download fails" do
-      it "fails" do
+      it "fails", :aggregate_failures do
         message = "Download Failed"
         expect(download_double).to receive(:fetch).and_raise(StandardError.new(message))
         expect(run).to error_with(/#{message}/)
@@ -2441,7 +2440,7 @@ RSpec.describe Cask::Audit, :cask do
     let(:cask) { instance_double(Cask::Cask) }
     let(:audit_options) { { only: ["description"] } }
 
-    it "fails the audit" do
+    it "fails the audit", :aggregate_failures do
       expect(cask).to receive(:desc).and_raise(StandardError.new)
       expect(run).to error_with(/exception while auditing/)
     end

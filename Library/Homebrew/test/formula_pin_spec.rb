@@ -30,7 +30,7 @@ RSpec.describe FormulaPin do
     expect(formula_pin).to be_pinnable
   end
 
-  specify "#pin and #unpin" do
+  specify "#pin and #unpin", :aggregate_failures do
     (formula.rack/"0.1").mkpath
 
     formula_pin.pin

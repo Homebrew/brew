@@ -173,7 +173,7 @@ RSpec.describe Homebrew::Bundle::Skipper do
       let(:tap) { Homebrew::Bundle::Dsl::Entry.new(:tap, "org/repo-b") }
       let(:entry) { Homebrew::Bundle::Dsl::Entry.new(:brew, "org/repo-b/formula") }
 
-      it "returns false" do
+      it "returns false", :aggregate_failures do
         expect(skipper.skip?(entry)).to be false
 
         skipper.tap_failed! tap.name

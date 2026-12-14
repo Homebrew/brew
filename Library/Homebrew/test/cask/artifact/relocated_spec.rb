@@ -49,7 +49,7 @@ RSpec.describe Cask::Artifact::Relocated, :cask do
         allow(command).to receive(:run!)
       end
 
-      it "calls xattr commands to set metadata" do
+      it "calls xattr commands to set metadata", :aggregate_failures do
         expect(command).to receive(:run).with("/usr/bin/xattr",
                                               args:         ["-p", "com.apple.metadata:kMDItemAlternateNames", file],
                                               print_stderr: false)

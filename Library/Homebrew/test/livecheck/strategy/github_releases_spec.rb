@@ -88,9 +88,10 @@ RSpec.describe Homebrew::Livecheck::Strategy::GithubReleases do
       expect(github_releases.match?(github_urls[:release_asset])).to be true
     end
 
-    it "returns true for a GitHub tag archive URL" do
-      expect(github_releases.match?(github_urls[:short_tag_archive])).to be true
-      expect(github_releases.match?(github_urls[:long_tag_archive])).to be true
+    test_each([:short_tag_archive, :long_tag_archive]) do |type|
+      it "returns true for a GitHub tag archive URL (#{type})" do
+        expect(github_releases.match?(github_urls[type])).to be(true)
+      end
     end
 
     it "returns true for a GitHub repository upload URL" do
@@ -116,8 +117,10 @@ RSpec.describe Homebrew::Livecheck::Strategy::GithubReleases do
     end
 
     it "returns a hash containing a url and regex for a GitHub tag archive URL" do
-      expect(github_releases.generate_input_values(github_urls[:short_tag_archive])).to eq(generated[:def_rest])
-      expect(github_releases.generate_input_values(github_urls[:long_tag_archive])).to eq(generated[:def_rest])
+      expect([
+        github_releases.generate_input_values(github_urls[:short_tag_archive]),
+        github_releases.generate_input_values(github_urls[:long_tag_archive]),
+      ]).to all(eq(generated[:def_rest]))
     end
 
     it "returns a hash containing a url and regex for a GitHub repository upload URL" do
@@ -146,15 +149,15 @@ RSpec.describe Homebrew::Livecheck::Strategy::GithubReleases do
 
   describe "::versions_from_content" do
     it "returns an empty array if content is blank" do
-      expect(github_releases.versions_from_content("", regex)).to eq([])
-      expect(github_releases.versions_from_content("[]", regex)).to eq([])
+      expect([github_releases.versions_from_content("", regex), github_releases.versions_from_content("[]", regex)])
+        .to all(eq([]))
     end
 
     it "returns an array of version strings when given content" do
       expect(github_releases.versions_from_content(content, regex)).to eq(matches)
     end
 
-    it "returns an array of version strings when given content and a block" do
+    it "returns an array of version strings when given content and a block", :aggregate_failures do
       # Returning a string from block
       expect(github_releases.versions_from_content(content, regex) { "1.2.3" }).to eq(["1.2.3"])
 
@@ -279,11 +282,15 @@ RSpec.describe Homebrew::Livecheck::Strategy::GithubReleases do
     end
 
     it "finds versions in provided content" do
-      brew_regex = /^v?(\d+(?:\.\d+)+)$/i
       allow(GitHub::API).to receive(:credentials).and_return(nil)
 
       expect(github_releases.find_versions(url: github_urls[:brew_tag_archive], content:))
         .to eq(match_data[:cached])
+    end
+
+    it "finds versions in provided content with a strategy block" do
+      brew_regex = /^v?(\d+(?:\.\d+)+)$/i
+      allow(GitHub::API).to receive(:credentials).and_return(nil)
 
       # This `strategy` block is unnecessary but it's intended to test using a
       # regex in a `strategy` block.

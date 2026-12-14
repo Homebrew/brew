@@ -270,7 +270,7 @@ RSpec.describe Homebrew::Cmd::List do
     end
   end
 
-  it "covers Bash list output and errors", :cask, :needs_jq do
+  it "covers Bash list output and errors", :aggregate_failures, :cask, :needs_jq do
     install_formula_version "testball", "0.1"
     install_formula_version "testball", "0.2"
     (HOMEBREW_PREFIX/"var/homebrew/linked").mkpath
@@ -330,7 +330,7 @@ RSpec.describe Homebrew::Cmd::List do
       .to raise_error(UsageError, /`brew list --json` requires `--versions`\./)
   end
 
-  it "prints formula and cask versions", :cask, :integration_test do
+  it "prints formula and cask versions", :aggregate_failures, :cask, :integration_test do
     setup_test_formula "testball", tab_attributes: { installed_on_request: true }
     Formula["testball"].pin
     cask = Cask::CaskLoader.load("local-caffeine")
@@ -411,7 +411,7 @@ RSpec.describe Homebrew::Cmd::List do
       .and not_to_output.to_stdout
   end
 
-  it "fails only for explicitly named missing pinned packages", :cask do
+  it "fails only for explicitly named missing pinned packages", :aggregate_failures, :cask do
     install_formula_version "testball", "0.1"
     (HOMEBREW_PREFIX/"var/homebrew/pinned").mkpath
     FileUtils.ln_s HOMEBREW_CELLAR/"testball/0.1", HOMEBREW_PREFIX/"var/homebrew/pinned/testball"

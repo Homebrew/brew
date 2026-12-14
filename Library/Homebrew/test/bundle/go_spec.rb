@@ -31,7 +31,7 @@ RSpec.describe Homebrew::Bundle::Go do
       expect(described_class.package_outdated?("example.com/tools/cmd/tool")).to be(true)
     end
 
-    it "checks the latest version once for two commands from the same module" do
+    it "checks the latest version once for two commands from the same module", :aggregate_failures do
       binaries = { "/tmp/tool" => "example.com/tools/cmd/tool", "/tmp/other" => "example.com/tools/cmd/other" }
       allow(described_class).to receive(:discovered_binaries).and_return(binaries)
       allow(described_class).to receive(:command_output)
@@ -253,13 +253,15 @@ RSpec.describe Homebrew::Bundle::Go do
           brewfile = mktmpdir/"Brewfile"
           brewfile.write "# existing Brewfile\n"
 
-          expect do
-            Homebrew::Bundle::Dumper.dump_brewfile(
-              global: false, file: brewfile.to_s, describe: false, force: true, no_restart: false,
-              formulae: false, taps: false, casks: false, extension_types: { go: true }
-            )
-          end.to raise_error(Errno::ENOTDIR)
-          expect(brewfile.read).to eq("# existing Brewfile\n")
+          aggregate_failures do
+            expect do
+              Homebrew::Bundle::Dumper.dump_brewfile(
+                global: false, file: brewfile.to_s, describe: false, force: true, no_restart: false,
+                formulae: false, taps: false, casks: false, extension_types: { go: true }
+              )
+            end.to raise_error(Errno::ENOTDIR)
+            expect(brewfile.read).to eq("# existing Brewfile\n")
+          end
         end
       end
     end
@@ -313,16 +315,18 @@ RSpec.describe Homebrew::Bundle::Go do
     test_each([:packages, :installed_packages]) do |inventory_method|
       it "retries #{inventory_method} after malformed metadata is corrected" do
         write_metadata("\tpath\texample.com/my tool\n")
-        expect do
-          described_class.public_send(inventory_method)
-        end.to raise_error(RuntimeError, /Invalid Go package path/)
-        write_metadata("\tpath\texample.com/tool\n")
+        aggregate_failures do
+          expect do
+            described_class.public_send(inventory_method)
+          end.to raise_error(RuntimeError, /Invalid Go package path/)
+          write_metadata("\tpath\texample.com/tool\n")
 
-        expect(described_class.public_send(inventory_method)).to eq(["example.com/tool"])
+          expect(described_class.public_send(inventory_method)).to eq(["example.com/tool"])
+        end
       end
     end
 
-    it "preserves an existing Brewfile when successful metadata is malformed" do
+    it "preserves an existing Brewfile when successful metadata is malformed", :aggregate_failures do
       brewfile = mktmpdir/"Brewfile"
       brewfile.write "# existing Brewfile\n"
       write_metadata("\tpath\texample.com/my tool\n")
@@ -336,7 +340,7 @@ RSpec.describe Homebrew::Bundle::Go do
       expect(brewfile.read).to eq("# existing Brewfile\n")
     end
 
-    it "rejects later malformed metadata before removing any executable" do
+    it "rejects later malformed metadata before removing any executable", :aggregate_failures do
       go.write <<~SH
         #!/bin/sh
         if [ "$1" = env ]; then printf '%s' '#{bin}'; exit 0; fi
@@ -355,7 +359,7 @@ RSpec.describe Homebrew::Bundle::Go do
       expect { described_class.packages }.to raise_error(ErrorDuringExecution, /metadata unavailable/)
     end
 
-    it "finishes discovery before removing any executable" do
+    it "finishes discovery before removing any executable", :aggregate_failures do
       expect(File).not_to receive(:unlink)
       expect { described_class.cleanup!(["example.com/tool"]) }.to raise_error(ErrorDuringExecution)
     end
@@ -371,8 +375,7 @@ RSpec.describe Homebrew::Bundle::Go do
       end
 
       specify do
-        expect(dumper.packages).to be_empty
-        expect(dumper.dump).to eql("")
+        expect(dumper).to have_attributes(packages: be_empty, dump: eql(""))
       end
     end
 
@@ -431,14 +434,14 @@ RSpec.describe Homebrew::Bundle::Go do
         allow(described_class).to receive(:package_manager_executable).and_return(nil)
       end
 
-      it "tries to install go" do
+      it "tries to install go", :aggregate_failures do
         expect(Homebrew::Bundle).to \
           receive(:system).with(HOMEBREW_BREW_FILE, "install", "--formula", "go", verbose: false)
                           .and_return(true)
         expect { described_class.preinstall!("example.com/tools/example-tool") }.to raise_error(RuntimeError)
       end
 
-      it "preserves upgrade_formulae while bootstrapping Go" do
+      it "preserves upgrade_formulae while bootstrapping Go", :aggregate_failures do
         Homebrew::Bundle.upgrade_formulae = "foo,bar"
 
         expect(Homebrew::Bundle).to \
@@ -454,7 +457,7 @@ RSpec.describe Homebrew::Bundle::Go do
         allow(described_class).to receive(:package_manager_executable).and_return(Pathname.new("go"))
       end
 
-      it "skips when package is installed" do
+      it "skips when package is installed", :aggregate_failures do
         allow(described_class).to receive(:installed_packages)
           .and_return(["example.com/tools/example-tool"])
 
@@ -469,7 +472,7 @@ RSpec.describe Homebrew::Bundle::Go do
         allow(described_class).to receive_messages(packages: [], installed_packages: [])
       end
 
-      it "installs package" do
+      it "installs package", :aggregate_failures do
         expect(Homebrew::Bundle).to \
           receive(:system).with("go", "install", "example.com/tools/example-tool@latest", verbose: false)
                           .and_return(true)
@@ -477,7 +480,7 @@ RSpec.describe Homebrew::Bundle::Go do
         expect(described_class.install!("example.com/tools/example-tool")).to be(true)
       end
 
-      it "updates dump output after install in the same process" do
+      it "updates dump output after install in the same process", :aggregate_failures do
         expect(Homebrew::Bundle).to \
           receive(:system).with("go", "install", "example.com/tools/example-tool@latest", verbose: false)
                           .and_return(true)
@@ -590,7 +593,7 @@ RSpec.describe Homebrew::Bundle::Go do
         end.not_to change(Homebrew, :failed?)
       end
 
-      it "reports deletion errors and continues with the next executable" do
+      it "reports deletion errors and continues with the next executable", :aggregate_failures do
         allow(File).to receive(:unlink).and_call_original
         expect(File).to receive(:unlink).with(executables.first).ordered.and_raise(Errno::EACCES)
         expect(File).to receive(:unlink).with(executables.last).ordered.and_return(1)

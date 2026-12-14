@@ -26,7 +26,7 @@ RSpec.describe UnpackStrategy::Bzip2 do
     end
   end
 
-  it "adds Homebrew bzip2 to PATH without resolving a formula" do
+  it "adds Homebrew bzip2 to PATH without resolving a formula", :aggregate_failures do
     strategy = described_class.new(path)
 
     Dir.mktmpdir do |dir|

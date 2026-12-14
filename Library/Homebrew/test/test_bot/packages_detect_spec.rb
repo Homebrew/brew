@@ -10,7 +10,7 @@ RSpec.describe Homebrew::TestBot::PackagesDetect do
     end
   end
 
-  it "reports changed formulae and casks with separate lists for additions and deletions" do
+  it "reports changed formulae and casks with separate lists for additions and deletions", :aggregate_failures do
     tap = Tap.fetch("thirdparty/mixed")
     (tap.path/"Formula").mkpath
     (tap.cask_dir/"a").mkpath
@@ -56,7 +56,7 @@ RSpec.describe Homebrew::TestBot::PackagesDetect do
     FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
   end
 
-  it "detects merge-group changes from origin/main when origin/HEAD is missing" do
+  it "detects merge-group changes from origin/main when origin/HEAD is missing", :aggregate_failures do
     mktmpdir do |path|
       tap = Tap.fetch("thirdparty/queued")
       allow(tap).to receive(:path).and_return(path)
@@ -97,7 +97,8 @@ RSpec.describe Homebrew::TestBot::PackagesDetect do
       .to raise_error(UsageError, /specify a cask or a tap/)
   end
 
-  it "keeps Git and positional selection with an explicit added cask in a local tap without an origin" do
+  it "keeps Git and positional selection with an explicit added cask in a local tap without an origin",
+     :aggregate_failures do
     %w[CI GITHUB_ACTIONS GITHUB_REPOSITORY].each { |key| ENV.delete(key) }
     mktmpdir do |path|
       tap = Tap.fetch("thirdparty/local")
