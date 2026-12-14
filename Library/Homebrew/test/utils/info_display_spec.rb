@@ -16,7 +16,7 @@ RSpec.describe Utils::InfoDisplay do
                ),
                installation_status: ["Installed"], source_url: nil,
                installed_versions: [], verbose: false
-             )).to eq("==> example (Example): 1.0 → 2.0 (auto updates)\nInstalled")
+             )).to eq("==> example (Example): 1.0 → 2.0 (auto updates) (Cask)\nInstalled")
     end
 
     it "marks an incompatible package with ⊘ and `(incompatible)`" do
@@ -36,7 +36,7 @@ RSpec.describe Utils::InfoDisplay do
                formula_or_cask: cask, title: Utils::InfoDisplay::Title.new(version: "2.0"),
                installation_status: [], source_url: nil, installed_versions: [], verbose: false,
                conflicts: ["b2sum", "coreutils"], installed_conflicts: ["coreutils"]
-             )).to end_with(": 2.0\n#{Formatter.warning("Conflicts with installed:")}\n  coreutils")
+             )).to end_with(": 2.0 (Cask)\n#{Formatter.warning("Conflicts with installed:")}\n  coreutils")
     end
 
     it "names the tap of a third-party cask" do
@@ -45,7 +45,7 @@ RSpec.describe Utils::InfoDisplay do
       expect(described_class.package_summary(
                formula_or_cask: tapped_cask, title: Utils::InfoDisplay::Title.new(version: "2.0"),
                installation_status: [], source_url: nil, installed_versions: [], verbose: false
-             )).to eq("==> other/tools/example: 2.0\nTap: other/tools")
+             )).to eq("==> other/tools/example: 2.0 (Cask)\nTap: other/tools")
     end
 
     it "places cask metadata after the source" do
@@ -56,7 +56,7 @@ RSpec.describe Utils::InfoDisplay do
                title: Utils::InfoDisplay::Title.new(version: "2.0", installed: true),
                installation_status: ["Installed"],
                source_url: "https://example.com/cask.rb", installed_versions: [], verbose: false
-             )).to eq("==> example: 2.0\nInstalled\nFrom: https://example.com/cask.rb\nPinned: 1.0")
+             )).to eq("==> example: 2.0 (Cask)\nInstalled\nFrom: https://example.com/cask.rb\nPinned: 1.0")
     end
   end
 
@@ -90,9 +90,9 @@ RSpec.describe Utils::InfoDisplay do
     end
 
     it "names the package type before the keg-only label" do
-      title = Utils::InfoDisplay::Title.new(version: "2.0", stable: true, keg_only: true, package_type: "Formula")
+      title = Utils::InfoDisplay::Title.new(version: "2.0", stable: true, keg_only: true)
 
-      expect(described_class.package_title(title, name: "example"))
+      expect(described_class.package_title(title, name: "example", package_type: "Formula"))
         .to eq("==> example: stable 2.0 (Formula) [keg-only]")
     end
   end

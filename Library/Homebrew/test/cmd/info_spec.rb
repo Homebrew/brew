@@ -139,7 +139,7 @@ RSpec.describe Homebrew::Cmd::Info do
              verbose:             false,
            )).to eq(
              [
-               "==> testball: stable 1.0",
+               "==> testball: stable 1.0 (Formula)",
                Formatter.warning("`testball` shadows `homebrew/core/testball`.", label: "Warning"),
                "Test formula",
                Formatter.url("https://example.com/"),

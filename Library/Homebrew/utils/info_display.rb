@@ -32,14 +32,14 @@ module Utils
       const :head, T::Boolean, default: false
       const :keg_only, T::Boolean, default: false
       const :auto_updates, T::Boolean, default: false
-      const :package_type, T.nilable(String), default: nil
     end
 
     sig {
       params(title: Title, name: String, deprecated: T::Boolean, disabled: T::Boolean, incompatible: T::Boolean,
-             can_install: T::Boolean).returns(String)
+             can_install: T::Boolean, package_type: T.nilable(String)).returns(String)
     }
-    def self.package_title(title, name:, deprecated: false, disabled: false, incompatible: false, can_install: true)
+    def self.package_title(title, name:, deprecated: false, disabled: false, incompatible: false, can_install: true,
+                           package_type: nil)
       name = pretty_install_status(
         name, installed: title.installed, outdated: title.outdated, warning: title.warning,
               removed: title.removed, deprecated:, disabled:, incompatible:, can_install:, bold: true
@@ -58,7 +58,7 @@ module Utils
       end
       heading += ": #{versions.join(", ")}"
       heading += " (auto updates)" if title.auto_updates
-      heading += " (#{title.package_type})" if title.package_type
+      heading += " (#{package_type})" if package_type
       heading += " [keg-only]" if title.keg_only
       heading
     end
@@ -143,10 +143,11 @@ module Utils
       end
       incompatible = formula_or_cask.incompatible?
       tap = formula_or_cask.tap
+      package_type = formula_or_cask.is_a?(Formula) ? "Formula" : "Cask"
       title_name = title.shadowed ? Utils.fully_qualified_name(formula_or_cask) : formula_or_cask.full_name
       [
         package_title(title, deprecated: formula_or_cask.deprecated?, disabled: formula_or_cask.disabled?,
-                             incompatible:, name: title_name,
+                             incompatible:, name: title_name, package_type:,
                              can_install: formula_or_cask.valid_platform? && !formula_or_cask.disabled? &&
                                           !incompatible),
         (if shadowed_by

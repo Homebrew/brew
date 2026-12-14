@@ -33,7 +33,6 @@ module Cask
           installed:,
           outdated:,
           auto_updates:      cask.auto_updates == true,
-          package_type:      "Cask",
         ),
         shadowed_by:         shadowed_by&.name,
         conflicts:           cask.conflicts_with&.dig(:cask).to_a.sort,
