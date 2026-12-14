@@ -673,6 +673,7 @@ module Homebrew
         description: "If set, Homebrew will not verify cryptographic attestations of build provenance for bottles " \
                      "from `homebrew/core`.",
         boolean:     :set,
+        # odeprecated: true,
       },
       HOMEBREW_PIP_INDEX_URL:                    {
         description:  "If set, `brew install` <formula> will use this URL to download PyPI package resources.",
@@ -798,10 +799,11 @@ module Homebrew
         boolean:     true,
       },
       HOMEBREW_VERIFY_ATTESTATIONS:              {
-        description: "If set, Homebrew will verify cryptographic attestations of build provenance for bottles " \
-                     "from `homebrew/core`. It does so by default when `$HOMEBREW_DEVELOPER` is set.",
+        description: "Ignored. Homebrew verifies cryptographic attestations of build provenance for bottles " \
+                     "from `homebrew/core` unless `$HOMEBREW_NO_VERIFY_ATTESTATIONS` is set.",
         boolean:     :set,
-        disabled_by: :HOMEBREW_NO_VERIFY_ATTESTATIONS,
+        hidden:      true,
+        # odeprecated: true,
       },
       SUDO_ASKPASS:                              {
         description: "If set, pass the `-A` option when calling `sudo`(8).",
@@ -862,7 +864,6 @@ module Homebrew
       :HOMEBREW_DOWNLOAD_CONCURRENCY,
       :HOMEBREW_FORBID_PACKAGES_FROM_PATHS,
       :HOMEBREW_MAKE_JOBS,
-      :HOMEBREW_VERIFY_ATTESTATIONS,
     ]).freeze, T::Set[Symbol])
 
     # This tracks process-local warnings, so it must remain mutable.
@@ -1044,13 +1045,6 @@ module Homebrew
     sig { returns(T::Boolean) }
     def forbid_packages_from_paths?
       true
-    end
-
-    sig { returns(T::Boolean) }
-    def verify_attestations?
-      return false if EnvConfig.no_verify_attestations?
-
-      ENV["HOMEBREW_VERIFY_ATTESTATIONS"].present? || EnvConfig.developer?
     end
 
     sig { returns(T::Boolean) }

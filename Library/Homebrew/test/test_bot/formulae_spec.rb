@@ -748,6 +748,7 @@ RSpec.describe Homebrew::TestBot::Formulae do
     it "keeps verifying the attestations of the bottles it installs" do
       allow(Formula).to receive(:[]).with("portable-zlib").and_return(instance_double(Formula))
       allow(Dependency).to receive(:expand).and_return([])
+      ENV["HOMEBREW_NO_VERIFY_ATTESTATIONS"] = nil
 
       formulae.portable_formula!("portable-zlib", args: instance_double(Homebrew::Cmd::TestBotCmd::Args))
 
