@@ -814,7 +814,7 @@ RSpec.describe FormulaInstaller do
     before do
       installer.download_queue = download_queue
 
-      allow(Homebrew::EnvConfig).to receive(:verify_attestations?).and_return(false)
+      allow(Homebrew::EnvConfig).to receive(:no_verify_attestations?).and_return(true)
       allow(installer).to receive(:previously_fetched_formula)
       allow(installer).to receive(:pour_bottle?).with(output_warning: true).and_return(true)
       allow(installer).to receive(:downloadable).and_return(bottle)
@@ -853,7 +853,7 @@ RSpec.describe FormulaInstaller do
       let(:formula) { TestballBottle.new(tap: CoreTap.instance) }
 
       before do
-        allow(Homebrew::EnvConfig).to receive(:verify_attestations?).and_return(true)
+        allow(Homebrew::EnvConfig).to receive(:no_verify_attestations?).and_return(false)
       end
 
       it "enqueues bottle attestation verification", :aggregate_failures do
@@ -870,6 +870,18 @@ RSpec.describe FormulaInstaller do
         expect(download_queue).to receive(:enqueue).with(bottle, check_attestation: false)
 
         installer.enqueue_fetch
+      end
+
+      test_each_hash({ "by default"                             => true,
+                       "with `HOMEBREW_NO_VERIFY_ATTESTATIONS`" => false }) do |setting, verifies|
+        it "enqueues a bottle #{setting} with attestation verification #{verifies}" do
+          allow(Homebrew::EnvConfig).to receive(:no_verify_attestations?).and_call_original
+          ENV["HOMEBREW_NO_VERIFY_ATTESTATIONS"] = ("1" unless verifies)
+          allow(installer).to receive(:fetch_dependencies)
+          expect(download_queue).to receive(:enqueue).with(bottle, check_attestation: verifies)
+
+          installer.enqueue_fetch
+        end
       end
 
       it "enqueues attestation verification for cached bottles" do

@@ -62,11 +62,12 @@ Pull requests must always fill in the repository's pull request template
   to run `brew update`, where to report it and how to opt out.
   `UnsupportedTapError` is ignored, as is a bottle with no attestation
   on a system Homebrew no longer builds bottles for (decision 14).
-- `env_config.rb`: `HOMEBREW_VERIFY_ATTESTATIONS` opts in, as does
-  `HOMEBREW_DEVELOPER`, and `HOMEBREW_NO_VERIFY_ATTESTATIONS` opts out.
-  Homebrew/brew CI
-  (`.github/workflows/tests.yml`) and `brew test-bot --only-formulae` for
-  Homebrew/core opt in.
+- Verification is on for everyone: `FormulaInstaller` verifies unless
+  `HOMEBREW_NO_VERIFY_ATTESTATIONS` is set. `HOMEBREW_VERIFY_ATTESTATIONS`
+  is ignored and hidden from the manpage. Both carry a commented-out
+  `odeprecated` in `env_config.rb`, to be deprecated at the next major
+  release. `brew tests` sets the opt-out, as the fixtures' bottles have
+  no attestation.
 - `dev-cmd/verify.rb`: `brew verify` fetches the manifest holding a
   bottle's bundle and verifies it as an install does, for the checksum in
   the formula. It does not download the bottle. `brew verify --tap`
@@ -305,6 +306,13 @@ Untrusted: everything served by GitHub Packages (blobs, manifests, tags and
 referrers), the network, `HOMEBREW_ARTIFACT_DOMAIN` and
 `HOMEBREW_BOTTLE_DOMAIN` mirrors, the local cache and the bundle bytes
 themselves.
+
+A legacy `HOMEBREW_BOTTLE_DOMAIN` mirror fails closed, as decided on
+15 December 2026: its user who can reach neither a manifest at the mirror
+nor GitHub Packages is refused the bottle and nothing is skipped for
+them. PR 7 found such a mirror holding manifests by tag only, so its
+users already fetch every pinned manifest from GitHub Packages. The
+operator lets `ghcr.io` through or sets `HOMEBREW_NO_VERIFY_ATTESTATIONS`.
 
 A bottle is accepted only if its bytes hash to the formula's SHA-256 and
 that digest was signed by an allow-listed Homebrew workflow run and logged
@@ -773,6 +781,10 @@ runner and one residential connection.
 | Unstable (week 12) | Same, plus no unresolved developer report and first-attempt bundle retrieval at least as reliable as bottle retrieval |
 | Stable (week 13) | Same over the unstable stage, plus offline reinstall from cache verified, trusted root canary green and mirrors documented |
 
+The unstable stage starts when the pull request for PRs 19 and 20 is
+merged and the stable stage with the first stable tag after it, which
+is cut seven days later at the earliest.
+
 ## Plan
 
 | PR | Repository | Week | Summary |
@@ -795,8 +807,8 @@ runner and one residential connection.
 | 16 | brew | 9 | Done: failure injection specs, `brew verify` from manifests alone, failure messages that say what to do and docs |
 | 17 | brew, homebrew-core | 9 | Done: `brew verify --tap` sweeps every bottle of a tap and checks the API's digests; a daily Homebrew/core workflow runs it |
 | 18 | brew | 11 | Done: `HOMEBREW_DEVELOPER` implies verification |
-| 19 | brew | 12 | Default for unstable users |
-| 20 | brew | 13 | Default for stable users |
+| 19 | brew | 12 | Done, as one pull request with PR 20: on by default, which merging to `main` brings to unstable users |
+| 20 | brew | 13 | Done with PR 19: the first stable tag that contains it brings it to everyone |
 | 21 | brew | stretch | Third-party tap policy and publishing |
 | 22 | brew | stretch | Verify third-party tap bottles |
 
@@ -1338,8 +1350,8 @@ nothing else depends on them.
     certificate transparency log one each since 2022; Rekor v2 moves to
     a new log instance and key about every six months. Where Homebrew
     sets the date, the `actions/attest` update of item 10, the lead time
-    is a week in a stable tag: a number proposed here, to be agreed in
-    review.
+    is a week in a stable tag. Both lead times were agreed on
+    15 December 2026.
 16. **Failure injection, `brew verify`, diagnostics and docs.** Done.
     The specs run the download queue and the real verifier over a cache
     that holds a real bundle, with every download failing. A manifest
@@ -1426,8 +1438,12 @@ nothing else depends on them.
     scheduled run fails. `docs/Common-Issues-for-Maintainers.md` says
     what to do then. It measures the rollout gates and stays as the
     monitor afterwards. `scheduled.yml` still verifies 250 formulae a
-    day with `brew verify --os=all --arch=all`, which the sweep makes
-    redundant.
+    day with `brew verify --os=all --arch=all`. That step is to be
+    removed, as decided on 15 December 2026, once the sweep has passed
+    on two consecutive days, which is also the rollout gate. The
+    workflow sets `HOMEBREW_DOWNLOAD_CONCURRENCY` to 16, decided the
+    same day, twice the eight downloads at a time of the run below, so
+    its duration on a runner is still to be measured.
 
     Run on 14 December 2026 against all 8,784 formulae of Homebrew/core
     5cc3739, from an empty cache on macOS with eight downloads at a time
@@ -1479,12 +1495,33 @@ nothing else depends on them.
     another tap went down the same path, which fetched its manifest
     only for `UnsupportedTapError` to be ignored and could fail the
     install on that fetch.
-19. **Default for unstable users:** every checkout that is not on a stable
-    tag.
-20. **Default for stable users:** everyone. `HOMEBREW_VERIFY_ATTESTATIONS`
-    becomes redundant, `HOMEBREW_NO_VERIFY_ATTESTATIONS` stays, and the
-    documentation and `.oss-scanner/threat_model.md` stop describing
-    verification as configuration-dependent.
+19. **Default for unstable users** and
+20. **Default for stable users.** Done as one pull request, as decided
+    on 14 December 2026: verification is on unless
+    `HOMEBREW_NO_VERIFY_ATTESTATIONS` is set. Merging it to `main` is the
+    unstable stage and the first stable tag cut afterwards is the stable
+    stage, so the stable gate has to hold when that tag is cut or the
+    pull request is reverted first. The gate keeps its seven days
+    without a false rejection in CI, as decided on 15 December 2026, so
+    no stable tag is cut in the seven days after the merge: one that
+    cannot wait has the pull request reverted before it.
+    `HOMEBREW_VERIFY_ATTESTATIONS` does nothing any more: its entry in
+    `env_config.rb` says it is ignored and is hidden from the manpage,
+    and the lines that set it in `brew test-bot` and Homebrew/brew's CI
+    are removed. It and
+    `HOMEBREW_NO_VERIFY_ATTESTATIONS` are to be deprecated at the next
+    major release, as decided on 14 December 2026: each has a
+    commented-out `odeprecated` in `env_config.rb` until then. The
+    opt-out keeps working while it is deprecated, and the failure
+    messages that name it (decision 11) have to stop doing so before it
+    is disabled. The documentation and `.oss-scanner/threat_model.md` no
+    longer describe verification as configuration-dependent. `brew
+    tests` sets the opt-out for the specs' unattested fixture bottles.
+    A bottle of a third-party tap is not verified until PR 22. On
+    14 December 2026 a cold `brew reinstall hello` took
+    1.125 ± 0.197 s unverified and
+    1.111 ± 0.055 s verified by default in `brew benchmark`, which is
+    within noise.
 
 Each rollout PR quotes the gate results it relies on and is reverted, not
 weakened, if a regression appears.
@@ -1686,10 +1723,6 @@ Considered instead of the DSL change:
 
 ## Open questions
 
-- Should a legacy `HOMEBREW_BOTTLE_DOMAIN` mirror that cannot reach GitHub
-  Packages fail closed at default-on, or must its operator mirror bundles or
-  opt out? PR 7 found such a mirror holding manifests by tag only, so
-  its users already fetch every pinned manifest from GitHub Packages.
 - What marks a third-party tap as attesting, so that a bottle of its with
   no bundle fails? Not `manifest_sha256`, which every tap that uploads
   gets. Candidates are the attestation logic in the tap's publishing
