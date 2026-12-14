@@ -57,9 +57,9 @@ module Utils
         versions[0] = "#{title.installed_version} → #{versions[0]}"
       end
       heading += ": #{versions.join(", ")}"
+      heading += " (auto updates)" if title.auto_updates
       heading += " (#{title.package_type})" if title.package_type
       heading += " [keg-only]" if title.keg_only
-      heading += " (auto updates)" if title.auto_updates
       heading
     end
 
