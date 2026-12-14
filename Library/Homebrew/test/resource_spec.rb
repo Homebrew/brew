@@ -261,10 +261,7 @@ RSpec.describe Resource do
 
     it "rejects a cached official formula resource without a checksum" do
       ENV.delete("HOMEBREW_NO_INSTALL_FROM_API")
-      f = formula do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0.tar.gz"
-      end
+      f = formula(url: "foo-1.0.tar.gz")
       allow(f).to receive(:tap).and_return(CoreTap.instance)
       resource.owner = f
       resource.checksum = nil
@@ -274,14 +271,13 @@ RSpec.describe Resource do
     end
 
     it "keeps the recorded modification time out of a staged git checkout's status" do
-      mktmpdir do |staging_path|
-        (staging_path/".git").mkpath
-        exclude = ""
+      staging_path = mktmpdir
+      (staging_path/".git").mkpath
+      exclude = ""
 
-        resource.stage(staging_path:) { exclude = (staging_path/".git/info/exclude").read }
+      resource.stage(staging_path:) { exclude = (staging_path/".git/info/exclude").read }
 
-        expect(exclude).to include(".source_modified_time")
-      end
+      expect(exclude).to include(".source_modified_time")
     end
 
     it "does not verify the cached download when reusing an existing staging directory" do
@@ -511,9 +507,7 @@ RSpec.describe Resource do
     allow(fn).to receive(:file?).and_return(true)
     expect(fn).to receive(:sha256).and_return(Digest::SHA256.hexdigest("content"))
 
-    expect do
-      resource.verify_download_integrity(fn)
-    end.to output(/Cannot verify integrity/).to_stderr
+    expect { resource.verify_download_integrity(fn) }.to output(/Cannot verify integrity/).to_stderr
   end
 
   describe "official formula checksums" do
@@ -616,8 +610,6 @@ RSpec.describe Resource do
     allow(fn).to receive_messages(file?: true, sha256: Digest::SHA256.hexdigest("mismatch"))
     resource.sha256(TEST_SHA256)
 
-    expect do
-      resource.verify_download_integrity(fn)
-    end.to raise_error(ChecksumMismatchError)
+    expect { resource.verify_download_integrity(fn) }.to raise_error(ChecksumMismatchError)
   end
 end

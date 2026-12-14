@@ -225,21 +225,26 @@ RSpec.describe GitHubPackages do
   end
 
   describe "#build_image" do
+    subject(:image_builder) do
+      described_class.new.tap { |packages| allow(packages).to receive(:validate_schema!) }
+    end
+
+    def build_test_image(name, metadata)
+      image_builder.build_image(
+        "brewtest", "ghp_test", Pathname("skopeo"), name, metadata,
+        keep_old: false, dry_run: true, warn_on_error: false, attestation_bundles: nil
+      )
+    end
+
     it "builds formulae that share a name in different taps in their own directories" do
       mktmpdir.cd do
-        github_packages = Class.new(GitHubPackages) do
-          private
+        allow(image_builder).to receive(:puts)
+        image = build_test_image("user/tap/testball", {
+          "formula" => { "name" => "testball", "pkg_version" => "1.0" },
+          "bottle"  => { "root_url" => "https://ghcr.io/v2/user/tap", "tags" => {} },
+        })
 
-          def validate_schema!(_schema_uri, _json); end
-        end.new
-        allow(github_packages).to receive(:puts)
-
-        expect(github_packages.build_image(
-          "brewtest", "ghp_test", Pathname("skopeo"), "user/tap/testball",
-          { "formula" => { "name" => "testball", "pkg_version" => "1.0" },
-            "bottle"  => { "root_url" => "https://ghcr.io/v2/user/tap", "tags" => {} } },
-          keep_old: false, dry_run: true, warn_on_error: false, attestation_bundles: nil
-        )&.root).to eq(Pathname("user/tap/testball--1.0"))
+        expect(image&.root).to eq(Pathname("user/tap/testball--1.0"))
       end
     end
 
@@ -248,65 +253,56 @@ RSpec.describe GitHubPackages do
         bottle = Pathname("testball--1.0.all.bottle.tar.gz")
         Zlib::GzipWriter.open(bottle) { |gz| gz.write("test") }
 
-        github_packages = Class.new(GitHubPackages) do
-          private
-
-          def validate_schema!(_schema_uri, _json); end
-        end.new
-
         image = T.let(nil, T.nilable(GitHubPackages::Image))
         expect do
-          image = github_packages.build_image("brewtest", "ghp_test", Pathname("skopeo"), "testball",
-                                              {
-                                                "formula" => {
-                                                  "name"             => "testball",
-                                                  "pkg_version"      => "1.0",
-                                                  "tap_git_path"     => "Formula/t/testball.rb",
-                                                  "tap_git_revision" => "abcdef",
-                                                  "desc"             => "Test formula",
-                                                  "license"          => "MIT",
-                                                  "homepage"         => "https://brew.sh/testball",
-                                                },
-                                                "bottle"  => {
-                                                  "root_url" => "https://ghcr.io/v2/homebrew/core",
-                                                  "rebuild"  => 0,
-                                                  "date"     => "2026-05-10T00:00:00Z",
-                                                  "tags"     => {
-                                                    "all"          => {
-                                                      "local_filename" => bottle.to_s,
-                                                      "tab"            => {
-                                                        "arch"     => "arm64",
-                                                        "built_on" => {
-                                                          "os"         => "Macintosh",
-                                                          "os_version" => "macOS 15",
-                                                        },
-                                                      },
-                                                      "sbom"           => {
-                                                        "documentDescribes" => ["SPDXRef-Compiler"],
-                                                        "packages"          => [{ "SPDXID" => "SPDXRef-Compiler" }],
-                                                        "relationships"     => [],
-                                                      },
-                                                      "installed_size" => 100,
-                                                    },
-                                                    "arm64_sonoma" => {
-                                                      "local_filename" => bottle.to_s,
-                                                      "tab"            => {
-                                                        "arch"                    => "arm64",
-                                                        "built_prefix"            => "/custom/prefix",
-                                                        "linkage_files"           => ["bin/foo"],
-                                                        "binary_relocation_files" => ["libexec/foo"],
-                                                        "built_on"                => {
-                                                          "os"         => "Macintosh",
-                                                          "os_version" => "macOS 14",
-                                                        },
-                                                      },
-                                                      "installed_size" => 100,
-                                                    },
-                                                  },
-                                                },
-                                              },
-                                              keep_old: false, dry_run: true, warn_on_error: false,
-                                              attestation_bundles: nil)
+          image = build_test_image("testball", {
+            "formula" => {
+              "name"             => "testball",
+              "pkg_version"      => "1.0",
+              "tap_git_path"     => "Formula/t/testball.rb",
+              "tap_git_revision" => "abcdef",
+              "desc"             => "Test formula",
+              "license"          => "MIT",
+              "homepage"         => "https://brew.sh/testball",
+            },
+            "bottle"  => {
+              "root_url" => "https://ghcr.io/v2/homebrew/core",
+              "rebuild"  => 0,
+              "date"     => "2026-05-10T00:00:00Z",
+              "tags"     => {
+                "all"          => {
+                  "local_filename" => bottle.to_s,
+                  "tab"            => {
+                    "arch"     => "arm64",
+                    "built_on" => {
+                      "os"         => "Macintosh",
+                      "os_version" => "macOS 15",
+                    },
+                  },
+                  "sbom"           => {
+                    "documentDescribes" => ["SPDXRef-Compiler"],
+                    "packages"          => [{ "SPDXID" => "SPDXRef-Compiler" }],
+                    "relationships"     => [],
+                  },
+                  "installed_size" => 100,
+                },
+                "arm64_sonoma" => {
+                  "local_filename" => bottle.to_s,
+                  "tab"            => {
+                    "arch"                    => "arm64",
+                    "built_prefix"            => "/custom/prefix",
+                    "linkage_files"           => ["bin/foo"],
+                    "binary_relocation_files" => ["libexec/foo"],
+                    "built_on"                => {
+                      "os"         => "Macintosh",
+                      "os_version" => "macOS 14",
+                    },
+                  },
+                  "installed_size" => 100,
+                },
+              },
+            },
+          })
         end.to output.to_stdout
 
         index_json = JSON.parse(Pathname("testball--1.0/index.json").read)
@@ -319,21 +315,22 @@ RSpec.describe GitHubPackages do
         end
 
         expect(manifests_by_tag.fetch("1.0.all")).not_to have_key("platform")
-        expect(JSON.parse(manifests_by_tag.fetch("1.0.all").fetch("annotations").fetch("sh.brew.tab")))
-          .not_to include("arch", "built_on")
         all_annotations = manifests_by_tag.fetch("1.0.all").fetch("annotations")
+        expect(JSON.parse(all_annotations.fetch("sh.brew.tab"))).not_to include("arch", "built_on")
         all_supplement = JSON.parse(all_annotations.fetch("sh.brew.sbom.supplement"))
-        all_package_ids = all_supplement.fetch("packages").map { |package| package.fetch("SPDXID") }
-        expect(all_package_ids).to include("SPDXRef-Compiler", "SPDXRef-Bottle-testball")
-        expect(all_supplement.fetch("documentDescribes")).to include("SPDXRef-Bottle-testball")
-        expect(all_supplement.fetch("packages").find do |package|
-          package.fetch("SPDXID") == "SPDXRef-Bottle-testball"
-        end.fetch("checksums")).to eq([
-          {
-            "algorithm"     => "SHA256",
-            "checksumValue" => all_annotations.fetch("sh.brew.bottle.digest"),
-          },
-        ])
+        expect(all_supplement).to include(
+          "documentDescribes" => include("SPDXRef-Bottle-testball"),
+          "packages"          => include(
+            include("SPDXID" => "SPDXRef-Compiler"),
+            include(
+              "SPDXID"    => "SPDXRef-Bottle-testball",
+              "checksums" => [{
+                "algorithm"     => "SHA256",
+                "checksumValue" => all_annotations.fetch("sh.brew.bottle.digest"),
+              }],
+            ),
+          ),
+        )
         expect(manifests_by_tag.fetch("1.0.arm64_sonoma"))
           .to include("platform" => include("architecture" => "arm64", "os" => "darwin"))
         expect(JSON.parse(manifests_by_tag.fetch("1.0.arm64_sonoma").fetch("annotations").fetch("sh.brew.tab")))

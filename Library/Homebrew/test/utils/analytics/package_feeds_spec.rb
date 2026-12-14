@@ -40,6 +40,11 @@ RSpec.describe Utils::Analytics::PackageFeeds do
     git("rev-parse", "HEAD")
   end
 
+  def commit_formula(...)
+    formula(...)
+    commit
+  end
+
   def formula(name = "example", version: "1.0", revision: 0, rebuild: 0, extra: "")
     path = repository/"Formula"/"#{name}.rb"
     path.dirname.mkpath
@@ -69,11 +74,9 @@ RSpec.describe Utils::Analytics::PackageFeeds do
   it "reads the remote default branch instead of local commits" do
     formula
     commit
-    formula(version: "2.0")
-    upstream = commit
+    upstream = commit_formula(version: "2.0")
     git("switch", "--quiet", "-c", "local")
-    formula(version: "3.0")
-    commit
+    commit_formula(version: "3.0")
     git("update-ref", "refs/remotes/origin/main", upstream)
 
     expect(feeds).to include(
@@ -87,17 +90,13 @@ RSpec.describe Utils::Analytics::PackageFeeds do
     path = formula
     added = commit
     git("switch", "--quiet", "-c", "release")
-    formula(version: "1.1")
-    commit
-    formula(version: "1.2")
-    commit
+    commit_formula(version: "1.1")
+    commit_formula(version: "1.2")
     git("switch", "--quiet", "main")
     git("merge", "--quiet", "--no-ff", "release", "-m", "Merge release")
     released = git("rev-parse", "HEAD")
-    formula(version: "1.2", revision: 1)
-    revised = commit
-    formula(version: "1.2", revision: 1, rebuild: 1)
-    commit
+    revised = commit_formula(version: "1.2", revision: 1)
+    commit_formula(version: "1.2", revision: 1, rebuild: 1)
     formula(version: "1.2", revision: 1, rebuild: 1, extra: <<~RUBY)
       resource "helper" do
         url "https://example.test/helper-2.0.tar.gz"
@@ -121,10 +120,8 @@ RSpec.describe Utils::Analytics::PackageFeeds do
   end
 
   it "counts a platform-specific version change once" do
-    formula(extra: "on_linux do\n    version \"2.0\"\n  end")
-    commit
-    formula(extra: "on_linux do\n    version \"2.1\"\n  end")
-    commit
+    commit_formula(extra: "on_linux do\n    version \"2.0\"\n  end")
+    commit_formula(extra: "on_linux do\n    version \"2.1\"\n  end")
     result = feeds
     expect([result.fetch("updated").length,
             result.fetch("updated").first.fetch("versions")]).to eq([1, ["1.0", "2.1"]])
@@ -162,8 +159,7 @@ RSpec.describe Utils::Analytics::PackageFeeds do
     added = commit
     path.unlink
     commit
-    formula(version: "2.0")
-    reintroduced = commit
+    reintroduced = commit_formula(version: "2.0")
 
     result = feeds
     expect([result.fetch("new").map { |entry| entry.fetch("commit") }, result.fetch("updated")])
@@ -183,8 +179,7 @@ RSpec.describe Utils::Analytics::PackageFeeds do
     commit
     (repository/"README").write("docs")
     commit
-    formula(version: "2.0")
-    commit
+    commit_formula(version: "2.0")
     result = feeds
     expect(result.fetch("new").map { |entry| entry.fetch("versions") }).to eq([["1.0"]])
     expect(result.fetch("updated").map { |entry| entry.fetch("versions") }).to eq([["2.0"]])
@@ -201,8 +196,7 @@ RSpec.describe Utils::Analytics::PackageFeeds do
     expect(result.fetch("updated").map { |entry| entry.fetch("id") }.uniq.length).to eq(500)
 
     formula("fresh")
-    formula("package-0", version: "3.0")
-    commit
+    commit_formula("package-0", version: "3.0")
     refreshed = feeds
     expect(refreshed.fetch("new").first.fetch("name")).to eq("fresh")
     expect(refreshed.fetch("updated").first.fetch("versions")).to eq(["3.0"])
@@ -225,8 +219,7 @@ RSpec.describe Utils::Analytics::PackageFeeds do
   it "rejects a shallow checkout instead of treating its boundary as additions" do
     formula
     commit
-    formula(version: "2.0")
-    commit
+    commit_formula(version: "2.0")
     shallow = root/"shallow"
     git("clone", "--quiet", "--depth=1", "file://#{repository}", shallow.to_s)
     expect { feed_class.new(shallow).generate }.to raise_error(/unshallow/)

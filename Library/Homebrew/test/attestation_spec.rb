@@ -449,49 +449,69 @@ RSpec.describe Homebrew::Attestation do
 
       def policy = Homebrew::Attestation::Verifier::POLICIES.fetch(0)
 
-      test_each(%w[promise checkpoint ca missing_sct altered_sct altered_dsse statement_type]) do |tamper|
-        it "rejects a bundle with #{tamper.tr("_", " ")}" do
-          case tamper
-          when "promise"
-            promise = log_entry(bundle).fetch("inclusionPromise")
-            promise["signedEntryTimestamp"] = corrupt_signature(promise.fetch("signedEntryTimestamp"))
-          when "checkpoint"
-            other = JSON.parse((TEST_FIXTURE_DIR/"attestation/dispatch-rebottle.json").read)
-            log_entry(bundle).fetch("inclusionProof")["checkpoint"] =
-              log_entry(other).fetch("inclusionProof").fetch("checkpoint")
-          when "ca", "missing_sct", "altered_sct"
-            if %w[missing_sct altered_sct].include?(tamper)
-              # Changing the SCT also invalidates the certificate and its log binding.
-              allow(verifier).to receive(:verify_certificate).and_return([leaf, issuer])
-              allow(verifier).to receive(:verify_body)
-            end
-            case tamper
-            when "ca" then leaf.sign(OpenSSL::PKey::EC.generate("prime256v1"), "SHA256")
-            when "missing_sct"
-              leaf.extensions = leaf.extensions.reject { |ext| ext.oid == "ct_precert_scts" }
-            when "altered_sct"
-              leaf.extensions = leaf.extensions.map do |ext|
-                next ext if ext.oid != "ct_precert_scts"
+      def expect_invalid_bundle
+        expect { described_class.verify_bundle(JSON.generate(bundle), digest, signing_repo) }
+          .to raise_error(Homebrew::Attestation::InvalidAttestationError)
+      end
 
-                bytes = ext.value_der.dup
-                bytes.setbyte(-1, bytes.bytes.fetch(-1) ^ 1)
-                OpenSSL::X509::Extension.new(ext.oid, bytes)
-              end
-            end
-            leaf.tbs_bytes
-            bundle.fetch("verificationMaterial").fetch("certificate")["rawBytes"] =
-              [leaf.to_der].pack("m0")
-          when "altered_dsse"
-            envelope_signature(bundle)["sig"] = corrupt_signature(envelope_signature(bundle).fetch("sig"))
-            allow(verifier).to receive(:verify_body) # The log also binds the signature.
-          when "statement_type"
-            statement = JSON.parse(payload).merge("_type" => "https://in-toto.io/Statement/v0.1")
-            bundle.fetch("dsseEnvelope")["payload"] = [JSON.generate(statement)].pack("m0")
-          end
+      def expect_invalid_certificate
+        leaf.tbs_bytes
+        bundle.fetch("verificationMaterial").fetch("certificate")["rawBytes"] = [leaf.to_der].pack("m0")
+        expect_invalid_bundle
+      end
 
-          expect { described_class.verify_bundle(JSON.generate(bundle), digest, signing_repo) }
-            .to raise_error(Homebrew::Attestation::InvalidAttestationError)
+      it "rejects a bundle with an invalid promise" do
+        promise = log_entry(bundle).fetch("inclusionPromise")
+        promise["signedEntryTimestamp"] = corrupt_signature(promise.fetch("signedEntryTimestamp"))
+        expect_invalid_bundle
+      end
+
+      it "rejects a bundle with another checkpoint" do
+        other = JSON.parse((TEST_FIXTURE_DIR/"attestation/dispatch-rebottle.json").read)
+        log_entry(bundle).fetch("inclusionProof")["checkpoint"] =
+          log_entry(other).fetch("inclusionProof").fetch("checkpoint")
+        expect_invalid_bundle
+      end
+
+      it "rejects a bundle signed by another CA" do
+        leaf.sign(OpenSSL::PKey::EC.generate("prime256v1"), "SHA256")
+        expect_invalid_certificate
+      end
+
+      def isolate_sct
+        # Changing the SCT also invalidates the certificate and its log binding.
+        allow(verifier).to receive(:verify_certificate).and_return([leaf, issuer])
+        allow(verifier).to receive(:verify_body)
+      end
+
+      it "rejects a bundle with a missing SCT" do
+        isolate_sct
+        leaf.extensions = leaf.extensions.reject { |ext| ext.oid == "ct_precert_scts" }
+        expect_invalid_certificate
+      end
+
+      it "rejects a bundle with an altered SCT" do
+        isolate_sct
+        leaf.extensions = leaf.extensions.map do |ext|
+          next ext if ext.oid != "ct_precert_scts"
+
+          bytes = ext.value_der.dup
+          bytes.setbyte(-1, bytes.bytes.fetch(-1) ^ 1)
+          OpenSSL::X509::Extension.new(ext.oid, bytes)
         end
+        expect_invalid_certificate
+      end
+
+      it "rejects a bundle with an altered DSSE signature" do
+        envelope_signature(bundle)["sig"] = corrupt_signature(envelope_signature(bundle).fetch("sig"))
+        allow(verifier).to receive(:verify_body) # The log also binds the signature.
+        expect_invalid_bundle
+      end
+
+      it "rejects a bundle with an obsolete statement type" do
+        statement = JSON.parse(payload).merge("_type" => "https://in-toto.io/Statement/v0.1")
+        bundle.fetch("dsseEnvelope")["payload"] = [JSON.generate(statement)].pack("m0")
+        expect_invalid_bundle
       end
 
       test_each(%w[log_payload log_signature log_certificate]) do |tamper|
@@ -508,8 +528,7 @@ RSpec.describe Homebrew::Attestation do
           end
           log_entry(bundle)["canonicalizedBody"] = [JSON.generate(logged)].pack("m0")
 
-          expect { described_class.verify_bundle(JSON.generate(bundle), digest, signing_repo) }
-            .to raise_error(Homebrew::Attestation::InvalidAttestationError)
+          expect_invalid_bundle
         end
       end
 

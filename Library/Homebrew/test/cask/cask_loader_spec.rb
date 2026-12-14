@@ -422,9 +422,7 @@ RSpec.describe Cask::CaskLoader, :cask do
       ENV["HOMEBREW_REQUIRE_TAP_TRUST"] = "1"
       trusted_tap = Tap.fetch("thirdparty", "trusted-links")
       untrusted_tap = Tap.fetch("thirdparty", "untrusted-targets")
-      target_path = untrusted_tap.cask_dir/"linked-cask.rb"
-      target_path.dirname.mkpath
-      target_path.write 'raise "untrusted cask evaluated"'
+      target_path = write_test_file(untrusted_tap.cask_dir/"linked-cask.rb", 'raise "untrusted cask evaluated"')
       linked_path = trusted_tap.cask_dir/"linked-cask.rb"
       linked_path.dirname.mkpath
       linked_path.make_relative_symlink(target_path)
@@ -730,9 +728,9 @@ RSpec.describe Cask::CaskLoader, :cask do
     it "returns empty artifacts when tap lookup is ambiguous" do
       token = "ambiguous"
       allow(Homebrew::API).to receive_messages(cask_token?: false, cask_renames: {})
-      allow(Cask::CaskLoader::FromNameLoader).to receive(:try_new)
-        .with(token, warn: false)
-        .and_raise(Cask::TapCaskAmbiguityError.new(token, []))
+      allow(Cask::CaskLoader::FromNameLoader).to receive(:try_new).with(token, warn: false)
+                                                                  .and_raise(Cask::TapCaskAmbiguityError.new(token,
+                                                                                                             []))
 
       expect(described_class.resolve_installed_artifacts(token, nil)).to eq([])
     end
@@ -740,9 +738,8 @@ RSpec.describe Cask::CaskLoader, :cask do
     it "returns empty artifacts when the recorded tap is unavailable" do
       token = "unavailable-tap"
       tap = Tap.fetch("thirdparty", "missing")
-      allow(described_class).to receive(:load)
-        .with("#{tap}/#{token}", warn: false)
-        .and_raise(Cask::TapCaskUnavailableError.new(tap, token))
+      allow(described_class).to receive(:load).with("#{tap}/#{token}", warn: false)
+                                              .and_raise(Cask::TapCaskUnavailableError.new(tap, token))
 
       expect(described_class.resolve_installed_artifacts(token, nil, tap:)).to eq([])
     end

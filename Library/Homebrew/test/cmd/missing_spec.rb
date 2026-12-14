@@ -89,8 +89,7 @@ RSpec.describe Homebrew::Cmd::Missing do
     allow(Cask::Caskroom).to receive(:casks).and_return([])
 
     expect { described_class.new([]).run }
-      .to output("").to_stdout
-      .and output("").to_stderr
+      .to output("").to_stdout.and output("").to_stderr
   end
 
   it "prints no recovery instructions when hiding dependencies" do

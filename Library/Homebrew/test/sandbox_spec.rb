@@ -630,16 +630,14 @@ RSpec.describe Sandbox, :needs_macos do
       allow(Utils).to receive(:popen_read).with("syslog", any_args).and_return("foo")
 
       expect { sandbox.run "false" }
-        .to raise_error(ErrorDuringExecution)
-        .and output(/foo/).to_stdout
+        .to raise_error(ErrorDuringExecution).and output(/foo/).to_stdout
     end
 
     it "does not raise getcwd EPERM when the parent CWD is sandbox-denied" do
-      mktmpdir do |denied|
-        sandbox.deny_read_path(denied)
-        Dir.chdir(denied) do
-          expect { sandbox.run "/bin/pwd" }.not_to raise_error
-        end
+      denied = mktmpdir
+      sandbox.deny_read_path(denied)
+      Dir.chdir(denied) do
+        expect { sandbox.run "/bin/pwd" }.not_to raise_error
       end
     end
 

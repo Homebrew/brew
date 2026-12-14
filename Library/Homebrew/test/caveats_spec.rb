@@ -10,10 +10,7 @@ RSpec.describe Caveats do
   subject(:caveats) { described_class.new(f) }
 
   let(:f) do
-    formula do
-      T.bind(self, T.class_of(Formula))
-      url "foo-1.0"
-    end
+    formula(url: "foo-1.0")
   end
 
   specify "#f" do
@@ -272,10 +269,7 @@ RSpec.describe Caveats do
 
     describe "PATH shadowing" do
       let(:f) do
-        formula do
-          T.bind(self, T.class_of(Formula))
-          url "foo-1.0"
-        end
+        formula(url: "foo-1.0")
       end
 
       before do
@@ -510,10 +504,7 @@ RSpec.describe Caveats do
 
     describe "shell completions" do
       let(:f) do
-        formula do
-          T.bind(self, T.class_of(Formula))
-          url "foo-1.0"
-        end
+        formula(url: "foo-1.0")
       end
       let(:caveats) { described_class.new(f) }
       let(:path) { Utils::Path.resolved_path(f.prefix) }

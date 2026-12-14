@@ -306,9 +306,7 @@ RSpec.describe Cask::DSL, :cask, :no_api do
     end
 
     it "rejects an unknown reason in a current cached cask" do
-      caskfile = Cask::Cache.path/"test-cask.rb"
-      caskfile.dirname.mkpath
-      caskfile.write <<~RUBY
+      caskfile = write_test_file(Cask::Cache.path/"test-cask.rb", <<~RUBY)
         cask "test-cask" do
           no_autobump! because: :unknown_reason
         end
@@ -794,18 +792,15 @@ RSpec.describe Cask::DSL, :cask, :no_api do
 
       expect(local_caffeine).to be_installed
 
-      expect do
-        Cask::Installer.new(with_conflicts_with).install
-      end.to raise_error(Cask::CaskConflictError, "Cask 'with-conflicts-with' conflicts with 'local-caffeine'.")
+      expect { Cask::Installer.new(with_conflicts_with).install }
+        .to raise_error(Cask::CaskConflictError, "Cask 'with-conflicts-with' conflicts with 'local-caffeine'.")
 
       expect(with_conflicts_with).not_to be_installed
     end
 
     it "ignores an uninstalled conflicting cask from an untrusted tap", :aggregate_failures, :trust_store do
       tap = Tap.fetch("thirdparty", "foo")
-      cask_file = tap.cask_dir/"conflicting-cask.rb"
-      cask_file.dirname.mkpath
-      cask_file.write <<~RUBY
+      write_test_file(tap.cask_dir/"conflicting-cask.rb", <<~RUBY)
         cask "conflicting-cask" do
           version "1.0"
         end
@@ -829,9 +824,7 @@ RSpec.describe Cask::DSL, :cask, :no_api do
     it "raises for an installed conflicting cask from an untrusted tap without loading it", :aggregate_failures,
        :trust_store do
       tap = Tap.fetch("thirdparty", "foo")
-      cask_file = tap.cask_dir/"conflicting-cask.rb"
-      cask_file.dirname.mkpath
-      cask_file.write <<~RUBY
+      write_test_file(tap.cask_dir/"conflicting-cask.rb", <<~RUBY)
         raise "untrusted tap cask evaluated"
       RUBY
 

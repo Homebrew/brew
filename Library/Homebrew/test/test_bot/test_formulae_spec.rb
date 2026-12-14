@@ -37,10 +37,7 @@ RSpec.describe Homebrew::TestBot::TestFormulae do
       end
     end
     let(:unbottled) do
-      formula("unbottled") do
-        T.bind(self, T.class_of(Formula))
-        url "unbottled-1.0"
-      end
+      formula("unbottled", url: "unbottled-1.0")
     end
 
     before do
@@ -91,10 +88,7 @@ RSpec.describe Homebrew::TestBot::TestFormulae do
     end
 
     it "ignores a missing head spec" do
-      f = formula("stableonly") do
-        T.bind(self, T.class_of(Formula))
-        url "stableonly-1.0"
-      end
+      f = formula("stableonly", url: "stableonly-1.0")
 
       expect(test_formulae.downloads_using_homebrew_curl?(f)).to be(false)
     end
@@ -120,10 +114,8 @@ RSpec.describe Homebrew::TestBot::TestFormulae do
       Dir.mktmpdir do |tmpdir|
         repository = Pathname(tmpdir)
         formula_path = repository/"foo.rb"
-        patch_path = repository/"patches/foo.diff"
-        patch_path.dirname.mkpath
         formula_path.write "formula\n"
-        patch_path.write "old patch\n"
+        patch_path = write_test_file(repository/"patches/foo.diff", "old patch\n")
         system "git", "-C", repository.to_s, "init", "--quiet"
         system "git", "-C", repository.to_s, "add", "."
         system "git", "-C", repository.to_s, "commit", "--quiet", "-m", "initial"
@@ -133,9 +125,7 @@ RSpec.describe Homebrew::TestBot::TestFormulae do
         f = formula("foo", path: formula_path) do
           T.bind(self, T.class_of(Formula))
           url "foo-1.0"
-          patch do
-            file "patches/foo.diff"
-          end
+          patch { file "patches/foo.diff" }
         end
         test_formulae = Class.new(described_class) do
           T.bind(self, T.class_of(Homebrew::TestBot::TestFormulae))

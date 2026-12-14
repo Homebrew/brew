@@ -12,10 +12,7 @@ require "test/support/fixtures/testball"
 RSpec.describe Homebrew::Upgrade do
   describe "::upgrade_formula" do
     it "shows the version transition for an unlinked dependency installed at an older version" do
-      python = formula("python@3.14") do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/python-3.14.6.tgz"
-      end
+      python = formula("python@3.14", url: "https://brew.sh/python-3.14.6.tgz")
       ["2.7.14_2", "3.6.1", "3.6.4_4", "3.7.1"].each do |version|
         (python.rack/version).mkpath
         tab = Tab.empty
@@ -68,14 +65,8 @@ RSpec.describe Homebrew::Upgrade do
     end
 
     it "groups dependencies across formula upgrades" do
-      fresh = formula("fresh-dependency") do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/fresh-dependency-2.0"
-      end
-      installed = formula("installed-dependency") do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/installed-dependency-2.0"
-      end
+      fresh = formula("fresh-dependency", url: "https://brew.sh/fresh-dependency-2.0")
+      installed = formula("installed-dependency", url: "https://brew.sh/installed-dependency-2.0")
       allow(fresh).to receive_messages(any_version_installed?: false, optlinked?: false, installed_kegs: [])
       (installed.rack/"1.0").mkpath
       tab = Tab.empty
@@ -123,10 +114,7 @@ RSpec.describe Homebrew::Upgrade do
     end
 
     it "explains when installed dependencies satisfy the bottle metadata" do
-      dependent = formula("dependent") do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/dependent-2.0"
-      end
+      dependent = formula("dependent", url: "https://brew.sh/dependent-2.0")
       formula_installer = instance_double(
         FormulaInstaller,
         bottle_tab_runtime_dependencies: { "dependency" => { "version" => "2.0", "revision" => "0" } },
@@ -177,10 +165,7 @@ RSpec.describe Homebrew::Upgrade do
   describe "::dependent_formula_installers" do
     it "excludes primary formulae without a caveat mode option", :aggregate_failures do
       primary = Testball.new
-      dependant = formula("dependant") do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/dependant-2.0"
-      end
+      dependant = formula("dependant", url: "https://brew.sh/dependant-2.0")
       formula_installer = FormulaInstaller.new(dependant)
       dependants = Homebrew::Upgrade::Dependents.new(
         upgradeable: [primary, dependant], pinned: [], skipped: [],
@@ -203,14 +188,8 @@ RSpec.describe Homebrew::Upgrade do
 
   describe "::upgrade_dependents" do
     it "returns installed dependents unless they are primary formulae" do
-      installed_dependent = formula("installed-dependent") do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/installed-dependent-2.0"
-      end
-      primary_formula = formula("primary") do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/primary-2.0"
-      end
+      installed_dependent = formula("installed-dependent", url: "https://brew.sh/installed-dependent-2.0")
+      primary_formula = formula("primary", url: "https://brew.sh/primary-2.0")
       FormulaInstaller.installed.merge([installed_dependent, primary_formula])
       dependants = Homebrew::Upgrade::Dependents.new(
         upgradeable: [installed_dependent, primary_formula], pinned: [], skipped: [],
@@ -221,10 +200,7 @@ RSpec.describe Homebrew::Upgrade do
     end
 
     it "installs prefetched dependants without fetching again", :aggregate_failures do
-      dependant = formula("dependant") do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/dependant-2.0"
-      end
+      dependant = formula("dependant", url: "https://brew.sh/dependant-2.0")
       formula_installer = FormulaInstaller.new(dependant)
       dependants = Homebrew::Upgrade::Dependents.new(upgradeable: [dependant], pinned: [], skipped: [])
 

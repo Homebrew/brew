@@ -6,31 +6,20 @@ require "utils/service"
 RSpec.describe Utils::Service do
   describe "::running?" do
     it "returns false when neither launchctl nor systemctl is available" do
-      f = formula do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      f = formula(url: "foo-1.0")
       allow(described_class).to receive_messages(launchctl: nil, systemctl?: false)
       expect(described_class.running?(f)).to be false
     end
 
     it "delegates to System.launchctl_service_running? on macOS" do
-      f = formula do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      f = formula(url: "foo-1.0")
       allow(described_class).to receive(:launchctl?).and_return(true)
-      allow(Homebrew::Services::System).to receive(:launchctl_service_running?)
-        .with(f.plist_name)
-        .and_return(true)
+      allow(Homebrew::Services::System).to receive(:launchctl_service_running?).with(f.plist_name).and_return(true)
       expect(described_class.running?(f)).to be true
     end
 
     it "checks the compatible macOS label when the current label is not running", :aggregate_failures do
-      f = formula do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      f = formula(url: "foo-1.0")
       allow(described_class).to receive(:launchctl?).and_return(true)
       expect(Homebrew::Services::System).to receive(:launchctl_service_running?)
         .with("sh.brew.formula_name")
@@ -43,10 +32,7 @@ RSpec.describe Utils::Service do
     end
 
     it "uses systemctl is-active when systemctl is available", :aggregate_failures do
-      f = formula do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      f = formula(url: "foo-1.0")
       allow(described_class).to receive_messages(launchctl: nil, systemctl?: true,
                                                  systemctl: Pathname("/bin/systemctl"))
       expect(SystemCommand).to receive(:quiet_system)
@@ -56,10 +42,7 @@ RSpec.describe Utils::Service do
     end
 
     it "checks the compatible systemd label when the current label is not running", :aggregate_failures do
-      f = formula do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      f = formula(url: "foo-1.0")
       systemctl = Pathname("/bin/systemctl")
       allow(described_class).to receive_messages(launchctl: nil, systemctl?: true, systemctl:)
       expect(SystemCommand).to receive(:quiet_system)
@@ -75,10 +58,7 @@ RSpec.describe Utils::Service do
 
   describe "::installed?" do
     it "finds a compatible macOS service file" do
-      f = formula do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      f = formula(url: "foo-1.0")
       allow(described_class).to receive(:launchctl?).and_return(true)
       allow(f).to receive(:launchd_service_paths).and_return([
         instance_double(Pathname, exist?: false),
@@ -89,10 +69,7 @@ RSpec.describe Utils::Service do
     end
 
     it "finds a compatible systemd service file" do
-      f = formula do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      f = formula(url: "foo-1.0")
       allow(described_class).to receive_messages(launchctl?: false, systemctl?: true)
       allow(f).to receive(:systemd_service_paths).and_return([
         instance_double(Pathname, exist?: false),

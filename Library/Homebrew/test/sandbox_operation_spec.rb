@@ -160,10 +160,7 @@ RSpec.describe Sandbox do
   end
 
   it "repairs install linkage in the sandbox without failing the installation" do
-    formula = formula("sandbox-test") do
-      T.bind(self, T.class_of(Formula))
-      url "foo-1.0"
-    end
+    formula = formula("sandbox-test", url: "foo-1.0")
     formula.prefix.mkpath
     (formula.prefix/"target").write("")
     link = formula.prefix/"link"

@@ -672,9 +672,8 @@ RSpec.describe Homebrew::Bundle::Brew do
         installed_tab.tap = Tap.fetch("thirdparty/tap")
         installed_tab.write
 
-        expect(Homebrew::Bundle).to receive(:brew)
-          .with("upgrade", "--formula", tapped_name, verbose: false)
-          .and_return(true)
+        expect(Homebrew::Bundle).to receive(:brew).with("upgrade", "--formula", tapped_name, verbose: false)
+                                                  .and_return(true)
 
         described_class.install!(tapped_name)
       end

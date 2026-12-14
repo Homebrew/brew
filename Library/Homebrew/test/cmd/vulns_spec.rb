@@ -75,10 +75,7 @@ RSpec.describe Homebrew::Cmd::Vulns do
     end
 
     let(:act) do
-      formula("act") do
-        T.bind(self, T.class_of(Formula))
-        url "https://github.com/nektos/act/archive/refs/tags/v0.2.84.tar.gz"
-      end
+      formula("act", url: "https://github.com/nektos/act/archive/refs/tags/v0.2.84.tar.gz")
     end
 
     before do
@@ -215,13 +212,11 @@ RSpec.describe Homebrew::Cmd::Vulns do
     end
 
     it "passes --fix-type to the scanner" do
-      expect(Homebrew::Vulns::Scanner).to receive(:new)
-        .with(anything, hash_including(fix_type: :patch))
-        .and_return(
-          instance_double(Homebrew::Vulns::Scanner,
-                          scan: Homebrew::Vulns::Scanner::Results.new(findings: [], checked: 0,
-                                                                      skipped_formulae: [])),
-        )
+      expect(Homebrew::Vulns::Scanner).to receive(:new).with(anything, hash_including(fix_type: :patch)).and_return(
+        instance_double(Homebrew::Vulns::Scanner,
+                        scan: Homebrew::Vulns::Scanner::Results.new(findings: [], checked: 0,
+                                                                    skipped_formulae: [])),
+      )
       described_class.new(["--fix-type=patch", "--json"]).run
     end
 

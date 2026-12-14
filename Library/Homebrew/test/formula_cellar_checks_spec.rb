@@ -26,10 +26,7 @@ RSpec.describe FormulaCellarChecks do
 
   let(:tap) { instance_double(Tap, core_tap?: true) }
   let(:f) do
-    formula("cellar_checks_test") do
-      T.bind(self, T.class_of(Formula))
-      url "foo-1.0"
-    end
+    formula("cellar_checks_test", url: "foo-1.0")
   end
 
   before do
@@ -270,10 +267,7 @@ RSpec.describe FormulaCellarChecks do
     end
 
     it "applies the allowlist to a versioned formula from its unversioned name" do
-      versioned = formula("cellar_checks_test@2") do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      versioned = formula("cellar_checks_test@2", url: "foo-1.0")
       versioned.prefix.mkpath
       allow(versioned).to receive(:tap).and_return(tap)
       allow(tap).to receive(:audit_exception).with(:prebuilt_binary_allowlist, "cellar_checks_test")

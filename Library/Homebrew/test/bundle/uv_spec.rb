@@ -609,9 +609,7 @@ RSpec.describe Homebrew::Bundle::Uv do
           .and_return(%w[python@3.9 python@3.14 python@3.15 python-tk@3.16])
         %w[python@3.9/bin/python3.9 python@3.14/bin/python3.14 python@3.14/bin/python3.99-config
            python-tk@3.16/bin/python3.16].each do |path|
-          python = HOMEBREW_PREFIX/"opt"/path
-          python.dirname.mkpath
-          python.write ""
+          write_test_file(HOMEBREW_PREFIX/"opt"/path, "")
         end
         allow(Homebrew::Bundle).to receive(:system) do
           expect(ENV.fetch("UV_PYTHON", nil)).to eq("#{HOMEBREW_PREFIX}/opt/python@3.14/bin/python3.14")
@@ -636,9 +634,7 @@ RSpec.describe Homebrew::Bundle::Uv do
       it "includes the unversioned Python formula" do
         allow(Formula).to receive(:installed_formula_names).and_return(%w[python python@3.13])
         %w[python/bin/python3.14 python@3.13/bin/python3.13].each do |path|
-          python = HOMEBREW_PREFIX/"opt"/path
-          python.dirname.mkpath
-          python.write ""
+          write_test_file(HOMEBREW_PREFIX/"opt"/path, "")
         end
         allow(Homebrew::Bundle).to receive(:system) do
           expect(ENV.fetch("UV_PYTHON", nil)).to eq("#{HOMEBREW_PREFIX}/opt/python/bin/python3.14")
@@ -649,10 +645,9 @@ RSpec.describe Homebrew::Bundle::Uv do
       end
 
       it "installs package with all supported options", :aggregate_failures do
-        expect(Homebrew::Bundle).to receive(:system)
-          .with("/tmp/uv/bin/uv", "tool", "install", "example-tool",
-                "--with", "example-dependency<10",
-                verbose: false).and_return(true)
+        expect(Homebrew::Bundle).to receive(:system).with("/tmp/uv/bin/uv", "tool", "install", "example-tool",
+                                                          "--with", "example-dependency<10",
+                                                          verbose: false).and_return(true)
 
         expect(described_class.preinstall!("example-tool", with: ["example-dependency<10"])).to be(true)
         expect(described_class.install!("example-tool", with: ["example-dependency<10"])).to be(true)
@@ -660,19 +655,17 @@ RSpec.describe Homebrew::Bundle::Uv do
 
       it "installs a package from its source", :aggregate_failures do
         source = "git+https://example.com/tools/other-tool.git"
-        expect(Homebrew::Bundle).to receive(:system)
-          .with("/tmp/uv/bin/uv", "tool", "install", source, verbose: false)
-          .and_return(true)
+        expect(Homebrew::Bundle).to receive(:system).with("/tmp/uv/bin/uv", "tool", "install", source, verbose: false)
+                                                    .and_return(true)
 
         expect(described_class.preinstall!("other-tool", source:)).to be(true)
         expect(described_class.install!("other-tool", source:)).to be(true)
       end
 
       it "updates dump output after install in the same process", :aggregate_failures do
-        expect(Homebrew::Bundle).to receive(:system)
-          .with("/tmp/uv/bin/uv", "tool", "install", "example-tool",
-                "--with", "example-dependency<10",
-                verbose: false).and_return(true)
+        expect(Homebrew::Bundle).to receive(:system).with("/tmp/uv/bin/uv", "tool", "install", "example-tool",
+                                                          "--with", "example-dependency<10",
+                                                          verbose: false).and_return(true)
 
         described_class.install!("example-tool", with: ["example-dependency<10"])
 
@@ -736,9 +729,7 @@ RSpec.describe Homebrew::Bundle::Uv do
         .with("/tmp/uv/bin/uv", "tool", "uninstall", "example", verbose: false)
         .and_return(false)
 
-      expect(
-        described_class.uninstall_package!("example", executable: Pathname("/tmp/uv/bin/uv")),
-      ).to be(false)
+      expect(described_class.uninstall_package!("example", executable: Pathname("/tmp/uv/bin/uv"))).to be(false)
     end
 
     it "preserves PATH when uninstalling tools" do

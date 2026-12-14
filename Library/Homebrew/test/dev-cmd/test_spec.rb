@@ -27,9 +27,7 @@ RSpec.describe Homebrew::DevCmd::Test do
         (keg/AbstractTab::FILENAME).write({ source: { tap: "homebrew/core" } }.to_json)
         (HOMEBREW_PREFIX/"opt"/formula_name).make_relative_symlink(keg)
       end
-      source = HOMEBREW_CELLAR/"foo/1.0/.brew/foo.rb"
-      source.dirname.mkpath
-      source.write <<~RUBY
+      source = write_test_file(HOMEBREW_CELLAR/"foo/1.0/.brew/foo.rb", <<~RUBY)
         class Foo < Formula
           url "https://brew.sh/foo-1.0.tgz"
           depends_on "bar-alias" => :test
@@ -87,10 +85,7 @@ RSpec.describe Homebrew::DevCmd::Test do
         true
       end
     end
-    bar = formula("bar") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/bar-1.0.tar.gz"
-    end
+    bar = formula("bar", url: "https://brew.sh/bar-1.0.tar.gz")
     dependency = Dependency.new(bar.name)
     allow(bar).to receive(:any_version_installed?).and_return(true)
     stub_formula_loader(bar)
@@ -113,14 +108,8 @@ RSpec.describe Homebrew::DevCmd::Test do
         true
       end
     end
-    bar = formula("bar") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/bar-1.0.tar.gz"
-    end
-    baz = formula("baz") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/baz-1.0.tar.gz"
-    end
+    bar = formula("bar", url: "https://brew.sh/bar-1.0.tar.gz")
+    baz = formula("baz", url: "https://brew.sh/baz-1.0.tar.gz")
     outdated_dependency = Dependency.new(bar.name)
     missing_dependency = Dependency.new(baz.name)
     allow(bar).to receive(:any_version_installed?).and_return(true)

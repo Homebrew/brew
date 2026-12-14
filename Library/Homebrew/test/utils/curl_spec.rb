@@ -318,9 +318,7 @@ RSpec.describe "Utils::Curl" do
   end
 
   it "preserves tool selection and the result after a failed download" do
-    selection_cache = HOMEBREW_CACHE/"tool-selection/curl"
-    selection_cache.dirname.mkpath
-    selection_cache.write "cached selection"
+    selection_cache = write_test_file(HOMEBREW_CACHE/"tool-selection/curl", "cached selection")
     result = instance_double(SystemCommand::Result, success?: false, exit_status: 7)
     allow(self).to receive(:system_command).and_return(result)
 
@@ -328,9 +326,7 @@ RSpec.describe "Utils::Curl" do
   end
 
   it "preserves tool selection when a download times out", :aggregate_failures do
-    selection_cache = HOMEBREW_CACHE/"tool-selection/curl"
-    selection_cache.dirname.mkpath
-    selection_cache.write "cached selection"
+    selection_cache = write_test_file(HOMEBREW_CACHE/"tool-selection/curl", "cached selection")
     allow(self).to receive(:system_command).and_raise(Timeout::Error)
 
     expect { curl_with_workarounds("https://example.com/") }
@@ -620,9 +616,7 @@ RSpec.describe "Utils::Curl" do
     end
 
     it "invalidates selection when the version probe fails and preserves the error" do
-      selection_cache = HOMEBREW_CACHE/"tool-selection/curl"
-      selection_cache.dirname.mkpath
-      selection_cache.write "cached selection"
+      selection_cache = write_test_file(HOMEBREW_CACHE/"tool-selection/curl", "cached selection")
       error = ErrorDuringExecution.new(["curl", "-V"], status: 127)
       result = instance_double(SystemCommand::Result, success?: false, stdout: "")
       allow(result).to receive(:assert_success!).and_raise(error)
@@ -633,9 +627,7 @@ RSpec.describe "Utils::Curl" do
     end
 
     it "invalidates selection when the version probe returns malformed output" do
-      selection_cache = HOMEBREW_CACHE/"tool-selection/curl"
-      selection_cache.dirname.mkpath
-      selection_cache.write "cached selection"
+      selection_cache = write_test_file(HOMEBREW_CACHE/"tool-selection/curl", "cached selection")
       result = instance_double(SystemCommand::Result, success?: true, stdout: "invalid version", assert_success!: nil)
       allow(self).to receive(:curl_with_workarounds).with("-V", print_stderr: false,
                                                                 show_output:  true).and_return(result)
@@ -1094,8 +1086,7 @@ RSpec.describe "Utils::Curl" do
       allow(self).to receive(:curl_http_content_headers_and_checksum) do |url, **_options|
         response.merge(final_url: url, file: body, file_hash: url)
       end
-      expect { curl_check_http_content("http://brew.sh/", "homepage URL", check_content: true) }
-        .not_to raise_error
+      expect { curl_check_http_content("http://brew.sh/", "homepage URL", check_content: true) }.not_to raise_error
     end
   end
 

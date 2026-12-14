@@ -456,9 +456,8 @@ RSpec.describe Homebrew::Services::FormulaWrapper do
 
     it "reports the active compatible systemd label" do
       allow(Homebrew::Services::System).to receive_messages(launchctl?: false, systemctl?: true)
-      allow(Homebrew::Services::System::Systemctl).to receive(:popen_read)
-        .with("status", "homebrew.mysql.service")
-        .and_return("Main PID: 123 (mysqld)")
+      allow(Homebrew::Services::System::Systemctl).to receive(:popen_read).with("status", "homebrew.mysql.service")
+                                                                          .and_return("Main PID: 123 (mysqld)")
       allow(service).to receive(:loaded_service_names).and_return(["homebrew.mysql"])
 
       expect(service.active_service_name).to eq("homebrew.mysql")

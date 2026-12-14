@@ -11,9 +11,8 @@ RSpec.describe Homebrew::DevCmd::WhichUpdate do
     mktmpdir do |path|
       database = path/"executables.txt"
 
-      expect do
-        described_class.new(["--repository=Homebrew/homebrew-core", database.to_s]).run
-      end.to raise_error(Homebrew::CLI::OptionConstraintError)
+      expect { described_class.new(["--repository=Homebrew/homebrew-core", database.to_s]).run }
+        .to raise_error(Homebrew::CLI::OptionConstraintError)
     end
   end
 

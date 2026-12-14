@@ -51,8 +51,7 @@ RSpec.describe Homebrew::Bootsnap do
       load_path_cache.dirname.mkpath
       load_path_cache.write("stale")
       gem_directories.write("old-gem-1.0")
-      compile_cache.dirname.mkpath
-      compile_cache.write("")
+      write_test_file(compile_cache, "")
       allow(described_class).to receive_messages(enabled?: true, cache_dir: cache.to_s)
       allow(Dir).to receive(:children).with(File.join(Gem.paths.path, "gems")).and_return(["new-gem-1.0"])
       allow(Bootsnap).to receive(:setup)
@@ -74,8 +73,7 @@ RSpec.describe Homebrew::Bootsnap do
       compile_cache = cache/"bootsnap/compile-cache-iseq/cache"
       load_path_cache.dirname.mkpath
       load_path_cache.write("")
-      compile_cache.dirname.mkpath
-      compile_cache.write("")
+      write_test_file(compile_cache, "")
       allow(described_class).to receive_messages(enabled?: true, cache_dir: cache.to_s)
       allow(Bootsnap).to receive(:unload_cache!)
       allow(described_class).to receive(:load!)

@@ -77,13 +77,12 @@ RSpec.describe Utils::Path do
     end
 
     it "raises for a dangling symlink, which `exist?` reports as missing" do
-      mktmpdir do |dir|
-        (dir/"parent").mkpath
-        FileUtils.ln_s((dir/"outside/planted").to_s, (dir/"parent/dangle").to_s)
+      dir = mktmpdir
+      (dir/"parent").mkpath
+      FileUtils.ln_s((dir/"outside/planted").to_s, (dir/"parent/dangle").to_s)
 
-        expect { described_class.ensure_child_of!(dir/"parent", dir/"parent/dangle", message: "outside") }
-          .to raise_error("outside")
-      end
+      expect { described_class.ensure_child_of!(dir/"parent", dir/"parent/dangle", message: "outside") }
+        .to raise_error("outside")
     end
 
     it "allows a real path within the parent" do
@@ -323,8 +322,7 @@ RSpec.describe Utils::Path do
       (tmpdir/"foo/1.0").mkpath
       FileUtils.ln_s(tmpdir/"foo", tmpdir/"foo-alias")
 
-      expect(described_class.formula_installed_prefixes(["foo", "foo-alias"]))
-        .to eq([tmpdir/"foo/1.0"])
+      expect(described_class.formula_installed_prefixes(["foo", "foo-alias"])).to eq([tmpdir/"foo/1.0"])
     end
   end
 
@@ -346,8 +344,7 @@ RSpec.describe Utils::Path do
       tmpdir = mktmpdir
       stub_const("HOMEBREW_CELLAR", tmpdir)
       (tmpdir/"foo/1.0/INSTALL_RECEIPT.json").tap do |receipt|
-        receipt.dirname.mkpath
-        receipt.write("{}")
+        write_test_file(receipt, "{}")
       end
 
       expect(described_class.formula_any_version_installed?("homebrew/core/foo")).to be(true)
@@ -357,8 +354,7 @@ RSpec.describe Utils::Path do
       tmpdir = mktmpdir
       stub_const("HOMEBREW_CELLAR", tmpdir)
       (tmpdir/"old-foo/1.0/INSTALL_RECEIPT.json").tap do |receipt|
-        receipt.dirname.mkpath
-        receipt.write("{}")
+        write_test_file(receipt, "{}")
       end
 
       expect(described_class.formula_any_version_installed?(["foo", "old-foo"])).to be(true)

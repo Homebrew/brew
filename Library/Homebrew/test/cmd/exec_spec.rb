@@ -23,7 +23,7 @@ RSpec.describe Homebrew::Cmd::Exec do
 
     sig { params(args: String).returns(SystemCommand::Result) }
     def exec_command(*args)
-      result = SystemCommand.run("/bin/bash", args: [
+      SystemCommand.run("/bin/bash", args: [
         "-c", <<~SH,
           source "$HOMEBREW_LIBRARY/Homebrew/utils/os.sh"
           source "$HOMEBREW_LIBRARY/Homebrew/utils.sh"
@@ -33,9 +33,6 @@ RSpec.describe Homebrew::Cmd::Exec do
         SH
         "bash", HOMEBREW_LIBRARY_PATH/"cmd/exec.sh", *args
       ], print_stderr: false)
-      $stdout.print result.stdout
-      $stderr.print result.stderr
-      result
     end
 
     before do
@@ -147,42 +144,29 @@ RSpec.describe Homebrew::Cmd::Exec do
       )
     end
 
-    it "runs commands with explicit formulae and installs missing providers", :aggregate_failures do
-      expect do
-        expect(exec_command("--formulae=#{formula_name}, #{env_formula_name}", "--", inline_script.to_s, "arg"))
-          .to be_a_success
-      end.to(
-        output("active-version arg\nenv-version arg\n").to_stdout
-          .and(output("").to_stderr),
-      )
+    it "runs a script with all the explicit formulae in its environment" do
+      result = exec_command("--formulae=#{formula_name}, #{env_formula_name}", "--", inline_script.to_s, "arg")
+      expect(result).to be_a_success.and have_attributes(stdout: "active-version arg\nenv-version arg\n", stderr: "")
+    end
 
-      expect do
-        expect(exec_command("--formulae=", executable_name)).to be_a_failure
-      end.to(
-        output("").to_stdout
-          .and(output("Error: `--formulae` requires a comma-separated formula list.\n").to_stderr),
-      )
+    test_each_hash({
+      "--formulae" => "a comma-separated formula list",
+      "--sandbox"  => "a writable path",
+    }) do |option, requirement|
+      it "rejects an empty #{option} argument" do
+        expect(exec_command("#{option}=", executable_name))
+          .to be_a_failure.and have_attributes(stdout: "", stderr: "Error: `#{option}` requires #{requirement}.\n")
+      end
+    end
 
-      expect do
-        expect(exec_command("--sandbox=", executable_name)).to be_a_failure
-      end.to(
-        output("").to_stdout
-          .and(output("Error: `--sandbox` requires a writable path.\n").to_stderr),
-      )
-
-      expect do
-        expect(exec_command(installable_executable_name, "arg")).to be_a_success
-      end.to(
-        output("installable-version arg\n").to_stdout
-          .and(
-            output(
-              "==> Installing `#{installable_formula_name}` because it provides " \
-              "`#{installable_executable_name}`.\n" \
-              "fake install stdout\n" \
-              "fake install stderr\n",
-            ).to_stderr,
-          ),
-      )
+    it "installs a missing provider before running its executable" do
+      stderr = <<~EOS
+        ==> Installing `#{installable_formula_name}` because it provides `#{installable_executable_name}`.
+        fake install stdout
+        fake install stderr
+      EOS
+      expect(exec_command(installable_executable_name, "arg"))
+        .to be_a_success.and have_attributes(stdout: "installable-version arg\n", stderr:)
     end
   end
 end

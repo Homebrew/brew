@@ -225,10 +225,7 @@ RSpec.describe Formula do
 
   describe "#follow_installed_alias?" do
     let(:f) do
-      formula do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      formula(url: "foo-1.0")
     end
 
     it "returns true by default" do
@@ -564,10 +561,7 @@ RSpec.describe Formula do
 
       allow(f_versioned_full).to receive(:tap).and_return(nil)
       FileUtils.touch f_versioned_full.path
-      f_versioned_with_full = formula "foo@2.0" do
-        T.bind(self, T.class_of(Formula))
-        url "foo-2.0"
-      end
+      f_versioned_with_full = formula("foo@2.0", url: "foo-2.0")
       allow(f_versioned_with_full).to receive(:tap).and_return(nil)
       FileUtils.touch f_versioned_with_full.path
 
@@ -606,14 +600,8 @@ RSpec.describe Formula do
 
   describe "#link_overwrite_reason" do
     it "explains why a formula was not linked" do
-      f = formula "foo@2.0" do
-        T.bind(self, T.class_of(Formula))
-        url "foo-2.0"
-      end
-      other_formula = formula "foo" do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      f = formula("foo@2.0", url: "foo-2.0")
+      other_formula = formula("foo", url: "foo-1.0")
       allow(other_formula).to receive_messages(any_version_installed?: true, linked?: true)
       allow(f).to receive(:link_overwrite_formulae).and_return([other_formula])
 
@@ -623,14 +611,8 @@ RSpec.describe Formula do
 
   describe "#link_overwrite_formulae" do
     it "deduplicates formulae shared by an alias and canonical name" do
-      f = formula "foo@2.0" do
-        T.bind(self, T.class_of(Formula))
-        url "foo-2.0"
-      end
-      other_formula = formula "foo@1.0" do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      f = formula("foo@2.0", url: "foo-2.0")
+      other_formula = formula("foo@1.0", url: "foo-1.0")
       allow(f).to receive(:link_overwrite_formulae_names).and_return(["foo", "foo@1.0"])
       allow(Formulary).to receive(:factory).with("foo").and_return(other_formula)
       allow(Formulary).to receive(:factory).with("foo@1.0").and_return(other_formula)
@@ -744,10 +726,7 @@ RSpec.describe Formula do
     end
 
     it "returns false for unrelated keg names" do
-      unrelated_formula = formula "bar" do
-        T.bind(self, T.class_of(Formula))
-        url "bar-1.0"
-      end
+      unrelated_formula = formula("bar", url: "bar-1.0")
       allow(versioned_formula).to receive(:link_overwrite_keg_name).and_return("bar")
       allow(Formulary).to receive(:factory).with("bar").and_return(unrelated_formula)
       allow(unrelated_formula).to receive(:possible_names).and_return(["baz"])
@@ -783,10 +762,7 @@ RSpec.describe Formula do
     end
 
     it "returns false for missing conflicts without explicit or implied overwrites" do
-      formula_without_overwrites = formula "qux" do
-        T.bind(self, T.class_of(Formula))
-        url "qux-1.0"
-      end
+      formula_without_overwrites = formula("qux", url: "qux-1.0")
       allow(formula_without_overwrites).to receive_messages(link_overwrite_keg_name: :missing,
                                                             link_overwrite_formulae: [])
 
@@ -839,10 +815,7 @@ RSpec.describe Formula do
   end
 
   example "installed alias with core", :aggregate_failures do
-    f = formula do
-      T.bind(self, T.class_of(Formula))
-      url "foo-1.0"
-    end
+    f = formula(url: "foo-1.0")
 
     build_values_with_no_installed_alias = [
       BuildOptions.new(Options.new, f.options),
@@ -873,10 +846,7 @@ RSpec.describe Formula do
     tap = Tap.fetch("user", "repo")
     name = "foo"
     path = tap.path/"Formula/#{name}.rb"
-    f = formula(name, path:) do
-      T.bind(self, T.class_of(Formula))
-      url "foo-1.0"
-    end
+    f = formula(name, path:, url: "foo-1.0")
 
     build_values_with_no_installed_alias = [
       BuildOptions.new(Options.new, f.options),
@@ -1163,10 +1133,7 @@ RSpec.describe Formula do
     example "alias paths with build options" do
       alias_path = (CoreTap.instance.alias_dir/"another_name")
 
-      f = formula(alias_path:) do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      f = formula(alias_path:, url: "foo-1.0")
       f.build = BuildOptions.new(Options.new, f.options)
 
       expect(f).to have_attributes(alias_path: eq(alias_path), installed_alias_path: be_nil)
@@ -1176,10 +1143,7 @@ RSpec.describe Formula do
       alias_path = (CoreTap.instance.alias_dir/"another_name")
       source_path = CoreTap.instance.new_formula_path("another_other_name")
 
-      f = formula(alias_path:) do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      f = formula(alias_path:, url: "foo-1.0")
       f.build = Tab.new(source: { "path" => source_path.to_s })
 
       expect(f).to have_attributes(alias_path: eq(alias_path), installed_alias_path: be_nil)
@@ -1189,10 +1153,7 @@ RSpec.describe Formula do
       alias_path = (CoreTap.instance.alias_dir/"another_name")
       source_path = (CoreTap.instance.alias_dir/"another_other_name")
 
-      f = formula(alias_path:) do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      f = formula(alias_path:, url: "foo-1.0")
       f.build = Tab.new(source: { "path" => source_path.to_s })
       CoreTap.instance.alias_dir.mkpath
       FileUtils.ln_sf f.path, source_path
@@ -1203,10 +1164,7 @@ RSpec.describe Formula do
 
   describe "::inreplace" do
     specify "raises build error on failure" do
-      f = formula do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/test-1.0.tbz"
-      end
+      f = formula(url: "https://brew.sh/test-1.0.tbz")
 
       expect { f.inreplace([]) }.to raise_error(BuildError)
     end
@@ -1218,10 +1176,7 @@ RSpec.describe Formula do
         bc
         cd
       EOS
-      f = formula do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/test-1.0.tbz"
-      end
+      f = formula(url: "https://brew.sh/test-1.0.tbz")
       f.inreplace(file) do |s|
         s.gsub!("bc", "yz")
       end
@@ -1258,24 +1213,15 @@ RSpec.describe Formula do
       alias_path = CoreTap.instance.alias_dir/"alias"
       different_alias_path = CoreTap.instance.alias_dir/"another_alias"
 
-      formula_with_alias = formula "foo" do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      formula_with_alias = formula("foo", url: "foo-1.0")
       formula_with_alias.build = Tab.empty
       formula_with_alias.build.source["path"] = alias_path.to_s
 
-      formula_without_alias = formula "bar" do
-        T.bind(self, T.class_of(Formula))
-        url "bar-1.0"
-      end
+      formula_without_alias = formula("bar", url: "bar-1.0")
       formula_without_alias.build = Tab.empty
       formula_without_alias.build.source["path"] = formula_without_alias.path.to_s
 
-      formula_with_different_alias = formula "baz" do
-        T.bind(self, T.class_of(Formula))
-        url "baz-1.0"
-      end
+      formula_with_different_alias = formula("baz", url: "baz-1.0")
       formula_with_different_alias.build = Tab.empty
       formula_with_different_alias.build.source["path"] = different_alias_path.to_s
 
@@ -1296,10 +1242,7 @@ RSpec.describe Formula do
   end
 
   specify ".url" do
-    f = formula do
-      T.bind(self, T.class_of(Formula))
-      url "foo-1.0"
-    end
+    f = formula(url: "foo-1.0")
 
     expect(f.class.url).to eq("foo-1.0")
   end
@@ -1369,10 +1312,7 @@ RSpec.describe Formula do
   end
 
   specify "class specs are always initialized" do
-    f = formula do
-      T.bind(self, T.class_of(Formula))
-      url "foo-1.0"
-    end
+    f = formula(url: "foo-1.0")
 
     expect([f.class.stable, f.class.head]).to all(be_a(SoftwareSpec))
   end
@@ -1386,20 +1326,14 @@ RSpec.describe Formula do
   end
 
   specify "incomplete instance specs are not accessible" do
-    f = formula do
-      T.bind(self, T.class_of(Formula))
-      url "foo-1.0"
-    end
+    f = formula(url: "foo-1.0")
 
     expect(f.head).to be_nil
   end
 
   describe "#ensure_installed!" do
     let(:f) do
-      formula do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.2.3"
-      end
+      formula(url: "foo-1.2.3")
     end
 
     let(:executable) { Pathname.new("/usr/bin/foo") }
@@ -1456,10 +1390,7 @@ RSpec.describe Formula do
 
   describe "#pkg_version" do
     specify "simple version" do
-      f = formula do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0.bar"
-      end
+      f = formula(url: "foo-1.0.bar")
 
       expect(f.pkg_version).to eq(PkgVersion.parse("1.0"))
     end
@@ -1529,10 +1460,7 @@ RSpec.describe Formula do
       end
     end
 
-    f2 = formula do
-      T.bind(self, T.class_of(Formula))
-      url "foo-1.0"
-    end
+    f2 = formula(url: "foo-1.0")
 
     expect(f1).to have_post_install_defined
     expect(f2).not_to have_post_install_defined
@@ -1548,10 +1476,7 @@ RSpec.describe Formula do
       end
     end
 
-    f2 = formula do
-      T.bind(self, T.class_of(Formula))
-      url "foo-1.0"
-    end
+    f2 = formula(url: "foo-1.0")
 
     expect(f1).to have_fetch_defined
     expect(f2).not_to have_fetch_defined
@@ -1559,10 +1484,7 @@ RSpec.describe Formula do
 
   specify "#run_post_install prevents build tools from reading user configuration", :aggregate_failures do
     env = {}
-    f = formula do
-      T.bind(self, T.class_of(Formula))
-      url "foo-1.0"
-    end
+    f = formula(url: "foo-1.0")
 
     allow(Tab).to receive(:for_formula).with(f).and_return(f.build)
     allow(f).to receive(:odeprecated)
@@ -1582,10 +1504,7 @@ RSpec.describe Formula do
   end
 
   specify "#run_post_install runs install steps before the remaining hook", :aggregate_failures do
-    f = formula do
-      T.bind(self, T.class_of(Formula))
-      url "foo-1.0"
-    end
+    f = formula(url: "foo-1.0")
 
     allow(Tab).to receive(:for_formula).with(f).and_return(f.build)
     allow(f).to receive_messages(post_install_steps_defined?: true, post_install_defined?: true)
@@ -1764,10 +1683,7 @@ RSpec.describe Formula do
   end
 
   specify "test fixtures" do
-    f1 = formula do
-      T.bind(self, T.class_of(Formula))
-      url "foo-1.0"
-    end
+    f1 = formula(url: "foo-1.0")
 
     expect(f1.test_fixtures("foo")).to eq(Pathname.new("#{HOMEBREW_LIBRARY_PATH}/test/support/fixtures/foo"))
   end
@@ -1798,10 +1714,7 @@ RSpec.describe Formula do
     end
 
     specify "no `livecheck` block defined" do
-      f = formula do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/test-1.0.tbz"
-      end
+      f = formula(url: "https://brew.sh/test-1.0.tbz")
 
       expect(f.livecheck_defined?).to be false
     end
@@ -1836,10 +1749,7 @@ RSpec.describe Formula do
 
   describe "#service" do
     specify "no service defined" do
-      f = formula do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/test-1.0.tbz"
-      end
+      f = formula(url: "https://brew.sh/test-1.0.tbz")
 
       expect(f.service.to_hash).to eq({})
     end
@@ -1985,10 +1895,7 @@ RSpec.describe Formula do
     end
 
     specify "service helpers return data", :aggregate_failures do
-      f = formula do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/test-1.0.tbz"
-      end
+      f = formula(url: "https://brew.sh/test-1.0.tbz")
 
       expect(f.plist_name).to eq("sh.brew.formula_name")
       expect(f.plist_names).to eq(["sh.brew.formula_name", "homebrew.mxcl.formula_name"])
@@ -2016,15 +1923,9 @@ RSpec.describe Formula do
     # don't try to load/fetch gcc/glibc
     allow(DevelopmentTools).to receive_messages(needs_libc_formula?: false, needs_compiler_formula?: false)
 
-    f1 = formula "f1" do
-      T.bind(self, T.class_of(Formula))
-      url "f1-1.0"
-    end
+    f1 = formula("f1", url: "f1-1.0")
 
-    f2 = formula "f2" do
-      T.bind(self, T.class_of(Formula))
-      url "f2-1.0"
-    end
+    f2 = formula("f2", url: "f2-1.0")
 
     f3 = formula "f3" do
       T.bind(self, T.class_of(Formula))
@@ -2041,10 +1942,7 @@ RSpec.describe Formula do
       depends_on "f1"
     end
 
-    stub_formula_loader(f1)
-    stub_formula_loader(f2)
-    stub_formula_loader(f3)
-    stub_formula_loader(f4)
+    [f1, f2, f3, f4].each { |dependency| stub_formula_loader(dependency) }
 
     f5 = formula "f5" do
       T.bind(self, T.class_of(Formula))
@@ -2070,13 +1968,7 @@ RSpec.describe Formula do
       allow(Formulary).to receive(:loader_for).with("foo/bar/f1").and_return(tap_loader)
 
       f2_path = Tap.fetch("baz", "qux").path/"Formula/f2.rb"
-      stub_formula_loader(
-        formula("f2", path: f2_path) do
-          T.bind(self, T.class_of(Formula))
-          url("f2-1.0")
-        end,
-        "baz/qux/f2",
-      )
+      stub_formula_loader(formula("f2", path: f2_path, url: "f2-1.0"), "baz/qux/f2")
 
       f3 = formula "f3" do
         T.bind(self, T.class_of(Formula))
@@ -2091,13 +1983,7 @@ RSpec.describe Formula do
       described_class.clear_cache
 
       f1_path = Tap.fetch("foo", "bar").path/"Formula/f1.rb"
-      stub_formula_loader(
-        formula("f1", path: f1_path) do
-          T.bind(self, T.class_of(Formula))
-          url("f1-1.0")
-        end,
-        "foo/bar/f1",
-      )
+      stub_formula_loader(formula("f1", path: f1_path, url: "f1-1.0"), "foo/bar/f1")
 
       f3.build = BuildOptions.new(Options.create(["--with-f1"]), f3.options)
 
@@ -2106,10 +1992,7 @@ RSpec.describe Formula do
 
     it "includes non-declared direct dependencies" do
       formula = Class.new(Testball).new
-      dependency = formula("dependency") do
-        T.bind(self, T.class_of(Formula))
-        url "f-1.0"
-      end
+      dependency = formula("dependency", url: "f-1.0")
 
       formula.brew { formula.install }
       keg = Keg.for(formula.latest_installed_prefix)
@@ -2138,10 +2021,7 @@ RSpec.describe Formula do
 
   describe "#installed_runtime_dependency_names" do
     let(:f) do
-      formula do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      formula(url: "foo-1.0")
     end
 
     it "reads the names from the install receipt without their taps" do
@@ -2152,10 +2032,7 @@ RSpec.describe Formula do
     end
 
     it "falls back to the installed runtime dependencies for receipts without a list" do
-      dependency = formula("bar") do
-        T.bind(self, T.class_of(Formula))
-        url "bar-1.0"
-      end
+      dependency = formula("bar", url: "bar-1.0")
       allow(f).to receive_messages(any_installed_keg: nil, installed_runtime_formula_dependencies: [dependency])
 
       expect(f.installed_runtime_dependency_names).to eq(["bar"])
@@ -2164,10 +2041,7 @@ RSpec.describe Formula do
 
   describe "#runtime_installed_formula_dependents" do
     let(:f) do
-      formula do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      formula(url: "foo-1.0")
     end
     let(:keg) { instance_double(Keg) }
 
@@ -2240,10 +2114,7 @@ RSpec.describe Formula do
     end
 
     it "reads each install receipt once for several formulae", :aggregate_failures do
-      other = formula("other") do
-        T.bind(self, T.class_of(Formula))
-        url "other-1.0"
-      end
+      other = formula("other", url: "other-1.0")
       dependent = installed_formula("bar", [f.name])
       allow(described_class).to receive(:installed).and_return([dependent])
 
@@ -2256,10 +2127,7 @@ RSpec.describe Formula do
 
   describe "#missing_dependencies" do
     let(:f) do
-      formula("foo") do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      formula("foo", url: "foo-1.0")
     end
     let(:keg) { instance_double(Keg) }
 
@@ -2388,10 +2256,7 @@ RSpec.describe Formula do
 
   describe "#missing_library_linkage" do
     let(:f) do
-      formula("foo") do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      formula("foo", url: "foo-1.0")
     end
 
     it "returns empty when no keg is installed" do
@@ -2487,11 +2352,7 @@ RSpec.describe Formula do
     end
 
     expect(Set.new(f2.recursive_requirements)).to eq(Set[])
-    expect(
-      f2.recursive_requirements do
-        # do nothing
-      end.to_set,
-    ).to eq(Set[xcode])
+    expect(f2.recursive_requirements { nil }.to_set).to eq(Set[xcode])
 
     requirements = f2.recursive_requirements do |_dependent, requirement|
       next Dependable::PRUNE if requirement.is_a?(XcodeRequirement)
@@ -2537,10 +2398,7 @@ RSpec.describe Formula do
   end
 
   it "includes existing and missing SBOM paths for each installed keg" do
-    f = formula("foo") do
-      T.bind(self, T.class_of(Formula))
-      url "foo-2.0"
-    end
+    f = formula("foo", url: "foo-2.0")
     f.prefix("1.0").mkpath
     f.prefix("2.0").mkpath
     (f.prefix("2.0")/"sbom.spdx.json").write("{}")
@@ -2654,25 +2512,17 @@ RSpec.describe Formula do
       f = formula "foo" do
         T.bind(self, T.class_of(Formula))
         url "foo-1.0"
-        patch do
-          file "Patches/stable.diff"
-        end
+        patch { file "Patches/stable.diff" }
         resource "bar" do
           url "bar-1.0"
-          patch do
-            file "Patches/resource.diff"
-          end
+          patch { file "Patches/resource.diff" }
         end
         head do
           url "https://example.com/foo.git"
-          patch do
-            file "Patches/head.diff"
-          end
+          patch { file "Patches/head.diff" }
           resource "baz" do
             url "baz-1.0"
-            patch do
-              file "Patches/head-resource.diff"
-            end
+            patch { file "Patches/head-resource.diff" }
           end
         end
       end
@@ -2689,12 +2539,8 @@ RSpec.describe Formula do
         formula "foo" do
           T.bind(self, T.class_of(Formula))
           url "foo-1.0"
-          patch do
-            file "Patches/unreadable.diff"
-          end
-          patch do
-            file "Patches/valid.diff"
-          end
+          patch { file "Patches/unreadable.diff" }
+          patch { file "Patches/valid.diff" }
         end
       end
 
@@ -2857,9 +2703,7 @@ RSpec.describe Formula do
       f = formula "foo" do
         T.bind(self, T.class_of(Formula))
         url "foo-1.0"
-        patch do
-          file "Patches/foo.diff"
-        end
+        patch { file "Patches/foo.diff" }
       end
 
       expect(f.to_hash["patches"]).to eq([{ "strip" => "p1", "file" => "Patches/foo.diff" }])
@@ -3539,20 +3383,14 @@ RSpec.describe Formula do
       f.follow_installed_alias = false
       f.build = setup_tab_for_prefix(same_prefix, path: alias_path)
 
-      f2 = formula "foo@2" do
-        T.bind(self, T.class_of(Formula))
-        url "foo-2.0"
-      end
+      f2 = formula("foo@2", url: "foo-2.0")
 
       stub_formula_loader(f2, alias_path)
       expect(f.outdated_kegs).to be_empty
     end
 
     example "outdated old alias targets installed" do
-      f = formula(alias_path:) do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      f = formula(alias_path:, url: "foo-1.0")
 
       tab = setup_tab_for_prefix(old_alias_target_prefix, path: alias_path)
       old_formula.build = tab
@@ -3565,10 +3403,7 @@ RSpec.describe Formula do
     end
 
     example "outdated old alias targets not installed" do
-      f = formula(alias_path:) do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      f = formula(alias_path:, url: "foo-1.0")
 
       tab = setup_tab_for_prefix(old_alias_target_prefix, path: old_formula.path)
       old_formula.build = tab
@@ -3655,14 +3490,11 @@ RSpec.describe Formula do
       let(:testball_repo) { HOMEBREW_PREFIX/"testball_repo" }
 
       it "recognises an up-to-date HEAD installation after fetching", :aggregate_failures do
-        outdated_stable_prefix = HOMEBREW_CELLAR/"testball/1.0"
         head_prefix_a = HOMEBREW_CELLAR/"testball/HEAD"
-        head_prefix_b = HOMEBREW_CELLAR/"testball/HEAD-aaaaaaa_1"
-        head_prefix_c = HOMEBREW_CELLAR/"testball/HEAD-18a7103"
 
-        setup_tab_for_prefix(outdated_stable_prefix)
+        setup_tab_for_prefix(HOMEBREW_CELLAR/"testball/1.0")
         tab_a = setup_tab_for_prefix(head_prefix_a, versions: { "stable" => "1.0" })
-        setup_tab_for_prefix(head_prefix_b)
+        setup_tab_for_prefix(HOMEBREW_CELLAR/"testball/HEAD-aaaaaaa_1")
 
         testball_repo.mkdir
         testball_repo.cd do
@@ -3684,7 +3516,7 @@ RSpec.describe Formula do
         described_class.clear_cache
         expect(f.outdated_kegs(fetch_head: true)).not_to be_empty
 
-        setup_tab_for_prefix(head_prefix_c, source_modified_time: 1)
+        setup_tab_for_prefix(HOMEBREW_CELLAR/"testball/HEAD-18a7103", source_modified_time: 1)
         described_class.clear_cache
         expect(f.outdated_kegs(fetch_head: true)).to be_empty
       ensure
@@ -4316,10 +4148,7 @@ RSpec.describe Formula do
 
   describe "#preserve_rpath" do
     it "defaults to false" do
-      f = formula do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      f = formula(url: "foo-1.0")
 
       expect(f.class.preserve_rpath?).to be(false)
     end
@@ -4475,9 +4304,7 @@ RSpec.describe Formula do
 
     it "skips untrusted tap formulae when trust is enabled", :aggregate_failures do
       tap = Tap.fetch("thirdparty", "foo")
-      formula_path = tap.formula_dir/"untrusted.rb"
-      formula_path.dirname.mkpath
-      formula_path.write <<~RUBY
+      formula_path = write_test_file(tap.formula_dir/"untrusted.rb", <<~RUBY)
         raise "untrusted formula evaluated"
       RUBY
 
@@ -4499,10 +4326,7 @@ RSpec.describe Formula do
 
   describe "#std_cabal_v2_args" do
     let(:f) do
-      formula do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      formula(url: "foo-1.0")
     end
 
     it "allows changing the installation directory" do
@@ -4528,10 +4352,7 @@ RSpec.describe Formula do
 
   describe "#std_cargo_fetch_args" do
     it "returns the standard dependency fetch arguments" do
-      f = formula do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      f = formula(url: "foo-1.0")
       expect(f.std_cargo_fetch_args).to eq(["--locked", "--target", "host-tuple"])
     end
   end
@@ -4540,10 +4361,7 @@ RSpec.describe Formula do
     before { allow(ENV).to receive(:make_jobs).and_return(10) }
 
     it "excludes `--offline` by default" do
-      f = formula do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      f = formula(url: "foo-1.0")
       expect(f.std_cargo_args).not_to include("--offline")
     end
 
@@ -4559,10 +4377,7 @@ RSpec.describe Formula do
 
   shared_context "with a Go formula" do
     let(:f) do
-      formula do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/foo-1.0.tar.gz"
-      end
+      formula(url: "https://brew.sh/foo-1.0.tar.gz")
     end
   end
 
@@ -4684,10 +4499,7 @@ RSpec.describe Formula do
 
   describe "#std_pip_args" do
     let(:f) do
-      formula do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      formula(url: "foo-1.0")
     end
 
     it "filters packages uploaded within the last day" do
@@ -4699,10 +4511,7 @@ RSpec.describe Formula do
     subject(:args) { f.std_shards_args }
 
     let(:f) do
-      formula do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      formula(url: "foo-1.0")
     end
 
     it "sets expected defaults" do
@@ -4717,10 +4526,7 @@ RSpec.describe Formula do
 
   describe "#std_swift_args" do
     let(:f) do
-      formula do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      formula(url: "foo-1.0")
     end
 
     it "allows controlling parallel jobs" do
@@ -4739,10 +4545,7 @@ RSpec.describe Formula do
 
   describe "#std_zig_args" do
     let(:f) do
-      formula do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      formula(url: "foo-1.0")
     end
 
     it "raises an error when provided an unknown release mode" do
@@ -4761,10 +4564,7 @@ RSpec.describe Formula do
 
   describe "#common_sandbox_env" do
     let(:f) do
-      formula do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      formula(url: "foo-1.0")
     end
 
     it "sets Bundler cooldown for RubyGems dependencies" do

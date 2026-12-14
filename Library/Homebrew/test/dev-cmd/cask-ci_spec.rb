@@ -118,46 +118,40 @@ RSpec.describe Homebrew::DevCmd::CaskCi do
   end
 
   it "sets Homebrew.failed when check finds errors" do
-    mktmpdir do |_path|
-      caskfile = CoreCaskTap.instance.new_cask_path("cask-ci-test")
-      caskfile.dirname.mkpath
-      caskfile.write <<~RUBY
-        cask "cask-ci-test" do
-          version "1.0"
-          sha256 :no_check
-          url "https://brew.sh/cask-ci-test-1.0.zip"
-          app "Cask CI Test.app"
-        end
-      RUBY
-      after = empty_snapshot.merge(installed_apps: ["/Applications/Cask CI Test.app"])
-      command = described_class.new(["check", caskfile.to_s])
-      allow(command).to receive(:system_snapshot).and_return(after)
-      ENV["HOMEBREW_SNAPSHOT_BEFORE"] = JSON.generate(empty_snapshot)
+    _path = mktmpdir
+    caskfile = write_test_file(CoreCaskTap.instance.new_cask_path("cask-ci-test"), <<~RUBY)
+      cask "cask-ci-test" do
+        version "1.0"
+        sha256 :no_check
+        url "https://brew.sh/cask-ci-test-1.0.zip"
+        app "Cask CI Test.app"
+      end
+    RUBY
+    after = empty_snapshot.merge(installed_apps: ["/Applications/Cask CI Test.app"])
+    command = described_class.new(["check", caskfile.to_s])
+    allow(command).to receive(:system_snapshot).and_return(after)
+    ENV["HOMEBREW_SNAPSHOT_BEFORE"] = JSON.generate(empty_snapshot)
 
-      expect { command.run }
-        .to change(Homebrew, :failed?).from(false)
-                                      .to(true)
-                                      .and output(/::error.*Some applications are still installed/).to_stdout
-    end
+    expect { command.run }
+      .to change(Homebrew, :failed?).from(false)
+                                    .to(true)
+                                    .and output(/::error.*Some applications are still installed/).to_stdout
   end
 
   it "leaves Homebrew.failed clear when check finds no errors" do
-    mktmpdir do |_path|
-      caskfile = CoreCaskTap.instance.new_cask_path("cask-ci-test")
-      caskfile.dirname.mkpath
-      caskfile.write <<~RUBY
-        cask "cask-ci-test" do
-          version "1.0"
-          sha256 :no_check
-          url "https://brew.sh/cask-ci-test-1.0.zip"
-          app "Cask CI Test.app"
-        end
-      RUBY
-      command = described_class.new(["check", caskfile.to_s])
-      allow(command).to receive(:system_snapshot).and_return(empty_snapshot)
-      ENV["HOMEBREW_SNAPSHOT_BEFORE"] = JSON.generate(empty_snapshot)
+    _path = mktmpdir
+    caskfile = write_test_file(CoreCaskTap.instance.new_cask_path("cask-ci-test"), <<~RUBY)
+      cask "cask-ci-test" do
+        version "1.0"
+        sha256 :no_check
+        url "https://brew.sh/cask-ci-test-1.0.zip"
+        app "Cask CI Test.app"
+      end
+    RUBY
+    command = described_class.new(["check", caskfile.to_s])
+    allow(command).to receive(:system_snapshot).and_return(empty_snapshot)
+    ENV["HOMEBREW_SNAPSHOT_BEFORE"] = JSON.generate(empty_snapshot)
 
-      expect { command.run }.not_to change(Homebrew, :failed?)
-    end
+    expect { command.run }.not_to change(Homebrew, :failed?)
   end
 end

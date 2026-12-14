@@ -74,10 +74,7 @@ RSpec.describe Homebrew::TestBot::Formulae do
     end
 
     it "fetches test resources and respects offline and online audit options for the bottle build" do
-      foo = formula("foo") do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/foo-1.0.tar.gz"
-      end
+      foo = formula("foo", url: "https://brew.sh/foo-1.0.tar.gz")
       stub_formula_loader foo
       allow(formulae).to receive_messages(bottled?: true, build_bottle?: true, cleanup?: false,
                                           unsatisfied_requirements_messages: "Unavailable requirement")
@@ -274,13 +271,12 @@ RSpec.describe Homebrew::TestBot::Formulae do
                 end
               RUBY
 
-      expect { formulae.annotate_added_dependencies(formula) }
-        .to output(
-          "::warning file=#{formula.path.relative_path_from(repository)},line=7," \
-          "title=foo: dependency impact::Recursive runtime dependencies on #{Utils::Bottles.tag}: " \
-          "3 added, 0 removed (net change: 3). Installed size change: +1.9MB. " \
-          "Added: `bar`, `baz`, `recommended`.\n",
-        ).to_stdout
+      expect { formulae.annotate_added_dependencies(formula) }.to output(<<~EOS).to_stdout
+        ::warning file=#{formula.path.relative_path_from(repository)},line=7,\
+        title=foo: dependency impact::Recursive runtime dependencies on #{Utils::Bottles.tag}: \
+        3 added, 0 removed (net change: 3). Installed size change: +1.9MB. \
+        Added: `bar`, `baz`, `recommended`.
+      EOS
     end
   end
 
@@ -453,10 +449,7 @@ RSpec.describe Homebrew::TestBot::Formulae do
     let(:new_size) { 24_000_000 }
 
     before do
-      certificates = formula("ca-certificates") do
-        T.bind(self, T.class_of(Formula))
-        url "certificates-1.0"
-      end
+      certificates = formula("ca-certificates", url: "certificates-1.0")
       stub_formula_loader certificates
       { "openssl@3" => old_size, "openssl@4" => new_size }.each do |name, size|
         openssl = formula(name) do
@@ -565,6 +558,13 @@ RSpec.describe Homebrew::TestBot::Formulae do
   end
 
   describe "#annotate_missing_all_bottle" do
+    sig { params(tag: Utils::Bottles::Tag).returns(String) }
+    def alternative_tag(tag)
+      return "tahoe" if tag.to_s == "arm64_tahoe"
+
+      "arm64_tahoe"
+    end
+
     sig { params(formula_path: Pathname, tag: Utils::Bottles::Tag, sha256: String).void }
     def write_platform_bottle_formula(formula_path, tag, sha256)
       formula_path.dirname.mkpath
@@ -633,11 +633,7 @@ RSpec.describe Homebrew::TestBot::Formulae do
       Dir.mktmpdir do |tmpdir|
         tag = Utils::Bottles.tag
         sha256 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-        other_tag = if tag.to_s == "arm64_tahoe"
-          "tahoe"
-        else
-          "arm64_tahoe"
-        end
+        other_tag = alternative_tag(tag)
         other_sha256 = "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
         tap_path = Pathname(tmpdir)
         formula_path = tap_path/"Formula/foo.rb"
@@ -704,11 +700,7 @@ RSpec.describe Homebrew::TestBot::Formulae do
     it "writes a warning annotation when matching checksums have different cellars" do
       Dir.mktmpdir do |tmpdir|
         tag = Utils::Bottles.tag
-        other_tag = if tag.to_s == "arm64_tahoe"
-          "tahoe"
-        else
-          "arm64_tahoe"
-        end
+        other_tag = alternative_tag(tag)
         sha256 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
         tap_path = Pathname(tmpdir)
         formula_path = tap_path/"Formula/foo.rb"
@@ -729,11 +721,7 @@ RSpec.describe Homebrew::TestBot::Formulae do
     it "does not write a warning annotation when platform bottles can become an all bottle" do
       Dir.mktmpdir do |tmpdir|
         tag = Utils::Bottles.tag
-        other_tag = if tag.to_s == "arm64_tahoe"
-          "tahoe"
-        else
-          "arm64_tahoe"
-        end
+        other_tag = alternative_tag(tag)
         sha256 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
         tap_path = Pathname(tmpdir)
         formula_path = tap_path/"Formula/foo.rb"
@@ -836,12 +824,9 @@ RSpec.describe Homebrew::TestBot::Formulae do
           FileUtils.rm_f config_file
           FileUtils.rm_f default_config_file
 
-          old_default_file.dirname.mkpath
-          old_default_file.write "old\n"
-          new_default_file.dirname.mkpath
-          new_default_file.write "new\n"
-          config_file.dirname.mkpath
-          config_file.write "old\n"
+          write_test_file(old_default_file, "old\n")
+          write_test_file(new_default_file, "new\n")
+          write_test_file(config_file, "old\n")
 
           described_class.new(
             tap: nil, git: "git", dry_run: true, fail_fast: false, verbose: false,

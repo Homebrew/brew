@@ -7,17 +7,23 @@ require "dev-cmd/benchmark"
 RSpec.describe Homebrew::DevCmd::Benchmark do
   it_behaves_like "parseable arguments"
 
+  sig { params(path: Pathname, contents: String).returns(Pathname) }
+  def write_executable(path, contents)
+    path.write(contents)
+    path.chmod(0755)
+    path
+  end
+
   it "benchmarks a Formula", :aggregate_failures, :integration_test do
     formula_file = setup_test_formula "testball"
-    (HOMEBREW_PREFIX/"bin/brew").write <<~SH
+    write_executable(HOMEBREW_PREFIX/"bin/brew", <<~SH)
       #!/bin/sh
       if [ "$1" = "--cache" ]; then
         printf '/tmp/testball-cache\n'
       fi
     SH
-    (HOMEBREW_PREFIX/"bin/brew").chmod(0755)
     bin = mktmpdir
-    (bin/"hyperfine").write <<~SH
+    write_executable(bin/"hyperfine", <<~SH)
       #!/bin/sh
       for argument in "$@"; do
         if [ "${previous:-}" = "--export-json" ]; then
@@ -29,7 +35,6 @@ RSpec.describe Homebrew::DevCmd::Benchmark do
       printf '{"results":[{"mean":0.1}]}' > "$export_json"
       printf '{"events":[]}' > "$phase_output"
     SH
-    (bin/"hyperfine").chmod(0755)
 
     mktmpdir do |directory|
       directory.cd do
@@ -46,17 +51,13 @@ RSpec.describe Homebrew::DevCmd::Benchmark do
 
   it "rotates workloads and records hyperfine and phase timings", :aggregate_failures do
     directory = mktmpdir
-    hyperfine = mktmpdir/"hyperfine"
-    hyperfine.write("#!/bin/sh\n")
-    hyperfine.chmod(0755)
+    hyperfine = write_executable(mktmpdir/"hyperfine", "#!/bin/sh\n")
     formulae = Array.new(100) { |index| "formula-#{index.succ}" }
     benchmark = described_class.new(["--runs=2", *formulae])
     hyperfine_calls = []
 
-    allow(benchmark).to receive_messages(
-      which:          hyperfine,
-      system_command: instance_double(SystemCommand::Result, stdout: ""),
-    )
+    success = instance_double(SystemCommand::Result, stdout: "")
+    allow(benchmark).to receive_messages(which: hyperfine, system_command: success)
     allow(benchmark).to receive(:system_command!) do |executable, args:, **|
       if executable == hyperfine
         hyperfine_calls << args
@@ -65,21 +66,16 @@ RSpec.describe Homebrew::DevCmd::Benchmark do
         command = Shellwords.split(args.last)
         timings_path = command.grep(/^HOMEBREW_PHASE_TIMINGS=/).fetch(0).delete_prefix("HOMEBREW_PHASE_TIMINGS=")
         Pathname(timings_path).write(JSON.generate("events" => [{ "phase" => "startup", "duration" => 250_000 }]))
-        instance_double(SystemCommand::Result, stdout: "")
       elsif args.first(2) == ["--cache", "--formula"]
-        instance_double(
-          SystemCommand::Result,
-          stdout: args.drop(2).map { |formula| "#{directory}/#{formula}.tar.gz" }.join("\n"),
-        )
-      else
-        instance_double(SystemCommand::Result, stdout: "")
+        paths = args.drop(2).map { |formula| "#{directory}/#{formula}.tar.gz" }
+        next instance_double(SystemCommand::Result, stdout: paths.join("\n"))
       end
+
+      success
     end
 
-    Dir.chdir(directory) do
-      expect { benchmark.run }
-        .to output(/install\s+metadata cold\s+1\s+0\.250s\s+startup 250ms/).to_stdout
-    end
+    expect { directory.cd { benchmark.run } }
+      .to output(/install\s+metadata cold\s+1\s+0\.250s\s+startup 250ms/).to_stdout
 
     samples = JSON.parse((directory/"benchmark/results.json").read).fetch("samples")
     expect([

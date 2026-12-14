@@ -34,9 +34,7 @@ RSpec.describe Utils::Svn do
   describe "::version" do
     test_each([true, false]) do |success|
       it "invalidates selection after an invalid version probe (success: #{success})" do
-        selection_cache = HOMEBREW_CACHE/"tool-selection/svn"
-        selection_cache.dirname.mkpath
-        selection_cache.write "cached selection"
+        selection_cache = write_test_file(HOMEBREW_CACHE/"tool-selection/svn", "cached selection")
         stdout = success ? "invalid version" : "svn, version 1.14.5"
         allow(described_class).to receive(:system_command).and_return(svn_result(stdout, success:))
 

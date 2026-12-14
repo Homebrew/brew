@@ -187,11 +187,10 @@ RSpec.describe Cask::Audit, :cask do
     it { is_expected.to eq(MacOSVersion.from_symbol(:sequoia)) }
 
     it "passes the `livecheck` block options to `page_content`" do
-      expect(Homebrew::Livecheck::Strategy).to receive(:page_content)
-        .with(
-          "https://brew.sh/appcast.xml",
-          options: an_object_having_attributes(user_agent: :browser),
-        ).and_return({ content: appcast })
+      expect(Homebrew::Livecheck::Strategy).to receive(:page_content).with(
+        "https://brew.sh/appcast.xml",
+        options: an_object_having_attributes(user_agent: :browser),
+      ).and_return({ content: appcast })
 
       audit.cask_sparkle_min_os
     end
@@ -282,11 +281,10 @@ RSpec.describe Cask::Audit, :cask do
       end
 
       it "resolves the symbol to a URL string" do
-        expect(Homebrew::Livecheck::Strategy).to receive(:page_content)
-          .with(
-            "https://brew.sh/test-sparkle-livecheck-with-symbol-url.zip",
-            options: anything,
-          ).and_return({ content: appcast })
+        expect(Homebrew::Livecheck::Strategy).to receive(:page_content).with(
+          "https://brew.sh/test-sparkle-livecheck-with-symbol-url.zip",
+          options: anything,
+        ).and_return({ content: appcast })
 
         audit.cask_sparkle_min_os
       end

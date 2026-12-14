@@ -30,9 +30,7 @@ RSpec.describe Homebrew::Cmd::Services::ListSubcommand do
         loaded: true,
       }
       expect(Homebrew::Services::Formulae).to receive(:services_list).and_return([formula])
-      expect do
-        described_class.new(Homebrew::Cmd::Services.new(%w[list]).args).run
-      end.to output(out).to_stdout
+      expect { described_class.new(Homebrew::Cmd::Services.new(%w[list]).args).run }.to output(out).to_stdout
     end
 
     it "succeeds with list - JSON", :aggregate_failures do
@@ -75,18 +73,14 @@ RSpec.describe Homebrew::Cmd::Services::ListSubcommand do
       ENV["HOME"] = "/tmp"
       formula = { name: "a", user: "u", file: Pathname.new("/tmp/file.file"), status: :started, loaded: true }
       expected_output = "Name Status User File\na    started         u    ~/file.file\n"
-      expect do
-        described_class.print_table([formula])
-      end.to output(expected_output).to_stdout
+      expect { described_class.print_table([formula]) }.to output(expected_output).to_stdout
     end
 
     it "prints an error code" do
       file = Pathname.new("/tmp/file.file")
       formula = { name: "a", user: "u", file:, status: :error, exit_code: 256, loaded: true }
       expected_output = "Name Status User File\na    error  256      u    /tmp/file.file\n"
-      expect do
-        described_class.print_table([formula])
-      end.to output(expected_output).to_stdout
+      expect { described_class.print_table([formula]) }.to output(expected_output).to_stdout
     end
   end
 
@@ -103,9 +97,7 @@ RSpec.describe Homebrew::Cmd::Services::ListSubcommand do
       formula = { name: "a", user: nil, file: nil, status: :started, loaded: true }
       filtered_formula = formula.slice(*Homebrew::Cmd::Services::ListSubcommand::JSON_FIELDS)
       expected_output = "#{JSON.pretty_generate([filtered_formula])}\n"
-      expect do
-        described_class.print_json([formula])
-      end.to output(expected_output).to_stdout
+      expect { described_class.print_json([formula]) }.to output(expected_output).to_stdout
     end
 
     it "includes an exit code" do
@@ -113,9 +105,7 @@ RSpec.describe Homebrew::Cmd::Services::ListSubcommand do
       formula = { name: "a", user: "u", file:, status: :error, exit_code: 256, loaded: true }
       filtered_formula = formula.slice(*Homebrew::Cmd::Services::ListSubcommand::JSON_FIELDS)
       expected_output = "#{JSON.pretty_generate([filtered_formula])}\n"
-      expect do
-        described_class.print_json([formula])
-      end.to output(expected_output).to_stdout
+      expect { described_class.print_json([formula]) }.to output(expected_output).to_stdout
     end
   end
 

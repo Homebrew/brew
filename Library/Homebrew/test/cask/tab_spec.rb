@@ -29,10 +29,7 @@ RSpec.describe Cask::Tab, :cask do
 
   let(:time) { Time.now.to_i }
   let(:f) do
-    formula do
-      T.bind(self, T.class_of(Formula))
-      url "foo-1.0"
-    end
+    formula(url: "foo-1.0")
   end
 
   matcher :be_installed_on_request do

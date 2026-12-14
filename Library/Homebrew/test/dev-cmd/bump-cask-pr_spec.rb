@@ -42,9 +42,7 @@ RSpec.describe Homebrew::DevCmd::BumpCaskPr do
 
   describe "#run" do
     it "exports a pull request proposal and restores the checkout without publishing", :aggregate_failures do
-      cask_path = CoreCaskTap.instance.new_cask_path("test")
-      cask_path.dirname.mkpath
-      cask_path.write <<~RUBY
+      cask_path = write_test_file(CoreCaskTap.instance.new_cask_path("test"), <<~RUBY)
         cask "test" do
           version "1.2.3"
           sha256 "#{"a" * 64}"

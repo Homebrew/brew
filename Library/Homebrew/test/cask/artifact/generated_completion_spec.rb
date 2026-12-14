@@ -61,12 +61,11 @@ RSpec.describe Cask::Artifact::GeneratedCompletion, :cask do
 
     it "sandboxes completion generation without network access", :aggregate_failures do
       artifact = cask.artifacts.grep(described_class).first
-      sandboxes = []
       calls = []
       homes = []
 
       allow(Sandbox).to receive(:available?).and_return(true)
-      allow(Sandbox).to receive(:new) do
+      expect(Sandbox).to receive(:new).once do
         instance_double(Sandbox, protect_homebrew_state: nil).tap do |sandbox|
           allow(sandbox).to receive(:allow_read)
           expect(sandbox).to receive(:allow_read).with(path: staged_path, type: :subpath)
@@ -80,13 +79,11 @@ RSpec.describe Cask::Artifact::GeneratedCompletion, :cask do
             homes << Pathname(args.grep(/^HOME=/).first.delete_prefix("HOME="))
             run_sandboxed_payload(args)
           end
-          sandboxes << sandbox
         end
       end
 
       artifact.install_phase
 
-      expect(sandboxes.length).to eq(1)
       expect(calls).to eq([:add_install_hook_rules, :protect_homebrew_state, :run])
       expect(homes.uniq.length).to eq(1)
       expect(homes).to all(satisfy { |home| !home.exist? })

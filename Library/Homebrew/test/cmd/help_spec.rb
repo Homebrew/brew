@@ -26,9 +26,7 @@ RSpec.describe Homebrew::Cmd::HelpCmd, :integration_test do
         system "git", "add", "--all"
         system "git", "commit", "-m", "init"
       end
-      cmd_path = tap_path/"cmd/hello-trust-tap.rb"
-      cmd_path.dirname.mkpath
-      cmd_path.write <<~RUBY
+      cmd_path = write_test_file(tap_path/"cmd/hello-trust-tap.rb", <<~RUBY)
         # typed: strict
         # frozen_string_literal: true
 
@@ -75,9 +73,7 @@ RSpec.describe Homebrew::Cmd::HelpCmd, :integration_test do
         system "git", "add", "--all"
         system "git", "commit", "-m", "init"
       end
-      cmd_path = tap_path/"cmd/hello-trust-tap.rb"
-      cmd_path.dirname.mkpath
-      cmd_path.write <<~RUBY
+      cmd_path = write_test_file(tap_path/"cmd/hello-trust-tap.rb", <<~RUBY)
         # typed: strict
         # frozen_string_literal: true
 
@@ -116,9 +112,7 @@ RSpec.describe Homebrew::Cmd::HelpCmd, :integration_test do
 
     it "does not print the originating tap for an external command from an official tap" do
       tap_path = setup_test_tap
-      cmd_path = tap_path/"cmd/hello-tap.rb"
-      cmd_path.dirname.mkpath
-      cmd_path.write <<~RUBY
+      cmd_path = write_test_file(tap_path/"cmd/hello-tap.rb", <<~RUBY)
         # typed: strict
         # frozen_string_literal: true
 
@@ -145,9 +139,7 @@ RSpec.describe Homebrew::Cmd::HelpCmd, :integration_test do
 
     it "runs an external command's own `--help` when it has no `#:` comments" do
       tap_path = setup_test_tap
-      cmd_path = tap_path/"cmd/brew-selfdoc"
-      cmd_path.dirname.mkpath
-      cmd_path.write <<~SH
+      cmd_path = write_test_file(tap_path/"cmd/brew-selfdoc", <<~SH)
         #!/bin/bash
         [[ "$*" == *--help* ]] || { echo "expected --help, got: $*" >&2; exit 1; }
         echo "Usage: brew selfdoc [options]"
@@ -161,9 +153,7 @@ RSpec.describe Homebrew::Cmd::HelpCmd, :integration_test do
 
     it "renders `#:` help for an external command rather than running it" do
       tap_path = setup_test_tap
-      cmd_path = tap_path/"cmd/brew-commented"
-      cmd_path.dirname.mkpath
-      cmd_path.write <<~SH
+      cmd_path = write_test_file(tap_path/"cmd/brew-commented", <<~SH)
         #!/bin/bash
         #:  * `commented`:
         #:    Documented via comments.

@@ -90,9 +90,8 @@ RSpec.describe DevelopmentTools do
 
     it "refreshes the LLVM Clang version after an upgrade" do
       development_tools.llvm_clang_version
-      allow(Utils).to receive(:popen_read_text)
-        .with(llvm_prefix/"bin/clang", "--version", err: :err)
-        .and_return("clang version 22.1.0\n")
+      allow(Utils).to receive(:popen_read_text).with(llvm_prefix/"bin/clang", "--version", err: :err)
+                                               .and_return("clang version 22.1.0\n")
 
       development_tools.clear_version_cache
 
@@ -102,8 +101,7 @@ RSpec.describe DevelopmentTools do
     it "detects LLVM Clang when the formula becomes available" do
       allow(Formula).to receive(:[]).with("llvm").and_raise(FormulaUnavailableError.new("llvm"))
       development_tools.llvm_clang_version
-      allow(Formula).to receive(:[]).with("llvm")
-                                    .and_return(instance_double(Formula, opt_prefix: llvm_prefix))
+      allow(Formula).to receive(:[]).with("llvm").and_return(instance_double(Formula, opt_prefix: llvm_prefix))
 
       development_tools.clear_version_cache
 

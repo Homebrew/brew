@@ -10,10 +10,13 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
   subject(:bump_formula_pr) { described_class.new(["test"]) }
 
   let(:f) do
-    formula("test") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/test-1.2.3.tgz"
-    end
+    formula("test", url: "https://brew.sh/test-1.2.3.tgz")
+  end
+
+  def clear_formula_caches
+    CoreTap.instance.clear_cache
+    Formulary.clear_cache
+    Formula.clear_cache
   end
 
   it_behaves_like "parseable arguments"
@@ -445,19 +448,28 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
       expect(formula_path.read).to include('url "https://brew.sh/test-1.2.4.tgz"')
     end
 
+    def stub_resource_bump(command, formula, resource_path, forced:)
+      allow(Utils::GemSetup).to receive(:install_bundler_gems!)
+      allow(CoreTap.instance).to receive_messages(allow_bump?: true, git?: true,
+                                                  remote_repository: "Homebrew/homebrew-core")
+      allow(command).to receive(:check_new_version)
+      allow(command).to receive(:fetch_resource_and_forced_version).and_return([resource_path, forced])
+      allow(command).to receive_messages(run_audit: false, update_matching_version_resources!: {})
+      allow(PyPI).to receive(:update_python_resources!)
+      allow(Utils::Tar).to receive(:validate_file).with(resource_path)
+      allow(command.args.named).to receive(:to_formulae).and_return([formula])
+      allow(Formula).to receive(:[]).with(formula.name).and_return(formula)
+    end
+
     it "adds updated mirrors as string literals", :aggregate_failures do
-      formula_path = CoreTap.instance.new_formula_path("couchdb")
-      formula_path.dirname.mkpath
-      formula_path.write <<~RUBY
+      formula_path = write_test_file(CoreTap.instance.new_formula_path("couchdb"), <<~RUBY)
         class Couchdb < Formula
           url "https://www.apache.org/dyn/closer.lua?path=couchdb/source/3.5.1/apache-couchdb-3.5.1.tar.gz"
           mirror "https://archive.apache.org/dist/couchdb/source/3.5.1/apache-couchdb-3.5.1.tar.gz"
           sha256 "#{"a" * 64}"
         end
       RUBY
-      CoreTap.instance.clear_cache
-      Formulary.clear_cache
-      Formula.clear_cache
+      clear_formula_caches
       formula = Formulary.from_contents("couchdb", formula_path, formula_path.read)
 
       resource_path = mktmpdir/"apache-couchdb-3.5.2.tar.gz"
@@ -465,16 +477,7 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
       updated_mirror = "https://archive.apache.org/dist/couchdb/source/3.5.2/apache-couchdb-3.5.2.tar.gz"
       command = described_class.new(["--write-only", "--no-audit", "--version=3.5.2", "couchdb"])
 
-      allow(Utils::GemSetup).to receive(:install_bundler_gems!)
-      allow(CoreTap.instance).to receive_messages(allow_bump?: true, git?: true,
-                                                  remote_repository: "Homebrew/homebrew-core")
-      allow(command).to receive(:check_new_version)
-      allow(command).to receive(:fetch_resource_and_forced_version).and_return([resource_path, false])
-      allow(command).to receive_messages(run_audit: false, update_matching_version_resources!: {})
-      allow(PyPI).to receive(:update_python_resources!)
-      allow(Utils::Tar).to receive(:validate_file).with(resource_path)
-      allow(command.args.named).to receive(:to_formulae).and_return([formula])
-      allow(Formula).to receive(:[]).with("couchdb").and_return(formula)
+      stub_resource_bump(command, formula, resource_path, forced: false)
       expect_any_instance_of(Utils::AST::FormulaAST)
         .to receive(:add_stable_stanzas_after) do |formula_ast, name, stanzas|
         expect(name).to eq(:url)
@@ -493,33 +496,20 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
       # be spliced into the formula as Ruby source rather than as data. The
       # interpolation is escaped, and inert if it were ever evaluated.
       payload = "version \"1.0\#{RUBY_VERSION}\""
-      formula_path = CoreTap.instance.new_formula_path("versionball")
-      formula_path.dirname.mkpath
-      formula_path.write <<~RUBY
+      formula_path = write_test_file(CoreTap.instance.new_formula_path("versionball"), <<~RUBY)
         class Versionball < Formula
           url "https://brew.sh/versionball-1.0.tar.gz"
           sha256 "#{"a" * 64}"
         end
       RUBY
-      CoreTap.instance.clear_cache
-      Formulary.clear_cache
-      Formula.clear_cache
+      clear_formula_caches
       formula = Formulary.from_contents("versionball", formula_path, formula_path.read)
 
       resource_path = mktmpdir/"versionball-2.0.tar.gz"
       resource_path.write("versionball")
       command = described_class.new(["--write-only", "--no-audit", "--version=#{payload}", "versionball"])
 
-      allow(Utils::GemSetup).to receive(:install_bundler_gems!)
-      allow(CoreTap.instance).to receive_messages(allow_bump?: true, git?: true,
-                                                  remote_repository: "Homebrew/homebrew-core")
-      allow(command).to receive(:check_new_version)
-      allow(command).to receive(:fetch_resource_and_forced_version).and_return([resource_path, true])
-      allow(command).to receive_messages(run_audit: false, update_matching_version_resources!: {})
-      allow(PyPI).to receive(:update_python_resources!)
-      allow(Utils::Tar).to receive(:validate_file).with(resource_path)
-      allow(command.args.named).to receive(:to_formulae).and_return([formula])
-      allow(Formula).to receive(:[]).with("versionball").and_return(formula)
+      stub_resource_bump(command, formula, resource_path, forced: true)
 
       expect_any_instance_of(Utils::AST::FormulaAST)
         .to receive(:add_stable_stanzas_after) do |_formula_ast, name, stanzas|
@@ -896,9 +886,7 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
       # As for the formula stanza, a resource version shaped like a `version`
       # stanza would otherwise be spliced in as Ruby source.
       payload = "version \"1.0\#{RUBY_VERSION}\""
-      formula_path = CoreTap.instance.new_formula_path("resourceball")
-      formula_path.dirname.mkpath
-      formula_path.write <<~RUBY
+      formula_path = write_test_file(CoreTap.instance.new_formula_path("resourceball"), <<~RUBY)
         class Resourceball < Formula
           url "https://brew.sh/resourceball-1.0.tar.gz"
 
@@ -908,9 +896,7 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
           end
         end
       RUBY
-      CoreTap.instance.clear_cache
-      Formulary.clear_cache
-      Formula.clear_cache
+      clear_formula_caches
       formula = Formulary.from_contents("resourceball", formula_path, formula_path.read)
 
       resource_path = mktmpdir/"foo.tar.gz"
@@ -925,9 +911,7 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
     end
 
     it "updates tag and revision for a git resource", :aggregate_failures do
-      formula_path = CoreTap.instance.new_formula_path("gitresourceball")
-      formula_path.dirname.mkpath
-      formula_path.write <<~RUBY
+      formula_path = write_test_file(CoreTap.instance.new_formula_path("gitresourceball"), <<~RUBY)
         class Gitresourceball < Formula
           url "https://brew.sh/gitresourceball-1.0.tar.gz"
 
@@ -938,9 +922,7 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
           end
         end
       RUBY
-      CoreTap.instance.clear_cache
-      Formulary.clear_cache
-      Formula.clear_cache
+      clear_formula_caches
       formula = Formulary.from_contents("gitresourceball", formula_path, formula_path.read)
 
       allow(bump_formula_pr).to receive(:fetch_resource_and_forced_version).and_return([mktmpdir, false])
@@ -956,9 +938,7 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
     it "updates revision for a git resource without a tag", :aggregate_failures do
       old_revision = "b" * 40
       new_revision = "a" * 40
-      formula_path = CoreTap.instance.new_formula_path("gitresourceball")
-      formula_path.dirname.mkpath
-      formula_path.write <<~RUBY
+      formula_path = write_test_file(CoreTap.instance.new_formula_path("gitresourceball"), <<~RUBY)
         class Gitresourceball < Formula
           url "https://brew.sh/gitresourceball-1.0.tar.gz"
 
@@ -969,9 +949,7 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
           end
         end
       RUBY
-      CoreTap.instance.clear_cache
-      Formulary.clear_cache
-      Formula.clear_cache
+      clear_formula_caches
       formula = Formulary.from_contents("gitresourceball", formula_path, formula_path.read)
 
       resource = Resource.new("foo")
@@ -986,9 +964,7 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
     end
 
     it "updates the URL for a non-git resource carrying a tag", :aggregate_failures do
-      formula_path = CoreTap.instance.new_formula_path("tarballwithtag")
-      formula_path.dirname.mkpath
-      formula_path.write <<~RUBY
+      formula_path = write_test_file(CoreTap.instance.new_formula_path("tarballwithtag"), <<~RUBY)
         class Tarballwithtag < Formula
           url "https://brew.sh/tarballwithtag-1.0.tar.gz"
 
@@ -998,9 +974,7 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
           end
         end
       RUBY
-      CoreTap.instance.clear_cache
-      Formulary.clear_cache
-      Formula.clear_cache
+      clear_formula_caches
       formula = Formulary.from_contents("tarballwithtag", formula_path, formula_path.read)
 
       resource_path = mktmpdir/"foo-2.0.0.tar.gz"
@@ -1016,9 +990,7 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
     end
 
     it "reports git resources whose tag does not change" do
-      formula_path = CoreTap.instance.new_formula_path("sametagball")
-      formula_path.dirname.mkpath
-      formula_path.write <<~RUBY
+      formula_path = write_test_file(CoreTap.instance.new_formula_path("sametagball"), <<~RUBY)
         class Sametagball < Formula
           url "https://brew.sh/sametagball-1.0.tar.gz"
 
@@ -1029,9 +1001,7 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
           end
         end
       RUBY
-      CoreTap.instance.clear_cache
-      Formulary.clear_cache
-      Formula.clear_cache
+      clear_formula_caches
       formula = Formulary.from_contents("sametagball", formula_path, formula_path.read)
 
       resource_versions = { "foo" => { current_version: "1.2.3", latest_version: "2.0.0" } }
@@ -1040,9 +1010,7 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
     end
 
     it "reports git resources where new revision cannot be detected from new version" do
-      formula_path = CoreTap.instance.new_formula_path("sametagball")
-      formula_path.dirname.mkpath
-      formula_path.write <<~RUBY
+      formula_path = write_test_file(CoreTap.instance.new_formula_path("sametagball"), <<~RUBY)
         class Sametagball < Formula
           url "https://brew.sh/sametagball-1.0.tar.gz"
 
@@ -1053,9 +1021,7 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
           end
         end
       RUBY
-      CoreTap.instance.clear_cache
-      Formulary.clear_cache
-      Formula.clear_cache
+      clear_formula_caches
       formula = Formulary.from_contents("sametagball", formula_path, formula_path.read)
 
       resource = Resource.new("foo")

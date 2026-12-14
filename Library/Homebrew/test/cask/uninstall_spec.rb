@@ -56,9 +56,8 @@ RSpec.describe Cask::Uninstall, :cask do
       InstallHelper.stub_cask_installation(caffeine)
       caffeine.pin
 
-      expect do
-        described_class.uninstall_casks(caffeine, force: true, dry_run: true)
-      end.not_to change(caffeine, :pinned?).from(true)
+      expect { described_class.uninstall_casks(caffeine, force: true, dry_run: true) }
+        .not_to change(caffeine, :pinned?).from(true)
     end
 
     it "can uninstall and unlink multiple Casks at once", :aggregate_failures do
@@ -320,9 +319,8 @@ RSpec.describe Cask::Uninstall, :cask do
 
       allow(Cask::Caskroom).to receive(:casks).and_return([depends_on_cask, local_transmission])
 
-      expect do
-        described_class.check_dependent_casks(depends_on_cask, named_args: ["with-depends-on-cask"])
-      end.not_to output.to_stderr
+      expect { described_class.check_dependent_casks(depends_on_cask, named_args: ["with-depends-on-cask"]) }
+        .not_to output.to_stderr
     end
 
     it "does not show an error when the dependent is also being uninstalled" do

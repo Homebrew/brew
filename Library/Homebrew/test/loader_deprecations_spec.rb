@@ -22,9 +22,7 @@ RSpec.describe Formulary, :no_api do
 
   test_each([:cached, Pathname("cached")]) do |ref|
     it "rejects non-string references even when the corresponding name is cached" do
-      path = CoreTap.instance.new_formula_path("cached")
-      path.dirname.mkpath
-      path.write <<~RUBY
+      write_test_file(CoreTap.instance.new_formula_path("cached"), <<~RUBY)
         class Cached < Formula
           url "https://example.com/cached-1.0.tar.gz"
         end

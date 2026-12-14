@@ -235,9 +235,7 @@ RSpec.describe Formulary do
 
     it "refuses untrusted third-party tap formulae when trust is enabled", :aggregate_failures do
       tap = Tap.fetch("formularytrust", "foo")
-      formula_path = tap.formula_dir/"sensitive-env.rb"
-      formula_path.dirname.mkpath
-      formula_path.write <<~RUBY
+      formula_path = write_test_file(tap.formula_dir/"sensitive-env.rb", <<~RUBY)
         class SensitiveEnv < Formula
           url "https://brew.sh/sensitive-env-1.0.tar.gz"
         end
@@ -494,9 +492,8 @@ RSpec.describe Formulary do
         cached_formula.dirname.mkpath
         cached_formula.write(formula_content)
 
-        expect do
-          described_class.from_path(cached_formula)
-        end.to raise_error(FormulaUnreadableError, /'because' argument/)
+        expect { described_class.from_path(cached_formula) }
+          .to raise_error(FormulaUnreadableError, /'because' argument/)
       end
 
       it "rejects the reason in a current formula loaded while evaluating metadata" do
@@ -537,8 +534,7 @@ RSpec.describe Formulary do
       it "loads the reason from an installed keg after the formula is removed" do
         keg_path = HOMEBREW_CELLAR/formula_name/"0.1"
         (keg_path/".brew/#{formula_name}.rb").tap do |keg_formula|
-          keg_formula.dirname.mkpath
-          keg_formula.write(formula_content)
+          write_test_file(keg_formula, formula_content)
         end
         tab = Tab.empty
         tab.tabfile = keg_path/AbstractTab::FILENAME
@@ -595,8 +591,7 @@ RSpec.describe Formulary do
       it "does not load a Formula using a removed alias" do
         keg_path = HOMEBREW_CELLAR/formula_name/"0.1"
         (keg_path/".brew/#{formula_name}.rb").tap do |keg_formula|
-          keg_formula.dirname.mkpath
-          keg_formula.write(formula_content)
+          write_test_file(keg_formula, formula_content)
         end
         tab = Tab.empty
         tab.tabfile = keg_path/AbstractTab::FILENAME
@@ -696,9 +691,7 @@ RSpec.describe Formulary do
         (another_tap.path/"Formula").mkpath
         (another_tap.path/"Formula/#{formula_name}.rb").write formula_content
 
-        expect do
-          described_class.factory(formula_name)
-        end.to raise_error(TapFormulaAmbiguityError)
+        expect { described_class.factory(formula_name) }.to raise_error(TapFormulaAmbiguityError)
       end
     end
   end
@@ -1048,9 +1041,7 @@ RSpec.describe Formulary do
           disable_replacement_formula:     nil,
           disable_replacement_cask:        nil,
         )
-        expect do
-          formula.install
-        end.to raise_error("Cannot build from source from abstract formula.")
+        expect { formula.install }.to raise_error("Cannot build from source from abstract formula.")
       end
 
       it "returns a Formula with variations when given a name", :aggregate_failures, :needs_macos do

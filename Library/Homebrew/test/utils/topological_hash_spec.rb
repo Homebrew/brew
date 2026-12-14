@@ -50,29 +50,25 @@ RSpec.describe Utils::TopologicalHash do
       end
     end
 
+    sig { params(name: String, cask: T.nilable(String), formula: T.nilable(String)).returns(Cask::Cask) }
+    def graph_cask(name, cask: nil, formula: nil)
+      Cask::Cask.new(name) do
+        url "foo"
+        version "1.2.3"
+        depends_on(cask:) if cask
+        depends_on(formula:) if formula
+      end
+    end
+
     it "returns a topological hash", :aggregate_failures do
       formula1 = graph_formula("homebrew-test-formula1")
       formula2 = graph_formula("homebrew-test-formula2", dependency: formula1.name)
       formula3 = graph_formula("homebrew-test-formula3", dependency: "homebrew-test-formula4")
       formula4 = graph_formula("homebrew-test-formula4", dependency: formula3.name)
 
-      cask1 = Cask::Cask.new("homebrew-test-cask1") do
-        url "foo"
-        version "1.2.3"
-      end
-
-      cask2 = Cask::Cask.new("homebrew-test-cask2") do
-        url "foo"
-        version "1.2.3"
-        depends_on cask: "homebrew-test-cask1"
-        depends_on formula: "homebrew-test-formula1"
-      end
-
-      cask3 = Cask::Cask.new("homebrew-test-cask3") do
-        url "foo"
-        version "1.2.3"
-        depends_on cask: "homebrew-test-cask2"
-      end
+      cask1 = graph_cask("homebrew-test-cask1")
+      cask2 = graph_cask("homebrew-test-cask2", cask: cask1.token, formula: formula1.name)
+      cask3 = graph_cask("homebrew-test-cask3", cask: cask2.token)
 
       formulae = [formula1, formula2, formula3, formula4]
       formulae.each { |f| stub_formula_loader f }

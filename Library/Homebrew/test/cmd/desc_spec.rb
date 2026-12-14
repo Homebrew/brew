@@ -79,8 +79,7 @@ RSpec.describe Homebrew::Cmd::Desc do
       "HOMEBREW_REQUIRE_TAP_TRUST"    => nil,
       "HOMEBREW_NO_REQUIRE_TAP_TRUST" => nil,
     ) do
-      expect { described_class.new(["--search", "testball"]).run }
-        .to not_to_output.to_stderr
+      expect { described_class.new(["--search", "testball"]).run }.to not_to_output.to_stderr
     end
   end
 

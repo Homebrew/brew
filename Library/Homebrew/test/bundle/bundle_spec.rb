@@ -131,9 +131,7 @@ RSpec.describe Homebrew::Bundle do
       it "marks the installed receipt for #{name}" do
         T.bind(self, RSpec::Core::ExampleGroup)
         tap = name.start_with?("testuser/") ? Tap.fetch("testuser/testtap") : CoreTap.instance
-        formula_path = tap.new_formula_path("deno")
-        formula_path.dirname.mkpath
-        formula_path.write <<~RUBY
+        formula_path = write_test_file(tap.new_formula_path("deno"), <<~RUBY)
           class Deno < Formula
             url "https://brew.sh/deno-1.0.tar.gz"
           end

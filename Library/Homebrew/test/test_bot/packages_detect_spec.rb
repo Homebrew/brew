@@ -10,48 +10,57 @@ RSpec.describe Homebrew::TestBot::PackagesDetect do
     end
   end
 
+  sig { params(tap: Tap, message: String, initial: T::Boolean, empty: T::Boolean).void }
+  def commit_tap(tap, message, initial: false, empty: false)
+    git = ["git", "-C", tap.path.to_s]
+    Utils.safe_popen_read(*git, "init", "-b", "main") if initial
+    Utils.safe_popen_read(*git, "add", "-A")
+    Utils.safe_popen_read(*git, "commit", *("--allow-empty" if empty), "-m", message)
+  end
+
+  sig { params(tap: Tap, event: String, ref: String).void }
+  def github_event(tap, event, ref)
+    if event == "pull_request"
+      ENV.update("GITHUB_BASE_REF" => "main", "GITHUB_ACTIONS" => "true")
+    else
+      ENV.delete("GITHUB_BASE_REF")
+    end
+    ENV["GITHUB_REPOSITORY"] = tap.full_name
+    ENV["GITHUB_EVENT_NAME"] = event
+    ENV["GITHUB_REF"] = ref
+    ENV["GITHUB_SHA"] = Utils.safe_popen_read("git", "-C", tap.path.to_s, "rev-parse", "HEAD").chomp
+    ENV["GITHUB_OUTPUT"] = (tap.path/"output").to_s
+  end
+
   it "reports changed formulae and casks with separate lists for additions and deletions", :aggregate_failures do
     tap = Tap.fetch("thirdparty/mixed")
-    (tap.path/"Formula").mkpath
-    (tap.cask_dir/"a").mkpath
-    (tap.cask_dir/"removed.rb").write("# removed")
-    (tap.cask_dir/"a/app.rb").write("# first")
+    removed = write_test_file(tap.cask_dir/"removed.rb", "# removed")
+    app = write_test_file(tap.cask_dir/"a/app.rb", "# first")
     git = ["git", "-C", tap.path.to_s]
-    Utils.safe_popen_read(*git, "init", "-b", "main")
-    Utils.safe_popen_read(*git, "add", ".")
-    Utils.safe_popen_read(*git, "commit", "-m", "Initial tap")
+    commit_tap(tap, "Initial tap", initial: true)
     Utils.safe_popen_read(*git, "remote", "add", "origin", tap.path.to_s)
     Utils.safe_popen_read(*git, "switch", "-c", "changes")
-    (tap.cask_dir/"removed.rb").unlink
-    (tap.cask_dir/"a/app.rb").append_lines("# changed")
+    removed.unlink
+    app.append_lines("# changed")
     (tap.cask_dir/"new.rb").write("# new")
-    (tap.path/"Formula/new.rb").write("# formula")
-    Utils.safe_popen_read(*git, "add", "-A")
-    Utils.safe_popen_read(*git, "commit", "-m", "Change both packages")
+    write_test_file(tap.path/"Formula/new.rb", "# formula")
+    commit_tap(tap, "Change both packages")
 
-    ENV["GITHUB_REPOSITORY"] = tap.full_name
-    ENV["GITHUB_BASE_REF"] = "main"
-    ENV["GITHUB_REF"] = "refs/pull/1/merge"
-    ENV["GITHUB_EVENT_NAME"] = "pull_request"
-    ENV["GITHUB_SHA"] = Utils.safe_popen_read(*git, "rev-parse", "HEAD").chomp
-    ENV["GITHUB_ACTIONS"] = "true"
-    ENV["GITHUB_OUTPUT"] = (tap.path/"output").to_s
+    github_event(tap, "pull_request", "refs/pull/1/merge")
 
-    mktmpdir do |workdir|
-      workdir.cd do
-        args = Homebrew::Cmd::TestBotCmd.new(["--only-packages-detect"]).args
-        expect do
-          expect(Homebrew::TestBot::TestRunner.run!(tap, git: "git", args:)).to be(true)
-        end.to output(%r{deleted_casks +thirdparty/mixed/removed}).to_stdout
-      end
+    mktmpdir.cd do
+      args = Homebrew::Cmd::TestBotCmd.new(["--only-packages-detect"]).args
+      expect do
+        expect(Homebrew::TestBot::TestRunner.run!(tap, git: "git", args:)).to be(true)
+      end.to output(%r{deleted_casks +thirdparty/mixed/removed}).to_stdout
     end
 
-    expect((tap.path/"output").readlines(chomp: true)).to include(
-      "testing_formulae=thirdparty/mixed/new",
-      "testing_casks=thirdparty/mixed/new,thirdparty/mixed/app",
-      "added_casks=thirdparty/mixed/new",
-      "deleted_casks=thirdparty/mixed/removed",
-    )
+    expect((tap.path/"output").readlines(chomp: true)).to include(*%w[
+      testing_formulae=thirdparty/mixed/new
+      testing_casks=thirdparty/mixed/new,thirdparty/mixed/app
+      added_casks=thirdparty/mixed/new
+      deleted_casks=thirdparty/mixed/removed
+    ])
   ensure
     FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
   end
@@ -61,20 +70,13 @@ RSpec.describe Homebrew::TestBot::PackagesDetect do
       tap = Tap.fetch("thirdparty/queued")
       allow(tap).to receive(:path).and_return(path)
       git = ["git", "-C", path.to_s]
-      Utils.safe_popen_read(*git, "init", "-b", "main")
-      Utils.safe_popen_read(*git, "commit", "--allow-empty", "-m", "Initial tap")
+      commit_tap(tap, "Initial tap", initial: true, empty: true)
       Utils.safe_popen_read(*git, "update-ref", "refs/remotes/origin/main", "HEAD")
       tap.cask_dir.mkpath
       (tap.cask_dir/"queued.rb").write("# new cask")
-      Utils.safe_popen_read(*git, "add", ".")
-      Utils.safe_popen_read(*git, "commit", "-m", "Add queued cask")
+      commit_tap(tap, "Add queued cask")
 
-      ENV["GITHUB_REPOSITORY"] = tap.full_name
-      ENV["GITHUB_EVENT_NAME"] = "merge_group"
-      ENV.delete("GITHUB_BASE_REF")
-      ENV["GITHUB_REF"] = "refs/heads/gh-readonly-queue/main/pr-1"
-      ENV["GITHUB_SHA"] = Utils.safe_popen_read(*git, "rev-parse", "HEAD").chomp
-      ENV["GITHUB_OUTPUT"] = (path/"output").to_s
+      github_event(tap, "merge_group", "refs/heads/gh-readonly-queue/main/pr-1")
       detect = described_class.new("HEAD", tap:, git: "git", dry_run: false, fail_fast: false, verbose: false)
       args = Homebrew::Cmd::TestBotCmd.new(["--only-packages-detect"]).args
 
@@ -105,10 +107,7 @@ RSpec.describe Homebrew::TestBot::PackagesDetect do
       allow(tap).to receive(:path).and_return(path)
       tap.cask_dir.mkpath
       (tap.cask_dir/"app.rb").write("# new cask")
-      git = ["git", "-C", path.to_s]
-      Utils.safe_popen_read(*git, "init")
-      Utils.safe_popen_read(*git, "add", ".")
-      Utils.safe_popen_read(*git, "commit", "-m", "Add a cask")
+      commit_tap(tap, "Add a cask", initial: true)
 
       args = Homebrew::Cmd::TestBotCmd.new(%w[--only-casks --added-casks=other HEAD other]).args
       casks = instance_double(Homebrew::TestBot::Casks, failed_steps: [], ignored_steps: [])

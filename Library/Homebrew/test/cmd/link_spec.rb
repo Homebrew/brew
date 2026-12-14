@@ -8,10 +8,7 @@ RSpec.describe Homebrew::Cmd::Link do
   it_behaves_like "parseable arguments"
 
   it "uses formula-aware conflict handling when linking a Formula", :aggregate_failures do
-    formula = formula "testball" do
-      T.bind(self, T.class_of(Formula))
-      url "foo-1.0"
-    end
+    formula = formula("testball", url: "foo-1.0")
     keg = instance_double(Keg, rack: HOMEBREW_CELLAR/"testball", linked?: false, name: "testball")
 
     cmd = described_class.new(["testball"])

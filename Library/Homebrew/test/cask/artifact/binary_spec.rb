@@ -90,9 +90,8 @@ RSpec.describe Cask::Artifact::Binary, :cask do
     artifact = artifacts.first
     expected_path.make_symlink(artifact.source)
 
-    expect do
-      artifact.install_phase(command: NeverSudoSystemCommand, force: false)
-    end.to output(/is already linked/).to_stdout
+    expect { artifact.install_phase(command: NeverSudoSystemCommand, force: false) }
+      .to output(/is already linked/).to_stdout
 
     expect(expected_path.readlink).to eq(artifact.source)
   end
@@ -102,9 +101,8 @@ RSpec.describe Cask::Artifact::Binary, :cask do
     expected_path.make_symlink(binarydir)
     allow(artifact.target).to receive(:realpath).and_raise(Errno::EACCES)
 
-    expect do
-      artifact.install_phase(command: NeverSudoSystemCommand, force: false)
-    end.to raise_error(Cask::CaskError, /already a Binary/)
+    expect { artifact.install_phase(command: NeverSudoSystemCommand, force: false) }
+      .to raise_error(Cask::CaskError, /already a Binary/)
   end
 
   it "creates parent directory if it doesn't exist" do

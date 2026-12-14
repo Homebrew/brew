@@ -84,10 +84,8 @@ RSpec.describe Cask::Artifact::AbstractUninstall, :cask do
         allow(Cask::Utils).to receive(:full_disk_access_enabled?).and_return(false)
         Homebrew::SimulateSystem.os = :ventura
 
-        expect do
-          artifact.each_resolved_path(:delete, ["/tmp/each_resolved_path_#{artifact_dsl_key}"]).to_a
-        end.to raise_error(SystemExit)
-          .and output(/Full Disk Access/).to_stderr
+        expect { artifact.each_resolved_path(:delete, ["/tmp/each_resolved_path_#{artifact_dsl_key}"]).to_a }
+          .to raise_error(SystemExit).and output(/Full Disk Access/).to_stderr
       end
     end
   end

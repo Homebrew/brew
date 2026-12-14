@@ -94,9 +94,8 @@ RSpec.describe Homebrew::API do
         target = cache_dir/"bar.json"
         mock_curl_download stdout: json
 
-        expect do
-          described_class.fetch_json_api_file("bar.json", target:)
-        end.to raise_error(SystemExit).and output(/invalid API cache file/).to_stderr
+        expect { described_class.fetch_json_api_file("bar.json", target:) }
+          .to raise_error(SystemExit).and output(/invalid API cache file/).to_stderr
         expect(target.read).to eq "tmp"
       end
 
@@ -104,9 +103,8 @@ RSpec.describe Homebrew::API do
         target = cache_dir/"foo.jws.json"
         target.write json
 
-        expect do
-          described_class.fetch_json_api_file("foo.jws.json", target:)
-        end.to raise_error(SystemExit).and output(/Failed to verify integrity/).to_stderr
+        expect { described_class.fetch_json_api_file("foo.jws.json", target:) }
+          .to raise_error(SystemExit).and output(/Failed to verify integrity/).to_stderr
         expect(target.read).to eq json
       end
     end

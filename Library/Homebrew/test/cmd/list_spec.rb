@@ -195,9 +195,7 @@ RSpec.describe Homebrew::Cmd::List do
 
   it "prints full names for formulae installed from untrusted taps", :trust_store do
     tap = Tap.fetch("thirdparty", "foo")
-    formula_path = tap.formula_dir/"untrusted.rb"
-    formula_path.dirname.mkpath
-    formula_path.write <<~RUBY
+    write_test_file(tap.formula_dir/"untrusted.rb", <<~RUBY)
       raise "untrusted tap formula evaluated"
     RUBY
     keg = HOMEBREW_CELLAR/"untrusted/1.0"
@@ -236,16 +234,10 @@ RSpec.describe Homebrew::Cmd::List do
 
   describe "filtering by install-on-request status" do
     let(:on_request) do
-      formula("on-request") do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/on-request-1.0"
-      end
+      formula("on-request", url: "https://brew.sh/on-request-1.0")
     end
     let(:dependency) do
-      formula("dependency") do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/dependency-1.0"
-      end
+      formula("dependency", url: "https://brew.sh/dependency-1.0")
     end
 
     before do
@@ -273,36 +265,29 @@ RSpec.describe Homebrew::Cmd::List do
   it "covers Bash list output and errors", :aggregate_failures, :cask, :needs_jq do
     install_formula_version "testball", "0.1"
     install_formula_version "testball", "0.2"
-    (HOMEBREW_PREFIX/"var/homebrew/linked").mkpath
-    FileUtils.ln_s HOMEBREW_CELLAR/"testball/0.1", HOMEBREW_PREFIX/"var/homebrew/linked/testball"
-    (HOMEBREW_PREFIX/"opt").mkpath
-    FileUtils.ln_s HOMEBREW_CELLAR/"testball/0.2", HOMEBREW_PREFIX/"opt/testball"
-    (HOMEBREW_PREFIX/"var/homebrew/pinned").mkpath
-    FileUtils.ln_s HOMEBREW_CELLAR/"testball/0.2", HOMEBREW_PREFIX/"var/homebrew/pinned/testball"
-
     install_cask "local-caffeine"
-    (HOMEBREW_PREFIX/"var/homebrew/pinned_casks").mkpath
-    FileUtils.ln_s Cask::Caskroom.path/"local-caffeine/1.2.3",
-                   HOMEBREW_PREFIX/"var/homebrew/pinned_casks/local-caffeine"
+    {
+      "var/homebrew/linked/testball"             => HOMEBREW_CELLAR/"testball/0.1",
+      "opt/testball"                             => HOMEBREW_CELLAR/"testball/0.2",
+      "var/homebrew/pinned/testball"             => HOMEBREW_CELLAR/"testball/0.2",
+      "var/homebrew/pinned_casks/local-caffeine" => Cask::Caskroom.path/"local-caffeine/1.2.3",
+    }.each do |link, target|
+      (HOMEBREW_PREFIX/link).dirname.mkpath
+      FileUtils.ln_s target, HOMEBREW_PREFIX/link
+    end
     FileUtils.ln_s "missing-cask", Cask::Caskroom.path/"dangling-alias"
 
-    empty_cellar = mktmpdir
-    empty_caskroom = mktmpdir
     no_jq_root = mktmpdir
-    no_jq_cellar = no_jq_root/"Cellar"
-    no_jq_caskroom = no_jq_root/"Caskroom"
-    no_jq_prefix = no_jq_root/"prefix"
-    no_jq_cellar.mkpath
-    no_jq_caskroom.mkpath
-    no_jq_prefix.mkpath
+    %w[Cellar Caskroom prefix].each { |name| (no_jq_root/name).mkpath }
+
     formulae_json = [{ name: "testball", versions: ["0.1", "0.2"], linked_version: "0.1",
                        optlinked_version: "0.2", pinned_version: "0.2" }]
     casks_json = [{ token: "local-caffeine", versions: ["1.2.3"], pinned_version: "1.2.3" }]
 
     expect do
       expect(run_list_bash(
-               "EMPTY_CASKROOM"        => empty_caskroom.to_s,
-               "EMPTY_CELLAR"          => empty_cellar.to_s,
+               "EMPTY_CASKROOM"        => mktmpdir.to_s,
+               "EMPTY_CELLAR"          => mktmpdir.to_s,
                "EXPECTED_CASK_JSON"    => list_versions_json(casks: casks_json),
                "EXPECTED_EMPTY_JSON"   => list_versions_json,
                "EXPECTED_FORMULA_JSON" => list_versions_json(formulae: formulae_json),
@@ -310,10 +295,10 @@ RSpec.describe Homebrew::Cmd::List do
                "EXPECTED_PLAIN"        => "testball\ndangling-alias\nlocal-caffeine\n",
                "EXPECTED_PLAIN_STDERR" => "Warning: Broken Caskroom symlinks " \
                                           "(`brew cleanup` removes them): dangling-alias\n",
-               "NO_JQ_CASKROOM"        => no_jq_caskroom.to_s,
-               "NO_JQ_CELLAR"          => no_jq_cellar.to_s,
+               "NO_JQ_CASKROOM"        => (no_jq_root/"Caskroom").to_s,
+               "NO_JQ_CELLAR"          => (no_jq_root/"Cellar").to_s,
                "NO_JQ_PATH"            => no_jq_root.to_s,
-               "NO_JQ_PREFIX"          => no_jq_prefix.to_s,
+               "NO_JQ_PREFIX"          => (no_jq_root/"prefix").to_s,
              )).to be_success
     end
       .to not_to_output.to_stdout
@@ -351,10 +336,7 @@ RSpec.describe Homebrew::Cmd::List do
   end
 
   it "continues listing a pinned cask when a formula receipt is invalid", :cask do
-    formula = formula("local-caffeine") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/local-caffeine-1.0"
-    end
+    formula = formula("local-caffeine", url: "https://brew.sh/local-caffeine-1.0")
     allow(Formulary).to receive(:factory).with("local-caffeine").and_return(formula)
     allow(Formulary).to receive(:canonical_name).with("local-caffeine").and_return(formula.name)
     allow(formula).to receive(:possible_names).and_return([formula.name, "old-local-caffeine"])

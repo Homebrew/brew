@@ -7,10 +7,7 @@ RSpec.describe Homebrew::Vulns do
   describe ".select_vulnerable" do
     sig { returns(Formula) }
     let(:act) do
-      formula("act") do
-        T.bind(self, T.class_of(Formula))
-        url "https://github.com/nektos/act/archive/refs/tags/v0.2.84.tar.gz"
-      end
+      formula("act", url: "https://github.com/nektos/act/archive/refs/tags/v0.2.84.tar.gz")
     end
 
     before do

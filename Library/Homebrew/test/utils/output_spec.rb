@@ -324,9 +324,7 @@ RSpec.describe Utils::Output do
       with_env(GITHUB_ACTIONS: "true") do
         expect(GitHub::Actions).not_to receive(:puts_annotation_if_env_set!)
 
-        expect do
-          described_class.opoo_without_github_actions_annotation "foo"
-        end.to output("Warning: foo\n").to_stderr
+        expect { described_class.opoo_without_github_actions_annotation "foo" }.to output("Warning: foo\n").to_stderr
       end
     end
   end
@@ -398,9 +396,7 @@ RSpec.describe Utils::Output do
       ENV["GITHUB_ACTIONS"] = "true"
       ENV.delete("HOMEBREW_TESTS")
 
-      expect do
-        described_class.odeprecated("method", "replacement", caller: ["formula.rb:12"])
-      end.to output(
+      expect { described_class.odeprecated("method", "replacement", caller: ["formula.rb:12"]) }.to output(
         /\A::error(?: [^\r\n]*)?::Calling method is deprecated! Use replacement instead\.\n\z/,
       ).to_stderr.and raise_error(MethodDeprecatedError, "Calling method is deprecated! Use replacement instead.")
     end

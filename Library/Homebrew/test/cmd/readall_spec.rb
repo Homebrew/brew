@@ -49,9 +49,8 @@ RSpec.describe Homebrew::Cmd::ReadallCmd do
   it "validates only the platforms given by `--os` and `--arch`" do
     tap = instance_double(Tap, formula_files: [], cask_files: [])
     allow(Tap).to receive(:installed).and_return([tap])
-    expect(Readall).to receive(:valid_tap?)
-      .with(tap, hash_including(os_arch_combinations: [[:linux, :arm]]))
-      .and_return(true)
+    expect(Readall).to receive(:valid_tap?).with(tap, hash_including(os_arch_combinations: [[:linux, :arm]]))
+                                           .and_return(true)
 
     described_class.new(["--os=linux", "--arch=arm"]).run
   end
@@ -179,9 +178,7 @@ RSpec.describe Homebrew::Cmd::ReadallCmd do
 
   it "explains nil sha256 values when loading tap casks on Linux", :aggregate_failures do
     tap_path = CoreCaskTap.instance.path
-    linux_cask_file = tap_path/"Casks/linux-example.rb"
-    linux_cask_file.dirname.mkpath
-    linux_cask_file.write <<~RUBY
+    linux_cask_file = write_test_file(tap_path/"Casks/linux-example.rb", <<~RUBY)
       cask "linux-example" do
         version "1.0"
         sha256 arm: "0000000000000000000000000000000000000000000000000000000000000000"
@@ -208,9 +205,7 @@ RSpec.describe Homebrew::Cmd::ReadallCmd do
 
   it "reports Linux architectures missing a checksum despite an `on_macos` macOS dependency", :aggregate_failures do
     tap_path = CoreCaskTap.instance.path
-    cross_os_cask_file = tap_path/"Casks/cross-os-example.rb"
-    cross_os_cask_file.dirname.mkpath
-    cross_os_cask_file.write <<~RUBY
+    cross_os_cask_file = write_test_file(tap_path/"Casks/cross-os-example.rb", <<~RUBY)
       cask "cross-os-example" do
         version "1.0"
         sha256 arm:          "0000000000000000000000000000000000000000000000000000000000000000",
@@ -244,9 +239,7 @@ RSpec.describe Homebrew::Cmd::ReadallCmd do
 
   it "allows Linux architectures excluded by `depends_on arch:`", :aggregate_failures do
     tap_path = CoreCaskTap.instance.path
-    linux_intel_cask_file = tap_path/"Casks/linux-intel-example.rb"
-    linux_intel_cask_file.dirname.mkpath
-    linux_intel_cask_file.write <<~RUBY
+    linux_intel_cask_file = write_test_file(tap_path/"Casks/linux-intel-example.rb", <<~RUBY)
       cask "linux-intel-example" do
         version "1.0"
         sha256 arm:          "0000000000000000000000000000000000000000000000000000000000000000",
@@ -280,9 +273,7 @@ RSpec.describe Homebrew::Cmd::ReadallCmd do
 
   it "re-evaluates loaded casks for each architecture" do
     tap_path = CoreCaskTap.instance.path
-    arm_only_linux_cask_file = tap_path/"Casks/arm-only-linux-example.rb"
-    arm_only_linux_cask_file.dirname.mkpath
-    arm_only_linux_cask_file.write <<~RUBY
+    arm_only_linux_cask_file = write_test_file(tap_path/"Casks/arm-only-linux-example.rb", <<~RUBY)
       cask "arm-only-linux-example" do
         version "1.0"
         sha256 arm:   "0000000000000000000000000000000000000000000000000000000000000000",

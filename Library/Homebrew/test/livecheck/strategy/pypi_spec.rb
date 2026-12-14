@@ -93,10 +93,8 @@ RSpec.describe Homebrew::Livecheck::Strategy::Pypi do
     it "returns default match_data when block doesn't return version information", :aggregate_failures do
       no_match_regex = /will_not_match/i
 
-      expect(pypi.find_versions(url: pypi_url, content: '{"info":{"version":""}}'))
-        .to eq(match_data[:cached_default])
-      expect(pypi.find_versions(url: pypi_url, content: '{"other":true}'))
-        .to eq(match_data[:cached_default])
+      expect(pypi.find_versions(url: pypi_url, content: '{"info":{"version":""}}')).to eq(match_data[:cached_default])
+      expect(pypi.find_versions(url: pypi_url, content: '{"other":true}')).to eq(match_data[:cached_default])
       expect(pypi.find_versions(url: pypi_url, regex: no_match_regex, content: content))
         .to eq(match_data[:cached_default].merge({ regex: no_match_regex }))
     end

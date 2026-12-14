@@ -75,13 +75,12 @@ RSpec.describe Cask::CI::ZapCheck do
   end
 
   it "appends findings to the step summary" do
-    mktmpdir do |path|
-      summary = path/"summary.md"
-      ENV["GITHUB_STEP_SUMMARY"] = summary.to_s
+    path = mktmpdir
+    summary = path/"summary.md"
+    ENV["GITHUB_STEP_SUMMARY"] = summary.to_s
 
-      described_class.report("Casks/cask-ci-test.rb", "Possible missing paths:", "~/Library/Cask CI Test")
+    described_class.report("Casks/cask-ci-test.rb", "Possible missing paths:", "~/Library/Cask CI Test")
 
-      expect(summary.read).to include("## Possible missing zap paths", "~/Library/Cask CI Test")
-    end
+    expect(summary.read).to include("## Possible missing zap paths", "~/Library/Cask CI Test")
   end
 end

@@ -5,25 +5,31 @@ require "github_releases"
 
 RSpec.describe GitHubReleases do
   describe "#upload_bottles" do
-    it "reports progress when uploading many bottles", :aggregate_failures do
-      events = []
-      bottles_hash = %w[foo bar baz].to_h do |formula_name|
-        [formula_name, {
-          "bottle" => {
-            "root_url" => "https://github.com/homebrew/homebrew-core/releases/download/test",
-            "tags"     => {
-              "arm64"  => {
-                "filename"       => "#{formula_name}-arm64.bottle.tar.gz",
-                "local_filename" => "#{formula_name}-arm64.local.bottle.tar.gz",
-              },
-              "x86_64" => {
-                "filename"       => "#{formula_name}-x86_64.bottle.tar.gz",
-                "local_filename" => "#{formula_name}-x86_64.local.bottle.tar.gz",
-              },
-            },
-          },
+    sig {
+      params(name: String, root_url: String, tags: T::Array[String])
+        .returns(T::Hash[String, T::Hash[String, T.any(String, T::Hash[String, T::Hash[String, String]])]])
+    }
+    def bottle(name, root_url: "https://github.com/homebrew/homebrew-core/releases/download/test", tags: ["arm64"])
+      files = tags.to_h do |tag|
+        [tag, {
+          "filename"       => "#{name}-#{tag}.bottle.tar.gz",
+          "local_filename" => "#{name}-#{tag}.local.bottle.tar.gz",
         }]
       end
+      { "bottle" => { "root_url" => root_url, "tags" => files } }
+    end
+
+    sig { void }
+    def stub_existing_draft
+      allow(GitHub).to receive(:get_release).and_raise(GitHub::API::HTTPNotFoundError.new("not found"))
+      allow(GitHub).to receive(:create_or_update_release)
+        .with("homebrew", "homebrew-core", "test", draft: true)
+        .and_raise(GitHub::API::Error.new("tag_name already exists"))
+    end
+
+    it "reports progress when uploading many bottles", :aggregate_failures do
+      events = []
+      bottles_hash = %w[foo bar baz].to_h { |name| [name, bottle(name, tags: %w[arm64 x86_64])] }
       allow(GitHub).to receive(:get_release).and_return({ "id" => 123 })
       expect(GitHub).not_to receive(:create_or_update_release)
       allow(GitHub).to receive(:upload_release_asset) do |_, _, _, local_file:, remote_file:|
@@ -49,19 +55,7 @@ RSpec.describe GitHubReleases do
 
     it "does not report progress when uploading fewer than three bottles" do
       events = []
-      bottles_hash = %w[foo bar].to_h do |formula_name|
-        [formula_name, {
-          "bottle" => {
-            "root_url" => "https://github.com/homebrew/homebrew-core/releases/download/test",
-            "tags"     => {
-              "arm64" => {
-                "filename"       => "#{formula_name}-arm64.bottle.tar.gz",
-                "local_filename" => "#{formula_name}-arm64.local.bottle.tar.gz",
-              },
-            },
-          },
-        }]
-      end
+      bottles_hash = %w[foo bar].to_h { |name| [name, bottle(name)] }
       allow(GitHub).to receive(:get_release).and_return({ "id" => 123 })
       allow(GitHub).to receive(:upload_release_asset) do |_, _, _, local_file:, remote_file:|
         events << "Uploaded #{remote_file} from #{local_file}"
@@ -83,17 +77,7 @@ RSpec.describe GitHubReleases do
         "foo" => "https://github.com/homebrew/homebrew-core/releases/download/test",
         "bar" => "https://github.com/Homebrew/Homebrew-Core/releases/download/test",
       }.to_h do |formula_name, root_url|
-        [formula_name, {
-          "bottle" => {
-            "root_url" => root_url,
-            "tags"     => {
-              "arm64" => {
-                "filename"       => "#{formula_name}-arm64.bottle.tar.gz",
-                "local_filename" => "#{formula_name}-arm64.local.bottle.tar.gz",
-              },
-            },
-          },
-        }]
+        [formula_name, bottle(formula_name, root_url:)]
       end
       allow(GitHub).to receive(:get_release).and_raise(GitHub::API::HTTPNotFoundError.new("not found"))
       allow(GitHub).to receive(:create_or_update_release) do |user, repo, tag, **kwargs|
@@ -116,24 +100,9 @@ RSpec.describe GitHubReleases do
 
     it "reuses a leftover draft release when creating a new release fails" do
       events = []
-      bottles_hash = {
-        "foo" => {
-          "bottle" => {
-            "root_url" => "https://github.com/homebrew/homebrew-core/releases/download/test",
-            "tags"     => {
-              "arm64" => {
-                "filename"       => "foo-arm64.bottle.tar.gz",
-                "local_filename" => "foo-arm64.local.bottle.tar.gz",
-              },
-            },
-          },
-        },
-      }
+      bottles_hash = { "foo" => bottle("foo") }
       draft_release = { "id" => 456, "draft" => true }
-      allow(GitHub).to receive(:get_release).and_raise(GitHub::API::HTTPNotFoundError.new("not found"))
-      allow(GitHub).to receive(:create_or_update_release)
-        .with("homebrew", "homebrew-core", "test", draft: true)
-        .and_raise(GitHub::API::Error.new("tag_name already exists"))
+      stub_existing_draft
       allow(GitHub).to receive(:create_or_update_release)
         .with("homebrew", "homebrew-core", "test", id: 456, draft: false)
         .and_return(draft_release)
@@ -151,19 +120,7 @@ RSpec.describe GitHubReleases do
     end
 
     it "keeps a shared release in draft when a later formula upload fails" do
-      bottles_hash = %w[foo bar].to_h do |formula_name|
-        [formula_name, {
-          "bottle" => {
-            "root_url" => "https://github.com/homebrew/homebrew-core/releases/download/test",
-            "tags"     => {
-              "arm64" => {
-                "filename"       => "#{formula_name}-arm64.bottle.tar.gz",
-                "local_filename" => "#{formula_name}-arm64.local.bottle.tar.gz",
-              },
-            },
-          },
-        }]
-      end
+      bottles_hash = %w[foo bar].to_h { |name| [name, bottle(name)] }
       allow(GitHub).to receive(:get_release).and_raise(GitHub::API::HTTPNotFoundError.new("not found"))
       allow(GitHub).to receive(:create_or_update_release)
         .with("homebrew", "homebrew-core", "test", draft: true)
@@ -183,17 +140,7 @@ RSpec.describe GitHubReleases do
         "baz" => "https://github.com/homebrew/homebrew-other/releases/download/test",
         "qux" => "https://github.com/homebrew/homebrew-core/releases/download/test",
       }.to_h do |formula_name, root_url|
-        [formula_name, {
-          "bottle" => {
-            "root_url" => root_url,
-            "tags"     => {
-              "arm64" => {
-                "filename"       => "#{formula_name}-arm64.bottle.tar.gz",
-                "local_filename" => "#{formula_name}-arm64.local.bottle.tar.gz",
-              },
-            },
-          },
-        }]
+        [formula_name, bottle(formula_name, root_url:)]
       end
       release_ids = {
         ["homebrew-core", "test"]  => 123,
@@ -225,78 +172,100 @@ RSpec.describe GitHubReleases do
       ])
     end
 
-    it "retries a partially uploaded shared draft without losing other assets", :aggregate_failures do
-      events = []
-      assets = T.let([{ "id" => 999, "name" => "notes.txt" }], T::Array[T::Hash[String, T.any(Integer, String)]])
-      draft_release = { "id" => 456, "draft" => true, "assets" => assets }
-      upload_attempts = Hash.new(0)
-      directory = mktmpdir
-      bottles_hash = %w[foo bar].to_h do |formula_name|
-        local_file = directory/"#{formula_name}.bottle.tar.gz"
-        local_file.write("bottle")
-        [formula_name, {
-          "bottle" => {
-            "root_url" => "https://github.com/homebrew/homebrew-core/releases/download/test",
-            "tags"     => {
-              "arm64" => {
-                "filename"       => "#{formula_name}.bottle.tar.gz",
-                "local_filename" => local_file.to_s,
+    context "when a shared draft upload fails partway through" do
+      sig {
+        returns(
+          T::Hash[String, T::Hash[String, T::Hash[String, T.any(String, T::Hash[String, T::Hash[String, String]])]]],
+        )
+      }
+      def local_bottles
+        directory = mktmpdir
+        %w[foo bar].to_h do |formula_name|
+          local_file = directory/"#{formula_name}.bottle.tar.gz"
+          local_file.write("bottle")
+          [formula_name, {
+            "bottle" => {
+              "root_url" => "https://github.com/homebrew/homebrew-core/releases/download/test",
+              "tags"     => {
+                "arm64" => {
+                  "filename"       => "#{formula_name}.bottle.tar.gz",
+                  "local_filename" => local_file.to_s,
+                },
               },
             },
-          },
-        }]
-      end
-      allow(GitHub).to receive(:get_release).and_raise(GitHub::API::HTTPNotFoundError.new("not found"))
-      allow(GitHub).to receive(:create_or_update_release)
-        .with("homebrew", "homebrew-core", "test", draft: true)
-        .and_raise(GitHub::API::Error.new("tag_name already exists"))
-      allow(GitHub).to receive(:create_or_update_release)
-        .with("homebrew", "homebrew-core", "test", id: 456, draft: false) do
-          events << "publish release"
-          draft_release
+          }]
         end
-      allow(GitHub).to receive(:get_draft_release).and_return(draft_release)
-      allow(GitHub).to receive(:upload_release_asset) do |_, _, _, remote_file:, **|
-        if assets.any? { |asset| asset.fetch("name") == remote_file }
-          raise GitHub::API::ValidationFailedError.new("Validation Failed", ["already_exists"])
+      end
+
+      sig {
+        returns(T::Array[T.any(String, [String, T::Hash[Symbol, T.any(T::Hash[String, String], Symbol, T::Array[String])]])])
+      }
+      subject(:events) { [] }
+
+      sig { returns(T::Array[T::Hash[String, T.any(Integer, String)]]) }
+      let(:assets) { [{ "id" => 999, "name" => "notes.txt" }] }
+
+      before do
+        draft_release = { "id" => 456, "draft" => true, "assets" => assets }
+        upload_attempts = Hash.new(0)
+        stub_existing_draft
+        allow(GitHub).to receive(:create_or_update_release)
+          .with("homebrew", "homebrew-core", "test", id: 456, draft: false) do
+            events << "publish release"
+            draft_release
+          end
+        allow(GitHub).to receive(:get_draft_release).and_return(draft_release)
+        allow(GitHub).to receive(:upload_release_asset) do |_, _, _, remote_file:, **|
+          if assets.any? { |asset| asset.fetch("name") == remote_file }
+            raise GitHub::API::ValidationFailedError.new("Validation Failed", ["already_exists"])
+          end
+
+          upload_attempts[remote_file] += 1
+          upload_failed = remote_file == "bar.bottle.tar.gz" && upload_attempts[remote_file] == 1
+          foo_asset = remote_file == "foo.bottle.tar.gz"
+          assets << {
+            "id"    => (foo_asset ? 100 : 200) + upload_attempts[remote_file],
+            "name"  => remote_file,
+            "state" => upload_failed ? "starter" : "uploaded",
+          }
+          events << "upload #{remote_file}"
+          raise GitHub::API::Error, "upload failed" if upload_failed
         end
-
-        upload_attempts[remote_file] += 1
-        upload_failed = remote_file == "bar.bottle.tar.gz" && upload_attempts[remote_file] == 1
-        foo_asset = remote_file == "foo.bottle.tar.gz"
-        assets << {
-          "id"    => (foo_asset ? 100 : 200) + upload_attempts[remote_file],
-          "name"  => remote_file,
-          "state" => upload_failed ? "starter" : "uploaded",
-        }
-        events << "upload #{remote_file}"
-        raise GitHub::API::Error, "upload failed" if upload_failed
-      end
-      allow(GitHub::API).to receive(:open_rest) do |url, **options|
-        events << [url, options]
-        assets.reject! { |asset| url.end_with?("/#{asset.fetch("id")}") }
+        allow(GitHub::API).to receive(:open_rest) do |url, **options|
+          events << [url, options]
+          assets.reject! { |asset| url.end_with?("/#{asset.fetch("id")}") }
+        end
       end
 
-      expect { described_class.new.upload_bottles(bottles_hash) }.to raise_error(GitHub::API::Error) do |error|
-        events << error.message
+      it "leaves a failed upload in the draft" do
+        expect do
+          described_class.new.upload_bottles(local_bottles)
+        end.to raise_error(GitHub::API::Error, "upload failed")
+          .and change(assets, :last).to(include("name" => "bar.bottle.tar.gz", "state" => "starter"))
       end
-      described_class.new.upload_bottles(bottles_hash)
 
-      expect([events, assets.map { |asset| asset.fetch("name") }]).to eq([
-        [
-          "upload foo.bottle.tar.gz",
-          "upload bar.bottle.tar.gz",
-          "upload failed",
-          ["https://api.github.com/repos/homebrew/homebrew-core/releases/assets/101",
-           { data: {}, request_method: :DELETE, scopes: ["repo"] }],
-          "upload foo.bottle.tar.gz",
-          ["https://api.github.com/repos/homebrew/homebrew-core/releases/assets/201",
-           { data: {}, request_method: :DELETE, scopes: ["repo"] }],
-          "upload bar.bottle.tar.gz",
-          "publish release",
-        ],
-        ["notes.txt", "foo.bottle.tar.gz", "bar.bottle.tar.gz"],
-      ])
+      it "retries a partially uploaded shared draft without losing other assets", :aggregate_failures do
+        bottles_hash = local_bottles
+        expect { described_class.new.upload_bottles(bottles_hash) }
+          .to raise_error(GitHub::API::Error) { |error| events << error.message }
+        described_class.new.upload_bottles(bottles_hash)
+
+        expect([events, assets.map { |asset| asset.fetch("name") }]).to eq([
+          [
+            "upload foo.bottle.tar.gz",
+            "upload bar.bottle.tar.gz",
+            "upload failed",
+            ["https://api.github.com/repos/homebrew/homebrew-core/releases/assets/101",
+             { data: {}, request_method: :DELETE, scopes: ["repo"] }],
+            "upload foo.bottle.tar.gz",
+            ["https://api.github.com/repos/homebrew/homebrew-core/releases/assets/201",
+             { data: {}, request_method: :DELETE, scopes: ["repo"] }],
+            "upload bar.bottle.tar.gz",
+            "publish release",
+          ],
+          ["notes.txt", "foo.bottle.tar.gz", "bar.bottle.tar.gz"],
+        ])
+      end
     end
 
     it "does not replace assets on a published release" do

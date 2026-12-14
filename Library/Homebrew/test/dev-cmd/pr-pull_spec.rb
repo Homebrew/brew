@@ -85,9 +85,7 @@ RSpec.describe Homebrew::DevCmd::PrPull do
     after { FileUtils.rm_rf(third_party_tap.path.parent) }
 
     it "reports an invalid changed formula in a third-party tap" do
-      third_party_formula = third_party_tap.formula_dir/"foo.rb"
-      third_party_formula.dirname.mkpath
-      third_party_formula.write(formula)
+      third_party_formula = write_test_file(third_party_tap.formula_dir/"foo.rb", formula)
 
       cd third_party_tap.path do
         SystemCommand.safe_system Utils::Git.git, "init"
@@ -133,53 +131,43 @@ RSpec.describe Homebrew::DevCmd::PrPull do
       RUBY
     end
 
-    it "squashes a formula or cask correctly", :aggregate_failures do
-      secondary_author = "Someone Else <me@example.com>"
-      (tap.path/"Formula").mkpath
-      formula_file.write(formula)
+    def initial_commit(file, contents, message)
+      file.dirname.mkpath
+      file.write(contents)
       cd tap.path do
         SystemCommand.safe_system Utils::Git.git, "init"
-        SystemCommand.safe_system Utils::Git.git, "add", formula_file
-        SystemCommand.safe_system Utils::Git.git, "commit", "-m", "foo 1.0 (new formula)"
-        original_hash = Utils.popen_read("git", "rev-parse", "HEAD", err: :err).chomp
-        File.write(formula_file, formula_revision)
-        SystemCommand.safe_system Utils::Git.git, "commit", formula_file, "-m", "revision"
-        File.write(formula_file, formula_version)
-        SystemCommand.safe_system Utils::Git.git, "commit", formula_file, "-m", "version",
-                                  "--author=#{secondary_author}"
-        pr_pull.autosquash!(original_hash, tap:)
-        expect(tap.git_repository.commit_message).to include("foo 2.0")
-        expect(tap.git_repository.commit_message).to include("Co-authored-by: #{secondary_author}")
-      end
-
-      (path/"Casks").mkpath
-      cask_file.write(cask)
-      cd path do
-        SystemCommand.safe_system Utils::Git.git, "add", cask_file
-        SystemCommand.safe_system Utils::Git.git, "commit", "-m", "food 1.0 (new cask)"
-        original_hash = Utils.popen_read("git", "rev-parse", "HEAD", err: :err).chomp
-        File.write(cask_file, cask_rebuild)
-        SystemCommand.safe_system Utils::Git.git, "commit", cask_file, "-m", "rebuild"
-        File.write(cask_file, cask_version)
-        SystemCommand.safe_system Utils::Git.git, "commit", cask_file, "-m", "version", "--author=#{secondary_author}"
-        pr_pull.autosquash!(original_hash, tap:)
-        git_repo = GitRepository.new(path)
-        expect(git_repo.commit_message).to include("food 2.0")
-        expect(git_repo.commit_message).to include("Co-authored-by: #{secondary_author}")
+        SystemCommand.safe_system Utils::Git.git, "add", file
+        SystemCommand.safe_system Utils::Git.git, "commit", "-m", message
+        Utils.popen_read("git", "rev-parse", "HEAD", err: :err).chomp
       end
     end
 
-    context "when squashing raises an error" do
-      let!(:original_hash) do
-        (tap.path/"Formula").mkpath
-        formula_file.write(formula)
-        cd(tap.path) do
-          SystemCommand.safe_system Utils::Git.git, "init"
-          SystemCommand.safe_system Utils::Git.git, "add", formula_file
-          SystemCommand.safe_system Utils::Git.git, "commit", "-m", "foo 1.0 (new formula)"
-          Utils.popen_read("git", "rev-parse", "HEAD", err: :err).chomp
-        end
+    def squash_changes(file, original_hash, change, message, version)
+      cd tap.path do
+        File.write(file, change)
+        SystemCommand.safe_system Utils::Git.git, "commit", file, "-m", message
+        File.write(file, version)
+        SystemCommand.safe_system Utils::Git.git, "commit", file, "-m", "version", "--author=#{secondary_author}"
+        pr_pull.autosquash!(original_hash, tap:)
       end
+    end
+
+    def secondary_author = "Someone Else <me@example.com>"
+
+    it "squashes a formula revision and version bump" do
+      original_hash = initial_commit(formula_file, formula, "foo 1.0 (new formula)")
+      squash_changes(formula_file, original_hash, formula_revision, "revision", formula_version)
+      expect(tap.git_repository.commit_message).to include("foo 2.0", "Co-authored-by: #{secondary_author}")
+    end
+
+    it "squashes a cask rebuild and version bump" do
+      original_hash = initial_commit(cask_file, cask, "food 1.0 (new cask)")
+      squash_changes(cask_file, original_hash, cask_rebuild, "rebuild", cask_version)
+      expect(GitRepository.new(path).commit_message).to include("food 2.0", "Co-authored-by: #{secondary_author}")
+    end
+
+    context "when squashing raises an error" do
+      let!(:original_hash) { initial_commit(formula_file, formula, "foo 1.0 (new formula)") }
 
       before do
         cd tap.path do

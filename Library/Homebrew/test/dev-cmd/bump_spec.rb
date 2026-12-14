@@ -112,50 +112,70 @@ RSpec.describe Homebrew::DevCmd::Bump do
     end
   end
 
-  it "commits a prepared formula and its versioned alias on the local bump branch", :aggregate_failures do
-    ENV["HOMEBREW_NO_INSTALL_FROM_API"] = "1"
-    tap = CoreTap.instance
-    path = tap.new_formula_path("testball")
-    path.dirname.mkpath
-    path.write("class Testball < Formula\n  url \"https://example.org/testball-1.0.tar.gz\"\nend\n")
-    peer = tap.new_formula_path("peer")
-    peer.dirname.mkpath
-    peer.write(path.read.sub("Testball", "Peer"))
-    tap.alias_dir.mkpath
-    (tap.alias_dir/"testball@0").make_symlink(peer.relative_path_from(tap.alias_dir))
-    (tap.alias_dir/"testball@1").make_symlink(path.relative_path_from(tap.alias_dir))
-    commit_tap_files(tap)
-    versioned = path.read.sub("1.0", "2.0")
-    proposal = mktmpdir/"proposal.json"
-    event = mktmpdir/"event.json"
-    event.write(JSON.generate(inputs: { formulae: "homebrew/core/testball@1" }))
+  def setup_bump_event(tap, directory, **inputs)
+    event = directory/"event.json"
+    event.write(JSON.generate(inputs:))
     ENV["GITHUB_EVENT_PATH"] = event.to_s
     ENV["GITHUB_SHA"] = tap.git_head
-    output = mktmpdir/"output"
-    ENV["GITHUB_OUTPUT"] = output.to_s
+    ENV["GITHUB_OUTPUT"] = (directory/"output").to_s
     allow(GitHub::API).to receive(:open_rest).and_return([])
-    pr = { "title" => "testball 2.0", "body" => "One\nTwo" }
-    proposal.write(JSON.generate(testball: pr.merge(base: tap.git_head, version: "3.0",
-                                                    formulae: { testball: versioned })))
-    expect { described_class.new(["--commit-pr-from=#{proposal}", "--", "testball"]).run }
-      .to raise_error(SystemExit).and output(/Unexpected .*prepared bump for testball/).to_stderr
-    expect([tap.git_repository.branch_name, (tap.alias_dir/"testball@1").realpath, output.exist?])
-      .to eq(["main", path, false])
+  end
 
-    allow(tap).to receive(:synced_versions_formulae).and_return([%w[testball peer]])
-    formulae = { testball: versioned, peer: peer.read.sub("1.0", "2.0") }
-    proposal.write(JSON.generate(testball: pr.merge(base: tap.git_head, version: "2.0", formulae:)))
-    expect { described_class.new(["--commit-pr-from=#{proposal}", "--", "testball"]).run }
-      .to raise_error(SystemExit).and output(/Alias testball@2/).to_stderr
-    expect([tap.git_repository.branch_name, (tap.alias_dir/"testball@0").realpath,
-            (tap.alias_dir/"testball@1").realpath]).to eq(["main", peer, path])
+  context "with a prepared formula bump" do
+    let(:tap) { CoreTap.instance }
+    let(:directory) { mktmpdir }
+    let(:versioned) { path.read.sub("1.0", "2.0") }
 
-    proposal.write(JSON.generate(testball: pr.merge(base: tap.git_head, version: "2.0",
-                                                    formulae: { testball: versioned })))
-    described_class.new(["--commit-pr-from=#{proposal}", "--", "testball"]).run
-    expect([tap.git_repository.commit_message, path.read, (tap.alias_dir/"testball@2").realpath,
-            output.read.lines.map(&:chomp)])
-      .to eq(["testball 2.0", versioned, path, ["branch=bump-testball-2.0", "pr=#{pr.to_json}"]])
+    def path = tap.new_formula_path("testball")
+    def peer = tap.new_formula_path("peer")
+    def output_path = directory/"output"
+    def pr = { "title" => "testball 2.0", "body" => "One\nTwo" }
+
+    before do
+      ENV["HOMEBREW_NO_INSTALL_FROM_API"] = "1"
+      path.dirname.mkpath
+      path.write("class Testball < Formula\n  url \"https://example.org/testball-1.0.tar.gz\"\nend\n")
+      peer.dirname.mkpath
+      peer.write(path.read.sub("Testball", "Peer"))
+      tap.alias_dir.mkpath
+      (tap.alias_dir/"testball@0").make_symlink(peer.relative_path_from(tap.alias_dir))
+      (tap.alias_dir/"testball@1").make_symlink(path.relative_path_from(tap.alias_dir))
+      commit_tap_files(tap)
+      setup_bump_event(tap, directory, formulae: "homebrew/core/testball@1")
+    end
+
+    def commit_proposal(version: "2.0", formulae: { testball: versioned })
+      proposal = directory/"proposal.json"
+      proposal.write(JSON.generate(testball: pr.merge(base: tap.git_head, version:, formulae:)))
+      described_class.new(["--commit-pr-from=#{proposal}", "--", "testball"]).run
+    end
+
+    it "rejects a mismatched version without changing the branch or alias", :aggregate_failures do
+      expect { commit_proposal(version: "3.0") }
+        .to raise_error(SystemExit).and output(/Unexpected .*prepared bump for testball/).to_stderr
+      expect([tap.git_repository.branch_name, (tap.alias_dir/"testball@1").realpath, output_path.exist?])
+        .to eq(["main", path, false])
+    end
+
+    context "with synchronised versions" do
+      before do
+        allow(tap).to receive(:synced_versions_formulae).and_return([%w[testball peer]])
+      end
+
+      it "leaves both aliases intact on conflict", :aggregate_failures do
+        expect { commit_proposal(formulae: { testball: versioned, peer: peer.read.sub("1.0", "2.0") }) }
+          .to raise_error(SystemExit).and output(/Alias testball@2/).to_stderr
+        expect([tap.git_repository.branch_name, (tap.alias_dir/"testball@0").realpath,
+                (tap.alias_dir/"testball@1").realpath]).to eq(["main", peer, path])
+      end
+
+      it "commits the formula and its versioned alias on the local bump branch" do
+        commit_proposal
+        expect([tap.git_repository.commit_message, path.read, (tap.alias_dir/"testball@2").realpath,
+                output_path.read.lines.map(&:chomp)])
+          .to eq(["testball 2.0", versioned, path, ["branch=bump-testball-2.0", "pr=#{pr.to_json}"]])
+      end
+    end
   end
 
   it "collects scheduled cask bumps from the cask tap" do
@@ -188,9 +208,7 @@ RSpec.describe Homebrew::DevCmd::Bump do
   it "commits a prepared cask on the local bump branch", :aggregate_failures do
     ENV["HOMEBREW_NO_INSTALL_FROM_API"] = "1"
     tap = CoreCaskTap.instance
-    path = tap.new_cask_path("test-cask")
-    path.dirname.mkpath
-    path.write <<~RUBY
+    path = write_test_file(tap.new_cask_path("test-cask"), <<~RUBY)
       cask "test-cask" do
         on_arm do
           version "1.0,10"
@@ -206,14 +224,10 @@ RSpec.describe Homebrew::DevCmd::Bump do
     RUBY
     commit_tap_files(tap)
     updated = path.read.sub("1.0,10", "1.1,20").sub("a" * 64, "c" * 64)
-    proposal = mktmpdir/"proposal.json"
-    event = mktmpdir/"event.json"
-    event.write(JSON.generate(inputs: { casks: "homebrew/cask/test-cask" }))
-    ENV["GITHUB_EVENT_PATH"] = event.to_s
-    ENV["GITHUB_SHA"] = tap.git_head
-    output = mktmpdir/"output"
-    ENV["GITHUB_OUTPUT"] = output.to_s
-    allow(GitHub::API).to receive(:open_rest).and_return([])
+    directory = mktmpdir
+    setup_bump_event(tap, directory, casks: "homebrew/cask/test-cask")
+    proposal = directory/"proposal.json"
+    output = directory/"output"
     pr = { "title" => "test-cask 1.1 (arm only)", "body" => "One\nTwo" }
     command = described_class.new(["--casks", "--commit-pr-from=#{proposal}", "--", "test-cask"])
     proposal.write(JSON.generate("test-cask" => pr.merge(base: tap.git_head, version: "1.1,20",
@@ -739,10 +753,7 @@ RSpec.describe Homebrew::DevCmd::Bump do
     end
 
     it "passes the full name of a formula in a third-party tap to bump-formula-pr" do
-      tapped_formula = formula("basic_formula", tap: Tap.fetch("user", "repo")) do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/test-1.2.3.tgz"
-      end
+      tapped_formula = formula("basic_formula", tap: Tap.fetch("user", "repo"), url: "https://brew.sh/test-1.2.3.tgz")
       version_info = Homebrew::DevCmd::Bump::VersionBumpInfo.new(
         type:                    :formula,
         deprecated:              { general: false },
@@ -1435,9 +1446,8 @@ RSpec.describe Homebrew::DevCmd::Bump do
     it "searches using the short name for packages in non-core taps", :aggregate_failures do
       allow(c_basic).to receive(:tap).and_return(Tap.fetch("homebrew/tap"))
       expect(c_basic.full_name).to eq("homebrew/tap/basic_cask")
-      expect(GitHub).to receive(:fetch_pull_requests)
-        .with("basic_cask", anything, state: "open", version: nil)
-        .and_return([])
+      expect(GitHub).to receive(:fetch_pull_requests).with("basic_cask", anything, state: "open", version: nil)
+                                                     .and_return([])
       bump.retrieve_pull_requests(c_basic, state: "open")
     end
   end

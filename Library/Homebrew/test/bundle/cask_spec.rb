@@ -128,10 +128,7 @@ RSpec.describe Homebrew::Bundle::Cask do
     describe "#formula_dependencies with recursive dependencies" do
       let(:installed_cask) { instance_double(Cask::Cask, to_s: "editor", full_name: "editor", depends_on: {}) }
       let(:dependency_formula) do
-        formula("backend") do
-          T.bind(self, T.class_of(Formula))
-          url "backend-1.0"
-        end
+        formula("backend", url: "backend-1.0")
       end
       let(:requested_cask) do
         Cask::Cask.new("editor") do
@@ -164,10 +161,7 @@ RSpec.describe Homebrew::Bundle::Cask do
         it "includes #{kind} dependencies of a cask's formula dependency" do
           T.bind(self, RSpec::Core::ExampleGroup)
 
-          stub_formula_loader(formula("extra") do
-            T.bind(self, T.class_of(Formula))
-            url "extra-1.0"
-          end)
+          stub_formula_loader(formula("extra", url: "extra-1.0"))
           backend = formula("backend") do
             T.bind(self, T.class_of(Formula))
             url "backend-1.0"

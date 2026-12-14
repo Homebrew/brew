@@ -260,9 +260,7 @@ RSpec.describe Cask::Caskroom do
 
     it "does not list a cask twice when it is also installed under an old token" do
       tap = Tap.fetch("thirdparty", "foo")
-      cask_path = tap.cask_dir/"new-cask.rb"
-      cask_path.dirname.mkpath
-      cask_path.write <<~RUBY
+      write_test_file(tap.cask_dir/"new-cask.rb", <<~RUBY)
         cask "new-cask" do
           version "2.0"
         end
@@ -285,9 +283,7 @@ RSpec.describe Cask::Caskroom do
 
     it "finds a renamed installed sibling without loading unrelated casks", :aggregate_failures do
       tap = Tap.fetch("thirdparty", "foo")
-      cask_path = tap.cask_dir/"example@dev.rb"
-      cask_path.dirname.mkpath
-      cask_path.write <<~RUBY
+      write_test_file(tap.cask_dir/"example@dev.rb", <<~RUBY)
         cask "example@dev" do
           version "2.0"
         end

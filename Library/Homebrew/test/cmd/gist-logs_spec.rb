@@ -19,10 +19,7 @@ RSpec.describe Homebrew::Cmd::GistLogs do
     subject(:command) { described_class.new(["--new-issue", "testball"]) }
 
     let(:failed_formula) do
-      formula("testball") do
-        T.bind(self, T.class_of(Formula))
-        url "testball-1.0"
-      end
+      formula("testball", url: "testball-1.0")
     end
 
     before do

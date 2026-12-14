@@ -59,9 +59,7 @@ RSpec.describe Homebrew::Style do
       end
 
       it "checks the formula once when given its Ruby alias" do
-        formula = tap.path/"Formula/foo.rb"
-        formula.dirname.mkpath
-        formula.write <<~RUBY
+        formula = write_test_file(tap.path/"Formula/foo.rb", <<~RUBY)
           class Foo < Formula
             class Worker
               def run = message
@@ -81,9 +79,7 @@ RSpec.describe Homebrew::Style do
     end
 
     it "requires test resources outside test blocks in homebrew/core without strict audits" do
-      formula = dir/"Taps/homebrew/homebrew-core/Formula/foo.rb"
-      formula.dirname.mkpath
-      formula.write <<~RUBY
+      formula = write_test_file(dir/"Taps/homebrew/homebrew-core/Formula/foo.rb", <<~RUBY)
         class Foo < Formula
           url "https://brew.sh/foo-1.0.tar.gz"
 

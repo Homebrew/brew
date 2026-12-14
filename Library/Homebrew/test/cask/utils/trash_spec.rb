@@ -9,9 +9,7 @@ RSpec.describe Cask::Utils::Trash do
     let(:trashed_path) { "/Users/example/.Trash/example" }
 
     it "uses the Foundation trash implementation by default", :aggregate_failures do
-      expect(MacOS::FFI::Foundation).to receive(:trash_paths)
-        .with([path.to_s])
-        .and_return([[trashed_path], []])
+      expect(MacOS::FFI::Foundation).to receive(:trash_paths).with([path.to_s]).and_return([[trashed_path], []])
 
       with_env(HOMEBREW_DEVELOPER: nil) do
         expect(described_class.trash(path)).to eq([[trashed_path], []])
@@ -47,8 +45,7 @@ RSpec.describe Cask::Utils::Trash do
     end
 
     it "moves files into the XDG trash and writes a trashinfo file", :aggregate_failures do
-      path.dirname.mkpath
-      path.write("example")
+      write_test_file(path, "example")
       allow(Time).to receive(:now).and_return(Time.local(2026, 4, 25, 13, 14, 15))
 
       trashed, untrashable = described_class.freedesktop_trash(path)

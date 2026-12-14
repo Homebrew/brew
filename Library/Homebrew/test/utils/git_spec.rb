@@ -197,9 +197,7 @@ RSpec.describe Utils::Git do
   describe "::version" do
     test_each([true, false]) do |success|
       it "invalidates selection after an invalid version probe (success: #{success})" do
-        selection_cache = HOMEBREW_CACHE/"tool-selection/git"
-        selection_cache.dirname.mkpath
-        selection_cache.write "cached selection"
+        selection_cache = write_test_file(HOMEBREW_CACHE/"tool-selection/git", "cached selection")
         status = instance_double(Process::Status, success?: success)
         stdout = success ? "invalid version" : "git version 99.0.0"
         allow(described_class).to receive(:system_command)

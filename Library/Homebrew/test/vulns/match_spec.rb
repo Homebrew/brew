@@ -48,10 +48,7 @@ RSpec.describe Homebrew::Vulns::Match do
   describe "#identify" do
     it "uses an explicit registry package when the source URL is not a registry archive" do
       overridden = described_class.new(repology:, cpan_sec:, overrides: pnpm_overrides)
-      pnpm = formula("pnpm") do
-        T.bind(self, T.class_of(Formula))
-        url "https://github.com/pnpm/pnpm/archive/refs/tags/v12.3.4.tar.gz"
-      end
+      pnpm = formula("pnpm", url: "https://github.com/pnpm/pnpm/archive/refs/tags/v12.3.4.tar.gz")
 
       expect(overridden.identify(pnpm).primary_package.to_h).to eq(
         ecosystem: "npm",
@@ -63,10 +60,7 @@ RSpec.describe Homebrew::Vulns::Match do
 
     it "rejects an explicit registry package that conflicts with the source URL" do
       overridden = described_class.new(repology:, cpan_sec:, overrides: pnpm_overrides)
-      pnpm = formula("pnpm") do
-        T.bind(self, T.class_of(Formula))
-        url "https://registry.npmjs.org/not-pnpm/-/not-pnpm-12.3.4.tgz"
-      end
+      pnpm = formula("pnpm", url: "https://registry.npmjs.org/not-pnpm/-/not-pnpm-12.3.4.tgz")
 
       expect { overridden.identify(pnpm) }
         .to raise_error(Homebrew::Vulns::AdvisoryOverrides::Error, /conflicts with its source URL/)
@@ -74,10 +68,7 @@ RSpec.describe Homebrew::Vulns::Match do
 
     it "keeps the source-derived package when the formula has no stable version" do
       overridden = described_class.new(repology:, cpan_sec:, overrides: pnpm_overrides)
-      pnpm = formula("pnpm") do
-        T.bind(self, T.class_of(Formula))
-        url "https://registry.npmjs.org/pnpm/-/pnpm-12.3.4.tgz"
-      end
+      pnpm = formula("pnpm", url: "https://registry.npmjs.org/pnpm/-/pnpm-12.3.4.tgz")
       stable = pnpm.stable
       allow(stable).to receive(:version).and_return(nil)
       allow(pnpm).to receive(:stable).and_return(stable)
@@ -113,20 +104,14 @@ RSpec.describe Homebrew::Vulns::Match do
     end
 
     it "falls back to Repology.lookup when the index has no entry (single-formula mode)" do
-      f = formula("newthing") do
-        T.bind(self, T.class_of(Formula))
-        url "https://example.com/newthing-1.0.tar.gz"
-      end
+      f = formula("newthing", url: "https://example.com/newthing-1.0.tar.gz")
       stub_repology_lookup({ "Debian" => ["newthing"] })
 
       expect(matcher.identify(f).distro_packages).to eq("Debian" => ["newthing"])
     end
 
     it "does not fall back to Repology.lookup in bulk mode", :aggregate_failures do
-      f = formula("newthing") do
-        T.bind(self, T.class_of(Formula))
-        url "https://example.com/newthing-1.0.tar.gz"
-      end
+      f = formula("newthing", url: "https://example.com/newthing-1.0.tar.gz")
       expect(Homebrew::Vulns::Repology).not_to receive(:lookup)
 
       bulk = described_class.new(repology:, cpan_sec:, bulk: true)
@@ -134,10 +119,7 @@ RSpec.describe Homebrew::Vulns::Match do
     end
 
     it "swallows a Repology lookup error to an empty distro map" do
-      f = formula("newthing") do
-        T.bind(self, T.class_of(Formula))
-        url "https://example.com/newthing-1.0.tar.gz"
-      end
+      f = formula("newthing", url: "https://example.com/newthing-1.0.tar.gz")
       allow(Homebrew::Vulns::Repology).to receive(:lookup)
         .and_raise(Homebrew::Vulns::CachedFeed::Error, "boom")
 
@@ -145,10 +127,7 @@ RSpec.describe Homebrew::Vulns::Match do
     end
 
     it "reports identifiable? false when nothing is derivable" do
-      f = formula("mystery") do
-        T.bind(self, T.class_of(Formula))
-        url "https://example.com/mystery-1.0.tar.gz"
-      end
+      f = formula("mystery", url: "https://example.com/mystery-1.0.tar.gz")
       stub_repology_lookup
 
       expect(matcher.identify(f).identifiable?).to be false
@@ -718,18 +697,12 @@ RSpec.describe Homebrew::Vulns::Match do
   describe "#each_advisory_batch" do
     context "when isolating upstream failures" do
       let(:requests) do
-        formula("requests") do
-          T.bind(self, T.class_of(Formula))
-          url "https://github.com/psf/requests/archive/refs/tags/v2.31.0.tar.gz"
-        end
+        formula("requests", url: "https://github.com/psf/requests/archive/refs/tags/v2.31.0.tar.gz")
       end
       let(:bulk) { described_class.new(repology:, cpan_sec:, bulk: true, strict_upstream: true) }
 
       def other
-        formula("other") do
-          T.bind(self, T.class_of(Formula))
-          url "https://github.com/owner/other/archive/refs/tags/v1.0.tar.gz"
-        end
+        formula("other", url: "https://github.com/owner/other/archive/refs/tags/v1.0.tar.gz")
       end
 
       before do
@@ -794,14 +767,8 @@ RSpec.describe Homebrew::Vulns::Match do
     end
 
     it "sends every formula's queries through one OSV.query_batch and yields per-formula hits", :aggregate_failures do
-      a = formula("aa") do
-        T.bind(self, T.class_of(Formula))
-        url "https://github.com/owner/aa/archive/refs/tags/v1.0.tar.gz"
-      end
-      b = formula("bb") do
-        T.bind(self, T.class_of(Formula))
-        url "https://github.com/owner/bb/archive/refs/tags/v2.0.tar.gz"
-      end
+      a = formula("aa", url: "https://github.com/owner/aa/archive/refs/tags/v1.0.tar.gz")
+      b = formula("bb", url: "https://github.com/owner/bb/archive/refs/tags/v2.0.tar.gz")
       bulk = described_class.new(repology:, cpan_sec:, bulk: true)
 
       expect(Homebrew::Vulns::OSV).to receive(:query_batch).once.with(
@@ -820,10 +787,7 @@ RSpec.describe Homebrew::Vulns::Match do
     end
 
     it "does not identify or query a formula skipped by reviewed overrides", :aggregate_failures do
-      skipped = formula("aa") do
-        T.bind(self, T.class_of(Formula))
-        url "https://github.com/owner/aa/archive/refs/tags/v1.0.tar.gz"
-      end
+      skipped = formula("aa", url: "https://github.com/owner/aa/archive/refs/tags/v1.0.tar.gz")
       overrides = Homebrew::Vulns::AdvisoryOverrides.new({ "aa" => { "skip" => true } })
       bulk = described_class.new(repology:, cpan_sec:, overrides:, bulk: true)
       expect(bulk).not_to receive(:identify)
@@ -883,10 +847,7 @@ RSpec.describe Homebrew::Vulns::Match do
     end
 
     it "returns [] without hitting OSV when nothing is identifiable", :aggregate_failures do
-      f = formula("mystery") do
-        T.bind(self, T.class_of(Formula))
-        url "https://example.com/mystery-1.0.tar.gz"
-      end
+      f = formula("mystery", url: "https://example.com/mystery-1.0.tar.gz")
       stub_repology_lookup
       expect(Homebrew::Vulns::OSV).not_to receive(:query_batch)
 
@@ -894,10 +855,8 @@ RSpec.describe Homebrew::Vulns::Match do
     end
 
     it "caches OSV.vulnerability lookups across calls" do
-      allow(Homebrew::Vulns::OSV).to receive(:query_batch)
-        .and_return([[{ "id" => "CVE-2021-22204" }], []])
-      expect(Homebrew::Vulns::OSV).to receive(:vulnerability).once
-                                                             .and_return({ "id" => "CVE-2021-22204" })
+      allow(Homebrew::Vulns::OSV).to receive(:query_batch).and_return([[{ "id" => "CVE-2021-22204" }], []])
+      expect(Homebrew::Vulns::OSV).to receive(:vulnerability).once.and_return({ "id" => "CVE-2021-22204" })
 
       matcher.advisories_for(exiftool)
       matcher.advisories_for(exiftool)
@@ -1356,10 +1315,7 @@ RSpec.describe Homebrew::Vulns::Match do
 
   describe "historical boundary walks" do
     let(:requests) do
-      formula("requests") do
-        T.bind(self, T.class_of(Formula))
-        url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-2.31.0.tar.gz"
-      end
+      formula("requests", url: "https://files.pythonhosted.org/packages/aa/bb/cc/requests-2.31.0.tar.gz")
     end
 
     def stub_history(versions_newest_first)
@@ -2036,14 +1992,8 @@ RSpec.describe Homebrew::Vulns::Match do
 
     it "uses an explicit registry identity across a source transition in history" do
       overridden = described_class.new(repology:, cpan_sec:, overrides: pnpm_overrides)
-      current = formula("pnpm") do
-        T.bind(self, T.class_of(Formula))
-        url "https://github.com/pnpm/pnpm/archive/refs/tags/v12.3.4.tar.gz"
-      end
-      previous = formula("pnpm") do
-        T.bind(self, T.class_of(Formula))
-        url "https://registry.npmjs.org/pnpm/-/pnpm-11.10.0.tgz"
-      end
+      current = formula("pnpm", url: "https://github.com/pnpm/pnpm/archive/refs/tags/v12.3.4.tar.gz")
+      previous = formula("pnpm", url: "https://registry.npmjs.org/pnpm/-/pnpm-11.10.0.tgz")
       stub_pnpm_history(current, previous)
 
       expect(overridden.first_fixed_version(current, pnpm_hit)).to eq "12.3.4"
@@ -2051,14 +2001,8 @@ RSpec.describe Homebrew::Vulns::Match do
 
     it "fails a history walk closed when the declared registry identity conflicts" do
       overridden = described_class.new(repology:, cpan_sec:, overrides: pnpm_overrides)
-      current = formula("pnpm") do
-        T.bind(self, T.class_of(Formula))
-        url "https://github.com/pnpm/pnpm/archive/refs/tags/v12.3.4.tar.gz"
-      end
-      conflicting = formula("pnpm") do
-        T.bind(self, T.class_of(Formula))
-        url "https://registry.npmjs.org/not-pnpm/-/not-pnpm-11.10.0.tgz"
-      end
+      current = formula("pnpm", url: "https://github.com/pnpm/pnpm/archive/refs/tags/v12.3.4.tar.gz")
+      conflicting = formula("pnpm", url: "https://registry.npmjs.org/not-pnpm/-/not-pnpm-11.10.0.tgz")
       stub_pnpm_history(conflicting)
 
       expect(overridden.first_fixed_version(current, pnpm_hit)).to eq :history_unavailable
@@ -2075,10 +2019,7 @@ RSpec.describe Homebrew::Vulns::Match do
       # Advisory {introduced: 2.0, fixed: 3.0}; Homebrew went 1.0 -> 4.0 and
       # never shipped a 2.x, so no BREW record should be emitted.
       stub_history(["4.0", "1.0"])
-      current = formula("requests") do
-        T.bind(self, T.class_of(Formula))
-        url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-4.0.tar.gz"
-      end
+      current = formula("requests", url: "https://files.pythonhosted.org/packages/aa/bb/cc/requests-4.0.tar.gz")
       hit = make_hit(
         vuln("id" => "CVE-1", "affected" => [
           { "package" => { "ecosystem" => "PyPI", "name" => "requests" },
@@ -2118,19 +2059,10 @@ RSpec.describe Homebrew::Vulns::Match do
     end
 
     it "keeps Git history uncheckable across repository URL changes" do
-      current = formula("requests") do
-        T.bind(self, T.class_of(Formula))
-        url "https://github.com/neworg/requests/archive/refs/tags/2.0.tar.gz"
-      end
+      current = formula("requests", url: "https://github.com/neworg/requests/archive/refs/tags/2.0.tar.gz")
       historical = [
-        formula("requests") do
-          T.bind(self, T.class_of(Formula))
-          url "https://github.com/oldorg/requests/archive/refs/tags/1.1.tar.gz"
-        end,
-        formula("requests") do
-          T.bind(self, T.class_of(Formula))
-          url "https://github.com/oldorg/requests/archive/refs/tags/1.0.tar.gz"
-        end,
+        formula("requests", url: "https://github.com/oldorg/requests/archive/refs/tags/1.1.tar.gz"),
+        formula("requests", url: "https://github.com/oldorg/requests/archive/refs/tags/1.0.tar.gz"),
       ]
       fv = instance_double(FormulaVersions, load_error: nil)
       allow(fv).to receive(:rev_list) do |_, &block|
@@ -2426,10 +2358,7 @@ RSpec.describe Homebrew::Vulns::Match do
         url "https://files.pythonhosted.org/packages/aa/bb/cc/newpkg-1.0.tar.gz"
         revision 1
       end
-      previous = formula("requests") do
-        T.bind(self, T.class_of(Formula))
-        url "https://files.pythonhosted.org/packages/aa/bb/cc/oldpkg-1.0.tar.gz"
-      end
+      previous = formula("requests", url: "https://files.pythonhosted.org/packages/aa/bb/cc/oldpkg-1.0.tar.gz")
       fv = instance_double(FormulaVersions, load_error: nil)
       allow(fv).to receive(:rev_list) { |_, &b| b.call("r0", "Formula/r/requests.rb") }
       allow(fv).to receive(:formula_at_revision).with("r0", anything).and_yield(previous)
@@ -2447,10 +2376,7 @@ RSpec.describe Homebrew::Vulns::Match do
     end
 
     it "keeps an unidentifiable historical primary package uncheckable" do
-      previous = formula("requests") do
-        T.bind(self, T.class_of(Formula))
-        url "https://example.test/downloads/requests-2.30.0.tar.gz"
-      end
+      previous = formula("requests", url: "https://example.test/downloads/requests-2.30.0.tar.gz")
       fv = instance_double(FormulaVersions, load_error: nil)
       allow(fv).to receive(:rev_list).and_yield("r0", "Formula/r/requests.rb")
       allow(fv).to receive(:formula_at_revision).with("r0", anything).and_yield(previous)
@@ -2546,16 +2472,10 @@ RSpec.describe Homebrew::Vulns::Match do
 
   context "with shared historical observations" do
     let(:current) do
-      formula("requests") do
-        T.bind(self, T.class_of(Formula))
-        url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-3.0.tar.gz"
-      end
+      formula("requests", url: "https://files.pythonhosted.org/packages/aa/bb/cc/requests-3.0.tar.gz")
     end
     let(:old) do
-      formula("requests") do
-        T.bind(self, T.class_of(Formula))
-        url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-1.0.tar.gz"
-      end
+      formula("requests", url: "https://files.pythonhosted.org/packages/aa/bb/cc/requests-1.0.tar.gz")
     end
 
     before do

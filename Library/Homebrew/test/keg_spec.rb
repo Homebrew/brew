@@ -55,10 +55,7 @@ RSpec.describe Keg do
 
   describe "#formula_preserve_rpath?" do
     let(:fallback_formula) do
-      formula("foo") do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      formula("foo", url: "foo-1.0")
     end
 
     before { stub_formula_loader(fallback_formula, "foo", call_original: true) }

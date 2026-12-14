@@ -280,9 +280,7 @@ RSpec.describe "package postinstall", type: :system do
     end
 
     it "isolates fixture commits from the caller's Git configuration and index" do
-      config = test_root/"git/config"
-      config.dirname.mkpath
-      config.write "[commit]\n\tgpgSign = true\n[gpg]\n\tprogram = false\n"
+      config = write_test_file(test_root/"git/config", "[commit]\n\tgpgSign = true\n[gpg]\n\tprogram = false\n")
       ENV.delete("GIT_CONFIG_GLOBAL")
       ENV["XDG_CONFIG_HOME"] = test_root.to_s
       ENV["GIT_CONFIG_SYSTEM"] = config.to_s
@@ -298,9 +296,7 @@ RSpec.describe "package postinstall", type: :system do
 
     test_each([".config/git/ignore", "personal ignores"].product([false, true])) do |(path, replace)|
       it "honours the install user's #{path} with repository replacement #{replace}" do
-        ignore = test_root/path
-        ignore.dirname.mkpath
-        ignore.write "personal.local\n"
+        write_test_file(test_root/path, "personal.local\n")
         if path == "personal ignores"
           git "config", "--file", test_root/".gitconfig", "core.excludesFile", "~/#{path}"
         end

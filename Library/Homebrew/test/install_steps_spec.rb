@@ -146,9 +146,7 @@ RSpec.describe Homebrew::InstallSteps do
 
   specify "resolves formula configuration paths without loading formula source" do
     stub_const("HOMEBREW_PREFIX", root/"homebrew")
-    source = HOMEBREW_PREFIX/"etc/test-source/cert.pem"
-    source.dirname.mkpath
-    source.write "certificate"
+    write_test_file(HOMEBREW_PREFIX/"etc/test-source/cert.pem", "certificate")
     steps = Homebrew::InstallSteps::DSL.build(default_target_base: :prefix) do
       symlink "cert.pem", "cert.pem", source_base:    :formula_pkgetc,
                                       source_formula: "example/tap/test-source"
@@ -901,54 +899,70 @@ RSpec.describe Homebrew::InstallSteps do
     expect(root/"var/mysql").to be_a_directory
   end
 
-  specify "links remapped directories and children before running initdb", :aggregate_failures do
-    homebrew_prefix = root/"homebrew-prefix"
-    stub_const("HOMEBREW_PREFIX", homebrew_prefix)
-    versioned_context = instance_double(Formula, name: "postgresql@17", version: Version.new("17.5"),
-                                        prefix: root/"prefix", bin: root/"prefix/bin", var: root/"var")
-    %w[include lib share].each do |dir|
-      (root/"prefix/#{dir}/postgresql/server").mkpath
-      (root/"prefix/#{dir}/postgresql/server/extension.h").write dir
-      (root/"prefix/#{dir}/postgresql/postgres.bki").write dir
-      (root/"prefix/#{dir}/postgresql/.DS_Store").write ""
-      (homebrew_prefix/dir/"postgresql@17/server").mkpath
-      (homebrew_prefix/dir/"postgresql@17/server/local.h").write dir
+  context "when installing versioned PostgreSQL", :aggregate_failures do
+    let(:homebrew_prefix) { root/"homebrew-prefix" }
+    let(:initdb_calls) { [] }
+
+    before do
+      stub_const("HOMEBREW_PREFIX", homebrew_prefix)
+      versioned_context = instance_double(Formula, name: "postgresql@17", version: Version.new("17.5"),
+                                          prefix: root/"prefix", bin: root/"prefix/bin", var: root/"var")
+      %w[include lib share].each do |dir|
+        (root/"prefix/#{dir}/postgresql/server").mkpath
+        (root/"prefix/#{dir}/postgresql/server/extension.h").write dir
+        (root/"prefix/#{dir}/postgresql/postgres.bki").write dir
+        (root/"prefix/#{dir}/postgresql/.DS_Store").write ""
+        (homebrew_prefix/dir/"postgresql@17/server").mkpath
+        (homebrew_prefix/dir/"postgresql@17/server/local.h").write dir
+      end
+      (root/"prefix/share/postgresql/conflicting-path").write "source file"
+      (homebrew_prefix/"share/postgresql@17/conflicting-path").mkpath
+      (homebrew_prefix/"share/postgresql@17/conflicting-path/local").write "kept"
+      create_executable(root/"prefix/bin/initdb")
+      create_executable(root/"prefix/bin/pg_config")
+
+      steps = Homebrew::InstallSteps::DSL.build(default_base: :var, default_source_base: :prefix) do
+        symlink_tree "include/postgresql", "include/#{formula_name}"
+        symlink_tree "lib/postgresql", "lib/#{formula_name}"
+        symlink_tree "share/postgresql", "share/#{formula_name}"
+        symlink_children "bin", suffix: "-#{version.major}"
+        init_data_dir formula_name, using: :postgresql
+      end
+
+      runner = Homebrew::InstallSteps::Runner.new(context: versioned_context)
+      allow(runner).to receive(:run_command) do |*args|
+        share = homebrew_prefix/"share/postgresql@17"
+        initdb_calls << { args:, directory: share.directory?, linked: (share/"postgres.bki").symlink? }
+      end
+
+      runner.run(steps)
     end
-    (root/"prefix/share/postgresql/conflicting-path").write "source file"
-    (homebrew_prefix/"share/postgresql@17/conflicting-path").mkpath
-    (homebrew_prefix/"share/postgresql@17/conflicting-path/local").write "kept"
-    create_executable(root/"prefix/bin/initdb")
-    create_executable(root/"prefix/bin/pg_config")
 
-    steps = Homebrew::InstallSteps::DSL.build(default_base: :var, default_source_base: :prefix) do
-      symlink_tree "include/postgresql", "include/#{formula_name}"
-      symlink_tree "lib/postgresql", "lib/#{formula_name}"
-      symlink_tree "share/postgresql", "share/#{formula_name}"
-      symlink_children "bin", suffix: "-#{version.major}"
-      init_data_dir formula_name, using: :postgresql
+    it "links the shared data before running initdb" do
+      expect(initdb_calls).to eq([{
+        args:      [root/"prefix/bin/initdb", "--locale=en_US.UTF-8", "-E", "UTF-8", root/"var/postgresql@17"],
+        directory: true,
+        linked:    true,
+      }])
     end
 
-    runner = Homebrew::InstallSteps::Runner.new(context: versioned_context)
-
-    expect(runner).to receive(:run_command) do |*args|
-      expect(args).to eq([root/"prefix/bin/initdb", "--locale=en_US.UTF-8", "-E", "UTF-8",
-                          root/"var/postgresql@17"])
-      expect(homebrew_prefix/"share/postgresql@17").to be_a_directory
-      expect(homebrew_prefix/"share/postgresql@17/postgres.bki").to be_a_symlink
+    test_each(%w[include lib share]) do |dir|
+      it "merges #{dir} with the existing directory" do
+        target = homebrew_prefix/dir/"postgresql@17"
+        expect(target/"server").to be_a_directory
+        expect(target/"server/local.h").to exist
+        expect([target/"server/extension.h", target/"postgres.bki"]).to all(be_a_symlink)
+        expect(target/".DS_Store").not_to exist
+      end
     end
 
-    runner.run(steps)
-
-    %w[include lib share].each do |dir|
-      expect(homebrew_prefix/dir/"postgresql@17/server").to be_a_directory
-      expect(homebrew_prefix/dir/"postgresql@17/server/local.h").to exist
-      expect(homebrew_prefix/dir/"postgresql@17/server/extension.h").to be_a_symlink
-      expect(homebrew_prefix/dir/"postgresql@17/postgres.bki").to be_a_symlink
-      expect(homebrew_prefix/dir/"postgresql@17/.DS_Store").not_to exist
+    it "preserves conflicting directories" do
+      expect(homebrew_prefix/"share/postgresql@17/conflicting-path/local").to exist
     end
-    expect(homebrew_prefix/"share/postgresql@17/conflicting-path/local").to exist
-    expect(homebrew_prefix/"bin/initdb-17").to be_a_symlink
-    expect(homebrew_prefix/"bin/pg_config-17").to be_a_symlink
+
+    it "links the versioned executables" do
+      expect([homebrew_prefix/"bin/initdb-17", homebrew_prefix/"bin/pg_config-17"]).to all(be_a_symlink)
+    end
   end
 
   specify "skips data directory initialisers in CI", :aggregate_failures do
@@ -1055,13 +1069,8 @@ RSpec.describe Homebrew::InstallSteps do
     gcc_context = context
     gcc_context.define_singleton_method(:name) { "gcc" }
     libgcc = root/"gcc/lib/gcc/15"
-    crtdir = root/"system/lib"
-    libgcc.mkpath
-    crtdir.mkpath
-    crti = crtdir/"crti.o"
-    crti.write "crt"
-    specs = libgcc/"specs"
-    specs.write "old specs"
+    crti = write_test_file(root/"system/lib/crti.o", "crt")
+    specs = write_test_file(libgcc/"specs", "old specs")
     Pathname("#{specs}.orig").write "old original specs"
     gcc = root/"prefix/bin/gcc-15"
     original_specs = "*link:\n+ %o \n"
@@ -1071,19 +1080,14 @@ RSpec.describe Homebrew::InstallSteps do
     allow(Utils::Path).to receive(:formula_opt_lib).with("glibc").and_return(root/"glibc/lib")
     runner = Homebrew::InstallSteps::Runner.new(context: gcc_context)
     expect(runner).to receive(:context_version_major).and_return("15")
-    expect(runner).to receive(:run_command_output)
-      .with(gcc, "-print-libgcc-file-name")
-      .ordered
-      .and_return("#{libgcc}/libgcc_s.so\n")
-    expect(runner).to receive(:run_command_output)
-      .with("/usr/bin/cc", "-print-file-name=crti.o")
-      .ordered
-      .and_return("#{crti}\n")
-    expect(runner).to receive(:run_command_output)
-      .with(gcc, "-print-multiarch")
-      .ordered
-      .and_return("x86_64-linux-gnu\n")
-    expect(runner).to receive(:run_command_output).with(gcc, "-dumpspecs").ordered.and_return(original_specs)
+    [
+      [gcc, "-print-libgcc-file-name", "#{libgcc}/libgcc_s.so\n"],
+      ["/usr/bin/cc", "-print-file-name=crti.o", "#{crti}\n"],
+      [gcc, "-print-multiarch", "x86_64-linux-gnu\n"],
+      [gcc, "-dumpspecs", original_specs],
+    ].each do |command, flag, output|
+      expect(runner).to receive(:run_command_output).with(command, flag).ordered.and_return(output)
+    end
     expect(FileUtils).to receive(:ln_sf).with([crti.to_s], libgcc).and_call_original
     expect(FileUtils).to receive(:rm_f).with(["#{specs}.orig", specs]).and_call_original
 
@@ -1160,21 +1164,14 @@ RSpec.describe Homebrew::InstallSteps do
   end
 
   specify "configures glibc locales and timezone links", :aggregate_failures do
-    steps = Homebrew::InstallSteps::DSL.build do
-      configure_glibc_runtime
-    end
-    glibc_context = context
-    root_path = root
-    glibc_context.define_singleton_method(:name) { "glibc" }
-    glibc_context.define_singleton_method(:lib) { root_path/"prefix/lib" }
-    glibc_context.define_singleton_method(:etc) { root_path/"prefix/etc" }
-    glibc_context.define_singleton_method(:share) { root_path/"prefix/share" }
+    steps = Homebrew::InstallSteps::DSL.build { configure_glibc_runtime }
+    glibc_context = instance_double(Formula, name: "glibc", prefix: root/"prefix",
+                                            bin: root/"prefix/bin", lib: root/"prefix/lib",
+                                            etc: root/"prefix/etc", share: root/"prefix/share")
     (root/"prefix/etc").mkpath
     (root/"prefix/share").mkpath
     ENV.delete_if { |key,| key == "HOMEBREW_LANG" || key == "LANG" || key.start_with?("LC_") }
-    ENV["HOMEBREW_LANG"] = "de_DE.utf8"
-    ENV["LANG"] = "C"
-    ENV["LC_TIME"] = "en_GB"
+    ENV.update("HOMEBREW_LANG" => "de_DE.utf8", "LANG" => "C", "LC_TIME" => "en_GB")
     timezone_sources = [Pathname("/etc/localtime"), Pathname("/usr/share/zoneinfo")]
     allow_any_instance_of(Pathname).to receive(:exist?).and_wrap_original do |method, *args|
       timezone_sources.include?(method.receiver) || method.call(*args)
@@ -1183,13 +1180,13 @@ RSpec.describe Homebrew::InstallSteps do
     runner = Homebrew::InstallSteps::Runner.new(context: glibc_context)
     localedef = root/"prefix/bin/localedef"
     expect(runner).to receive(:ohai).with("Installing locale data for de_DE.utf8 en_GB en_US.UTF-8")
-    expect(runner).to receive(:run_command)
-      .with(localedef, "-i", "de_DE", "-f", "UTF-8", "de_DE.utf8")
-      .ordered
-    expect(runner).to receive(:run_command).with(localedef, "-i", "en_GB", "en_GB").ordered
-    expect(runner).to receive(:run_command)
-      .with(localedef, "-i", "en_US", "-f", "UTF-8", "en_US.UTF-8")
-      .ordered
+    [
+      %w[-i de_DE -f UTF-8 de_DE.utf8],
+      %w[-i en_GB en_GB],
+      %w[-i en_US -f UTF-8 en_US.UTF-8],
+    ].each do |args|
+      expect(runner).to receive(:run_command).with(localedef, *args).ordered
+    end
 
     runner.run(steps)
 
@@ -1364,108 +1361,132 @@ RSpec.describe Homebrew::InstallSteps do
     runner.run(steps)
   end
 
-  specify "bootstraps CPython 3.9 configuration", :aggregate_failures do
-    python = api_formula("python@3.9", "3.9.1")
-    allow(python).to receive(:prefix).and_return(root/"prefix")
-    stub_const("HOMEBREW_PREFIX", root/"homebrew")
-    allow(Homebrew::SimulateSystem).to receive(:simulating_or_running_on_macos?).and_return(false)
-    site_packages = root/"homebrew/lib/python3.9/site-packages"
-    site_packages_cellar = root/"prefix/lib/python3.9/site-packages"
-    bundled = root/"prefix/lib/python3.9/ensurepip/_bundled"
-    setuptools_wheel = bundled/"setuptools-1.0-py3-none-any.whl"
-    pip_wheel = bundled/"pip-1.0-py3-none-any.whl"
-    wheel = root/"prefix/libexec/wheel-1.0-py3-none-any.whl"
-    [setuptools_wheel, pip_wheel, wheel].each do |path|
-      path.dirname.mkpath
-      path.write "wheel"
-    end
-    site_packages_cellar.mkpath
-    (site_packages_cellar/"old.pth").write "old"
-    (site_packages/"bin").mkpath
-    (site_packages/"bin/pip3.9").write "pip"
-    (site_packages/"bin/wheel").write "wheel"
-    (root/"prefix/bin").mkpath
-    (root/"prefix/lib/python3.9/distutils").mkpath
-    (root/"homebrew/bin").mkpath
-    runner = Homebrew::InstallSteps::Runner.new(context: python)
-    pip_install_args = []
-    allow(runner).to receive(:run_command) do |*args|
-      next unless args.include?("--target=#{site_packages}")
+  context "when bootstrapping CPython 3.9" do
+    subject(:python) { api_formula("python@3.9", "3.9.1") }
 
-      pip_install_args.concat(args)
-      framework_compat = site_packages/"setuptools/_distutils/command/_framework_compat.py"
-      framework_compat.dirname.mkpath
-      framework_compat.write "    homebrew_prefix = None\n"
+    let(:site_packages) { root/"homebrew/lib/python3.9/site-packages" }
+    let(:site_packages_cellar) { root/"prefix/lib/python3.9/site-packages" }
+    let(:pip_install_args) { [] }
+    let(:wheels) do
+      bundled = root/"prefix/lib/python3.9/ensurepip/_bundled"
+      [
+        bundled/"setuptools-1.0-py3-none-any.whl",
+        bundled/"pip-1.0-py3-none-any.whl",
+        root/"prefix/libexec/wheel-1.0-py3-none-any.whl",
+      ]
     end
 
-    runner.run(Homebrew::InstallSteps::DSL.build { bootstrap_cpython })
+    before do
+      allow(python).to receive(:prefix).and_return(root/"prefix")
+      stub_const("HOMEBREW_PREFIX", root/"homebrew")
+      allow(Homebrew::SimulateSystem).to receive(:simulating_or_running_on_macos?).and_return(false)
+      wheels.each do |path|
+        path.dirname.mkpath
+        path.write "wheel"
+      end
+      site_packages_cellar.mkpath
+      (site_packages_cellar/"old.pth").write "old"
+      (site_packages/"bin").mkpath
+      (site_packages/"bin/pip3.9").write "pip"
+      (site_packages/"bin/wheel").write "wheel"
+      (root/"prefix/bin").mkpath
+      (root/"prefix/lib/python3.9/distutils").mkpath
+      (root/"homebrew/bin").mkpath
+      runner = Homebrew::InstallSteps::Runner.new(context: python)
+      allow(runner).to receive(:run_command) do |*args|
+        next unless args.include?("--target=#{site_packages}")
 
-    expect(site_packages_cellar).to be_a_symlink
-    expect(site_packages_cellar.realpath).to eq(site_packages.realpath)
-    expect(site_packages_cellar/"old.pth").not_to exist
-    expect((root/"prefix/lib/python3.9/distutils/distutils.cfg").read).to eq <<~INI
-      [install]
-      prefix=#{root}/homebrew
-      [build_ext]
-      include_dirs=#{root}/homebrew/include:#{root}/homebrew/opt/openssl@3/include:#{root}/homebrew/opt/sqlite/include
-      library_dirs=#{root}/homebrew/lib:#{root}/homebrew/opt/openssl@3/lib:#{root}/homebrew/opt/sqlite/lib
-    INI
-    expect((site_packages/"setuptools/_distutils/command/_framework_compat.py").read)
-      .to eq("    homebrew_prefix = '#{root}/homebrew'\n")
-    expect(pip_install_args).to include(setuptools_wheel, pip_wheel, wheel)
-    expect(python).to be_loaded_from_api
+        pip_install_args.concat(args)
+        framework_compat = site_packages/"setuptools/_distutils/command/_framework_compat.py"
+        framework_compat.dirname.mkpath
+        framework_compat.write "    homebrew_prefix = None\n"
+      end
+
+      runner.run(Homebrew::InstallSteps::DSL.build { bootstrap_cpython })
+    end
+
+    it "replaces the old site-packages directory with a symlink", :aggregate_failures do
+      expect(site_packages_cellar).to be_a_symlink
+      expect(site_packages_cellar.realpath).to eq(site_packages.realpath)
+      expect(site_packages_cellar/"old.pth").not_to exist
+    end
+
+    it "installs the bundled wheels and configures distutils and setuptools", :aggregate_failures do
+      expect(python).to be_loaded_from_api
+      expect(pip_install_args).to include(*wheels)
+      expect((root/"prefix/lib/python3.9/distutils/distutils.cfg").read).to eq <<~INI
+        [install]
+        prefix=#{root}/homebrew
+        [build_ext]
+        include_dirs=#{root}/homebrew/include:#{root}/homebrew/opt/openssl@3/include:#{root}/homebrew/opt/sqlite/include
+        library_dirs=#{root}/homebrew/lib:#{root}/homebrew/opt/openssl@3/lib:#{root}/homebrew/opt/sqlite/lib
+      INI
+      expect((site_packages/"setuptools/_distutils/command/_framework_compat.py").read)
+        .to eq("    homebrew_prefix = '#{root}/homebrew'\n")
+    end
   end
 
-  specify "bootstraps PyPy 3.10 configuration", :aggregate_failures do
-    require "rubygems/package"
-    require "zlib"
+  context "when bootstrapping PyPy 3.10" do
+    subject(:pypy) { api_formula("pypy3.10", "7.3.20") }
 
-    pypy = api_formula("pypy3.10", "7.3.20")
-    allow(pypy).to receive_messages(
-      prefix:   root/"prefix",
-      libexec:  root/"prefix/libexec",
-      pkgshare: root/"prefix/share/pypy3",
-    )
-    stub_const("HOMEBREW_PREFIX", root/"homebrew")
-    post_install_resources = root/"prefix/libexec/post-install-resources"
-    %w[setuptools pip].each do |package|
-      archive = post_install_resources/"#{package}.tar.gz"
-      archive.dirname.mkpath
-      Zlib::GzipWriter.open(archive.to_s) do |gzip|
-        Gem::Package::TarWriter.new(gzip) do |tar|
-          tar.mkdir "#{package}-1.0", 0755
-          tar.add_file_simple "#{package}-1.0/setup.py", 0644, package.bytesize do |file|
-            file.write package
+    let(:scripts_folder) { root/"homebrew/share/pypy3.10" }
+    let(:installed_packages) { [] }
+
+    before do
+      require "rubygems/package"
+      require "zlib"
+
+      allow(pypy).to receive_messages(
+        prefix:   root/"prefix",
+        libexec:  root/"prefix/libexec",
+        pkgshare: root/"prefix/share/pypy3",
+      )
+      stub_const("HOMEBREW_PREFIX", root/"homebrew")
+      post_install_resources = root/"prefix/libexec/post-install-resources"
+      post_install_resources.mkpath
+      %w[setuptools pip].each do |package|
+        archive = post_install_resources/"#{package}.tar.gz"
+        Zlib::GzipWriter.open(archive.to_s) do |gzip|
+          Gem::Package::TarWriter.new(gzip) do |tar|
+            tar.mkdir "#{package}-1.0", 0755
+            tar.add_file_simple "#{package}-1.0/setup.py", 0644, package.bytesize do |file|
+              file.write package
+            end
           end
         end
       end
-    end
-    scripts_folder = root/"homebrew/share/pypy3.10"
-    scripts_folder.mkpath
-    (scripts_folder/"pip3.10").write "pip"
-    (root/"prefix/libexec/lib/pypy3.10/distutils").mkpath
-    command = class_double(SystemCommand, run: nil)
-    runner = Homebrew::InstallSteps::Runner.new(context: pypy, command:)
-    installed_packages = []
-    allow(runner).to receive(:run_command) do |_, *args|
-      installed_packages << (Pathname.pwd/"setup.py").read if args.include?("setup.py")
+      scripts_folder.mkpath
+      (scripts_folder/"pip3.10").write "pip"
+      (root/"prefix/libexec/lib/pypy3.10/distutils").mkpath
+      command = class_double(SystemCommand, run: nil)
+      runner = Homebrew::InstallSteps::Runner.new(context: pypy, command:)
+      allow(runner).to receive(:run_command) do |_, *args|
+        installed_packages << (Pathname.pwd/"setup.py").read if args.include?("setup.py")
+      end
+
+      runner.run(Homebrew::InstallSteps::DSL.build { bootstrap_pypy abi_version: "3.10" })
     end
 
-    runner.run(Homebrew::InstallSteps::DSL.build { bootstrap_pypy abi_version: "3.10" })
+    it "links site-packages into libexec", :aggregate_failures do
+      site_packages = root/"homebrew/lib/pypy3.10/site-packages"
+      libexec_site_packages = root/"prefix/libexec/lib/pypy3.10/site-packages"
+      expect(site_packages/".keepme").to exist
+      expect(libexec_site_packages).to be_a_symlink
+      expect(libexec_site_packages.realpath).to eq(site_packages.realpath)
+    end
 
-    site_packages = root/"homebrew/lib/pypy3.10/site-packages"
-    libexec_site_packages = root/"prefix/libexec/lib/pypy3.10/site-packages"
-    expect(site_packages/".keepme").to exist
-    expect(libexec_site_packages).to be_a_symlink
-    expect(libexec_site_packages.realpath).to eq(site_packages.realpath)
-    expect((root/"prefix/libexec/lib/pypy3.10/distutils/distutils.cfg").read).to eq <<~INI
-      [install]
-      install-scripts=#{scripts_folder}
-    INI
-    expect(root/"prefix/bin/pip_pypy3.10").to be_a_symlink
-    expect(root/"homebrew/bin/pip_pypy3.10").to be_a_symlink
-    expect(installed_packages).to contain_exactly("setuptools", "pip")
-    expect(pypy).to be_loaded_from_api
+    it "installs setuptools and pip and configures the script directory", :aggregate_failures do
+      expect(pypy).to be_loaded_from_api
+      expect(installed_packages).to contain_exactly("setuptools", "pip")
+      expect((root/"prefix/libexec/lib/pypy3.10/distutils/distutils.cfg").read).to eq <<~INI
+        [install]
+        install-scripts=#{scripts_folder}
+      INI
+    end
+
+    it "links pip into both bin directories" do
+      expect([root/"prefix/bin/pip_pypy3.10", root/"homebrew/bin/pip_pypy3.10"]).to all(be_a_symlink)
+    end
   end
 
   specify "makes CPython venv activation script templates writable", :aggregate_failures do
@@ -1586,24 +1607,19 @@ RSpec.describe Homebrew::InstallSteps do
     (root/"stage/Owned.app").mkpath
     (root/"stage/Owned.file").write ""
 
-    allow(Cask::Quarantine).to receive(:app_management_permissions_granted?)
-      .with(app: root/"stage/Owned.app", command:)
-      .and_return(true)
-    allow(Cask::Quarantine).to receive(:app_management_permissions_granted?)
-      .with(app: root/"stage/Owned.file", command:)
-      .and_return(true)
-    expect(command).to receive(:run!)
-      .with("chmod", args: ["-R", "--", "0755", root/"stage/Prepared.app"], sudo: false)
-      .ordered
-    expect(command).to receive(:run!)
-      .with("chmod", args: ["--", "0644", root/"stage/Prepared.file"], sudo: false)
-      .ordered
-    expect(command).to receive(:run!)
-      .with("chown", args: ["-R", "--", "root:wheel", root/"stage/Owned.app"], sudo: nil)
-      .ordered
-    expect(command).to receive(:run!)
-      .with("chown", args: ["--", "root:wheel", root/"stage/Owned.file"], sudo: nil)
-      .ordered
+    %w[Owned.app Owned.file].each do |name|
+      allow(Cask::Quarantine).to receive(:app_management_permissions_granted?)
+        .with(app: root/"stage"/name, command:)
+        .and_return(true)
+    end
+    [
+      ["chmod", ["-R", "--", "0755", root/"stage/Prepared.app"], false],
+      ["chmod", ["--", "0644", root/"stage/Prepared.file"], false],
+      ["chown", ["-R", "--", "root:wheel", root/"stage/Owned.app"], nil],
+      ["chown", ["--", "root:wheel", root/"stage/Owned.file"], nil],
+    ].each do |executable, args, sudo|
+      expect(command).to receive(:run!).with(executable, args:, sudo:).ordered
+    end
 
     Homebrew::InstallSteps::Runner.new(context:, command:).run(steps)
   end

@@ -19,9 +19,7 @@ RSpec.describe Homebrew::Cmd::Untap do
       end
     RUBY
 
-    cask_path = tap.cask_dir/"testcask.rb"
-    cask_path.dirname.mkpath
-    cask_path.write(cask_source)
+    write_test_file(tap.cask_dir/"testcask.rb", cask_source)
     tap.clear_cache
 
     cask = Cask::CaskLoader::FromContentLoader.new(cask_source, tap:).load(config: nil)

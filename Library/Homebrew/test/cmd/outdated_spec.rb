@@ -115,9 +115,8 @@ RSpec.describe Homebrew::Cmd::Outdated do
     cask = Cask::CaskLoader.from_path(cask_path("auto-updates"))
     cmd = described_class.new([])
 
-    expect(cask).to receive(:outdated?)
-      .with(greedy: false, greedy_latest: false, greedy_auto_updates: false)
-      .and_return(false)
+    expect(cask).to receive(:outdated?).with(greedy: false, greedy_latest: false, greedy_auto_updates: false)
+                                       .and_return(false)
     expect(cmd.select_outdated([cask])).to be_empty
   end
 
@@ -125,9 +124,8 @@ RSpec.describe Homebrew::Cmd::Outdated do
     cask = Cask::CaskLoader.from_path(cask_path("auto-updates"))
     cmd = described_class.new(["--greedy-auto-updates"])
 
-    expect(cask).to receive(:outdated?)
-      .with(greedy: false, greedy_latest: false, greedy_auto_updates: true)
-      .and_return(true)
+    expect(cask).to receive(:outdated?).with(greedy: false, greedy_latest: false, greedy_auto_updates: true)
+                                       .and_return(true)
     expect(cmd.select_outdated([cask])).to eq([cask])
   end
 
@@ -136,8 +134,7 @@ RSpec.describe Homebrew::Cmd::Outdated do
 
     info_plist = Pathname(Cask::CaskLoader.from_path(cask_path("auto-updates")).config.appdir)
                  .join("MyFancyApp.app/Contents/Info.plist")
-    info_plist.dirname.mkpath
-    info_plist.write <<~PLIST
+    write_test_file(info_plist, <<~PLIST)
       <?xml version="1.0" encoding="UTF-8"?>
       <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
       <plist version="1.0">

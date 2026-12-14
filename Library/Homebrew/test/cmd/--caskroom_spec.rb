@@ -28,9 +28,8 @@ RSpec.describe Homebrew::Cmd::Caskroom do
       instance_double(Cask::Cask, token: "local-caffeine"),
     ])
 
-    expect { cmd.run }
-      .to output("#{HOMEBREW_PREFIX}/Caskroom/local-transmission\n" \
-                 "#{HOMEBREW_PREFIX}/Caskroom/local-caffeine\n").to_stdout
+    expect { cmd.run }.to output("#{HOMEBREW_PREFIX}/Caskroom/local-transmission\n" \
+                                 "#{HOMEBREW_PREFIX}/Caskroom/local-caffeine\n").to_stdout
       .and not_to_output.to_stderr
   end
 end

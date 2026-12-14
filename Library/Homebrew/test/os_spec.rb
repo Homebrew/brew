@@ -53,8 +53,7 @@ RSpec.describe OS::ThirdPartyHomebrew do
     provisioner = described_class.new(command: /\Aexample-provisioner\.py\z/, issues_url: "https://example.com/issues")
     stub_const("OS::ThirdPartyHomebrew::CONFIGURATIONS", { provisioner: })
     allow(Process).to receive(:ppid).and_return(123)
-    allow(Utils).to receive(:popen_read_text)
-      .and_return("    1 /usr/bin/python3.12 -u /tmp/example-provisioner.py")
+    allow(Utils).to receive(:popen_read_text).and_return("    1 /usr/bin/python3.12 -u /tmp/example-provisioner.py")
 
     expect(described_class.detect(macos: false)).to eq(provisioner)
   end

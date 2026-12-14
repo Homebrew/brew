@@ -29,10 +29,7 @@ RSpec.describe FormulaVersions do
   end
 
   it "includes an earlier lifetime of a deleted and re-added formula in complete history" do
-    current = formula("readded") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/readded-2.0.tar.gz"
-    end
+    current = formula("readded", url: "https://brew.sh/readded-2.0.tar.gz")
 
     Dir.mktmpdir do |dir|
       repository = Pathname(dir)
@@ -61,10 +58,7 @@ RSpec.describe FormulaVersions do
   end
 
   it "uses the simulated golden_gate version for historical macOS resource branches" do
-    current = formula("legacy-macos") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/legacy-macos-2.0.tar.gz"
-    end
+    current = formula("legacy-macos", url: "https://brew.sh/legacy-macos-2.0.tar.gz")
     versions = described_class.new(current, simulated_target: true)
     allow(versions).to receive(:file_contents_at_revision).and_return(<<~RUBY)
       class LegacyMacos < Formula
@@ -87,10 +81,7 @@ RSpec.describe FormulaVersions do
   end
 
   it "uses the simulated big_sur version for historical macOS resource branches" do
-    current = formula("legacy-macos") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/legacy-macos-2.0.tar.gz"
-    end
+    current = formula("legacy-macos", url: "https://brew.sh/legacy-macos-2.0.tar.gz")
     versions = described_class.new(current, simulated_target: true)
     allow(versions).to receive(:file_contents_at_revision).and_return(<<~RUBY)
       class LegacyMacos < Formula
@@ -113,10 +104,7 @@ RSpec.describe FormulaVersions do
   end
 
   it "preserves resources in historical Linux or retired macOS blocks" do
-    current = formula("legacy-system") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/legacy-system-2.0.tar.gz"
-    end
+    current = formula("legacy-system", url: "https://brew.sh/legacy-system-2.0.tar.gz")
     contents = <<~RUBY
       class LegacySystem < Formula
         url "https://brew.sh/legacy-system-1.0.tar.gz"
@@ -139,10 +127,7 @@ RSpec.describe FormulaVersions do
   end
 
   it "answers historical Linux macOS queries as older than every release" do
-    current = formula("legacy-macos") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/legacy-macos-2.0.tar.gz"
-    end
+    current = formula("legacy-macos", url: "https://brew.sh/legacy-macos-2.0.tar.gz")
     versions = described_class.new(current, simulated_target: true)
     allow(versions).to receive(:file_contents_at_revision).and_return(<<~RUBY)
       class LegacyMacos < Formula
@@ -163,10 +148,7 @@ RSpec.describe FormulaVersions do
   end
 
   it "holds host-derived macOS queries in advisory walks" do
-    current = formula("legacy-macos") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/legacy-macos-2.0.tar.gz"
-    end
+    current = formula("legacy-macos", url: "https://brew.sh/legacy-macos-2.0.tar.gz")
     queries = {
       linux:       ["MacOS.languages", "MacOS.prefer_64_bit?", "MacOS.version.to_sym"],
       golden_gate: ["MacOS.full_version", "MacOS::Xcode.version", "MacOS.sdk_path", "MacOS.prefer_64_bit?"],
@@ -191,10 +173,7 @@ RSpec.describe FormulaVersions do
   end
 
   it "holds historical formulae with unknown macOS release symbols or float comparisons in resource branches" do
-    current = formula("legacy-macos") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/legacy-macos-2.0.tar.gz"
-    end
+    current = formula("legacy-macos", url: "https://brew.sh/legacy-macos-2.0.tar.gz")
     targets = [:golden_gate, :big_sur, :linux]
     comparisons = ["< :unknown_release", "== :unknown_release", "!= :unknown_release", "< 10.6", "== 10.6"]
     results = comparisons.flat_map do |comparison|
@@ -224,10 +203,7 @@ RSpec.describe FormulaVersions do
   end
 
   it "matches retired or_newer and exact on_system conditions against the simulated target" do
-    current = formula("legacy-system") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/legacy-system-2.0.tar.gz"
-    end
+    current = formula("legacy-system", url: "https://brew.sh/legacy-system-2.0.tar.gz")
     targets = [:linux, :golden_gate]
     results = [:catalina_or_newer, :catalina].flat_map do |macos|
       targets.map do |target|
@@ -252,10 +228,7 @@ RSpec.describe FormulaVersions do
   end
 
   it "holds historical formulae with invalid on_system arguments" do
-    current = formula("legacy-system") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/legacy-system-2.0.tar.gz"
-    end
+    current = formula("legacy-system", url: "https://brew.sh/legacy-system-2.0.tar.gz")
     targets = [:linux, :golden_gate]
     arguments = [
       [:windows, :catalina_or_older], [:linux, :catalina_or_invalid],
@@ -286,10 +259,7 @@ RSpec.describe FormulaVersions do
   end
 
   it "exposes legacy build option queries only on historical build options" do
-    current = formula("legacy-options") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/legacy-options-2.0.tar.gz"
-    end
+    current = formula("legacy-options", url: "https://brew.sh/legacy-options-2.0.tar.gz")
     versions = described_class.new(current)
     allow(versions).to receive(:file_contents_at_revision).and_return(<<~RUBY)
       class LegacyOptions < Formula
@@ -305,10 +275,7 @@ RSpec.describe FormulaVersions do
   end
 
   it "applies undated and reason-free historical lifecycle calls immediately" do
-    current = formula("legacy-lifecycle") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/legacy-lifecycle-2.0.tar.gz"
-    end
+    current = formula("legacy-lifecycle", url: "https://brew.sh/legacy-lifecycle-2.0.tar.gz")
     calls = [
       "deprecate! because: :unmaintained", "disable! because: :unmaintained", "deprecate!",
       'deprecate! date: "2020-01-01"', 'disable! date: "2999-01-01"',
@@ -334,10 +301,7 @@ RSpec.describe FormulaVersions do
   end
 
   it "ignores obsolete bottle prefix and C++ check metadata historically" do
-    current = formula("legacy-lifecycle") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/legacy-lifecycle-2.0.tar.gz"
-    end
+    current = formula("legacy-lifecycle", url: "https://brew.sh/legacy-lifecycle-2.0.tar.gz")
     versions = described_class.new(current)
     allow(versions).to receive(:file_contents_at_revision).and_return(<<~RUBY)
       class LegacyLifecycle < Formula
@@ -355,10 +319,7 @@ RSpec.describe FormulaVersions do
   end
 
   it "loads historical test-only resources" do
-    current = formula("test-resource") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/test-resource-2.0.tar.gz"
-    end
+    current = formula("test-resource", url: "https://brew.sh/test-resource-2.0.tar.gz")
     versions = described_class.new(current)
     allow(versions).to receive(:file_contents_at_revision).and_return(<<~RUBY)
       class TestResource < Formula
@@ -375,10 +336,7 @@ RSpec.describe FormulaVersions do
   end
 
   it "preserves dated lifecycle metadata" do
-    current = formula("legacy-lifecycle") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/legacy-lifecycle-2.0.tar.gz"
-    end
+    current = formula("legacy-lifecycle", url: "https://brew.sh/legacy-lifecycle-2.0.tar.gz")
     versions = described_class.new(current)
     allow(versions).to receive(:file_contents_at_revision).and_return(<<~RUBY)
       class LegacyLifecycle < Formula
@@ -393,10 +351,7 @@ RSpec.describe FormulaVersions do
   end
 
   it "keeps the host MacOS API outside advisory walks" do
-    current = formula("legacy-host") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/legacy-host-2.0.tar.gz"
-    end
+    current = formula("legacy-host", url: "https://brew.sh/legacy-host-2.0.tar.gz")
     stub_const("MacOS", host_macos)
     versions = described_class.new(current)
     allow(versions).to receive(:file_contents_at_revision).and_return(<<~'RUBY')
@@ -413,10 +368,7 @@ RSpec.describe FormulaVersions do
   end
 
   it "restores the host MacOS context after advisory loads, failed loads and consumer errors" do
-    current = formula("legacy-reset") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/legacy-reset-2.0.tar.gz"
-    end
+    current = formula("legacy-reset", url: "https://brew.sh/legacy-reset-2.0.tar.gz")
     loadable = <<~RUBY
       class LegacyReset < Formula
         url "https://brew.sh/legacy-reset-1.0.tar.gz"
@@ -440,10 +392,7 @@ RSpec.describe FormulaVersions do
   end
 
   it "switches between host and simulated target answers across loads" do
-    current = formula("legacy-context") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/legacy-context-2.0.tar.gz"
-    end
+    current = formula("legacy-context", url: "https://brew.sh/legacy-context-2.0.tar.gz")
     stub_const("MacOS", host_macos)
     contents = <<~'RUBY'
       class LegacyContext < Formula
@@ -472,10 +421,7 @@ RSpec.describe FormulaVersions do
   end
 
   it "loads ScriptFileFormula metadata without restoring the removed install helper globally" do
-    current = formula("legacy-script") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/legacy-script-2.0.tar.gz"
-    end
+    current = formula("legacy-script", url: "https://brew.sh/legacy-script-2.0.tar.gz")
     versions = described_class.new(current)
     allow(versions).to receive(:file_contents_at_revision).and_return(<<~RUBY)
       class LegacyScript < ScriptFileFormula
@@ -489,10 +435,7 @@ RSpec.describe FormulaVersions do
   end
 
   it "loads a historical strict Subversion head without changing the stable source" do
-    current = formula("legacy-head") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/legacy-head-2.0.tar.gz"
-    end
+    current = formula("legacy-head", url: "https://brew.sh/legacy-head-2.0.tar.gz")
     versions = described_class.new(current)
     allow(versions).to receive(:file_contents_at_revision).and_return(<<~RUBY)
       class LegacyHead < Formula
@@ -507,10 +450,7 @@ RSpec.describe FormulaVersions do
   end
 
   it "continues holding an unknown historical DSL spelling" do
-    current = formula("legacy-typo") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/legacy-typo-2.0.tar.gz"
-    end
+    current = formula("legacy-typo", url: "https://brew.sh/legacy-typo-2.0.tar.gz")
     versions = described_class.new(current)
     allow(versions).to receive(:file_contents_at_revision).and_return(<<~RUBY)
       class LegacyTypo < Formula
@@ -525,10 +465,7 @@ RSpec.describe FormulaVersions do
   end
 
   it "loads historical formulae that use legacy bottle syntax" do
-    current = formula("legacy-bottle") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/legacy-bottle-2.0.tar.gz"
-    end
+    current = formula("legacy-bottle", url: "https://brew.sh/legacy-bottle-2.0.tar.gz")
     versions = described_class.new(current)
     digest = "a" * 64
     contents = <<~RUBY
@@ -558,10 +495,7 @@ RSpec.describe FormulaVersions do
   end
 
   it "ignores SHA-1 bottle digests mislabelled as SHA-256 historically" do
-    current = formula("mislabelled-bottle") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/mislabelled-bottle-2.0.tar.gz"
-    end
+    current = formula("mislabelled-bottle", url: "https://brew.sh/mislabelled-bottle-2.0.tar.gz")
     versions = described_class.new(current)
     allow(versions).to receive(:file_contents_at_revision).and_return(<<~RUBY)
       class MislabelledBottle < Formula
@@ -584,10 +518,7 @@ RSpec.describe FormulaVersions do
      :aggregate_failures do
     ENV["GITHUB_ACTIONS"] = "true"
     ENV.delete("HOMEBREW_TESTS")
-    current = formula("legacy-install-steps") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/legacy-install-steps-2.0.tar.gz"
-    end
+    current = formula("legacy-install-steps", url: "https://brew.sh/legacy-install-steps-2.0.tar.gz")
     versions = described_class.new(current)
     allow(versions).to receive(:file_contents_at_revision).and_return(<<~RUBY)
       class LegacyInstallSteps < Formula
@@ -612,10 +543,7 @@ RSpec.describe FormulaVersions do
   end
 
   it "ignores the removed devel spec while preserving the stable historical build" do
-    current = formula("legacy-devel") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/legacy-devel-2.0.tar.gz"
-    end
+    current = formula("legacy-devel", url: "https://brew.sh/legacy-devel-2.0.tar.gz")
     versions = described_class.new(current)
     contents = <<~RUBY
       class LegacyDevel < Formula
@@ -639,10 +567,7 @@ RSpec.describe FormulaVersions do
   end
 
   it "does not infer an absent path from an invalid revision" do
-    current = formula("invalid-revision") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/invalid-revision-1.0.tar.gz"
-    end
+    current = formula("invalid-revision", url: "https://brew.sh/invalid-revision-1.0.tar.gz")
     Dir.mktmpdir do |dir|
       allow(current.tap!).to receive(:path).and_return(Pathname(dir))
       Utils.safe_popen_read("git", "-C", dir, "init", "--quiet")
@@ -653,10 +578,7 @@ RSpec.describe FormulaVersions do
   end
 
   it "loads legacy checksums without changing historical sources or normal resource loading" do
-    current = formula("legacy-checksums") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/legacy-checksums-2.0.tar.gz"
-    end
+    current = formula("legacy-checksums", url: "https://brew.sh/legacy-checksums-2.0.tar.gz")
     versions = described_class.new(current)
     contents = <<~RUBY
       class LegacyChecksums < Formula
@@ -697,10 +619,7 @@ RSpec.describe FormulaVersions do
   end
 
   it "ignores removed service and bottle metadata only in historical formulae" do
-    current = formula("legacy-metadata") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/legacy-metadata-2.0.tar.gz"
-    end
+    current = formula("legacy-metadata", url: "https://brew.sh/legacy-metadata-2.0.tar.gz")
     versions = described_class.new(current)
     allow(versions).to receive(:file_contents_at_revision).and_return(<<~RUBY)
       class LegacyMetadata < Formula
@@ -716,10 +635,7 @@ RSpec.describe FormulaVersions do
   end
 
   it "preserves historical patch URLs, apply paths and advisory references with legacy checksums" do
-    current = formula("legacy-patches") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/legacy-patches-2.0.tar.gz"
-    end
+    current = formula("legacy-patches", url: "https://brew.sh/legacy-patches-2.0.tar.gz")
     versions = described_class.new(current)
     allow(versions).to receive(:file_contents_at_revision).and_return(<<~RUBY)
       class LegacyPatches < Formula
@@ -755,10 +671,7 @@ RSpec.describe FormulaVersions do
   end
 
   it "retains the original load error and clears it after a successful or cached load" do
-    current = formula("broken-history") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/broken-history-2.0.tar.gz"
-    end
+    current = formula("broken-history", url: "https://brew.sh/broken-history-2.0.tar.gz")
     versions = described_class.new(current)
     contents = <<~RUBY
       class BrokenHistory < Formula
@@ -781,10 +694,7 @@ RSpec.describe FormulaVersions do
   end
 
   it "holds a historical formula that calls odie without terminating the caller" do
-    current = formula("exiting-history") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/exiting-history-2.0.tar.gz"
-    end
+    current = formula("exiting-history", url: "https://brew.sh/exiting-history-2.0.tar.gz")
     versions = described_class.new(current)
     allow(versions).to receive(:file_contents_at_revision).and_return(<<~RUBY)
       class ExitingHistory < Formula
@@ -804,10 +714,7 @@ RSpec.describe FormulaVersions do
   end
 
   it "does not swallow an exit requested by a caller after a successful historical load" do
-    current = formula("caller-exit") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/caller-exit-1.0.tar.gz"
-    end
+    current = formula("caller-exit", url: "https://brew.sh/caller-exit-1.0.tar.gz")
     versions = described_class.new(current)
     allow(Formulary).to receive(:from_contents).and_return(current)
     allow(versions).to receive(:file_contents_at_revision).and_return("")
@@ -848,10 +755,7 @@ RSpec.describe FormulaVersions do
   end
 
   it "preserves historical source line numbers" do
-    current = formula("source-lines") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/source-lines-2.0.tar.gz"
-    end
+    current = formula("source-lines", url: "https://brew.sh/source-lines-2.0.tar.gz")
     versions = described_class.new(current)
     contents = <<~RUBY
       class SourceLines < Formula
@@ -871,10 +775,7 @@ RSpec.describe FormulaVersions do
   end
 
   it "loads historical sources with embedded documentation" do
-    current = formula("embedded-docs") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/embedded-docs-2.0.tar.gz"
-    end
+    current = formula("embedded-docs", url: "https://brew.sh/embedded-docs-2.0.tar.gz")
     versions = described_class.new(current)
     contents = <<~RUBY
       =begin
@@ -895,10 +796,7 @@ RSpec.describe FormulaVersions do
     subject(:versions) { described_class.new(current) }
 
     let(:current) do
-      formula("history-errors") do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/history-errors-2.0.tar.gz"
-      end
+      formula("history-errors", url: "https://brew.sh/history-errors-2.0.tar.gz")
     end
 
     before do

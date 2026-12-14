@@ -153,9 +153,8 @@ RSpec.describe Cask::Utils do
       allow(command).to receive(:run)
       expect(command).not_to receive(:run).with("chown", any_args)
 
-      expect do
-        described_class.gain_permissions(file, [], command) { raise Errno::EACCES, file.to_s }
-      end.to raise_error(Errno::EACCES)
+      expect { described_class.gain_permissions(file, [], command) { raise Errno::EACCES, file.to_s } }
+        .to raise_error(Errno::EACCES)
     end
 
     it "does not follow a symlink given with a trailing slash", :aggregate_failures do

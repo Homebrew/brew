@@ -186,9 +186,7 @@ RSpec.describe Homebrew::Trust, :trust_store do
 
   it "ignores a trust file with a non-object JSON root" do
     trust_file = T.let(nil, T.nilable(Pathname))
-    trust_file = described_class.trust_file
-    trust_file.dirname.mkpath
-    trust_file.write("[]")
+    trust_file = write_test_file(described_class.trust_file, "[]")
 
     expect(described_class.trusted?(:tap, "thirdparty/foo")).to be(false)
   ensure
@@ -532,10 +530,9 @@ RSpec.describe Homebrew::Trust, :trust_store do
   end
 
   it "does not report taps with trusted entries as wholly untrusted" do
-    allow(described_class).to receive(:untrusted_taps)
-      .and_return([
-        instance_double(Tap, name: "thirdparty/foo", reference: "thirdparty/foo", uses_custom_remote?: false),
-      ])
+    allow(described_class).to receive(:untrusted_taps).and_return([
+      instance_double(Tap, name: "thirdparty/foo", reference: "thirdparty/foo", uses_custom_remote?: false),
+    ])
     described_class.trust!(:formula, "thirdparty/foo/bar")
 
     expect(described_class.wholly_untrusted_taps).to be_empty
@@ -657,9 +654,7 @@ RSpec.describe Homebrew::Trust, :trust_store do
 
   it "requires trust for a symlink outside the tap directory that resolves into an untrusted tap" do
     tap = Tap.fetch("thirdparty", "linked-source")
-    formula_path = tap.formula_dir/"linked-formula.rb"
-    formula_path.dirname.mkpath
-    formula_path.write("class LinkedFormula < Formula; end\n")
+    formula_path = write_test_file(tap.formula_dir/"linked-formula.rb", "class LinkedFormula < Formula; end\n")
     linked_path = Pathname(TEST_TMPDIR)/"linked-formula.rb"
     FileUtils.ln_s formula_path, linked_path
 
@@ -855,9 +850,7 @@ RSpec.describe Homebrew::Trust, :trust_store do
 
     it "loads options for an explicitly named formula during #{command}" do
       tap = Tap.fetch("thirdparty", "foo")
-      formula_path = tap.formula_dir/"default-trust.rb"
-      formula_path.dirname.mkpath
-      formula_path.write <<~RUBY
+      write_test_file(tap.formula_dir/"default-trust.rb", <<~RUBY)
         class DefaultTrust < Formula
           url "https://brew.sh/default-trust-1.0.tar.gz"
           option "with-extra", "Include extra files"
