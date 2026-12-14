@@ -84,37 +84,42 @@ RSpec.describe Homebrew::DevCmd::PrPull do
 
     after { FileUtils.rm_rf(third_party_tap.path.parent) }
 
-    it "reports an invalid changed formula in a third-party tap" do
-      third_party_formula = write_test_file(third_party_tap.formula_dir/"foo.rb", formula)
-
-      cd third_party_tap.path do
-        SystemCommand.safe_system Utils::Git.git, "init"
-        SystemCommand.safe_system Utils::Git.git, "add", third_party_formula
-        SystemCommand.safe_system Utils::Git.git, "commit", "-m", "foo 1.0 (new formula)"
-        original_hash = Utils.safe_popen_read("git", "rev-parse", "HEAD").chomp
-        third_party_formula.write <<~RUBY
-          class Foo < Formula
-            url "https://brew.sh/foo-2.0.tgz"
-            no_autobump! because: "some reason"
-          end
-        RUBY
-        SystemCommand.safe_system Utils::Git.git, "commit", third_party_formula, "-m", "foo 2.0"
-        Formulary.clear_cache
-
+    context "with a trusted third-party tap" do
+      before do
         allow(Homebrew::Trust).to receive(:trusted_tap?).with(third_party_tap).and_return(true)
         allow(Tap).to receive(:from_path).and_return(third_party_tap)
         allow(Utils::Git).to receive(:set_name_email!)
         allow(Utils::Git).to receive(:setup_gpg!)
         allow(GitHub).to receive_messages(pull_request_labels: [], issues: [], get_workflow_run: [],
                                           get_artifact_urls: [])
-        ENV["GITHUB_SHA"] = original_hash
+      end
 
-        expect do
-          described_class.new([
-            "1", "--tap=#{third_party_tap.name}", "--head-sha=#{third_party_tap.git_head}",
-            "--no-commit", "--no-upload"
-          ]).run
-        end.to raise_error(TapFormulaUnreadableError, /no_autobump! can only be used in official Homebrew taps/)
+      it "reports an invalid changed formula in a third-party tap" do
+        third_party_formula = write_test_file(third_party_tap.formula_dir/"foo.rb", formula)
+
+        cd third_party_tap.path do
+          SystemCommand.safe_system Utils::Git.git, "init"
+          SystemCommand.safe_system Utils::Git.git, "add", third_party_formula
+          SystemCommand.safe_system Utils::Git.git, "commit", "-m", "foo 1.0 (new formula)"
+          original_hash = Utils.safe_popen_read("git", "rev-parse", "HEAD").chomp
+          third_party_formula.write <<~RUBY
+            class Foo < Formula
+              url "https://brew.sh/foo-2.0.tgz"
+              no_autobump! because: "some reason"
+            end
+          RUBY
+          SystemCommand.safe_system Utils::Git.git, "commit", third_party_formula, "-m", "foo 2.0"
+          Formulary.clear_cache
+
+          ENV["GITHUB_SHA"] = original_hash
+
+          expect do
+            described_class.new([
+              "1", "--tap=#{third_party_tap.name}", "--head-sha=#{third_party_tap.git_head}",
+              "--no-commit", "--no-upload"
+            ]).run
+          end.to raise_error(TapFormulaUnreadableError, /no_autobump! can only be used in official Homebrew taps/)
+        end
       end
     end
   end
@@ -202,25 +207,30 @@ RSpec.describe Homebrew::DevCmd::PrPull do
   end
 
   describe "#signoff!" do
-    it "signs off a formula or cask", :aggregate_failures do
-      (tap.path/"Formula").mkpath
-      formula_file.write(formula)
-      cd tap.path do
-        SystemCommand.safe_system Utils::Git.git, "init"
-        SystemCommand.safe_system Utils::Git.git, "add", formula_file
-        SystemCommand.safe_system Utils::Git.git, "commit", "-m", "foo 1.0 (new formula)"
+    context "with a formula in the tap" do
+      before do
+        (tap.path/"Formula").mkpath
+        formula_file.write(formula)
       end
-      pr_pull.signoff!(tap.git_repository)
-      expect(tap.git_repository.commit_message).to include("Signed-off-by:")
 
-      (path/"Casks").mkpath
-      cask_file.write(cask)
-      cd path do
-        SystemCommand.safe_system Utils::Git.git, "add", cask_file
-        SystemCommand.safe_system Utils::Git.git, "commit", "-m", "food 1.0 (new cask)"
+      it "signs off a formula or cask", :aggregate_failures do
+        cd tap.path do
+          SystemCommand.safe_system Utils::Git.git, "init"
+          SystemCommand.safe_system Utils::Git.git, "add", formula_file
+          SystemCommand.safe_system Utils::Git.git, "commit", "-m", "foo 1.0 (new formula)"
+        end
+        pr_pull.signoff!(tap.git_repository)
+        expect(tap.git_repository.commit_message).to include("Signed-off-by:")
+
+        (path/"Casks").mkpath
+        cask_file.write(cask)
+        cd path do
+          SystemCommand.safe_system Utils::Git.git, "add", cask_file
+          SystemCommand.safe_system Utils::Git.git, "commit", "-m", "food 1.0 (new cask)"
+        end
+        pr_pull.signoff!(tap.git_repository)
+        expect(tap.git_repository.commit_message).to include("Signed-off-by:")
       end
-      pr_pull.signoff!(tap.git_repository)
-      expect(tap.git_repository.commit_message).to include("Signed-off-by:")
     end
   end
 

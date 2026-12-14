@@ -76,31 +76,33 @@ RSpec.describe Homebrew::Vulns::Match do
       expect(overridden.identify(pnpm).primary_package&.name).to eq "pnpm"
     end
 
-    it "derives git repo/tag, primary registry package, resources and distro packages", :aggregate_failures do
-      f = formula("requests") do
-        T.bind(self, T.class_of(Formula))
-        homepage "https://requests.readthedocs.io"
-        url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-2.31.0.tar.gz"
-        head "https://github.com/psf/requests.git"
-        resource "certifi" do
-          url "https://files.pythonhosted.org/packages/11/22/33/certifi-2024.2.2.tar.gz"
-        end
-        resource "vendored-c" do
-          url "https://example.com/blob-1.0.tar.gz"
+    context "with both Python and vendored resources" do
+      let(:f) do
+        formula("requests") do
+          T.bind(self, T.class_of(Formula))
+          homepage "https://requests.readthedocs.io"
+          url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-2.31.0.tar.gz"
+          head "https://github.com/psf/requests.git"
+          resource "certifi" do
+            url "https://files.pythonhosted.org/packages/11/22/33/certifi-2024.2.2.tar.gz"
+          end
+          resource "vendored-c" do
+            url "https://example.com/blob-1.0.tar.gz"
+          end
         end
       end
 
-      identity = matcher.identify(f)
+      let(:identity) { matcher.identify(f) }
 
-      expect(identity.git_repo).to eq "https://github.com/psf/requests"
-      expect(identity.git_tag).to eq "2.31.0"
-      expect(identity.primary_package.ecosystem).to eq "PyPI"
-      expect(identity.primary_package.name).to eq "requests"
-      expect(identity.resource_packages.keys).to eq ["certifi"]
-      expect(identity.resource_packages["certifi"].purl).to eq "pkg:pypi/certifi@2024.2.2"
-      expect(identity.distro_packages)
-        .to eq("Debian" => ["requests"], "Alpine" => ["py3-requests"])
-      expect(identity.identifiable?).to be true
+      it "derives git repo/tag, primary registry package, resources and distro packages", :aggregate_failures do
+        expect(identity.git_repo).to eq "https://github.com/psf/requests"
+        expect(identity.git_tag).to eq "2.31.0"
+        expect(identity.primary_package).to have_attributes(ecosystem: "PyPI", name: "requests")
+        expect(identity.resource_packages.keys).to eq ["certifi"]
+        expect(identity.resource_packages["certifi"].purl).to eq "pkg:pypi/certifi@2024.2.2"
+        expect(identity.distro_packages).to eq("Debian" => ["requests"], "Alpine" => ["py3-requests"])
+        expect(identity.identifiable?).to be true
+      end
     end
 
     it "falls back to Repology.lookup when the index has no entry (single-formula mode)" do
@@ -363,34 +365,35 @@ RSpec.describe Homebrew::Vulns::Match do
       } })
     end
 
-    it "separates reviewed false aliases without contaminating cached records for other formulae" do
-      original = %w[CVE-2026-40072 GHSA-5hr4-253g-cpx2 PYSEC-2026-3414]
-      bypass = "CVE-2026-111171"
-      identifiers = [*original, bypass]
-      advisories = identifiers.to_h do |id|
-        excluded = if id == bypass
-          original
-        else
-          [bypass]
-        end
-        [id, { "excluded_aliases" => excluded }]
-      end
-      overrides = Homebrew::Vulns::AdvisoryOverrides.new({ "slither-analyzer" => { "advisories" => advisories } })
-      corrected = described_class.new(repology:, cpan_sec:, overrides:)
-      identifiers.each do |id|
-        allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with(id).and_return(
-          { "id" => id, "aliases" => identifiers - [id] },
-        )
-      end
-      identity = Homebrew::Vulns::Match::Identity.new(resource_packages: [], distro_packages: {})
-      evidence = identifiers.to_h { |id| [id, [ev(:registry, ecosystem: "PyPI", name: "web3")]] }
-      split = corrected.hits_from(evidence, identity, formula_name: "slither-analyzer")
-      unaffected = corrected.hits_from(evidence, identity, formula_name: "other")
+    context "with reviewed false aliases" do
+      let(:original) { %w[CVE-2026-40072 GHSA-5hr4-253g-cpx2 PYSEC-2026-3414] }
+      let(:bypass) { "CVE-2026-111171" }
 
-      expect([split.map { |hit| hit.identifiers.sort }.sort,
-              split.flat_map(&:evidence).map { |row| row.source_record.identifiers.sort }.uniq.sort,
-              unaffected.fetch(0).identifiers.sort])
-        .to eq [[original.sort, [bypass]].sort, [original.sort, [bypass]].sort, identifiers.sort]
+      before do
+        identifiers = [*original, bypass]
+        identifiers.each do |id|
+          allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with(id).and_return(
+            { "id" => id, "aliases" => identifiers - [id] },
+          )
+        end
+      end
+
+      it "separates aliases without contaminating cached records for other formulae" do
+        identifiers = [*original, bypass]
+        advisories = original.to_h { |id| [id, { "excluded_aliases" => [bypass] }] }
+                             .merge(bypass => { "excluded_aliases" => original })
+        overrides = Homebrew::Vulns::AdvisoryOverrides.new({ "slither-analyzer" => { "advisories" => advisories } })
+        corrected = described_class.new(repology:, cpan_sec:, overrides:)
+        identity = Homebrew::Vulns::Match::Identity.new(resource_packages: [], distro_packages: {})
+        evidence = identifiers.to_h { |id| [id, [ev(:registry, ecosystem: "PyPI", name: "web3")]] }
+        split = corrected.hits_from(evidence, identity, formula_name: "slither-analyzer")
+        unaffected = corrected.hits_from(evidence, identity, formula_name: "other")
+
+        expect([split.map { |hit| hit.identifiers.sort }.sort,
+                split.flat_map(&:evidence).map { |row| row.source_record.identifiers.sort }.uniq.sort,
+                unaffected.fetch(0).identifiers.sort])
+          .to eq [[original.sort, [bypass]].sort, [original.sort, [bypass]].sort, identifiers.sort]
+      end
     end
 
     context "with strict CPANSA fetching" do
@@ -823,18 +826,14 @@ RSpec.describe Homebrew::Vulns::Match do
           [{ "id" => "DEBIAN-CVE-2021-22204" }, { "id" => "DSA-4910-1" }],
         ],
       )
-      allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("CVE-2021-22204").and_return(
+      [
         { "id" => "CVE-2021-22204", "aliases" => ["GHSA-xxxx"] },
-      )
-      allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("DEBIAN-CVE-2021-22204").and_return(
         { "id" => "DEBIAN-CVE-2021-22204", "upstream" => ["CVE-2021-22204"] },
-      )
-      allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("DSA-4910-1").and_return(
         { "id" => "DSA-4910-1", "upstream" => ["CVE-2021-22204", "CVE-2021-99999"] },
-      )
-      allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("CVE-2021-99999").and_return(
         { "id" => "CVE-2021-99999" },
-      )
+      ].each do |record|
+        allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with(record.fetch("id")).and_return(record)
+      end
 
       hits = matcher.advisories_for(exiftool)
 
@@ -1969,9 +1968,9 @@ RSpec.describe Homebrew::Vulns::Match do
       end
     end
 
-    def stub_pnpm_history(*formulae)
+    def stub_formula_history(path, *formulae)
       fv = instance_double(FormulaVersions, load_error: nil)
-      revisions = formulae.each_index.map { |index| ["r#{index}", "Formula/p/pnpm.rb"] }
+      revisions = formulae.each_index.map { |index| ["r#{index}", path] }
       allow(fv).to receive(:rev_list) { |_, &block| revisions.each { |revision| block.call(*revision) } }
       formulae.each_with_index do |old, index|
         allow(fv).to receive(:formula_at_revision).with("r#{index}", anything).and_yield(old)
@@ -1994,7 +1993,7 @@ RSpec.describe Homebrew::Vulns::Match do
       overridden = described_class.new(repology:, cpan_sec:, overrides: pnpm_overrides)
       current = formula("pnpm", url: "https://github.com/pnpm/pnpm/archive/refs/tags/v12.3.4.tar.gz")
       previous = formula("pnpm", url: "https://registry.npmjs.org/pnpm/-/pnpm-11.10.0.tgz")
-      stub_pnpm_history(current, previous)
+      stub_formula_history("Formula/p/pnpm.rb", current, previous)
 
       expect(overridden.first_fixed_version(current, pnpm_hit)).to eq "12.3.4"
     end
@@ -2003,7 +2002,7 @@ RSpec.describe Homebrew::Vulns::Match do
       overridden = described_class.new(repology:, cpan_sec:, overrides: pnpm_overrides)
       current = formula("pnpm", url: "https://github.com/pnpm/pnpm/archive/refs/tags/v12.3.4.tar.gz")
       conflicting = formula("pnpm", url: "https://registry.npmjs.org/not-pnpm/-/not-pnpm-11.10.0.tgz")
-      stub_pnpm_history(conflicting)
+      stub_formula_history("Formula/p/pnpm.rb", conflicting)
 
       expect(overridden.first_fixed_version(current, pnpm_hit)).to eq :history_unavailable
     end
@@ -2064,14 +2063,8 @@ RSpec.describe Homebrew::Vulns::Match do
         formula("requests", url: "https://github.com/oldorg/requests/archive/refs/tags/1.1.tar.gz"),
         formula("requests", url: "https://github.com/oldorg/requests/archive/refs/tags/1.0.tar.gz"),
       ]
-      fv = instance_double(FormulaVersions, load_error: nil)
-      allow(fv).to receive(:rev_list) do |_, &block|
-        historical.each_index { |index| block.call("r#{index}", "Formula/r/requests.rb") }
-      end
-      historical.each_with_index do |old, index|
-        allow(fv).to receive(:formula_at_revision).with("r#{index}", anything).and_yield(old)
-      end
-      allow(FormulaVersions).to receive(:new).and_return(fv)
+      stub_formula_history("Formula/r/requests.rb", *historical)
+
       git_hit = lambda do |fixed|
         make_hit(
           vuln("id" => "CVE-1", "affected" => [
@@ -2179,66 +2172,37 @@ RSpec.describe Homebrew::Vulns::Match do
       expect(matcher.first_fixed_version(current, hit)).to eq "2.0"
     end
 
-    it "does not inherit the formula version when a verified package URL has no version" do
-      current = formula("requests") do
+    def requests_with_certifi(release, certifi_url)
+      formula("requests") do
         T.bind(self, T.class_of(Formula))
-        url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-3.0.tar.gz"
-        resource("certifi") do
-          url "https://files.pythonhosted.org/packages/11/22/33/certifi-2.0.tar.gz"
-        end
+        url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-#{release}.tar.gz"
+        resource("certifi") { url certifi_url }
       end
-      historical = formula("requests") do
-        T.bind(self, T.class_of(Formula))
-        url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-2.0.tar.gz"
-        resource("certifi") do
-          url "https://files.pythonhosted.org/packages/11/22/33/certifi-.tar.gz"
-        end
-      end
-      fv = instance_double(FormulaVersions, load_error: nil)
-      allow(fv).to receive(:rev_list).and_yield("r0", "Formula/r/requests.rb")
-      allow(fv).to receive(:formula_at_revision).with("r0", anything).and_yield(historical)
-      allow(FormulaVersions).to receive(:new).and_return(fv)
-      hit = make_hit(
-        vuln("id" => "CVE-1", "affected" => [
-          { "package" => { "ecosystem" => "PyPI", "name" => "certifi" },
-            "ranges"  => [{ "type"   => "ECOSYSTEM",
-                            "events" => [{ "introduced" => "0" }, { "fixed" => "1.5" }] }] },
-        ]),
-        ev(:registry, ecosystem: "PyPI", name: "certifi", subject_version: "2.0", resource: "certifi"),
-      )
-
-      expect(matcher.first_fixed_version(current, hit)).to eq :history_unavailable
     end
 
-    it "does not inherit package identity from a matching resource label" do
-      current = formula("requests") do
-        T.bind(self, T.class_of(Formula))
-        url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-3.0.tar.gz"
-        resource("certifi") do
-          url "https://files.pythonhosted.org/packages/11/22/33/certifi-2.0.tar.gz"
-        end
-      end
-      historical = formula("requests") do
-        T.bind(self, T.class_of(Formula))
-        url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-2.0.tar.gz"
-        resource("certifi") do
-          url "https://example.com/certifi-1.0.tar.gz"
-        end
-      end
-      fv = instance_double(FormulaVersions, load_error: nil)
-      allow(fv).to receive(:rev_list).and_yield("r0", "Formula/r/requests.rb")
-      allow(fv).to receive(:formula_at_revision).with("r0", anything).and_yield(historical)
-      allow(FormulaVersions).to receive(:new).and_return(fv)
-      hit = make_hit(
-        vuln("id" => "CVE-1", "affected" => [
-          { "package" => { "ecosystem" => "PyPI", "name" => "certifi" },
-            "ranges"  => [{ "type"   => "ECOSYSTEM",
-                            "events" => [{ "introduced" => "0" }, { "fixed" => "1.5" }] }] },
-        ]),
-        ev(:registry, ecosystem: "PyPI", name: "certifi", subject_version: "2.0", resource: "certifi"),
-      )
+    test_each_hash({
+      "the formula version when a verified package URL has no version" =>
+        "https://files.pythonhosted.org/packages/11/22/33/certifi-.tar.gz",
+      "package identity from a matching resource label" => "https://example.com/certifi-1.0.tar.gz",
+    }) do |description, historical_url|
+      it "does not inherit #{description}" do
+        current = requests_with_certifi("3.0", "https://files.pythonhosted.org/packages/11/22/33/certifi-2.0.tar.gz")
+        historical = requests_with_certifi("2.0", historical_url)
+        fv = instance_double(FormulaVersions, load_error: nil)
+        allow(fv).to receive(:rev_list).and_yield("r0", "Formula/r/requests.rb")
+        allow(fv).to receive(:formula_at_revision).with("r0", anything).and_yield(historical)
+        allow(FormulaVersions).to receive(:new).and_return(fv)
+        hit = make_hit(
+          vuln("id" => "CVE-1", "affected" => [
+            { "package" => { "ecosystem" => "PyPI", "name" => "certifi" },
+              "ranges"  => [{ "type"   => "ECOSYSTEM",
+                              "events" => [{ "introduced" => "0" }, { "fixed" => "1.5" }] }] },
+          ]),
+          ev(:registry, ecosystem: "PyPI", name: "certifi", subject_version: "2.0", resource: "certifi"),
+        )
 
-      expect(matcher.first_fixed_version(current, hit)).to eq :history_unavailable
+        expect(matcher.first_fixed_version(current, hit)).to eq :history_unavailable
+      end
     end
 
     it "keeps versionless (distro) evidence uncheckable at historical revisions too" do

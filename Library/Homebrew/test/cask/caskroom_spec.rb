@@ -237,22 +237,17 @@ RSpec.describe Cask::Caskroom do
         ENV["HOMEBREW_REQUIRE_TAP_TRUST"] = "1"
         token = "untrusted-cask"
         tap = Tap.fetch("thirdparty", "foo")
-        if tap_source_exists
-          cask_path = tap.cask_dir/"#{token}.rb"
-          cask_path.dirname.mkpath
-          cask_path.write 'raise "untrusted cask evaluated"'
-        end
+        write_test_file(tap.cask_dir/"#{token}.rb", 'raise "untrusted cask evaluated"') if tap_source_exists
 
-        Dir.mktmpdir do |dir|
-          allow(described_class).to receive(:path).and_return(Pathname(dir))
-          setup_cask_metadata(Pathname(dir), token, tap:, version: "1.0")
-          casks_dir = Pathname(dir)/token/".metadata/1.0/20250101000000.000/Casks"
-          (casks_dir/"#{token}.rb").write 'raise "untrusted installed cask evaluated"'
-          (casks_dir/"#{token}.json").write("{}") if extension == "json"
+        dir = mktmpdir
+        allow(described_class).to receive(:path).and_return(dir)
+        setup_cask_metadata(dir, token, tap:, version: "1.0")
+        casks_dir = dir/token/".metadata/1.0/20250101000000.000/Casks"
+        (casks_dir/"#{token}.rb").write 'raise "untrusted installed cask evaluated"'
+        (casks_dir/"#{token}.json").write("{}") if extension == "json"
 
-          expect(described_class.casks(tokens: [token]))
-            .to contain_exactly(have_attributes(token:, installed_version: "1.0", tap:))
-        end
+        expect(described_class.casks(tokens: [token]))
+          .to contain_exactly(have_attributes(token:, installed_version: "1.0", tap:))
       ensure
         FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
       end
@@ -281,30 +276,36 @@ RSpec.describe Cask::Caskroom do
       FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
     end
 
-    it "finds a renamed installed sibling without loading unrelated casks", :aggregate_failures do
-      tap = Tap.fetch("thirdparty", "foo")
-      write_test_file(tap.cask_dir/"example@dev.rb", <<~RUBY)
-        cask "example@dev" do
-          version "2.0"
-        end
-      RUBY
-      (tap.path/"cask_renames.json").write JSON.generate("old-cask" => "example@dev")
-      tap.clear_cache
-      Homebrew::Trust.trust!(:tap, tap.name)
-      allow(Tap).to receive(:to_a).and_return([tap])
+    context "with a trusted tap that renamed a cask" do
+      sig { returns(Tap) }
+      let(:tap) { Tap.fetch("thirdparty", "foo") }
 
-      Dir.mktmpdir do |dir|
-        allow(described_class).to receive(:path).and_return(Pathname(dir))
-        setup_cask_metadata(Pathname(dir), "old-cask", tap:, version: "1.0")
-        setup_cask_metadata(Pathname(dir), "unrelated-cask", tap:, version: "1.0")
-        allow(Cask::CaskLoader).to receive(:load_prefer_installed).and_call_original
-        expect(Cask::CaskLoader).not_to receive(:load_prefer_installed).with("unrelated-cask", anything)
-
-        cask = Cask::Cask.new("example") { version "1.0" }
-        expect(Cask::Info.installed_section_rows(cask).map(&:name)).to eq(["thirdparty/foo/example@dev"])
+      before do
+        write_test_file(tap.cask_dir/"example@dev.rb", <<~RUBY)
+          cask "example@dev" do
+            version "2.0"
+          end
+        RUBY
+        (tap.path/"cask_renames.json").write JSON.generate("old-cask" => "example@dev")
+        tap.clear_cache
+        Homebrew::Trust.trust!(:tap, tap.name)
+        allow(Tap).to receive(:to_a).and_return([tap])
       end
-    ensure
-      FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
+
+      it "finds a renamed installed sibling without loading unrelated casks", :aggregate_failures do
+        Dir.mktmpdir do |dir|
+          allow(described_class).to receive(:path).and_return(Pathname(dir))
+          setup_cask_metadata(Pathname(dir), "old-cask", tap:, version: "1.0")
+          setup_cask_metadata(Pathname(dir), "unrelated-cask", tap:, version: "1.0")
+          allow(Cask::CaskLoader).to receive(:load_prefer_installed).and_call_original
+          expect(Cask::CaskLoader).not_to receive(:load_prefer_installed).with("unrelated-cask", anything)
+
+          cask = Cask::Cask.new("example") { version "1.0" }
+          expect(Cask::Info.installed_section_rows(cask).map(&:name)).to eq(["thirdparty/foo/example@dev"])
+        end
+      ensure
+        FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
+      end
     end
 
     it "does not error for ambiguous installed casks when an ambiguous tap is untrusted" do
@@ -400,10 +401,9 @@ RSpec.describe Cask::Caskroom do
       expect([caskfile.exist?, JSON.parse(json_caskfile.read)]).to eq([false, {}])
     end
 
-    it "restores original metadata when migrated artifact multiplicity differs" do
-      token = "changed-artifacts"
-      caskfile = write_installed_caskfile(token, <<~RUBY)
-        cask "#{token}" do
+    it "restores original metadata when migrated artifact multiplicity differs", :aggregate_failures do
+      caskfile = write_installed_caskfile("changed-artifacts", <<~RUBY)
+        cask "changed-artifacts" do
           version "1.0"
           font "Duplicate.ttf"
           font "Duplicate.ttf"
@@ -420,18 +420,11 @@ RSpec.describe Cask::Caskroom do
         .with(json_caskfile, api_fallback: false)
         .and_return(migrated_cask)
 
-      error = T.let(nil, T.nilable(RuntimeError))
-      begin
-        described_class.migrate_caskfile_to_json(caskfile)
-      rescue RuntimeError => e
-        error = e
-      end
-
-      expect([error&.message, caskfile.read, json_caskfile.exist?]).to eq([
-        "migrated Cask metadata differs from the original after preserving version and artifacts",
-        original_contents,
-        false,
-      ])
+      expect { described_class.migrate_caskfile_to_json(caskfile) }.to raise_error(
+        RuntimeError, "migrated Cask metadata differs from the original after preserving version and artifacts"
+      )
+      expect(caskfile.read).to eq(original_contents)
+      expect(json_caskfile).not_to exist
     end
 
     it "uses API metadata when a Ruby caskfile contains a removed method" do

@@ -408,44 +408,50 @@ RSpec.describe SBOM do
 
   describe ".github_packages_sbom_supplement_annotation" do
     test_each([false, true]) do |tagged|
-      it "preserves the bottle IDs referenced by stored supplements (tagged: #{tagged})" do
-        bottle_ids = %w[SPDXRef-Bottle-openssl@3 SPDXRef-Bottle-openssl.40.3]
-        supplements = bottle_ids.map do |bottle_id|
-          {
-            "documentDescribes" => ["SPDXRef-Stdlib"],
-            "packages"          => [{ "SPDXID" => "SPDXRef-Stdlib" }],
-            "relationships"     => [{
-              "spdxElementId"      => "SPDXRef-Stdlib",
-              "relationshipType"   => "DEPENDENCY_OF",
-              "relatedSpdxElement" => bottle_id,
-            }],
-          }
-        end
-        supplement = if tagged
-          { "tags" => { "arm64_tahoe" => supplements.fetch(0), "sonoma" => supplements.fetch(1) } }
-        else
-          supplements.fetch(0)
-        end
-        annotation = described_class.github_packages_sbom_supplement_annotation(
-          supplement,
-          formula_full_name: "openssl@3",
-          formula_name:      "openssl@3",
-          version:           Version.new("3.5.0"),
-          tar_gz_sha256:     TEST_SHA256,
-          root_url:          "https://ghcr.io/v2/homebrew/core",
-          license:           "Apache-2.0",
-          created_date:      "2026-09-29T00:00:00Z",
-        )
-        raise "missing annotation" if annotation.nil?
+      context "with a supplement referring to bottle IDs" do
+        let(:bottle_ids) { %w[SPDXRef-Bottle-openssl@3 SPDXRef-Bottle-openssl.40.3] }
 
-        parsed = JSON.parse(annotation)
-        results = tagged ? parsed.fetch("tags").values : [parsed]
+        let(:supplements) do
+          bottle_ids.map do |bottle_id|
+            {
+              "documentDescribes" => ["SPDXRef-Stdlib"],
+              "packages"          => [{ "SPDXID" => "SPDXRef-Stdlib" }],
+              "relationships"     => [{
+                "spdxElementId"      => "SPDXRef-Stdlib",
+                "relationshipType"   => "DEPENDENCY_OF",
+                "relatedSpdxElement" => bottle_id,
+              }],
+            }
+          end
+        end
 
-        expect(results.map do |result|
-          [result.fetch("packages").last.fetch("SPDXID"),
-           result.fetch("documentDescribes").last,
-           result.fetch("relationships").first.fetch("relatedSpdxElement")]
-        end).to eq(bottle_ids.first(tagged ? 2 : 1).map { |id| [id, id, id] })
+        it "preserves the bottle IDs referenced by stored supplements (tagged: #{tagged})" do
+          supplement = if tagged
+            { "tags" => { "arm64_tahoe" => supplements.fetch(0), "sonoma" => supplements.fetch(1) } }
+          else
+            supplements.fetch(0)
+          end
+          annotation = described_class.github_packages_sbom_supplement_annotation(
+            supplement,
+            formula_full_name: "openssl@3",
+            formula_name:      "openssl@3",
+            version:           Version.new("3.5.0"),
+            tar_gz_sha256:     TEST_SHA256,
+            root_url:          "https://ghcr.io/v2/homebrew/core",
+            license:           "Apache-2.0",
+            created_date:      "2026-09-29T00:00:00Z",
+          )
+          raise "missing annotation" if annotation.nil?
+
+          parsed = JSON.parse(annotation)
+          results = tagged ? parsed.fetch("tags").values : [parsed]
+
+          expect(results.map do |result|
+            [result.fetch("packages").last.fetch("SPDXID"),
+             result.fetch("documentDescribes").last,
+             result.fetch("relationships").first.fetch("relatedSpdxElement")]
+          end).to eq(bottle_ids.first(tagged ? 2 : 1).map { |id| [id, id, id] })
+        end
       end
     end
   end

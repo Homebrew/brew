@@ -21,12 +21,7 @@ RSpec.describe Homebrew::TestBot::Formulae do
     test_each(%w[cache failed]) do |directory|
       it "preserves artifact checksums when moving to #{directory}" do
         source = HOMEBREW_TEMP/"source"
-        source.mkpath
-        artifacts = artifact_names.map do |name|
-          path = source/name
-          path.write(name)
-          path.realpath
-        end
+        artifacts = artifact_names.map { |name| write_test_file(source/name, name).realpath }
         artifacts.each { |path| formulae.bottle_checksums[path] = path.sha256 }
         destination = HOMEBREW_TEMP/directory
 
@@ -231,8 +226,8 @@ RSpec.describe Homebrew::TestBot::Formulae do
   describe "#annotate_added_dependencies" do
     include_context "with dependency changes to annotate"
 
-    it "writes a warning annotation for the new recursive dependency impact" do
-      packages = {
+    let(:packages) do
+      {
         "foo"         => ["existing", "bar", "baz"],
         "existing"    => [],
         "bar"         => [{ "not-runtime" => :build }, "existing", "baz"],
@@ -241,13 +236,15 @@ RSpec.describe Homebrew::TestBot::Formulae do
         "not-runtime" => ["other"],
         "other"       => [],
       }.to_h do |name, dependencies|
-        package = formula(name) do
+        package = formula(name, url: "#{name}-1.0") do
           T.bind(self, T.class_of(Formula))
-          url "#{name}-1.0"
           dependencies.each { |dependency| depends_on dependency }
         end
         [name, package]
       end
+    end
+
+    it "writes a warning annotation for the new recursive dependency impact" do
       formula = packages.fetch("foo")
 
       packages.except("foo").each_value { |package| stub_formula_loader package }
@@ -617,125 +614,69 @@ RSpec.describe Homebrew::TestBot::Formulae do
       end
     end
 
-    sig { params(tap_path: Pathname, tmpdir: String).returns(Homebrew::TestBot::Formulae) }
-    def formulae_test_bot(tap_path, tmpdir)
+    let(:tap_path) { mktmpdir }
+    let(:tag) { Utils::Bottles.tag }
+    let(:sha256) { "b" * 64 }
+    let(:formula_path) { tap_path/"Formula/foo.rb" }
+    let(:formulae) do
       described_class.new(
         tap: instance_double(Tap, path: tap_path), git: "git", dry_run: true, fail_fast: false, verbose: false,
         output_paths: {
-          bottle:                     Pathname.new("#{tmpdir}/bottle.txt"),
-          linkage:                    Pathname.new("#{tmpdir}/linkage.txt"),
-          skipped_or_failed_formulae: Pathname.new("#{tmpdir}/skipped.txt"),
+          bottle:                     tap_path/"bottle.txt",
+          linkage:                    tap_path/"linkage.txt",
+          skipped_or_failed_formulae: tap_path/"skipped.txt",
         }
       )
     end
 
+    before do
+      ENV["GITHUB_ACTIONS"] = "true"
+      ENV["GITHUB_WORKSPACE"] = tap_path.to_s
+      write_platform_bottle_formula(formula_path, tag, sha256)
+      write_bottle_json(tap_path, tag, sha256)
+    end
+
     it "writes a warning annotation for a platform-specific bottle replacing an all bottle" do
-      Dir.mktmpdir do |tmpdir|
-        tag = Utils::Bottles.tag
-        sha256 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-        other_tag = alternative_tag(tag)
-        other_sha256 = "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
-        tap_path = Pathname(tmpdir)
-        formula_path = tap_path/"Formula/foo.rb"
-        write_platform_bottle_formula(formula_path, tag, sha256)
-        write_bottle_json(tap_path, tag, sha256)
-        write_bottle_json(tap_path, other_tag, other_sha256)
+      write_bottle_json(tap_path, alternative_tag(tag), "d" * 64)
+      old_formula = all_bottle_formula(formula_path)
 
-        old_formula = all_bottle_formula(formula_path)
-        formulae = formulae_test_bot(tap_path, tmpdir)
-
-        with_env(GITHUB_ACTIONS: "true", GITHUB_WORKSPACE: tap_path.to_s) do
-          expect { formulae.annotate_missing_all_bottle(old_formula, bottle_dir: tap_path) }
-            .to output(
-              "::warning file=Formula/foo.rb,line=8,title=foo: missing :all bottle::" \
-              "This formula had an `:all` bottle but the #{tag} test-bot bottle is platform-specific " \
-              "(cellar `any_skip_relocation`, sha256 `#{sha256}`). " \
-              "If the final bottle merge cannot create a new `:all` bottle, expect publishing without one anyway; " \
-              "this is for information only and should not block merge.\n",
-            ).to_stdout
-        end
-      end
+      expect { formulae.annotate_missing_all_bottle(old_formula, bottle_dir: tap_path) }.to output(
+        "::warning file=Formula/foo.rb,line=8,title=foo: missing :all bottle::" \
+        "This formula had an `:all` bottle but the #{tag} test-bot bottle is platform-specific " \
+        "(cellar `any_skip_relocation`, sha256 `#{sha256}`). " \
+        "If the final bottle merge cannot create a new `:all` bottle, expect publishing without one anyway; " \
+        "this is for information only and should not block merge.\n",
+      ).to_stdout
     end
 
     it "does not write a warning annotation when local JSON already has an all bottle" do
-      Dir.mktmpdir do |tmpdir|
-        tag = Utils::Bottles.tag
-        sha256 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-        all_sha256 = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
-        tap_path = Pathname(tmpdir)
-        formula_path = tap_path/"Formula/foo.rb"
-        write_platform_bottle_formula(formula_path, tag, sha256)
-        write_bottle_json(tap_path, tag, sha256)
-        write_bottle_json(tap_path, "all", all_sha256)
+      write_bottle_json(tap_path, "all", "e" * 64)
+      old_formula = all_bottle_formula(formula_path)
 
-        old_formula = all_bottle_formula(formula_path)
-        formulae = formulae_test_bot(tap_path, tmpdir)
-
-        with_env(GITHUB_ACTIONS: "true", GITHUB_WORKSPACE: tap_path.to_s) do
-          expect { formulae.annotate_missing_all_bottle(old_formula, bottle_dir: tap_path) }
-            .not_to output.to_stdout
-        end
-      end
+      expect { formulae.annotate_missing_all_bottle(old_formula, bottle_dir: tap_path) }.not_to output.to_stdout
     end
 
     it "does not write a warning annotation for a single platform-specific bottle" do
-      Dir.mktmpdir do |tmpdir|
-        tag = Utils::Bottles.tag
-        sha256 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-        tap_path = Pathname(tmpdir)
-        formula_path = tap_path/"Formula/foo.rb"
-        write_platform_bottle_formula(formula_path, tag, sha256)
-        write_bottle_json(tap_path, tag, sha256)
+      old_formula = all_bottle_formula(formula_path)
 
-        old_formula = all_bottle_formula(formula_path)
-        formulae = formulae_test_bot(tap_path, tmpdir)
-
-        with_env(GITHUB_ACTIONS: "true", GITHUB_WORKSPACE: tap_path.to_s) do
-          expect { formulae.annotate_missing_all_bottle(old_formula, bottle_dir: tap_path) }
-            .not_to output.to_stdout
-        end
-      end
+      expect { formulae.annotate_missing_all_bottle(old_formula, bottle_dir: tap_path) }
+        .not_to output.to_stdout
     end
 
     it "writes a warning annotation when matching checksums have different cellars" do
-      Dir.mktmpdir do |tmpdir|
-        tag = Utils::Bottles.tag
-        other_tag = alternative_tag(tag)
-        sha256 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-        tap_path = Pathname(tmpdir)
-        formula_path = tap_path/"Formula/foo.rb"
-        write_platform_bottle_formula(formula_path, tag, sha256)
-        write_bottle_json(tap_path, tag, sha256)
-        write_bottle_json(tap_path, other_tag, sha256, cellar: "any")
+      write_bottle_json(tap_path, alternative_tag(tag), sha256, cellar: "any")
+      old_formula = all_bottle_formula(formula_path)
 
-        old_formula = all_bottle_formula(formula_path)
-        formulae = formulae_test_bot(tap_path, tmpdir)
-
-        with_env(GITHUB_ACTIONS: "true", GITHUB_WORKSPACE: tap_path.to_s) do
-          expect { formulae.annotate_missing_all_bottle(old_formula, bottle_dir: tap_path) }
-            .to output(/title=foo: missing :all bottle::.*sha256 `#{sha256}`/).to_stdout
-        end
-      end
+      expect { formulae.annotate_missing_all_bottle(old_formula, bottle_dir: tap_path) }
+        .to output(/title=foo: missing :all bottle::.*sha256 `#{sha256}`/).to_stdout
     end
 
     it "does not write a warning annotation when platform bottles can become an all bottle" do
-      Dir.mktmpdir do |tmpdir|
-        tag = Utils::Bottles.tag
-        other_tag = alternative_tag(tag)
-        sha256 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-        tap_path = Pathname(tmpdir)
-        formula_path = tap_path/"Formula/foo.rb"
-        write_platform_bottle_formula(formula_path, tag, sha256)
-        [tag.to_s, other_tag].each { |bottle_tag| write_bottle_json(tap_path, bottle_tag, sha256) }
+      write_bottle_json(tap_path, alternative_tag(tag), sha256)
+      old_formula = all_bottle_formula(formula_path)
 
-        old_formula = all_bottle_formula(formula_path)
-        formulae = formulae_test_bot(tap_path, tmpdir)
-
-        with_env(GITHUB_ACTIONS: "true", GITHUB_WORKSPACE: tap_path.to_s) do
-          expect { formulae.annotate_missing_all_bottle(old_formula, bottle_dir: tap_path) }
-            .not_to output.to_stdout
-        end
-      end
+      expect { formulae.annotate_missing_all_bottle(old_formula, bottle_dir: tap_path) }
+        .not_to output.to_stdout
     end
   end
 
@@ -809,41 +750,30 @@ RSpec.describe Homebrew::TestBot::Formulae do
 
   describe "#cleanup_bottle_etc_var" do
     it "restores bottled config with InstallRenamed handling" do
-      Dir.mktmpdir do |tmpdir|
-        formula_class = Class.new(Formula)
-        formula_class.url "foo-2.0"
-        formula_class.version "2.0"
-        f = formula_class.new("test-bot-config", Formulary.core_path("test-bot-config"), :stable)
-        config_file = HOMEBREW_PREFIX/"etc/test-bot-config.conf"
-        default_config_file = Pathname.new("#{config_file}.default")
-        old_default_file = f.rack/"1.0/.bottle/etc/test-bot-config.conf"
-        new_default_file = f.bottle_prefix/"etc/test-bot-config.conf"
+      tmpdir = mktmpdir
+      f = formula("test-bot-config", path: Formulary.core_path("test-bot-config"), url: "foo-2.0")
+      config_file = HOMEBREW_PREFIX/"etc/test-bot-config.conf"
+      default_config_file = Pathname.new("#{config_file}.default")
+      FileUtils.rm_rf f.rack
+      FileUtils.rm_f [config_file, default_config_file]
 
-        begin
-          FileUtils.rm_rf f.rack
-          FileUtils.rm_f config_file
-          FileUtils.rm_f default_config_file
+      write_test_file(f.rack/"1.0/.bottle/etc/test-bot-config.conf", "old\n")
+      write_test_file(f.bottle_prefix/"etc/test-bot-config.conf", "new\n")
+      write_test_file(config_file, "old\n")
 
-          write_test_file(old_default_file, "old\n")
-          write_test_file(new_default_file, "new\n")
-          write_test_file(config_file, "old\n")
+      described_class.new(
+        tap: nil, git: "git", dry_run: true, fail_fast: false, verbose: false,
+        output_paths: {
+          bottle:                     Pathname.new("#{tmpdir}/bottle.txt"),
+          linkage:                    Pathname.new("#{tmpdir}/linkage.txt"),
+          skipped_or_failed_formulae: Pathname.new("#{tmpdir}/skipped.txt"),
+        }
+      ).cleanup_bottle_etc_var(f)
 
-          described_class.new(
-            tap: nil, git: "git", dry_run: true, fail_fast: false, verbose: false,
-            output_paths: {
-              bottle:                     Pathname.new("#{tmpdir}/bottle.txt"),
-              linkage:                    Pathname.new("#{tmpdir}/linkage.txt"),
-              skipped_or_failed_formulae: Pathname.new("#{tmpdir}/skipped.txt"),
-            }
-          ).cleanup_bottle_etc_var(f)
-
-          expect([config_file.read, default_config_file.exist?]).to eq(["new\n", false])
-        ensure
-          FileUtils.rm_rf f.rack
-          FileUtils.rm_f config_file
-          FileUtils.rm_f default_config_file
-        end
-      end
+      expect([config_file.read, default_config_file.exist?]).to eq(["new\n", false])
+    ensure
+      FileUtils.rm_rf f.rack if f
+      FileUtils.rm_f [config_file, default_config_file] if config_file && default_config_file
     end
   end
 end

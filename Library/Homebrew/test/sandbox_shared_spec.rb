@@ -230,44 +230,51 @@ RSpec.describe Sandbox do
       expect { sandbox.capture("true") }.to output("Sandbox warning\n").to_stderr
     end
 
-    it "interrupts helpers even after they close their output pipes", :aggregate_failures do
-      directory = mktmpdir
-      helper_pid = directory/"pid"
-      result = directory/"result"
-      caller = Thread.current
-      interrupter = Thread.new do
-        Timeout.timeout(10) { sleep 0.01 until helper_pid.exist? && helper_pid.size? }
-        caller.raise Interrupt
+    def wait_for_file(path)
+      Timeout.timeout(10) { sleep 0.01 until path.exist? && path.size? }
+    end
+
+    context "when a helper outlives its parent" do
+      let(:directory) { mktmpdir }
+      let(:helper_pid) { directory/"pid" }
+
+      after do
+        pid = helper_pid.read.to_i if helper_pid.exist?
+        Process.kill("KILL", pid) if pid&.positive?
+      rescue Errno::ESRCH
+        nil
       end
 
-      expect do
-        sandbox.capture(RbConfig.ruby, args: ["-e", <<~RUBY, helper_pid, result])
-          trap("INT") { exit! }
-          fork do
-            STDOUT.reopen(File::NULL, "w")
-            STDERR.reopen(File::NULL, "w")
-            trap("INT") do
-              File.write(ARGV.fetch(1), "interrupted")
-              exit!
-            end
-            File.write(ARGV.fetch(0), Process.pid)
-            sleep 5
-            File.write(ARGV.fetch(1), "survived cancellation")
-          end
-          Process.wait
-        RUBY
-      end.to raise_error(Interrupt)
-
-      Timeout.timeout(10) { sleep 0.01 until result.exist? && result.size? }
-      expect(result.read).to eq("interrupted")
-    ensure
-      interrupter&.kill
-      if helper_pid&.exist? && (pid = helper_pid.read.to_i).positive?
-        begin
-          Process.kill("KILL", pid)
-        rescue Errno::ESRCH
-          nil
+      it "interrupts helpers even after they close their output pipes", :aggregate_failures do
+        result = directory/"result"
+        caller = Thread.current
+        interrupter = Thread.new do
+          wait_for_file(helper_pid)
+          caller.raise Interrupt
         end
+
+        expect do
+          sandbox.capture(RbConfig.ruby, args: ["-e", <<~RUBY, helper_pid, result])
+            trap("INT") { exit! }
+            fork do
+              STDOUT.reopen(File::NULL, "w")
+              STDERR.reopen(File::NULL, "w")
+              trap("INT") do
+                File.write(ARGV.fetch(1), "interrupted")
+                exit!
+              end
+              File.write(ARGV.fetch(0), Process.pid)
+              sleep 5
+              File.write(ARGV.fetch(1), "survived cancellation")
+            end
+            Process.wait
+          RUBY
+        end.to raise_error(Interrupt)
+
+        wait_for_file(result)
+        expect(result.read).to eq("interrupted")
+      ensure
+        interrupter&.kill
       end
     end
   end
@@ -480,28 +487,32 @@ RSpec.describe Sandbox do
   end
 
   describe "::with_preserved_brew_file" do
-    it "restores bin/brew after a sandboxed process replaces it", :aggregate_failures do
-      prefix = mktmpdir
-      stub_const("HOMEBREW_PREFIX", prefix)
-      brew_file = prefix/"bin/brew"
-      original_brew_file = prefix/"Homebrew/bin/brew"
-      original_brew_file.dirname.mkpath
-      original_brew_file.write "#!/bin/sh\n"
-      brew_file.dirname.mkpath
-      brew_file.make_relative_symlink original_brew_file
-      original_target = brew_file.readlink
-      original_directory_mode = brew_file.dirname.stat.mode & 07777
-      allow(described_class).to receive(:full_write_isolation?).and_return(false)
+    context "with an isolated Homebrew prefix" do
+      let(:prefix) { mktmpdir }
 
-      described_class.with_preserved_brew_file do
-        FileUtils.rm_f brew_file
-        brew_file.write "malicious\n"
-        brew_file.dirname.chmod 0500
+      before do
+        stub_const("HOMEBREW_PREFIX", prefix)
       end
 
-      expect(brew_file).to be_a_symlink
-      expect(brew_file.readlink).to eq(original_target)
-      expect(brew_file.dirname.stat.mode & 07777).to eq(original_directory_mode)
+      it "restores bin/brew after a sandboxed process replaces it", :aggregate_failures do
+        brew_file = prefix/"bin/brew"
+        original_brew_file = write_test_file(prefix/"Homebrew/bin/brew", "#!/bin/sh\n")
+        brew_file.dirname.mkpath
+        brew_file.make_relative_symlink original_brew_file
+        original_target = brew_file.readlink
+        original_directory_mode = brew_file.dirname.stat.mode & 07777
+        allow(described_class).to receive(:full_write_isolation?).and_return(false)
+
+        described_class.with_preserved_brew_file do
+          FileUtils.rm_f brew_file
+          brew_file.write "malicious\n"
+          brew_file.dirname.chmod 0500
+        end
+
+        expect(brew_file).to be_a_symlink
+        expect(brew_file.readlink).to eq(original_target)
+        expect(brew_file.dirname.stat.mode & 07777).to eq(original_directory_mode)
+      end
     end
   end
 

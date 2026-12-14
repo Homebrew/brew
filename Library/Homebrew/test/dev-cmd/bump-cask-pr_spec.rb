@@ -279,13 +279,12 @@ RSpec.describe Homebrew::DevCmd::BumpCaskPr do
           end
 
           expect(cask.depends_on.arch).to eq([{ type: :arm, bits: 64 }])
-          expect(os_arch_options(cask, new_version))
-            .to eq([
-              [older_macos, :intel],
-              [older_macos, :arm],
-              [:linux, :intel],
-              [:linux, :arm],
-            ])
+          expect(os_arch_options(cask, new_version)).to eq([
+            [older_macos, :intel],
+            [older_macos, :arm],
+            [:linux, :intel],
+            [:linux, :arm],
+          ])
         end
       end
     end
@@ -341,37 +340,29 @@ RSpec.describe Homebrew::DevCmd::BumpCaskPr do
 
       it "returns only the selected macOS architectures", :aggregate_failures do
         Homebrew::SimulateSystem.with(os: :linux) do
-          expect(os_arch_options(c_arm_intel, new_version_arm))
-            .to eq([[newest_macos, :arm]])
-          expect(os_arch_options(c_arm_intel, new_version_intel))
-            .to eq([[newest_macos, :intel]])
-          expect(os_arch_options(c_arm_intel, new_version_arm_intel))
-            .to eq([
-              [newest_macos, :arm],
-              [newest_macos, :intel],
-            ])
-          expect(os_arch_options(c_arm_intel, new_version_intel_arm))
-            .to eq([
-              [newest_macos, :intel],
-              [newest_macos, :arm],
-            ])
+          expect(os_arch_options(c_arm_intel, new_version_arm)).to eq([[newest_macos, :arm]])
+          expect(os_arch_options(c_arm_intel, new_version_intel)).to eq([[newest_macos, :intel]])
+          expect(os_arch_options(c_arm_intel, new_version_arm_intel)).to eq([
+            [newest_macos, :arm],
+            [newest_macos, :intel],
+          ])
+          expect(os_arch_options(c_arm_intel, new_version_intel_arm)).to eq([
+            [newest_macos, :intel],
+            [newest_macos, :arm],
+          ])
         end
 
         Homebrew::SimulateSystem.with(os: older_macos) do
-          expect(os_arch_options(c_arm_intel, new_version_arm))
-            .to eq([[older_macos, :arm]])
-          expect(os_arch_options(c_arm_intel, new_version_intel))
-            .to eq([[older_macos, :intel]])
-          expect(os_arch_options(c_arm_intel, new_version_arm_intel))
-            .to eq([
-              [older_macos, :arm],
-              [older_macos, :intel],
-            ])
-          expect(os_arch_options(c_arm_intel, new_version_intel_arm))
-            .to eq([
-              [older_macos, :intel],
-              [older_macos, :arm],
-            ])
+          expect(os_arch_options(c_arm_intel, new_version_arm)).to eq([[older_macos, :arm]])
+          expect(os_arch_options(c_arm_intel, new_version_intel)).to eq([[older_macos, :intel]])
+          expect(os_arch_options(c_arm_intel, new_version_arm_intel)).to eq([
+            [older_macos, :arm],
+            [older_macos, :intel],
+          ])
+          expect(os_arch_options(c_arm_intel, new_version_intel_arm)).to eq([
+            [older_macos, :intel],
+            [older_macos, :arm],
+          ])
         end
       end
     end

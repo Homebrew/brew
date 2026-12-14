@@ -162,6 +162,13 @@ RSpec.describe Homebrew::TestBot::FormulaeDependents do
         [i, [f, f.deps.to_a]]
       end
     end
+    let(:unbottled_dependency) do
+      formula "unbottled-dependency" do
+        T.bind(self, T.class_of(Formula))
+        url "https://brew.sh/unbottled-dependency/1.0.tar.gz"
+        depends_on "dependency"
+      end
+    end
 
     before do
       stub_formula_loader(
@@ -177,11 +184,6 @@ RSpec.describe Homebrew::TestBot::FormulaeDependents do
     end
 
     it "does not source build dependents with unbottled dependency" do
-      unbottled_dependency = formula "unbottled-dependency" do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/unbottled-dependency/1.0.tar.gz"
-        depends_on "dependency"
-      end
       stub_formula_loader unbottled_dependency
       allow(formulae_dependents).to receive(:bottled_or_built?).with(unbottled_dependency, []).and_return(false)
 

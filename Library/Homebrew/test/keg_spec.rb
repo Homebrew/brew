@@ -376,27 +376,32 @@ RSpec.describe Keg do
       expect(link.lstat).to be_a_directory
     end
 
-    it "merges directories when the prefix is a symlink" do
-      physical_prefix = HOMEBREW_PREFIX.parent/"physical-prefix"
-      prefix_moved = false
-      HOMEBREW_PREFIX.rename physical_prefix
-      prefix_moved = true
-      HOMEBREW_PREFIX.make_symlink physical_prefix
+    context "with a symlinked Homebrew prefix" do
+      around do |example|
+        physical_prefix = HOMEBREW_PREFIX.parent/"physical-prefix"
+        prefix_moved = false
+        HOMEBREW_PREFIX.rename physical_prefix
+        prefix_moved = true
+        HOMEBREW_PREFIX.make_symlink physical_prefix
+        example.run
+      ensure
+        if prefix_moved
+          HOMEBREW_PREFIX.unlink if HOMEBREW_PREFIX.symlink?
+          physical_prefix.rename HOMEBREW_PREFIX
+        end
+      end
 
-      other_keg = setup_test_keg("bar", "1.0")
-      FileUtils.rm_r other_keg/"bin"
-      header = other_keg/"include/aws/s3/header.h"
-      header.dirname.mkpath
-      touch header
-      (keg/"include/aws/auth").mkpath
-      other_keg.link
-      keg.link
+      it "merges directories when the prefix is a symlink" do
+        other_keg = setup_test_keg("bar", "1.0")
+        FileUtils.rm_r other_keg/"bin"
+        header = other_keg/"include/aws/s3/header.h"
+        header.dirname.mkpath
+        touch header
+        (keg/"include/aws/auth").mkpath
+        other_keg.link
+        keg.link
 
-      expect(HOMEBREW_PREFIX/"include/aws/s3/header.h").to exist
-    ensure
-      if prefix_moved
-        HOMEBREW_PREFIX.unlink if HOMEBREW_PREFIX.symlink?
-        physical_prefix.rename HOMEBREW_PREFIX
+        expect(HOMEBREW_PREFIX/"include/aws/s3/header.h").to exist
       end
     end
 
@@ -732,32 +737,34 @@ RSpec.describe Keg do
   end
 
   describe "#delete_node_gyp_debris!" do
-    it "deletes intermediate node-gyp objects but keeps addons and other objects", :aggregate_failures do
-      keg_path = HOMEBREW_CELLAR/"foo/1.0"
-      build_dir = keg_path/"libexec/lib/node_modules/foo/build/Release"
-      (build_dir/"obj.target/foo").mkpath
-      touch build_dir/"obj.target/foo/binding.o"
-      touch build_dir/"addon.node"
-      touch build_dir/"binding.d"
-      touch build_dir/"leveldb.a"
-      (keg_path/"libexec/lib/node_modules/foo/lib").mkpath
-      touch keg_path/"libexec/lib/node_modules/foo/lib/shipped.a"
-      touch keg_path/"libexec/lib/node_modules/foo/lib/shipped.o"
-      (keg_path/"libexec/lib/node_modules/foo/test/obj.target").mkpath
-      touch keg_path/"libexec/lib/node_modules/foo/test/obj.target/fixture.txt"
-      (keg_path/"lib").mkpath
-      touch keg_path/"lib/crt1.o"
+    context "with both node-gyp output and shipped objects" do
+      let(:keg_path) { HOMEBREW_CELLAR/"foo/1.0" }
 
-      keg.delete_node_gyp_debris!
+      let(:module_dir) { keg_path/"libexec/lib/node_modules/foo" }
 
-      expect(build_dir/"obj.target").not_to exist
-      expect(build_dir/"binding.d").not_to exist
-      expect(build_dir/"leveldb.a").not_to exist
-      expect(build_dir/"addon.node").to exist
-      expect(keg_path/"libexec/lib/node_modules/foo/lib/shipped.a").to exist
-      expect(keg_path/"libexec/lib/node_modules/foo/lib/shipped.o").to exist
-      expect(keg_path/"libexec/lib/node_modules/foo/test/obj.target").to exist
-      expect(keg_path/"lib/crt1.o").to exist
+      let(:build_dir) { module_dir/"build/Release" }
+
+      before do
+        write_test_file(build_dir/"obj.target/foo/binding.o", "")
+        touch [build_dir/"addon.node", build_dir/"binding.d", build_dir/"leveldb.a"]
+        write_test_file(module_dir/"lib/shipped.a", "")
+        touch module_dir/"lib/shipped.o"
+        write_test_file(module_dir/"test/obj.target/fixture.txt", "")
+        write_test_file(keg_path/"lib/crt1.o", "")
+      end
+
+      it "deletes intermediate node-gyp objects but keeps addons and other objects", :aggregate_failures do
+        keg.delete_node_gyp_debris!
+
+        expect(build_dir/"obj.target").not_to exist
+        expect(build_dir/"binding.d").not_to exist
+        expect(build_dir/"leveldb.a").not_to exist
+        expect(build_dir/"addon.node").to exist
+        expect(module_dir/"lib/shipped.a").to exist
+        expect(module_dir/"lib/shipped.o").to exist
+        expect(module_dir/"test/obj.target").to exist
+        expect(keg_path/"lib/crt1.o").to exist
+      end
     end
 
     it "keeps directories that share an intermediate object's extension" do

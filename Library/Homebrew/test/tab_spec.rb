@@ -326,73 +326,81 @@ RSpec.describe Tab do
   end
 
   describe "::create" do
-    it "creates a formula Tab", :aggregate_failures do
-      # < 1.1.7 runtime dependencies were wrong so are ignored
-      stub_const("HOMEBREW_VERSION", "1.1.7")
-
-      # don't try to load gcc/glibc
-      allow(DevelopmentTools).to receive_messages(needs_libc_formula?: false, needs_compiler_formula?: false)
-
-      f = formula do
+    def formula_with_bar_dependency(include_tap: false)
+      formula do
         T.bind(self, T.class_of(Formula))
         url "file:///foo-1.0"
         depends_on "bar"
-        depends_on "user/repo/from_tap"
-        depends_on "baz" => :build
-      end
-
-      tap = Tap.fetch("user", "repo")
-      from_tap = formula("from_tap", path: tap.path/"Formula/from_tap.rb") do
-        T.bind(self, T.class_of(Formula))
-        url "from_tap-1.0"
-        revision 1
-      end
-      stub_formula_loader from_tap
-
-      stub_formula_loader(formula("bar", url: "bar-2.0"))
-      stub_formula_loader(formula("baz", url: "baz-3.0"))
-
-      tab = described_class.create(f, DevelopmentTools.default_compiler, :libcxx)
-
-      runtime_dependencies = [
-        { "full_name" => "bar", "version" => "2.0", "revision" => 0, "pkg_version" => "2.0",
-          "declared_directly" => true },
-        { "full_name" => "user/repo/from_tap", "version" => "1.0", "revision" => 1, "pkg_version" => "1.0_1",
-          "declared_directly" => true },
-      ]
-      expect(tab.runtime_dependencies).to eq(runtime_dependencies)
-
-      expect(tab.source["path"]).to eq(f.path.to_s)
-      expect(tab.source["scm_revision"]).to be_nil
-    end
-
-    it "records a dependency's bottle rebuild without checking its bottle locations", :aggregate_failures do
-      # don't try to load gcc/glibc
-      allow(DevelopmentTools).to receive_messages(needs_libc_formula?: false, needs_compiler_formula?: false)
-
-      tag = Utils::Bottles.tag
-      bar = formula("bar") do
-        T.bind(self, T.class_of(Formula))
-        url "bar-2.0"
-
-        bottle do
-          rebuild 1
-          sha256 tag.to_sym => "deadbeef" * 8
+        if include_tap
+          depends_on "user/repo/from_tap"
+          depends_on "baz" => :build
         end
       end
-      stub_formula_loader bar
-      bottle = bar.bottle_for_tag(tag)
-      allow(bar).to receive(:bottle_for_tag).with(tag).and_return(bottle)
-      expect(bottle).not_to receive(:compatible_locations?)
+    end
 
-      f = formula do
-        T.bind(self, T.class_of(Formula))
-        url "file:///foo-1.0"
-        depends_on "bar"
+    context "with a fixed Homebrew version and development tools" do
+      before do
+        # < 1.1.7 runtime dependencies were wrong so are ignored
+        stub_const("HOMEBREW_VERSION", "1.1.7")
+
+        # don't try to load gcc/glibc
+        allow(DevelopmentTools).to receive_messages(needs_libc_formula?: false, needs_compiler_formula?: false)
       end
 
-      expect(described_class.create(f, DevelopmentTools.default_compiler, :libcxx).runtime_dependencies)
-        .to include(hash_including("full_name" => "bar", "bottle_rebuild" => 1))
+      it "creates a formula Tab", :aggregate_failures do
+        f = formula_with_bar_dependency(include_tap: true)
+        tap = Tap.fetch("user", "repo")
+        from_tap = formula("from_tap", path: tap.path/"Formula/from_tap.rb") do
+          T.bind(self, T.class_of(Formula))
+          url "from_tap-1.0"
+          revision 1
+        end
+        stub_formula_loader from_tap
+
+        stub_formula_loader(formula("bar", url: "bar-2.0"))
+        stub_formula_loader(formula("baz", url: "baz-3.0"))
+
+        tab = described_class.create(f, DevelopmentTools.default_compiler, :libcxx)
+
+        runtime_dependencies = [
+          { "full_name" => "bar", "version" => "2.0", "revision" => 0, "pkg_version" => "2.0",
+            "declared_directly" => true },
+          { "full_name" => "user/repo/from_tap", "version" => "1.0", "revision" => 1, "pkg_version" => "1.0_1",
+            "declared_directly" => true },
+        ]
+        expect(tab.runtime_dependencies).to eq(runtime_dependencies)
+
+        expect(tab.source["path"]).to eq(f.path.to_s)
+        expect(tab.source["scm_revision"]).to be_nil
+      end
+    end
+
+    context "with a bottle tag for the dependency" do
+      before do
+        # don't try to load gcc/glibc
+        allow(DevelopmentTools).to receive_messages(needs_libc_formula?: false, needs_compiler_formula?: false)
+      end
+
+      it "records a dependency's bottle rebuild without checking its bottle locations", :aggregate_failures do
+        tag = Utils::Bottles.tag
+        bar = formula("bar", url: "bar-2.0") do
+          T.bind(self, T.class_of(Formula))
+
+          bottle do
+            rebuild 1
+            sha256 tag.to_sym => "deadbeef" * 8
+          end
+        end
+        stub_formula_loader bar
+        bottle = bar.bottle_for_tag(tag)
+        allow(bar).to receive(:bottle_for_tag).with(tag).and_return(bottle)
+        expect(bottle).not_to receive(:compatible_locations?)
+
+        f = formula_with_bar_dependency
+
+        expect(described_class.create(f, DevelopmentTools.default_compiler, :libcxx).runtime_dependencies)
+          .to include(hash_including("full_name" => "bar", "bottle_rebuild" => 1))
+      end
     end
 
     it "records a non-default bottle build prefix" do

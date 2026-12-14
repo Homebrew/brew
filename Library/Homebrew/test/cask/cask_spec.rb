@@ -1372,36 +1372,35 @@ RSpec.describe Cask::Cask, :cask do
         expect(c.to_hash_with_variations["supported_platforms"]).to eq([:sonoma, :monterey])
       end
 
+      def big_sur_cask(token)
+        described_class.new(token) do
+          if token == "architecture-varying"
+            arch arm: "ARM64", intel: "64"
+            version "1.2.3"
+            sha256 arm: "a" * 64, intel: "b" * 64
+            url "https://brew.sh/#{arch}.zip"
+          else
+            version :latest
+            sha256 :no_check
+            url "https://brew.sh/foo.zip"
+          end
+          depends_on macos: :big_sur
+          app "Foo.app"
+        end
+      end
+
       it "serializes architecture-varying and universal casks with the same macOS requirement" do
         tags = OnSystem::ALL_OS_ARCH_COMBINATIONS.map do |os, arch|
           Utils::Bottles::Tag.new(system: os, arch:)
         end
         stub_const("OnSystem::VALID_OS_ARCH_TAGS", tags)
 
-        architecture_varying = described_class.new("architecture-varying") do
-          arch arm: "ARM64", intel: "64"
-          version "1.2.3"
-          sha256 arm:   "a" * 64,
-                 intel: "b" * 64
-          url "https://brew.sh/#{arch}.zip"
-          depends_on macos: :big_sur
-          app "Foo.app"
-        end
-        universal = described_class.new("universal") do
-          version :latest
-          sha256 :no_check
-          url "https://brew.sh/foo.zip"
-          depends_on macos: :big_sur
-          app "Foo.app"
-        end
-
+        architecture_varying = big_sur_cask("architecture-varying")
+        universal = big_sur_cask("universal")
         architecture_varying.to_hash_with_variations
-        supported_platforms = Timeout.timeout(5) do
-          universal.to_hash_with_variations["supported_platforms"]
-        end
+        supported_platforms = Timeout.timeout(5) { universal.to_hash_with_variations["supported_platforms"] }
 
-        expected_platforms = tags.filter_map { |tag| tag.to_sym if tag.macos? }
-        expect(supported_platforms).to eq(expected_platforms)
+        expect(supported_platforms).to eq(tags.filter_map { |tag| tag.to_sym if tag.macos? })
       end
 
       it "isolates macOS requirement comparisons between casks" do

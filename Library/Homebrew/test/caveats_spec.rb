@@ -338,19 +338,13 @@ RSpec.describe Caveats do
       end
 
       it "does not warn when the queried formula itself is not installed" do
-        uninstalled_f = formula("foo@old") do
+        uninstalled_f = formula("foo@old", url: "foo-1.0") do
           T.bind(self, T.class_of(Formula))
-          url "foo-1.0"
           keg_only :versioned_formula
         end
-        Pathname.new(uninstalled_f.opt_bin).mkpath
-        FileUtils.touch(uninstalled_f.opt_bin/"foo")
-        FileUtils.chmod(0755, uninstalled_f.opt_bin/"foo")
+        write_test_file(uninstalled_f.opt_bin/"foo", "").chmod(0755)
 
-        sibling_keg_bin = HOMEBREW_CELLAR/"foo@2.0/2.0/bin"
-        sibling_keg_bin.mkpath
-        sibling_shadower = sibling_keg_bin/"foo"
-        sibling_shadower.write("#!/bin/sh\n")
+        sibling_shadower = write_test_file(HOMEBREW_CELLAR/"foo@2.0/2.0/bin/foo", "#!/bin/sh\n")
         sibling_shadower.chmod(0755)
 
         allow(uninstalled_f).to receive_messages(versioned_formulae_names: ["foo@2.0"],
@@ -362,19 +356,13 @@ RSpec.describe Caveats do
       end
 
       it "warns for a keg-only formula when a sibling keg is linked over it" do
-        keg_only_f = formula("foo@1.0") do
+        keg_only_f = formula("foo@1.0", url: "foo-1.0") do
           T.bind(self, T.class_of(Formula))
-          url "foo-1.0"
           keg_only :versioned_formula
         end
-        Pathname.new(keg_only_f.opt_bin).mkpath
-        FileUtils.touch(keg_only_f.opt_bin/"foo")
-        FileUtils.chmod(0755, keg_only_f.opt_bin/"foo")
+        write_test_file(keg_only_f.opt_bin/"foo", "").chmod(0755)
 
-        sibling_keg_bin = HOMEBREW_CELLAR/"foo@2.0/2.0/bin"
-        sibling_keg_bin.mkpath
-        sibling_shadower = sibling_keg_bin/"foo"
-        sibling_shadower.write("#!/bin/sh\n")
+        sibling_shadower = write_test_file(HOMEBREW_CELLAR/"foo@2.0/2.0/bin/foo", "#!/bin/sh\n")
         sibling_shadower.chmod(0755)
 
         allow(keg_only_f).to receive_messages(versioned_formulae_names: ["foo@2.0"],
@@ -476,14 +464,9 @@ RSpec.describe Caveats do
       end
 
       it "annotates only the sibling line when shadowers are mixed" do
-        Pathname.new(f.opt_bin).mkpath
-        FileUtils.touch(f.opt_bin/"bar")
-        FileUtils.chmod(0755, f.opt_bin/"bar")
+        write_test_file(f.opt_bin/"bar", "").chmod(0755)
 
-        sibling_keg_bin = HOMEBREW_CELLAR/"#{f.name}@1.0/1.0/bin"
-        sibling_keg_bin.mkpath
-        sibling_shadower = sibling_keg_bin/"foo"
-        sibling_shadower.write("#!/bin/sh\n")
+        sibling_shadower = write_test_file(HOMEBREW_CELLAR/"#{f.name}@1.0/1.0/bin/foo", "#!/bin/sh\n")
         sibling_shadower.chmod(0755)
 
         bar_shadower = Pathname.new("/usr/local/bin/bar")

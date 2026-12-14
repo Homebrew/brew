@@ -26,11 +26,16 @@ RSpec.describe Homebrew::Cmd::Prefix do
 
   it_behaves_like "parseable arguments"
 
-  it "prints Homebrew's prefix and a Formula's prefix", :aggregate_failures, :integration_test do
-    expect { brew_sh "--prefix" }
-      .to output("#{ENV.fetch("HOMEBREW_PREFIX")}\n").to_stdout
+  sig { params(prefix: String, name: T.nilable(String), env: T::Hash[String, String]).void }
+  def expect_prefix(prefix, name = nil, env = {})
+    expect { brew_sh "--prefix", *Array(name), env }
+      .to output("#{prefix}\n").to_stdout
       .and not_to_output.to_stderr
       .and be_a_success
+  end
+
+  it "prints Homebrew's prefix and a Formula's prefix", :aggregate_failures, :integration_test do
+    expect_prefix(ENV.fetch("HOMEBREW_PREFIX"))
 
     env = {
       "HOMEBREW_BREW_SH" => test_prefix_brew_sh,
@@ -38,22 +43,15 @@ RSpec.describe Homebrew::Cmd::Prefix do
       "HOMEBREW_TEMP"    => HOMEBREW_TEMP.to_s,
       "https_proxy"      => "http://127.0.0.1:1",
     }
-    keg = HOMEBREW_CELLAR/"testball2/1.0"
-    keg.mkpath
+    keg = (HOMEBREW_CELLAR/"testball2/1.0").tap(&:mkpath)
     %w[testball2 testball-alias].each do |name|
       (HOMEBREW_PREFIX/"opt"/name).make_relative_symlink(keg)
-      expect { brew_sh "--prefix", name, env }
-        .to output("#{HOMEBREW_PREFIX}/opt/testball2\n").to_stdout
-        .and not_to_output.to_stderr
-        .and be_a_success
+      expect_prefix("#{HOMEBREW_PREFIX}/opt/testball2", name, env)
     end
 
     (CoreTap.instance.alias_dir/"testball-alias").make_relative_symlink(setup_test_formula("testball"))
     %w[testball testball-alias].each do |name|
-      expect { brew_sh "--prefix", name, env.merge("HOMEBREW_NO_INSTALL_FROM_API" => "1") }
-        .to output("#{HOMEBREW_PREFIX}/opt/testball\n").to_stdout
-        .and not_to_output.to_stderr
-        .and be_a_success
+      expect_prefix("#{HOMEBREW_PREFIX}/opt/testball", name, env.merge("HOMEBREW_NO_INSTALL_FROM_API" => "1"))
     end
   end
 
@@ -76,10 +74,8 @@ RSpec.describe Homebrew::Cmd::Prefix do
     expect(formula_path_sh("--cellar", "testball-old", cache:)).to eq(["", false])
 
     # A rack symlink that agrees with the API is still answered in Bash.
-    expect(formula_path_sh("--prefix", "testball-renamed", cache:))
-      .to eq(["#{HOMEBREW_PREFIX}/opt/testball\n", true])
-    expect(formula_path_sh("--cellar", "testball-renamed", cache:))
-      .to eq(["#{HOMEBREW_CELLAR}/testball\n", true])
+    expect(formula_path_sh("--prefix", "testball-renamed", cache:)).to eq(["#{HOMEBREW_PREFIX}/opt/testball\n", true])
+    expect(formula_path_sh("--cellar", "testball-renamed", cache:)).to eq(["#{HOMEBREW_CELLAR}/testball\n", true])
   end
 
   it "prints the prefix for a Formula" do

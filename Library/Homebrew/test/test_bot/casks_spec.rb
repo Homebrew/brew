@@ -10,6 +10,11 @@ RSpec.describe Homebrew::TestBot::Casks, :cask do
   sig { returns(Cask::Cask) }
   let(:cask) { Cask::CaskLoader.load("local-caffeine") }
 
+  sig { params(names: String).void }
+  def run_with_cleanup(*names)
+    runner.run!(names, added_casks: [], args: Homebrew::Cmd::TestBotCmd.new(["--cleanup"]).args)
+  end
+
   before do
     allow(GitHub::Actions).to receive(:env_set?).and_return(false)
     allow(SystemCommand).to receive(:run).and_call_original
@@ -57,41 +62,45 @@ RSpec.describe Homebrew::TestBot::Casks, :cask do
       instance_double(SystemCommand::Result, success?: brew(*args, env.dup).success?, merged_output: "")
     end
 
-    args = Homebrew::Cmd::TestBotCmd.new(["--cleanup"]).args
-    expect { runner.run!(%w[needs-testball conflicts-testball needs-testball], added_casks: [], args:) }
+    expect { run_with_cleanup("needs-testball", "conflicts-testball", "needs-testball") }
       .to output(/post-install step did not complete.*post-install step did not complete/m).to_stderr
     expect(runner.failed_steps.map(&:command_short)).to eq(["install --cask needs-testball"] * 2)
     expect(runner.steps.select(&:passed?).map(&:command_short)).to include("uninstall --cask needs-testball")
     expect(Tab.for_formula(Formula["testball_bottle"]).poured_from_bottle).to be(true)
   end
 
-  it "continues after conflicts and dependency errors and installs with API formulae and checked-out casks",
-     :aggregate_failures do
-    (CoreCaskTap.instance.cask_dir/"with-caffeine.rb").write('cask("with-caffeine") { sha256 :invalid }')
-    ENV.delete("HOMEBREW_NO_INSTALL_FROM_API")
-    allow(CoreTap.instance).to receive(:path).and_return(mktmpdir/"absent-core")
-    expect(CoreTap.instance).not_to receive(:install)
-    Homebrew::API::Internal.clear_cache
-    wget = { "desc" => "wget", "homepage" => "https://brew.sh", "license" => "GPL-3.0-only", "stable_version" => "1",
-             "stable_url_args" => ["https://brew.sh/wget"], "ruby_source_checksum" => "0"*64 }
-    api = Hash.new { {} }.merge("formulae" => { "wget" => wget }, "formula_tap_git_head" => "0"*40,
-                                "casks" => { "local-transmission-zip" => {} })
-    expect(Homebrew::API::Internal).to receive(:fetch_packages_api!).and_return([api, false])
-    allow(cask.depends_on).to receive(:formula).and_return(["wget"])
-    (CoreCaskTap.instance.cask_dir/"local-transmission-zip.rb").unlink
-    allow(Cask::CI::ZapCheck).to receive(:run).with(cask.sourcefile_path.to_s).and_raise("cannot open app")
-    after = { installed_apps: ["Leftover.app"] }
-    allow(Cask::CI::Check).to receive(:all).and_return({}, after)
-    allow(Cask::CI::Check).to receive(:errors).with({}, after, cask:).and_return(["Leftover.app"])
+  context "with API formulae and checked-out casks" do
+    before do
+      (CoreCaskTap.instance.cask_dir/"with-caffeine.rb").write('cask("with-caffeine") { sha256 :invalid }')
+      ENV.delete("HOMEBREW_NO_INSTALL_FROM_API")
+      allow(CoreTap.instance).to receive(:path).and_return(mktmpdir/"absent-core")
+      allow(cask.depends_on).to receive(:formula).and_return(["wget"])
+      (CoreCaskTap.instance.cask_dir/"local-transmission-zip.rb").unlink
+      Homebrew::API::Internal.clear_cache
+    end
 
-    args = Homebrew::Cmd::TestBotCmd.new(["--cleanup"]).args
-    runner.run!(%w[with-conflicts-with-multiple with-depends-on-cask local-caffeine], added_casks: [], args:)
+    it "continues after conflicts and dependency errors", :aggregate_failures do
+      expect(CoreTap.instance).not_to receive(:install)
+      wget = { "desc" => "wget", "homepage" => "https://brew.sh", "license" => "GPL-3.0-only",
+               "stable_version" => "1", "stable_url_args" => ["https://brew.sh/wget"],
+               "ruby_source_checksum" => "0"*64 }
+      api = Hash.new { {} }.merge("formulae" => { "wget" => wget }, "formula_tap_git_head" => "0"*40,
+                                  "casks" => { "local-transmission-zip" => {} })
+      expect(Homebrew::API::Internal).to receive(:fetch_packages_api!).and_return([api, false])
+      allow(Cask::CI::ZapCheck).to receive(:run).with(cask.sourcefile_path.to_s).and_raise("cannot open app")
+      after = { installed_apps: ["Leftover.app"] }
+      allow(Cask::CI::Check).to receive(:all).and_return({}, after)
+      allow(Cask::CI::Check).to receive(:errors).with({}, after, cask:).and_return(["Leftover.app"])
 
-    expect(runner.ignored_steps.map(&:output)).to eq(["cannot open app"])
-    expect(runner.failed_steps.map(&:output)).to match([/invalid 'sha256'/, /local-transmission-zip/, "Leftover.app"])
-    expect(runner.failed_steps.fetch(0).command).to eq(["Resolve conflicts", "with-conflicts-with-multiple"])
-    expect(runner.steps.map(&:command_short)).not_to include("uninstall --cask --zap with-conflicts-with-multiple",
-                                                             "install --cask with-depends-on-cask")
+      run_with_cleanup("with-conflicts-with-multiple", "with-depends-on-cask", "local-caffeine")
+
+      expect(runner.ignored_steps.map(&:output)).to eq(["cannot open app"])
+      expect(runner.failed_steps.map(&:output)).to match([/invalid 'sha256'/, /local-transmission-zip/,
+                                                          "Leftover.app"])
+      expect(runner.failed_steps.fetch(0).command).to eq(["Resolve conflicts", "with-conflicts-with-multiple"])
+      expect(runner.steps.map(&:command_short)).not_to include("uninstall --cask --zap with-conflicts-with-multiple",
+                                                               "install --cask with-depends-on-cask")
+    end
   end
 
   test_each([false, true]) do |dry_run|
@@ -122,26 +131,34 @@ RSpec.describe Homebrew::TestBot::Casks, :cask do
     expect(runner.steps.map { |step| [step.name, step.status] }).to eq([["fetch", :failed], ["audit", :passed]])
   end
 
-  it "resolves a third-party cask's core dependency through the API without a cask checkout", :aggregate_failures,
-     :trust_store do
-    tap = Tap.fetch("third-party/tap")
-    Homebrew::Trust.trust!(:tap, tap)
-    root = Cask::CaskLoader.load("third-party/tap/third-party-cask")
-    allow(root.depends_on).to receive(:cask).and_return(["api-only"])
-    stub_cask_loader root, root.full_name
-    allow(CoreCaskTap.instance).to receive(:path).and_return(mktmpdir/"absent-cask")
-    ENV.delete("HOMEBREW_NO_INSTALL_FROM_API")
-    Homebrew::API::Internal.clear_cache
-    api = Hash.new { {} }.merge("casks" => { "api-only" => { "version" => "1" } }, "cask_tap_git_head" => "0"*40)
-    expect(Homebrew::API::Internal).to receive(:fetch_packages_api!).and_return([api, false])
-    installer = Cask::Installer.new(root)
-    allow(installer).to receive(:primary_container).and_return(instance_double(UnpackStrategy::Zip, dependencies: []))
-    allow(Cask::Installer).to receive(:new).with(root, verbose: false).and_return(installer)
+  context "with a trusted third-party tap" do
+    sig { returns(Tap) }
+    let(:tap) { Tap.fetch("third-party/tap") }
 
-    runner = described_class.new(tap:)
-    runner.run!([root.token], added_casks: [root.token], args: Homebrew::Cmd::TestBotCmd.new([]).args)
-    expect(runner.failed_steps.map(&:output)).to be_empty
-    expect(runner.steps.map(&:command)).to include(["brew", "audit", "--cask", root.full_name, "--online", "--new"])
+    before do
+      Homebrew::Trust.trust!(:tap, tap)
+      allow(CoreCaskTap.instance).to receive(:path).and_return(mktmpdir/"absent-cask")
+      ENV.delete("HOMEBREW_NO_INSTALL_FROM_API")
+      Homebrew::API::Internal.clear_cache
+    end
+
+    it "resolves a third-party cask's core dependency through the API without a cask checkout", :aggregate_failures,
+       :trust_store do
+      root = Cask::CaskLoader.load("third-party/tap/third-party-cask")
+      allow(root.depends_on).to receive(:cask).and_return(["api-only"])
+      stub_cask_loader root, root.full_name
+      api = Hash.new { {} }.merge("casks" => { "api-only" => { "version" => "1" } }, "cask_tap_git_head" => "0"*40)
+      expect(Homebrew::API::Internal).to receive(:fetch_packages_api!).and_return([api, false])
+      installer = Cask::Installer.new(root)
+      allow(installer).to receive(:primary_container).and_return(instance_double(UnpackStrategy::Zip,
+                                                                                 dependencies: []))
+      allow(Cask::Installer).to receive(:new).with(root, verbose: false).and_return(installer)
+
+      runner = described_class.new(tap:)
+      runner.run!([root.token], added_casks: [root.token], args: Homebrew::Cmd::TestBotCmd.new([]).args)
+      expect(runner.failed_steps.map(&:output)).to be_empty
+      expect(runner.steps.map(&:command)).to include(["brew", "audit", "--cask", root.full_name, "--online", "--new"])
+    end
   end
 
   test_each([:never_installed, :partially_installed, :already_installed]) do |state|

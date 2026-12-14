@@ -152,58 +152,69 @@ RSpec.describe Sandbox::Landlock do
       path_rules
     end
 
-    it "restricts writes and network access using the supported ABI", :aggregate_failures do
-      sandbox.allow_write_path writable_dir
-      sandbox.deny_all_network
-      landlock.command(["true"], tmpdir.to_s)
+    context "with a writable directory and networking disabled" do
+      before do
+        sandbox.allow_write_path writable_dir
+        sandbox.deny_all_network
+        landlock.command(["true"], tmpdir.to_s)
 
-      allow(described_class).to receive(:abi_version).and_return(10)
-      expect(described_class).to receive(:landlock_create_ruleset).with([131_058, 15, 1].pack("Q*"), 24, 0)
-                                                                  .and_return(17)
-      allow(landlock).to receive(:open_path).with(writable_dir.to_s).and_return(18)
-      expect(landlock).to receive(:open_path).with(File::NULL).and_return(19)
-      allow(landlock).to receive(:open_path).with(tmpdir.to_s).and_return(20)
-      expect(landlock).to receive(:open_path).with("/dev/ptmx").and_return(22)
-      expect(landlock).to receive(:open_path).with("/dev/pts").and_return(23)
-      path_rules = capture_path_rules
-      [22, 23, 20, 18, 19, 20, 17].each do |fd|
-        expect(landlock).to receive(:close_file_descriptor).with(fd).ordered
+        allow(described_class).to receive(:abi_version).and_return(10)
       end
 
-      landlock.apply!
+      it "restricts writes and network access using the supported ABI", :aggregate_failures do
+        expect(described_class).to receive(:landlock_create_ruleset).with([131_058, 15, 1].pack("Q*"), 24, 0)
+                                                                    .and_return(17)
+        allow(landlock).to receive(:open_path).with(writable_dir.to_s).and_return(18)
+        expect(landlock).to receive(:open_path).with(File::NULL).and_return(19)
+        allow(landlock).to receive(:open_path).with(tmpdir.to_s).and_return(20)
+        expect(landlock).to receive(:open_path).with("/dev/ptmx").and_return(22)
+        expect(landlock).to receive(:open_path).with("/dev/pts").and_return(23)
+        path_rules = capture_path_rules
+        [22, 23, 20, 18, 19, 20, 17].each do |fd|
+          expect(landlock).to receive(:close_file_descriptor).with(fd).ordered
+        end
 
-      expect(path_rules).to eq([
-        [32_770, 22], [32_770, 23], [65_536, 20], [32_754, 18], [16_386, 19], [32_754, 20]
-      ])
+        landlock.apply!
+
+        expect(path_rules).to eq([
+          [32_770, 22], [32_770, 23], [65_536, 20], [32_754, 18], [16_386, 19], [32_754, 20]
+        ])
+      end
     end
 
-    it "handles reads, directory listings, and execution outside denied hierarchies", :aggregate_failures do
-      readable_dir = mktmpdir
-      readable_file = readable_dir/"file"
-      readable_file.write("content")
-      denied_dir = mktmpdir
-      sandbox.deny_read_path denied_dir
-      allow(landlock).to receive(:readable_paths).with([denied_dir])
-                                                 .and_return([readable_dir.to_s, readable_file.to_s])
-      landlock.command(["true"], tmpdir.to_s)
+    context "with a directory excluded from readable paths" do
+      let(:readable_dir) { mktmpdir }
 
-      allow(described_class).to receive(:abi_version).and_return(10)
-      expect(described_class).to receive(:landlock_create_ruleset).with([65_535].pack("Q*"), 8, 0)
-                                                                  .and_return(17)
-      expect(landlock).to receive(:open_path).with(readable_dir.to_s).and_return(18)
-      expect(landlock).to receive(:open_path).with(readable_file.to_s).and_return(19)
-      expect(landlock).to receive(:open_path).with(File::NULL).and_return(20)
-      expect(landlock).to receive(:open_path).with(tmpdir.to_s).and_return(21)
-      expect(landlock).to receive(:open_path).with("/dev/ptmx").and_return(22)
-      expect(landlock).to receive(:open_path).with("/dev/pts").and_return(23)
-      path_rules = capture_path_rules
-      allow(landlock).to receive(:close_file_descriptor)
+      let(:readable_file) { readable_dir/"file" }
 
-      landlock.apply!
+      before do
+        readable_file.write("content")
+        denied_dir = mktmpdir
+        sandbox.deny_read_path denied_dir
+        allow(landlock).to receive(:readable_paths).with([denied_dir])
+                                                   .and_return([readable_dir.to_s, readable_file.to_s])
+        landlock.command(["true"], tmpdir.to_s)
 
-      expect(path_rules).to eq([
-        [32_774, 22], [32_774, 23], [13, 18], [5, 19], [16_386, 20], [32_754, 21]
-      ])
+        allow(described_class).to receive(:abi_version).and_return(10)
+      end
+
+      it "handles reads, directory listings, and execution outside denied hierarchies", :aggregate_failures do
+        expect(described_class).to receive(:landlock_create_ruleset).with([65_535].pack("Q*"), 8, 0).and_return(17)
+        expect(landlock).to receive(:open_path).with(readable_dir.to_s).and_return(18)
+        expect(landlock).to receive(:open_path).with(readable_file.to_s).and_return(19)
+        expect(landlock).to receive(:open_path).with(File::NULL).and_return(20)
+        expect(landlock).to receive(:open_path).with(tmpdir.to_s).and_return(21)
+        expect(landlock).to receive(:open_path).with("/dev/ptmx").and_return(22)
+        expect(landlock).to receive(:open_path).with("/dev/pts").and_return(23)
+        path_rules = capture_path_rules
+        allow(landlock).to receive(:close_file_descriptor)
+
+        landlock.apply!
+
+        expect(path_rules).to eq([
+          [32_774, 22], [32_774, 23], [13, 18], [5, 19], [16_386, 20], [32_754, 21]
+        ])
+      end
     end
 
     it "skips readable paths removed after command setup", :aggregate_failures do
@@ -250,15 +261,13 @@ RSpec.describe Sandbox::Landlock do
       allow(landlock).to receive(:readable_paths).with([denied_dir]).and_return([])
       landlock.command(["true"], tmpdir.to_s)
 
-      allow(File).to receive(:exist?).with("/dev/full").and_return(true)
-      allow(File).to receive(:exist?).with("/dev/mqueue").and_return(true)
-      allow(File).to receive(:exist?).with("/dev/shm").and_return(true)
-      allow(File).to receive(:exist?).with("/dev/tty").and_return(true)
+      %w[/dev/full /dev/mqueue /dev/shm /dev/tty].each do |path|
+        allow(File).to receive(:exist?).with(path).and_return(true)
+      end
       allow(described_class).to receive_messages(abi_version: 10, landlock_create_ruleset: 17,
                                                  landlock_add_rule: 0, set_no_new_privileges: 0,
                                                  landlock_restrict_self: 0)
-      allow(landlock).to receive(:open_path).and_return(18)
-      allow(landlock).to receive(:close_file_descriptor)
+      allow(landlock).to receive_messages(open_path: 18, close_file_descriptor: nil)
       {
         "/dev/full"   => [16_386, 19],
         "/dev/mqueue" => [32_758, 20],
@@ -266,9 +275,8 @@ RSpec.describe Sandbox::Landlock do
         "/dev/tty"    => [32_774, 22],
       }.each do |path, (access, file_descriptor)|
         expect(landlock).to receive(:open_path).with(path).and_return(file_descriptor)
-        expect(described_class).to receive(:landlock_add_rule)
-          .with(17, 1, [access, file_descriptor].pack("Ql"), 0)
-          .and_return(0)
+        expect(described_class).to receive(:landlock_add_rule).with(17, 1, [access, file_descriptor].pack("Ql"), 0)
+                                                              .and_return(0)
       end
 
       landlock.apply!
@@ -277,17 +285,13 @@ RSpec.describe Sandbox::Landlock do
     it "skips unavailable device and IPC paths", :aggregate_failures do
       landlock.command(["true"], tmpdir.to_s)
 
-      allow(File).to receive(:exist?).with("/dev/full").and_return(false)
-      allow(File).to receive(:exist?).with("/dev/mqueue").and_return(false)
-      allow(File).to receive(:exist?).with("/dev/ptmx").and_return(false)
-      allow(File).to receive(:exist?).with("/dev/pts").and_return(false)
-      allow(File).to receive(:exist?).with("/dev/shm").and_return(false)
-      allow(File).to receive(:exist?).with("/dev/tty").and_return(false)
+      %w[/dev/full /dev/mqueue /dev/ptmx /dev/pts /dev/shm /dev/tty].each do |path|
+        allow(File).to receive(:exist?).with(path).and_return(false)
+      end
       allow(described_class).to receive_messages(abi_version: 10, landlock_create_ruleset: 17,
                                                  landlock_add_rule: 0, set_no_new_privileges: 0,
                                                  landlock_restrict_self: 0)
-      allow(landlock).to receive(:open_path).and_return(18)
-      allow(landlock).to receive(:close_file_descriptor)
+      allow(landlock).to receive_messages(open_path: 18, close_file_descriptor: nil)
       expect(landlock).not_to receive(:open_path).with("/dev/full")
       expect(landlock).not_to receive(:open_path).with("/dev/mqueue")
       expect(landlock).not_to receive(:open_path).with("/dev/ptmx")

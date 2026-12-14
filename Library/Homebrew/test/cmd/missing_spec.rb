@@ -7,36 +7,40 @@ require "cmd/shared_examples/args_parse"
 RSpec.describe Homebrew::Cmd::Missing do
   it_behaves_like "parseable arguments"
 
-  it "prints missing Formula and Cask dependencies", :aggregate_failures, :cask, :integration_test, :no_api do
-    setup_test_formula "foo"
-    setup_test_formula "bar"
+  context "with a missing formula dependency" do
+    before do
+      setup_test_formula "foo"
+      setup_test_formula "bar"
 
-    (HOMEBREW_CELLAR/"bar/1.0").mkpath
-    (HOMEBREW_CELLAR/"bar/1.0/INSTALL_RECEIPT.json").write(
-      JSON.generate({
-        "homebrew_version"     => "1.1.6",
-        "runtime_dependencies" => [{ "full_name" => "foo", "version" => "1.0" }],
-      }),
-    )
+      (HOMEBREW_CELLAR/"bar/1.0").mkpath
+      (HOMEBREW_CELLAR/"bar/1.0/INSTALL_RECEIPT.json").write(
+        JSON.generate({
+          "homebrew_version"     => "1.1.6",
+          "runtime_dependencies" => [{ "full_name" => "foo", "version" => "1.0" }],
+        }),
+      )
+    end
 
-    expect { brew "missing" }
-      .to output("foo\n").to_stdout
-      .and be_a_failure
-      .and output(<<~EOS).to_stderr
-        Warning: You should `brew install` the missing dependencies:
-          brew install --as-dependency foo
-      EOS
+    it "prints missing Formula and Cask dependencies", :aggregate_failures, :cask, :integration_test, :no_api do
+      expect { brew "missing" }
+        .to output("foo\n").to_stdout
+        .and be_a_failure
+        .and output(<<~EOS).to_stderr
+          Warning: You should `brew install` the missing dependencies:
+            brew install --as-dependency foo
+        EOS
 
-    setup_test_formula "unar"
-    cask = Cask::CaskLoader.load("with-depends-on-everything")
-    InstallHelper.stub_cask_installation(cask)
-    expect { brew "missing", cask.token }
-      .to output(/local-caffeine.*unar/).to_stdout
-      .and be_a_failure
-      .and output(<<~EOS).to_stderr
-        Warning: You should `brew install` the missing dependencies:
-          brew install --as-dependency local-caffeine local-transmission-zip unar with-depends-on-cask
-      EOS
+      setup_test_formula "unar"
+      cask = Cask::CaskLoader.load("with-depends-on-everything")
+      InstallHelper.stub_cask_installation(cask)
+      expect { brew "missing", cask.token }
+        .to output(/local-caffeine.*unar/).to_stdout
+        .and be_a_failure
+        .and output(<<~EOS).to_stderr
+          Warning: You should `brew install` the missing dependencies:
+            brew install --as-dependency local-caffeine local-transmission-zip unar with-depends-on-cask
+        EOS
+    end
   end
 
   it "prints missing cask dependencies", :aggregate_failures, :cask, :no_api do

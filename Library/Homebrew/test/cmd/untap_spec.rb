@@ -86,17 +86,21 @@ RSpec.describe Homebrew::Cmd::Untap do
     end
 
     context "with an installed cask", :cask do
+      let!(:cask) do
+        cask_file = tap.cask_dir/"local-caffeine.rb"
+        cask_file.dirname.mkpath
+        FileUtils.cp cask_path("local-caffeine"), cask_file
+        Homebrew::Trust.trust!(:tap, tap)
+        cask = Cask::CaskLoader.load("#{tap}/local-caffeine")
+        Cask::Installer.new(cask).install
+        Homebrew::Trust.untrust!(:tap, tap.name)
+
+        cask_file.write 'raise "Untrusted tap cask was evaluated"'
+        cask
+      end
+
       test_each(%w[json rb]) do |extension|
         it "uninstalls the cask after its tap is untrusted (installed .#{extension})" do
-          cask_file = tap.cask_dir/"local-caffeine.rb"
-          cask_file.dirname.mkpath
-          FileUtils.cp cask_path("local-caffeine"), cask_file
-          Homebrew::Trust.trust!(:tap, tap)
-          cask = Cask::CaskLoader.load("#{tap}/local-caffeine")
-          Cask::Installer.new(cask).install
-          Homebrew::Trust.untrust!(:tap, tap.name)
-
-          cask_file.write 'raise "Untrusted tap cask was evaluated"'
           if extension == "rb"
             installed_caskfile = cask.installed_caskfile || raise("Expected installed cask metadata")
             (installed_caskfile.dirname/"local-caffeine.rb").write 'raise "Untrusted installed cask was evaluated"'
@@ -156,39 +160,43 @@ RSpec.describe Homebrew::Cmd::Untap do
     end
 
     test_each([[:runtime, "by"], [:build, "to build"]]) do |type, required|
-      it "keeps a broken #{type} dependency of another installed formula" do
-        Homebrew::Trust.trust!(:tap, tap)
-        (tap.formula_dir/"testball.rb").atomic_write "exit 1"
-        (CoreTap.instance.formula_dir/"testball.rb").write <<~RUBY
-          class Testball < Formula
-            url "https://brew.sh/testball-1.0.tar.gz"
-          end
-        RUBY
-        keg = Keg.new(keg_path)
-        keg.tab.tap = tap
-        keg.tab.write
-        keg.optlink
-
-        dependent_prefix = HOMEBREW_CELLAR/"dependent/1.0"
-        (dependent_prefix/".brew").mkpath
-        (dependent_prefix/".brew/dependent.rb").write <<~RUBY
-          class Dependent < Formula
-            url "https://brew.sh/dependent-1.0.tar.gz"
-            depends_on "#{tap}/testball" => :build
-          end
-        RUBY
-        runtime_dependencies = []
-        runtime_dependencies << { full_name: "#{tap}/testball" } if type == :runtime
-        (dependent_prefix/AbstractTab::FILENAME).write JSON.generate(homebrew_version:     HOMEBREW_VERSION,
-                                                                     runtime_dependencies:)
-
-        aggregate_failures do
-          expect { described_class.new(["--force", tap.name]).run }
-            .to output(/Refusing to uninstall.*testball.*required #{required} dependent/m).to_stderr
-          expect(keg_path).to exist
+      context "with a linked keg from a tap whose formula cannot be loaded" do
+        before do
+          Homebrew::Trust.trust!(:tap, tap)
+          (tap.formula_dir/"testball.rb").atomic_write "exit 1"
+          (CoreTap.instance.formula_dir/"testball.rb").write <<~RUBY
+            class Testball < Formula
+              url "https://brew.sh/testball-1.0.tar.gz"
+            end
+          RUBY
+          keg = Keg.new(keg_path)
+          keg.tab.tap = tap
+          keg.tab.write
+          keg.optlink
         end
-      ensure
-        Homebrew.failed = false
+
+        it "keeps a broken #{type} dependency of another installed formula" do
+          dependent_prefix = HOMEBREW_CELLAR/"dependent/1.0"
+          (dependent_prefix/".brew").mkpath
+          (dependent_prefix/".brew/dependent.rb").write <<~RUBY
+            class Dependent < Formula
+              url "https://brew.sh/dependent-1.0.tar.gz"
+              depends_on "#{tap}/testball" => :build
+            end
+          RUBY
+          runtime_dependencies = []
+          runtime_dependencies << { full_name: "#{tap}/testball" } if type == :runtime
+          (dependent_prefix/AbstractTab::FILENAME).write JSON.generate(homebrew_version:     HOMEBREW_VERSION,
+                                                                       runtime_dependencies:)
+
+          aggregate_failures do
+            expect { described_class.new(["--force", tap.name]).run }
+              .to output(/Refusing to uninstall.*testball.*required #{required} dependent/m).to_stderr
+            expect(keg_path).to exist
+          end
+        ensure
+          Homebrew.failed = false
+        end
       end
     end
 
@@ -222,85 +230,90 @@ RSpec.describe Homebrew::Cmd::Untap do
     end
   end
 
-  it "continues untapping remaining taps when uninstallation is declined", :aggregate_failures do
-    tap1 = Tap.fetch("homebrew", "foo")
-    tap2 = Tap.fetch("homebrew", "bar")
+  context "with packages installed only from the first tap" do
+    let(:occupied_tap) { Tap.fetch("homebrew", "foo") }
 
-    cmd = described_class.new(["homebrew/foo", "homebrew/bar"])
-    allow(cmd.args.named).to receive(:to_installed_taps).and_return([tap1, tap2])
+    let(:empty_tap) { Tap.fetch("homebrew", "bar") }
 
-    allow(cmd).to receive(:installed_formulae_for).with(tap: tap1)
-                                                  .and_return({ "homebrew/foo/testball" => [instance_double(Keg)] })
-    allow(cmd).to receive(:installed_formulae_for).with(tap: tap2).and_return({})
-    allow(cmd).to receive(:installed_casks_for).with(tap: tap1).and_return([])
-    allow(cmd).to receive(:installed_casks_for).with(tap: tap2).and_return([])
+    let(:cmd) { described_class.new(["homebrew/foo", "homebrew/bar"]) }
 
-    expect(tap1).not_to receive(:uninstall)
-    allow(Homebrew::Ask).to receive(:confirm?)
-      .with(action: "changes")
-      .and_raise(SystemExit)
-    expect(tap2).to receive(:uninstall).with(manual: true)
+    before do
+      allow(cmd.args.named).to receive(:to_installed_taps).and_return([occupied_tap, empty_tap])
 
-    expect { cmd.run }
-      .to output(/Refusing to untap.*following installed formulae:/m).to_stderr
-      .and output(%r{Would untap homebrew/foo after uninstalling the following formulae.*testball}m).to_stdout
-    expect(Homebrew).to have_failed
-  ensure
-    Homebrew.failed = false
+      allow(cmd).to receive(:installed_formulae_for).with(tap: occupied_tap)
+                                                    .and_return({ "homebrew/foo/testball" => [instance_double(Keg)] })
+      allow(cmd).to receive(:installed_formulae_for).with(tap: empty_tap).and_return({})
+      allow(cmd).to receive(:installed_casks_for).with(tap: occupied_tap).and_return([])
+      allow(cmd).to receive(:installed_casks_for).with(tap: empty_tap).and_return([])
+    end
+
+    it "continues untapping remaining taps when uninstallation is declined", :aggregate_failures do
+      expect(occupied_tap).not_to receive(:uninstall)
+      allow(Homebrew::Ask).to receive(:confirm?).with(action: "changes").and_raise(SystemExit)
+      expect(empty_tap).to receive(:uninstall).with(manual: true)
+
+      expect { cmd.run }
+        .to output(/Refusing to untap.*following installed formulae:/m).to_stderr
+        .and output(%r{Would untap homebrew/foo after uninstalling the following formulae.*testball}m).to_stdout
+      expect(Homebrew).to have_failed
+    ensure
+      Homebrew.failed = false
+    end
   end
 
-  it "lists installed packages before offering to uninstall them and untap", :aggregate_failures do
-    tap = Tap.fetch("homebrew", "foo")
-    rack = HOMEBREW_CELLAR/"testball"
-    keg = instance_double(Keg, rack:, tab: instance_double(Tab, tap:))
-    formula_name = "homebrew/foo/testball"
-    cask = instance_double(Cask::Cask, full_name: "homebrew/foo/testcask", token: "testcask")
-    cmd = described_class.new(["homebrew/foo"])
+  context "with a formula and cask installed from the same tap" do
+    let(:tap) { Tap.fetch("homebrew", "foo") }
+    let(:rack) { HOMEBREW_CELLAR/"testball" }
+    let(:keg) { instance_double(Keg, rack:, tab: instance_double(Tab, tap:)) }
+    let(:cask) { instance_double(Cask::Cask, full_name: "homebrew/foo/testcask", token: "testcask") }
 
-    allow(cmd.args.named).to receive(:to_installed_taps).and_return([tap])
-    allow(cmd).to receive(:installed_formulae_for).with(tap:).and_return({ formula_name => [keg] }, {})
-    allow(cmd).to receive(:installed_casks_for).with(tap:).and_return([cask], [])
-    allow(Homebrew::Ask).to receive(:confirm?)
-      .with(action: "changes")
-      .and_return(true)
+    def formula_name = "homebrew/foo/testball"
 
-    named_args = [formula_name, cask.full_name]
-    expect(Cask::Uninstall).to receive(:check_dependent_casks).with(cask, named_args:).ordered
-    expect(Homebrew::Uninstall).to receive(:uninstall_kegs)
-      .with({ rack => [keg] }, casks: [cask], force: false, named_args:)
-      .ordered
-    expect(Cask::Uninstall).to receive(:uninstall_casks).with(cask, force: false)
-    expect(tap).to receive(:uninstall).with(manual: true)
+    def stub_installed_packages(cmd)
+      allow(cmd.args.named).to receive(:to_installed_taps).and_return([tap])
+      allow(cmd).to receive(:installed_formulae_for).with(tap:).and_return({ formula_name => [keg] }, {})
+      allow(cmd).to receive(:installed_casks_for).with(tap:).and_return([cask], [])
+    end
 
-    expect { cmd.run }.to output(<<~EOS).to_stdout
-      ==> Would untap homebrew/foo after uninstalling the following formulae and casks:
-      homebrew/foo/testball
-      homebrew/foo/testcask
-    EOS
-  end
+    it "lists installed packages before offering to uninstall them and untap", :aggregate_failures do
+      cmd = described_class.new(["homebrew/foo"])
 
-  it "force-uninstalls installed packages without prompting before untapping", :aggregate_failures do
-    tap = Tap.fetch("homebrew", "foo")
-    rack = HOMEBREW_CELLAR/"testball"
-    keg = instance_double(Keg, rack:, tab: instance_double(Tab, tap:))
-    formula_name = "homebrew/foo/testball"
-    cask = instance_double(Cask::Cask, full_name: "homebrew/foo/testcask")
-    cmd = described_class.new(["--force", "homebrew/foo"])
+      stub_installed_packages(cmd)
+      allow(Homebrew::Ask).to receive(:confirm?)
+        .with(action: "changes")
+        .and_return(true)
 
-    allow(cmd.args.named).to receive(:to_installed_taps).and_return([tap])
-    allow(cmd).to receive(:installed_formulae_for).with(tap:).and_return({ formula_name => [keg] }, {})
-    allow(cmd).to receive(:installed_casks_for).with(tap:).and_return([cask], [])
-    expect(Homebrew::Ask).not_to receive(:confirm?)
+      named_args = [formula_name, cask.full_name]
+      expect(Cask::Uninstall).to receive(:check_dependent_casks).with(cask, named_args:).ordered
+      expect(Homebrew::Uninstall).to receive(:uninstall_kegs)
+        .with({ rack => [keg] }, casks: [cask], force: false, named_args:)
+        .ordered
+      expect(Cask::Uninstall).to receive(:uninstall_casks).with(cask, force: false)
+      expect(tap).to receive(:uninstall).with(manual: true)
 
-    named_args = [formula_name, cask.full_name]
-    expect(Cask::Uninstall).to receive(:check_dependent_casks).with(cask, named_args:).ordered
-    expect(Homebrew::Uninstall).to receive(:uninstall_kegs)
-      .with({ rack => [keg] }, casks: [cask], force: true, named_args:)
-      .ordered
-    expect(Cask::Uninstall).to receive(:uninstall_casks).with(cask, force: true)
-    expect(tap).to receive(:uninstall).with(manual: true)
+      expect { cmd.run }.to output(<<~EOS).to_stdout
+        ==> Would untap homebrew/foo after uninstalling the following formulae and casks:
+        homebrew/foo/testball
+        homebrew/foo/testcask
+      EOS
+    end
 
-    expect { cmd.run }.not_to output.to_stdout
+    it "force-uninstalls installed packages without prompting before untapping", :aggregate_failures do
+      cmd = described_class.new(["--force", "homebrew/foo"])
+
+      stub_installed_packages(cmd)
+      expect(Homebrew::Ask).not_to receive(:confirm?)
+
+      named_args = [formula_name, cask.full_name]
+      expect(Cask::Uninstall).to receive(:check_dependent_casks).with(cask, named_args:).ordered
+      expect(Homebrew::Uninstall).to receive(:uninstall_kegs)
+        .with({ rack => [keg] }, casks: [cask], force: true, named_args:)
+        .ordered
+      expect(Cask::Uninstall).to receive(:uninstall_casks).with(cask, force: true)
+      expect(tap).to receive(:uninstall).with(manual: true)
+
+      expect { cmd.run }.not_to output.to_stdout
+    end
   end
 
   it "does not untap when an installation remains", :aggregate_failures do
@@ -311,12 +324,9 @@ RSpec.describe Homebrew::Cmd::Untap do
     allow(cmd.args.named).to receive(:to_installed_taps).and_return([tap])
     allow(cmd).to receive(:installed_formulae_for).with(tap:).and_return({}, {})
     allow(cmd).to receive(:installed_casks_for).with(tap:).and_return([cask], [cask])
-    allow(Homebrew::Ask).to receive(:confirm?)
-      .with(action: "changes")
-      .and_return(true)
+    allow(Homebrew::Ask).to receive(:confirm?).with(action: "changes").and_return(true)
     allow(Homebrew::Uninstall).to receive(:uninstall_kegs)
-    allow(Cask::Uninstall).to receive(:check_dependent_casks)
-    allow(Cask::Uninstall).to receive(:uninstall_casks)
+    allow(Cask::Uninstall).to receive_messages(check_dependent_casks: nil, uninstall_casks: nil)
     expect(tap).not_to receive(:uninstall)
 
     expect { cmd.run }.to output(%r{Failed to fully uninstall casks from homebrew/foo}).to_stderr

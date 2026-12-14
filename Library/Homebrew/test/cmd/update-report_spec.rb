@@ -38,6 +38,17 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
     [tap, before_revision, branch]
   end
 
+  def report_redirects(*taps, destination: "https://github.com/Homebrew")
+    redirected_remotes_file = mktmpdir/"redirected-remotes"
+    redirected_remotes_file.write(taps.map do |tap|
+      "#{tap.path}\t#{destination}/homebrew-#{tap.repository}\n"
+    end.join)
+    allow(Homebrew::EnvConfig).to receive_messages(disable_load_formula?: true, no_install_from_api?: true)
+    ENV["HOMEBREW_REDIRECTED_REMOTES_FILE"] = redirected_remotes_file.to_s
+    ENV["HOMEBREW_UPDATE_BEFORE"] = "a" * 40
+    ENV["HOMEBREW_UPDATE_AFTER"] = "a" * 40
+  end
+
   def run_quiet_update_report
     with_env(
       HOMEBREW_UPDATE_BEFORE: "a" * 40,
@@ -109,13 +120,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
     tap, before_revision, = setup_redirected_tap("dirty")
     (tap.path/"before").write("local edit")
     (tap.path/"notes").write("untracked")
-    redirected_remotes_file = mktmpdir/"redirected-remotes"
-    redirected_remotes_file.write("#{tap.path}\thttps://github.com/Homebrew/homebrew-dirty\n")
-    allow(Homebrew::EnvConfig).to receive_messages(disable_load_formula?: true, no_install_from_api?: true)
-
-    ENV["HOMEBREW_REDIRECTED_REMOTES_FILE"] = redirected_remotes_file.to_s
-    ENV["HOMEBREW_UPDATE_BEFORE"] = "a" * 40
-    ENV["HOMEBREW_UPDATE_AFTER"] = "a" * 40
+    report_redirects(tap)
     ENV["HOMEBREW_UPDATE_BEFORE#{tap.repository_var_suffix}"] = before_revision
 
     expect { described_class.new(["--quiet"]).run }.to raise_error(SystemExit)
@@ -133,13 +138,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
     tab.tabfile = tabfile
     tab.tap = tap
     tab.write
-    redirected_remotes_file = mktmpdir/"redirected-remotes"
-    redirected_remotes_file.write("#{tap.path}\thttps://github.com/newowner/homebrew-receipts\n")
-    allow(Homebrew::EnvConfig).to receive_messages(disable_load_formula?: true, no_install_from_api?: true)
-
-    ENV["HOMEBREW_REDIRECTED_REMOTES_FILE"] = redirected_remotes_file.to_s
-    ENV["HOMEBREW_UPDATE_BEFORE"] = "a" * 40
-    ENV["HOMEBREW_UPDATE_AFTER"] = "a" * 40
+    report_redirects(tap, destination: "https://github.com/newowner")
     ENV["HOMEBREW_UPDATE_BEFORE#{tap.repository_var_suffix}"] = before_revision
 
     expect { described_class.new(["--quiet"]).run }.to raise_error(SystemExit)
@@ -156,12 +155,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
     system "git", "-C", tap.path.to_s, "add", "work"
     system "git", "-C", tap.path.to_s, "commit", "-q", "-m", "work"
     work_revision = Utils.popen_read("git", "-C", tap.path, "rev-parse", "HEAD").chomp
-    redirected_remotes_file = mktmpdir/"redirected-remotes"
-    redirected_remotes_file.write("#{tap.path}\thttps://github.com/Homebrew/homebrew-branch\n")
-    allow(Homebrew::EnvConfig).to receive_messages(disable_load_formula?: true, no_install_from_api?: true)
-    ENV["HOMEBREW_REDIRECTED_REMOTES_FILE"] = redirected_remotes_file.to_s
-    ENV["HOMEBREW_UPDATE_BEFORE"] = "a" * 40
-    ENV["HOMEBREW_UPDATE_AFTER"] = "a" * 40
+    report_redirects(tap)
     ENV["HOMEBREW_UPDATE_BEFORE#{tap.repository_var_suffix}"] = before_revision
     ENV["HOMEBREW_UPDATE_BRANCH#{tap.repository_var_suffix}"] = branch
 
@@ -289,48 +283,44 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
     end
   end
 
-  it "rolls back a denied redirect after a conflicted stash pop", :aggregate_failures do
-    tap, before_revision, branch = setup_redirected_tap("conflict")
-    (tap.path/"before").write("local edit")
-    system "git", "-C", tap.path.to_s, "stash", "push", "-q"
-    (tap.path/"before").write("upstream edit")
-    system "git", "-C", tap.path.to_s, "commit", "-q", "-am", "upstream"
-    system "git", "-C", tap.path.to_s, "update-ref", "refs/remotes/origin/#{branch}", "HEAD"
-    system "git", "-C", tap.path.to_s, "stash", "pop", "-q"
-    user_stash = Utils.popen_read("git", "-C", tap.path, "rev-parse", "refs/stash").chomp
-    redirected_remotes_file = mktmpdir/"redirected-remotes"
-    redirected_remotes_file.write("#{tap.path}\thttps://github.com/Homebrew/homebrew-conflict\n")
-    allow(Homebrew::EnvConfig).to receive_messages(disable_load_formula?: true, no_install_from_api?: true)
-    ENV["HOMEBREW_REDIRECTED_REMOTES_FILE"] = redirected_remotes_file.to_s
-    ENV["HOMEBREW_UPDATE_BEFORE"] = "a" * 40
-    ENV["HOMEBREW_UPDATE_AFTER"] = "a" * 40
-    ENV["HOMEBREW_UPDATE_BEFORE#{tap.repository_var_suffix}"] = before_revision
-    ENV["HOMEBREW_UPDATE_BRANCH#{tap.repository_var_suffix}"] = branch
+  context "when local and upstream edits conflict" do
+    let(:redirected_tap) { setup_redirected_tap("conflict") }
+    let(:tap) { redirected_tap.fetch(0) }
+    let(:branch) { redirected_tap.fetch(2) }
 
-    update_report = described_class.new(["--quiet"])
-    expect(update_report).to receive(:odie).with(satisfy do |message|
-      rollback_stash = Utils.popen_read("git", "-C", tap.path, "rev-parse", "refs/stash").chomp
-      message.include?(user_stash) && message.include?(rollback_stash)
-    end).and_raise(SystemExit)
-    expect { update_report.run }.to raise_error(SystemExit)
-    expect(Utils.popen_read("git", "-C", tap.path, "rev-parse", "HEAD").chomp).to eq(before_revision)
-  ensure
-    FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"allowed"
+    before do
+      (tap.path/"before").write("local edit")
+      system "git", "-C", tap.path.to_s, "stash", "push", "-q"
+      (tap.path/"before").write("upstream edit")
+      system "git", "-C", tap.path.to_s, "commit", "-q", "-am", "upstream"
+      system "git", "-C", tap.path.to_s, "update-ref", "refs/remotes/origin/#{branch}", "HEAD"
+      system "git", "-C", tap.path.to_s, "stash", "pop", "-q"
+    end
+
+    it "rolls back a denied redirect after a conflicted stash pop", :aggregate_failures do
+      before_revision = redirected_tap.fetch(1)
+      user_stash = Utils.popen_read("git", "-C", tap.path, "rev-parse", "refs/stash").chomp
+      report_redirects(tap)
+      ENV["HOMEBREW_UPDATE_BEFORE#{tap.repository_var_suffix}"] = before_revision
+      ENV["HOMEBREW_UPDATE_BRANCH#{tap.repository_var_suffix}"] = branch
+
+      update_report = described_class.new(["--quiet"])
+      expect(update_report).to receive(:odie).with(satisfy do |message|
+        rollback_stash = Utils.popen_read("git", "-C", tap.path, "rev-parse", "refs/stash").chomp
+        message.include?(user_stash) && message.include?(rollback_stash)
+      end).and_raise(SystemExit)
+      expect { update_report.run }.to raise_error(SystemExit)
+      expect(Utils.popen_read("git", "-C", tap.path, "rev-parse", "HEAD").chomp).to eq(before_revision)
+    ensure
+      FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"allowed"
+    end
   end
 
   it "continues rolling back other taps when one repository is locked", :aggregate_failures do
     locked_tap, locked_before, = setup_redirected_tap("locked")
     clean_tap, clean_before, = setup_redirected_tap("clean")
     (locked_tap.path/".git/index.lock").write("")
-    redirected_remotes_file = mktmpdir/"redirected-remotes"
-    redirected_remotes_file.write(
-      "#{locked_tap.path}\thttps://github.com/Homebrew/homebrew-locked\n" \
-      "#{clean_tap.path}\thttps://github.com/Homebrew/homebrew-clean\n",
-    )
-    allow(Homebrew::EnvConfig).to receive_messages(disable_load_formula?: true, no_install_from_api?: true)
-    ENV["HOMEBREW_REDIRECTED_REMOTES_FILE"] = redirected_remotes_file.to_s
-    ENV["HOMEBREW_UPDATE_BEFORE"] = "a" * 40
-    ENV["HOMEBREW_UPDATE_AFTER"] = "a" * 40
+    report_redirects(locked_tap, clean_tap)
     ENV["HOMEBREW_UPDATE_BEFORE#{locked_tap.repository_var_suffix}"] = locked_before
     ENV["HOMEBREW_UPDATE_BEFORE#{clean_tap.repository_var_suffix}"] = clean_before
 
@@ -345,36 +335,18 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
   end
 
   it "rolls back every denied tap when several off-allowlist redirects are in the file", :aggregate_failures do
-    foo_tap, foo_before, foo_branch = setup_redirected_tap("foo")
-    bar_tap, bar_before, bar_branch = setup_redirected_tap("bar")
-    redirected_remotes_file = mktmpdir/"redirected-remotes"
-    redirected_remotes_file.write(
-      "#{foo_tap.path}\thttps://attacker.example/homebrew-foo\n" \
-      "#{bar_tap.path}\thttps://attacker.example/homebrew-bar\n",
-    )
-    allow(Homebrew::EnvConfig).to receive_messages(
-      allowed_taps:          "https://allowed.example/homebrew-foo https://allowed.example/homebrew-bar",
-      disable_load_formula?: true,
-      no_install_from_api?:  true,
-    )
-    update_report = described_class.new(["--quiet"])
+    redirects = %w[foo bar].map { |name| setup_redirected_tap(name) }
+    report_redirects(*redirects.map(&:first), destination: "https://attacker.example")
+    redirects.each { |tap, revision, _| ENV["HOMEBREW_UPDATE_BEFORE#{tap.repository_var_suffix}"] = revision }
+    allow(Homebrew::EnvConfig).to receive(:allowed_taps)
+      .and_return("https://allowed.example/homebrew-foo https://allowed.example/homebrew-bar")
 
-    with_env(
-      "HOMEBREW_REDIRECTED_REMOTES_FILE"                       => redirected_remotes_file.to_s,
-      "HOMEBREW_UPDATE_BEFORE"                                 => "a" * 40,
-      "HOMEBREW_UPDATE_AFTER"                                  => "a" * 40,
-      "HOMEBREW_UPDATE_BEFORE#{foo_tap.repository_var_suffix}" => foo_before,
-      "HOMEBREW_UPDATE_BEFORE#{bar_tap.repository_var_suffix}" => bar_before,
-    ) do
-      expect { update_report.run }.to raise_error(SystemExit)
+    expect { described_class.new(["--quiet"]).run }.to raise_error(SystemExit)
+    redirects.each do |tap, revision, branch|
+      expect(Utils.popen_read("git", "-C", tap.path, "rev-parse", "HEAD").chomp).to eq(revision)
+      expect(Utils.popen_read("git", "-C", tap.path, "rev-parse",
+                              "refs/remotes/origin/#{branch}").chomp).to eq(revision)
     end
-
-    expect(Utils.popen_read("git", "-C", foo_tap.path, "rev-parse", "HEAD").chomp).to eq(foo_before)
-    expect(Utils.popen_read("git", "-C", foo_tap.path, "rev-parse", "refs/remotes/origin/#{foo_branch}").chomp)
-      .to eq(foo_before)
-    expect(Utils.popen_read("git", "-C", bar_tap.path, "rev-parse", "HEAD").chomp).to eq(bar_before)
-    expect(Utils.popen_read("git", "-C", bar_tap.path, "rev-parse", "refs/remotes/origin/#{bar_branch}").chomp)
-      .to eq(bar_before)
   ensure
     FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"allowed"
   end
@@ -406,121 +378,125 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
     FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"allowed"
   end
 
-  it "migrates supported Caskroom Ruby and internal JSON metadata to JSON for all users" do
-    caskroom = mktmpdir/"Caskroom"
-    rb_caskfile = caskroom/"local-caffeine/.metadata/1.0/20250101000000.000/Casks/local-caffeine.rb"
-    json_caskfile = rb_caskfile.sub_ext(".json")
-    uninstall_flight_caskfile =
-      caskroom/"with-uninstall-preflight/.metadata/1.0/20250101000000.000/Casks/with-uninstall-preflight.rb"
-    receiptless_caskfile =
-      caskroom/"receiptless-cask/.metadata/1.0/20250101000000.000/Casks/receiptless-cask.rb"
-    receiptless_json_caskfile = receiptless_caskfile.sub_ext(".json")
-    internal_json_caskfile = caskroom/"api-cask/.metadata/1.0/20250101000000.000/Casks/api-cask.internal.json"
-    api_caskfile = internal_json_caskfile.dirname/"api-cask.json"
-    rb_caskfile.dirname.mkpath
-    rb_caskfile.write <<~RUBY
-      cask "local-caffeine" do
-        version "1.0"
-        sha256 :no_check
-        url "https://example.com/local-caffeine.zip"
-        name "Local Caffeine"
-        homepage "https://example.com/local-caffeine"
-        app "Caffeine.app"
-      end
-    RUBY
-    write_test_file(uninstall_flight_caskfile, <<~RUBY)
-      cask "with-uninstall-preflight" do
-        version "1.0"
-        sha256 :no_check
-        url "https://example.com/with-uninstall-preflight.zip"
-        name "With Uninstall Preflight"
-        homepage "https://example.com/with-uninstall-preflight"
-        app "With Uninstall Preflight.app"
+  def cask_metadata(caskroom, token, extension)
+    caskroom/token/".metadata/1.0/20250101000000.000/Casks/#{token}.#{extension}"
+  end
 
-        uninstall_preflight do
-          # do nothing
+  context "with installed Ruby and internal JSON cask metadata" do
+    let(:caskroom) { mktmpdir/"Caskroom" }
+    let(:rb_caskfile) { cask_metadata(caskroom, "local-caffeine", "rb") }
+    let(:uninstall_flight_caskfile) { cask_metadata(caskroom, "with-uninstall-preflight", "rb") }
+    let(:receiptless_caskfile) { cask_metadata(caskroom, "receiptless-cask", "rb") }
+    let(:internal_json_caskfile) { cask_metadata(caskroom, "api-cask", "internal.json") }
+
+    before do
+      write_test_file(rb_caskfile, <<~RUBY)
+        cask "local-caffeine" do
+          version "1.0"
+          sha256 :no_check
+          url "https://example.com/local-caffeine.zip"
+          name "Local Caffeine"
+          homepage "https://example.com/local-caffeine"
+          app "Caffeine.app"
         end
-      end
-    RUBY
-    write_test_file(receiptless_caskfile, <<~RUBY)
-      cask "receiptless-cask" do
-        version "1.0"
-        sha256 :no_check
-        url "https://example.com/receiptless-cask.zip"
-        name "Receipt-less Cask"
-        homepage "https://example.com/receiptless-cask"
-        app "Receipt-less Cask.app"
+      RUBY
+      write_test_file(uninstall_flight_caskfile, <<~RUBY)
+        cask "with-uninstall-preflight" do
+          version "1.0"
+          sha256 :no_check
+          url "https://example.com/with-uninstall-preflight.zip"
+          name "With Uninstall Preflight"
+          homepage "https://example.com/with-uninstall-preflight"
+          app "With Uninstall Preflight.app"
 
-        uninstall quit: "com.example.receiptless-cask"
-        zap trash: "~/Library/Preferences/com.example.receiptless-cask.plist"
-      end
-    RUBY
-    (caskroom/"local-caffeine/.metadata/INSTALL_RECEIPT.json").write JSON.pretty_generate({
-      "source"              => { "version" => "1.0" },
-      "uninstall_artifacts" => [{ "app" => ["Caffeine.app"] }],
-    })
-    internal_json_caskfile.dirname.mkpath
-    internal_json_caskfile.write JSON.pretty_generate({
-      "homepage"      => "https://example.com/api-cask",
-      "names"         => ["API Cask"],
-      "raw_artifacts" => [[":app", ["API Cask.app"]]],
-      "sha256"        => "no_check",
-      "url_args"      => ["https://example.com/api-cask.zip"],
-      "version"       => "1.0",
-    })
-    (caskroom/"api-cask/.metadata/INSTALL_RECEIPT.json").write JSON.pretty_generate({
-      "source"              => { "version" => "1.0" },
-      "uninstall_artifacts" => [{ "app" => ["API Cask.app"] }],
-    })
+          uninstall_preflight do
+            # do nothing
+          end
+        end
+      RUBY
+      write_test_file(receiptless_caskfile, <<~RUBY)
+        cask "receiptless-cask" do
+          version "1.0"
+          sha256 :no_check
+          url "https://example.com/receiptless-cask.zip"
+          name "Receipt-less Cask"
+          homepage "https://example.com/receiptless-cask"
+          app "Receipt-less Cask.app"
 
-    allow(Cask::Caskroom).to receive(:path).and_return(caskroom)
-    allow(Homebrew::EnvConfig).to receive_messages(developer?: false, disable_load_formula?: true,
-                                                   no_install_from_api?: true)
+          uninstall quit: "com.example.receiptless-cask"
+          zap trash: "~/Library/Preferences/com.example.receiptless-cask.plist"
+        end
+      RUBY
+      (caskroom/"local-caffeine/.metadata/INSTALL_RECEIPT.json").write JSON.pretty_generate({
+        "source"              => { "version" => "1.0" },
+        "uninstall_artifacts" => [{ "app" => ["Caffeine.app"] }],
+      })
+      write_test_file(internal_json_caskfile, JSON.pretty_generate({
+        "homepage"      => "https://example.com/api-cask",
+        "names"         => ["API Cask"],
+        "raw_artifacts" => [[":app", ["API Cask.app"]]],
+        "sha256"        => "no_check",
+        "url_args"      => ["https://example.com/api-cask.zip"],
+        "version"       => "1.0",
+      }))
+      (caskroom/"api-cask/.metadata/INSTALL_RECEIPT.json").write JSON.pretty_generate({
+        "source"              => { "version" => "1.0" },
+        "uninstall_artifacts" => [{ "app" => ["API Cask.app"] }],
+      })
 
-    run_quiet_update_report
+      allow(Cask::Caskroom).to receive(:path).and_return(caskroom)
+      allow(Homebrew::EnvConfig).to receive_messages(developer?: false, disable_load_formula?: true,
+                                                     no_install_from_api?: true)
+    end
 
-    loaded_cask = Cask::CaskLoader.load_from_installed_caskfile(json_caskfile)
-    loaded_receiptless_cask = Cask::CaskLoader.load_from_installed_caskfile(receiptless_json_caskfile)
-    loaded_api_cask = Cask::CaskLoader.load_from_installed_caskfile(api_caskfile)
-    expect([
-      rb_caskfile.exist?,
-      JSON.parse(json_caskfile.read).keys,
-      loaded_cask.version.to_s,
-      loaded_cask.artifacts.grep(Cask::Artifact::App).count,
-      uninstall_flight_caskfile.exist?,
-      uninstall_flight_caskfile.sub_ext(".json").exist?,
-      Cask::CaskLoader.load_from_installed_caskfile(uninstall_flight_caskfile).uninstall_flight_blocks?,
-      receiptless_caskfile.exist?,
-      JSON.parse(receiptless_json_caskfile.read).fetch("artifacts"),
-      loaded_receiptless_cask.artifacts_list(uninstall_only: true),
-      internal_json_caskfile.exist?,
-      JSON.parse(api_caskfile.read).keys,
-      loaded_api_cask.loaded_from_internal_api?,
-      loaded_api_cask.artifacts.grep(Cask::Artifact::App).count,
-    ]).to eq([
-      false,
-      [],
-      "1.0",
-      1,
-      true,
-      false,
-      true,
-      false,
-      [
-        { "uninstall" => [{ "quit" => "com.example.receiptless-cask" }] },
-        { "app" => ["Receipt-less Cask.app"] },
-        { "zap" => [{ "trash" => "~/Library/Preferences/com.example.receiptless-cask.plist" }] },
-      ],
-      [
-        { uninstall: [{ quit: "com.example.receiptless-cask" }] },
-        { app: ["Receipt-less Cask.app"] },
-        { zap: [{ trash: "~/Library/Preferences/com.example.receiptless-cask.plist" }] },
-      ],
-      false,
-      [],
-      false,
-      1,
-    ])
+    it "migrates supported Caskroom Ruby and internal JSON metadata to JSON for all users" do
+      json_caskfile = rb_caskfile.sub_ext(".json")
+      receiptless_json_caskfile = receiptless_caskfile.sub_ext(".json")
+      api_caskfile = internal_json_caskfile.dirname/"api-cask.json"
+      run_quiet_update_report
+
+      loaded_cask = Cask::CaskLoader.load_from_installed_caskfile(json_caskfile)
+      loaded_api_cask = Cask::CaskLoader.load_from_installed_caskfile(api_caskfile)
+      expect([
+        rb_caskfile.exist?,
+        JSON.parse(json_caskfile.read).keys,
+        loaded_cask.version.to_s,
+        loaded_cask.artifacts.grep(Cask::Artifact::App).count,
+        uninstall_flight_caskfile.exist?,
+        uninstall_flight_caskfile.sub_ext(".json").exist?,
+        Cask::CaskLoader.load_from_installed_caskfile(uninstall_flight_caskfile).uninstall_flight_blocks?,
+        receiptless_caskfile.exist?,
+        JSON.parse(receiptless_json_caskfile.read).fetch("artifacts"),
+        Cask::CaskLoader.load_from_installed_caskfile(receiptless_json_caskfile).artifacts_list(uninstall_only: true),
+        internal_json_caskfile.exist?,
+        JSON.parse(api_caskfile.read).keys,
+        loaded_api_cask.loaded_from_internal_api?,
+        loaded_api_cask.artifacts.grep(Cask::Artifact::App).count,
+      ]).to eq([
+        false,
+        [],
+        "1.0",
+        1,
+        true,
+        false,
+        true,
+        false,
+        [
+          { "uninstall" => [{ "quit" => "com.example.receiptless-cask" }] },
+          { "app" => ["Receipt-less Cask.app"] },
+          { "zap" => [{ "trash" => "~/Library/Preferences/com.example.receiptless-cask.plist" }] },
+        ],
+        [
+          { uninstall: [{ quit: "com.example.receiptless-cask" }] },
+          { app: ["Receipt-less Cask.app"] },
+          { zap: [{ trash: "~/Library/Preferences/com.example.receiptless-cask.plist" }] },
+        ],
+        false,
+        [],
+        false,
+        1,
+      ])
+    end
   end
 
   it "skips Cask metadata backups from interrupted upgrades", :aggregate_failures do
@@ -545,7 +521,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
   it "skips Cask metadata from older versions", :aggregate_failures do
     caskroom = mktmpdir/"Caskroom"
     caskfile = caskroom/"test-cask/.metadata/2.0/20250201000000.000/Casks/test-cask.rb"
-    old_caskfile = caskroom/"test-cask/.metadata/1.0/20250101000000.000/Casks/test-cask.json"
+    old_caskfile = cask_metadata(caskroom, "test-cask", "json")
     caskfile.dirname.mkpath
     caskfile.write <<~RUBY
       cask "test-cask" do
@@ -589,7 +565,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
 
   it "repairs migrated Cask metadata that differs" do
     caskroom = mktmpdir/"Caskroom"
-    caskfile = caskroom/"mismatched/.metadata/1.0/20250101000000.000/Casks/mismatched.rb"
+    caskfile = cask_metadata(caskroom, "mismatched", "rb")
     json_caskfile = caskfile.sub_ext(".json")
     caskfile.dirname.mkpath
     caskfile.write <<~RUBY
@@ -645,61 +621,63 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
     })
   end
 
-  it "migrates the aged Caskroom fixture eras and preserves their artifacts", :aggregate_failures do
-    # The fixture holds installed metadata byte-for-byte as older Homebrew versions wrote it.
-    caskroom = Cask::Caskroom.path
-    FileUtils.cp_r TEST_FIXTURE_DIR/"cask/aged_caskroom", caskroom
-    pre_receipt_rb_caskfile = caskroom/"pre-receipt-rb/.metadata/1.0/20250101000000.000/Casks/pre-receipt-rb.rb"
-    pre_receipt_rb_json_caskfile = pre_receipt_rb_caskfile.sub_ext(".json")
-    pre_receipt_stubbed_caskfile =
-      caskroom/"pre-receipt-stubbed/.metadata/1.0/20250101000000.000/Casks/pre-receipt-stubbed.json"
-    receipt_era_stub_caskfile =
-      caskroom/"receipt-era-stub/.metadata/1.0/20250101000000.000/Casks/receipt-era-stub.json"
-    internal_json_caskfile =
-      caskroom/"internal-json/.metadata/1.0/20250101000000.000/Casks/internal-json.internal.json"
-    migrated_internal_caskfile = internal_json_caskfile.dirname/"internal-json.json"
-    uninstall_flight_caskfile =
-      caskroom/"uninstall-flight-block/.metadata/1.0/20250101000000.000/Casks/uninstall-flight-block.rb"
-    pre_receipt_stubbed_cask = Cask::Cask.new("pre-receipt-stubbed") { app "Pre Receipt Stubbed.app" }
-    allow(Cask::CaskLoader::FromAPILoader).to receive(:try_new).and_call_original
-    expect(Cask::CaskLoader::FromAPILoader).to receive(:try_new).once.with("pre-receipt-stubbed").and_return(
-      instance_double(Cask::CaskLoader::FromAPILoader, load: pre_receipt_stubbed_cask),
-    )
+  context "with cask metadata from earlier Homebrew versions" do
+    let(:caskroom) { Cask::Caskroom.path }
+    let(:pre_receipt_stubbed_cask) { Cask::Cask.new("pre-receipt-stubbed") { app "Pre Receipt Stubbed.app" } }
 
-    described_class.new(["--quiet"]).migrate_caskroom_caskfiles_to_json
+    before do
+      # The fixture holds installed metadata byte-for-byte as older Homebrew versions wrote it.
+      FileUtils.cp_r TEST_FIXTURE_DIR/"cask/aged_caskroom", caskroom
+      allow(Cask::CaskLoader::FromAPILoader).to receive(:try_new).and_call_original
+    end
 
-    migrated_rb_cask = Cask::CaskLoader.load_from_installed_caskfile(pre_receipt_rb_json_caskfile)
-    receipt_era_stub_cask = Cask::CaskLoader.load_from_installed_caskfile(receipt_era_stub_caskfile)
-    migrated_internal_cask = Cask::CaskLoader.load_from_installed_caskfile(migrated_internal_caskfile)
-    expect([
-      pre_receipt_rb_caskfile.exist?,
-      JSON.parse(pre_receipt_rb_json_caskfile.read),
-      migrated_rb_cask.version.to_s,
-      migrated_rb_cask.artifacts_list(uninstall_only: true),
-      JSON.parse(pre_receipt_stubbed_caskfile.read),
-      JSON.parse(receipt_era_stub_caskfile.read),
-      receipt_era_stub_cask.artifacts_list(uninstall_only: true),
-      internal_json_caskfile.exist?,
-      JSON.parse(migrated_internal_caskfile.read),
-      migrated_internal_cask.artifacts_list(uninstall_only: true),
-      uninstall_flight_caskfile.exist?,
-      uninstall_flight_caskfile.sub_ext(".json").exist?,
-      Cask::CaskLoader.load_from_installed_caskfile(uninstall_flight_caskfile).uninstall_flight_blocks?,
-    ]).to eq([
-      false,
-      { "artifacts" => [{ "app" => ["Pre Receipt Rb.app"] }] },
-      "1.0",
-      [{ app: ["Pre Receipt Rb.app"] }],
-      { "artifacts" => [{ "app" => ["Pre Receipt Stubbed.app"] }] },
-      {},
-      [{ app: ["Receipt Era Stub.app"] }],
-      false,
-      {},
-      [{ app: ["Internal JSON.app"] }],
-      true,
-      false,
-      true,
-    ])
+    it "migrates the aged Caskroom fixture eras and preserves their artifacts", :aggregate_failures do
+      pre_receipt_rb_caskfile = cask_metadata(caskroom, "pre-receipt-rb", "rb")
+      pre_receipt_rb_json_caskfile = pre_receipt_rb_caskfile.sub_ext(".json")
+      pre_receipt_stubbed_caskfile = cask_metadata(caskroom, "pre-receipt-stubbed", "json")
+      receipt_era_stub_caskfile = cask_metadata(caskroom, "receipt-era-stub", "json")
+      internal_json_caskfile = cask_metadata(caskroom, "internal-json", "internal.json")
+      migrated_internal_caskfile = internal_json_caskfile.dirname/"internal-json.json"
+      uninstall_flight_caskfile = cask_metadata(caskroom, "uninstall-flight-block", "rb")
+      expect(Cask::CaskLoader::FromAPILoader).to receive(:try_new).once.with("pre-receipt-stubbed").and_return(
+        instance_double(Cask::CaskLoader::FromAPILoader, load: pre_receipt_stubbed_cask),
+      )
+
+      described_class.new(["--quiet"]).migrate_caskroom_caskfiles_to_json
+
+      migrated_rb_cask = Cask::CaskLoader.load_from_installed_caskfile(pre_receipt_rb_json_caskfile)
+      receipt_era_stub_cask = Cask::CaskLoader.load_from_installed_caskfile(receipt_era_stub_caskfile)
+      migrated_internal_cask = Cask::CaskLoader.load_from_installed_caskfile(migrated_internal_caskfile)
+      expect([
+        pre_receipt_rb_caskfile.exist?,
+        JSON.parse(pre_receipt_rb_json_caskfile.read),
+        migrated_rb_cask.version.to_s,
+        migrated_rb_cask.artifacts_list(uninstall_only: true),
+        JSON.parse(pre_receipt_stubbed_caskfile.read),
+        JSON.parse(receipt_era_stub_caskfile.read),
+        receipt_era_stub_cask.artifacts_list(uninstall_only: true),
+        internal_json_caskfile.exist?,
+        JSON.parse(migrated_internal_caskfile.read),
+        migrated_internal_cask.artifacts_list(uninstall_only: true),
+        uninstall_flight_caskfile.exist?,
+        uninstall_flight_caskfile.sub_ext(".json").exist?,
+        Cask::CaskLoader.load_from_installed_caskfile(uninstall_flight_caskfile).uninstall_flight_blocks?,
+      ]).to eq([
+        false,
+        { "artifacts" => [{ "app" => ["Pre Receipt Rb.app"] }] },
+        "1.0",
+        [{ app: ["Pre Receipt Rb.app"] }],
+        { "artifacts" => [{ "app" => ["Pre Receipt Stubbed.app"] }] },
+        {},
+        [{ app: ["Receipt Era Stub.app"] }],
+        false,
+        {},
+        [{ app: ["Internal JSON.app"] }],
+        true,
+        false,
+        true,
+      ])
+    end
   end
 
   describe Reporter do

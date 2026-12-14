@@ -62,8 +62,7 @@ RSpec.describe Cask::Artifact::AbstractUninstall, :cask do
         safe_path = glob_dir/"safe.plist"
         undeletable_path = glob_dir/"undeletable.plist"
 
-        FileUtils.mkdir_p glob_dir
-        FileUtils.touch [safe_path, undeletable_path]
+        [safe_path, undeletable_path].each { |path| write_test_file(path, "") }
 
         allow(artifact).to receive(:undeletable?) { |target| target == undeletable_path }
 

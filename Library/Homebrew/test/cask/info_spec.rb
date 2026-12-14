@@ -440,50 +440,56 @@ RSpec.describe Cask::Info, :cask do
     end
   end
 
-  it "groups artifacts by type and retains target and plugin details" do
-    cask = Cask::Cask.new("grouped-artifacts") do
-      version "1.0"
-      sha256 :no_check
-      url "https://example.com/grouped-artifacts.zip"
-      app "Example.app", target: "Renamed.app"
-      font "First.ttf"
-      font "Second.ttf", target: "Renamed.ttf"
-      manpage "example.1"
-      audio_unit_plugin "Example.component"
-      colorpicker "Example.colorPicker"
-      internet_plugin "Example.plugin"
-      vst_plugin "Example.vst"
-      vst3_plugin "Example.vst3"
-      qlplugin "Example.qlgenerator"
-      pkg "Example.pkg"
-      binary "example"
+  context "with several artifact types and renamed targets" do
+    let(:cask) do
+      Cask::Cask.new("grouped-artifacts") do
+        version "1.0"
+        sha256 :no_check
+        url "https://example.com/grouped-artifacts.zip"
+        app "Example.app", target: "Renamed.app"
+        font "First.ttf"
+        font "Second.ttf", target: "Renamed.ttf"
+        manpage "example.1"
+        audio_unit_plugin "Example.component"
+        colorpicker "Example.colorPicker"
+        internet_plugin "Example.plugin"
+        vst_plugin "Example.vst"
+        vst3_plugin "Example.vst3"
+        qlplugin "Example.qlgenerator"
+        pkg "Example.pkg"
+        binary "example"
+      end
     end
-    allow(Cask::Caskroom).to receive(:casks).and_return([])
 
-    expected_output = <<~EOS
-      ==> grouped-artifacts: 1.0 (Cask)
-      Not installed
-      ==> Apps
-      Example.app -> Renamed.app
-      ==> Fonts
-      First.ttf
-      Second.ttf -> Renamed.ttf
-      ==> Manpages
-      example.1
-      ==> Plugins
-      Example.component (Audio Unit Plugin)
-      Example.colorPicker (Colorpicker)
-      Example.plugin (Internet Plugin)
-      Example.vst (VST Plugin)
-      Example.vst3 (VST3 Plugin)
-      Example.qlgenerator (Quick Look Plugin)
-      ==> Artifacts
-      Example.pkg (Pkg)
-      ==> Binaries
-      example
-    EOS
-    expect { described_class.info(cask, args: Homebrew::Cmd::Info.new(["--verbose"]).args) }
-      .to output(expected_output).to_stdout
+    before do
+      allow(Cask::Caskroom).to receive(:casks).and_return([])
+    end
+
+    it "groups artifacts by type and retains target and plugin details" do
+      expect { described_class.info(cask, args: Homebrew::Cmd::Info.new(["--verbose"]).args) }
+        .to output(<<~EOS).to_stdout
+          ==> grouped-artifacts: 1.0 (Cask)
+          Not installed
+          ==> Apps
+          Example.app -> Renamed.app
+          ==> Fonts
+          First.ttf
+          Second.ttf -> Renamed.ttf
+          ==> Manpages
+          example.1
+          ==> Plugins
+          Example.component (Audio Unit Plugin)
+          Example.colorPicker (Colorpicker)
+          Example.plugin (Internet Plugin)
+          Example.vst (VST Plugin)
+          Example.vst3 (VST3 Plugin)
+          Example.qlgenerator (Quick Look Plugin)
+          ==> Artifacts
+          Example.pkg (Pkg)
+          ==> Binaries
+          example
+        EOS
+    end
   end
 
   it "lists command wrappers under Binaries only with --verbose", :aggregate_failures do

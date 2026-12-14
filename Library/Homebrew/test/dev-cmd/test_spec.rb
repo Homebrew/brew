@@ -8,7 +8,25 @@ require "sandbox"
 RSpec.describe Homebrew::DevCmd::Test do
   define_negated_matcher :not_matching, :matching
 
+  sig { returns(Homebrew::DevCmd::Test) }
+  let(:cmd) { described_class.new(["foo"]) }
+
   it_behaves_like "parseable arguments"
+
+  sig { params(with_resource: T::Boolean).returns(Formula) }
+  def test_formula(with_resource: false)
+    formula("foo") do
+      T.bind(self, T.class_of(Formula))
+      url "https://brew.sh/foo-1.0.tar.gz"
+      if with_resource
+        resource "fixture", :test do
+          url "https://brew.sh/fixture-1.0.tar.gz"
+        end
+      end
+
+      test { true }
+    end
+  end
 
   test_each(%w[foo foo-alias]) do |name|
     it "tests #{name} with an aliased dependency when core is untapped" do
@@ -23,8 +41,7 @@ RSpec.describe Homebrew::DevCmd::Test do
       allow(Homebrew::API::Internal).to receive(:fetch_packages_api!).and_return([api, false])
       %w[foo bar].each do |formula_name|
         keg = HOMEBREW_CELLAR/formula_name/"1.0"
-        keg.mkpath
-        (keg/AbstractTab::FILENAME).write({ source: { tap: "homebrew/core" } }.to_json)
+        write_test_file(keg/AbstractTab::FILENAME, { source: { tap: "homebrew/core" } }.to_json)
         (HOMEBREW_PREFIX/"opt"/formula_name).make_relative_symlink(keg)
       end
       source = write_test_file(HOMEBREW_CELLAR/"foo/1.0/.brew/foo.rb", <<~RUBY)
@@ -43,19 +60,7 @@ RSpec.describe Homebrew::DevCmd::Test do
 
   test_each([false, true]) do |fetch_failed|
     it "handles test resource downloads before starting the sandbox (fetch failed: #{fetch_failed})" do
-      cmd = described_class.new(["foo"])
-      foo = formula("foo") do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/foo-1.0.tar.gz"
-
-        resource "fixture", :test do
-          url "https://brew.sh/fixture-1.0.tar.gz"
-        end
-
-        test do
-          true
-        end
-      end
+      foo = test_formula(with_resource: true)
       allow(cmd.args.named).to receive(:to_resolved_formulae).and_return([foo])
       allow(foo).to receive_messages(latest_version_installed?: true, linked?: true, recursive_dependencies: [])
       allow(Utils::GemSetup).to receive(:install_bundler_gems!)
@@ -77,14 +82,7 @@ RSpec.describe Homebrew::DevCmd::Test do
 
   it "asks to upgrade outdated test dependencies" do
     cmd = described_class.new(["foo"])
-    foo = formula("foo") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/foo-1.0.tar.gz"
-
-      test do
-        true
-      end
-    end
+    foo = test_formula
     bar = formula("bar", url: "https://brew.sh/bar-1.0.tar.gz")
     dependency = Dependency.new(bar.name)
     allow(bar).to receive(:any_version_installed?).and_return(true)
@@ -99,15 +97,7 @@ RSpec.describe Homebrew::DevCmd::Test do
   end
 
   it "asks to install missing and upgrade outdated test dependencies" do
-    cmd = described_class.new(["foo"])
-    foo = formula("foo") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/foo-1.0.tar.gz"
-
-      test do
-        true
-      end
-    end
+    foo = test_formula
     bar = formula("bar", url: "https://brew.sh/bar-1.0.tar.gz")
     baz = formula("baz", url: "https://brew.sh/baz-1.0.tar.gz")
     outdated_dependency = Dependency.new(bar.name)

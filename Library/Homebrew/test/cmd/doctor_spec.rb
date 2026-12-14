@@ -178,9 +178,7 @@ RSpec.describe Homebrew::Cmd::Doctor do
     (CoreCaskTap.instance.cask_dir/"local-caffeine.rb").unlink
     CoreCaskTap.instance.clear_cache
 
-    cmd = described_class.new(["check_cask_deprecated_disabled"])
-
-    expect { cmd.run }
+    expect { described_class.new(["check_cask_deprecated_disabled"]).run }
       .to not_to_output(/Unexpected method 'discontinued' called during caveats on Cask local-caffeine\./).to_stderr
   end
 end

@@ -46,10 +46,31 @@ RSpec.describe Homebrew::Cmd::Info do
     tab
   end
 
+  def write_runtime_tab(keg_path, dependencies)
+    tab = keg_tab(keg_path)
+    tab.runtime_dependencies = dependencies
+    tab.write
+  end
+
+  def stub_dependent(name, dependency)
+    stub_formula_loader(formula(name) do
+      T.bind(self, T.class_of(Formula))
+      url "https://brew.sh/#{name}-1.0.tar.gz"
+      depends_on dependency
+    end)
+  end
+
   def installed_info_formula
     test_formula = info_testball(homepage: false)
     (HOMEBREW_CELLAR/"testball/0.1").mkpath
     test_formula
+  end
+
+  def stub_cask_receipt(cask, tabfile)
+    allow(Cask::Caskroom).to receive(:casks).and_return([cask])
+    allow(Cask::Tab).to receive(:for_cask).with(cask).and_return(
+      Cask::Tab.new(source: { "tap" => "homebrew/cask" }, tabfile:),
+    )
   end
 
   def installed_info_cask
@@ -339,62 +360,50 @@ RSpec.describe Homebrew::Cmd::Info do
   end
 
   it "omits missing cask descriptions from the installed inventory" do
-    mktmpdir do |dir|
-      tabfile = dir/AbstractTab::FILENAME
-      tabfile.write("{}")
-      cask = Cask::Cask.new("no-description") do
-        version "1.0"
-        name "No Description"
-        url "https://example.com/no-description.zip"
-      end
-      allow(cask).to receive(:installed_version).and_return("1.0")
-
-      allow(Formula).to receive(:installed).and_return([])
-      allow(Cask::Caskroom).to receive(:casks).and_return([cask])
-      allow(Cask::Tab).to receive(:for_cask).with(cask).and_return(
-        Cask::Tab.new(source: { "tap" => "homebrew/cask" }, tabfile:),
-      )
-
-      expected_output = <<~EOS
-        ==> no-description
-        Cask from homebrew/cask
-        Installed: 1.0
-      EOS
-      expect { described_class.new(["--installed"]).run }
-        .to output(expected_output).to_stdout
-        .and not_to_output.to_stderr
+    tabfile = write_test_file(mktmpdir/AbstractTab::FILENAME, "{}")
+    cask = Cask::Cask.new("no-description") do
+      version "1.0"
+      name "No Description"
+      url "https://example.com/no-description.zip"
     end
+    allow(cask).to receive(:installed_version).and_return("1.0")
+
+    allow(Formula).to receive(:installed).and_return([])
+    stub_cask_receipt(cask, tabfile)
+
+    expected_output = <<~EOS
+      ==> no-description
+      Cask from homebrew/cask
+      Installed: 1.0
+    EOS
+    expect { described_class.new(["--installed"]).run }
+      .to output(expected_output).to_stdout
+      .and not_to_output.to_stderr
   end
 
   it "omits install reason when receipt intent is unavailable" do
-    mktmpdir do |dir|
-      tabfile = dir/AbstractTab::FILENAME
-      tabfile.write("{}")
-      formula = installed_info_formula
-      cask = installed_info_cask
+    tabfile = write_test_file(mktmpdir/AbstractTab::FILENAME, "{}")
+    formula = installed_info_formula
+    cask = installed_info_cask
 
-      allow(Formula).to receive(:installed).and_return([formula])
-      allow(Tab).to receive(:for_formula).with(formula).and_return(
-        Tab.new(source: { "tap" => "homebrew/core" }, tabfile:),
-      )
-      allow(Cask::Caskroom).to receive(:casks).and_return([cask])
-      allow(Cask::Tab).to receive(:for_cask).with(cask).and_return(
-        Cask::Tab.new(source: { "tap" => "homebrew/cask" }, tabfile:),
-      )
+    allow(Formula).to receive(:installed).and_return([formula])
+    allow(Tab).to receive(:for_formula).with(formula).and_return(
+      Tab.new(source: { "tap" => "homebrew/core" }, tabfile:),
+    )
+    stub_cask_receipt(cask, tabfile)
 
-      expected_output = <<~EOS
-        ==> testball: Some test
-        Formula from homebrew/core
-        Installed: 0.1
+    expected_output = <<~EOS
+      ==> testball: Some test
+      Formula from homebrew/core
+      Installed: 0.1
 
-        ==> local-transmission: (Transmission) BitTorrent client
-        Cask from homebrew/cask
-        Installed: 2.61
-      EOS
-      expect { described_class.new(["--installed"]).run }
-        .to output(expected_output).to_stdout
-        .and not_to_output.to_stderr
-    end
+      ==> local-transmission: (Transmission) BitTorrent client
+      Cask from homebrew/cask
+      Installed: 2.61
+    EOS
+    expect { described_class.new(["--installed"]).run }
+      .to output(expected_output).to_stdout
+      .and not_to_output.to_stderr
   end
 
   it "marks installed formulae in interactive inventory output" do
@@ -890,13 +899,12 @@ RSpec.describe Homebrew::Cmd::Info do
       .to output(%r{Warning: `testball` shadows `homebrew/core/testball`}).to_stdout.and not_to_output.to_stderr
   end
 
-  it "--json swaps an unqualified-input formula to its installed tap", :aggregate_failures do
+  it "--json swaps an unqualified-input formula to its installed tap" do
     info = described_class.new(["--json", "testball"])
     shadowed_formula = installed_info_formula
 
     keg_path = HOMEBREW_CELLAR/"testball/0.1"
-    tab = Tab.empty
-    tab.tabfile = keg_path/AbstractTab::FILENAME
+    tab = keg_tab(keg_path)
     tab.source["tap"] = "ataraxy-labs/tap"
     tab.write
 
@@ -906,12 +914,7 @@ RSpec.describe Homebrew::Cmd::Info do
     allow(info.args.named).to receive(:to_formulae_and_casks_and_unavailable).and_return([shadowed_formula])
     allow(Formulary).to receive(:factory).with("ataraxy-labs/tap/testball").and_return(installed_formula)
 
-    output = +""
-    expect { info.run }.to output(satisfy { |s|
-      output << s
-      true
-    }).to_stdout
-    expect(JSON.parse(output).first["tap"]).to eq("ataraxy-labs/tap")
+    expect { info.run }.to output(satisfy { |json| JSON.parse(json).first["tap"] == "ataraxy-labs/tap" }).to_stdout
   end
 
   it "--json honours a tap-qualified input without swapping", :aggregate_failures do
@@ -938,34 +941,31 @@ RSpec.describe Homebrew::Cmd::Info do
   it "prints required, recursive runtime, and dependent counts in the dependencies section" do
     info = tty_info
     formula = info_testball(dependency: "bar")
-    direct_dependency = formula.deps.required.first
 
     # Simulate an installed keg with tab runtime dependencies
-    tab = keg_tab(HOMEBREW_CELLAR/"testball/0.1")
-    tab.runtime_dependencies = [
+    write_runtime_tab(HOMEBREW_CELLAR/"testball/0.1", [
       { "full_name" => "installed-dep", "version" => "1.0" },
       { "full_name" => "missing-dep", "version" => "2.0" },
-    ]
-    tab.write
+    ])
 
     # Create a rack for the installed dependency
     keg_tab(HOMEBREW_CELLAR/"installed-dep/1.0").write
 
     # Create a dependent keg whose tab references testball
-    dependent_tab = keg_tab(HOMEBREW_CELLAR/"some-dependent/1.0")
-    dependent_tab.runtime_dependencies = [
+    write_runtime_tab(HOMEBREW_CELLAR/"some-dependent/1.0", [
       { "full_name" => "testball", "version" => "0.1" },
-    ]
-    dependent_tab.write
+    ])
 
-    allow(info).to receive(:github_info).with(formula).and_return("https://example.com/testball.rb")
-    allow(formula).to receive_messages(core_formula?: false, missing_library_linkage: [[], Set.new], outdated?: false)
-    allow(direct_dependency).to receive(:satisfied?).and_return(true)
+    stub_formula_info(info, formula)
+    allow(formula).to receive(:outdated?).and_return(false)
+    allow(formula.deps.required.first).to receive(:satisfied?).and_return(true)
 
-    expected_output = Regexp.new(
-      "==> Dependencies\nRequired \\(1\\): .*bar.*\n" \
-      "Recursive Runtime \\(2\\): 1 installed .*✔, 1 missing .*✘\nDependents: 1",
-    )
+    expected_output = Regexp.new(<<~EOS.chomp)
+      ==> Dependencies
+      Required \\(1\\): .*bar.*
+      Recursive Runtime \\(2\\): 1 installed .*✔, 1 missing .*✘
+      Dependents: 1
+    EOS
     expect { info.info_formula(formula) }
       .to output(expected_output).to_stdout
       .and not_to_output(/^Dependencies: /).to_stdout
@@ -1002,13 +1002,7 @@ RSpec.describe Homebrew::Cmd::Info do
     keg_tab(HOMEBREW_CELLAR/"testball/0.1").write
 
     { "source-dependent" => false, "bottle-dependent" => true }.each do |dependent_name, poured_from_bottle|
-      stub_formula_loader(formula(dependent_name) do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/#{dependent_name}-1.0.tar.gz"
-
-        depends_on "testball" => :build
-      end)
-
+      stub_dependent(dependent_name, { "testball" => :build })
       dependent_tab = keg_tab(HOMEBREW_CELLAR/"#{dependent_name}/1.0")
       dependent_tab.poured_from_bottle = poured_from_bottle
       dependent_tab.write
@@ -1024,9 +1018,8 @@ RSpec.describe Homebrew::Cmd::Info do
 
   it "lists installed dependents whose receipts use another name of the formula" do
     info = tty_info("--verbose")
-    formula = formula("testball@2") do
+    formula = formula("testball@2", url: "https://brew.sh/testball-2.0.tar.gz") do
       T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/testball-2.0.tar.gz"
       homepage "https://brew.sh/testball"
       desc "Some test"
     end
@@ -1039,11 +1032,9 @@ RSpec.describe Homebrew::Cmd::Info do
       "qualified-dependent" => "homebrew/core/testball",
       "other-dependent"     => "other-formula",
     }.each do |dependent_name, dependency_name|
-      dependent_tab = keg_tab(HOMEBREW_CELLAR/"#{dependent_name}/1.0")
-      dependent_tab.runtime_dependencies = [
+      write_runtime_tab(HOMEBREW_CELLAR/"#{dependent_name}/1.0", [
         { "full_name" => dependency_name, "version" => "1.0" },
-      ]
-      dependent_tab.write
+      ])
     end
 
     allow(info).to receive(:github_info).with(formula).and_return("https://example.com/testball.rb")
@@ -1063,13 +1054,7 @@ RSpec.describe Homebrew::Cmd::Info do
     keg_tab(HOMEBREW_CELLAR/"testball/0.1").write
 
     { "no-list-dependent" => nil, "stale-list-dependent" => [] }.each do |dependent_name, runtime_dependencies|
-      stub_formula_loader(formula(dependent_name) do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/#{dependent_name}-1.0.tar.gz"
-
-        depends_on "testball"
-      end)
-
+      stub_dependent(dependent_name, "testball")
       dependent_tab = keg_tab(HOMEBREW_CELLAR/"#{dependent_name}/1.0")
       dependent_tab.runtime_dependencies = runtime_dependencies
       dependent_tab.write
@@ -1133,10 +1118,7 @@ RSpec.describe Homebrew::Cmd::Info do
   it "uses formula dependencies without rereading the receipt when the list is missing", :aggregate_failures do
     rack = HOMEBREW_CELLAR/"dependent"
     keg_path = rack/"1.0"
-    keg_path.mkpath
-    tab = Tab.empty
-    tab.tabfile = keg_path/AbstractTab::FILENAME
-    tab.write
+    keg_tab(keg_path).write
 
     keg = Keg.new(keg_path)
     dependent_formula = formula("dependent", path: keg_path/"dependent.rb") do
@@ -1149,9 +1131,7 @@ RSpec.describe Homebrew::Cmd::Info do
     allow(keg).to receive(:to_formula).and_return(dependent_formula)
     allow(dependent_formula).to receive_messages(declared_runtime_dependencies:   [Dependency.new("testball")],
                                                  undeclared_runtime_dependencies: [])
-    expect(dependent_formula).to receive(:runtime_dependencies)
-      .with(keg:)
-      .and_call_original
+    expect(dependent_formula).to receive(:runtime_dependencies).with(keg:).and_call_original
 
     expect(described_class.installed_dependent_names(["testball"])).to eq(["dependent"])
   end
@@ -1162,28 +1142,25 @@ RSpec.describe Homebrew::Cmd::Info do
 
     keg_tab(HOMEBREW_CELLAR/"testball/0.1").write
 
-    # Keep the `formula` block's `T.bind` out of this `ensure`'s scope: https://github.com/sorbet/sorbet/issues/11012
-    begin
-      tap = Tap.fetch("thirdparty", "foo")
-      write_test_file(tap.path/"Formula/untrusted.rb", <<~RUBY)
-        class Untrusted < Formula
-          url "https://brew.sh/untrusted-1.0.tar.gz"
-        end
-      RUBY
+    tap = Tap.fetch("thirdparty", "foo")
+    write_test_file(tap.path/"Formula/untrusted.rb", <<~RUBY)
+      class Untrusted < Formula
+        url "https://brew.sh/untrusted-1.0.tar.gz"
+      end
+    RUBY
 
-      untrusted_tab = keg_tab(HOMEBREW_CELLAR/"untrusted/1.0")
-      untrusted_tab.tap = tap
-      untrusted_tab.write
+    untrusted_tab = keg_tab(HOMEBREW_CELLAR/"untrusted/1.0")
+    untrusted_tab.tap = tap
+    untrusted_tab.write
 
-      stub_formula_info(info, formula)
+    stub_formula_info(info, formula)
 
-      expect { info.info_formula(formula) }
-        .to output(/^==> Installed Kegs and Versions$/).to_stdout
-        .and not_to_output(/^Dependents/).to_stdout
-        .and not_to_output.to_stderr
-    ensure
-      FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
-    end
+    expect { info.info_formula(formula) }
+      .to output(/^==> Installed Kegs and Versions$/).to_stdout
+      .and not_to_output(/^Dependents/).to_stdout
+      .and not_to_output.to_stderr
+  ensure
+    FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
   end
 
   it "summarises recursive runtime dependencies as all installed when none are missing" do
@@ -1211,11 +1188,9 @@ RSpec.describe Homebrew::Cmd::Info do
     info = tty_info
     formula = info_testball(homepage: false)
 
-    tab = keg_tab(HOMEBREW_CELLAR/"testball/0.1")
-    tab.runtime_dependencies = %w[installed-dep missing-dep dropped-dep].map do |name|
+    write_runtime_tab(HOMEBREW_CELLAR/"testball/0.1", %w[installed-dep missing-dep dropped-dep].map do |name|
       { "full_name" => name, "version" => "1.0" }
-    end
-    tab.write
+    end)
 
     %w[installed-dep dropped-dep].each { (HOMEBREW_CELLAR/it/"1.0").mkpath }
 
@@ -1658,9 +1633,7 @@ RSpec.describe Homebrew::Cmd::Info do
       file.write("#!/bin/sh\n")
       file.chmod(0755)
     end
-    tab = Tab.empty
-    tab.tabfile = keg_path/AbstractTab::FILENAME
-    tab.write
+    keg_tab(keg_path).write
 
     stub_formula_info(info, formula)
 
@@ -1895,21 +1868,22 @@ RSpec.describe Homebrew::Cmd::Info do
   end
 
   describe "Installed section" do
+    let(:versioned) do
+      keg_tab(HOMEBREW_CELLAR/"testball@0.9/0.9").write
+      formula("testball@0.9", url: "https://brew.sh/testball-0.9.tar.gz") do
+        T.bind(self, T.class_of(Formula))
+        keg_only :versioned_formula
+      end
+    end
+
     it "lists this formula alongside installed sibling versioned formulae" do
       info = described_class.new([])
       main_formula = formula("testball", url: "https://brew.sh/testball-1.0.tar.gz")
-      versioned = formula("testball@0.9") do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/testball-0.9.tar.gz"
-        keg_only :versioned_formula
-      end
 
       main_keg = HOMEBREW_CELLAR/"testball/1.0"
       keg_tab(main_keg).write
       (HOMEBREW_LINKED_KEGS/"testball").parent.mkpath
       FileUtils.ln_s(main_keg, HOMEBREW_LINKED_KEGS/"testball")
-
-      keg_tab(HOMEBREW_CELLAR/"testball@0.9/0.9").write
 
       allow(main_formula).to receive_messages(versioned_formulae: [versioned], outdated?: false)
       allow(versioned).to receive(:outdated?).and_return(false)
@@ -1937,8 +1911,7 @@ RSpec.describe Homebrew::Cmd::Info do
       end
 
       ["1.0", "0.9"].each do |version|
-        keg_path = HOMEBREW_CELLAR/"testball/#{version}"
-        keg_tab(keg_path).write
+        keg_tab(HOMEBREW_CELLAR/"testball/#{version}").write
       end
 
       allow(main_formula).to receive_messages(versioned_formulae: [], outdated?: true)
@@ -1976,31 +1949,21 @@ RSpec.describe Homebrew::Cmd::Info do
 
     it "includes the unversioned parent when run on a versioned formula" do
       info = described_class.new([])
-      versioned = formula("testball@0.9") do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/testball-0.9.tar.gz"
-        keg_only :versioned_formula
-      end
       parent = formula("testball", url: "https://brew.sh/testball-1.0.tar.gz")
-
-      keg_tab(HOMEBREW_CELLAR/"testball@0.9/0.9").write
 
       parent_keg = HOMEBREW_CELLAR/"testball/1.0"
       (parent_keg/"bin").mkpath
-      parent_tab = Tab.empty
-      parent_tab.tabfile = parent_keg/AbstractTab::FILENAME
-      parent_tab.write
+      keg_tab(parent_keg).write
 
       allow(versioned).to receive(:versioned_formulae).and_return([])
       allow(Formulary).to receive(:factory).with("testball").and_return(parent)
       allow(info).to receive(:github_info).with(versioned).and_return("https://example.com/testball.rb")
 
-      expect { info.info_formula(versioned) }
-        .to output(Regexp.new(
-                     "==> Installed Versions\n" \
-                     ".*testball\\b.*\\s+1\\.0\\s+\\(.*\\)\n" \
-                     ".*testball@0\\.9\\b.*\\s+0\\.9\\s+\\(",
-                   )).to_stdout
+      expect { info.info_formula(versioned) }.to output(Regexp.new(
+                                                          "==> Installed Versions\n" \
+                                                          ".*testball\\b.*\\s+1\\.0\\s+\\(.*\\)\n" \
+                                                          ".*testball@0\\.9\\b.*\\s+0\\.9\\s+\\(",
+                                                        )).to_stdout
         .and not_to_output.to_stderr
     end
 

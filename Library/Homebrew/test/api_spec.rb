@@ -169,14 +169,18 @@ RSpec.describe Homebrew::API do
         etag_url_path.write "#{Homebrew::EnvConfig.api_domain}/bar.json"
       end
 
+      def curl_result(status)
+        SystemCommand::Result.new(["curl"], [[:stdout, status.to_s]],
+                                  instance_double(Process::Status, success?: true, exitstatus: 0),
+                                  secrets: [])
+      end
+
       def stub_curl(status:, etag: "")
         allow(Utils::Curl).to receive(:curl_download) do |*args, to:, **|
           curl_args.replace(args)
           File.write(args.fetch(args.index("--etag-save") + 1), etag) if etag && args.include?("--etag-save")
           to.write json if status == 200
-          SystemCommand::Result.new(["curl"], [[:stdout, status.to_s]],
-                                    instance_double(Process::Status, success?: true, exitstatus: 0),
-                                    secrets: [])
+          curl_result(status)
         end
       end
 
@@ -346,9 +350,7 @@ RSpec.describe Homebrew::API do
           raise ErrorDuringExecution.new(["curl"], status: 1) if requests.length == 1
 
           to.write json
-          SystemCommand::Result.new(["curl"], [[:stdout, "200"]],
-                                    instance_double(Process::Status, success?: true, exitstatus: 0),
-                                    secrets: [])
+          curl_result(200)
         end
         fetch
         expect(requests.fetch(0)).to include("--etag-compare", "--etag-save")
@@ -374,11 +376,7 @@ RSpec.describe Homebrew::API do
         kwargs[:to].write json
       end
 
-      described_class.fetch_json_api_file(
-        "bar.json",
-        target:        target,
-        stale_seconds: 3600,
-      )
+      described_class.fetch_json_api_file("bar.json", target:, stale_seconds: 3600)
 
       expect(requested_urls).to eq([
         "https://example.invalid/api/bar.json",
@@ -552,19 +550,14 @@ RSpec.describe Homebrew::API do
         }],
       }
 
+      url = "https://ghcr.io/v2/homebrew/core/command-not-found/executables"
+      auth = ["--header", "Authorization: Bearer QQ=="]
+      accept = ["--header", "Accept: application/vnd.oci.image.manifest.v1+json"]
       expect(Utils::Curl).to receive(:curl_output).with(
-        "--fail", "--location",
-        "--header", "Accept: application/vnd.oci.image.manifest.v1+json",
-        "--header", "Authorization: Bearer QQ==",
-        "https://ghcr.io/v2/homebrew/core/command-not-found/executables/manifests/latest",
-        show_error: false
+        "--fail", "--location", *accept, *auth, "#{url}/manifests/latest", show_error: false
       ).and_return(instance_double(SystemCommand::Result, stdout: JSON.generate(manifest), success?: true))
       expect(Utils::Curl).to receive(:curl_download).with(
-        "--fail",
-        "--header", "Authorization: Bearer QQ==",
-        "https://ghcr.io/v2/homebrew/core/command-not-found/executables/blobs/sha256:abc123",
-        to:         target,
-        show_error: false
+        "--fail", *auth, "#{url}/blobs/sha256:abc123", to: target, show_error: false
       ) { |*_args, **kwargs| kwargs[:to].write "foo:foo-bin\n" }
 
       expect(described_class.download_executables_file_from_github_packages!(target)).to be true

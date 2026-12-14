@@ -420,26 +420,31 @@ RSpec.describe Homebrew::Vulns::OsvExport do
       ]
     end
 
-    it "emits file for local patches and drops entries with no locator" do
-      f = formula("x") do
-        T.bind(self, T.class_of(Formula))
-        url "https://example.com/x-1.0.tar.gz"
-        patch do
-          file "Patches/x/fix.patch"
-          resolves "CVE-2024-0001"
-        end
-        patch do
-          url "https://example.com/x/fix.patch"
-          sha256 "abc"
-          resolves "CVE-2024-0001"
+    context "with a local patch" do
+      let(:f) do
+        formula("x") do
+          T.bind(self, T.class_of(Formula))
+          url "https://example.com/x-1.0.tar.gz"
+          patch do
+            file "Patches/x/fix.patch"
+            resolves "CVE-2024-0001"
+          end
+          patch do
+            url "https://example.com/x/fix.patch"
+            sha256 "abc"
+            resolves "CVE-2024-0001"
+          end
         end
       end
-      patches = f.serialized_patches + [{ "resolves" => [{ "type" => "security", "id" => "CVE-2024-0001" }] }]
 
-      refs = described_class.record_for(f, "CVE-2024-0001", patches:, now:)
-                            .dig(:affected, 0, :ecosystem_specific, :patches)
+      it "emits file for local patches and drops entries with no locator" do
+        patches = f.serialized_patches + [{ "resolves" => [{ "type" => "security", "id" => "CVE-2024-0001" }] }]
 
-      expect(refs).to eq [{ file: "Patches/x/fix.patch" }, { url: "https://example.com/x/fix.patch" }]
+        refs = described_class.record_for(f, "CVE-2024-0001", patches:, now:)
+                              .dig(:affected, 0, :ecosystem_specific, :patches)
+
+        expect(refs).to eq [{ file: "Patches/x/fix.patch" }, { url: "https://example.com/x/fix.patch" }]
+      end
     end
 
     it "reads the given patches list rather than the formula's own serialized_patches" do

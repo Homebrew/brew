@@ -36,14 +36,11 @@ RSpec.describe "RuboCop" do
         ENV["XDG_CACHE_HOME"] = (HOMEBREW_CACHE.realpath/"style").to_s
 
         Open3.capture3(
-          RUBY_PATH.to_s,
-          "-W0",
-          "-e",
-          script,
+          RUBY_PATH.to_s, "-W0", "-e", script,
           HOMEBREW_LIBRARY_PATH/"standalone.rb",
           HOMEBREW_LIBRARY_PATH/"utils/rubocop.rb",
           "-V",
-          chdir: HOMEBREW_LIBRARY_PATH,
+          chdir: HOMEBREW_LIBRARY_PATH
         )
       end
 

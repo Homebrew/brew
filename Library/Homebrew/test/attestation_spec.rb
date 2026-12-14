@@ -783,14 +783,9 @@ RSpec.describe Homebrew::Attestation do
       test_each([:tlogs, :ctlogs, :certificateAuthorities].product([:start, :end])) do |(kind, boundary)|
         it "requires #{kind} #{boundary} to cover the integrated time" do
           root = JSON.parse((HOMEBREW_LIBRARY_PATH/"attestation/trusted_root.json").read, symbolize_names: true)
+          offset = { start: 1, end: -1 }.fetch(boundary)
           root.fetch(kind).each do |authority|
-            period = if kind == :certificateAuthorities
-              authority.fetch(:validFor)
-            else
-              authority.fetch(:publicKey).fetch(:validFor)
-            end
-            start_boundary = boundary == :start
-            period[boundary] = (time + (start_boundary ? 1 : -1)).iso8601
+            authority.fetch(:publicKey, authority).fetch(:validFor)[boundary] = (time + offset).iso8601
           end
           trusted_root = verifier.parse_trusted_root(JSON.generate(root))
           allow(verifier).to receive(:trusted_root).and_return(trusted_root)
@@ -799,11 +794,8 @@ RSpec.describe Homebrew::Attestation do
             if kind == :certificateAuthorities
               verifier.verify_certificate(leaf, time)
             else
-              log_keys = if kind == :tlogs
-                trusted_root.transparency_logs
-              else
-                trusted_root.certificate_transparency_logs
-              end
+              log_keys = { tlogs:  trusted_root.transparency_logs,
+                           ctlogs: trusted_root.certificate_transparency_logs }.fetch(kind)
               verifier.trusted_key(log_keys, log_keys.fetch(-1).log_id, time)
             end
           end.to raise_error(Homebrew::Attestation::InvalidAttestationError)
@@ -830,11 +822,7 @@ RSpec.describe Homebrew::Attestation do
       it "names the opt-out once when #{failure} fails an installation" do
         allow(fake_bottle).to receive(:name).and_return("fakebottle")
         allow(described_class).to receive(:check_formula_attestation) do
-          input = case failure
-          when "shape" then "{}"
-          when "parsing" then "{"
-          else JSON.generate(bundle)
-          end
+          input = { "shape" => "{}", "parsing" => "{" }.fetch(failure) { JSON.generate(bundle) }
           described_class.verify_bundle(input, "0" * 64, signing_repo)
         end
 

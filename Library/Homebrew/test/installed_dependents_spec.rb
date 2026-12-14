@@ -196,32 +196,38 @@ RSpec.describe InstalledDependents do
       expect(result).to eq([[renamed_keg], ["bar"]])
     end
 
-    specify "ambiguous unqualified untrusted dependencies match all possible kegs" do
-      dependent = setup_test_keg("bar", "1.0")
-      dependent_formula = dependent.to_formula
-      dependency = Dependency.new("dependency")
-      allow(dependent_formula).to receive(:missing_dependencies).and_return([dependency])
+    context "with two untrusted taps providing the same dependency" do
+      let(:dependent_formula) { setup_test_keg("bar", "1.0").to_formula }
 
-      first_tap = Tap.fetch("untrusted/first")
-      second_tap = Tap.fetch("untrusted/second")
-      loaders = [
-        instance_double(Formulary::FormulaLoader, name: "dependency", tap: first_tap),
-        instance_double(Formulary::FormulaLoader, name: "dependency", tap: second_tap),
-      ]
-      allow(Formulary).to receive(:loader_for).and_call_original
-      allow(Formulary).to receive(:loader_for).with("dependency", any_args)
-                                              .and_raise(TapFormulaAmbiguityError.new("dependency", loaders))
+      let(:first_tap) { Tap.fetch("untrusted/first") }
 
-      first_keg = setup_test_keg("dependency-first", "1.0")
-      second_keg = setup_test_keg("dependency-second", "1.0")
-      [first_keg, second_keg].zip([first_tap, second_tap]).each do |candidate, tap|
-        allow(candidate).to receive_messages(name: "dependency", optlinked?: true)
-        allow(candidate).to receive(:to_formula).and_raise(Homebrew::UntrustedTapError)
-        alter_tab(candidate) { |tab| tab.tap = tap }
+      let(:second_tap) { Tap.fetch("untrusted/second") }
+
+      before do
+        allow(dependent_formula).to receive(:missing_dependencies).and_return([Dependency.new("dependency")])
+
+        loaders = [
+          instance_double(Formulary::FormulaLoader, name: "dependency", tap: first_tap),
+          instance_double(Formulary::FormulaLoader, name: "dependency", tap: second_tap),
+        ]
+        allow(Formulary).to receive(:loader_for).and_call_original
+        allow(Formulary).to receive(:loader_for).with("dependency", any_args)
+                                                .and_raise(TapFormulaAmbiguityError.new("dependency", loaders))
       end
 
-      result = described_class.find_some_installed_dependents([first_keg, second_keg], formulae: [dependent_formula])
-      expect(result).to eq([[first_keg, second_keg], ["bar"]])
+      specify "ambiguous unqualified untrusted dependencies match all possible kegs" do
+        first_keg = setup_test_keg("dependency-first", "1.0")
+        second_keg = setup_test_keg("dependency-second", "1.0")
+        [first_keg, second_keg].zip([first_tap, second_tap]).each do |candidate, tap|
+          allow(candidate).to receive_messages(name: "dependency", optlinked?: true)
+          allow(candidate).to receive(:to_formula).and_raise(Homebrew::UntrustedTapError)
+          alter_tab(candidate) { |tab| tab.tap = tap }
+        end
+
+        result = described_class.find_some_installed_dependents([first_keg, second_keg],
+                                                                formulae: [dependent_formula])
+        expect(result).to eq([[first_keg, second_keg], ["bar"]])
+      end
     end
 
     specify "does not match an untrusted dependency to a keg from another tap" do
@@ -235,8 +241,7 @@ RSpec.describe InstalledDependents do
       second_tap = Tap.fetch("untrusted/second")
       loader = instance_double(Formulary::FormulaLoader, name: "dependency", tap: first_tap)
       allow(Formulary).to receive(:loader_for).and_call_original
-      allow(Formulary).to receive(:loader_for).with("untrusted/first/dependency", warn: false)
-                                              .and_return(loader)
+      allow(Formulary).to receive(:loader_for).with("untrusted/first/dependency", warn: false).and_return(loader)
 
       other_keg = setup_test_keg("dependency", "1.0")
       alter_tab(other_keg) { |tab| tab.tap = second_tap }

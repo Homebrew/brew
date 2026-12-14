@@ -66,55 +66,48 @@ RSpec.describe Homebrew::DevCmd::WhichUpdate do
   end
 
   it "updates versionless formula entries from bottle JSON", :aggregate_failures, :integration_test do
-    mktmpdir do |path|
-      database = path/"executables.txt"
-      database.write <<~EOS
-        bar(2.0.0):oldbar
-        foo(1.0.0):foo oldfoo
-        remove-me(3.0.0):remove-me
-        untouched(4.0.0):untouched
-      EOS
+    path = mktmpdir
+    database = write_test_file(path/"executables.txt", <<~EOS)
+      bar(2.0.0):oldbar
+      foo(1.0.0):foo oldfoo
+      remove-me(3.0.0):remove-me
+      untouched(4.0.0):untouched
+    EOS
 
-      removed_formulae = path/"removed-formulae.txt"
-      removed_formulae.write "remove-me\n"
+    removed_formulae = write_test_file(path/"removed-formulae.txt", "remove-me\n")
 
-      bottle_json_dir = path/"bottle-json"
-      bottle_json_dir.mkpath
-      (bottle_json_dir/"invalid.bottle.json").write "{"
-      (bottle_json_dir/"foo.bottle.json").write <<~JSON
-        {
-          "foo": {
-            "formula": {
-              "name": "foo"
-            },
-            "bottle": {
-              "tags": {
-                "arm64_sonoma": {
-                  "path_exec_files": ["bin/foo", "sbin/food"]
-                }
+    bottle_json_dir = path/"bottle-json"
+    write_test_file(bottle_json_dir/"invalid.bottle.json", "{")
+    (bottle_json_dir/"foo.bottle.json").write <<~JSON
+      {
+        "foo": {
+          "formula": {
+            "name": "foo"
+          },
+          "bottle": {
+            "tags": {
+              "arm64_sonoma": {
+                "path_exec_files": ["bin/foo", "sbin/food"]
               }
             }
           }
         }
-      JSON
+      }
+    JSON
 
-      github_output = path/"github-output.txt"
-      expect do
-        expect do
-          brew "which-update",
-               "--bottle-json-dir=#{bottle_json_dir}",
-               "--removed-formulae-file=#{removed_formulae}",
-               database.to_s,
-               "GITHUB_OUTPUT" => github_output.to_s
-        end.to be_a_success
-      end.to output("Removed remove-me\n").to_stdout
+    github_output = path/"github-output.txt"
+    expect do
+      brew "which-update", "--bottle-json-dir=#{bottle_json_dir}",
+           "--removed-formulae-file=#{removed_formulae}",
+           database.to_s,
+           "GITHUB_OUTPUT" => github_output.to_s
+    end.to be_a_success.and output("Removed remove-me\n").to_stdout
 
-      expect(database.read).to eq <<~EOS
-        bar:oldbar
-        foo:foo food
-        untouched:untouched
-      EOS
-      expect(github_output.read).to eq "updated=true\n"
-    end
+    expect(database.read).to eq <<~EOS
+      bar:oldbar
+      foo:foo food
+      untouched:untouched
+    EOS
+    expect(github_output.read).to eq "updated=true\n"
   end
 end

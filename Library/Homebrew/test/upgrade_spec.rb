@@ -94,14 +94,17 @@ RSpec.describe Homebrew::Upgrade do
   end
 
   describe "::formula_installers" do
-    it "keeps an unlinked keg unlinked" do
-      formula = Testball.new
-      formula.prefix.mkpath
-      Keg.new(formula.prefix).optlink
+    before do
       download_queue = instance_double(Homebrew::DownloadQueue, fetch: nil, shutdown: nil)
 
       allow(Migrator).to receive(:migrate_if_needed)
       allow(Homebrew::DownloadQueue).to receive(:new).and_return(download_queue)
+    end
+
+    it "keeps an unlinked keg unlinked" do
+      formula = Testball.new
+      formula.prefix.mkpath
+      Keg.new(formula.prefix).optlink
       allow(FormulaInstaller).to receive(:new).and_wrap_original do |original, *args, **kwargs|
         original.call(*args, **kwargs).tap do |installer|
           allow(installer).to receive_messages(fetch_bottle_tab: nil, determine_bottle_tab_attributes: nil)
@@ -123,19 +126,12 @@ RSpec.describe Homebrew::Upgrade do
         formula:                         dependent,
       )
       dependency = instance_double(Dependency)
-      download_queue = instance_double(Homebrew::DownloadQueue, fetch: nil, shutdown: nil)
-
-      allow(Migrator).to receive(:migrate_if_needed)
       allow(described_class).to receive(:create_formula_installer).and_return(formula_installer)
-      allow(Homebrew::DownloadQueue).to receive(:new).and_return(download_queue)
       allow(Dependency).to receive(:new).with("dependency").and_return(dependency)
-      allow(dependency).to receive(:installed?)
-        .with(minimum_version: Version.new("2.0"), minimum_revision: 0)
-        .and_return(true)
+      allow(dependency).to receive(:installed?).with(minimum_version: Version.new("2.0"), minimum_revision: 0)
+                                               .and_return(true)
 
-      expect do
-        described_class.formula_installers([dependent], flags: [], dependents: true)
-      end.to output(
+      expect { described_class.formula_installers([dependent], flags: [], dependents: true) }.to output(
         "==> Not upgrading dependent: installed runtime dependencies satisfy bottle metadata\n",
       ).to_stdout
     end
@@ -149,10 +145,6 @@ RSpec.describe Homebrew::Upgrade do
           keg_only "to test keg only formulae ordered first without further order mutation" if %w[c h].include?(name)
         end
       end
-      download_queue = instance_double(Homebrew::DownloadQueue, fetch: nil, shutdown: nil)
-
-      allow(Migrator).to receive(:migrate_if_needed)
-      allow(Homebrew::DownloadQueue).to receive(:new).and_return(download_queue)
       allow(described_class).to receive(:create_formula_installer) do |formula|
         instance_double(FormulaInstaller, determine_bottle_tab_attributes: nil, fetch_bottle_tab: nil, formula:)
       end
@@ -206,9 +198,8 @@ RSpec.describe Homebrew::Upgrade do
 
       allow(FormulaInstaller).to receive(:installed).and_return(Set.new)
       expect(described_class).not_to receive(:formula_installers)
-      expect(described_class).to receive(:filter_dependent_formula_installers)
-        .with([formula_installer])
-        .and_return([formula_installer])
+      expect(described_class).to receive(:filter_dependent_formula_installers).with([formula_installer])
+                                                                              .and_return([formula_installer])
       expect(described_class).to receive(:upgrade_formulae)
         .with([formula_installer], verbose: false, cleanup: false, fetch: false)
         .and_return([formula_installer])

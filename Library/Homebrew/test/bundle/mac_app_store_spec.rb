@@ -363,8 +363,7 @@ RSpec.describe Homebrew::Bundle::MacAppStore do
       Homebrew.failed = false
       ENV["PATH"] = "/usr/bin:/bin"
       items = described_class.cleanup_items([Homebrew::Bundle::Dsl::Entry.new(:mas, "foo", id: 123)])
-      allow(Homebrew::Bundle).to receive(:system)
-        .with(Pathname("mas"), "uninstall", "456", verbose: false) do
+      allow(Homebrew::Bundle).to receive(:system).with(Pathname("mas"), "uninstall", "456", verbose: false) do
         expect(ENV.fetch("PATH")).to eq("/usr/bin:/bin")
         false
       end
@@ -374,9 +373,7 @@ RSpec.describe Homebrew::Bundle::MacAppStore do
       end.to(
         change(Homebrew, :failed?).from(false)
           .to(true)
-          .and(output(
-            a_string_including("Failed to uninstall Mac App Store dependencies: bar (456)"),
-          ).to_stderr)
+          .and(output(a_string_including("Failed to uninstall Mac App Store dependencies: bar (456)")).to_stderr)
           .and(output("Uninstalled 0 apps\n").to_stdout),
       )
     end

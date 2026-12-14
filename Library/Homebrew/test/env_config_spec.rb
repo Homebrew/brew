@@ -104,26 +104,31 @@ RSpec.describe Homebrew::EnvConfig do
       expect { env_config.check_deprecated_bash_variables }.not_to raise_error
     end
 
-    it "warns once per variable even when checked or read again" do
-      ENV["HOMEBREW_FORCE_BREW_WRAPPER"] = "/wrapper/brew"
-      ENV["HOMEBREW_NO_FORCE_BREW_WRAPPER"] = "0"
-      ENV.delete("HOMEBREW_TESTS")
-      ENV.delete("HOMEBREW_DEVELOPER")
-      ENV.delete("GITHUB_ACTIONS")
-      Homebrew.raise_deprecation_exceptions = false
-      allow(Homebrew).to receive(:auditing?).and_return(false)
-      stub_const("Homebrew::EnvConfig::WARNED_DEPRECATED_ENVS", Set.new)
+    context "with deprecated wrapper settings outside developer mode" do
+      before do
+        ENV["HOMEBREW_FORCE_BREW_WRAPPER"] = "/wrapper/brew"
+        ENV["HOMEBREW_NO_FORCE_BREW_WRAPPER"] = "0"
+        ENV.delete("HOMEBREW_TESTS")
+        ENV.delete("HOMEBREW_DEVELOPER")
+        ENV.delete("GITHUB_ACTIONS")
+      end
 
-      expect do
-        env_config.check_deprecated_bash_variables
-        env_config.check_deprecated_bash_variables
-        env_config.force_brew_wrapper
-        env_config.no_force_brew_wrapper?
-      end.to output(
-        "Warning: Calling HOMEBREW_FORCE_BREW_WRAPPER is deprecated! Use your wrapper directly instead.\n" \
-        "Warning: Calling HOMEBREW_NO_FORCE_BREW_WRAPPER is deprecated! " \
-        "Use an environment without $HOMEBREW_NO_FORCE_BREW_WRAPPER instead.\n",
-      ).to_stderr
+      it "warns once per variable even when checked or read again" do
+        Homebrew.raise_deprecation_exceptions = false
+        allow(Homebrew).to receive(:auditing?).and_return(false)
+        stub_const("Homebrew::EnvConfig::WARNED_DEPRECATED_ENVS", Set.new)
+
+        expect do
+          env_config.check_deprecated_bash_variables
+          env_config.check_deprecated_bash_variables
+          env_config.force_brew_wrapper
+          env_config.no_force_brew_wrapper?
+        end.to output(
+          "Warning: Calling HOMEBREW_FORCE_BREW_WRAPPER is deprecated! Use your wrapper directly instead.\n" \
+          "Warning: Calling HOMEBREW_NO_FORCE_BREW_WRAPPER is deprecated! " \
+          "Use an environment without $HOMEBREW_NO_FORCE_BREW_WRAPPER instead.\n",
+        ).to_stderr
+      end
     end
   end
 

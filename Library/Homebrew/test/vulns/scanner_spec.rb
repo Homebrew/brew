@@ -467,29 +467,34 @@ RSpec.describe Homebrew::Vulns::Scanner do
       expect(results.any_open?).to be false
     end
 
-    it "does not conflate formulae with the same short name from different taps", :aggregate_failures do
-      core_thing = formula("thing", tap: CoreTap.instance) do
-        T.bind(self, T.class_of(Formula))
-        url "https://github.com/owner-a/thing/archive/refs/tags/v1.0.0.tar.gz"
-      end
-      tap_thing = formula("thing", tap: Tap.fetch("someone", "tap")) do
-        T.bind(self, T.class_of(Formula))
-        url "https://github.com/owner-b/thing/archive/refs/tags/v2.0.0.tar.gz"
-      end
-      expect(core_thing.name).to eq tap_thing.name
-
-      queried = []
-      allow(Homebrew::Vulns::OSV).to receive(:query_batch) do |packages|
-        queried.replace(packages)
-        Array.new(packages.size) { [] }
+    context "with a core formula" do
+      let(:core_thing) do
+        formula("thing", tap: CoreTap.instance) do
+          T.bind(self, T.class_of(Formula))
+          url "https://github.com/owner-a/thing/archive/refs/tags/v1.0.0.tar.gz"
+        end
       end
 
-      described_class.new([core_thing, tap_thing]).scan
+      it "does not conflate formulae with the same short name from different taps", :aggregate_failures do
+        tap_thing = formula("thing", tap: Tap.fetch("someone", "tap")) do
+          T.bind(self, T.class_of(Formula))
+          url "https://github.com/owner-b/thing/archive/refs/tags/v2.0.0.tar.gz"
+        end
+        expect(core_thing.name).to eq tap_thing.name
 
-      expect(queried).to eq [
-        { ecosystem: "GIT", name: "https://github.com/owner-a/thing", version: "v1.0.0" },
-        { ecosystem: "GIT", name: "https://github.com/owner-b/thing", version: "v2.0.0" },
-      ]
+        queried = []
+        allow(Homebrew::Vulns::OSV).to receive(:query_batch) do |packages|
+          queried.replace(packages)
+          Array.new(packages.size) { [] }
+        end
+
+        described_class.new([core_thing, tap_thing]).scan
+
+        expect(queried).to eq [
+          { ecosystem: "GIT", name: "https://github.com/owner-a/thing", version: "v1.0.0" },
+          { ecosystem: "GIT", name: "https://github.com/owner-b/thing", version: "v2.0.0" },
+        ]
+      end
     end
 
     it "keeps resolved vulnerabilities in open when ignore_patches is false" do

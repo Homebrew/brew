@@ -17,25 +17,20 @@ RSpec.describe Homebrew::Cmd::Services do
       .to raise_error(UsageError, /`info` subcommand does not accept the `--file` flag/)
   end
 
-  it "uses operation-specific --all descriptions", :aggregate_failures do
-    subcommand_options = lambda do |subcommand|
-      described_class.parser
-                     .processed_options_for_subcommand(subcommand)
-                     .filter_map do |_, long, description, hidden|
-        [long, description] unless hidden
-      end.to_h
+  test_each_hash({
+    "start"   => "Start all services and register them to launch at login (or boot).",
+    "stop"    => "Stop all services and unregister them from launching at login (or boot), " \
+                 "unless `--keep` is specified.",
+    "run"     => "Run all services without registering them to launch at login (or boot).",
+    "restart" => "Restart all services.",
+    "kill"    => "Stop all services immediately but keep them registered to launch at login (or boot).",
+    "info"    => "List all managed services.",
+  }) do |subcommand, description|
+    it "describes --all for #{subcommand}" do
+      options = described_class.parser.processed_options_for_subcommand(subcommand)
+      visible_options = options.filter_map { |_, long, text, hidden| [long, text] unless hidden }
+      expect(visible_options.to_h["--all"]).to eq(description)
     end
-
-    expect(subcommand_options.call("start")["--all"])
-      .to eq("Start all services and register them to launch at login (or boot).")
-    expect(subcommand_options.call("stop")["--all"])
-      .to eq("Stop all services and unregister them from launching at login (or boot), unless `--keep` is specified.")
-    expect(subcommand_options.call("run")["--all"])
-      .to eq("Run all services without registering them to launch at login (or boot).")
-    expect(subcommand_options.call("restart")["--all"]).to eq("Restart all services.")
-    expect(subcommand_options.call("kill")["--all"])
-      .to eq("Stop all services immediately but keep them registered to launch at login (or boot).")
-    expect(subcommand_options.call("info")["--all"]).to eq("List all managed services.")
   end
 
   it "allows controlling services", :integration_test, :needs_daemon_manager do

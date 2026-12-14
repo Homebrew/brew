@@ -76,15 +76,14 @@ RSpec.describe Homebrew::DevCmd::DetermineTestRunners do
         sha256 arm64_golden_gate: "#{"a" * 64}"
       end
     RUBY
-    repository = CoreTap.instance.path
-    Utils.safe_popen_read("git", "-C", repository, "init", "--quiet")
-    Utils.safe_popen_read("git", "-C", repository, "add", path)
-    Utils.safe_popen_read("git", "-C", repository, "-c", "user.name=Test", "-c", "user.email=test@brew.sh",
-                          "commit", "--quiet", "--no-gpg-sign", "-m", "Initial bottle")
-    revision = Utils.safe_popen_read("git", "-C", repository, "rev-parse", "HEAD").strip
-    Utils.safe_popen_read("git", "-C", repository, "update-ref", "refs/remotes/origin/main", revision)
-    Utils.safe_popen_read("git", "-C", repository, "symbolic-ref", "refs/remotes/origin/HEAD",
-                          "refs/remotes/origin/main")
+    git = ->(*args) { Utils.safe_popen_read("git", "-C", CoreTap.instance.path, *args) }
+    git.call("init", "--quiet")
+    git.call("add", path)
+    git.call("-c", "user.name=Test", "-c", "user.email=test@brew.sh", "commit", "--quiet", "--no-gpg-sign", "-m",
+             "Initial bottle")
+    revision = git.call("rev-parse", "HEAD").strip
+    git.call("update-ref", "refs/remotes/origin/main", revision)
+    git.call("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
     setup_test_formula "testball"
 
     expect { brew "determine-test-runners", "testball", runner_env.merge({ "GITHUB_OUTPUT" => github_output }) }

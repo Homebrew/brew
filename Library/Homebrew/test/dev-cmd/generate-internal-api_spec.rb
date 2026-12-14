@@ -7,24 +7,8 @@ require "dev-cmd/generate-internal-api"
 RSpec.describe Homebrew::DevCmd::GenerateInternalApi do
   it_behaves_like "parseable arguments"
 
-  it "adds each bottle's own manifest digest from the index its bottle block pins" do
-    # Bottles for several tags can share a checksum.
-    files = { arm64_sequoia: { "cellar" => ":any", "sha256" => "bottle-checksum" },
-              arm64_sonoma:  { "cellar" => ":any", "sha256" => "bottle-checksum" } }
-    manifest = instance_double(
-      Resource::BottleManifest,
-      downloaded_and_valid?:     true,
-      platform_manifest_sha256s: { ["1.0.arm64_sequoia", "bottle-checksum"] => "sequoia-manifest-checksum",
-                                   ["1.0.arm64_sonoma", "bottle-checksum"]  => "sonoma-manifest-checksum" },
-    )
-    allow(manifest).to receive(:image_ref) { |tag| "1.0.#{tag}" }
-    formula = instance_double(
-      Formula,
-      name:                    "foo",
-      to_hash_with_variations: { "bottle" => { "stable" => { "manifest_sha256" => "index-checksum",
-                                                             "files"           => files } } },
-      bottle_for_tag:          instance_double(Bottle, github_packages_manifest_resource: manifest),
-    )
+  sig { void }
+  def stub_api_taps
     allow(CoreTap).to receive(:instance).and_return(
       instance_double(CoreTap, installed?: true, formula_names: ["foo"], alias_table: {}, formula_renames: {},
                                git_head: "formula-head", tap_migrations: {}),
@@ -35,23 +19,48 @@ RSpec.describe Homebrew::DevCmd::GenerateInternalApi do
     )
     allow(Formulary).to receive(:enable_factory_cache!)
     [Formula, Cask::Cask].each { |klass| allow(klass).to receive(:generating_hash!) }
-    allow(Formulary).to receive(:factory).with("foo").and_return(formula)
-    allow(Homebrew::API::Formula::FormulaStructGenerator).to receive(:generate_formula_struct_hash)
-      .and_return(instance_double(Homebrew::API::FormulaStruct, serialize: {}))
-    stub_const("OnSystem::VALID_OS_ARCH_TAGS", [Utils::Bottles::Tag.from_symbol(:arm64_sonoma)])
+  end
 
-    mktmpdir.cd { described_class.new(["--dry-run"]).run }
+  context "with a distinct manifest checksum per platform" do
+    sig { returns(T::Hash[Symbol, T::Hash[String, String]]) }
+    let(:files) do
+      { arm64_sequoia: { "cellar" => ":any", "sha256" => "bottle-checksum" },
+        arm64_sonoma:  { "cellar" => ":any", "sha256" => "bottle-checksum" } }
+    end
 
-    expect(files.transform_values { |file| file.fetch("manifest_sha256") })
-      .to eq(arm64_sequoia: "sequoia-manifest-checksum", arm64_sonoma: "sonoma-manifest-checksum")
+    before do
+      # Bottles for several tags can share a checksum.
+      manifest = instance_double(
+        Resource::BottleManifest,
+        downloaded_and_valid?:     true,
+        platform_manifest_sha256s: { ["1.0.arm64_sequoia", "bottle-checksum"] => "sequoia-manifest-checksum",
+                                     ["1.0.arm64_sonoma", "bottle-checksum"]  => "sonoma-manifest-checksum" },
+      )
+      allow(manifest).to receive(:image_ref) { |tag| "1.0.#{tag}" }
+      formula = instance_double(
+        Formula,
+        name:                    "foo",
+        to_hash_with_variations: { "bottle" => { "stable" => { "manifest_sha256" => "index-checksum",
+                                                               "files"           => files } } },
+        bottle_for_tag:          instance_double(Bottle, github_packages_manifest_resource: manifest),
+      )
+      stub_api_taps
+      allow(Formulary).to receive(:factory).with("foo").and_return(formula)
+      allow(Homebrew::API::Formula::FormulaStructGenerator).to receive(:generate_formula_struct_hash)
+        .and_return(instance_double(Homebrew::API::FormulaStruct, serialize: {}))
+      stub_const("OnSystem::VALID_OS_ARCH_TAGS", [Utils::Bottles::Tag.from_symbol(:arm64_sonoma)])
+    end
+
+    it "adds each bottle's own manifest digest from the index its bottle block pins" do
+      mktmpdir.cd { described_class.new(["--dry-run"]).run }
+
+      expect(files.transform_values { |file| file.fetch("manifest_sha256") })
+        .to eq(arm64_sequoia: "sequoia-manifest-checksum", arm64_sonoma: "sonoma-manifest-checksum")
+    end
   end
 
   it "fails on a Homebrew/core bottle block that does not pin its manifest" do
-    allow(CoreTap).to receive(:instance).and_return(instance_double(CoreTap, installed?:    true,
-                                                                             formula_names: ["foo"]))
-    allow(CoreCaskTap).to receive(:instance).and_return(instance_double(CoreCaskTap, installed?: true))
-    allow(Formulary).to receive(:enable_factory_cache!)
-    [Formula, Cask::Cask].each { |klass| allow(klass).to receive(:generating_hash!) }
+    stub_api_taps
     allow(Formulary).to receive(:factory).with("foo").and_return(
       instance_double(Formula, name:                    "foo",
                                to_hash_with_variations: { "bottle" => { "stable" => { "files" => {} } } }),

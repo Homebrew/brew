@@ -24,13 +24,7 @@ RSpec.describe Homebrew::API::FormulaStruct do
         { cellar: "/opt/homebrew/Cellar", arm64_sonoma: "checksum3" },
       ])
 
-      arm64_tahoe = Utils::Bottles::Tag.from_symbol(:arm64_tahoe)
-      arm64_sequoia = Utils::Bottles::Tag.from_symbol(:arm64_sequoia)
-      sequoia = Utils::Bottles::Tag.from_symbol(:sequoia)
-      arm64_sonoma = Utils::Bottles::Tag.from_symbol(:arm64_sonoma)
-      x86_64_linux = Utils::Bottles::Tag.from_symbol(:x86_64_linux)
-
-      expect(struct.serialize_bottle(bottle_tag: arm64_tahoe)).to eq(
+      expect(struct.serialize_bottle(bottle_tag: Utils::Bottles::Tag.from_symbol(:arm64_tahoe))).to eq(
         {
           "bottle_tag"      => :arm64_sequoia,
           "bottle_cellar"   => :any,
@@ -38,7 +32,7 @@ RSpec.describe Homebrew::API::FormulaStruct do
         },
       )
 
-      expect(struct.serialize_bottle(bottle_tag: arm64_sequoia)).to eq(
+      expect(struct.serialize_bottle(bottle_tag: Utils::Bottles::Tag.from_symbol(:arm64_sequoia))).to eq(
         {
           "bottle_tag"      => nil,
           "bottle_cellar"   => :any,
@@ -46,7 +40,7 @@ RSpec.describe Homebrew::API::FormulaStruct do
         },
       )
 
-      expect(struct.serialize_bottle(bottle_tag: sequoia)).to eq(
+      expect(struct.serialize_bottle(bottle_tag: Utils::Bottles::Tag.from_symbol(:sequoia))).to eq(
         {
           "bottle_tag"      => nil,
           "bottle_cellar"   => nil,
@@ -54,7 +48,7 @@ RSpec.describe Homebrew::API::FormulaStruct do
         },
       )
 
-      expect(struct.serialize_bottle(bottle_tag: arm64_sonoma)).to eq(
+      expect(struct.serialize_bottle(bottle_tag: Utils::Bottles::Tag.from_symbol(:arm64_sonoma))).to eq(
         {
           "bottle_tag"      => nil,
           "bottle_cellar"   => "/opt/homebrew/Cellar",
@@ -62,7 +56,7 @@ RSpec.describe Homebrew::API::FormulaStruct do
         },
       )
 
-      expect(struct.serialize_bottle(bottle_tag: x86_64_linux)).to be_nil
+      expect(struct.serialize_bottle(bottle_tag: Utils::Bottles::Tag.from_symbol(:x86_64_linux))).to be_nil
     end
 
     it "serializes a bottle's own manifest checksum when it has one", :needs_macos do

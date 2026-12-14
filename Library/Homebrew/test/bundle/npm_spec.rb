@@ -508,19 +508,18 @@ RSpec.describe Homebrew::Bundle::Npm do
           Homebrew::Bundle::Dsl::Entry.new(:npm, "other-tool"),
         ]
         expect(described_class.batch_installable?("third-tool")).to be(true)
-        expect(Homebrew::Bundle).to receive(:system)
-          .with(
-            "/opt/homebrew/bin/npm",
-            "install",
-            "--min-release-age=1",
-            "--cache=#{HOMEBREW_CACHE}/npm_cache",
-            "--ignore-scripts",
-            "-g",
-            "third-tool",
-            "other-tool",
-            verbose: false,
-          )
-          .and_return(true)
+        expect(Homebrew::Bundle).to receive(:system).with(
+          "/opt/homebrew/bin/npm",
+          "install",
+          "--min-release-age=1",
+          "--cache=#{HOMEBREW_CACHE}/npm_cache",
+          "--ignore-scripts",
+          "-g",
+          "third-tool",
+          "other-tool",
+          verbose: false,
+        )
+                                                    .and_return(true)
 
         expect(described_class.install_batch!(entries, verbose: false)).to be(true)
       end

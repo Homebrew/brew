@@ -381,56 +381,64 @@ RSpec.describe Homebrew::Livecheck::Strategy do
       expect(strategy.page_content(url)).to eq({ content: body })
     end
 
-    it "only allows HTTPS redirects", :aggregate_failures do
-      allow_any_instance_of(Utils::Curl).to receive(:curl_version).and_return(curl_version)
+    context "with HTTPS redirect support" do
+      before do
+        allow_any_instance_of(Utils::Curl).to receive(:curl_version).and_return(curl_version)
+      end
 
-      expect(strategy).to receive(:curl_output).with(
-        "--no-fail",
-        "--fail-with-body",
-        "--include",
-        "--location",
-        "--max-redirs",
-        "5",
-        "--proto-redir",
-        "=https",
-        "--silent",
-        "--compressed",
-        url,
-        **Homebrew::Livecheck::Strategy::DEFAULT_CURL_OPTIONS,
-        use_homebrew_curl: false,
-        cookies:           nil,
-        header:            nil,
-        referer:           nil,
-        user_agent:        :default,
-      ).and_return([response_text[:ok], nil, success_status])
+      it "only allows HTTPS redirects", :aggregate_failures do
+        expect(strategy).to receive(:curl_output).with(
+          "--no-fail",
+          "--fail-with-body",
+          "--include",
+          "--location",
+          "--max-redirs",
+          "5",
+          "--proto-redir",
+          "=https",
+          "--silent",
+          "--compressed",
+          url,
+          **Homebrew::Livecheck::Strategy::DEFAULT_CURL_OPTIONS,
+          use_homebrew_curl: false,
+          cookies:           nil,
+          header:            nil,
+          referer:           nil,
+          user_agent:        :default,
+        ).and_return([response_text[:ok], nil, success_status])
 
-      expect(strategy.page_content(url)).to eq({ content: body })
+        expect(strategy.page_content(url)).to eq({ content: body })
+      end
     end
 
-    it "handles `compressed` `url` option", :aggregate_failures do
-      allow_any_instance_of(Utils::Curl).to receive(:curl_version).and_return(curl_version)
-      allow_any_instance_of(Utils::Curl).to receive(:curl_output).and_return(
-        [response_text[:ok], nil, success_status],
-      )
+    context "with curl compression support" do
+      before do
+        allow_any_instance_of(Utils::Curl).to receive(:curl_version).and_return(curl_version)
+        allow_any_instance_of(Utils::Curl).to receive(:curl_output).and_return(
+          [response_text[:ok], nil, success_status],
+        )
+      end
 
-      expect_any_instance_of(Utils::Curl).to receive(:curl_output).with(
-        "--no-fail",
-        "--fail-with-body",
-        *Homebrew::Livecheck::Strategy::PAGE_CONTENT_CURL_ARGS,
-        url,
-        **Homebrew::Livecheck::Strategy::DEFAULT_CURL_OPTIONS,
-        use_homebrew_curl: false,
-        cookies:           nil,
-        header:            nil,
-        referer:           nil,
-        user_agent:        :default,
-      )
-      expect(
-        strategy.page_content(
+      it "handles `compressed` `url` option", :aggregate_failures do
+        expect_any_instance_of(Utils::Curl).to receive(:curl_output).with(
+          "--no-fail",
+          "--fail-with-body",
+          *Homebrew::Livecheck::Strategy::PAGE_CONTENT_CURL_ARGS,
           url,
-          options: Homebrew::Livecheck::Options.new(compressed: false),
-        ),
-      ).to eq({ content: body })
+          **Homebrew::Livecheck::Strategy::DEFAULT_CURL_OPTIONS,
+          use_homebrew_curl: false,
+          cookies:           nil,
+          header:            nil,
+          referer:           nil,
+          user_agent:        :default,
+        )
+        expect(
+          strategy.page_content(
+            url,
+            options: Homebrew::Livecheck::Options.new(compressed: false),
+          ),
+        ).to eq({ content: body })
+      end
     end
 
     it "handles `cookies` `url` option" do

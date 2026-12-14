@@ -163,23 +163,28 @@ RSpec.describe Homebrew::Livecheck::Strategy::Xml do
       expect(xml.versions_from_content("", regex) { "1.2.3" }).to eq([])
     end
 
-    it "returns an array of version strings when given content and a block", :aggregate_failures do
-      # Returning a string from block
+    it "wraps a single version from element text in an array" do
       expect(xml.versions_from_content(content_simple) do |xml|
         xml.elements["version"]&.text
       end).to eq(matches[:simple])
+    end
+
+    it "extracts a single version using a regex" do
       expect(xml.versions_from_content(content_simple, regex) do |xml|
         version = xml.elements["version"]&.text
         next if version.blank?
 
         version[regex, 1]
       end).to eq(matches[:simple])
+    end
 
-      # Returning an array of strings from block
+    it "extracts versions from element text" do
       expect(xml.versions_from_content(content_version_text, regex) do |xml, regex|
         xml.get_elements("/versions/version").map { |item| item.text[regex, 1] }
       end).to eq(matches[:content])
+    end
 
+    it "extracts versions from element attributes" do
       expect(xml.versions_from_content(content_version_attr, regex) do |xml, regex|
         xml.get_elements("/items/item").map do |item|
           version = item["version"]

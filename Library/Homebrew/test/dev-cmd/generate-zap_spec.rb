@@ -102,32 +102,27 @@ RSpec.describe Homebrew::DevCmd::GenerateZap do
     end
 
     it "resolves an installed app and bundle identifier from a package receipt" do
-      Dir.mktmpdir do |tmpdir|
-        app_path = Pathname.new("#{tmpdir}/TestPkg.app")
-        info_plist = write_test_file(app_path/"Contents/Info.plist", "")
+      app_path = mktmpdir/"TestPkg.app"
+      info_plist = write_test_file(app_path/"Contents/Info.plist", "")
 
-        cask = Cask::Cask.new("test-pkg") do
-          uninstall pkgutil: "com.example.test-pkg"
-        end
-        pkg = instance_double(
-          Cask::Pkg,
-          pkgutil_bom_all: [
-            app_path/"Contents/MacOS/TestPkg",
-            app_path/"Contents/Frameworks/TestPkg Helper.app/Contents/MacOS/TestPkg Helper",
-          ],
-        )
-        result = instance_double(SystemCommand::Result, plist: { "CFBundleIdentifier" => "com.example.testpkg" })
-
-        allow(Cask::Pkg).to receive(:all_matching)
-          .with("com.example.test-pkg", SystemCommand)
-          .and_return([pkg])
-        allow(generate_zap).to receive(:system_command!)
-          .with("plutil", args: ["-convert", "xml1", "-o", "-", info_plist])
-          .and_return(result)
-
-        expect(generate_zap.resolve_patterns_from_cask(cask))
-          .to eq(["TestPkg", "com.example.testpkg", "Test Pkg"])
+      cask = Cask::Cask.new("test-pkg") do
+        uninstall pkgutil: "com.example.test-pkg"
       end
+      pkg = instance_double(
+        Cask::Pkg,
+        pkgutil_bom_all: [
+          app_path/"Contents/MacOS/TestPkg",
+          app_path/"Contents/Frameworks/TestPkg Helper.app/Contents/MacOS/TestPkg Helper",
+        ],
+      )
+      result = instance_double(SystemCommand::Result, plist: { "CFBundleIdentifier" => "com.example.testpkg" })
+
+      allow(Cask::Pkg).to receive(:all_matching).with("com.example.test-pkg", SystemCommand).and_return([pkg])
+      allow(generate_zap).to receive(:system_command!)
+        .with("plutil", args: ["-convert", "xml1", "-o", "-", info_plist])
+        .and_return(result)
+
+      expect(generate_zap.resolve_patterns_from_cask(cask)).to eq(["TestPkg", "com.example.testpkg", "Test Pkg"])
     end
 
     it "ignores stale package receipts" do

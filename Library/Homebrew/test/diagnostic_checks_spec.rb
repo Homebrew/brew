@@ -188,52 +188,56 @@ RSpec.describe Homebrew::Diagnostic::Checks do
     end
   end
 
-  specify "#check_untrusted_taps", :aggregate_failures do
-    foo_tap = instance_double(Tap, name: "thirdparty/foo")
-    bar_tap = instance_double(Tap, name: "thirdparty/bar")
-    foo_rack = HOMEBREW_CELLAR/"foo-formula"
-    bar_rack = HOMEBREW_CELLAR/"bar-formula"
-    foo_keg = instance_double(Keg, tab: instance_double(Tab, tap: foo_tap))
-    bar_keg = instance_double(Keg, tab: instance_double(Tab, tap: bar_tap))
-    foo_cask = instance_double(Cask::Cask, token: "foo-cask", tab: instance_double(Cask::Tab, tap: foo_tap))
-    bar_cask = instance_double(Cask::Cask, token: "bar-cask", tab: instance_double(Cask::Tab, tap: bar_tap))
-    allow(Homebrew::Trust).to receive(:wholly_untrusted_taps).and_return([foo_tap, bar_tap])
-    allow(Formula).to receive(:racks).and_return([foo_rack, bar_rack])
-    allow(Keg).to receive(:from_rack).with(foo_rack).and_return(foo_keg)
-    allow(Keg).to receive(:from_rack).with(bar_rack).and_return(bar_keg)
-    allow(Cask::Caskroom).to receive(:casks).and_return([foo_cask, bar_cask])
+  context "with two untrusted taps containing formulae and casks" do
+    before do
+      foo_tap = instance_double(Tap, name: "thirdparty/foo")
+      bar_tap = instance_double(Tap, name: "thirdparty/bar")
+      foo_rack = HOMEBREW_CELLAR/"foo-formula"
+      bar_rack = HOMEBREW_CELLAR/"bar-formula"
+      foo_keg = instance_double(Keg, tab: instance_double(Tab, tap: foo_tap))
+      bar_keg = instance_double(Keg, tab: instance_double(Tab, tap: bar_tap))
+      foo_cask = instance_double(Cask::Cask, token: "foo-cask", tab: instance_double(Cask::Tab, tap: foo_tap))
+      bar_cask = instance_double(Cask::Cask, token: "bar-cask", tab: instance_double(Cask::Tab, tap: bar_tap))
+      allow(Homebrew::Trust).to receive(:wholly_untrusted_taps).and_return([foo_tap, bar_tap])
+      allow(Formula).to receive(:racks).and_return([foo_rack, bar_rack])
+      allow(Keg).to receive(:from_rack).with(foo_rack).and_return(foo_keg)
+      allow(Keg).to receive(:from_rack).with(bar_rack).and_return(bar_keg)
+      allow(Cask::Caskroom).to receive(:casks).and_return([foo_cask, bar_cask])
+    end
 
-    check_untrusted_taps = checks.check_untrusted_taps&.to_s
-    expect(check_untrusted_taps).to eq <<~EOS.rstrip
-      The following taps are not trusted:
-        thirdparty/foo
-        thirdparty/bar
+    specify "#check_untrusted_taps", :aggregate_failures do
+      check_untrusted_taps = checks.check_untrusted_taps&.to_s
+      expect(check_untrusted_taps).to eq <<~EOS.rstrip
+        The following taps are not trusted:
+          thirdparty/foo
+          thirdparty/bar
 
-      Homebrew is currently ignoring formulae, casks and commands
-      from these taps because tap trust is required.
-      Prefer trusting only the specific formulae, casks or commands you need.
-      Trust installed formulae from these taps with:
-        brew trust --formula thirdparty/bar/bar-formula
-        brew trust --formula thirdparty/foo/foo-formula
-      Trust installed casks from these taps with:
-        brew trust --cask thirdparty/bar/bar-cask
-        brew trust --cask thirdparty/foo/foo-cask
-      Trust other specific commands with:
-        brew trust --command <user>/<tap>/<command>
-      Whole-tap trust is broader and includes all current and future formulae,
-      casks and commands from the listed taps. Trust whole taps with:
-        brew trust thirdparty/foo thirdparty/bar
-      Untap them with:
-        brew untap thirdparty/foo thirdparty/bar
-      For more information, see:
-        #{Formatter.url("https://docs.brew.sh/Tap-Trust")}
-    EOS
+        Homebrew is currently ignoring formulae, casks and commands
+        from these taps because tap trust is required.
+        Prefer trusting only the specific formulae, casks or commands you need.
+        Trust installed formulae from these taps with:
+          brew trust --formula thirdparty/bar/bar-formula
+          brew trust --formula thirdparty/foo/foo-formula
+        Trust installed casks from these taps with:
+          brew trust --cask thirdparty/bar/bar-cask
+          brew trust --cask thirdparty/foo/foo-cask
+        Trust other specific commands with:
+          brew trust --command <user>/<tap>/<command>
+        Whole-tap trust is broader and includes all current and future formulae,
+        casks and commands from the listed taps. Trust whole taps with:
+          brew trust thirdparty/foo thirdparty/bar
+        Untap them with:
+          brew untap thirdparty/foo thirdparty/bar
+        For more information, see:
+          #{Formatter.url("https://docs.brew.sh/Tap-Trust")}
+      EOS
 
-    expect(check_untrusted_taps)
-      .not_to include(
-        "brew trust --formula <user>/<tap>/<formula>",
-        "brew trust --cask <user>/<tap>/<cask>",
-      )
+      expect(check_untrusted_taps)
+        .not_to include(
+          "brew trust --formula <user>/<tap>/<formula>",
+          "brew trust --cask <user>/<tap>/<cask>",
+        )
+    end
   end
 
   specify "#check_untrusted_taps requires trust by default" do

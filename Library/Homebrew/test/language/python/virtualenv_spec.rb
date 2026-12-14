@@ -253,16 +253,19 @@ RSpec.describe Language::Python::Virtualenv do
       let(:dest_bin) { formula.bin }
       let(:dest_man) { formula.man }
 
+      def add_files(directory, *paths)
+        paths.each { |path| write_test_file(directory/path, "") }
+        Dir.glob(directory/"**/*")
+      end
+
       it "can link scripts", :aggregate_failures do
         src_bin.mkpath
 
         expect(src_bin/"kilroy").not_to exist
         expect(dest_bin/"kilroy").not_to exist
 
-        FileUtils.touch src_bin/"irrelevant"
-        bin_before = Dir.glob(src_bin/"*")
-        FileUtils.touch src_bin/"kilroy"
-        bin_after = Dir.glob(src_bin/"*")
+        bin_before = add_files(src_bin, "irrelevant")
+        bin_after = add_files(src_bin, "kilroy")
 
         expect(virtualenv).to receive(:pip_install).with("foo", { build_isolation: true })
         expect(Dir).to receive(:[]).with(src_bin/"*").twice.and_return(bin_before, bin_after)
@@ -278,19 +281,11 @@ RSpec.describe Language::Python::Virtualenv do
 
       it "can link manpages", :aggregate_failures do
         src_man = dir/"share/man"
-        (src_man/"man1").mkpath
-        (src_man/"man3").mkpath
-
         expect(src_man/"man1/kilroy.1").not_to exist
-        %w[man1 man3 man5].each { |section| expect(dest_man/section).not_to exist }
+        expect([dest_man/"man1", dest_man/"man3", dest_man/"man5"]).to all(not_to_exist)
 
-        FileUtils.touch src_man/"man1/irrelevant.1"
-        FileUtils.touch src_man/"man3/irrelevant.3"
-        man_before = Dir.glob(src_man/"**/*")
-        (src_man/"man5").mkpath
-        FileUtils.touch src_man/"man1/kilroy.1"
-        FileUtils.touch src_man/"man5/kilroy.5"
-        man_after = Dir.glob(src_man/"**/*")
+        man_before = add_files(src_man, "man1/irrelevant.1", "man3/irrelevant.3")
+        man_after = add_files(src_man, "man1/kilroy.1", "man5/kilroy.5")
 
         expect(virtualenv).to receive(:pip_install).with("foo", { build_isolation: true })
         expect(Dir).to receive(:[]).with(src_bin/"*").twice.and_return([])
@@ -303,8 +298,7 @@ RSpec.describe Language::Python::Virtualenv do
           expect(dest_man/page).to exist.and be_a_symlink
           expect((dest_man/page).realpath).to eq((src_man/page).realpath)
         end
-        expect(dest_man/"man1/irrelevant.1").not_to exist
-        expect(dest_man/"man3").not_to exist
+        expect([dest_man/"man1/irrelevant.1", dest_man/"man3"]).to all(not_to_exist)
       end
     end
   end

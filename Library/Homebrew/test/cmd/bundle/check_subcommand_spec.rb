@@ -399,25 +399,9 @@ RSpec.describe Homebrew::Cmd::Bundle::CheckSubcommand, :no_api do
 
         def self.reset!; end
 
-        def self.preinstall!(name, no_upgrade: false, verbose: false, **options)
-          _ = name
-          _ = no_upgrade
-          _ = verbose
-          _ = options
-        end
-
-        def self.install!(name, preinstall: true, no_upgrade: false, verbose: false, force: false, **options)
-          _ = name
-          _ = preinstall
-          _ = no_upgrade
-          _ = verbose
-          _ = force
-          _ = options
-        end
-
-        def self.dump
-          ""
-        end
+        def self.preinstall!(*, **); end
+        def self.install!(*, **); end
+        def self.dump = ""
       end.freeze)
 
       test_entry = Homebrew::Bundle::Dsl::Entry.new(:test, "test")

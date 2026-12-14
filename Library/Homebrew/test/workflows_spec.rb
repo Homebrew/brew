@@ -5,6 +5,13 @@ require "open3"
 require "yaml"
 
 RSpec.describe "Workflows" do
+  before do
+    ENV["GITHUB_EVENT_NAME"] = "workflow_dispatch"
+    ENV["GITHUB_REPOSITORY"] = "Homebrew/brew"
+    ENV["PR"] = ENV["PULL_REQUEST"] = "123"
+    ENV["HEAD_SHA"] = ""
+  end
+
   test_each([
     ["vendor-gems", "push-target", [0, 1, 1, 1, 1]],
     ["tap-new-publish", "pull_bottles", [0, 0, 0, 0, 0]],
@@ -25,10 +32,6 @@ RSpec.describe "Workflows" do
         ["null", 0],
         ["Homebrew/brew", 1],
       ].map do |head_repository, api_status|
-        ENV["GITHUB_EVENT_NAME"] = "workflow_dispatch"
-        ENV["GITHUB_REPOSITORY"] = "Homebrew/brew"
-        ENV["PR"] = ENV["PULL_REQUEST"] = "123"
-        ENV["HEAD_SHA"] = ""
         ENV["HEAD_REPOSITORY"] = head_repository
         ENV["API_STATUS"] = api_status.to_s
         _, _, status = Open3.capture3("/bin/bash", "-euo", "pipefail", "-c", <<~BASH)

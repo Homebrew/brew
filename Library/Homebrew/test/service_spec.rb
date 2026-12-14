@@ -408,27 +408,34 @@ RSpec.describe Homebrew::Service do
     end
   end
 
+  sig { params(block: T.proc.bind(Homebrew::Service).void).returns(Formula) }
+  def beanstalkd_service(&block)
+    service_formula do
+      run [opt_bin/"beanstalkd", "test"]
+      run_type :immediate
+      error_log_path var/"log/beanstalkd.error.log"
+      log_path var/"log/beanstalkd.log"
+      input_path var/"in/beanstalkd"
+      require_root true
+      root_dir var
+      working_dir var
+      keep_alive true
+      process_type :interactive
+      restart_delay 30
+      macos_legacy_timers true
+      instance_exec(&block)
+    end
+  end
+
   describe "#to_plist" do
     it "returns valid plist" do
-      f = service_formula do
-        run [opt_bin/"beanstalkd", "test"]
-        run_type :immediate
+      f = beanstalkd_service do
         environment_variables PATH: std_service_path_env, FOO: "BAR", ETC_DIR: etc/"beanstalkd"
-        error_log_path var/"log/beanstalkd.error.log"
-        log_path var/"log/beanstalkd.log"
-        input_path var/"in/beanstalkd"
-        require_root true
-        root_dir var
-        working_dir var
-        keep_alive true
         launch_only_once true
-        process_type :interactive
-        restart_delay 30
         throttle_interval 5
         stop_timeout 60
         nice 5
         interval 5
-        macos_legacy_timers true
       end
 
       plist = f.service.to_plist
@@ -907,22 +914,10 @@ RSpec.describe Homebrew::Service do
 
   describe "#to_systemd_unit" do
     it "returns valid unit" do
-      f = service_formula do
-        run [opt_bin/"beanstalkd", "test"]
-        run_type :immediate
+      f = beanstalkd_service do
         environment_variables PATH: std_service_path_env, FOO: "BAR"
-        error_log_path var/"log/beanstalkd.error.log"
-        log_path var/"log/beanstalkd.log"
-        input_path var/"in/beanstalkd"
-        require_root true
-        root_dir var
-        working_dir var
-        keep_alive true
-        process_type :interactive
-        restart_delay 30
         stop_timeout 45
         nice(-15)
-        macos_legacy_timers true
       end
 
       unit = f.service.to_systemd_unit
@@ -1556,27 +1551,31 @@ RSpec.describe Homebrew::Service do
       end
     end
 
-    it "includes user env overrides in to_plist" do
-      f = service_formula do
-        run [opt_bin/"beanstalkd", "test"]
-        environment_variables FOO: "BAR"
+    context "with a service that defines environment variables" do
+      let(:f) do
+        service_formula do
+          run [opt_bin/"beanstalkd", "test"]
+          environment_variables FOO: "BAR"
+        end
       end
 
-      with_env(HOMEBREW_USER_CONFIG_HOME: Dir.mktmpdir) do
-        services_dir = Pathname.new(ENV.fetch("HOMEBREW_USER_CONFIG_HOME")) / "services"
-        services_dir.mkpath
-        env_file = services_dir / "formula_name.env"
-        env_file.write <<~ENV
-          OLLAMA_HOST=0.0.0.0
-        ENV
+      it "includes user env overrides in to_plist" do
+        with_env(HOMEBREW_USER_CONFIG_HOME: Dir.mktmpdir) do
+          services_dir = Pathname.new(ENV.fetch("HOMEBREW_USER_CONFIG_HOME")) / "services"
+          services_dir.mkpath
+          env_file = services_dir / "formula_name.env"
+          env_file.write <<~ENV
+            OLLAMA_HOST=0.0.0.0
+          ENV
 
-        plist = f.service.to_plist
-        expect(plist).to include(
-          "<key>OLLAMA_HOST</key>",
-          "<string>0.0.0.0</string>",
-          "<key>FOO</key>",
-          "<string>BAR</string>",
-        )
+          plist = f.service.to_plist
+          expect(plist).to include(
+            "<key>OLLAMA_HOST</key>",
+            "<string>0.0.0.0</string>",
+            "<key>FOO</key>",
+            "<string>BAR</string>",
+          )
+        end
       end
     end
 

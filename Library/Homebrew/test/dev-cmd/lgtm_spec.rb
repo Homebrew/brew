@@ -26,6 +26,10 @@ RSpec.describe Homebrew::DevCmd::Lgtm do
                                           .and_return("")
     end
 
+    def expect_brew(*args)
+      expect(SystemCommand).to receive(:safe_system).with(HOMEBREW_BREW_FILE, args:).ordered
+    end
+
     context "when run inside homebrew/core" do
       let(:tap) do
         instance_double(Tap, name: "homebrew/core", core_tap?: true, git_repository: nil)
@@ -49,32 +53,17 @@ RSpec.describe Homebrew::DevCmd::Lgtm do
 
       it "audits formulae without online checks by default and skips tests for uninstalled formulae",
          :aggregate_failures do
-        expect(SystemCommand)
-          .to receive(:safe_system)
-          .with(HOMEBREW_BREW_FILE, args: ["typecheck", "homebrew/core"])
-          .ordered
-        expect(SystemCommand)
-          .to receive(:safe_system)
-          .with(HOMEBREW_BREW_FILE, args: ["style", "--changed", "--fix"])
-          .ordered
+        expect_brew "typecheck", "homebrew/core"
+        expect_brew "style", "--changed", "--fix"
         expect(lgtm).to receive(:opoo)
           .with("New formulae or casks were detected. Run `brew lgtm --online` to include `brew audit --new` checks.")
           .ordered
-        expect(SystemCommand)
-          .to receive(:safe_system)
-          .with(HOMEBREW_BREW_FILE, args: ["audit", "--strict",
-                                           "--skip-style", "--formula", "homebrew/core/testball"]).ordered
-        expect(SystemCommand)
-          .to receive(:safe_system)
-          .with(HOMEBREW_BREW_FILE, args: ["audit", "--strict",
-                                           "--skip-style", "--formula", "homebrew/core/newball"]).ordered
+        expect_brew "audit", "--strict", "--skip-style", "--formula", "homebrew/core/testball"
+        expect_brew "audit", "--strict", "--skip-style", "--formula", "homebrew/core/newball"
         expect(lgtm).to receive(:opoo)
           .with("Skipping `brew test homebrew/core/newball`; the latest version is not installed.")
           .ordered
-        expect(SystemCommand)
-          .to receive(:safe_system)
-          .with(HOMEBREW_BREW_FILE, args: ["test",
-                                           "homebrew/core/testball"]).ordered
+        expect_brew "test", "homebrew/core/testball"
 
         lgtm.run
       end
@@ -123,29 +112,14 @@ RSpec.describe Homebrew::DevCmd::Lgtm do
       end
 
       it "audits changed formulae with --online and new formulae with --new", :aggregate_failures do
-        expect(SystemCommand)
-          .to receive(:safe_system)
-          .with(HOMEBREW_BREW_FILE, args: ["typecheck", "homebrew/core"])
-          .ordered
-        expect(SystemCommand)
-          .to receive(:safe_system)
-          .with(HOMEBREW_BREW_FILE, args: ["style", "--changed", "--fix"])
-          .ordered
-        expect(SystemCommand)
-          .to receive(:safe_system)
-          .with(HOMEBREW_BREW_FILE, args: ["audit", "--strict", "--online",
-                                           "--skip-style", "--formula", "homebrew/core/testball"]).ordered
-        expect(SystemCommand)
-          .to receive(:safe_system)
-          .with(HOMEBREW_BREW_FILE, args: ["audit", "--new",
-                                           "--skip-style", "--formula", "homebrew/core/newball"]).ordered
+        expect_brew "typecheck", "homebrew/core"
+        expect_brew "style", "--changed", "--fix"
+        expect_brew "audit", "--strict", "--online", "--skip-style", "--formula", "homebrew/core/testball"
+        expect_brew "audit", "--new", "--skip-style", "--formula", "homebrew/core/newball"
         expect(lgtm).to receive(:opoo)
           .with("Skipping `brew test homebrew/core/newball`; the latest version is not installed.")
           .ordered
-        expect(SystemCommand)
-          .to receive(:safe_system)
-          .with(HOMEBREW_BREW_FILE, args: ["test",
-                                           "homebrew/core/testball"]).ordered
+        expect_brew "test", "homebrew/core/testball"
 
         lgtm.run
       end
@@ -170,25 +144,13 @@ default_remote: nil)
       end
 
       it "audits casks without online checks by default", :aggregate_failures do
-        expect(SystemCommand)
-          .to receive(:safe_system)
-          .with(HOMEBREW_BREW_FILE, args: ["typecheck", "homebrew/cask"])
-          .ordered
-        expect(SystemCommand)
-          .to receive(:safe_system)
-          .with(HOMEBREW_BREW_FILE, args: ["style", "--changed", "--fix"])
-          .ordered
+        expect_brew "typecheck", "homebrew/cask"
+        expect_brew "style", "--changed", "--fix"
         expect(lgtm).to receive(:opoo)
           .with("New formulae or casks were detected. Run `brew lgtm --online` to include `brew audit --new` checks.")
           .ordered
-        expect(SystemCommand)
-          .to receive(:safe_system)
-          .with(HOMEBREW_BREW_FILE, args: ["audit", "--strict",
-                                           "--skip-style", "--cask", "homebrew/cask/test-cask"]).ordered
-        expect(SystemCommand)
-          .to receive(:safe_system)
-          .with(HOMEBREW_BREW_FILE, args: ["audit", "--strict",
-                                           "--skip-style", "--cask", "homebrew/cask/new-cask"]).ordered
+        expect_brew "audit", "--strict", "--skip-style", "--cask", "homebrew/cask/test-cask"
+        expect_brew "audit", "--strict", "--skip-style", "--cask", "homebrew/cask/new-cask"
 
         lgtm.run
       end
@@ -214,22 +176,10 @@ default_remote: nil)
       end
 
       it "audits changed casks with --online and new casks with --new", :aggregate_failures do
-        expect(SystemCommand)
-          .to receive(:safe_system)
-          .with(HOMEBREW_BREW_FILE, args: ["typecheck", "homebrew/cask"])
-          .ordered
-        expect(SystemCommand)
-          .to receive(:safe_system)
-          .with(HOMEBREW_BREW_FILE, args: ["style", "--changed", "--fix"])
-          .ordered
-        expect(SystemCommand)
-          .to receive(:safe_system)
-          .with(HOMEBREW_BREW_FILE, args: ["audit", "--strict", "--online",
-                                           "--skip-style", "--cask", "homebrew/cask/test-cask"]).ordered
-        expect(SystemCommand)
-          .to receive(:safe_system)
-          .with(HOMEBREW_BREW_FILE, args: ["audit", "--new",
-                                           "--skip-style", "--cask", "homebrew/cask/new-cask"]).ordered
+        expect_brew "typecheck", "homebrew/cask"
+        expect_brew "style", "--changed", "--fix"
+        expect_brew "audit", "--strict", "--online", "--skip-style", "--cask", "homebrew/cask/test-cask"
+        expect_brew "audit", "--new", "--skip-style", "--cask", "homebrew/cask/new-cask"
 
         lgtm.run
       end
@@ -255,14 +205,8 @@ default_remote: nil)
       end
 
       it "warns that untracked formulae and casks are skipped", :aggregate_failures do
-        expect(SystemCommand)
-          .to receive(:safe_system)
-          .with(HOMEBREW_BREW_FILE, args: ["typecheck", "homebrew/core"])
-          .ordered
-        expect(SystemCommand)
-          .to receive(:safe_system)
-          .with(HOMEBREW_BREW_FILE, args: ["style", "--changed", "--fix"])
-          .ordered
+        expect_brew "typecheck", "homebrew/core"
+        expect_brew "style", "--changed", "--fix"
         expect(lgtm).to receive(:opoo)
           .with("Untracked formula or cask files are not checked by `brew lgtm`; stage or commit them first.")
           .ordered
@@ -273,6 +217,19 @@ default_remote: nil)
   end
 
   describe "cache fallback" do
+    subject(:help_output) do
+      Bundler.with_unbundled_env do
+        Open3.capture3(
+          {
+            "HOMEBREW_CACHE"              => read_only_cache.to_s,
+            "HOMEBREW_INTEGRATION_TEST"   => "1",
+            "HOMEBREW_USE_RUBY_FROM_PATH" => ENV.fetch("HOMEBREW_USE_RUBY_FROM_PATH", nil),
+          },
+          isolated_brew.to_s, "lgtm", "--help"
+        )
+      end
+    end
+
     let(:test_root) do
       (HOMEBREW_LIBRARY_PATH.parent.parent/"tmp").mkpath
       Pathname(Dir.mktmpdir("brew-lgtm-cache-fallback-", HOMEBREW_LIBRARY_PATH.parent.parent/"tmp"))
@@ -298,25 +255,12 @@ default_remote: nil)
     end
 
     it "uses a repository-local cache when HOMEBREW_CACHE is not writable", :aggregate_failures do
-      stdout, stderr, status = Bundler.with_unbundled_env do
-        Open3.capture3(
-          {
-            "HOMEBREW_CACHE"              => read_only_cache.to_s,
-            "HOMEBREW_INTEGRATION_TEST"   => "1",
-            "HOMEBREW_USE_RUBY_FROM_PATH" => ENV.fetch("HOMEBREW_USE_RUBY_FROM_PATH", nil),
-          },
-          isolated_brew.to_s,
-          "lgtm",
-          "--help",
-        )
-      end
+      stdout, stderr, status = help_output
 
       expect(status.success?).to be true
-      expect(Tty.strip_ansi(stdout)).to match(
-        Regexp.new(
-          "Run brew typecheck, brew style --changed and the relevant brew tests,\\s+" \
-          "brew audit and brew test checks in one go\\.",
-        ),
+      expect(Tty.strip_ansi(stdout).gsub(/\s+/, " ")).to include(
+        "Run brew typecheck, brew style --changed and the relevant brew tests, " \
+        "brew audit and brew test checks in one go.",
       )
       if stderr.include?("HOMEBREW_CACHE is not writable")
         expect(stderr).to match(

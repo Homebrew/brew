@@ -451,24 +451,19 @@ RSpec.describe Homebrew::Bundle::Winget do
 
         expect(described_class.packages.map(&:name)).to eql(["Example App"])
 
-        expect(described_class).to receive(:run_install_command)
-          .with(Pathname("winget.exe"),
-                ["install", "--id", "Example.AnotherApp", "--exact", "--source", "winget",
-                 "--accept-source-agreements", "--accept-package-agreements", "--disable-interactivity"],
-                verbose: false, elevated: false)
-          .and_return([true, ""])
-        expect(described_class.install!("Another App", id: "Example.AnotherApp")).to be(true)
-
-        expect(described_class).to receive(:run_install_command)
-          .with(Pathname("winget.exe"),
-                ["install", "--id", "Microsoft.VCLibs.140.00.UWPDesktop", "--exact", "--source", "msstore",
-                 "--accept-source-agreements", "--accept-package-agreements", "--disable-interactivity"],
-                verbose: false, elevated: false)
-          .and_return([true, ""])
-        expect(described_class.install!("Microsoft VCLibs", id:     "Microsoft.VCLibs.140.00.UWPDesktop",
-                                                            source: "msstore"))
-          .to be(true)
-
+        [
+          ["Another App", "Example.AnotherApp", "winget"],
+          ["Microsoft VCLibs", "Microsoft.VCLibs.140.00.UWPDesktop", "msstore"],
+        ].each do |name, id, source|
+          args = ["install", "--id", id, "--exact", "--source", source,
+                  "--accept-source-agreements", "--accept-package-agreements", "--disable-interactivity"]
+          expect(described_class).to receive(:run_install_command)
+            .with(Pathname("winget.exe"), args, verbose: false, elevated: false)
+            .and_return([true, ""])
+          default_source = source == "winget"
+          options = default_source ? {} : { source: }
+          expect(described_class.install!(name, id:, **options)).to be(true)
+        end
         expect(described_class.packages.map { |app| [app.name, app.id, app.source] }).to eql([
           ["Another App", "Example.AnotherApp", "winget"],
           ["Example App", "Example.App", "winget"],
@@ -607,17 +602,14 @@ RSpec.describe Homebrew::Bundle::Winget do
       items = described_class.cleanup_items([
         Homebrew::Bundle::Dsl::Entry.new(:winget, "Example App", id: "Example.App"),
       ])
-      allow(Homebrew::Bundle).to receive(:system)
-        .with(Pathname("winget.exe"), "uninstall", "--id", "XP987654321ABC",
-              "--exact", "--source", "msstore",
-              "--accept-source-agreements", "--disable-interactivity", verbose: false) do
+      args = ["uninstall", "--id", "XP987654321ABC", "--exact", "--source", "msstore",
+              "--accept-source-agreements", "--disable-interactivity"]
+      allow(Homebrew::Bundle).to receive(:system).with(Pathname("winget.exe"), *args, verbose: false) do
         expect(ENV.fetch("PATH")).to eq("/usr/bin:/bin")
         false
       end
 
-      expect do
-        described_class.cleanup!(items)
-      end.to(
+      expect { described_class.cleanup!(items) }.to(
         change(Homebrew, :failed?).from(false)
           .to(true)
           .and(output(a_string_including("Other App (XP987654321ABC, msstore)")).to_stderr)

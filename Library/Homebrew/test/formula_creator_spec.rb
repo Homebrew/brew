@@ -4,7 +4,7 @@
 require "formula_creator"
 
 RSpec.describe Homebrew::FormulaCreator do
-  describe ".new" do
+  describe ".new", :aggregate_failures do
     tests = {
       "name from tarball URL":               {
         url:           "http://digit-labs.org/files/tools/synscan/releases/synscan-5.02.tar.gz",
@@ -65,30 +65,22 @@ RSpec.describe Homebrew::FormulaCreator do
     test_each(tests) do |(description, test)|
       it "parses #{description}" do
         fetch = test.fetch(:fetch, false)
-        aggregate_failures do
-          if fetch
-            github_user_repository = test.fetch(:github_user_repository)
-            allow(GitHub).to receive(:repository).with(*github_user_repository)
-            if (latest_release = test[:latest_release])
-              expect(GitHub).to receive(:get_latest_release).with(*github_user_repository).and_return(latest_release)
-            end
+        if fetch
+          github_user_repository = test.fetch(:github_user_repository)
+          allow(GitHub).to receive(:repository).with(*github_user_repository)
+          if (latest_release = test[:latest_release])
+            expect(GitHub).to receive(:get_latest_release).with(*github_user_repository).and_return(latest_release)
           end
-
-          formula_creator = described_class.new(
-            url: test.fetch(:url), name: test[:name], version: test[:version], fetch:,
-          )
-
-          expect(formula_creator.name).to eq(test.fetch(:expected_name))
-          if (expected_version = test[:expected_version])
-            expect(formula_creator.version).to eq(expected_version)
-          else
-            expect(formula_creator.version).to be_null
-          end
-          if (expected_url = test[:expected_url])
-            expect(formula_creator.url).to eq(expected_url)
-          end
-          expect(formula_creator.head).to eq(test.fetch(:expected_head, false))
         end
+
+        formula_creator = described_class.new(url: test.fetch(:url), name: test[:name], version: test[:version],
+                                              fetch:)
+
+        expect(formula_creator.name).to eq(test.fetch(:expected_name))
+        expected_version = test[:expected_version]
+        expect(formula_creator.version).to(expected_version ? eq(expected_version) : be_null)
+        expect(formula_creator.url).to eq(test[:expected_url]) if test[:expected_url]
+        expect(formula_creator.head).to eq(test.fetch(:expected_head, false))
       end
     end
   end

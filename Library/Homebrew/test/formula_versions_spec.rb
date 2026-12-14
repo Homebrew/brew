@@ -28,19 +28,22 @@ RSpec.describe FormulaVersions do
     expect(result).to eq "1.2_3"
   end
 
-  it "includes an earlier lifetime of a deleted and re-added formula in complete history" do
-    current = formula("readded", url: "https://brew.sh/readded-2.0.tar.gz")
+  context "with a previously removed formula" do
+    let(:current) { formula("readded", url: "https://brew.sh/readded-2.0.tar.gz") }
 
-    Dir.mktmpdir do |dir|
-      repository = Pathname(dir)
-      path = repository/"Formula/readded.rb"
-      path.dirname.mkpath
+    let(:repository) { mktmpdir }
+
+    let(:path) { write_test_file(repository/"Formula/readded.rb", "first lifetime\n") }
+
+    before do
       allow(current).to receive(:tap_path).and_return(path)
       allow(current.tap!).to receive(:path).and_return(repository)
-      git = ["git", "-C", dir, "-c", "user.name=Test", "-c", "user.email=test@example.test",
+    end
+
+    it "includes an earlier lifetime of a deleted and re-added formula in complete history" do
+      git = ["git", "-C", repository.to_s, "-c", "user.name=Test", "-c", "user.email=test@example.test",
              "-c", "commit.gpgSign=false", "-c", "core.hooksPath=/dev/null"]
       Utils.safe_popen_read(*git, "init", "--quiet")
-      path.write("first lifetime\n")
       Utils.safe_popen_read(*git, "add", ".")
       Utils.safe_popen_read(*git, "commit", "--quiet", "-m", "Add formula")
       first_revision = Utils.safe_popen_read(*git, "rev-parse", "--short", "HEAD").strip
@@ -724,9 +727,8 @@ RSpec.describe FormulaVersions do
 
   it "loads historical formulae that use current bottle syntax" do
     digest = "b" * 64
-    current = formula("current-bottle") do
+    current = formula("current-bottle", url: "https://brew.sh/current-bottle-2.0.tar.gz") do
       T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/current-bottle-2.0.tar.gz"
 
       bottle do
         sha256 cellar: :any, big_sur: digest
@@ -745,8 +747,7 @@ RSpec.describe FormulaVersions do
     allow(versions).to receive(:file_contents_at_revision).and_return(contents)
 
     result = versions.formula_at_revision("abc123") do |historical|
-      tag = Utils::Bottles::Tag.from_symbol(:big_sur)
-      tag_spec = historical.bottle_specification.tag_specification_for(tag)
+      tag_spec = historical.bottle_specification.tag_specification_for(Utils::Bottles::Tag.from_symbol(:big_sur))
       [historical.bottle_specification.class, tag_spec&.checksum&.hexdigest, tag_spec&.cellar,
        historical.bottle_specification == current.bottle_specification]
     end

@@ -235,33 +235,37 @@ RSpec.describe "package postinstall", type: :system do
         .to eq([0, [prefix/"Library/settings.local"]]), stderr
     end
 
-    it "removes obsolete commands and keeps local exclusions and backups when replacing Git", :aggregate_failures do
-      cmd = prefix/"Library/Homebrew/cmd"
-      cmd.mkpath
-      (cmd/"obsolete.rb").write "old command"
-      (cmd/"notes.local").write "keep"
-      (cmd/"personal.local").write "keep"
-      previous_git "add", "-f", cmd/"obsolete.rb"
-      previous_git "commit", "-qm", "old command"
-      (prefix/".homebrew-pkg-previous.git/info/exclude").append_lines "notes.local"
-      (test_root/"gitignore").write "personal.local\n"
-      previous_git "config", "core.excludesFile", "~/gitignore"
-      (prefix/".homebrew-pkg-previous.git/index.lock").write ""
-      # Expose backup directories to git clean, including a previous incomplete backup.
-      (origin/".gitignore").append_lines "!/.homebrew-pkg-backup.*/"
-      git "-C", origin, "commit", "-qam", "updated ignores"
-      git "-C", origin, "tag", "1.0.2"
-      old_backup = prefix/".homebrew-pkg-backup.older"
-      old_backup.mkpath
-      (old_backup/"saved").write "keep"
+    context "with a previous Git checkout containing local files" do
+      sig { returns(Pathname) }
+      let(:cmd) { prefix/"Library/Homebrew/cmd" }
 
-      _, stderr, status = result
-      expect([status.exitstatus, cmd.children.map { |file| file.basename.to_s }.sort, (old_backup/"saved").file?,
-              prefix.glob(".homebrew-pkg-backup.*/.git/index.lock").size,
-              prefix.glob(".homebrew-pkg-backup.*/live.git/index.lock").size])
-        .to eq([0, %w[notes.local personal.local], true, 1, 1]), stderr
-      expect(git("-C", cmd, "check-ignore", "notes.local", "personal.local").lines(chomp: true))
-        .to eq(%w[notes.local personal.local])
+      before do
+        write_test_file(cmd/"obsolete.rb", "old command")
+        (cmd/"notes.local").write "keep"
+        (cmd/"personal.local").write "keep"
+        previous_git "add", "-f", cmd/"obsolete.rb"
+        previous_git "commit", "-qm", "old command"
+      end
+
+      it "removes obsolete commands and keeps local exclusions and backups when replacing Git", :aggregate_failures do
+        (prefix/".homebrew-pkg-previous.git/info/exclude").append_lines "notes.local"
+        (test_root/"gitignore").write "personal.local\n"
+        previous_git "config", "core.excludesFile", "~/gitignore"
+        (prefix/".homebrew-pkg-previous.git/index.lock").write ""
+        # Expose backup directories to git clean, including a previous incomplete backup.
+        (origin/".gitignore").append_lines "!/.homebrew-pkg-backup.*/"
+        git "-C", origin, "commit", "-qam", "updated ignores"
+        git "-C", origin, "tag", "1.0.2"
+        saved = write_test_file(prefix/".homebrew-pkg-backup.older/saved", "keep")
+
+        _, stderr, status = result
+        expect([status.exitstatus, cmd.children.map { |file| file.basename.to_s }.sort, saved.file?,
+                prefix.glob(".homebrew-pkg-backup.*/.git/index.lock").size,
+                prefix.glob(".homebrew-pkg-backup.*/live.git/index.lock").size])
+          .to eq([0, %w[notes.local personal.local], true, 1, 1]), stderr
+        expect(git("-C", cmd, "check-ignore", "notes.local", "personal.local").lines(chomp: true))
+          .to eq(%w[notes.local personal.local])
+      end
     end
 
     test_each(%w[.homebrew-pkg-previous.git/info/exclude local.ignore]) do |path|

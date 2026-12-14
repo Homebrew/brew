@@ -28,8 +28,8 @@ RSpec.describe Formulary do
       end
     RUBY
   end
-  let(:bottle_dir) { Pathname.new("#{TEST_FIXTURE_DIR}/bottles") }
 
+  def bottle_dir = TEST_FIXTURE_DIR/"bottles"
   def bottle = bottle_dir/"testball_bottle-0.1.#{Utils::Bottles.tag}.bottle.tar.gz"
 
   describe "::class_s" do
@@ -283,8 +283,9 @@ RSpec.describe Formulary do
         end
       RUBY
     end
-    let(:mac_tag) { Utils::Bottles::Tag.new(system: :sequoia, arch: :arm) }
-    let(:linux_tag) { Utils::Bottles::Tag.new(system: :linux, arch: :intel) }
+
+    def mac_tag = Utils::Bottles::Tag.new(system: :sequoia, arch: :arm)
+    def linux_tag = Utils::Bottles::Tag.new(system: :linux, arch: :intel)
 
     def json
       Homebrew::SimulateSystem.with_tag(mac_tag) do
@@ -303,33 +304,36 @@ RSpec.describe Formulary do
       formula_path.write formula_content
     end
 
-    test_each([:arm64_sequoia, :x86_64_linux].product([:stable, :head],
-                                                      [:public, :internal])) do |(tag_symbol, spec, format)|
-      it "preserves #{spec} declarations through the #{format} API on #{tag_symbol}", :aggregate_failures do
-        payload = json
-        tag = if tag_symbol == :arm64_sequoia
-          mac_tag
-        else
-          linux_tag
+    test_each([:arm64_sequoia, :x86_64_linux]) do |tag_symbol|
+      context "for #{tag_symbol}" do
+        let!(:payload) { json }
+        let(:tag) { { arm64_sequoia: mac_tag, x86_64_linux: linux_tag }.fetch(tag_symbol) }
+        let(:internal_formula_class) do
+          struct = Homebrew::API::Formula::FormulaStructGenerator.generate_formula_struct_hash(
+            payload, bottle_tag: tag
+          )
+          internal_json = JSON.parse(JSON.generate(struct.serialize(bottle_tag: tag)))
+          restored_struct = Homebrew::API::FormulaStruct.deserialize(internal_json, bottle_tag: tag)
+          described_class.load_formula_from_struct!(formula_name, restored_struct,
+                                                    api_source: internal_json, tap_git_head: "",
+                                                    flags: [], internal_api: true)
         end
-        Homebrew::SimulateSystem.with_tag(tag) do
-          source = described_class.from_path(formula_path, spec)
-          restored = if format == :public
-            described_class::FormulaJSONContentsLoader.new(formula_name, payload).get_formula(spec)
-          else
-            struct = Homebrew::API::Formula::FormulaStructGenerator.generate_formula_struct_hash(payload,
-                                                                                                 bottle_tag: tag)
-            internal_json = JSON.parse(JSON.generate(struct.serialize(bottle_tag: tag)))
-            restored_struct = Homebrew::API::FormulaStruct.deserialize(internal_json, bottle_tag: tag)
-            klass = described_class.load_formula_from_struct!(formula_name, restored_struct,
-                                                              api_source: internal_json, tap_git_head: "",
-                                                              flags: [], internal_api: true)
-            klass.new(formula_name, formula_path, spec)
-          end
 
-          expect(restored.declared_deps.map { |dep| [dep.name, dep.tags] })
-            .to eq(source.declared_deps.map { |dep| [dep.name, dep.tags] })
-          expect(restored.to_hash.slice(*source.dependencies_hash.keys)).to eq(source.dependencies_hash)
+        test_each([:stable, :head].product([:public, :internal])) do |spec, format|
+          it "preserves #{spec} declarations through the #{format} API", :aggregate_failures do
+            Homebrew::SimulateSystem.with_tag(tag) do
+              source = described_class.from_path(formula_path, spec)
+              restored = if format == :public
+                described_class::FormulaJSONContentsLoader.new(formula_name, payload).get_formula(spec)
+              else
+                internal_formula_class.new(formula_name, formula_path, spec)
+              end
+
+              expect(restored.declared_deps.map { |dep| [dep.name, dep.tags] })
+                .to eq(source.declared_deps.map { |dep| [dep.name, dep.tags] })
+              expect(restored.to_hash.slice(*source.dependencies_hash.keys)).to eq(source.dependencies_hash)
+            end
+          end
         end
       end
     end

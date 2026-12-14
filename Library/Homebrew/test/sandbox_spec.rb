@@ -585,33 +585,38 @@ RSpec.describe Sandbox, :needs_macos do
       expect { sandbox.run "/usr/bin/open", "-W", "-n", app }.to raise_error(ErrorDuringExecution)
     end
 
-    it "prevents LaunchServices from registering a URL handler", :aggregate_failures do
-      lsregister = "/System/Library/Frameworks/CoreServices.framework/Frameworks/" \
-                   "LaunchServices.framework/Support/lsregister"
-      identifier = "org.homebrew.sandbox-#{SecureRandom.uuid}"
+    context "with a Launch Services registration tool" do
+      let(:lsregister) do
+        "/System/Library/Frameworks/CoreServices.framework/Frameworks/" \
+          "LaunchServices.framework/Support/lsregister"
+      end
 
-      # LaunchServices does not register applications under /private/tmp.
-      Dir.mktmpdir("homebrew-sandbox", "#{Dir.home(ENV.fetch("USER"))}/Library/Caches") do |cache|
-        app = Pathname(cache)/"SandboxTest.app"
-        SystemCommand.run!("/usr/bin/osacompile", args: ["-o", app, "-e", "return"])
-        SystemCommand.run!("/usr/bin/plutil", args: [
-          "-replace", "CFBundleIdentifier", "-string", identifier, app/"Contents/Info.plist"
-        ])
-        SystemCommand.run!("/usr/bin/plutil", args: [
-          "-insert", "CFBundleURLTypes", "-json", [{ CFBundleURLSchemes: [identifier] }].to_json,
-          app/"Contents/Info.plist"
-        ])
-        sandbox.allow_write_temp_and_cache
-        sandbox.allow_write_path(cache)
+      it "prevents LaunchServices from registering a URL handler", :aggregate_failures do
+        identifier = "org.homebrew.sandbox-#{SecureRandom.uuid}"
 
-        # lsregister's exit status does not indicate whether registration succeeded.
-        sandbox.run "/bin/sh", "-c", '"$@"; exit 0', "--", lsregister, "-f", app
-        expect(handlers_for_scheme.call(identifier)).to eq("[]\n")
+        # LaunchServices does not register applications under /private/tmp.
+        Dir.mktmpdir("homebrew-sandbox", "#{Dir.home(ENV.fetch("USER"))}/Library/Caches") do |cache|
+          app = Pathname(cache)/"SandboxTest.app"
+          SystemCommand.run!("/usr/bin/osacompile", args: ["-o", app, "-e", "return"])
+          SystemCommand.run!("/usr/bin/plutil", args: [
+            "-replace", "CFBundleIdentifier", "-string", identifier, app/"Contents/Info.plist"
+          ])
+          SystemCommand.run!("/usr/bin/plutil", args: [
+            "-insert", "CFBundleURLTypes", "-json", [{ CFBundleURLSchemes: [identifier] }].to_json,
+            app/"Contents/Info.plist"
+          ])
+          sandbox.allow_write_temp_and_cache
+          sandbox.allow_write_path(cache)
 
-        SystemCommand.run!(lsregister, args: ["-f", app])
-        expect(handlers_for_scheme.call(identifier)).to include(identifier)
-      ensure
-        SystemCommand.run(lsregister, args: ["-u", app]) if app
+          # lsregister's exit status does not indicate whether registration succeeded.
+          sandbox.run "/bin/sh", "-c", '"$@"; exit 0', "--", lsregister, "-f", app
+          expect(handlers_for_scheme.call(identifier)).to eq("[]\n")
+
+          SystemCommand.run!(lsregister, args: ["-f", app])
+          expect(handlers_for_scheme.call(identifier)).to include(identifier)
+        ensure
+          SystemCommand.run(lsregister, args: ["-u", app]) if app
+        end
       end
     end
 

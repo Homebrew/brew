@@ -83,29 +83,48 @@ RSpec.describe Homebrew::Cmd::Bundle do
     expect(described_class.new(%w[list --verbose]).args.subcommand).to eq("list")
   end
 
-  it "uses subcommand-specific option descriptions", :aggregate_failures do
-    subcommand_options = ->(subcommand) { Commands.command_options("bundle", subcommand:).to_h }
+  sig { params(subcommand: String).returns(T::Hash[String, String]) }
+  def subcommand_options(subcommand)
+    Commands.command_options("bundle", subcommand:).to_h
+  end
 
-    expect(subcommand_options.call("install")).not_to have_key("--ask")
-    expect(subcommand_options.call("install")["--force-cleanup"])
+  it "describes the options for install", :aggregate_failures do
+    expect(subcommand_options("install")).not_to have_key("--ask")
+    expect(subcommand_options("install")["--force-cleanup"])
       .to eq("Perform cleanup after installing dependencies without asking.")
-    expect(subcommand_options.call("list")["--vscode"]).to eq("List VSCode (and forks/variants) extensions.")
-    expect(subcommand_options.call("dump")["--vscode"]).to eq("Dump VSCode (and forks/variants) extensions.")
-    expect(subcommand_options.call("dump")["--no-mas"])
-      .to include("`dump` without Mac App Store dependencies.")
-    expect(subcommand_options.call("cleanup")["--vscode"]).to eq("Clean up VSCode (and forks/variants) extensions.")
-    expect(subcommand_options.call("cleanup")["--no-mas"])
-      .to include("`cleanup` without Mac App Store dependencies.")
-    expect(subcommand_options.call("cleanup")["--all"]).to eq("Clean up all supported dependencies.")
-    expect(subcommand_options.call("cleanup")["--force"])
+  end
+
+  it "describes the options for list" do
+    expect(subcommand_options("list")["--vscode"]).to eq("List VSCode (and forks/variants) extensions.")
+  end
+
+  it "describes the options for dump", :aggregate_failures do
+    expect(subcommand_options("dump")["--vscode"]).to eq("Dump VSCode (and forks/variants) extensions.")
+    expect(subcommand_options("dump")["--no-mas"]).to include("`dump` without Mac App Store dependencies.")
+    expect(subcommand_options("dump")["--no-describe"]).to include("Description comments are the default")
+  end
+
+  it "describes the options for cleanup", :aggregate_failures do
+    expect(subcommand_options("cleanup")["--vscode"]).to eq("Clean up VSCode (and forks/variants) extensions.")
+    expect(subcommand_options("cleanup")["--no-mas"]).to include("`cleanup` without Mac App Store dependencies.")
+    expect(subcommand_options("cleanup")["--all"]).to eq("Clean up all supported dependencies.")
+    expect(subcommand_options("cleanup")["--force"])
       .to eq("Actually perform cleanup operations and reset Homebrew's global trust store to the `Brewfile` values.")
-    expect(subcommand_options.call("dump")["--no-describe"]).to include("Description comments are the default")
-    expect(subcommand_options.call("add")["--no-describe"]).to include("Description comments are the default")
-    expect(subcommand_options.call("add")["--vscode"])
+  end
+
+  it "describes the options for add", :aggregate_failures do
+    expect(subcommand_options("add")["--no-describe"]).to include("Description comments are the default")
+    expect(subcommand_options("add")["--vscode"])
       .to eq("Add entries for VSCode (and forks/variants) extensions.")
-    expect(subcommand_options.call("remove")["--vscode"])
+  end
+
+  it "describes the options for remove" do
+    expect(subcommand_options("remove")["--vscode"])
       .to eq("Remove entries for VSCode (and forks/variants) extensions.")
-    expect(subcommand_options.call("upgrade")["--force"]).to eq("Run with `--force`/`--overwrite`.")
+  end
+
+  it "describes the options for upgrade" do
+    expect(subcommand_options("upgrade")["--force"]).to eq("Run with `--force`/`--overwrite`.")
   end
 
   it "uses subcommand-specific descriptions in help output", :aggregate_failures do

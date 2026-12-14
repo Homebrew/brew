@@ -7,16 +7,21 @@ require "cmd/shared_examples/args_parse"
 RSpec.describe Homebrew::Cmd::Link do
   it_behaves_like "parseable arguments"
 
+  def link_command(keg, keg_only:)
+    cmd = described_class.new([keg.name])
+    allow(cmd.args.named).to receive(:to_kegs_to_casks).and_return([[keg], []])
+    allow(Formulary).to receive(:keg_only?).with(keg.rack).and_return(keg_only)
+    allow(keg).to receive(:lock).and_yield
+    cmd
+  end
+
   it "uses formula-aware conflict handling when linking a Formula", :aggregate_failures do
     formula = formula("testball", url: "foo-1.0")
     keg = instance_double(Keg, rack: HOMEBREW_CELLAR/"testball", linked?: false, name: "testball")
 
-    cmd = described_class.new(["testball"])
-    allow(cmd.args.named).to receive(:to_kegs_to_casks).and_return([[keg], []])
-    allow(Formulary).to receive(:keg_only?).with(keg.rack).and_return(false)
+    cmd = link_command(keg, keg_only: false)
     allow(keg).to receive(:to_formula).and_return(formula)
     expect(Homebrew::Unlink).to receive(:unlink_link_overwrite_formulae).with(formula, verbose: false)
-    allow(keg).to receive(:lock).and_yield
     expect(keg).to receive(:link).with(dry_run: false, verbose: false, overwrite: false).and_return(1)
 
     expect { cmd.run }.to output(/Linking .*1 symlinks created\./).to_stdout
@@ -61,14 +66,11 @@ RSpec.describe Homebrew::Cmd::Link do
     "-full"       => "testball-link-output-full",
   }) do |formula_type, formula_name|
     it "does not print keg-only output when linking a #{formula_type} formula" do
-      test_formula = formula(formula_name) do
+      test_formula = formula(formula_name, url: "https://brew.sh/#{formula_name}-1.0") do
         T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/#{formula_name}-1.0"
         keg_only :versioned_formula
 
-        def caveats
-          "unexpected caveat output"
-        end
+        def caveats = "unexpected caveat output"
 
         def post_install; end
       end
@@ -76,23 +78,17 @@ RSpec.describe Homebrew::Cmd::Link do
         Keg,
         rack:       HOMEBREW_CELLAR/formula_name,
         linked?:    false,
+        link:       1,
         name:       formula_name,
         to_formula: test_formula,
         to_s:       "#{formula_name}/1.0",
       )
-      cmd = described_class.new([formula_name])
-
-      allow(cmd.args.named).to receive(:to_kegs_to_casks).and_return([[keg], []])
-      allow(Formulary).to receive(:keg_only?).with(keg.rack).and_return(true)
+      cmd = link_command(keg, keg_only: true)
       allow(Homebrew::Unlink).to receive(:unlink_link_overwrite_formulae)
-      allow(keg).to receive(:lock).and_yield
-      allow(keg).to receive(:link).and_return(1)
       unexpected_output = /unexpected caveat output|unexpected post_install output|
                            If you need to have this software first in your PATH|keg-only/x
 
-      expect { cmd.run }
-        .to not_to_output(unexpected_output).to_stdout
-        .and not_to_output.to_stderr
+      expect { cmd.run }.to not_to_output(unexpected_output).to_stdout.and not_to_output.to_stderr
     end
   end
 end

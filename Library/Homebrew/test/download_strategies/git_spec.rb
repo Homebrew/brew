@@ -57,25 +57,32 @@ RSpec.describe GitDownloadStrategy do
       expect { strategy.fetch }.to raise_error("Git installation failed")
     end
 
-    it "updates the remote-tracking branch when fetching a new sparse checkout revision" do
-      upstream = mktmpdir
-      url = "file://#{upstream}"
-      upstream.cd do
-        setup_git_repo
-        SystemCommand.run!("git", args: ["config", "uploadpack.allowFilter", "true"])
-      end
-      described_class.new(url, name, version, branch: "master", only_path: "src").fetch
+    context "with an upstream supporting partial clones" do
+      let(:upstream) { mktmpdir }
 
-      revision = upstream.cd do
-        FileUtils.touch "LICENSE"
-        git_commit_all
-        Utils.popen_read("git", "rev-parse", "HEAD").chomp
-      end
-      update = described_class.new(url, name, version, revision:, only_path: "src")
-      update.fetch
+      let(:url) { "file://#{upstream}" }
 
-      expect(Utils.popen_read("git", "-C", update.cached_location, "rev-parse", "origin/master").chomp)
-        .to eq(revision)
+      before do
+        upstream.cd do
+          setup_git_repo
+          SystemCommand.run!("git", args: ["config", "uploadpack.allowFilter", "true"])
+        end
+      end
+
+      it "updates the remote-tracking branch when fetching a new sparse checkout revision" do
+        described_class.new(url, name, version, branch: "master", only_path: "src").fetch
+
+        revision = upstream.cd do
+          FileUtils.touch "LICENSE"
+          git_commit_all
+          Utils.popen_read("git", "rev-parse", "HEAD").chomp
+        end
+        update = described_class.new(url, name, version, revision:, only_path: "src")
+        update.fetch
+
+        expect(Utils.popen_read("git", "-C", update.cached_location, "rev-parse", "origin/master").chomp)
+          .to eq(revision)
+      end
     end
   end
 

@@ -96,27 +96,33 @@ RSpec.describe FormulaInstaller do
     end
   end
 
-  specify "bottle install with a corrupt cached download", :aggregate_failures do
-    allow(DevelopmentTools).to receive(:installed?).and_return(false)
-    formula = TestballBottle.new
-    bottle = formula.bottle || raise("Expected TestballBottle to have a bottle")
-    stub_formula_loader formula
+  context "with a corrupt cached bottle" do
+    let(:test_formula) { TestballBottle.new }
 
-    bottle.cached_download.dirname.mkpath
-    bottle.cached_download.write("corrupt" * 1000)
+    let(:bottle) { test_formula.bottle || raise("Expected TestballBottle to have a bottle") }
 
-    formula_installer = described_class.new(formula)
-    begin
-      formula_installer.fetch
-      expect(bottle.cached_download.binread).not_to start_with("corrupt")
+    before do
+      allow(DevelopmentTools).to receive(:installed?).and_return(false)
+      stub_formula_loader test_formula
 
-      formula_installer.install
-      expect(formula).to be_latest_version_installed
-      expect(Homebrew).not_to have_failed
-    ensure
-      Keg.new(formula.prefix).uninstall if formula.prefix.directory?
-      formula.clear_cache
-      bottle.clear_cache
+      bottle.cached_download.dirname.mkpath
+      bottle.cached_download.write("corrupt" * 1000)
+    end
+
+    specify "bottle install with a corrupt cached download", :aggregate_failures do
+      formula_installer = described_class.new(test_formula)
+      begin
+        formula_installer.fetch
+        expect(bottle.cached_download.binread).not_to start_with("corrupt")
+
+        formula_installer.install
+        expect(test_formula).to be_latest_version_installed
+        expect(Homebrew).not_to have_failed
+      ensure
+        Keg.new(test_formula.prefix).uninstall if test_formula.prefix.directory?
+        test_formula.clear_cache
+        bottle.clear_cache
+      end
     end
   end
 

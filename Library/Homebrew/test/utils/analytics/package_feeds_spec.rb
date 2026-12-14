@@ -86,37 +86,46 @@ RSpec.describe Utils::Analytics::PackageFeeds do
     )
   end
 
-  it "uses merged changes once and excludes bottles, resources, aliases and renames", :aggregate_failures do
-    path = formula
-    added = commit
-    git("switch", "--quiet", "-c", "release")
-    commit_formula(version: "1.1")
-    commit_formula(version: "1.2")
-    git("switch", "--quiet", "main")
-    git("merge", "--quiet", "--no-ff", "release", "-m", "Merge release")
-    released = git("rev-parse", "HEAD")
-    revised = commit_formula(version: "1.2", revision: 1)
-    commit_formula(version: "1.2", revision: 1, rebuild: 1)
-    formula(version: "1.2", revision: 1, rebuild: 1, extra: <<~RUBY)
-      resource "helper" do
-        url "https://example.test/helper-2.0.tar.gz"
-        sha256 "#{"b" * 64}"
-      end
-    RUBY
-    commit
-    renamed_path = repository/"Formula/e/example.rb"
-    renamed_path.dirname.mkpath
-    FileUtils.mv(path, renamed_path)
-    (repository/"Aliases").mkpath
-    File.symlink("../Formula/e/example.rb", repository/"Aliases/alias")
-    commit
+  def move_formula(path)
+    moved_path = repository/"Formula/e/example.rb"
+    moved_path.dirname.mkpath
+    FileUtils.mv(path, moved_path)
+  end
 
-    result = feeds
-    expect(result.fetch("new").map { |entry| entry.fetch("commit") }).to eq([added])
-    expect(result.fetch("updated").map { |entry| entry.fetch("commit") }).to eq([revised, released])
-    expect(result.fetch("updated").map { |entry| entry.fetch("versions") }).to eq([["1.2_1"], ["1.2"]])
-    expect(result.fetch("updated").first.fetch("date")).to eq((Time.utc(2026, 1, 1) + (4 * 60)).iso8601)
-    expect(feeds).to eq(result)
+  context "with a merged release and subsequent changes" do
+    let(:revisions) do
+      path = formula
+      added = commit
+      git("switch", "--quiet", "-c", "release")
+      %w[1.1 1.2].each { |version| commit_formula(version:) }
+      git("switch", "--quiet", "main")
+      git("merge", "--quiet", "--no-ff", "release", "-m", "Merge release")
+      released = git("rev-parse", "HEAD")
+      revised = commit_formula(version: "1.2", revision: 1)
+      commit_formula(version: "1.2", revision: 1, rebuild: 1)
+      commit_formula(version: "1.2", revision: 1, rebuild: 1, extra: <<~RUBY)
+        resource "helper" do
+          url "https://example.test/helper-2.0.tar.gz"
+          sha256 "#{"b" * 64}"
+        end
+      RUBY
+      move_formula(path)
+      (repository/"Aliases").mkpath
+      File.symlink("../Formula/e/example.rb", repository/"Aliases/alias")
+      commit
+
+      [added, released, revised]
+    end
+
+    it "uses merged changes once and excludes bottles, resources, aliases and renames", :aggregate_failures do
+      added, released, revised = revisions
+      result = feeds
+      expect(result.fetch("new").map { |entry| entry.fetch("commit") }).to eq([added])
+      expect(result.fetch("updated").map { |entry| entry.fetch("commit") }).to eq([revised, released])
+      expect(result.fetch("updated").map { |entry| entry.fetch("versions") }).to eq([["1.2_1"], ["1.2"]])
+      expect(result.fetch("updated").first.fetch("date")).to eq((Time.utc(2026, 1, 1) + (4 * 60)).iso8601)
+      expect(feeds).to eq(result)
+    end
   end
 
   it "counts a platform-specific version change once" do
@@ -131,9 +140,7 @@ RSpec.describe Utils::Analytics::PackageFeeds do
     path = formula(extra: (1..40).map { |index| "# Original source line #{index}" }.join("\n"))
     added = commit
     formula(version:, extra: (1..40).map { |index| "# Replacement source line #{index}" }.join("\n"))
-    moved_path = repository/"Formula/e/example.rb"
-    moved_path.dirname.mkpath
-    FileUtils.mv(path, moved_path)
+    move_formula(path)
     moved = commit
     expect(git("diff", "HEAD^", "HEAD", "--name-status", "--find-renames=50%").lines.map(&:strip))
       .to contain_exactly("A\tFormula/e/example.rb", "D\tFormula/example.rb")
@@ -185,26 +192,31 @@ RSpec.describe Utils::Analytics::PackageFeeds do
     expect(result.fetch("updated").map { |entry| entry.fetch("versions") }).to eq([["2.0"]])
   end
 
-  it "caps the feeds at 50 additions and 500 updates even within a single commit", :aggregate_failures do
-    501.times { |index| formula("package-#{index}") }
-    commit
-    501.times { |index| formula("package-#{index}", version: "2.0") }
-    commit
-    result = feeds
-    expect(result.fetch("new").length).to eq(50)
-    expect(result.fetch("updated").length).to eq(500)
-    expect(result.fetch("updated").map { |entry| entry.fetch("id") }.uniq.length).to eq(500)
+  context "with 501 additions followed by 501 updates" do
+    before do
+      501.times { |index| formula("package-#{index}") }
+      commit
+      501.times { |index| formula("package-#{index}", version: "2.0") }
+      commit
+    end
 
-    formula("fresh")
-    commit_formula("package-0", version: "3.0")
-    refreshed = feeds
-    expect(refreshed.fetch("new").first.fetch("name")).to eq("fresh")
-    expect(refreshed.fetch("updated").first.fetch("versions")).to eq(["3.0"])
-    { "new" => 50, "updated" => 500 }.each do |type, limit|
-      expect(refreshed.fetch(type).length).to eq(limit)
-      previous_ids = result.fetch(type).map { |entry| entry.fetch("id") }
-      refreshed_ids = refreshed.fetch(type).map { |entry| entry.fetch("id") }
-      expect((previous_ids & refreshed_ids).length).to eq(limit - 1)
+    it "caps the feeds at 50 additions and 500 updates even within a single commit", :aggregate_failures do
+      result = feeds
+      expect(result.fetch("new").length).to eq(50)
+      expect(result.fetch("updated").length).to eq(500)
+      expect(result.fetch("updated").map { |entry| entry.fetch("id") }.uniq.length).to eq(500)
+
+      formula("fresh")
+      commit_formula("package-0", version: "3.0")
+      refreshed = feeds
+      expect(refreshed.fetch("new").first.fetch("name")).to eq("fresh")
+      expect(refreshed.fetch("updated").first.fetch("versions")).to eq(["3.0"])
+      { "new" => 50, "updated" => 500 }.each do |type, limit|
+        expect(refreshed.fetch(type).length).to eq(limit)
+        previous_ids = result.fetch(type).map { |entry| entry.fetch("id") }
+        refreshed_ids = refreshed.fetch(type).map { |entry| entry.fetch("id") }
+        expect((previous_ids & refreshed_ids).length).to eq(limit - 1)
+      end
     end
   end
 

@@ -30,7 +30,7 @@ RSpec.describe Cask::Artifact::App, :cask do
   end
 
   describe "install_phase" do
-    context "with postflight script permissions" do
+    context "with postflight script permissions", :aggregate_failures do
       let(:cask) do
         Cask::Cask.new("with-script-permissions") do
           version "1.2.3"
@@ -41,6 +41,7 @@ RSpec.describe Cask::Artifact::App, :cask do
       end
       let(:prepared_steps) { [] }
 
+      def outside = cask.staged_path/"outside/installer.sh"
       def target_path = cask.config.appdir/"Renamed App.app"
       def source_path = cask.staged_path/"caffeine_darwin"
 
@@ -68,37 +69,45 @@ RSpec.describe Cask::Artifact::App, :cask do
         end
       end
 
+      sig { params(block: T.proc.bind(Homebrew::InstallSteps::DSL).void).returns(Cask::Artifact::PostflightSteps) }
+      def add_postflight_steps(&block)
+        steps = Homebrew::InstallSteps::DSL.build(&block)
+        postflight = Cask::Artifact::PostflightSteps.new(cask, steps)
+        cask.artifacts.add(postflight)
+        postflight
+      end
+
+      def installer_mode(app_path)
+        (app_path/"installer.sh").stat.mode & 0777
+      end
+
       test_each([["0755", :stubbed], ["755", :stubbed], ["0755", :macos], ["0755", :linux]]) do |mode, platform|
         it "prepares mode #{mode} with the #{platform} sandbox before installing the app",
-           needs_linux: platform == :linux, needs_macos: platform == :macos, real_sandbox: platform != :stubbed do
-          steps = Homebrew::InstallSteps::DSL.build do
+           needs_linux: platform == :linux, needs_macos: platform == :macos,
+           real_sandbox: platform != :stubbed do
+          postflight = add_postflight_steps do
             set_permissions ["Renamed App.app/installer.sh", "Renamed App.app/uninstaller.sh"], mode,
                             base: :appdir, recursive: false
             run "Renamed App.app/installer.sh", args: ["{{version}}"], base: :appdir, sudo: true
           end
-          postflight = Cask::Artifact::PostflightSteps.new(cask, steps)
-          cask.artifacts.add(postflight)
 
           install_phase
 
-          aggregate_failures do
-            expect(%w[installer.sh uninstaller.sh].map { |name| (target_path/name).stat.mode & 0777 })
-              .to eq([0755, 0755])
-            if platform == :stubbed
-              expect(prepared_steps).to eq([{
-                "type" => "set_permissions", "permissions" => mode, "non_recursive" => true,
-                "paths" => %w[installer.sh uninstaller.sh].map do |name|
-                  { "base" => "staged_path", "path" => "caffeine_darwin/#{name}" }
-                end
-              }])
-            end
-
-            expect(command).not_to receive(:run!).with("/usr/bin/sandbox-exec", any_args)
-            expect(command).to receive(:run)
-              .with(target_path/"installer.sh", hash_including(args: ["1.2.3"], sudo: true))
-              .and_return(instance_double(SystemCommand::Result, success?: true))
-            postflight.install_phase(command:)
+          expect([installer_mode(target_path), (target_path/"uninstaller.sh").stat.mode & 0777]).to eq([0755, 0755])
+          if platform == :stubbed
+            expect(prepared_steps).to eq([{
+              "type" => "set_permissions", "permissions" => mode, "non_recursive" => true,
+              "paths" => %w[installer.sh uninstaller.sh].map do |name|
+                { "base" => "staged_path", "path" => "caffeine_darwin/#{name}" }
+              end
+            }])
           end
+
+          expect(command).not_to receive(:run!).with("/usr/bin/sandbox-exec", any_args)
+          expect(command).to receive(:run)
+            .with(target_path/"installer.sh", hash_including(args: ["1.2.3"], sudo: true))
+            .and_return(instance_double(SystemCommand::Result, success?: true))
+          postflight.install_phase(command:)
         end
       end
 
@@ -107,21 +116,19 @@ RSpec.describe Cask::Artifact::App, :cask do
           second_app = described_class.new(cask, "second_darwin", target: "Second App.app")
           FileUtils.cp_r(source_path, second_app.source)
           cask.artifacts.add(second_app)
-          app_names = ["Renamed App.app", "Second App.app"]
-          app_names.reverse! if reverse_steps
-          cask.artifacts.add(Cask::Artifact::PostflightSteps.new(cask, Homebrew::InstallSteps::DSL.build do
-            app_names.each do |name|
+          add_postflight_steps do
+            names = ["Renamed App.app", "Second App.app"]
+            (reverse_steps ? names.reverse : names).each do |name|
               set_permissions "#{name}/installer.sh", "0755", base: :appdir, recursive: false
             end
-          end))
+          end
 
           install_phase
           aggregate_failures do
-            expect((second_app.source/"installer.sh").stat.mode & 0777).to eq(0644)
+            expect(installer_mode(second_app.source)).to eq(0644)
             second_app.install_phase(command:)
 
-            expect([target_path, second_app.target].map { |path| (path/"installer.sh").stat.mode & 0777 })
-              .to eq([0755, 0755])
+            expect([installer_mode(target_path), installer_mode(second_app.target)]).to eq([0755, 0755])
           end
         end
       end
@@ -143,21 +150,21 @@ RSpec.describe Cask::Artifact::App, :cask do
         ["mixed paths", "0755", :appdir, false, ["Renamed App.app/installer.sh", "Other.app/script"]],
       ]) do |description, mode, base, recursive, paths|
         it "does not prepare #{description}" do
-          cask.artifacts.add(Cask::Artifact::PostflightSteps.new(cask, Homebrew::InstallSteps::DSL.build do
+          add_postflight_steps do
             set_permissions(paths, mode, base:, recursive:)
             set_permissions "Renamed App.app/installer.sh", "0755", base: :appdir, recursive: false
-          end))
+          end
 
           install_phase
 
-          expect((target_path/"installer.sh").stat.mode & 0777).to eq(0644)
+          expect(installer_mode(target_path)).to eq(0644)
         end
       end
 
       test_each(%w[guarded preceding_command unavailable_sandbox adopt]) do |condition|
         it "does not prepare permissions with #{condition}" do
           allow(Sandbox).to receive(:available?).and_return(false) if condition == "unavailable_sandbox"
-          cask.artifacts.add(Cask::Artifact::PostflightSteps.new(cask, Homebrew::InstallSteps::DSL.build do
+          add_postflight_steps do
             run "/usr/bin/true" if condition == "preceding_command"
             if condition == "guarded"
               if_path_exists "Renamed App.app/installer.sh", base: :appdir do
@@ -166,37 +173,32 @@ RSpec.describe Cask::Artifact::App, :cask do
             else
               set_permissions "Renamed App.app/installer.sh", "0755", base: :appdir, recursive: false
             end
-          end))
+          end
 
           app.install_phase(command:, adopt: condition == "adopt")
 
-          expect((target_path/"installer.sh").stat.mode & 0777).to eq(0644)
+          expect(installer_mode(target_path)).to eq(0644)
         end
       end
 
-      test_each([:symlink, :hardlink, :directory_symlink]) do |link_type|
+      test_each_hash({
+        symlink:           "installer.sh",
+        hardlink:          "installer.sh",
+        directory_symlink: "linked/installer.sh",
+      }) do |link_type, relative_path|
         it "does not prepare a #{link_type} to a file outside the app" do
-          outside = cask.staged_path/"outside/installer.sh"
-          outside.dirname.mkpath
-          outside.write "#!/bin/sh\n"
-          outside.chmod 0644
+          write_test_file(outside, "#!/bin/sh\n").chmod 0644
           (source_path/"installer.sh").unlink
-          relative_path = if link_type == :directory_symlink
-            "linked/installer.sh"
-          else
-            "installer.sh"
-          end
-          case link_type
-          when :directory_symlink
+          if link_type == :directory_symlink
             File.symlink(outside.dirname, source_path/"linked")
-          when :symlink
+          elsif link_type == :symlink
             File.symlink(outside, source_path/"installer.sh")
           else
             File.link(outside, source_path/"installer.sh")
           end
-          cask.artifacts.add(Cask::Artifact::PostflightSteps.new(cask, Homebrew::InstallSteps::DSL.build do
+          add_postflight_steps do
             set_permissions "Renamed App.app/#{relative_path}", "0755", base: :appdir, recursive: false
-          end))
+          end
 
           install_phase
 

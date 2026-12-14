@@ -156,8 +156,7 @@ RSpec.describe Utils do
         end
       end.to raise_error(RuntimeError, "parent message handler failed")
 
-      pid = child_pid
-      raise "child did not send its process ID" unless pid
+      pid = child_pid || raise("child did not send its process ID")
 
       expect { Process.waitpid(pid) }.to raise_error(Errno::ECHILD)
     end

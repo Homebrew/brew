@@ -161,30 +161,26 @@ RSpec.describe Homebrew::Bundle::Flatpak do
   end
 
   describe "cleanup" do
+    before do
+      Homebrew.failed = false
+      ENV["PATH"] = "/usr/bin:/bin"
+      allow(described_class).to receive(:package_manager_executable).and_return(Pathname("/example/bin/flatpak"))
+    end
+
     test_each([false, nil]) do |result|
       it "continues after #{result.inspect} with the resolved executable and unchanged environment" do
-        Homebrew.failed = false
-        ENV["PATH"] = "/usr/bin:/bin"
-        allow(described_class).to receive(:package_manager_executable)
-          .and_return(Pathname("/example/bin/flatpak"))
+        uninstall = ["/example/bin/flatpak", "uninstall", "-y", "--system"]
         aggregate_failures do
-          expect(Kernel).to receive(:system)
-            .with("/example/bin/flatpak", "uninstall", "-y", "--system", "org.example.App")
-            .ordered do
+          expect(Kernel).to receive(:system).with(*uninstall, "org.example.App").ordered do
             expect(ENV.fetch("PATH")).to eq("/usr/bin:/bin")
             result
           end
-          expect(Kernel).to receive(:system)
-            .with("/example/bin/flatpak", "uninstall", "-y", "--system", "org.example.Second")
-            .ordered
-            .and_return(true)
+          expect(Kernel).to receive(:system).with(*uninstall, "org.example.Second").ordered.and_return(true)
 
           expect { described_class.cleanup!(%w[org.example.App org.example.Second]) }.to(
             change(Homebrew, :failed?).from(false)
               .to(true)
-              .and(output(
-                a_string_including("Failed to uninstall Flatpak packages: org.example.App"),
-              ).to_stderr)
+              .and(output(a_string_including("Failed to uninstall Flatpak packages: org.example.App")).to_stderr)
               .and(output("Uninstalled 1 flatpak\n").to_stdout),
           )
         end
@@ -516,26 +512,20 @@ RSpec.describe Homebrew::Bundle::Flatpak do
       end
 
       it "Tier 2: URL only (single-app remote) replaces single-app remote when URL changes", :aggregate_failures do
-        allow(described_class).to receive(:get_remote_url)
-          .with(anything, "org.example.SourceApp-origin")
-          .and_return("https://old.url/repo/")
+        remote = "org.example.SourceApp-origin"
+        url = "https://example.com/beta-repo/"
+        allow(described_class).to receive(:get_remote_url).with(anything, remote)
+                                                          .and_return("https://old.url/repo/")
 
-        expect(Homebrew::Bundle).to \
-          receive(:system).with("flatpak", "remote-delete", "--system", "--force",
-                                "org.example.SourceApp-origin", verbose: false)
-                          .and_return(true)
-        expect(Homebrew::Bundle).to \
-          receive(:system).with("flatpak", "remote-add", "--if-not-exists", "--system",
-                                "--no-gpg-verify", "org.example.SourceApp-origin",
-                                "https://example.com/beta-repo/", verbose: false)
-                          .and_return(true)
-        expect(Homebrew::Bundle).to \
-          receive(:system).with("flatpak", "install", "-y", "--system", "org.example.SourceApp-origin",
-                                "org.example.SourceApp", verbose: false)
-                          .and_return(true)
+        [
+          ["remote-delete", "--system", "--force", remote],
+          ["remote-add", "--if-not-exists", "--system", "--no-gpg-verify", remote, url],
+          ["install", "-y", "--system", remote, "org.example.SourceApp"],
+        ].each do |args|
+          expect(Homebrew::Bundle).to receive(:system).with("flatpak", *args, verbose: false).and_return(true)
+        end
 
-        expect(described_class.install!("org.example.SourceApp", remote: "https://example.com/beta-repo/"))
-          .to be(true)
+        expect(described_class.install!("org.example.SourceApp", remote: url)).to be(true)
       end
 
       it "Tier 2: URL only (single-app remote) installs from .flatpakref directly", :aggregate_failures do
