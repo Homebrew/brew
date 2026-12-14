@@ -223,19 +223,18 @@ RSpec.describe Patch do
     end
 
     it "rejects an ed-format diff, whose targets `patch` never reports" do
-      mktmpdir do |base|
-        (base/"src").mkpath
-        (base/"src/foo.c").write("old\n")
-        patch = <<~EOS
-          Index: a/src/foo.c
-          1c
-          owned
-          .
-        EOS
+      base = mktmpdir
+      (base/"src").mkpath
+      (base/"src/foo.c").write("old\n")
+      patch = <<~EOS
+        Index: a/src/foo.c
+        1c
+        owned
+        .
+      EOS
 
-        expect { described_class.ensure_targets_within!(patch, strip: :p1, base:) }
-          .to raise_error(/no target paths to verify/)
-      end
+      expect { described_class.ensure_targets_within!(patch, strip: :p1, base:) }
+        .to raise_error(/no target paths to verify/)
     end
 
     it "allows a normal-format diff, whose hunk headers resemble ed commands" do
@@ -285,13 +284,12 @@ RSpec.describe Patch do
     end
 
     it "rejects an escaping symbolic link, which GNU patch names differently" do
-      mktmpdir do |base|
-        allow(Sandbox).to receive(:capture)
-          .and_return(instance_double(SystemCommand::Result, merged_output: "checking symbolic link ../escape.txt\n"))
+      base = mktmpdir
+      allow(Sandbox).to receive(:capture)
+        .and_return(instance_double(SystemCommand::Result, merged_output: "checking symbolic link ../escape.txt\n"))
 
-        expect { described_class.ensure_targets_within!("--- a/link\n", strip: :p1, base:) }
-          .to raise_error(/escapes the staged source tree/)
-      end
+      expect { described_class.ensure_targets_within!("--- a/link\n", strip: :p1, base:) }
+        .to raise_error(/escapes the staged source tree/)
     end
 
     it "rejects an escaping source named in a GNU patch copy diagnostic" do

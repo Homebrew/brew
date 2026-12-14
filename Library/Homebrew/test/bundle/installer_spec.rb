@@ -306,10 +306,7 @@ RSpec.describe Homebrew::Bundle::Installer do
 
       it "unlinks a conflicting formula requested through an alias before installing a formula",
          :aggregate_failures do
-        requested_formula = formula("mysql@8.4", tap: CoreTap.instance) do
-          T.bind(self, T.class_of(Formula))
-          url "mysql-8.4"
-        end
+        requested_formula = formula("mysql@8.4", tap: CoreTap.instance, url: "mysql-8.4")
         allow(Formula).to receive(:[]).with("mysql-lts").and_return(requested_formula)
 
         expect(Homebrew::Bundle).to receive(:brew).with("install", "homebrew/core/mysql@8.4", verbose: false)
@@ -350,10 +347,7 @@ RSpec.describe Homebrew::Bundle::Installer do
         end
       end
       let(:dependency_formula) do
-        formula("universal-ctags") do
-          T.bind(self, T.class_of(Formula))
-          url "universal-ctags-1.0"
-        end
+        formula("universal-ctags", url: "universal-ctags-1.0")
       end
 
       before do
@@ -622,11 +616,10 @@ RSpec.describe Homebrew::Bundle::Installer do
     end
 
     it "forces formulae and casks in one batch" do
-      expect(Homebrew::Bundle).to receive(:brew)
-        .with("install", "--force", "--overwrite", "homebrew/core/mysql",
-              "homebrew/cask/google-chrome", verbose: false)
-        .once
-        .and_return(true)
+      expect(Homebrew::Bundle).to receive(:brew).with("install", "--force", "--overwrite", "homebrew/core/mysql",
+                                                      "homebrew/cask/google-chrome", verbose: false)
+                                                .once
+                                                .and_return(true)
 
       described_class.install!([formula_entry, cask_entry], force: true, quiet: true)
     end

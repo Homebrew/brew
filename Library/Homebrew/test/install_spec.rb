@@ -52,14 +52,8 @@ RSpec.describe Homebrew::Install do
 
   describe "::fetch_formulae" do
     it "skips formulae whose fetch steps raise and continues with the rest", :aggregate_failures do
-      good_fi = FormulaInstaller.new(formula("good-bottle") do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end)
-      bad_fi = FormulaInstaller.new(formula("bad-bottle") do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end)
+      good_fi = FormulaInstaller.new(formula("good-bottle", url: "foo-1.0"))
+      bad_fi = FormulaInstaller.new(formula("bad-bottle", url: "foo-1.0"))
       [good_fi, bad_fi].each do |fi|
         allow(fi).to receive(:prelude_fetch)
         allow(fi).to receive(:prelude)
@@ -79,14 +73,8 @@ RSpec.describe Homebrew::Install do
        :aggregate_failures do
       bottle_spec = BottleSpecification.new
       bottle_spec.sha256(arm64_big_sur: "deadbeef" * 8)
-      bad_formula = formula("bad-bottle") do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
-      good_formula = formula("good-bottle") do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      bad_formula = formula("bad-bottle", url: "foo-1.0")
+      good_formula = formula("good-bottle", url: "foo-1.0")
       failed_bottle = Bottle.new(bad_formula, bottle_spec, Utils::Bottles::Tag.from_symbol(:arm64_big_sur))
       bad_fi = instance_double(FormulaInstaller, formula: bad_formula)
       good_fi = instance_double(FormulaInstaller, formula: good_formula)
@@ -98,14 +86,8 @@ RSpec.describe Homebrew::Install do
     end
 
     it "clears fetched state when an API source download fails" do
-      bad_formula = formula("bad-source") do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
-      good_formula = formula("good-source") do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      bad_formula = formula("bad-source", url: "foo-1.0")
+      good_formula = formula("good-source", url: "foo-1.0")
       failed_download = Homebrew::API::SourceDownload.new(
         "https://brew.sh/bad-source.rb",
         Checksum.new("aa" * 32),
@@ -118,14 +100,8 @@ RSpec.describe Homebrew::Install do
     end
 
     it "does not clear a same-named formula from another tap" do
-      bad_formula = formula("shared-name") do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
-      other_formula = formula("shared-name", tap: Tap.fetch("other", "tap")) do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      bad_formula = formula("shared-name", url: "foo-1.0")
+      other_formula = formula("shared-name", tap: Tap.fetch("other", "tap"), url: "foo-1.0")
       failed_resource = bad_formula.resource
       raise "formula resource unavailable" if failed_resource.nil?
 
@@ -176,10 +152,7 @@ RSpec.describe Homebrew::Install do
     end
 
     it "preserves the requested reinstall action for an installed formula" do
-      formula = formula("installed") do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/installed-2.0.tar.gz"
-      end
+      formula = formula("installed", url: "https://brew.sh/installed-2.0.tar.gz")
       formula.prefix.mkpath
       tab = Tab.empty
       tab.tabfile = formula.prefix/AbstractTab::FILENAME
@@ -201,14 +174,8 @@ RSpec.describe Homebrew::Install do
       it "only lists dependencies with #{version_description} version installed" do
         T.bind(self, RSpec::Core::ExampleGroup)
 
-        requested = formula("requested") do
-          T.bind(self, T.class_of(Formula))
-          url "https://brew.sh/requested-2.0.tar.gz"
-        end
-        dependency = formula("dependency") do
-          T.bind(self, T.class_of(Formula))
-          url "https://brew.sh/dependency-1.0.tar.gz"
-        end
+        requested = formula("requested", url: "https://brew.sh/requested-2.0.tar.gz")
+        dependency = formula("dependency", url: "https://brew.sh/dependency-1.0.tar.gz")
         if installed_version
           (requested.rack/installed_version).mkpath
           tab = Tab.empty
@@ -231,18 +198,9 @@ RSpec.describe Homebrew::Install do
     end
 
     it "lists bottle sizes and source builds in the dry-run plan" do
-      formula = formula("testball") do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/testball-0.2.tar.gz"
-      end
-      bottled_dependency = formula("bottled-dependency") do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/bottled-dependency-1.0.tar.gz"
-      end
-      source_dependency = formula("source-dependency") do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/source-dependency-1.0.tar.gz"
-      end
+      formula = formula("testball", url: "https://brew.sh/testball-0.2.tar.gz")
+      bottled_dependency = formula("bottled-dependency", url: "https://brew.sh/bottled-dependency-1.0.tar.gz")
+      source_dependency = formula("source-dependency", url: "https://brew.sh/source-dependency-1.0.tar.gz")
       allow(formula).to receive(:bottle).and_return(instance_double(Bottle, fetch_tab: nil, bottle_size: 500))
       allow(bottled_dependency).to receive(:bottle).and_return(instance_double(Bottle, compatible_locations?: true))
       installer = FormulaInstaller.new(formula)
@@ -267,10 +225,7 @@ RSpec.describe Homebrew::Install do
     end
 
     it "does not describe installing the same version as an upgrade" do
-      formula = formula("current") do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/current-2.0.tar.gz"
-      end
+      formula = formula("current", url: "https://brew.sh/current-2.0.tar.gz")
       formula.prefix.mkpath
       tab = Tab.empty
       tab.tabfile = formula.prefix/AbstractTab::FILENAME
@@ -291,10 +246,7 @@ RSpec.describe Homebrew::Install do
       it "uses the #{link_description} installed version in the upgrade summary" do
         T.bind(self, RSpec::Core::ExampleGroup)
 
-        formula = formula("multiple") do
-          T.bind(self, T.class_of(Formula))
-          url "https://brew.sh/multiple-2.0.tar.gz"
-        end
+        formula = formula("multiple", url: "https://brew.sh/multiple-2.0.tar.gz")
         versions = ["1.9", "1.10"]
         versions.each do |version|
           (formula.rack/version).mkpath
@@ -317,10 +269,7 @@ RSpec.describe Homebrew::Install do
     end
 
     it "prints an install plan when the opt link is dangling" do
-      formula = formula("stale") do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/stale-2.0.tar.gz"
-      end
+      formula = formula("stale", url: "https://brew.sh/stale-2.0.tar.gz")
       formula.opt_prefix.dirname.mkpath
       FileUtils.ln_s(formula.rack/"1.0", formula.opt_prefix)
 
@@ -338,10 +287,7 @@ RSpec.describe Homebrew::Install do
       it "prints an install plan for a receiptless keg with optlinked=#{optlinked}" do
         T.bind(self, RSpec::Core::ExampleGroup)
 
-        formula = formula("incomplete") do
-          T.bind(self, T.class_of(Formula))
-          url "https://brew.sh/incomplete-2.0.tar.gz"
-        end
+        formula = formula("incomplete", url: "https://brew.sh/incomplete-2.0.tar.gz")
         (formula.rack/"1.0").mkpath
         if optlinked
           formula.opt_prefix.dirname.mkpath
@@ -361,10 +307,7 @@ RSpec.describe Homebrew::Install do
       it "uses the complete keg when a higher receiptless keg has optlinked=#{optlinked}" do
         T.bind(self, RSpec::Core::ExampleGroup)
 
-        formula = formula("mixed") do
-          T.bind(self, T.class_of(Formula))
-          url "https://brew.sh/mixed-2.0.tar.gz"
-        end
+        formula = formula("mixed", url: "https://brew.sh/mixed-2.0.tar.gz")
         (formula.rack/"1.0").mkpath
         tab = Tab.empty
         tab.tabfile = formula.rack/"1.0"/AbstractTab::FILENAME
@@ -387,10 +330,7 @@ RSpec.describe Homebrew::Install do
     end
 
     it "returns installed formulae without cleaning them inline when cleanup is deferred", :aggregate_failures do
-      formula = formula("good-bottle") do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      formula = formula("good-bottle", url: "foo-1.0")
       formula_installer = instance_double(FormulaInstaller, formula:)
 
       expect(described_class).to receive(:install_formula).with(formula_installer, upgrade: false)
@@ -400,14 +340,8 @@ RSpec.describe Homebrew::Install do
     end
 
     it "skips a formula whose install raises and continues with the rest", :aggregate_failures do
-      bad_fi = instance_double(FormulaInstaller, formula: formula("bad-bottle") do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end)
-      good_fi = instance_double(FormulaInstaller, formula: formula("good-bottle") do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end)
+      bad_fi = instance_double(FormulaInstaller, formula: formula("bad-bottle", url: "foo-1.0"))
+      good_fi = instance_double(FormulaInstaller, formula: formula("good-bottle", url: "foo-1.0"))
       allow(Homebrew::Cleanup).to receive(:install_formula_clean!)
       allow(described_class).to receive(:install_formula).with(bad_fi, upgrade: false)
                                                          .and_raise("gzip decompression failed")
@@ -418,15 +352,9 @@ RSpec.describe Homebrew::Install do
     end
 
     it "skips a formula whose build fails and continues with the rest", :aggregate_failures do
-      bad_formula = formula("bad-build") do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      bad_formula = formula("bad-build", url: "foo-1.0")
       bad_fi = instance_double(FormulaInstaller, formula: bad_formula)
-      good_fi = instance_double(FormulaInstaller, formula: formula("good-build") do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end)
+      good_fi = instance_double(FormulaInstaller, formula: formula("good-build", url: "foo-1.0"))
       error = BuildError.new(bad_formula, "make", ["install"], {})
 
       allow(Homebrew::Cleanup).to receive(:install_formula_clean!)
@@ -439,10 +367,7 @@ RSpec.describe Homebrew::Install do
     end
 
     it "separates a failed build from the output that follows" do
-      bad_formula = formula("bad-build") do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      bad_formula = formula("bad-build", url: "foo-1.0")
       bad_fi = instance_double(FormulaInstaller, formula: bad_formula)
       error = BuildError.new(bad_formula, "make", ["install"], {})
 
@@ -568,10 +493,7 @@ RSpec.describe Homebrew::Install do
 
   describe "::bottle_download_size" do
     it "skips the size when the bottle manifest cannot be downloaded" do
-      formula = formula("testball") do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/testball-0.1.tar.gz"
-      end
+      formula = formula("testball", url: "https://brew.sh/testball-0.1.tar.gz")
       bottle = instance_double(Bottle)
       download_error = DownloadError.new(instance_double(Resource::BottleManifest, download_queue_name: "testball"),
                                          RuntimeError.new("offline"))
@@ -582,10 +504,7 @@ RSpec.describe Homebrew::Install do
     end
 
     it "skips the size of a local bottle" do
-      formula = formula("testball") do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/testball-0.1.tar.gz"
-      end
+      formula = formula("testball", url: "https://brew.sh/testball-0.1.tar.gz")
       allow(formula).to receive_messages(
         local_bottle_path: Pathname("testball--0.1.big_sur.bottle.tar.gz"),
         bottle:            instance_double(Bottle, fetch_tab: nil, bottle_size: 500),
@@ -597,14 +516,8 @@ RSpec.describe Homebrew::Install do
 
   describe "::print_dry_run_dependencies" do
     it "splits fresh installs and upgrades under separate headers" do
-      fresh = formula("fresh-dep") do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
-      installed = formula("installed-dep") do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      fresh = formula("fresh-dep", url: "foo-1.0")
+      installed = formula("installed-dep", url: "foo-1.0")
       allow(fresh).to receive(:any_version_installed?).and_return(false)
       allow(installed).to receive(:any_version_installed?).and_return(true)
       deps = [

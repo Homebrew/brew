@@ -29,9 +29,7 @@ RSpec.describe Homebrew::DevCmd::GenerateZap do
 
   describe "#run" do
     it "uses the selected tap source even when API loading is enabled" do
-      path = CoreCaskTap.instance.new_cask_path("zap-source")
-      path.dirname.mkpath
-      path.write <<~RUBY
+      path = write_test_file(CoreCaskTap.instance.new_cask_path("zap-source"), <<~RUBY)
         cask "zap-source" do
           version "1.0"
           app "Modified.app"
@@ -87,9 +85,7 @@ RSpec.describe Homebrew::DevCmd::GenerateZap do
     it "resolves bundle identifier from an installed app artifact" do
       Dir.mktmpdir do |tmpdir|
         app_path = Pathname.new("#{tmpdir}/TestCask.app")
-        info_plist = app_path/"Contents/Info.plist"
-        info_plist.dirname.mkpath
-        info_plist.write("")
+        info_plist = write_test_file(app_path/"Contents/Info.plist", "")
 
         app = instance_double(Cask::Artifact::App, target: app_path)
         result = instance_double(SystemCommand::Result, plist: { "CFBundleIdentifier" => "com.example.testcask" })
@@ -108,9 +104,7 @@ RSpec.describe Homebrew::DevCmd::GenerateZap do
     it "resolves an installed app and bundle identifier from a package receipt" do
       Dir.mktmpdir do |tmpdir|
         app_path = Pathname.new("#{tmpdir}/TestPkg.app")
-        info_plist = app_path/"Contents/Info.plist"
-        info_plist.dirname.mkpath
-        info_plist.write("")
+        info_plist = write_test_file(app_path/"Contents/Info.plist", "")
 
         cask = Cask::Cask.new("test-pkg") do
           uninstall pkgutil: "com.example.test-pkg"
@@ -250,9 +244,7 @@ RSpec.describe Homebrew::DevCmd::GenerateZap do
     it "returns only the app name when CFBundleIdentifier is not a string" do
       Dir.mktmpdir do |tmpdir|
         app_path = Pathname.new("#{tmpdir}/TestCask.app")
-        info_plist = app_path/"Contents/Info.plist"
-        info_plist.dirname.mkpath
-        info_plist.write("")
+        info_plist = write_test_file(app_path/"Contents/Info.plist", "")
 
         result = instance_double(SystemCommand::Result, plist: { "CFBundleIdentifier" => [] })
 

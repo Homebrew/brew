@@ -299,8 +299,7 @@ RSpec.describe Homebrew::Cleanup do
         HOMEBREW_CACHE/"api-source/thirdparty/homebrew-foo/#{git_head}/Formula/untrusted.rb"
       end
       cache_files.each do |cache_file|
-        cache_file.dirname.mkpath
-        cache_file.write "cached"
+        write_test_file(cache_file, "cached")
       end
 
       allow(Formulary).to receive(:factory).with("thirdparty/homebrew-foo/untrusted")
@@ -751,44 +750,19 @@ RSpec.describe Homebrew::Cleanup do
   end
 
   specify "::cleanup_formula", :aggregate_failures do
-    f1 = Class.new(Testball) do
-      version "1.0"
-    end.new
-
-    f2 = Class.new(Testball) do
-      version "0.2"
-      version_scheme 1
-    end.new
-
-    f3 = Class.new(Testball) do
-      version "0.3"
-      version_scheme 1
-    end.new
-
-    f4 = Class.new(Testball) do
-      version "0.1"
-      version_scheme 2
-    end.new
-
-    [f1, f2, f3, f4].each do |f|
-      f.brew do
-        f.install
-      end
-
-      Tab.create(f, DevelopmentTools.default_compiler, :libcxx).write
+    formulae = [["1.0", 0], ["0.2", 1], ["0.3", 1], ["0.1", 2]].map do |number, scheme|
+      formula = Class.new(Testball) do
+        version number
+        version_scheme scheme
+      end.new
+      formula.brew { formula.install }
+      Tab.create(formula, DevelopmentTools.default_compiler, :libcxx).write
+      formula
     end
 
-    expect(f1).to be_latest_version_installed
-    expect(f2).to be_latest_version_installed
-    expect(f3).to be_latest_version_installed
-    expect(f4).to be_latest_version_installed
-
-    cleanup.cleanup_formula f3
-
-    expect(f1).not_to be_latest_version_installed
-    expect(f2).not_to be_latest_version_installed
-    expect(f3).to be_latest_version_installed
-    expect(f4).to be_latest_version_installed
+    expect(formulae).to all(be_latest_version_installed)
+    cleanup.cleanup_formula formulae.fetch(2)
+    expect(formulae.map(&:latest_version_installed?)).to eq([false, false, true, true])
   end
 
   describe "#formula_cache_paths" do
@@ -1167,8 +1141,7 @@ RSpec.describe Homebrew::Cleanup do
       old_file = npm_cache/"_cacache/old"
       new_file = npm_cache/"_cacache/new"
       [old_file, new_file].each do |file|
-        file.dirname.mkpath
-        file.write ""
+        write_test_file(file, "")
       end
       allow(described_class).to receive(:prune?).and_return(false)
       allow(described_class).to receive(:prune?).with(old_file, anything).and_return(true)

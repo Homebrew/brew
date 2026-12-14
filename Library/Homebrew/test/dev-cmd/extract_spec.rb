@@ -69,8 +69,7 @@ RSpec.describe Homebrew::DevCmd::Extract do
 
     it "retrieves the compatible version of formula", :aggregate_failures do
       path = target[:path]/"Formula/testball@0.rb"
-      expect { described_class.new(["testball", target[:name], "--version=0"]).run }
-        .to output(/^#{path}$/).to_stdout
+      expect { described_class.new(["testball", target[:name], "--version=0"]).run }.to output(/^#{path}$/).to_stdout
       expect(path).to exist
       expect(Formulary.from_path(path).version).to eq "0.2"
       expect(target[:path]/"noop-a.diff").not_to exist

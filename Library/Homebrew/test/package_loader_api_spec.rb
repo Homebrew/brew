@@ -6,9 +6,7 @@ require "cask/cask_loader"
 
 RSpec.describe Formulary, :no_api do
   it "restricts explicit formula tap paths to registered formula files" do
-    path = CoreTap.instance.path/"payload.rb"
-    path.dirname.mkpath
-    path.write 'raise "Unregistered formula evaluated"'
+    path = write_test_file(CoreTap.instance.path/"payload.rb", 'raise "Unregistered formula evaluated"')
 
     expect { described_class.from_tap_path(path) }.to raise_error(FormulaUnavailableError)
   ensure
@@ -63,16 +61,12 @@ RSpec.describe Formulary, :no_api do
     tap = Tap.fetch("homebrew", "path-loading")
     tap.path.parent.mkpath
     tap.path.make_symlink(mktmpdir)
-    formula_path = tap.path.realpath/"Formula/path-loading.rb"
-    formula_path.dirname.mkpath
-    formula_path.write <<~RUBY
+    formula_path = write_test_file(tap.path.realpath/"Formula/path-loading.rb", <<~RUBY)
       class PathLoading < Formula
         url "https://example.com/path-loading-1.0.tar.gz"
       end
     RUBY
-    cask_path = tap.path.realpath/"Casks/path-loading.rb"
-    cask_path.dirname.mkpath
-    cask_path.write <<~RUBY
+    cask_path = write_test_file(tap.path.realpath/"Casks/path-loading.rb", <<~RUBY)
       cask "path-loading" do
         version "1.0"
         sha256 :no_check

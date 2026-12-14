@@ -13,12 +13,14 @@ module Test
       sig {
         params(
           name: String, path: T.nilable(Pathname), spec: Symbol, alias_path: T.nilable(Pathname),
-          tap: T.nilable(Tap), block: T.nilable(T.proc.void)
+          tap: T.nilable(Tap), url: T.nilable(String), block: T.nilable(T.proc.void)
         ).returns(::Formula)
       }
-      def formula(name = "formula_name", path: nil, spec: :stable, alias_path: nil, tap: nil, &block)
+      def formula(name = "formula_name", path: nil, spec: :stable, alias_path: nil, tap: nil, url: nil, &block)
         path ||= (tap || CoreTap.instance).new_formula_path(name)
-        Class.new(::Formula, &block).new(name, path, spec, alias_path:, tap:)
+        klass = Class.new(::Formula, &block)
+        klass.url(url) if url
+        klass.new(name, path, spec, alias_path:, tap:)
       end
 
       # Use a stubbed {Formulary::FormulaLoader} to make a given formula be found

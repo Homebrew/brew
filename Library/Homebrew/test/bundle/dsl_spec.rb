@@ -163,12 +163,10 @@ RSpec.describe Homebrew::Bundle::Dsl do
     end
 
     it "errors on invalid uv source options", :aggregate_failures do
-      expect do
-        dsl_from_string 'uv "ruff", source: 123'
-      end.to raise_error(RuntimeError, /options\[:source\].*String object/)
-      expect do
-        dsl_from_string 'uv "ruff", branch: "main"'
-      end.to raise_error(RuntimeError, /unknown options\(\[:branch\]\) for uv/)
+      expect { dsl_from_string 'uv "ruff", source: 123' }
+        .to raise_error(RuntimeError, /options\[:source\].*String object/)
+      expect { dsl_from_string 'uv "ruff", branch: "main"' }
+        .to raise_error(RuntimeError, /unknown options\(\[:branch\]\) for uv/)
     end
 
     it "errors on invalid winget options", :aggregate_failures do

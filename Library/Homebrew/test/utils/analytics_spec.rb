@@ -77,10 +77,7 @@ RSpec.describe Utils::Analytics do
 
   describe "::report_package_event" do
     let(:f) do
-      formula do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      formula(url: "foo-1.0")
     end
     let(:package_name) { f.name }
     let(:tap_name) { f.tap.name }
@@ -205,10 +202,7 @@ RSpec.describe Utils::Analytics do
 
   describe "::report_influx" do
     let(:f) do
-      formula do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      formula(url: "foo-1.0")
     end
     let(:package)  { f.name }
     let(:tap_name) { f.tap.name }
@@ -270,10 +264,7 @@ RSpec.describe Utils::Analytics do
     context "when tap is installed" do
       let(:err) { BuildError.new(f, "badprg", %w[arg1 arg2], {}) }
       let(:f) do
-        formula do
-          T.bind(self, T.class_of(Formula))
-          url "foo-1.0"
-        end
+        formula(url: "foo-1.0")
       end
 
       it "reports event if BuildError raised for a formula with a public remote repository" do

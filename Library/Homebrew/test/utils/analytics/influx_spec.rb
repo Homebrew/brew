@@ -118,11 +118,10 @@ RSpec.describe Utils::Analytics::Influx do
           .and_yield({ "prefix" => "/OPT/HOMEBREW", "os" => "macOS", "arch" => "arm64", "count" => 1 })
           .and_yield({ "prefix" => "/private/user/brew", "os" => "Linux", "arch" => "x86_64", "count" => 2 })
 
-        expect(command.query(categories: [:homebrew_prefixes]).fetch(0).fetch(:items))
-          .to eq([
-            { number: 1, "prefix" => "custom-prefix (Linux x86_64)", count: "2", percent: "66.67" },
-            { number: 2, "prefix" => "/OPT/HOMEBREW", count: "1", percent: "33.33" },
-          ])
+        expect(command.query(categories: [:homebrew_prefixes]).fetch(0).fetch(:items)).to eq([
+          { number: 1, "prefix" => "custom-prefix (Linux x86_64)", count: "2", percent: "66.67" },
+          { number: 2, "prefix" => "/OPT/HOMEBREW", count: "1", percent: "33.33" },
+        ])
       end
 
       it "keeps CI and non-CI platform counts separate" do
@@ -131,11 +130,10 @@ RSpec.describe Utils::Analytics::Influx do
           .and_yield({ "os" => "Linux", "arch" => "x86_64", "ci" => "true", "count" => 2 })
           .and_yield({ "os" => "Linux", "arch" => "x86_64", "ci" => "false", "count" => 1 })
 
-        expect(command.query(categories: [:homebrew_os_arch_ci]).fetch(0).fetch(:items))
-          .to eq([
-            { number: 1, "os_arch_ci" => "Linux x86_64 (CI)", count: "2", percent: "66.67" },
-            { number: 2, "os_arch_ci" => "Linux x86_64", count: "1", percent: "33.33" },
-          ])
+        expect(command.query(categories: [:homebrew_os_arch_ci]).fetch(0).fetch(:items)).to eq([
+          { number: 1, "os_arch_ci" => "Linux x86_64 (CI)", count: "2", percent: "66.67" },
+          { number: 2, "os_arch_ci" => "Linux x86_64", count: "1", percent: "33.33" },
+        ])
       end
     end
 

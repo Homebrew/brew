@@ -62,9 +62,7 @@ RSpec.describe Homebrew::DevCmd::GenerateAdvisoriesApi do
   it "fails when the advisories directory is missing" do
     mktmpdir do |database|
       mktmpdir do |output|
-        expect do
-          output.cd { described_class.new([database.to_s]).run }
-        end.to raise_error(/is not a directory/)
+        expect { output.cd { described_class.new([database.to_s]).run } }.to raise_error(/is not a directory/)
       end
     end
   end

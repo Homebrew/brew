@@ -18,9 +18,7 @@ RSpec.describe SubversionDownloadStrategy do
     end
 
     it "preserves the selected tool and original download error", :aggregate_failures do
-      selection_cache = HOMEBREW_CACHE/"tool-selection/svn"
-      selection_cache.dirname.mkpath
-      selection_cache.write "cached selection"
+      selection_cache = write_test_file(HOMEBREW_CACHE/"tool-selection/svn", "cached selection")
       error = ErrorDuringExecution.new(["svn", "checkout"], status: 1)
       allow(strategy).to receive(:system_command!).and_raise(error)
 

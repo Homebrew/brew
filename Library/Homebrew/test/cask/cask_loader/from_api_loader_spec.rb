@@ -334,9 +334,7 @@ RSpec.describe Cask::CaskLoader::FromAPILoader, :cask do
       token = "self-contained-installed-cask"
       caskroom = mktmpdir
       allow(Cask::Caskroom).to receive(:path).and_return(caskroom)
-      receipt = caskroom/token/".metadata/INSTALL_RECEIPT.json"
-      receipt.dirname.mkpath
-      receipt.write("{")
+      write_test_file(caskroom/token/".metadata/INSTALL_RECEIPT.json", "{")
       path = caskroom/token/".metadata/1.0/20260713000000.000/Casks/#{token}.json"
 
       cask = described_class.new(

@@ -566,26 +566,17 @@ RSpec.describe Homebrew::Livecheck do
             options: Homebrew::Livecheck::Options.new(**options_hash),
           ).and_return({ content: base_content })
 
+        reference = { referenced_formula_or_cask: f_options, livecheck_references: [f_options] }
         expect do
-          livecheck.latest_version(
-            f_reference_with_overrides,
-            referenced_formula_or_cask: f_options,
-            livecheck_references:       [f_options],
-            debug:                      true,
-          )
+          livecheck.latest_version(f_reference_with_overrides, **reference, debug: true)
         end.to output(
           a_string_matching(/Formula Ref:\s+test_options/)
             .and(matching(/URL:\s+#{overridden_url}/))
             .and(matching(/URL Options:\s+#{options_hash}/)),
         ).to_stdout
 
-        f_jv_version_info = livecheck.latest_version(
-          f_reference_with_overrides,
-          referenced_formula_or_cask: f_options,
-          livecheck_references:       [f_options],
-          json:                       true,
-          verbose:                    true,
-        )
+        f_jv_version_info = livecheck.latest_version(f_reference_with_overrides, **reference, json:    true,
+                                                                                              verbose: true)
         expect(f_jv_version_info&.dig(:meta, :references)).to eq([{ formula: "test_options" }])
         expect(f_jv_version_info&.dig(:meta, :url, :original)).to eq(overridden_url)
         expect(f_jv_version_info&.dig(:meta, :url, :options)).to eq(options_hash)
@@ -663,23 +654,15 @@ RSpec.describe Homebrew::Livecheck do
         HTML
       })
 
-      f_result = T.let(nil, T.nilable(T::Hash[Symbol, T.nilable(Version)]))
-      expect { f_result = livecheck.latest_version(f_throttle_rate, debug: true, verbose: true) }
-        .to output(
-          a_string_matching(/Throttle: +4 versions/)
-          .and(matching(/Matched Throttled Versions:\n0.0.4 => #<Version 0.0.4>/)),
-        ).to_stdout
-      expect(f_result&.dig(:latest)).to eq(Version.new("0.0.5"))
-      expect(f_result&.dig(:latest_throttled)).to eq(Version.new("0.0.4"))
-
-      c_result = T.let(nil, T.nilable(T::Hash[Symbol, T.nilable(Version)]))
-      expect { c_result = livecheck.latest_version(c_throttle_rate, debug: true) }
-        .to output(
-          a_string_matching(/Throttle: +4 versions/)
-          .and(matching(/Matched Throttled Versions:\n0.0.4/)),
-        ).to_stdout
-      expect(c_result&.dig(:latest)).to eq(Version.new("0.0.5"))
-      expect(c_result&.dig(:latest_throttled)).to eq(Version.new("0.0.4"))
+      [
+        [f_throttle_rate, { debug: true, verbose: true }, /Matched Throttled Versions:\n0.0.4 => #<Version 0.0.4>/],
+        [c_throttle_rate, { debug: true }, /Matched Throttled Versions:\n0.0.4/],
+      ].each do |package, options, matched|
+        result = T.let(nil, T.nilable(T::Hash[Symbol, T.nilable(Version)]))
+        expect { result = livecheck.latest_version(package, **options) }
+          .to output(a_string_matching(/Throttle: +4 versions/).and(matching(matched))).to_stdout
+        expect(result).to include(latest: Version.new("0.0.5"), latest_throttled: Version.new("0.0.4"))
+      end
     end
 
     it "does not set `latest_throttled` when there are no throttled versions and throttle interval has not elapsed",
@@ -835,12 +818,12 @@ RSpec.describe Homebrew::Livecheck do
     #     4   | aaa111 |  0.0.0  | != current, return bbb222
     it "uses FormulaVersions to find the latest version update commit for formulae" do
       formula_versions = instance_double(FormulaVersions)
-      bump_version = instance_double(SoftwareSpec, version: Version.new("0.0.2"))
-      stable_same_version = instance_double(SoftwareSpec, version: Version.new("0.0.1"))
-      stable_previous_version = instance_double(SoftwareSpec, version: Version.new("0.0.0"))
-      bump_formula = instance_double(Formula, stable: bump_version)
-      historical_formula_same = instance_double(Formula, stable: stable_same_version)
-      historical_formula_previous = instance_double(Formula, stable: stable_previous_version)
+      revisions = {
+        "ddd444" => "0.0.2",
+        "ccc333" => "0.0.1",
+        "bbb222" => "0.0.1",
+        "aaa111" => "0.0.0",
+      }
 
       allow(f).to receive_messages(tap: tap, path: tap_path/"Formula/t/test.rb")
       allow(Utils::Git).to receive(:available?).and_return(true)
@@ -848,19 +831,14 @@ RSpec.describe Homebrew::Livecheck do
       allow(Utils).to receive(:popen_read)
         .with(Utils::Git.git, "rev-parse", "origin/HEAD", chdir: tap_path)
         .and_return("ccc333\n")
-      allow(formula_versions).to receive(:rev_list).with("HEAD")
-                                                   .and_yield("ddd444", "Formula/t/test.rb")
-                                                   .and_yield("ccc333", "Formula/t/test.rb")
-                                                   .and_yield("bbb222", "Formula/t/test.rb")
-                                                   .and_yield("aaa111", "Formula/t/test.rb")
-      allow(formula_versions).to receive(:formula_at_revision).with("ddd444", "Formula/t/test.rb")
-                                                              .and_yield(bump_formula)
-      allow(formula_versions).to receive(:formula_at_revision).with("ccc333", "Formula/t/test.rb")
-                                                              .and_yield(historical_formula_same)
-      allow(formula_versions).to receive(:formula_at_revision).with("bbb222", "Formula/t/test.rb")
-                                                              .and_yield(historical_formula_same)
-      allow(formula_versions).to receive(:formula_at_revision).with("aaa111", "Formula/t/test.rb")
-                                                              .and_yield(historical_formula_previous)
+      allow(formula_versions).to receive(:rev_list).with("HEAD") do |&block|
+        revisions.each_key { |revision| block.call(revision, "Formula/t/test.rb") }
+      end
+      revisions.each do |revision, version|
+        stable = instance_double(SoftwareSpec, version: Version.new(version))
+        allow(formula_versions).to receive(:formula_at_revision).with(revision, "Formula/t/test.rb")
+                                                                .and_yield(instance_double(Formula, stable:))
+      end
       allow(Utils).to receive(:popen_read)
         .with(Utils::Git.git, "show", "-s", "--format=%ct", "bbb222", chdir: tap_path)
         .and_return("1711731600\n")

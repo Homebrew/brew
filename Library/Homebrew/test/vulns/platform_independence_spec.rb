@@ -185,10 +185,7 @@ RSpec.describe Homebrew::Vulns::PlatformIndependence do
   end
 
   it "falls back when the current source cannot be read" do
-    current = formula("example") do
-      T.bind(self, T.class_of(Formula))
-      url "https://example.test/example-1.0.tar.gz"
-    end
+    current = formula("example", url: "https://example.test/example-1.0.tar.gz")
     allow(current.path).to receive(:stat).and_raise(Errno::ENOENT)
 
     expect(described_class.formula?(current)).to be false

@@ -60,9 +60,7 @@ RSpec.describe Cask::Artifact::Artifact, :cask do
   it "avoids clobbering an existing artifact", :aggregate_failures do
     target_path.mkpath
 
-    expect do
-      install_phase.call
-    end.to raise_error(Cask::CaskError)
+    expect { install_phase.call }.to raise_error(Cask::CaskError)
 
     expect(source_path).to be_a_directory
     expect(target_path).to be_a_directory

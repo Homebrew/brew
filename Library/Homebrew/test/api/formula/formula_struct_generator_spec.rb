@@ -65,65 +65,50 @@ RSpec.describe Homebrew::API::Formula::FormulaStructGenerator do
     ]
   end
 
-  specify "::process_dependencies_and_requirements", :aggregate_failures do
-    head_requirements_args = [
-      :linux,
-      { arch: [:arm64] },
-      { maximum_macos: [:ventura, :build] },
-      :xcode,
-      { xcode: ["11.2", :build, :test] },
-    ]
-    stable_requirements_args = [
-      { arch: [:arm64] },
-      { macos: [:sonoma] },
-      { maximum_macos: [:ventura, :build] },
-      :xcode,
-      { xcode: ["11.2", :build, :test] },
-    ]
-    requirements_array = [
-      { "name" => "linux", "specs" => ["head"] },
-      { "name" => "codesign", "specs" => ["stable", "head"] },
-      { "name" => "arch", "version" => "arm64", "specs" => ["stable", "head"] },
-      { "name" => "macos", "version" => "14", "specs" => ["stable"] },
-      { "name" => "maximum_macos", "version" => "13", "specs" => ["stable", "head"], "contexts" => ["build"] },
-      { "name" => "xcode", "specs" => ["stable", "head"] },
-      { "name" => "xcode", "version" => "11.2", "specs" => ["stable", "head"], "contexts" => ["build", "test"] },
-    ]
-    expect(
-      described_class.process_dependencies_and_requirements(
-        raw_dependency_hash, requirements_array, :stable
-      ),
-    ).to eq [dependency_args + stable_requirements_args, uses_from_macos_args]
+  describe "::process_dependencies_and_requirements" do
+    let(:requirements) do
+      [
+        { "name" => "linux", "specs" => ["head"] },
+        { "name" => "codesign", "specs" => ["stable", "head"] },
+        { "name" => "arch", "version" => "arm64", "specs" => ["stable", "head"] },
+        { "name" => "macos", "version" => "14", "specs" => ["stable"] },
+        { "name" => "maximum_macos", "version" => "13", "specs" => ["stable", "head"], "contexts" => ["build"] },
+        { "name" => "xcode", "specs" => ["stable", "head"] },
+        { "name" => "xcode", "version" => "11.2", "specs" => ["stable", "head"], "contexts" => ["build", "test"] },
+      ]
+    end
 
-    expect(
-      described_class.process_dependencies_and_requirements(
-        raw_dependency_hash, requirements_array, :head
-      ),
-    ).to eq [dependency_args + head_requirements_args, uses_from_macos_args]
+    def expected_requirements(spec)
+      arch = { arch: [:arm64] }
+      platform = if spec == :stable
+        [arch, { macos: [:sonoma] }]
+      else
+        [:linux, arch]
+      end
 
-    expect(
-      described_class.process_dependencies_and_requirements(
-        raw_dependency_hash, nil, :head
-      ),
-    ).to eq [dependency_args, uses_from_macos_args]
+      [*platform, { maximum_macos: [:ventura, :build] }, :xcode, { xcode: ["11.2", :build, :test] }]
+    end
 
-    expect(
-      described_class.process_dependencies_and_requirements(
-        nil, requirements_array, :stable
-      ),
-    ).to eq [stable_requirements_args, []]
+    test_each([:stable, :head]) do |spec|
+      it "combines dependencies and #{spec} requirements" do
+        expect(described_class.process_dependencies_and_requirements(raw_dependency_hash, requirements, spec))
+          .to eq([dependency_args + expected_requirements(spec), uses_from_macos_args])
+      end
 
-    expect(
-      described_class.process_dependencies_and_requirements(
-        nil, requirements_array, :head
-      ),
-    ).to eq [head_requirements_args, []]
+      it "returns #{spec} requirements without dependencies" do
+        expect(described_class.process_dependencies_and_requirements(nil, requirements,
+                                                                     spec)).to eq([expected_requirements(spec), []])
+      end
+    end
 
-    expect(
-      described_class.process_dependencies_and_requirements(
-        nil, nil, :stable
-      ),
-    ).to eq [[], []]
+    it "returns dependencies without requirements" do
+      expect(described_class.process_dependencies_and_requirements(raw_dependency_hash, nil, :head))
+        .to eq([dependency_args, uses_from_macos_args])
+    end
+
+    it "returns empty lists without dependencies or requirements" do
+      expect(described_class.process_dependencies_and_requirements(nil, nil, :stable)).to eq([[], []])
+    end
   end
 
   it "annotates no_linkage dependencies without duplicating them" do

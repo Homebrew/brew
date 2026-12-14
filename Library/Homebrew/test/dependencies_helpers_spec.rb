@@ -8,10 +8,7 @@ RSpec.describe DependenciesHelpers do
   include DependenciesHelpers # rubocop:disable RSpec/DescribedClass
 
   specify "#recursive_dep_includes keeps direct test dependencies after expanding a dependent" do
-    bar = formula "bar" do
-      T.bind(self, T.class_of(Formula))
-      url "bar-1.0"
-    end
+    bar = formula("bar", url: "bar-1.0")
     foo = formula "foo" do
       T.bind(self, T.class_of(Formula))
       url "foo-1.0"

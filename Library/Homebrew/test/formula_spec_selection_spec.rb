@@ -16,10 +16,7 @@ RSpec.describe Formula do
     end
 
     it "selects stable when exclusive" do
-      f = formula do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      f = formula(url: "foo-1.0")
       expect(f).to be_stable
     end
 
@@ -63,10 +60,7 @@ RSpec.describe Formula do
     end
 
     it "does not raise an error for a missing spec" do
-      f = formula("test", spec: :head) do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      f = formula("test", spec: :head, url: "foo-1.0")
 
       expect(f).to be_stable
     end

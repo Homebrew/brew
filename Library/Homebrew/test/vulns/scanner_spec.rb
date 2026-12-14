@@ -107,10 +107,7 @@ RSpec.describe Homebrew::Vulns::Scanner do
     end
 
     it "queries a non-forge stable URL verbatim when its path yields a tag" do
-      thing = formula("thing") do
-        T.bind(self, T.class_of(Formula))
-        url "https://gitea.example.com/owner/thing/archive/v1.2.3.tar.gz"
-      end
+      thing = formula("thing", url: "https://gitea.example.com/owner/thing/archive/v1.2.3.tar.gz")
 
       target = described_class.new([thing]).build_target(thing)
 
@@ -187,10 +184,7 @@ RSpec.describe Homebrew::Vulns::Scanner do
 
   describe "#scan" do
     let(:act) do
-      formula("act") do
-        T.bind(self, T.class_of(Formula))
-        url "https://github.com/nektos/act/archive/refs/tags/v0.2.84.tar.gz"
-      end
+      formula("act", url: "https://github.com/nektos/act/archive/refs/tags/v0.2.84.tar.gz")
     end
     let(:libquicktime) do
       formula("libquicktime") do

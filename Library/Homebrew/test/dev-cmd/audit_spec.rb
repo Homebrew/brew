@@ -247,9 +247,7 @@ RSpec.describe Homebrew::DevCmd::Audit do
     end
 
     it "audits an installed cask whose tap source has been removed" do
-      path = Cask::Caskroom.path/"removed/.metadata/1.0/20200101000000.000/Casks/removed.rb"
-      path.dirname.mkpath
-      path.write <<~RUBY
+      path = write_test_file(Cask::Caskroom.path/"removed/.metadata/1.0/20200101000000.000/Casks/removed.rb", <<~RUBY)
         cask "removed" do
           version "1.0"
           sha256 :no_check
@@ -336,9 +334,7 @@ RSpec.describe Homebrew::DevCmd::Audit do
     end
 
     it "audits an installed formula whose tap source has been removed" do
-      path = HOMEBREW_CELLAR/"removed/1.0/.brew/removed.rb"
-      path.dirname.mkpath
-      path.write <<~RUBY
+      path = write_test_file(HOMEBREW_CELLAR/"removed/1.0/.brew/removed.rb", <<~RUBY)
         class Removed < Formula
           url "https://example.com/removed-1.0.tar.gz"
         end
@@ -353,9 +349,7 @@ RSpec.describe Homebrew::DevCmd::Audit do
 
     it "enumerates formula paths only once when auditing a tap across platforms" do
       real_tap = Tap.fetch("homebrew/test-audit")
-      path = real_tap.path/"Formula/example.rb"
-      path.dirname.mkpath
-      path.write <<~RUBY
+      write_test_file(real_tap.path/"Formula/example.rb", <<~RUBY)
         class Example < Formula
           url "https://example.com/example-1.0.tar.gz"
         end
@@ -371,9 +365,7 @@ RSpec.describe Homebrew::DevCmd::Audit do
 
     it "enables API access when auditing external formulae after it was automatically disabled",
        :aggregate_failures do
-      formula_file = tap_path/"Formula/example.rb"
-      formula_file.dirname.mkpath
-      formula_file.write <<~RUBY
+      formula_file = write_test_file(tap_path/"Formula/example.rb", <<~RUBY)
         class Example < Formula
           desc "Example"
           homepage "https://example.com"
@@ -404,9 +396,7 @@ RSpec.describe Homebrew::DevCmd::Audit do
       ["--only-cops=FormulaAudit/Desc"]            => { only_cops: ["FormulaAudit/Desc"], except_cops: nil },
     }) do |flags, cops|
       it "checks style with #{cops} for #{flags}" do
-        formula_file = tap_path/"Formula/example.rb"
-        formula_file.dirname.mkpath
-        formula_file.write <<~RUBY
+        formula_file = write_test_file(tap_path/"Formula/example.rb", <<~RUBY)
           class Example < Formula
             url "https://example.com/example-1.0.tar.gz"
           end

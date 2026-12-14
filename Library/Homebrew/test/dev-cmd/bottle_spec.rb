@@ -74,10 +74,7 @@ RSpec.describe Homebrew::DevCmd::Bottle do
   end
 
   it "does not restore locations when placeholdering fails" do
-    formula = formula("testball") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/testball-1.0.tar.gz"
-    end
+    formula = formula("testball", url: "https://brew.sh/testball-1.0.tar.gz")
     tap = instance_double(
       Tap,
       installed?: true,
@@ -136,7 +133,7 @@ RSpec.describe Homebrew::DevCmd::Bottle do
           .fetch(0)
     end
 
-    it "builds a bottle for the given Formula", :aggregate_failures do
+    def expect_bottle(*args)
       stderr = if !Sandbox.available?
         "Warning: Sandbox unavailable: processing downloaded files without sandboxing!\n"
       elsif Sandbox.nested_sandbox?
@@ -152,48 +149,48 @@ RSpec.describe Homebrew::DevCmd::Bottle do
       else
         ""
       end
-      stderr = "" if Sandbox.inherited_sandbox?
 
-      begin
-        expect { brew "bottle", "--no-rebuild", "--json", "testball" }
-          .to output(/testball--0\.1.*\.bottle\.tar\.gz/).to_stdout
-          .and output(stderr).to_stderr
-          .and be_a_success
-        expect(HOMEBREW_CELLAR/"testball-bottle.tar").not_to exist
+      stderr = "" if args.include?("--skip-relocation") || Sandbox.inherited_sandbox?
 
-        tag = bottle_tag
-        expect(tag.fetch("tab")).to include(
-          "changed_files"           => be_an(Array),
-          "linkage_files"           => be_an(Array),
-          "binary_relocation_files" => include("libexec/raw-prefix", "libexec/elf-prefix"),
-          "built_prefix"            => HOMEBREW_PREFIX.to_s,
-        )
-        binary_relocation_diagnostics = tag.fetch("binary_relocation_diagnostics")
-        expect(binary_relocation_diagnostics.size).to eq(Homebrew::DevCmd::Bottle::MAXIMUM_STRING_MATCHES)
-        expect(binary_relocation_diagnostics).to include(
-          include(
-            "path"   => "libexec/raw-prefix",
-            "string" => formula.libexec.to_s,
-            "offset" => be_an(Integer),
-          ),
-        )
+      expect { brew "bottle", "--no-rebuild", "--json", *args, "testball" }
+        .to output(/testball--0\.1.*\.bottle\.tar\.gz/).to_stdout
+        .and output(stderr).to_stderr
+        .and be_a_success
+    end
 
-        expect { brew "bottle", "--no-rebuild", "--json", "--skip-relocation", "testball" }
-          .to be_a_success
-        expect(bottle_tag.fetch("tab").values_at(
-                 "changed_files", "linkage_files", "binary_relocation_files"
-               )).to eq([nil, nil, nil])
-      ensure
-        FileUtils.rm_f Dir.glob("testball--0.1*.bottle.tar.gz")
-        FileUtils.rm_f Dir.glob("testball--0.1*.bottle.json")
-      end
+    it "builds a bottle for the given Formula", :aggregate_failures do
+      expect_bottle
+      expect(HOMEBREW_CELLAR/"testball-bottle.tar").not_to exist
+
+      tag = bottle_tag
+      expect(tag.fetch("tab")).to include(
+        "changed_files"           => be_an(Array),
+        "linkage_files"           => be_an(Array),
+        "binary_relocation_files" => include("libexec/raw-prefix", "libexec/elf-prefix"),
+        "built_prefix"            => HOMEBREW_PREFIX.to_s,
+      )
+      binary_relocation_diagnostics = tag.fetch("binary_relocation_diagnostics")
+      expect(binary_relocation_diagnostics.size).to eq(Homebrew::DevCmd::Bottle::MAXIMUM_STRING_MATCHES)
+      expect(binary_relocation_diagnostics).to include(
+        include(
+          "path"   => "libexec/raw-prefix",
+          "string" => formula.libexec.to_s,
+          "offset" => be_an(Integer),
+        ),
+      )
+
+      expect_bottle("--skip-relocation")
+      expect(bottle_tag.fetch("tab").values_at(
+               "changed_files", "linkage_files", "binary_relocation_files"
+             )).to eq([nil, nil, nil])
+    ensure
+      FileUtils.rm_f Dir.glob("testball--0.1*.bottle.tar.gz")
+      FileUtils.rm_f Dir.glob("testball--0.1*.bottle.json")
     end
   end
 
   it "rejects metadata selecting a source outside the named formula's tap" do
-    core_path = CoreTap.instance.new_formula_path("testball")
-    core_path.dirname.mkpath
-    core_path.write <<~RUBY
+    write_test_file(CoreTap.instance.new_formula_path("testball"), <<~RUBY)
       class Testball < Formula
         url "https://example.com/testball-0.1.tar.gz"
       end
@@ -260,13 +257,17 @@ RSpec.describe Homebrew::DevCmd::Bottle do
       FileUtils.rm_f "#{TEST_TMPDIR}/testball-1.0.arm64_monterey.bottle.json"
     end
 
-    it "adds the bottle block to a formula that has none", :aggregate_failures do
+    def commit_testball
       core_tap.path.cd do
         system "git", "-c", "init.defaultBranch=master", "init"
         setup_test_formula "testball"
         system "git", "add", "--all"
         system "git", "commit", "-m", "testball 0.1"
       end
+    end
+
+    it "adds the bottle block to a formula that has none", :aggregate_failures do
+      commit_testball
 
       # RuboCop would align the `.and` with `.to_stdout` which is too floaty.
       # rubocop:disable Layout/MultilineMethodCallIndentation
@@ -466,12 +467,7 @@ RSpec.describe Homebrew::DevCmd::Bottle do
     end
 
     it "writes an all bottle JSON for matching platform bottles", :aggregate_failures do
-      core_tap.path.cd do
-        system "git", "-c", "init.defaultBranch=master", "init"
-        setup_test_formula "testball"
-        system "git", "add", "--all"
-        system "git", "commit", "-m", "testball 0.1"
-      end
+      commit_testball
 
       mktmpdir.cd do
         sha256 = "8f9aecd233463da6a4ea55f5f88fc5841718c013f3e2a7941350d6130f1dc149"
@@ -577,12 +573,7 @@ RSpec.describe Homebrew::DevCmd::Bottle do
     end
 
     it "does not collapse padded bottles into an all bottle" do
-      core_tap.path.cd do
-        system "git", "-c", "init.defaultBranch=master", "init"
-        setup_test_formula "testball"
-        system "git", "add", "--all"
-        system "git", "commit", "-m", "testball 0.1"
-      end
+      commit_testball
 
       sha256 = "8f9aecd233463da6a4ea55f5f88fc5841718c013f3e2a7941350d6130f1dc149"
       bottle_json_paths = ["arm64_big_sur", "arm64_monterey"].map do |tag|

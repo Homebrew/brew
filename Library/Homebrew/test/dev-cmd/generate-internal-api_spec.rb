@@ -34,14 +34,13 @@ RSpec.describe Homebrew::DevCmd::GenerateInternalApi do
                                    tap_migrations: {}),
     )
     allow(Formulary).to receive(:enable_factory_cache!)
-    allow(Formula).to receive(:generating_hash!)
-    allow(Cask::Cask).to receive(:generating_hash!)
+    [Formula, Cask::Cask].each { |klass| allow(klass).to receive(:generating_hash!) }
     allow(Formulary).to receive(:factory).with("foo").and_return(formula)
     allow(Homebrew::API::Formula::FormulaStructGenerator).to receive(:generate_formula_struct_hash)
       .and_return(instance_double(Homebrew::API::FormulaStruct, serialize: {}))
     stub_const("OnSystem::VALID_OS_ARCH_TAGS", [Utils::Bottles::Tag.from_symbol(:arm64_sonoma)])
 
-    mktmpdir { |path| path.cd { described_class.new(["--dry-run"]).run } }
+    mktmpdir.cd { described_class.new(["--dry-run"]).run }
 
     expect(files.transform_values { |file| file.fetch("manifest_sha256") })
       .to eq(arm64_sequoia: "sequoia-manifest-checksum", arm64_sonoma: "sonoma-manifest-checksum")
@@ -52,8 +51,7 @@ RSpec.describe Homebrew::DevCmd::GenerateInternalApi do
                                                                              formula_names: ["foo"]))
     allow(CoreCaskTap).to receive(:instance).and_return(instance_double(CoreCaskTap, installed?: true))
     allow(Formulary).to receive(:enable_factory_cache!)
-    allow(Formula).to receive(:generating_hash!)
-    allow(Cask::Cask).to receive(:generating_hash!)
+    [Formula, Cask::Cask].each { |klass| allow(klass).to receive(:generating_hash!) }
     allow(Formulary).to receive(:factory).with("foo").and_return(
       instance_double(Formula, name:                    "foo",
                                to_hash_with_variations: { "bottle" => { "stable" => { "files" => {} } } }),

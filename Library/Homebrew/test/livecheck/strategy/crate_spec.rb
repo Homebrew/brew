@@ -124,10 +124,8 @@ RSpec.describe Homebrew::Livecheck::Strategy::Crate do
     it "returns default match_data when block doesn't return version information", :aggregate_failures do
       no_match_regex = /will_not_match/i
 
-      expect(crate.find_versions(url: crate_url, content: '{"other":true}'))
-        .to eq(match_data[:cached_default])
-      expect(crate.find_versions(url: crate_url, content: '{"versions":[{}]}'))
-        .to eq(match_data[:cached_default])
+      expect(crate.find_versions(url: crate_url, content: '{"other":true}')).to eq(match_data[:cached_default])
+      expect(crate.find_versions(url: crate_url, content: '{"versions":[{}]}')).to eq(match_data[:cached_default])
       expect(crate.find_versions(url: crate_url, regex: no_match_regex, content:))
         .to eq(match_data[:cached_default].merge({ regex: no_match_regex }))
     end

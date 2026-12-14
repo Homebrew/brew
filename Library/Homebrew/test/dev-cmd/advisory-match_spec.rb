@@ -206,10 +206,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
       end
 
       it "holds if the resource is not witnessed on one platform", :aggregate_failures do
-        linux_formula = formula("requests") do
-          T.bind(self, T.class_of(Formula))
-          url "https://github.com/psf/requests/archive/refs/tags/v2.29.0.tar.gz"
-        end
+        linux_formula = formula("requests", url: "https://github.com/psf/requests/archive/refs/tags/v2.29.0.tar.gz")
         allow(versions).to receive(:formula_at_revision) do |_, _, &block|
           block.call(Homebrew::SimulateSystem.simulating_or_running_on_linux? ? linux_formula : old_formula)
         end
@@ -302,10 +299,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     end
 
     it "reconciles a CPANSA fallback without an upstream hold after a supplemental 404", :aggregate_failures do
-      perl = formula("perl-example") do
-        T.bind(self, T.class_of(Formula))
-        url "https://cpan.metacpan.org/authors/id/X/XY/XYZ/Example-2.0.tar.gz"
-      end
+      perl = formula("perl-example", url: "https://cpan.metacpan.org/authors/id/X/XY/XYZ/Example-2.0.tar.gz")
       allow(Homebrew::Vulns::CPANSec).to receive(:load).and_return(
         Homebrew::Vulns::CPANSec.new({ "meta" => {}, "dists" => {
           "Example" => { "advisories" => [{ "id" => "CPANSA-Example-1", "cves" => ["CVE-2022-4988"],
@@ -2167,10 +2161,7 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
 
   context "with an ambiguous current prerelease" do
     let(:current) do
-      formula("openclaw-cli") do
-        T.bind(self, T.class_of(Formula))
-        url "https://registry.npmjs.org/openclaw/-/openclaw-2026.2.22-2.tgz"
-      end
+      formula("openclaw-cli", url: "https://registry.npmjs.org/openclaw/-/openclaw-2026.2.22-2.tgz")
     end
     let(:matcher) { Homebrew::Vulns::Match.new }
 

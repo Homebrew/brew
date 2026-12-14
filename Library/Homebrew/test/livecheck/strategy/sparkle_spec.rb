@@ -389,11 +389,8 @@ RSpec.describe Homebrew::Livecheck::Strategy::Sparkle do
     it "returns an array of version strings when given content, a regex and a block", :aggregate_failures do
       # Returning a string from the block
       title_regex = /Version\s+v?(\d+(?:\.\d+)+)\s*$/i
-      expect(
-        sparkle.versions_from_content(xml[:appcast], title_regex) do |item, regex|
-          item.title[regex, 1]
-        end,
-      ).to eq([item_hashes[:v123][:short_version]])
+      expect(sparkle.versions_from_content(xml[:appcast], title_regex) { |item, regex| item.title[regex, 1] })
+        .to eq([item_hashes[:v123][:short_version]])
 
       v123 = item_hashes[:v123]
       expect(
@@ -408,11 +405,8 @@ RSpec.describe Homebrew::Livecheck::Strategy::Sparkle do
       ).to eq(["#{v123[:short_version]},#{v123[:version]}"])
 
       # Returning an array of strings from the block
-      expect(
-        sparkle.versions_from_content(xml[:appcast], title_regex) do |item, regex|
-          [item.title[regex, 1]]
-        end,
-      ).to eq([item_hashes[:v123][:short_version]])
+      expect(sparkle.versions_from_content(xml[:appcast], title_regex) { |item, regex| [item.title[regex, 1]] })
+        .to eq([item_hashes[:v123][:short_version]])
 
       expect(
         sparkle.versions_from_content(xml[:appcast], &:short_version),

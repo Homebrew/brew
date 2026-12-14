@@ -179,9 +179,7 @@ RSpec.describe Homebrew::Bundle::Flatpak do
             .ordered
             .and_return(true)
 
-          expect do
-            described_class.cleanup!(%w[org.example.App org.example.Second])
-          end.to(
+          expect { described_class.cleanup!(%w[org.example.App org.example.Second]) }.to(
             change(Homebrew, :failed?).from(false)
               .to(true)
               .and(output(
@@ -245,9 +243,7 @@ RSpec.describe Homebrew::Bundle::Flatpak do
       end
 
       it "3-tier remote handling checks Tier 2 package with .flatpakref by name only" do
-        allow(described_class).to receive(:package_installed?)
-          .with("org.example.App", with: nil)
-          .and_return(true)
+        allow(described_class).to receive(:package_installed?).with("org.example.App", with: nil).and_return(true)
 
         result = checker.installed_and_up_to_date?(
           { name: "org.example.App", options: { remote: "https://example.com/app.flatpakref" } },

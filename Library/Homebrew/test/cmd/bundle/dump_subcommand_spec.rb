@@ -46,9 +46,7 @@ RSpec.describe Homebrew::Cmd::Bundle::DumpSubcommand do
       expect(Homebrew::Bundle::Tap).not_to receive(:dump)
       expect(Homebrew::Bundle::Brew).not_to receive(:dump)
       expect(Homebrew::Bundle::Cask).not_to receive(:dump)
-      expect do
-        dump
-      end.to raise_error(RuntimeError)
+      expect { dump }.to raise_error(RuntimeError)
     end
   end
 

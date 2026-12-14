@@ -129,7 +129,7 @@ Performance/OpenStruct:
 
 RSpec/ExampleLength:
   Enabled: true
-  Max: 40
+  Max: 25
   CountAsOne: [array, hash, heredoc]
 
 RSpec/MultipleExpectations:

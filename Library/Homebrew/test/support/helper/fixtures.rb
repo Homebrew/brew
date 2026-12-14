@@ -4,6 +4,13 @@
 module Test
   module Helper
     module Fixtures
+      sig { params(path: Pathname, contents: String).returns(Pathname) }
+      def write_test_file(path, contents)
+        path.dirname.mkpath
+        path.write(contents)
+        path
+      end
+
       def dylib_path(name)
         MachOPathname.wrap("#{TEST_FIXTURE_DIR}/mach/#{name}.dylib")
       end

@@ -73,9 +73,7 @@ RSpec.describe DownloadLock do
       download_lock.lock
       allow(download_lock_copy).to receive(:sleep)
 
-      expect do
-        download_lock_copy.lock_or_wait(quiet: true)
-      end.to raise_error(/Gave up after waiting \d+ seconds/)
+      expect { download_lock_copy.lock_or_wait(quiet: true) }.to raise_error(/Gave up after waiting \d+ seconds/)
     end
 
     it "waits no longer than the caller's remaining time", timeout: 5 do

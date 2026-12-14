@@ -752,10 +752,7 @@ RSpec.describe Homebrew::Services::Cli do
     it "explains the trust required for root services" do
       allow(Homebrew::Services::System).to receive_messages(root?: true, systemctl?: true)
       allow(services_cli).to receive_messages(chown: nil, chmod: nil)
-      service_formula = formula do
-        T.bind(self, T.class_of(Formula))
-        url "https://example.com/test-1.0.tar.gz"
-      end
+      service_formula = formula(url: "https://example.com/test-1.0.tar.gz")
       service = instance_double(Homebrew::Services::FormulaWrapper, formula: service_formula)
 
       expect do

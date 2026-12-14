@@ -26,9 +26,8 @@ RSpec.describe Homebrew::Cmd::Pin do
     cask = Cask::CaskLoader.load("auto-updates")
     InstallHelper.stub_cask_installation(cask)
 
-    expect do
-      described_class.new(["--cask", "auto-updates"]).run
-    end.to output(/auto-updates has `auto_updates true`.*outside Homebrew/).to_stderr
+    expect { described_class.new(["--cask", "auto-updates"]).run }
+      .to output(/auto-updates has `auto_updates true`.*outside Homebrew/).to_stderr
 
     cask.unpin
   end
@@ -38,8 +37,7 @@ RSpec.describe Homebrew::Cmd::Pin do
     cmd = described_class.new(["testball"])
     allow(cmd.args.named).to receive(:to_resolved_formulae_to_casks).and_return([[package], []])
 
-    expect { cmd.run }
-      .to output(/testball not installed/).to_stderr
+    expect { cmd.run }.to output(/testball not installed/).to_stderr
     expect(Homebrew).to have_failed
   end
 end

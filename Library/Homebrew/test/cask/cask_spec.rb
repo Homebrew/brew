@@ -25,9 +25,7 @@ RSpec.describe Cask::Cask, :cask do
   describe ".all" do
     it "skips untrusted tap casks when trust is enabled", :aggregate_failures do
       tap = Tap.fetch("thirdparty", "foo")
-      cask_path = tap.cask_dir/"untrusted.rb"
-      cask_path.dirname.mkpath
-      cask_path.write <<~RUBY
+      cask_path = write_test_file(tap.cask_dir/"untrusted.rb", <<~RUBY)
         raise "untrusted cask evaluated"
       RUBY
 
@@ -51,9 +49,7 @@ RSpec.describe Cask::Cask, :cask do
 
     it "skips invalid casks instead of aborting", :aggregate_failures do
       tap = Tap.fetch("thirdparty", "foo")
-      cask_path = tap.cask_dir/"mismatch.rb"
-      cask_path.dirname.mkpath
-      cask_path.write <<~RUBY
+      write_test_file(tap.cask_dir/"mismatch.rb", <<~RUBY)
         cask "not-mismatch" do
           version "1.0"
           sha256 :no_check

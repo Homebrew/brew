@@ -30,10 +30,7 @@ RSpec.describe Homebrew::Cmd::Bundle::AddSubcommand do
 
     before do
       stub_formula_loader(
-        formula("hello") do
-          T.bind(self, T.class_of(Formula))
-          url "hello-1.0"
-        end,
+        formula("hello", url: "hello-1.0"),
       )
     end
 
@@ -70,10 +67,7 @@ RSpec.describe Homebrew::Cmd::Bundle::AddSubcommand do
 
     before do
       tap = Tap.fetch("user", "repo")
-      formula_instance = formula("hello") do
-        T.bind(self, T.class_of(Formula))
-        url "hello-1.0"
-      end
+      formula_instance = formula("hello", url: "hello-1.0")
 
       allow(Tap).to receive(:with_formula_name).with(args.first).and_return([tap, "hello"])
       allow(tap).to receive(:ensure_installed!) { events << :tap }

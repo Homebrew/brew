@@ -12,10 +12,7 @@ RSpec.describe Language::Node do
     end
 
     it "calls prepend_path when node formula exists only during the first call", :aggregate_failures do
-      node = formula "node" do
-        T.bind(self, T.class_of(Formula))
-        url "node-test-v1.0"
-      end
+      node = formula("node", url: "node-test-v1.0")
       stub_formula_loader(node)
       without_partial_double_verification do
         expect(ENV).to receive(:prepend_path)

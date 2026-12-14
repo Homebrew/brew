@@ -6,10 +6,7 @@ require "livecheck/livecheck"
 RSpec.describe Homebrew::Livecheck do
   describe ".throttled_version" do
     let(:package) do
-      formula do
-        T.bind(self, T.class_of(Formula))
-        url "https://example.com/package-0.0.1.tar.gz"
-      end
+      formula(url: "https://example.com/package-0.0.1.tar.gz")
     end
 
     it "selects the highest version allowed by the release interval" do

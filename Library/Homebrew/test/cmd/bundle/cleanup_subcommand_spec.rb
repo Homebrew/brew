@@ -163,6 +163,7 @@ RSpec.describe Homebrew::Cmd::Bundle::CleanupSubcommand do
       ].map { |formula| dependencies_arrays_hash.merge(formula) }
       allow(Homebrew::Bundle::Brew).to receive(:formulae).and_return(formulae_hash)
 
+      built_from_source = %w[hasbuilddependency2 builddependency3]
       formulae_hash.each do |hash_formula|
         name = hash_formula[:name]
         full_name = hash_formula[:full_name]
@@ -175,7 +176,7 @@ RSpec.describe Homebrew::Cmd::Bundle::CleanupSubcommand do
         end
         stub_formula_loader f, full_name
         # A build dependency stays for a formula built from source or when it was built from source itself.
-        tab = instance_double(Tab, poured_from_bottle: %w[hasbuilddependency2 builddependency3].exclude?(name))
+        tab = instance_double(Tab, poured_from_bottle: built_from_source.exclude?(name))
         allow(f).to receive_messages(installed_runtime_dependency_names: hash_formula[:dependencies],
                                      any_installed_keg: instance_double(Keg, tab:),
                                      bottled?: true, pour_bottle?: true, pinned?: name == "pinned")
@@ -477,9 +478,7 @@ RSpec.describe Homebrew::Cmd::Bundle::CleanupSubcommand do
       expect(Kernel).to receive(:system).with(HOMEBREW_BREW_FILE, "uninstall", "--cask", "--force", "a",
                                               "b").and_return(true)
       expect(described_class).to receive(:system_output_no_stderr).and_return("")
-      expect do
-        described_class.cleanup(force: true)
-      end.to output(/Uninstalled 2 casks/).to_stdout
+      expect { described_class.cleanup(force: true) }.to output(/Uninstalled 2 casks/).to_stdout
     end
 
     it "does not uninstall casks if --formulae is disabled", :aggregate_failures do
@@ -503,9 +502,7 @@ RSpec.describe Homebrew::Cmd::Bundle::CleanupSubcommand do
       expect(Kernel).to receive(:system).with(HOMEBREW_BREW_FILE, "uninstall", "--cask", "--zap", "--force", "a",
                                               "b").and_return(true)
       expect(described_class).to receive(:system_output_no_stderr).and_return("")
-      expect do
-        described_class.cleanup(force: true, zap: true)
-      end.to output(/Uninstalled 2 casks/).to_stdout
+      expect { described_class.cleanup(force: true, zap: true) }.to output(/Uninstalled 2 casks/).to_stdout
     end
 
     it "does not uninstall casks if --casks is disabled", :aggregate_failures do
@@ -532,9 +529,7 @@ RSpec.describe Homebrew::Cmd::Bundle::CleanupSubcommand do
       expect(Kernel).to receive(:system).with(HOMEBREW_BREW_FILE, "uninstall", "--formula", "--force", "a",
                                               "b").and_return(true)
       expect(described_class).to receive(:system_output_no_stderr).and_return("")
-      expect do
-        described_class.cleanup(force: true)
-      end.to output(/Uninstalled 2 formulae/).to_stdout
+      expect { described_class.cleanup(force: true) }.to output(/Uninstalled 2 formulae/).to_stdout
     end
 
     it "does not uninstall formulae if --casks is disabled", :aggregate_failures do
@@ -608,9 +603,7 @@ RSpec.describe Homebrew::Cmd::Bundle::CleanupSubcommand do
       expect(Kernel).to receive(:system).with("flatpak", "uninstall", "-y", "--system",
                                               "org.gnome.Calculator").and_return(true)
       expect(described_class).to receive(:system_output_no_stderr).and_return("")
-      expect do
-        described_class.cleanup(force: true)
-      end.to output(/Uninstalled 1 flatpak/).to_stdout
+      expect { described_class.cleanup(force: true) }.to output(/Uninstalled 1 flatpak/).to_stdout
     end
 
     it "does not uninstall flatpaks if --flatpak is disabled", :aggregate_failures do

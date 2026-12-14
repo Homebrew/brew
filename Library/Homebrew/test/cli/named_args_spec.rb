@@ -101,9 +101,7 @@ RSpec.describe Homebrew::CLI::NamedArgs do
 
     it "resolves untrusted installed JSON without loading missing artifacts from its tap", :trust_store do
       tap = Tap.fetch("thirdparty", "untrusted")
-      cask_file = tap.cask_dir/"test-cask.rb"
-      cask_file.dirname.mkpath
-      cask_file.write 'raise "untrusted cask evaluated"'
+      write_test_file(tap.cask_dir/"test-cask.rb", 'raise "untrusted cask evaluated"')
       installed_caskfile = Cask::Caskroom.path/"test-cask/.metadata/1.0/20250101000000.000/Casks/test-cask.json"
       installed_caskfile.dirname.mkpath
       installed_caskfile.write("{}")
@@ -219,9 +217,7 @@ RSpec.describe Homebrew::CLI::NamedArgs do
       setup_unredable_cask "foo"
 
       expect(described_class.new("foo").to_formulae_and_casks).to eq [foo]
-      expect do
-        described_class.new("foo").to_formulae_and_casks
-      end.to output(/Failed to load cask: foo/).to_stderr
+      expect { described_class.new("foo").to_formulae_and_casks }.to output(/Failed to load cask: foo/).to_stderr
     end
 
     it "returns cask when formula is unreadable and cask is present", :aggregate_failures do
@@ -229,9 +225,7 @@ RSpec.describe Homebrew::CLI::NamedArgs do
       stub_cask_loader foo_cask
 
       expect(described_class.new("foo").to_formulae_and_casks).to eq [foo_cask]
-      expect do
-        described_class.new("foo").to_formulae_and_casks
-      end.to output(/Failed to load formula: foo/).to_stderr
+      expect { described_class.new("foo").to_formulae_and_casks }.to output(/Failed to load formula: foo/).to_stderr
     end
 
     it "raises an error when formula is absent and cask is unreadable" do

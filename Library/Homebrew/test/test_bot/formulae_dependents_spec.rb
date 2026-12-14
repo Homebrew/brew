@@ -18,10 +18,7 @@ RSpec.describe Homebrew::TestBot::FormulaeDependents do
     end
 
     let(:dependent) do
-      formula("foo") do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/foo-1.0.tar.gz"
-      end
+      formula("foo", url: "https://brew.sh/foo-1.0.tar.gz")
     end
 
     before do
@@ -59,19 +56,13 @@ RSpec.describe Homebrew::TestBot::FormulaeDependents do
 
   describe "#dependents_for_shard" do
     it "keeps dependent formulae that depend on each other in the same shard" do
-      dependency = formula "dependent-a" do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/dependent-a-1.0.tar.gz"
-      end
+      dependency = formula("dependent-a", url: "https://brew.sh/dependent-a-1.0.tar.gz")
       dependent = formula "dependent-b" do
         T.bind(self, T.class_of(Formula))
         url "https://brew.sh/dependent-b-1.0.tar.gz"
         depends_on "dependent-a"
       end
-      independent = formula "dependent-c" do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/dependent-c-1.0.tar.gz"
-      end
+      independent = formula("dependent-c", url: "https://brew.sh/dependent-c-1.0.tar.gz")
 
       stub_formula_loader dependency
       stub_formula_loader dependent
@@ -174,10 +165,7 @@ RSpec.describe Homebrew::TestBot::FormulaeDependents do
 
     before do
       stub_formula_loader(
-        formula("dependency") do
-          T.bind(self, T.class_of(Formula))
-          url "https://brew.sh/dependency/1.0.tar.gz"
-        end,
+        formula("dependency", url: "https://brew.sh/dependency/1.0.tar.gz"),
       )
       allow(Homebrew::API::Analytics).to receive(:fetch).with("install", 90).and_return({
         "items" => 1.upto(20).map { |i| { "number" => i, "formula" => "dependent-#{i}" } },

@@ -145,9 +145,7 @@ RSpec.describe Homebrew::Cmd::Update do
       executable = test_root/tool
       executable.write "#!/bin/bash\necho original-error >&2\nexit 128\n"
       executable.chmod(0755)
-      selection_cache = test_root/"cache/tool-selection"/tool
-      selection_cache.dirname.mkpath
-      selection_cache.write "cached selection"
+      selection_cache = write_test_file(test_root/"cache/tool-selection"/tool, "cached selection")
 
       _stdout, stderr, status = run_update_shell(
         <<~SH,
@@ -275,8 +273,7 @@ RSpec.describe Homebrew::Cmd::Update do
     requests_file = test_root/"requests.txt"
     update_failed_file = test_root/"update_failed.txt"
     setup_update_utils
-    cache_path.dirname.mkpath
-    cache_path.write "cached"
+    write_test_file(cache_path, "cached")
 
     _stdout, stderr, status = run_update_shell(
       <<~SH,
@@ -681,10 +678,7 @@ RSpec.describe Homebrew::Cmd::Update do
     )
   end
 
-  it "does not query redirected remote metadata for no-op tap updates", :aggregate_failures do
-    args_file = test_root/"brew-args.txt"
-    fetches_file = test_root/"fetches.txt"
-    metadata_queries_file = test_root/"metadata-queries.txt"
+  def setup_redirected_tap
     repository = test_root/"repository"
     tap_path = test_root/"Library/Taps/old/homebrew-foo"
     setup_update_utils
@@ -692,6 +686,14 @@ RSpec.describe Homebrew::Cmd::Update do
     (tap_path/".git").mkpath
     (test_root/"cache").mkpath
     (test_root/"cache/all_commands_list.txt").write ""
+    [repository, tap_path]
+  end
+
+  it "does not query redirected remote metadata for no-op tap updates", :aggregate_failures do
+    args_file = test_root/"brew-args.txt"
+    fetches_file = test_root/"fetches.txt"
+    metadata_queries_file = test_root/"metadata-queries.txt"
+    repository, tap_path = setup_redirected_tap
 
     _stdout, stderr, status = run_update_shell(
       <<~SH,
@@ -791,13 +793,7 @@ RSpec.describe Homebrew::Cmd::Update do
     update_env_file = test_root/"update-env.txt"
     fetches_file = test_root/"fetches.txt"
     metadata_queries_file = test_root/"metadata-queries.txt"
-    repository = test_root/"repository"
-    tap_path = test_root/"Library/Taps/old/homebrew-foo"
-    setup_update_utils
-    (repository/".git").mkpath
-    (tap_path/".git").mkpath
-    (test_root/"cache").mkpath
-    (test_root/"cache/all_commands_list.txt").write ""
+    repository, tap_path = setup_redirected_tap
 
     _stdout, stderr, status = run_update_shell(
       <<~SH,
@@ -913,13 +909,7 @@ RSpec.describe Homebrew::Cmd::Update do
     args_file = test_root/"brew-args.txt"
     curl_input_file = test_root/"curl-input.txt"
     metadata_queries_file = test_root/"metadata-queries.txt"
-    repository = test_root/"repository"
-    tap_path = test_root/"Library/Taps/old/homebrew-foo"
-    setup_update_utils
-    (repository/".git").mkpath
-    (tap_path/".git").mkpath
-    (test_root/"cache").mkpath
-    (test_root/"cache/all_commands_list.txt").write ""
+    repository, tap_path = setup_redirected_tap
 
     _stdout, stderr, status = run_update_shell(
       <<~SH,

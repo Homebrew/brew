@@ -333,9 +333,7 @@ RSpec.describe Cask::Info, :cask do
     cask = Cask::Cask.new("example", tap: Tap.fetch("other/tools")) { version "2.0" }
     installed_cask = Cask::Cask.new("example", tap: Tap.fetch("original/tools")) { version "1.0" }
     (Cask::Caskroom.path/"example/1.0").mkpath
-    caskfile = installed_cask.metadata_main_container_path/"1.0/20250101000000.000/Casks/example.json"
-    caskfile.dirname.mkpath
-    caskfile.write("{}")
+    write_test_file(installed_cask.metadata_main_container_path/"1.0/20250101000000.000/Casks/example.json", "{}")
     (installed_cask.metadata_main_container_path/AbstractTab::FILENAME)
       .write({ source: { tap: installed_cask.tap.name } }.to_json)
     allow(Cask::Caskroom).to receive(:casks).and_return([installed_cask])
@@ -523,9 +521,8 @@ RSpec.describe Cask::Info, :cask do
     allow_any_instance_of(StringIO).to receive(:tty?).and_return(true)
     mock_cask_installed("local-caffeine")
     mock_cask_installed("local-transmission-zip")
-    expect do
-      described_class.info(Cask::CaskLoader.load("with-depends-on-cask-multiple"), args:)
-    end.to output(/Recursive Runtime \(2\): all installed #{Formatter.success("✔")}/).to_stdout
+    expect { described_class.info(Cask::CaskLoader.load("with-depends-on-cask-multiple"), args:) }
+      .to output(/Recursive Runtime \(2\): all installed #{Formatter.success("✔")}/).to_stdout
   end
 
   it "prints cask and formulas dependencies if the Cask has both" do

@@ -131,9 +131,7 @@ RSpec.describe Homebrew::Bundle::Npm do
       end
 
       it "adds npm's directory to PATH when listing packages", :aggregate_failures do
-        npm = mktmpdir/"bin/npm"
-        npm.dirname.mkpath
-        npm.write("")
+        npm = write_test_file(mktmpdir/"bin/npm", "")
 
         allow(described_class).to receive(:package_manager_executable).and_return(npm)
         expect(SystemCommand).to receive(:run)
@@ -328,9 +326,7 @@ RSpec.describe Homebrew::Bundle::Npm do
     it "reports a missing executable when removals are queued" do
       allow(described_class).to receive(:package_manager_executable).and_return(nil)
 
-      expect do
-        described_class.cleanup!(["example"])
-      end.to(
+      expect { described_class.cleanup!(["example"]) }.to(
         change(Homebrew, :failed?).from(false)
           .to(true)
           .and(output(/Failed to uninstall npm packages: executable not found/).to_stderr),

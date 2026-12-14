@@ -6,7 +6,22 @@ require "dev-cmd/update-sponsors"
 require "utils/sponsors"
 
 RSpec.describe Homebrew::DevCmd::UpdateSponsors do
+  sig { returns(Homebrew::DevCmd::UpdateSponsors) }
+  subject(:command) { described_class.new([]) }
+
+  sig { returns(Pathname) }
+  let(:readme) { mktmpdir/"README.md" }
+
+  sig { params(unchanged: T::Boolean).void }
+  def stub_readme_update(unchanged: false)
+    allow(command).to receive(:system_command).and_return(
+      instance_double(SystemCommand::Result, status: instance_double(Process::Status, success?: unchanged)),
+    )
+    allow(command).to receive(:puts) unless unchanged
+  end
+
   before do
+    stub_const("HOMEBREW_REPOSITORY", readme.dirname)
     allow(Sponsors).to receive_messages(github_one_time: [], patreon: [], open_collective: [])
   end
 
@@ -43,15 +58,9 @@ RSpec.describe Homebrew::DevCmd::UpdateSponsors do
                Organization], [0, 50], [:github, :open_collective])) do |sponsorship, type, price_increase, platform|
     it "uses current and subscribed tiers for #{type} at $#{sponsorship[:monthly_amount]} plus $#{price_increase}, " \
        "with tier #{sponsorship[:tier_description].inspect} on #{platform}" do
-      readme = mktmpdir/"README.md"
-      stub_const("HOMEBREW_REPOSITORY", readme.dirname)
       readme.write "Homebrew is generously supported by [Old sponsor](https://github.com/old).\n" \
                    "\n[![Old sponsor](https://github.com/old.png?size=64)](https://github.com/old)\n"
-      command = described_class.new([])
-      allow(command).to receive(:system_command).and_return(
-        instance_double(SystemCommand::Result, status: instance_double(Process::Status, success?: false)),
-      )
-      allow(command).to receive(:puts)
+      stub_readme_update
       allow(GitHub).to receive(:sponsorship_tiers).with("Homebrew").and_return([
         { monthly_amount: 1, description: "You get a warm fuzzy feeling for supporting the project." },
         {
@@ -88,41 +97,28 @@ RSpec.describe Homebrew::DevCmd::UpdateSponsors do
 
       command.run
 
-      expected = "Homebrew is generously supported by:\n\n- "
-      if platform == :github && sponsorship[:named_types].include?(type)
-        expected += sponsorship[:logo] ? "[Sponsor](https://github.com/sponsor) and " : "Sponsor and "
-      end
-      expected += "[many others](https://github.com/sponsors/Homebrew#sponsors) " \
-                  "via [GitHub Sponsors](https://github.com/sponsors/Homebrew).\n- "
-      if platform == :open_collective && sponsorship[:named_types].include?(type)
-        expected += sponsorship[:logo] ? "[Sponsor](https://opencollective.com/sponsor) and " : "Sponsor and "
-      end
-      expected += "[many others](https://opencollective.com/homebrew/transactions?" \
-                  "kind=ADDED_FUNDS&kind=CONTRIBUTION) " \
-                  "via [Open Collective](https://opencollective.com/homebrew).\n" \
-                  "- [many others](https://www.patreon.com/homebrew) via [Patreon](https://www.patreon.com/homebrew).\n"
-      expected += "\n<!-- release-sponsors -->\n"
-      if sponsorship[:logo]
-        expected += if platform == :github
-          "[![Sponsor](https://github.com/sponsor.png?size=64)](https://github.com/sponsor)\n"
-        else
-          "[![Sponsor](https://example.com/sponsor.png)](https://opencollective.com/sponsor)\n"
-        end
-      end
-      expected += "<!-- /release-sponsors -->\n"
-      expect(readme.read).to eq(expected)
+      sponsor = sponsorship[:named_types].include?(type)
+      github = platform == :github
+      url = github ? "https://github.com/sponsor" : "https://opencollective.com/sponsor"
+      logo = github ? "https://github.com/sponsor.png?size=64" : "https://example.com/sponsor.png"
+      name = sponsorship[:logo] ? "[Sponsor](#{url}) and " : "Sponsor and "
+      github_name = name if sponsor && github
+      collective_name = name if sponsor && !github
+      release_sponsor = "[![Sponsor](#{logo})](#{url})\n" if sponsorship[:logo]
+      expect(readme.read).to eq <<~MARKDOWN
+        Homebrew is generously supported by:
+
+        - #{github_name}[many others](https://github.com/sponsors/Homebrew#sponsors) via [GitHub Sponsors](https://github.com/sponsors/Homebrew).
+        - #{collective_name}[many others](https://opencollective.com/homebrew/transactions?kind=ADDED_FUNDS&kind=CONTRIBUTION) via [Open Collective](https://opencollective.com/homebrew).
+        - [many others](https://www.patreon.com/homebrew) via [Patreon](https://www.patreon.com/homebrew).
+
+        <!-- release-sponsors -->
+        #{release_sponsor}<!-- /release-sponsors -->
+      MARKDOWN
     end
   end
 
   describe "profile data" do
-    # Keep each memoised helper with its type signature.
-    # rubocop:disable RSpec/ScatteredLet
-    sig { returns(Pathname) }
-    let(:readme) { mktmpdir/"README.md" }
-
-    sig { returns(Homebrew::DevCmd::UpdateSponsors) }
-    let(:command) { described_class.new([]) }
-
     sig { returns(Sponsors::Record) }
     let(:sponsor) do
       {
@@ -130,10 +126,8 @@ RSpec.describe Homebrew::DevCmd::UpdateSponsors do
         logo: "https://example.com/logo.png", url: "https://example.com/sponsor"
       }
     end
-    # rubocop:enable RSpec/ScatteredLet
 
     before do
-      stub_const("HOMEBREW_REPOSITORY", readme.dirname)
       readme.write "Homebrew is generously supported by Old Sponsor.\n"
       allow(GitHub).to receive_messages(
         sponsorship_tiers: [{ monthly_amount: 1000, description: "Name and logo in our README" }],
@@ -142,10 +136,7 @@ RSpec.describe Homebrew::DevCmd::UpdateSponsors do
         }],
       )
       allow(Sponsors).to receive(:patreon).and_return([sponsor])
-      allow(command).to receive(:system_command).and_return(
-        instance_double(SystemCommand::Result, status: instance_double(Process::Status, success?: false)),
-      )
-      allow(command).to receive(:puts)
+      stub_readme_update
       allow(command).to receive(:opoo)
     end
 
@@ -390,19 +381,14 @@ RSpec.describe Homebrew::DevCmd::UpdateSponsors do
 
   test_each([false, true]) do |failure|
     it "handles provider failure #{failure} without reporting an unchanged README as a failure" do
-      readme = mktmpdir/"README.md"
-      stub_const("HOMEBREW_REPOSITORY", readme.dirname)
       readme.write "Homebrew is generously supported by Existing Sponsor.\n"
-      command = described_class.new([])
       allow(GitHub).to receive_messages(
         sponsorship_tiers: [{ monthly_amount: 100, description: "Name in our README" }],
         sponsorships:      [{
           name: "Existing Sponsor", login: "existing", type: "User", monthly_amount: 100, tier_description: ""
         }],
       )
-      allow(command).to receive(:system_command).and_return(
-        instance_double(SystemCommand::Result, status: instance_double(Process::Status, success?: true)),
-      )
+      stub_readme_update(unchanged: true)
       aggregate_failures do
         if failure
           allow(Sponsors).to receive(:patreon).and_raise("Patreon unavailable")

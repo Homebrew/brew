@@ -11,10 +11,7 @@ RSpec.describe SBOM do
     before { ENV.delete("HOMEBREW_ENFORCE_SBOM") }
 
     let(:f) do
-      formula do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      formula(url: "foo-1.0")
     end
     let(:tab) { Tab.new }
 
@@ -381,9 +378,8 @@ RSpec.describe SBOM do
         spdxfile = mktmpdir/SBOM::FILENAME
         spdxfile.write("{")
 
-        expect do
-          described_class.update_pour_metadata(spdxfile, homebrew_version: "1.2.3", time: 1_720_189_863)
-        end.not_to raise_error
+        expect { described_class.update_pour_metadata(spdxfile, homebrew_version: "1.2.3", time: 1_720_189_863) }
+          .not_to raise_error
         expect(spdxfile.read).to eq("{")
       end
 

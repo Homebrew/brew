@@ -90,14 +90,8 @@ RSpec.describe FormulaInstaller do
   it "releases its formula locks when installation raises", :aggregate_failures do
     locked = []
     allow(described_class).to receive(:locked).and_return(locked)
-    first_formula = formula("first-failure") do
-      T.bind(self, T.class_of(Formula))
-      url "foo-1.0"
-    end
-    second_formula = formula("second-failure") do
-      T.bind(self, T.class_of(Formula))
-      url "foo-1.0"
-    end
+    first_formula = formula("first-failure", url: "foo-1.0")
+    second_formula = formula("second-failure", url: "foo-1.0")
     first_installer = described_class.new(first_formula, ignore_deps: true)
     second_installer = described_class.new(second_formula, ignore_deps: true)
 
@@ -140,10 +134,7 @@ RSpec.describe FormulaInstaller do
 
   describe "#finish" do
     it "runs structured post-install work through the post-install subprocess", :aggregate_failures do
-      formula = formula "finish-install-steps" do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      formula = formula("finish-install-steps", url: "foo-1.0")
       installer = described_class.new(formula)
       tab = instance_double(Tab)
       keg = instance_double(Keg, tab:)
@@ -261,9 +252,7 @@ RSpec.describe FormulaInstaller do
     it "runs declarative post-install steps when the launcher selects an API formula name" do
       (HOMEBREW_PREFIX/"bin").mkpath
       (HOMEBREW_PREFIX/"bin/brew").make_symlink HOMEBREW_BREW_FILE
-      path = CoreTap.instance.new_formula_path("testball")
-      path.dirname.mkpath
-      path.write <<~RUBY
+      write_test_file(CoreTap.instance.new_formula_path("testball"), <<~RUBY)
         class Testball < Formula
           url "https://example.com/testball-1.0.tar.gz"
           post_install_steps do
@@ -286,10 +275,7 @@ RSpec.describe FormulaInstaller do
     it "creates the shared libexec directory before allowing the sandbox to write to it", :aggregate_failures do
       prefix = mktmpdir
       stub_const("HOMEBREW_PREFIX", prefix)
-      formula = formula("libexec-postinstall") do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      formula = formula("libexec-postinstall", url: "foo-1.0")
       installer = described_class.new(formula)
       sandbox = instance_double(Sandbox).as_null_object
 
@@ -336,10 +322,7 @@ RSpec.describe FormulaInstaller do
       brew_file.make_relative_symlink original_brew_file
       original_target = brew_file.readlink
       original_directory_mode = brew_file.dirname.stat.mode & 07777
-      formula = formula("replace-brew-postinstall") do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      formula = formula("replace-brew-postinstall", url: "foo-1.0")
       installer = described_class.new(formula)
       sandbox = instance_double(Sandbox).as_null_object
 
@@ -362,10 +345,7 @@ RSpec.describe FormulaInstaller do
 
   describe "#post_install_formula_path" do
     it "compares installed versions without evaluating installed recipes" do
-      formula = formula("installed-version") do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      formula = formula("installed-version", url: "foo-1.0")
       installer = described_class.new(formula)
       (formula.prefix/".brew").mkpath
       formula.path.dirname.mkpath
@@ -377,10 +357,7 @@ RSpec.describe FormulaInstaller do
     end
 
     it "uses the API formula for structured-only post-installs" do
-      formula = formula("api-install-steps") do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      formula = formula("api-install-steps", url: "foo-1.0")
       installer = described_class.new(formula)
 
       allow(formula).to receive_messages(any_installed_prefix: mktmpdir, loaded_from_api?: true,
@@ -390,10 +367,7 @@ RSpec.describe FormulaInstaller do
     end
 
     it "uses the keg formula for API post-installs with Ruby hooks" do
-      formula = formula("api-post-install-hook") do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      formula = formula("api-post-install-hook", url: "foo-1.0")
       installer = described_class.new(formula)
       installed_prefix = mktmpdir
 
@@ -539,11 +513,10 @@ RSpec.describe FormulaInstaller do
     it "explains how a bottle mirror can provide metadata once per invocation" do
       ENV["HOMEBREW_BOTTLE_DOMAIN"] = "https://mirror.example.com"
 
-      expect { 2.times { installer.pour } }
-        .to output(satisfy do |stderr|
-          stderr.scan("OCI registry proxy").one? &&
-            stderr.include?("sh.brew.tab") && stderr.include?("HOMEBREW_ARTIFACT_DOMAIN")
-        end).to_stderr
+      expect { 2.times { installer.pour } }.to output(satisfy do |stderr|
+        stderr.scan("OCI registry proxy").one? &&
+          stderr.include?("sh.brew.tab") && stderr.include?("HOMEBREW_ARTIFACT_DOMAIN")
+      end).to_stderr
     end
 
     context "with a padded bottle" do
@@ -638,8 +611,7 @@ RSpec.describe FormulaInstaller do
     it "stores new prefix config where install_etc_var restores it from" do
       installer = described_class.new(f)
       installer.build_bottle_preinstall
-      config_file.dirname.mkpath
-      config_file.write "new\n"
+      write_test_file(config_file, "new\n")
 
       installer.build_bottle_postinstall
 
@@ -742,13 +714,9 @@ RSpec.describe FormulaInstaller do
     it "starts a bottle download before enqueueing dependencies after the prelude", :aggregate_failures do
       installer.ran_prelude = true
 
-      expect(download_queue).to receive(:enqueue)
-        .with(bottle, check_attestation: false, stage: false)
-        .ordered
+      expect(download_queue).to receive(:enqueue).with(bottle, check_attestation: false, stage: false).ordered
       expect(installer).to receive(:fetch_dependencies).ordered
-      expect(download_queue).to receive(:enqueue)
-        .with(bottle, check_attestation: false)
-        .ordered
+      expect(download_queue).to receive(:enqueue).with(bottle, check_attestation: false).ordered
 
       installer.enqueue_fetch
     end
@@ -756,18 +724,14 @@ RSpec.describe FormulaInstaller do
     it "resolves dependencies before enqueueing a bottle without the prelude", :aggregate_failures do
       expect(installer).to receive(:fetch_dependencies).ordered
       expect(installer).to receive(:fetch_bottle_tab).with(enqueue: true).ordered
-      expect(download_queue).to receive(:enqueue)
-        .with(bottle, check_attestation: false)
-        .ordered
+      expect(download_queue).to receive(:enqueue).with(bottle, check_attestation: false).ordered
 
       installer.enqueue_fetch
     end
 
     it "does not requeue a bottle already enqueued by the prelude fetch", :aggregate_failures do
       allow(installer).to receive(:pour_bottle?).and_return(true)
-      expect(download_queue).to receive(:enqueue)
-        .with(bottle, check_attestation: false, stage: true)
-        .once
+      expect(download_queue).to receive(:enqueue).with(bottle, check_attestation: false, stage: true).once
       installer.prelude_fetch
 
       expect(installer).to receive(:fetch_dependencies)
@@ -791,9 +755,7 @@ RSpec.describe FormulaInstaller do
       it "enqueues bottle attestation verification", :aggregate_failures do
         expect(installer).to receive(:fetch_dependencies).ordered
         expect(installer).to receive(:fetch_bottle_tab).with(enqueue: true).ordered
-        expect(download_queue).to receive(:enqueue)
-          .with(bottle, check_attestation: true)
-          .ordered
+        expect(download_queue).to receive(:enqueue).with(bottle, check_attestation: true).ordered
 
         installer.enqueue_fetch
       end
@@ -828,10 +790,7 @@ RSpec.describe FormulaInstaller do
     end
 
     it "links non-keg-only dependencies even when they were not previously linked", :aggregate_failures do
-      dependency_formula = formula "homebrew-link-default-dependency" do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      dependency_formula = formula("homebrew-link-default-dependency", url: "foo-1.0")
       dependency = instance_double(Dependency, to_formula: dependency_formula, name: dependency_formula.name,
                                                options: Options.new)
       installer = described_class.new(Testball.new)
@@ -1188,14 +1147,8 @@ RSpec.describe FormulaInstaller do
 
   describe "#install_dependencies" do
     it "marks only outdated dependencies as upgradable in the header" do
-      outdated = formula "outdated-dependency" do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
-      uninstalled = formula "uninstalled-dependency" do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      outdated = formula("outdated-dependency", url: "foo-1.0")
+      uninstalled = formula("uninstalled-dependency", url: "foo-1.0")
       allow(outdated).to receive_messages(any_version_installed?: true, outdated?: true)
       allow(uninstalled).to receive_messages(any_version_installed?: false, outdated?: false)
       deps = [
@@ -1213,14 +1166,8 @@ RSpec.describe FormulaInstaller do
 
     it "does not render the first dependency name bolder than the rest" do
       ENV["HOMEBREW_COLOR"] = "1"
-      dep_a = formula("dep-a") do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
-      dep_b = formula("dep-b") do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      dep_a = formula("dep-a", url: "foo-1.0")
+      dep_b = formula("dep-b", url: "foo-1.0")
       [dep_a, dep_b].each { |f| allow(f).to receive_messages(any_version_installed?: true, outdated?: true) }
       deps = [
         instance_double(Dependency, to_formula: dep_a, name: dep_a.name, to_s: dep_a.name),
@@ -1235,10 +1182,7 @@ RSpec.describe FormulaInstaller do
     end
 
     it "shows the formula header after installing a single dependency" do
-      dep = formula("single-dep") do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      dep = formula("single-dep", url: "foo-1.0")
       deps = [instance_double(Dependency, to_formula: dep, name: dep.name, to_s: dep.name)]
       installer = described_class.new(Testball.new)
       allow(installer).to receive(:install_dependency)
@@ -1269,10 +1213,7 @@ RSpec.describe FormulaInstaller do
                                                       full_name: "second-parent")
       allow(second_parent).to receive_messages(satisfied?: false, to_formula: second_parent_formula)
 
-      f = formula "homebrew-expand-dependencies-cache" do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      f = formula("homebrew-expand-dependencies-cache", url: "foo-1.0")
       allow(f).to receive(:deps).and_return([first_parent, second_parent])
 
       installer = described_class.new(f)
@@ -1303,10 +1244,7 @@ RSpec.describe FormulaInstaller do
                                                       full_name: "second-parent")
       allow(second_parent).to receive_messages(satisfied?: false, to_formula: second_parent_formula)
 
-      f = formula "homebrew-expand-uses-from-macos-dependencies-cache" do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      f = formula("homebrew-expand-uses-from-macos-dependencies-cache", url: "foo-1.0")
       allow(f).to receive(:deps).and_return([first_parent, second_parent])
 
       installer = described_class.new(f)
@@ -1940,10 +1878,7 @@ RSpec.describe FormulaInstaller do
     end
 
     it "checks current dependencies when the installed bottle had none" do
-      dependency = formula "current-dependency" do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/current-dependency-1.0.tar.gz"
-      end
+      dependency = formula("current-dependency", url: "https://brew.sh/current-dependency-1.0.tar.gz")
       stub_formula_loader dependency
       allow(dependency).to receive(:pinned?).and_return(true)
       f = formula do
@@ -2377,10 +2312,7 @@ RSpec.describe FormulaInstaller do
   describe "#prelude_fetch" do
     context "with an API-loaded bottled formula" do
       let(:deno_formula) do
-        formula("deno") do
-          T.bind(self, T.class_of(Formula))
-          url "https://brew.sh/deno-2.7.11.tar.gz"
-        end
+        formula("deno", url: "https://brew.sh/deno-2.7.11.tar.gz")
       end
       let(:formula_struct) do
         Homebrew::API::FormulaStruct.new(
@@ -2448,10 +2380,7 @@ RSpec.describe FormulaInstaller do
     end
 
     it "does not repeat source download prelude work" do
-      f = formula("homebrew-prelude-fetch-once") do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/prelude-fetch-once-0.1.tar.gz"
-      end
+      f = formula("homebrew-prelude-fetch-once", url: "https://brew.sh/prelude-fetch-once-0.1.tar.gz")
       allow(f).to receive(:loaded_from_api?).and_return(true)
       fi = described_class.new(f, ignore_deps: true)
       fi.download_queue = instance_double(Homebrew::DownloadQueue)

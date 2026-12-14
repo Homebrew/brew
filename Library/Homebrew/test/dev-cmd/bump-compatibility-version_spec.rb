@@ -28,10 +28,7 @@ RSpec.describe Homebrew::DevCmd::BumpCompatibilityVersion do
           url "https://brew.sh/foo-1.0"
         end
       RUBY
-      formula = formula("foo", path: formula_path) do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/foo-1.0"
-      end
+      formula = formula("foo", path: formula_path, url: "https://brew.sh/foo-1.0")
       command = described_class.new(["--write-only", "foo"])
       allow(command.args.named).to receive(:to_formulae).and_return([formula])
 

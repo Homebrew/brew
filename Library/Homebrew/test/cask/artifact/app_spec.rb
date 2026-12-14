@@ -50,28 +50,27 @@ RSpec.describe Cask::Artifact::App, :cask do
           (source_path/name).write "#!/bin/sh\n"
           (source_path/name).chmod 0644
         end
-        sandbox = instance_double(Sandbox).as_null_object
-        allow(Sandbox).to receive_messages(available?: true, new: sandbox, avoid_nested_sandboxing?: false)
-        allow(Sandbox).to receive(:with_preserved_brew_file).and_yield
-        allow(sandbox).to receive(:run) do |*args, **options|
-          prepared_steps.concat(JSON.parse(File.binread(args.fetch(-2))).fetch("steps"))
-          Utils.safe_fork(child_message_handler: options[:child_message_handler]) { exec(*args.map(&:to_s)) }
+        allow(Sandbox).to receive(:avoid_nested_sandboxing?).and_return(false)
+        if RSpec.current_example&.metadata&.fetch(:real_sandbox, false)
+          skip "Sandbox is not available." unless Sandbox.available?
+          skip "Nested sandboxing is not supported." if Sandbox.nested_sandbox?
+
+          (HOMEBREW_PREFIX/"bin").mkpath
+          FileUtils.touch HOMEBREW_PREFIX/"bin/brew"
+        else
+          sandbox = instance_double(Sandbox).as_null_object
+          allow(Sandbox).to receive_messages(available?: true, new: sandbox)
+          allow(Sandbox).to receive(:with_preserved_brew_file).and_yield
+          allow(sandbox).to receive(:run) do |*args, **options|
+            prepared_steps.concat(JSON.parse(File.binread(args.fetch(-2))).fetch("steps"))
+            Utils.safe_fork(child_message_handler: options[:child_message_handler]) { exec(*args.map(&:to_s)) }
+          end
         end
       end
 
       test_each([["0755", :stubbed], ["755", :stubbed], ["0755", :macos], ["0755", :linux]]) do |mode, platform|
         it "prepares mode #{mode} with the #{platform} sandbox before installing the app",
-           needs_linux: platform == :linux, needs_macos: platform == :macos do
-          if platform != :stubbed
-            allow(Sandbox).to receive(:available?).and_call_original
-            skip "Sandbox is not available." unless Sandbox.available?
-            skip "Nested sandboxing is not supported." if Sandbox.nested_sandbox?
-
-            (HOMEBREW_PREFIX/"bin").mkpath
-            FileUtils.touch HOMEBREW_PREFIX/"bin/brew"
-            allow(Sandbox).to receive(:new).and_call_original
-            allow(Sandbox).to receive(:with_preserved_brew_file).and_call_original
-          end
+           needs_linux: platform == :linux, needs_macos: platform == :macos, real_sandbox: platform != :stubbed do
           steps = Homebrew::InstallSteps::DSL.build do
             set_permissions ["Renamed App.app/installer.sh", "Renamed App.app/uninstaller.sh"], mode,
                             base: :appdir, recursive: false

@@ -45,8 +45,7 @@ RSpec.describe Homebrew::Cmd::Home do
     expect(Utils::Browser).to receive(:open).with(testballhome_homepage)
 
     expect { cmd.run }
-      .to output(/Opening homepage for Formula testballhome/).to_stdout
-      .and not_to_output.to_stderr
+      .to output(/Opening homepage for Formula testballhome/).to_stdout.and not_to_output.to_stderr
   end
 
   it "opens the homepage for a given Cask", :aggregate_failures, :cask do

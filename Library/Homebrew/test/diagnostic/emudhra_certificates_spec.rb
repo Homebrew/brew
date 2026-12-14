@@ -81,8 +81,7 @@ RSpec.describe Homebrew::Diagnostic::Checks do
     end
 
     it "recommends Homebrew's Ruby with sudo and formats commands as code" do
-      allow(File).to receive(:read).with("/etc/ssl/cert.pem")
-                                   .and_return(certificate_pem("emSign ECC Root CA - G3"))
+      allow(File).to receive(:read).with("/etc/ssl/cert.pem").and_return(certificate_pem("emSign ECC Root CA - G3"))
       script = (HOMEBREW_LIBRARY_PATH/"utils/emudhra_certificates.rb").to_s.shellescape
 
       expect(finding&.remediation&.to_s)

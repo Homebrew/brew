@@ -40,10 +40,7 @@ RSpec.describe Tab do
   let(:unused_options) { Options.create(%w[--with-baz --without-qux]) }
   let(:used_options) { Options.create(%w[--with-foo --without-bar]) }
   let(:f) do
-    formula do
-      T.bind(self, T.class_of(Formula))
-      url "foo-1.0"
-    end
+    formula(url: "foo-1.0")
   end
 
   def git_repo = HOMEBREW_CACHE/"tab-spec-git-repo"
@@ -185,10 +182,7 @@ RSpec.describe Tab do
   describe "::runtime_deps_hash" do
     it "handles older Homebrew versions correctly" do
       runtime_deps = [Dependency.new("foo")]
-      foo = formula("foo") do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      foo = formula("foo", url: "foo-1.0")
       stub_formula_loader foo
       runtime_deps_hash = described_class.runtime_deps_hash(foo, runtime_deps)
       tab = described_class.new
@@ -201,10 +195,7 @@ RSpec.describe Tab do
     end
 
     it "include declared dependencies" do
-      foo = formula("foo") do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      foo = formula("foo", url: "foo-1.0")
       stub_formula_loader foo
 
       runtime_deps = [Dependency.new("foo")]
@@ -223,14 +214,8 @@ RSpec.describe Tab do
     end
 
     it "includes recursive dependencies" do
-      foo = formula("foo") do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
-      bar = formula("bar") do
-        T.bind(self, T.class_of(Formula))
-        url "bar-2.0"
-      end
+      foo = formula("foo", url: "foo-1.0")
+      bar = formula("bar", url: "bar-2.0")
       stub_formula_loader foo
       stub_formula_loader bar
 
@@ -364,28 +349,16 @@ RSpec.describe Tab do
       end
       stub_formula_loader from_tap
 
-      stub_formula_loader(
-        formula("bar") do
-          T.bind(self, T.class_of(Formula))
-          url "bar-2.0"
-        end,
-      )
-      stub_formula_loader(
-        formula("baz") do
-          T.bind(self, T.class_of(Formula))
-          url "baz-3.0"
-        end,
-      )
+      stub_formula_loader(formula("bar", url: "bar-2.0"))
+      stub_formula_loader(formula("baz", url: "baz-3.0"))
 
-      compiler = DevelopmentTools.default_compiler
-      stdlib = :libcxx
-      tab = described_class.create(f, compiler, stdlib)
+      tab = described_class.create(f, DevelopmentTools.default_compiler, :libcxx)
 
       runtime_dependencies = [
         { "full_name" => "bar", "version" => "2.0", "revision" => 0, "pkg_version" => "2.0",
-"declared_directly" => true },
+          "declared_directly" => true },
         { "full_name" => "user/repo/from_tap", "version" => "1.0", "revision" => 1, "pkg_version" => "1.0_1",
-"declared_directly" => true },
+          "declared_directly" => true },
       ]
       expect(tab.runtime_dependencies).to eq(runtime_dependencies)
 
@@ -441,13 +414,8 @@ RSpec.describe Tab do
 
     it "can create a formula Tab from an alias" do
       alias_path = CoreTap.instance.alias_dir/"bar"
-      f = formula(alias_path:) do
-        T.bind(self, T.class_of(Formula))
-        url "file:///foo-1.0"
-      end
-      compiler = DevelopmentTools.default_compiler
-      stdlib = :libcxx
-      tab = described_class.create(f, compiler, stdlib)
+      f = formula(alias_path:, url: "file:///foo-1.0")
+      tab = described_class.create(f, DevelopmentTools.default_compiler, :libcxx)
 
       expect(tab.source["path"]).to eq(f.alias_path.to_s)
     end
@@ -495,10 +463,7 @@ RSpec.describe Tab do
 
     it "can create a Tab for a Formula from an alias" do
       alias_path = CoreTap.instance.alias_dir/"bar"
-      f = formula(alias_path:) do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      f = formula(alias_path:, url: "foo-1.0")
 
       tab = described_class.for_formula(f)
       expect(tab.source["path"]).to eq(alias_path.to_s)
@@ -533,10 +498,7 @@ RSpec.describe Tab do
       f.prefix.mkpath
       f_tab_path.write f_tab_content
 
-      f2 = formula do
-        T.bind(self, T.class_of(Formula))
-        url "foo-2.0"
-      end
+      f2 = formula(url: "foo-2.0")
       f2.prefix.mkpath
 
       expect(f2.rack).to eq(f.rack)
@@ -550,10 +512,7 @@ RSpec.describe Tab do
       f.prefix.mkpath
       f_tab_path.write f_tab_content
 
-      f2 = formula do
-        T.bind(self, T.class_of(Formula))
-        url "foo-2.0"
-      end
+      f2 = formula(url: "foo-2.0")
 
       expect(f2.rack).to eq(f.rack)
       expect(f.installed_prefixes.length).to eq(1)

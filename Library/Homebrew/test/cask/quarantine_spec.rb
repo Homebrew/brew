@@ -109,23 +109,22 @@ RSpec.describe Cask::Quarantine do
       require "os/mac/ffi"
 
       download_path = Pathname("/tmp/Test.dmg")
-      path = instance_double(Fiddle::Pointer, null?: false)
-      url = instance_double(Fiddle::Pointer, null?: false)
-      agent_name = instance_double(Fiddle::Pointer, null?: false)
-      data_url = instance_double(Fiddle::Pointer, null?: false)
-      origin_url = instance_double(Fiddle::Pointer, null?: false)
-      dictionary = instance_double(Fiddle::Pointer, null?: false)
+      path, url, agent_name, data_url, origin_url, dictionary = Array.new(6) do
+        instance_double(Fiddle::Pointer, null?: false)
+      end
       quarantine_properties_key = instance_double(Fiddle::Pointer)
 
       allow(klass).to receive(:detect).with(download_path).and_return(false)
       allow(MacOS::FFI::CoreFoundation).to receive(:release)
-      allow(MacOS::FFI::CoreFoundation).to receive(:string_create).with(download_path.to_s).and_return(path)
+      {
+        download_path.to_s             => path,
+        "Homebrew Cask"                => agent_name,
+        "https://example.com/download" => data_url,
+        "https://example.com"          => origin_url,
+      }.each do |string, pointer|
+        allow(MacOS::FFI::CoreFoundation).to receive(:string_create).with(string).and_return(pointer)
+      end
       allow(MacOS::FFI::CoreFoundation).to receive(:url_create_with_file_system_path).with(path).and_return(url)
-      allow(MacOS::FFI::CoreFoundation).to receive(:string_create).with("Homebrew Cask").and_return(agent_name)
-      allow(MacOS::FFI::CoreFoundation).to receive(:string_create).with("https://example.com/download")
-                                                                  .and_return(data_url)
-      allow(MacOS::FFI::CoreFoundation).to receive(:string_create).with("https://example.com")
-                                                                  .and_return(origin_url)
       allow(MacOS::FFI::LaunchServices).to receive_messages(
         quarantine_agent_name_key:    instance_double(Fiddle::Pointer),
         quarantine_type_key:          instance_double(Fiddle::Pointer),

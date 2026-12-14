@@ -395,9 +395,7 @@ RSpec.describe Sandbox::Landlock do
         landlock.command(["true"], tmpdir.to_s)
 
         expect(landlock).to receive(:open_path).with("/dev/full").and_return(19)
-        expect(described_class).to receive(:landlock_add_rule)
-          .with(17, 1, [2, 19].pack("Ql"), 0)
-          .and_return(0)
+        expect(described_class).to receive(:landlock_add_rule).with(17, 1, [2, 19].pack("Ql"), 0).and_return(0)
 
         landlock.apply!
       end

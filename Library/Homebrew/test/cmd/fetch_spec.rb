@@ -70,10 +70,7 @@ RSpec.describe Homebrew::Cmd::FetchCmd do
     it "loads the formula source to find test resources when using the API" do
       ENV.delete("HOMEBREW_TEST_GENERIC_OS")
       allow(foo).to receive(:loaded_from_api?).and_return(true)
-      source_foo = formula("foo") do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/foo-1.0.tar.gz"
-      end
+      source_foo = formula("foo", url: "https://brew.sh/foo-1.0.tar.gz")
       allow(source_foo).to receive(:loaded_from_api?).and_return(false)
       expect(Homebrew::API::Formula).to receive(:source_download_formula).with(foo).and_return(source_foo)
 
@@ -109,10 +106,7 @@ RSpec.describe Homebrew::Cmd::FetchCmd do
 
   it "silently skips a formula's fetch hook until its dependencies are installed", :aggregate_failures do
     cmd = described_class.new(["--build-from-source", "foo"])
-    dependency = formula("bar") do
-      T.bind(self, T.class_of(Formula))
-      url "bar-1.0"
-    end
+    dependency = formula("bar", url: "bar-1.0")
     foo = formula("foo") do
       T.bind(self, T.class_of(Formula))
       url "foo-1.0"
@@ -129,10 +123,7 @@ RSpec.describe Homebrew::Cmd::FetchCmd do
   it "loads the formula source to enqueue its resources when using the API" do
     ENV.delete("HOMEBREW_TEST_GENERIC_OS")
     cmd = described_class.new(["--build-from-source", "foo"])
-    api_foo = formula("foo") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/foo-1.0.tar.gz"
-    end
+    api_foo = formula("foo", url: "https://brew.sh/foo-1.0.tar.gz")
     allow(api_foo).to receive(:loaded_from_api?).and_return(true)
     download_queue = instance_double(Homebrew::DownloadQueue, enqueue: nil, fetch: nil, shutdown: nil)
     allow(Homebrew::DownloadQueue).to receive(:new).and_return(download_queue)

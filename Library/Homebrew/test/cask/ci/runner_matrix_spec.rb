@@ -21,20 +21,23 @@ RSpec.describe Cask::CI::RunnerMatrix do
       end
     end
   end
-  let(:c_maximum_macos) do
-    Cask::Cask.new("test-maximum-macos") do
-      version "0.0.1,2"
 
+  def macos_cask(name, minimum: nil, maximum: nil)
+    Cask::Cask.new(name) do
+      version "0.0.1,2"
       url "https://brew.sh/test-0.0.1.dmg"
       name "Test"
       desc "Test cask"
       homepage "https://brew.sh"
 
-      depends_on maximum_macos: :sequoia
+      depends_on macos: minimum if minimum
+      depends_on maximum_macos: maximum if maximum
 
       app "Test.app"
     end
   end
+
+  let(:c_maximum_macos) { macos_cask("test-maximum-macos", maximum: :sequoia) }
 
   def c
     Cask::Cask.new("test-font") do
@@ -271,47 +274,11 @@ RSpec.describe Cask::CI::RunnerMatrix do
     end
 
     context "when cask has a macOS version requirement" do
-      let(:c_minimum_macos) do
-        Cask::Cask.new("test-minimum-macos") do
-          version "0.0.1,2"
-
-          url "https://brew.sh/test-0.0.1.dmg"
-          name "Test"
-          desc "Test cask"
-          homepage "https://brew.sh"
-
-          depends_on macos: :tahoe
-
-          app "Test.app"
-        end
-      end
-
       it "filters macOS runners by the minimum and maximum macOS requirements", :aggregate_failures do
-        c_minimum_and_maximum_macos = Cask::Cask.new("test-minimum-and-maximum-macos") do
-          version "0.0.1,2"
+        c_minimum_macos = macos_cask("test-minimum-macos", minimum: :tahoe)
+        c_minimum_and_maximum_macos = macos_cask("test-minimum-and-maximum-macos", minimum: :sequoia, maximum: :tahoe)
+        c_maximum_macos_below_all_runners = macos_cask("test-maximum-macos-below-all-runners", maximum: :ventura)
 
-          url "https://brew.sh/test-0.0.1.dmg"
-          name "Test"
-          desc "Test cask"
-          homepage "https://brew.sh"
-
-          depends_on macos: :sequoia
-          depends_on maximum_macos: :tahoe
-
-          app "Test.app"
-        end
-        c_maximum_macos_below_all_runners = Cask::Cask.new("test-maximum-macos-below-all-runners") do
-          version "0.0.1,2"
-
-          url "https://brew.sh/test-0.0.1.dmg"
-          name "Test"
-          desc "Test cask"
-          homepage "https://brew.sh"
-
-          depends_on maximum_macos: :ventura
-
-          app "Test.app"
-        end
         expect(described_class.filter_runners(c_minimum_macos))
           .to eq({
             { arch: :arm, name: "macos-26", symbol: :tahoe }       => 0.0,

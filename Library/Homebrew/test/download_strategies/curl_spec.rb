@@ -663,11 +663,11 @@ RSpec.describe CurlDownloadStrategy do
       it "does not fall back to the original URL", :aggregate_failures do
         artifact_url = "#{artifact_domain}/#{resource_path}"
 
-        expect(strategy).to receive(:_fetch)
-          .with(url: artifact_url, resolved_url: artifact_url,
-                timeout: anything)
-          .once
-          .and_raise(ErrorDuringExecution.new(["curl", artifact_url], status: failed_status))
+        expect(strategy).to receive(:_fetch).with(url: artifact_url, resolved_url: artifact_url,
+                                                  timeout: anything)
+                                            .once
+                                            .and_raise(ErrorDuringExecution.new(["curl", artifact_url],
+                                                                                status: failed_status))
 
         expect { strategy.fetch }.to raise_error(CurlDownloadStrategyError)
       end

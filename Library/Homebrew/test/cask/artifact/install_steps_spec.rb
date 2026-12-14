@@ -6,6 +6,7 @@ RSpec.describe Cask::Artifact::AbstractInstallSteps, :cask do
     allow(Sandbox).to receive_messages(available?: false, avoid_nested_sandboxing?: false)
   end
 
+  let(:original_home) { mktmpdir }
   let(:cask) do
     Cask::Cask.new("with-install-steps") do
       version "1.2.3"
@@ -33,6 +34,40 @@ RSpec.describe Cask::Artifact::AbstractInstallSteps, :cask do
         move_contents "UninstallPrepared", "UninstallMoved"
       end
     end
+  end
+
+  sig { params(token: String, block: T.proc.bind(Cask::DSL).void).returns(Cask::Cask) }
+  def steps_cask(token, &block)
+    Cask::Cask.new(token) do
+      version "1.2.3"
+      sha256 :no_check
+      url "file://#{TEST_FIXTURE_DIR}/cask/container.zip"
+      instance_exec(&block)
+    end
+  end
+
+  sig {
+    params(token: String,
+           block: T.proc.bind(Homebrew::InstallSteps::DSL).params(dsl: Homebrew::InstallSteps::DSL).void).returns(Cask::Cask)
+  }
+  def postflight_cask(token, &block)
+    steps_cask(token) { postflight_steps(&block) }
+  end
+
+  def prepare_sandbox(cask)
+    sandbox = instance_double(Sandbox).as_null_object
+    cask.staged_path.mkpath
+    cask.config_path.dirname.mkpath
+    allow(Sandbox).to receive_messages(available?: true, new: sandbox)
+    allow(sandbox).to receive(:allow_write_path)
+    allow(Sandbox).to receive(:with_preserved_brew_file).and_yield
+    sandbox
+  end
+
+  def expect_install_sandbox(cask, network_access_allowed:)
+    sandbox = prepare_sandbox(cask)
+    expect(sandbox).to receive(:add_install_hook_rules).with(network_access_allowed:)
+    sandbox
   end
 
   it "runs structured steps through installer artifact phases", :aggregate_failures do
@@ -68,48 +103,32 @@ RSpec.describe Cask::Artifact::AbstractInstallSteps, :cask do
   end
 
   it "sandboxes complete step blocks, including system commands", :aggregate_failures do
-    original_home = mktmpdir
     ENV["HOME"] = original_home.to_s
-    cask = Cask::Cask.new("with-sandboxed-install-steps") do
-      version "1.2.3"
-      sha256 :no_check
-      url "file://#{TEST_FIXTURE_DIR}/cask/container.zip"
-
-      postflight_steps do
-        touch "Library/Application Support/cask-home-state", base: :home
-        run "helper", args: ["/"], base: :staged_path,
-                      writable_paths: ["/Library/Example"]
-        run "/usr/bin/true"
-      end
+    cask = postflight_cask("with-sandboxed-install-steps") do
+      touch "Library/Application Support/cask-home-state", base: :home
+      run "helper", args: ["/"], base: :staged_path, writable_paths: ["/Library/Example"]
+      run "/usr/bin/true"
     end
-    sandbox = instance_double(Sandbox).as_null_object
-    cask.staged_path.mkpath
-    cask.config_path.dirname.mkpath
+    sandbox = expect_install_sandbox(cask, network_access_allowed: false)
     (cask.staged_path/"helper").write <<~SH
       #!/bin/sh
       touch "#{cask.staged_path}/sandbox-ran"
     SH
     (cask.staged_path/"helper").chmod 0755
 
-    allow(Sandbox).to receive_messages(available?: true, new: sandbox)
-    allow(sandbox).to receive(:allow_write_path)
     expect(Sandbox).to receive(:with_preserved_brew_file).and_yield
-    expect(sandbox).to receive(:add_install_hook_rules).with(network_access_allowed: false)
     [cask.caskroom_path, Pathname("/Library/Example"), original_home/"Library/Application Support"].each do |path|
       expect(sandbox).to receive(:allow_write_path).with(path)
     end
     expect(sandbox).not_to receive(:allow_write_path).with(Pathname("/"))
-    expect(sandbox).to receive(:allow_read)
-      .with(path: original_home/"Library/Application Support", type: :subpath)
+    expect(sandbox).to receive(:allow_read).with(path: original_home/"Library/Application Support", type: :subpath)
     expect(sandbox).to receive(:run).once do |*args, **|
       expect(args).to include(HOMEBREW_LIBRARY_PATH/"cask_artifact.rb")
 
       payload = JSON.parse(File.binread(args.fetch(-2)))
       expect(payload.fetch("action")).to eq("install_steps")
-      expect(payload.fetch("steps").filter_map do |step|
-        step.dig("command", "path") if step["type"] == "run"
-      end)
-        .to eq(%w[helper /usr/bin/true])
+      runs = payload.fetch("steps").select { |step| step["type"] == "run" }
+      expect(runs.map { |step| step.dig("command", "path") }).to eq(%w[helper /usr/bin/true])
       Utils.safe_fork { exec(*args.map(&:to_s)) }
     end
 
@@ -120,22 +139,10 @@ RSpec.describe Cask::Artifact::AbstractInstallSteps, :cask do
   end
 
   it "allows network access for runs that request it", :aggregate_failures do
-    cask = Cask::Cask.new("with-networked-install-step") do
-      version "1.2.3"
-      sha256 :no_check
-      url "file://#{TEST_FIXTURE_DIR}/cask/container.zip"
-
-      postflight_steps do
-        run "/usr/bin/true", network_access: true
-      end
+    cask = postflight_cask("with-networked-install-step") do
+      run "/usr/bin/true", network_access: true
     end
-    sandbox = instance_double(Sandbox).as_null_object
-    cask.staged_path.mkpath
-    cask.config_path.dirname.mkpath
-
-    allow(Sandbox).to receive_messages(available?: true, new: sandbox)
-    allow(Sandbox).to receive(:with_preserved_brew_file).and_yield
-    expect(sandbox).to receive(:add_install_hook_rules).with(network_access_allowed: true)
+    sandbox = expect_install_sandbox(cask, network_access_allowed: true)
     expect(sandbox).to receive(:run)
 
     Cask::Installer.new(cask, command: NeverSudoSystemCommand).install_artifacts
@@ -143,11 +150,7 @@ RSpec.describe Cask::Artifact::AbstractInstallSteps, :cask do
 
   context "when install steps may require sudo" do
     it "runs privileged steps from separate sandbox phases in the parent process", :aggregate_failures do
-      cask = Cask::Cask.new("with-parent-privileged-install-steps") do
-        version "1.2.3"
-        sha256 :no_check
-        url "file://#{TEST_FIXTURE_DIR}/cask/container.zip"
-
+      cask = steps_cask("with-parent-privileged-install-steps") do
         preflight_steps do
           run "/usr/bin/true", sudo: true
         end
@@ -156,15 +159,9 @@ RSpec.describe Cask::Artifact::AbstractInstallSteps, :cask do
           run "/usr/bin/true", sudo: true
         end
       end
-      sandbox = instance_double(Sandbox).as_null_object
       command = class_double(SystemCommand)
       parent_pid = Process.pid
-      cask.staged_path.mkpath
-      cask.config_path.dirname.mkpath
-
-      allow(Sandbox).to receive_messages(available?: true, new: sandbox)
-      allow(sandbox).to receive(:allow_write_path)
-      allow(Sandbox).to receive(:with_preserved_brew_file).and_yield
+      sandbox = prepare_sandbox(cask)
       allow(sandbox).to receive(:run) do |*args, passthrough_stdin:, child_message_handler:|
         expect(passthrough_stdin).to be(false)
         Utils.safe_fork(child_message_handler:) { exec(*args.map(&:to_s)) }
@@ -178,23 +175,11 @@ RSpec.describe Cask::Artifact::AbstractInstallSteps, :cask do
     end
 
     it "rejects requests for steps that are not privileged" do
-      cask = Cask::Cask.new("with-invalid-parent-step-request") do
-        version "1.2.3"
-        sha256 :no_check
-        url "file://#{TEST_FIXTURE_DIR}/cask/container.zip"
-
-        postflight_steps do
-          touch "unprivileged"
-          run "/usr/bin/true", sudo: true
-        end
+      cask = postflight_cask("with-invalid-parent-step-request") do
+        touch "unprivileged"
+        run "/usr/bin/true", sudo: true
       end
-      sandbox = instance_double(Sandbox).as_null_object
-      cask.staged_path.mkpath
-      cask.config_path.dirname.mkpath
-
-      allow(Sandbox).to receive_messages(available?: true, new: sandbox)
-      allow(sandbox).to receive(:allow_write_path)
-      allow(Sandbox).to receive(:with_preserved_brew_file).and_yield
+      sandbox = prepare_sandbox(cask)
       allow(sandbox).to receive(:run) do |*_, child_message_handler:, **|
         child_message_handler.call(
           JSON.generate(
@@ -210,22 +195,10 @@ RSpec.describe Cask::Artifact::AbstractInstallSteps, :cask do
     end
 
     it "rejects child messages that are not privileged step requests" do
-      cask = Cask::Cask.new("with-non-request-child-messages") do
-        version "1.2.3"
-        sha256 :no_check
-        url "file://#{TEST_FIXTURE_DIR}/cask/container.zip"
-
-        postflight_steps do
-          run "/usr/bin/true", sudo: true
-        end
+      cask = postflight_cask("with-non-request-child-messages") do
+        run "/usr/bin/true", sudo: true
       end
-      sandbox = instance_double(Sandbox).as_null_object
-      cask.staged_path.mkpath
-      cask.config_path.dirname.mkpath
-
-      allow(Sandbox).to receive_messages(available?: true, new: sandbox)
-      allow(sandbox).to receive(:allow_write_path)
-      allow(Sandbox).to receive(:with_preserved_brew_file).and_yield
+      sandbox = prepare_sandbox(cask)
       allow(sandbox).to receive(:run) do |*_, child_message_handler:, **|
         messages = ["not JSON", "null", "5", "[1]", "true", "{}", '{"type":"other"}']
         messages.each do |message|
@@ -238,22 +211,10 @@ RSpec.describe Cask::Artifact::AbstractInstallSteps, :cask do
     end
 
     it "rejects invalid privileged step indices" do
-      cask = Cask::Cask.new("with-invalid-parent-step-index") do
-        version "1.2.3"
-        sha256 :no_check
-        url "file://#{TEST_FIXTURE_DIR}/cask/container.zip"
-
-        postflight_steps do
-          run "/usr/bin/true", sudo: true
-        end
+      cask = postflight_cask("with-invalid-parent-step-index") do
+        run "/usr/bin/true", sudo: true
       end
-      sandbox = instance_double(Sandbox).as_null_object
-      cask.staged_path.mkpath
-      cask.config_path.dirname.mkpath
-
-      allow(Sandbox).to receive_messages(available?: true, new: sandbox)
-      allow(sandbox).to receive(:allow_write_path)
-      allow(Sandbox).to receive(:with_preserved_brew_file).and_yield
+      sandbox = prepare_sandbox(cask)
       allow(sandbox).to receive(:run) do |*_, child_message_handler:, **|
         child_message_handler.call(
           JSON.generate(
@@ -269,22 +230,10 @@ RSpec.describe Cask::Artifact::AbstractInstallSteps, :cask do
     end
 
     it "rejects out-of-range privileged step indices" do
-      cask = Cask::Cask.new("with-out-of-range-parent-step-index") do
-        version "1.2.3"
-        sha256 :no_check
-        url "file://#{TEST_FIXTURE_DIR}/cask/container.zip"
-
-        postflight_steps do
-          run "/usr/bin/true", sudo: true
-        end
+      cask = postflight_cask("with-out-of-range-parent-step-index") do
+        run "/usr/bin/true", sudo: true
       end
-      sandbox = instance_double(Sandbox).as_null_object
-      cask.staged_path.mkpath
-      cask.config_path.dirname.mkpath
-
-      allow(Sandbox).to receive_messages(available?: true, new: sandbox)
-      allow(sandbox).to receive(:allow_write_path)
-      allow(Sandbox).to receive(:with_preserved_brew_file).and_yield
+      sandbox = prepare_sandbox(cask)
       allow(sandbox).to receive(:run) do |*_, child_message_handler:, **|
         child_message_handler.call(
           JSON.generate(
@@ -300,23 +249,11 @@ RSpec.describe Cask::Artifact::AbstractInstallSteps, :cask do
     end
 
     it "rejects replayed privileged step requests", :aggregate_failures do
-      cask = Cask::Cask.new("with-replayed-parent-step-request") do
-        version "1.2.3"
-        sha256 :no_check
-        url "file://#{TEST_FIXTURE_DIR}/cask/container.zip"
-
-        postflight_steps do
-          run "/usr/bin/true", sudo: true
-        end
+      cask = postflight_cask("with-replayed-parent-step-request") do
+        run "/usr/bin/true", sudo: true
       end
-      sandbox = instance_double(Sandbox).as_null_object
       command = class_double(SystemCommand)
-      cask.staged_path.mkpath
-      cask.config_path.dirname.mkpath
-
-      allow(Sandbox).to receive_messages(available?: true, new: sandbox)
-      allow(sandbox).to receive(:allow_write_path)
-      allow(Sandbox).to receive(:with_preserved_brew_file).and_yield
+      sandbox = prepare_sandbox(cask)
       allow(sandbox).to receive(:run) do |*_, child_message_handler:, **|
         request = JSON.generate(
           "type"  => Homebrew::InstallSteps::Runner::PRIVILEGED_STEP_REQUEST,
@@ -334,25 +271,13 @@ RSpec.describe Cask::Artifact::AbstractInstallSteps, :cask do
     end
 
     it "re-evaluates privileged step guards in the parent", :aggregate_failures do
-      cask = Cask::Cask.new("with-guarded-parent-step-request") do
-        version "1.2.3"
-        sha256 :no_check
-        url "file://#{TEST_FIXTURE_DIR}/cask/container.zip"
-
-        postflight_steps do
-          if_path_exists "missing" do
-            run "/usr/bin/true", sudo: true
-          end
+      cask = postflight_cask("with-guarded-parent-step-request") do
+        if_path_exists "missing" do
+          run "/usr/bin/true", sudo: true
         end
       end
-      sandbox = instance_double(Sandbox).as_null_object
       command = class_double(SystemCommand)
-      cask.staged_path.mkpath
-      cask.config_path.dirname.mkpath
-
-      allow(Sandbox).to receive_messages(available?: true, new: sandbox)
-      allow(sandbox).to receive(:allow_write_path)
-      allow(Sandbox).to receive(:with_preserved_brew_file).and_yield
+      sandbox = prepare_sandbox(cask)
       allow(sandbox).to receive(:run) do |*_, child_message_handler:, **|
         response = child_message_handler.call(
           JSON.generate(
@@ -369,26 +294,14 @@ RSpec.describe Cask::Artifact::AbstractInstallSteps, :cask do
 
     it "preserves parent guard snapshots across privileged step requests", :aggregate_failures do
       guard_path = mktmpdir/"guard"
-      cask = Cask::Cask.new("with-shared-guard-parent-step-requests") do
-        version "1.2.3"
-        sha256 :no_check
-        url "file://#{TEST_FIXTURE_DIR}/cask/container.zip"
-
-        postflight_steps do
-          unless_path_exists guard_path do
-            run "/usr/bin/true", sudo: true
-            run "/usr/bin/true", sudo: true
-          end
+      cask = postflight_cask("with-shared-guard-parent-step-requests") do
+        unless_path_exists guard_path do
+          run "/usr/bin/true", sudo: true
+          run "/usr/bin/true", sudo: true
         end
       end
-      sandbox = instance_double(Sandbox).as_null_object
       command = class_double(SystemCommand)
-      cask.staged_path.mkpath
-      cask.config_path.dirname.mkpath
-
-      allow(Sandbox).to receive_messages(available?: true, new: sandbox)
-      allow(sandbox).to receive(:allow_write_path)
-      allow(Sandbox).to receive(:with_preserved_brew_file).and_yield
+      sandbox = prepare_sandbox(cask)
       allow(sandbox).to receive(:run) do |*_, child_message_handler:, **|
         2.times do |index|
           response = child_message_handler.call(
@@ -408,22 +321,10 @@ RSpec.describe Cask::Artifact::AbstractInstallSteps, :cask do
     end
 
     it "fails clearly when a privileged step has no parent message channel" do
-      cask = Cask::Cask.new("without-parent-message-channel") do
-        version "1.2.3"
-        sha256 :no_check
-        url "file://#{TEST_FIXTURE_DIR}/cask/container.zip"
-
-        postflight_steps do
-          run "/usr/bin/true", sudo: true
-        end
+      cask = postflight_cask("without-parent-message-channel") do
+        run "/usr/bin/true", sudo: true
       end
-      sandbox = instance_double(Sandbox).as_null_object
-      cask.staged_path.mkpath
-      cask.config_path.dirname.mkpath
-
-      allow(Sandbox).to receive_messages(available?: true, new: sandbox)
-      allow(sandbox).to receive(:allow_write_path)
-      allow(Sandbox).to receive(:with_preserved_brew_file).and_yield
+      sandbox = prepare_sandbox(cask)
       allow(sandbox).to receive(:run) do |*args, **|
         Utils.safe_fork { exec(*args.map(&:to_s)) }
       end
@@ -434,23 +335,11 @@ RSpec.describe Cask::Artifact::AbstractInstallSteps, :cask do
     end
 
     it "preserves errors raised by a parent-side privileged step" do
-      cask = Cask::Cask.new("with-failing-parent-privileged-install-step") do
-        version "1.2.3"
-        sha256 :no_check
-        url "file://#{TEST_FIXTURE_DIR}/cask/container.zip"
-
-        postflight_steps do
-          run "/usr/bin/false", sudo: true
-        end
+      cask = postflight_cask("with-failing-parent-privileged-install-step") do
+        run "/usr/bin/false", sudo: true
       end
-      sandbox = instance_double(Sandbox).as_null_object
       command = class_double(SystemCommand)
-      cask.staged_path.mkpath
-      cask.config_path.dirname.mkpath
-
-      allow(Sandbox).to receive_messages(available?: true, new: sandbox)
-      allow(sandbox).to receive(:allow_write_path)
-      allow(Sandbox).to receive(:with_preserved_brew_file).and_yield
+      sandbox = prepare_sandbox(cask)
       allow(sandbox).to receive(:run) do |*args, child_message_handler:, **|
         Utils.safe_fork(child_message_handler:) { exec(*args.map(&:to_s)) }
       end
@@ -481,20 +370,10 @@ RSpec.describe Cask::Artifact::AbstractInstallSteps, :cask do
       end,
     }) do |description, step|
       it "routes #{description} to the parent process" do
-        cask = Cask::Cask.new("with-sandboxed-sudo-install-steps") do
-          version "1.2.3"
-          sha256 :no_check
-          url "file://#{TEST_FIXTURE_DIR}/cask/container.zip"
-
+        cask = steps_cask("with-sandboxed-sudo-install-steps") do
           postflight_steps(&step)
         end
-        sandbox = instance_double(Sandbox).as_null_object
-        cask.staged_path.mkpath
-        cask.config_path.dirname.mkpath
-
-        allow(Sandbox).to receive_messages(available?: true, new: sandbox)
-        allow(sandbox).to receive(:allow_write_path)
-        allow(Sandbox).to receive(:with_preserved_brew_file).and_yield
+        sandbox = prepare_sandbox(cask)
         aggregate_failures do
           expect(sandbox).not_to receive(:allow_process_exec)
           expect(sandbox).to receive(:run) do |*_, passthrough_stdin:, child_message_handler:|
@@ -511,11 +390,7 @@ RSpec.describe Cask::Artifact::AbstractInstallSteps, :cask do
   it "runs a flight block after matching steps during migration" do
     ENV["HOMEBREW_DEVELOPER"] = nil
     Homebrew.raise_deprecation_exceptions = false
-    cask = Cask::Cask.new("with-install-steps-bridge") do
-      version "1.2.3"
-      sha256 :no_check
-      url "file://#{TEST_FIXTURE_DIR}/cask/container.zip"
-
+    cask = steps_cask("with-install-steps-bridge") do
       preflight_steps do
         touch "steps-ran"
       end

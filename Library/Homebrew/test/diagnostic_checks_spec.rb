@@ -365,10 +365,7 @@ RSpec.describe Homebrew::Diagnostic::Checks do
         deprecated = instance_double(Formula, deprecated?: true, disabled?: false, name: "testball",
                                               full_name: "testball", possible_names: ["testball"],
                                               installed_kegs: [], any_installed_keg: keg, runtime_dependencies: [])
-        autoremovable = formula("testball") do
-          T.bind(self, T.class_of(Formula))
-          url "https://brew.sh/testball-1.0.tar.gz"
-        end
+        autoremovable = formula("testball", url: "https://brew.sh/testball-1.0.tar.gz")
         allow(Formula).to receive(:installed).and_return([deprecated])
         allow(Homebrew::Cleanup).to receive(:autoremovable_formulae).with(dry_run: true).and_return([autoremovable])
       end
@@ -536,10 +533,7 @@ RSpec.describe Homebrew::Diagnostic::Checks do
                                installed_on_request: false)
     keg = instance_double(Keg, name: "deleted-dep", deleted_formula?: true,
                                scheme_and_version: [0, PkgVersion.parse("1.0")], tab:)
-    autoremovable = formula("deleted-dep") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/deleted-dep-1.0.tar.gz"
-    end
+    autoremovable = formula("deleted-dep", url: "https://brew.sh/deleted-dep-1.0.tar.gz")
     allow(Keg).to receive(:all).and_return([keg])
     allow(Homebrew::Cleanup).to receive(:autoremovable_formulae).with(dry_run: true).and_return([autoremovable])
 

@@ -573,13 +573,10 @@ RSpec.describe Homebrew::Bundle::Cargo do
     end
 
     it "returns the uninstall command result" do
-      allow(Homebrew::Bundle).to receive(:system)
-        .with("/tmp/rust/bin/cargo", "uninstall", "example", verbose: false)
-        .and_return(false)
+      allow(Homebrew::Bundle).to receive(:system).with("/tmp/rust/bin/cargo", "uninstall", "example", verbose: false)
+                                                 .and_return(false)
 
-      expect(
-        described_class.uninstall_package!("example", executable: Pathname("/tmp/rust/bin/cargo")),
-      ).to be(false)
+      expect(described_class.uninstall_package!("example", executable: Pathname("/tmp/rust/bin/cargo"))).to be(false)
     end
 
     it "returns frozen empty array when cargo is not installed" do

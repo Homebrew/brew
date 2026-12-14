@@ -7,15 +7,18 @@ require "cmd/shared_examples/args_parse"
 RSpec.describe Homebrew::Cmd::Migrate do
   it_behaves_like "parseable arguments"
 
+  sig { params(tap: Tap, filename: String, renames: T::Hash[String, String]).void }
+  def write_rename(tap, filename, renames)
+    (tap.path/filename).write(JSON.pretty_generate(renames))
+    tap.clear_cache
+  end
+
   it "migrates a renamed Formula and Cask", :aggregate_failures, :cask, :integration_test, :no_api do
     old_formula_path = setup_test_formula "testball1", tab_attributes: { installed_on_request: true }
     setup_test_formula "testball2"
     Keg.new(::Formula["testball1"].prefix).link
     old_formula_path.unlink
-    (CoreTap.instance.path/"formula_renames.json").write(
-      JSON.pretty_generate("testball1" => "testball2"),
-    )
-    CoreTap.instance.clear_cache
+    write_rename(CoreTap.instance, "formula_renames.json", "testball1" => "testball2")
 
     expect { brew "migrate", "testball1", "HOMEBREW_TEST_GENERIC_OS" => "1" }
       .to output(/Migrating formula testball1 to testball2/).to_stdout
@@ -28,10 +31,7 @@ RSpec.describe Homebrew::Cmd::Migrate do
     raise "Cask sourcefile path is unavailable" if sourcefile_path.nil?
 
     sourcefile_path.unlink
-    (CoreCaskTap.instance.path/"cask_renames.json").write(
-      JSON.pretty_generate("local-caffeine" => "local-transmission-zip"),
-    )
-    CoreCaskTap.instance.clear_cache
+    write_rename(CoreCaskTap.instance, "cask_renames.json", "local-caffeine" => "local-transmission-zip")
 
     expect { brew "migrate", "--cask", "--dry-run", cask.token }
       .to output(/Would migrate cask local-caffeine to local-transmission-zip/).to_stdout

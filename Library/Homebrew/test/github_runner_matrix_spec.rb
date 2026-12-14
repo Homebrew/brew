@@ -103,8 +103,7 @@ RSpec.describe GitHubRunnerMatrix, :no_api do
                                       all_supported: false, dependent_matrix: false)
                                  .active_runner_specs_hash
 
-        expect(runners.find { |runner| runner[:name] == "macOS 27-arm64" })
-          .to include(testing_formulae: "testball")
+        expect(runners.find { |runner| runner[:name] == "macOS 27-arm64" }).to include(testing_formulae: "testball")
       end
 
       it "does not add transition runners to dependent testing" do

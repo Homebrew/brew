@@ -479,9 +479,7 @@ RSpec.describe Cask::Installer, :cask do
 
       described_class.new(with_auto_updates).install
 
-      expect do
-        described_class.new(with_auto_updates, force: true).install
-      end.not_to raise_error
+      expect { described_class.new(with_auto_updates, force: true).install }.not_to raise_error
     end
 
     it "does not record the versions of an adopted self-updating app" do
@@ -501,9 +499,7 @@ RSpec.describe Cask::Installer, :cask do
 
       described_class.new(transmission).install
 
-      expect do
-        described_class.new(transmission, force: true).install
-      end.not_to raise_error
+      expect { described_class.new(transmission, force: true).install }.not_to raise_error
     end
 
     it "installs a cask from a dmg file", :aggregate_failures, :needs_macos do
@@ -766,9 +762,8 @@ RSpec.describe Cask::Installer, :cask do
         url "file://#{TEST_FIXTURE_DIR}/cask/container.tar.gz"
       end
 
-      expect do
-        described_class.new(cask).forbidden_tap_check
-      end.to raise_error(Cask::CaskCannotBeInstalledError, /has the tap #{homebrew_forbidden}/)
+      expect { described_class.new(cask).forbidden_tap_check }
+        .to raise_error(Cask::CaskCannotBeInstalledError, /has the tap #{homebrew_forbidden}/)
     end
 
     it "raises on not allowed third-party tap on cask" do
@@ -776,9 +771,8 @@ RSpec.describe Cask::Installer, :cask do
         url "file://#{TEST_FIXTURE_DIR}/cask/container.tar.gz"
       end
 
-      expect do
-        described_class.new(cask).forbidden_tap_check
-      end.to raise_error(Cask::CaskCannotBeInstalledError, /has the tap #{disallowed_third_party}/)
+      expect { described_class.new(cask).forbidden_tap_check }
+        .to raise_error(Cask::CaskCannotBeInstalledError, /has the tap #{disallowed_third_party}/)
     end
 
     it "does not raise on allowed tap on cask" do
@@ -1178,10 +1172,7 @@ RSpec.describe Cask::Installer, :cask do
 
     it "reuses formula dependencies fetched before installation", :aggregate_failures do
       cask = Cask::CaskLoader.from_path(cask_path("local-caffeine"))
-      dependency = formula("cask-dependency") do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/cask-dependency-1.0.tar.gz"
-      end
+      dependency = formula("cask-dependency", url: "https://brew.sh/cask-dependency-1.0.tar.gz")
       queue = instance_double(Homebrew::DownloadQueue, failed_downloads: [])
       installer = described_class.new(cask, download_queue: queue)
       allow(installer).to receive_messages(cask_and_formula_dependencies:         [dependency],

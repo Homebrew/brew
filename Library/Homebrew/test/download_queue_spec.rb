@@ -1,6 +1,7 @@
 # typed: true
 # frozen_string_literal: true
 
+require "concurrent/atomic/count_down_latch"
 require "download_queue"
 
 RSpec.describe Homebrew::DownloadQueue do
@@ -144,8 +145,7 @@ RSpec.describe Homebrew::DownloadQueue do
   end
 
   it "removes known-bad cached files for checksum mismatch failures", :aggregate_failures do
-    cached_download.dirname.mkpath
-    cached_download.write("corrupt")
+    write_test_file(cached_download, "corrupt")
     allow(retryable_download).to receive(:fetch)
       .and_raise(ChecksumMismatchError.new(cached_download, Checksum.new("aa" * 32), Checksum.new("bb" * 32)))
 
@@ -163,8 +163,7 @@ RSpec.describe Homebrew::DownloadQueue do
 
   it "removes known-bad cached files for checksum mismatch failures in serial mode", :aggregate_failures do
     allow(Homebrew::EnvConfig).to receive(:download_concurrency).and_return(1)
-    cached_download.dirname.mkpath
-    cached_download.write("corrupt")
+    write_test_file(cached_download, "corrupt")
     allow(retryable_download).to receive(:fetch)
       .and_raise(ChecksumMismatchError.new(cached_download, Checksum.new("aa" * 32), Checksum.new("bb" * 32)))
 
@@ -179,8 +178,7 @@ RSpec.describe Homebrew::DownloadQueue do
   end
 
   it "removes known-bad cached files for tolerated checksum mismatches", :aggregate_failures do
-    cached_download.dirname.mkpath
-    cached_download.write("corrupt")
+    write_test_file(cached_download, "corrupt")
     allow(retryable_download).to receive(:fetch)
       .and_raise(ChecksumMismatchError.new(cached_download, Checksum.new("aa" * 32), Checksum.new("bb" * 32)))
 
@@ -193,8 +191,7 @@ RSpec.describe Homebrew::DownloadQueue do
 
   it "removes known-bad cached files for tolerated checksum mismatches in serial mode", :aggregate_failures do
     allow(Homebrew::EnvConfig).to receive(:download_concurrency).and_return(1)
-    cached_download.dirname.mkpath
-    cached_download.write("corrupt")
+    write_test_file(cached_download, "corrupt")
     allow(retryable_download).to receive(:fetch)
       .and_raise(ChecksumMismatchError.new(cached_download, Checksum.new("aa" * 32), Checksum.new("bb" * 32)))
 
@@ -206,8 +203,7 @@ RSpec.describe Homebrew::DownloadQueue do
   end
 
   it "removes known-bad cached files for fatal checksum mismatches", :aggregate_failures do
-    cached_download.dirname.mkpath
-    cached_download.write("corrupt")
+    write_test_file(cached_download, "corrupt")
     allow(retryable_download).to receive(:fetch)
       .and_raise(ChecksumMismatchError.new(cached_download, Checksum.new("aa" * 32), Checksum.new("bb" * 32)))
 
@@ -219,8 +215,7 @@ RSpec.describe Homebrew::DownloadQueue do
   end
 
   it "reports every fatal checksum mismatch when downloads share a cached file", :aggregate_failures do
-    cached_download.dirname.mkpath
-    cached_download.write("corrupt")
+    write_test_file(cached_download, "corrupt")
     shared_downloadable = instance_double(
       Downloadable,
       cached_download:,
@@ -246,8 +241,7 @@ RSpec.describe Homebrew::DownloadQueue do
 
   it "removes known-bad cached files for fatal checksum mismatches in serial mode", :aggregate_failures do
     allow(Homebrew::EnvConfig).to receive(:download_concurrency).and_return(1)
-    cached_download.dirname.mkpath
-    cached_download.write("corrupt")
+    write_test_file(cached_download, "corrupt")
     allow(retryable_download).to receive(:fetch)
       .and_raise(ChecksumMismatchError.new(cached_download, Checksum.new("aa" * 32), Checksum.new("bb" * 32)))
 
@@ -518,21 +512,18 @@ RSpec.describe Homebrew::DownloadQueue do
 
   it "interrupts queued staging when the fetch is interrupted", :aggregate_failures, timeout: 5 do
     allow(retryable_download).to receive(:fetch).and_return(cached_download)
-    allow(downloadable).to receive(:stage_from_download_queue?).and_return(true)
-    allow(downloadable).to receive_messages(extracting!: nil, downloaded!: nil)
-    fetch_started = Queue.new
-    staging_started = Queue.new
+    allow(downloadable).to receive_messages(stage_from_download_queue?: true, extracting!: nil, downloaded!: nil)
+    started = Concurrent::CountDownLatch.new(2)
     staging_interrupted = Queue.new
-    release_fetch = Queue.new
-    release_staging = Queue.new
+    release = Queue.new
     allow(downloadable).to receive(:download_queue_message) do
-      fetch_started << true
-      release_fetch.pop
+      started.count_down
+      release.pop
       "Bottle testball"
     end
     allow(downloadable).to receive(:stage_from_download_queue) do
-      staging_started << true
-      release_staging.pop
+      started.count_down
+      release.pop
     rescue Interrupt
       staging_interrupted << true
       raise
@@ -540,18 +531,12 @@ RSpec.describe Homebrew::DownloadQueue do
 
     download_queue.enqueue(downloadable, stage: true)
     fetch_thread = Thread.current
-    interrupter = Thread.new do
-      next unless staging_started.pop(timeout: 1)
-      next unless fetch_started.pop(timeout: 1)
-
-      fetch_thread.raise(Interrupt)
-    end
+    interrupter = Thread.new { fetch_thread.raise(Interrupt) if started.wait(1) }
 
     expect { download_queue.fetch }.to raise_error(Interrupt)
     expect(staging_interrupted.pop(timeout: 1)).to be(true)
   ensure
-    release_fetch&.push(true)
-    release_staging&.push(true)
+    release&.close
     interrupter.kill if interrupter && !interrupter.join(1)
   end
 

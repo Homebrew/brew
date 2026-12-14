@@ -140,10 +140,7 @@ RSpec.describe Utils::Autoremove do
     context "when a build dependency loads as a different object" do
       it "matches it by name" do
         allow(tab_from_keg).to receive(:poured_from_bottle).and_return(false)
-        different_object = formula "three" do
-          T.bind(self, T.class_of(Formula))
-          url "three-1.1"
-        end
+        different_object = formula("three", url: "three-1.1")
         allow(Formulary).to receive(:factory).with("three", { warn: false }).and_return(different_object)
 
         expect(described_class.formulae_with_no_formula_dependents(formulae))

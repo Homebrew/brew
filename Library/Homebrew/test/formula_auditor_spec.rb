@@ -192,9 +192,7 @@ RSpec.describe Homebrew::FormulaAuditor do
     let(:domain_problem) { "`homepage` domain `brew.sh` was registered on 2026-07-01" }
 
     it "reports newly registered homepage domains" do
-      allow(SharedAudits).to receive(:new_domain_problem)
-        .with("https://brew.sh")
-        .and_return(domain_problem)
+      allow(SharedAudits).to receive(:new_domain_problem).with("https://brew.sh").and_return(domain_problem)
 
       fa = homepage_auditor
       fa.audit_homepage_domain_age
@@ -2629,22 +2627,13 @@ RSpec.describe Homebrew::FormulaAuditor do
 
     specify "it warns when another formula does not have a symmetric conflict", :no_api do
       stub_formula_loader(
-        formula("gcc") do
-          T.bind(self, T.class_of(Formula))
-          url "gcc-1.0"
-        end,
+        formula("gcc", url: "gcc-1.0"),
       )
       stub_formula_loader(
-        formula("glibc") do
-          T.bind(self, T.class_of(Formula))
-          url "glibc-1.0"
-        end,
+        formula("glibc", url: "glibc-1.0"),
       )
 
-      foo = formula("foo") do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/foo-1.0.tgz"
-      end
+      foo = formula("foo", url: "https://brew.sh/foo-1.0.tgz")
       stub_formula_loader foo
 
       bar = formula("bar") do

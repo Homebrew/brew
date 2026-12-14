@@ -47,9 +47,7 @@ RSpec.describe Homebrew::DevCmd::Edit do
       allow(CoreTap.instance).to receive(:installed?).and_return(true)
       CoreTap.instance.clear_cache
 
-      formula_path = CoreTap.instance.path/"Formula"/"testball.rb"
-      formula_path.dirname.mkpath
-      formula_path.write <<~RUBY
+      write_test_file(CoreTap.instance.path/"Formula"/"testball.rb", <<~RUBY)
         class Testball < Formula
           url "https://brew.sh/testball-1.0"
         end

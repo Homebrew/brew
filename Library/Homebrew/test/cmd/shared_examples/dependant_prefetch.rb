@@ -2,6 +2,11 @@
 # frozen_string_literal: true
 
 RSpec.shared_context "with dependant prefetch" do
+  sig { params(name: String).returns(Formula) }
+  def prefetch_formula(name)
+    formula(name, url: "https://brew.sh/#{name}-0.1.tar.gz")
+  end
+
   sig {
     params(formula_installer: FormulaInstaller, dependant_installer: FormulaInstaller,
            dependants: Homebrew::Upgrade::Dependents).void

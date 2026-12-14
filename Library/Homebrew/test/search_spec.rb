@@ -67,10 +67,7 @@ RSpec.describe Homebrew::Search do
     fork_name = "thirdparty/foo/testball"
     allow(Formula).to receive_messages(full_names: ["testball", fork_name], alias_full_names: [], fuzzy_search: [])
     [CoreTap.instance, Tap.fetch("thirdparty/foo")].each do |tap|
-      testball = formula("testball", tap:) do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/testball-1.0.tar.gz"
-      end
+      testball = formula("testball", tap:, url: "https://brew.sh/testball-1.0.tar.gz")
       allow(Formulary).to receive(:factory).with(testball.full_name).and_return(testball)
     end
     receipt = HOMEBREW_CELLAR/"testball/1.0"/AbstractTab::FILENAME

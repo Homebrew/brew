@@ -8,16 +8,10 @@ RSpec.describe Homebrew::Vulns::History do
   subject(:history) { described_class.new }
 
   let(:requests) do
-    formula("requests") do
-      T.bind(self, T.class_of(Formula))
-      url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-2.31.0.tar.gz"
-    end
+    formula("requests", url: "https://files.pythonhosted.org/packages/aa/bb/cc/requests-2.31.0.tar.gz")
   end
   let(:other) do
-    formula("other") do
-      T.bind(self, T.class_of(Formula))
-      url "https://example.test/other-1.0.tar.gz"
-    end
+    formula("other", url: "https://example.test/other-1.0.tar.gz")
   end
   let(:formula_versions) { instance_double(FormulaVersions) }
 
@@ -245,21 +239,25 @@ RSpec.describe Homebrew::Vulns::History do
     history.walk(requests, complete: true) { nil }
   end
 
-  it "starts the named lifetime at a rename without walking the old formula name", :aggregate_failures do
+  def with_requests_repository
     allow(FormulaVersions).to receive(:new).and_call_original
 
     Dir.mktmpdir do |dir|
       repository = Pathname(dir)
-      old_path = repository/"Formula/o/old-requests.rb"
       path = repository/"Formula/r/requests.rb"
-      old_path.dirname.mkpath
       path.dirname.mkpath
       allow(requests).to receive(:tap_path).and_return(path)
       allow(requests.tap!).to receive(:path).and_return(repository)
       git = ["git", "-C", dir, "-c", "user.name=Test", "-c", "user.email=test@example.test",
              "-c", "commit.gpgSign=false", "-c", "core.hooksPath=/dev/null"]
       Utils.safe_popen_read(*git, "init", "--quiet")
-      old_path.write(<<~RUBY)
+      yield path, git
+    end
+  end
+
+  it "starts the named lifetime at a rename without walking the old formula name", :aggregate_failures do
+    with_requests_repository do |path, git|
+      old_path = write_test_file(path.dirname.parent/"o/old-requests.rb", <<~RUBY)
         class OldRequests < Formula
           desc "A historical formula with an earlier name"
           homepage "https://example.test/requests"
@@ -294,17 +292,7 @@ RSpec.describe Homebrew::Vulns::History do
   end
 
   it "walks both lifetimes across deletion and re-addition" do
-    allow(FormulaVersions).to receive(:new).and_call_original
-
-    Dir.mktmpdir do |dir|
-      repository = Pathname(dir)
-      path = repository/"Formula/r/requests.rb"
-      path.dirname.mkpath
-      allow(requests).to receive(:tap_path).and_return(path)
-      allow(requests.tap!).to receive(:path).and_return(repository)
-      git = ["git", "-C", dir, "-c", "user.name=Test", "-c", "user.email=test@example.test",
-             "-c", "commit.gpgSign=false", "-c", "core.hooksPath=/dev/null"]
-      Utils.safe_popen_read(*git, "init", "--quiet")
+    with_requests_repository do |path, git|
       path.write(<<~RUBY)
         class Requests < Formula
           url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-2.27.0.tar.gz"

@@ -11,10 +11,7 @@ RSpec.describe Cleaner do
     subject(:cleaner) { described_class.new(f) }
 
     let(:f) do
-      formula("cleaner_test") do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      end
+      formula("cleaner_test", url: "foo-1.0")
     end
 
     before do

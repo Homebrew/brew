@@ -428,8 +428,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
         app "Caffeine.app"
       end
     RUBY
-    uninstall_flight_caskfile.dirname.mkpath
-    uninstall_flight_caskfile.write <<~RUBY
+    write_test_file(uninstall_flight_caskfile, <<~RUBY)
       cask "with-uninstall-preflight" do
         version "1.0"
         sha256 :no_check
@@ -443,8 +442,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
         end
       end
     RUBY
-    receiptless_caskfile.dirname.mkpath
-    receiptless_caskfile.write <<~RUBY
+    write_test_file(receiptless_caskfile, <<~RUBY)
       cask "receiptless-cask" do
         version "1.0"
         sha256 :no_check
@@ -531,8 +529,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
     backup_caskfile = caskroom/"example/.metadata/1.0.upgrading/20240101000000.000/Casks/example.json"
     caskfile.dirname.mkpath
     caskfile.write('{"version":"2.0","name":"Example"}')
-    backup_caskfile.dirname.mkpath
-    backup_caskfile.write("{}")
+    write_test_file(backup_caskfile, "{}")
     (caskroom/"example/.metadata/INSTALL_RECEIPT.json").write JSON.pretty_generate({
       "source"              => { "version" => "2.0" },
       "uninstall_artifacts" => [{ "app" => ["Example.app"] }],
@@ -556,8 +553,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
         app "Test.app"
       end
     RUBY
-    old_caskfile.dirname.mkpath
-    old_caskfile.write("{}")
+    write_test_file(old_caskfile, "{}")
     (caskroom/"test-cask/.metadata/INSTALL_RECEIPT.json").write JSON.pretty_generate({
       "source"              => { "version" => "2.0" },
       "uninstall_artifacts" => [{ "app" => ["Test.app"] }],
@@ -574,9 +570,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
 
   it "migrates renamed Cask metadata without following old token symlinks", :aggregate_failures do
     caskroom = mktmpdir/"Caskroom"
-    caskfile = caskroom/"new-cask/.metadata/2.0/20250101000000.000/Casks/new-cask.rb"
-    caskfile.dirname.mkpath
-    caskfile.write <<~RUBY
+    caskfile = write_test_file(caskroom/"new-cask/.metadata/2.0/20250101000000.000/Casks/new-cask.rb", <<~RUBY)
       cask "new-cask" do
         version "2.0"
         app "New.app"
@@ -636,9 +630,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
 
   it "repairs existing JSON metadata once", :aggregate_failures do
     caskroom = mktmpdir/"Caskroom"
-    caskfile = caskroom/"stubbed/.metadata/1.0/20250101000000.000/Casks/stubbed.json"
-    caskfile.dirname.mkpath
-    caskfile.write("{}")
+    caskfile = write_test_file(caskroom/"stubbed/.metadata/1.0/20250101000000.000/Casks/stubbed.json", "{}")
     allow(Cask::Caskroom).to receive(:path).and_return(caskroom)
     allow(Homebrew::EnvConfig).to receive_messages(developer?: false, disable_load_formula?: true,
                                                    no_install_from_api?: true)
@@ -1097,9 +1089,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
         destination_tab.tabfile = destination_tabfile
         destination_tab.tap = "other/tap"
         destination_tab.write
-        destination_caskfile = destination_tabfile.dirname/"1.0/20250101000000.000/Casks/new-cask.json"
-        destination_caskfile.dirname.mkpath
-        destination_caskfile.write("{}")
+        write_test_file(destination_tabfile.dirname/"1.0/20250101000000.000/Casks/new-cask.json", "{}")
         source_receipt = tabfile.read
         destination_receipt = destination_tabfile.read
 

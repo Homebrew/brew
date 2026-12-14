@@ -5,10 +5,7 @@ require "uninstall"
 
 RSpec.describe Homebrew::Uninstall do
   let(:dependency) do
-    formula("dependency") do
-      T.bind(self, T.class_of(Formula))
-      url "f-1"
-    end
+    formula("dependency", url: "f-1")
   end
 
   let(:dependent_formula) do
@@ -85,10 +82,7 @@ RSpec.describe Homebrew::Uninstall do
     end
 
     specify "when a formula built from source needs the keg to build" do
-      build_dependency = formula("build_dependency") do
-        T.bind(self, T.class_of(Formula))
-        url "f-1"
-      end
+      build_dependency = formula("build_dependency", url: "f-1")
       build_dependent = formula("build_dependent") do
         T.bind(self, T.class_of(Formula))
         url "f-1"

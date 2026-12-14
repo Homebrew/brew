@@ -69,12 +69,9 @@ RSpec.describe Homebrew::DevCmd::Verify do
 
     it "prints only JSON to stdout with `--json`", :aggregate_failures do
       allow(args).to receive(:json?).and_return(true)
-      expect(Homebrew::Attestation).to receive(:check_formula_attestation)
-        .with(bottle)
-        .and_return({})
+      expect(Homebrew::Attestation).to receive(:check_formula_attestation).with(bottle).and_return({})
 
-      expect { command.run }
-        .to output("[{}]\n").to_stdout
+      expect { command.run }.to output("[{}]\n").to_stdout
     end
 
     it "marks the command as failed for unsupported taps", :aggregate_failures do

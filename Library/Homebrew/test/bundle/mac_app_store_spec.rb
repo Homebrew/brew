@@ -326,9 +326,8 @@ RSpec.describe Homebrew::Bundle::MacAppStore do
           Homebrew::Bundle::Dsl::Entry.new(:mas, "bar", id: 456),
         ]
         expect(described_class.batch_installable?("foo", id: 123)).to be(true)
-        expect(Homebrew::Bundle).to receive(:system)
-          .with(Pathname("mas"), "install", "123", "456", verbose: false)
-          .and_return(true)
+        expect(Homebrew::Bundle).to receive(:system).with(Pathname("mas"), "install", "123", "456", verbose: false)
+                                                    .and_return(true)
 
         expect(described_class.install_batch!(entries, verbose: false)).to be(true)
       end
