@@ -136,6 +136,7 @@ module Formatter
     name_width = changes.map { |change| change.name.length }.max || 0
     separator = (changes.one? ? " " : "  ")
     old_width = changes.map { |change| (change.old_version || change.new_version).length }.max || 0
+    single_version_width = old_width
     new_width = changes.filter_map { |change| change.new_version.length if change.old_version }.max || 0
     # Keep full versions in redirected output or when the terminal width is unknown.
     if $stdout.tty? && Tty.width.positive?
@@ -144,11 +145,12 @@ module Formatter
       size_width = changes.filter_map { |change| change.size&.length }.max
       size_parentheses_width = 2
       available_width -= size_width + size_parentheses_width + separator.length if size_width
+      # Keep room for XXX.YYY.ZZZ plus "...", even if a very narrow terminal must wrap.
+      minimum_version_width = 14
+      single_version_width = [available_width, minimum_version_width].max
       upgrade_arrow_width = 4
       available_width -= upgrade_arrow_width if new_width.positive?
 
-      # Keep room for XXX.YYY.ZZZ plus "...", even if a very narrow terminal must wrap.
-      minimum_version_width = 14
       # Share space evenly, letting a long version use space left by a short one.
       old_width = [old_width, [available_width - new_width, available_width / 2, minimum_version_width].max].min
       new_width = [available_width - old_width, minimum_version_width].max
@@ -156,7 +158,7 @@ module Formatter
 
     versions = changes.map do |change|
       old_version = change.old_version
-      next truncate(change.new_version, max: old_width) unless old_version
+      next truncate(change.new_version, max: single_version_width) unless old_version
 
       previous_version = truncate(old_version, max: old_width).ljust(old_width)
       "#{previous_version} -> #{truncate(change.new_version, max: new_width)}"

@@ -144,6 +144,16 @@ RSpec.describe Formatter do
       end
     end
 
+    it "uses the full version column for entries without an old version in mixed summaries" do
+      expect(described_class.version_changes([
+        version_change("long-tool", "2026.12.14.123456789", size: "5MB"),
+        version_change("gh", "2.1", "2.2", size: "4MB"),
+      ])).to eq([
+        "long-tool  2026.12.14.123456789    (5MB)",
+        "gh         2.1             -> 2.2  (4MB)",
+      ])
+    end
+
     it "reserves space for download sizes and keeps columns aligned" do
       allow(Tty).to receive(:width).and_return(50)
 
