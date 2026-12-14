@@ -318,6 +318,7 @@ Blindly replacing the app based on that record could downgrade it.
 Casks for self-updating apps declare `auto_updates true`.
 For a versioned cask that installs a single readable app bundle, Homebrew compares the bundle’s version metadata with the cask's current version.
 The default `brew upgrade` includes the cask when the installed app appears older and skips reinstalling it when the installed app appears to be the same version or newer.
+Homebrew records the app’s version metadata when it installs the cask, so while the app still reports it, Homebrew compares the installed cask version with the current one instead, even if the app numbers its versions differently.
 For an eligible, unpinned cask, Homebrew refreshes the Caskroom version, installed caskfile and receipt when the bundle version exactly matches the newer cask version and both caskfiles specify the same installation artifacts.
 This lets `brew uninstall` and `brew uninstall --zap` use the current cask’s removal instructions. If the installation artifacts have changed, use `brew reinstall --cask <cask>` to apply them.
 

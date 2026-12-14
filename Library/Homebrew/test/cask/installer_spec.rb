@@ -483,6 +483,16 @@ RSpec.describe Cask::Installer, :cask do
       end.not_to raise_error
     end
 
+    it "does not record the versions of an adopted self-updating app" do
+      auto_updates = Cask::CaskLoader.from_path(cask_path("auto-updates"))
+      stub_cask_bundle_version(auto_updates.config.appdir/"MyFancyApp.app", short_version:  "3.0",
+                                                                            bundle_version: "300")
+
+      described_class.new(auto_updates, adopt: true).install
+
+      expect(auto_updates.tab.source).not_to include("bundle_short_version", "bundle_version")
+    end
+
     it "allows already-installed Casks to be installed if force is provided" do
       transmission = Cask::CaskLoader.from_path(cask_path("local-transmission-zip"))
 

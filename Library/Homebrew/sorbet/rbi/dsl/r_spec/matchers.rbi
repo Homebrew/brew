@@ -67,9 +67,6 @@ module RSpec::Matchers
   def be_build(*args, &block); end
 
   sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def be_built_as_bottle(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
   def be_built_with(*args, &block); end
 
   sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
