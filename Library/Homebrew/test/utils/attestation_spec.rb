@@ -39,7 +39,12 @@ RSpec.describe Utils::Attestation do
 
       it "does not install a bottle that has no attestation" do
         expect { described_class.check_attestation(bottle, quiet: true) }
-          .to raise_error(CannotInstallFormulaError, /invalid build provenance attestation/)
+          .to raise_error(CannotInstallFormulaError, /has no build provenance attestation/)
+      end
+
+      it "says to update Homebrew and where to report a bottle that is still rejected" do
+        expect { described_class.check_attestation(bottle, quiet: true) }
+          .to raise_error(CannotInstallFormulaError, %r{`brew update`.*github\.com/Homebrew/homebrew-core/issues}m)
       end
     end
 

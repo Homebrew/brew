@@ -123,3 +123,29 @@ Commonly used `pour_bottle?` conditions can be added as preset symbols to the `p
 pour_bottle? only_if: :default_prefix
 pour_bottle? only_if: :clt_installed
 ```
+
+## Attestations and mirrors
+
+A `homebrew/core` bottle is published with a [build provenance attestation](Homebrew-Security-and-Supply-Chain.md#bottle-provenance-attestations), which `brew` verifies before it pours the bottle when attestation verification is enabled.
+The attestation is not a separate download.
+It is a Sigstore bundle, as JSON text, in the `sh.brew.attestation` annotation of the bottle's own OCI image manifest, beside the `sh.brew.tab` annotation that `brew` reads for every bottle.
+The image index that lists the bottles of a formula version does not hold it.
+
+`brew` reaches that manifest in one of three ways:
+
+- With the JSON API, which has the digest of each bottle's own manifest, it requests `<root_url>/<formula>/manifests/sha256:<digest>`.
+- With a bottle block that has a [`manifest_sha256`](#manifest-checksum-manifest_sha256), it requests the index by that digest and then the manifest by the digest the index lists for the bottle.
+- With a bottle block that has none, it requests the index by its `<version>[-<rebuild>]` tag and carries on from there.
+
+Whatever it requested by digest it refuses unless the SHA-256 of the body is that digest, and it verifies the attestation offline with what is in the Homebrew/brew checkout.
+A mirror or proxy is therefore not trusted, needs no GitHub token and has no attestation service to run, but it does have to pass manifests on unchanged:
+
+- A registry proxy used through `HOMEBREW_ARTIFACT_DOMAIN` must serve indexes and manifests by digest, byte for byte.
+  One that parses and writes them out again changes their digest.
+- Requests name exactly the media type they expect in their `Accept` header: `application/vnd.oci.image.index.v1+json` for an index and `application/vnd.oci.image.manifest.v1+json` for a manifest.
+- A manifest can be up to 4 MB.
+  An attestation adds from 11 KB to about 210 KB to a manifest.
+- A `HOMEBREW_BOTTLE_DOMAIN` mirror that only has bottle archives needs no change: `brew` asks it for each manifest first and then GitHub Packages.
+  Machines that cannot reach GitHub Packages need the mirror to have every manifest by digest.
+
+`brew verify <formula>` checks that a bottle's attestation is reachable and valid through whichever of these is configured, without downloading the bottle.

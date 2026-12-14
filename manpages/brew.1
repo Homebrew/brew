@@ -2723,22 +2723,22 @@ Update the specified list of vendored gems to the latest version\.
 \fB\-\-no\-commit\fP
 Do not generate a new commit upon completion\.
 .SS "\fBverify\fP \fR[\fIoptions\fP] \fIformula\fP \fR[\.\.\.]"
-Verify the build provenance of \fBhomebrew/core\fP bottles against the Sigstore attestations published with them\. This is done by first fetching the given bottles and then verifying their provenance\.
+Verify the build provenance of \fBhomebrew/core\fP bottles against the Sigstore attestations published with them\. This fetches each bottle\[u2019]s manifest, which holds its attestation, and verifies it for the bottle\[u2019]s checksum in the formula\. It does not download the bottles: \fBbrew fetch\fP checks one against that checksum\.
 .TP
 \fB\-\-os\fP
-Download for the given operating system\. (Pass \fBall\fP to download for all operating systems\.)
+Verify bottles for the given operating system\. (Pass \fBall\fP to verify for all operating systems\.)
 .TP
 \fB\-\-arch\fP
-Download for the given CPU architecture\. (Pass \fBall\fP to download for all architectures\.)
+Verify bottles for the given CPU architecture\. (Pass \fBall\fP to verify for all architectures\.)
 .TP
 \fB\-\-bottle\-tag\fP
-Download a bottle for given tag\.
+Verify the bottle for the given tag\.
 .TP
 \fB\-\-deps\fP
-Also download dependencies for any listed \fIformula\fP\&\.
+Also verify the bottles of dependencies of any listed \fIformula\fP\&\.
 .TP
 \fB\-f\fP, \fB\-\-force\fP
-Remove a previously cached version and re\-fetch\.
+Remove previously cached manifests and re\-fetch them\.
 .TP
 \fB\-j\fP, \fB\-\-json\fP
 Return JSON for the attestation data for each bottle\.

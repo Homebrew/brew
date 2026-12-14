@@ -4311,30 +4311,31 @@ Install and commit Homebrew's vendored gems.
 ### `verify` \[*`options`*\] *`formula`* \[...\]
 
 Verify the build provenance of `homebrew/core` bottles against the Sigstore
-attestations published with them. This is done by first fetching the given
-bottles and then verifying their provenance.
+attestations published with them. This fetches each bottle's manifest, which
+holds its attestation, and verifies it for the bottle's checksum in the formula.
+It does not download the bottles: `brew fetch` checks one against that checksum.
 
 `--os`
 
-: Download for the given operating system. (Pass `all` to download for all
+: Verify bottles for the given operating system. (Pass `all` to verify for all
   operating systems.)
 
 `--arch`
 
-: Download for the given CPU architecture. (Pass `all` to download for all
+: Verify bottles for the given CPU architecture. (Pass `all` to verify for all
   architectures.)
 
 `--bottle-tag`
 
-: Download a bottle for given tag.
+: Verify the bottle for the given tag.
 
 `--deps`
 
-: Also download dependencies for any listed *`formula`*.
+: Also verify the bottles of dependencies of any listed *`formula`*.
 
 `-f`, `--force`
 
-: Remove a previously cached version and re-fetch.
+: Remove previously cached manifests and re-fetch them.
 
 `-j`, `--json`
 

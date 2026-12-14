@@ -3061,14 +3061,14 @@ _brew_vendor_install() {
 # brew verify
 _brew_verify() {
   _arguments \
-    '(--bottle-tag)--arch[Download for the given CPU architecture. (Pass `all` to download for all architectures.)]' \
-    '(--os --arch)--bottle-tag[Download a bottle for given tag]' \
+    '(--bottle-tag)--arch[Verify bottles for the given CPU architecture. (Pass `all` to verify for all architectures.)]' \
+    '(--os --arch)--bottle-tag[Verify the bottle for the given tag]' \
     '--debug[Display any debugging information]' \
-    '--deps[Also download dependencies for any listed formula]' \
-    '--force[Remove a previously cached version and re-fetch]' \
+    '--deps[Also verify the bottles of dependencies of any listed formula]' \
+    '--force[Remove previously cached manifests and re-fetch them]' \
     '--help[Show this message]' \
     '--json[Return JSON for the attestation data for each bottle]' \
-    '(--bottle-tag)--os[Download for the given operating system. (Pass `all` to download for all operating systems.)]' \
+    '(--bottle-tag)--os[Verify bottles for the given operating system. (Pass `all` to verify for all operating systems.)]' \
     '--quiet[Make some output more quiet]' \
     '--verbose[Make some output more verbose]' \
     - formula \
