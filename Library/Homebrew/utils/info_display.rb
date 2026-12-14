@@ -183,7 +183,12 @@ module Utils
           conflict_name = resolved&.full_name || conflict.name
           reason = " (because #{conflict.reason})" if conflict.reason
           conflict_line = "#{conflict_name}#{reason}"
-          installed_conflicts << conflict_line if resolved&.any_version_installed?
+          installed = if resolved
+            resolved.any_version_installed?
+          else
+            (HOMEBREW_CELLAR/Utils.name_from_full_name(conflict.name)).directory?
+          end
+          installed_conflicts << conflict_line if installed
           conflict_line
         end
       when Cask::Cask

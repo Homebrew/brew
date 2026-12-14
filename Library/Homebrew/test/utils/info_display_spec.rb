@@ -84,6 +84,14 @@ RSpec.describe Utils::InfoDisplay do
         .to eq([[], ["missing", "zlib (because both install the same library)"]])
     end
 
+    it "returns an installed conflict that cannot be loaded" do
+      allow(Formulary).to receive(:factory).with("missing").and_raise(Homebrew::UntrustedTapError, "untrusted")
+      (HOMEBREW_CELLAR/"missing/1.0").mkpath
+
+      expect(described_class.package_conflicts(test_formula))
+        .to eq([["missing"], ["missing", "user/tap/zlib (because both install the same library)"]])
+    end
+
     it "returns no conflicts when none are declared" do
       allow(test_formula).to receive(:conflicts).and_return([])
 
