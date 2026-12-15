@@ -60,14 +60,21 @@ Pull request checks sign nothing and so cannot show this, which means updating a
 When Dependabot's weekly GitHub Actions pull request changes the `actions/attest` pin, do not merge it as it is:
 
 1. Read the `actions/attest` release notes for changes to the Sigstore instance, transparency log, timestamp authority or bundle format.
-2. Open and merge a pull request that changes the pin in `dispatch-rebottle.yml` alone.
-3. Run the [rebottling workflow](#rebottling-an-existing-formula) with **Upload built bottles?** selected, for a formula that needs new bottles or otherwise a small one.
-4. Check that its upload job ran `brew pr-upload` with `--attestation-bundle` and succeeded: only with that flag does it verify each bundle, before it uploads or commits anything.
-5. Merge the Dependabot pull request to update the other three workflows.
+2. Check that the latest stable release of `brew` verifies attestations exactly as `main` does, before anything is published in the new form.
+   The upload job verifies with `main` and users verify with a stable release, so a bottle that only `main` accepts would be published and then refused.
+   In a Homebrew/brew checkout, `git diff "$(git describe --tags --abbrev=0 origin/main)" origin/main -- Library/Homebrew/attestation.rb Library/Homebrew/attestation` has to print nothing.
+   If it prints anything, [create a stable release](Releases.md) and continue [a week](Homebrew-brew-Maintainer-Guide.md#rotation-policy) after it.
+3. Open and merge a pull request that changes the pin in `dispatch-rebottle.yml` alone.
+4. Run the [rebottling workflow](#rebottling-an-existing-formula) with **Upload built bottles?** selected, for a formula that needs new bottles or otherwise a small one.
+5. Check that its upload job ran `brew pr-upload` with `--attestation-bundle` and succeeded: only with that flag does it verify each bundle, before it uploads or commits anything.
+6. Check that the latest stable release verifies the new bottle too: run `brew verify <formula>` with it once the JSON API lists the bottle.
+7. Merge the Dependabot pull request to update the other three workflows.
 
-If the upload job fails with `has no valid attestation bundle!`, revert the pin in `dispatch-rebottle.yml`.
+If the upload job fails with `has no valid attestation bundle!`, nothing was published: revert the pin in `dispatch-rebottle.yml`.
 The other three workflows have kept publishing.
-Open a Homebrew/brew issue with the message, as the update has to wait until `brew` verifies the new form.
+Open a Homebrew/brew issue with the message.
+The update has to wait until a stable release of `brew` that verifies the new form has been out for [a week](Homebrew-brew-Maintainer-Guide.md#rotation-policy), so that users have it before the first bottle that needs it.
 That `brew` must be in the `ghcr.io/homebrew/brew:main` image the workflows run and, where users verify attestations by default, in a stable release first.
+If the stable release refuses the bottle in step 6, revert the pin as well and rebottle the formula again, so that its users get a bottle they can verify.
 
 See [Common Issues for Maintainers](Common-Issues-for-Maintainers.md#bottle-publication-rejected-an-attestation-bundle) when publication is already failing.
