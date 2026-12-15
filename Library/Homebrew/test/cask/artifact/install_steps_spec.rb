@@ -70,29 +70,33 @@ RSpec.describe Cask::Artifact::AbstractInstallSteps, :cask do
     sandbox
   end
 
-  it "runs structured steps through installer artifact phases", :aggregate_failures do
-    cask.staged_path.mkpath
-    cask.config_path.dirname.mkpath
-    (cask.staged_path/"move-source").write "moved"
-
-    installer = Cask::Installer.new(cask, command: NeverSudoSystemCommand)
-    previous_umask = File.umask(077)
-    begin
-      installer.install_artifacts
-    ensure
-      File.umask(previous_umask)
+  context "with staged files and a configuration directory" do
+    before do
+      cask.staged_path.mkpath
+      cask.config_path.dirname.mkpath
+      (cask.staged_path/"move-source").write "moved"
     end
 
-    expect(cask.staged_path/"Prepared").to be_a_directory
-    expect((cask.staged_path/"Prepared").stat.mode & 0777).to eq(0755)
-    expect(cask.staged_path/"Prepared/touched").to exist
-    expect(cask.staged_path/"Prepared/moved").to exist
-    expect(cask.staged_path/"PreparedLink").to be_a_symlink
+    it "runs structured steps through installer artifact phases", :aggregate_failures do
+      installer = Cask::Installer.new(cask, command: NeverSudoSystemCommand)
+      previous_umask = File.umask(077)
+      begin
+        installer.install_artifacts
+      ensure
+        File.umask(previous_umask)
+      end
 
-    installer.uninstall_artifacts
+      expect(cask.staged_path/"Prepared").to be_a_directory
+      expect((cask.staged_path/"Prepared").stat.mode & 0777).to eq(0755)
+      expect(cask.staged_path/"Prepared/touched").to exist
+      expect(cask.staged_path/"Prepared/moved").to exist
+      expect(cask.staged_path/"PreparedLink").to be_a_symlink
 
-    expect(cask.staged_path/"PreparedLink").not_to exist
-    expect(cask.staged_path/"UninstallMoved/touched").to exist
+      installer.uninstall_artifacts
+
+      expect(cask.staged_path/"PreparedLink").not_to exist
+      expect(cask.staged_path/"UninstallMoved/touched").to exist
+    end
   end
 
   it "omits cask command output defaults" do
@@ -102,40 +106,55 @@ RSpec.describe Cask::Artifact::AbstractInstallSteps, :cask do
     expect(run_step).not_to include("print_stdout", "suppress_stderr", "writable_paths", "network_access")
   end
 
-  it "sandboxes complete step blocks, including system commands", :aggregate_failures do
-    ENV["HOME"] = original_home.to_s
-    cask = postflight_cask("with-sandboxed-install-steps") do
-      touch "Library/Application Support/cask-home-state", base: :home
-      run "helper", args: ["/"], base: :staged_path, writable_paths: ["/Library/Example"]
-      run "/usr/bin/true"
-    end
-    sandbox = expect_install_sandbox(cask, network_access_allowed: false)
-    (cask.staged_path/"helper").write <<~SH
-      #!/bin/sh
-      touch "#{cask.staged_path}/sandbox-ran"
-    SH
-    (cask.staged_path/"helper").chmod 0755
-
-    expect(Sandbox).to receive(:with_preserved_brew_file).and_yield
-    [cask.caskroom_path, Pathname("/Library/Example"), original_home/"Library/Application Support"].each do |path|
-      expect(sandbox).to receive(:allow_write_path).with(path)
-    end
-    expect(sandbox).not_to receive(:allow_write_path).with(Pathname("/"))
-    expect(sandbox).to receive(:allow_read).with(path: original_home/"Library/Application Support", type: :subpath)
-    expect(sandbox).to receive(:run).once do |*args, **|
-      expect(args).to include(HOMEBREW_LIBRARY_PATH/"cask_artifact.rb")
-
-      payload = JSON.parse(File.binread(args.fetch(-2)))
-      expect(payload.fetch("action")).to eq("install_steps")
-      runs = payload.fetch("steps").select { |step| step["type"] == "run" }
-      expect(runs.map { |step| step.dig("command", "path") }).to eq(%w[helper /usr/bin/true])
-      Utils.safe_fork { exec(*args.map(&:to_s)) }
+  context "with sandboxed install steps" do
+    let(:cask) do
+      postflight_cask("with-sandboxed-install-steps") do
+        touch "Library/Application Support/cask-home-state", base: :home
+        run "helper", args: ["/"], base: :staged_path, writable_paths: ["/Library/Example"]
+        run "/usr/bin/true"
+      end
     end
 
-    Cask::Installer.new(cask, command: NeverSudoSystemCommand).install_artifacts
+    let(:sandbox) { expect_install_sandbox(cask, network_access_allowed: false) }
 
-    expect([cask.staged_path/"sandbox-ran",
-            original_home/"Library/Application Support/cask-home-state"]).to all(exist)
+    before do
+      ENV["HOME"] = original_home.to_s
+      sandbox
+      (cask.staged_path/"helper").write <<~SH
+        #!/bin/sh
+        touch "#{cask.staged_path}/sandbox-ran"
+      SH
+      (cask.staged_path/"helper").chmod 0755
+    end
+
+    it "limits access to the requested paths", :aggregate_failures do
+      expect(Sandbox).to receive(:with_preserved_brew_file).and_yield
+      [cask.caskroom_path, Pathname("/Library/Example"), original_home/"Library/Application Support"].each do |path|
+        expect(sandbox).to receive(:allow_write_path).with(path)
+      end
+      expect(sandbox).not_to receive(:allow_write_path).with(Pathname("/"))
+      expect(sandbox).to receive(:allow_read).with(path: original_home/"Library/Application Support", type: :subpath)
+      allow(sandbox).to receive(:run)
+
+      Cask::Installer.new(cask, command: NeverSudoSystemCommand).install_artifacts
+    end
+
+    it "sandboxes complete step blocks, including system commands", :aggregate_failures do
+      expect(sandbox).to receive(:run).once do |*args, **|
+        expect(args).to include(HOMEBREW_LIBRARY_PATH/"cask_artifact.rb")
+
+        payload = JSON.parse(File.binread(args.fetch(-2)))
+        expect(payload.fetch("action")).to eq("install_steps")
+        runs = payload.fetch("steps").select { |step| step["type"] == "run" }
+        expect(runs.map { |step| step.dig("command", "path") }).to eq(%w[helper /usr/bin/true])
+        Utils.safe_fork { exec(*args.map(&:to_s)) }
+      end
+
+      Cask::Installer.new(cask, command: NeverSudoSystemCommand).install_artifacts
+
+      expect([cask.staged_path/"sandbox-ran",
+              original_home/"Library/Application Support/cask-home-state"]).to all(exist)
+    end
   end
 
   it "allows network access for runs that request it", :aggregate_failures do
@@ -149,29 +168,34 @@ RSpec.describe Cask::Artifact::AbstractInstallSteps, :cask do
   end
 
   context "when install steps may require sudo" do
-    it "runs privileged steps from separate sandbox phases in the parent process", :aggregate_failures do
-      cask = steps_cask("with-parent-privileged-install-steps") do
-        preflight_steps do
-          run "/usr/bin/true", sudo: true
-        end
+    context "with privileged preflight and postflight steps" do
+      let(:cask) do
+        steps_cask("with-parent-privileged-install-steps") do
+          preflight_steps do
+            run "/usr/bin/true", sudo: true
+          end
 
-        postflight_steps do
-          run "/usr/bin/true", sudo: true
+          postflight_steps do
+            run "/usr/bin/true", sudo: true
+          end
         end
-      end
-      command = class_double(SystemCommand)
-      parent_pid = Process.pid
-      sandbox = prepare_sandbox(cask)
-      allow(sandbox).to receive(:run) do |*args, passthrough_stdin:, child_message_handler:|
-        expect(passthrough_stdin).to be(false)
-        Utils.safe_fork(child_message_handler:) { exec(*args.map(&:to_s)) }
-      end
-      expect(command).to receive(:run).twice do |_, sudo:, **|
-        expect(sudo).to be(true)
-        expect(Process.pid).to eq(parent_pid)
       end
 
-      Cask::Installer.new(cask, command:).install_artifacts
+      it "runs privileged steps from separate sandbox phases in the parent process", :aggregate_failures do
+        command = class_double(SystemCommand)
+        parent_pid = Process.pid
+        sandbox = prepare_sandbox(cask)
+        allow(sandbox).to receive(:run) do |*args, passthrough_stdin:, child_message_handler:|
+          expect(passthrough_stdin).to be(false)
+          Utils.safe_fork(child_message_handler:) { exec(*args.map(&:to_s)) }
+        end
+        expect(command).to receive(:run).twice do |_, sudo:, **|
+          expect(sudo).to be(true)
+          expect(Process.pid).to eq(parent_pid)
+        end
+
+        Cask::Installer.new(cask, command:).install_artifacts
+      end
     end
 
     it "rejects requests for steps that are not privileged" do
@@ -292,32 +316,37 @@ RSpec.describe Cask::Artifact::AbstractInstallSteps, :cask do
       Cask::Installer.new(cask, command:).install_artifacts
     end
 
-    it "preserves parent guard snapshots across privileged step requests", :aggregate_failures do
-      guard_path = mktmpdir/"guard"
-      cask = postflight_cask("with-shared-guard-parent-step-requests") do
-        unless_path_exists guard_path do
-          run "/usr/bin/true", sudo: true
-          run "/usr/bin/true", sudo: true
+    context "with two privileged steps sharing a guard" do
+      let(:guard_path) { mktmpdir/"guard" }
+
+      let(:cask) do
+        path = guard_path
+        postflight_cask("with-shared-guard-parent-step-requests") do
+          unless_path_exists path do
+            run "/usr/bin/true", sudo: true
+            run "/usr/bin/true", sudo: true
+          end
         end
-      end
-      command = class_double(SystemCommand)
-      sandbox = prepare_sandbox(cask)
-      allow(sandbox).to receive(:run) do |*_, child_message_handler:, **|
-        2.times do |index|
-          response = child_message_handler.call(
-            JSON.generate(
-              "type"  => Homebrew::InstallSteps::Runner::PRIVILEGED_STEP_REQUEST,
-              "index" => index,
-            ),
-          )
-          expect(response).to eq(Homebrew::InstallSteps::Runner::PRIVILEGED_STEP_SUCCEEDED)
-        end
-      end
-      expect(command).to receive(:run).twice do
-        guard_path.mkpath
       end
 
-      Cask::Installer.new(cask, command:).install_artifacts
+      it "preserves parent guard snapshots across privileged step requests", :aggregate_failures do
+        command = class_double(SystemCommand)
+        sandbox = prepare_sandbox(cask)
+        allow(sandbox).to receive(:run) do |*_, child_message_handler:, **|
+          2.times do |index|
+            response = child_message_handler.call(
+              JSON.generate(
+                "type"  => Homebrew::InstallSteps::Runner::PRIVILEGED_STEP_REQUEST,
+                "index" => index,
+              ),
+            )
+            expect(response).to eq(Homebrew::InstallSteps::Runner::PRIVILEGED_STEP_SUCCEEDED)
+          end
+        end
+        expect(command).to receive(:run).twice { guard_path.mkpath }
+
+        Cask::Installer.new(cask, command:).install_artifacts
+      end
     end
 
     it "fails clearly when a privileged step has no parent message channel" do
@@ -488,33 +517,36 @@ RSpec.describe Cask::Artifact::AbstractInstallSteps, :cask do
       Cask::Installer.new(cert_cask, command:, reinstall: true).uninstall_artifacts
     end
 
-    it "keeps sandboxed privileged step indices aligned when skipping keychain certificate deletion" do
-      mixed_cask = Cask::Cask.new("with-mixed-uninstall-steps") do
-        version "1.2.3"
-        sha256 :no_check
-        url "file://#{TEST_FIXTURE_DIR}/cask/container.zip"
+    context "with both privileged and unprivileged uninstall steps" do
+      let(:mixed_cask) do
+        Cask::Cask.new("with-mixed-uninstall-steps") do
+          version "1.2.3"
+          sha256 :no_check
+          url "file://#{TEST_FIXTURE_DIR}/cask/container.zip"
 
-        uninstall_postflight_steps do
-          delete_keychain_certificates "Example"
-          run "/usr/bin/true", sudo: true
+          uninstall_postflight_steps do
+            delete_keychain_certificates "Example"
+            run "/usr/bin/true", sudo: true
+          end
         end
       end
-      sandbox = instance_double(Sandbox).as_null_object
-      mixed_cask.staged_path.mkpath
-      mixed_cask.config_path.dirname.mkpath
 
-      allow(Sandbox).to receive_messages(available?: true, new: sandbox)
-      allow(sandbox).to receive(:allow_write_path)
-      allow(Sandbox).to receive(:with_preserved_brew_file).and_yield
-      allow(sandbox).to receive(:run) do |*args, child_message_handler:, **|
-        Utils.safe_fork(child_message_handler:) { exec(*args.map(&:to_s)) }
+      it "keeps sandboxed privileged step indices aligned when skipping keychain certificate deletion" do
+        sandbox = instance_double(Sandbox).as_null_object
+        mixed_cask.staged_path.mkpath
+        mixed_cask.config_path.dirname.mkpath
+
+        allow(Sandbox).to receive_messages(available?: true, new: sandbox)
+        allow(sandbox).to receive(:allow_write_path)
+        allow(Sandbox).to receive(:with_preserved_brew_file).and_yield
+        allow(sandbox).to receive(:run) do |*args, child_message_handler:, **|
+          Utils.safe_fork(child_message_handler:) { exec(*args.map(&:to_s)) }
+        end
+
+        expect(command).to receive(:run).with("/usr/bin/true", hash_including(sudo: true)).once
+
+        Cask::Installer.new(mixed_cask, command:, upgrade: true).uninstall_artifacts(successor: mixed_cask)
       end
-
-      expect(command).to receive(:run)
-        .with("/usr/bin/true", hash_including(sudo: true))
-        .once
-
-      Cask::Installer.new(mixed_cask, command:, upgrade: true).uninstall_artifacts(successor: mixed_cask)
     end
   end
 end

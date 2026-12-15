@@ -222,14 +222,11 @@ RSpec.describe Homebrew::API::CaskStruct do
   end
 
   specify "::deserialize_artifact_args", :aggregate_failures do
-    expect(described_class.deserialize_artifact_args([:foo]))
-      .to eq([:foo, [], {}, nil])
+    expect(described_class.deserialize_artifact_args([:foo])).to eq([:foo, [], {}, nil])
 
-    expect(described_class.deserialize_artifact_args([:foo, ["abc", "def"]]))
-      .to eq([:foo, ["abc", "def"], {}, nil])
+    expect(described_class.deserialize_artifact_args([:foo, ["abc", "def"]])).to eq([:foo, ["abc", "def"], {}, nil])
 
-    expect(described_class.deserialize_artifact_args([:foo, { ghi: "jkl" }]))
-      .to eq([:foo, [], { ghi: "jkl" }, nil])
+    expect(described_class.deserialize_artifact_args([:foo, { ghi: "jkl" }])).to eq([:foo, [], { ghi: "jkl" }, nil])
 
     expect(described_class.deserialize_artifact_args([:foo, :empty_block]))
       .to eq([:foo, [], {}, Homebrew::API::CaskStruct::EMPTY_BLOCK])

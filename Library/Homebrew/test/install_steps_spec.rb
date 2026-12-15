@@ -276,26 +276,30 @@ RSpec.describe Homebrew::InstallSteps do
     )
   end
 
-  specify "keeps canonical DSL calls compatible with shipped API values", :aggregate_failures do
-    steps = Homebrew::InstallSteps::DSL.build do
-      symlink_tree "source", "target"
-      symlink_children "source", "target"
-      write_file "config", "content"
-      update_gdk_pixbuf_loaders_cache
-      update_gtk_icon_cache
-      delete_keychain_certificates "Example", fingerprint_of: "certificate"
-      symlink "source", "target", overwrite: true, remove_on_uninstall: true
-      init_data_dir "data", using: :postgresql
+  context "with canonical and shorthand DSL calls" do
+    let(:steps) do
+      Homebrew::InstallSteps::DSL.build do
+        symlink_tree "source", "target"
+        symlink_children "source", "target"
+        write_file "config", "content"
+        update_gdk_pixbuf_loaders_cache
+        update_gtk_icon_cache
+        delete_keychain_certificates "Example", fingerprint_of: "certificate"
+        symlink "source", "target", overwrite: true, remove_on_uninstall: true
+        init_data_dir "data", using: :postgresql
+      end
     end
 
-    expect(steps.map { |step| step.fetch("type") }).to eq(
-      %w[link_dir link_children write gdk_pixbuf_query_loaders gtk_update_icon_cache
-         delete_keychain_certificate symlink init_data_dir],
-    )
-    expect(steps.fetch(2)).to include("content" => "content", "overwrite" => true)
-    expect(steps.fetch(5)).to include("matching_certificate" => { "path" => "certificate" })
-    expect(steps.fetch(6)).to include("force" => true, "uninstall" => true)
-    expect(steps.fetch(7)).to include("using" => "postgresql_initdb")
+    specify "keeps canonical DSL calls compatible with shipped API values", :aggregate_failures do
+      expect(steps.map { |step| step.fetch("type") }).to eq(
+        %w[link_dir link_children write gdk_pixbuf_query_loaders gtk_update_icon_cache
+           delete_keychain_certificate symlink init_data_dir],
+      )
+      expect(steps.fetch(2)).to include("content" => "content", "overwrite" => true)
+      expect(steps.fetch(5)).to include("matching_certificate" => { "path" => "certificate" })
+      expect(steps.fetch(6)).to include("force" => true, "uninstall" => true)
+      expect(steps.fetch(7)).to include("using" => "postgresql_initdb")
+    end
   end
 
   specify "keeps shipped step names serialisable for compatibility" do
@@ -320,37 +324,41 @@ RSpec.describe Homebrew::InstallSteps do
     ])
   end
 
-  specify "expands a scoped set of content tokens and leaves others verbatim", :aggregate_failures do
-    root_path = root
-    versioned_context = Class.new do
-      define_method(:prefix) { root_path/"prefix" }
-      define_method(:name) { "example" }
-      define_method(:token) { "example-cask" }
-      define_method(:version) { Version.new("1.2.3") }
-    end.new
-
-    steps = Homebrew::InstallSteps::DSL.build(default_base: :prefix) do
-      write_file "config.ini", <<~EOS
-        prefix = {{prefix}}
-        cellar = {{HOMEBREW_PREFIX}}
-        legacy = {{name}}
-        formula = {{formula_name}}
-        cask = {{token}}
-        series = {{version.major_minor}} ({{version}})
-        literal = {{unknown}} {single}
-      EOS
+  context "with a versioned formula and cask context" do
+    let(:versioned_context) do
+      root_path = root
+      Class.new do
+        define_method(:prefix) { root_path/"prefix" }
+        define_method(:name) { "example" }
+        define_method(:token) { "example-cask" }
+        define_method(:version) { Version.new("1.2.3") }
+      end.new
     end
 
-    Homebrew::InstallSteps::Runner.new(context: versioned_context).run(steps)
+    specify "expands a scoped set of content tokens and leaves others verbatim", :aggregate_failures do
+      steps = Homebrew::InstallSteps::DSL.build(default_base: :prefix) do
+        write_file "config.ini", <<~EOS
+          prefix = {{prefix}}
+          cellar = {{HOMEBREW_PREFIX}}
+          legacy = {{name}}
+          formula = {{formula_name}}
+          cask = {{token}}
+          series = {{version.major_minor}} ({{version}})
+          literal = {{unknown}} {single}
+        EOS
+      end
 
-    written = (root/"prefix/config.ini").read
-    expect(written).to include("prefix = #{root}/prefix")
-    expect(written).to include("cellar = #{HOMEBREW_PREFIX}")
-    expect(written).to include("legacy = example")
-    expect(written).to include("formula = example")
-    expect(written).to include("cask = example-cask")
-    expect(written).to include("series = 1.2 (1.2.3)")
-    expect(written).to include("literal = {{unknown}} {single}")
+      Homebrew::InstallSteps::Runner.new(context: versioned_context).run(steps)
+
+      written = (root/"prefix/config.ini").read
+      expect(written).to include("prefix = #{root}/prefix")
+      expect(written).to include("cellar = #{HOMEBREW_PREFIX}")
+      expect(written).to include("legacy = example")
+      expect(written).to include("formula = example")
+      expect(written).to include("cask = example-cask")
+      expect(written).to include("series = 1.2 (1.2.3)")
+      expect(written).to include("literal = {{unknown}} {single}")
+    end
   end
 
   specify "expands the cask arch token" do
@@ -814,12 +822,11 @@ RSpec.describe Homebrew::InstallSteps do
     allow(runner).to receive(:sleep)
     expect(runner).to receive(:ohai).with("Closing Example")
     expect(runner).to receive(:opoo).with("Unable to close Example")
-    expect(command).to receive(:run!)
-      .with("/usr/bin/pkill", args: ["-f", "/Applications/Example.app"], sudo: false,
+    expect(command).to receive(:run!).with("/usr/bin/pkill", args: ["-f", "/Applications/Example.app"], sudo: false,
                               print_stdout: true, print_stderr: true)
-      .exactly(3)
-      .times
-      .and_raise(ErrorDuringExecution.new([], status: 1))
+                                     .exactly(3)
+                                     .times
+                                     .and_raise(ErrorDuringExecution.new([], status: 1))
 
     expect { runner.run(steps) }.not_to raise_error
   end
@@ -871,32 +878,37 @@ RSpec.describe Homebrew::InstallSteps do
     end.to raise_error(ArgumentError, /requires content/)
   end
 
-  specify "runs service data directory initialisers", :aggregate_failures do
-    steps = Homebrew::InstallSteps::DSL.build(default_base: :var) do
-      init_data_dir "postgresql@16", using: :postgresql
-      init_data_dir "postgresql@12", using: :postgresql, locale: "C"
-      init_data_dir "mysql", using: :mysql
-      init_data_dir "mysql", using: :mariadb
+  context "with database initialisation steps" do
+    let(:steps) do
+      Homebrew::InstallSteps::DSL.build(default_base: :var) do
+        init_data_dir "postgresql@16", using: :postgresql
+        init_data_dir "postgresql@12", using: :postgresql, locale: "C"
+        init_data_dir "mysql", using: :mysql
+        init_data_dir "mysql", using: :mariadb
+      end
     end
 
-    runner = Homebrew::InstallSteps::Runner.new(context:)
+    specify "runs service data directory initialisers", :aggregate_failures do
+      runner = Homebrew::InstallSteps::Runner.new(context:)
 
-    expect(runner).to receive(:run_command).with(root/"prefix/bin/initdb", "--locale=en_US.UTF-8", "-E", "UTF-8",
-                                                 root/"var/postgresql@16").ordered
-    expect(runner).to receive(:run_command).with(root/"prefix/bin/initdb", "--locale=C", "-E", "UTF-8",
-                                                 root/"var/postgresql@12").ordered
-    expect(runner).to receive(:run_command).with(root/"prefix/bin/mysqld", "--initialize-insecure",
-                                                 "--user=#{ENV.fetch("USER")}", "--basedir=#{root}/prefix",
-                                                 "--datadir=#{root}/var/mysql", "--tmpdir=/tmp").ordered
-    expect(runner).to receive(:run_command).with(root/"prefix/bin/mysql_install_db", "--verbose",
-                                                 "--user=#{ENV.fetch("USER")}", "--basedir=#{root}/prefix",
-                                                 "--datadir=#{root}/var/mysql", "--tmpdir=/tmp").ordered
+      expect(runner).to receive(:run_command).with(root/"prefix/bin/initdb", "--locale=en_US.UTF-8", "-E", "UTF-8",
+                                                   root/"var/postgresql@16").ordered
+      expect(runner).to receive(:run_command).with(root/"prefix/bin/initdb", "--locale=C", "-E", "UTF-8",
+                                                   root/"var/postgresql@12").ordered
+      mysql_args = [
+        "--user=#{ENV.fetch("USER")}", "--basedir=#{root}/prefix", "--datadir=#{root}/var/mysql", "--tmpdir=/tmp"
+      ]
+      expect(runner).to receive(:run_command).with(root/"prefix/bin/mysqld", "--initialize-insecure",
+                                                   *mysql_args).ordered
+      expect(runner).to receive(:run_command).with(root/"prefix/bin/mysql_install_db", "--verbose",
+                                                   *mysql_args).ordered
 
-    runner.run(steps)
+      runner.run(steps)
 
-    expect(root/"var/postgresql@16").to be_a_directory
-    expect(root/"var/postgresql@12").to be_a_directory
-    expect(root/"var/mysql").to be_a_directory
+      expect(root/"var/postgresql@16").to be_a_directory
+      expect(root/"var/postgresql@12").to be_a_directory
+      expect(root/"var/mysql").to be_a_directory
+    end
   end
 
   context "when installing versioned PostgreSQL", :aggregate_failures do
@@ -1010,15 +1022,14 @@ RSpec.describe Homebrew::InstallSteps do
 
   specify "runs named desktop and cache rebuild actions", :aggregate_failures do
     stub_const("HOMEBREW_PREFIX", root/"homebrew")
-    %w[
-      opt/glib/bin/glib-compile-schemas
-      opt/glib/bin/gio-querymodules
-      opt/gdk-pixbuf/bin/gdk-pixbuf-query-loaders
-      opt/shared-mime-info/bin/update-mime-database
-      opt/desktop-file-utils/bin/update-desktop-database
-    ].each do |path|
-      create_executable HOMEBREW_PREFIX/path
-    end
+    commands = {
+      "opt/glib/bin/glib-compile-schemas"                  => HOMEBREW_PREFIX/"share/glib-2.0/schemas",
+      "opt/glib/bin/gio-querymodules"                      => HOMEBREW_PREFIX/"lib/gio/modules",
+      "opt/gdk-pixbuf/bin/gdk-pixbuf-query-loaders"        => "--update-cache",
+      "opt/shared-mime-info/bin/update-mime-database"      => HOMEBREW_PREFIX/"share/mime",
+      "opt/desktop-file-utils/bin/update-desktop-database" => HOMEBREW_PREFIX/"share/applications",
+    }
+    commands.each_key { |path| create_executable HOMEBREW_PREFIX/path }
     steps = Homebrew::InstallSteps::DSL.build do
       compile_gsettings_schemas
       update_gio_modules_cache
@@ -1028,18 +1039,9 @@ RSpec.describe Homebrew::InstallSteps do
     end
 
     runner = Homebrew::InstallSteps::Runner.new(context:)
-    expect(runner).to receive(:run_command).with(root/"homebrew/opt/glib/bin/glib-compile-schemas",
-                                                 HOMEBREW_PREFIX/"share/glib-2.0/schemas").ordered
-    expect(runner).to receive(:run_command).with(root/"homebrew/opt/glib/bin/gio-querymodules",
-                                                 HOMEBREW_PREFIX/"lib/gio/modules").ordered
-    expect(runner).to receive(:run_command)
-      .with(root/"homebrew/opt/gdk-pixbuf/bin/gdk-pixbuf-query-loaders", "--update-cache")
-      .ordered
-    expect(runner).to receive(:run_command).with(root/"homebrew/opt/shared-mime-info/bin/update-mime-database",
-                                                 HOMEBREW_PREFIX/"share/mime").ordered
-    expect(runner).to receive(:run_command)
-      .with(root/"homebrew/opt/desktop-file-utils/bin/update-desktop-database",
-            HOMEBREW_PREFIX/"share/applications").ordered
+    commands.each do |path, argument|
+      expect(runner).to receive(:run_command).with(HOMEBREW_PREFIX/path, argument).ordered
+    end
 
     runner.run(steps)
   end
@@ -1065,38 +1067,49 @@ RSpec.describe Homebrew::InstallSteps do
     runner.run(steps)
   end
 
-  specify "configures GCC runtime files on Linux", :aggregate_failures do
-    gcc_context = context
-    gcc_context.define_singleton_method(:name) { "gcc" }
-    libgcc = root/"gcc/lib/gcc/15"
-    crti = write_test_file(root/"system/lib/crti.o", "crt")
-    specs = write_test_file(libgcc/"specs", "old specs")
-    Pathname("#{specs}.orig").write "old original specs"
-    gcc = root/"prefix/bin/gcc-15"
-    original_specs = "*link:\n+ %o \n"
-
+  def stub_linux_without_glibc
     allow(Homebrew::SimulateSystem).to receive(:simulating_or_running_on_linux?).and_return(true)
     allow(Utils::Path).to receive(:formula_any_version_installed?).with("glibc").and_return(false)
     allow(Utils::Path).to receive(:formula_opt_lib).with("glibc").and_return(root/"glibc/lib")
-    runner = Homebrew::InstallSteps::Runner.new(context: gcc_context)
-    expect(runner).to receive(:context_version_major).and_return("15")
-    [
-      [gcc, "-print-libgcc-file-name", "#{libgcc}/libgcc_s.so\n"],
-      ["/usr/bin/cc", "-print-file-name=crti.o", "#{crti}\n"],
-      [gcc, "-print-multiarch", "x86_64-linux-gnu\n"],
-      [gcc, "-dumpspecs", original_specs],
-    ].each do |command, flag, output|
-      expect(runner).to receive(:run_command_output).with(command, flag).ordered.and_return(output)
+  end
+
+  context "with an existing GCC specs file" do
+    let(:libgcc) { root/"gcc/lib/gcc/15" }
+
+    let(:crti) { write_test_file(root/"system/lib/crti.o", "crt") }
+
+    let(:specs) { write_test_file(libgcc/"specs", "old specs") }
+
+    before do
+      context.define_singleton_method(:name) { "gcc" }
+      Pathname("#{specs}.orig").write "old original specs"
     end
-    expect(FileUtils).to receive(:ln_sf).with([crti.to_s], libgcc).and_call_original
-    expect(FileUtils).to receive(:rm_f).with(["#{specs}.orig", specs]).and_call_original
 
-    runner.run(Homebrew::InstallSteps::DSL.build { configure_gcc_runtime })
+    specify "configures GCC runtime files on Linux", :aggregate_failures do
+      gcc = root/"prefix/bin/gcc-15"
+      original_specs = "*link:\n+ %o \n"
 
-    expect(libgcc/"crti.o").to be_a_symlink
-    expect((libgcc/"crti.o").readlink).to eq(crti)
-    expect(Pathname("#{specs}.orig").read).to eq(original_specs)
-    expect(specs.read).to include("%(homebrew_rpath)", "-idirafter /usr/include/x86_64-linux-gnu")
+      stub_linux_without_glibc
+      runner = Homebrew::InstallSteps::Runner.new(context:)
+      expect(runner).to receive(:context_version_major).and_return("15")
+      [
+        [gcc, "-print-libgcc-file-name", "#{libgcc}/libgcc_s.so\n"],
+        ["/usr/bin/cc", "-print-file-name=crti.o", "#{crti}\n"],
+        [gcc, "-print-multiarch", "x86_64-linux-gnu\n"],
+        [gcc, "-dumpspecs", original_specs],
+      ].each do |command, flag, output|
+        expect(runner).to receive(:run_command_output).with(command, flag).ordered.and_return(output)
+      end
+      expect(FileUtils).to receive(:ln_sf).with([crti.to_s], libgcc).and_call_original
+      expect(FileUtils).to receive(:rm_f).with(["#{specs}.orig", specs]).and_call_original
+
+      runner.run(Homebrew::InstallSteps::DSL.build { configure_gcc_runtime })
+
+      expect(libgcc/"crti.o").to be_a_symlink
+      expect((libgcc/"crti.o").readlink).to eq(crti)
+      expect(Pathname("#{specs}.orig").read).to eq(original_specs)
+      expect(specs.read).to include("%(homebrew_rpath)", "-idirafter /usr/include/x86_64-linux-gnu")
+    end
   end
 
   specify "writes GCC specs that GCC older than 11 can read" do
@@ -1105,8 +1118,7 @@ RSpec.describe Homebrew::InstallSteps do
     end
     libgcc = root/"gcc/lib/gcc/9"
     libgcc.mkpath
-    allow(Homebrew::SimulateSystem).to receive(:simulating_or_running_on_linux?).and_return(true)
-    allow(Utils::Path).to receive_messages(formula_any_version_installed?: false, formula_opt_lib: root/"glibc/lib")
+    stub_linux_without_glibc
     runner = Homebrew::InstallSteps::Runner.new(context:)
     allow(runner).to receive_messages(context_version_major: "9", run_command_output: "#{libgcc}/libgcc_s.so\n")
     allow(runner).to receive(:run_command_output).with(anything, "-dumpspecs").and_return("*link:\n%o\n\n")
@@ -1128,28 +1140,34 @@ RSpec.describe Homebrew::InstallSteps do
     runner.run(steps)
   end
 
-  specify "installs a gzipped executable with a fixed mode", :aggregate_failures do
-    require "zlib"
+  context "with a compressed executable" do
+    let(:source) { root/"prefix/bin/executable.gz" }
 
-    source = root/"prefix/bin/executable.gz"
-    source.dirname.mkpath
-    Zlib::GzipWriter.open(source.to_s) do |gzip|
-      gzip.orig_name = "stored-name"
-      gzip.write "executable"
-    end
-    stored_name = source.dirname/"stored-name"
-    stored_name.write "preserve"
-    steps = Homebrew::InstallSteps::DSL.build(default_source_base: :prefix, default_target_base: :prefix) do
-      install_gzipped_executable "bin/executable.gz", "bin/executable"
+    before do
+      require "zlib"
+
+      source.dirname.mkpath
+      Zlib::GzipWriter.open(source.to_s) do |gzip|
+        gzip.orig_name = "stored-name"
+        gzip.write "executable"
+      end
     end
 
-    Homebrew::InstallSteps::Runner.new(context:).run(steps)
+    specify "installs a gzipped executable with a fixed mode", :aggregate_failures do
+      stored_name = source.dirname/"stored-name"
+      stored_name.write "preserve"
+      steps = Homebrew::InstallSteps::DSL.build(default_source_base: :prefix, default_target_base: :prefix) do
+        install_gzipped_executable "bin/executable.gz", "bin/executable"
+      end
 
-    target = root/"prefix/bin/executable"
-    expect(target.read).to eq("executable")
-    expect(target.stat.mode & 0777).to eq(0755)
-    expect(source).not_to exist
-    expect(stored_name.read).to eq("preserve")
+      Homebrew::InstallSteps::Runner.new(context:).run(steps)
+
+      target = root/"prefix/bin/executable"
+      expect(target.read).to eq("executable")
+      expect(target.stat.mode & 0777).to eq(0755)
+      expect(source).not_to exist
+      expect(stored_name.read).to eq("preserve")
+    end
   end
 
   specify "dispatches glibc runtime configuration" do
@@ -1163,38 +1181,44 @@ RSpec.describe Homebrew::InstallSteps do
     runner.run(steps)
   end
 
-  specify "configures glibc locales and timezone links", :aggregate_failures do
-    steps = Homebrew::InstallSteps::DSL.build { configure_glibc_runtime }
-    glibc_context = instance_double(Formula, name: "glibc", prefix: root/"prefix",
-                                            bin: root/"prefix/bin", lib: root/"prefix/lib",
-                                            etc: root/"prefix/etc", share: root/"prefix/share")
-    (root/"prefix/etc").mkpath
-    (root/"prefix/share").mkpath
-    ENV.delete_if { |key,| key == "HOMEBREW_LANG" || key == "LANG" || key.start_with?("LC_") }
-    ENV.update("HOMEBREW_LANG" => "de_DE.utf8", "LANG" => "C", "LC_TIME" => "en_GB")
-    timezone_sources = [Pathname("/etc/localtime"), Pathname("/usr/share/zoneinfo")]
-    allow_any_instance_of(Pathname).to receive(:exist?).and_wrap_original do |method, *args|
-      timezone_sources.include?(method.receiver) || method.call(*args)
+  context "with glibc and several locale settings" do
+    let(:steps) { Homebrew::InstallSteps::DSL.build { configure_glibc_runtime } }
+
+    let(:glibc_context) do
+      instance_double(Formula, name: "glibc", prefix: root/"prefix",
+                                              bin: root/"prefix/bin", lib: root/"prefix/lib",
+                                              etc: root/"prefix/etc", share: root/"prefix/share")
     end
 
-    runner = Homebrew::InstallSteps::Runner.new(context: glibc_context)
-    localedef = root/"prefix/bin/localedef"
-    expect(runner).to receive(:ohai).with("Installing locale data for de_DE.utf8 en_GB en_US.UTF-8")
-    [
-      %w[-i de_DE -f UTF-8 de_DE.utf8],
-      %w[-i en_GB en_GB],
-      %w[-i en_US -f UTF-8 en_US.UTF-8],
-    ].each do |args|
-      expect(runner).to receive(:run_command).with(localedef, *args).ordered
+    before do
+      FileUtils.mkdir_p [root/"prefix/etc", root/"prefix/share"]
+      ENV.delete_if { |key,| key == "HOMEBREW_LANG" || key == "LANG" || key.start_with?("LC_") }
+      ENV.update("HOMEBREW_LANG" => "de_DE.utf8", "LANG" => "C", "LC_TIME" => "en_GB")
     end
 
-    runner.run(steps)
+    specify "configures glibc locales and timezone links", :aggregate_failures do
+      timezone_sources = [Pathname("/etc/localtime"), Pathname("/usr/share/zoneinfo")]
+      allow_any_instance_of(Pathname).to receive(:exist?).and_wrap_original do |method, *args|
+        timezone_sources.include?(method.receiver) || method.call(*args)
+      end
 
-    expect(root/"prefix/lib/locale").to be_a_directory
-    expect(root/"prefix/etc/localtime").to be_a_symlink
-    expect((root/"prefix/etc/localtime").readlink).to eq(Pathname("/etc/localtime"))
-    expect(root/"prefix/share/zoneinfo").to be_a_symlink
-    expect((root/"prefix/share/zoneinfo").readlink).to eq(Pathname("/usr/share/zoneinfo"))
+      runner = Homebrew::InstallSteps::Runner.new(context: glibc_context)
+      localedef = root/"prefix/bin/localedef"
+      expect(runner).to receive(:ohai).with("Installing locale data for de_DE.utf8 en_GB en_US.UTF-8")
+      [
+        %w[-i de_DE -f UTF-8 de_DE.utf8],
+        %w[-i en_GB en_GB],
+        %w[-i en_US -f UTF-8 en_US.UTF-8],
+      ].each do |args|
+        expect(runner).to receive(:run_command).with(localedef, *args).ordered
+      end
+
+      runner.run(steps)
+
+      expect(root/"prefix/lib/locale").to be_a_directory
+      expect(root/"prefix/etc/localtime").to be_a_symlink.and have_attributes(readlink: timezone_sources.first)
+      expect(root/"prefix/share/zoneinfo").to be_a_symlink.and have_attributes(readlink: timezone_sources.last)
+    end
   end
 
   specify "dispatches Clang system configuration" do
@@ -1208,34 +1232,44 @@ RSpec.describe Homebrew::InstallSteps do
     runner.run(steps)
   end
 
-  specify "repairs incomplete Clang system configuration" do
-    require "utils/clang"
-
-    steps = Homebrew::InstallSteps::DSL.build do
-      configure_clang_system
+  context "with incomplete Clang configuration files" do
+    let(:steps) do
+      Homebrew::InstallSteps::DSL.build do
+        configure_clang_system
+      end
     end
-    clang_context = context
-    root_path = root
-    clang_context.define_singleton_method(:etc) { root_path/"prefix/etc" }
-    config_dir = root/"prefix/etc/clang"
-    config_dir.mkpath
-    (config_dir/"arm64-apple-darwin23.cfg").write ""
-    (config_dir/"arm64-apple-macosx14.cfg").write ""
-    macos_version = MacOSVersion.new("14")
-    stub_const("MacOS", Module.new do
-      define_singleton_method(:version) { macos_version }
-    end)
-    allow(Homebrew::SimulateSystem).to receive(:simulating_or_running_on_macos?).and_return(true)
-    allow(OS).to receive(:kernel_version).and_return(Version.new("23"))
-    allow(Hardware::CPU).to receive(:arch).and_return(:arm64)
-    expect(Utils::Clang).to receive(:write_system_config_files).with(
-      config_dir:,
-      macos_version:,
-      kernel_version: "23",
-      arch:           :arm64,
-    )
 
-    Homebrew::InstallSteps::Runner.new(context: clang_context).run(steps)
+    let(:clang_context) { context }
+
+    let(:config_dir) { root/"prefix/etc/clang" }
+
+    before do
+      require "utils/clang"
+
+      root_path = root
+      clang_context.define_singleton_method(:etc) { root_path/"prefix/etc" }
+      config_dir.mkpath
+      (config_dir/"arm64-apple-darwin23.cfg").write ""
+      (config_dir/"arm64-apple-macosx14.cfg").write ""
+    end
+
+    specify "repairs incomplete Clang system configuration" do
+      macos_version = MacOSVersion.new("14")
+      stub_const("MacOS", Module.new do
+        define_singleton_method(:version) { macos_version }
+      end)
+      allow(Homebrew::SimulateSystem).to receive(:simulating_or_running_on_macos?).and_return(true)
+      allow(OS).to receive(:kernel_version).and_return(Version.new("23"))
+      allow(Hardware::CPU).to receive(:arch).and_return(:arm64)
+      expect(Utils::Clang).to receive(:write_system_config_files).with(
+        config_dir:,
+        macos_version:,
+        kernel_version: "23",
+        arch:           :arm64,
+      )
+
+      Homebrew::InstallSteps::Runner.new(context: clang_context).run(steps)
+    end
   end
 
   describe "configures PHP" do
@@ -1558,8 +1592,7 @@ RSpec.describe Homebrew::InstallSteps do
 
   specify "only deletes the keychain certificate matching a local certificate", :aggregate_failures do
     certificate = root/"home/Library/Application Support/betwixt/ssl/certs/ca.pem"
-    certificate.dirname.mkpath
-    certificate.write "certificate"
+    write_test_file(certificate, "certificate")
     steps = Homebrew::InstallSteps::DSL.build do
       delete_keychain_certificates "NodeMITMProxyCA", fingerprint_of: certificate
     end
@@ -1593,35 +1626,39 @@ RSpec.describe Homebrew::InstallSteps do
     runner.run(steps)
   end
 
-  specify "sets permissions and ownership for existing cask step paths", :aggregate_failures do
-    steps = Homebrew::InstallSteps::DSL.build(default_base: :staged_path) do
-      set_permissions ["Prepared.app", "Missing.app"], "0755"
-      set_permissions "Prepared.file", "0644", recursive: false
-      set_ownership "Owned.app", user: "root", group: "wheel"
-      set_ownership "Owned.file", user: "root", group: "wheel", recursive: false
+  context "with staged files requiring ownership changes" do
+    let(:steps) do
+      Homebrew::InstallSteps::DSL.build(default_base: :staged_path) do
+        set_permissions ["Prepared.app", "Missing.app"], "0755"
+        set_permissions "Prepared.file", "0644", recursive: false
+        set_ownership "Owned.app", user: "root", group: "wheel"
+        set_ownership "Owned.file", user: "root", group: "wheel", recursive: false
+      end
     end
 
-    command = class_double(SystemCommand)
-    (root/"stage/Prepared.app").mkpath
-    (root/"stage/Prepared.file").write ""
-    (root/"stage/Owned.app").mkpath
-    (root/"stage/Owned.file").write ""
+    specify "sets permissions and ownership for existing cask step paths", :aggregate_failures do
+      command = class_double(SystemCommand)
+      (root/"stage/Prepared.app").mkpath
+      (root/"stage/Prepared.file").write ""
+      (root/"stage/Owned.app").mkpath
+      (root/"stage/Owned.file").write ""
 
-    %w[Owned.app Owned.file].each do |name|
-      allow(Cask::Quarantine).to receive(:app_management_permissions_granted?)
-        .with(app: root/"stage"/name, command:)
-        .and_return(true)
-    end
-    [
-      ["chmod", ["-R", "--", "0755", root/"stage/Prepared.app"], false],
-      ["chmod", ["--", "0644", root/"stage/Prepared.file"], false],
-      ["chown", ["-R", "--", "root:wheel", root/"stage/Owned.app"], nil],
-      ["chown", ["--", "root:wheel", root/"stage/Owned.file"], nil],
-    ].each do |executable, args, sudo|
-      expect(command).to receive(:run!).with(executable, args:, sudo:).ordered
-    end
+      %w[Owned.app Owned.file].each do |name|
+        allow(Cask::Quarantine).to receive(:app_management_permissions_granted?).with(app:     root/"stage"/name,
+                                                                                      command:)
+                                                                                .and_return(true)
+      end
+      [
+        ["chmod", ["-R", "--", "0755", root/"stage/Prepared.app"], false],
+        ["chmod", ["--", "0644", root/"stage/Prepared.file"], false],
+        ["chown", ["-R", "--", "root:wheel", root/"stage/Owned.app"], nil],
+        ["chown", ["--", "root:wheel", root/"stage/Owned.file"], nil],
+      ].each do |executable, args, sudo|
+        expect(command).to receive(:run!).with(executable, args:, sudo:).ordered
+      end
 
-    Homebrew::InstallSteps::Runner.new(context:, command:).run(steps)
+      Homebrew::InstallSteps::Runner.new(context:, command:).run(steps)
+    end
   end
 
   specify "changes ownership without sudo when sudo is disabled" do
@@ -1681,26 +1718,31 @@ RSpec.describe Homebrew::InstallSteps do
     expect(root/"stage/Nested/source-file").to exist
   end
 
-  specify "uses sudo only when an if-needed symlink target is not writable", :aggregate_failures do
-    steps = Homebrew::InstallSteps::DSL.build(default_target_base: :staged_path) do
-      symlink "target", "writable/linked-target", source_base: :relative, sudo: :if_needed
-      symlink "target", "protected/linked-target", source_base: :relative, sudo: :if_needed
-    end
-    protected_dir = root/"stage/protected"
-    (root/"stage/writable").mkpath
-    protected_dir.mkpath
-    FileUtils.chmod "-w", protected_dir
-    command = class_double(SystemCommand)
-    expect(command).to receive(:run!)
-      .with("/bin/ln", args: ["-s", "target", protected_dir/"linked-target"], sudo: true)
-
-    begin
-      Homebrew::InstallSteps::Runner.new(context:, command:).run(steps)
-    ensure
-      FileUtils.chmod "+w", protected_dir
+  context "with conditional symlinks in the staging directory" do
+    let(:steps) do
+      Homebrew::InstallSteps::DSL.build(default_target_base: :staged_path) do
+        symlink "target", "writable/linked-target", source_base: :relative, sudo: :if_needed
+        symlink "target", "protected/linked-target", source_base: :relative, sudo: :if_needed
+      end
     end
 
-    expect(root/"stage/writable/linked-target").to be_a_symlink
+    specify "uses sudo only when an if-needed symlink target is not writable", :aggregate_failures do
+      protected_dir = root/"stage/protected"
+      (root/"stage/writable").mkpath
+      protected_dir.mkpath
+      FileUtils.chmod "-w", protected_dir
+      command = class_double(SystemCommand)
+      expect(command).to receive(:run!)
+        .with("/bin/ln", args: ["-s", "target", protected_dir/"linked-target"], sudo: true)
+
+      begin
+        Homebrew::InstallSteps::Runner.new(context:, command:).run(steps)
+      ensure
+        FileUtils.chmod "+w", protected_dir
+      end
+
+      expect(root/"stage/writable/linked-target").to be_a_symlink
+    end
   end
 
   specify "removes symlinks marked for uninstall" do

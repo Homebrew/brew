@@ -205,47 +205,58 @@ RSpec.describe Homebrew::DevCmd::Bump do
     described_class.new(["--casks", "--tap=user/repo", "--prepare-prs=#{dir}/bumps.json"]).run
   end
 
-  it "commits a prepared cask on the local bump branch", :aggregate_failures do
-    ENV["HOMEBREW_NO_INSTALL_FROM_API"] = "1"
-    tap = CoreCaskTap.instance
-    path = write_test_file(tap.new_cask_path("test-cask"), <<~RUBY)
-      cask "test-cask" do
-        on_arm do
-          version "1.0,10"
-          sha256 "#{"a" * 64}"
+  context "with a prepared cask bump" do
+    let(:tap) { CoreCaskTap.instance }
+    let(:directory) { mktmpdir }
+    let(:updated) { path.read.sub("1.0,10", "1.1,20").sub("a" * 64, "c" * 64) }
+
+    def path = tap.new_cask_path("test-cask")
+    def output_path = directory/"output"
+    def pr = { "title" => "test-cask 1.1 (arm only)", "body" => "One\nTwo" }
+
+    before do
+      ENV["HOMEBREW_NO_INSTALL_FROM_API"] = "1"
+      write_test_file(path, <<~RUBY)
+        cask "test-cask" do
+          on_arm do
+            version "1.0,10"
+            sha256 "#{"a" * 64}"
+          end
+          on_intel do
+            version "1.0,10"
+            sha256 "#{"b" * 64}"
+          end
+
+          url "https://brew.sh/test-cask-\#{version.csv.first}.dmg"
         end
-        on_intel do
-          version "1.0,10"
-          sha256 "#{"b" * 64}"
-        end
+      RUBY
+      commit_tap_files(tap)
+      setup_bump_event(tap, directory, casks: "homebrew/cask/test-cask")
+    end
 
-        url "https://brew.sh/test-cask-\#{version.csv.first}.dmg"
-      end
-    RUBY
-    commit_tap_files(tap)
-    updated = path.read.sub("1.0,10", "1.1,20").sub("a" * 64, "c" * 64)
-    directory = mktmpdir
-    setup_bump_event(tap, directory, casks: "homebrew/cask/test-cask")
-    proposal = directory/"proposal.json"
-    output = directory/"output"
-    pr = { "title" => "test-cask 1.1 (arm only)", "body" => "One\nTwo" }
-    command = described_class.new(["--casks", "--commit-pr-from=#{proposal}", "--", "test-cask"])
-    proposal.write(JSON.generate("test-cask" => pr.merge(base: tap.git_head, version: "1.1,20",
-                                                         casks: { "test-cask" => updated.sub("brew.sh", "x.org") })))
-    expect { command.run }
-      .to raise_error(SystemExit).and output(/Unexpected changes in the prepared bump for test-cask/).to_stderr
-    expect([tap.git_repository.branch_name, output.exist?]).to eq(["main", false])
+    def commit_proposal(contents: updated, title: pr.fetch("title"))
+      proposal = directory/"proposal.json"
+      bump = pr.merge("title" => title, base: tap.git_head, version: "1.1,20", casks: { "test-cask" => contents })
+      proposal.write(JSON.generate("test-cask" => bump))
+      described_class.new(["--casks", "--commit-pr-from=#{proposal}", "--", "test-cask"]).run
+    end
 
-    proposal.write(JSON.generate("test-cask" => pr.merge("title" => "Merge me", base: tap.git_head, version: "1.1,20",
-                                                         casks: { "test-cask" => updated })))
-    expect { command.run }
-      .to raise_error(SystemExit).and output(/Unexpected title in the prepared bump/).to_stderr
+    it "rejects unexpected changes without changing the branch", :aggregate_failures do
+      expect { commit_proposal(contents: updated.sub("brew.sh", "x.org")) }
+        .to raise_error(SystemExit).and output(/Unexpected changes in the prepared bump for test-cask/).to_stderr
+      expect([tap.git_repository.branch_name, output_path.exist?]).to eq(["main", false])
+    end
 
-    proposal.write(JSON.generate("test-cask" => pr.merge(base: tap.git_head, version: "1.1,20",
-                                                         casks: { "test-cask" => updated })))
-    command.run
-    expect([tap.git_repository.commit_message, path.read, output.read.lines.map(&:chomp)])
-      .to eq(["test-cask 1.1 (arm only)", updated, ["branch=bump-test-cask-1.1-20-arm-only", "pr=#{pr.to_json}"]])
+    it "rejects an unexpected title" do
+      expect { commit_proposal(title: "Merge me") }
+        .to raise_error(SystemExit).and output(/Unexpected title in the prepared bump/).to_stderr
+    end
+
+    it "commits a prepared cask on the local bump branch" do
+      commit_proposal
+      expect([tap.git_repository.commit_message, path.read, output_path.read.lines.map(&:chomp)])
+        .to eq(["test-cask 1.1 (arm only)", updated, ["branch=bump-test-cask-1.1-20-arm-only", "pr=#{pr.to_json}"]])
+    end
   end
 
   describe "--sign-pr" do
@@ -531,83 +542,89 @@ RSpec.describe Homebrew::DevCmd::Bump do
   end
 
   describe "::compare_versions" do
-    it "returns a hash with `:multiple_versions` and `:newer_than_upstream` values", :aggregate_failures do
-      general_version = Homebrew::BumpVersionParser.new(general: Version.new("1.2.3"))
-      arm_intel_version = Homebrew::BumpVersionParser.new(
-        arm:   Version.new("1.2.3"),
-        intel: Version.new("1.2.2"),
-      )
-      arm_intel_version_higher = Homebrew::BumpVersionParser.new(
-        arm:   Version.new("1.2.4"),
-        intel: Version.new("1.2.2"),
-      )
+    context "with both general and architecture-specific versions" do
+      let(:general_version) { Homebrew::BumpVersionParser.new(general: Version.new("1.2.3")) }
 
-      # Message strings are naively parsed as cask versions but this should be
-      # reworked so we can easily distinguish messages from real cask versions
-      skipped = Homebrew::BumpVersionParser.new(
-        general: Cask::DSL::Version.new("skipped"),
-      )
-      arm_version_intel_skipped = Homebrew::BumpVersionParser.new(
-        arm:   Version.new("1.2.3"),
-        intel: Cask::DSL::Version.new("skipped"),
-      )
-      unable_to_get_versions = Homebrew::BumpVersionParser.new(
-        general: Cask::DSL::Version.new("unable to get versions"),
-      )
-      unable_to_get_throttled_versions = Homebrew::BumpVersionParser.new(
-        general: Cask::DSL::Version.new("unable to get throttled versions"),
-      )
+      let(:arm_intel_version) do
+        Homebrew::BumpVersionParser.new(
+          arm:   Version.new("1.2.3"),
+          intel: Version.new("1.2.2"),
+        )
+      end
 
-      # Compare the same version types when shared by current/new versions
-      expect(bump.compare_versions(general_version, general_version, f_basic)).to eq({
-        multiple_versions:   { current: false, new: false },
-        newer_than_upstream: { general: false },
-      })
-      expect(bump.compare_versions(general_version, general_version, c_basic)).to eq({
-        multiple_versions:   { current: false, new: false },
-        newer_than_upstream: { general: false },
-      })
-      expect(bump.compare_versions(arm_intel_version, arm_intel_version, c_basic)).to eq({
-        multiple_versions:   { current: true, new: true },
-        newer_than_upstream: { arm: false, intel: false },
-      })
+      let(:arm_intel_version_higher) do
+        Homebrew::BumpVersionParser.new(
+          arm:   Version.new("1.2.4"),
+          intel: Version.new("1.2.2"),
+        )
+      end
 
-      # Compare current versions to new version when the current version differs
-      # by arch but the new version does not
-      expect(bump.compare_versions(arm_intel_version, general_version, c_basic)).to eq({
-        multiple_versions:   { current: true, new: false },
-        newer_than_upstream: { arm: false, intel: false },
-      })
+      it "returns a hash with `:multiple_versions` and `:newer_than_upstream` values", :aggregate_failures do
+        # Message strings are naively parsed as cask versions but this should be
+        # reworked so we can easily distinguish messages from real cask versions
+        skipped = Homebrew::BumpVersionParser.new(general: Cask::DSL::Version.new("skipped"))
+        arm_version_intel_skipped = Homebrew::BumpVersionParser.new(
+          arm:   Version.new("1.2.3"),
+          intel: Cask::DSL::Version.new("skipped"),
+        )
+        unable_to_get_versions = Homebrew::BumpVersionParser.new(
+          general: Cask::DSL::Version.new("unable to get versions"),
+        )
+        unable_to_get_throttled_versions = Homebrew::BumpVersionParser.new(
+          general: Cask::DSL::Version.new("unable to get throttled versions"),
+        )
 
-      # Compare current version to the highest new version when the
-      # current version does not differ by arch but the new version does
-      expect(bump.compare_versions(general_version, arm_intel_version, c_basic)).to eq({
-        multiple_versions:   { current: false, new: true },
-        newer_than_upstream: { general: false },
-      })
-      expect(bump.compare_versions(general_version, arm_intel_version_higher, c_basic)).to eq({
-        multiple_versions:   { current: false, new: true },
-        newer_than_upstream: { general: false },
-      })
-      expect(bump.compare_versions(general_version, arm_version_intel_skipped, c_basic)).to eq({
-        multiple_versions:   { current: false, new: true },
-        newer_than_upstream: { general: false },
-      })
+        # Compare the same version types when shared by current/new versions
+        expect(bump.compare_versions(general_version, general_version, f_basic)).to eq({
+          multiple_versions:   { current: false, new: false },
+          newer_than_upstream: { general: false },
+        })
+        expect(bump.compare_versions(general_version, general_version, c_basic)).to eq({
+          multiple_versions:   { current: false, new: false },
+          newer_than_upstream: { general: false },
+        })
+        expect(bump.compare_versions(arm_intel_version, arm_intel_version, c_basic)).to eq({
+          multiple_versions:   { current: true, new: true },
+          newer_than_upstream: { arm: false, intel: false },
+        })
 
-      # Default to `false` when the new version is a message rather than a
-      # version
-      expect(bump.compare_versions(general_version, skipped, c_basic)).to eq({
-        multiple_versions:   { current: false, new: false },
-        newer_than_upstream: { general: false },
-      })
-      expect(bump.compare_versions(general_version, unable_to_get_versions, c_basic)).to eq({
-        multiple_versions:   { current: false, new: false },
-        newer_than_upstream: { general: false },
-      })
-      expect(bump.compare_versions(general_version, unable_to_get_throttled_versions, c_basic)).to eq({
-        multiple_versions:   { current: false, new: false },
-        newer_than_upstream: { general: false },
-      })
+        # Compare current versions to new version when the current version differs
+        # by arch but the new version does not
+        expect(bump.compare_versions(arm_intel_version, general_version, c_basic)).to eq({
+          multiple_versions:   { current: true, new: false },
+          newer_than_upstream: { arm: false, intel: false },
+        })
+
+        # Compare current version to the highest new version when the
+        # current version does not differ by arch but the new version does
+        expect(bump.compare_versions(general_version, arm_intel_version, c_basic)).to eq({
+          multiple_versions:   { current: false, new: true },
+          newer_than_upstream: { general: false },
+        })
+        expect(bump.compare_versions(general_version, arm_intel_version_higher, c_basic)).to eq({
+          multiple_versions:   { current: false, new: true },
+          newer_than_upstream: { general: false },
+        })
+        expect(bump.compare_versions(general_version, arm_version_intel_skipped, c_basic)).to eq({
+          multiple_versions:   { current: false, new: true },
+          newer_than_upstream: { general: false },
+        })
+
+        # Default to `false` when the new version is a message rather than a
+        # version
+        expect(bump.compare_versions(general_version, skipped, c_basic)).to eq({
+          multiple_versions:   { current: false, new: false },
+          newer_than_upstream: { general: false },
+        })
+        expect(bump.compare_versions(general_version, unable_to_get_versions, c_basic)).to eq({
+          multiple_versions:   { current: false, new: false },
+          newer_than_upstream: { general: false },
+        })
+        expect(bump.compare_versions(general_version, unable_to_get_throttled_versions, c_basic)).to eq({
+          multiple_versions:   { current: false, new: false },
+          newer_than_upstream: { general: false },
+        })
+      end
     end
   end
 
@@ -1081,26 +1098,31 @@ RSpec.describe Homebrew::DevCmd::Bump do
       bump.retrieve_versions_by_arch(formula_or_cask: f_basic, repositories: [])
     end
 
-    it "records resource livecheck errors" do
-      f = formula("resource_formula") do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/test-1.2.3.tgz"
+    context "with a formula containing a resource" do
+      let(:f) do
+        formula("resource_formula") do
+          T.bind(self, T.class_of(Formula))
+          url "https://brew.sh/test-1.2.3.tgz"
 
-        resource "foo" do
-          url "https://brew.sh/foo-1.0.tar.gz"
+          resource "foo" do
+            url "https://brew.sh/foo-1.0.tar.gz"
 
-          livecheck do
-            url "https://brew.sh/foo/"
+            livecheck do
+              url "https://brew.sh/foo/"
+            end
           end
         end
       end
-      allow(bump).to receive(:livecheck_result).and_return([Version.new("1.2.4"), nil])
-      allow(Homebrew::Livecheck).to receive(:resource_version).and_return(
-        { status: "error", messages: ["First error\nMore detail\n\n", "Second error"] },
-      )
 
-      version_info = bump.retrieve_versions_by_arch(formula_or_cask: f, repositories: [])
-      expect(version_info.resource_versions.first&.error).to eq("First error\nMore detail\nSecond error")
+      it "records resource livecheck errors" do
+        allow(bump).to receive(:livecheck_result).and_return([Version.new("1.2.4"), nil])
+        allow(Homebrew::Livecheck).to receive(:resource_version).and_return(
+          { status: "error", messages: ["First error\nMore detail\n\n", "Second error"] },
+        )
+
+        version_info = bump.retrieve_versions_by_arch(formula_or_cask: f, repositories: [])
+        expect(version_info.resource_versions.first&.error).to eq("First error\nMore detail\nSecond error")
+      end
     end
 
     it "does not collect resource versions when the new version is equal" do
@@ -1236,6 +1258,27 @@ RSpec.describe Homebrew::DevCmd::Bump do
   end
 
   describe "::version_with_cooldown" do
+    def stub_gem_versions(content)
+      allow(DateTime).to receive(:now).and_return(DateTime.parse("2026-04-04T12:00:00Z"))
+      allow(Utils::Curl).to receive(:curl_supports_fail_with_body?).and_return(true)
+      allow(Utils::Curl).to receive(:curl_output)
+        .with(
+          "--no-fail",
+          "--fail-with-body",
+          "--compressed",
+          "--location",
+          "--max-redirs",
+          "5",
+          "--silent",
+          "https://rubygems.org/api/v1/versions/example-package.json",
+          connect_timeout: 15,
+          max_time:        55,
+          retries:         0,
+          timeout:         60,
+        )
+        .and_return([content, "", instance_double(Process::Status, success?: true)])
+    end
+
     it "uses RubyGems version creation times" do
       version_info = {
         latest: "1.2.4",
@@ -1264,24 +1307,7 @@ RSpec.describe Homebrew::DevCmd::Bump do
         ]
       JSON
 
-      allow(DateTime).to receive(:now).and_return(DateTime.parse("2026-04-04T12:00:00Z"))
-      allow(Utils::Curl).to receive(:curl_supports_fail_with_body?).and_return(true)
-      allow(Utils::Curl).to receive(:curl_output)
-        .with(
-          "--no-fail",
-          "--fail-with-body",
-          "--compressed",
-          "--location",
-          "--max-redirs",
-          "5",
-          "--silent",
-          "https://rubygems.org/api/v1/versions/example-package.json",
-          connect_timeout: 15,
-          max_time:        55,
-          retries:         0,
-          timeout:         60,
-        )
-        .and_return([content, "", instance_double(Process::Status, success?: true)])
+      stub_gem_versions(content)
 
       expect(bump.version_with_cooldown(version_info, Version.new("1.2.2"))).to eq(Version.new("1.2.3"))
     end
@@ -1326,24 +1352,7 @@ RSpec.describe Homebrew::DevCmd::Bump do
         ]
       JSON
 
-      allow(DateTime).to receive(:now).and_return(DateTime.parse("2026-04-04T12:00:00Z"))
-      allow(Utils::Curl).to receive(:curl_supports_fail_with_body?).and_return(true)
-      allow(Utils::Curl).to receive(:curl_output)
-        .with(
-          "--no-fail",
-          "--fail-with-body",
-          "--compressed",
-          "--location",
-          "--max-redirs",
-          "5",
-          "--silent",
-          "https://rubygems.org/api/v1/versions/example-package.json",
-          connect_timeout: 15,
-          max_time:        55,
-          retries:         0,
-          timeout:         60,
-        )
-        .and_return([content, "", instance_double(Process::Status, success?: true)])
+      stub_gem_versions(content)
 
       expect(bump.version_with_cooldown(version_info, Version.new("1.2.2"))).to eq(Version.new("1.2.3"))
     end

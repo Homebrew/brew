@@ -504,6 +504,13 @@ RSpec.describe Homebrew::Livecheck do
         end
       end
 
+      def expect_page_content(url, options)
+        expect(Homebrew::Livecheck::Strategy).to receive(:page_content)
+          .at_least(:once)
+          .with(url, options: Homebrew::Livecheck::Options.new(**options))
+          .and_return({ content: base_content })
+      end
+
       it "uses options from the referenced `livecheck` block", :aggregate_failures do
         f_reference = referencing_formula("test_options")
         c_reference = Cask::CaskLoader.from_content(+<<-RUBY)
@@ -527,12 +534,7 @@ RSpec.describe Homebrew::Livecheck do
           user_agent:    :browser,
         }
 
-        expect(Homebrew::Livecheck::Strategy).to receive(:page_content)
-          .at_least(:once)
-          .with(
-            homepage_url,
-            options: Homebrew::Livecheck::Options.new(**options_hash),
-          ).and_return({ content: base_content })
+        expect_page_content(homepage_url, options_hash)
 
         [[:formula, f_reference, f_options], [:cask, c_reference, c_options]].each do |type, package, reference|
           args = { referenced_formula_or_cask: reference, livecheck_references: [reference] }
@@ -559,17 +561,10 @@ RSpec.describe Homebrew::Livecheck do
           user_agent:    :curl,
         }
 
-        expect(Homebrew::Livecheck::Strategy).to receive(:page_content)
-          .at_least(:once)
-          .with(
-            overridden_url,
-            options: Homebrew::Livecheck::Options.new(**options_hash),
-          ).and_return({ content: base_content })
+        expect_page_content(overridden_url, options_hash)
 
         reference = { referenced_formula_or_cask: f_options, livecheck_references: [f_options] }
-        expect do
-          livecheck.latest_version(f_reference_with_overrides, **reference, debug: true)
-        end.to output(
+        expect { livecheck.latest_version(f_reference_with_overrides, **reference, debug: true) }.to output(
           a_string_matching(/Formula Ref:\s+test_options/)
             .and(matching(/URL:\s+#{overridden_url}/))
             .and(matching(/URL Options:\s+#{options_hash}/)),
@@ -587,81 +582,75 @@ RSpec.describe Homebrew::Livecheck do
         # Only check the Git URL, so we can ensure the strategy doesn't make
         # network requests
         allow(livecheck).to receive(:checkable_urls).with(f_no_livecheck).and_return([github_url])
-        allow(Homebrew::Livecheck::Strategy::Git).to receive(:ls_remote_tags)
-          .and_return({ content: git_content })
+        allow(Homebrew::Livecheck::Strategy::Git).to receive(:ls_remote_tags).and_return({ content: git_content })
 
-        expect do
-          livecheck.latest_version(
-            f_reference_no_livecheck,
-            referenced_formula_or_cask: f_no_livecheck,
-            livecheck_references:       [f_no_livecheck],
-            debug:                      true,
-          )
-        end.to output(
+        reference = { referenced_formula_or_cask: f_no_livecheck, livecheck_references: [f_no_livecheck] }
+        expect { livecheck.latest_version(f_reference_no_livecheck, **reference, debug: true) }.to output(
           a_string_matching(/Formula Ref:\s+test_no_livecheck/)
             .and(matching(/URL:\s+#{github_url}/))
             .and(matching(/URL \(processed\):\s+#{head_url}/)),
         ).to_stdout
 
-        f_jv_version_info = livecheck.latest_version(
-          f_reference_no_livecheck,
-          referenced_formula_or_cask: f_no_livecheck,
-          livecheck_references:       [f_no_livecheck],
-          json:                       true,
-          verbose:                    true,
-        )
+        f_jv_version_info = livecheck.latest_version(f_reference_no_livecheck, **reference, json: true, verbose: true)
         expect(f_jv_version_info&.dig(:meta, :references)).to eq([{ formula: "test_no_livecheck" }])
         expect(f_jv_version_info&.dig(:meta, :url, :original)).to eq(github_url)
         expect(f_jv_version_info&.dig(:meta, :url, :processed)).to eq(head_url)
       end
     end
 
-    it "sets `latest_throttled` to the highest throttled version", :aggregate_failures do
-      c_throttle_rate = Cask::CaskLoader.from_content(+<<-RUBY)
-        cask "test_throttle_rate" do
-          version "0.0.1"
-
-          url "https://brew.sh/test-0.0.1.tgz"
-          name "Test"
-          desc "Test cask"
+    context "with a throttled formula or cask" do
+      let(:f_throttle_rate) do
+        formula("test_throttle_rate") do
+          T.bind(self, T.class_of(Formula))
+          desc "Test formula"
           homepage "https://brew.sh"
+          url "https://brew.sh/test-0.0.1.tgz"
 
           livecheck do
             url :homepage
-            regex(/href=.*?test[._-]v?(\\d+(?:\\.\\d+)+)\\.(?:t|dmg)/i)
+            regex(/href=.*?test[._-]v?(\d+(?:\.\d+)+)\.(?:t|dmg)/i)
             throttle 4
           end
         end
-      RUBY
-
-      f_throttle_rate = formula("test_throttle_rate") do
-        T.bind(self, T.class_of(Formula))
-        desc "Test formula"
-        homepage "https://brew.sh"
-        url "https://brew.sh/test-0.0.1.tgz"
-
-        livecheck do
-          url :homepage
-          regex(/href=.*?test[._-]v?(\d+(?:\.\d+)+)\.(?:t|dmg)/i)
-          throttle 4
-        end
       end
-      allow(Homebrew::Livecheck::Strategy).to receive(:page_content).and_return({
-        content: <<~HTML,
-          <a href="test-0.0.3.tgz">0.0.3</a>
-          <a href="test-0.0.4.tgz">0.0.4</a>
-          <a href="test-0.0.5.tgz">0.0.5</a>
-        HTML
-      })
 
-      [
-        [f_throttle_rate, { debug: true, verbose: true }, /Matched Throttled Versions:\n0.0.4 => #<Version 0.0.4>/],
-        [c_throttle_rate, { debug: true }, /Matched Throttled Versions:\n0.0.4/],
-      ].each do |package, options, matched|
-        result = T.let(nil, T.nilable(T::Hash[Symbol, T.nilable(Version)]))
-        expect { result = livecheck.latest_version(package, **options) }
-          .to output(a_string_matching(/Throttle: +4 versions/).and(matching(matched))).to_stdout
-        expect(result).to include(latest: Version.new("0.0.5"), latest_throttled: Version.new("0.0.4"))
+      let(:c_throttle_rate) do
+        Cask::CaskLoader.from_content(+<<-RUBY)
+          cask "test_throttle_rate" do
+            version "0.0.1"
+
+            url "https://brew.sh/test-0.0.1.tgz"
+            name "Test"
+            desc "Test cask"
+            homepage "https://brew.sh"
+
+            livecheck do
+              url :homepage
+              regex(/href=.*?test[._-]v?(\\d+(?:\\.\\d+)+)\\.(?:t|dmg)/i)
+              throttle 4
+            end
+          end
+        RUBY
+      end
+
+      it "sets `latest_throttled` to the highest throttled version", :aggregate_failures do
+        allow(Homebrew::Livecheck::Strategy).to receive(:page_content).and_return({
+          content: <<~HTML,
+            <a href="test-0.0.3.tgz">0.0.3</a>
+            <a href="test-0.0.4.tgz">0.0.4</a>
+            <a href="test-0.0.5.tgz">0.0.5</a>
+          HTML
+        })
+
+        [
+          [f_throttle_rate, { debug: true, verbose: true }, /Matched Throttled Versions:\n0.0.4 => #<Version 0.0.4>/],
+          [c_throttle_rate, { debug: true }, /Matched Throttled Versions:\n0.0.4/],
+        ].each do |package, options, matched|
+          result = T.let(nil, T.nilable(T::Hash[Symbol, T.nilable(Version)]))
+          expect { result = livecheck.latest_version(package, **options) }
+            .to output(a_string_matching(/Throttle: +4 versions/).and(matching(matched))).to_stdout
+          expect(result).to include(latest: Version.new("0.0.5"), latest_throttled: Version.new("0.0.4"))
+        end
       end
     end
 
@@ -682,15 +671,18 @@ RSpec.describe Homebrew::Livecheck do
       expect(c_result[:latest_throttled]).to be_nil
     end
 
-    it "sets `latest_throttled` to `latest` when there are no throttled versions and throttle interval has elapsed",
-       :aggregate_failures do
-      allow(Homebrew::Livecheck::Strategy).to receive(:page_content).and_return({ content: base_content })
-      allow(livecheck).to receive(:throttle_interval_elapsed?).and_return(true)
-      latest_version = Version.new("0.0.2")
+    context "when the throttle interval has elapsed" do
+      before do
+        allow(Homebrew::Livecheck::Strategy).to receive(:page_content).and_return({ content: base_content })
+        allow(livecheck).to receive(:throttle_interval_elapsed?).and_return(true)
+      end
 
-      f_result = T.let(nil, T.nilable(T::Hash[Symbol, T.nilable(Version)]))
-      expect { f_result = livecheck.latest_version(f_throttle_days, debug: true) }
-        .to output(
+      it "sets `latest_throttled` to `latest` when there are no throttled versions and throttle interval has elapsed",
+         :aggregate_failures do
+        latest_version = Version.new("0.0.2")
+
+        f_result = T.let(nil, T.nilable(T::Hash[Symbol, T.nilable(Version)]))
+        expect { f_result = livecheck.latest_version(f_throttle_days, debug: true) }.to output(
           a_string_matching(/Throttle: +1 day/)
           .and(
             matching(
@@ -698,46 +690,54 @@ RSpec.describe Homebrew::Livecheck do
             ),
           ),
         ).to_stdout
-      expect(f_result&.dig(:latest)).to eq(latest_version)
-      expect(f_result&.dig(:latest_throttled)).to eq(latest_version)
+        expect(f_result&.dig(:latest)).to eq(latest_version)
+        expect(f_result&.dig(:latest_throttled)).to eq(latest_version)
 
-      c_result = livecheck.latest_version(c_throttle_days)
-      expect(c_result[:latest]).to eq(latest_version)
-      expect(c_result[:latest_throttled]).to eq(latest_version)
+        c_result = livecheck.latest_version(c_throttle_days)
+        expect(c_result[:latest]).to eq(latest_version)
+        expect(c_result[:latest_throttled]).to eq(latest_version)
+      end
     end
   end
 
   describe "::resource_version" do
-    it "returns the error when a strategy block raises" do
-      f_strategy_block_error = formula("test_strategy_block_error") do
-        T.bind(self, T.class_of(Formula))
-        desc "Test formula with a resource strategy block that raises"
-        url "https://brew.sh/test-0.0.1.tgz"
+    context "when the strategy block raises an exception" do
+      let(:f_strategy_block_error) do
+        formula("test_strategy_block_error") do
+          T.bind(self, T.class_of(Formula))
+          desc "Test formula with a resource strategy block that raises"
+          url "https://brew.sh/test-0.0.1.tgz"
 
-        resource "foo" do
-          url "https://brew.sh/foo-1.0.tar.gz"
-          sha256 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          resource "foo" do
+            url "https://brew.sh/foo-1.0.tar.gz"
+            sha256 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
-          livecheck do
-            url "https://brew.sh/test/releases"
-            regex(/foo[._-]v?\d+(?:\.\d+)+\.t/i)
-            strategy :page_match do |_page|
-              raise "strategy block error"
+            livecheck do
+              url "https://brew.sh/test/releases"
+              regex(/foo[._-]v?\d+(?:\.\d+)+\.t/i)
+              strategy :page_match do |_page|
+                raise "strategy block error"
+              end
             end
           end
         end
       end
-      allow(Homebrew::Livecheck::Strategy).to receive(:page_content).and_return({ content: "1.2.3" })
 
-      expect(livecheck.resource_version(f_strategy_block_error.resources.first, "0.0.1", json: true, quiet: true))
-        .to eq({
-          resource: "foo",
-          status:   "error",
-          messages: ["strategy block error"],
-          meta:     {
-            livecheck_defined: true,
-          },
-        })
+      before do
+        allow(Homebrew::Livecheck::Strategy).to receive(:page_content).and_return({ content: "1.2.3" })
+      end
+
+      it "returns the error when a strategy block raises" do
+        expect(livecheck.resource_version(f_strategy_block_error.resources.first, "0.0.1", json: true, quiet: true))
+          .to eq({
+            resource: "foo",
+            status:   "error",
+            messages: ["strategy block error"],
+            meta:     {
+              livecheck_defined: true,
+            },
+          })
+      end
     end
   end
 
@@ -816,34 +816,41 @@ RSpec.describe Homebrew::Livecheck do
     #     2   | ccc333 |  0.0.1  | == current, version_update_revision = ccc333
     #     3   | bbb222 |  0.0.1  | == current, version_update_revision = bbb222
     #     4   | aaa111 |  0.0.0  | != current, return bbb222
-    it "uses FormulaVersions to find the latest version update commit for formulae" do
-      formula_versions = instance_double(FormulaVersions)
-      revisions = {
-        "ddd444" => "0.0.2",
-        "ccc333" => "0.0.1",
-        "bbb222" => "0.0.1",
-        "aaa111" => "0.0.0",
-      }
+    context "with several formula revisions" do
+      let(:formula_versions) { instance_double(FormulaVersions) }
 
-      allow(f).to receive_messages(tap: tap, path: tap_path/"Formula/t/test.rb")
-      allow(Utils::Git).to receive(:available?).and_return(true)
-      allow(FormulaVersions).to receive(:new).with(f).and_return(formula_versions)
-      allow(Utils).to receive(:popen_read)
-        .with(Utils::Git.git, "rev-parse", "origin/HEAD", chdir: tap_path)
-        .and_return("ccc333\n")
-      allow(formula_versions).to receive(:rev_list).with("HEAD") do |&block|
-        revisions.each_key { |revision| block.call(revision, "Formula/t/test.rb") }
+      let(:revisions) do
+        {
+          "ddd444" => "0.0.2",
+          "ccc333" => "0.0.1",
+          "bbb222" => "0.0.1",
+          "aaa111" => "0.0.0",
+        }
       end
-      revisions.each do |revision, version|
-        stable = instance_double(SoftwareSpec, version: Version.new(version))
-        allow(formula_versions).to receive(:formula_at_revision).with(revision, "Formula/t/test.rb")
-                                                                .and_yield(instance_double(Formula, stable:))
-      end
-      allow(Utils).to receive(:popen_read)
-        .with(Utils::Git.git, "show", "-s", "--format=%ct", "bbb222", chdir: tap_path)
-        .and_return("1711731600\n")
 
-      expect(livecheck.formula_or_cask_last_updated_timestamp(f)).to eq(1711731600)
+      before do
+        allow(f).to receive_messages(tap: tap, path: tap_path/"Formula/t/test.rb")
+        allow(Utils::Git).to receive(:available?).and_return(true)
+        allow(FormulaVersions).to receive(:new).with(f).and_return(formula_versions)
+      end
+
+      it "uses FormulaVersions to find the latest version update commit for formulae" do
+        allow(Utils).to receive(:popen_read).with(Utils::Git.git, "rev-parse", "origin/HEAD", chdir: tap_path)
+                                            .and_return("ccc333\n")
+        allow(formula_versions).to receive(:rev_list).with("HEAD") do |&block|
+          revisions.each_key { |revision| block.call(revision, "Formula/t/test.rb") }
+        end
+        revisions.each do |revision, version|
+          stable = instance_double(SoftwareSpec, version: Version.new(version))
+          allow(formula_versions).to receive(:formula_at_revision).with(revision, "Formula/t/test.rb")
+                                                                  .and_yield(instance_double(Formula, stable:))
+        end
+        allow(Utils).to receive(:popen_read)
+          .with(Utils::Git.git, "show", "-s", "--format=%ct", "bbb222", chdir: tap_path)
+          .and_return("1711731600\n")
+
+        expect(livecheck.formula_or_cask_last_updated_timestamp(f)).to eq(1711731600)
+      end
     end
 
     it "falls back to latest file commit timestamp for casks" do

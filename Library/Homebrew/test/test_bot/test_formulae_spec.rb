@@ -110,35 +110,36 @@ RSpec.describe Homebrew::TestBot::TestFormulae do
   end
 
   describe "#artifact_cache_valid?" do
+    subject(:test_formulae) do
+      Class.new(described_class) do
+        T.bind(self, T.class_of(Homebrew::TestBot::TestFormulae))
+        public :artifact_cache_valid?
+      end.new(
+        tap: instance_double(Tap, path: repository), git: "git", dry_run: true, fail_fast: false, verbose: false,
+      )
+    end
+
+    let(:repository) { mktmpdir }
+
     it "rejects a bottle when a local patch has changed" do
-      Dir.mktmpdir do |tmpdir|
-        repository = Pathname(tmpdir)
-        formula_path = repository/"foo.rb"
-        formula_path.write "formula\n"
-        patch_path = write_test_file(repository/"patches/foo.diff", "old patch\n")
-        system "git", "-C", repository.to_s, "init", "--quiet"
-        system "git", "-C", repository.to_s, "add", "."
-        system "git", "-C", repository.to_s, "commit", "--quiet", "-m", "initial"
-        revision = Utils.safe_popen_read("git", "-C", repository, "rev-parse", "HEAD").chomp
-        patch_path.write "new patch\n"
+      formula_path = write_test_file(repository/"foo.rb", "formula\n")
+      patch_path = write_test_file(repository/"patches/foo.diff", "old patch\n")
+      system "git", "-C", repository.to_s, "init", "--quiet"
+      system "git", "-C", repository.to_s, "add", "."
+      system "git", "-C", repository.to_s, "commit", "--quiet", "-m", "initial"
+      revision = Utils.safe_popen_read("git", "-C", repository, "rev-parse", "HEAD").chomp
+      patch_path.write "new patch\n"
 
-        f = formula("foo", path: formula_path) do
-          T.bind(self, T.class_of(Formula))
-          url "foo-1.0"
-          patch { file "patches/foo.diff" }
-        end
-        test_formulae = Class.new(described_class) do
-          T.bind(self, T.class_of(Homebrew::TestBot::TestFormulae))
-          public :artifact_cache_valid?
-        end.new(
-          tap: instance_double(Tap, path: repository), git: "git", dry_run: true, fail_fast: false, verbose: false,
-        )
-        allow(test_formulae).to receive(:local_bottle_hash).and_return(
-          "foo" => { "formula" => { "tap_git_revision" => revision } },
-        )
-
-        expect(test_formulae.artifact_cache_valid?(f)).to be(false)
+      f = formula("foo", path: formula_path) do
+        T.bind(self, T.class_of(Formula))
+        url "foo-1.0"
+        patch { file "patches/foo.diff" }
       end
+      allow(test_formulae).to receive(:local_bottle_hash).and_return(
+        "foo" => { "formula" => { "tap_git_revision" => revision } },
+      )
+
+      expect(test_formulae.artifact_cache_valid?(f)).to be(false)
     end
   end
 

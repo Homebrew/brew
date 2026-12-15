@@ -108,8 +108,7 @@ RSpec.describe Cask::Uninstall, :cask do
       Cask::Installer.new(caffeine).install
       Cask::Installer.new(transmission).install
 
-      expect(caffeine).to be_installed
-      expect(transmission).to be_installed
+      expect([caffeine, transmission]).to all(be_installed)
 
       allow(Cask::Installer).to receive(:new).and_call_original
       allow(Cask::Installer).to receive(:new).with(caffeine, anything).and_wrap_original do |_m, *_args, **_kwargs|

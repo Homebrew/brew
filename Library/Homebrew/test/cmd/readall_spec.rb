@@ -56,9 +56,8 @@ RSpec.describe Homebrew::Cmd::ReadallCmd do
   end
 
   it "skips macOS-only casks when loading tap casks on Linux", :aggregate_failures do
-    tap_path = CoreCaskTap.instance.path
-    macos_only_cask_file = tap_path/"Casks/macos-only-example.rb"
-    linux_cask_file = tap_path/"Casks/linux-example.rb"
+    macos_only_cask_file = CoreCaskTap.instance.path/"Casks/macos-only-example.rb"
+    linux_cask_file = CoreCaskTap.instance.path/"Casks/linux-example.rb"
     macos_only_cask_file.dirname.mkpath
     macos_only_cask_file.write <<~RUBY
       cask "macos-only-example" do
@@ -147,9 +146,7 @@ RSpec.describe Homebrew::Cmd::ReadallCmd do
   it "validates tap files in parallel worker processes", :aggregate_failures do
     tap_path = CoreCaskTap.instance.path
     cask_files = (1..8).map do |i|
-      file = tap_path/"Casks/linux-example#{i}.rb"
-      file.dirname.mkpath
-      file.write <<~RUBY
+      write_test_file(tap_path/"Casks/linux-example#{i}.rb", <<~RUBY)
         cask "linux-example#{i}" do
           version "1.0"
           sha256 arm: "0000000000000000000000000000000000000000000000000000000000000000"
@@ -160,7 +157,6 @@ RSpec.describe Homebrew::Cmd::ReadallCmd do
           binary "x"
         end
       RUBY
-      file
     end
 
     success = T.let(true, T::Boolean)

@@ -66,6 +66,27 @@ RSpec.describe Bottle do
     end
   end
 
+  sig { params(checksum: String, content: String).returns(Bottle) }
+  def cached_bottle(checksum, content)
+    bottle_spec = BottleSpecification.new
+    bottle_spec.root_url(HOMEBREW_BOTTLE_DEFAULT_DOMAIN)
+    bottle_spec.sha256(cellar: :any_skip_relocation, arm64_big_sur: checksum)
+    bottle = described_class.new(nil, bottle_spec, Utils::Bottles::Tag.from_symbol(:arm64_big_sur),
+                                 name: "foo", pkg_version: PkgVersion.new(Version.new("1.2.3"), 0))
+    write_test_file(bottle.cached_download, content)
+    bottle
+  end
+
+  sig { params(archive: Pathname, cellar: T.nilable(Symbol)).returns(Bottle) }
+  def archived_bottle(archive, cellar: nil)
+    bottle_spec = BottleSpecification.new
+    bottle_spec.sha256({ cellar:, arm64_big_sur: Digest::SHA256.file(archive).hexdigest }.compact)
+    bottle = described_class.new(TestballBottle.new, bottle_spec, Utils::Bottles::Tag.from_symbol(:arm64_big_sur))
+    bottle.cached_download.dirname.mkpath
+    FileUtils.cp(archive, bottle.cached_download)
+    bottle
+  end
+
   describe "#stage" do
     around do |example|
       Dir.mktmpdir("bottle", HOMEBREW_TEMP) { |destination| Dir.chdir(destination) { example.run } }
@@ -77,11 +98,7 @@ RSpec.describe Bottle do
       (source/"neighbour/1").mkpath
       archive = mktmpdir/"bottle.tar.gz"
       system "tar", "-czf", archive.to_s, "-C", source.to_s, "testball_bottle", "neighbour"
-      bottle_spec = BottleSpecification.new
-      bottle_spec.sha256(arm64_big_sur: Digest::SHA256.file(archive).hexdigest)
-      bottle = described_class.new(TestballBottle.new, bottle_spec, Utils::Bottles::Tag.from_symbol(:arm64_big_sur))
-      bottle.cached_download.dirname.mkpath
-      FileUtils.cp(archive, bottle.cached_download)
+      bottle = archived_bottle(archive)
 
       expect { bottle.stage }.to raise_error(/Unexpected bottle contents/)
     ensure
@@ -90,14 +107,8 @@ RSpec.describe Bottle do
 
     it "verifies a cached bottle against its checksum and refetches on mismatch", :aggregate_failures do
       valid_content = "valid"
-      bottle_spec = BottleSpecification.new
-      bottle_spec.root_url(HOMEBREW_BOTTLE_DEFAULT_DOMAIN)
-      bottle_spec.sha256(cellar: :any_skip_relocation, arm64_big_sur: Digest::SHA256.hexdigest(valid_content))
-      bottle = described_class.new(nil, bottle_spec, Utils::Bottles::Tag.from_symbol(:arm64_big_sur),
-                                   name: "foo", pkg_version: PkgVersion.new(Version.new("1.2.3"), 0))
+      bottle = cached_bottle(Digest::SHA256.hexdigest(valid_content), "corrupt")
       expect(bottle.downloader).not_to receive(:curl_headers)
-      bottle.cached_download.dirname.mkpath
-      bottle.cached_download.write("corrupt")
       allow(UnpackStrategy).to receive(:detect)
         .and_return(bottle_extractor)
       expect(bottle).to receive(:fetch) { bottle.cached_download.write(valid_content) }
@@ -111,15 +122,9 @@ RSpec.describe Bottle do
 
     it "removes the cached bottle when the refetched download also fails verification", :aggregate_failures do
       valid_content = "valid"
-      bottle_spec = BottleSpecification.new
-      bottle_spec.root_url(HOMEBREW_BOTTLE_DEFAULT_DOMAIN)
       expected_checksum = Checksum.new(Digest::SHA256.hexdigest(valid_content))
-      bottle_spec.sha256(cellar: :any_skip_relocation, arm64_big_sur: expected_checksum.hexdigest)
-      bottle = described_class.new(nil, bottle_spec, Utils::Bottles::Tag.from_symbol(:arm64_big_sur),
-                                   name: "foo", pkg_version: PkgVersion.new(Version.new("1.2.3"), 0))
+      bottle = cached_bottle(expected_checksum.hexdigest, "corrupt")
       expect(bottle.downloader).not_to receive(:curl_headers)
-      bottle.cached_download.dirname.mkpath
-      bottle.cached_download.write("corrupt")
       expect(bottle).to receive(:fetch) do
         bottle.cached_download.write("still corrupt")
         raise ChecksumMismatchError.new(bottle.cached_download, expected_checksum,
@@ -134,13 +139,7 @@ RSpec.describe Bottle do
 
     it "does not extract a cached bottle until its checksum is verified", :aggregate_failures do
       valid_content = "valid"
-      bottle_spec = BottleSpecification.new
-      bottle_spec.root_url(HOMEBREW_BOTTLE_DEFAULT_DOMAIN)
-      bottle_spec.sha256(cellar: :any_skip_relocation, arm64_big_sur: Digest::SHA256.hexdigest(valid_content))
-      bottle = described_class.new(nil, bottle_spec, Utils::Bottles::Tag.from_symbol(:arm64_big_sur),
-                                   name: "foo", pkg_version: PkgVersion.new(Version.new("1.2.3"), 0))
-      bottle.cached_download.dirname.mkpath
-      bottle.cached_download.write("mismatched")
+      bottle = cached_bottle(Digest::SHA256.hexdigest(valid_content), "mismatched")
       staged_content = []
       allow(UnpackStrategy).to receive(:detect) do |path, **|
         staged_content << path.read
@@ -160,13 +159,7 @@ RSpec.describe Bottle do
 
     it "extracts a verified private copy from the temporary Cellar" do
       valid_content = "valid"
-      bottle_spec = BottleSpecification.new
-      bottle_spec.root_url(HOMEBREW_BOTTLE_DEFAULT_DOMAIN)
-      bottle_spec.sha256(cellar: :any_skip_relocation, arm64_big_sur: Digest::SHA256.hexdigest(valid_content))
-      bottle = described_class.new(nil, bottle_spec, Utils::Bottles::Tag.from_symbol(:arm64_big_sur),
-                                   name: "foo", pkg_version: PkgVersion.new(Version.new("1.2.3"), 0))
-      bottle.cached_download.dirname.mkpath
-      bottle.cached_download.write(valid_content)
+      bottle = cached_bottle(Digest::SHA256.hexdigest(valid_content), valid_content)
       extracted = []
       allow(UnpackStrategy).to receive(:detect) do |path, **|
         extracted << [path.ascend.include?(HOMEBREW_TEMP_CELLAR), path == bottle.cached_download, path.read]
@@ -181,111 +174,95 @@ RSpec.describe Bottle do
     end
   end
 
-  test_each([false, true]) do |queue|
-    it "keeps bottle extraction intermediates in the temporary Cellar with queue=#{queue}" do
+  context "with a relocatable archive" do
+    sig { returns(Bottle) }
+    let(:bottle) do
       archive = TEST_FIXTURE_DIR/"bottles/testball_bottle-0.1.yosemite.bottle.tar.gz"
-      bottle_spec = BottleSpecification.new
-      bottle_spec.sha256(cellar: :any_skip_relocation, arm64_big_sur: Digest::SHA256.file(archive).hexdigest)
-      bottle = described_class.new(TestballBottle.new, bottle_spec, Utils::Bottles::Tag.from_symbol(:arm64_big_sur))
-      bottle.cached_download.dirname.mkpath
-      FileUtils.cp(archive, bottle.cached_download)
-      destination = mktmpdir
-      temporary_parents = []
-      allow(Dir).to receive(:mktmpdir).and_wrap_original do |original, *args, &block|
-        if args.first.to_s.start_with?("homebrew-unpack", "homebrew-tar")
-          temporary_parents << Pathname(args.fetch(1))
+      archived_bottle(archive, cellar: :any_skip_relocation)
+    end
+
+    after do
+      bottle.purge_staged_from_download_queue
+      bottle.clear_cache
+    end
+
+    test_each([false, true]) do |queue|
+      it "keeps bottle extraction intermediates in the temporary Cellar with queue=#{queue}" do
+        destination = mktmpdir
+        temporary_parents = []
+        allow(Dir).to receive(:mktmpdir).and_wrap_original do |original, *args, &block|
+          temporary_parents << Pathname(args.fetch(1)) if args.first.to_s.start_with?("homebrew-unpack",
+                                                                                      "homebrew-tar")
+          original.call(*args, &block)
         end
-        original.call(*args, &block)
-      end
 
-      if queue
-        bottle.stage_from_download_queue(bottle.cached_download, pour: true)
-        keg = bottle.staged_path_from_download_queue
-      else
-        destination.cd { bottle.stage }
-        keg = destination/"testball_bottle/0.1"
-      end
+        if queue
+          bottle.stage_from_download_queue(bottle.cached_download, pour: true)
+          keg = bottle.staged_path_from_download_queue
+        else
+          destination.cd { bottle.stage }
+          keg = destination/"testball_bottle/0.1"
+        end
 
-      expect(
-        protected_parents: temporary_parents.map { |parent| parent.ascend.include?(HOMEBREW_TEMP_CELLAR) },
-        extracted:         (keg/"libexec/NOOP").file?,
-        queued:            bottle.staged_from_download_queue?,
-        snapshots:         HOMEBREW_TEMP_CELLAR.glob("verify-*"),
-      ).to eq(protected_parents: [true, true], extracted: true, queued: queue, snapshots: [])
-    ensure
-      bottle&.purge_staged_from_download_queue
-      bottle&.clear_cache
+        expect(
+          protected_parents: temporary_parents.map { |parent| parent.ascend.include?(HOMEBREW_TEMP_CELLAR) },
+          extracted:         (keg/"libexec/NOOP").file?,
+          queued:            bottle.staged_from_download_queue?,
+          snapshots:         HOMEBREW_TEMP_CELLAR.glob("verify-*"),
+        ).to eq(protected_parents: [true, true], extracted: true, queued: queue, snapshots: [])
+      end
     end
   end
 
+  sig { params(bottle: Bottle, block: T.proc.params(bottle: Bottle, keg: Pathname, marker: Pathname).void).void }
+  def with_staged_paths(bottle, &block)
+    keg = bottle.staged_path_from_download_queue
+    marker = bottle.staged_path_from_download_queue_marker
+    yield bottle, keg, marker
+  ensure
+    FileUtils.rm_f(marker) if marker
+    FileUtils.rm_rf(keg) if keg
+    bottle.clear_cache
+  end
+
   describe "#stage_from_download_queue" do
-    sig { params(checksum: String, content: String).returns(Bottle) }
-    def cached_bottle(checksum, content)
-      bottle_spec = BottleSpecification.new
-      bottle_spec.root_url(HOMEBREW_BOTTLE_DEFAULT_DOMAIN)
-      bottle_spec.sha256(cellar: :any_skip_relocation, arm64_big_sur: checksum)
-      bottle = described_class.new(nil, bottle_spec, Utils::Bottles::Tag.from_symbol(:arm64_big_sur),
-                                   name: "foo", pkg_version: PkgVersion.new(Version.new("1.2.3"), 0))
-      bottle.cached_download.dirname.mkpath
-      bottle.cached_download.write(content)
-      bottle
-    end
-
     it "replaces an existing marker and keg instead of trusting them" do
-      staged_path = T.let(nil, T.nilable(Pathname))
-      marker = T.let(nil, T.nilable(Pathname))
       valid_content = "valid"
-      bottle = cached_bottle(Digest::SHA256.hexdigest(valid_content), valid_content)
-      staged_path = bottle.staged_path_from_download_queue
-      marker = bottle.staged_path_from_download_queue_marker
-      staged_path.mkpath
-      (staged_path/"planted").write("planted")
-      FileUtils.ln_s(staged_path, marker)
-      allow(UnpackStrategy).to receive(:detect).and_return(bottle_extractor)
+      with_staged_paths(cached_bottle(Digest::SHA256.hexdigest(valid_content),
+                                      valid_content)) do |bottle, staged_path, marker|
+        staged_path.mkpath
+        (staged_path/"planted").write("planted")
+        FileUtils.ln_s(staged_path, marker)
+        allow(UnpackStrategy).to receive(:detect).and_return(bottle_extractor)
 
-      bottle.stage_from_download_queue(bottle.cached_download, pour: true)
+        bottle.stage_from_download_queue(bottle.cached_download, pour: true)
 
-      expect([(staged_path/"planted").exist?, marker.symlink? && marker.readlink == staged_path]).to eq([false, true])
-    ensure
-      FileUtils.rm_f(marker) if marker
-      FileUtils.rm_r(staged_path) if staged_path&.directory?
-      bottle&.clear_cache
+        expect([(staged_path/"planted").exist?,
+                marker.symlink? && marker.readlink == staged_path]).to eq([false, true])
+      end
     end
 
     it "accepts only a marker pointing at a real keg directory" do
-      keg = T.let(nil, T.nilable(Pathname))
-      marker = T.let(nil, T.nilable(Pathname))
-      bottle = cached_bottle("0" * 64, "cached")
-      keg = bottle.staged_path_from_download_queue
-      marker = bottle.staged_path_from_download_queue_marker
-      results = []
-      keg.mkpath
-      FileUtils.ln_s(keg, marker)
-      results << bottle.staged_from_download_queue?
-      FileUtils.rm(marker)
-      FileUtils.ln_s(mktmpdir, marker)
-      results << bottle.staged_from_download_queue?
-      FileUtils.rm(marker)
-      FileUtils.rm_r(keg)
-      FileUtils.ln_s(mktmpdir, keg)
-      FileUtils.ln_s(keg, marker)
-      results << bottle.staged_from_download_queue?
-
-      expect(results).to eq([true, false, false])
-    ensure
-      FileUtils.rm_f(marker) if marker
-      FileUtils.rm_rf(keg) if keg
-      bottle&.clear_cache
+      with_staged_paths(cached_bottle("0" * 64, "cached")) do |bottle, keg, marker|
+        keg.mkpath
+        results = [keg, mktmpdir].map do |target|
+          FileUtils.ln_s(target, marker)
+          bottle.staged_from_download_queue?.tap { FileUtils.rm(marker) }
+        end
+        FileUtils.rm_r(keg)
+        FileUtils.ln_s(mktmpdir, keg)
+        FileUtils.ln_s(keg, marker)
+        expect([*results, bottle.staged_from_download_queue?]).to eq([true, false, false])
+      end
     end
 
     it "does not queue-stage a cached bottle until its checksum is verified", :aggregate_failures do
       valid_content = "valid"
       bottle = cached_bottle(Digest::SHA256.hexdigest(valid_content), "mismatched")
-      unpack_strategy = bottle_extractor
       staged_content = []
       allow(UnpackStrategy).to receive(:detect) do |path, **|
         staged_content << path.read
-        unpack_strategy
+        bottle_extractor
       end
       expect(bottle).to receive(:fetch) do
         bottle.cached_download.write(valid_content)

@@ -2626,12 +2626,8 @@ RSpec.describe Homebrew::FormulaAuditor do
     end
 
     specify "it warns when another formula does not have a symmetric conflict", :no_api do
-      stub_formula_loader(
-        formula("gcc", url: "gcc-1.0"),
-      )
-      stub_formula_loader(
-        formula("glibc", url: "glibc-1.0"),
-      )
+      stub_formula_loader(formula("gcc", url: "gcc-1.0"))
+      stub_formula_loader(formula("glibc", url: "glibc-1.0"))
 
       foo = formula("foo", url: "https://brew.sh/foo-1.0.tgz")
       stub_formula_loader foo
@@ -2646,8 +2642,7 @@ RSpec.describe Homebrew::FormulaAuditor do
       fa = described_class.new bar
       fa.audit_conflicts
 
-      expect(fa.problems.fetch(0)[:message])
-        .to match("Formula foo should also have a conflict declared with bar")
+      expect(fa.problems.fetch(0)[:message]).to match("Formula foo should also have a conflict declared with bar")
     end
   end
 

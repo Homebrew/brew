@@ -8,23 +8,51 @@ RSpec.shared_context "with dependant prefetch" do
   end
 
   sig {
+    params(formula_installer: FormulaInstaller, download_queue: Homebrew::DownloadQueue,
+           dependants: Homebrew::Upgrade::Dependents, metadata_only: T::Boolean).void
+  }
+  def expect_prelude_fetch(formula_installer, download_queue, dependants, metadata_only: false)
+    expect(Homebrew::DownloadQueue).to receive(:new).ordered.and_return(download_queue)
+    expect(formula_installer).to receive(:download_queue=).with(download_queue).ordered
+    prelude = expect(formula_installer).to receive(:prelude_fetch).ordered
+    metadata_only ? prelude.with(metadata_only: true) : prelude.with(no_args)
+    expect(Homebrew::Upgrade).to receive(:dependants).ordered.and_return(dependants)
+  end
+
+  sig { params(download_queue: Homebrew::DownloadQueue, installers: T::Array[FormulaInstaller]).void }
+  def expect_formula_downloads(download_queue, installers)
+    expect(Homebrew::Install).to receive(:enqueue_formulae)
+      .with(installers, download_queue:)
+      .ordered
+      .and_return(installers)
+    expect(download_queue).to receive(:fetch).ordered
+    expect(download_queue).to receive(:shutdown).ordered
+  end
+
+  sig {
+    params(dependants: Homebrew::Upgrade::Dependents, installer: FormulaInstaller, formula: Formula,
+           options: T::Boolean).void
+  }
+  def expect_dependant_upgrade(dependants, installer, formula, **options)
+    expect(Homebrew::Upgrade).to receive(:upgrade_dependents)
+      .with(dependants, anything, hash_including(cleanup: false, prefetched_formula_installers: [installer]))
+      .ordered
+      .and_return([installer.formula])
+    expect(Homebrew::Install).to receive(:finish_installation)
+      .with(formulae: [formula, installer.formula], casks: [], display_times: false, **options)
+      .ordered
+  end
+
+  sig {
     params(formula_installer: FormulaInstaller, dependant_installer: FormulaInstaller,
            dependants: Homebrew::Upgrade::Dependents).void
   }
   def expect_dependant_prefetch(formula_installer, dependant_installer, dependants)
     download_queue = instance_double(Homebrew::DownloadQueue, fetch: nil, shutdown: nil, failed_downloads: [])
-    expect(Homebrew::DownloadQueue).to receive(:new).ordered.and_return(download_queue)
-    expect(formula_installer).to receive(:download_queue=).with(download_queue).ordered
-    expect(formula_installer).to receive(:prelude_fetch).with(no_args).ordered
-    expect(Homebrew::Upgrade).to receive(:dependants).ordered.and_return(dependants)
+    expect_prelude_fetch(formula_installer, download_queue, dependants)
     expect(Homebrew::Upgrade).to receive(:dependent_formula_installers)
       .ordered
       .and_return([dependant_installer])
-    expect(Homebrew::Install).to receive(:enqueue_formulae)
-      .with([formula_installer, dependant_installer], download_queue:)
-      .ordered
-      .and_return([formula_installer, dependant_installer])
-    expect(download_queue).to receive(:fetch).ordered
-    expect(download_queue).to receive(:shutdown).ordered
+    expect_formula_downloads(download_queue, [formula_installer, dependant_installer])
   end
 end

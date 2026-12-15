@@ -131,6 +131,8 @@ RSpec.describe Homebrew::Bundle::Tap do
     end
 
     context "when tap is not installed" do
+      let(:root_tap) { Tap.fetch("bundle-test/rootformula") }
+
       before do
         allow(described_class).to receive(:installed_taps).and_return([])
       end
@@ -143,27 +145,23 @@ RSpec.describe Homebrew::Bundle::Tap do
       end
 
       it "clears cached tap contents after tapping", :aggregate_failures do
-        tap = Tap.fetch("bundle-test/rootformula")
-        FileUtils.rm_rf(tap.path)
-        tap.clear_cache
+        FileUtils.rm_rf(root_tap.path)
+        root_tap.clear_cache
 
-        expect(tap.formula_dir).to eq(tap.path/"Formula")
+        expect(root_tap.formula_dir).to eq(root_tap.path/"Formula")
 
-        expect(Homebrew::Bundle).to receive(:system).with(HOMEBREW_BREW_FILE, "tap", tap.name,
+        expect(Homebrew::Bundle).to receive(:system).with(HOMEBREW_BREW_FILE, "tap", root_tap.name,
                                                           verbose: false) do
-          tap.path.mkpath
-          FileUtils.touch tap.path/"foo.rb"
+          write_test_file(root_tap.path/"foo.rb", "")
           true
         end
 
-        expect(described_class.install!(tap.name)).to be(true)
-        expect(tap.formula_dir).to eq(tap.path)
-        expect(tap.formula_files_by_name).to include("foo" => tap.path/"foo.rb")
+        expect(described_class.install!(root_tap.name)).to be(true)
+        expect(root_tap.formula_dir).to eq(root_tap.path)
+        expect(root_tap.formula_files_by_name).to include("foo" => root_tap.path/"foo.rb")
       ensure
-        if tap
-          FileUtils.rm_rf(tap.path)
-          Utils::Path.rmdir_if_possible(tap.path.parent)
-        end
+        FileUtils.rm_rf(root_tap.path)
+        Utils::Path.rmdir_if_possible(root_tap.path.parent)
       end
 
       it "taps with clone target", :aggregate_failures do

@@ -34,9 +34,7 @@ RSpec.describe Homebrew::TestBot do
 
         # Stub to avoid actual filesystem and process operations.
         allow(FileUtils).to receive(:chmod_R)
-        allow(cleanup).to receive(:info_header)
-        allow(cleanup).to receive(:delete_or_move)
-        allow(cleanup).to receive(:test)
+        allow(cleanup).to receive_messages(info_header: nil, delete_or_move: nil, test: nil)
         allow(cleanup).to receive(:repository).and_return(Pathname.new("/nonexistent_#{SecureRandom.hex(8)}"))
         allow(SystemCommand).to receive(:quiet_system).and_return(false)
         allow(Keg).to receive(:must_be_writable_directories).and_return([])
@@ -74,26 +72,17 @@ RSpec.describe Homebrew::TestBot do
       it "restores trust for the tap being tested after cleanup" do
         tap = Tap.fetch("thirdparty", "foo")
         tap.path.mkpath
-        cleanup = described_class.new(
-          tap:       tap,
-          git:       "git",
-          dry_run:   true,
-          fail_fast: false,
-          verbose:   false,
-        )
-        args = double
+        cleanup = described_class.new(tap: tap, git: "git", dry_run: true, fail_fast: false, verbose: false)
 
         allow(cleanup).to receive(:test_header)
         allow(cleanup).to receive(:cleanup_shared) { FileUtils.rm_f Homebrew::Trust.trust_file }
 
-        mktmpdir do |workdir|
-          workdir.cd do
-            with_env(HOMEBREW_USER_CONFIG_HOME: "#{workdir}/.homebrew") do
-              Homebrew::Trust.trust!(:tap, tap)
-              cleanup.run!(args:)
+        mktmpdir.cd do
+          with_env(HOMEBREW_USER_CONFIG_HOME: "#{Pathname.pwd}/.homebrew") do
+            Homebrew::Trust.trust!(:tap, tap)
+            cleanup.run!(args: double)
 
-              expect([Homebrew::Trust.trust_file, Homebrew::Trust.trusted_tap?(tap)]).to match([exist, be(true)])
-            end
+            expect([Homebrew::Trust.trust_file, Homebrew::Trust.trusted_tap?(tap)]).to match([exist, be(true)])
           end
         end
       ensure

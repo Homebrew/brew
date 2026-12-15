@@ -105,46 +105,49 @@ RSpec.describe Cask::Quarantine do
       end
     end
 
-    it "uses FFI quarantining by default", :aggregate_failures do
-      require "os/mac/ffi"
+    context "with macOS Launch Services available" do
+      let(:download_path) { Pathname("/tmp/Test.dmg") }
+      let(:quarantine_properties_key) { instance_double(Fiddle::Pointer) }
 
-      download_path = Pathname("/tmp/Test.dmg")
-      path, url, agent_name, data_url, origin_url, dictionary = Array.new(6) do
-        instance_double(Fiddle::Pointer, null?: false)
+      before do
+        require "os/mac/ffi"
+        allow(klass).to receive(:detect).with(download_path).and_return(false)
+        allow(MacOS::FFI::CoreFoundation).to receive_messages(
+          release: nil, url_quarantine_properties_key: quarantine_properties_key,
+        )
+        allow(MacOS::FFI::LaunchServices).to receive_messages(
+          quarantine_agent_name_key:    instance_double(Fiddle::Pointer),
+          quarantine_type_key:          instance_double(Fiddle::Pointer),
+          quarantine_type_web_download: instance_double(Fiddle::Pointer),
+          quarantine_data_url_key:      instance_double(Fiddle::Pointer),
+          quarantine_origin_url_key:    instance_double(Fiddle::Pointer),
+        )
       end
-      quarantine_properties_key = instance_double(Fiddle::Pointer)
 
-      allow(klass).to receive(:detect).with(download_path).and_return(false)
-      allow(MacOS::FFI::CoreFoundation).to receive(:release)
-      {
-        download_path.to_s             => path,
-        "Homebrew Cask"                => agent_name,
-        "https://example.com/download" => data_url,
-        "https://example.com"          => origin_url,
-      }.each do |string, pointer|
-        allow(MacOS::FFI::CoreFoundation).to receive(:string_create).with(string).and_return(pointer)
-      end
-      allow(MacOS::FFI::CoreFoundation).to receive(:url_create_with_file_system_path).with(path).and_return(url)
-      allow(MacOS::FFI::LaunchServices).to receive_messages(
-        quarantine_agent_name_key:    instance_double(Fiddle::Pointer),
-        quarantine_type_key:          instance_double(Fiddle::Pointer),
-        quarantine_type_web_download: instance_double(Fiddle::Pointer),
-        quarantine_data_url_key:      instance_double(Fiddle::Pointer),
-        quarantine_origin_url_key:    instance_double(Fiddle::Pointer),
-      )
-      expect(MacOS::FFI::CoreFoundation).to receive(:dictionary_create).with({
-        MacOS::FFI::LaunchServices.quarantine_agent_name_key => agent_name,
-        MacOS::FFI::LaunchServices.quarantine_type_key       => MacOS::FFI::LaunchServices.quarantine_type_web_download,
-        MacOS::FFI::LaunchServices.quarantine_data_url_key   => data_url,
-        MacOS::FFI::LaunchServices.quarantine_origin_url_key => origin_url,
-      }).and_return(dictionary)
-      allow(MacOS::FFI::CoreFoundation).to receive(:url_quarantine_properties_key)
-        .and_return(quarantine_properties_key)
-      expect(MacOS::FFI::CoreFoundation).to receive(:url_set_resource_property_for_key)
-        .with(url, quarantine_properties_key, dictionary)
-        .and_return(true)
+      it "uses FFI quarantining by default", :aggregate_failures do
+        path, url, agent_name, data_url, origin_url, dictionary = Array.new(6) do
+          instance_double(Fiddle::Pointer, null?: false)
+        end
+        {
+          download_path.to_s             => path,
+          "Homebrew Cask"                => agent_name,
+          "https://example.com/download" => data_url,
+          "https://example.com"          => origin_url,
+        }.each do |string, pointer|
+          allow(MacOS::FFI::CoreFoundation).to receive(:string_create).with(string).and_return(pointer)
+        end
+        allow(MacOS::FFI::CoreFoundation).to receive(:url_create_with_file_system_path).with(path).and_return(url)
+        expect(MacOS::FFI::CoreFoundation).to receive(:dictionary_create).with({
+          MacOS::FFI::LaunchServices.quarantine_agent_name_key => agent_name,
+          MacOS::FFI::LaunchServices.quarantine_type_key       => MacOS::FFI::LaunchServices.quarantine_type_web_download,
+          MacOS::FFI::LaunchServices.quarantine_data_url_key   => data_url,
+          MacOS::FFI::LaunchServices.quarantine_origin_url_key => origin_url,
+        }).and_return(dictionary)
+        expect(MacOS::FFI::CoreFoundation).to receive(:url_set_resource_property_for_key)
+          .with(url, quarantine_properties_key, dictionary)
+          .and_return(true)
 
-      with_env(HOMEBREW_DEVELOPER: nil) do
+        ENV.delete("HOMEBREW_DEVELOPER")
         klass.cask!(cask:, download_path:)
       end
     end

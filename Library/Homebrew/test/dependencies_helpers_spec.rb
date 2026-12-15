@@ -26,23 +26,23 @@ RSpec.describe DependenciesHelpers do
     expect(recursive_dep_includes(foo, includes, []).map(&:name)).to eq(["bar"])
   end
 
-  specify "#dependents" do
-    foo = formula "foo" do
+  sig { params(name: String, test_url: String).returns(Formula) }
+  def dependent_formula(name, test_url)
+    formula(name, url: test_url) do
       T.bind(self, T.class_of(Formula))
-      url "foo"
       version "1.0"
     end
+  end
+
+  specify "#dependents" do
+    foo = dependent_formula("foo", "foo")
 
     foo_cask = Cask::CaskLoader.from_content(+<<-RUBY)
       cask "foo_cask" do
       end
     RUBY
 
-    bar = formula "bar" do
-      T.bind(self, T.class_of(Formula))
-      url "bar-url"
-      version "1.0"
-    end
+    bar = dependent_formula("bar", "bar-url")
 
     bar_cask = Cask::CaskLoader.from_content(+<<-RUBY)
       cask "bar-cask" do

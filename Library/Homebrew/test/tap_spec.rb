@@ -116,22 +116,16 @@ RSpec.describe Tap do
     expect(tap).to be_a(described_class)
     expect(tap.name).to eq("homebrew/foo")
 
-    expect do
-      described_class.fetch("foo")
-    end.to raise_error(Tap::InvalidNameError, /Invalid tap name/)
+    expect { described_class.fetch("foo") }.to raise_error(Tap::InvalidNameError, /Invalid tap name/)
 
-    expect do
-      described_class.fetch("homebrew/homebrew/bar")
-    end.to raise_error(Tap::InvalidNameError, /Invalid tap name/)
+    expect { described_class.fetch("homebrew/homebrew/bar") }
+      .to raise_error(Tap::InvalidNameError, /Invalid tap name/)
 
-    expect do
-      described_class.fetch("homebrew", "homebrew/baz")
-    end.to raise_error(Tap::InvalidNameError, /Invalid tap name/)
+    expect { described_class.fetch("homebrew", "homebrew/baz") }
+      .to raise_error(Tap::InvalidNameError, /Invalid tap name/)
 
     ["../foo", "./foo", "/foo"].each do |name|
-      expect do
-        described_class.fetch(name)
-      end.to raise_error(Tap::InvalidNameError, /Invalid tap name/)
+      expect { described_class.fetch(name) }.to raise_error(Tap::InvalidNameError, /Invalid tap name/)
     end
   end
 
@@ -603,33 +597,50 @@ RSpec.describe Tap do
     end
   end
 
-  describe "#update_remote_from_git_redirect!" do
-    it "refuses a forged redirect from a real SSH clone", :aggregate_failures, :trust_store do
-      repository = "redirect-#{SecureRandom.hex(8)}"
-      tap = described_class.fetch("attacker", repository)
-      victim_path = described_class.fetch("victim", repository).path
-      source_repo = mktmpdir/"source"
-      system "git", "init", "-q", source_repo.to_s
-      system "git", "-C", source_repo.to_s, "commit", "-q", "--allow-empty", "-m", "initial"
-      relay = source_repo.parent/"ssh-relay"
-      relay.write <<~SH
-        #!/bin/sh
-        printf '%s\\n' 'warning: redirecting to https://github.com/victim/homebrew-#{repository}' >&2
-        exec #{Utils::Git.git.to_s.shellescape} upload-pack #{source_repo.to_s.shellescape}
-      SH
-      relay.chmod(0755)
-      ENV["GIT_SSH_COMMAND"] = relay.to_s.shellescape
-      ENV["GIT_SSH_VARIANT"] = "simple"
+  def init_remote(directory, url)
+    directory.mkpath
+    system "git", "-C", directory.to_s, "init"
+    system "git", "-C", directory.to_s, "remote", "add", "origin", url
+  end
 
+  def with_redirect_taps
+    repository = "redirect-#{SecureRandom.hex(8)}"
+    tap = described_class.fetch("attacker", repository)
+    old_path = tap.path
+    victim_path = described_class.fetch("victim", repository).path
+    yield tap, repository, victim_path
+  ensure
+    FileUtils.rm_rf old_path.parent if old_path
+    FileUtils.rm_rf victim_path.parent if victim_path
+  end
+
+  describe "#update_remote_from_git_redirect!" do
+    def expect_refused_redirect(tap, destination)
       expect do
-        tap.install(clone_target: "ssh://attacker.example/homebrew-#{repository}", quiet: true)
+        tap.update_remote_from_git_redirect!("warning: redirecting to #{destination}\n", quiet: true)
       end.to raise_error(TapRedirectNotAllowedError)
-      expect(tap).not_to be_installed
-      expect(victim_path).not_to exist
-    ensure
-      FileUtils.rm_rf tap.path.parent if tap
-      FileUtils.rm_rf victim_path.parent if victim_path
-      FileUtils.rm_rf source_repo.parent if source_repo
+    end
+
+    it "refuses a forged redirect from a real SSH clone", :aggregate_failures, :trust_store do
+      with_redirect_taps do |tap, repository, victim_path|
+        source_repo = mktmpdir/"source"
+        system "git", "init", "-q", source_repo.to_s
+        system "git", "-C", source_repo.to_s, "commit", "-q", "--allow-empty", "-m", "initial"
+        relay = write_test_file(source_repo.parent/"ssh-relay", <<~SH)
+          #!/bin/sh
+          printf '%s\\n' 'warning: redirecting to https://github.com/victim/homebrew-#{repository}' >&2
+          exec #{Utils::Git.git.to_s.shellescape} upload-pack #{source_repo.to_s.shellescape}
+        SH
+        relay.chmod(0755)
+        ENV["GIT_SSH_COMMAND"] = relay.to_s.shellescape
+        ENV["GIT_SSH_VARIANT"] = "simple"
+
+        expect do
+          tap.install(clone_target: "ssh://attacker.example/homebrew-#{repository}", quiet: true)
+        end.to raise_error(TapRedirectNotAllowedError)
+        expect(tap).not_to be_installed
+        expect(victim_path).not_to exist
+      end
     end
 
     it "refuses an untrusted third-party rename from a non-GitHub remote", :aggregate_failures, :trust_store do
@@ -637,16 +648,9 @@ RSpec.describe Tap do
       tap = described_class.fetch("attacker", repository)
       old_path = tap.path
       new_path = described_class.fetch("victim", repository).path
-      old_path.mkpath
-      system "git", "-C", old_path.to_s, "init"
-      system "git", "-C", old_path.to_s, "remote", "add", "origin", "ssh://attacker.example/homebrew-#{repository}"
+      init_remote(old_path, "ssh://attacker.example/homebrew-#{repository}")
 
-      expect do
-        tap.update_remote_from_git_redirect!(
-          "warning: redirecting to https://github.com/victim/homebrew-#{repository}\n",
-          quiet: true,
-        )
-      end.to raise_error(TapRedirectNotAllowedError)
+      expect_refused_redirect(tap, "https://github.com/victim/homebrew-#{repository}")
       expect([tap.name, tap.path, Utils.popen_read("git", "-C", old_path, "config", "remote.origin.url").chomp])
         .to eq(["attacker/#{repository}", old_path, "ssh://attacker.example/homebrew-#{repository}"])
     ensure
@@ -659,17 +663,9 @@ RSpec.describe Tap do
       tap = described_class.fetch("attacker", repository)
       old_path = tap.path
       new_path = described_class.fetch("victim", repository).path
-      old_path.mkpath
-      system "git", "-C", old_path.to_s, "init"
-      system "git", "-C", old_path.to_s, "remote", "add", "origin",
-             "http://github.com/attacker/homebrew-#{repository}"
+      init_remote(old_path, "http://github.com/attacker/homebrew-#{repository}")
 
-      expect do
-        tap.update_remote_from_git_redirect!(
-          "warning: redirecting to https://github.com/victim/homebrew-#{repository}\n",
-          quiet: true,
-        )
-      end.to raise_error(TapRedirectNotAllowedError)
+      expect_refused_redirect(tap, "https://github.com/victim/homebrew-#{repository}")
     ensure
       FileUtils.rm_rf old_path.parent if old_path
       FileUtils.rm_rf new_path.parent if new_path
@@ -680,18 +676,10 @@ RSpec.describe Tap do
       tap = described_class.fetch("attacker", repository)
       old_path = tap.path
       new_path = described_class.fetch("victim", repository).path
-      old_path.mkpath
-      system "git", "-C", old_path.to_s, "init"
-      system "git", "-C", old_path.to_s, "remote", "add", "origin",
-             "https://github.com/attacker/homebrew-#{repository}"
+      init_remote(old_path, "https://github.com/attacker/homebrew-#{repository}")
       system "git", "-C", old_path.to_s, "config", "url.ssh://attacker.example/.insteadOf", "https://github.com/"
 
-      expect do
-        tap.update_remote_from_git_redirect!(
-          "warning: redirecting to https://github.com/victim/homebrew-#{repository}\n",
-          quiet: true,
-        )
-      end.to raise_error(TapRedirectNotAllowedError)
+      expect_refused_redirect(tap, "https://github.com/victim/homebrew-#{repository}")
     ensure
       FileUtils.rm_rf old_path.parent if old_path
       FileUtils.rm_rf new_path.parent if new_path
@@ -704,10 +692,7 @@ RSpec.describe Tap do
       tap = described_class.fetch("untrustedold", repository)
       old_path = tap.path
       new_path = described_class.fetch("untrustednew", repository).path
-      old_path.mkpath
-      system "git", "-C", old_path.to_s, "init"
-      system "git", "-C", old_path.to_s, "remote", "add", "origin",
-             "https://github.com/untrustedold/homebrew-#{repository}"
+      init_remote(old_path, "https://github.com/untrustedold/homebrew-#{repository}")
 
       tap.update_remote_from_git_redirect!(
         "warning: redirecting to https://github.com/untrustednew/homebrew-#{repository}\n",
@@ -726,10 +711,7 @@ RSpec.describe Tap do
       tap = described_class.fetch("untrustedold", repository)
       old_path = tap.path
       new_path = described_class.fetch("untrustednew", repository).path
-      old_path.mkpath
-      system "git", "-C", old_path.to_s, "init"
-      system "git", "-C", old_path.to_s, "remote", "add", "origin",
-             "git@github.com:untrustedold/homebrew-#{repository}"
+      init_remote(old_path, "git@github.com:untrustedold/homebrew-#{repository}")
 
       expect do
         tap.update_remote_from_git_redirect!(
@@ -749,18 +731,10 @@ RSpec.describe Tap do
       tap = described_class.fetch("untrustedold", repository)
       old_path = tap.path
       new_path = described_class.fetch("trustednew", repository).path
-      old_path.mkpath
-      system "git", "-C", old_path.to_s, "init"
-      system "git", "-C", old_path.to_s, "remote", "add", "origin",
-             "https://github.com/untrustedold/homebrew-#{repository}"
+      init_remote(old_path, "https://github.com/untrustedold/homebrew-#{repository}")
       Homebrew::Trust.trust!(:formula, "trustednew/#{repository}/tool")
 
-      expect do
-        tap.update_remote_from_git_redirect!(
-          "warning: redirecting to https://github.com/trustednew/homebrew-#{repository}\n",
-          quiet: true,
-        )
-      end.to raise_error(TapRedirectNotAllowedError)
+      expect_refused_redirect(tap, "https://github.com/trustednew/homebrew-#{repository}")
     ensure
       Homebrew::Trust.clear!(:formula)
       FileUtils.rm_rf old_path.parent if old_path
@@ -772,18 +746,10 @@ RSpec.describe Tap do
 
       repository = "redirect-#{SecureRandom.hex(8)}"
       tap = described_class.fetch("untrustedold", repository)
-      tap.path.mkpath
-      system "git", "-C", tap.path.to_s, "init"
-      system "git", "-C", tap.path.to_s, "remote", "add", "origin",
-             "https://github.com/untrustedold/homebrew-#{repository}"
+      init_remote(tap.path, "https://github.com/untrustedold/homebrew-#{repository}")
       Homebrew::Trust.trust!(:tap, "ssh://trusted.example/homebrew-#{repository}")
 
-      expect do
-        tap.update_remote_from_git_redirect!(
-          "warning: redirecting to ssh://trusted.example/homebrew-#{repository}\n",
-          quiet: true,
-        )
-      end.to raise_error(TapRedirectNotAllowedError)
+      expect_refused_redirect(tap, "ssh://trusted.example/homebrew-#{repository}")
     ensure
       Homebrew::Trust.clear!(:tap)
       FileUtils.rm_rf tap.path.parent if tap
@@ -794,10 +760,7 @@ RSpec.describe Tap do
 
       repository = "redirect-#{SecureRandom.hex(8)}"
       tap = described_class.fetch("formulaold", repository)
-      tap.path.mkpath
-      system "git", "-C", tap.path.to_s, "init"
-      system "git", "-C", tap.path.to_s, "remote", "add", "origin",
-             "https://github.com/formulaold/homebrew-#{repository}"
+      init_remote(tap.path, "https://github.com/formulaold/homebrew-#{repository}")
       Homebrew::Trust.trust!(:formula, "formulaold/#{repository}/tool")
 
       expect do
@@ -814,16 +777,9 @@ RSpec.describe Tap do
       tap = described_class.fetch("untrustedredirect", repository)
       old_path = tap.path
       new_path = described_class.fetch("Homebrew", repository).path
-      old_path.mkpath
-      system "git", "-C", old_path.to_s, "init"
-      system "git", "-C", old_path.to_s, "remote", "add", "origin", "ssh://example.test/homebrew-#{repository}"
+      init_remote(old_path, "ssh://example.test/homebrew-#{repository}")
 
-      expect do
-        tap.update_remote_from_git_redirect!(
-          "warning: redirecting to https://github.com/Homebrew/homebrew-#{repository}\n",
-          quiet: true,
-        )
-      end.to raise_error(TapRedirectNotAllowedError)
+      expect_refused_redirect(tap, "https://github.com/Homebrew/homebrew-#{repository}")
       expect([tap.name, tap.path, Utils.popen_read("git", "-C", old_path, "config", "remote.origin.url").chomp])
         .to eq(["untrustedredirect/#{repository}", old_path, "ssh://example.test/homebrew-#{repository}"])
     ensure
@@ -838,53 +794,54 @@ RSpec.describe Tap do
       tap = described_class.fetch("trustedredirect", repository)
       old_path = tap.path
       new_path = described_class.fetch("Homebrew", repository).path
-      old_path.mkpath
-      system "git", "-C", old_path.to_s, "init"
-      system "git", "-C", old_path.to_s, "remote", "add", "origin", "ssh://example.test/homebrew-#{repository}"
+      init_remote(old_path, "ssh://example.test/homebrew-#{repository}")
       Homebrew::Trust.trust!(:tap, "ssh://example.test/homebrew-#{repository}")
 
-      expect do
-        tap.update_remote_from_git_redirect!(
-          "warning: redirecting to https://github.com/Homebrew/homebrew-#{repository}\n",
-          quiet: true,
-        )
-      end.to raise_error(TapRedirectNotAllowedError)
+      expect_refused_redirect(tap, "https://github.com/Homebrew/homebrew-#{repository}")
     ensure
       Homebrew::Trust.clear!(:tap)
       FileUtils.rm_rf old_path.parent if old_path
       FileUtils.rm_rf new_path if new_path
     end
 
-    it "moves default GitHub taps to the redirected name and invalidates old trust", :aggregate_failures,
-       :trust_store do
-      require "trust"
+    context "with a trusted default GitHub tap", :trust_store do
+      let(:tap) { described_class.fetch("oldowner", "foo") }
 
-      tap = described_class.fetch("oldowner", "foo")
-      old_path = tap.path
-      new_path = described_class.fetch("newowner", "foo").path
-      tap.path.mkpath
-      system "git", "-C", tap.path.to_s, "init"
-      system "git", "-C", tap.path.to_s, "remote", "add", "origin", "https://github.com/oldowner/homebrew-foo"
-      Homebrew::Trust.trust!(:tap, "oldowner/foo")
-      Homebrew::Trust.trust!(:tap, "https://github.com/oldowner/homebrew-foo")
-      Homebrew::Trust.trust!(:formula, "oldowner/foo/bar")
+      before do
+        require "trust"
 
-      tap.update_remote_from_git_redirect!(
-        "warning: redirecting to https://github.com/newowner/homebrew-foo\n",
-        quiet: true,
-      )
+        init_remote(tap.path, "https://github.com/oldowner/homebrew-foo")
+        Homebrew::Trust.trust!(:tap, "oldowner/foo")
+        Homebrew::Trust.trust!(:tap, "https://github.com/oldowner/homebrew-foo")
+        Homebrew::Trust.trust!(:formula, "oldowner/foo/bar")
+      end
 
-      expect(tap).to have_attributes(name: "newowner/foo", path: new_path)
-      expect(new_path).to be_a_directory
-      expect(old_path).not_to exist
-      expect(Utils.popen_read("git", "-C", tap.path, "config", "remote.origin.url").chomp)
-        .to eq("https://github.com/newowner/homebrew-foo")
-      expect(Homebrew::Trust.trusted_entries(:tap)).to be_empty
-      expect(Homebrew::Trust.trusted_entries(:formula)).to be_empty
-    ensure
-      Homebrew::Trust.clear!(:tap)
-      Homebrew::Trust.clear!(:formula)
-      FileUtils.rm_rf [HOMEBREW_TAP_DIRECTORY/"oldowner", HOMEBREW_TAP_DIRECTORY/"newowner"]
+      after do
+        [:tap, :formula].each { |type| Homebrew::Trust.clear!(type) }
+        FileUtils.rm_rf [HOMEBREW_TAP_DIRECTORY/"oldowner", HOMEBREW_TAP_DIRECTORY/"newowner"]
+      end
+
+      it "moves the tap to the redirected name", :aggregate_failures do
+        old_path = tap.path
+        new_path = described_class.fetch("newowner", "foo").path
+
+        redirect = "warning: redirecting to https://github.com/newowner/homebrew-foo\n"
+        tap.update_remote_from_git_redirect!(redirect, quiet: true)
+
+        expect(tap).to have_attributes(name: "newowner/foo", path: new_path)
+        expect(new_path).to be_a_directory
+        expect(old_path).not_to exist
+        expect(Utils.popen_read("git", "-C", tap.path, "config", "remote.origin.url").chomp)
+          .to eq("https://github.com/newowner/homebrew-foo")
+      end
+
+      it "invalidates trust for the original tap and its formulae", :aggregate_failures do
+        redirect = "warning: redirecting to https://github.com/newowner/homebrew-foo\n"
+        tap.update_remote_from_git_redirect!(redirect, quiet: true)
+
+        expect(Homebrew::Trust.trusted_entries(:tap)).to be_empty
+        expect(Homebrew::Trust.trusted_entries(:formula)).to be_empty
+      end
     end
 
     context "when installed receipts name the redirected tap", :trust_store do
@@ -896,9 +853,7 @@ RSpec.describe Tap do
       def cask_tabfile = HOMEBREW_PREFIX/"Caskroom/redirected-cask/.metadata/INSTALL_RECEIPT.json"
 
       def setup_tap_repository
-        tap.path.mkpath
-        system "git", "-C", tap.path.to_s, "init"
-        system "git", "-C", tap.path.to_s, "remote", "add", "origin", "https://github.com/oldreceipts/homebrew-foo"
+        init_remote(tap.path, "https://github.com/oldreceipts/homebrew-foo")
       end
 
       before do
@@ -1014,9 +969,7 @@ RSpec.describe Tap do
       require "trust"
 
       tap = described_class.fetch("oldoutput", "foo")
-      tap.path.mkpath
-      system "git", "-C", tap.path.to_s, "init"
-      system "git", "-C", tap.path.to_s, "remote", "add", "origin", "https://github.com/oldoutput/homebrew-foo"
+      init_remote(tap.path, "https://github.com/oldoutput/homebrew-foo")
       Homebrew::Trust.trust!(:tap, "oldoutput/foo")
 
       expect($stderr).to receive(:ohai).with("Redirected tap oldoutput/foo to tap newoutput/foo")
@@ -1033,16 +986,9 @@ RSpec.describe Tap do
 
     it "refuses to promote a core cask checkout from a legacy remote", :aggregate_failures, :trust_store do
       tap = CoreCaskTap.instance
-      tap.path.mkpath
-      system "git", "-C", tap.path.to_s, "init"
-      system "git", "-C", tap.path.to_s, "remote", "add", "origin", "https://github.com/caskroom/homebrew-cask"
+      init_remote(tap.path, "https://github.com/caskroom/homebrew-cask")
 
-      expect do
-        tap.update_remote_from_git_redirect!(
-          "warning: redirecting to https://github.com/Homebrew/homebrew-cask\n",
-          quiet: true,
-        )
-      end.to raise_error(TapRedirectNotAllowedError)
+      expect_refused_redirect(tap, "https://github.com/Homebrew/homebrew-cask")
 
       expect(Utils.popen_read("git", "-C", tap.path, "config", "remote.origin.url").chomp)
         .to eq("https://github.com/caskroom/homebrew-cask")
@@ -1053,9 +999,7 @@ RSpec.describe Tap do
 
     it "updates the same official tap remote in API mode", :trust_store do
       tap = CoreCaskTap.instance
-      tap.path.mkpath
-      system "git", "-C", tap.path.to_s, "init"
-      system "git", "-C", tap.path.to_s, "remote", "add", "origin", "https://github.com/Homebrew/homebrew-cask"
+      init_remote(tap.path, "https://github.com/Homebrew/homebrew-cask")
       allow(Homebrew::EnvConfig).to receive(:no_install_from_api?).and_return(false)
 
       tap.update_remote_from_git_redirect!("warning: redirecting to https://mirror.example/homebrew-cask\n",
@@ -1072,9 +1016,7 @@ RSpec.describe Tap do
       tap = CoreCaskTap.instance
       old_path = tap.path
       new_path = described_class.fetch("newowner", "cask").path
-      old_path.mkpath
-      system "git", "-C", old_path.to_s, "init"
-      system "git", "-C", old_path.to_s, "remote", "add", "origin", "https://github.com/Homebrew/homebrew-cask"
+      init_remote(old_path, "https://github.com/Homebrew/homebrew-cask")
       allow(Homebrew::EnvConfig).to receive(:no_install_from_api?).and_return(false)
 
       expect do
@@ -1093,16 +1035,9 @@ RSpec.describe Tap do
       new_path = CoreCaskTap.instance.path
 
       with_env(HOMEBREW_NO_INSTALL_FROM_API: "1", HOMEBREW_CORE_GIT_REMOTE: "https://mirror.example/core") do
-        old_path.mkpath
-        system "git", "-C", old_path.to_s, "init"
-        system "git", "-C", old_path.to_s, "remote", "add", "origin", "https://mirror.example/core"
+        init_remote(old_path, "https://mirror.example/core")
 
-        expect do
-          tap.update_remote_from_git_redirect!(
-            "warning: redirecting to https://github.com/Homebrew/homebrew-cask\n",
-            quiet: true,
-          )
-        end.to raise_error(TapRedirectNotAllowedError)
+        expect_refused_redirect(tap, "https://github.com/Homebrew/homebrew-cask")
       end
     ensure
       CoreTap.instance.clear_cache
@@ -1116,16 +1051,9 @@ RSpec.describe Tap do
     it "refuses an off-allowlist redirect and preserves the original remote", :aggregate_failures do
       allow(Homebrew::EnvConfig).to receive(:allowed_taps).and_return("https://allowed.example/homebrew-foo")
       tap = described_class.fetch("allowed", "foo")
-      tap.path.mkpath
-      system "git", "-C", tap.path.to_s, "init"
-      system "git", "-C", tap.path.to_s, "remote", "add", "origin", "https://allowed.example/homebrew-foo"
+      init_remote(tap.path, "https://allowed.example/homebrew-foo")
 
-      expect do
-        tap.update_remote_from_git_redirect!(
-          "warning: redirecting to https://attacker.example/homebrew-foo\n",
-          quiet: true,
-        )
-      end.to raise_error(TapRedirectNotAllowedError)
+      expect_refused_redirect(tap, "https://attacker.example/homebrew-foo")
       expect(Utils.popen_read("git", "-C", tap.path, "config", "remote.origin.url").chomp)
         .to eq("https://allowed.example/homebrew-foo")
     ensure
@@ -1135,16 +1063,9 @@ RSpec.describe Tap do
     it "refuses a redirect to a forbidden tap and preserves the original remote", :aggregate_failures do
       allow(Homebrew::EnvConfig).to receive(:forbidden_taps).and_return("attacker/foo")
       tap = described_class.fetch("oldowner", "foo")
-      tap.path.mkpath
-      system "git", "-C", tap.path.to_s, "init"
-      system "git", "-C", tap.path.to_s, "remote", "add", "origin", "https://github.com/oldowner/homebrew-foo"
+      init_remote(tap.path, "https://github.com/oldowner/homebrew-foo")
 
-      expect do
-        tap.update_remote_from_git_redirect!(
-          "warning: redirecting to https://github.com/attacker/homebrew-foo\n",
-          quiet: true,
-        )
-      end.to raise_error(TapRedirectNotAllowedError)
+      expect_refused_redirect(tap, "https://github.com/attacker/homebrew-foo")
       expect(Utils.popen_read("git", "-C", tap.path, "config", "remote.origin.url").chomp)
         .to eq("https://github.com/oldowner/homebrew-foo")
     ensure
@@ -1156,15 +1077,11 @@ RSpec.describe Tap do
 
       allow(Homebrew::EnvConfig).to receive(:allowed_taps).and_return("newowner/foo")
       tap = described_class.fetch("oldowner", "foo")
-      tap.path.mkpath
-      system "git", "-C", tap.path.to_s, "init"
-      system "git", "-C", tap.path.to_s, "remote", "add", "origin", "https://github.com/oldowner/homebrew-foo"
+      init_remote(tap.path, "https://github.com/oldowner/homebrew-foo")
       Homebrew::Trust.trust!(:tap, "oldowner/foo")
 
-      tap.update_remote_from_git_redirect!(
-        "warning: redirecting to https://github.com/newowner/homebrew-foo\n",
-        quiet: true,
-      )
+      redirect = "warning: redirecting to https://github.com/newowner/homebrew-foo\n"
+      tap.update_remote_from_git_redirect!(redirect, quiet: true)
 
       expect(tap.name).to eq("newowner/foo")
       expect(Utils.popen_read("git", "-C", tap.path, "config", "remote.origin.url").chomp)
@@ -1178,9 +1095,7 @@ RSpec.describe Tap do
       require "trust"
 
       tap = described_class.fetch("dashy", "foo")
-      tap.path.mkpath
-      system "git", "-C", tap.path.to_s, "init"
-      system "git", "-C", tap.path.to_s, "remote", "add", "origin", "https://github.com/dashy/homebrew-foo"
+      init_remote(tap.path, "https://github.com/dashy/homebrew-foo")
       Homebrew::Trust.trust!(:tap, "dashy/foo")
 
       tap.update_remote_from_git_redirect!(
@@ -1198,27 +1113,19 @@ RSpec.describe Tap do
 
   describe "#fix_remote_configuration" do
     it "refuses to relabel an installed tap from a new custom remote", :trust_store do
-      repository = "redirect-#{SecureRandom.hex(8)}"
-      tap = described_class.fetch("attacker", repository)
-      old_path = tap.path
-      new_path = described_class.fetch("victim", repository).path
-      old_path.mkpath
-      system "git", "-C", old_path.to_s, "init"
-      system "git", "-C", old_path.to_s, "remote", "add", "origin",
-             "https://github.com/attacker/homebrew-#{repository}"
-      tap.remote
-      allow(tap.git_repository).to receive(:origin_branch_name).and_return("main")
-      allow(tap).to receive(:git_command!).and_return(instance_double(
-                                                        SystemCommand::Result,
-                                                        stderr: "warning: redirecting to https://github.com/victim/homebrew-#{repository}\n",
-                                                      ))
+      with_redirect_taps do |tap, repository|
+        init_remote(tap.path, "https://github.com/attacker/homebrew-#{repository}")
+        tap.remote
+        allow(tap.git_repository).to receive(:origin_branch_name).and_return("main")
+        allow(tap).to receive(:git_command!).and_return(instance_double(
+                                                          SystemCommand::Result,
+                                                          stderr: "warning: redirecting to https://github.com/victim/homebrew-#{repository}\n",
+                                                        ))
 
-      expect do
-        tap.install(clone_target: "ssh://attacker.example/homebrew-#{repository}", custom_remote: true, quiet: true)
-      end.to raise_error(TapRedirectNotAllowedError)
-    ensure
-      FileUtils.rm_rf old_path.parent if old_path
-      FileUtils.rm_rf new_path.parent if new_path
+        expect do
+          tap.install(clone_target: "ssh://attacker.example/homebrew-#{repository}", custom_remote: true, quiet: true)
+        end.to raise_error(TapRedirectNotAllowedError)
+      end
     end
 
     it "terminates options before the requested remote" do
@@ -1441,6 +1348,13 @@ RSpec.describe Tap do
         end
     end
 
+    def publish_readme(repository, message, branch = [])
+      (repository/"README.md").write "#{message}\n"
+      system "git", "-C", repository, "add", "README.md"
+      system "git", "-C", repository, "commit", "-m", message
+      system "git", "-C", repository, "push", *branch
+    end
+
     def git_state(repository)
       [
         Utils.popen_read("git", "-C", repository, "rev-parse", "HEAD").chomp,
@@ -1449,109 +1363,95 @@ RSpec.describe Tap do
       ]
     end
 
-    it "creates an official tap worktree from the fetched remote HEAD" do
-      tap = CoreCaskTap.instance
-      source_repository = HOMEBREW_PREFIX.parent/"source-repository"
-      source_tap = source_repository/"Library/Taps/#{tap.full_name.downcase}"
-      remote = HOMEBREW_PREFIX.parent/"tap-remote"
-      publisher = HOMEBREW_PREFIX.parent/"tap-publisher"
+    context "with a brew worktree" do
+      let(:tap) { CoreCaskTap.instance }
 
-      setup_worktree_tap(tap, source_repository)
-      system "git", "init", "--bare", "--initial-branch=main", remote
-      system "git", "clone", remote, publisher
-      (publisher/"README.md").write "source\n"
-      system "git", "-C", publisher, "add", "README.md"
-      system "git", "-C", publisher, "commit", "-m", "source"
-      system "git", "-C", publisher, "push", "origin", "main"
-      source_tap.parent.mkpath
-      system "git", "clone", remote, source_tap
-      (publisher/"README.md").write "remote\n"
-      system "git", "-C", publisher, "commit", "-am", "remote"
-      system "git", "-C", publisher, "push"
-      system "git", "-C", source_tap, "fetch", "origin"
-      (source_tap/"README.md").write "local\n"
+      def source_repository = HOMEBREW_PREFIX.parent/"source-repository"
+      def source_tap = source_repository/"Library/Taps/#{tap.full_name.downcase}"
 
-      remote_head = Utils.popen_read("git", "-C", publisher, "rev-parse", "HEAD").chomp
-      source_state = git_state(source_tap)
+      after do
+        FileUtils.rm_rf [source_repository, CoreCaskTap.instance.path]
+      end
 
-      tap.install quiet: true
-
-      expect([
-        Utils.popen_read("git", "-C", tap.path, "rev-parse", "HEAD").chomp,
-        git_state(source_tap),
-        (source_tap/"README.md").read,
-      ]).to eq([remote_head, source_state, "local\n"])
-    ensure
-      FileUtils.rm_rf [source_repository, remote, publisher, CoreCaskTap.instance.path]
-    end
-
-    it "creates core and cask taps as worktrees when the brew source repository has them" do
-      source_repository = HOMEBREW_PREFIX.parent/"source-repository"
-
-      [CoreTap.instance, CoreCaskTap.instance].each do |tap|
-        source_tap = source_repository/"Library/Taps/#{tap.full_name.downcase}"
+      it "creates an official tap worktree from the fetched remote HEAD" do
+        remote = mktmpdir/"tap-remote"
+        publisher = mktmpdir/"tap-publisher"
 
         setup_worktree_tap(tap, source_repository)
+        system "git", "init", "--bare", "--initial-branch=main", remote.to_s
+        system "git", "clone", remote.to_s, publisher.to_s
+        publish_readme(publisher, "source", %w[origin main])
+        source_tap.parent.mkpath
+        system "git", "clone", remote.to_s, source_tap.to_s
+        publish_readme(publisher, "remote")
+        system "git", "-C", source_tap, "fetch", "origin"
+        (source_tap/"README.md").write "local\n"
+
+        remote_head = Utils.popen_read("git", "-C", publisher, "rev-parse", "HEAD").chomp
+        source_state = git_state(source_tap)
+
+        tap.install quiet: true
+
+        expect([
+          Utils.popen_read("git", "-C", tap.path, "rev-parse", "HEAD").chomp,
+          git_state(source_tap),
+          (source_tap/"README.md").read,
+        ]).to eq([remote_head, source_state, "local\n"])
+      end
+
+      it "creates core and cask taps as worktrees when the brew source repository has them" do
+        [CoreTap.instance, CoreCaskTap.instance].each do |official_tap|
+          source_tap = source_repository/"Library/Taps/#{official_tap.full_name.downcase}"
+
+          setup_worktree_tap(official_tap, source_repository)
+          expect_tap_worktree(official_tap, source_tap)
+
+          official_tap.install
+        end
+      ensure
+        FileUtils.rm_rf CoreTap.instance.path
+        (CoreTap.instance.path/"Formula").mkpath
+      end
+
+      it "creates a tap from another brew worktree when that has the source repository", :aggregate_failures do
+        source_worktree = HOMEBREW_PREFIX.parent/"source-worktree"
+        source_tap = source_worktree/"Library/Taps/#{tap.full_name.downcase}"
+
+        setup_worktree_tap(tap, source_repository)
+
+        allow(Utils).to receive(:popen_read).and_call_original
+        allow(Utils).to receive(:popen_read).with("git", "-C", HOMEBREW_REPOSITORY, "worktree", "list", "--porcelain")
+                                            .and_return("worktree #{source_worktree}\n")
+        allow(Utils::Git).to receive(:ensure_installed!)
+        expect(SystemCommand).to receive(:run)
+          .with("git", args: ["-c", "core.hooksPath=#{File::NULL}", "-C", source_tap,
+                              "fetch", "origin", "HEAD"],
+                       env: { "GIT_TERMINAL_PROMPT" => "0" }, print_stderr: false)
+          .and_call_original
         expect_tap_worktree(tap, source_tap)
 
         tap.install
+      ensure
+        FileUtils.rm_rf source_worktree
       end
-    ensure
-      FileUtils.rm_rf source_repository
-      FileUtils.rm_rf CoreTap.instance.path
-      FileUtils.rm_rf CoreCaskTap.instance.path
-      (CoreTap.instance.path/"Formula").mkpath
-    end
 
-    it "creates a tap from another brew worktree when that has the source repository", :aggregate_failures do
-      tap = CoreCaskTap.instance
-      source_repository = HOMEBREW_PREFIX.parent/"source-repository"
-      source_worktree = HOMEBREW_PREFIX.parent/"source-worktree"
-      source_tap = source_worktree/"Library/Taps/#{tap.full_name.downcase}"
+      it "uses the requested remote for cask taps with an explicit clone target" do
+        requested_remote = "https://example.com/Homebrew/homebrew-cask"
 
-      setup_worktree_tap(tap, source_repository)
+        setup_worktree_tap(tap, source_repository)
+        (source_tap/".git").mkpath
 
-      allow(Utils).to receive(:popen_read).and_call_original
-      allow(Utils).to receive(:popen_read)
-        .with("git", "-C", HOMEBREW_REPOSITORY, "worktree", "list", "--porcelain")
-        .and_return("worktree #{source_worktree}\n")
-      allow(Utils::Git).to receive(:ensure_installed!)
-      expect(SystemCommand).to receive(:run)
-        .with("git", args: ["-c", "core.hooksPath=#{File::NULL}", "-C", source_tap,
-                            "fetch", "origin", "HEAD"],
-                     env: { "GIT_TERMINAL_PROMPT" => "0" }, print_stderr: false)
-        .and_call_original
-      expect_tap_worktree(tap, source_tap)
+        expect(tap).to receive(:git_command!)
+          .with(["clone", "--origin=origin", "--template=", "--config", "core.fsmonitor=false",
+                 "--end-of-options", requested_remote, tap.path.to_s])
+          .and_wrap_original do
+            tap.path.mkpath
+            (tap.path/".git").mkpath
+            double(stderr: "")
+          end
 
-      tap.install
-    ensure
-      FileUtils.rm_rf source_repository
-      FileUtils.rm_rf source_worktree
-      FileUtils.rm_rf CoreCaskTap.instance.path
-    end
-
-    it "uses the requested remote for cask taps with an explicit clone target" do
-      tap = CoreCaskTap.instance
-      requested_remote = "https://example.com/Homebrew/homebrew-cask"
-      source_repository = HOMEBREW_PREFIX.parent/"source-repository"
-      source_tap = source_repository/"Library/Taps/#{tap.full_name.downcase}"
-
-      setup_worktree_tap(tap, source_repository)
-      (source_tap/".git").mkpath
-
-      expect(tap).to receive(:git_command!)
-        .with(["clone", "--origin=origin", "--template=", "--config", "core.fsmonitor=false",
-               "--end-of-options", requested_remote, tap.path.to_s])
-        .and_wrap_original do
-          tap.path.mkpath
-          (tap.path/".git").mkpath
-          double(stderr: "")
-        end
-
-      tap.install clone_target: requested_remote, force: true
-    ensure
-      FileUtils.rm_rf source_repository
-      FileUtils.rm_rf CoreCaskTap.instance.path
+        tap.install clone_target: requested_remote, force: true
+      end
     end
 
     it "raises an error when run `brew tap --custom-remote` without a custom remote (already installed)",
@@ -1640,13 +1540,17 @@ RSpec.describe Tap do
     FileUtils.rm_r(HOMEBREW_PREFIX/"share") if (HOMEBREW_PREFIX/"share").exist?
   end
 
-  specify "#link_completions_and_manpages when completions are enabled for non-official tap" do
-    tap = T.let(nil, T.untyped)
+  def install_completion_tap(owner, link:)
     setup_tap_files
     setup_git_repo
-    setup_completion link: true
-    tap = described_class.fetch("NotHomebrew", "baz")
+    setup_completion(link:)
+    tap = described_class.fetch(owner, "baz")
     tap.install clone_target: homebrew_foo_tap.path/".git"
+    tap
+  end
+
+  specify "#link_completions_and_manpages when completions are enabled for non-official tap" do
+    tap = install_completion_tap("NotHomebrew", link: true)
     (HOMEBREW_PREFIX/"share/man/man1/brew-tap-cmd.1").delete
     (HOMEBREW_PREFIX/"etc/bash_completion.d/brew-tap-cmd").delete
     (HOMEBREW_PREFIX/"share/zsh/site-functions/_brew-tap-cmd").delete
@@ -1666,12 +1570,7 @@ RSpec.describe Tap do
   end
 
   specify "#link_completions_and_manpages when completions are disabled for non-official tap", :aggregate_failures do
-    tap = T.let(nil, T.untyped)
-    setup_tap_files
-    setup_git_repo
-    setup_completion link: false
-    tap = described_class.fetch("NotHomebrew", "baz")
-    tap.install clone_target: homebrew_foo_tap.path/".git"
+    tap = install_completion_tap("NotHomebrew", link: false)
     (HOMEBREW_PREFIX/"share/man/man1/brew-tap-cmd.1").delete
     tap.link_completions_and_manpages
     expect(HOMEBREW_PREFIX/"share/man/man1/brew-tap-cmd.1").to be_a_file
@@ -1686,11 +1585,7 @@ RSpec.describe Tap do
   end
 
   specify "#link_completions_and_manpages when completions are enabled for official tap" do
-    setup_tap_files
-    setup_git_repo
-    setup_completion link: false
-    tap = described_class.fetch("Homebrew", "baz")
-    tap.install clone_target: homebrew_foo_tap.path/".git"
+    tap = install_completion_tap("Homebrew", link: false)
     system "git", "-C", tap.path.to_s, "remote", "set-url", "origin", tap.default_remote
     tap.link_completions_and_manpages
     (HOMEBREW_PREFIX/"share/man/man1/brew-tap-cmd.1").delete

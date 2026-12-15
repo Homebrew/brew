@@ -21,6 +21,10 @@ RSpec.describe Homebrew::Cmd::Update do
   it_behaves_like "parseable arguments"
   it_behaves_like "a documented command", "update", shell: true
 
+  def args_file = test_root/"brew-args.txt"
+  def fetches_file = test_root/"fetches.txt"
+  def metadata_queries_file = test_root/"metadata-queries.txt"
+
   def run_update_shell(script, env)
     # Stop Git finding the enclosing checkout, e.g. after a failed `git init`. Use the
     # parent as Git ignores a ceiling that is the current directory (e.g. `test_root`).
@@ -486,7 +490,6 @@ RSpec.describe Homebrew::Cmd::Update do
   end
 
   it "passes all arguments through to delegated upgrades", :aggregate_failures do
-    args_file = test_root/"brew-args.txt"
     brew_wrapper = test_root/"brew-wrapper"
     setup_update_utils
     brew_wrapper.write <<~SH
@@ -532,7 +535,6 @@ RSpec.describe Homebrew::Cmd::Update do
   end
 
   it "passes `--auto-update` through to `update-report`" do
-    args_file = test_root/"brew-args.txt"
     setup_update_utils
     (test_root/"cache").mkpath
     (test_root/"repository").mkpath
@@ -690,9 +692,6 @@ RSpec.describe Homebrew::Cmd::Update do
   end
 
   it "does not query redirected remote metadata for no-op tap updates", :aggregate_failures do
-    args_file = test_root/"brew-args.txt"
-    fetches_file = test_root/"fetches.txt"
-    metadata_queries_file = test_root/"metadata-queries.txt"
     repository, tap_path = setup_redirected_tap
 
     _stdout, stderr, status = run_update_shell(
@@ -789,10 +788,7 @@ RSpec.describe Homebrew::Cmd::Update do
   end
 
   it "treats redirected tap SHA API checks as updates", :aggregate_failures do
-    args_file = test_root/"brew-args.txt"
     update_env_file = test_root/"update-env.txt"
-    fetches_file = test_root/"fetches.txt"
-    metadata_queries_file = test_root/"metadata-queries.txt"
     repository, tap_path = setup_redirected_tap
 
     _stdout, stderr, status = run_update_shell(
@@ -890,25 +886,19 @@ RSpec.describe Homebrew::Cmd::Update do
       },
     )
 
-    expect(status.success?).to be true
-    expect(stderr).to be_empty
+    expect([status.success?, stderr]).to eq([true, ""])
     expect(args_file.read).to eq("update-report\n--auto-update\n")
-    expect(update_env_file.read).to include(
-      "HOMEBREW_UPDATE_BEFORE_OLD_HOMEBREW_FOO=abc\n",
-      "HOMEBREW_UPDATE_AFTER_OLD_HOMEBREW_FOO=abc\n",
-      "HOMEBREW_UPDATE_BRANCH_OLD_HOMEBREW_FOO=main\n",
-    )
+    %w[BEFORE AFTER BRANCH].zip(%w[abc abc main]).each do |key, value|
+      expect(update_env_file.read).to include("HOMEBREW_UPDATE_#{key}_OLD_HOMEBREW_FOO=#{value}\n")
+    end
     expect(fetches_file.read).to eq("#{tap_path}\n")
-    expect((repository/".git/REDIRECTED_REMOTES").read).to eq(
-      "#{tap_path}\thttps://github.com/new/homebrew-foo.git\n",
-    )
+    redirects = (repository/".git/REDIRECTED_REMOTES").read
+    expect(redirects).to eq("#{tap_path}\thttps://github.com/new/homebrew-foo.git\n")
     expect(metadata_queries_file.read).to eq("https://api.github.com/repos/old/homebrew-foo\n")
   end
 
   it "queries redirected remote metadata only for taps", :aggregate_failures do
-    args_file = test_root/"brew-args.txt"
     curl_input_file = test_root/"curl-input.txt"
-    metadata_queries_file = test_root/"metadata-queries.txt"
     repository, tap_path = setup_redirected_tap
 
     _stdout, stderr, status = run_update_shell(

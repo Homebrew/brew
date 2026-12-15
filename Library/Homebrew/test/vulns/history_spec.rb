@@ -255,6 +255,16 @@ RSpec.describe Homebrew::Vulns::History do
     end
   end
 
+  def walk_versions
+    visited = []
+
+    result = history.walk(requests, complete: true) do |old|
+      visited << old.pkg_version.to_s
+      nil
+    end
+    [result, visited]
+  end
+
   it "starts the named lifetime at a rename without walking the old formula name", :aggregate_failures do
     with_requests_repository do |path, git|
       old_path = write_test_file(path.dirname.parent/"o/old-requests.rb", <<~RUBY)
@@ -279,15 +289,8 @@ RSpec.describe Homebrew::Vulns::History do
                                      "--find-renames", "-r", "HEAD")
       path.atomic_write(path.read.sub("2.28.0", "2.31.0"))
       Utils.safe_popen_read(*git, "commit", "--quiet", "-am", "Update formula")
-      visited = []
-
-      result = history.walk(requests, complete: true) do |old|
-        visited << old.pkg_version.to_s
-        nil
-      end
-
       expect(rename).to match(%r{\AR\d+\tFormula/o/old-requests.rb\tFormula/r/requests.rb})
-      expect([result, visited]).to eq [nil, ["2.31.0", "2.28.0"]]
+      expect(walk_versions).to eq [nil, ["2.31.0", "2.28.0"]]
     end
   end
 
@@ -309,14 +312,7 @@ RSpec.describe Homebrew::Vulns::History do
       RUBY
       Utils.safe_popen_read(*git, "add", ".")
       Utils.safe_popen_read(*git, "commit", "--quiet", "-m", "Restore formula")
-      visited = []
-
-      result = history.walk(requests, complete: true) do |old|
-        visited << old.pkg_version.to_s
-        nil
-      end
-
-      expect([result, visited]).to eq [nil, ["2.31.0", "2.27.0"]]
+      expect(walk_versions).to eq [nil, ["2.31.0", "2.27.0"]]
     end
   end
 

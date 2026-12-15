@@ -790,32 +790,36 @@ RSpec.describe Homebrew::CLI::Parser do
       expect(parser.subcommands.last.usage_banner).to include("`test info` <service>:")
     end
 
-    it "hides only the subcommand when it is hidden from the man page", :aggregate_failures do
-      parser = described_class.new(Cmd) do
-        usage_banner "`test` [<subcommand>]"
+    context "with a hidden subcommand" do
+      let(:parser) do
+        described_class.new(Cmd) do
+          usage_banner "`test` [<subcommand>]"
 
-        subcommand "install", default: true do
-          usage_banner <<~EOS
-            `test install`:
-            Install dependencies.
-          EOS
-          named_args :none
-        end
+          subcommand "install", default: true do
+            usage_banner <<~EOS
+              `test install`:
+              Install dependencies.
+            EOS
+            named_args :none
+          end
 
-        subcommand "legacy" do
-          usage_banner <<~EOS
-            `test legacy`:
-            Do nothing.
-          EOS
-          named_args :none
-          hide_from_man_page!
+          subcommand "legacy" do
+            usage_banner <<~EOS
+              `test legacy`:
+              Do nothing.
+            EOS
+            named_args :none
+            hide_from_man_page!
+          end
         end
       end
 
-      expect(parser.hide_from_man_page).to be(false)
-      expect(parser.subcommands.map { |subcommand| [subcommand.name, subcommand.hidden] })
-        .to eq([["install", false], ["legacy", true]])
-      expect(parser.generate_help_text).not_to include("legacy")
+      it "hides only the subcommand when it is hidden from the man page", :aggregate_failures do
+        expect(parser.hide_from_man_page).to be(false)
+        expect(parser.subcommands.map { |subcommand| [subcommand.name, subcommand.hidden] })
+          .to eq([["install", false], ["legacy", true]])
+        expect(parser.generate_help_text).not_to include("legacy")
+      end
     end
 
     it "combines subcommand usage banners with the main usage banner" do
@@ -911,26 +915,30 @@ RSpec.describe Homebrew::CLI::Parser do
       expect(parser.call.parse(%w[cleanup -v]).verbose?).to be(true)
     end
 
-    it "applies option constraints only for the matching subcommand", :aggregate_failures do
-      parser = lambda do
-        described_class.new(Cmd) do
-          subcommand "install", default: true do
-            switch "--cleanup"
-            switch "--zap", depends_on: "--cleanup"
-            named_args :none
-          end
+    context "with subcommand option constraints" do
+      let(:parser) do
+        lambda do
+          described_class.new(Cmd) do
+            subcommand "install", default: true do
+              switch "--cleanup"
+              switch "--zap", depends_on: "--cleanup"
+              named_args :none
+            end
 
-          subcommand "cleanup" do
-            switch "--zap"
-            named_args :none
+            subcommand "cleanup" do
+              switch "--zap"
+              named_args :none
+            end
           end
         end
       end
 
-      expect { parser.call.parse(["--zap"]) }
-        .to raise_error(Homebrew::CLI::OptionConstraintError, /`--zap` cannot be passed without `--cleanup`/)
-      expect(parser.call.parse(%w[--cleanup --zap])).to have_attributes(subcommand: "install")
-      expect(parser.call.parse(%w[cleanup --zap])).to have_attributes(subcommand: "cleanup")
+      it "applies option constraints only for the matching subcommand", :aggregate_failures do
+        expect { parser.call.parse(["--zap"]) }
+          .to raise_error(Homebrew::CLI::OptionConstraintError, /`--zap` cannot be passed without `--cleanup`/)
+        expect(parser.call.parse(%w[--cleanup --zap])).to have_attributes(subcommand: "install")
+        expect(parser.call.parse(%w[cleanup --zap])).to have_attributes(subcommand: "cleanup")
+      end
     end
 
     it "allows global options on all subcommands" do

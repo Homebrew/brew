@@ -338,6 +338,10 @@ RSpec.describe Homebrew::Bundle::Installer do
       end
     end
 
+    def expect_brew(*args, success: true)
+      expect(Homebrew::Bundle).to receive(:brew).with(*args, verbose: false).ordered.and_return(success)
+    end
+
     context "with conflicts introduced by dependencies" do
       let(:conflicting_formula) do
         formula("ctags", tap: CoreTap.instance) do
@@ -357,31 +361,29 @@ RSpec.describe Homebrew::Bundle::Installer do
         allow(Homebrew::Bundle::Brew).to receive(:install!).and_call_original
       end
 
+      def expect_ctags_install(*args)
+        expect(Homebrew::Bundle).to receive(:brew).with("install", *args, verbose: false)
+                                                  .ordered do
+          dependency_formula.prefix.mkpath
+          true
+        end
+        expect_brew "unlink", "universal-ctags"
+        expect_brew "install", "--formula", "ctags"
+      end
+
       it "unlinks conflicts from transitive optional formula dependencies", :aggregate_failures do
-        requested_formula = formula("ctags-lsp", tap: CoreTap.instance) do
+        requested_formula = formula("ctags-lsp", tap: CoreTap.instance, url: "ctags-lsp-1.0") do
           T.bind(self, T.class_of(Formula))
-          url "ctags-lsp-1.0"
           depends_on "backend"
         end
-        stub_formula_loader(formula("backend") do
+        stub_formula_loader(formula("backend", url: "backend-1.0") do
           T.bind(self, T.class_of(Formula))
-          url "backend-1.0"
           depends_on "universal-ctags" => :optional
         end)
         stub_formula_loader(dependency_formula)
         allow(Formula).to receive(:[]).with("ctags-lsp").and_return(requested_formula)
 
-        expect(Homebrew::Bundle).to receive(:brew).with("install", "homebrew/core/ctags-lsp", verbose: false)
-                                                  .ordered do
-          dependency_formula.prefix.mkpath
-          true
-        end
-        expect(Homebrew::Bundle).to receive(:brew).with("unlink", "universal-ctags", verbose: false)
-                                                  .ordered
-                                                  .and_return(true)
-        expect(Homebrew::Bundle).to receive(:brew).with("install", "--formula", "ctags", verbose: false)
-                                                  .ordered
-                                                  .and_return(true)
+        expect_ctags_install("homebrew/core/ctags-lsp")
 
         described_class.install!([
           Homebrew::Bundle::Dsl::Entry.new(:brew, "ctags-lsp"),
@@ -398,17 +400,7 @@ RSpec.describe Homebrew::Bundle::Installer do
         allow(Formula).to receive(:[]).with("universal-ctags").and_return(dependency_formula)
         allow(::Cask::CaskLoader).to receive(:load).with("editor").and_return(requested_cask)
 
-        expect(Homebrew::Bundle).to receive(:brew).with("install", "--adopt", "homebrew/cask/editor", verbose: false)
-                                                  .ordered do
-          dependency_formula.prefix.mkpath
-          true
-        end
-        expect(Homebrew::Bundle).to receive(:brew).with("unlink", "universal-ctags", verbose: false)
-                                                  .ordered
-                                                  .and_return(true)
-        expect(Homebrew::Bundle).to receive(:brew).with("install", "--formula", "ctags", verbose: false)
-                                                  .ordered
-                                                  .and_return(true)
+        expect_ctags_install("--adopt", "homebrew/cask/editor")
 
         described_class.install!([
           Homebrew::Bundle::Dsl::Entry.new(:cask, "editor"),
@@ -542,38 +534,37 @@ RSpec.describe Homebrew::Bundle::Installer do
       end
     end
 
-    ["thirdparty/tap/collision", "collision"].product([false, true], [false, true]).each do |name, force, success|
-      it "installs the colliding #{name} cask with an explicit type (force: #{force}, success: #{success})",
-         :aggregate_failures do
-        T.bind(self, RSpec::Core::ExampleGroup)
-
-        tap = Tap.fetch("thirdparty/tap") if name.include?("/")
-        if tap
-          allow(tap).to receive(:formula_dir).and_return(mktmpdir)
-          (tap.formula_dir/"collision.rb").write("class WrongClass < Formula; end")
-        end
-        allow(Homebrew::Bundle::Tap).to receive(:installed_taps).and_return(["thirdparty/tap"])
-        allow(::Cask::CaskLoader).to receive(:load).with(name)
-                                                   .and_return(instance_double(Cask::Cask, full_name: name, tap:))
-        expect(Formulary).not_to receive(:factory)
+    context "with a cask sharing a formula name" do
+      before do
         allow(Homebrew::Bundle::Cask).to receive(:install!).and_call_original
         allow(Homebrew::Bundle::Cask).to receive(:cask_installed?).and_return(false)
+        allow(Homebrew::Bundle::Tap).to receive(:installed_taps).and_return(["thirdparty/tap"])
+      end
 
-        expect(Homebrew::Bundle).to receive(:brew)
-          .with("install", *(["--force", "--overwrite"] if force), "homebrew/core/mysql", verbose: false)
-          .ordered
-          .and_return(true)
-        expect(Homebrew::Bundle).to receive(:brew)
-          .with("install", "--cask", name, force ? "--force" : "--adopt", verbose: false)
-          .ordered
-          .and_return(success)
+      test_each(["thirdparty/tap/collision", "collision"].product([false, true],
+                                                                  [false, true])) do |name, force, success|
+        it "installs the colliding #{name} cask with an explicit type (force: #{force}, success: #{success})" do
+          if name.include?("/")
+            tap = Tap.fetch("thirdparty/tap")
+            allow(tap).to receive(:formula_dir).and_return(mktmpdir)
+            (tap.formula_dir/"collision.rb").write("class WrongClass < Formula; end")
+          end
+          allow(::Cask::CaskLoader).to receive(:load).with(name)
+                                                     .and_return(instance_double(Cask::Cask, full_name: name, tap:))
+          aggregate_failures do
+            expect(Formulary).not_to receive(:factory)
 
-        expect do
-          expect(described_class.install!([
-            Homebrew::Bundle::Dsl::Entry.new(:brew, "mysql"),
-            Homebrew::Bundle::Dsl::Entry.new(:cask, name),
-          ], force:, quiet: true)).to be(success)
-        end.to output(success ? "" : /Installing #{name} has failed!/).to_stderr
+            expect_brew "install", *(["--force", "--overwrite"] if force), "homebrew/core/mysql"
+            expect_brew("install", "--cask", name, force ? "--force" : "--adopt", success:)
+
+            expect do
+              expect(described_class.install!([
+                formula_entry,
+                Homebrew::Bundle::Dsl::Entry.new(:cask, name),
+              ], force:, quiet: true)).to be(success)
+            end.to output(success ? "" : /Installing #{name} has failed!/).to_stderr
+          end
+        end
       end
     end
 

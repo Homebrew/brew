@@ -14,6 +14,19 @@ RSpec.describe Cask::Artifact::GeneratedCompletion, :cask do
     end
   end
 
+  def stub_completion_sandbox
+    allow(Sandbox).to receive(:available?).and_return(true)
+    allow(Sandbox).to receive(:new) do
+      instance_double(Sandbox, protect_homebrew_state: nil).tap do |sandbox|
+        allow(sandbox).to receive_messages(allow_read: nil, add_install_hook_rules: nil, allow_write_path: nil)
+        allow(sandbox).to receive(:run) do |*args, **|
+          yield args if block_given?
+          run_sandboxed_payload(args)
+        end
+      end
+    end
+  end
+
   def run_sandboxed_payload(args)
     Utils.safe_fork { exec(*args.map(&:to_s)) }
   end
@@ -32,20 +45,14 @@ RSpec.describe Cask::Artifact::GeneratedCompletion, :cask do
   end
 
   describe "#install_phase" do
+    let(:sandbox) { instance_double(Sandbox, protect_homebrew_state: nil, allow_read: nil, allow_write_path: nil) }
+
     it "generates completion scripts for all supported shells", :aggregate_failures do
       artifact = cask.artifacts.grep(described_class).first
 
-      allow(Sandbox).to receive(:available?).and_return(true)
-      allow(Sandbox).to receive(:new) do
-        instance_double(Sandbox, protect_homebrew_state: nil).tap do |sandbox|
-          allow(sandbox).to receive(:allow_read)
-          allow(sandbox).to receive(:add_install_hook_rules)
-          allow(sandbox).to receive(:allow_write_path)
-          allow(sandbox).to receive(:run) do |*args, **|
-            run_sandboxed_payload(args)
-          end
-        end
-      end
+      allow(Sandbox).to receive_messages(available?: true, new: sandbox)
+      allow(sandbox).to receive(:add_install_hook_rules)
+      allow(sandbox).to receive(:run) { |*args, **| run_sandboxed_payload(args) }
 
       artifact.install_phase
 
@@ -61,30 +68,20 @@ RSpec.describe Cask::Artifact::GeneratedCompletion, :cask do
 
     it "sandboxes completion generation without network access", :aggregate_failures do
       artifact = cask.artifacts.grep(described_class).first
-      calls = []
       homes = []
 
       allow(Sandbox).to receive(:available?).and_return(true)
-      expect(Sandbox).to receive(:new).once do
-        instance_double(Sandbox, protect_homebrew_state: nil).tap do |sandbox|
-          allow(sandbox).to receive(:allow_read)
-          expect(sandbox).to receive(:allow_read).with(path: staged_path, type: :subpath)
-          expect(sandbox).to receive(:add_install_hook_rules).with(network_access_allowed: false) do
-            calls << :add_install_hook_rules
-          end
-          expect(sandbox).to receive(:protect_homebrew_state) { calls << :protect_homebrew_state }
-          allow(sandbox).to receive(:allow_write_path)
-          allow(sandbox).to receive(:run) do |*args, **|
-            calls << :run
-            homes << Pathname(args.grep(/^HOME=/).first.delete_prefix("HOME="))
-            run_sandboxed_payload(args)
-          end
-        end
+      expect(Sandbox).to receive(:new).once.and_return(sandbox)
+      expect(sandbox).to receive(:allow_read).with(path: staged_path, type: :subpath)
+      expect(sandbox).to receive(:add_install_hook_rules).with(network_access_allowed: false).ordered
+      expect(sandbox).to receive(:protect_homebrew_state).ordered
+      expect(sandbox).to receive(:run).ordered do |*args, **|
+        homes << Pathname(args.grep(/^HOME=/).first.delete_prefix("HOME="))
+        run_sandboxed_payload(args)
       end
 
       artifact.install_phase
 
-      expect(calls).to eq([:add_install_hook_rules, :protect_homebrew_state, :run])
       expect(homes.uniq.length).to eq(1)
       expect(homes).to all(satisfy { |home| !home.exist? })
     end
@@ -93,16 +90,10 @@ RSpec.describe Cask::Artifact::GeneratedCompletion, :cask do
       artifact = cask.artifacts.grep(described_class).first
       captured_payload = T.let({}, T::Hash[String, T.untyped])
 
-      allow(Sandbox).to receive(:available?).and_return(true)
-      allow(Sandbox).to receive(:new) do
-        instance_double(Sandbox, protect_homebrew_state: nil).tap do |sandbox|
-          allow(sandbox).to receive(:allow_read)
-          allow(sandbox).to receive(:add_install_hook_rules)
-          allow(sandbox).to receive(:allow_write_path)
-          allow(sandbox).to receive(:run) do |*args, **|
-            captured_payload = JSON.parse(File.binread(args.fetch(-2)))
-          end
-        end
+      allow(Sandbox).to receive_messages(available?: true, new: sandbox)
+      allow(sandbox).to receive(:add_install_hook_rules)
+      allow(sandbox).to receive(:run) do |*args, **|
+        captured_payload = JSON.parse(File.binread(args.fetch(-2)))
       end
 
       artifact.install_phase
@@ -134,17 +125,7 @@ RSpec.describe Cask::Artifact::GeneratedCompletion, :cask do
           echo "$SHELL completion"
         SH
 
-        allow(Sandbox).to receive(:available?).and_return(true)
-        allow(Sandbox).to receive(:new) do
-          instance_double(Sandbox, protect_homebrew_state: nil).tap do |sandbox|
-            allow(sandbox).to receive(:allow_read)
-            allow(sandbox).to receive(:add_install_hook_rules)
-            allow(sandbox).to receive(:allow_write_path)
-            allow(sandbox).to receive(:run) do |*args, **|
-              run_sandboxed_payload(args)
-            end
-          end
-        end
+        stub_completion_sandbox
 
         expect { artifact.install_phase }
           .to output(/Failed to generate bash completions/).to_stderr
@@ -193,17 +174,8 @@ RSpec.describe Cask::Artifact::GeneratedCompletion, :cask do
       artifact = cask.artifacts.grep(described_class).first
       captured_payload = T.let({}, T::Hash[String, T.untyped])
 
-      allow(Sandbox).to receive(:available?).and_return(true)
-      allow(Sandbox).to receive(:new) do
-        instance_double(Sandbox, protect_homebrew_state: nil).tap do |sandbox|
-          allow(sandbox).to receive(:allow_read)
-          allow(sandbox).to receive(:add_install_hook_rules)
-          allow(sandbox).to receive(:allow_write_path)
-          allow(sandbox).to receive(:run) do |*args, **|
-            captured_payload = JSON.parse(File.binread(args.fetch(-2)))
-            run_sandboxed_payload(args)
-          end
-        end
+      stub_completion_sandbox do |args|
+        captured_payload = JSON.parse(File.binread(args.fetch(-2)))
       end
 
       artifact.install_phase

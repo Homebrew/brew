@@ -18,28 +18,32 @@ RSpec.describe Cleaner do
       f.prefix.mkpath
     end
 
-    it "cleans files", :aggregate_failures do
-      f.bin.mkpath
-      f.lib.mkpath
+    context "with installed executables and libraries" do
+      before do
+        f.bin.mkpath
+        f.lib.mkpath
 
-      if OS.mac?
-        cp "#{TEST_FIXTURE_DIR}/mach/a.out", f.bin
-        cp Dir["#{TEST_FIXTURE_DIR}/mach/*.dylib"], f.lib
-      elsif OS.linux?
-        cp "#{TEST_FIXTURE_DIR}/elf/hello", f.bin
-        cp Dir["#{TEST_FIXTURE_DIR}/elf/libhello.so.0"], f.lib
+        if OS.mac?
+          cp "#{TEST_FIXTURE_DIR}/mach/a.out", f.bin
+          cp Dir["#{TEST_FIXTURE_DIR}/mach/*.dylib"], f.lib
+        elsif OS.linux?
+          cp "#{TEST_FIXTURE_DIR}/elf/hello", f.bin
+          cp Dir["#{TEST_FIXTURE_DIR}/elf/libhello.so.0"], f.lib
+        end
       end
 
-      cleaner.clean
+      it "cleans files", :aggregate_failures do
+        cleaner.clean
 
-      if OS.mac?
-        expect((f.bin/"a.out").stat.mode).to eq(0100555)
-        expect((f.lib/"fat.dylib").stat.mode).to eq(0100444)
-        expect((f.lib/"x86_64.dylib").stat.mode).to eq(0100444)
-        expect((f.lib/"i386.dylib").stat.mode).to eq(0100444)
-      elsif OS.linux?
-        expect((f.bin/"hello").stat.mode).to eq(0100555)
-        expect((f.lib/"libhello.so.0").stat.mode).to eq(0100555)
+        if OS.mac?
+          expect((f.bin/"a.out").stat.mode).to eq(0100555)
+          expect((f.lib/"fat.dylib").stat.mode).to eq(0100444)
+          expect((f.lib/"x86_64.dylib").stat.mode).to eq(0100444)
+          expect((f.lib/"i386.dylib").stat.mode).to eq(0100444)
+        elsif OS.linux?
+          expect((f.bin/"hello").stat.mode).to eq(0100555)
+          expect((f.lib/"libhello.so.0").stat.mode).to eq(0100555)
+        end
       end
     end
 

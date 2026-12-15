@@ -143,26 +143,31 @@ RSpec.describe Tty do
       expect(described_class.size).to eq([50, 180])
     end
 
-    it "does not expose an unfinished size to another thread" do
-      probe_started = Queue.new
-      release_probe = Queue.new
-      allow($stdin).to receive(:tty?).and_return(true)
-      allow($stdin).to receive(:winsize).and_invoke(
-        proc {
-          probe_started << true
-          release_probe.pop
-          [40, 160]
-        },
-        proc { [40, 160] },
-      )
+    context "when a terminal size probe blocks" do
+      sig { returns(Queue) }
+      let(:probe_started) { Queue.new }
 
-      probing_thread = Thread.new { described_class.size }
-      probe_started.pop(timeout: 5)
+      before { allow($stdin).to receive(:tty?).and_return(true) }
 
-      expect(described_class.size).to eq([40, 160])
-    ensure
-      release_probe&.push(true)
-      probing_thread&.value
+      it "does not expose an unfinished size to another thread" do
+        release_probe = Queue.new
+        allow($stdin).to receive(:winsize).and_invoke(
+          proc {
+            probe_started << true
+            release_probe.pop
+            [40, 160]
+          },
+          proc { [40, 160] },
+        )
+
+        probing_thread = Thread.new { described_class.size }
+        probe_started.pop(timeout: 5)
+
+        expect(described_class.size).to eq([40, 160])
+      ensure
+        release_probe&.push(true)
+        probing_thread&.value
+      end
     end
   end
 

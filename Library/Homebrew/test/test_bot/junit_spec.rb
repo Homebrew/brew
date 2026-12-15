@@ -29,11 +29,7 @@ RSpec.describe Homebrew::TestBot::Junit do
         junit.write(path)
 
         expect(File).to exist(path)
-        content = File.read(path)
-        expect(content).to include("<?xml")
-        expect(content).to include("testsuites")
-        expect(content).to include("testcase")
-        expect(content).to include("name='audit'")
+        expect(File.read(path)).to include("<?xml", "testsuites", "testcase", "name='audit'")
       end
     end
 

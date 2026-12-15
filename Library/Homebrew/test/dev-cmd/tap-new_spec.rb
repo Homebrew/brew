@@ -19,15 +19,16 @@ RSpec.describe Homebrew::DevCmd::TapNew do
     FileUtils.rm_rf(tap.path) if tap
   end
 
-  sig { params(workflow: String, required: T::Array[String], forbidden: T::Array[String]).void }
-  def expect_workflow(workflow, required:, forbidden:)
+  sig { params(path: Pathname, required: T::Array[String], forbidden: T::Array[String]).void }
+  def expect_workflow(path, required:, forbidden:)
+    workflow = path.read
+    YAML.parse(workflow)
     expect(workflow).to include(*required)
     expect(workflow).not_to include(*forbidden)
   end
 
   it "initializes a new tap with a README file and GitHub Actions CI", :aggregate_failures, :integration_test do
-    ENV["HOMEBREW_GIT_NAME"] = "Homebrew Test"
-    ENV["HOMEBREW_GIT_EMAIL"] = "test@example.com"
+    ENV.update("HOMEBREW_GIT_NAME" => "Homebrew Test", "HOMEBREW_GIT_EMAIL" => "test@example.com")
 
     expect { brew "tap-new", "--verbose", "homebrew/foo" }
       .to be_a_success
@@ -41,19 +42,14 @@ RSpec.describe Homebrew::DevCmd::TapNew do
     expect(Utils.safe_popen_read("git", "-C", tap.path, "log", "-1", "--format=%s"))
       .to eq("Create homebrew/foo tap\n")
 
-    workflows = tap.path/".github/workflows"
-    tests_yml = (workflows/"tests.yml").read
-    publish_yml = (workflows/"publish.yml").read
-    autobump_yml = (workflows/"autobump.yml").read
-    [(tap.path/".github/dependabot.yml").read, tests_yml, publish_yml, autobump_yml].each { YAML.parse(it) }
-
-    expect_workflow(tests_yml, required: [
+    YAML.parse((tap.path/".github/dependabot.yml").read)
+    expect_workflow(tap.path/".github/workflows/tests.yml", required: [
       "brew test-bot --only-packages-detect", "brew test-bot --only-casks",
       '--testing-formulae="$TESTING_FORMULAE"', '--testing-casks="$TESTING_CASKS"',
       '--added-casks="$ADDED_CASKS"', "options: --privileged"
     ], forbidden: ["HOMEBREW_DEVELOPER"])
 
-    expect_workflow(publish_yml, required: [
+    expect_workflow(tap.path/".github/workflows/publish.yml", required: [
       "workflow_dispatch:", "description: Expected pull request head commit SHA (optional)",
       "attestations: write", "id-token: write", "id: pull_bottles",
       'brew pr-pull --debug --retain-bottle-dir --tap="$GITHUB_REPOSITORY" --head-sha="$HEAD_SHA"',
@@ -62,7 +58,7 @@ RSpec.describe Homebrew::DevCmd::TapNew do
       'subject-path: "${{ steps.pull_bottles.outputs.bottle_path }}/*.tar.gz"'
     ], forbidden: ["HOMEBREW_DEVELOPER", "pull_request_target", "workflow_run", "gh pr view"])
 
-    expect_workflow(autobump_yml, required: [
+    expect_workflow(tap.path/".github/workflows/autobump.yml", required: [
       "- main", "runs-on: ubuntu-latest", 'brew bump --no-fork --open-pr --bump-synced --tap="$TAP_NAME"'
     ], forbidden: [
       "HOMEBREW_DEVELOPER", "pull_request_target", "workflow_run", "TAP_NEW_",

@@ -351,6 +351,8 @@ RSpec.describe Homebrew::Livecheck::Strategy::Sparkle do
   describe "::versions_from_content" do
     let(:subbed_items) { item_arrays[:appcast_sorted].map { |item| item.nice_version.sub("1", "0") } }
 
+    def title_regex = /Version\s+v?(\d+(?:\.\d+)+)\s*$/i
+
     it "returns an array of version strings when given content", :aggregate_failures do
       versions = [items[:v123].nice_version]
       expect(sparkle.versions_from_content(xml[:appcast])).to eq(versions)
@@ -386,12 +388,12 @@ RSpec.describe Homebrew::Livecheck::Strategy::Sparkle do
       ).to eq([items[:v121].nice_version])
     end
 
-    it "returns an array of version strings when given content, a regex and a block", :aggregate_failures do
-      # Returning a string from the block
-      title_regex = /Version\s+v?(\d+(?:\.\d+)+)\s*$/i
+    it "extracts a version from the item title" do
       expect(sparkle.versions_from_content(xml[:appcast], title_regex) { |item, regex| item.title[regex, 1] })
         .to eq([item_hashes[:v123][:short_version]])
+    end
 
+    it "combines the first item's title and version" do
       v123 = item_hashes[:v123]
       expect(
         sparkle.versions_from_content(xml[:appcast], title_regex) do |items, regex|
@@ -403,15 +405,19 @@ RSpec.describe Homebrew::Livecheck::Strategy::Sparkle do
           "#{match[1]},#{item.version}"
         end,
       ).to eq(["#{v123[:short_version]},#{v123[:version]}"])
+    end
 
-      # Returning an array of strings from the block
+    it "accepts a single version returned in an array" do
       expect(sparkle.versions_from_content(xml[:appcast], title_regex) { |item, regex| [item.title[regex, 1]] })
         .to eq([item_hashes[:v123][:short_version]])
+    end
 
-      expect(
-        sparkle.versions_from_content(xml[:appcast], &:short_version),
-      ).to eq([item_hashes[:v123][:short_version]])
+    it "accepts the short version method as a block" do
+      expect(sparkle.versions_from_content(xml[:appcast],
+                                           &:short_version)).to eq([item_hashes[:v123][:short_version]])
+    end
 
+    it "extracts all versions from item titles" do
       expect(
         sparkle.versions_from_content(xml[:appcast], title_regex) do |items, regex|
           items.map { |item| item.title[regex, 1] }

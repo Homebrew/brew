@@ -35,11 +35,10 @@ RSpec.describe Formula do
 
   describe "#on_linux" do
     it "adds a dependency on Linux only", :aggregate_failures do
-      f = formula do
+      f = formula(url: "https://brew.sh/test-0.1.tbz") do
         T.bind(self, T.class_of(Formula))
         homepage "https://brew.sh"
 
-        url "https://brew.sh/test-0.1.tbz"
         sha256 TEST_SHA256
 
         depends_on "hello_both"

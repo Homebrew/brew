@@ -262,47 +262,51 @@ RSpec.describe Homebrew::Cmd::List do
     end
   end
 
-  it "covers Bash list output and errors", :aggregate_failures, :cask, :needs_jq do
-    install_formula_version "testball", "0.1"
-    install_formula_version "testball", "0.2"
-    install_cask "local-caffeine"
-    {
-      "var/homebrew/linked/testball"             => HOMEBREW_CELLAR/"testball/0.1",
-      "opt/testball"                             => HOMEBREW_CELLAR/"testball/0.2",
-      "var/homebrew/pinned/testball"             => HOMEBREW_CELLAR/"testball/0.2",
-      "var/homebrew/pinned_casks/local-caffeine" => Cask::Caskroom.path/"local-caffeine/1.2.3",
-    }.each do |link, target|
-      (HOMEBREW_PREFIX/link).dirname.mkpath
-      FileUtils.ln_s target, HOMEBREW_PREFIX/link
+  context "with multiple formula versions and a cask" do
+    before do
+      install_formula_version "testball", "0.1"
+      install_formula_version "testball", "0.2"
+      install_cask "local-caffeine"
     end
-    FileUtils.ln_s "missing-cask", Cask::Caskroom.path/"dangling-alias"
 
-    no_jq_root = mktmpdir
-    %w[Cellar Caskroom prefix].each { |name| (no_jq_root/name).mkpath }
+    it "covers Bash list output and errors", :aggregate_failures, :cask, :needs_jq do
+      {
+        "var/homebrew/linked/testball"             => HOMEBREW_CELLAR/"testball/0.1",
+        "opt/testball"                             => HOMEBREW_CELLAR/"testball/0.2",
+        "var/homebrew/pinned/testball"             => HOMEBREW_CELLAR/"testball/0.2",
+        "var/homebrew/pinned_casks/local-caffeine" => Cask::Caskroom.path/"local-caffeine/1.2.3",
+      }.each do |link, target|
+        (HOMEBREW_PREFIX/link).dirname.mkpath
+        FileUtils.ln_s target, HOMEBREW_PREFIX/link
+      end
+      FileUtils.ln_s "missing-cask", Cask::Caskroom.path/"dangling-alias"
 
-    formulae_json = [{ name: "testball", versions: ["0.1", "0.2"], linked_version: "0.1",
-                       optlinked_version: "0.2", pinned_version: "0.2" }]
-    casks_json = [{ token: "local-caffeine", versions: ["1.2.3"], pinned_version: "1.2.3" }]
+      no_jq_root = mktmpdir
+      %w[Cellar Caskroom prefix].each { |name| (no_jq_root/name).mkpath }
 
-    expect do
-      expect(run_list_bash(
-               "EMPTY_CASKROOM"        => mktmpdir.to_s,
-               "EMPTY_CELLAR"          => mktmpdir.to_s,
-               "EXPECTED_CASK_JSON"    => list_versions_json(casks: casks_json),
-               "EXPECTED_EMPTY_JSON"   => list_versions_json,
-               "EXPECTED_FORMULA_JSON" => list_versions_json(formulae: formulae_json),
-               "EXPECTED_JSON"         => list_versions_json(formulae: formulae_json, casks: casks_json),
-               "EXPECTED_PLAIN"        => "testball\ndangling-alias\nlocal-caffeine\n",
-               "EXPECTED_PLAIN_STDERR" => "Warning: Broken Caskroom symlinks " \
-                                          "(`brew cleanup` removes them): dangling-alias\n",
-               "NO_JQ_CASKROOM"        => (no_jq_root/"Caskroom").to_s,
-               "NO_JQ_CELLAR"          => (no_jq_root/"Cellar").to_s,
-               "NO_JQ_PATH"            => no_jq_root.to_s,
-               "NO_JQ_PREFIX"          => (no_jq_root/"prefix").to_s,
-             )).to be_success
+      formulae_json = [{ name: "testball", versions: ["0.1", "0.2"], linked_version: "0.1",
+                         optlinked_version: "0.2", pinned_version: "0.2" }]
+      casks_json = [{ token: "local-caffeine", versions: ["1.2.3"], pinned_version: "1.2.3" }]
+
+      expect do
+        expect(run_list_bash(
+                 "EMPTY_CASKROOM"        => mktmpdir.to_s,
+                 "EMPTY_CELLAR"          => mktmpdir.to_s,
+                 "EXPECTED_CASK_JSON"    => list_versions_json(casks: casks_json),
+                 "EXPECTED_EMPTY_JSON"   => list_versions_json,
+                 "EXPECTED_FORMULA_JSON" => list_versions_json(formulae: formulae_json),
+                 "EXPECTED_JSON"         => list_versions_json(formulae: formulae_json, casks: casks_json),
+                 "EXPECTED_PLAIN"        => "testball\ndangling-alias\nlocal-caffeine\n",
+                 "EXPECTED_PLAIN_STDERR" => "Warning: Broken Caskroom symlinks " \
+                                            "(`brew cleanup` removes them): dangling-alias\n",
+                 "NO_JQ_CASKROOM"        => (no_jq_root/"Caskroom").to_s,
+                 "NO_JQ_CELLAR"          => (no_jq_root/"Cellar").to_s,
+                 "NO_JQ_PATH"            => no_jq_root.to_s,
+                 "NO_JQ_PREFIX"          => (no_jq_root/"prefix").to_s,
+               )).to be_success
+      end
+        .to not_to_output.to_stdout.and not_to_output.to_stderr
     end
-      .to not_to_output.to_stdout
-      .and not_to_output.to_stderr
   end
 
   it "fails when versions JSON reaches the Ruby fallback" do

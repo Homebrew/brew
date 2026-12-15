@@ -268,33 +268,36 @@ RSpec.describe Keg do
       keg.relocate_build_prefix(keg, dir, newdir)
     end
 
-    specify "keeps suffix-merged references into ELF string tables valid" do
-      require "patchelf"
-      require "elftools"
+    context "with an ELF executable" do
+      let(:elf) { dir/"program" }
 
-      elf = dir/"program"
-      FileUtils.cp TEST_FIXTURE_DIR/"elf/hello", elf
-      patcher = PatchELF::Patcher.new(elf.to_s, on_error: :silent)
-      patcher.rpath = "#{dir}/lib/x"
-      patcher.save(patchelf_compatible: true)
-      # Point DT_RPATH into the interior `lib/x`, as a tail-merging linker does.
-      value_offset = elf.open("rb") do |stream|
-        dynamic = ELFTools::ELFFile.new(stream).segment_by_type(:dynamic)
-        index = dynamic.tags.find_index { |tag| tag.header.d_tag.to_i == ELFTools::Constants::DT::DT_RPATH }
-        dynamic.header.p_offset.to_i + (index * 16) + 8
+      before do
+        require "patchelf"
+        require "elftools"
+
+        FileUtils.cp TEST_FIXTURE_DIR/"elf/hello", elf
       end
-      referenced = File.binread(elf, 8, value_offset).unpack1("Q<")
-      File.open(elf, "r+b") do |f|
-        f.seek(value_offset)
-        f.write([referenced + dir.to_s.length + 1].pack("Q<"))
+
+      specify "keeps suffix-merged references into ELF string tables valid" do
+        patcher = PatchELF::Patcher.new(elf.to_s, on_error: :silent)
+        patcher.rpath = "#{dir}/lib/x"
+        patcher.save(patchelf_compatible: true)
+        # Point DT_RPATH into the interior `lib/x`, as a tail-merging linker does.
+        value_offset = elf.open("rb") do |stream|
+          dynamic = ELFTools::ELFFile.new(stream).segment_by_type(:dynamic)
+          index = dynamic.tags.find_index { |tag| tag.header.d_tag.to_i == ELFTools::Constants::DT::DT_RPATH }
+          dynamic.header.p_offset.to_i + (index * 16) + 8
+        end
+        referenced = File.binread(elf, 8, value_offset).unpack1("Q<")
+        File.binwrite(elf, [referenced + dir.to_s.length + 1].pack("Q<"), value_offset)
+        suffix_offset = elf.binread.index("#{dir}/lib/x") + dir.to_s.length + 1
+
+        keg.relocate_build_prefix(keg, dir, newdir, files: [Pathname("program")])
+
+        separators = "/" * (dir.to_s.length - newdir.to_s.length + 1)
+        expect([elf.binread, File.binread(elf, 6, suffix_offset)])
+          .to match([include("#{newdir}#{separators}lib/x\x00"), "lib/x\x00"])
       end
-      suffix_offset = elf.binread.index("#{dir}/lib/x") + dir.to_s.length + 1
-
-      keg.relocate_build_prefix(keg, dir, newdir, files: [Pathname("program")])
-
-      separators = "/" * (dir.to_s.length - newdir.to_s.length + 1)
-      expect([elf.binread, File.binread(elf, 6, suffix_offset)])
-        .to match([include("#{newdir}#{separators}lib/x\x00"), "lib/x\x00"])
     end
 
     specify "keeps suffix offsets after exact-prefix path list entries" do

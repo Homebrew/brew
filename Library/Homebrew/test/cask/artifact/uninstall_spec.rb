@@ -115,16 +115,24 @@ RSpec.describe Cask::Artifact::Uninstall, :cask do
       end
     end
 
-    it "removes a real user launchctl job without sudo", :aggregate_failures, :integration_test, :needs_macos do
-      service = "org.homebrew.test.launchctl-#{SecureRandom.hex(12)}"
-      list_service = -> { SystemCommand.run("/bin/launchctl", args: ["list", service], print_stderr: false) }
-      cask = Cask::CaskLoader.from_path(cask_path("with-uninstall-launchctl"))
-      artifact = described_class.new(cask, launchctl: service)
-      ENV.delete("HOMEBREW_NO_SUDO")
+    context "with a real user launchctl job", :needs_macos do
+      let(:service) { "org.homebrew.test.launchctl-#{SecureRandom.hex(12)}" }
 
-      begin
+      after do
+        SystemCommand.run("/bin/launchctl", args: ["remove", service], must_succeed: false, print_stderr: false)
+      end
+
+      def list_service
+        SystemCommand.run("/bin/launchctl", args: ["list", service], print_stderr: false)
+      end
+
+      it "removes the job without sudo", :aggregate_failures, :integration_test do
+        cask = Cask::CaskLoader.from_path(cask_path("with-uninstall-launchctl"))
+        artifact = described_class.new(cask, launchctl: service)
+        ENV.delete("HOMEBREW_NO_SUDO")
+
         SystemCommand.run!("/bin/launchctl", args: ["submit", "-l", service, "--", "/usr/bin/true"])
-        expect(list_service.call).to be_success
+        expect(list_service).to be_success
         expect(SystemCommand.run("/bin/launchctl", args: ["print", "system/#{service}"], must_succeed: false,
                                                  print_stderr: false).exit_status).to eq(113)
         expect(SystemCommand).not_to receive(:sudo_available?)
@@ -132,10 +140,8 @@ RSpec.describe Cask::Artifact::Uninstall, :cask do
         artifact.uninstall_phase(command: SystemCommand)
 
         Timeout.timeout(10, Timeout::Error, "launchctl still lists #{service} after uninstall") do
-          sleep 0.1 while list_service.call.success?
+          sleep 0.1 while list_service.success?
         end
-      ensure
-        SystemCommand.run("/bin/launchctl", args: ["remove", service], must_succeed: false, print_stderr: false)
       end
     end
 

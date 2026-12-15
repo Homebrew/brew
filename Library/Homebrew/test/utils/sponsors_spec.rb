@@ -50,11 +50,8 @@ RSpec.describe Sponsors do
           },
           "sponsor" => { "__typename" => "Organization", "login" => "sponsor", "name" => "Sponsor" }
         }
-        nodes = if refunded
-          [activity, activity.merge("action" => "REFUND", "timestamp" => Date.today.iso8601)]
-        else
-          [activity]
-        end
+        refund = activity.merge("action" => "REFUND", "timestamp" => Date.today.iso8601)
+        nodes = refunded ? [activity, refund] : [activity]
         since = Date.today << 12
         allow(GitHub::API).to receive(:paginate_graphql).with(
           a_string_including("includePrivate: false", "sponsorsActivities", "since: $since", "REFUND"),

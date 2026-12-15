@@ -73,30 +73,41 @@ RSpec.describe Homebrew::DevCmd::Bottle do
     end
   end
 
-  it "does not restore locations when placeholdering fails" do
-    formula = formula("testball", url: "https://brew.sh/testball-1.0.tar.gz")
-    tap = instance_double(
-      Tap,
-      installed?: true,
-      path:       HOMEBREW_REPOSITORY,
-      git_head:   "HEAD",
-      remote:     "https://github.com/Homebrew/homebrew-core",
-    )
-    keg = instance_double(Keg)
-    bottle = described_class.new(["--no-rebuild", formula.name])
+  context "with a bottle whose paths cannot be replaced" do
+    let(:test_formula) { formula("testball", url: "https://brew.sh/testball-1.0.tar.gz") }
 
-    allow(Utils::GemSetup).to receive(:install_bundler_gems!)
-    allow(bottle.args.named).to receive(:to_resolved_formulae).with(uniq: false).and_return([formula])
-    allow(formula).to receive_messages(latest_version_installed?: true, tap:, runtime_dependencies: [])
-    allow(Utils::Bottles).to receive(:built_as?).with(formula).and_return(true)
-    allow(Keg).to receive(:new).with(formula.prefix).and_return(keg)
-    allow(keg).to receive(:lock).and_yield
-    allow(keg).to receive(:delete_pyc_files!).and_raise("placeholdering failed")
-    allow(keg).to receive(:replace_placeholders_with_locations).and_raise("restoration ran")
+    let(:tap) do
+      instance_double(
+        Tap,
+        installed?: true,
+        path:       HOMEBREW_REPOSITORY,
+        git_head:   "HEAD",
+        remote:     "https://github.com/Homebrew/homebrew-core",
+      )
+    end
 
-    expect do
-      bottle.bottle_keg(formula, keg, tap, Pathname.pwd/"testball.tar.gz", Pathname.pwd/"testball.tar", padded: false)
-    end.to raise_error(RuntimeError, "placeholdering failed")
+    let(:keg) { instance_double(Keg) }
+
+    let(:bottle) { described_class.new(["--no-rebuild", test_formula.name]) }
+
+    before do
+      allow(Utils::GemSetup).to receive(:install_bundler_gems!)
+      allow(bottle.args.named).to receive(:to_resolved_formulae).with(uniq: false).and_return([test_formula])
+      allow(test_formula).to receive_messages(latest_version_installed?: true, tap:, runtime_dependencies: [])
+      allow(Utils::Bottles).to receive(:built_as?).with(test_formula).and_return(true)
+    end
+
+    it "does not restore locations when placeholdering fails" do
+      allow(Keg).to receive(:new).with(test_formula.prefix).and_return(keg)
+      allow(keg).to receive(:lock).and_yield
+      allow(keg).to receive(:delete_pyc_files!).and_raise("placeholdering failed")
+      allow(keg).to receive(:replace_placeholders_with_locations).and_raise("restoration ran")
+
+      expect do
+        bottle.bottle_keg(test_formula, keg, tap, Pathname.pwd/"testball.tar.gz", Pathname.pwd/"testball.tar",
+                          padded: false)
+      end.to raise_error(RuntimeError, "placeholdering failed")
+    end
   end
 
   describe "building a bottle", :integration_test do
@@ -180,9 +191,8 @@ RSpec.describe Homebrew::DevCmd::Bottle do
       )
 
       expect_bottle("--skip-relocation")
-      expect(bottle_tag.fetch("tab").values_at(
-               "changed_files", "linkage_files", "binary_relocation_files"
-             )).to eq([nil, nil, nil])
+      keys = %w[changed_files linkage_files binary_relocation_files]
+      expect(bottle_tag.fetch("tab").values_at(*keys)).to eq([nil, nil, nil])
     ensure
       FileUtils.rm_f Dir.glob("testball--0.1*.bottle.tar.gz")
       FileUtils.rm_f Dir.glob("testball--0.1*.bottle.json")
@@ -215,39 +225,33 @@ RSpec.describe Homebrew::DevCmd::Bottle do
       end
     end
 
-    before do
-      Pathname("#{TEST_TMPDIR}/testball-1.0.arm64_big_sur.bottle.json").write stub_hash(
-        name:           "testball",
-        version:        "1.0",
-        path:           "#{core_tap.path}/Formula/testball.rb",
-        cellar:         "any_skip_relocation",
-        os:             "arm64_big_sur",
-        filename:       "testball-1.0.arm64_big_sur.bottle.tar.gz",
-        local_filename: "testball--1.0.arm64_big_sur.bottle.tar.gz",
-        sha256:         "8f9aecd233463da6a4ea55f5f88fc5841718c013f3e2a7941350d6130f1dc149",
-      )
+    let(:bottle_sha256) { "8f9aecd233463da6a4ea55f5f88fc5841718c013f3e2a7941350d6130f1dc149" }
 
-      Pathname("#{TEST_TMPDIR}/testball-1.0.big_sur.bottle.json").write stub_hash(
-        name:           "testball",
-        version:        "1.0",
-        path:           "#{core_tap.path}/Formula/testball.rb",
-        cellar:         "any_skip_relocation",
-        os:             "big_sur",
+    def write_bottle_fixture(tag, sha256: bottle_sha256, cellar: "any_skip_relocation", **metadata)
+      Pathname("#{TEST_TMPDIR}/testball-1.0.#{tag}.bottle.json").tap do |path|
+        path.write stub_hash(
+          name:           "testball",
+          version:        "1.0",
+          path:           "#{core_tap.path}/Formula/testball.rb",
+          cellar:,
+          os:             tag,
+          filename:       "testball-1.0.#{tag}.bottle.tar.gz",
+          local_filename: "testball--1.0.#{tag}.bottle.tar.gz",
+          sha256:,
+          **metadata,
+        )
+      end
+    end
+
+    before do
+      write_bottle_fixture("arm64_big_sur")
+      write_bottle_fixture(
+        "big_sur",
         filename:       "hello-1.0.big_sur.bottle.tar.gz",
         local_filename: "hello--1.0.big_sur.bottle.tar.gz",
         sha256:         "a0af7dcbb5c83f6f3f7ecd507c2d352c1a018f894d51ad241ce8492fa598010f",
       )
-
-      Pathname("#{TEST_TMPDIR}/testball-1.0.monterey.bottle.json").write stub_hash(
-        name:           "testball",
-        version:        "1.0",
-        path:           "#{core_tap.path}/Formula/testball.rb",
-        cellar:         "any_skip_relocation",
-        os:             "monterey",
-        filename:       "testball-1.0.monterey.bottle.tar.gz",
-        local_filename: "testball--1.0.monterey.bottle.tar.gz",
-        sha256:         "5334dd344986e46b2aa4f0471cac7b0914bd7de7cb890a34415771788d03f2ac",
-      )
+      write_bottle_fixture("monterey", sha256: "5334dd344986e46b2aa4f0471cac7b0914bd7de7cb890a34415771788d03f2ac")
     end
 
     after do
@@ -257,10 +261,10 @@ RSpec.describe Homebrew::DevCmd::Bottle do
       FileUtils.rm_f "#{TEST_TMPDIR}/testball-1.0.arm64_monterey.bottle.json"
     end
 
-    def commit_testball
+    def commit_testball(bottle_block: nil)
       core_tap.path.cd do
         system "git", "-c", "init.defaultBranch=master", "init"
-        setup_test_formula "testball"
+        setup_test_formula("testball", bottle_block:)
         system "git", "add", "--all"
         system "git", "commit", "-m", "testball 0.1"
       end
@@ -325,19 +329,14 @@ RSpec.describe Homebrew::DevCmd::Bottle do
     end
 
     it "replaces the bottle block in a formula that already has a bottle block", :aggregate_failures do
-      core_tap.path.cd do
-        system "git", "-c", "init.defaultBranch=master", "init"
-        setup_test_formula "testball", bottle_block: <<~RUBY
+      commit_testball(bottle_block: <<~RUBY)
 
-          bottle do
-            sha256 cellar: :any_skip_relocation, arm64_big_sur: "c3c650d75f5188f5d6edd351dd3215e141b73b8ec1cf9144f30e39cbc45de72e"
-            sha256 cellar: :any_skip_relocation, big_sur:       "6b276491297d4052538bd2fd22d5129389f27d90a98f831987236a5b90511b98"
-            sha256 cellar: :any_skip_relocation, monterey:      "16cf230afdfcb6306c208d169549cf8773c831c8653d2c852315a048960d7e72"
-          end
-        RUBY
-        system "git", "add", "--all"
-        system "git", "commit", "-m", "testball 0.1"
-      end
+        bottle do
+          sha256 cellar: :any_skip_relocation, arm64_big_sur: "c3c650d75f5188f5d6edd351dd3215e141b73b8ec1cf9144f30e39cbc45de72e"
+          sha256 cellar: :any_skip_relocation, big_sur:       "6b276491297d4052538bd2fd22d5129389f27d90a98f831987236a5b90511b98"
+          sha256 cellar: :any_skip_relocation, monterey:      "16cf230afdfcb6306c208d169549cf8773c831c8653d2c852315a048960d7e72"
+        end
+      RUBY
 
       # RuboCop would align the `.and` with `.to_stdout` which is too floaty.
       # rubocop:disable Layout/MultilineMethodCallIndentation
@@ -396,17 +395,12 @@ RSpec.describe Homebrew::DevCmd::Bottle do
 
     it "updates the bottle block in a formula that already has a bottle block when using --keep-old",
        :aggregate_failures do
-      core_tap.path.cd do
-        system "git", "-c", "init.defaultBranch=master", "init"
-        setup_test_formula "testball", bottle_block: <<~RUBY
+      commit_testball(bottle_block: <<~RUBY)
 
-          bottle do
-            sha256 cellar: :any, sonoma: "6971b6eebf4c00eaaed72a1104a49be63861eabc95d679a0c84040398e320059"
-          end
-        RUBY
-        system "git", "add", "--all"
-        system "git", "commit", "-m", "testball 0.1"
-      end
+        bottle do
+          sha256 cellar: :any, sonoma: "6971b6eebf4c00eaaed72a1104a49be63861eabc95d679a0c84040398e320059"
+        end
+      RUBY
 
       # RuboCop would align the `.and` with `.to_stdout` which is too floaty.
       # rubocop:disable Layout/MultilineMethodCallIndentation
@@ -466,47 +460,35 @@ RSpec.describe Homebrew::DevCmd::Bottle do
       RUBY
     end
 
-    it "writes an all bottle JSON for matching platform bottles", :aggregate_failures do
-      commit_testball
+    context "with matching platform bottles" do
+      around do |example|
+        Dir.mktmpdir { |dir| Dir.chdir(dir) { example.run } }
+      end
 
-      mktmpdir.cd do
-        sha256 = "8f9aecd233463da6a4ea55f5f88fc5841718c013f3e2a7941350d6130f1dc149"
-        bottle_json_paths = ["arm64_big_sur", "big_sur"].map do |tag|
+      let(:bottle_json_paths) do
+        commit_testball
+        ["arm64_big_sur", "big_sur"].map do |tag|
           Pathname("testball--1.0.#{tag}.bottle.tar.gz").write("test")
-          Pathname("#{TEST_TMPDIR}/testball-1.0.#{tag}.bottle.json").tap do |path|
-            path.write stub_hash(
-              name:           "testball",
-              version:        "1.0",
-              path:           "#{core_tap.path}/Formula/testball.rb",
-              cellar:         "any_skip_relocation",
-              os:             tag,
-              filename:       "testball-1.0.#{tag}.bottle.tar.gz",
-              local_filename: "testball--1.0.#{tag}.bottle.tar.gz",
-              sha256:,
-              sbom:           { "packages" => [{ "SPDXID" => "SPDXRef-#{tag}" }] },
-            )
-          end
+          write_bottle_fixture(tag, sbom: { "packages" => [{ "SPDXID" => "SPDXRef-#{tag}" }] })
         end
+      end
 
-        # RuboCop would align the `.and` with `.to_stdout` which is too floaty.
-        # rubocop:disable Layout/MultilineMethodCallIndentation
-        expect do
-          brew "bottle", "--merge", "--write", "--no-commit", *bottle_json_paths
-        end.to output(/sha256 cellar: :any_skip_relocation, all: "#{sha256}"/).to_stdout
-        .and not_to_output.to_stderr
-        .and be_a_success
-        # rubocop:enable Layout/MultilineMethodCallIndentation
+      it "writes an all bottle JSON for matching platform bottles", :aggregate_failures do
+        expect { brew "bottle", "--merge", "--write", "--no-commit", *bottle_json_paths }
+          .to output(/sha256 cellar: :any_skip_relocation, all: "#{bottle_sha256}"/).to_stdout
+          .and not_to_output.to_stderr
+          .and be_a_success
 
-        all_bottle_hash = JSON.parse(Pathname("testball--1.0.all.bottle.json").read)
-        all_bottle_tag_hash = all_bottle_hash.dig("testball", "bottle", "tags", "all")
+        all_bottle_hash = JSON.parse(Pathname("testball--1.0.all.bottle.json").read).dig("testball", "bottle")
+        all_bottle_tag_hash = all_bottle_hash.dig("tags", "all")
 
-        expect(all_bottle_hash.dig("testball", "bottle", "cellar")).to eq("any_skip_relocation")
-        expect(all_bottle_hash.dig("testball", "bottle", "tags").keys).to eq(["all"])
-        expect(all_bottle_tag_hash).to include(
+        expect(all_bottle_hash["cellar"]).to eq("any_skip_relocation")
+        expect(all_bottle_hash["tags"].keys).to eq(["all"])
+        expect(all_bottle_tag_hash).to include({
           "filename"       => "testball-1.0.all.bottle.tar.gz",
           "local_filename" => "testball--1.0.all.bottle.tar.gz",
-          "sha256"         => sha256,
-        )
+          "sha256"         => bottle_sha256,
+        })
         expect(all_bottle_tag_hash.dig("sbom", "tags").keys).to contain_exactly("arm64_big_sur", "big_sur")
         expect(all_bottle_tag_hash).not_to have_key("cellar")
         expect(Pathname("testball--1.0.all.bottle.tar.gz")).to exist
@@ -514,17 +496,12 @@ RSpec.describe Homebrew::DevCmd::Bottle do
     end
 
     it "merges when an all bottle cannot be created", :aggregate_failures do
-      core_tap.path.cd do
-        system "git", "-c", "init.defaultBranch=master", "init"
-        setup_test_formula "testball", bottle_block: <<~RUBY
+      commit_testball(bottle_block: <<~RUBY)
 
-          bottle do
-            sha256 cellar: :any_skip_relocation, all: "d7b9f4e8bf83608b71fe958a99f19f2e5e68bb2582965d32e41759c24f1aef97"
-          end
-        RUBY
-        system "git", "add", "--all"
-        system "git", "commit", "-m", "testball 0.1"
-      end
+        bottle do
+          sha256 cellar: :any_skip_relocation, all: "d7b9f4e8bf83608b71fe958a99f19f2e5e68bb2582965d32e41759c24f1aef97"
+        end
+      RUBY
 
       expect do
         brew "bottle",
@@ -575,21 +552,8 @@ RSpec.describe Homebrew::DevCmd::Bottle do
     it "does not collapse padded bottles into an all bottle" do
       commit_testball
 
-      sha256 = "8f9aecd233463da6a4ea55f5f88fc5841718c013f3e2a7941350d6130f1dc149"
       bottle_json_paths = ["arm64_big_sur", "arm64_monterey"].map do |tag|
-        Pathname("#{TEST_TMPDIR}/testball-1.0.#{tag}.bottle.json").tap do |path|
-          path.write stub_hash(
-            name:           "testball",
-            version:        "1.0",
-            path:           "#{core_tap.path}/Formula/testball.rb",
-            cellar:         Homebrew::DEFAULT_MACOS_ARM_CELLAR,
-            os:             tag,
-            filename:       "testball-1.0.#{tag}.bottle.tar.gz",
-            local_filename: "testball--1.0.#{tag}.bottle.tar.gz",
-            sha256:,
-            tab:            { "padded_prefix" => true },
-          )
-        end
+        write_bottle_fixture(tag, cellar: Homebrew::DEFAULT_MACOS_ARM_CELLAR, tab: { "padded_prefix" => true })
       end
 
       expect do

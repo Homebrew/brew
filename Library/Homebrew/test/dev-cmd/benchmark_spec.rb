@@ -49,53 +49,62 @@ RSpec.describe Homebrew::DevCmd::Benchmark do
     end
   end
 
-  it "rotates workloads and records hyperfine and phase timings", :aggregate_failures do
-    directory = mktmpdir
-    hyperfine = write_executable(mktmpdir/"hyperfine", "#!/bin/sh\n")
-    formulae = Array.new(100) { |index| "formula-#{index.succ}" }
-    benchmark = described_class.new(["--runs=2", *formulae])
-    hyperfine_calls = []
+  context "with two benchmark runs" do
+    sig { returns(Homebrew::DevCmd::Benchmark) }
+    subject(:benchmark) { described_class.new(["--runs=2", *Array.new(100) { |index| "formula-#{index.succ}" }]) }
 
-    success = instance_double(SystemCommand::Result, stdout: "")
-    allow(benchmark).to receive_messages(which: hyperfine, system_command: success)
-    allow(benchmark).to receive(:system_command!) do |executable, args:, **|
-      if executable == hyperfine
-        hyperfine_calls << args
-        Pathname(args.fetch(args.index("--export-json") + 1))
-          .write(JSON.generate("results" => [{ "summary" => { "time_wall_clock" => { "mean" => 0.25 } } }]))
-        command = Shellwords.split(args.last)
-        timings_path = command.grep(/^HOMEBREW_PHASE_TIMINGS=/).fetch(0).delete_prefix("HOMEBREW_PHASE_TIMINGS=")
-        Pathname(timings_path).write(JSON.generate("events" => [{ "phase" => "startup", "duration" => 250_000 }]))
-      elsif args.first(2) == ["--cache", "--formula"]
-        paths = args.drop(2).map { |formula| "#{directory}/#{formula}.tar.gz" }
-        next instance_double(SystemCommand::Result, stdout: paths.join("\n"))
+    sig { returns(T::Array[T::Array[T.any(String, Pathname)]]) }
+    let(:hyperfine_calls) { [] }
+
+    before do
+      hyperfine = write_executable(mktmpdir/"hyperfine", "#!/bin/sh\n")
+      success = instance_double(SystemCommand::Result, stdout: "")
+      allow(benchmark).to receive_messages(which: hyperfine, system_command: success)
+      allow(benchmark).to receive(:system_command!) do |executable, args:, **|
+        if executable == hyperfine
+          hyperfine_calls << args
+          Pathname(args.fetch(args.index("--export-json") + 1))
+            .write(JSON.generate("results" => [{ "summary" => { "time_wall_clock" => { "mean" => 0.25 } } }]))
+          command = Shellwords.split(args.last)
+          timings_path = command.grep(/^HOMEBREW_PHASE_TIMINGS=/).fetch(0).delete_prefix("HOMEBREW_PHASE_TIMINGS=")
+          Pathname(timings_path).write(JSON.generate("events" => [{ "phase" => "startup", "duration" => 250_000 }]))
+        elsif args.first(2) == ["--cache", "--formula"]
+          paths = args.drop(2).map { |formula| "#{Dir.pwd}/#{formula}.tar.gz" }
+          next instance_double(SystemCommand::Result, stdout: paths.join("\n"))
+        end
+
+        success
       end
-
-      success
     end
 
-    expect { directory.cd { benchmark.run } }
-      .to output(/install\s+metadata cold\s+1\s+0\.250s\s+startup 250ms/).to_stdout
+    it "runs hyperfine without warmup for each workload", :aggregate_failures do
+      expect { mktmpdir.cd { benchmark.run } }
+        .to output(/install\s+metadata cold\s+1\s+0\.250s\s+startup 250ms/).to_stdout
+      expect(hyperfine_calls.length).to eq(32)
+      expect(hyperfine_calls.map { |args| args.each_cons(2).to_a }).to all(include(["--warmup", "0"]))
+    end
 
-    samples = JSON.parse((directory/"benchmark/results.json").read).fetch("samples")
-    expect([
-      hyperfine_calls.length,
-      hyperfine_calls.all? { |args| args.each_cons(2).include?(["--warmup", "0"]) },
-      samples.each_slice(16).map { |iteration| iteration.first.fetch("workload") },
-      samples.map { |sample| sample.fetch("batch_size") }.uniq,
-      samples.map { |sample| "#{sample.fetch("operation")}:#{sample.fetch("workload")}" }.uniq.sort,
-      samples.first.slice("wall_time_seconds", "phase_totals_microseconds"),
-    ]).to match([
-      32,
-      true,
-      %w[metadata_cold archive_cold],
-      [1, 10, 50, 100],
-      ["fetch:archive_cold", "fetch:archive_warm", "fetch:metadata_cold", "install:archive_cold",
-       "install:archive_warm", "install:fully_warm", "install:metadata_cold"],
-      {
-        "wall_time_seconds"         => 0.25,
-        "phase_totals_microseconds" => hash_including("startup" => 250_000, "link" => 0),
-      },
-    ])
+    it "rotates workloads and records hyperfine and phase timings" do
+      directory = mktmpdir
+      allow(benchmark).to receive_messages(ohai: nil, puts: nil)
+      directory.cd { benchmark.run }
+
+      samples = JSON.parse((directory/"benchmark/results.json").read).fetch("samples")
+      expect([
+        samples.each_slice(16).map { |iteration| iteration.first.fetch("workload") },
+        samples.map { |sample| sample.fetch("batch_size") }.uniq,
+        samples.map { |sample| "#{sample.fetch("operation")}:#{sample.fetch("workload")}" }.uniq.sort,
+        samples.first.slice("wall_time_seconds", "phase_totals_microseconds"),
+      ]).to match([
+        %w[metadata_cold archive_cold],
+        [1, 10, 50, 100],
+        ["fetch:archive_cold", "fetch:archive_warm", "fetch:metadata_cold", "install:archive_cold",
+         "install:archive_warm", "install:fully_warm", "install:metadata_cold"],
+        {
+          "wall_time_seconds"         => 0.25,
+          "phase_totals_microseconds" => hash_including("startup" => 250_000, "link" => 0),
+        },
+      ])
+    end
   end
 end

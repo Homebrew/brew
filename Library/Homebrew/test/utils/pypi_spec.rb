@@ -267,6 +267,20 @@ RSpec.describe PyPI do
         end
       end
 
+      let(:source) do
+        source = mktmpdir
+        source.cd do
+          system "git", "init", "--quiet"
+          (source/"pyproject.toml").write("[project]\nname = 'tool'\n")
+          system "git", "add", "pyproject.toml"
+          system "git", "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "Initial commit"
+          system "git", "tag", "v0.20.1"
+          (source/"pyproject.toml").write("[project]\nname = 'newer-tool'\n")
+          system "git", "-c", "commit.gpgsign=false", "commit", "--quiet", "-am", "Newer commit"
+        end
+        source
+      end
+
       it "captures metadata with a minimal sandbox environment" do
         ENV["HOMEBREW_METADATA_TEST"] = "parent value"
         expect(described_class.pip_output(["/bin/sh", "-c", 'printf %s "${HOMEBREW_METADATA_TEST:-clean}"']))
@@ -344,16 +358,6 @@ RSpec.describe PyPI do
       end
 
       it "fetches SSH resources with their download settings before inspecting local metadata" do
-        source = mktmpdir
-        source.cd do
-          system "git", "init", "--quiet"
-          (source/"pyproject.toml").write("[project]\nname = 'tool'\n")
-          system "git", "add", "pyproject.toml"
-          system "git", "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "Initial commit"
-          system "git", "tag", "v0.20.1"
-          (source/"pyproject.toml").write("[project]\nname = 'newer-tool'\n")
-          system "git", "-c", "commit.gpgsign=false", "commit", "--quiet", "-am", "Newer commit"
-        end
         ssh = mktmpdir/"ssh"
         ssh.write <<~SH
           #!/bin/sh

@@ -39,32 +39,37 @@ RSpec.describe Homebrew::Cmd::GistLogs do
         .and output(/Please do not file Homebrew issues for problems specific to Tier 3/).to_stderr
     end
 
-    it "can open an issue for a developer's stable bottle build when a HEAD keg is installed", :no_api do
-      failed_formula.path.dirname.mkpath
-      failed_formula.path.write <<~RUBY
-        class Testball < Formula
-          url "https://example.com/testball-1.0.tar.gz"
-          head "https://example.com/testball.git"
-        end
-      RUBY
-      keg = failed_formula.rack/"HEAD-abcdef"
-      keg.mkpath
-      tab = Tab.empty
-      tab.tabfile = keg/AbstractTab::FILENAME
-      tab.source["spec"] = "head"
-      tab.write
-      failed_formula.logs.mkpath
-      failed_formula.build_options_log.write("testball --build-bottle --build-from-source HOMEBREW_DEVELOPER=1")
-      ENV.delete("HOMEBREW_DEVELOPER")
-      allow(Formulary).to receive(:resolve).and_call_original
-      allow(SystemConfig).to receive(:dump_verbose_config)
-      allow(Utils).to receive(:popen_read).and_call_original
-      allow(Utils).to receive(:popen_read).with("#{HOMEBREW_PREFIX}/bin/brew", "doctor", err: :out).and_return("")
-      allow(GitHub::API).to receive(:credentials_type).and_return(:env_token)
-      allow(GitHub).to receive(:create_gist).and_return("https://example.com/gist")
+    context "with a HEAD keg and stable bottle build logs" do
+      before do
+        failed_formula.path.dirname.mkpath
+        failed_formula.path.write <<~RUBY
+          class Testball < Formula
+            url "https://example.com/testball-1.0.tar.gz"
+            head "https://example.com/testball.git"
+          end
+        RUBY
+        keg = failed_formula.rack/"HEAD-abcdef"
+        keg.mkpath
+        tab = Tab.empty
+        tab.tabfile = keg/AbstractTab::FILENAME
+        tab.source["spec"] = "head"
+        tab.write
+        failed_formula.logs.mkpath
+        failed_formula.build_options_log.write("testball --build-bottle --build-from-source HOMEBREW_DEVELOPER=1")
+      end
 
-      expect(GitHub).to receive(:create_issue).with(CoreTap.instance.full_name, anything, "https://example.com/gist")
-      command.run
+      it "can open an issue for a developer's stable bottle build when a HEAD keg is installed", :no_api do
+        ENV.delete("HOMEBREW_DEVELOPER")
+        allow(Formulary).to receive(:resolve).and_call_original
+        allow(SystemConfig).to receive(:dump_verbose_config)
+        allow(Utils).to receive(:popen_read).and_call_original
+        allow(Utils).to receive(:popen_read).with("#{HOMEBREW_PREFIX}/bin/brew", "doctor", err: :out).and_return("")
+        allow(GitHub::API).to receive(:credentials_type).and_return(:env_token)
+        allow(GitHub).to receive(:create_gist).and_return("https://example.com/gist")
+
+        expect(GitHub).to receive(:create_issue).with(CoreTap.instance.full_name, anything, "https://example.com/gist")
+        command.run
+      end
     end
 
     test_each(%w[--build-from-source --build-bottle --cc=clang --HEAD]) do |flag|

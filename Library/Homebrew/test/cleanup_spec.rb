@@ -140,30 +140,38 @@ RSpec.describe Homebrew::Cleanup do
       end
     end
 
-    it "reports cleanup paths in real time without package headings", :aggregate_failures, :cask do
-      formula = Testball.new
-      cask = Cask::Cask.new("local-caffeine")
-      stale_path = mktmpdir/"testball--0.0"
-      stale_path.write "stale"
+    context "with a stale download for an installed formula" do
+      let(:formula) { Testball.new }
 
-      allow(described_class).to receive(:install_cleanup_formulae).with([formula]).and_return([formula])
-      expect_any_instance_of(described_class).to receive(:cleanup_formula) do |cleanup, package, **|
-        expect(package).to be(formula)
-        cleanup.cleanup_path(stale_path) do
-          expect($stdout.string).to include("Removing: #{stale_path}...")
-          stale_path.unlink
-        end
+      let(:cask) { Cask::Cask.new("local-caffeine") }
+
+      let(:stale_path) { mktmpdir/"testball--0.0" }
+
+      before do
+        stale_path.write "stale"
+
+        allow(described_class).to receive(:install_cleanup_formulae).with([formula]).and_return([formula])
       end
-      expect_any_instance_of(described_class).to receive(:cleanup_cask)
-        .with(cask, cleanup_unreferenced: false)
-      expect_any_instance_of(described_class).to receive(:cleanup_cache_db).with(no_args)
-      expect_any_instance_of(described_class).to receive(:cleanup_unreferenced_downloads).with(no_args)
 
-      with_env(HOMEBREW_NO_ENV_HINTS: "1") do
-        expect { described_class.install_clean!(formulae: [formula], casks: [cask]) }.to output(<<~EOS).to_stdout
-          ==> Cleanup
-          Removing: #{stale_path}... (#{stale_path.abv})
-        EOS
+      it "reports cleanup paths in real time without package headings", :aggregate_failures, :cask do
+        expect_any_instance_of(described_class).to receive(:cleanup_formula) do |cleanup, package, **|
+          expect(package).to be(formula)
+          cleanup.cleanup_path(stale_path) do
+            expect($stdout.string).to include("Removing: #{stale_path}...")
+            stale_path.unlink
+          end
+        end
+        expect_any_instance_of(described_class).to receive(:cleanup_cask)
+          .with(cask, cleanup_unreferenced: false)
+        expect_any_instance_of(described_class).to receive(:cleanup_cache_db).with(no_args)
+        expect_any_instance_of(described_class).to receive(:cleanup_unreferenced_downloads).with(no_args)
+
+        with_env(HOMEBREW_NO_ENV_HINTS: "1") do
+          expect { described_class.install_clean!(formulae: [formula], casks: [cask]) }.to output(<<~EOS).to_stdout
+            ==> Cleanup
+            Removing: #{stale_path}... (#{stale_path.abv})
+          EOS
+        end
       end
     end
   end
@@ -1277,14 +1285,7 @@ RSpec.describe Homebrew::Cleanup do
         cache/"api/formula.jws.json",
         cache/"api/cask.jws.json",
       ]
-      api_package_files.each do |api_package_file|
-        api_package_file.dirname.mkpath
-        FileUtils.touch api_package_file
-      end
-      api_jws_files.each do |api_jws_file|
-        api_jws_file.dirname.mkpath
-        FileUtils.touch api_jws_file
-      end
+      (api_package_files + api_jws_files).each { |file| write_test_file(file, "") }
 
       described_class.new(scrub: true, cache:).cleanup_cache
 
@@ -1324,12 +1325,9 @@ RSpec.describe Homebrew::Cleanup do
       nested_directory = HOMEBREW_CACHE/"api-source/Homebrew/homebrew-core/abc123/patches/keep"
       symlink_target = mktmpdir/"noop-a.diff"
 
-      root_file.dirname.mkpath
-      nested_file.dirname.mkpath
+      [root_file, nested_file].each { |file| write_test_file(file, "") }
       nested_symlink.dirname.mkpath
       nested_directory.mkpath
-      FileUtils.touch root_file
-      FileUtils.touch nested_file
       FileUtils.touch symlink_target
       FileUtils.ln_s symlink_target, nested_symlink
 

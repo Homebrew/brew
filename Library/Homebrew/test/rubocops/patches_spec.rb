@@ -6,8 +6,13 @@ require "rubocops/patches"
 RSpec.describe RuboCop::Cop::FormulaAudit::Patches do
   subject(:cop) { described_class.new }
 
-  def expect_offense_hash(message:, severity:, line:, column:, source:)
-    [{ message:, severity:, line:, column:, source: }]
+  def self.patch_urls
+    [
+      ["https://raw.github.com/mogaal/sendemail", "GitHub/Gist patches should specify a revision"],
+      ["https://mirrors.ustc.edu.cn/macports/trunk/", "MacPorts patches should specify a revision instead of trunk"],
+      ["https://patch-diff.githubusercontent.com/raw/foo/foo-bar/pull/100.patch",
+       "Use a commit hash URL rather than patch-diff"],
+    ]
   end
 
   context "when auditing legacy patches" do
@@ -32,15 +37,15 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Patches do
       RUBY
     end
 
-    it "reports an offense for various patch URLs" do
-      patch_urls = [
-        "https://raw.github.com/mogaal/sendemail",
-        "https://mirrors.ustc.edu.cn/macports/trunk/",
-        "https://patch-diff.githubusercontent.com/raw/foo/foo-bar/pull/100.patch",
-        "https://github.com/dlang/dub/commit/2c916b1a7999a050ac4970c3415ff8f91cd487aa.patch",
-        "https://bitbucket.org/multicoreware/x265_git/commits/b354c009a60bcd6d7fc04014e200a1ee9c45c167/raw",
-      ]
-      patch_urls.each do |patch_url|
+    github_url = "https://github.com/dlang/dub/commit/2c916b1a7999a050ac4970c3415ff8f91cd487aa.patch"
+    commit = "b354c009a60bcd6d7fc04014e200a1ee9c45c167"
+    test_each(patch_urls + [
+      [github_url, "GitHub patches should use the full_index parameter", "#{github_url}?full_index=1"],
+      ["https://bitbucket.org/multicoreware/x265_git/commits/#{commit}/raw",
+       "Bitbucket patches should use the API URL",
+       "https://api.bitbucket.org/2.0/repositories/multicoreware/x265_git/diff/#{commit}"],
+    ]) do |patch_url, message, corrected_url|
+      it "reports an offense for #{patch_url}" do
         source = <<~RUBY
           class Foo < Formula
             homepage "ftp://brew.sh/foo"
@@ -51,39 +56,13 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Patches do
           end
         RUBY
 
-        expected_offense = if patch_url.include?("/raw.github.com/")
-          expect_offense_hash(message: <<~EOS.chomp, severity: :convention, line: 5, column: 4, source:)
-            FormulaAudit/Patches: GitHub/Gist patches should specify a revision: #{patch_url}
-          EOS
-        elsif patch_url.include?("macports/trunk")
-          expect_offense_hash(message: <<~EOS.chomp, severity: :convention, line: 5, column: 4, source:)
-            FormulaAudit/Patches: MacPorts patches should specify a revision instead of trunk: #{patch_url}
-          EOS
-        elsif patch_url.match?(%r{
-          https?://patch-diff\.githubusercontent\.com/raw/.+/.+/pull/.+\.(?:diff|patch)
-        }x)
-          expect_offense_hash(message: <<~EOS.chomp, severity: :convention, line: 5, column: 4, source:)
-            FormulaAudit/Patches: Use a commit hash URL rather than patch-diff: #{patch_url}
-          EOS
-        elsif patch_url.match?(%r{https?://github\.com/.+/.+/(?:commit|pull)/[a-fA-F0-9]*.(?:patch|diff)})
-          expect_offense_hash(message: <<~EOS.chomp, severity: :convention, line: 5, column: 4, source:)
-            FormulaAudit/Patches: GitHub patches should use the full_index parameter: #{patch_url}?full_index=1
-          EOS
-        elsif patch_url.start_with?("https://bitbucket.org/")
-          commit = "b354c009a60bcd6d7fc04014e200a1ee9c45c167"
-          fixed_url = "https://api.bitbucket.org/2.0/repositories/multicoreware/x265_git/diff/#{commit}"
-          expect_offense_hash(message: <<~EOS.chomp, severity: :convention, line: 5, column: 4, source:)
-            FormulaAudit/Patches: Bitbucket patches should use the API URL: #{fixed_url}
-          EOS
-        end
-        expected_offense.zip([inspect_source(source).last]).each do |expected, actual|
-          expect(actual).to have_attributes(
-            message:  eq(expected[:message]),
-            severity: eq(expected[:severity]),
-            line:     eq(expected[:line]),
-            column:   eq(expected[:column]),
-          )
-        end
+        expected_url = corrected_url || patch_url
+        expect(inspect_source(source).last).to have_attributes(
+          message:  "FormulaAudit/Patches: #{message}: #{expected_url}",
+          severity: eq(:convention),
+          line:     5,
+          column:   4,
+        )
       end
     end
 
@@ -220,15 +199,13 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Patches do
   end
 
   context "when auditing external patches" do
-    it "reports an offense for various patch URLs" do
-      patch_urls = [
-        "https://raw.github.com/mogaal/sendemail",
-        "https://mirrors.ustc.edu.cn/macports/trunk/",
-        "https://patch-diff.githubusercontent.com/raw/foo/foo-bar/pull/100.patch",
-        "https://github.com/uber/h3/pull/362.patch?full_index=1",
-        "https://gitlab.gnome.org/GNOME/gitg/-/merge_requests/142.diff",
-      ]
-      patch_urls.each do |patch_url|
+    test_each(patch_urls + [
+      ["https://github.com/uber/h3/pull/362.patch?full_index=1",
+       "Use a commit hash URL rather than an unstable pull request URL"],
+      ["https://gitlab.gnome.org/GNOME/gitg/-/merge_requests/142.diff",
+       "Use a commit hash URL rather than an unstable merge request URL"],
+    ]) do |patch_url, message|
+      it "reports an offense for #{patch_url}" do
         source = <<~RUBY
           class Foo < Formula
             homepage "ftp://brew.sh/foo"
@@ -240,37 +217,12 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Patches do
           end
         RUBY
 
-        expected_offense = if patch_url.include?("/raw.github.com/")
-          expect_offense_hash(message: <<~EOS.chomp, severity: :convention, line: 5, column: 8, source:)
-            FormulaAudit/Patches: GitHub/Gist patches should specify a revision: #{patch_url}
-          EOS
-        elsif patch_url.include?("macports/trunk")
-          expect_offense_hash(message: <<~EOS.chomp, severity: :convention, line: 5, column: 8, source:)
-            FormulaAudit/Patches: MacPorts patches should specify a revision instead of trunk: #{patch_url}
-          EOS
-        elsif patch_url.match?(%r{https://github.com/[^/]*/[^/]*/pull})
-          expect_offense_hash(message: <<~EOS.chomp, severity: :convention, line: 5, column: 8, source:)
-            FormulaAudit/Patches: Use a commit hash URL rather than an unstable pull request URL: #{patch_url}
-          EOS
-        elsif patch_url.match?(%r{.*gitlab.*/merge_request.*})
-          expect_offense_hash(message: <<~EOS.chomp, severity: :convention, line: 5, column: 8, source:)
-            FormulaAudit/Patches: Use a commit hash URL rather than an unstable merge request URL: #{patch_url}
-          EOS
-        elsif patch_url.match?(%r{
-          https?://patch-diff\.githubusercontent\.com/raw/.+/.+/pull/.+\.(?:diff|patch)
-        }x)
-          expect_offense_hash(message: <<~EOS.chomp, severity: :convention, line: 5, column: 8, source:)
-            FormulaAudit/Patches: Use a commit hash URL rather than patch-diff: #{patch_url}
-          EOS
-        end
-        expected_offense.zip([inspect_source(source).last]).each do |expected, actual|
-          expect(actual).to have_attributes(
-            message:  eq(expected[:message]),
-            severity: eq(expected[:severity]),
-            line:     eq(expected[:line]),
-            column:   eq(expected[:column]),
-          )
-        end
+        expect(inspect_source(source).last).to have_attributes(
+          message:  "FormulaAudit/Patches: #{message}: #{patch_url}",
+          severity: eq(:convention),
+          line:     5,
+          column:   8,
+        )
       end
     end
   end

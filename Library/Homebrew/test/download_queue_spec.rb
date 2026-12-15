@@ -7,7 +7,8 @@ require "download_queue"
 RSpec.describe Homebrew::DownloadQueue do
   subject(:download_queue) { described_class.new }
 
-  let(:cached_download) { HOMEBREW_CACHE/"downloads/testball--0.1.tar.gz" }
+  def cached_download = HOMEBREW_CACHE/"downloads/testball--0.1.tar.gz"
+
   let(:downloadable) do
     instance_double(
       Downloadable,
@@ -22,9 +23,9 @@ RSpec.describe Homebrew::DownloadQueue do
       staged_path_from_download_queue: nil,
     )
   end
-  let(:multi_line_download_error) { DownloadError.new(downloadable, RuntimeError.new("line one\nline two")) }
   let(:retryable_download) { instance_double(Homebrew::RetryableDownload) }
-  let(:checksum_mismatch) do
+
+  def checksum_mismatch
     ChecksumMismatchError.new(cached_download, Checksum.new("a" * 64), Checksum.new("b" * 64))
   end
 
@@ -64,10 +65,11 @@ RSpec.describe Homebrew::DownloadQueue do
   end
 
   it "defers multi-line failure details on a TTY until the in-place redraw has finished", :aggregate_failures do
-    allow($stdout).to receive(:tty?).and_return(true)
-    ENV["TERM"] = "xterm-256color"
+    stub_colour_terminal
     allow(downloadable).to receive(:fetched_size).and_return(nil)
-    allow(retryable_download).to receive(:fetch).and_raise(multi_line_download_error)
+    failure_message = "line one\nline two"
+    allow(retryable_download).to receive(:fetch)
+      .and_raise(DownloadError.new(downloadable, RuntimeError.new(failure_message)))
 
     download_queue.enqueue(downloadable)
 
@@ -82,30 +84,33 @@ RSpec.describe Homebrew::DownloadQueue do
     download_queue.fetch
 
     show_cursor_index = combined_output.index(Tty.show_cursor)
-    failure_index = combined_output.index("line one\nline two")
+    failure_index = combined_output.index(failure_message)
 
-    expect(show_cursor_index).not_to be_nil
-    expect(failure_index).not_to be_nil
+    expect([show_cursor_index, failure_index]).not_to include(nil)
     # The redraw loop assumes every line it prints in-place occupies exactly one
     # terminal row, so a multi-line failure must be held back until the cursor is
     # restored to normal scrolling, not printed while the redraw is still live.
     expect(failure_index).to be > show_cursor_index
   end
 
-  it "fetches only downloads of the given class and keeps others queued unreported", :aggregate_failures do
+  def bottle_manifest(downloaded:)
     manifest = instance_double(
       Resource::BottleManifest,
       cached_download:        HOMEBREW_CACHE/"downloads/testball_manifest.json",
       download_key:           HOMEBREW_CACHE/"downloads/testball_manifest.json",
       checksum:               nil,
-      downloaded_and_valid?:  true,
+      downloaded_and_valid?:  downloaded,
       downloader:             nil,
       download_queue_message: "Bottle Manifest testball",
       download_queue_name:    "testball",
       download_queue_type:    "Bottle Manifest",
     )
     allow(manifest).to receive(:is_a?) { |klass| klass == Resource::BottleManifest }
+    manifest
+  end
 
+  it "fetches only downloads of the given class and keeps others queued unreported", :aggregate_failures do
+    manifest = bottle_manifest(downloaded: true)
     download_queue.enqueue(manifest)
     download_queue.enqueue(downloadable)
 
@@ -263,8 +268,7 @@ RSpec.describe Homebrew::DownloadQueue do
   end
 
   it "brackets TTY redraw frames in a DEC 2026 synchronized update" do
-    allow($stdout).to receive(:tty?).and_return(true)
-    ENV["TERM"] = "xterm-256color"
+    stub_colour_terminal
     allow(downloadable).to receive(:fetched_size).and_return(nil)
     allow(retryable_download).to receive(:fetch).and_return(cached_download)
 
@@ -285,8 +289,7 @@ RSpec.describe Homebrew::DownloadQueue do
   end
 
   it "does not clear below the frame while the terminal width is unchanged" do
-    allow($stdout).to receive(:tty?).and_return(true)
-    ENV["TERM"] = "xterm-256color"
+    stub_colour_terminal
     allow(downloadable).to receive(:fetched_size).and_return(nil)
     allow(retryable_download).to receive(:fetch).and_return(cached_download)
 
@@ -300,8 +303,7 @@ RSpec.describe Homebrew::DownloadQueue do
     after { Tty.size_stale! }
 
     it "re-reads the terminal width" do
-      allow($stdout).to receive(:tty?).and_return(true)
-      ENV["TERM"] = "xterm-256color"
+      stub_colour_terminal
       allow($stdin).to receive(:tty?).and_return(true)
       allow($stdin).to receive(:winsize).and_return([24, 80], [24, 40])
       # Resize while rendering progress rather than in the download thread,
@@ -319,8 +321,7 @@ RSpec.describe Homebrew::DownloadQueue do
     end
 
     it "clears below the frame on the next redraw" do
-      allow($stdout).to receive(:tty?).and_return(true)
-      ENV["TERM"] = "xterm-256color"
+      stub_colour_terminal
       allow($stdin).to receive(:tty?).and_return(true)
       allow($stdin).to receive(:winsize).and_return([24, 80], [24, 40])
       resized = Queue.new
@@ -342,9 +343,7 @@ RSpec.describe Homebrew::DownloadQueue do
   end
 
   it "leaves the final terminal column empty when rendering progress" do
-    allow($stdout).to receive(:tty?).and_return(true)
-    ENV["TERM"] = "xterm-256color"
-    allow(Tty).to receive(:width).and_return(80)
+    stub_colour_terminal(width: 80)
     allow(downloadable).to receive_messages(fetched_size: 559_300_000, total_size: 559_300_000, phase: :downloading)
     allow(retryable_download).to receive(:fetch).and_return(cached_download)
 
@@ -360,9 +359,7 @@ RSpec.describe Homebrew::DownloadQueue do
   end
 
   it "overwrites characters echoed before a download progress row" do
-    allow($stdout).to receive(:tty?).and_return(true)
-    ENV["TERM"] = "xterm-256color"
-    allow(Tty).to receive(:width).and_return(80)
+    stub_colour_terminal(width: 80)
     allow(downloadable).to receive_messages(total_size: 1024, phase: :downloading)
     allow(downloadable).to receive(:fetched_size) do
       $stdout.print "ab"
@@ -376,9 +373,7 @@ RSpec.describe Homebrew::DownloadQueue do
   end
 
   it "keeps echoed characters from wrapping a pending row before the cursor resets" do
-    allow($stdout).to receive(:tty?).and_return(true)
-    ENV["TERM"] = "xterm-256color"
-    allow(Tty).to receive(:width).and_return(80)
+    stub_colour_terminal(width: 80)
     allow(downloadable).to receive_messages(fetched_size: 512, total_size: 1024, phase: :downloading)
     future = Concurrent::Promises.resolvable_future
     download_queue.downloads[downloadable] = future
@@ -425,8 +420,7 @@ RSpec.describe Homebrew::DownloadQueue do
   end
 
   it "prints the heading to stdout on a TTY" do
-    allow($stdout).to receive(:tty?).and_return(true)
-    ENV["TERM"] = "xterm-256color"
+    stub_colour_terminal
     allow(downloadable).to receive(:fetched_size).and_return(nil)
     allow(retryable_download).to receive(:fetch).and_return(cached_download)
 
@@ -478,9 +472,19 @@ RSpec.describe Homebrew::DownloadQueue do
     download_queue.fetch
   end
 
-  it "reports a download whose queued staging failed verification as not verified" do
+  def stub_colour_terminal(width: nil)
+    allow(Tty).to receive(:width).and_return(width) if width
+    allow($stdout).to receive(:tty?).and_return(true)
+    ENV["TERM"] = "xterm-256color"
+  end
+
+  def stub_queued_staging
     allow(retryable_download).to receive(:fetch).and_return(cached_download)
     allow(downloadable).to receive_messages(stage_from_download_queue?: true, extracting!: nil)
+  end
+
+  it "reports a download whose queued staging failed verification as not verified" do
+    stub_queued_staging
     allow(downloadable).to receive(:stage_from_download_queue).and_raise(checksum_mismatch)
     download_queue.enqueue(downloadable, stage: true)
 
@@ -510,101 +514,95 @@ RSpec.describe Homebrew::DownloadQueue do
       .to_stdout
   end
 
-  it "interrupts queued staging when the fetch is interrupted", :aggregate_failures, timeout: 5 do
-    allow(retryable_download).to receive(:fetch).and_return(cached_download)
-    allow(downloadable).to receive_messages(stage_from_download_queue?: true, extracting!: nil, downloaded!: nil)
-    started = Concurrent::CountDownLatch.new(2)
-    staging_interrupted = Queue.new
-    release = Queue.new
-    allow(downloadable).to receive(:download_queue_message) do
+  context "when staging waits for the download queue" do
+    let(:release) { Queue.new }
+    let(:started) { Concurrent::CountDownLatch.new(2) }
+
+    def wait_for_release
       started.count_down
       release.pop
-      "Bottle testball"
-    end
-    allow(downloadable).to receive(:stage_from_download_queue) do
-      started.count_down
-      release.pop
-    rescue Interrupt
-      staging_interrupted << true
-      raise
     end
 
-    download_queue.enqueue(downloadable, stage: true)
-    fetch_thread = Thread.current
-    interrupter = Thread.new { fetch_thread.raise(Interrupt) if started.wait(1) }
+    before do
+      stub_queued_staging
+      allow(downloadable).to receive(:downloaded!)
+      allow(downloadable).to receive(:download_queue_message) do
+        wait_for_release
+        "Bottle testball"
+      end
+    end
 
-    expect { download_queue.fetch }.to raise_error(Interrupt)
-    expect(staging_interrupted.pop(timeout: 1)).to be(true)
-  ensure
-    release&.close
-    interrupter.kill if interrupter && !interrupter.join(1)
+    it "interrupts queued staging when the fetch is interrupted", :aggregate_failures, timeout: 5 do
+      staging_interrupted = Queue.new
+      allow(downloadable).to receive(:stage_from_download_queue) do
+        wait_for_release
+      rescue Interrupt
+        staging_interrupted << true
+        raise
+      end
+      download_queue.enqueue(downloadable, stage: true)
+      fetch_thread = Thread.current
+      interrupter = Thread.new { fetch_thread.raise(Interrupt) if started.wait(1) }
+
+      expect { download_queue.fetch }.to raise_error(Interrupt)
+      expect(staging_interrupted.pop(timeout: 1)).to be(true)
+    ensure
+      release.close
+      interrupter.kill if interrupter && !interrupter.join(1)
+    end
   end
 
-  it "cancels downloads that were never fetched when shut down", :aggregate_failures, timeout: 5 do
-    download_started = Queue.new
-    download_interrupted = Queue.new
-    release_download = Queue.new
-    allow(retryable_download).to receive(:fetch) do
-      download_started << true
-      release_download.pop
-      cached_download
-    rescue Interrupt
-      download_interrupted << true
-      raise
+  context "when shut down with a download in progress", :aggregate_failures, timeout: 5 do
+    let(:download_started) { Queue.new }
+    let(:download_interrupted) { Queue.new }
+    let(:release_download) { Queue.new }
+
+    before do
+      allow(retryable_download).to receive(:fetch) do
+        download_started << true
+        release_download.pop
+        cached_download
+      rescue Interrupt
+        download_interrupted << true
+        raise
+      end
     end
 
-    download_queue.enqueue(downloadable)
-    expect(download_started.pop(timeout: 1)).to be(true)
-    # e.g. `Interrupt` reached the caller's `ensure` before `fetch` was called.
-    download_queue.shutdown
+    after { release_download << true }
 
-    expect(download_interrupted.pop(timeout: 1)).to be(true)
-  ensure
-    release_download&.push(true)
-  end
+    it "cancels downloads that were never fetched" do
+      download_queue.enqueue(downloadable)
+      expect(download_started.pop(timeout: 1)).to be(true)
+      # e.g. `Interrupt` reached the caller's `ensure` before `fetch` was called.
+      download_queue.shutdown
 
-  it "cancels a download whose enqueue was interrupted when shut down", :aggregate_failures, timeout: 5 do
-    download_started = Queue.new
-    download_interrupted = Queue.new
-    release_download = Queue.new
-    allow(retryable_download).to receive(:fetch) do
-      download_started << true
-      release_download.pop
-      cached_download
-    rescue Interrupt
-      download_interrupted << true
-      raise
-    end
-    # e.g. `Interrupt` arrived right after the download was scheduled, before `enqueue` recorded it.
-    allow(Concurrent::Promises).to receive(:future_on).and_wrap_original do |original, *args, &block|
-      original.call(*args, &block)
-      download_started.pop(timeout: 1)
-      raise Interrupt
+      expect(download_interrupted.pop(timeout: 1)).to be(true)
     end
 
-    expect { download_queue.enqueue(downloadable) }.to raise_error(Interrupt)
-    expect(download_queue.downloads).to be_empty
-    download_queue.shutdown
+    it "cancels a download whose enqueue was interrupted" do
+      # e.g. `Interrupt` arrived right after the download was scheduled, before `enqueue` recorded it.
+      allow(Concurrent::Promises).to receive(:future_on).and_wrap_original do |original, *args, &block|
+        original.call(*args, &block)
+        download_started.pop(timeout: 1)
+        raise Interrupt
+      end
 
-    expect(download_interrupted.pop(timeout: 1)).to be(true)
-  ensure
-    release_download&.push(true)
+      expect { download_queue.enqueue(downloadable) }.to raise_error(Interrupt)
+      expect(download_queue.downloads).to be_empty
+      download_queue.shutdown
+
+      expect(download_interrupted.pop(timeout: 1)).to be(true)
+    end
   end
 
   context "when shut down after an interrupted fetch" do
-    # A bottle manifest whose download waits for the interrupt, so `fetch(only:)` has something to interrupt.
-    def blocked_manifest(started)
-      manifest = instance_double(
-        Resource::BottleManifest,
-        cached_download:       HOMEBREW_CACHE/"downloads/testball_manifest.json",
-        download_key:          HOMEBREW_CACHE/"downloads/testball_manifest.json",
-        checksum:              nil,
-        downloaded_and_valid?: false,
-        downloader:            nil,
-        download_queue_name:   "testball",
-        download_queue_type:   "Bottle Manifest",
-      )
-      allow(manifest).to receive(:is_a?) { |klass| klass == Resource::BottleManifest }
+    let(:started) { Concurrent::CountDownLatch.new(2) }
+    let(:release_cleanup) { Queue.new }
+    let(:download_cleaned_up) { Queue.new }
+
+    before do
+      # A bottle manifest whose download waits for the interrupt, so `fetch(only:)` has something to interrupt.
+      manifest = bottle_manifest(downloaded: false)
       allow(manifest).to receive(:download_queue_message) do
         started.count_down
         # Wait here for the interrupt, so a TTY run never reaches the progress rendering.
@@ -615,13 +613,7 @@ RSpec.describe Homebrew::DownloadQueue do
       allow(Homebrew::RetryableDownload).to receive(:new) do |queued, **|
         queued.equal?(manifest) ? manifest_download : retryable_download
       end
-      manifest
-    end
 
-    it "lets interrupted workers finish cleaning up", :aggregate_failures, timeout: 5 do
-      started = Concurrent::CountDownLatch.new(2)
-      release_cleanup = Queue.new
-      download_cleaned_up = Queue.new
       allow(retryable_download).to receive(:fetch) do
         started.count_down
         sleep
@@ -632,7 +624,10 @@ RSpec.describe Homebrew::DownloadQueue do
         raise
       end
 
-      download_queue.enqueue(blocked_manifest(started))
+      download_queue.enqueue(manifest)
+    end
+
+    it "lets interrupted workers finish cleaning up", :aggregate_failures, timeout: 5 do
       download_queue.enqueue(downloadable)
       fetch_thread = Thread.current
       interrupter = Thread.new { fetch_thread.raise(Interrupt) if started.wait(1) }
@@ -647,7 +642,7 @@ RSpec.describe Homebrew::DownloadQueue do
       shutdown_thread.join
       expect(download_cleaned_up.pop(timeout: 1)).to be(true)
     ensure
-      release_cleanup&.push(true)
+      release_cleanup << true
       interrupter.kill if interrupter && !interrupter.join(1)
       shutdown_thread&.join(1)
     end

@@ -153,25 +153,20 @@ RSpec.describe "Bash" do
         ENV["HOMEBREW_REPOSITORY"] = repository.to_s
         ENV["HOMEBREW_USER_CONFIG_HOME"] = config_home.to_s
         ENV["HOMEBREW_MACOS"] = "1" if OS.mac?
-        official_tap, item_dir = if command == "formulae"
-          ["homebrew-core", "Formula"]
-        else
-          ["homebrew-cask", "Casks/i"]
-        end
+        official_tap, item_dir = {
+          "formulae" => ["homebrew-core", "Formula"],
+          "casks"    => ["homebrew-cask", "Casks/i"],
+        }.fetch(command)
         { "homebrew/#{official_tap}" => "item1", "user/homebrew-tap" => "item2" }.each do |tap, item|
-          path = repository/"Library/Taps/#{tap}/#{item_dir}/#{item}.rb"
-          path.dirname.mkpath
-          FileUtils.touch path
+          write_test_file(repository/"Library/Taps/#{tap}/#{item_dir}/#{item}.rb", "")
         end
         (config_home/"trust.json").write('{"trustedtaps":["user/tap"]}')
 
-        stdout, stderr, status = Open3.capture3(
-          "/bin/bash", "-c", <<~BASH, "bash", command
-            source "${HOMEBREW_LIBRARY}/Homebrew/cmd/$1.sh"
-            HOMEBREW_BREW_FILE=/bin/echo
-            "homebrew-$1"
-          BASH
-        )
+        stdout, stderr, status = Open3.capture3("/bin/bash", "-c", <<~BASH, "bash", command)
+          source "${HOMEBREW_LIBRARY}/Homebrew/cmd/$1.sh"
+          HOMEBREW_BREW_FILE=/bin/echo
+          "homebrew-$1"
+        BASH
 
         expect([stdout, stderr, status.success?]).to eq(["item1\nitem2\nuser/tap/item2\n", "", true])
       end

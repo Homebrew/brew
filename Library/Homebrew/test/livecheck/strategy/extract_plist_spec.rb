@@ -69,36 +69,41 @@ RSpec.describe Homebrew::Livecheck::Strategy::ExtractPlist do
       ).to eq(versions)
     end
 
-    it "returns an array of version strings when given `Item`s, a regex and a block", :aggregate_failures do
-      # Returning a string from block
-      multipart_items = {
-        "first"  => Homebrew::Livecheck::Strategy::ExtractPlist::Item.new(
-          bundle_version: Homebrew::BundleVersion.new(nil, "1.2.3-45"),
-        ),
-        "second" => Homebrew::Livecheck::Strategy::ExtractPlist::Item.new(
-          bundle_version: Homebrew::BundleVersion.new(nil, "1.2.3-45-abcdef"),
-        ),
-      }
-      expect(
-        extract_plist.versions_from_content(multipart_items, multipart_regex) do |items, regex|
-          match = items["first"].version.match(regex)
-          next if match.blank?
+    context "with multipart bundle versions" do
+      let(:multipart_items) do
+        {
+          "first"  => Homebrew::Livecheck::Strategy::ExtractPlist::Item.new(
+            bundle_version: Homebrew::BundleVersion.new(nil, "1.2.3-45"),
+          ),
+          "second" => Homebrew::Livecheck::Strategy::ExtractPlist::Item.new(
+            bundle_version: Homebrew::BundleVersion.new(nil, "1.2.3-45-abcdef"),
+          ),
+        }
+      end
 
-          match[1..].compact.join(",")
-        end,
-      ).to eq(["1.2.3,45"])
-
-      # Returning an array of strings from block
-      expect(
-        extract_plist.versions_from_content(multipart_items, multipart_regex) do |items, regex|
-          items.map do |_key, item|
-            match = item.version.match(regex)
+      it "wraps a single version returned by the block in an array" do
+        expect(
+          extract_plist.versions_from_content(multipart_items, multipart_regex) do |items, regex|
+            match = items["first"].version.match(regex)
             next if match.blank?
 
             match[1..].compact.join(",")
-          end
-        end,
-      ).to eq(["1.2.3,45", "1.2.3,45,abcdef"])
+          end,
+        ).to eq(["1.2.3,45"])
+      end
+
+      it "returns all versions when the block returns an array" do
+        expect(
+          extract_plist.versions_from_content(multipart_items, multipart_regex) do |items, regex|
+            items.map do |_key, item|
+              match = item.version.match(regex)
+              next if match.blank?
+
+              match[1..].compact.join(",")
+            end
+          end,
+        ).to eq(["1.2.3,45", "1.2.3,45,abcdef"])
+      end
     end
 
     it "allows a nil return from a block" do
@@ -153,17 +158,11 @@ RSpec.describe Homebrew::Livecheck::Strategy::ExtractPlist do
       )
       options = cask.livecheck.options
 
-      expect do
-        extract_plist.cask_with_url(cask, livecheck_url, options.url_options)
-      end.to raise_error(
-        ArgumentError,
-        "Cask `url` does not support `post_form` option from `livecheck` block",
-      )
+      expect { extract_plist.cask_with_url(cask, livecheck_url, options.url_options) }
+        .to raise_error(ArgumentError, "Cask `url` does not support `post_form` option from `livecheck` block")
 
       options.homebrew_curl = true
-      expect do
-        extract_plist.cask_with_url(cask, livecheck_url, options.url_options)
-      end.to raise_error(
+      expect { extract_plist.cask_with_url(cask, livecheck_url, options.url_options) }.to raise_error(
         ArgumentError,
         "Cask `url` does not support `homebrew_curl`, `post_form` options from `livecheck` block",
       )

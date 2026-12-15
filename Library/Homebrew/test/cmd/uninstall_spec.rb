@@ -23,38 +23,41 @@ RSpec.describe Homebrew::Cmd::UninstallCmd do
                                                          .and be_a_success
   end
 
-  it "uninstalls a formula and zaps a cask from a removed tap", :aggregate_failures, :cask, :integration_test do
-    tap = CoreCaskTap.instance
-    cask_file = copy_cask_to_tap(tap, "l/local-caffeine.rb")
-    cask = Cask::CaskLoader.from_path(cask_file)
-    InstallHelper.stub_cask_installation(cask)
-    appdir = Pathname(cask.config.appdir)
-    cask_file.unlink
-    (tap.cask_dir/"local-caffeine.rb").unlink
-    tap.clear_cache
-
-    setup_test_formula "testball", tab_attributes: { installed_on_request: true }
-
-    expect(HOMEBREW_CELLAR/"testball").to exist
-    expect_uninstall(/Uninstalling testball/) { brew "uninstall", "--force", "testball" }
-    expect(HOMEBREW_CELLAR/"testball").not_to exist
-
-    Dir.chdir(tap.path) do
-      ENV.update("HOMEBREW_FORBID_PACKAGES_FROM_PATHS" => "1", "HOMEBREW_NO_INSTALL_FROM_API" => nil)
-      expect_uninstall(/Zapping Cask local-caffeine/) do
-        brew "uninstall", "--zap", "--cask", "local-caffeine", "HOMEBREW_CASK_OPTS" => "--appdir=#{appdir}"
-      end
+  context "with a cask removed from its tap and an installed formula" do
+    sig { returns(Pathname) }
+    let!(:appdir) do
+      tap = CoreCaskTap.instance
+      cask_file = copy_cask_to_tap(tap, "l/local-caffeine.rb")
+      cask = Cask::CaskLoader.from_path(cask_file)
+      InstallHelper.stub_cask_installation(cask)
+      [cask_file, tap.cask_dir/"local-caffeine.rb"].each(&:unlink)
+      tap.clear_cache
+      Pathname(cask.config.appdir)
     end
 
-    expect(appdir/"Caffeine.app").not_to exist
-    expect(Cask::Caskroom.cask_installed?("local-caffeine")).to be(false)
-  ensure
-    FileUtils.rm_rf tap.path if tap
+    after { FileUtils.rm_rf CoreCaskTap.instance.path }
+
+    it "uninstalls a formula and zaps a cask from a removed tap", :aggregate_failures, :cask, :integration_test do
+      setup_test_formula "testball", tab_attributes: { installed_on_request: true }
+      expect(HOMEBREW_CELLAR/"testball").to exist
+      expect_uninstall(/Uninstalling testball/) { brew "uninstall", "--force", "testball" }
+      expect(HOMEBREW_CELLAR/"testball").not_to exist
+
+      CoreCaskTap.instance.path.cd do
+        ENV.update("HOMEBREW_FORBID_PACKAGES_FROM_PATHS" => "1", "HOMEBREW_NO_INSTALL_FROM_API" => nil)
+        expect_uninstall(/Zapping Cask local-caffeine/) do
+          brew "uninstall", "--zap", "--cask", "local-caffeine", "HOMEBREW_CASK_OPTS" => "--appdir=#{appdir}"
+        end
+      end
+
+      expect(appdir/"Caffeine.app").not_to exist
+      expect(Cask::Caskroom.cask_installed?("local-caffeine")).to be(false)
+    end
   end
 
   context "when dry-running an uninstall" do
     sig { returns(Keg) }
-    let(:keg) do
+    subject(:keg) do
       path = HOMEBREW_CELLAR/"testball/0.1"
       path.mkpath
       Keg.new(path).tap do |keg|
@@ -62,39 +65,53 @@ RSpec.describe Homebrew::Cmd::UninstallCmd do
       end
     end
 
-    it "shows what would be uninstalled without uninstalling", :aggregate_failures do
-      keg_file = write_test_file(keg/"bin/testball", "")
-      link = HOMEBREW_PREFIX/"bin/testball"
-      link.dirname.mkpath
-      link.make_relative_symlink(keg_file)
+    sig { returns(Cask::Cask) }
+    let(:installed_cask) do
+      Cask::Cask.new("test-cask").tap { |cask| allow(cask).to receive(:installed?).and_return(true) }
+    end
 
-      cask = Cask::Cask.new("test-cask")
-      allow(cask).to receive(:installed?).and_return(true)
+    sig { returns(Homebrew::Cmd::UninstallCmd) }
+    def dry_run_command
       cmd = described_class.new(["--dry-run", "testball", "test-cask"])
-      allow(cmd.args.named).to receive(:to_formulae_and_casks_and_unavailable).and_return([keg, cask])
-      allow(Formulary).to receive(:from_rack).with(keg.rack).and_return(instance_double(Formula, pinned?: false))
+      allow(cmd.args.named).to receive(:to_formulae_and_casks_and_unavailable).and_return([keg, installed_cask])
+      cmd
+    end
 
-      kegs = { keg.rack => [keg] }
-      options = { casks: [cask], ignore_dependencies: false, named_args: cmd.args.named, dry_run: true }
-      expect(Homebrew::Uninstall).to receive(:uninstall_kegs).with(kegs, **options, force: false).and_call_original
-      expect(keg).to receive(:unlink).with(dry_run: true).and_call_original
-      expect(keg).to receive(:uninstall).with(dry_run: true).and_call_original
-      expect(Homebrew::Uninstall).to receive(:handle_unsatisfied_dependents).with(kegs, **options)
-      expect(Cask::Uninstall).to receive(:check_dependent_casks).with(cask, named_args: cmd.args.named)
-      expect(Cask::Uninstall).to receive(:uninstall_casks)
-        .with(cask, verbose: false, force: false, dry_run: true)
-        .and_call_original
-      expect(Homebrew::Cleanup).to receive(:autoremove)
-        .with(dry_run: true, removed_kegs: [keg], removed_casks: [cask])
+    context "with a linked formula and an installed cask" do
+      sig { returns(Homebrew::Cmd::UninstallCmd) }
+      subject(:cmd) { dry_run_command }
 
-      expect { cmd.run }.to output(<<~EOS).to_stdout
-        Would uninstall testball 0.1
-        #{link}
-        Would uninstall Cask test-cask
-      EOS
+      sig { returns(Pathname) }
+      let(:link) { HOMEBREW_PREFIX/"bin/testball" }
 
-      expect(keg).to exist
-      expect(link).to be_a_symlink
+      before do
+        link.make_relative_symlink(write_test_file(keg/"bin/testball", ""))
+        allow(Formulary).to receive(:from_rack).with(keg.rack).and_return(instance_double(Formula, pinned?: false))
+      end
+
+      it "shows what would be uninstalled without uninstalling", :aggregate_failures do
+        kegs = { keg.rack => [keg] }
+        options = { casks: [installed_cask], ignore_dependencies: false, named_args: cmd.args.named, dry_run: true }
+        expect(Homebrew::Uninstall).to receive(:uninstall_kegs).with(kegs, **options, force: false).and_call_original
+        expect(keg).to receive(:unlink).with(dry_run: true).and_call_original
+        expect(keg).to receive(:uninstall).with(dry_run: true).and_call_original
+        expect(Homebrew::Uninstall).to receive(:handle_unsatisfied_dependents).with(kegs, **options)
+        expect(Cask::Uninstall).to receive(:check_dependent_casks).with(installed_cask, named_args: cmd.args.named)
+        expect(Cask::Uninstall).to receive(:uninstall_casks)
+          .with(installed_cask, verbose: false, force: false, dry_run: true)
+          .and_call_original
+        expect(Homebrew::Cleanup).to receive(:autoremove)
+          .with(dry_run: true, removed_kegs: [keg], removed_casks: [installed_cask])
+
+        expect { cmd.run }.to output(<<~EOS).to_stdout
+          Would uninstall testball 0.1
+          #{link}
+          Would uninstall Cask test-cask
+        EOS
+
+        expect(keg).to exist
+        expect(link).to be_a_symlink
+      end
     end
 
     it "accepts the short dry-run option" do
@@ -152,15 +169,13 @@ RSpec.describe Homebrew::Cmd::UninstallCmd do
       formula = instance_double(Formula, pinned?: true, full_name: "testball")
       allow(Formulary).to receive(:from_rack).with(keg.rack).and_return(formula)
 
-      cask = Cask::Cask.new("test-cask")
-      allow(cask).to receive_messages(installed?: true, pinned?: true)
-      cmd = described_class.new(["--dry-run", "testball", "test-cask"])
-      allow(cmd.args.named).to receive(:to_formulae_and_casks_and_unavailable).and_return([keg, cask])
+      allow(installed_cask).to receive(:pinned?).and_return(true)
+      cmd = dry_run_command
       allow(Homebrew::Uninstall).to receive(:handle_unsatisfied_dependents)
       allow(Cask::Uninstall).to receive(:check_dependent_casks)
 
       expect(Cask::Uninstall).to receive(:unpin_for_removal?)
-        .with(cask, force: false, dry_run: true)
+        .with(installed_cask, force: false, dry_run: true)
         .and_call_original
       expect(Homebrew::Cleanup).not_to receive(:autoremove)
       expect { cmd.run }
@@ -230,9 +245,8 @@ RSpec.describe Homebrew::Cmd::UninstallCmd do
     cmd.run
   end
 
-  it "does not read an untrusted installed cask when uninstalling", :aggregate_failures, :cask, :trust_store do
-    tap = Tap.fetch("untrusted", "tap")
-    full_name = "untrusted/tap/local-caffeine"
+  sig { params(tap: Tap, full_name: String).returns(Cask::Cask) }
+  def install_untrusted_cask(tap, full_name)
     cask_file = copy_cask_to_tap(tap)
 
     Homebrew::Trust.trust!(:tap, tap)
@@ -241,59 +255,48 @@ RSpec.describe Homebrew::Cmd::UninstallCmd do
     cask_file.write <<~RUBY
       raise "untrusted tap cask evaluated"
     RUBY
-    installed_caskfile = cask.installed_caskfile
+    (installed_caskfile = cask.installed_caskfile) || raise("Missing installed caskfile")
     (installed_caskfile.dirname/"local-caffeine.rb").write <<~RUBY
       raise "untrusted installed cask evaluated"
     RUBY
-    installed_caskfile.unlink
-    allow(Homebrew::Cleanup).to receive(:autoremove)
+    cask
+  end
 
-    original_argv = ARGV.dup
-    begin
-      ARGV.replace(["--cask", "--force", full_name])
-      expect { described_class.new(["--cask", "--force", full_name]).run }
-        .to output(/Uninstalling Cask local-caffeine/).to_stdout
-        .and output(/Skipping loading untrusted Cask #{full_name}; uninstalling recorded artifacts only/).to_stderr
-        .and not_to_output(/untrusted .* cask evaluated/).to_stderr
-    ensure
-      ARGV.replace(original_argv)
-      FileUtils.rm_rf tap.path.parent
-    end
+  it "does not read an untrusted installed cask when uninstalling", :aggregate_failures, :cask, :trust_store do
+    tap = Tap.fetch("untrusted", "tap")
+    full_name = "untrusted/tap/local-caffeine"
+    cask = install_untrusted_cask(tap, full_name)
+    cask.installed_caskfile&.unlink
+    args = ["--cask", "--force", full_name]
+    stub_const("ARGV", args.dup)
+    allow(Homebrew::Cleanup).to receive(:autoremove)
+    expect { described_class.new(args).run }
+      .to output(/Uninstalling Cask local-caffeine/).to_stdout
+      .and output(/Skipping loading untrusted Cask #{full_name}; uninstalling recorded artifacts only/).to_stderr
+      .and not_to_output(/untrusted .* cask evaluated/).to_stderr
 
     expect(Pathname(cask.config.appdir).join("Caffeine.app")).not_to exist
     expect(cask).not_to be_installed
+  ensure
+    FileUtils.rm_rf tap.path.parent if tap
   end
 
   it "reads installed JSON cask metadata when uninstalling from an untrusted tap", :aggregate_failures, :cask,
      :trust_store do
     tap = Tap.fetch("untrusted", "json")
     full_name = "untrusted/json/local-caffeine"
-    cask_file = copy_cask_to_tap(tap)
-
-    Homebrew::Trust.trust!(:tap, tap)
-    cask = Cask::CaskLoader.load(full_name).tap { |loaded_cask| Cask::Installer.new(loaded_cask).install }
-    Homebrew::Trust.untrust!(:tap, tap.name)
-    cask_file.write <<~RUBY
-      raise "untrusted tap cask evaluated"
-    RUBY
-    (cask.installed_caskfile.dirname/"local-caffeine.rb").write <<~RUBY
-      raise "untrusted installed cask evaluated"
-    RUBY
+    cask = install_untrusted_cask(tap, full_name)
+    args = ["--cask", "--force", full_name]
+    stub_const("ARGV", args.dup)
     allow(Homebrew::Cleanup).to receive(:autoremove)
-
-    original_argv = ARGV.dup
-    begin
-      ARGV.replace(["--cask", "--force", full_name])
-      expect { described_class.new(["--cask", "--force", full_name]).run }
-        .to output(/Uninstalling Cask local-caffeine/).to_stdout
-        .and not_to_output(/Skipping loading untrusted Cask/).to_stderr
-        .and not_to_output(/untrusted .* cask evaluated/).to_stderr
-    ensure
-      ARGV.replace(original_argv)
-      FileUtils.rm_rf tap.path.parent
-    end
+    expect { described_class.new(args).run }
+      .to output(/Uninstalling Cask local-caffeine/).to_stdout
+      .and not_to_output(/Skipping loading untrusted Cask/).to_stderr
+      .and not_to_output(/untrusted .* cask evaluated/).to_stderr
 
     expect(Pathname(cask.config.appdir).join("Caffeine.app")).not_to exist
     expect(cask).not_to be_installed
+  ensure
+    FileUtils.rm_rf tap.path.parent if tap
   end
 end

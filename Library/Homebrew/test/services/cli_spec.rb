@@ -13,6 +13,11 @@ RSpec.describe Homebrew::Services::Cli do
 
   let(:service_string) { "service" }
 
+  def stoppable_service(**attributes)
+    instance_double(Homebrew::Services::FormulaWrapper, name: "name", service_name: "sh.brew.name",
+                    reset_cache!: nil, **attributes)
+  end
+
   describe "#bin" do
     it "outputs command name" do
       expect(services_cli.bin).to eq("brew services")
@@ -398,14 +403,12 @@ RSpec.describe Homebrew::Services::Cli do
 
     it "stops compatible systemd timers before services when kept", :aggregate_failures do
       allow(Homebrew::Services::System).to receive(:systemctl?).and_return(true)
-      expect(Homebrew::Services::System::Systemctl).to receive(:quiet_run)
-        .with("stop", "homebrew.name.timer")
-        .ordered
-        .and_return(true)
-      expect(Homebrew::Services::System::Systemctl).to receive(:quiet_run)
-        .with("stop", "homebrew.name")
-        .ordered
-        .and_return(true)
+      expect(Homebrew::Services::System::Systemctl).to receive(:quiet_run).with("stop", "homebrew.name.timer")
+                                                                          .ordered
+                                                                          .and_return(true)
+      expect(Homebrew::Services::System::Systemctl).to receive(:quiet_run).with("stop", "homebrew.name")
+                                                                          .ordered
+                                                                          .and_return(true)
       service = instance_double(
         Homebrew::Services::FormulaWrapper,
         name:                 "name",
@@ -418,30 +421,23 @@ RSpec.describe Homebrew::Services::Cli do
       allow(service).to receive(:loaded?).and_return(true, false)
       allow(service).to receive(:reset_cache!)
 
-      expect do
-        services_cli.stop([service], keep: true)
-      end.to output(/Successfully stopped `name`/).to_stdout
+      expect { services_cli.stop([service], keep: true) }.to output(/Successfully stopped `name`/).to_stdout
+    end
+
+    def expect_systemctl_disable(*args)
+      expect(Homebrew::Services::System::Systemctl).to receive(:quiet_run).with("disable", *args).and_return(true)
     end
 
     it "stops and removes timed systemd timer files", :aggregate_failures do
       allow(Homebrew::Services::System).to receive(:systemctl?).and_return(true)
-      expect(Homebrew::Services::System::Systemctl).to receive(:quiet_run)
-        .with("disable", "--now", "sh.brew.name.timer")
-        .and_return(true)
-      expect(Homebrew::Services::System::Systemctl).to receive(:quiet_run)
-        .with("disable", "--now", "sh.brew.name")
-        .and_return(true)
+      expect_systemctl_disable "--now", "sh.brew.name.timer"
+      expect_systemctl_disable "--now", "sh.brew.name"
       expect(Homebrew::Services::System::Systemctl).to receive(:run).with("daemon-reload")
 
       dest_dir = mktmpdir
-      service_dest = dest_dir/"sh.brew.name.service"
-      timer_dest = dest_dir/"sh.brew.name.timer"
-      service_dest.write("service")
-      timer_dest.write("timer")
-      service = instance_double(
-        Homebrew::Services::FormulaWrapper,
-        name:                 "name",
-        service_name:         "sh.brew.name",
+      service_dest = write_test_file(dest_dir/"sh.brew.name.service", "service")
+      timer_dest = write_test_file(dest_dir/"sh.brew.name.timer", "timer")
+      service = stoppable_service(
         service_names:        ["sh.brew.name", "homebrew.name"],
         loaded_service_names: ["sh.brew.name"],
         destinations:         [service_dest],
@@ -450,31 +446,21 @@ RSpec.describe Homebrew::Services::Cli do
         pid?:                 false,
       )
       allow(service).to receive(:loaded?).and_return(true, false)
-      allow(service).to receive(:reset_cache!)
 
-      expect do
-        services_cli.stop([service])
-      end.to output(/Successfully stopped `name`/).to_stdout
+      expect { services_cli.stop([service]) }.to output(/Successfully stopped `name`/).to_stdout
       expect(timer_dest).not_to exist
     end
 
     it "stops and removes the compatible systemd service label", :aggregate_failures do
       allow(Homebrew::Services::System).to receive_messages(launchctl?: false, systemctl?: true)
-      expect(Homebrew::Services::System::Systemctl).to receive(:quiet_run)
-        .with("disable", "--now", "homebrew.name")
-        .and_return(true)
-      expect(Homebrew::Services::System::Systemctl).to receive(:quiet_run)
-        .with("disable", "sh.brew.name.service")
-        .and_return(true)
+      expect_systemctl_disable "--now", "homebrew.name"
+      expect_systemctl_disable "sh.brew.name.service"
       expect(Homebrew::Services::System::Systemctl).to receive(:run).with("daemon-reload")
 
       dest_dir = mktmpdir
       destinations = [dest_dir/"sh.brew.name.service", dest_dir/"homebrew.name.service"]
       destinations.each { |destination| destination.write("service") }
-      service = instance_double(
-        Homebrew::Services::FormulaWrapper,
-        name:                 "name",
-        service_name:         "sh.brew.name",
+      service = stoppable_service(
         service_names:        ["sh.brew.name", "homebrew.name"],
         loaded_service_names: ["homebrew.name"],
         destinations:,
@@ -482,19 +468,16 @@ RSpec.describe Homebrew::Services::Cli do
         pid?:                 false,
       )
       allow(service).to receive(:loaded?).and_return(true, false)
-      allow(service).to receive(:reset_cache!)
 
-      expect do
-        services_cli.stop([service])
-      end.to output(/Successfully stopped `name` \(label: homebrew\.name\)/).to_stdout
+      expect { services_cli.stop([service]) }
+        .to output(/Successfully stopped `name` \(label: homebrew\.name\)/).to_stdout
       expect(destinations).not_to include(an_object_satisfying(&:exist?))
     end
 
     it "preserves a compatible systemd service file when stopping fails", :aggregate_failures do
       allow(Homebrew::Services::System).to receive_messages(launchctl?: false, systemctl?: true)
-      expect(Homebrew::Services::System::Systemctl).to receive(:quiet_run)
-        .with("disable", "--now", "homebrew.name")
-        .and_return(false)
+      expect(Homebrew::Services::System::Systemctl).to receive(:quiet_run).with("disable", "--now", "homebrew.name")
+                                                                          .and_return(false)
       expect(Homebrew::Services::System::Systemctl).not_to receive(:run)
 
       destination = mktmpdir/"homebrew.name.service"
@@ -509,12 +492,9 @@ RSpec.describe Homebrew::Services::Cli do
         timed?:               false,
         pid?:                 false,
       )
-      allow(service).to receive(:loaded?).and_return(true)
-      allow(service).to receive(:reset_cache!)
+      allow(service).to receive_messages(loaded?: true, reset_cache!: nil)
 
-      expect do
-        services_cli.stop([service])
-      end.to output(/Unable to stop `name` \(label: homebrew\.name\)/).to_stderr
+      expect { services_cli.stop([service]) }.to output(/Unable to stop `name` \(label: homebrew\.name\)/).to_stderr
       expect(destination).to exist
     end
 
@@ -537,29 +517,22 @@ RSpec.describe Homebrew::Services::Cli do
         timed?:               false,
         pid?:                 true,
       )
-      allow(service).to receive(:loaded?).and_return(true)
-      allow(service).to receive(:reset_cache!)
+      allow(service).to receive_messages(loaded?: true, reset_cache!: nil)
 
-      expect do
-        services_cli.stop([service], no_wait: true)
-      end.to output(/Successfully stopped `name` \(label: homebrew\.name\)/).to_stdout
+      expect { services_cli.stop([service], no_wait: true) }
+        .to output(/Successfully stopped `name` \(label: homebrew\.name\)/).to_stdout
       expect(destination).not_to exist
     end
 
     it "stops a compatible systemd service whose timer is inactive", :aggregate_failures do
       allow(Homebrew::Services::System).to receive_messages(launchctl?: false, systemctl?: true)
-      expect(Homebrew::Services::System::Systemctl).to receive(:quiet_run)
-        .with("stop", "homebrew.name.timer")
-        .ordered
-        .and_return(true)
-      expect(Homebrew::Services::System::Systemctl).to receive(:quiet_run)
-        .with("stop", "homebrew.name")
-        .ordered
-        .and_return(true)
-      service = instance_double(
-        Homebrew::Services::FormulaWrapper,
-        name:                  "name",
-        service_name:          "sh.brew.name",
+      expect(Homebrew::Services::System::Systemctl).to receive(:quiet_run).with("stop", "homebrew.name.timer")
+                                                                          .ordered
+                                                                          .and_return(true)
+      expect(Homebrew::Services::System::Systemctl).to receive(:quiet_run).with("stop", "homebrew.name")
+                                                                          .ordered
+                                                                          .and_return(true)
+      service = stoppable_service(
         service_names:         ["sh.brew.name", "homebrew.name"],
         active_service_name:   "homebrew.name",
         loaded_service_names:  [],
@@ -568,11 +541,9 @@ RSpec.describe Homebrew::Services::Cli do
       )
       allow(service).to receive(:loaded?).and_return(false)
       allow(service).to receive(:pid?).and_return(true, false)
-      allow(service).to receive(:reset_cache!)
 
-      expect do
-        services_cli.stop([service], keep: true)
-      end.to output(/Successfully stopped `name` \(label: homebrew\.name\)/).to_stdout
+      expect { services_cli.stop([service], keep: true) }
+        .to output(/Successfully stopped `name` \(label: homebrew\.name\)/).to_stdout
     end
 
     it "stops and removes both compatible macOS service labels", :aggregate_failures do
@@ -582,35 +553,24 @@ RSpec.describe Homebrew::Services::Cli do
         launchctl:                Pathname("/bin/launchctl"),
         candidate_domain_targets: ["gui/501"],
       )
-      allow(Homebrew::Services::System).to receive(:launchctl_service_running?)
-        .with("sh.brew.name")
-        .and_return(true, false)
-      allow(Homebrew::Services::System).to receive(:launchctl_service_running?)
-        .with("homebrew.mxcl.name")
-        .and_return(true, false)
-      expect(SystemCommand).to receive(:quiet_system)
-        .with(Pathname("/bin/launchctl"), "bootout", "gui/501/sh.brew.name")
-      expect(SystemCommand).to receive(:quiet_system)
-        .with(Pathname("/bin/launchctl"), "bootout", "gui/501/homebrew.mxcl.name")
+      labels = %w[sh.brew.name homebrew.mxcl.name]
+      labels.each do |label|
+        allow(Homebrew::Services::System).to receive(:launchctl_service_running?).with(label).and_return(true, false)
+        expect(SystemCommand).to receive(:quiet_system)
+          .with(Pathname("/bin/launchctl"), "bootout", "gui/501/#{label}")
+      end
 
       dest_dir = mktmpdir
-      destinations = [dest_dir/"sh.brew.name.plist", dest_dir/"homebrew.mxcl.name.plist"]
-      destinations.each { |destination| destination.write("service") }
-      service = instance_double(
-        Homebrew::Services::FormulaWrapper,
-        name:                 "name",
-        service_name:         "sh.brew.name",
-        service_names:        ["sh.brew.name", "homebrew.mxcl.name"],
-        loaded_service_names: ["sh.brew.name", "homebrew.mxcl.name"],
+      destinations = labels.map { |label| write_test_file(dest_dir/"#{label}.plist", "service") }
+      service = stoppable_service(
+        service_names:        labels,
+        loaded_service_names: labels,
         destinations:,
         pid?:                 false,
       )
       allow(service).to receive(:loaded?).and_return(true, false)
-      allow(service).to receive(:reset_cache!)
 
-      expect do
-        services_cli.stop([service], no_wait: true)
-      end.to output(/Successfully stopped `name`/).to_stdout
+      expect { services_cli.stop([service], no_wait: true) }.to output(/Successfully stopped `name`/).to_stdout
       expect(destinations).not_to include(an_object_satisfying(&:exist?))
     end
 
@@ -816,18 +776,14 @@ RSpec.describe Homebrew::Services::Cli do
     it "disables compatible systemd service files before replacing them", :aggregate_failures do
       allow(Homebrew::Services::System).to receive_messages(launchctl?: false, systemctl?: true)
       allow(Homebrew::Services::System::Systemctl).to receive(:quiet_run).and_return(true)
-      expect(Homebrew::Services::System::Systemctl).to receive(:quiet_run)
-        .with("disable", "homebrew.name.service")
+      expect(Homebrew::Services::System::Systemctl).to receive(:quiet_run).with("disable", "homebrew.name.service")
       allow(Homebrew::Services::System::Systemctl).to receive(:run).with("daemon-reload")
 
       source_dir = mktmpdir
       dest_dir = mktmpdir
-      service_file = source_dir/"homebrew.name.service"
-      primary_dest = dest_dir/"sh.brew.name.service"
-      compatible_dest = dest_dir/"homebrew.name.service"
-      service_file.write("service")
-      primary_dest.write("old service")
-      compatible_dest.write("compatible service")
+      service_file = write_test_file(source_dir/"homebrew.name.service", "service")
+      primary_dest = write_test_file(dest_dir/"sh.brew.name.service", "old service")
+      compatible_dest = write_test_file(dest_dir/"homebrew.name.service", "compatible service")
       service = instance_double(
         Homebrew::Services::FormulaWrapper,
         name:                "name",
@@ -848,19 +804,15 @@ RSpec.describe Homebrew::Services::Cli do
 
     it "installs timed systemd timer files", :aggregate_failures do
       allow(Homebrew::Services::System).to receive(:systemctl?).and_return(true)
-      expect(Homebrew::Services::System::Systemctl).to receive(:quiet_run)
-        .with("disable", "homebrew.name.timer")
-        .and_return(true)
+      expect(Homebrew::Services::System::Systemctl).to receive(:quiet_run).with("disable", "homebrew.name.timer")
+                                                                          .and_return(true)
       allow(Homebrew::Services::System::Systemctl).to receive(:run).with("daemon-reload")
 
       source_dir = mktmpdir
       dest_dir = mktmpdir
-      service_file = source_dir/"sh.brew.name.service"
-      timer_file = source_dir/"sh.brew.name.timer"
-      compatible_timer_dest = dest_dir/"homebrew.name.timer"
-      service_file.write("service")
-      timer_file.write("legacy timer")
-      compatible_timer_dest.write("old timer")
+      service_file = write_test_file(source_dir/"sh.brew.name.service", "service")
+      timer_file = write_test_file(source_dir/"sh.brew.name.timer", "legacy timer")
+      compatible_timer_dest = write_test_file(dest_dir/"homebrew.name.timer", "old timer")
       service = instance_double(
         Homebrew::Services::FormulaWrapper,
         name:                "name",
@@ -1260,11 +1212,10 @@ RSpec.describe Homebrew::Services::Cli do
       expect(loaded_file).to eq(source_service_file)
     end
 
-    it "runs a generated macOS service with user environment overrides" do
+    it "runs a generated macOS service with user environment overrides", :aggregate_failures do
       allow(Homebrew::Services::System).to receive_messages(launchctl?: true, root?: false, systemctl?: false)
 
-      source_service_file = mktmpdir/"sh.brew.name.plist"
-      source_service_file.write("source service")
+      source_service_file = write_test_file(mktmpdir/"sh.brew.name.plist", "source service")
       service = instance_double(
         Homebrew::Services::FormulaWrapper,
         name:                    "name",
@@ -1275,18 +1226,16 @@ RSpec.describe Homebrew::Services::Cli do
         source_service_file:,
         path_dirs:               [],
       )
-      loaded_contents = ""
       loaded_file = mktmpdir/"not-loaded"
       allow(services_cli).to receive(:launchctl_load) do |_target, file:, **_options|
         loaded_file = Pathname(file)
-        loaded_contents = loaded_file.read
+        expect(loaded_file.read).to eq(service.service_contents)
         "sh.brew.name"
       end
 
       services_cli.service_load(service, nil, enable: false)
 
-      expect([loaded_contents, loaded_file.extname, loaded_file.exist?])
-        .to eq(["generated service with overrides", ".plist", false])
+      expect([loaded_file.extname, loaded_file.exist?]).to eq([".plist", false])
     end
 
     it "creates service path directories before loading", :aggregate_failures do
@@ -1303,21 +1252,17 @@ RSpec.describe Homebrew::Services::Cli do
         "service.name"
       end
 
-      expect do
-        services_cli.service_load(
-          instance_double(
-            Homebrew::Services::FormulaWrapper,
-            name:                    "name",
-            service_name:            "service.name",
-            service_startup?:        false,
-            service_file_generated?: false,
-            source_service_file:     instance_double(Pathname, exist?: false),
-            path_dirs:,
-          ),
-          nil,
-          enable: false,
-        )
-      end.to output("==> Successfully ran `name` (label: service.name)\n").to_stdout
+      service = instance_double(
+        Homebrew::Services::FormulaWrapper,
+        name:                    "name",
+        service_name:            "service.name",
+        service_startup?:        false,
+        service_file_generated?: false,
+        source_service_file:     instance_double(Pathname, exist?: false),
+        path_dirs:,
+      )
+      expect { services_cli.service_load(service, nil, enable: false) }
+        .to output("==> Successfully ran `name` (label: service.name)\n").to_stdout
     end
 
     it "triggers systemctl", :aggregate_failures do

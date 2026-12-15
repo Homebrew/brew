@@ -103,10 +103,7 @@ RSpec.describe Homebrew::Trust, :trust_store do
     expect(described_class.trusted_entries(:cask)).to be_empty
     expect(described_class.trusted_entries(:command)).to be_empty
   ensure
-    described_class.clear!(:tap)
-    described_class.clear!(:formula)
-    described_class.clear!(:cask)
-    described_class.clear!(:command)
+    [:tap, :formula, :cask, :command].each { |type| described_class.clear!(type) }
   end
 
   it "infers tap type for a remote URL argument" do
@@ -261,31 +258,35 @@ RSpec.describe Homebrew::Trust, :trust_store do
     described_class.clear!(:formula)
   end
 
-  it "trusts fully-qualified formulae and casks", :aggregate_failures do
-    tap = Tap.fetch("qualified", "foo")
-    allow(Homebrew).to receive(:running_command).and_return("install")
-    stub_const("ARGV", ["qualified/foo/bar", "qualified/foo/BAZ"])
-    tap.formula_dir.mkpath
-    tap.cask_dir.mkpath
-    (tap.formula_dir/"bar.rb").write("class Bar < Formula; end\n")
-    (tap.cask_dir/"baz.rb").write("cask 'baz'\n")
-    FileUtils.touch tap.cask_dir/"bar.rb"
+  context "when installing fully qualified items from a tap" do
+    sig { returns(Tap) }
+    let(:tap) { Tap.fetch("qualified", "foo") }
 
-    without_partial_double_verification do
-      expect($stderr).to receive(:ohai).with("Trusted formula qualified/foo/bar").ordered
-      expect($stderr).to receive(:ohai).with("Trusted cask qualified/foo/baz").ordered
-
-      described_class.trust_fully_qualified_items!(ARGV)
+    before do
+      allow(Homebrew).to receive(:running_command).and_return("install")
+      stub_const("ARGV", ["qualified/foo/bar", "qualified/foo/BAZ"])
+      write_test_file(tap.formula_dir/"bar.rb", "class Bar < Formula; end\n")
+      write_test_file(tap.cask_dir/"baz.rb", "cask 'baz'\n")
+      FileUtils.touch tap.cask_dir/"bar.rb"
     end
 
-    expect(described_class.trusted?(:formula, "qualified/foo/bar")).to be(true)
-    expect(described_class.trusted?(:cask, "qualified/foo/baz")).to be(true)
-    expect { described_class.require_trusted_cask!("bar", tap.cask_dir/"bar.rb") }
-      .to raise_error(Homebrew::UntrustedTapError)
-  ensure
-    described_class.clear!(:formula)
-    described_class.clear!(:cask)
-    FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"qualified"
+    it "trusts fully-qualified formulae and casks", :aggregate_failures do
+      without_partial_double_verification do
+        expect($stderr).to receive(:ohai).with("Trusted formula qualified/foo/bar").ordered
+        expect($stderr).to receive(:ohai).with("Trusted cask qualified/foo/baz").ordered
+
+        described_class.trust_fully_qualified_items!(ARGV)
+      end
+
+      expect(described_class.trusted?(:formula, "qualified/foo/bar")).to be(true)
+      expect(described_class.trusted?(:cask, "qualified/foo/baz")).to be(true)
+      expect { described_class.require_trusted_cask!("bar", tap.cask_dir/"bar.rb") }
+        .to raise_error(Homebrew::UntrustedTapError)
+    ensure
+      described_class.clear!(:formula)
+      described_class.clear!(:cask)
+      FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"qualified"
+    end
   end
 
   it "does not trust missing fully-qualified formulae or casks", :aggregate_failures do
@@ -712,8 +713,8 @@ RSpec.describe Homebrew::Trust, :trust_store do
   end
 
   it "reads the invoking user's trust store for sudoed services" do
-    root_home = Pathname(TEST_TMPDIR)/"root-home"
-    sudo_home = Pathname(TEST_TMPDIR)/"sudo-home"
+    root_home = mktmpdir
+    sudo_home = mktmpdir
     (sudo_home/".homebrew").mkpath
     (sudo_home/".homebrew/trust.json").write(JSON.generate({ trustedtaps: ["thirdparty/foo"] }))
     tap = Tap.fetch("thirdparty", "foo")
@@ -728,8 +729,6 @@ RSpec.describe Homebrew::Trust, :trust_store do
       expect { described_class.require_trusted_formula!("default-trust", formula_path) }.not_to raise_error
     end
   ensure
-    FileUtils.rm_rf root_home if root_home
-    FileUtils.rm_rf sudo_home if sudo_home
     FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
   end
 

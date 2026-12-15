@@ -316,12 +316,7 @@ RSpec.describe Homebrew::Style do
       SCRIPT
       fake_shellcheck.chmod 0755
 
-      files = (1..3).map do |i|
-        file = dir/"script#{i}.sh"
-        file.write "#!/bin/bash\n"
-        file
-      end
-
+      files = (1..3).map { |i| write_test_file(dir/"script#{i}.sh", "#!/bin/bash\n") }
       allow(Hardware::CPU).to receive(:cores).and_return(2)
 
       offenses = described_class.run_shellcheck(files, :json, shellcheck_path: fake_shellcheck)

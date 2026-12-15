@@ -8,6 +8,9 @@ require "tempfile"
 RSpec.describe Homebrew::Services::FormulaWrapper do
   subject(:service) { described_class.new(formula) }
 
+  let(:source_dir) { mktmpdir }
+  let(:service_files) { [source_dir/"sh.brew.mysql.plist", source_dir/"homebrew.mxcl.mysql.plist"] }
+
   let(:formula) do
     instance_double(Formula,
                     name:                   "mysql",
@@ -94,8 +97,6 @@ RSpec.describe Homebrew::Services::FormulaWrapper do
     end
 
     it "uses the compatible macOS service file when it is the only one present" do
-      source_dir = mktmpdir
-      service_files = [source_dir/"sh.brew.mysql.plist", source_dir/"homebrew.mxcl.mysql.plist"]
       service_files.last.write("service")
       allow(formula).to receive(:launchd_service_paths).and_return(service_files)
 
@@ -103,8 +104,6 @@ RSpec.describe Homebrew::Services::FormulaWrapper do
     end
 
     it "prefers the canonical macOS service file" do
-      source_dir = mktmpdir
-      service_files = [source_dir/"sh.brew.mysql.plist", source_dir/"homebrew.mxcl.mysql.plist"]
       service_files.each { |file| file.write("service") }
       allow(formula).to receive(:launchd_service_paths).and_return(service_files)
 
@@ -338,8 +337,6 @@ RSpec.describe Homebrew::Services::FormulaWrapper do
     end
 
     it "finds a service loaded with a package-provided plist label" do
-      source_dir = mktmpdir
-      service_files = [source_dir/"sh.brew.mysql.plist", source_dir/"homebrew.mxcl.mysql.plist"]
       package_file = source_dir/"vendor.mysql.plist"
       package_file.write <<~XML
         <?xml version="1.0" encoding="UTF-8"?>
@@ -648,8 +645,6 @@ RSpec.describe Homebrew::Services::FormulaWrapper do
     end
 
     it "keeps status discovery scoped to the exact label it discovers", :aggregate_failures do
-      source_dir = mktmpdir
-      service_files = [source_dir/"sh.brew.mysql.plist", source_dir/"homebrew.mxcl.mysql.plist"]
       service_files.zip(["sh.brew.mysql", "homebrew.mxcl.mysql"]).each do |file, label|
         file.write <<~XML
           <?xml version="1.0" encoding="UTF-8"?>

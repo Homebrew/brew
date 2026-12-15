@@ -45,11 +45,9 @@ RSpec.describe Homebrew::Bootsnap do
 
     it "invalidates stale gem load paths without removing compiled files" do
       cache = mktmpdir
-      load_path_cache = cache/"bootsnap/load-path-cache"
+      load_path_cache = write_test_file(cache/"bootsnap/load-path-cache", "stale")
       gem_directories = cache/"bootsnap/gem-directories"
       compile_cache = cache/"bootsnap/compile-cache-iseq/cache"
-      load_path_cache.dirname.mkpath
-      load_path_cache.write("stale")
       gem_directories.write("old-gem-1.0")
       write_test_file(compile_cache, "")
       allow(described_class).to receive_messages(enabled?: true, cache_dir: cache.to_s)

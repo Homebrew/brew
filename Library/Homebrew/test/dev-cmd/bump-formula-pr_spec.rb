@@ -329,13 +329,10 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
 
       it "audits and restores the tapped formula without overwriting the same-named core formula",
          :aggregate_failures do
-        core_path = CoreTap.instance.new_formula_path("first")
-        core_path.dirname.mkpath
         core_contents = "class First < Formula\n  url \"https://brew.sh/core-1.0.tar.gz\"\nend\n"
-        core_path.write core_contents
-        allow(Formula).to receive(:[]).with("first")
-                                      .and_return(Formulary.from_contents("first", core_path, core_contents,
-                                                                          tap: CoreTap.instance))
+        core_path = write_test_file(CoreTap.instance.new_formula_path("first"), core_contents)
+        core_formula = Formulary.from_contents("first", core_path, core_contents, tap: CoreTap.instance)
+        allow(Formula).to receive(:[]).with("first").and_return(core_formula)
         allow(Homebrew::Bump).to receive(:alias_update_pair).and_return(nil)
         original_contents = formulae.map { |formula| formula.path.read }
         audited_formulae = []
@@ -472,16 +469,14 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
       clear_formula_caches
       formula = Formulary.from_contents("couchdb", formula_path, formula_path.read)
 
-      resource_path = mktmpdir/"apache-couchdb-3.5.2.tar.gz"
-      resource_path.write("couchdb")
+      resource_path = write_test_file(mktmpdir/"apache-couchdb-3.5.2.tar.gz", "couchdb")
       updated_mirror = "https://archive.apache.org/dist/couchdb/source/3.5.2/apache-couchdb-3.5.2.tar.gz"
       command = described_class.new(["--write-only", "--no-audit", "--version=3.5.2", "couchdb"])
 
       stub_resource_bump(command, formula, resource_path, forced: false)
       expect_any_instance_of(Utils::AST::FormulaAST)
         .to receive(:add_stable_stanzas_after) do |formula_ast, name, stanzas|
-        expect(name).to eq(:url)
-        expect(stanzas).to include([:mirror, "mirror #{updated_mirror.inspect}"])
+        expect([name, stanzas]).to match([:url, include([:mirror, "mirror #{updated_mirror.inspect}"])])
         formula_ast.add_stanzas_after(name, stanzas, parent: formula_ast.stanza(:stable, type: :block_call))
       end
 

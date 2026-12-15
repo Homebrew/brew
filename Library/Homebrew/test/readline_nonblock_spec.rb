@@ -20,30 +20,28 @@ RSpec.describe ReadlineNonblock do
     end
 
     it "returns same lines from file as File.readlines" do
-      mktmpdir do |tmpdir|
-        (tmpdir/"test.txt").write <<~EOS.chomp
-          First line
-          Second line
+      path = write_test_file(mktmpdir/"test.txt", <<~EOS.chomp)
+        First line
+        Second line
 
-          Fourth line
-          Fifth line
-        EOS
+        Fourth line
+        Fifth line
+      EOS
 
-        lines = []
-        (tmpdir/"test.txt").open do |file|
-          reader = described_class.new(file)
-          loop do
-            lines << reader.read
-          rescue IO::WaitReadable
-            file.wait_readable
-          rescue EOFError
-            break
-          end
+      lines = []
+      path.open do |file|
+        reader = described_class.new(file)
+        loop do
+          lines << reader.read
+        rescue IO::WaitReadable
+          file.wait_readable
+        rescue EOFError
+          break
         end
-        expect(lines)
-          .to eq(File.readlines(tmpdir/"test.txt"))
-          .and eq(["First line\n", "Second line\n", "\n", "Fourth line\n", "Fifth line"])
       end
+      expect(lines)
+        .to eq(File.readlines(path))
+        .and eq(["First line\n", "Second line\n", "\n", "Fourth line\n", "Fifth line"])
     end
 
     it "handles long lines", :aggregate_failures do

@@ -56,65 +56,69 @@ RSpec.describe Homebrew::DevCmd::UpdateSponsors do
     },
   ].product(%w[User
                Organization], [0, 50], [:github, :open_collective])) do |sponsorship, type, price_increase, platform|
-    it "uses current and subscribed tiers for #{type} at $#{sponsorship[:monthly_amount]} plus $#{price_increase}, " \
-       "with tier #{sponsorship[:tier_description].inspect} on #{platform}" do
-      readme.write "Homebrew is generously supported by [Old sponsor](https://github.com/old).\n" \
-                   "\n[![Old sponsor](https://github.com/old.png?size=64)](https://github.com/old)\n"
-      stub_readme_update
-      allow(GitHub).to receive(:sponsorship_tiers).with("Homebrew").and_return([
-        { monthly_amount: 1, description: "You get a warm fuzzy feeling for supporting the project." },
-        {
-          monthly_amount: 100 + price_increase,
-          description:    "We will note your user's name in plain-text in our README " \
-                          "(individuals only, no organisations).",
-        },
-        {
-          monthly_amount: 250 + price_increase,
-          description:    "We will note your organisation's or user's name in plain-text in our README.",
-        },
-        {
-          monthly_amount: 1500 + price_increase,
-          description:    "We will put your name and linked organisation's logo in our README.",
-        },
-      ])
-      allow(GitHub).to receive(:sponsorships).with("Homebrew").and_return([{
-        type:,
-        monthly_amount:   sponsorship[:monthly_amount] + price_increase,
-        tier_description: sponsorship.fetch(:tier_description, ""),
-        name:             "Sponsor",
-        login:            "sponsor",
-      }])
-      if platform == :open_collective
+    context "with existing sponsors and updated subscription tiers" do
+      before do
+        readme.write "Homebrew is generously supported by [Old sponsor](https://github.com/old).\n" \
+                     "\n[![Old sponsor](https://github.com/old.png?size=64)](https://github.com/old)\n"
+        stub_readme_update
+        allow(GitHub).to receive(:sponsorship_tiers).with("Homebrew").and_return([
+          { monthly_amount: 1, description: "You get a warm fuzzy feeling for supporting the project." },
+          {
+            monthly_amount: 100 + price_increase,
+            description:    "We will note your user's name in plain-text in our README " \
+                            "(individuals only, no organisations).",
+          },
+          {
+            monthly_amount: 250 + price_increase,
+            description:    "We will note your organisation's or user's name in plain-text in our README.",
+          },
+          {
+            monthly_amount: 1500 + price_increase,
+            description:    "We will put your name and linked organisation's logo in our README.",
+          },
+        ])
         allow(GitHub).to receive(:sponsorships).with("Homebrew").and_return([{
-          type: "User", monthly_amount: 1, tier_description: "", name: "Small sponsor", login: "small-sponsor"
+          type:,
+          monthly_amount:   sponsorship[:monthly_amount] + price_increase,
+          tier_description: sponsorship.fetch(:tier_description, ""),
+          name:             "Sponsor",
+          login:            "sponsor",
         }])
-        allow(Sponsors).to receive(:open_collective).and_return([{
-          type:, monthly_amount: sponsorship[:monthly_amount] + price_increase,
-          tier_descriptions: [sponsorship.fetch(:tier_description, "")], name: "Sponsor",
-          url: "https://opencollective.com/sponsor", logo: "https://example.com/sponsor.png"
-        }])
+        if platform == :open_collective
+          allow(GitHub).to receive(:sponsorships).with("Homebrew").and_return([{
+            type: "User", monthly_amount: 1, tier_description: "", name: "Small sponsor", login: "small-sponsor"
+          }])
+          allow(Sponsors).to receive(:open_collective).and_return([{
+            type:, monthly_amount: sponsorship[:monthly_amount] + price_increase,
+            tier_descriptions: [sponsorship.fetch(:tier_description, "")], name: "Sponsor",
+            url: "https://opencollective.com/sponsor", logo: "https://example.com/sponsor.png"
+          }])
+        end
       end
 
-      command.run
+      it "checks both tiers for #{type} at $#{sponsorship[:monthly_amount]} plus $#{price_increase}, " \
+         "with tier #{sponsorship[:tier_description].inspect} on #{platform}" do
+        command.run
 
-      sponsor = sponsorship[:named_types].include?(type)
-      github = platform == :github
-      url = github ? "https://github.com/sponsor" : "https://opencollective.com/sponsor"
-      logo = github ? "https://github.com/sponsor.png?size=64" : "https://example.com/sponsor.png"
-      name = sponsorship[:logo] ? "[Sponsor](#{url}) and " : "Sponsor and "
-      github_name = name if sponsor && github
-      collective_name = name if sponsor && !github
-      release_sponsor = "[![Sponsor](#{logo})](#{url})\n" if sponsorship[:logo]
-      expect(readme.read).to eq <<~MARKDOWN
-        Homebrew is generously supported by:
+        sponsor = sponsorship[:named_types].include?(type)
+        github = platform == :github
+        url = github ? "https://github.com/sponsor" : "https://opencollective.com/sponsor"
+        logo = github ? "https://github.com/sponsor.png?size=64" : "https://example.com/sponsor.png"
+        name = sponsorship[:logo] ? "[Sponsor](#{url}) and " : "Sponsor and "
+        github_name = name if sponsor && github
+        collective_name = name if sponsor && !github
+        release_sponsor = "[![Sponsor](#{logo})](#{url})\n" if sponsorship[:logo]
+        expect(readme.read).to eq <<~MARKDOWN
+          Homebrew is generously supported by:
 
-        - #{github_name}[many others](https://github.com/sponsors/Homebrew#sponsors) via [GitHub Sponsors](https://github.com/sponsors/Homebrew).
-        - #{collective_name}[many others](https://opencollective.com/homebrew/transactions?kind=ADDED_FUNDS&kind=CONTRIBUTION) via [Open Collective](https://opencollective.com/homebrew).
-        - [many others](https://www.patreon.com/homebrew) via [Patreon](https://www.patreon.com/homebrew).
+          - #{github_name}[many others](https://github.com/sponsors/Homebrew#sponsors) via [GitHub Sponsors](https://github.com/sponsors/Homebrew).
+          - #{collective_name}[many others](https://opencollective.com/homebrew/transactions?kind=ADDED_FUNDS&kind=CONTRIBUTION) via [Open Collective](https://opencollective.com/homebrew).
+          - [many others](https://www.patreon.com/homebrew) via [Patreon](https://www.patreon.com/homebrew).
 
-        <!-- release-sponsors -->
-        #{release_sponsor}<!-- /release-sponsors -->
-      MARKDOWN
+          <!-- release-sponsors -->
+          #{release_sponsor}<!-- /release-sponsors -->
+        MARKDOWN
+      end
     end
   end
 
@@ -167,29 +171,33 @@ RSpec.describe Homebrew::DevCmd::UpdateSponsors do
     end
 
     test_each([:patreon, :open_collective].product([[], [0]])) do |platform, github_amounts|
-      it "recognises #{platform} sponsors with GitHub amounts #{github_amounts}" do
-        allow(GitHub).to receive(:sponsorships).and_return(github_amounts.map do |amount|
-          { name: "Sponsor", login: "sponsor", type: "User", monthly_amount: amount, tier_description: "" }
-        end)
-        allow(Sponsors).to receive_messages(
-          github_one_time: github_amounts.map { |amount| sponsor.merge(monthly_amount: amount) },
-          patreon:         [],
-          open_collective: [],
-        )
-        allow(Sponsors).to receive(platform).and_return([sponsor])
-
-        command.run
-
-        platform_name = if platform == :patreon
-          "Patreon"
-        else
-          "Open Collective"
+      context "with sponsors on multiple platforms" do
+        before do
+          allow(GitHub).to receive(:sponsorships).and_return(github_amounts.map do |amount|
+            { name: "Sponsor", login: "sponsor", type: "User", monthly_amount: amount, tier_description: "" }
+          end)
+          allow(Sponsors).to receive_messages(
+            github_one_time: github_amounts.map { |amount| sponsor.merge(monthly_amount: amount) },
+            patreon:         [],
+            open_collective: [],
+          )
+          allow(Sponsors).to receive(platform).and_return([sponsor])
         end
-        expect(readme.read).to include(
-          "[Sponsor](https://example.com/sponsor) and [many others](",
-          "via [#{platform_name}]",
-          "[![Sponsor](https://example.com/logo.png)](https://example.com/sponsor)",
-        )
+
+        it "recognises #{platform} sponsors with GitHub amounts #{github_amounts}" do
+          command.run
+
+          platform_name = if platform == :patreon
+            "Patreon"
+          else
+            "Open Collective"
+          end
+          expect(readme.read).to include(
+            "[Sponsor](https://example.com/sponsor) and [many others](",
+            "via [#{platform_name}]",
+            "[![Sponsor](https://example.com/logo.png)](https://example.com/sponsor)",
+          )
+        end
       end
     end
 

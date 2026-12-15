@@ -35,36 +35,39 @@ RSpec.describe CacheStoreDatabase do
       expect(described_class.use(type) { :return_value }).to eq(:return_value)
     end
 
-    it "finishes writing before opening a replacement database" do
-      events = Queue.new
-      write_started = Queue.new
-      finish_write = Queue.new
-      first_cache_store = instance_double(described_class, "first_cache_store")
-      second_cache_store = instance_double(described_class, "second_cache_store", write_if_dirty!: nil)
-      allow(first_cache_store).to receive(:write_if_dirty!) do
-        events << :write_started
-        write_started << true
-        finish_write.pop
-        events << :write_finished
-      end
-      allow(described_class).to receive(:new).with(type).and_return(first_cache_store, second_cache_store)
+    context "with a write in progress" do
+      let(:events) { Queue.new }
+      let(:finish_write) { Queue.new }
 
-      first_use = Thread.new { described_class.use(type) { nil } }
-      write_started.pop
-      second_use = Thread.new do
-        events << :second_use_started
-        described_class.use(type) { events << :second_database_opened }
+      before do
+        first_cache_store = instance_double(described_class, "first_cache_store")
+        second_cache_store = instance_double(described_class, "second_cache_store", write_if_dirty!: nil)
+        allow(first_cache_store).to receive(:write_if_dirty!) do
+          events << :write_started
+          finish_write.pop
+          events << :write_finished
+        end
+        allow(described_class).to receive(:new).with(type).and_return(first_cache_store, second_cache_store)
       end
-      Thread.pass while second_use.status == "run"
-      finish_write << true
-      [first_use, second_use].each(&:value)
 
-      expect(Array.new(4) { events.pop }).to eq([
-        :write_started,
-        :second_use_started,
-        :write_finished,
-        :second_database_opened,
-      ])
+      it "finishes writing before opening a replacement database" do
+        first_use = Thread.new { described_class.use(type) { nil } }
+        first_event = events.pop
+        second_use = Thread.new do
+          events << :second_use_started
+          described_class.use(type) { events << :second_database_opened }
+        end
+        Thread.pass while second_use.status == "run"
+        finish_write << true
+        [first_use, second_use].each(&:value)
+
+        expect([first_event, *Array.new(3) { events.pop }]).to eq([
+          :write_started,
+          :second_use_started,
+          :write_finished,
+          :second_database_opened,
+        ])
+      end
     end
 
     it "does not raise when used concurrently, including `break`" do

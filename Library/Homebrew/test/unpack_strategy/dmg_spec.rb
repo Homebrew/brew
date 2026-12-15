@@ -146,6 +146,14 @@ RSpec.describe UnpackStrategy::Dmg do
 
     before { allow(described_class).to receive(:diskutil_image?).and_return(true) }
 
+    def attach_result
+      instance_double(SystemCommand::Result, success?: true, plist: { "system-entities" => [] })
+    end
+
+    def refused_result
+      instance_double(SystemCommand::Result, success?: false, stderr: "")
+    end
+
     def udif_image(name, xml)
       trailer = "koly".b.ljust(512, "\0")
       trailer[216, 16] = [0, xml.bytesize].pack("Q>Q>")
@@ -154,7 +162,6 @@ RSpec.describe UnpackStrategy::Dmg do
 
     it "attaches without answering a license agreement", :aggregate_failures do
       unpack_strategy = described_class.new(path)
-      attach_result = instance_double(SystemCommand::Result, success?: true, plist: { "system-entities" => [] })
 
       expect(unpack_strategy).to receive(:system_command).with(
         "diskutil",
@@ -172,11 +179,12 @@ RSpec.describe UnpackStrategy::Dmg do
     end
 
     context "with a license agreement" do
+      subject(:unpack_strategy) { described_class.new(licensed_path) }
+
       let(:licensed_path) { udif_image("licensed.dmg", license_plist) }
       let(:raw_image) { satisfy { |image| image.is_a?(Pathname) && image.extname == ".img" } }
 
       it "strips it with diskutil before attaching", :aggregate_failures do
-        unpack_strategy = described_class.new(licensed_path)
         result = instance_double(SystemCommand::Result, success?: true, plist: { "system-entities" => [] })
 
         expect(unpack_strategy).to receive(:system_command).with(
@@ -216,9 +224,7 @@ RSpec.describe UnpackStrategy::Dmg do
       end
 
       it "falls back to hdiutil when diskutil can't strip it", :aggregate_failures do
-        unpack_strategy = described_class.new(licensed_path)
         failed_result = instance_double(SystemCommand::Result, success?: false, stderr: "")
-        attach_result = instance_double(SystemCommand::Result, success?: true, plist: { "system-entities" => [] })
 
         expect(unpack_strategy).to receive(:system_command)
           .with("diskutil", hash_including(args: array_including("create")))
@@ -234,36 +240,28 @@ RSpec.describe UnpackStrategy::Dmg do
         unpack_strategy.mount { |mounts| expect(mounts).to be_empty }
       end
 
-      it "deletes the RAW copy before falling back to hdiutil" do
-        unpack_strategy = described_class.new(licensed_path)
-        converted_result = instance_double(SystemCommand::Result, success?: true)
-        refused_result = instance_double(SystemCommand::Result, success?: false, stderr: "")
-        attach_result = instance_double(SystemCommand::Result, success?: true, plist: { "system-entities" => [] })
+      it "deletes the RAW copy before falling back to hdiutil", :aggregate_failures do
         raw_copy = T.let(nil, T.nilable(Pathname))
-        raw_copy_kept = T.let(nil, T.nilable(T::Boolean))
 
         allow(unpack_strategy).to receive(:system_command)
           .with("diskutil", hash_including(args: array_including("create"))) do |_executable, args:, **|
             raw_copy = args.last.tap { |image| image.write("") }
-            converted_result
+            instance_double(SystemCommand::Result, success?: true)
           end
         allow(unpack_strategy).to receive(:system_command)
           .with("diskutil", hash_including(args: array_including("attach")))
           .and_return(refused_result)
-        allow(unpack_strategy).to receive(:system_command).with("hdiutil", any_args) do
-          raw_copy_kept = raw_copy&.exist?
+        expect(unpack_strategy).to receive(:system_command).with("hdiutil", any_args) do
+          expect(raw_copy&.exist?).to be(false)
           attach_result
         end
 
         unpack_strategy.mount { nil }
-        expect(raw_copy_kept).to be false
       end
     end
 
     it "falls back to hdiutil when diskutil refuses the image", :aggregate_failures do
       unpack_strategy = described_class.new(path)
-      refused_result = instance_double(SystemCommand::Result, success?: false, stderr: "")
-      attach_result = instance_double(SystemCommand::Result, success?: true, plist: { "system-entities" => [] })
 
       expect(unpack_strategy).to receive(:system_command)
         .with("diskutil", any_args)

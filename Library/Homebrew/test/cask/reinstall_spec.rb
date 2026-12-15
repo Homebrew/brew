@@ -69,16 +69,16 @@ RSpec.describe Cask::Reinstall, :cask do
   end
 
   context "when adopting an app that the previous cask did not own" do
-    sig { returns([Cask::Cask, Pathname]) }
-    def cask_with_existing_app
+    sig { params(fail_install: T::Boolean).returns([Cask::Cask, Pathname]) }
+    def cask_with_existing_app(fail_install: false)
       cask = Cask::CaskLoader.from_path(cask_path("local-caffeine"))
       Cask::Installer.new(cask).install
       target_path = cask.config.appdir/"Other Caffeine.app"
       FileUtils.cp_r cask.config.appdir/"Caffeine.app", target_path
-      replacement_cask = Cask::CaskLoader.from_content(
-        cask_path("local-caffeine").read.sub('app "Caffeine.app"',
-                                             'app "Caffeine.app", target: "Other Caffeine.app"'),
-      )
+      app = 'app "Caffeine.app", target: "Other Caffeine.app"'
+      app = "binary \"missing-binary\"\n  #{app}" if fail_install
+      replacement_cask = Cask::CaskLoader.from_content(cask_path("local-caffeine").read.sub('app "Caffeine.app"',
+                                                                                            app))
 
       [replacement_cask, target_path]
     end
@@ -93,12 +93,9 @@ RSpec.describe Cask::Reinstall, :cask do
 
     test_each([false, true].product([false, true])) do |supplied_installers, existing_app|
       it "rolls back a failed reinstall (supplied: #{supplied_installers}, existing app: #{existing_app})" do
-        replacement_cask, target_path = cask_with_existing_app
+        failing_cask, target_path = cask_with_existing_app(fail_install: true)
         FileUtils.rm_r target_path unless existing_app
         original_stat = target_path.stat if existing_app
-        failing_cask = Cask::CaskLoader.from_content(
-          replacement_cask.source.to_s.sub('app "Caffeine.app"', "binary \"missing-binary\"\n  app \"Caffeine.app\""),
-        )
         download_queue = Homebrew::DownloadQueue.default
         if supplied_installers
           cask_installers = [Cask::Installer.new(failing_cask, adopt: true, reinstall: true,
@@ -111,11 +108,8 @@ RSpec.describe Cask::Reinstall, :cask do
                                                          download_queue:, cask_installers:)
           end.to output(/missing-binary.*not there/).to_stderr
 
-          if original_stat
-            expect(target_path.stat.ino).to eq(original_stat.ino)
-          else
-            expect(target_path).not_to exist
-          end
+          expect(target_path.stat.ino).to eq(original_stat.ino) if original_stat
+          expect(target_path).not_to exist unless existing_app
         end
       end
     end
@@ -129,21 +123,18 @@ RSpec.describe Cask::Reinstall, :cask do
     Cask::Installer.new(cask2).install
 
     failing_installer = instance_double(Cask::Installer, cask: cask1)
-    allow(failing_installer).to receive(:prelude)
-    allow(failing_installer).to receive(:enqueue_downloads)
-    allow(failing_installer).to receive(:enqueue_dependency_downloads)
+    allow(failing_installer).to receive_messages(prelude: nil, enqueue_downloads: nil,
+                                                 enqueue_dependency_downloads: nil)
     allow(failing_installer).to receive(:install).and_raise(Cask::CaskError.new("reinstall failed"))
 
     successful_installer = instance_double(Cask::Installer, cask: cask2)
-    allow(successful_installer).to receive(:prelude)
-    allow(successful_installer).to receive(:enqueue_downloads)
-    allow(successful_installer).to receive(:enqueue_dependency_downloads)
+    allow(successful_installer).to receive_messages(prelude: nil, enqueue_downloads: nil,
+                                                    enqueue_dependency_downloads: nil)
 
     allow(Cask::Installer).to receive(:new).and_return(failing_installer, successful_installer)
 
     expect(successful_installer).to receive(:install)
-    expect { described_class.reinstall_casks(cask1, cask2) }
-      .to output(/local-caffeine: reinstall failed/).to_stderr
+    expect { described_class.reinstall_casks(cask1, cask2) }.to output(/local-caffeine: reinstall failed/).to_stderr
   end
 
   it "skips all casks when none of the supplied installers survived prefetch" do

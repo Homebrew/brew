@@ -371,23 +371,22 @@ RSpec.describe Cask::Upgrade, :cask do
         local_caffeine.pin
         summary_pinned = []
 
-        begin
-          expect(described_class).not_to receive(:upgrade_cask)
-          expect(described_class).to receive(:show_upgrade_summary) do |cask_upgrades, dry_run:|
-            expect(dry_run).to be(true)
-            expect(cask_upgrades).to include(
-              version_change("local-transmission-zip", "2.60", "2.61"),
-              version_change("auto-updates", "2.57", "2.61"),
-              version_change("renamed-app", "1.0.0", "2.0.0"),
-            )
-            expect(cask_upgrades.grep(/local-caffeine/)).to be_empty
-          end
-
-          described_class.upgrade_casks!(dry_run: true, quiet: true, summary_pinned:, args:)
-          expect(summary_pinned).to include(version_change("local-caffeine", "1.2.2", "1.2.3"))
-        ensure
-          local_caffeine.unpin
+        expect(described_class).not_to receive(:upgrade_cask)
+        expect(described_class).to receive(:show_upgrade_summary) do |cask_upgrades, dry_run:|
+          expect(dry_run).to be(true)
+          expected = [
+            version_change("local-transmission-zip", "2.60", "2.61"),
+            version_change("auto-updates", "2.57", "2.61"),
+            version_change("renamed-app", "1.0.0", "2.0.0"),
+          ]
+          expect(cask_upgrades).to include(*expected)
+          expect(cask_upgrades.grep(/local-caffeine/)).to be_empty
         end
+
+        described_class.upgrade_casks!(dry_run: true, quiet: true, summary_pinned:, args:)
+        expect(summary_pinned).to include(version_change("local-caffeine", "1.2.2", "1.2.3"))
+      ensure
+        local_caffeine.unpin
       end
 
       it "fails and skips explicitly named pinned Casks", :aggregate_failures do
@@ -950,42 +949,47 @@ RSpec.describe Cask::Upgrade, :cask do
       InstallHelper.stub_cask_installation(Cask::CaskLoader.from_path(cask_path("outdated/local-caffeine")))
     end
 
-    it "uses the forced upgrade metadata for the next upgrade", :aggregate_failures do
-      receipt_path = local_caffeine.metadata_main_container_path/AbstractTab::FILENAME
-      receipt_path.unlink
-      allow(Cask::CaskLoader::FromAPILoader).to receive(:try_new).and_call_original
-      allow(Cask::CaskLoader::FromAPILoader).to receive(:try_new).with("local-caffeine").and_return(
-        instance_double(Cask::CaskLoader::FromAPILoader, load: Cask::Cask.new("local-caffeine") {
-          app "Caffeine.app"
-        }),
-      )
+    context "without a receipt for the previously installed cask" do
+      let(:receipt_path) { local_caffeine.metadata_main_container_path/AbstractTab::FILENAME }
 
-      expect(receipt_path).not_to exist
-      expect(Cask::CaskLoader.load_from_installed_caskfile(local_caffeine.installed_caskfile).artifacts)
-        .to include(an_instance_of(Cask::Artifact::App))
+      before do
+        receipt_path.unlink
+        allow(Cask::CaskLoader::FromAPILoader).to receive(:try_new).and_call_original
+        allow(Cask::CaskLoader::FromAPILoader).to receive(:try_new).with("local-caffeine").and_return(
+          instance_double(Cask::CaskLoader::FromAPILoader, load: Cask::Cask.new("local-caffeine") {
+            app "Caffeine.app"
+          }),
+        )
+      end
 
-      described_class.upgrade_casks!(local_caffeine, force: true, args:)
+      it "uses the forced upgrade metadata for the next upgrade", :aggregate_failures do
+        expect(receipt_path).not_to exist
+        expect(Cask::CaskLoader.load_from_installed_caskfile(local_caffeine.installed_caskfile).artifacts)
+          .to include(an_instance_of(Cask::Artifact::App))
 
-      expect(receipt_path).to exist
-      expect(local_caffeine.tab.installed_on_request).to be(true)
-      expect(Cask::CaskLoader.load_from_installed_caskfile(local_caffeine.installed_caskfile).artifacts)
-        .to include(an_instance_of(Cask::Artifact::App))
+        described_class.upgrade_casks!(local_caffeine, force: true, args:)
 
-      newer_cask = Cask::CaskLoader::FromContentLoader.new(<<~RUBY).load(config: nil)
-        cask "local-caffeine" do
-          version "1.2.4"
-          sha256 "67cdb8a02803ef37fdbf7e0be205863172e41a561ca446cd84f0d7ab35a99d94"
+        expect(receipt_path).to exist
+        expect(local_caffeine.tab.installed_on_request).to be(true)
+        expect(Cask::CaskLoader.load_from_installed_caskfile(local_caffeine.installed_caskfile).artifacts)
+          .to include(an_instance_of(Cask::Artifact::App))
 
-          url "file://#{TEST_FIXTURE_DIR}/cask/caffeine.zip"
-          homepage "https://brew.sh/"
+        newer_cask = Cask::CaskLoader::FromContentLoader.new(<<~RUBY).load(config: nil)
+          cask "local-caffeine" do
+            version "1.2.4"
+            sha256 "67cdb8a02803ef37fdbf7e0be205863172e41a561ca446cd84f0d7ab35a99d94"
 
-          app "Caffeine.app"
-        end
-      RUBY
+            url "file://#{TEST_FIXTURE_DIR}/cask/caffeine.zip"
+            homepage "https://brew.sh/"
 
-      expect do
-        described_class.upgrade_casks!(newer_cask, args:)
-      end.to change(newer_cask, :installed_version).from("1.2.3").to("1.2.4")
+            app "Caffeine.app"
+          end
+        RUBY
+
+        expect do
+          described_class.upgrade_casks!(newer_cask, args:)
+        end.to change(newer_cask, :installed_version).from("1.2.3").to("1.2.4")
+      end
     end
   end
 
@@ -1188,39 +1192,36 @@ RSpec.describe Cask::Upgrade, :cask do
       end
     end
 
-    it "continues upgrading compatible casks", :aggregate_failures do
-      summary_upgrades = []
-      upgraded_tokens = []
-      incompatible_installer = instance_double(Cask::Installer)
-      compatible_installer = instance_double(Cask::Installer, cask:                         local_transmission,
-                                                              enqueue_dependency_downloads: nil)
-
-      allow(incompatible_installer).to receive(:check_requirements)
-        .and_raise(Cask::CaskError, "local-caffeine: This cask does not run on macOS versions older than Tahoe.")
-      allow(compatible_installer).to receive_messages(check_requirements: nil, enqueue_downloads: nil,
-                                                      enqueue_dependency_downloads: nil)
-      allow(Cask::Installer).to receive(:new) do |cask, **|
-        if cask.token == "local-caffeine"
-          incompatible_installer
-        else
-          compatible_installer
-        end
-      end
-      allow(described_class).to receive(:upgrade_cask) do |_, new_cask, **|
-        upgraded_tokens << new_cask.token
-      end
-
-      expect do
-        described_class.upgrade_casks!(
-          local_caffeine, local_transmission,
-          show_upgrade_summary: false,
-          summary_upgrades:,
-          args:
+    context "with one incompatible cask" do
+      before do
+        incompatible_installer = instance_double(Cask::Installer)
+        compatible_installer = instance_double(
+          Cask::Installer, cask: local_transmission, check_requirements: nil,
+                           enqueue_downloads: nil, enqueue_dependency_downloads: nil
         )
-      end.to output(/local-caffeine: This cask does not run on macOS versions older than Tahoe\./).to_stderr
+        allow(incompatible_installer).to receive(:check_requirements)
+          .and_raise(Cask::CaskError, "local-caffeine: This cask does not run on macOS versions older than Tahoe.")
+        allow(Cask::Installer).to receive(:new).and_return(compatible_installer)
+        allow(Cask::Installer).to receive(:new).with(local_caffeine, any_args).and_return(incompatible_installer)
+      end
 
-      expect(upgraded_tokens).to eq(["local-transmission-zip"])
-      expect(summary_upgrades).to eq([version_change("local-transmission-zip", "2.60", "2.61")])
+      it "continues upgrading compatible casks", :aggregate_failures do
+        summary_upgrades = []
+        upgraded_tokens = []
+        allow(described_class).to receive(:upgrade_cask) { |_, new_cask, **| upgraded_tokens << new_cask.token }
+
+        expect do
+          described_class.upgrade_casks!(
+            local_caffeine, local_transmission,
+            show_upgrade_summary: false,
+            summary_upgrades:,
+            args:
+          )
+        end.to output(/local-caffeine: This cask does not run on macOS versions older than Tahoe\./).to_stderr
+
+        expect(upgraded_tokens).to eq(["local-transmission-zip"])
+        expect(summary_upgrades).to eq([version_change("local-transmission-zip", "2.60", "2.61")])
+      end
     end
 
     it "reports prefetched requirement errors alongside compatible casks", :aggregate_failures do
@@ -1230,9 +1231,7 @@ RSpec.describe Cask::Upgrade, :cask do
         "local-caffeine: This cask does not run on macOS versions older than Tahoe.",
       )
 
-      allow(described_class).to receive(:upgrade_cask) do |_, new_cask, **|
-        upgraded_tokens << new_cask.token
-      end
+      allow(described_class).to receive(:upgrade_cask) { |_, new_cask, **| upgraded_tokens << new_cask.token }
 
       expect do
         described_class.upgrade_casks!(

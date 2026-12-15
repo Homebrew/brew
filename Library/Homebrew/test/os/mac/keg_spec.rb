@@ -98,8 +98,7 @@ RSpec.describe Keg do
     end
 
     it "signs a temporary copy when the original path rejects signing on Intel" do
-      Pathname(file).dirname.mkpath
-      File.write(file, "unsigned")
+      write_test_file(Pathname(file), "unsigned")
       allow(Hardware::CPU).to receive(:arm?).and_return(false)
       allow(SystemCommand).to receive(:quiet_system).and_return(false)
       allow(keg).to receive(:system_command) do |_, args:, **|

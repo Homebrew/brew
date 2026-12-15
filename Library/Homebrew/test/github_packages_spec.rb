@@ -63,29 +63,36 @@ RSpec.describe GitHubPackages do
         "Upload progress: 3 formula(e) uploaded, 0 remaining",
       ],
     ) do |formula_names, expected_events|
-      it "reports the expected progress when uploading #{formula_names.length} bottles" do
-        github_packages = described_class.new
-        events = []
-        allow(Homebrew::EnvConfig).to receive_messages(
-          github_packages_user:  "brewtest",
-          github_packages_token: "ghp_test",
-        )
-        allow(github_packages).to receive(:load_schemas!)
-        allow(Utils::Executable).to receive(:ensure!).and_return(Pathname("skopeo"))
-        allow(github_packages).to receive(:build_image) do |_, _, _, formula_full_name|
-          GitHubPackages::Image.new(root: Pathname(formula_full_name), uri: formula_full_name, package_url: "",
-                                    index_sha256: "")
+      context "with GitHub Packages credentials" do
+        let(:github_packages) { described_class.new }
+
+        let(:events) { [] }
+
+        before do
+          allow(Homebrew::EnvConfig).to receive_messages(
+            github_packages_user:  "brewtest",
+            github_packages_token: "ghp_test",
+          )
         end
-        allow(github_packages).to receive(:preupload_check).and_return(["foo", nil])
-        allow(github_packages).to receive(:upload_image) { |_, _, _, image|
-          events << "Uploaded #{image.uri}"
-        }
-        allow(github_packages).to receive(:ohai) { |message| events << message }
 
-        github_packages.upload_bottles(formula_names.to_h { |name| [name, {}] },
-                                       keep_old: false, dry_run: false, warn_on_error: false)
+        it "reports the expected progress when uploading #{formula_names.length} bottles" do
+          allow(github_packages).to receive(:load_schemas!)
+          allow(Utils::Executable).to receive(:ensure!).and_return(Pathname("skopeo"))
+          allow(github_packages).to receive(:build_image) do |_, _, _, formula_full_name|
+            GitHubPackages::Image.new(root: Pathname(formula_full_name), uri: formula_full_name, package_url: "",
+                                      index_sha256: "")
+          end
+          allow(github_packages).to receive(:preupload_check).and_return(["foo", nil])
+          allow(github_packages).to receive(:upload_image) { |_, _, _, image|
+            events << "Uploaded #{image.uri}"
+          }
+          allow(github_packages).to receive(:ohai) { |message| events << message }
 
-        expect(events).to eq(expected_events)
+          github_packages.upload_bottles(formula_names.to_h { |name| [name, {}] },
+                                         keep_old: false, dry_run: false, warn_on_error: false)
+
+          expect(events).to eq(expected_events)
+        end
       end
     end
 
@@ -248,7 +255,7 @@ RSpec.describe GitHubPackages do
       end
     end
 
-    it "omits platform metadata from image index descriptors for all bottles", :aggregate_failures do
+    def build_testball_manifests
       mktmpdir.cd do
         bottle = Pathname("testball--1.0.all.bottle.tar.gz")
         Zlib::GzipWriter.open(bottle) { |gz| gz.write("test") }
@@ -310,38 +317,45 @@ RSpec.describe GitHubPackages do
         image_index = JSON.parse((Pathname("testball--1.0/blobs/sha256")/image_index_sha256).read)
         # A bottle block pins this digest, so it has to be that of the index uploaded.
         expect(image&.index_sha256).to eq(image_index_sha256)
-        manifests_by_tag = image_index.fetch("manifests").to_h do |manifest|
+        image_index.fetch("manifests").to_h do |manifest|
           [manifest.fetch("annotations").fetch("org.opencontainers.image.ref.name"), manifest]
         end
-
-        expect(manifests_by_tag.fetch("1.0.all")).not_to have_key("platform")
-        all_annotations = manifests_by_tag.fetch("1.0.all").fetch("annotations")
-        expect(JSON.parse(all_annotations.fetch("sh.brew.tab"))).not_to include("arch", "built_on")
-        all_supplement = JSON.parse(all_annotations.fetch("sh.brew.sbom.supplement"))
-        expect(all_supplement).to include(
-          "documentDescribes" => include("SPDXRef-Bottle-testball"),
-          "packages"          => include(
-            include("SPDXID" => "SPDXRef-Compiler"),
-            include(
-              "SPDXID"    => "SPDXRef-Bottle-testball",
-              "checksums" => [{
-                "algorithm"     => "SHA256",
-                "checksumValue" => all_annotations.fetch("sh.brew.bottle.digest"),
-              }],
-            ),
-          ),
-        )
-        expect(manifests_by_tag.fetch("1.0.arm64_sonoma"))
-          .to include("platform" => include("architecture" => "arm64", "os" => "darwin"))
-        expect(JSON.parse(manifests_by_tag.fetch("1.0.arm64_sonoma").fetch("annotations").fetch("sh.brew.tab")))
-          .to include(
-            "arch"                    => "arm64",
-            "built_prefix"            => "/custom/prefix",
-            "linkage_files"           => ["bin/foo"],
-            "binary_relocation_files" => ["libexec/foo"],
-            "built_on"                => include("os" => "Macintosh"),
-          )
       end
+    end
+
+    it "omits platform metadata from image index descriptors for all bottles", :aggregate_failures do
+      manifest = build_testball_manifests.fetch("1.0.all")
+      expect(manifest).not_to have_key("platform")
+      all_annotations = manifest.fetch("annotations")
+      expect(JSON.parse(all_annotations.fetch("sh.brew.tab"))).not_to include("arch", "built_on")
+      all_supplement = JSON.parse(all_annotations.fetch("sh.brew.sbom.supplement"))
+      expect(all_supplement).to include(
+        "documentDescribes" => include("SPDXRef-Bottle-testball"),
+        "packages"          => include(
+          include("SPDXID" => "SPDXRef-Compiler"),
+          include(
+            "SPDXID"    => "SPDXRef-Bottle-testball",
+            "checksums" => [{
+              "algorithm"     => "SHA256",
+              "checksumValue" => all_annotations.fetch("sh.brew.bottle.digest"),
+            }],
+          ),
+        ),
+      )
+    end
+
+    it "retains the platform and tab metadata for platform-specific bottles", :aggregate_failures do
+      manifest = build_testball_manifests.fetch("1.0.arm64_sonoma")
+      expect(manifest)
+        .to include("platform" => include("architecture" => "arm64", "os" => "darwin"))
+      expect(JSON.parse(manifest.fetch("annotations").fetch("sh.brew.tab")))
+        .to include(
+          "arch"                    => "arm64",
+          "built_prefix"            => "/custom/prefix",
+          "linkage_files"           => ["bin/foo"],
+          "binary_relocation_files" => ["libexec/foo"],
+          "built_on"                => include("os" => "Macintosh"),
+        )
     end
 
     context "with attestation bundles" do

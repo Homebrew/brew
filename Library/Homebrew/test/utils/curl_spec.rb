@@ -770,30 +770,28 @@ RSpec.describe "Utils::Curl" do
       end
     end
 
-    context "when using brewed curl" do
-      before do
-        ENV["HOMEBREW_CURL"] = "/usr/bin/curl"
-        ENV["HOMEBREW_CURL_VERSION_PATH"] = "/usr/bin/curl"
-        allow(self).to receive(:curl_path).and_return("/usr/bin/curl")
-      end
-
-      test_each([
-        ["7.54.1", "7.55.0", [], "", nil],
-        ["7.55.0", "7.54.1", %w[--header @-], "Authorization: token test-token\n", nil],
-        ["7.54.1", "7.55.0", [], "", 16],
-        ["7.55.0", "7.54.1", %w[--header @-], "Authorization: token test-token\n", 16],
-        ["7.54.1", "7.55.0", [], "", 56],
-        ["7.55.0", "7.54.1", %w[--header @-], "Authorization: token test-token\n", 56],
-      ]) do |version, system_version, header_args, input, exit_status|
-        it "uses brewed curl #{version} with system curl #{system_version} and exit status #{exit_status.to_i}" do
+    test_each([
+      ["7.54.1", "7.55.0", [], "", nil],
+      ["7.55.0", "7.54.1", %w[--header @-], "Authorization: token test-token\n", nil],
+      ["7.54.1", "7.55.0", [], "", 16],
+      ["7.55.0", "7.54.1", %w[--header @-], "Authorization: token test-token\n", 16],
+      ["7.54.1", "7.55.0", [], "", 56],
+      ["7.55.0", "7.54.1", %w[--header @-], "Authorization: token test-token\n", 56],
+    ]) do |version, system_version, header_args, input, exit_status|
+      context "with brewed curl #{version}, system curl #{system_version} and exit status #{exit_status.to_i}" do
+        before do
+          ENV["HOMEBREW_CURL"] = "/usr/bin/curl"
+          ENV["HOMEBREW_CURL_VERSION_PATH"] = "/usr/bin/curl"
+          allow(self).to receive(:curl_path).and_return("/usr/bin/curl")
           ENV["HOMEBREW_CURL_VERSION"] = system_version
           prefix = HOMEBREW_CELLAR/"curl/#{version}_1"
-          (prefix/"bin").mkpath
-          (prefix/"bin/curl").write ""
+          write_test_file(prefix/"bin/curl", "")
           (HOMEBREW_PREFIX/"opt").mkpath
           (HOMEBREW_PREFIX/"opt/curl").make_symlink(prefix)
           stub_const("HOMEBREW_BREWED_CURL_PATH", HOMEBREW_PREFIX/"opt/curl/bin/curl")
+        end
 
+        it "uses the brewed curl version to select header arguments" do
           if exit_status
             allow(self).to receive(:system_command).with(
               HOMEBREW_BREWED_CURL_PATH, hash_including(args: array_including("-V"))
@@ -1353,32 +1351,15 @@ RSpec.describe "Utils::Curl" do
       end
     end
 
-    it "returns an absolute URL when absolutize is true and a base URL is provided", :aggregate_failures do
-      redirect_headers = response_hash[:redirection_no_scheme][:headers]
-      expect(
-        curl_response_last_location(
-          [response_hash[:redirection_no_scheme], response_hash[:ok]],
-          absolutize: true,
-          base_url:   "https://brew.sh/test",
-        ),
-      ).to eq("https:#{redirect_headers["location"]}")
-
-      redirect_headers = response_hash[:redirection_root_relative][:headers]
-      expect(
-        curl_response_last_location(
-          [response_hash[:redirection_root_relative], response_hash[:ok]],
-          absolutize: true,
-          base_url:   "https://brew.sh/test",
-        ),
-      ).to eq("https://brew.sh#{redirect_headers["location"]}")
-
-      expect(
-        curl_response_last_location(
-          [response_hash[:redirection_parent_relative], response_hash[:ok]],
-          absolutize: true,
-          base_url:   "https://brew.sh/test1/test2",
-        ),
-      ).to eq(response_hash[:redirection_parent_relative][:headers]["location"].sub(/^\./, "https://brew.sh/test1"))
+    test_each([
+      [:redirection_no_scheme, "https://brew.sh/test", "https://www.example.com/example/"],
+      [:redirection_root_relative, "https://brew.sh/test", "https://brew.sh/example/"],
+      [:redirection_parent_relative, "https://brew.sh/test1/test2", "https://brew.sh/test1/example/"],
+    ]) do |type, base_url, expected|
+      it "returns an absolute URL for #{type} when a base URL is provided" do
+        responses = [response_hash[type], response_hash[:ok]]
+        expect(curl_response_last_location(responses, absolutize: true, base_url:)).to eq(expected)
+      end
     end
 
     it "skips response hashes without a `:headers` value" do
@@ -1426,31 +1407,15 @@ RSpec.describe "Utils::Curl" do
       ).to eq("https://brew.sh/b")
     end
 
-    it "returns the URL relative to base when locations are relative", :aggregate_failures do
-      expect(
-        curl_response_follow_redirections(
-          [response_hash[:redirection_root_relative], response_hash[:ok]],
-          "https://brew.sh/test1/test2",
-        ),
-      ).to eq("https://brew.sh/example/")
-
-      expect(
-        curl_response_follow_redirections(
-          [response_hash[:redirection_parent_relative], response_hash[:ok]],
-          "https://brew.sh/test1/test2",
-        ),
-      ).to eq("https://brew.sh/test1/example/")
-
-      expect(
-        curl_response_follow_redirections(
-          [
-            response_hash[:redirection_parent_relative],
-            response_hash[:redirection_parent_relative],
-            response_hash[:ok],
-          ],
-          "https://brew.sh/test1/test2",
-        ),
-      ).to eq("https://brew.sh/test1/example/example/")
+    test_each([
+      [[:redirection_root_relative], "https://brew.sh/example/"],
+      [[:redirection_parent_relative], "https://brew.sh/test1/example/"],
+      [[:redirection_parent_relative, :redirection_parent_relative], "https://brew.sh/test1/example/example/"],
+    ]) do |redirects, expected|
+      it "resolves #{redirects.join(" then ")} relative to the base URL" do
+        responses = response_hash.values_at(*redirects, :ok)
+        expect(curl_response_follow_redirections(responses, "https://brew.sh/test1/test2")).to eq(expected)
+      end
     end
 
     it "returns new base when there are absolute location(s)", :aggregate_failures do

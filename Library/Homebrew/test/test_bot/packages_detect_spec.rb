@@ -10,6 +10,9 @@ RSpec.describe Homebrew::TestBot::PackagesDetect do
     end
   end
 
+  sig { returns(Homebrew::Cmd::TestBotCmd::Args) }
+  def args = Homebrew::Cmd::TestBotCmd.new(["--only-packages-detect"]).args
+
   sig { params(tap: Tap, message: String, initial: T::Boolean, empty: T::Boolean).void }
   def commit_tap(tap, message, initial: false, empty: false)
     git = ["git", "-C", tap.path.to_s]
@@ -32,60 +35,64 @@ RSpec.describe Homebrew::TestBot::PackagesDetect do
     ENV["GITHUB_OUTPUT"] = (tap.path/"output").to_s
   end
 
-  it "reports changed formulae and casks with separate lists for additions and deletions", :aggregate_failures do
-    tap = Tap.fetch("thirdparty/mixed")
-    removed = write_test_file(tap.cask_dir/"removed.rb", "# removed")
-    app = write_test_file(tap.cask_dir/"a/app.rb", "# first")
-    git = ["git", "-C", tap.path.to_s]
-    commit_tap(tap, "Initial tap", initial: true)
-    Utils.safe_popen_read(*git, "remote", "add", "origin", tap.path.to_s)
-    Utils.safe_popen_read(*git, "switch", "-c", "changes")
-    removed.unlink
-    app.append_lines("# changed")
-    (tap.cask_dir/"new.rb").write("# new")
-    write_test_file(tap.path/"Formula/new.rb", "# formula")
-    commit_tap(tap, "Change both packages")
+  context "with formula and cask changes in a pull request" do
+    sig { returns(Tap) }
+    let(:tap) { Tap.fetch("thirdparty/mixed") }
 
-    github_event(tap, "pull_request", "refs/pull/1/merge")
-
-    mktmpdir.cd do
-      args = Homebrew::Cmd::TestBotCmd.new(["--only-packages-detect"]).args
-      expect do
-        expect(Homebrew::TestBot::TestRunner.run!(tap, git: "git", args:)).to be(true)
-      end.to output(%r{deleted_casks +thirdparty/mixed/removed}).to_stdout
+    before do
+      removed = write_test_file(tap.cask_dir/"removed.rb", "# removed")
+      app = write_test_file(tap.cask_dir/"a/app.rb", "# first")
+      git = ["git", "-C", tap.path.to_s]
+      commit_tap(tap, "Initial tap", initial: true)
+      Utils.safe_popen_read(*git, "remote", "add", "origin", tap.path.to_s)
+      Utils.safe_popen_read(*git, "switch", "-c", "changes")
+      removed.unlink
+      app.append_lines("# changed")
+      (tap.cask_dir/"new.rb").write("# new")
+      write_test_file(tap.path/"Formula/new.rb", "# formula")
+      commit_tap(tap, "Change both packages")
     end
 
-    expect((tap.path/"output").readlines(chomp: true)).to include(*%w[
-      testing_formulae=thirdparty/mixed/new
-      testing_casks=thirdparty/mixed/new,thirdparty/mixed/app
-      added_casks=thirdparty/mixed/new
-      deleted_casks=thirdparty/mixed/removed
-    ])
-  ensure
-    FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
+    after do
+      FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
+    end
+
+    it "reports changed formulae and casks with separate lists for additions and deletions", :aggregate_failures do
+      github_event(tap, "pull_request", "refs/pull/1/merge")
+
+      mktmpdir.cd do
+        expect { expect(Homebrew::TestBot::TestRunner.run!(tap, git: "git", args:)).to be(true) }
+          .to output(%r{deleted_casks +thirdparty/mixed/removed}).to_stdout
+      end
+
+      expect((tap.path/"output").readlines(chomp: true)).to include(*%w[
+        testing_formulae=thirdparty/mixed/new
+        testing_casks=thirdparty/mixed/new,thirdparty/mixed/app
+        added_casks=thirdparty/mixed/new
+        deleted_casks=thirdparty/mixed/removed
+      ])
+    end
   end
 
   it "detects merge-group changes from origin/main when origin/HEAD is missing", :aggregate_failures do
-    mktmpdir do |path|
-      tap = Tap.fetch("thirdparty/queued")
-      allow(tap).to receive(:path).and_return(path)
-      git = ["git", "-C", path.to_s]
-      commit_tap(tap, "Initial tap", initial: true, empty: true)
-      Utils.safe_popen_read(*git, "update-ref", "refs/remotes/origin/main", "HEAD")
-      tap.cask_dir.mkpath
-      (tap.cask_dir/"queued.rb").write("# new cask")
-      commit_tap(tap, "Add queued cask")
+    path = mktmpdir
+    tap = Tap.fetch("thirdparty/queued")
+    allow(tap).to receive(:path).and_return(path)
+    git = ["git", "-C", path.to_s]
+    commit_tap(tap, "Initial tap", initial: true, empty: true)
+    Utils.safe_popen_read(*git, "update-ref", "refs/remotes/origin/main", "HEAD")
+    tap.cask_dir.mkpath
+    (tap.cask_dir/"queued.rb").write("# new cask")
+    commit_tap(tap, "Add queued cask")
 
-      github_event(tap, "merge_group", "refs/heads/gh-readonly-queue/main/pr-1")
-      detect = described_class.new("HEAD", tap:, git: "git", dry_run: false, fail_fast: false, verbose: false)
-      args = Homebrew::Cmd::TestBotCmd.new(["--only-packages-detect"]).args
+    github_event(tap, "merge_group", "refs/heads/gh-readonly-queue/main/pr-1")
+    detect = described_class.new("HEAD", tap:, git: "git", dry_run: false, fail_fast: false, verbose: false)
 
-      detect.run!(args:)
-      expect(detect.testing_casks).to eq(["thirdparty/queued/queued"])
+    detect.run!(args:)
+    expect(detect.testing_casks).to eq(["thirdparty/queued/queued"])
 
-      Utils.safe_popen_read(*git, "update-ref", "-d", "refs/remotes/origin/main")
-      expect { detect.run!(args:) }.to raise_error(UsageError, %r{origin/main})
-    end
+    Utils.safe_popen_read(*git, "update-ref", "-d", "refs/remotes/origin/main")
+    expect { detect.run!(args:) }.to raise_error(UsageError, %r{origin/main})
   end
 
   it "accepts --only-formulae-detect as an alias for package detection" do

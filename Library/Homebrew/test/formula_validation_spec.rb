@@ -55,30 +55,16 @@ RSpec.describe Formula do
       end.to fail_with_invalid :url
     end
 
-    it "validates the `version`", :aggregate_failures do
-      expect do
-        formula do
-          T.bind(self, T.class_of(Formula))
-          url "foo"
-          version "version with spaces"
-        end
-      end.to fail_with_invalid :version
-
-      expect do
-        formula do
-          T.bind(self, T.class_of(Formula))
-          url "foo"
-          version ""
-        end
-      end.to fail_with_invalid :version
-
-      expect do
-        formula do
-          T.bind(self, T.class_of(Formula))
-          url "foo"
-          version nil
-        end
-      end.to fail_with_invalid :version
+    test_each(["version with spaces", "", nil]) do |invalid_version|
+      it "rejects #{invalid_version.inspect} as a version" do
+        expect do
+          formula do
+            T.bind(self, T.class_of(Formula))
+            url "foo"
+            version invalid_version
+          end
+        end.to fail_with_invalid :version
+      end
     end
 
     specify "HEAD-only is valid" do

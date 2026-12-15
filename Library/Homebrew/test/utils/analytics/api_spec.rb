@@ -4,6 +4,9 @@
 require "utils/analytics/api"
 
 RSpec.describe Utils::Analytics::API do
+  sig { returns(Utils::Analytics::API) }
+  subject(:command) { described_class.new }
+
   before do
     allow_any_instance_of(described_class).to receive(:sleep)
   end
@@ -12,29 +15,34 @@ RSpec.describe Utils::Analytics::API do
     expect(Utils::Analytics::API::CATEGORIES).to include("homebrew-env-config")
   end
 
-  it "replaces InfluxDB reports without deleting security or Git reports" do
-    stub_const("Utils::Analytics::API::CATEGORIES", %w[core-install os-version])
-    stub_const("Utils::Analytics::API::DAYS", ["30"])
-    influx = instance_double(Utils::Analytics::Influx, setup_python: nil, venv_python: Pathname("python"),
-                             influxdb_query_script: Pathname("query.py"), query: [{ total_count: 42 }])
-    allow(Utils::Analytics::Influx).to receive(:new).and_return(influx)
-    allow(SystemCommand).to receive(:safe_system).with(Pathname("python"), Pathname("query.py"), "--check")
-    generator = described_class.new
-    allow(generator).to receive_messages(generate_repositories: nil, generate_releases: nil,
-                                         generate_formula_history: nil, generate_github_packages: nil)
-    mktmpdir.cd do
-      Utils::Analytics.write_api("security", "corpus", { count: 1 })
-      Utils::Analytics.write_api("security", "current", { count: 2 })
-      Utils::Analytics.write_api("github", "history", { count: 3 })
-      Utils::Analytics.write_api("install", "obsolete", { count: 4 })
-      generator.generate
+  context "with InfluxDB data for two categories" do
+    before do
+      stub_const("Utils::Analytics::API::CATEGORIES", %w[core-install os-version])
+      stub_const("Utils::Analytics::API::DAYS", ["30"])
+      influx = instance_double(Utils::Analytics::Influx, setup_python: nil, venv_python: Pathname("python"),
+                               influxdb_query_script: Pathname("query.py"), query: [{ total_count: 42 }])
+      allow(Utils::Analytics::Influx).to receive(:new).and_return(influx)
+      allow(SystemCommand).to receive(:safe_system).with(Pathname("python"), Pathname("query.py"), "--check")
+    end
 
-      expect(Dir.glob("{_data,api}/analytics/**/*.json"))
-        .to contain_exactly("_data/analytics/install/homebrew-core/30d.json", "_data/analytics/os-version/30d.json",
-                            "api/analytics/install/homebrew-core/30d.json", "api/analytics/os-version/30d.json",
-                            "_data/analytics/security/corpus.json", "_data/analytics/security/current.json",
-                            "api/analytics/security/corpus.json", "api/analytics/security/current.json",
-                            "_data/analytics/github/history.json", "api/analytics/github/history.json")
+    it "replaces InfluxDB reports without deleting security or Git reports" do
+      generator = described_class.new
+      allow(generator).to receive_messages(generate_repositories: nil, generate_releases: nil,
+                                           generate_formula_history: nil, generate_github_packages: nil)
+      mktmpdir.cd do
+        Utils::Analytics.write_api("security", "corpus", { count: 1 })
+        Utils::Analytics.write_api("security", "current", { count: 2 })
+        Utils::Analytics.write_api("github", "history", { count: 3 })
+        Utils::Analytics.write_api("install", "obsolete", { count: 4 })
+        generator.generate
+
+        expect(Dir.glob("{_data,api}/analytics/**/*.json"))
+          .to contain_exactly("_data/analytics/install/homebrew-core/30d.json", "_data/analytics/os-version/30d.json",
+                              "api/analytics/install/homebrew-core/30d.json", "api/analytics/os-version/30d.json",
+                              "_data/analytics/security/corpus.json", "_data/analytics/security/current.json",
+                              "api/analytics/security/corpus.json", "api/analytics/security/current.json",
+                              "_data/analytics/github/history.json", "api/analytics/github/history.json")
+      end
     end
   end
 
@@ -168,7 +176,6 @@ RSpec.describe Utils::Analytics::API do
   end
 
   it "keeps completed years cached on a later day" do
-    command = described_class.new
     allow(GitHub::API).to receive(:open_rest).and_return({ "total_count" => 123, "incomplete_results" => false })
     allow(Time).to receive(:now).and_return(Time.utc(2026, 10, 23))
     command.github_activity("Homebrew/brew", from: "2025-01-01", to: "2026-01-01")
@@ -184,7 +191,6 @@ RSpec.describe Utils::Analytics::API do
   end
 
   it "refreshes the last day's partial snapshot before freezing an annual count" do
-    command = described_class.new
     allow(Time).to receive(:now).and_return(Time.utc(2026, 12, 31, 12))
     allow(GitHub::API).to receive(:open_rest).and_return({ "total_count" => 123, "incomplete_results" => false })
     command.github_activity("Homebrew/brew", from: "2026-01-01", to: "2027-01-01")
@@ -240,7 +246,6 @@ RSpec.describe Utils::Analytics::API do
   end
 
   it "publishes current totals and annual advisory counts with exclusive end dates" do
-    command = described_class.new
     allow(Time).to receive(:now).and_return(Time.utc(2026, 10, 23))
     allow(Utils::Analytics::Repository).to receive(:new).and_return(
       instance_double(Utils::Analytics::Repository,
@@ -266,7 +271,6 @@ RSpec.describe Utils::Analytics::API do
   end
 
   it "adds catalogue totals only when the formula backfill is complete" do
-    command = described_class.new
     allow(Utils::Analytics::Repository).to receive(:new).and_return(
       instance_double(Utils::Analytics::Repository, rows: [{ "period" => "current", "formulae" => 7 }]),
     )
@@ -303,37 +307,42 @@ RSpec.describe Utils::Analytics::API do
     end
   end
 
-  it "uses frozen years and sums current counts without all-time searches" do
-    allow(Time).to receive(:now).and_return(Time.utc(2026, 10, 24))
-    allow(Utils::Analytics::Repository).to receive(:new).and_return(
-      instance_double(Utils::Analytics::Repository,
-                      rows:              [{ "period" => "current", "pull_requests_merged" => 999 },
-                                          { "period" => "2026", "pull_requests_merged" => 9 },
-                                          { "period" => "2025", "pull_requests_merged" => 990 }],
-                      author_identities: {}),
-    )
-    mktmpdir.cd do
-      Pathname("history.json").write(JSON.generate({
-        github: { through_year: 2025, repositories: { "Homebrew/brew" => {
-          rows: [{ period: "current", pull_requests_opened: 999 },
-                 { period: "2026", pull_requests_opened: 999 },
-                 { period: "2025", pull_requests_opened: 100, pull_requests_merged: 80,
-                   issues_opened: 20, security_advisories: 2 }],
-        } } },
-      }))
-      command = described_class.new(history: "history.json")
-      allow(command).to receive(:repository_advisories).and_return([])
-      allow(command).to receive(:github_activity).and_raise("Unexpected historical or all-time search")
-      allow(command).to receive(:github_activity).with("Homebrew/brew", from: "2026-01-01", to: "2026-10-24")
-                                                 .and_return({ "pull_requests_opened" => 10, "issues_opened" => 3 })
-      command.generate_repositories(repositories: { "Homebrew/brew" => Pathname.pwd })
+  context "with current and historical repository activity" do
+    before do
+      allow(Time).to receive(:now).and_return(Time.utc(2026, 10, 24))
+      allow(Utils::Analytics::Repository).to receive(:new).and_return(
+        instance_double(Utils::Analytics::Repository,
+                        rows:              [{ "period" => "current", "pull_requests_merged" => 999 },
+                                            { "period" => "2026", "pull_requests_merged" => 9 },
+                                            { "period" => "2025", "pull_requests_merged" => 990 }],
+                        author_identities: {}),
+      )
+    end
 
-      expect(JSON.parse(Pathname("_data/analytics/github/history.json").read)
-                 .dig("repositories", "Homebrew/brew", "rows"))
-        .to match([include("period" => "current", "pull_requests_opened" => 110, "pull_requests_merged" => 89,
-                           "issues_opened" => 23, "security_advisories" => 2),
-                   include("period" => "2026", "pull_requests_opened" => 10, "pull_requests_merged" => 9),
-                   include("period" => "2025", "pull_requests_opened" => 100, "pull_requests_merged" => 80)])
+    it "uses frozen years and sums current counts without all-time searches" do
+      mktmpdir.cd do
+        Pathname("history.json").write(JSON.generate({
+          github: { through_year: 2025, repositories: { "Homebrew/brew" => {
+            rows: [{ period: "current", pull_requests_opened: 999 },
+                   { period: "2026", pull_requests_opened: 999 },
+                   { period: "2025", pull_requests_opened: 100, pull_requests_merged: 80,
+                     issues_opened: 20, security_advisories: 2 }],
+          } } },
+        }))
+        command = described_class.new(history: "history.json")
+        allow(command).to receive(:repository_advisories).and_return([])
+        allow(command).to receive(:github_activity).and_raise("Unexpected historical or all-time search")
+        allow(command).to receive(:github_activity).with("Homebrew/brew", from: "2026-01-01", to: "2026-10-24")
+                                                   .and_return({ "pull_requests_opened" => 10, "issues_opened" => 3 })
+        command.generate_repositories(repositories: { "Homebrew/brew" => Pathname.pwd })
+
+        expect(JSON.parse(Pathname("_data/analytics/github/history.json").read)
+                   .dig("repositories", "Homebrew/brew", "rows"))
+          .to match([include("period" => "current", "pull_requests_opened" => 110, "pull_requests_merged" => 89,
+                             "issues_opened" => 23, "security_advisories" => 2),
+                     include("period" => "2026", "pull_requests_opened" => 10, "pull_requests_merged" => 9),
+                     include("period" => "2025", "pull_requests_opened" => 100, "pull_requests_merged" => 80)])
+      end
     end
   end
 
@@ -426,7 +435,6 @@ RSpec.describe Utils::Analytics::API do
   end
 
   it "deduplicates contributors across the three primary repositories and years" do
-    command = described_class.new
     allow(Time).to receive(:now).and_return(Time.utc(2026, 10, 23))
     repositories = {
       "Homebrew/brew"            => { "2025" => %w[a b], "2026" => %w[a] },

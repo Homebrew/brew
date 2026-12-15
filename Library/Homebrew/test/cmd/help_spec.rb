@@ -16,98 +16,68 @@ RSpec.describe Homebrew::Cmd::HelpCmd, :integration_test do
         .and be_a_success
     end
 
-    it "prints the originating tap for an external command from a third-party tap" do
-      tap_path = HOMEBREW_TAP_DIRECTORY/"trusthelp/homebrew-foo"
-      tap_path.mkpath
-      tap_path.cd do
-        system "git", "init"
-        system "git", "remote", "add", "origin", "https://github.com/trusthelp/homebrew-foo"
-        FileUtils.touch "readme"
-        system "git", "add", "--all"
-        system "git", "commit", "-m", "init"
-      end
-      cmd_path = write_test_file(tap_path/"cmd/hello-trust-tap.rb", <<~RUBY)
-        # typed: strict
-        # frozen_string_literal: true
+    context "with an external command from a third-party tap" do
+      sig { returns(T::Hash[String, String]) }
+      let(:trust_env) { { "HOMEBREW_USER_CONFIG_HOME" => mktmpdir.to_s } }
 
-        raise "leaked SECRET_TOKEN" if ENV["SECRET_TOKEN"]
+      before do
+        tap_path = HOMEBREW_TAP_DIRECTORY/"trusthelp/homebrew-foo"
+        tap_path.mkpath
+        tap_path.cd do
+          system "git", "init"
+          system "git", "remote", "add", "origin", "https://github.com/trusthelp/homebrew-foo"
+          FileUtils.touch "readme"
+          system "git", "add", "--all"
+          system "git", "commit", "-m", "init"
+        end
+        cmd_path = write_test_file(tap_path/"cmd/hello-trust-tap.rb", <<~RUBY)
+          # typed: strict
+          # frozen_string_literal: true
 
-        require "abstract_command"
+          raise "leaked SECRET_TOKEN" if ENV["SECRET_TOKEN"]
 
-        module Homebrew
-          module Cmd
-            class HelloTrustTap < AbstractCommand
-              cmd_args do
-                description "A friendly greeter from a tap."
+          require "abstract_command"
+
+          module Homebrew
+            module Cmd
+              class HelloTrustTap < AbstractCommand
+                cmd_args do
+                  description "A friendly greeter from a tap."
+                end
+
+                sig { override.void }
+                def run; end
               end
-
-              sig { override.void }
-              def run; end
             end
           end
-        end
-      RUBY
-      cmd_path.chmod(0755)
-      trust_home = Pathname(TEST_TMPDIR)/"help-tap-trust"
-      trust_env = { "HOMEBREW_USER_CONFIG_HOME" => trust_home.to_s }
-      with_env(trust_env) { Homebrew::Trust.trust!(:tap, Tap.fetch("trusthelp/foo")) }
-
-      expect do
-        brew "help", "hello-trust-tap", trust_env.merge("SECRET_TOKEN" => "password")
+        RUBY
+        cmd_path.chmod(0755)
       end
-        .to output(%r{^From tap: trusthelp/foo$}).to_stdout
-        .and not_to_output.to_stderr
-        .and be_a_success
-    ensure
-      FileUtils.rm_rf trust_home if trust_home
-      FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"trusthelp"
-    end
 
-    it "requires trust for an external command from a third-party tap", :aggregate_failures do
-      tap_path = HOMEBREW_TAP_DIRECTORY/"trusthelp/homebrew-foo"
-      tap_path.mkpath
-      tap_path.cd do
-        system "git", "init"
-        system "git", "remote", "add", "origin", "https://github.com/trusthelp/homebrew-foo"
-        FileUtils.touch "readme"
-        system "git", "add", "--all"
-        system "git", "commit", "-m", "init"
-      end
-      cmd_path = write_test_file(tap_path/"cmd/hello-trust-tap.rb", <<~RUBY)
-        # typed: strict
-        # frozen_string_literal: true
+      after { FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"trusthelp" }
 
-        require "abstract_command"
+      it "prints the originating tap" do
+        with_env(trust_env) { Homebrew::Trust.trust!(:tap, Tap.fetch("trusthelp/foo")) }
 
-        module Homebrew
-          module Cmd
-            class HelloTrustTap < AbstractCommand
-              cmd_args do
-                description "A friendly greeter from a tap."
-              end
-
-              sig { override.void }
-              def run; end
-            end
-          end
+        expect do
+          brew "help", "hello-trust-tap", trust_env.merge("SECRET_TOKEN" => "password")
         end
-      RUBY
-      cmd_path.chmod(0755)
-      trust_home = Pathname(TEST_TMPDIR)/"help-command-trust"
-      trust_env = { "HOMEBREW_USER_CONFIG_HOME" => trust_home.to_s }
+          .to output(%r{^From tap: trusthelp/foo$}).to_stdout
+          .and not_to_output.to_stderr
+          .and be_a_success
+      end
 
-      expect { brew "help", "hello-trust-tap", trust_env.dup }
-        .to output(%r{trusthelp/foo}).to_stderr
-        .and be_a_failure
+      it "requires trust", :aggregate_failures do
+        expect { brew "help", "hello-trust-tap", trust_env.dup }
+          .to output(%r{trusthelp/foo}).to_stderr
+          .and be_a_failure
 
-      with_env(trust_env) { Homebrew::Trust.trust!(:command, "trusthelp/foo/hello-trust-tap") }
+        with_env(trust_env) { Homebrew::Trust.trust!(:command, "trusthelp/foo/hello-trust-tap") }
 
-      expect { brew "help", "hello-trust-tap", trust_env.dup }
-        .to output(%r{^From tap: trusthelp/foo$}).to_stdout
-        .and be_a_success
-    ensure
-      FileUtils.rm_rf trust_home if trust_home
-      FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"trusthelp"
+        expect { brew "help", "hello-trust-tap", trust_env.dup }
+          .to output(%r{^From tap: trusthelp/foo$}).to_stdout
+          .and be_a_success
+      end
     end
 
     it "does not print the originating tap for an external command from an official tap" do
