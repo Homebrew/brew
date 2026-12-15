@@ -14,6 +14,14 @@ RSpec.describe Homebrew::DevCmd::Benchmark do
     path
   end
 
+  sig { params(name: String).returns(Formula) }
+  def benchmark_formula(name)
+    formula(name) do
+      T.bind(self, T.class_of(Formula))
+      url "https://brew.sh/#{name}-1.0.tar.gz"
+    end
+  end
+
   it "benchmarks a Formula", :aggregate_failures, :integration_test do
     formula_file = setup_test_formula "testball"
     write_executable(HOMEBREW_PREFIX/"bin/brew", <<~SH)
@@ -108,6 +116,11 @@ RSpec.describe Homebrew::DevCmd::Benchmark do
     let(:commands) { [] }
 
     before do
+      first = benchmark_formula("first")
+      second = benchmark_formula("second")
+      stub_formula_loader(first, "first", call_original: true)
+      stub_formula_loader(first, "homebrew/core/first")
+      stub_formula_loader(second, "second")
       success = instance_double(SystemCommand::Result, stdout: "")
       allow(benchmark).to receive_messages(which: hyperfine, system_command: success)
       allow(benchmark).to receive(:system_command) do |_, args:, **|
@@ -150,7 +163,9 @@ RSpec.describe Homebrew::DevCmd::Benchmark do
     end
 
     context "with duplicate formula names" do
-      let(:benchmark) { described_class.new(["--runs=1", "--multi-install", "first", "SECOND", "first", "second"]) }
+      let(:benchmark) do
+        described_class.new(["--runs=1", "--multi-install", "first", "homebrew/core/first", "SECOND", "second"])
+      end
 
       it "uses distinct formulae for setup, workloads, cleanup and results" do
         directory.cd { benchmark.run }
@@ -170,6 +185,10 @@ RSpec.describe Homebrew::DevCmd::Benchmark do
   end
 
   it "cleans all benchmark formulae if a multi-formula measurement fails", :aggregate_failures do
+    first = benchmark_formula("first")
+    second = benchmark_formula("second")
+    stub_formula_loader(first, "first", call_original: true)
+    stub_formula_loader(second, "second")
     hyperfine = write_executable(mktmpdir/"hyperfine", "#!/bin/sh\n")
     benchmark = described_class.new(["--runs=1", "--multi-install", "first", "second"])
     commands = []
@@ -189,7 +208,10 @@ RSpec.describe Homebrew::DevCmd::Benchmark do
   end
 
   it "requires two distinct formulae for a multi-formula benchmark" do
-    benchmark = described_class.new(["--multi-install", "first", "FIRST"])
+    first = benchmark_formula("first")
+    stub_formula_loader(first, "first", call_original: true)
+    stub_formula_loader(first, "homebrew/core/first")
+    benchmark = described_class.new(["--multi-install", "first", "homebrew/core/first"])
 
     expect { benchmark.run }.to raise_error(UsageError, /at least two distinct formulae/)
   end
