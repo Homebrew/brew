@@ -35,6 +35,9 @@ module APIHashable
     when Array
       value.map { |v| deep_remove_placeholders(v) }
     when String
+      # Every placeholder contains `$`, so most strings need no substitutions.
+      return value.dup unless value.include?("$")
+
       value.gsub(HOMEBREW_PREFIX_PLACEHOLDER, HOMEBREW_PREFIX)
            .gsub(HOMEBREW_CELLAR_PLACEHOLDER, HOMEBREW_CELLAR)
            .gsub(HOMEBREW_HOME_PLACEHOLDER, Dir.home)
