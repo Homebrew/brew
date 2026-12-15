@@ -440,14 +440,20 @@ module Homebrew
         return "invalid algorithm"
       end
 
-      require "openssl"
+      # Only the C extension is needed: `openssl` also loads `openssl/ssl`,
+      # which builds a default certificate store from the CA bundle.
+      require "openssl.so"
 
+      # Hash the signing input in parts rather than copying the large payload.
+      digest = OpenSSL::Digest.new("SHA512")
+      digest << protected_b64 << "." << payload
       pubkey = OpenSSL::PKey::RSA.new(jws_public_key_pem)
-      return "signature mismatch" unless pubkey.verify_pss("SHA512",
+      return "signature mismatch" unless pubkey.verify_raw("SHA512",
                                                            urlsafe_decode64(signature_b64),
-                                                           "#{protected_b64}.#{payload}",
-                                                           salt_length: :digest,
-                                                           mgf1_hash:   "SHA512")
+                                                           digest.digest,
+                                                           rsa_padding_mode: "pss",
+                                                           rsa_pss_saltlen:  "digest",
+                                                           rsa_mgf1_md:      "SHA512")
 
       nil
     end
