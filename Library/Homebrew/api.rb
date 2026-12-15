@@ -440,9 +440,7 @@ module Homebrew
         return "invalid algorithm"
       end
 
-      # Only the C extension is needed: `openssl` also loads `openssl/ssl`,
-      # which builds a default certificate store from the CA bundle.
-      require "openssl.so"
+      require "openssl"
 
       # Hash the signing input in parts rather than copying the large payload.
       digest = OpenSSL::Digest.new("SHA512")
