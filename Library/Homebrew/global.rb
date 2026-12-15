@@ -149,6 +149,11 @@ module Homebrew
   end
 end
 
+require "date"
+# Psych is no longer loaded on every command, but formulae, casks and
+# external commands may still use `YAML` without requiring it.
+autoload :YAML, "yaml"
+autoload :Psych, "psych"
 require "PATH"
 ENV["HOMEBREW_PATH"] ||= ENV.fetch("PATH")
 original_paths = PATH.new(ENV.fetch("HOMEBREW_PATH")).filter_map do |p|

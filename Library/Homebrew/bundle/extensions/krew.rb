@@ -2,7 +2,6 @@
 # frozen_string_literal: true
 
 require "bundle/extensions/extension"
-require "yaml"
 
 module Homebrew
   module Bundle
@@ -88,6 +87,7 @@ module Homebrew
               @indexes_updated = true
             end
 
+            require "yaml"
             receipt = YAML.safe_load_file(File.join(ENV["KREW_ROOT"].presence || "#{Dir.home}/.krew",
                                                     "receipts", "#{File.basename(name)}.yaml"))
             spec = receipt["spec"] if receipt.is_a?(Hash)

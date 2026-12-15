@@ -93,7 +93,8 @@ module Homebrew
         load_path_cache:    true,
         # Ruby refuses InstructionSequence#to_binary while Coverage is active.
         compile_cache_iseq: compile_cache && ENV["HOMEBREW_TESTS_COVERAGE"].nil?,
-        compile_cache_yaml: compile_cache,
+        # Caching YAML loads Psych on every command but few commands read YAML.
+        compile_cache_yaml: false,
       )
     end
 

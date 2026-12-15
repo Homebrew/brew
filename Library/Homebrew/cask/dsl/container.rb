@@ -31,6 +31,7 @@ module Cask
 
       sig { returns(String) }
       def to_yaml
+        require "yaml"
         pairs.to_yaml
       end
 
