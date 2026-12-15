@@ -31,8 +31,9 @@ RSpec.describe Homebrew::Bundle::Uv do
         .with(Pathname("uv"), args: ["tool", "dir"])
         .and_return("/tmp/uv tools\n")
       allow(SystemCommand).to receive(:run!)
-        .with(Pathname("uv"), args:         ["pip", "install", "--dry-run", "--upgrade", "--python",
-                                             "/tmp/uv tools/example-tool/bin/python",
+        .with(Pathname("uv"), args:         ["pip", "install", "--dry-run",
+                                             "--upgrade-package", "example-tool[extra]",
+                                             "--python", "/tmp/uv tools/example-tool/bin/python",
                                              "example-tool[extra]", "dependency<2"],
                               print_stderr: false)
         .and_return(instance_double(SystemCommand::Result, stderr: output))
@@ -48,13 +49,23 @@ RSpec.describe Homebrew::Bundle::Uv do
 
     it "resolves Git sources rather than registry versions" do
       expect(SystemCommand).to receive(:run!)
-        .with(Pathname("uv"), args:         ["pip", "install", "--dry-run", "--upgrade", "--python",
-                                             "/tmp/uv tools/example-tool/bin/python",
+        .with(Pathname("uv"), args:         ["pip", "install", "--dry-run",
+                                             "--upgrade-package", "example-tool[extra]",
+                                             "--python", "/tmp/uv tools/example-tool/bin/python",
                                              "example-tool[extra] @ git+https://example.com/tool", "dependency<2"],
                               print_stderr: false)
         .and_return(instance_double(SystemCommand::Result, stderr: output))
       described_class.package_outdated?("example-tool[extra]", with:   ["dependency<2"],
                                                                source: "git+https://example.com/tool")
+    end
+
+    it "limits the upgrade check to the tool's own package" do
+      expect(SystemCommand).to receive(:run!)
+        .with(Pathname("uv"), args:         ["pip", "install", "--dry-run", "--upgrade-package", "example-tool",
+                                             "--python", "/tmp/uv tools/example-tool/bin/python", "example-tool"],
+                              print_stderr: false)
+        .and_return(instance_double(SystemCommand::Result, stderr: "Would make no changes\n"))
+      described_class.package_outdated?("example-tool")
     end
 
     context "when the environment is current" do
@@ -123,8 +134,9 @@ RSpec.describe Homebrew::Bundle::Uv do
 
         it "preserves the requirement when detecting upgrades" do
           expect(SystemCommand).to receive(:run!)
-            .with(Pathname("uv"), args: ["pip", "install", "--dry-run", "--upgrade", "--python",
-                                         "/tmp/tools/example-tool/bin/python",
+            .with(Pathname("uv"), args: ["pip", "install", "--dry-run",
+                                         "--upgrade-package", "example-tool[extra]",
+                                         "--python", "/tmp/tools/example-tool/bin/python",
                                          "example-tool[extra]#{requirement}", "dependency<2"], print_stderr: false)
             .and_return(instance_double(SystemCommand::Result, stderr: "Would make no changes\n"))
           described_class.package_outdated?("example-tool[extra]", with: ["dependency<2"])

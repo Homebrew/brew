@@ -146,7 +146,7 @@ module Homebrew
         def package_outdated?(name, with: nil, source: nil)
           output = SystemCommand.run!(
             package_manager_executable!,
-            args:         ["pip", "install", "--dry-run", "--upgrade",
+            args:         ["pip", "install", "--dry-run", "--upgrade-package", name,
                            "--python", tool_python(name),
                            upgrade_requirement(name, source:), *normalize_with(with || [])],
             print_stderr: false,
