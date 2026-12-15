@@ -205,6 +205,7 @@ Layout/LineLength:
       ' name "',
       ' pkg "',
       ' pkgutil: "',
+      ' version "',
       "    sha256 cellar: ",
       "    sha256  ",
       "#{language}",
