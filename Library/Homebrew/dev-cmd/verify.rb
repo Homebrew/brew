@@ -10,21 +10,23 @@ module Homebrew
       cmd_args do
         description <<~EOS
           Verify the build provenance of `homebrew/core` bottles against the Sigstore
-          attestations published with them. This is done by first fetching the
-          given bottles and then verifying their provenance.
+          attestations published with them. This fetches each bottle's manifest, which
+          holds its attestation, and verifies it for the bottle's checksum in the
+          formula. It does not download the bottles: `brew fetch` checks one against
+          that checksum.
         EOS
         flag   "--os=",
-               description: "Download for the given operating system. " \
-                            "(Pass `all` to download for all operating systems.)"
+               description: "Verify bottles for the given operating system. " \
+                            "(Pass `all` to verify for all operating systems.)"
         flag   "--arch=",
-               description: "Download for the given CPU architecture. " \
-                            "(Pass `all` to download for all architectures.)"
+               description: "Verify bottles for the given CPU architecture. " \
+                            "(Pass `all` to verify for all architectures.)"
         flag   "--bottle-tag=",
-               description: "Download a bottle for given tag."
+               description: "Verify the bottle for the given tag."
         switch "--deps",
-               description: "Also download dependencies for any listed <formula>."
+               description: "Also verify the bottles of dependencies of any listed <formula>."
         switch "-f", "--force",
-               description: "Remove a previously cached version and re-fetch."
+               description: "Remove previously cached manifests and re-fetch them."
         switch "-j", "--json",
                description: "Return JSON for the attestation data for each bottle."
 
@@ -55,12 +57,13 @@ module Homebrew
               bottle = formula.bottle_for_tag(bottle_tag)
 
               if bottle
-                bottle.clear_cache if args.force?
-                bottle.fetch
                 begin
                   # Its own manifest holds a bottle's attestation; a bottle block names only the index listing it.
+                  index = bottle.github_packages_manifest_resource
+                  index&.clear_cache if args.force?
                   bottle.fetch_tab
                   manifest = bottle.github_packages_platform_manifest_resource
+                  manifest.clear_cache if args.force? && manifest && !manifest.equal?(index)
                   manifest.fetch if manifest && !manifest.downloaded_and_valid?
                   attestation = Homebrew::Attestation.check_formula_attestation bottle
                   oh1 "#{bottle.filename} has a valid attestation" unless args.json?

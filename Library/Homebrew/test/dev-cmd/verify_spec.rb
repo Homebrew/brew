@@ -29,9 +29,8 @@ RSpec.describe Homebrew::DevCmd::Verify do
     let(:bottle) do
       instance_double(
         Bottle,
-        clear_cache:                                nil,
-        fetch:                                      nil,
         fetch_tab:                                  nil,
+        github_packages_manifest_resource:          nil,
         github_packages_platform_manifest_resource: nil,
         filename:                                   "fformula-name--1.0.#{Homebrew::SimulateSystem.current_arch}.bottle.tar.gz",
       )
@@ -90,6 +89,30 @@ RSpec.describe Homebrew::DevCmd::Verify do
       expect(bottle).to receive(:fetch_tab).ordered
       expect(manifest).to receive(:fetch).ordered
       expect(Homebrew::Attestation).to receive(:check_formula_attestation).ordered.and_return({})
+
+      expect { command.run }
+        .to output(/has a valid attestation/).to_stdout
+    end
+
+    it "verifies for the bottle's checksum in the formula without downloading the bottle", :aggregate_failures do
+      allow(Homebrew::Attestation).to receive(:check_formula_attestation).and_return({})
+      expect(bottle).not_to receive(:fetch)
+
+      expect { command.run }
+        .to output(/has a valid attestation/).to_stdout
+    end
+
+    it "fetches cached manifests again with `--force`", :aggregate_failures do
+      index = instance_double(Resource::BottleManifest)
+      manifest = instance_double(Resource::BottleManifest, downloaded_and_valid?: false)
+      allow(args).to receive(:force?).and_return(true)
+      allow(bottle).to receive_messages(github_packages_manifest_resource:          index,
+                                        github_packages_platform_manifest_resource: manifest)
+      allow(Homebrew::Attestation).to receive(:check_formula_attestation).and_return({})
+      expect(index).to receive(:clear_cache).ordered
+      expect(bottle).to receive(:fetch_tab).ordered
+      expect(manifest).to receive(:clear_cache).ordered
+      expect(manifest).to receive(:fetch).ordered
 
       expect { command.run }
         .to output(/has a valid attestation/).to_stdout

@@ -57,20 +57,24 @@ Pull requests must always fill in the repository's pull request template
   the bottle's download with that of the manifest holding its bundle and
   runs `Utils::Attestation.check_attestation` once both are there, as the
   bottle's `:verifying` phase. Staging waits for it.
-- `utils/attestation.rb` maps failures to `CannotInstallFormulaError`.
+- `utils/attestation.rb` maps failures to `CannotInstallFormulaError`,
+  whose message says whether the attestation is missing or invalid, why,
+  to run `brew update`, where to report it and how to opt out.
   `UnsupportedTapError` is ignored, as is a bottle with no attestation
   on a system Homebrew no longer builds bottles for (decision 14).
 - `env_config.rb`: `HOMEBREW_VERIFY_ATTESTATIONS` opts in and
   `HOMEBREW_NO_VERIFY_ATTESTATIONS` opts out. Homebrew/brew CI
   (`.github/workflows/tests.yml`) and `brew test-bot --only-formulae` for
   Homebrew/core opt in.
-- `dev-cmd/verify.rb`: `brew verify` fetches a bottle and the manifest
-  holding its bundle and verifies it as an install does.
+- `dev-cmd/verify.rb`: `brew verify` fetches the manifest holding a
+  bottle's bundle and verifies it as an install does, for the checksum in
+  the formula. It does not download the bottle.
 - `Bottle#github_packages_manifest_resource` (`Resource::BottleManifest`)
-  fetches the OCI image index anonymously through the mutable tag
-  `manifests/<version>[-<rebuild>]`. It has no expected digest, so it is only
-  parsed. Bottle blobs are fetched by digest and checked against the formula
-  SHA-256.
+  fetches a manifest anonymously: by the digest the API or the bottle
+  block gives, which it is checked against, or else the OCI image index
+  through the mutable tag `manifests/<version>[-<rebuild>]`, which is
+  only parsed. Bottle blobs are fetched by digest and checked against the
+  formula SHA-256.
 - `Bottle#github_packages_platform_manifest_resource` is the bottle's own
   manifest: the one the API names or, for a client that starts from a
   bottle block, the one its downloaded index lists, fetched by that
@@ -785,7 +789,7 @@ runner and one residential connection.
 | 13 | brew | 7 | Done: the `gh`, token and API paths removed, merged once the mirror reported full coverage |
 | 14 | brew | 8 | Done: a cached bottle is verified offline from its cached manifests, which `brew cleanup` removes with it |
 | 15 | brew | 7 to 8 | Done: a daily workflow authenticates the trusted root over TUF and verifies the newest bottles with `main` and the latest stable tag; rotation policy documented |
-| 16 | brew | 9 | Failure injection, `brew verify`, diagnostics and docs |
+| 16 | brew | 9 | Done: failure injection specs, `brew verify` from manifests alone, failure messages that say what to do and docs |
 | 17 | brew, homebrew-core | 9 | Catalogue sweep |
 | 18 | brew | 11 | Default for Homebrew developers |
 | 19 | brew | 12 | Default for unstable users |
@@ -1333,15 +1337,43 @@ nothing else depends on them.
     sets the date, the `actions/attest` update of item 10, the lead time
     is a week in a stable tag: a number proposed here, to be agreed in
     review.
-16. **Failure injection, `brew verify`, diagnostics and docs.** Specs for
-    modified, missing, replayed and stale manifests, annotations,
-    blobs and cache entries, and for registry outages, timeouts and rate
-    limits. Rewrite `brew verify` on the new path. Make every failure
-    message say what failed and what to do. Update
-    `docs/Homebrew-Security-and-Supply-Chain.md`, including
-    `HOMEBREW_NO_INSTALL_FROM_API` as the setting for environments that do
-    not want to trust the API, and document the distribution contract for
-    mirror operators in `docs/Bottles.md`.
+16. **Failure injection, `brew verify`, diagnostics and docs.** Done.
+    The specs run the download queue and the real verifier over a cache
+    that holds a real bundle, with every download failing. A manifest
+    that matches its digest is rejected when its bundle is replayed from
+    another bottle, is not a Sigstore bundle or has been removed. A
+    cached API manifest, index or listed manifest that does not match
+    its digest is deleted and the install fails without another. A
+    cached bottle whose bytes do not match its checksum is not verified.
+    A registry that is down, times out or limits request rate for a
+    manifest ends as a failed download that is neither verified nor
+    staged: one code path, as `curl` reports all three alike. Nothing
+    here is new behaviour. A manifest cannot be stale or replayed and
+    still match its digest, so those cases are the mismatch above; an
+    index fetched by tag can, which only a third-party tap has (item
+    22). The verifier's own tamper specs came with PRs 4 to 6.
+
+    `brew verify` no longer downloads bottles. It fetches the manifests
+    an install would and verifies the bundle for the checksum in the
+    formula, which is what a download is checked against anyway. On
+    14 December 2026 `brew verify hello fzf mise pup` took 4.1 seconds
+    from an empty cache, API download included, and left no bottle in
+    the cache. `--force` fetches the manifests again. This is what lets
+    the canary of item 15 and the sweep of item 17 run without
+    downloading the catalogue.
+
+    A rejected bottle's message now says whether its attestation is
+    missing or invalid, gives the verifier's reason, says to run
+    `brew update` first, as an outdated Homebrew cannot verify every new
+    bottle, and where to report a bottle that is still rejected, and
+    names the opt-out once (decision 11). A manifest that cannot be
+    fetched is reported by the download queue with its URL and `curl`'s
+    error, as any failed download is.
+
+    `docs/Homebrew-Security-and-Supply-Chain.md` describes the check as
+    it now is, including `HOMEBREW_NO_INSTALL_FROM_API` for environments
+    that do not want to trust the API. `docs/Bottles.md` has the
+    distribution contract for mirror operators.
 17. **Catalogue sweep.** A daily Homebrew/core workflow retrieves and
     verifies the bundle for every current bottle anonymously through the
     client path on macOS and Linux runners, and reports coverage, failures

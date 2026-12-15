@@ -789,9 +789,10 @@ RSpec.describe Homebrew::DownloadQueue do
 
       # A cached `gmp` bottle whose own manifest the JSON API names or, without
       # `from_api`, whose bottle block names the index that lists that manifest.
-      def cached_attested_bottle(from_api:, bundle: "publish-commit-bottles")
+      def cached_attested_bottle(from_api:,
+                                 attestation: (TEST_FIXTURE_DIR/"attestation/publish-commit-bottles.json").read)
         manifest = JSON.generate("layers" => [], "annotations" => manifest_annotations.merge(
-          "sh.brew.attestation" => (TEST_FIXTURE_DIR/"attestation/#{bundle}.json").read,
+          { "sh.brew.attestation" => attestation }.compact,
         ))
         manifest_sha256 = Digest::SHA256.hexdigest(manifest)
         index = JSON.generate("manifests" => [{ "digest"      => "sha256:#{manifest_sha256}",
@@ -829,25 +830,86 @@ RSpec.describe Homebrew::DownloadQueue do
 
           expect(download_queue.downloaded_and_verified?(bottle)).to be(true)
         end
+      end
 
-        it "rejects a bundle that attests another bottle in the cached manifest that #{named}" do
-          download_queue.enqueue(cached_attested_bottle(from_api:, bundle: "dispatch-rebottle"),
-                                 check_attestation: true)
+      # What a manifest that matches its digest can still hold in place of the bottle's bundle.
+      test_each_hash({
+        "replayed from another bottle"  => [(TEST_FIXTURE_DIR/"attestation/dispatch-rebottle.json").read,
+                                            /invalid build provenance/],
+        "that is not a Sigstore bundle" => ["{}", /invalid build provenance/],
+        "removed"                       => [nil, /no build provenance/],
+      }) do |description, (attestation, rejection)|
+        it "rejects the cached manifest that the JSON API names with its bundle #{description}" do
+          allow(Homebrew::Attestation).to receive(:required?).and_return(true)
+          download_queue.enqueue(cached_attested_bottle(from_api: true, attestation:), check_attestation: true)
 
-          expect { download_queue.fetch }.to raise_error(CannotInstallFormulaError, /invalid build provenance/)
+          expect { download_queue.fetch }.to raise_error(CannotInstallFormulaError, rejection)
+        end
+
+        it "rejects the cached manifest that an index lists with its bundle #{description}" do
+          allow(Homebrew::Attestation).to receive(:required?).and_return(true)
+          download_queue.enqueue(cached_attested_bottle(from_api: false, attestation:), check_attestation: true)
+
+          expect { download_queue.fetch }.to raise_error(CannotInstallFormulaError, rejection)
         end
       end
 
-      it "deletes a cached manifest that does not match its digest and fails without another",
-         :aggregate_failures do
-        bottle = cached_attested_bottle(from_api: true)
-        cached_manifest = bottle.github_packages_manifest_resource&.cached_download
+      test_each_hash({ "manifest that the JSON API names"  => true,
+                       "index that its bottle block names" => false }) do |cached, from_api|
+        it "deletes a cached #{cached} that does not match its digest and fails without another" do
+          bottle = cached_attested_bottle(from_api:)
+          cached_manifest = bottle.github_packages_manifest_resource&.cached_download
+          cached_manifest&.write("modified")
+
+          download_queue.enqueue(bottle, check_attestation: true)
+
+          aggregate_failures do
+            expect { download_queue.fetch }.to raise_error(DownloadError, /network blew up/)
+            expect(cached_manifest&.exist?).to be(false)
+          end
+        end
+      end
+
+      it "deletes a cached manifest that its index lists and that does not match its digest", :aggregate_failures do
+        bottle = cached_attested_bottle(from_api: false)
+        cached_manifest = bottle.github_packages_platform_manifest_resource&.cached_download
         cached_manifest&.write("modified")
 
         download_queue.enqueue(bottle, check_attestation: true)
 
-        expect { download_queue.fetch }.to raise_error(DownloadError, /network blew up/)
+        expect { download_queue.fetch }.to output(/network blew up/).to_stderr
         expect(cached_manifest&.exist?).to be(false)
+      end
+
+      it "does not verify a cached bottle whose bytes do not match its checksum", :aggregate_failures do
+        bottle = cached_attested_bottle(from_api: true)
+        allow(bottle).to receive(:downloaded_and_valid?).and_return(false)
+        expect(Utils::Attestation).not_to receive(:check_attestation)
+
+        download_queue.enqueue(bottle, check_attestation: true)
+
+        expect { download_queue.fetch }.to output(/network blew up/).to_stderr
+      end
+
+      # The registry failing is no reason to pour: each of these ends as a failed download.
+      test_each_hash({
+        "is down"             => "curl: (22) The requested URL returned error: 503",
+        "times out"           => "curl: (28) Operation timed out after 5001 milliseconds",
+        "limits request rate" => "curl: (22) The requested URL returned error: 429",
+      }) do |outage, curl_error|
+        it "neither verifies nor stages a bottle when the registry #{outage} for its manifest" do
+          bottle = cached_attested_bottle(from_api: true)
+          bottle.github_packages_manifest_resource&.clear_cache
+          allow(retryable_download).to receive(:fetch).and_raise(DownloadError.new(bottle,
+                                                                                   RuntimeError.new(curl_error)))
+
+          aggregate_failures do
+            expect(Utils::Attestation).not_to receive(:check_attestation)
+            expect(bottle).not_to receive(:stage_from_download_queue)
+            download_queue.enqueue(bottle, check_attestation: true, stage: true)
+            expect { download_queue.fetch }.to raise_error(DownloadError, /#{Regexp.escape(curl_error)}/)
+          end
+        end
       end
     end
   end
