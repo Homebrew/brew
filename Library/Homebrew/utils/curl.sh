@@ -23,7 +23,10 @@ setup_curl_header()
   CURL_HEADER_INPUT=
   [[ -z "$1" ]] && return
 
-  if [[ "$(numeric "${HOMEBREW_CURL_VERSION:-0}")" -ge "$(numeric "${HOMEBREW_CURL_HEADER_FILE_MIN_VERSION}")" ]]
+  numeric "${HOMEBREW_CURL_HEADER_FILE_MIN_VERSION}"
+  local minimum_version="${NUMERIC}"
+  numeric "${HOMEBREW_CURL_VERSION:-0}"
+  if [[ "${NUMERIC}" -ge "${minimum_version}" ]]
   then
     CURL_HEADER_ARGS=(--header @-)
     CURL_HEADER_INPUT="$1"
@@ -124,7 +127,10 @@ setup-user-agents()
   HOMEBREW_USER_AGENT_CURL="${HOMEBREW_USER_AGENT} ${curl_name_and_version// //}"
 
   unset HOMEBREW_CURL_SUPPORTS_ETAGS
-  if [[ "$(numeric "${curl_name_and_version##* }")" -ge "$(numeric "7.68.0")" ]]
+  numeric "7.68.0"
+  local etags_minimum_version="${NUMERIC}"
+  numeric "${curl_name_and_version##* }"
+  if [[ "${NUMERIC}" -ge "${etags_minimum_version}" ]]
   then
     HOMEBREW_CURL_SUPPORTS_ETAGS=1
   fi

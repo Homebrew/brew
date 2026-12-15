@@ -152,9 +152,10 @@ which()
   type -P "$@"
 }
 
+# Sets NUMERIC rather than printing so callers don't fork a subshell.
 numeric()
 {
   local -a version_array
   IFS=".rc" read -r -a version_array <<<"${1}"
-  printf "%01d%02d%02d%03d" "${version_array[@]}" 2>/dev/null
+  printf -v NUMERIC "%01d%02d%02d%03d" "${version_array[@]}" 2>/dev/null || true
 }
