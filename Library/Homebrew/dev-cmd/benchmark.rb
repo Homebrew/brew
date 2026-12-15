@@ -83,8 +83,8 @@ module Homebrew
 
       sig { override.void }
       def run
-        formulae = args.named
-        if args.multi_install? && formulae.uniq.length < 2
+        formulae = args.multi_install? ? args.named.downcased_unique_named : args.named
+        if args.multi_install? && formulae.length < 2
           raise UsageError, "`--multi-install` requires at least two distinct formulae."
         end
 

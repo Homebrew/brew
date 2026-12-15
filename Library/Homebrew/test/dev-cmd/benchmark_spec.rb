@@ -110,6 +110,10 @@ RSpec.describe Homebrew::DevCmd::Benchmark do
     before do
       success = instance_double(SystemCommand::Result, stdout: "")
       allow(benchmark).to receive_messages(which: hyperfine, system_command: success)
+      allow(benchmark).to receive(:system_command) do |_, args:, **|
+        commands << args
+        success
+      end
       allow(benchmark).to receive(:system_command!) do |executable, args:, **|
         commands << args
         if executable == hyperfine
@@ -144,6 +148,25 @@ RSpec.describe Homebrew::DevCmd::Benchmark do
         ["archive_cold", 0.5], ["archive_warm", 0.5], ["fully_warm", nil], ["metadata_cold", 0.5]
       ], true])
     end
+
+    context "with duplicate formula names" do
+      let(:benchmark) { described_class.new(["--runs=1", "--multi-install", "first", "SECOND", "first", "second"]) }
+
+      it "uses distinct formulae for setup, workloads, cleanup and results" do
+        directory.cd { benchmark.run }
+
+        report = JSON.parse((directory/"benchmark/results.json").read)
+        multi = report.fetch("samples").select { |sample| sample.fetch("operation") == "install" }
+        expect([
+          report.fetch("formulae"),
+          multi.map { |sample| sample.fetch("batch_size") }.uniq.sort,
+          commands.include?(%w[list --versions --formula first second]),
+          commands.include?(%w[install --only-dependencies --formula first second]),
+          commands.include?(%w[uninstall --force --ignore-dependencies --formula first second]),
+          commands.any? { |command| Shellwords.split(command.last).last(4) == %w[install --formula first second] },
+        ]).to eq([%w[first second], [1, 2], true, true, true, true])
+      end
+    end
   end
 
   it "cleans all benchmark formulae if a multi-formula measurement fails", :aggregate_failures do
@@ -166,8 +189,17 @@ RSpec.describe Homebrew::DevCmd::Benchmark do
   end
 
   it "requires two distinct formulae for a multi-formula benchmark" do
-    benchmark = described_class.new(["--multi-install", "first", "first"])
+    benchmark = described_class.new(["--multi-install", "first", "FIRST"])
 
     expect { benchmark.run }.to raise_error(UsageError, /at least two distinct formulae/)
+  end
+
+  it "passes repeated arguments unchanged to hyperfine in exec mode", :aggregate_failures do
+    hyperfine = write_executable(mktmpdir/"hyperfine", "#!/bin/sh\n")
+    benchmark = described_class.new(["--exec", "--", "echo FIRST", "echo FIRST"])
+    allow(benchmark).to receive(:which).and_return(hyperfine)
+
+    expect(benchmark).to receive(:exec).with(hyperfine.to_s, "echo FIRST", "echo FIRST").and_raise(Interrupt)
+    expect { benchmark.run }.to raise_error(Interrupt)
   end
 end
