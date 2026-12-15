@@ -781,6 +781,80 @@ RSpec.describe Homebrew::DownloadQueue do
         expect { download_queue.fetch }.to raise_error(Resource::BottleManifest::Error, /SHA-256 mismatch/)
       end
     end
+
+    # `retryable_download` fails every download, as a machine with no network does.
+    context "with the bottle and its manifests in the cache and no network" do
+      # The bottle that the real `publish-commit-bottles.yml` bundle attests.
+      def bottle_sha256 = "6647e78fa0031ae48458496a4c46dee645fa8f8dda44d35f3a095627590e77b1"
+
+      def manifest_annotations
+        { "org.opencontainers.image.ref.name" => "6.3.0.arm64_linux.1", "sh.brew.bottle.digest" => bottle_sha256,
+          "sh.brew.tab" => "{}" }
+      end
+
+      # A cached `gmp` bottle whose own manifest the JSON API names or, without
+      # `from_api`, whose bottle block names the index that lists that manifest.
+      def cached_attested_bottle(from_api:, bundle: "publish-commit-bottles")
+        manifest = JSON.generate("layers" => [], "annotations" => manifest_annotations.merge(
+          "sh.brew.attestation" => (TEST_FIXTURE_DIR/"attestation/#{bundle}.json").read,
+        ))
+        manifest_sha256 = Digest::SHA256.hexdigest(manifest)
+        index = JSON.generate("manifests" => [{ "digest"      => "sha256:#{manifest_sha256}",
+                                                "annotations" => manifest_annotations }])
+        bottle_spec = BottleSpecification.new
+        bottle_spec.rebuild(1)
+        bottle_spec.manifest_sha256(Digest::SHA256.hexdigest(index)) unless from_api
+        bottle_spec.sha256({ cellar: :any, arm64_linux: bottle_sha256,
+                             manifest_sha256: (manifest_sha256 if from_api) }.compact)
+        bottle = Bottle.new(formula("gmp") do
+          T.bind(self, T.class_of(Formula))
+          url "https://brew.sh/gmp-6.3.0.tar.gz"
+        end, bottle_spec, Utils::Bottles::Tag.from_symbol(:arm64_linux))
+        # The real bottle is too large for a fixture and is not read to verify its attestation.
+        allow(bottle).to receive(:downloaded_and_valid?).and_return(true)
+
+        cached_index = bottle.github_packages_manifest_resource&.cached_download
+        cached_index&.dirname&.mkpath
+        if from_api
+          cached_index&.write(manifest)
+        else
+          cached_index&.write(index)
+          bottle.github_packages_platform_manifest_resource&.cached_download&.write(manifest)
+        end
+        bottle
+      end
+
+      test_each_hash({ "the JSON API names"                  => true,
+                       "the index of its bottle block lists" => false }) do |named, from_api|
+        it "verifies the bottle against the cached manifest that #{named}" do
+          bottle = cached_attested_bottle(from_api:)
+
+          download_queue.enqueue(bottle, check_attestation: true)
+          download_queue.fetch
+
+          expect(download_queue.downloaded_and_verified?(bottle)).to be(true)
+        end
+
+        it "rejects a bundle that attests another bottle in the cached manifest that #{named}" do
+          download_queue.enqueue(cached_attested_bottle(from_api:, bundle: "dispatch-rebottle"),
+                                 check_attestation: true)
+
+          expect { download_queue.fetch }.to raise_error(CannotInstallFormulaError, /invalid build provenance/)
+        end
+      end
+
+      it "deletes a cached manifest that does not match its digest and fails without another",
+         :aggregate_failures do
+        bottle = cached_attested_bottle(from_api: true)
+        cached_manifest = bottle.github_packages_manifest_resource&.cached_download
+        cached_manifest&.write("modified")
+
+        download_queue.enqueue(bottle, check_attestation: true)
+
+        expect { download_queue.fetch }.to raise_error(DownloadError, /network blew up/)
+        expect(cached_manifest&.exist?).to be(false)
+      end
+    end
   end
 
   describe "Homebrew::DownloadQueue.default", order: :defined do

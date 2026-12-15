@@ -34,7 +34,7 @@ Pull requests must always fill in the repository's pull request template
 (`.github/PULL_REQUEST_TEMPLATE.md`), never bypass it (e.g. with
 `gh pr create --fill`).
 
-## Current state (11 December 2026)
+## Current state (14 December 2026)
 
 ### Client
 
@@ -76,6 +76,11 @@ Pull requests must always fill in the repository's pull request template
   bottle block, the one its downloaded index lists, fetched by that
   digest. `Resource::BottleManifest#attestation_bundle` reads the
   `sh.brew.attestation` annotation from it.
+- The cached manifests are the bundle cache. One fetched by digest is
+  named for that digest, checked against it whenever it is read and
+  deleted if it does not match, so a cached bottle is verified and
+  installed with no request. `brew cleanup` removes a bottle's manifests
+  when it removes the bottle.
 - `Attestation.verify_bundle` uses Homebrew's `attestation/verifier.rb`,
   Ruby's standard library and OpenSSL to verify offline against
   `attestation/trusted_root.json` and enforces the expected claims below.
@@ -776,7 +781,7 @@ runner and one residential connection.
 | 11 | brew, homebrew-core | 6 | Done: catalogue mirrored by 12 December 2026 and `brew mirror-attestations` removed; digest required by `brew audit` and `brew generate-internal-api` |
 | 12 | brew | 7 | Done: published bundles retrieved and verified through the download queue; `Attestation.prefetch` call sites left to PR 13 |
 | 13 | brew | 7 | Done: the `gh`, token and API paths removed, merged once the mirror reported full coverage |
-| 14 | brew | 8 | Offline cache |
+| 14 | brew | 8 | Done: a cached bottle is verified offline from its cached manifests, which `brew cleanup` removes with it |
 | 15 | brew | 7 to 8 | Refresh done: a daily workflow authenticates the trusted root over TUF; canary and rotation policy left |
 | 16 | brew | 9 | Failure injection, `brew verify`, diagnostics and docs |
 | 17 | brew, homebrew-core | 9 | Catalogue sweep |
@@ -1223,16 +1228,57 @@ nothing else depends on them.
     `linux-headers@4.4` since the mirror published its two that day.
     No portable build was run on old macOS or in the Linux containers
     before merging.
-14. **Offline cache.** The cached per-platform manifest is the bundle
-    cache. It is found without the network: by the API's digest or, for a
-    client that starts from a bottle block, through the cached index that
-    the block's digest identifies. Each is named by its digest so it cannot
-    go stale and written atomically with owner-only permissions. Every read
-    is fully verified; an invalid entry is deleted and fetched again once,
-    then fails closed. A missing bundle is never cached. `brew cleanup`
-    removes a bottle's manifests, the index included, with the bottle, not
-    before. A spec reinstalls from cache with the network disabled, both
-    from the API and from a bottle block.
+14. **Offline cache.** Done. The cached manifests are the bundle cache,
+    and PR 12 had already made them one. A manifest fetched by digest is
+    cached under a name derived from that digest, so it is found with no
+    request and cannot go stale: by the API's digest or, for a client
+    that starts from a bottle block, through the cached index that the
+    block's digest identifies. `curl` writes it beside the cache entry
+    and it is renamed into place. Every read checks the bytes against
+    the digest before parsing them and every `brew` process verifies the
+    bundle again. An entry that does not match is deleted and fetched
+    again, as often as any download is retried, and the install fails if
+    that does not give a valid one. Nothing records that a bottle has no
+    bundle: only a manifest with another digest can add one, which is
+    another cache entry.
+
+    What was missing was the proof and `brew cleanup`. Specs drive the
+    download queue with a real bottle and real manifests holding a real
+    bundle while every download fails, from the API's digest and from a
+    bottle block's. Both verify, a cached bundle that attests another
+    bottle is rejected on either path and a modified manifest is deleted
+    and fails its bottle. The fixture bundle's bottle is not in the
+    repository, so its cached state is stubbed and no spec pours it. On
+    14 December 2026 `brew reinstall hello` with
+    `HOMEBREW_VERIFY_ATTESTATIONS` set verified and poured with every
+    proxy variable pointing at a closed port, from the JSON API and from
+    a tap checkout. With one byte appended to the cached manifest it
+    deleted the manifest, failed to fetch another and left the installed
+    keg alone. `brew benchmark --exec` over 20 such offline reinstalls
+    from the JSON API gave 531.0 ± 28.4 ms unverified and 536.0 ± 14.4 ms
+    verified, inside the 10 ms target for a cached bottle and bundle.
+
+    `brew cleanup` already kept a bottle's manifests for as long as it
+    kept the bottle, since PR 12 named the manifest an index lists apart
+    from the index. It left them behind when it removed the bottle of a
+    formula whose latest version is not installed, until they were 120
+    days old. They now go with the bottle there too: with `--scrub` and
+    once their version or rebuild is superseded, while one newer than
+    the formula stays until the latest version is installed, as its
+    bottle does. That exposed a bug
+    which had no effect before: the check against installed versions
+    stripped the rebuild from the manifest's version in place, so the
+    comparison with the current bottle's version that follows it never
+    matched. The manifest of a bottle fetched for another system
+    (`brew fetch --bottle-tag`) still outlives that bottle until it is
+    120 days old.
+
+    Not done, against the first draft of this item: owner-only
+    permissions. A manifest has the permissions of every other download.
+    The cache is not trusted and every read is checked (decision 7), so
+    stricter ones protect nothing, and a manifest that only its owner
+    can read would break a cache that several users share while the
+    bottle beside it stays readable.
 15. **Trusted root updates.** The refresh is done, ahead of the rest:
     from PR 10 a stale root stops publishing and nothing else warned of
     a rotation. `sigstore-trusted-root.yml` in Homebrew/brew runs
@@ -1314,10 +1360,12 @@ weakened, if a regression appears.
     not verify is fatal, as is a manifest that does not match the block's
     `manifest_sha256`. A bottle with no bundle fails only if PR 21's
     signal says its tap attests; otherwise it is not verified and does not
-    fail. Specs cover a bundle removed from a manifest fetched by tag, a
-    pinned manifest with no bundle from a tap that attests and from one
-    that does not, a bundle from another repository and a tap with a
-    custom remote.
+    fail. An index fetched by tag is the one cached manifest that can go
+    stale, so it is fetched again before a bottle it lists counts as
+    having no bundle. Specs cover a bundle removed from a manifest
+    fetched by tag, a pinned manifest with no bundle from a tap that
+    attests and from one that does not, a bundle from another repository
+    and a tap with a custom remote.
 
 ### Bottle manifest digest
 

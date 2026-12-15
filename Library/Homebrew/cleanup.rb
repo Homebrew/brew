@@ -187,20 +187,26 @@ module Homebrew
           return false if formula_excluded_versions_from_cleanup.include?(version.to_s)
 
           if pathname.to_s.include?("_bottle_manifest")
-            excluded_version = version.to_s
-            excluded_version.sub!(/-\d+$/, "")
+            # Not `sub!`: `version` keeps its rebuild for the comparison below.
+            excluded_version = version.to_s.sub(/-\d+$/, "")
             return false if formula_excluded_versions_from_cleanup.include?(excluded_version)
           end
 
-          # We can't determine an installed rebuild and parsing manifest version cannot be reliably done.
-          return false unless formula.latest_version_installed?
-
-          return true if (bottle = formula.bottle).blank?
+          # A manifest goes when its bottle does and not before, so that a cached
+          # bottle can still be verified offline: with a scrub of a formula whose
+          # latest version is not installed, once its version is superseded or,
+          # if it is newer than the formula, once the latest version is installed.
+          latest_version_installed = formula.latest_version_installed?
+          return true if scrub && !latest_version_installed
+          return latest_version_installed if (bottle = formula.bottle).blank?
 
           resource_version = bottle.resource.version
           return false unless resource_version
 
-          return version != GitHubPackages.version_rebuild(resource_version, bottle.rebuild)
+          current_version = GitHubPackages.version_rebuild(resource_version, bottle.rebuild)
+          return version != current_version if latest_version_installed
+
+          return version < current_version
         end
 
         return false if formula.blank?
