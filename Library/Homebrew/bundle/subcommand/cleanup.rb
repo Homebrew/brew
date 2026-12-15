@@ -325,6 +325,8 @@ module Homebrew
           kept_casks.map! do |c|
             Homebrew::Bundle::Cask.cask_oldnames.fetch(c, c)
           end
+          # Keep the casks that Brewfile casks depend on, as `brew uninstall` refuses to remove them.
+          kept_casks |= Homebrew::Bundle::Cask.cask_dependencies(kept_casks)
           @kept_casks = T.let(kept_casks, T.nilable(T::Array[String]))
           raise "kept_casks is nil" unless @kept_casks
 

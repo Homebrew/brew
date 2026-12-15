@@ -132,9 +132,18 @@ RSpec.describe Homebrew::Cmd::Bundle::CleanupSubcommand do
     end
 
     it "computes which casks to uninstall" do
-      cask_123 = instance_double(Cask::Cask, to_s: "123", old_tokens: [])
+      cask_123 = instance_double(Cask::Cask, to_s: "123", old_tokens: [], depends_on: {})
       cask_456 = instance_double(Cask::Cask, to_s: "456", old_tokens: [])
       allow(Homebrew::Bundle::Cask).to receive(:casks).and_return([cask_123, cask_456])
+      expect(described_class.casks_to_uninstall).to eql(%w[456])
+    end
+
+    it "keeps casks that Brewfile casks depend on" do
+      cask_123 = instance_double(Cask::Cask, to_s: "123", old_tokens: [], depends_on: { cask: ["dependency"] })
+      dependency = instance_double(Cask::Cask, to_s: "dependency", old_tokens: [], depends_on: { cask: ["nested"] })
+      nested = instance_double(Cask::Cask, to_s: "nested", old_tokens: [], depends_on: {})
+      cask_456 = instance_double(Cask::Cask, to_s: "456", old_tokens: [])
+      allow(Homebrew::Bundle::Cask).to receive(:casks).and_return([cask_123, dependency, nested, cask_456])
       expect(described_class.casks_to_uninstall).to eql(%w[456])
     end
 

@@ -309,6 +309,22 @@ module Homebrew
           end.compact
         end
 
+        # Returns the casks that the given casks depend on, following installed casks recursively.
+        sig { params(cask_list: T::Array[String]).returns(T::Array[String]) }
+        def cask_dependencies(cask_list)
+          dependencies = T.let([], T::Array[String])
+          queue = cask_list.dup
+          while (cask_name = queue.shift)
+            cask = casks.find { |installed_cask| installed_cask.to_s == cask_name }
+            next unless cask
+
+            new_dependencies = Array(cask.depends_on[:cask]) - dependencies
+            dependencies.concat(new_dependencies)
+            queue.concat(new_dependencies)
+          end
+          dependencies
+        end
+
         private
 
         sig { params(no_upgrade: T::Boolean, name: String, options: Homebrew::Bundle::EntryOptions).returns(T::Boolean) }
