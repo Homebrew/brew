@@ -150,16 +150,11 @@ RSpec.describe Homebrew::Bundle::Dsl do
       end.to raise_error(RuntimeError, /unknown options\(\[:with\]\) for go/)
     end
 
-    it "errors on invalid uv with options", :aggregate_failures do
-      expect do
-        dsl_from_string 'uv "mkdocs", with: "mkdocs-material<10"'
-      end.to raise_error(RuntimeError, /options\[:with\].*Array of String objects/)
-      expect do
-        dsl_from_string 'uv "mkdocs", with: [1]'
-      end.to raise_error(RuntimeError, /options\[:with\].*Array of String objects/)
-      expect do
-        dsl_from_string 'uv "mkdocs", with: false'
-      end.to raise_error(RuntimeError, /options\[:with\].*Array of String objects/)
+    test_each(['"mkdocs-material<10"', "[1]", "false"]) do |value|
+      it "rejects #{value} as the uv with option" do
+        expect { dsl_from_string %Q(uv "mkdocs", with: #{value}) }
+          .to raise_error(RuntimeError, /options\[:with\].*Array of String objects/)
+      end
     end
 
     it "errors on invalid uv source options", :aggregate_failures do
@@ -169,19 +164,15 @@ RSpec.describe Homebrew::Bundle::Dsl do
         .to raise_error(RuntimeError, /unknown options\(\[:branch\]\) for uv/)
     end
 
-    it "errors on invalid winget options", :aggregate_failures do
-      expect do
-        dsl_from_string 'winget "PowerToys", id: 123'
-      end.to raise_error(RuntimeError, /options\[:id\].*String object/)
-      expect do
-        dsl_from_string 'winget "PowerToys", source: "chocolatey"'
-      end.to raise_error(RuntimeError, /options\[:source\].*one of/)
-      expect do
-        dsl_from_string 'winget "PowerToys", interactive: true'
-      end.to raise_error(RuntimeError, /unknown options\(\[:interactive\]\) for winget/)
-      expect do
-        dsl_from_string 'winget "PowerToys", elevated: true'
-      end.to raise_error(RuntimeError, /unknown options\(\[:elevated\]\) for winget/)
+    test_each_hash({
+      "id: 123"              => /options\[:id\].*String object/,
+      'source: "chocolatey"' => /options\[:source\].*one of/,
+      "interactive: true"    => /unknown options\(\[:interactive\]\) for winget/,
+      "elevated: true"       => /unknown options\(\[:elevated\]\) for winget/,
+    }) do |option, error|
+      it "rejects #{option} for winget" do
+        expect { dsl_from_string %Q(winget "PowerToys", #{option}) }.to raise_error(RuntimeError, error)
+      end
     end
   end
 

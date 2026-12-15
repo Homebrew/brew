@@ -144,17 +144,15 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Homepage do
       RUBY
     end
 
-    it "reports an offense for HTTP homepages" do
-      formula_homepages = {
-        "sf"     => "http://foo.sourceforge.io/",
-        "corge"  => "http://savannah.nongnu.org/corge",
-        "grault" => "http://grault.github.io/",
-        "garply" => "http://www.gnome.org/garply",
-        "waldo"  => "http://www.gnu.org/waldo",
-        "dotgit" => "http://github.com/quux",
-      }
-
-      formula_homepages.each do |name, homepage|
+    test_each_hash({
+      "sf"     => "http://foo.sourceforge.io/",
+      "corge"  => "http://savannah.nongnu.org/corge",
+      "grault" => "http://grault.github.io/",
+      "garply" => "http://www.gnome.org/garply",
+      "waldo"  => "http://www.gnu.org/waldo",
+      "dotgit" => "http://github.com/quux",
+    }) do |name, homepage|
+      it "reports an HTTP homepage for #{name}" do
         source = <<~RUBY
           class #{name.capitalize} < Formula
             homepage "#{homepage}"
@@ -162,22 +160,12 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Homepage do
           end
         RUBY
 
-        expected_offenses = [{
+        expect(inspect_source(source).last).to have_attributes({
           message:  "FormulaAudit/Homepage: Please use https:// for #{homepage}",
-          severity: :convention,
+          severity: eq(:convention),
           line:     2,
           column:   11,
-          source:,
-        }]
-
-        expected_offenses.zip([inspect_source(source).last]).each do |expected, actual|
-          expect(actual).to have_attributes(
-            message:  eq(expected[:message]),
-            severity: eq(expected[:severity]),
-            line:     eq(expected[:line]),
-            column:   eq(expected[:column]),
-          )
-        end
+        })
       end
     end
   end

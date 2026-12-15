@@ -72,63 +72,88 @@ RSpec.describe Keg do
       keg.codesign_patched_binary(file)
     end
 
-    it "re-signs binaries whose signature has been broken using codesign on Intel", :aggregate_failures do
-      allow(Hardware::CPU).to receive(:arm?).and_return(false)
-      expect(MachO).not_to receive(:codesign!)
-      expect(keg).to receive(:system_command)
-        .with("codesign", args: ["--verify", file], print_stderr: false)
-        .and_return(instance_double(SystemCommand::Result, stderr: "#{file}: invalid signature"))
-      expect(SystemCommand).to receive(:quiet_system)
-        .with("codesign", "--sign", "-", "--force",
-              "--preserve-metadata=entitlements,requirements,flags,runtime", file)
-        .and_return(true)
-
-      keg.codesign_patched_binary(file)
-    end
-
-    it "does not sign unsigned binaries on Intel", :aggregate_failures do
-      allow(Hardware::CPU).to receive(:arm?).and_return(false)
-      expect(MachO).not_to receive(:codesign!)
-      expect(keg).to receive(:system_command)
-        .with("codesign", args: ["--verify", file], print_stderr: false)
-        .and_return(instance_double(SystemCommand::Result, stderr: "#{file}: code object is not signed at all"))
-      expect(SystemCommand).not_to receive(:quiet_system).with("codesign", any_args)
-
-      keg.codesign_patched_binary(file)
-    end
-
-    it "signs a temporary copy when the original path rejects signing on Intel" do
-      write_test_file(Pathname(file), "unsigned")
-      allow(Hardware::CPU).to receive(:arm?).and_return(false)
-      allow(SystemCommand).to receive(:quiet_system).and_return(false)
-      allow(keg).to receive(:system_command) do |_, args:, **|
-        if args.first == "--verify"
-          instance_double(SystemCommand::Result, stderr: "#{file}: invalid signature")
-        elsif args.last == file
-          instance_double(SystemCommand::Result, success?: false, stderr: "#{file}: detritus not allowed")
-        else
-          File.write(args.last, "signed")
-          instance_double(SystemCommand::Result, success?: true)
-        end
+    context "with a broken signature on Intel" do
+      let(:codesign_command) do
+        receive(:system_command).with("codesign", args: ["--verify", file], print_stderr: false)
+                                .and_return(instance_double(SystemCommand::Result,
+                                                            stderr: "#{file}: invalid signature"))
       end
 
-      keg.codesign_patched_binary(file)
+      let(:verification_command) do
+        receive(:quiet_system)
+          .with("codesign", "--sign", "-", "--force",
+                "--preserve-metadata=entitlements,requirements,flags,runtime", file)
+          .and_return(true)
+      end
 
-      expect(File.read(file)).to eq("signed")
+      it "re-signs binaries using codesign", :aggregate_failures do
+        allow(Hardware::CPU).to receive(:arm?).and_return(false)
+        expect(MachO).not_to receive(:codesign!)
+        expect(keg).to codesign_command
+        expect(SystemCommand).to verification_command
+
+        keg.codesign_patched_binary(file)
+      end
     end
 
-    it "raises when replacing the binary after a successful signing retry fails on Intel" do
-      Pathname(file).dirname.mkpath
-      touch file
-      allow(Hardware::CPU).to receive(:arm?).and_return(false)
-      allow(SystemCommand).to receive(:quiet_system).and_return(false)
-      allow(keg).to receive(:system_command).and_return(
-        instance_double(SystemCommand::Result, stderr: "#{file}: invalid signature"),
-        instance_double(SystemCommand::Result, success?: true),
-      )
-      allow(File).to receive(:rename).with(anything, file).and_raise(Errno::EACCES)
+    context "with unsigned binaries on Intel" do
+      before { allow(Hardware::CPU).to receive(:arm?).and_return(false) }
 
-      expect { keg.codesign_patched_binary(file) }.to raise_error(Errno::EACCES)
+      let(:command_call) do
+        receive(:system_command).with("codesign", args: ["--verify", file], print_stderr: false)
+                                .and_return(instance_double(SystemCommand::Result,
+                                                            stderr: "#{file}: code object is not signed at all"))
+      end
+
+      it "does not sign the binaries", :aggregate_failures do
+        expect(MachO).not_to receive(:codesign!)
+        expect(keg).to command_call
+        expect(SystemCommand).not_to receive(:quiet_system).with("codesign", any_args)
+
+        keg.codesign_patched_binary(file)
+      end
+    end
+
+    context "when the original path rejects signing on Intel" do
+      before do
+        write_test_file(Pathname(file), "unsigned")
+        allow(Hardware::CPU).to receive(:arm?).and_return(false)
+        allow(SystemCommand).to receive(:quiet_system).and_return(false)
+        allow(keg).to receive(:system_command) do |_, args:, **|
+          if args.first == "--verify"
+            instance_double(SystemCommand::Result, stderr: "#{file}: invalid signature")
+          elsif args.last == file
+            instance_double(SystemCommand::Result, success?: false, stderr: "#{file}: detritus not allowed")
+          else
+            File.write(args.last, "signed")
+            instance_double(SystemCommand::Result, success?: true)
+          end
+        end
+
+        keg.codesign_patched_binary(file)
+      end
+
+      it "signs a temporary copy" do
+        expect(File.read(file)).to eq("signed")
+      end
+    end
+
+    context "when binary replacement fails after a successful signing retry on Intel" do
+      before do
+        Pathname(file).dirname.mkpath
+        touch file
+        allow(Hardware::CPU).to receive(:arm?).and_return(false)
+        allow(SystemCommand).to receive(:quiet_system).and_return(false)
+        allow(keg).to receive(:system_command).and_return(
+          instance_double(SystemCommand::Result, stderr: "#{file}: invalid signature"),
+          instance_double(SystemCommand::Result, success?: true),
+        )
+        allow(File).to receive(:rename).with(anything, file).and_raise(Errno::EACCES)
+      end
+
+      it "raises an error" do
+        expect { keg.codesign_patched_binary(file) }.to raise_error(Errno::EACCES)
+      end
     end
   end
 
@@ -166,16 +191,20 @@ RSpec.describe Keg do
       keg.relocate_dynamic_linkage(relocation)
     end
 
-    it "codesigns saved files when relocating a later file fails", :aggregate_failures do
-      failed_file = MachOPathname.wrap(keg_path/"bin/failed")
-      allow(Utils::Path).to receive(:ensure_writable).with(failed_file.to_path).and_yield
-      allow(failed_file).to receive_messages(dylib?: true, dylib_id: "#{HOMEBREW_PREFIX}/lib/foo")
-      allow(keg).to receive(:mach_o_files).and_return([file, failed_file])
-      allow(keg).to receive(:change_dylib_id).with(anything, failed_file, write: false)
-                                             .and_raise(MachO::HeaderPadError.new(failed_file.to_s))
+    context "when relocating a later file fails" do
+      before do
+        failed_file = MachOPathname.wrap(keg_path/"bin/failed")
+        allow(Utils::Path).to receive(:ensure_writable).with(failed_file.to_path).and_yield
+        allow(failed_file).to receive_messages(dylib?: true, dylib_id: "#{HOMEBREW_PREFIX}/lib/foo")
+        allow(keg).to receive(:mach_o_files).and_return([file, failed_file])
+        allow(keg).to receive(:change_dylib_id).with(anything, failed_file, write: false)
+                                               .and_raise(MachO::HeaderPadError.new(failed_file.to_s))
+      end
 
-      expect(keg).to receive(:codesign_patched_binaries).with([keg_path/"bin/test"])
-      expect { keg.relocate_dynamic_linkage(relocation) }.to raise_error(MachO::HeaderPadError)
+      it "codesigns saved files", :aggregate_failures do
+        expect(keg).to receive(:codesign_patched_binaries).with([keg_path/"bin/test"])
+        expect { keg.relocate_dynamic_linkage(relocation) }.to raise_error(MachO::HeaderPadError)
+      end
     end
 
     it "relocates only recorded linkage files without walking the keg", :aggregate_failures do
@@ -210,16 +239,20 @@ RSpec.describe Keg do
       keg.fix_dynamic_linkage
     end
 
-    it "codesigns saved files when fixing a later file fails", :aggregate_failures do
-      failed_file = MachOPathname.wrap(keg_path/"bin/failed")
-      allow(Utils::Path).to receive(:ensure_writable).with(failed_file.to_path).and_yield
-      allow(failed_file).to receive_messages(dylib?: true, dylib_id: "@rpath/foo")
-      allow(keg).to receive(:mach_o_files).and_return([file, failed_file])
-      allow(keg).to receive(:change_dylib_id).with(anything, failed_file, write: false)
-                                             .and_raise(MachO::HeaderPadError.new(failed_file.to_s))
+    context "when fixing a later file fails" do
+      before do
+        failed_file = MachOPathname.wrap(keg_path/"bin/failed")
+        allow(Utils::Path).to receive(:ensure_writable).with(failed_file.to_path).and_yield
+        allow(failed_file).to receive_messages(dylib?: true, dylib_id: "@rpath/foo")
+        allow(keg).to receive(:mach_o_files).and_return([file, failed_file])
+        allow(keg).to receive(:change_dylib_id).with(anything, failed_file, write: false)
+                                               .and_raise(MachO::HeaderPadError.new(failed_file.to_s))
+      end
 
-      expect(keg).to receive(:codesign_patched_binaries).with([file])
-      expect { keg.fix_dynamic_linkage }.to raise_error(MachO::HeaderPadError)
+      it "codesigns saved files", :aggregate_failures do
+        expect(keg).to receive(:codesign_patched_binaries).with([file])
+        expect { keg.fix_dynamic_linkage }.to raise_error(MachO::HeaderPadError)
+      end
     end
   end
 

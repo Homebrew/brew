@@ -6,7 +6,8 @@ require "resource"
 
 RSpec.describe Language::Python::Virtualenv do
   describe "#virtualenv_install_with_resources" do
-    let(:venv) { instance_double(Language::Python::Virtualenv::Virtualenv) }
+    subject(:venv) { instance_double(Language::Python::Virtualenv::Virtualenv) }
+
     let(:f) do
       virtualenv_module = described_class
       formula "foo" do
@@ -45,35 +46,51 @@ RSpec.describe Language::Python::Virtualenv do
 
     before { f.buildpath = Pathname(TEST_TMPDIR) }
 
-    it "does not install test-only resources" do
-      f.resource("fixture", :test) do
-        T.bind(self, Resource)
-        url "https://brew.sh/fixture.tar.gz"
+    context "with test-only resources" do
+      before do
+        f.resource("fixture", :test) do
+          T.bind(self, Resource)
+          url "https://brew.sh/fixture.tar.gz"
+        end
+        allow(f).to receive(:virtualenv_create).and_return(venv)
+        allow(venv).to receive(:pip_install_and_link)
       end
-      allow(f).to receive(:virtualenv_create).and_return(venv)
-      allow(venv).to receive(:pip_install_and_link)
 
-      expect(venv).to receive(:pip_install).with([r_a, r_b, r_c, r_d])
+      it "does not install them" do
+        expect(venv).to receive(:pip_install).with([r_a, r_b, r_c, r_d])
 
-      f.virtualenv_install_with_resources(using: "python")
+        f.virtualenv_install_with_resources(using: "python")
+      end
     end
 
-    it "works with `using: \"python\"` and installs resources in order", :aggregate_failures do
-      expect(f).to receive(:virtualenv_create).with(
-        f.libexec, "python", { system_site_packages: true, without_pip: true }
-      ).and_return(venv)
-      expect(venv).to receive(:pip_install).with([r_a, r_b, r_c, r_d])
-      expect(venv).to receive(:pip_install_and_link).with(f.buildpath, { link_manpages: true })
-      f.virtualenv_install_with_resources(using: "python")
+    context "with Python selected explicitly" do
+      let(:create_virtualenv) do
+        receive(:virtualenv_create)
+          .with(f.libexec, "python", { system_site_packages: true, without_pip: true })
+          .and_return(venv)
+      end
+
+      it "installs resources in order", :aggregate_failures do
+        expect(f).to create_virtualenv
+        expect(venv).to receive(:pip_install).with([r_a, r_b, r_c, r_d])
+        expect(venv).to receive(:pip_install_and_link).with(f.buildpath, { link_manpages: true })
+        f.virtualenv_install_with_resources(using: "python")
+      end
     end
 
-    it "works with `using: \"python@3.12\"` and installs resources in order", :aggregate_failures do
-      expect(f).to receive(:virtualenv_create).with(
-        f.libexec, "python3.12", { system_site_packages: true, without_pip: true }
-      ).and_return(venv)
-      expect(venv).to receive(:pip_install).with([r_a, r_b, r_c, r_d])
-      expect(venv).to receive(:pip_install_and_link).with(f.buildpath, { link_manpages: true })
-      f.virtualenv_install_with_resources(using: "python@3.12")
+    context "with Python 3.12 selected explicitly" do
+      let(:create_virtualenv) do
+        receive(:virtualenv_create)
+          .with(f.libexec, "python3.12", { system_site_packages: true, without_pip: true })
+          .and_return(venv)
+      end
+
+      it "installs resources in order", :aggregate_failures do
+        expect(f).to create_virtualenv
+        expect(venv).to receive(:pip_install).with([r_a, r_b, r_c, r_d])
+        expect(venv).to receive(:pip_install_and_link).with(f.buildpath, { link_manpages: true })
+        f.virtualenv_install_with_resources(using: "python@3.12")
+      end
     end
 
     it "skips a `without` resource string and installs remaining resources in order", :aggregate_failures do
@@ -168,10 +185,13 @@ RSpec.describe Language::Python::Virtualenv do
     subject(:virtualenv) { described_class.new(formula, dir, "python") }
 
     let(:dir) { mktmpdir }
+
     let(:formula) do
       instance_double(Formula, "formula", resource: instance_double(Resource, "resource", stage: true),
      bin: dir/"formula_bin", man: dir/"formula_man")
     end
+
+    let(:src_bin) { dir/"bin" }
 
     describe "#create" do
       it "creates a venv" do
@@ -209,35 +229,6 @@ RSpec.describe Language::Python::Virtualenv do
         EOS
       end
 
-      it "accepts an array", :aggregate_failures do
-        expect(formula).to receive(:std_pip_args).with(prefix:          false,
-                                                       build_isolation: true).and_return(["--std-pip-args"])
-        expect(formula).to receive(:system)
-          .with("python", "-m", "pip", "--python=#{dir}/bin/python", "install", "--std-pip-args", "foo")
-          .and_return(true)
-
-        expect(formula).to receive(:std_pip_args).with(prefix:          false,
-                                                       build_isolation: true).and_return(["--std-pip-args"])
-        expect(formula).to receive(:system)
-          .with("python", "-m", "pip", "--python=#{dir}/bin/python", "install", "--std-pip-args", "bar")
-          .and_return(true)
-
-        virtualenv.pip_install ["foo", "bar"]
-      end
-
-      it "accepts a Resource", :aggregate_failures do
-        res = Resource.new("test")
-
-        expect(res).to receive(:stage).and_yield
-        expect(formula).to receive(:std_pip_args).with(prefix:          false,
-                                                       build_isolation: true).and_return(["--std-pip-args"])
-        expect(formula).to receive(:system)
-          .with("python", "-m", "pip", "--python=#{dir}/bin/python", "install", "--std-pip-args", Pathname.pwd)
-          .and_return(true)
-
-        virtualenv.pip_install res
-      end
-
       it "works without build isolation", :aggregate_failures do
         expect(formula).to receive(:std_pip_args).with(prefix:          false,
                                                        build_isolation: false).and_return(["--std-pip-args"])
@@ -248,9 +239,44 @@ RSpec.describe Language::Python::Virtualenv do
       end
     end
 
-    describe "#pip_install_and_link" do
-      let(:src_bin) { dir/"bin" }
+    describe "#pip_install with an array of packages" do
+      let(:pip_args) { ["python", "-m", "pip", "--python=#{dir}/bin/python", "install", "--std-pip-args"] }
+
+      it "accepts an array", :aggregate_failures do
+        expect(formula).to receive(:std_pip_args).with(prefix:          false,
+                                                       build_isolation: true).twice.and_return(["--std-pip-args"])
+        expect(formula).to receive(:system).with(*pip_args, "foo").and_return(true)
+        expect(formula).to receive(:system).with(*pip_args, "bar").and_return(true)
+        virtualenv.pip_install ["foo", "bar"]
+      end
+    end
+
+    describe "#pip_install with a Resource" do
+      let(:pip_arguments) do
+        receive(:std_pip_args).with(prefix:          false,
+                                    build_isolation: true).and_return(["--std-pip-args"])
+      end
+
+      let(:system_call) do
+        receive(:system)
+          .with("python", "-m", "pip", "--python=#{dir}/bin/python", "install", "--std-pip-args", Pathname.pwd)
+          .and_return(true)
+      end
+
+      it "installs the resource", :aggregate_failures do
+        res = Resource.new("test")
+
+        expect(res).to receive(:stage).and_yield
+        expect(formula).to pip_arguments
+        expect(formula).to system_call
+
+        virtualenv.pip_install res
+      end
+    end
+
+    shared_context "for #pip_install_and_link" do
       let(:dest_bin) { formula.bin }
+
       let(:dest_man) { formula.man }
 
       def add_files(directory, *paths)
@@ -258,46 +284,85 @@ RSpec.describe Language::Python::Virtualenv do
         Dir.glob(directory/"**/*")
       end
 
-      it "can link scripts", :aggregate_failures do
-        src_bin.mkpath
+      def expect_link(source, destination)
+        expect(destination).to exist.and be_a_symlink
+        expect(destination.realpath).to eq(source.realpath)
+      end
+    end
 
+    describe "#pip_install_and_link with new scripts" do
+      include_context "for #pip_install_and_link"
+
+      before { src_bin.mkpath }
+
+      it "starts without the new script", :aggregate_failures do
         expect(src_bin/"kilroy").not_to exist
         expect(dest_bin/"kilroy").not_to exist
+      end
+    end
 
+    describe "#pip_install_and_link script installation" do
+      include_context "for #pip_install_and_link"
+
+      before do
+        src_bin.mkpath
         bin_before = add_files(src_bin, "irrelevant")
         bin_after = add_files(src_bin, "kilroy")
 
-        expect(virtualenv).to receive(:pip_install).with("foo", { build_isolation: true })
-        expect(Dir).to receive(:[]).with(src_bin/"*").twice.and_return(bin_before, bin_after)
-
-        virtualenv.pip_install_and_link("foo", link_manpages: false)
-
-        expect(src_bin/"kilroy").to exist
-        expect(dest_bin/"kilroy").to exist
-        expect(dest_bin/"kilroy").to be_a_symlink
-        expect((src_bin/"kilroy").realpath).to eq((dest_bin/"kilroy").realpath)
-        expect(dest_bin/"irrelevant").not_to exist
+        allow(virtualenv).to receive(:pip_install).with("foo", { build_isolation: true })
+        allow(Dir).to receive(:[]).with(src_bin/"*").twice.and_return(bin_before, bin_after)
       end
 
-      it "can link manpages", :aggregate_failures do
-        src_man = dir/"share/man"
+      it "links only the newly installed script", :aggregate_failures do
+        expect(virtualenv).to receive(:pip_install).with("foo", { build_isolation: true })
+        expect(Dir).to receive(:[]).with(src_bin/"*").twice
+        virtualenv.pip_install_and_link("foo", link_manpages: false)
+        expect(src_bin/"kilroy").to exist
+        expect_link(src_bin/"kilroy", dest_bin/"kilroy")
+      end
+
+      it "does not link a pre-existing script" do
+        virtualenv.pip_install_and_link("foo", link_manpages: false)
+        expect(dest_bin/"irrelevant").not_to exist
+      end
+    end
+
+    describe "#pip_install_and_link with manpages" do
+      include_context "for #pip_install_and_link"
+
+      let(:src_man) { dir/"share/man" }
+
+      it "starts without the new manpages", :aggregate_failures do
         expect(src_man/"man1/kilroy.1").not_to exist
         expect([dest_man/"man1", dest_man/"man3", dest_man/"man5"]).to all(not_to_exist)
+      end
+    end
 
+    describe "#pip_install_and_link manpage installation" do
+      include_context "for #pip_install_and_link"
+
+      let(:src_man) { dir/"share/man" }
+
+      before do
         man_before = add_files(src_man, "man1/irrelevant.1", "man3/irrelevant.3")
         man_after = add_files(src_man, "man1/kilroy.1", "man5/kilroy.5")
 
+        allow(virtualenv).to receive(:pip_install).with("foo", { build_isolation: true })
+        allow(Dir).to receive(:[]).with(src_bin/"*").twice.and_return([])
+        allow(Dir).to receive(:[]).with(src_man/"man*/*").twice.and_return(man_before, man_after)
+      end
+
+      it "checks the script and manpage directories around installation", :aggregate_failures do
         expect(virtualenv).to receive(:pip_install).with("foo", { build_isolation: true })
-        expect(Dir).to receive(:[]).with(src_bin/"*").twice.and_return([])
-        expect(Dir).to receive(:[]).with(src_man/"man*/*").twice.and_return(man_before, man_after)
-
+        expect(Dir).to receive(:[]).with(src_bin/"*").twice
+        expect(Dir).to receive(:[]).with(src_man/"man*/*").twice
         virtualenv.pip_install_and_link("foo", link_manpages: true)
+      end
 
+      it "links only the newly installed manpages", :aggregate_failures do
+        virtualenv.pip_install_and_link("foo", link_manpages: true)
         expect(src_man/"man1/kilroy.1").to exist
-        %w[man1/kilroy.1 man5/kilroy.5].each do |page|
-          expect(dest_man/page).to exist.and be_a_symlink
-          expect((dest_man/page).realpath).to eq((src_man/page).realpath)
-        end
+        %w[man1/kilroy.1 man5/kilroy.5].each { |page| expect_link(src_man/page, dest_man/page) }
         expect([dest_man/"man1/irrelevant.1", dest_man/"man3"]).to all(not_to_exist)
       end
     end

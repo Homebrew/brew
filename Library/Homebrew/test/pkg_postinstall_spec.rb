@@ -185,24 +185,28 @@ RSpec.describe "package postinstall", type: :system do
       script.write(script.read.sub("GIT_ALLOW_PROTOCOL=https", "GIT_ALLOW_PROTOCOL=file:http"))
     end
 
-    it "preserves local history and fetches the latest release" do
-      previous_git "tag", "999.0.0", "local-work"
-      previous_git "remote", "set-url", "origin", test_root/"other-origin"
-      (prefix/".homebrew-pkg-previous.git/info/attributes").write "bin/brew filter=upper=case\n"
-      previous_git "config", "filter.upper=case.smudge", "tr a-z A-Z"
-      (origin/"bin").mkpath
-      (origin/"bin/brew").write "latest\n"
-      git "-C", origin, "add", "-f", "bin/brew"
-      git "-C", origin, "commit", "-qm", "latest"
-      git "-C", origin, "tag", "-m", "latest release", "1.0.2"
-      git "-C", origin, "tag", "26-tahoe", "1.0.0"
+    context "with local history" do
+      before do
+        previous_git "tag", "999.0.0", "local-work"
+        previous_git "remote", "set-url", "origin", test_root/"other-origin"
+        (prefix/".homebrew-pkg-previous.git/info/attributes").write "bin/brew filter=upper=case\n"
+        previous_git "config", "filter.upper=case.smudge", "tr a-z A-Z"
+        (origin/"bin").mkpath
+        (origin/"bin/brew").write "latest\n"
+        git "-C", origin, "add", "-f", "bin/brew"
+        git "-C", origin, "commit", "-qm", "latest"
+        git "-C", origin, "tag", "-m", "latest release", "1.0.2"
+        git "-C", origin, "tag", "26-tahoe", "1.0.0"
+      end
 
-      _, stderr, status = result
-      expect([status.exitstatus, git("-C", prefix, "describe", "--tags", "--exact-match"),
-              git("-C", prefix, "show", "-s", "--format=%s", "local-work"),
-              (prefix/"bin/brew").read, git("-C", prefix, "status", "--porcelain", "--untracked-files=no"),
-              git("-C", prefix, "fsck", "--no-dangling")])
-        .to eq([0, "1.0.2", "retired", "latest\n", "", ""]), stderr
+      it "preserves local history and fetches the latest release" do
+        _, stderr, status = result
+        expect([status.exitstatus, git("-C", prefix, "describe", "--tags", "--exact-match"),
+                git("-C", prefix, "show", "-s", "--format=%s", "local-work"),
+                (prefix/"bin/brew").read, git("-C", prefix, "status", "--porcelain", "--untracked-files=no"),
+                git("-C", prefix, "fsck", "--no-dangling")])
+          .to eq([0, "1.0.2", "retired", "latest\n", "", ""]), stderr
+      end
     end
 
     it "can update from the package offline" do
@@ -224,20 +228,24 @@ RSpec.describe "package postinstall", type: :system do
       expect([status.exitstatus, git("-C", prefix, "tag", "--points-at", "HEAD")]).to eq([0, "1.0.1"]), stderr
     end
 
-    it "honours the live repository's excludes when cleaning the upgraded worktree" do
-      (prefix/".homebrew-pkg-previous.git/info/exclude").append_lines "settings.local"
-      (prefix/"Library").mkpath
-      (prefix/"Library/settings.local").write "keep"
-      (prefix/"Library/scratch.local").write "clean"
+    context "when cleaning the upgraded worktree" do
+      before do
+        (prefix/".homebrew-pkg-previous.git/info/exclude").append_lines "settings.local"
+        (prefix/"Library").mkpath
+        (prefix/"Library/settings.local").write "keep"
+        (prefix/"Library/scratch.local").write "clean"
+      end
 
-      _, stderr, status = result
-      expect([status.exitstatus, prefix.glob("Library/*.local")])
-        .to eq([0, [prefix/"Library/settings.local"]]), stderr
+      it "honours the live repository's excludes" do
+        _, stderr, status = result
+        expect([status.exitstatus, prefix.glob("Library/*.local")])
+          .to eq([0, [prefix/"Library/settings.local"]]), stderr
+      end
     end
 
     context "with a previous Git checkout containing local files" do
       sig { returns(Pathname) }
-      let(:cmd) { prefix/"Library/Homebrew/cmd" }
+      def cmd = prefix/"Library/Homebrew/cmd"
 
       before do
         write_test_file(cmd/"obsolete.rb", "old command")
@@ -245,9 +253,7 @@ RSpec.describe "package postinstall", type: :system do
         (cmd/"personal.local").write "keep"
         previous_git "add", "-f", cmd/"obsolete.rb"
         previous_git "commit", "-qm", "old command"
-      end
 
-      it "removes obsolete commands and keeps local exclusions and backups when replacing Git", :aggregate_failures do
         (prefix/".homebrew-pkg-previous.git/info/exclude").append_lines "notes.local"
         (test_root/"gitignore").write "personal.local\n"
         previous_git "config", "core.excludesFile", "~/gitignore"
@@ -256,8 +262,13 @@ RSpec.describe "package postinstall", type: :system do
         (origin/".gitignore").append_lines "!/.homebrew-pkg-backup.*/"
         git "-C", origin, "commit", "-qam", "updated ignores"
         git "-C", origin, "tag", "1.0.2"
-        saved = write_test_file(prefix/".homebrew-pkg-backup.older/saved", "keep")
+        saved
+      end
 
+      sig { returns(Pathname) }
+      let(:saved) { write_test_file(prefix/".homebrew-pkg-backup.older/saved", "keep") }
+
+      it "removes obsolete commands and keeps local exclusions and backups when replacing Git", :aggregate_failures do
         _, stderr, status = result
         expect([status.exitstatus, cmd.children.map { |file| file.basename.to_s }.sort, saved.file?,
                 prefix.glob(".homebrew-pkg-backup.*/.git/index.lock").size,
@@ -269,113 +280,150 @@ RSpec.describe "package postinstall", type: :system do
     end
 
     test_each(%w[.homebrew-pkg-previous.git/info/exclude local.ignore]) do |path|
-      it "leaves untracked files in place when it cannot read #{path}" do
-        previous_git "config", "core.excludesFile", path if path == "local.ignore"
-        (prefix/path).write "notes.local\n"
-        (prefix/path).chmod(0000)
-        (prefix/".homebrew-pkg-previous.git/index.lock").write ""
-        (prefix/"Library").mkpath
-        (prefix/"Library/notes.local").write "keep"
+      context "when it cannot read #{path}" do
+        before do
+          previous_git "config", "core.excludesFile", path if path == "local.ignore"
+          (prefix/path).write "notes.local\n"
+          (prefix/path).chmod(0000)
+          (prefix/".homebrew-pkg-previous.git/index.lock").write ""
+          (prefix/"Library").mkpath
+          (prefix/"Library/notes.local").write "keep"
+        end
 
-        _, stderr, status = result
-        expect([status.exitstatus, (prefix/"Library/notes.local").file?, git("-C", prefix, "describe", "--tags")])
-          .to eq([0, true, "1.0.1"]), stderr
+        it "leaves untracked files in place" do
+          _, stderr, status = result
+          expect([status.exitstatus, (prefix/"Library/notes.local").file?, git("-C", prefix, "describe", "--tags")])
+            .to eq([0, true, "1.0.1"]), stderr
+        end
       end
     end
 
-    it "isolates fixture commits from the caller's Git configuration and index" do
-      config = write_test_file(test_root/"git/config", "[commit]\n\tgpgSign = true\n[gpg]\n\tprogram = false\n")
-      ENV.delete("GIT_CONFIG_GLOBAL")
-      ENV["XDG_CONFIG_HOME"] = test_root.to_s
-      ENV["GIT_CONFIG_SYSTEM"] = config.to_s
-      ENV["GIT_CONFIG_NOSYSTEM"] = "0"
-      index = test_root/"caller.index"
-      ENV["GIT_INDEX_FILE"] = index.to_s
-      (origin/"notes").write "fixture"
-      git "-C", origin, "add", "-f", "notes"
-      git "-C", origin, "commit", "-qm", "fixture"
+    context "with a custom Git configuration and index" do
+      sig { returns(Pathname) }
+      let(:index) { test_root/"caller.index" }
 
-      expect([index.exist?, ENV.fetch("GIT_INDEX_FILE")]).to eq([false, index.to_s])
+      before do
+        config = write_test_file(test_root/"git/config", "[commit]\n\tgpgSign = true\n[gpg]\n\tprogram = false\n")
+        ENV.delete("GIT_CONFIG_GLOBAL")
+        ENV["XDG_CONFIG_HOME"] = test_root.to_s
+        ENV["GIT_CONFIG_SYSTEM"] = config.to_s
+        ENV["GIT_CONFIG_NOSYSTEM"] = "0"
+
+        ENV["GIT_INDEX_FILE"] = index.to_s
+        (origin/"notes").write "fixture"
+      end
+
+      it "isolates fixture commits from the caller's settings" do
+        git "-C", origin, "add", "-f", "notes"
+        git "-C", origin, "commit", "-qm", "fixture"
+
+        expect([index.exist?, ENV.fetch("GIT_INDEX_FILE")]).to eq([false, index.to_s])
+      end
     end
 
     test_each([".config/git/ignore", "personal ignores"].product([false, true])) do |(path, replace)|
-      it "honours the install user's #{path} with repository replacement #{replace}" do
-        write_test_file(test_root/path, "personal.local\n")
-        if path == "personal ignores"
-          git "config", "--file", test_root/".gitconfig", "core.excludesFile", "~/#{path}"
+      context "with #{path} and repository replacement #{replace}" do
+        before do
+          write_test_file(test_root/path, "personal.local\n")
+          if path == "personal ignores"
+            git "config", "--file", test_root/".gitconfig", "core.excludesFile", "~/#{path}"
+          end
+          (prefix/".homebrew-pkg-previous.git/index.lock").write "" if replace
+          (prefix/"Library").mkpath
+          FileUtils.touch [prefix/"Library/personal.local", prefix/"Library/scratch.local"]
         end
-        (prefix/".homebrew-pkg-previous.git/index.lock").write "" if replace
-        (prefix/"Library").mkpath
-        FileUtils.touch [prefix/"Library/personal.local", prefix/"Library/scratch.local"]
 
-        _, stderr, status = result
-        aggregate_failures do
+        it "honours the install user's ignore file" do
+          _, stderr, status = result
           expect([status.exitstatus, prefix.glob("Library/*.local"), prefix.glob(".homebrew-pkg-backup.*").any?])
             .to eq([0, [prefix/"Library/personal.local"], replace]), stderr
+        end
+
+        it "does not save the user's excludes file in the repository" do
+          result
           expect(git("-C", prefix, "config", "--local", "--name-only", "--list").lines(chomp: true))
             .not_to include("core.excludesfile")
         end
       end
     end
 
-    it "reports an inaccessible configured excludes path and skips cleanup" do
-      private_dir = test_root/"private"
-      private_dir.mkpath
-      ignore = private_dir/"ignore"
-      ignore.write "personal.local\n"
-      previous_git "config", "core.excludesFile", ignore
-      private_dir.chmod(0000)
-      (prefix/".homebrew-pkg-previous.git/index.lock").write ""
-      (prefix/"Library").mkpath
-      (prefix/"Library/personal.local").write "keep"
+    context "with an inaccessible configured excludes path" do
+      sig { returns(Pathname) }
+      def private_dir = test_root/"private"
 
-      _, stderr, status = result
-      expect([status.exitstatus, stderr.include?(ignore.to_s), (prefix/"Library/personal.local").file?])
-        .to eq([0, true, true]), stderr
-    ensure
-      private_dir&.chmod(0700)
+      sig { returns(Pathname) }
+      let(:ignore) { private_dir/"ignore" }
+
+      before do
+        private_dir.mkpath
+
+        ignore.write "personal.local\n"
+        previous_git "config", "core.excludesFile", ignore
+        private_dir.chmod(0000)
+        (prefix/".homebrew-pkg-previous.git/index.lock").write ""
+        (prefix/"Library").mkpath
+        (prefix/"Library/personal.local").write "keep"
+      end
+
+      after { private_dir.chmod(0700) }
+
+      it "reports the path and skips cleanup" do
+        _, stderr, status = result
+        expect([status.exitstatus, stderr.include?(ignore.to_s), (prefix/"Library/personal.local").file?])
+          .to eq([0, true, true]), stderr
+      end
     end
 
-    it "finishes replacing Git and seeding the cache after an incomplete clean" do
-      private_dir = prefix/"Library/private"
-      private_dir.mkpath
-      (private_dir/"notes").write "keep"
-      private_dir.chmod(0555)
-      (prefix/".homebrew-pkg-previous.git/index.lock").write ""
+    context "with an incomplete clean" do
+      sig { returns(Pathname) }
+      let(:private_dir) { prefix/"Library/private" }
 
-      _, stderr, status = result
-      expect([status.exitstatus, stderr.include?("Library/private"), (private_dir/"notes").file?,
-              (prefix/".git/index.lock").exist?, prefix.glob(".homebrew-pkg-backup.*/.git/index.lock").size,
-              (test_root/"Library/Caches/Homebrew/api/formula.json").file?])
-        .to eq([0, true, true, false, 1, true]), stderr
-    ensure
-      private_dir&.chmod(0755)
+      before do
+        private_dir.mkpath
+        (private_dir/"notes").write "keep"
+        private_dir.chmod(0555)
+        (prefix/".homebrew-pkg-previous.git/index.lock").write ""
+      end
+
+      after { private_dir.chmod(0755) }
+
+      it "finishes replacing Git and seeding the cache" do
+        _, stderr, status = result
+        expect([status.exitstatus, stderr.include?("Library/private"), (private_dir/"notes").file?,
+                (prefix/".git/index.lock").exist?, prefix.glob(".homebrew-pkg-backup.*/.git/index.lock").size,
+                (test_root/"Library/Caches/Homebrew/api/formula.json").file?])
+          .to eq([0, true, true, false, 1, true]), stderr
+      end
     end
 
-    it "publishes a consistent release checkout after a concurrent branch switch", :aggregate_failures do
-      previous_git "checkout", "--force", "local-work"
-      (prefix/".gitignore").append_lines "# local-work"
-      previous_git "commit", "-qam", "local ignore"
-      previous_git "checkout", "--force", "stable"
-      (prefix/".gitignore").append_lines "# before upgrade"
-      FileUtils.cp(prefix/".gitignore", test_root/"before-upgrade")
-      (test_root/"Developer Tools/usr/bin/git").write <<~SH
-        #!/bin/bash
-        set -e
-        if [[ " $* " == *" -C . "* && ( " $* " == *" read-tree "* || " $* " == *" checkout "* ) ]]; then
-          cmp "#{prefix}/.gitignore" "#{test_root}/before-upgrade"
-          #{git_command} -C "#{prefix}" checkout --force local-work
-          echo switched >> "#{commands}"
-        fi
-        exec #{git_command} "$@"
-      SH
+    context "with a concurrent branch switch" do
+      before do
+        previous_git "checkout", "--force", "local-work"
+        (prefix/".gitignore").append_lines "# local-work"
+        previous_git "commit", "-qam", "local ignore"
+        previous_git "checkout", "--force", "stable"
+        (prefix/".gitignore").append_lines "# before upgrade"
+        FileUtils.cp(prefix/".gitignore", test_root/"before-upgrade")
+        (test_root/"Developer Tools/usr/bin/git").write <<~SH
+          #!/bin/bash
+          set -e
+          if [[ " $* " == *" -C . "* && ( " $* " == *" read-tree "* || " $* " == *" checkout "* ) ]]; then
+            cmp "#{prefix}/.gitignore" "#{test_root}/before-upgrade"
+            #{git_command} -C "#{prefix}" checkout --force local-work
+            echo switched >> "#{commands}"
+          fi
+          exec #{git_command} "$@"
+        SH
+      end
 
-      _, stderr, status = result
-      expect(commands.read.lines(chomp: true)).to include("switched")
-      expect([status.exitstatus, git("-C", prefix, "branch", "--show-current"),
-              git("-C", prefix, "rev-parse", "HEAD"), git("-C", prefix, "status", "--porcelain"),
-              (prefix/".gitignore").read])
-        .to eq([0, "stable", git("-C", origin, "rev-parse", "1.0.1"), "", (origin/".gitignore").read]), stderr
+      it "publishes a consistent release checkout", :aggregate_failures do
+        _, stderr, status = result
+        expect(commands.read.lines(chomp: true)).to include("switched")
+        expect([status.exitstatus, git("-C", prefix, "branch", "--show-current"),
+                git("-C", prefix, "rev-parse", "HEAD"), git("-C", prefix, "status", "--porcelain"),
+                (prefix/".gitignore").read])
+          .to eq([0, "stable", git("-C", origin, "rev-parse", "1.0.1"), "", (origin/".gitignore").read]), stderr
+      end
     end
 
     it "preserves the original branch when stable points to another branch" do
@@ -388,66 +436,97 @@ RSpec.describe "package postinstall", type: :system do
               git("-C", prefix, "describe", "--tags", "--exact-match")]).to eq([0, original, "1.0.1"]), stderr
     end
 
-    it "falls back to an untagged packaged commit when the release fetch stalls", :aggregate_failures do
-      git "-C", payload, "commit", "--allow-empty", "-qm", "untagged package"
-      packaged = git("-C", payload, "rev-parse", "HEAD")
-      server = TCPServer.new("127.0.0.1", 0)
-      git "-C", payload, "remote", "set-url", "origin", "http://127.0.0.1:#{server.local_address.ip_port}"
-      # Release a stuck fetch even if Git stops enforcing its low-speed timeout.
-      watchdog = Thread.new do
-        sleep 15
+    context "when the release fetch stalls" do
+      sig { returns(TCPServer) }
+      subject(:server) { TCPServer.new("127.0.0.1", 0) }
+
+      sig { returns(Thread) }
+      let!(:watchdog) do
+        git "-C", payload, "commit", "--allow-empty", "-qm", "untagged package"
+        git "-C", payload, "remote", "set-url", "origin", "http://127.0.0.1:#{server.local_address.ip_port}"
+        # Release a stuck fetch even if Git stops enforcing its low-speed timeout.
+        Thread.new do
+          sleep 15
+          server.close
+        end
+      end
+
+      after do
+        watchdog.kill
         server.close
       end
-      _, stderr, status = result
-      expect(stderr).to match(/operation too slow/i)
-      expect([status.exitstatus, git("-C", prefix, "rev-parse", "stable")]).to eq([0, packaged]), stderr
-    ensure
-      watchdog&.kill
-      server&.close
+
+      it "falls back to the untagged packaged commit", :aggregate_failures do
+        packaged = git("-C", payload, "rev-parse", "HEAD")
+        _, stderr, status = result
+        expect(stderr).to match(/operation too slow/i)
+        expect([status.exitstatus, git("-C", prefix, "rev-parse", "stable")]).to eq([0, packaged]), stderr
+      end
     end
 
-    it "backs up a local branch with a corrupt blob and installs a healthy repository" do
-      previous_git "symbolic-ref", "HEAD", "refs/heads/local-work"
-      (prefix/"notes").write "local notes"
-      previous_git "add", "-f", prefix/"notes"
-      previous_git "commit", "-qm", "local notes"
-      blob = previous_git "rev-parse", "local-work:notes"
-      object = prefix/".homebrew-pkg-previous.git/objects/#{blob[0, 2]}/#{blob[2..]}"
-      object.chmod(0644)
-      object.binwrite("corrupt")
+    context "with a corrupt blob on a local branch" do
+      sig { returns(String) }
+      let(:blob) do
+        previous_git "symbolic-ref", "HEAD", "refs/heads/local-work"
+        (prefix/"notes").write "local notes"
+        previous_git "add", "-f", prefix/"notes"
+        previous_git "commit", "-qm", "local notes"
+        previous_git "rev-parse", "local-work:notes"
+      end
 
-      _, stderr, status = result
-      expect([status.exitstatus, prefix.glob(".homebrew-pkg-backup.*/.git/objects/#{blob[0, 2]}/#{blob[2..]}").size,
-              git("-C", prefix, "fsck", "--full", "--no-dangling")]).to eq([0, 1, ""]), stderr
+      before do
+        object = prefix/".homebrew-pkg-previous.git/objects/#{blob[0, 2]}/#{blob[2..]}"
+        object.chmod(0644)
+        object.binwrite("corrupt")
+      end
+
+      it "backs up the branch and installs a healthy repository" do
+        _, stderr, status = result
+        expect([status.exitstatus, prefix.glob(".homebrew-pkg-backup.*/.git/objects/#{blob[0, 2]}/#{blob[2..]}").size,
+                git("-C", prefix, "fsck", "--full", "--no-dangling")]).to eq([0, 1, ""]), stderr
+      end
     end
 
-    it "preserves the original refs, HEAD and index when updating the index fails", :aggregate_failures do
-      previous_git "symbolic-ref", "HEAD", "refs/heads/local-work"
-      refs = previous_git "show-ref", "--head"
-      previous = prefix/".homebrew-pkg-previous.git"
-      index = (previous/"index").binread
-      (previous/"index.lock").write ""
-      # The local transfer starts after the installer has copied its recovery snapshot.
-      (test_root/"Developer Tools/usr/bin/git").write <<~SH
-        #!/bin/bash
-        set -e
-        if [[ " $* " == *" fetch-pack "* ]]; then
-          commit=$(#{git_command} -C "#{prefix}" -c user.name=test -c user.email=test@example.org \\
-            commit-tree 'local-work^{tree}' -p local-work -m concurrent)
-          #{git_command} -C "#{prefix}" update-ref refs/heads/during-upgrade "$commit"
-        fi
-        exec #{git_command} "$@"
-      SH
+    context "when updating the index fails" do
+      sig { returns(Pathname) }
+      subject(:backup) { prefix.glob(".homebrew-pkg-backup.*/.git").fetch(0) }
 
-      stdout, stderr, status = result
-      backup = prefix.glob(".homebrew-pkg-backup.*/.git").fetch(0)
-      live = backup.parent/"live.git"
-      expect(stdout).to include(backup.to_s, live.to_s)
-      expect(git("--git-dir", live, "log", "-1", "--format=%s", "during-upgrade")).to eq("concurrent")
-      expect([status.exitstatus, git("--git-dir", backup, "show-ref", "--head"),
-              git("--git-dir", backup, "symbolic-ref", "HEAD"), (backup/"index").binread,
-              git("-C", prefix, "describe", "--tags", "--exact-match")])
-        .to eq([0, refs, "refs/heads/local-work", index, "1.0.1"]), stderr
+      sig { returns([String, String]) }
+      let!(:snapshot) do
+        previous_git "symbolic-ref", "HEAD", "refs/heads/local-work"
+        [previous_git("show-ref", "--head"), (previous/"index").binread || raise("Missing Git index")]
+      end
+
+      sig { returns(Pathname) }
+      def previous = prefix/".homebrew-pkg-previous.git"
+
+      before do
+        (previous/"index.lock").write ""
+        # The local transfer starts after the installer has copied its recovery snapshot.
+        (test_root/"Developer Tools/usr/bin/git").write <<~SH
+          #!/bin/bash
+          set -e
+          if [[ " $* " == *" fetch-pack "* ]]; then
+            commit=$(#{git_command} -C "#{prefix}" -c user.name=test -c user.email=test@example.org \\
+              commit-tree 'local-work^{tree}' -p local-work -m concurrent)
+            #{git_command} -C "#{prefix}" update-ref refs/heads/during-upgrade "$commit"
+          fi
+          exec #{git_command} "$@"
+        SH
+      end
+
+      sig { returns(Pathname) }
+      def live = backup.parent/"live.git"
+
+      it "preserves the original refs, HEAD and index", :aggregate_failures do
+        stdout, stderr, status = result
+        expect(stdout).to include(backup.to_s, live.to_s)
+        expect(git("--git-dir", live, "log", "-1", "--format=%s", "during-upgrade")).to eq("concurrent")
+        expect([status.exitstatus, git("--git-dir", backup, "show-ref", "--head"),
+                git("--git-dir", backup, "symbolic-ref", "HEAD"), (backup/"index").binread,
+                git("-C", prefix, "describe", "--tags", "--exact-match")])
+          .to eq([0, snapshot.first, "refs/heads/local-work", snapshot.last, "1.0.1"]), stderr
+      end
     end
 
     it "keeps damaged metadata for recovery and installs a working repository" do
@@ -459,21 +538,29 @@ RSpec.describe "package postinstall", type: :system do
         .to eq([0, 1, "1.0.1", ""]), stderr
     end
 
-    it "reports permission failures in the prefix and cache and completes the upgrade", :aggregate_failures,
-       :needs_macos do
-      cache = test_root/"Library/Caches/Homebrew"
-      cache.mkpath
-      files = [prefix/"locked-prefix-file", cache/"locked-cache-file"]
-      FileUtils.touch files
-      FileUtils.chmod(0666, files)
-      Utils.safe_popen_read("/usr/bin/chflags", "uchg", *files)
+    context "with locked prefix and cache files" do
+      sig { returns(Pathname) }
+      def cache = test_root/"Library/Caches/Homebrew"
 
-      _, stderr, status = result
-      expect(stderr).to include("locked-prefix-file", "locked-cache-file")
-      expect([status.exitstatus, git("-C", prefix, "describe", "--tags", "--exact-match"),
-              (cache/"api/formula.json").file?, payload.exist?]).to eq([0, "1.0.1", true, false]), stderr
-    ensure
-      Utils.safe_popen_read("/usr/bin/chflags", "nouchg", *files)
+      sig { returns(T::Array[Pathname]) }
+      let(:files) { [prefix/"locked-prefix-file", cache/"locked-cache-file"] }
+
+      before do
+        cache.mkpath
+        FileUtils.touch files
+        FileUtils.chmod(0666, files)
+        Utils.safe_popen_read("/usr/bin/chflags", "uchg", *files)
+      end
+
+      after { Utils.safe_popen_read("/usr/bin/chflags", "nouchg", *files) }
+
+      it "reports permission failures and completes the upgrade", :aggregate_failures,
+         :needs_macos do
+        _, stderr, status = result
+        expect(stderr).to include("locked-prefix-file", "locked-cache-file")
+        expect([status.exitstatus, git("-C", prefix, "describe", "--tags", "--exact-match"),
+                (cache/"api/formula.json").file?, payload.exist?]).to eq([0, "1.0.1", true, false]), stderr
+      end
     end
   end
 
@@ -498,15 +585,18 @@ RSpec.describe "package postinstall", type: :system do
   end
 
   test_each(%w[bin Library/Homebrew]) do |directory|
-    it "reports an unwritable #{directory} before moving Git out of the prefix" do
-      (prefix/".git").mkpath
-      destination = prefix/directory
-      destination.mkpath
-      destination.chmod(0555)
+    context "with an unwritable #{directory}" do
+      before { (prefix/".git").mkpath }
 
-      _, stderr, status = result("preinstall")
-      expect([status.exitstatus, stderr.include?(destination.to_s),
-              (prefix/".git").directory?]).to eq([1, true, true])
+      it "reports the directory before moving Git out of the prefix" do
+        destination = prefix/directory
+        destination.mkpath
+        destination.chmod(0555)
+
+        _, stderr, status = result("preinstall")
+        expect([status.exitstatus, stderr.include?(destination.to_s),
+                (prefix/".git").directory?]).to eq([1, true, true])
+      end
     end
   end
 
@@ -613,22 +703,23 @@ RSpec.describe "package postinstall", type: :system do
   end
 
   context "when the install user's primary group is staff" do
-    it "removes group and other write permissions on installation and reinstallation" do
+    sig { returns([T.nilable(Integer), String, T::Boolean]) }
+    def install_with_writable_cache
       cache = test_root/"Library/Caches/Homebrew"
+      stage_payload
+      cache.mkpath
+      (cache/"existing").write "cached"
+      FileUtils.chmod_R(0777, prefix)
+      FileUtils.chmod_R(0777, cache)
+      _, stderr, status = result(install_groups: "staff")
+      writable = [prefix, cache].flat_map { |root| root.find.to_a }.any? { |path| path.stat.mode.anybits?(0022) }
+      [status.exitstatus, stderr, writable]
+    end
+
+    it "removes group and other write permissions on installation and reinstallation", :aggregate_failures do
       (prefix/"bin/brew").write "brew"
-
-      2.times do
-        stage_payload
-        cache.mkpath
-        (cache/"existing").write "cached"
-        FileUtils.chmod_R(0777, prefix)
-        FileUtils.chmod_R(0777, cache)
-        _, stderr, status = result(install_groups: "staff")
-
-        expect([status.exitstatus, stderr,
-                [prefix, cache].flat_map { |root| root.find.to_a }.any? { |path| path.stat.mode.anybits?(0022) }])
-          .to eq([0, "", false])
-      end
+      expect(install_with_writable_cache).to eq([0, "", false])
+      expect(install_with_writable_cache).to eq([0, "", false])
     end
 
     test_each([
@@ -647,13 +738,15 @@ RSpec.describe "package postinstall", type: :system do
     end
 
     context "when the user is also an administrator" do
-      it "retains group write access and removes world write access on reinstall" do
+      before do
         prefix.chmod(0777)
         (prefix/"bin").chmod(0777)
         (test_root/"Library/Caches/Homebrew").mkpath
         (test_root/"Library/Caches/Homebrew").chmod(0777)
         result(install_groups: "staff admin")
+      end
 
+      it "retains group write access and removes world write access on reinstall" do
         expect([(prefix/"bin").stat.mode & 0777, (test_root/"Library/Caches/Homebrew").stat.mode & 0777])
           .to eq([0775, 0775])
       end

@@ -125,7 +125,7 @@ RSpec.describe Homebrew::Bundle::Cask do
       end
     end
 
-    describe "#formula_dependencies with recursive dependencies" do
+    shared_context "with recursive formula dependencies" do
       let(:installed_cask) { instance_double(Cask::Cask, to_s: "editor", full_name: "editor", depends_on: {}) }
       let(:dependency_formula) do
         formula("backend", url: "backend-1.0")
@@ -150,17 +150,13 @@ RSpec.describe Homebrew::Bundle::Cask do
         )
         allow(Formula).to receive(:[]).with("backend").and_return(dependency_formula)
       end
+    end
 
-      it "includes formula dependencies of nested casks", :aggregate_failures do
-        expect(Formula).to receive(:[]).with("backend").once.and_return(dependency_formula)
+    test_each([:build, :test, :optional]) do |kind|
+      context "with a #{kind} dependency" do
+        include_context "with recursive formula dependencies"
 
-        expect(dumper.formula_dependencies(["editor"], recursive: true)).to eq(["backend"])
-      end
-
-      [:build, :test, :optional].each do |kind|
-        it "includes #{kind} dependencies of a cask's formula dependency" do
-          T.bind(self, RSpec::Core::ExampleGroup)
-
+        before do
           stub_formula_loader(formula("extra", url: "extra-1.0"))
           backend = formula("backend") do
             T.bind(self, T.class_of(Formula))
@@ -168,10 +164,22 @@ RSpec.describe Homebrew::Bundle::Cask do
             depends_on "extra" => kind
           end
           allow(Formula).to receive(:[]).with("backend").and_return(backend)
+        end
 
+        it "includes dependencies of a cask's formula dependency" do
           expect(described_class.formula_dependencies(["editor"], recursive: true))
             .to contain_exactly("backend", "extra")
         end
+      end
+    end
+
+    describe "#formula_dependencies with recursive dependencies" do
+      include_context "with recursive formula dependencies"
+
+      it "includes formula dependencies of nested casks", :aggregate_failures do
+        expect(Formula).to receive(:[]).with("backend").once.and_return(dependency_formula)
+
+        expect(dumper.formula_dependencies(["editor"], recursive: true)).to eq(["backend"])
       end
 
       it "uses the current definition when an installed cask has no dependencies" do
@@ -199,28 +207,39 @@ RSpec.describe Homebrew::Bundle::Cask do
 
         expect(dumper.formula_dependencies(["foo"])).to eql([])
       end
+    end
 
-      it "returns an array of unique formula dependencies when multiple casks have the same dependency" do
+    describe "#formula_dependencies when multiple casks have the same dependency" do
+      before do
         described_class.reset!
         foo = instance_double(Cask::Cask, to_s: "foo", full_name: "foo", depends_on: { formula: ["baz", "qux"] })
         bar = instance_double(Cask::Cask, to_s: "bar", full_name: "bar", depends_on: {})
         allow(Cask::Caskroom).to receive(:casks).and_return([foo, bar])
+      end
+
+      it "returns an array of unique formula dependencies" do
         allow(Homebrew::Bundle).to receive(:cask_installed?).and_return(true)
 
         expect(dumper.formula_dependencies(["foo", "bar"])).to eql(["baz", "qux"])
       end
+    end
 
-      it "loads formula dependencies from the cask definition when the cask is not installed", :aggregate_failures do
-        described_class.reset!
-        allow(Homebrew::Bundle).to receive(:cask_installed?).and_return(false)
-
-        cask = instance_double(
+    describe "#formula_dependencies when the cask is not installed" do
+      let(:cask) do
+        instance_double(
           Cask::Cask,
           to_s:       "tpack",
           full_name:  "tmuxpack/tpack/tpack",
           depends_on: { formula: ["tmux"] },
         )
+      end
 
+      before do
+        described_class.reset!
+        allow(Homebrew::Bundle).to receive(:cask_installed?).and_return(false)
+      end
+
+      it "loads formula dependencies from the cask definition", :aggregate_failures do
         expect(Cask::CaskLoader).to receive(:load).with("tmuxpack/tpack/tpack").and_return(cask)
 
         expect(dumper.formula_dependencies(["tmuxpack/tpack/tpack"])).to eql(["tmux"])
@@ -268,14 +287,18 @@ RSpec.describe Homebrew::Bundle::Cask do
       expect(described_class.outdated_casks).to eql([])
     end
 
-    it ".outdated_casks does not include pinned casks" do
-      pinned_cask = instance_double(Cask::Cask, to_s: "google-chrome", pinned?: true)
-      unpinned_cask = instance_double(Cask::Cask, to_s: "firefox", pinned?: false)
-      allow(pinned_cask).to receive(:outdated?).with(greedy: false).and_return(true)
-      allow(unpinned_cask).to receive(:outdated?).with(greedy: false).and_return(true)
-      allow(Cask::Caskroom).to receive(:casks).and_return([pinned_cask, unpinned_cask])
+    describe ".outdated_casks" do
+      before do
+        pinned_cask = instance_double(Cask::Cask, to_s: "google-chrome", pinned?: true)
+        unpinned_cask = instance_double(Cask::Cask, to_s: "firefox", pinned?: false)
+        allow(pinned_cask).to receive(:outdated?).with(greedy: false).and_return(true)
+        allow(unpinned_cask).to receive(:outdated?).with(greedy: false).and_return(true)
+        allow(Cask::Caskroom).to receive(:casks).and_return([pinned_cask, unpinned_cask])
+      end
 
-      expect(described_class.outdated_casks).to eql(["firefox"])
+      it ".outdated_casks does not include pinned casks" do
+        expect(described_class.outdated_casks).to eql(["firefox"])
+      end
     end
 
     it "skips when cask is installed", :aggregate_failures do
@@ -286,15 +309,19 @@ RSpec.describe Homebrew::Bundle::Cask do
       expect(described_class.preinstall!("google-chrome")).to be(false)
     end
 
-    it "upgrades when cask is outdated", :aggregate_failures do
-      allow(described_class).to receive_messages(installed_casks: ["google-chrome"],
-                                                 outdated_casks:  ["google-chrome"])
+    describe ".install!" do
+      before do
+        allow(described_class).to receive_messages(installed_casks: ["google-chrome"],
+                                                   outdated_casks:  ["google-chrome"])
+      end
 
-      expect(Homebrew::Bundle).to \
-        receive(:system).with(HOMEBREW_BREW_FILE, "upgrade", "--cask", "google-chrome", verbose: false)
-                        .and_return(true)
-      expect(described_class.preinstall!("google-chrome")).to be(true)
-      expect(described_class.install!("google-chrome")).to be(true)
+      it "upgrades when cask is outdated", :aggregate_failures do
+        expect(Homebrew::Bundle).to \
+          receive(:system).with(HOMEBREW_BREW_FILE, "upgrade", "--cask", "google-chrome", verbose: false)
+                          .and_return(true)
+        expect(described_class.preinstall!("google-chrome")).to be(true)
+        expect(described_class.install!("google-chrome")).to be(true)
+      end
     end
 
     shared_context "when a cask is requested from another tap" do
@@ -369,19 +396,6 @@ RSpec.describe Homebrew::Bundle::Cask do
         expect(described_class.preinstall!("google-chrome", no_upgrade: true, **options)).to be(true)
       end
 
-      it "refreshes the installed tap after reinstalling" do
-        allow(described_class).to receive(:casks).and_call_original
-        allow(Cask::Caskroom).to receive(:casks).and_return(
-          [Cask::Cask.new("google-chrome", tap: CoreCaskTap.instance)],
-          [Cask::Cask.new("google-chrome", tap: Tap.fetch("thirdparty/tap"))],
-        )
-        allow(Homebrew::Bundle).to receive(:brew).and_return(true)
-
-        described_class.install!("google-chrome", **options)
-
-        expect(described_class.preinstall!("google-chrome", **options)).to be(false)
-      end
-
       ["google-chrome", "homebrew/cask/google-chrome", "homebrew/homebrew-cask/google-chrome"].each do |full_name|
         it "skips the installed cask when requested as #{full_name}" do
           T.bind(self, RSpec::Core::ExampleGroup)
@@ -399,20 +413,49 @@ RSpec.describe Homebrew::Bundle::Cask do
       end
     end
 
-    it "upgrades when cask is outdated and uses auto-update", :aggregate_failures do
-      described_class.reset!
-      allow(described_class).to receive_messages(cask_names: ["opera"], outdated_cask_names: [])
-      allow(described_class).to receive(:cask_is_outdated_using_greedy?).with("opera").and_return(true)
+    context "when a cask is requested from another tap and reinstalling from a tap" do
+      include_context "when a cask is requested from another tap"
 
-      expect(Homebrew::Bundle).to \
-        receive(:system).with(HOMEBREW_BREW_FILE, "upgrade", "--cask", "opera", verbose: false)
-                        .and_return(true)
-      expect(described_class.preinstall!("opera", greedy: true)).to be(true)
-      expect(described_class.install!("opera", greedy: true)).to be(true)
+      before do
+        allow(described_class).to receive(:casks).and_call_original
+        allow(Cask::Caskroom).to receive(:casks).and_return(
+          [Cask::Cask.new("google-chrome", tap: CoreCaskTap.instance)],
+          [Cask::Cask.new("google-chrome", tap: Tap.fetch("thirdparty/tap"))],
+        )
+      end
+
+      it "refreshes the installed tap" do
+        allow(Homebrew::Bundle).to receive(:brew).and_return(true)
+
+        described_class.install!("google-chrome", **options)
+
+        expect(described_class.preinstall!("google-chrome", **options)).to be(false)
+      end
+    end
+
+    context "with an outdated auto-updating cask" do
+      before do
+        described_class.reset!
+        allow(described_class).to receive_messages(cask_names: ["opera"], outdated_cask_names: [])
+        allow(described_class).to receive(:cask_is_outdated_using_greedy?).with("opera").and_return(true)
+      end
+
+      it "upgrades the cask", :aggregate_failures do
+        expect(Homebrew::Bundle).to \
+          receive(:system).with(HOMEBREW_BREW_FILE, "upgrade", "--cask", "opera", verbose: false).and_return(true)
+        expect(described_class.preinstall!("opera", greedy: true)).to be(true)
+        expect(described_class.install!("opera", greedy: true)).to be(true)
+      end
+    end
+
+    def expect_cask_command(*args)
+      expect(Homebrew::Bundle).to receive(:brew).with(*args, verbose: false).and_return(true)
     end
 
     context "when the pin option is true" do
       let(:chrome) { instance_double(Cask::Cask, to_s: "google-chrome", pinned?: false) }
+      let(:pin_command) { [HOMEBREW_BREW_FILE, "pin", "--cask", "google-chrome"] }
+      let(:upgrade_command) { [HOMEBREW_BREW_FILE, "upgrade", "--cask", "google-chrome"] }
 
       before do
         described_class.reset!
@@ -421,11 +464,8 @@ RSpec.describe Homebrew::Bundle::Cask do
       end
 
       it "pins an unpinned cask instead of upgrading it", :aggregate_failures do
-        expect(Homebrew::Bundle).not_to \
-          receive(:system).with(HOMEBREW_BREW_FILE, "upgrade", "--cask", "google-chrome", verbose: false)
-        expect(Homebrew::Bundle).to \
-          receive(:system).with(HOMEBREW_BREW_FILE, "pin", "--cask", "google-chrome", verbose: false)
-                          .and_return(true)
+        expect(Homebrew::Bundle).not_to receive(:system).with(*upgrade_command, verbose: false)
+        expect(Homebrew::Bundle).to receive(:system).with(*pin_command, verbose: false).and_return(true)
         expect(described_class.install_verb("google-chrome", pin: true)).to eq("Pinning")
         expect(described_class.preinstall!("google-chrome", pin: true)).to be(true)
         expect(described_class.install!("google-chrome", pin: true)).to be(true)
@@ -439,11 +479,8 @@ RSpec.describe Homebrew::Bundle::Cask do
 
       it "installs and then pins a missing cask", :aggregate_failures do
         allow(described_class).to receive_messages(installed_casks: [], casks: [])
-        expect(Homebrew::Bundle).to receive(:brew).with("install", "--cask", "google-chrome", "--adopt",
-                                                        verbose: false)
-                                                  .and_return(true)
-        expect(Homebrew::Bundle).to receive(:brew).with("pin", "--cask", "google-chrome", verbose: false)
-                                                  .and_return(true)
+        expect_cask_command("install", "--cask", "google-chrome", "--adopt")
+        expect_cask_command("pin", "--cask", "google-chrome")
         expect(described_class.preinstall!("google-chrome", pin: true)).to be(true)
         expect(described_class.install!("google-chrome", pin: true)).to be(true)
       end
@@ -475,11 +512,7 @@ RSpec.describe Homebrew::Bundle::Cask do
       end
 
       it "installs cask with arguments", :aggregate_failures do
-        expect(Homebrew::Bundle).to(
-          receive(:brew).with("install", "--cask", "firefox", "--appdir=/Applications", "--adopt",
-                              verbose: false)
-                          .and_return(true),
-        )
+        expect_cask_command("install", "--cask", "firefox", "--appdir=/Applications", "--adopt")
         expect(described_class.preinstall!("firefox", args: { appdir: "/Applications" })).to be(true)
         expect(described_class.install!("firefox", args: { appdir: "/Applications" })).to be(true)
       end

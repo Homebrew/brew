@@ -116,35 +116,47 @@ RSpec.describe Utils::AST::FormulaAST do
         .to eq("HTTPS://ftpmirror.gnu.org/foo-2.tar.gz")
     end
 
-    it "allows FTP archive and automatic mirror updates only within the same origin" do
-      base = original.sub("https://example.org", "ftp://ftp.gnu.org/gnu")
-      release = base.sub("foo-1", "foo-2")
-      mirrored = release.sub("  sha256", "  mirror \"ftp://ftpmirror.gnu.org/foo-2.tar.gz\"\n  sha256")
-      proposals = [mirrored, release.sub("ftp://", "http://"), release.sub("ftp.gnu.org", "example.net"),
-                   release.sub("ftp.gnu.org", "ftp.gnu.org:2121")]
-      expect(proposals.map { |proposal| described_class.valid_bump?(base, proposal) })
-        .to eq([true, false, false, false])
+    context "with FTP archives and automatic mirrors" do
+      let(:base) { original.sub("https://example.org", "ftp://ftp.gnu.org/gnu") }
+
+      it "allows updates only within the same origin" do
+        release = base.sub("foo-1", "foo-2")
+        mirrored = release.sub("  sha256", "  mirror \"ftp://ftpmirror.gnu.org/foo-2.tar.gz\"\n  sha256")
+        proposals = [mirrored, release.sub("ftp://", "http://"), release.sub("ftp.gnu.org", "example.net"),
+                     release.sub("ftp.gnu.org", "ftp.gnu.org:2121")]
+        expect(proposals.map { |proposal| described_class.valid_bump?(base, proposal) })
+          .to eq([true, false, false, false])
+      end
     end
 
-    it "allows dropping stable mirrors and checks the origins of the remaining mirrors" do
-      first = "  mirror \"https://one.example/foo-1.tar.gz\"\n"
-      second = "  mirror \"https://two.example/foo-1.tar.gz\"\n"
-      with_mirrors = original.sub("  sha256", "#{first}#{second}  sha256")
-      retained = updated.sub("  sha256", "#{second.sub("foo-1", "foo-2")}  sha256")
-      proposals = [updated, retained, retained.sub("two.example", "three.example")]
-      expect(proposals.map { |source| described_class.valid_bump?(with_mirrors, source) }).to eq([true, true, false])
+    context "with removed stable mirrors" do
+      let(:first) { "  mirror \"https://one.example/foo-1.tar.gz\"\n" }
+
+      let!(:with_mirrors) { original.sub("  sha256", "#{first}#{second}  sha256") }
+
+      def second = "  mirror \"https://two.example/foo-1.tar.gz\"\n"
+
+      it "allows removal and checks the remaining origins" do
+        retained = updated.sub("  sha256", "#{second.sub("foo-1", "foo-2")}  sha256")
+        proposals = [updated, retained, retained.sub("two.example", "three.example")]
+        expect(proposals.map do |source|
+          described_class.valid_bump?(with_mirrors, source)
+        end).to eq([true, true, false])
+      end
     end
 
-    it "accepts only the automatic mirror for the new stable URL" do
-      source = original.sub("example.org", "ftp.gnu.org/gnu")
-      mirror = '  mirror "https://ftpmirror.gnu.org/foo-2.tar.gz"'
-      with_mirror = source.sub("foo-1", "foo-2").sub("  sha256", "#{mirror}\n  sha256")
-      proposals = [with_mirror, with_mirror.sub("ftpmirror.gnu.org", "example.net"),
-                   with_mirror.sub("ftpmirror.gnu.org/foo-2", "ftpmirror.gnu.org/other-2"),
-                   with_mirror.sub(mirror, "#{mirror}\n#{mirror}")]
-      expect(proposals.map do |proposal|
-        described_class.valid_bump?(source, proposal)
-      end).to eq([true, false, false, false])
+    context "for the new stable URL" do
+      let!(:source) { original.sub("example.org", "ftp.gnu.org/gnu") }
+
+      it "accepts only the automatic mirror" do
+        mirror = '  mirror "https://ftpmirror.gnu.org/foo-2.tar.gz"'
+        with_mirror = source.sub("foo-1", "foo-2").sub("  sha256", "#{mirror}\n  sha256")
+        proposals = [with_mirror, with_mirror.sub("ftpmirror.gnu.org", "example.net"),
+                     with_mirror.sub("ftpmirror.gnu.org/foo-2", "ftpmirror.gnu.org/other-2"),
+                     with_mirror.sub(mirror, "#{mirror}\n#{mirror}")]
+        expect(proposals.map { |proposal| described_class.valid_bump?(source, proposal) })
+          .to eq([true, false, false, false])
+      end
     end
 
     it "requires an unambiguous stable URL when adding an automatic mirror" do
@@ -154,34 +166,49 @@ RSpec.describe Utils::AST::FormulaAST do
       expect(described_class.valid_bump?(source, proposal)).to be(false)
     end
 
-    it "checks the stable version from an override, Git tag or archive URL" do
-      url = 'url "https://example.org/foo-2.0.tar.gz"'
-      releases = [url, "#{url}, tag: 'v3.0'", "#{url}, tag: 'v3.0'\nversion '4.0'"]
-      versions = %w[2.0 3.0 4.0]
-      expect(releases.map do |release|
-        source = "class Foo < Formula\nstable do\n#{release}\nend\nend\n"
-        versions.select { |version| described_class.valid_bump?(source.gsub(/[234]\.0/, "1.0"), source, version:) }
-      end).to eq([["2.0"], ["3.0"], ["4.0"]])
+    context "with an override, Git tag or archive URL" do
+      let!(:releases) do
+        url = 'url "https://example.org/foo-2.0.tar.gz"'
+        [url, "#{url}, tag: 'v3.0'", "#{url}, tag: 'v3.0'\nversion '4.0'"]
+      end
+
+      it "checks the stable version" do
+        versions = %w[2.0 3.0 4.0]
+        expect(releases.map do |release|
+          source = "class Foo < Formula\nstable do\n#{release}\nend\nend\n"
+          versions.select { |version| described_class.valid_bump?(source.gsub(/[234]\.0/, "1.0"), source, version:) }
+        end).to eq([["2.0"], ["3.0"], ["4.0"]])
+      end
     end
 
-    it "declines a version it cannot establish from the stable declarations" do
-      url = 'url "https://example.org/foo-2.0.tar.gz"'
-      releases = ["#{url}, tag: RELEASE_TAG", "#{url}\non_macos do\nversion '2.0'\nend",
-                  "#{url}\nother.stable do\nversion '2.0'\nend"]
-      expect(releases.map do |release|
-        source = "class Foo < Formula\n#{release}\nend\n"
-        described_class.new(source).stable_version
-      end).to all(be_nil)
+    context "when stable declarations do not establish a version" do
+      let(:releases) do
+        url = 'url "https://example.org/foo-2.0.tar.gz"'
+        ["#{url}, tag: RELEASE_TAG", "#{url}\non_macos do\nversion '2.0'\nend",
+         "#{url}\nother.stable do\nversion '2.0'\nend"]
+      end
+
+      it "declines the version" do
+        expect(releases.map do |release|
+          source = "class Foo < Formula\n#{release}\nend\n"
+          described_class.new(source).stable_version
+        end).to all(be_nil)
+      end
     end
 
-    it "ignores compiler versions in `fails_with` blocks" do
-      fails_with = "fails_with :gcc do\nversion '12'\nend\n"
-      releases = ["url 'https://example.org/foo-2.0.tar.gz'\n#{fails_with}",
-                  "url 'https://example.org/foo.tar.gz'\nversion '2.0'\non_arm do\n#{fails_with}end\n"]
-      expect(releases.map do |release|
-        source = "class Foo < Formula\n#{release}end\n"
-        described_class.valid_bump?(source.sub("2.0", "1.0"), source, version: "2.0")
-      end).to all(be(true))
+    context "with compiler versions in `fails_with` blocks" do
+      let(:releases) do
+        fails_with = "fails_with :gcc do\nversion '12'\nend\n"
+        ["url 'https://example.org/foo-2.0.tar.gz'\n#{fails_with}",
+         "url 'https://example.org/foo.tar.gz'\nversion '2.0'\non_arm do\n#{fails_with}end\n"]
+      end
+
+      it "ignores those versions" do
+        expect(releases.map do |release|
+          source = "class Foo < Formula\n#{release}end\n"
+          described_class.valid_bump?(source.sub("2.0", "1.0"), source, version: "2.0")
+        end).to all(be(true))
+      end
     end
 
     it "limits mirror removal to the stable download" do
@@ -232,15 +259,20 @@ RSpec.describe Utils::AST::FormulaAST do
       RUBY
     end
 
-    it "preserves surrounding comments and removes only the selected HEAD patch" do
-      modified_patch = patch.sub("a" * 40, "c" * 40)
-      ast = described_class.new("class Foo < Formula\n# Keep this explanation\n" \
-                                "#{patch}\nhead do\n#{modified_patch}\nend\nend\n")
-      ast.remove_patches do |node|
-        [node].select { |patch_node| patch_node.source.include?("https://github.com/example/project/commit/#{"c" * 40}.patch") }
+    context "with a selected HEAD patch" do
+      let(:ast) do
+        modified_patch = patch.sub("a" * 40, "c" * 40)
+        described_class.new("class Foo < Formula\n# Keep this explanation\n" \
+                            "#{patch}\nhead do\n#{modified_patch}\nend\nend\n")
       end
 
-      expect(ast.process).to eq("class Foo < Formula\n# Keep this explanation\n#{patch}\nhead do\nend\nend\n")
+      it "removes only that patch and preserves surrounding comments" do
+        ast.remove_patches do |node|
+          [node].select { |patch_node| patch_node.source.include?("https://github.com/example/project/commit/#{"c" * 40}.patch") }
+        end
+
+        expect(ast.process).to eq("class Foo < Formula\n# Keep this explanation\n#{patch}\nhead do\nend\nend\n")
+      end
     end
 
     it "removes empty platform wrappers including comments inside removed patches" do

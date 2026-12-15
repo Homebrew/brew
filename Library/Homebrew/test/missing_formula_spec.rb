@@ -17,18 +17,12 @@ RSpec.describe Homebrew::MissingFormula do
       end
     end
 
-    specify(:aggregate_failures) do
-      expect(described_class).to disallow("gem")
-      expect(described_class).to disallow("pip")
-      expect(described_class).to disallow("pil")
-      expect(described_class).to disallow("macruby")
-      expect(described_class).to disallow("lzma")
-      expect(described_class).to disallow("gsutil")
-      expect(described_class).to disallow("gfortran")
-      expect(described_class).to disallow("play")
-      expect(described_class).to disallow("haskell-platform")
-      expect(described_class).to disallow("mysqldump-secure")
-      expect(described_class).to disallow("ngrok")
+    test_each(%w[
+      gem pip pil macruby lzma gsutil gfortran play haskell-platform mysqldump-secure ngrok
+    ]) do |token|
+      it "disallows #{token}" do
+        expect(described_class).to disallow(token)
+      end
     end
 
     it("disallows Xcode", :needs_macos) { is_expected.to disallow("xcode") }

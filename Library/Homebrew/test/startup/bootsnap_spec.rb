@@ -19,20 +19,27 @@ RSpec.describe Homebrew::Bootsnap do
   end
 
   describe "::key" do
-    it "changes when an optional or core gem changes" do
-      gem_home = mktmpdir
-      gems = gem_home/"gems"
+    sig { returns(Pathname) }
+    subject(:gem_home) { mktmpdir }
+
+    sig { returns(Pathname) }
+    def gems = gem_home/"gems"
+
+    sig { returns(String) }
+    let!(:original_key) do
       (gems/"sorbet-runtime-1.0").mkpath
-      original_key = bootsnap_key(gem_home)
+      bootsnap_key(gem_home)
+    end
 
+    it "changes when an optional gem is added" do
       (gems/"json-3.0.2").mkpath
-      optional_gem_key = bootsnap_key(gem_home)
+      expect(bootsnap_key(gem_home)).not_to eq(original_key)
+    end
 
+    it "changes when a core gem is upgraded" do
       (gems/"sorbet-runtime-1.0").rmdir
       (gems/"sorbet-runtime-2.0").mkpath
-      core_gem_key = bootsnap_key(gem_home)
-
-      expect([optional_gem_key == original_key, core_gem_key == optional_gem_key]).to eq([false, false])
+      expect(bootsnap_key(gem_home)).not_to eq(original_key)
     end
   end
 
@@ -43,83 +50,107 @@ RSpec.describe Homebrew::Bootsnap do
       end
     end
 
-    it "invalidates stale gem load paths without removing compiled files" do
-      cache = mktmpdir
-      load_path_cache = write_test_file(cache/"bootsnap/load-path-cache", "stale")
-      gem_directories = cache/"bootsnap/gem-directories"
-      compile_cache = cache/"bootsnap/compile-cache-iseq/cache"
-      gem_directories.write("old-gem-1.0")
-      write_test_file(compile_cache, "")
-      allow(described_class).to receive_messages(enabled?: true, cache_dir: cache.to_s)
-      allow(Dir).to receive(:children).with(File.join(Gem.paths.path, "gems")).and_return(["new-gem-1.0"])
-      allow(Bootsnap).to receive(:setup)
+    context "with stale gem load paths" do
+      sig { returns(Pathname) }
+      subject(:cache) { mktmpdir }
 
-      described_class.load!
-      stale_cache_removed = !load_path_cache.exist?
-      load_path_cache.write("current")
-      described_class.load!
+      sig { returns(Pathname) }
+      def load_path_cache = cache/"bootsnap/load-path-cache"
 
-      expect([stale_cache_removed, load_path_cache.read, gem_directories.read, compile_cache.exist?])
-        .to eq([true, "current", "new-gem-1.0", true])
+      sig { returns(Pathname) }
+      def gem_directories = cache/"bootsnap/gem-directories"
+
+      sig { returns(Pathname) }
+      def compile_cache = cache/"bootsnap/compile-cache-iseq/cache"
+
+      before do
+        write_test_file(load_path_cache, "stale")
+        gem_directories.write("old-gem-1.0")
+        write_test_file(compile_cache, "")
+        allow(described_class).to receive_messages(enabled?: true, cache_dir: cache.to_s)
+        allow(Dir).to receive(:children).with(File.join(Gem.paths.path, "gems")).and_return(["new-gem-1.0"])
+        allow(Bootsnap).to receive(:setup)
+      end
+
+      sig { returns(T::Boolean) }
+      let(:stale_cache_removed) do
+        described_class.load!
+        !load_path_cache.exist?
+      end
+
+      it "invalidates the load path cache and retains compiled files" do
+        removed = stale_cache_removed
+        load_path_cache.write("current")
+        described_class.load!
+
+        expect([removed, load_path_cache.read, gem_directories.read, compile_cache.exist?])
+          .to eq([true, "current", "new-gem-1.0", true])
+      end
     end
   end
 
   describe "::reset!" do
-    it "removes the load path cache and keeps the compile cache" do
-      cache = mktmpdir
-      load_path_cache = cache/"bootsnap/load-path-cache"
-      compile_cache = cache/"bootsnap/compile-cache-iseq/cache"
+    sig { returns(Pathname) }
+    subject(:cache) { mktmpdir }
+
+    sig { returns(Pathname) }
+    let(:load_path_cache) { cache/"bootsnap/load-path-cache" }
+
+    sig { returns(Pathname) }
+    def compile_cache = cache/"bootsnap/compile-cache-iseq/cache"
+
+    before do
       load_path_cache.dirname.mkpath
       load_path_cache.write("")
       write_test_file(compile_cache, "")
       allow(described_class).to receive_messages(enabled?: true, cache_dir: cache.to_s)
       allow(Bootsnap).to receive(:unload_cache!)
       allow(described_class).to receive(:load!)
+    end
 
+    it "removes the load path cache and keeps the compile cache" do
       described_class.reset!
-
       expect([load_path_cache.exist?, compile_cache.exist?]).to eq([false, true])
     end
   end
 
   describe "::prewarm!" do
-    it "compiles caches for common command load graphs in a detached background process", :aggregate_failures do
-      with_env(HOMEBREW_BOOTSNAP_GEM_PATH: "gem/path", HOMEBREW_NO_BOOTSNAP: nil, HOMEBREW_TESTS: nil) do
-        expect(Process).to receive(:spawn).with(
-          *HOMEBREW_RUBY_EXEC_ARGS, "-I", $LOAD_PATH.join(File::PATH_SEPARATOR),
-          "-rglobal", "-rcmd/install", "-rcmd/fetch", "-rcmd/upgrade", "-e", "",
-          hash_including(pgroup: true)
-        ).and_return(12345)
-        expect(Process).to receive(:detach).with(12345)
+    before do
+      ENV["HOMEBREW_BOOTSNAP_GEM_PATH"] = "gem/path"
+      ENV.delete("HOMEBREW_NO_BOOTSNAP")
+      ENV.delete("HOMEBREW_TESTS")
+    end
 
-        described_class.prewarm!
-      end
+    it "compiles caches for common command load graphs in a detached background process", :aggregate_failures do
+      args = [
+        *HOMEBREW_RUBY_EXEC_ARGS, "-I", $LOAD_PATH.join(File::PATH_SEPARATOR),
+        "-rglobal", "-rcmd/install", "-rcmd/fetch", "-rcmd/upgrade", "-e", ""
+      ]
+      expect(Process).to receive(:spawn).with(*args, hash_including(pgroup: true)).and_return(12345)
+      expect(Process).to receive(:detach).with(12345)
+
+      described_class.prewarm!
     end
 
     it "does nothing when Bootsnap is disabled" do
-      with_env(HOMEBREW_BOOTSNAP_GEM_PATH: "gem/path", HOMEBREW_NO_BOOTSNAP: "1", HOMEBREW_TESTS: nil) do
-        expect(Process).not_to receive(:spawn)
+      ENV["HOMEBREW_NO_BOOTSNAP"] = "1"
+      expect(Process).not_to receive(:spawn)
 
-        described_class.prewarm!
-      end
+      described_class.prewarm!
     end
 
     it "does not error when starting the prewarm process fails", :aggregate_failures do
-      with_env(HOMEBREW_BOOTSNAP_GEM_PATH: "gem/path", HOMEBREW_NO_BOOTSNAP: nil, HOMEBREW_TESTS: nil) do
-        expect(Process).to receive(:spawn).and_raise(Errno::EAGAIN)
-        expect(Process).not_to receive(:detach)
+      expect(Process).to receive(:spawn).and_raise(Errno::EAGAIN)
+      expect(Process).not_to receive(:detach)
 
-        expect { described_class.prewarm! }.not_to raise_error
-      end
+      expect { described_class.prewarm! }.not_to raise_error
     end
 
     it "does not error when detaching the prewarm process fails", :aggregate_failures do
-      with_env(HOMEBREW_BOOTSNAP_GEM_PATH: "gem/path", HOMEBREW_NO_BOOTSNAP: nil, HOMEBREW_TESTS: nil) do
-        expect(Process).to receive(:spawn).and_return(12345)
-        expect(Process).to receive(:detach).with(12345).and_raise(Errno::ECHILD)
+      expect(Process).to receive(:spawn).and_return(12345)
+      expect(Process).to receive(:detach).with(12345).and_raise(Errno::ECHILD)
 
-        expect { described_class.prewarm! }.not_to raise_error
-      end
+      expect { described_class.prewarm! }.not_to raise_error
     end
 
     it "does nothing in tests" do

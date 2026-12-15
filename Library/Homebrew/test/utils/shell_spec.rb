@@ -5,8 +5,9 @@ require "utils/shell"
 
 RSpec.describe Utils::Shell do
   describe "::interactive" do
-    it "starts an interactive shell session", :aggregate_failures do
-      dir = mktmpdir
+    let(:dir) { mktmpdir }
+
+    before do
       shell = dir/"myshell"
       File.write shell, <<~SH
         #!/bin/sh
@@ -14,7 +15,9 @@ RSpec.describe Utils::Shell do
       SH
       FileUtils.chmod 0755, shell
       ENV["SHELL"] = shell.to_s
+    end
 
+    it "starts an interactive shell session", :aggregate_failures do
       expect { described_class.interactive }.not_to raise_error
       expect(dir/"called").to exist
     end
@@ -331,22 +334,28 @@ RSpec.describe Utils::Shell do
     let(:prompt) { "test" }
     let(:path) { "/some/path" }
 
-    it "returns zsh-specific prompt configuration" do
-      preferred_path = "/bin/zsh"
-      ENV["SHELL"] = preferred_path
-      ENV["PATH"] = path
-      zdotdir = "#{HOMEBREW_TEMP}/brew-zsh-prompt-#{Process.euid}"
-      expect(described_class.shell_with_prompt(prompt, preferred_path:, notice:, home:)).to eq \
-        "BREW_PROMPT_PATH=\"#{path}\" BREW_PROMPT_TYPE=\"#{prompt}\" ZDOTDIR=\"#{zdotdir}\" #{preferred_path}"
+    context "for zsh" do
+      let(:preferred_path) { "/bin/zsh" }
+
+      it "returns zsh-specific prompt configuration" do
+        ENV["SHELL"] = preferred_path
+        ENV["PATH"] = path
+        zdotdir = "#{HOMEBREW_TEMP}/brew-zsh-prompt-#{Process.euid}"
+        expect(described_class.shell_with_prompt(prompt, preferred_path:, notice:, home:)).to eq \
+          "BREW_PROMPT_PATH=\"#{path}\" BREW_PROMPT_TYPE=\"#{prompt}\" ZDOTDIR=\"#{zdotdir}\" #{preferred_path}"
+      end
     end
 
-    it "returns bash-specific prompt configuration" do
-      preferred_path = "/bin/bash"
-      ENV["SHELL"] = "/bin/bash"
-      ENV["PATH"] = path
-      rcfile = "#{HOMEBREW_LIBRARY_PATH}/utils/bash/brew-sh-prompt-bashrc.bash"
-      expect(described_class.shell_with_prompt(prompt, preferred_path:, notice:, home:)).to eq \
-        "BREW_PROMPT_PATH=\"#{path}\" BREW_PROMPT_TYPE=\"#{prompt}\" #{preferred_path} --rcfile \"#{rcfile}\""
+    context "for bash" do
+      let(:preferred_path) { "/bin/bash" }
+
+      it "returns bash-specific prompt configuration" do
+        ENV["SHELL"] = "/bin/bash"
+        ENV["PATH"] = path
+        rcfile = "#{HOMEBREW_LIBRARY_PATH}/utils/bash/brew-sh-prompt-bashrc.bash"
+        expect(described_class.shell_with_prompt(prompt, preferred_path:, notice:, home:)).to eq \
+          "BREW_PROMPT_PATH=\"#{path}\" BREW_PROMPT_TYPE=\"#{prompt}\" #{preferred_path} --rcfile \"#{rcfile}\""
+      end
     end
 
     it "returns generic shell prompt configuration" do

@@ -33,24 +33,28 @@ RSpec.describe Homebrew::Cmd::Services::ListSubcommand do
       expect { described_class.new(Homebrew::Cmd::Services.new(%w[list]).args).run }.to output(out).to_stdout
     end
 
-    it "succeeds with list - JSON", :aggregate_failures do
-      formula = {
-        name:        "service",
-        user:        "user",
-        status:      :started,
-        file:        "/dev/null",
-        running:     true,
-        loaded:      true,
-        schedulable: false,
-      }
+    context "with a list and JSON output" do
+      sig { returns(T::Hash[Symbol, T.any(String, Symbol, T::Boolean)]) }
+      let(:test_formula) do
+        {
+          name:        "service",
+          user:        "user",
+          status:      :started,
+          file:        "/dev/null",
+          running:     true,
+          loaded:      true,
+          schedulable: false,
+        }
+      end
 
-      filtered_formula = formula.slice(*Homebrew::Cmd::Services::ListSubcommand::JSON_FIELDS)
-      expected_output = "#{JSON.pretty_generate([filtered_formula])}\n"
+      it "succeeds", :aggregate_failures do
+        filtered_formula = test_formula.slice(*Homebrew::Cmd::Services::ListSubcommand::JSON_FIELDS)
+        expected_output = "#{JSON.pretty_generate([filtered_formula])}\n"
 
-      expect(Homebrew::Services::Formulae).to receive(:services_list).and_return([formula])
-      expect do
-        described_class.new(Homebrew::Cmd::Services.new(%w[list --json]).args).run
-      end.to output(expected_output).to_stdout
+        expect(Homebrew::Services::Formulae).to receive(:services_list).and_return([test_formula])
+        expect { described_class.new(Homebrew::Cmd::Services.new(%w[list --json]).args).run }
+          .to output(expected_output).to_stdout
+      end
     end
   end
 

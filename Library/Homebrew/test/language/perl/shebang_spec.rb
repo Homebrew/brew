@@ -57,6 +57,14 @@ RSpec.describe Language::Perl::Shebang do
   after { [file, broken_file].each(&:unlink) }
 
   describe "#detected_perl_shebang" do
+    let(:expected_shebang) do
+      if OS.mac?
+        "/usr/bin/perl#{MacOS.preferred_perl_version}"
+      else
+        HOMEBREW_PREFIX/"opt/perl/bin/perl"
+      end
+    end
+
     it "can be used to replace Perl shebangs when depends_on \"perl\" is used" do
       allow(Formulary).to receive(:factory).with(f[:perl].name).and_return(f[:perl])
       Utils::Shebang.rewrite_shebang described_class.detected_perl_shebang(f[:depends_on]), file.path
@@ -73,12 +81,6 @@ RSpec.describe Language::Perl::Shebang do
       allow(Formulary).to receive(:factory).with(f[:perl].name).and_return(f[:perl])
       Utils::Shebang.rewrite_shebang described_class.detected_perl_shebang(f[:uses_from_macos]), file.path
 
-      expected_shebang = if OS.mac?
-        "/usr/bin/perl#{MacOS.preferred_perl_version}"
-      else
-        HOMEBREW_PREFIX/"opt/perl/bin/perl"
-      end
-
       expect(File.read(file)).to eq <<~EOS
         #!#{expected_shebang}
         a
@@ -89,14 +91,7 @@ RSpec.describe Language::Perl::Shebang do
 
     it "can fix broken shebang like `#!perl`" do
       allow(Formulary).to receive(:factory).with(f[:perl].name).and_return(f[:perl])
-      Utils::Shebang.rewrite_shebang described_class.detected_perl_shebang(f[:uses_from_macos]),
-                                     broken_file.path
-
-      expected_shebang = if OS.mac?
-        "/usr/bin/perl#{MacOS.preferred_perl_version}"
-      else
-        HOMEBREW_PREFIX/"opt/perl/bin/perl"
-      end
+      Utils::Shebang.rewrite_shebang described_class.detected_perl_shebang(f[:uses_from_macos]), broken_file.path
 
       expect(File.read(broken_file)).to eq <<~EOS
         #!#{expected_shebang}

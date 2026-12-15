@@ -46,27 +46,37 @@ RSpec.describe Homebrew::Cmd::Bundle::InstallSubcommand do
       EOS
     end
 
-    it "does not raise an error" do
-      allow(Homebrew::Bundle::Tap).to receive(:preinstall!).and_return(false)
-      allow(Homebrew::Bundle::VscodeExtension).to receive(:preinstall!).and_return(false)
-      allow(Homebrew::Bundle::Flatpak).to receive(:preinstall!).and_return(false)
-      allow(Homebrew::Bundle::Brew).to receive_messages(preinstall!: true, install!: true)
-      allow(Homebrew::Bundle::Cask).to receive_messages(preinstall!: true, install!: true)
-      allow(Homebrew::Bundle::MacAppStore).to receive_messages(preinstall!: true, install!: true)
-      allow_any_instance_of(Pathname).to receive(:read).and_return(brewfile_contents)
-      expect { install_subcommand.run }.not_to raise_error
+    describe "subcommand execution" do
+      before do
+        allow(Homebrew::Bundle::Tap).to receive(:preinstall!).and_return(false)
+        allow(Homebrew::Bundle::VscodeExtension).to receive(:preinstall!).and_return(false)
+        allow(Homebrew::Bundle::Flatpak).to receive(:preinstall!).and_return(false)
+        allow(Homebrew::Bundle::Brew).to receive_messages(preinstall!: true, install!: true)
+        allow(Homebrew::Bundle::Cask).to receive_messages(preinstall!: true, install!: true)
+      end
+
+      it "does not raise an error" do
+        allow(Homebrew::Bundle::MacAppStore).to receive_messages(preinstall!: true, install!: true)
+        allow_any_instance_of(Pathname).to receive(:read).and_return(brewfile_contents)
+        expect { install_subcommand.run }.not_to raise_error
+      end
     end
 
-    it "#dsl returns a valid DSL" do
-      allow(Homebrew::Bundle::Tap).to receive(:preinstall!).and_return(false)
-      allow(Homebrew::Bundle::VscodeExtension).to receive(:preinstall!).and_return(false)
-      allow(Homebrew::Bundle::Flatpak).to receive(:preinstall!).and_return(false)
-      allow(Homebrew::Bundle::Brew).to receive_messages(preinstall!: true, install!: true)
-      allow(Homebrew::Bundle::Cask).to receive_messages(preinstall!: true, install!: true)
-      allow(Homebrew::Bundle::MacAppStore).to receive_messages(preinstall!: true, install!: true)
-      allow_any_instance_of(Pathname).to receive(:read).and_return(brewfile_contents)
-      install_subcommand.run
-      expect(install_subcommand.dsl.entries.first.name).to eql("phinze/cask")
+    describe "#dsl" do
+      before do
+        allow(Homebrew::Bundle::Tap).to receive(:preinstall!).and_return(false)
+        allow(Homebrew::Bundle::VscodeExtension).to receive(:preinstall!).and_return(false)
+        allow(Homebrew::Bundle::Flatpak).to receive(:preinstall!).and_return(false)
+        allow(Homebrew::Bundle::Brew).to receive_messages(preinstall!: true, install!: true)
+        allow(Homebrew::Bundle::Cask).to receive_messages(preinstall!: true, install!: true)
+        allow(Homebrew::Bundle::MacAppStore).to receive_messages(preinstall!: true, install!: true)
+      end
+
+      it "returns a valid DSL" do
+        allow_any_instance_of(Pathname).to receive(:read).and_return(brewfile_contents)
+        install_subcommand.run
+        expect(install_subcommand.dsl.entries.first.name).to eql("phinze/cask")
+      end
     end
 
     it "does not raise an error when skippable", :aggregate_failures do
@@ -78,92 +88,129 @@ RSpec.describe Homebrew::Cmd::Bundle::InstallSubcommand do
       expect { install_subcommand.run }.not_to raise_error
     end
 
-    it "exits on failures" do
-      allow(Homebrew::Bundle::Brew).to receive_messages(preinstall!: true, install!: false)
-      allow(Homebrew::Bundle::Cask).to receive_messages(preinstall!: true, install!: false)
-      allow(Homebrew::Bundle::MacAppStore).to receive_messages(preinstall!: true, install!: false)
-      allow(Homebrew::Bundle::Tap).to receive_messages(preinstall!: true, install!: false)
-      allow(Homebrew::Bundle::VscodeExtension).to receive_messages(preinstall!: true, install!: false)
-      allow(Homebrew::Bundle::Flatpak).to receive_messages(preinstall!: true, install!: false)
-      allow_any_instance_of(Pathname).to receive(:read).and_return(brewfile_contents)
+    context "when installation fails" do
+      before do
+        allow(Homebrew::Bundle::Brew).to receive_messages(preinstall!: true, install!: false)
+        allow(Homebrew::Bundle::Cask).to receive_messages(preinstall!: true, install!: false)
+        allow(Homebrew::Bundle::MacAppStore).to receive_messages(preinstall!: true, install!: false)
+        allow(Homebrew::Bundle::Tap).to receive_messages(preinstall!: true, install!: false)
+        allow(Homebrew::Bundle::VscodeExtension).to receive_messages(preinstall!: true, install!: false)
+      end
 
-      expect { install_subcommand.run }.to raise_error(SystemExit)
+      it "exits on failure" do
+        allow(Homebrew::Bundle::Flatpak).to receive_messages(preinstall!: true, install!: false)
+        allow_any_instance_of(Pathname).to receive(:read).and_return(brewfile_contents)
+
+        expect { install_subcommand.run }.to raise_error(SystemExit)
+      end
     end
 
-    it "skips installs from failed taps" do
-      allow(Homebrew::Bundle::Cask).to receive(:preinstall!).and_return(false)
-      allow(Homebrew::Bundle::Tap).to receive_messages(preinstall!: true, install!: false)
-      allow(Homebrew::Bundle::Brew).to receive_messages(preinstall!: true, install!: true)
-      allow(Homebrew::Bundle::MacAppStore).to receive_messages(preinstall!: true, install!: true)
-      allow(Homebrew::Bundle::VscodeExtension).to receive_messages(preinstall!: true, install!: true)
-      allow(Homebrew::Bundle::Flatpak).to receive_messages(preinstall!: true, install!: true)
-      allow_any_instance_of(Pathname).to receive(:read).and_return(brewfile_contents)
+    context "with failed taps" do
+      before do
+        allow(Homebrew::Bundle::Cask).to receive(:preinstall!).and_return(false)
+        allow(Homebrew::Bundle::Tap).to receive_messages(preinstall!: true, install!: false)
+        allow(Homebrew::Bundle::Brew).to receive_messages(preinstall!: true, install!: true)
+        allow(Homebrew::Bundle::MacAppStore).to receive_messages(preinstall!: true, install!: true)
+        allow(Homebrew::Bundle::VscodeExtension).to receive_messages(preinstall!: true, install!: true)
+      end
 
-      expect { install_subcommand.run }.to raise_error(SystemExit)
+      it "skips installs from those taps" do
+        allow(Homebrew::Bundle::Flatpak).to receive_messages(preinstall!: true, install!: true)
+        allow_any_instance_of(Pathname).to receive(:read).and_return(brewfile_contents)
+
+        expect { install_subcommand.run }.to raise_error(SystemExit)
+      end
     end
 
-    it "marks Brewfile formulae as installed_on_request after installing" do
-      allow(Homebrew::Bundle::Tap).to receive(:preinstall!).and_return(false)
-      allow(Homebrew::Bundle::VscodeExtension).to receive(:preinstall!).and_return(false)
-      allow(Homebrew::Bundle::Flatpak).to receive(:preinstall!).and_return(false)
-      allow(Homebrew::Bundle::Brew).to receive_messages(preinstall!: true, install!: true)
-      allow(Homebrew::Bundle::Cask).to receive_messages(preinstall!: true, install!: true)
-      allow(Homebrew::Bundle::MacAppStore).to receive_messages(preinstall!: true, install!: true)
-      allow_any_instance_of(Pathname).to receive(:read).and_return("brew 'test_formula'")
+    context "when installing Brewfile formulae" do
+      before do
+        allow(Homebrew::Bundle::Tap).to receive(:preinstall!).and_return(false)
+        allow(Homebrew::Bundle::VscodeExtension).to receive(:preinstall!).and_return(false)
+        allow(Homebrew::Bundle::Flatpak).to receive(:preinstall!).and_return(false)
+        allow(Homebrew::Bundle::Brew).to receive_messages(preinstall!: true, install!: true)
+        allow(Homebrew::Bundle::Cask).to receive_messages(preinstall!: true, install!: true)
+        allow(Homebrew::Bundle::MacAppStore).to receive_messages(preinstall!: true, install!: true)
+        allow_any_instance_of(Pathname).to receive(:read).and_return("brew 'test_formula'")
+      end
 
-      expect(Homebrew::Bundle).to receive(:mark_as_installed_on_request!)
-      install_subcommand.run
+      it "marks them as installed_on_request" do
+        expect(Homebrew::Bundle).to receive(:mark_as_installed_on_request!)
+        install_subcommand.run
+      end
     end
 
-    it "asks before cleaning up when HOMEBREW_BUNDLE_INSTALL_CLEANUP is set" do
-      allow(Homebrew::EnvConfig).to receive(:bundle_install_cleanup?).and_return(true)
-      context = bundle_subcommand_context(:install, ask: true)
-      subcommand = described_class.new(
-        args_for_subcommand(:install, quiet?: false, global?: false, force_cleanup?: false),
-        context:,
-      )
-      allow(Homebrew::Bundle::Installer).to receive(:install!).and_return(true)
-      allow(Homebrew::Bundle).to receive(:mark_as_installed_on_request!)
-      allow_any_instance_of(Pathname).to receive(:read).and_return("brew 'test_formula'")
+    context "when HOMEBREW_BUNDLE_INSTALL_CLEANUP is set" do
+      let(:install_context) { bundle_subcommand_context(:install, ask: true) }
 
-      expect(Homebrew::Cmd::Bundle::CleanupSubcommand).to receive(:cleanup).with(
-        global: false, file: nil, zap: false, force: false, ask: true, dsl: anything,
-      )
+      let(:subcommand) do
+        described_class.new(
+          args_for_subcommand(:install, quiet?: false, global?: false, force_cleanup?: false),
+          context: install_context,
+        )
+      end
 
-      subcommand.run
+      before do
+        allow(Homebrew::EnvConfig).to receive(:bundle_install_cleanup?).and_return(true)
+
+        subcommand
+
+        allow(Homebrew::Bundle::Installer).to receive(:install!).and_return(true)
+        allow(Homebrew::Bundle).to receive(:mark_as_installed_on_request!)
+        allow_any_instance_of(Pathname).to receive(:read).and_return("brew 'test_formula'")
+      end
+
+      it "asks before cleaning up" do
+        expect(Homebrew::Cmd::Bundle::CleanupSubcommand)
+          .to receive(:cleanup).with(global: false, file: nil, zap: false, force: false, ask: true, dsl: anything)
+
+        subcommand.run
+      end
     end
 
-    it "force cleans up when --force-cleanup is passed" do
-      args = args_for_subcommand(:install, quiet?: false, global?: false, cleanup?: false, force_cleanup?: true)
-      subcommand = described_class.new(args,
-                                       context: bundle_subcommand_context(:install,
-                                                                          ask: true))
-      allow(Homebrew::Bundle::Installer).to receive(:install!).and_return(true)
-      allow(Homebrew::Bundle).to receive(:mark_as_installed_on_request!)
-      allow_any_instance_of(Pathname).to receive(:read).and_return("brew 'test_formula'")
+    context "when --force-cleanup is passed" do
+      let(:args) do
+        args_for_subcommand(:install, quiet?: false, global?: false, cleanup?: false, force_cleanup?: true)
+      end
 
-      expect(Homebrew::Cmd::Bundle::CleanupSubcommand).to receive(:cleanup).with(
-        global: false, file: nil, zap: false, force: true, ask: true, dsl: anything,
-      )
+      let!(:subcommand) { described_class.new(args, context: bundle_subcommand_context(:install, ask: true)) }
 
-      subcommand.run
+      before do
+        allow(Homebrew::Bundle::Installer).to receive(:install!).and_return(true)
+        allow(Homebrew::Bundle).to receive(:mark_as_installed_on_request!)
+        allow_any_instance_of(Pathname).to receive(:read).and_return("brew 'test_formula'")
+      end
+
+      it "force cleans up" do
+        expect(Homebrew::Cmd::Bundle::CleanupSubcommand)
+          .to receive(:cleanup).with(global: false, file: nil, zap: false, force: true, ask: true, dsl: anything)
+
+        subcommand.run
+      end
     end
 
-    it "force cleans up when --force and HOMEBREW_BUNDLE_INSTALL_CLEANUP are set" do
-      allow(Homebrew::EnvConfig).to receive(:bundle_install_cleanup?).and_return(true)
-      subcommand = described_class.new(
-        args_for_subcommand(:install, quiet?: false, global?: false, force_cleanup?: false),
-        context: bundle_subcommand_context(:install, force: true),
-      )
-      allow(Homebrew::Bundle::Installer).to receive(:install!).and_return(true)
-      allow(Homebrew::Bundle).to receive(:mark_as_installed_on_request!)
-      allow_any_instance_of(Pathname).to receive(:read).and_return("brew 'test_formula'")
+    context "when --force and HOMEBREW_BUNDLE_INSTALL_CLEANUP are set" do
+      let(:subcommand) do
+        described_class.new(
+          args_for_subcommand(:install, quiet?: false, global?: false, force_cleanup?: false),
+          context: bundle_subcommand_context(:install, force: true),
+        )
+      end
 
-      expect(Homebrew::Cmd::Bundle::CleanupSubcommand).to receive(:cleanup).with(
-        global: false, file: nil, zap: false, force: true, ask: false, dsl: anything,
-      )
+      before do
+        allow(Homebrew::EnvConfig).to receive(:bundle_install_cleanup?).and_return(true)
+        subcommand
 
-      subcommand.run
+        allow(Homebrew::Bundle::Installer).to receive(:install!).and_return(true)
+        allow(Homebrew::Bundle).to receive(:mark_as_installed_on_request!)
+        allow_any_instance_of(Pathname).to receive(:read).and_return("brew 'test_formula'")
+      end
+
+      it "force cleans up" do
+        expect(Homebrew::Cmd::Bundle::CleanupSubcommand)
+          .to receive(:cleanup).with(global: false, file: nil, zap: false, force: true, ask: false, dsl: anything)
+
+        subcommand.run
+      end
     end
 
     it "rejects HOMEBREW_BUNDLE_INSTALL_CLEANUP without force or ask" do

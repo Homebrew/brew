@@ -11,15 +11,18 @@ RSpec.describe Cask::Denylist, :cask do
       end
     end
 
-    specify(:aggregate_failures) do
-      expect(described_class).not_to disallow("adobe-air")
-      expect(described_class).to disallow("adobe-after-effects")
-      expect(described_class).to disallow("adobe-illustrator")
-      expect(described_class).to disallow("adobe-indesign")
-      expect(described_class).to disallow("adobe-photoshop")
-      expect(described_class).to disallow("adobe-premiere")
-      expect(described_class).to disallow("pharo")
-      expect(described_class).not_to disallow("allowed-cask")
+    test_each(%w[
+      adobe-after-effects adobe-illustrator adobe-indesign adobe-photoshop adobe-premiere pharo
+    ]) do |token|
+      it "disallows #{token}" do
+        expect(described_class).to disallow(token)
+      end
+    end
+
+    test_each(%w[adobe-air allowed-cask]) do |token|
+      it "allows #{token}" do
+        expect(described_class).not_to disallow(token)
+      end
     end
   end
 end

@@ -84,15 +84,19 @@ RSpec.describe Homebrew::Livecheck::Options do
 
     let(:merged_options) { options.new(**args, **other_args) }
 
-    it "merges values from `other` into `self` and returns `self`", :aggregate_failures do
+    it "merges the supplied options in place", :aggregate_failures do
       o1 = options.new(**args)
       expect(o1.merge!(options.new(**other_args))).to eq(merged_options)
       expect(o1).to eq(merged_options)
+    end
 
+    it "merges base options in place", :aggregate_failures do
       o2 = options.new(**args)
       expect(o2.merge!(base_options)).to eq(base_options)
       expect(o2).to eq(base_options)
+    end
 
+    it "merges empty options in place", :aggregate_failures do
       o3 = options.new(**args)
       expect(o3.merge!(options.new)).to eq(base_options)
       expect(o3).to eq(base_options)
@@ -121,12 +125,14 @@ RSpec.describe Homebrew::Livecheck::Options do
       expect(other_options.post_form).to eq(other_args[:post_form])
     end
 
-    it "raises an error if `other` sets both `post_form` and `post_json`", :aggregate_failures do
+    it "rejects conflicting request bodies without mutating the options", :aggregate_failures do
       o1 = options.new(**args)
       expect { o1.merge!(options.new(post_form: post_hash, post_json: post_hash)) }
         .to raise_error(ArgumentError, /both `post_form` and `post_json`/)
       expect(o1).to eq(base_options)
+    end
 
+    it "rejects conflicting request bodies on both sides" do
       o2 = options.new(post_form: post_hash, post_json: post_hash)
       expect { o2.merge!(options.new(post_form: post_hash, post_json: post_hash)) }
         .to raise_error(ArgumentError, /both `post_form` and `post_json`/)
@@ -134,8 +140,9 @@ RSpec.describe Homebrew::Livecheck::Options do
   end
 
   describe "#==" do
+    let!(:obj_with_args1) { options.new(**args) }
+
     it "returns true if all instance variables are the same", :aggregate_failures do
-      obj_with_args1 = options.new(**args)
       obj_with_args2 = options.new(**args)
       expect(obj_with_args1 == obj_with_args2).to be true
 

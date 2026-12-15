@@ -24,19 +24,18 @@ RSpec.describe Homebrew::Cmd::Home do
 
   it_behaves_like "parseable arguments"
 
+  def expect_homepage(*args, expected:)
+    expect { brew "home", *args, "HOMEBREW_BROWSER" => "echo" }
+      .to output(expected).to_stdout.and not_to_output.to_stderr.and be_a_success
+  end
+
   it "opens the homepages for a given Formula and Cask", :aggregate_failures, :cask, :integration_test do
     setup_test_formula "testballhome", <<~RUBY
       homepage "#{testballhome_homepage}"
     RUBY
-
-    expect { brew "home", "testballhome", local_caffeine_name, "HOMEBREW_BROWSER" => "echo" }
-      .to output(/#{Regexp.escape(testballhome_homepage)}.*#{Regexp.escape(local_caffeine_homepage)}/m).to_stdout
-      .and not_to_output.to_stderr
-      .and be_a_success
-    expect { brew "home", "HOMEBREW_BROWSER" => "echo" }
-      .to output("https://brew.sh\n").to_stdout
-      .and not_to_output.to_stderr
-      .and be_a_success
+    expected = /#{Regexp.escape(testballhome_homepage)}.*#{Regexp.escape(local_caffeine_homepage)}/m
+    expect_homepage("testballhome", local_caffeine_name, expected:)
+    expect_homepage(expected: "https://brew.sh\n")
   end
 
   it "opens the homepage for a given Formula", :aggregate_failures do
@@ -48,28 +47,30 @@ RSpec.describe Homebrew::Cmd::Home do
       .to output(/Opening homepage for Formula testballhome/).to_stdout.and not_to_output.to_stderr
   end
 
-  it "opens the homepage for a given Cask", :aggregate_failures, :cask do
+  it "opens a cask homepage by name", :aggregate_failures, :cask do
     cmd = described_class.new([local_caffeine_name.to_s])
     expect(Utils::Browser).to receive(:open).with(local_caffeine_homepage)
 
-    expect { cmd.run }
-      .to output(/Opening homepage for Cask local-caffeine/).to_stdout
-      .and not_to_output.to_stderr
+    expect { cmd.run }.to output(/Opening homepage for Cask local-caffeine/).to_stdout.and not_to_output.to_stderr
+  end
+
+  it "opens a cask homepage with --cask", :aggregate_failures, :cask do
     cmd = described_class.new(["--cask", local_caffeine_name.to_s])
     expect(Utils::Browser).to receive(:open).with(local_caffeine_homepage)
 
-    expect { cmd.run }
-      .to output(/Opening homepage for Cask local-caffeine/).to_stdout
-      .and not_to_output.to_stderr
+    expect { cmd.run }.to output(/Opening homepage for Cask local-caffeine/).to_stdout.and not_to_output.to_stderr
   end
 
-  it "opens the homepages for a given formula and Cask", :aggregate_failures, :cask do
-    stub_formula_loader testballhome, call_original: true
-    cmd = described_class.new(["testballhome", local_caffeine_name.to_s])
-    expect(Utils::Browser).to receive(:open).with(testballhome_homepage, local_caffeine_homepage)
+  context "for a given formula and Cask" do
+    before { stub_formula_loader testballhome, call_original: true }
 
-    expect { cmd.run }
-      .to output(/Opening homepage for Formula testballhome.*Opening homepage for Cask local-caffeine/m).to_stdout
-      .and not_to_output.to_stderr
+    it "opens the homepages", :aggregate_failures, :cask do
+      cmd = described_class.new(["testballhome", local_caffeine_name.to_s])
+      expect(Utils::Browser).to receive(:open).with(testballhome_homepage, local_caffeine_homepage)
+
+      expect { cmd.run }
+        .to output(/Opening homepage for Formula testballhome.*Opening homepage for Cask local-caffeine/m).to_stdout
+        .and not_to_output.to_stderr
+    end
   end
 end

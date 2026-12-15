@@ -165,76 +165,111 @@ RSpec.describe Homebrew::Style do
       allow(described_class).to receive(:system_command).and_return(actionlint_result)
     end
 
-    it "uses a tap's actionlint config when present" do
-      tap_path = HOMEBREW_TAP_DIRECTORY/"homebrew/homebrew-foo"
-      workflows_dir = tap_path/".github/workflows"
-      workflows_dir.mkpath
-      workflow = workflows_dir/"ci.yml"
-      workflow.write "name: CI"
+    context "when present" do
+      let(:command_call) do
+        receive(:system_command).with(
+          "actionlint",
+          args:         ["-shellcheck", "shellcheck",
+                         "-config-file", tap_config,
+                         "-ignore", "image: string; options: string",
+                         "-ignore", "label .* is unknown",
+                         workflow],
+          print_stderr: false,
+          timeout:      30,
+        ).and_return(actionlint_result)
+      end
 
-      tap_config = tap_path/".github/actionlint.yaml"
-      tap_config.write "self-hosted-runner:\n  labels: []\n"
+      let(:workflows_dir) { tap_path/".github/workflows" }
 
-      expect(described_class).to receive(:system_command).with(
-        "actionlint",
-        args:         ["-shellcheck", "shellcheck",
-                       "-config-file", tap_config,
-                       "-ignore", "image: string; options: string",
-                       "-ignore", "label .* is unknown",
-                       workflow],
-        print_stderr: false,
-        timeout:      30,
-      ).and_return(actionlint_result)
+      let(:workflow) { workflows_dir/"ci.yml" }
 
-      described_class.run_actionlint!([workflow])
+      let(:tap_config) { tap_path/".github/actionlint.yaml" }
+
+      def tap_path = HOMEBREW_TAP_DIRECTORY/"homebrew/homebrew-foo"
+
+      before do
+        workflows_dir.mkpath
+
+        workflow.write "name: CI"
+
+        tap_config.write "self-hosted-runner:\n  labels: []\n"
+      end
+
+      it "uses a tap's actionlint config" do
+        expect(described_class).to command_call
+
+        described_class.run_actionlint!([workflow])
+      end
     end
 
-    it "falls back to HOMEBREW_REPOSITORY config when no tap config exists" do
-      tap_path = HOMEBREW_TAP_DIRECTORY/"homebrew/homebrew-foo"
-      workflows_dir = tap_path/".github/workflows"
-      workflows_dir.mkpath
-      workflow = workflows_dir/"ci.yml"
-      workflow.write "name: CI"
+    context "when no tap config exists" do
+      let(:tap_path) { HOMEBREW_TAP_DIRECTORY/"homebrew/homebrew-foo" }
 
-      expect(described_class).to receive(:system_command).with(
-        "actionlint",
-        args:         ["-shellcheck", "shellcheck",
-                       "-config-file", HOMEBREW_REPOSITORY/".github/actionlint.yaml",
-                       "-ignore", "image: string; options: string",
-                       "-ignore", "label .* is unknown",
-                       workflow],
-        print_stderr: false,
-        timeout:      30,
-      ).and_return(actionlint_result)
+      let(:workflows_dir) { tap_path/".github/workflows" }
 
-      described_class.run_actionlint!([workflow])
+      let(:workflow) { workflows_dir/"ci.yml" }
+
+      before do
+        workflows_dir.mkpath
+
+        workflow.write "name: CI"
+      end
+
+      it "falls back to HOMEBREW_REPOSITORY config" do
+        expect(described_class).to receive(:system_command).with(
+          "actionlint",
+          args:         ["-shellcheck", "shellcheck",
+                         "-config-file", HOMEBREW_REPOSITORY/".github/actionlint.yaml",
+                         "-ignore", "image: string; options: string",
+                         "-ignore", "label .* is unknown",
+                         workflow],
+          print_stderr: false,
+          timeout:      30,
+        ).and_return(actionlint_result)
+
+        described_class.run_actionlint!([workflow])
+      end
     end
 
-    it "falls back to HOMEBREW_REPOSITORY config when files span multiple taps" do
-      tap1_path = HOMEBREW_TAP_DIRECTORY/"homebrew/homebrew-foo"
-      (tap1_path/".github/workflows").mkpath
-      (tap1_path/".github/actionlint.yaml").write "self-hosted-runner:\n  labels: []\n"
-      workflow1 = tap1_path/".github/workflows/ci.yml"
-      workflow1.write "name: CI"
+    context "when files span multiple taps" do
+      let(:command_call) do
+        receive(:system_command).with(
+          "actionlint",
+          args:         ["-shellcheck", "shellcheck",
+                         "-config-file", HOMEBREW_REPOSITORY/".github/actionlint.yaml",
+                         "-ignore", "image: string; options: string",
+                         "-ignore", "label .* is unknown",
+                         foo_workflow, bar_workflow],
+          print_stderr: false,
+          timeout:      30,
+        ).and_return(actionlint_result)
+      end
 
-      tap2_path = HOMEBREW_TAP_DIRECTORY/"homebrew/homebrew-bar"
-      (tap2_path/".github/workflows").mkpath
-      (tap2_path/".github/actionlint.yaml").write "self-hosted-runner:\n  labels: []\n"
-      workflow2 = tap2_path/".github/workflows/ci.yml"
-      workflow2.write "name: CI"
+      let(:foo_workflow) { tap1_path/".github/workflows/ci.yml" }
 
-      expect(described_class).to receive(:system_command).with(
-        "actionlint",
-        args:         ["-shellcheck", "shellcheck",
-                       "-config-file", HOMEBREW_REPOSITORY/".github/actionlint.yaml",
-                       "-ignore", "image: string; options: string",
-                       "-ignore", "label .* is unknown",
-                       workflow1, workflow2],
-        print_stderr: false,
-        timeout:      30,
-      ).and_return(actionlint_result)
+      let(:tap2_path) { HOMEBREW_TAP_DIRECTORY/"homebrew/homebrew-bar" }
 
-      described_class.run_actionlint!([workflow1, workflow2])
+      let(:bar_workflow) { tap2_path/".github/workflows/ci.yml" }
+
+      def tap1_path = HOMEBREW_TAP_DIRECTORY/"homebrew/homebrew-foo"
+
+      before do
+        (tap1_path/".github/workflows").mkpath
+        (tap1_path/".github/actionlint.yaml").write "self-hosted-runner:\n  labels: []\n"
+
+        foo_workflow.write "name: CI"
+
+        (tap2_path/".github/workflows").mkpath
+        (tap2_path/".github/actionlint.yaml").write "self-hosted-runner:\n  labels: []\n"
+
+        bar_workflow.write "name: CI"
+      end
+
+      it "falls back to HOMEBREW_REPOSITORY config" do
+        expect(described_class).to command_call
+
+        described_class.run_actionlint!([foo_workflow, bar_workflow])
+      end
     end
   end
 
@@ -282,17 +317,20 @@ RSpec.describe Homebrew::Style do
 
   describe ".run_shfmt!" do
     test_each_hash({ false => "--diff", true => "--write" }) do |fix, flag|
-      it "runs shfmt directly with #{flag}" do
-        file = Pathname.new("test.sh")
-        expect(described_class).to receive(:system_command).with(
-          Pathname.new("/usr/bin/shfmt"),
-          args:         [flag, "--language-dialect", "bash", "--indent", "2",
-                         "--case-indent", "--block-next-line", "--", file],
-          print_stderr: false,
-          timeout:      60,
-        ).and_return(instance_double(SystemCommand::Result, stdout: "", stderr: "", success?: true))
+      context "with #{flag}" do
+        let(:file) { Pathname.new("test.sh") }
 
-        described_class.run_shfmt!([file], fix:, shfmt_path: Pathname.new("/usr/bin/shfmt"))
+        it "runs shfmt directly" do
+          expect(described_class).to receive(:system_command).with(
+            Pathname.new("/usr/bin/shfmt"),
+            args:         [flag, "--language-dialect", "bash", "--indent", "2",
+                           "--case-indent", "--block-next-line", "--", file],
+            print_stderr: false,
+            timeout:      60,
+          ).and_return(instance_double(SystemCommand::Result, stdout: "", stderr: "", success?: true))
+
+          described_class.run_shfmt!([file], fix:, shfmt_path: Pathname.new("/usr/bin/shfmt"))
+        end
       end
     end
 
@@ -305,41 +343,55 @@ RSpec.describe Homebrew::Style do
   end
 
   describe ".run_shellcheck" do
-    it "runs shellcheck in parallel chunks and merges their JSON results", :aggregate_failures do
-      dir = mktmpdir
-      log = dir/"shellcheck-args.log"
-      fake_shellcheck = dir/"shellcheck"
+    let(:dir) { mktmpdir }
+
+    let(:fake_shellcheck) { dir/"shellcheck" }
+
+    let(:files) do
+      (1..3).map { |i| write_test_file(dir/"script#{i}.sh", "#!/bin/bash\n") }
+    end
+
+    let(:chunks) { log.read.lines }
+
+    def log = dir/"shellcheck-args.log"
+
+    before do
       fake_shellcheck.write <<~SCRIPT
         #!/bin/bash
         echo "$*" >> "#{log}"
         echo "[]"
       SCRIPT
       fake_shellcheck.chmod 0755
-
-      files = (1..3).map { |i| write_test_file(dir/"script#{i}.sh", "#!/bin/bash\n") }
       allow(Hardware::CPU).to receive(:cores).and_return(2)
+    end
 
-      offenses = described_class.run_shellcheck(files, :json, shellcheck_path: fake_shellcheck)
-
-      expect(offenses).to eq []
-      chunks = log.read.lines
+    it "runs shellcheck in parallel chunks and merges their JSON results", :aggregate_failures do
+      expect(described_class.run_shellcheck(files, :json, shellcheck_path: fake_shellcheck)).to eq([])
       expect(chunks.length).to eq 2
       first_chunk = chunks.find { |chunk| chunk.include?("script1.sh") }
       expect(first_chunk).to include("script2.sh")
       expect(first_chunk).not_to include("script3.sh")
     end
 
-    it "raises a descriptive error when shellcheck exceeds its timeout" do
-      stub_const("Homebrew::Style::SHELLCHECK_TIMEOUT", 1)
-      dir = mktmpdir
-      slow_shellcheck = dir/"shellcheck"
-      slow_shellcheck.write "#!/bin/bash\nsleep 30\n"
-      slow_shellcheck.chmod 0755
-      file = dir/"script.sh"
-      file.write "#!/bin/bash\n"
+    context "when shellcheck exceeds its timeout" do
+      let(:dir) { mktmpdir }
 
-      expect { described_class.run_shellcheck([file], :json, shellcheck_path: slow_shellcheck) }
-        .to raise_error(Timeout::Error, "shellcheck did not finish within 1s on 1 file(s).")
+      let(:slow_shellcheck) { dir/"shellcheck" }
+
+      before do
+        stub_const("Homebrew::Style::SHELLCHECK_TIMEOUT", 1)
+
+        slow_shellcheck.write "#!/bin/bash\nsleep 30\n"
+        slow_shellcheck.chmod 0755
+      end
+
+      it "raises a descriptive error" do
+        file = dir/"script.sh"
+        file.write "#!/bin/bash\n"
+
+        expect { described_class.run_shellcheck([file], :json, shellcheck_path: slow_shellcheck) }
+          .to raise_error(Timeout::Error, "shellcheck did not finish within 1s on 1 file(s).")
+      end
     end
   end
 
@@ -354,47 +406,62 @@ RSpec.describe Homebrew::Style do
       RUBY
     end
 
-    it "passes --disable-uncorrectable when --todo is enabled", :aggregate_failures do
-      result = double(status: double(exitstatus: 0), stdout: '{"files":[]}')
+    context "when --todo is enabled" do
+      let(:result) { double(status: double(exitstatus: 0), stdout: '{"files":[]}') }
 
-      expect(described_class).to receive(:system_command) do |_cmd, args:, **|
-        expect(args).to include("--disable-uncorrectable")
-        result
+      it "passes --disable-uncorrectable", :aggregate_failures do
+        expect(described_class).to receive(:system_command) do |_cmd, args:, **|
+          expect(args).to include("--disable-uncorrectable")
+          result
+        end
+
+        described_class.run_rubocop([ruby_file], :json, fix: true, todo: true)
       end
-
-      described_class.run_rubocop([ruby_file], :json, fix: true, todo: true)
     end
 
-    it "roots RuboCop at the tap when every file is in one tap" do
-      tap_path = HOMEBREW_TAP_DIRECTORY/"homebrew/homebrew-foo"
-      script = tap_path/"cmd/foo.rb"
-      script.dirname.mkpath
-      script.write "# frozen_string_literal: true\n"
-      result = double(status: double(exitstatus: 0), stdout: '{"files":[]}')
+    context "when every file is in one tap" do
+      let(:tap_path) { HOMEBREW_TAP_DIRECTORY/"homebrew/homebrew-foo" }
 
-      expect(described_class).to receive(:system_command).with(
-        anything,
-        hash_including(args: include("--config", HOMEBREW_LIBRARY/"tap_rubocop_style.yml", script), chdir: tap_path),
-      ).and_return(result)
+      let(:script) { tap_path/"cmd/foo.rb" }
 
-      described_class.run_rubocop([script], :json)
-    end
+      let(:result) { double(status: double(exitstatus: 0), stdout: '{"files":[]}') }
 
-    it "uses the shared config when files span multiple taps" do
-      scripts = %w[foo bar].map do |name|
-        script = HOMEBREW_TAP_DIRECTORY/"homebrew/homebrew-#{name}/cmd/#{name}.rb"
+      before do
         script.dirname.mkpath
         script.write "# frozen_string_literal: true\n"
-        script
       end
-      result = double(status: double(exitstatus: 0), stdout: '{"files":[]}')
 
-      expect(described_class).to receive(:system_command).with(
-        anything,
-        hash_including(args: include("--config", HOMEBREW_LIBRARY/".rubocop.yml"), chdir: HOMEBREW_LIBRARY),
-      ).and_return(result)
+      it "roots RuboCop at the tap" do
+        expect(described_class).to receive(:system_command).with(
+          anything,
+          hash_including(args:  include("--config", HOMEBREW_LIBRARY/"tap_rubocop_style.yml", script),
+                         chdir: tap_path),
+        ).and_return(result)
 
-      described_class.run_rubocop(scripts, :json)
+        described_class.run_rubocop([script], :json)
+      end
+    end
+
+    context "when files span multiple taps" do
+      let(:scripts) do
+        %w[foo bar].map do |name|
+          script = HOMEBREW_TAP_DIRECTORY/"homebrew/homebrew-#{name}/cmd/#{name}.rb"
+          script.dirname.mkpath
+          script.write "# frozen_string_literal: true\n"
+          script
+        end
+      end
+
+      let(:result) { double(status: double(exitstatus: 0), stdout: '{"files":[]}') }
+
+      it "uses the shared config" do
+        expect(described_class).to receive(:system_command).with(
+          anything,
+          hash_including(args: include("--config", HOMEBREW_LIBRARY/".rubocop.yml"), chdir: HOMEBREW_LIBRARY),
+        ).and_return(result)
+
+        described_class.run_rubocop(scripts, :json)
+      end
     end
   end
 end

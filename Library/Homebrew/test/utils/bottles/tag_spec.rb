@@ -33,12 +33,14 @@ RSpec.describe Utils::Bottles::Tag do
   it "can parse Linux symbols", :aggregate_failures do
     symbol = :x86_64_linux
     tag = described_class.from_symbol(symbol)
-    expect(tag.system).to eq(:linux)
-    expect(tag.arch).to eq(:x86_64)
+    expect(tag).to have_attributes({
+      system: :linux,
+      arch:   :x86_64,
+      macos?: false,
+      linux?: true,
+      to_sym: symbol,
+    })
     expect { tag.to_macos_version }.to raise_error(MacOSVersion::Error)
-    expect(tag.macos?).to be false
-    expect(tag.linux?).to be true
-    expect(tag.to_sym).to eq(symbol)
   end
 
   describe ".from_arg" do

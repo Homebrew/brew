@@ -11,9 +11,13 @@ end
 RSpec.describe WriteMkpathExtension do
   let(:file_content) { "sample contents" }
 
-  it "creates parent directories if they do not exist", :aggregate_failures do
-    mktmpdir do |tmpdir|
-      file = PathnameCopy.new(tmpdir/"foo/bar/baz.txt")
+  context "if they do not exist" do
+    let(:file) do
+      tmpdir = mktmpdir
+      PathnameCopy.new(tmpdir/"foo/bar/baz.txt")
+    end
+
+    it "creates parent directories", :aggregate_failures do
       expect(file.dirname).not_to exist
       file.write(file_content)
       expect(file).to exist
@@ -30,35 +34,26 @@ RSpec.describe WriteMkpathExtension do
   end
 
   it "allows overwrite if offset is provided", :aggregate_failures do
-    mktmpdir do |tmpdir|
-      file = PathnameCopy.new(tmpdir/"file.txt")
-      file.write(file_content)
-      expect do
-        file.write("change", 0)
-      end.not_to raise_error
-      expect(file.read).to eq("change contents")
-    end
+    tmpdir = mktmpdir
+    file = PathnameCopy.new(tmpdir/"file.txt")
+    file.write(file_content)
+    expect { file.write("change", 0) }.not_to raise_error
+    expect(file.read).to eq("change contents")
   end
 
   it "allows append mode ('a')", :aggregate_failures do
-    mktmpdir do |tmpdir|
-      file = PathnameCopy.new(tmpdir/"file.txt")
-      file.write(file_content)
-      expect do
-        file.write(" appended", mode: "a")
-      end.not_to raise_error
-      expect(file.read).to eq("#{file_content} appended")
-    end
+    tmpdir = mktmpdir
+    file = PathnameCopy.new(tmpdir/"file.txt")
+    file.write(file_content)
+    expect { file.write(" appended", mode: "a") }.not_to raise_error
+    expect(file.read).to eq("#{file_content} appended")
   end
 
   it "allows append mode ('a+')", :aggregate_failures do
-    mktmpdir do |tmpdir|
-      file = PathnameCopy.new(tmpdir/"file.txt")
-      file.write(file_content)
-      expect do
-        file.write(" again", mode: "a+")
-      end.not_to raise_error
-      expect(file.read).to include("again")
-    end
+    tmpdir = mktmpdir
+    file = PathnameCopy.new(tmpdir/"file.txt")
+    file.write(file_content)
+    expect { file.write(" again", mode: "a+") }.not_to raise_error
+    expect(file.read).to include("again")
   end
 end

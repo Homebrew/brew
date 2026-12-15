@@ -7,34 +7,46 @@ require "dev-cmd/generate-zap"
 RSpec.describe Homebrew::DevCmd::GenerateZap do
   subject(:generate_zap) { described_class.new(["test"]) }
 
+  let(:shared_file_list) do
+    "~/Library/Application Support/com.apple.sharedfilelist/" \
+      "com.apple.LSSharedFileList.ApplicationRecentDocuments"
+  end
+
   it_behaves_like "parseable arguments"
 
-  it "generates a zap stanza for a Cask", :cask, :integration_test do
-    caskfile = CoreCaskTap.instance.cask_dir/"zap-integration.rb"
-    caskfile.write <<~RUBY
-      cask "zap-integration" do
-        version "1.0"
-        sha256 :no_check
-        url "https://brew.sh/zap-integration-1.0.zip"
-        app "CodexZapCoverageRandom.app"
-      end
-    RUBY
-    CoreCaskTap.instance.clear_cache
+  context "for a Cask" do
+    before do
+      caskfile = CoreCaskTap.instance.cask_dir/"zap-integration.rb"
+      caskfile.write <<~RUBY
+        cask "zap-integration" do
+          version "1.0"
+          sha256 :no_check
+          url "https://brew.sh/zap-integration-1.0.zip"
+          app "CodexZapCoverageRandom.app"
+        end
+      RUBY
+      CoreCaskTap.instance.clear_cache
+    end
 
-    expect { brew "generate-zap", "zap-integration" }
-      .to output(/Scanning for files matching.*zap :not_required/m).to_stdout
-      .and output(/No files found matching.*Only use `zap :not_required` if the app has been launched/m).to_stderr
-      .and be_a_success
+    it "generates a zap stanza", :cask, :integration_test do
+      expect { brew "generate-zap", "zap-integration" }
+        .to output(/Scanning for files matching.*zap :not_required/m).to_stdout
+        .and output(/No files found matching.*Only use `zap :not_required` if the app has been launched/m).to_stderr
+        .and be_a_success
+    end
   end
 
   describe "#run" do
-    it "uses the selected tap source even when API loading is enabled" do
-      path = write_test_file(CoreCaskTap.instance.new_cask_path("zap-source"), <<~RUBY)
+    let!(:path) do
+      write_test_file(CoreCaskTap.instance.new_cask_path("zap-source"), <<~RUBY)
         cask "zap-source" do
           version "1.0"
           app "Modified.app"
         end
       RUBY
+    end
+
+    it "uses the selected tap source even when API loading is enabled" do
       ENV.delete("HOMEBREW_NO_INSTALL_FROM_API")
       allow(Cask::CaskLoader).to receive(:load).and_raise("API cask selected")
       command = described_class.new(["--tap-source", path.to_s])
@@ -43,37 +55,42 @@ RSpec.describe Homebrew::DevCmd::GenerateZap do
       expect { command.run }.to output(/Scanning for files matching "Modified"/).to_stdout
     end
 
-    it "surfaces Full Disk Access guidance when scanning raises a permission error" do
-      generate_zap = described_class.new(["--name", "Test"])
-      protected_path = File.expand_path("~/Library/Application Support/com.apple.sharedfilelist")
+    context "when scanning raises a permission error" do
+      let!(:test_generate_zap) { described_class.new(["--name", "Test"]) }
 
-      allow(generate_zap).to receive(:scan_directories).and_raise(Errno::EACCES, protected_path)
-      allow(Cask::Utils).to receive(:full_disk_access_enabled?).and_return(false)
-      allow(Cask::Utils).to receive(:privacy_security_preference_pane)
-        .with("Full Disk Access")
-        .and_return("System Settings -> Privacy & Security -> Full Disk Access")
+      before do
+        protected_path = File.expand_path("~/Library/Application Support/com.apple.sharedfilelist")
 
-      expect do
-        generate_zap.run
-      end.to raise_error(SystemExit)
-        .and output(/Full Disk Access/).to_stderr
+        allow(test_generate_zap).to receive(:scan_directories).and_raise(Errno::EACCES, protected_path)
+        allow(Cask::Utils).to receive(:full_disk_access_enabled?).and_return(false)
+      end
+
+      it "surfaces Full Disk Access guidance" do
+        allow(Cask::Utils).to receive(:privacy_security_preference_pane)
+          .with("Full Disk Access")
+          .and_return("System Settings -> Privacy & Security -> Full Disk Access")
+
+        expect { test_generate_zap.run }.to raise_error(SystemExit).and output(/Full Disk Access/).to_stderr
+      end
     end
 
-    it "also matches the bundle identifier of an installed app with `--name`" do
-      generate_zap = described_class.new(["--name", "Test"])
+    context "with `--name`" do
+      let(:test_generate_zap) { described_class.new(["--name", "Test"]) }
 
-      allow(generate_zap).to receive_messages(scan_directories: [], scan_home_root: [])
-      allow(generate_zap).to receive(:patterns_from_app_paths)
-        .with([Pathname.new("/Applications/Test.app")])
-        .and_return(["Test", "com.example.test"])
+      it "also matches the bundle identifier of an installed app" do
+        allow(test_generate_zap).to receive_messages(scan_directories: [], scan_home_root: [])
+        allow(test_generate_zap).to receive(:patterns_from_app_paths).with([Pathname.new("/Applications/Test.app")])
+                                                                     .and_return(["Test", "com.example.test"])
 
-      expect { generate_zap.run }
-        .to output(/Scanning for files matching "Test" and "com.example.test"/).to_stdout
-        .and output.to_stderr
+        expect { test_generate_zap.run }
+          .to output(/Scanning for files matching "Test" and "com.example.test"/).to_stdout.and output.to_stderr
+      end
     end
   end
 
   describe "#resolve_patterns_from_cask" do
+    let(:cask) { Cask::Cask.new("test-pkg") { uninstall pkgutil: "com.example.test-pkg" } }
+
     it "resolves app name from a cask with an app artifact" do
       app = instance_double(Cask::Artifact::App, target: Pathname.new("TestCask.app"))
       allow(app).to receive(:is_a?).with(Cask::Artifact::App).and_return(true)
@@ -82,63 +99,69 @@ RSpec.describe Homebrew::DevCmd::GenerateZap do
       expect(generate_zap.resolve_patterns_from_cask(cask)).to eq(["TestCask"])
     end
 
-    it "resolves bundle identifier from an installed app artifact" do
-      Dir.mktmpdir do |tmpdir|
-        app_path = Pathname.new("#{tmpdir}/TestCask.app")
+    context "with an installed app artifact" do
+      let(:app_path) { Pathname.new("#{mktmpdir}/TestCask.app") }
+
+      let(:app) { instance_double(Cask::Artifact::App, target: app_path) }
+
+      let(:test_cask) { instance_double(Cask::Cask, artifacts: [app]) }
+
+      before do
         info_plist = write_test_file(app_path/"Contents/Info.plist", "")
 
-        app = instance_double(Cask::Artifact::App, target: app_path)
+        app
         result = instance_double(SystemCommand::Result, plist: { "CFBundleIdentifier" => "com.example.testcask" })
-        cask = instance_double(Cask::Cask, artifacts: [app])
+        test_cask
 
         allow(app).to receive(:is_a?).with(Cask::Artifact::App).and_return(true)
         allow(generate_zap).to receive(:system_command!)
           .with("plutil", args: ["-convert", "xml1", "-o", "-", info_plist])
           .and_return(result)
+      end
 
-        expect(generate_zap.resolve_patterns_from_cask(cask))
-          .to eq(["TestCask", "com.example.testcask"])
+      it "resolves the bundle identifier" do
+        expect(generate_zap.resolve_patterns_from_cask(test_cask)).to eq(["TestCask", "com.example.testcask"])
       end
     end
 
-    it "resolves an installed app and bundle identifier from a package receipt" do
-      app_path = mktmpdir/"TestPkg.app"
-      info_plist = write_test_file(app_path/"Contents/Info.plist", "")
+    context "with a package receipt" do
+      before do
+        app_path = mktmpdir/"TestPkg.app"
+        info_plist = write_test_file(app_path/"Contents/Info.plist", "")
 
-      cask = Cask::Cask.new("test-pkg") do
-        uninstall pkgutil: "com.example.test-pkg"
+        pkg = instance_double(
+          Cask::Pkg,
+          pkgutil_bom_all: [
+            app_path/"Contents/MacOS/TestPkg",
+            app_path/"Contents/Frameworks/TestPkg Helper.app/Contents/MacOS/TestPkg Helper",
+          ],
+        )
+        result = instance_double(SystemCommand::Result, plist: { "CFBundleIdentifier" => "com.example.testpkg" })
+
+        allow(Cask::Pkg).to receive(:all_matching).with("com.example.test-pkg", SystemCommand).and_return([pkg])
+        allow(generate_zap).to receive(:system_command!)
+          .with("plutil", args: ["-convert", "xml1", "-o", "-", info_plist])
+          .and_return(result)
       end
-      pkg = instance_double(
-        Cask::Pkg,
-        pkgutil_bom_all: [
-          app_path/"Contents/MacOS/TestPkg",
-          app_path/"Contents/Frameworks/TestPkg Helper.app/Contents/MacOS/TestPkg Helper",
-        ],
-      )
-      result = instance_double(SystemCommand::Result, plist: { "CFBundleIdentifier" => "com.example.testpkg" })
 
-      allow(Cask::Pkg).to receive(:all_matching).with("com.example.test-pkg", SystemCommand).and_return([pkg])
-      allow(generate_zap).to receive(:system_command!)
-        .with("plutil", args: ["-convert", "xml1", "-o", "-", info_plist])
-        .and_return(result)
-
-      expect(generate_zap.resolve_patterns_from_cask(cask)).to eq(["TestPkg", "com.example.testpkg", "Test Pkg"])
+      it "resolves the installed app and bundle identifier" do
+        expect(generate_zap.resolve_patterns_from_cask(cask)).to eq(["TestPkg", "com.example.testpkg", "Test Pkg"])
+      end
     end
 
-    it "ignores stale package receipts" do
-      cask = Cask::Cask.new("test-pkg") do
-        uninstall pkgutil: "com.example.test-pkg"
+    context "with stale package receipts" do
+      before do
+        pkg = instance_double(
+          Cask::Pkg,
+          pkgutil_bom_all: [Pathname.new("/Applications/TestPkg.app/Contents/MacOS/TestPkg")],
+        )
+
+        allow(Cask::Pkg).to receive(:all_matching).with("com.example.test-pkg", SystemCommand).and_return([pkg])
       end
-      pkg = instance_double(
-        Cask::Pkg,
-        pkgutil_bom_all: [Pathname.new("/Applications/TestPkg.app/Contents/MacOS/TestPkg")],
-      )
 
-      allow(Cask::Pkg).to receive(:all_matching)
-        .with("com.example.test-pkg", SystemCommand)
-        .and_return([pkg])
-
-      expect(generate_zap.resolve_patterns_from_cask(cask)).to eq(["Test Pkg"])
+      it "ignores the receipts" do
+        expect(generate_zap.resolve_patterns_from_cask(cask)).to eq(["Test Pkg"])
+      end
     end
 
     it "falls back to title-cased token when no app artifact exists" do
@@ -149,16 +172,18 @@ RSpec.describe Homebrew::DevCmd::GenerateZap do
   end
 
   describe "#scan_directories" do
-    it "finds matching entries case-insensitively" do
-      Dir.mktmpdir do |tmpdir|
+    context "with differences in case" do
+      before do
+        tmpdir = mktmpdir.to_s
         FileUtils.mkdir_p("#{tmpdir}/Library/Preferences")
         FileUtils.touch("#{tmpdir}/Library/Preferences/com.example.Foo.plist")
         FileUtils.touch("#{tmpdir}/Library/Preferences/com.example.app.plist")
 
         allow(Dir).to receive(:home).and_return(tmpdir)
+      end
 
-        results = generate_zap.scan_directories(["Library/Preferences"],
-                                                home_relative: true, patterns: ["foo"])
+      it "finds matching entries" do
+        results = generate_zap.scan_directories(["Library/Preferences"], home_relative: true, patterns: ["foo"])
 
         expect(results).to have_attributes(size: 1, first: include("com.example.Foo.plist"))
       end
@@ -170,14 +195,17 @@ RSpec.describe Homebrew::DevCmd::GenerateZap do
       expect(results).to be_empty
     end
 
-    it "finds entries matching any pattern with one directory scan" do
-      Dir.mktmpdir do |tmpdir|
+    context "with one directory scan" do
+      before do
+        tmpdir = mktmpdir.to_s
         FileUtils.mkdir_p("#{tmpdir}/Library/Preferences")
         FileUtils.touch("#{tmpdir}/Library/Preferences/com.example.foo.plist")
         FileUtils.touch("#{tmpdir}/Library/Preferences/com.example.bar.plist")
 
         allow(Dir).to receive(:home).and_return(tmpdir)
+      end
 
+      it "finds entries matching any pattern" do
         results = generate_zap.scan_directories(["Library/Preferences"],
                                                 home_relative: true, patterns: ["foo", "bar"])
 
@@ -187,24 +215,27 @@ RSpec.describe Homebrew::DevCmd::GenerateZap do
   end
 
   describe "#scan_home_root" do
+    before do
+      tmpdir = mktmpdir.to_s
+      FileUtils.touch("#{tmpdir}/.foo")
+      FileUtils.touch("#{tmpdir}/.bar")
+      FileUtils.touch("#{tmpdir}/foo")
+
+      allow(Dir).to receive(:home).and_return(tmpdir)
+    end
+
     it "finds dotfiles matching the pattern" do
-      Dir.mktmpdir do |tmpdir|
-        FileUtils.touch("#{tmpdir}/.foo")
-        FileUtils.touch("#{tmpdir}/.bar")
-        FileUtils.touch("#{tmpdir}/foo")
+      results = generate_zap.scan_home_root(["foo"])
 
-        allow(Dir).to receive(:home).and_return(tmpdir)
-
-        results = generate_zap.scan_home_root(["foo"])
-
-        expect(results).to have_attributes(size: 1, first: include(".foo"))
-      end
+      expect(results).to have_attributes(size: 1, first: include(".foo"))
     end
   end
 
   describe "#each_readable_child" do
-    it "yields each child entry of a readable directory" do
-      Dir.mktmpdir do |tmpdir|
+    context "with a readable directory" do
+      let(:tmpdir) { mktmpdir.to_s }
+
+      it "yields each child entry" do
         FileUtils.touch("#{tmpdir}/a")
         FileUtils.touch("#{tmpdir}/b")
 
@@ -236,9 +267,13 @@ RSpec.describe Homebrew::DevCmd::GenerateZap do
       expect(generate_zap.patterns_from_app_paths([app_path])).to eq(["TestCask"])
     end
 
-    it "returns only the app name when CFBundleIdentifier is not a string" do
-      Dir.mktmpdir do |tmpdir|
-        app_path = Pathname.new("#{tmpdir}/TestCask.app")
+    context "when CFBundleIdentifier is not a string" do
+      let(:app_path) do
+        tmpdir = mktmpdir.to_s
+        Pathname.new("#{tmpdir}/TestCask.app")
+      end
+
+      before do
         info_plist = write_test_file(app_path/"Contents/Info.plist", "")
 
         result = instance_double(SystemCommand::Result, plist: { "CFBundleIdentifier" => [] })
@@ -246,7 +281,9 @@ RSpec.describe Homebrew::DevCmd::GenerateZap do
         allow(generate_zap).to receive(:system_command!)
           .with("plutil", args: ["-convert", "xml1", "-o", "-", info_plist])
           .and_return(result)
+      end
 
+      it "returns only the app name" do
         expect(generate_zap.patterns_from_app_paths([app_path])).to eq(["TestCask"])
       end
     end
@@ -376,9 +413,6 @@ RSpec.describe Homebrew::DevCmd::GenerateZap do
 
   describe "#glob_shared_filelists" do
     it "replaces the Shared File List version with a glob" do
-      shared_file_list =
-        "~/Library/Application Support/com.apple.sharedfilelist/" \
-        "com.apple.LSSharedFileList.ApplicationRecentDocuments"
       paths = [
         "#{shared_file_list}/org.example.foo.sfl2",
         "#{shared_file_list}/org.example.foo.sfl3",
@@ -416,14 +450,11 @@ RSpec.describe Homebrew::DevCmd::GenerateZap do
     end
 
     it "does not suggest rmdir for application recent documents directory" do
-      application_recent_documents =
-        "~/Library/Application Support/com.apple.sharedfilelist/" \
-        "com.apple.LSSharedFileList.ApplicationRecentDocuments"
       paths = [
-        "#{application_recent_documents}/org.example.foo.sfl2",
+        "#{shared_file_list}/org.example.foo.sfl2",
       ]
       result = generate_zap.derive_rmdir_candidates(paths)
-      expect(result).not_to include(application_recent_documents)
+      expect(result).not_to include(shared_file_list)
     end
 
     it "does not suggest rmdir for system-level shared directories" do

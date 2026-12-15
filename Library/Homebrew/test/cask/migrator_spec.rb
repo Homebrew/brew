@@ -39,34 +39,30 @@ RSpec.describe Cask::Migrator do
     end
 
     it "returns old tokens even when the new cask is installed under its own token" do
-      Dir.mktmpdir do |dir|
-        allow(Cask::Caskroom).to receive(:path).and_return(Pathname(dir))
-        setup_installed_cask(Pathname(dir), "old-token")
-        setup_installed_cask(Pathname(dir), "new-token")
+      dir = mktmpdir.to_s
+      allow(Cask::Caskroom).to receive(:path).and_return(Pathname(dir))
+      setup_installed_cask(Pathname(dir), "old-token")
+      setup_installed_cask(Pathname(dir), "new-token")
 
-        expect(described_class.old_tokens_needing_migration(new_cask)).to eq(["old-token"])
-      end
+      expect(described_class.old_tokens_needing_migration(new_cask)).to eq(["old-token"])
     end
 
     it "ignores old tokens that have already been migrated" do
-      Dir.mktmpdir do |dir|
-        allow(Cask::Caskroom).to receive(:path).and_return(Pathname(dir))
-        setup_installed_cask(Pathname(dir), "new-token")
-        FileUtils.ln_s "new-token", Pathname(dir)/"old-token"
+      dir = mktmpdir.to_s
+      allow(Cask::Caskroom).to receive(:path).and_return(Pathname(dir))
+      setup_installed_cask(Pathname(dir), "new-token")
+      FileUtils.ln_s "new-token", Pathname(dir)/"old-token"
 
-        expect(described_class.old_tokens_needing_migration(new_cask)).to be_empty
-      end
+      expect(described_class.old_tokens_needing_migration(new_cask)).to be_empty
     end
 
     it "removes an empty Caskroom directory for an old token" do
-      Dir.mktmpdir do |dir|
-        allow(Cask::Caskroom).to receive(:path).and_return(Pathname(dir))
-        old_caskroom_path = Pathname(dir)/"old-token"
-        old_caskroom_path.mkpath
+      dir = mktmpdir.to_s
+      allow(Cask::Caskroom).to receive(:path).and_return(Pathname(dir))
+      old_caskroom_path = Pathname(dir)/"old-token"
+      old_caskroom_path.mkpath
 
-        expect([described_class.old_tokens_needing_migration(new_cask), old_caskroom_path.exist?])
-          .to eq([[], false])
-      end
+      expect([described_class.old_tokens_needing_migration(new_cask), old_caskroom_path.exist?]).to eq([[], false])
     end
   end
 

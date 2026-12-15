@@ -100,28 +100,32 @@ RSpec.describe Cask::Info, :cask do
     EOS
   end
 
-  it "marks a disabled Cask in the title" do
-    allow_any_instance_of(StringIO).to receive(:tty?).and_return(true)
+  describe ".info" do
+    before { allow_any_instance_of(StringIO).to receive(:tty?).and_return(true) }
 
-    disabled_name = Regexp.escape(cannot_install("livecheck-disabled"))
-    disabled_label = Regexp.escape(Formatter.error("(disabled)"))
-    expect do
-      described_class.info(Cask::CaskLoader.from_path(cask_path("livecheck/livecheck-disabled")), args:)
-    end.to output(
-      /#{disabled_name} #{disabled_label}/,
-    ).to_stdout
+    let!(:disabled_name) { Regexp.escape(cannot_install("livecheck-disabled")) }
+
+    it "marks a disabled Cask in the title" do
+      disabled_label = Regexp.escape(Formatter.error("(disabled)"))
+      expect { described_class.info(Cask::CaskLoader.from_path(cask_path("livecheck/livecheck-disabled")), args:) }
+        .to output(
+          /#{disabled_name} #{disabled_label}/,
+        ).to_stdout
+    end
   end
 
-  it "marks a deprecated Cask in the title" do
-    allow_any_instance_of(StringIO).to receive(:tty?).and_return(true)
+  context "with a deprecated cask" do
+    before { allow_any_instance_of(StringIO).to receive(:tty?).and_return(true) }
 
-    deprecated_name = Regexp.escape(uninstalled("livecheck-deprecated"))
-    deprecated_label = Regexp.escape(Formatter.warning("(deprecated)"))
-    expect do
-      described_class.info(Cask::CaskLoader.from_path(cask_path("livecheck/livecheck-deprecated")), args:)
-    end.to output(
-      /#{deprecated_name} #{deprecated_label}/,
-    ).to_stdout
+    let!(:deprecated_name) { Regexp.escape(uninstalled("livecheck-deprecated")) }
+
+    it "marks the title as deprecated" do
+      deprecated_label = Regexp.escape(Formatter.warning("(deprecated)"))
+      expect { described_class.info(Cask::CaskLoader.from_path(cask_path("livecheck/livecheck-deprecated")), args:) }
+        .to output(
+          /#{deprecated_name} #{deprecated_label}/,
+        ).to_stdout
+    end
   end
 
   it "shows deprecation after the homepage and before installation status" do
@@ -159,73 +163,91 @@ RSpec.describe Cask::Info, :cask do
     EOS
   end
 
-  it "sorts conflicts that are not installed" do
-    cask = Cask::Cask.new("example") do
-      version "3.0"
-      conflicts_with cask: "local-transmission"
-      conflicts_with cask: "local-caffeine"
+  context "with uninstalled conflicts" do
+    let(:cask) do
+      Cask::Cask.new("example") do
+        version "3.0"
+        conflicts_with cask: "local-transmission"
+        conflicts_with cask: "local-caffeine"
+      end
     end
 
-    expect { described_class.info(cask, args:) }.to output(<<~EOS).to_stdout
-      ==> example: 3.0 (Cask)
-      Conflicts with:
-        local-caffeine
-        local-transmission
-      Not installed
-    EOS
+    it "sorts the conflicts" do
+      expect { described_class.info(cask, args:) }.to output(<<~EOS).to_stdout
+        ==> example: 3.0 (Cask)
+        Conflicts with:
+          local-caffeine
+          local-transmission
+        Not installed
+      EOS
+    end
   end
 
-  it "lists a conflict that cannot be loaded" do
-    allow(Cask::CaskLoader).to receive(:load).with("local-caffeine").and_raise("invalid definition")
-    cask = Cask::Cask.new("example") do
-      version "3.0"
-      conflicts_with cask: "local-caffeine"
+  context "with a conflict that cannot be loaded" do
+    before { allow(Cask::CaskLoader).to receive(:load).with("local-caffeine").and_raise("invalid definition") }
+
+    it "lists the conflict" do
+      cask = Cask::Cask.new("example") do
+        version "3.0"
+        conflicts_with cask: "local-caffeine"
+      end
+
+      expect { described_class.info(cask, args:) }.to output(<<~EOS).to_stdout
+        ==> example: 3.0 (Cask)
+        Conflicts with:
+          local-caffeine
+        Not installed
+      EOS
+    end
+  end
+
+  context "for casks" do
+    let!(:cask) { Cask::CaskLoader.load("local-transmission") }
+
+    before do
+      allow_any_instance_of(StringIO).to receive(:tty?).and_return(true)
+      allow(cask).to receive_messages(supports_linux?: false)
     end
 
-    expect { described_class.info(cask, args:) }.to output(<<~EOS).to_stdout
-      ==> example: 3.0 (Cask)
-      Conflicts with:
-        local-caffeine
-      Not installed
-    EOS
+    it "prints inline summary information", :aggregate_failures do
+      expect { described_class.info(cask, args:) }
+        .to output(/Requirements\nRequired: .*macOS >= 11.*✔/).to_stdout
+      expect { described_class.info(cask, args:) }.to not_to_output(/==> Name/).to_stdout
+      expect { described_class.info(cask, args:) }.to not_to_output(/==> Description/).to_stdout
+      expect { described_class.info(cask, args:) }.to not_to_output(/Metadata/).to_stdout
+    end
   end
 
-  it "prints inline summary information for casks", :aggregate_failures do
-    cask = Cask::CaskLoader.load("local-transmission")
-    allow_any_instance_of(StringIO).to receive(:tty?).and_return(true)
-    allow(cask).to receive_messages(supports_linux?: false)
+  context "when a cask is outdated" do
+    let!(:cask) { Cask::CaskLoader.load("local-transmission") }
 
-    expect { described_class.info(cask, args:) }
-      .to output(/Requirements\nRequired: .*macOS >= 11.*✔/).to_stdout
-    expect { described_class.info(cask, args:) }.to not_to_output(/==> Name/).to_stdout
-    expect { described_class.info(cask, args:) }.to not_to_output(/==> Description/).to_stdout
-    expect { described_class.info(cask, args:) }.to not_to_output(/Metadata/).to_stdout
-  end
+    before do
+      allow_any_instance_of(StringIO).to receive(:tty?).and_return(true)
+      allow(cask).to receive_messages(installed?:        true,
+                                      installed_version: "2.60",
+                                      outdated?:         true,
+                                      version:           Cask::DSL::Version.new("2.61"),
+                                      supports_linux?:   false)
+      (Cask::Caskroom.path/"local-transmission/2.60").mkpath
+    end
 
-  it "shows installed and available versions when a cask is outdated" do
-    cask = Cask::CaskLoader.load("local-transmission")
-    allow_any_instance_of(StringIO).to receive(:tty?).and_return(true)
-    allow(cask).to receive_messages(installed?:        true,
-                                    installed_version: "2.60",
-                                    outdated?:         true,
-                                    version:           Cask::DSL::Version.new("2.61"),
-                                    supports_linux?:   false)
-    (Cask::Caskroom.path/"local-transmission/2.60").mkpath
-    allow(Cask::Caskroom).to receive(:casks).and_return([])
-    allow(Cask::Tab).to receive(:for_cask).with(cask).and_return(Cask::Tab.empty)
+    it "shows installed and available versions" do
+      allow(Cask::Caskroom).to receive(:casks).and_return([])
+      allow(Cask::Tab).to receive(:for_cask).with(cask).and_return(Cask::Tab.empty)
 
-    expect { described_class.info(cask, args:) }.to output(<<~EOS).to_stdout
-      ==> local-transmission #{Formatter.success("↑")} (Transmission): 2.60 → 2.61 (Cask)
-      BitTorrent client
-      https://transmissionbt.com/
-      Installed (as dependency)
-      From: https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/l/local-transmission.rb
-      ==> Installed Versions
-      local-transmission #{Formatter.success("↑")} 2.60 → 2.61 (0B)
-      #{installed_macos_requirement}
-      ==> Apps
-      Transmission.app
-    EOS
+      expect { described_class.info(cask, args:) }.to output(<<~EOS).to_stdout
+        ==> local-transmission #{Formatter.success("↑")} (Transmission): 2.60 → 2.61 (Cask)
+        BitTorrent client
+        https://transmissionbt.com/
+        Installed (as dependency)
+        From: https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/l/local-transmission.rb
+        ==> Installed Versions
+        local-transmission #{Formatter.success("↑")} 2.60 → 2.61 (0B)
+        #{installed_macos_requirement}
+        ==> Apps
+        Transmission.app
+      EOS
+    end
   end
 
   describe "installed sibling cask versions" do
@@ -275,8 +297,7 @@ RSpec.describe Cask::Info, :cask do
           Installed using the internal formulae.brew.sh API on #{installed_at}
       EOS
       expect { described_class.info(cask, args: verbose_args) }
-        .to output(expected_output).to_stdout
-        .and not_to_output.to_stderr
+        .to output(expected_output).to_stdout.and not_to_output.to_stderr
     end
 
     it "shows the available version for an outdated sibling" do
@@ -304,18 +325,24 @@ RSpec.describe Cask::Info, :cask do
     end
   end
 
-  it "loads only matching installed casks, including renamed siblings", :aggregate_failures do
-    cask = Cask::Cask.new("example") { version "3.0" }
-    tap = Tap.fetch("homebrew/cask")
-    allow(Cask::Caskroom).to receive(:tokens).and_return(%w[example@dev old-example unrelated])
-    allow(Tap).to receive(:to_a).and_return([tap])
-    allow(tap).to receive_messages(cask_renames: { "old-example" => "example@beta" }, tap_migrations: {})
-    expect(Cask::Caskroom).to receive(:casks).with(tokens: %w[example@dev old-example]).and_return([])
+  context "with installed casks and renamed siblings" do
+    let!(:cask) { Cask::Cask.new("example") { version "3.0" } }
 
-    expect { described_class.info(cask, args:) }.to output(<<~EOS).to_stdout
-      ==> example: 3.0 (Cask)
-      Not installed
-    EOS
+    before do
+      tap = Tap.fetch("homebrew/cask")
+      allow(Cask::Caskroom).to receive(:tokens).and_return(%w[example@dev old-example unrelated])
+      allow(Tap).to receive(:to_a).and_return([tap])
+      allow(tap).to receive_messages(cask_renames: { "old-example" => "example@beta" }, tap_migrations: {})
+    end
+
+    it "loads only matches", :aggregate_failures do
+      expect(Cask::Caskroom).to receive(:casks).with(tokens: %w[example@dev old-example]).and_return([])
+
+      expect { described_class.info(cask, args:) }.to output(<<~EOS).to_stdout
+        ==> example: 3.0 (Cask)
+        Not installed
+      EOS
+    end
   end
 
   it "does not inspect tap renames when no casks are installed", :aggregate_failures do
@@ -329,23 +356,28 @@ RSpec.describe Cask::Info, :cask do
     EOS
   end
 
-  it "lists an installed cask only once when another tap has the same token" do
-    cask = Cask::Cask.new("example", tap: Tap.fetch("other/tools")) { version "2.0" }
-    installed_cask = Cask::Cask.new("example", tap: Tap.fetch("original/tools")) { version "1.0" }
-    (Cask::Caskroom.path/"example/1.0").mkpath
-    write_test_file(installed_cask.metadata_main_container_path/"1.0/20250101000000.000/Casks/example.json", "{}")
-    (installed_cask.metadata_main_container_path/AbstractTab::FILENAME)
-      .write({ source: { tap: installed_cask.tap.name } }.to_json)
-    allow(Cask::Caskroom).to receive(:casks).and_return([installed_cask])
-    allow(described_class).to receive(:repo_url).with(cask).and_return(nil)
+  context "when another tap has the same token" do
+    let!(:cask) { Cask::Cask.new("example", tap: Tap.fetch("other/tools")) { version "2.0" } }
 
-    expect { described_class.info(cask, args:) }.to output(<<~EOS).to_stdout
-      ==> other/tools/example: 2.0 (Cask)
-      Not installed
-      Tap: other/tools
-      ==> Installed Versions
-      original/tools/example 1.0 (0B)
-    EOS
+    before do
+      installed_cask = Cask::Cask.new("example", tap: Tap.fetch("original/tools")) { version "1.0" }
+      (Cask::Caskroom.path/"example/1.0").mkpath
+      write_test_file(installed_cask.metadata_main_container_path/"1.0/20250101000000.000/Casks/example.json", "{}")
+      (installed_cask.metadata_main_container_path/AbstractTab::FILENAME)
+        .write({ source: { tap: installed_cask.tap.name } }.to_json)
+      allow(Cask::Caskroom).to receive(:casks).and_return([installed_cask])
+      allow(described_class).to receive(:repo_url).with(cask).and_return(nil)
+    end
+
+    it "lists an installed cask only once" do
+      expect { described_class.info(cask, args:) }.to output(<<~EOS).to_stdout
+        ==> other/tools/example: 2.0 (Cask)
+        Not installed
+        Tap: other/tools
+        ==> Installed Versions
+        original/tools/example 1.0 (0B)
+      EOS
+    end
   end
 
   describe "a missing installed cask directory" do
@@ -492,17 +524,22 @@ RSpec.describe Cask::Info, :cask do
     end
   end
 
-  it "lists command wrappers under Binaries only with --verbose", :aggregate_failures do
-    cask = Cask::Cask.new("with-command-wrapper") do
-      version "1.2.3"
-      sha256 :no_check
-      url "file://#{TEST_FIXTURE_DIR}/cask/container.zip"
-      command_wrapper "example", content: "#!/bin/sh\n"
+  context "with command wrappers" do
+    let(:cask) do
+      Cask::Cask.new("with-command-wrapper") do
+        version "1.2.3"
+        sha256 :no_check
+        url "file://#{TEST_FIXTURE_DIR}/cask/container.zip"
+        command_wrapper "example", content: "#!/bin/sh\n"
+      end
     end
-    expect(described_class.get_info(cask)).not_to include("==> Artifacts", "==> Binaries", "Command Wrapper")
-    verbose_info = described_class.get_info(cask, verbose: true)
-    expect(verbose_info).to include("==> Binaries\nexample\n")
-    expect(verbose_info).not_to include("==> Artifacts", "Command Wrapper")
+
+    it "lists them under Binaries only with --verbose", :aggregate_failures do
+      expect(described_class.get_info(cask)).not_to include("==> Artifacts", "==> Binaries", "Command Wrapper")
+      verbose_info = described_class.get_info(cask, verbose: true)
+      expect(verbose_info).to include("==> Binaries\nexample\n")
+      expect(verbose_info).not_to include("==> Artifacts", "Command Wrapper")
+    end
   end
 
   it "prints cask dependencies if the Cask has any" do
@@ -532,28 +569,33 @@ RSpec.describe Cask::Info, :cask do
       .to output(/Recursive Runtime \(2\): all installed #{Formatter.success("✔")}/).to_stdout
   end
 
-  it "prints cask and formulas dependencies if the Cask has both" do
-    allow_any_instance_of(StringIO).to receive(:tty?).and_return(true)
-    arch_requirements = if Hardware::CPU.arm?
-      "#{unsatisfied_requirement("x86_64 architecture")}, #{installed("arm64 architecture")}"
-    else
-      "#{installed("x86_64 architecture")}, #{unsatisfied_requirement("arm64 architecture")}"
+  context "if the Cask has both" do
+    let(:arch_requirements) do
+      if Hardware::CPU.arm?
+        "#{unsatisfied_requirement("x86_64 architecture")}, #{installed("arm64 architecture")}"
+      else
+        "#{installed("x86_64 architecture")}, #{unsatisfied_requirement("arm64 architecture")}"
+      end
     end
 
-    expect do
-      described_class.info(Cask::CaskLoader.load("with-depends-on-everything"), args:)
-    end.to output(<<~EOS).to_stdout
-      #{uninstalled_title("with-depends-on-everything")}: 1.2.3 (Cask)
-      #{Formatter.url("https://brew.sh/with-depends-on-everything")}
-      Not installed
-      From: #{Formatter.url("https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/w/with-depends-on-everything.rb")}
-      #{ohai_title "Dependencies"}
-      Required (3): unar, local-caffeine (cask), with-depends-on-cask (cask)
-      Recursive Runtime (4): 0 installed #{Formatter.success("✔")}, 4 missing #{Formatter.error("✘")}
-      #{requirements_section("#{arch_requirements}, #{installed("macOS >= 11")}")}
-      #{ohai_title "Apps"}
-      Caffeine.app
-    EOS
+    before { allow_any_instance_of(StringIO).to receive(:tty?).and_return(true) }
+
+    it "prints cask and formulas dependencies" do
+      expect do
+        described_class.info(Cask::CaskLoader.load("with-depends-on-everything"), args:)
+      end.to output(<<~EOS).to_stdout
+        #{uninstalled_title("with-depends-on-everything")}: 1.2.3 (Cask)
+        #{Formatter.url("https://brew.sh/with-depends-on-everything")}
+        Not installed
+        From: #{Formatter.url("https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/w/with-depends-on-everything.rb")}
+        #{ohai_title "Dependencies"}
+        Required (3): unar, local-caffeine (cask), with-depends-on-cask (cask)
+        Recursive Runtime (4): 0 installed #{Formatter.success("✔")}, 4 missing #{Formatter.error("✘")}
+        #{requirements_section("#{arch_requirements}, #{installed("macOS >= 11")}")}
+        #{ohai_title "Apps"}
+        Caffeine.app
+      EOS
+    end
   end
 
   it "marks an unsatisfied requirement on an uninstalled cask" do
@@ -580,20 +622,28 @@ RSpec.describe Cask::Info, :cask do
     EOS
   end
 
-  it "prints pinned cask metadata" do
-    allow_any_instance_of(StringIO).to receive(:tty?).and_return(true)
-    cask = Cask::CaskLoader.load("local-caffeine")
-    InstallHelper.stub_cask_installation(cask)
-    cask.pin
+  context "with a pinned cask" do
+    let(:cask) { Cask::CaskLoader.load("local-caffeine") }
 
-    expect { described_class.info(cask, args:) }
-      .to output(%r{
-        From:\ https://github\.com/Homebrew/homebrew-cask/blob/HEAD/Casks/l/local-caffeine\.rb\n
-        Pinned:\ 1\.2\.3\ on\ \d{4}-\d{2}-\d{2}\ at\ \d{2}:\d{2}:\d{2}\n
-        ==>\ Installed\ Versions
-      }x).to_stdout
+    let(:pinned_output) do
+      %r{
+          From:\ https://github\.com/Homebrew/homebrew-cask/blob/HEAD/Casks/l/local-caffeine\.rb\n
+          Pinned:\ 1\.2\.3\ on\ \d{4}-\d{2}-\d{2}\ at\ \d{2}:\d{2}:\d{2}\n
+          ==>\ Installed\ Versions
+        }x
+    end
 
-    cask.unpin
+    before do
+      allow_any_instance_of(StringIO).to receive(:tty?).and_return(true)
+      InstallHelper.stub_cask_installation(cask)
+      cask.pin
+    end
+
+    after { cask.unpin }
+
+    it "prints pin metadata" do
+      expect { described_class.info(cask, args:) }.to output(pinned_output).to_stdout
+    end
   end
 
   it "prints caveats if the Cask provided one" do
@@ -672,79 +722,87 @@ RSpec.describe Cask::Info, :cask do
     EOS
   end
 
-  it "prints install information for an installed Cask loaded from the API", :aggregate_failures do
-    mktmpdir do |caskroom|
-      verbose_args = Homebrew::Cmd::Info.new(["--verbose"]).args
+  context "with a cask installed from the API" do
+    subject(:cask) { Cask::CaskLoader.load("local-transmission") }
+
+    let(:caskroom) { mktmpdir }
+
+    let(:verbose_args) { Homebrew::Cmd::Info.new(["--verbose"]).args }
+
+    let(:time) { 1_720_189_863 }
+
+    let(:installed_at) { Time.at(time).strftime("%Y-%m-%d at %H:%M:%S") }
+
+    before do
       FileUtils.mkdir caskroom/"2.61"
-
-      cask = Cask::CaskLoader.load("local-transmission")
-      time = 1_720_189_863
-      tab = Cask::Tab.new(
-        loaded_from_api:      true,
-        installed_on_request: false,
-        tabfile:              TEST_FIXTURE_DIR/"cask_receipt.json",
-        time:,
-      )
-      expect(cask).to receive(:caskroom_path).and_return(caskroom)
       allow(cask).to receive_messages(installed?: true, outdated?: false, installed_version: "2.61")
-      allow(Cask::Tab).to receive(:for_cask).with(cask).and_return(tab)
       allow_any_instance_of(StringIO).to receive(:tty?).and_return(true)
-
-      installed_at = Time.at(time).strftime("%Y-%m-%d at %H:%M:%S")
-      expect do
-        described_class.info(cask, args: verbose_args)
-      end.to output(<<~EOS).to_stdout
-        ==> #{installed("local-transmission")} (Transmission): 2.61 (Cask)
-        BitTorrent client
-        https://transmissionbt.com/
-        Installed (as dependency)
-        From: https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/l/local-transmission.rb
-        ==> Installed Versions
-        #{installed("local-transmission")} 2.61 (0B)
-          Caskroom: #{caskroom}/2.61
-          Installed using the formulae.brew.sh API on #{installed_at}
-        #{installed_macos_requirement}
-        ==> Apps
-        Transmission.app
-      EOS
     end
-  end
 
-  it "prints install information for an installed Cask loaded from the internal API", :aggregate_failures do
-    mktmpdir do |caskroom|
-      verbose_args = Homebrew::Cmd::Info.new(["--verbose"]).args
-      FileUtils.mkdir caskroom/"2.61"
+    context "with public API metadata" do
+      subject(:tab) do
+        Cask::Tab.new(
+          loaded_from_api:      true,
+          installed_on_request: false,
+          tabfile:              TEST_FIXTURE_DIR/"cask_receipt.json",
+          time:,
+        )
+      end
 
-      cask = Cask::CaskLoader.load("local-transmission")
-      time = 1_720_189_863
-      tab = Cask::Tab.new(
-        loaded_from_api:          true,
-        loaded_from_internal_api: true,
-        tabfile:                  TEST_FIXTURE_DIR/"cask_receipt.json",
-        time:,
-      )
-      expect(cask).to receive(:caskroom_path).and_return(caskroom)
-      allow(cask).to receive_messages(installed?: true, outdated?: false, installed_version: "2.61")
-      allow(Cask::Tab).to receive(:for_cask).with(cask).and_return(tab)
-      allow_any_instance_of(StringIO).to receive(:tty?).and_return(true)
+      before { allow(Cask::Tab).to receive(:for_cask).with(cask).and_return(tab) }
 
-      installed_at = Time.at(time).strftime("%Y-%m-%d at %H:%M:%S")
-      expect do
-        described_class.info(cask, args: verbose_args)
-      end.to output(<<~EOS).to_stdout
-        ==> #{installed("local-transmission")} (Transmission): 2.61 (Cask)
-        BitTorrent client
-        https://transmissionbt.com/
-        Installed (as dependency)
-        From: https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/l/local-transmission.rb
-        ==> Installed Versions
-        #{installed("local-transmission")} 2.61 (0B)
-          Caskroom: #{caskroom}/2.61
-          Installed using the internal formulae.brew.sh API on #{installed_at}
-        #{installed_macos_requirement}
-        ==> Apps
-        Transmission.app
-      EOS
+      it "prints the installation details", :aggregate_failures do
+        expect(cask).to receive(:caskroom_path).and_return(caskroom)
+        expect do
+          described_class.info(cask, args: verbose_args)
+        end.to output(<<~EOS).to_stdout
+          ==> #{installed("local-transmission")} (Transmission): 2.61 (Cask)
+          BitTorrent client
+          https://transmissionbt.com/
+          Installed (as dependency)
+          From: https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/l/local-transmission.rb
+          ==> Installed Versions
+          #{installed("local-transmission")} 2.61 (0B)
+            Caskroom: #{caskroom}/2.61
+            Installed using the formulae.brew.sh API on #{installed_at}
+          #{installed_macos_requirement}
+          ==> Apps
+          Transmission.app
+        EOS
+      end
+    end
+
+    context "with internal API metadata" do
+      subject(:tab) do
+        Cask::Tab.new(
+          loaded_from_api:          true,
+          loaded_from_internal_api: true,
+          tabfile:                  TEST_FIXTURE_DIR/"cask_receipt.json",
+          time:,
+        )
+      end
+
+      before { allow(Cask::Tab).to receive(:for_cask).with(cask).and_return(tab) }
+
+      it "prints the installation details", :aggregate_failures do
+        expect(cask).to receive(:caskroom_path).and_return(caskroom)
+        expect do
+          described_class.info(cask, args: verbose_args)
+        end.to output(<<~EOS).to_stdout
+          ==> #{installed("local-transmission")} (Transmission): 2.61 (Cask)
+          BitTorrent client
+          https://transmissionbt.com/
+          Installed (as dependency)
+          From: https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/l/local-transmission.rb
+          ==> Installed Versions
+          #{installed("local-transmission")} 2.61 (0B)
+            Caskroom: #{caskroom}/2.61
+            Installed using the internal formulae.brew.sh API on #{installed_at}
+          #{installed_macos_requirement}
+          ==> Apps
+          Transmission.app
+        EOS
+      end
     end
   end
 

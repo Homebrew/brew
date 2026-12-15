@@ -5,15 +5,22 @@ require "cask/cask"
 require "cask/ci/zap_check"
 
 RSpec.describe Cask::CI::ZapCheck do
-  it "keeps the selected tap source when generating zap directives" do
-    path = CoreCaskTap.instance.new_cask_path("zap-source")
-    path.dirname.mkpath
-    path.write 'cask "zap-source" do; version "1.0"; end'
-    allow(described_class).to receive(:exercise)
-    result = instance_double(SystemCommand::Result, success?: true, stdout: "zap :not_required")
-    expect(described_class).to receive(:generate_zap).with(path.to_s).and_return(result)
+  context "when generating zap directives" do
+    sig { returns(Pathname) }
+    let(:path) { CoreCaskTap.instance.new_cask_path("zap-source") }
 
-    described_class.run(path.to_s)
+    before do
+      path.dirname.mkpath
+      path.write 'cask "zap-source" do; version "1.0"; end'
+      allow(described_class).to receive(:exercise)
+    end
+
+    it "keeps the selected tap source" do
+      result = instance_double(SystemCommand::Result, success?: true, stdout: "zap :not_required")
+      expect(described_class).to receive(:generate_zap).with(path.to_s).and_return(result)
+
+      described_class.run(path.to_s)
+    end
   end
 
   it "selects the explicit tap-source mode in the zap subprocess" do

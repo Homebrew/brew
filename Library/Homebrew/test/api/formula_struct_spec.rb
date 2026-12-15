@@ -17,37 +17,32 @@ RSpec.describe Homebrew::API::FormulaStruct do
       )
     end
 
-    specify :aggregate_failures, :needs_macos do
-      struct = build_formula_struct([
+    let(:struct) do
+      build_formula_struct([
         { cellar: :any, arm64_sequoia: "checksum1" },
         { cellar: :any_skip_relocation, sequoia: "checksum2" },
         { cellar: "/opt/homebrew/Cellar", arm64_sonoma: "checksum3" },
       ])
+    end
 
-      expect(struct.serialize_bottle(bottle_tag: Utils::Bottles::Tag.from_symbol(:arm64_tahoe))).to eq(
-        {
-          "bottle_tag"      => :arm64_sequoia,
-          "bottle_cellar"   => :any,
-          "bottle_checksum" => "checksum1",
-        },
-      )
+    let!(:all_struct) { build_formula_struct([{ cellar: :any_skip_relocation, all: "checksum1" }]) }
 
-      expect(struct.serialize_bottle(bottle_tag: Utils::Bottles::Tag.from_symbol(:arm64_sequoia))).to eq(
-        {
-          "bottle_tag"      => nil,
-          "bottle_cellar"   => :any,
-          "bottle_checksum" => "checksum1",
-        },
-      )
+    it "falls back to an earlier macOS tag", :needs_macos do
+      expect(struct.serialize_bottle(bottle_tag: Utils::Bottles::Tag.from_symbol(:arm64_tahoe)))
+        .to eq({ "bottle_tag" => :arm64_sequoia, "bottle_cellar" => :any, "bottle_checksum" => "checksum1" })
+    end
 
-      expect(struct.serialize_bottle(bottle_tag: Utils::Bottles::Tag.from_symbol(:sequoia))).to eq(
-        {
-          "bottle_tag"      => nil,
-          "bottle_cellar"   => nil,
-          "bottle_checksum" => "checksum2",
-        },
-      )
+    it "omits the tag of an exact match", :needs_macos do
+      expect(struct.serialize_bottle(bottle_tag: Utils::Bottles::Tag.from_symbol(:arm64_sequoia)))
+        .to eq({ "bottle_tag" => nil, "bottle_cellar" => :any, "bottle_checksum" => "checksum1" })
+    end
 
+    it "omits a relocatable cellar", :needs_macos do
+      expect(struct.serialize_bottle(bottle_tag: Utils::Bottles::Tag.from_symbol(:sequoia)))
+        .to eq({ "bottle_tag" => nil, "bottle_cellar" => nil, "bottle_checksum" => "checksum2" })
+    end
+
+    it "retains a custom cellar", :needs_macos do
       expect(struct.serialize_bottle(bottle_tag: Utils::Bottles::Tag.from_symbol(:arm64_sonoma))).to eq(
         {
           "bottle_tag"      => nil,
@@ -55,7 +50,9 @@ RSpec.describe Homebrew::API::FormulaStruct do
           "bottle_checksum" => "checksum3",
         },
       )
+    end
 
+    it "returns nil for an unsupported tag", :needs_macos do
       expect(struct.serialize_bottle(bottle_tag: Utils::Bottles::Tag.from_symbol(:x86_64_linux))).to be_nil
     end
 
@@ -73,7 +70,6 @@ RSpec.describe Homebrew::API::FormulaStruct do
     end
 
     it "serializes bottle with all tag" do
-      all_struct = build_formula_struct([{ cellar: :any_skip_relocation, all: "checksum1" }])
       all_struct_result = {
         "bottle_tag"      => :all,
         "bottle_cellar"   => nil,
@@ -88,16 +84,29 @@ RSpec.describe Homebrew::API::FormulaStruct do
   end
 
   describe "::format_arg_pair" do
-    specify(:aggregate_failures) do
+    it "appends the default options to a string argument" do
       expect(described_class.format_arg_pair(["foo"], last: {})).to eq ["foo", {}]
-      expect(described_class.format_arg_pair([{ "foo" => :build }], last: {}))
-        .to eq [{ "foo" => :build }, {}]
+    end
+
+    it "keeps the dependency tags separate from options" do
+      expect(described_class.format_arg_pair([{ "foo" => :build }], last: {})).to eq [{ "foo" => :build }, {}]
+    end
+
+    it "preserves tags and a version constraint" do
       expect(described_class.format_arg_pair([{ "foo" => :build, since: :big_sur }], last: {}))
         .to eq [{ "foo" => :build, since: :big_sur }, {}]
+    end
+
+    it "uses explicit options" do
       expect(described_class.format_arg_pair(["foo", { since: :big_sur }], last: {}))
         .to eq ["foo", { since: :big_sur }]
+    end
 
+    it "uses a nil default" do
       expect(described_class.format_arg_pair([:foo], last: nil)).to eq [:foo, nil]
+    end
+
+    it "preserves an explicit second argument" do
       expect(described_class.format_arg_pair([:foo, :bar], last: nil)).to eq [:foo, :bar]
     end
   end
@@ -119,9 +128,7 @@ RSpec.describe Homebrew::API::FormulaStruct do
     end
 
     it "returns true when the corresponding _present field is set" do
-      present_fields = Homebrew::API::FormulaStruct::PREDICATES.to_h do |predicate|
-        [:"#{predicate}_present", true]
-      end
+      present_fields = Homebrew::API::FormulaStruct::PREDICATES.to_h { |predicate| [:"#{predicate}_present", true] }
 
       struct = described_class.new(
         desc:                 "test",
@@ -133,8 +140,7 @@ RSpec.describe Homebrew::API::FormulaStruct do
       )
 
       Homebrew::API::FormulaStruct::PREDICATES.each do |predicate|
-        expect(struct.public_send(:"#{predicate}?")).to be(true),
-                                                        "expected #{predicate}? to be true"
+        expect(struct.public_send(:"#{predicate}?")).to be(true), "expected #{predicate}? to be true"
       end
     end
   end

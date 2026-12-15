@@ -32,18 +32,16 @@ RSpec.describe Cleaner do
         end
       end
 
-      it "cleans files", :aggregate_failures do
+      it "cleans Mach-O files", :aggregate_failures, :needs_macos do
         cleaner.clean
+        expect((f.bin/"a.out").stat.mode).to eq(0100555)
+        %w[fat.dylib x86_64.dylib i386.dylib].each { |name| expect((f.lib/name).stat.mode).to eq(0100444) }
+      end
 
-        if OS.mac?
-          expect((f.bin/"a.out").stat.mode).to eq(0100555)
-          expect((f.lib/"fat.dylib").stat.mode).to eq(0100444)
-          expect((f.lib/"x86_64.dylib").stat.mode).to eq(0100444)
-          expect((f.lib/"i386.dylib").stat.mode).to eq(0100444)
-        elsif OS.linux?
-          expect((f.bin/"hello").stat.mode).to eq(0100555)
-          expect((f.lib/"libhello.so.0").stat.mode).to eq(0100555)
-        end
+      it "cleans ELF files", :aggregate_failures, :needs_linux do
+        cleaner.clean
+        expect((f.bin/"hello").stat.mode).to eq(0100555)
+        expect((f.lib/"libhello.so.0").stat.mode).to eq(0100555)
       end
     end
 
@@ -62,32 +60,42 @@ RSpec.describe Cleaner do
       expect(subdir).not_to be_a_directory
     end
 
-    it "removes a symlink when its target was pruned before", :aggregate_failures do
-      dir = f.prefix/"b"
-      symlink = f.prefix/"a"
+    context "when its target was pruned before" do
+      let!(:dir) { f.prefix/"b" }
 
-      dir.mkpath
-      ln_s dir.basename, symlink
+      let!(:symlink) { f.prefix/"a" }
 
-      cleaner.clean
+      before do
+        dir.mkpath
+        ln_s dir.basename, symlink
 
-      expect(dir).not_to exist
-      expect(symlink).not_to be_a_symlink
-      expect(symlink).not_to exist
+        cleaner.clean
+      end
+
+      it "removes a symlink", :aggregate_failures do
+        expect(dir).not_to exist
+        expect(symlink).not_to be_a_symlink
+        expect(symlink).not_to exist
+      end
     end
 
-    it "removes symlinks pointing to an empty directory", :aggregate_failures do
-      dir = f.prefix/"b"
-      symlink = f.prefix/"c"
+    context "with symlinks pointing to an empty directory" do
+      let!(:dir) { f.prefix/"b" }
 
-      dir.mkpath
-      ln_s dir.basename, symlink
+      let!(:symlink) { f.prefix/"c" }
 
-      cleaner.clean
+      before do
+        dir.mkpath
+        ln_s dir.basename, symlink
 
-      expect(dir).not_to exist
-      expect(symlink).not_to be_a_symlink
-      expect(symlink).not_to exist
+        cleaner.clean
+      end
+
+      it "removes the symlinks", :aggregate_failures do
+        expect(dir).not_to exist
+        expect(symlink).not_to be_a_symlink
+        expect(symlink).not_to exist
+      end
     end
 
     it "removes broken symlinks" do
@@ -143,54 +151,77 @@ RSpec.describe Cleaner do
       expect(file).not_to exist
     end
 
-    it "removes 'info/**/dir' files except for 'info/<name>/dir'" do
-      file = f.info/"dir"
-      arch_file = f.info/"i686-elf/dir"
-      name_file = f.info/f.name/"dir"
+    context "with Info index files" do
+      let!(:file) { f.info/"dir" }
 
-      file.dirname.mkpath
-      arch_file.dirname.mkpath
-      name_file.dirname.mkpath
+      let!(:arch_file) { f.info/"i686-elf/dir" }
 
-      touch file
-      touch arch_file
-      touch name_file
+      let!(:name_file) { f.info/f.name/"dir" }
 
-      cleaner.clean
+      before do
+        file.dirname.mkpath
+        arch_file.dirname.mkpath
+        name_file.dirname.mkpath
 
-      expect([file, arch_file, name_file]).to match([not_to_exist, not_to_exist, exist])
+        touch file
+        touch arch_file
+      end
+
+      it "removes 'info/**/dir' files except for 'info/<name>/dir'" do
+        touch name_file
+
+        cleaner.clean
+
+        expect([file, arch_file, name_file]).to match([not_to_exist, not_to_exist, exist])
+      end
     end
 
-    it "removes '*.dist-info/direct_url.json' files" do
-      dir = f.lib/"python3.12/site-packages/test.dist-info"
-      file = dir/"direct_url.json"
-      unrelated_file = dir/"METADATA"
-      unrelated_dir_file = f.lib/"direct_url.json"
+    context "with a direct URL record" do
+      let(:dir) { f.lib/"python3.12/site-packages/test.dist-info" }
 
-      dir.mkpath
-      touch file
-      touch unrelated_file
-      touch unrelated_dir_file
+      let!(:file) { dir/"direct_url.json" }
 
-      cleaner.clean
+      let!(:unrelated_file) { dir/"METADATA" }
 
-      expect([file, unrelated_file, unrelated_dir_file]).to match([not_to_exist, exist, exist])
+      let!(:unrelated_dir_file) { f.lib/"direct_url.json" }
+
+      before do
+        dir.mkpath
+        touch file
+        touch unrelated_file
+      end
+
+      it "removes '*.dist-info/direct_url.json' files" do
+        touch unrelated_dir_file
+
+        cleaner.clean
+
+        expect([file, unrelated_file, unrelated_dir_file]).to match([not_to_exist, exist, exist])
+      end
     end
 
-    it "removes '*.dist-info/RECORD' files" do
-      dir = f.lib/"python3.12/site-packages/test.dist-info"
-      file = dir/"RECORD"
-      unrelated_file = dir/"METADATA"
-      unrelated_dir_file = f.lib/"RECORD"
+    context "with a package file record" do
+      let(:dir) { f.lib/"python3.12/site-packages/test.dist-info" }
 
-      dir.mkpath
-      touch file
-      touch unrelated_file
-      touch unrelated_dir_file
+      let!(:file) { dir/"RECORD" }
 
-      cleaner.clean
+      let!(:unrelated_file) { dir/"METADATA" }
 
-      expect([file, unrelated_file, unrelated_dir_file]).to match([not_to_exist, exist, exist])
+      let!(:unrelated_dir_file) { f.lib/"RECORD" }
+
+      before do
+        dir.mkpath
+        touch file
+        touch unrelated_file
+      end
+
+      it "removes '*.dist-info/RECORD' files" do
+        touch unrelated_dir_file
+
+        cleaner.clean
+
+        expect([file, unrelated_file, unrelated_dir_file]).to match([not_to_exist, exist, exist])
+      end
     end
 
     it "modifies '*.dist-info/INSTALLER' files" do
@@ -233,58 +264,75 @@ RSpec.describe Cleaner do
       expect([f.bin, subdir]).to all(be_a_directory)
     end
 
-    it "allows skipping broken symlinks" do
-      f = stub_formula_skip_clean("symlink")
-      f.prefix.mkpath
-      symlink = f.prefix/"symlink"
-      ln_s "target", symlink
+    context "with broken symlinks" do
+      let(:f) { stub_formula_skip_clean("symlink") }
 
-      described_class.new(f).clean
+      it "allows skipping them" do
+        f.prefix.mkpath
+        symlink = f.prefix/"symlink"
+        ln_s "target", symlink
 
-      expect(symlink).to be_a_symlink
+        described_class.new(f).clean
+
+        expect(symlink).to be_a_symlink
+      end
     end
 
-    it "allows skipping symlinks pointing to an empty directory", :aggregate_failures do
-      f = stub_formula_skip_clean("c")
-      dir = f.prefix/"b"
-      symlink = f.prefix/"c"
+    context "with symlinks pointing to an empty directory" do
+      let(:f) { stub_formula_skip_clean("c") }
 
-      dir.mkpath
-      ln_s dir.basename, symlink
+      let!(:dir) { f.prefix/"b" }
 
-      described_class.new(f).clean
+      let!(:symlink) { f.prefix/"c" }
 
-      expect(dir).not_to exist
-      expect(symlink).to be_a_symlink
-      expect(symlink).not_to exist
+      before do
+        dir.mkpath
+        ln_s dir.basename, symlink
+
+        described_class.new(f).clean
+      end
+
+      it "allows skipping the symlinks", :aggregate_failures do
+        expect(dir).not_to exist
+        expect(symlink).to be_a_symlink
+        expect(symlink).not_to exist
+      end
     end
 
-    it "allows skipping symlinks whose target was pruned before", :aggregate_failures do
-      f = stub_formula_skip_clean("a")
-      dir = f.prefix/"b"
-      symlink = f.prefix/"a"
+    context "with symlinks whose targets were pruned earlier" do
+      let(:f) { stub_formula_skip_clean("a") }
 
-      dir.mkpath
-      ln_s dir.basename, symlink
+      let!(:dir) { f.prefix/"b" }
 
-      described_class.new(f).clean
+      let!(:symlink) { f.prefix/"a" }
 
-      expect(dir).not_to exist
-      expect(symlink).to be_a_symlink
-      expect(symlink).not_to exist
+      before do
+        dir.mkpath
+        ln_s dir.basename, symlink
+
+        described_class.new(f).clean
+      end
+
+      it "allows skipping the symlinks", :aggregate_failures do
+        expect(dir).not_to exist
+        expect(symlink).to be_a_symlink
+        expect(symlink).not_to exist
+      end
     end
 
-    it "allows skipping '.la' files" do
-      f = stub_formula_skip_clean(:la)
+    context "with .la files" do
+      let(:f) { stub_formula_skip_clean(:la) }
 
-      file = f.lib/"foo.la"
+      it "allows skipping them" do
+        file = f.lib/"foo.la"
 
-      f.lib.mkpath
-      touch file
+        f.lib.mkpath
+        touch file
 
-      described_class.new(f).clean
+        described_class.new(f).clean
 
-      expect(file).to exist
+        expect(file).to exist
+      end
     end
 
     it "allows skipping sub-directories" do
@@ -299,18 +347,21 @@ RSpec.describe Cleaner do
       expect(dir).to be_a_directory
     end
 
-    it "allows skipping paths relative to prefix" do
-      f = stub_formula_skip_clean("bin/a")
+    context "with paths relative to the prefix" do
+      let(:f) { stub_formula_skip_clean("bin/a") }
 
-      dir1 = f.bin/"a"
-      dir2 = f.lib/"bin/a"
+      let!(:dir1) { f.bin/"a" }
 
-      dir1.mkpath
-      dir2.mkpath
+      it "allows skipping the paths" do
+        dir2 = f.lib/"bin/a"
 
-      described_class.new(f).clean
+        dir1.mkpath
+        dir2.mkpath
 
-      expect([dir1, dir2]).to match([exist, not_to_exist])
+        described_class.new(f).clean
+
+        expect([dir1, dir2]).to match([exist, not_to_exist])
+      end
     end
   end
 end

@@ -47,26 +47,33 @@ RSpec.describe Homebrew::DevCmd::GenerateFormulaFeeds do
     ])
   end
 
-  it "replaces the output without modifying the file held by existing readers" do
-    output_path.write("previous data")
-    output_path.open do |previous|
-      described_class.new(arguments).run
+  context "without modifying the file held by existing readers" do
+    before { output_path.write("previous data") }
 
-      expect([previous.read, JSON.parse(output_path.read).fetch("new").first.fetch("name")])
-        .to eq(["previous data", "example"])
+    it "replaces the output" do
+      output_path.open do |previous|
+        described_class.new(arguments).run
+
+        expect([previous.read, JSON.parse(output_path.read).fetch("new").first.fetch("name")])
+          .to eq(["previous data", "example"])
+      end
     end
   end
 
-  it "leaves the previous output intact when formula metadata cannot be read", :aggregate_failures do
-    output_path.write("previous data")
-    path.write("class Example < Formula\n  invalid_metadata!\nend\n")
-    system "git", "-C", repository, "add", ".", exception: true
-    system "git", "-C", repository, "-c", "user.name=Feed tests", "-c", "user.email=feeds@example.test",
-           "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
-           "commit", "--quiet", "-m", "Invalid formula", exception: true
-    system "git", "-C", repository, "update-ref", "refs/remotes/origin/main", "HEAD", exception: true
+  context "when formula metadata cannot be read" do
+    before do
+      output_path.write("previous data")
+      path.write("class Example < Formula\n  invalid_metadata!\nend\n")
+      system "git", "-C", repository, "add", ".", exception: true
+      system "git", "-C", repository, "-c", "user.name=Feed tests", "-c", "user.email=feeds@example.test",
+             "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
+             "commit", "--quiet", "-m", "Invalid formula", exception: true
+      system "git", "-C", repository, "update-ref", "refs/remotes/origin/main", "HEAD", exception: true
+    end
 
-    expect { described_class.new(arguments).run }.to raise_error(/Cannot read formula metadata/)
-    expect(output_path.read).to eq("previous data")
+    it "leaves the previous output intact", :aggregate_failures do
+      expect { described_class.new(arguments).run }.to raise_error(/Cannot read formula metadata/)
+      expect(output_path.read).to eq("previous data")
+    end
   end
 end

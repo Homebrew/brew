@@ -4,19 +4,20 @@
 require "formula_info"
 
 RSpec.describe FormulaInfo, :integration_test do
-  it "tests the FormulaInfo class", :aggregate_failures do
+  sig { returns(FormulaInfo) }
+  let(:info) do
     setup_test_formula "testball"
     info = described_class.lookup("testball")
     raise "#{described_class}.lookup(testball) returned nil" if info.nil?
 
-    expect(info.revision).to eq(0)
-    expect(info.bottle_tags).to eq([])
-    expect(info.bottle_info).to be_nil
-    expect(info.bottle_info_any).to be_nil
-    expect(info.any_bottle_tag).to be_nil
-    expect(info.version(:stable).to_s).to eq("0.1")
+    info
+  end
 
+  it "tests the FormulaInfo class", :aggregate_failures do
+    expect(info).to have_attributes({ revision: 0, bottle_tags: [], bottle_info: nil, bottle_info_any: nil,
+                                      any_bottle_tag: nil })
     version = info.version(:stable)
+    expect(version.to_s).to eq("0.1")
     expect(info.pkg_version).to eq(PkgVersion.new(version, 0))
   end
 end

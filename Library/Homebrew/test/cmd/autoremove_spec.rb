@@ -26,10 +26,7 @@ RSpec.describe Homebrew::Cmd::Autoremove do
       expect(unused_formula.any_version_installed?).to be true
 
       # When there are unused dependencies
-      expect { brew "autoremove" }
-        .to be_a_success
-        .and output(/Autoremoving/).to_stdout
-        .and not_to_output.to_stderr
+      expect { brew "autoremove" }.to be_a_success.and output(/Autoremoving/).to_stdout.and not_to_output.to_stderr
 
       expect(requested_formula.any_version_installed?).to be true
       expect(unused_formula.any_version_installed?).to be false

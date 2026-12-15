@@ -19,9 +19,7 @@ RSpec.describe Dependencies do
       dependencies << Dependency.new(hash[1])
       dependencies << Dependency.new(hash[2])
 
-      dependencies.each_with_index do |dep, i|
-        expect(dep.name).to eq(hash[i])
-      end
+      dependencies.each_with_index { |dep, i| expect(dep.name).to eq(hash[i]) }
     end
   end
 
@@ -43,36 +41,49 @@ RSpec.describe Dependencies do
     expect(dependencies.to_ary).to eq([dep])
   end
 
-  specify "type helpers", :aggregate_failures do
-    foo = Dependency.new("foo")
-    bar = Dependency.new("bar", [:optional])
-    baz = Dependency.new("baz", [:build])
-    qux = Dependency.new("qux", [:recommended])
-    quux = Dependency.new("quux")
-    dependencies << foo << bar << baz << qux << quux
-    expect(dependencies.required).to eq([foo, quux])
-    expect(dependencies.optional).to eq([bar])
-    expect(dependencies.build).to eq([baz])
-    expect(dependencies.recommended).to eq([qux])
-    expect(dependencies.default.sort_by(&:name)).to eq([foo, baz, quux, qux].sort_by(&:name))
+  context "with dependencies of each type" do
+    let(:foo) { Dependency.new("foo") }
+
+    let(:bar) { Dependency.new("bar", [:optional]) }
+
+    let(:baz) { Dependency.new("baz", [:build]) }
+
+    let(:qux) { Dependency.new("qux", [:recommended]) }
+
+    let(:quux) { Dependency.new("quux") }
+
+    before { dependencies << foo << bar << baz << qux << quux }
+
+    specify "groups dependencies by type", :aggregate_failures do
+      expect(dependencies.required).to eq([foo, quux])
+      expect(dependencies.optional).to eq([bar])
+      expect(dependencies.build).to eq([baz])
+      expect(dependencies.recommended).to eq([qux])
+      expect(dependencies.default.sort_by(&:name)).to eq([foo, baz, quux, qux].sort_by(&:name))
+    end
   end
 
-  specify "equality", :aggregate_failures do
-    a = described_class.new
-    b = described_class.new
+  describe "comparison" do
+    let!(:a) { described_class.new }
 
-    dep = Dependency.new("foo")
+    let!(:b) { described_class.new }
 
-    a << dep
-    b << dep
+    before do
+      dep = Dependency.new("foo")
 
-    expect(a).to eq(b)
-    expect(a).to eql(b)
+      a << dep
+      b << dep
+    end
 
-    b << Dependency.new("bar", [:optional])
+    specify "equality", :aggregate_failures do
+      expect(a).to eq(b)
+      expect(a).to eql(b)
 
-    expect(a).not_to eq(b)
-    expect(a).not_to eql(b)
+      b << Dependency.new("bar", [:optional])
+
+      expect(a).not_to eq(b)
+      expect(a).not_to eql(b)
+    end
   end
 
   specify "#empty?", :aggregate_failures do

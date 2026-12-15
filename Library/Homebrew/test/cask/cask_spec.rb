@@ -23,20 +23,26 @@ RSpec.describe Cask::Cask, :cask do
   end
 
   describe ".all" do
-    it "skips untrusted tap casks when trust is enabled", :aggregate_failures do
-      tap = Tap.fetch("thirdparty", "foo")
-      cask_path = write_test_file(tap.cask_dir/"untrusted.rb", <<~RUBY)
-        raise "untrusted cask evaluated"
-      RUBY
+    context "when trust is enabled" do
+      let(:cask_path) do
+        tap = Tap.fetch("thirdparty", "foo")
+        cask_path = write_test_file(tap.cask_dir/"untrusted.rb", <<~RUBY)
+          raise "untrusted cask evaluated"
+        RUBY
 
-      allow(CoreCaskTap.instance).to receive(:cask_tokens).and_return([])
-      allow(Tap).to receive(:reject).and_return([tap])
-      expect(Cask::CaskLoader).not_to receive(:load).with(cask_path)
+        allow(CoreCaskTap.instance).to receive(:cask_tokens).and_return([])
+        allow(Tap).to receive(:reject).and_return([tap])
+        cask_path
+      end
 
-      expect { expect(described_class.all).to eq([]) }
-        .to output(%r{Skipping thirdparty/foo because it is not trusted}).to_stderr
-    ensure
-      FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
+      after { FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty" }
+
+      it "skips untrusted tap casks", :aggregate_failures do
+        expect(Cask::CaskLoader).not_to receive(:load).with(cask_path)
+
+        expect { expect(described_class.all).to eq([]) }
+          .to output(%r{Skipping thirdparty/foo because it is not trusted}).to_stderr
+      end
     end
 
     it "allows all casks when trust is disabled" do
@@ -47,26 +53,29 @@ RSpec.describe Cask::Cask, :cask do
       expect(described_class.all).to eq([])
     end
 
-    it "skips invalid casks instead of aborting", :aggregate_failures do
-      tap = Tap.fetch("thirdparty", "foo")
-      write_test_file(tap.cask_dir/"mismatch.rb", <<~RUBY)
-        cask "not-mismatch" do
-          version "1.0"
-          sha256 :no_check
-          url "https://example.com/foo.zip"
-          name "Foo"
-          app "Foo.app"
-        end
-      RUBY
+    context "with invalid casks" do
+      before do
+        tap = Tap.fetch("thirdparty", "foo")
+        write_test_file(tap.cask_dir/"mismatch.rb", <<~RUBY)
+          cask "not-mismatch" do
+            version "1.0"
+            sha256 :no_check
+            url "https://example.com/foo.zip"
+            name "Foo"
+            app "Foo.app"
+          end
+        RUBY
 
-      allow(CoreCaskTap.instance).to receive(:cask_tokens).and_return([])
-      allow(Tap).to receive(:reject).and_return([tap])
-      allow(Homebrew::EnvConfig).to receive(:no_require_tap_trust?).and_return(true)
+        allow(CoreCaskTap.instance).to receive(:cask_tokens).and_return([])
+        allow(Tap).to receive(:reject).and_return([tap])
+        allow(Homebrew::EnvConfig).to receive(:no_require_tap_trust?).and_return(true)
+      end
 
-      expect { expect(described_class.all).to eq([]) }
-        .to output(/Cask 'mismatch' definition is invalid/).to_stderr
-    ensure
-      FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
+      after { FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty" }
+
+      it "skips them instead of aborting", :aggregate_failures do
+        expect { expect(described_class.all).to eq([]) }.to output(/Cask 'mismatch' definition is invalid/).to_stderr
+      end
     end
 
     it "does not load cask source from core cask tokens", :aggregate_failures do
@@ -89,51 +98,63 @@ RSpec.describe Cask::Cask, :cask do
 
   context "when multiple versions are installed" do
     describe "#installed_version" do
-      it "uses the last unique version when there are duplicate versions" do
-        Dir.mktmpdir do |dir|
-          allow(Cask::Caskroom).to receive(:path).and_return(Pathname(dir))
-          [
-            ["1.2.2", "0999"],
-            ["1.2.3", "1000"],
-            ["1.2.2", "1001"],
-          ].each do |version, timestamp|
-            casks_dir = Pathname(dir)/"versioned-cask/.metadata/#{version}/#{timestamp}/Casks"
-            casks_dir.mkpath
-            # Installed caskfile must exist to count as installed.
-            (casks_dir/"versioned-cask.rb").write("cask \"versioned-cask\"\n")
-          end
-
-          expect(cask.installed_version).to eq("1.2.2")
+      before do
+        dir = mktmpdir.to_s
+        allow(Cask::Caskroom).to receive(:path).and_return(Pathname(dir))
+        [
+          ["1.2.2", "0999"],
+          ["1.2.3", "1000"],
+          ["1.2.2", "1001"],
+        ].each do |version, timestamp|
+          casks_dir = Pathname(dir)/"versioned-cask/.metadata/#{version}/#{timestamp}/Casks"
+          casks_dir.mkpath
+          # Installed caskfile must exist to count as installed.
+          (casks_dir/"versioned-cask.rb").write("cask \"versioned-cask\"\n")
         end
+      end
+
+      it "uses the last unique version when there are duplicate versions" do
+        expect(cask.installed_version).to eq("1.2.2")
       end
     end
   end
 
   describe "#pinned?" do
-    it "ignores and replaces a dangling pin", :aggregate_failures do
-      HOMEBREW_PINNED_CASKS.mkpath
-      cask.pin_path.make_relative_symlink(cask.caskroom_path/"missing")
+    context "with a dangling pin" do
+      before do
+        HOMEBREW_PINNED_CASKS.mkpath
+        cask.pin_path.make_relative_symlink(cask.caskroom_path/"missing")
+      end
 
-      expect(cask).not_to be_pinned
-      expect(cask.pinned_version).to be_nil
+      it "ignores it", :aggregate_failures do
+        expect(cask).not_to be_pinned
+        expect(cask.pinned_version).to be_nil
+      end
 
-      allow(cask).to receive(:installed_version).and_return("1.0")
-      (cask.caskroom_path/"1.0").mkpath
-      cask.pin
+      it "replaces it", :aggregate_failures do
+        allow(cask).to receive(:installed_version).and_return("1.0")
+        (cask.caskroom_path/"1.0").mkpath
+        cask.pin
 
-      expect(cask).to be_pinned
-      expect(cask.pinned_version).to eq("1.0")
+        expect(cask).to be_pinned
+        expect(cask.pinned_version).to eq("1.0")
+      end
     end
 
-    it "replaces a regular file pin record" do
-      HOMEBREW_PINNED_CASKS.mkpath
-      cask.pin_path.write("not a symlink")
-      allow(cask).to receive(:installed_version).and_return("1.0")
-      (cask.caskroom_path/"1.0").mkpath
+    context "with a regular file as the pin record" do
+      before do
+        HOMEBREW_PINNED_CASKS.mkpath
+        cask.pin_path.write("not a symlink")
+        allow(cask).to receive(:installed_version).and_return("1.0")
+      end
 
-      cask.pin
+      it "replaces the file" do
+        (cask.caskroom_path/"1.0").mkpath
 
-      expect(cask).to be_pinned.and have_attributes(pin_path: be_a_symlink)
+        cask.pin
+
+        expect(cask).to be_pinned.and have_attributes(pin_path: be_a_symlink)
+      end
     end
   end
 
@@ -220,389 +241,398 @@ RSpec.describe Cask::Cask, :cask do
       expect(c).not_to be_outdated
       expect(c.outdated_version).to be_nil
     end
+  end
 
-    describe "auto-updating versioned casks with bundle metadata" do
-      let(:dir) { Pathname(mktmpdir) }
-      let(:cask_file) { dir/"auto-updates-bundle-check.rb" }
-      let(:artifacts) { ['app "MyFancyApp.app"'] }
+  describe "outdated auto-updating versioned casks with bundle metadata" do
+    let(:dir) { Pathname(mktmpdir) }
+    let(:cask_file) { dir/"auto-updates-bundle-check.rb" }
+    let(:artifacts) { ['app "MyFancyApp.app"'] }
 
-      before do
-        InstallHelper.stub_cask_installation(write_auto_updates_cask(cask_file, version: "2.57", artifacts:))
-        allow(Homebrew::EnvConfig).to receive(:upgrade_auto_updates_casks?).and_return(true)
-      end
+    before do
+      InstallHelper.stub_cask_installation(write_auto_updates_cask(cask_file, version: "2.57", artifacts:))
+      allow(Homebrew::EnvConfig).to receive(:upgrade_auto_updates_casks?).and_return(true)
+    end
 
-      it "is outdated when the installed short version is lower than the tap version" do
+    it "is outdated when the installed short version is lower than the tap version" do
+      tap_version = "2.61"
+      cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
+      allow(cask).to receive(:installed_version).and_return("2.57")
+      stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "2.57", bundle_version: "2057")
+
+      expect(cask.outdated_version).to eq("2.57")
+    end
+
+    context "when auto-update upgrades are disabled" do
+      before { allow(Homebrew::EnvConfig).to receive(:upgrade_auto_updates_casks?).and_return(false) }
+
+      it "is not outdated" do
         tap_version = "2.61"
         cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
         allow(cask).to receive(:installed_version).and_return("2.57")
         stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "2.57", bundle_version: "2057")
 
-        expect(cask.outdated_version).to eq("2.57")
-      end
-
-      it "is not outdated when auto-update upgrades are disabled" do
-        allow(Homebrew::EnvConfig).to receive(:upgrade_auto_updates_casks?).and_return(false)
-        tap_version = "2.61"
-        cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
-        allow(cask).to receive(:installed_version).and_return("2.57")
-        stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "2.57", bundle_version: "2057")
-
         expect(cask.outdated_version).to be_nil
       end
+    end
 
-      it "is outdated when the short version matches but the installed build is older" do
-        cask = write_auto_updates_cask(cask_file, version: "2.61,3000", artifacts:)
-        allow(cask).to receive(:installed_version).and_return("2.57")
-        stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "2.61", bundle_version: "2061")
+    it "is outdated when the short version matches but the installed build is older" do
+      cask = write_auto_updates_cask(cask_file, version: "2.61,3000", artifacts:)
+      allow(cask).to receive(:installed_version).and_return("2.57")
+      stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "2.61", bundle_version: "2061")
 
-        expect(cask.outdated_version).to eq("2.57")
+      expect(cask.outdated_version).to eq("2.57")
+    end
+
+    it "uses the recorded app target when the current cask renames the app" do
+      cask = write_auto_updates_cask(cask_file, version: "2.61", artifacts: ['app "App.app", target: "New.app"'])
+      stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "2.60")
+      stub_cask_bundle_version(cask.config.appdir/"New.app", short_version: "3.0")
+
+      expect(cask.outdated_version).to eq("2.57")
+    end
+
+    it "is not outdated when the short version matches and the bundle version matches any CSV candidate" do
+      tap_version = "2.61,3000,2057"
+      cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
+      allow(cask).to receive(:installed_version).and_return("2.57")
+      stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "2.61", bundle_version: "2057")
+
+      expect(cask.outdated_version).to be_nil
+    end
+
+    it "is not outdated when the installed short version is higher than the tap version" do
+      tap_version = "2.61"
+      cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
+      allow(cask).to receive(:installed_version).and_return("2.57")
+      stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "2.62", bundle_version: "2057")
+
+      expect(cask.outdated_version).to be_nil
+    end
+
+    it "is not outdated when kilohearts-installer 2.4.6 is installed and its app reports 1.1.69" do
+      cask = write_auto_updates_cask(dir/"kilohearts-installer.rb", version: "2.4.6", token: "kilohearts-installer",
+                                     artifacts: ['app "Kilohearts Installer.app"'])
+      InstallHelper.stub_cask_installation(cask)
+      stub_cask_bundle_version(cask.config.appdir/"Kilohearts Installer.app",
+                               short_version: "1.1.69", bundle_version: "1.1.69")
+
+      expect(cask.outdated?).to be(false)
+    end
+
+    test_each([
+      ["2026.3.0.2,263.7307.351", "2026.3.0.2", "PY-263.7307.351", false],
+      ["90.0-82050,vHbjDs9q4X", "17.2.5", "90.0.82050", false],
+      ["8.8.0,7044145585217083655,540056698", "8.8.0", "014320", false],
+    ]) do |version, short_version, bundle_version, outdated|
+      it "checks the current receipt #{version} against app version #{short_version} and build #{bundle_version}" do
+        cask = write_auto_updates_cask(cask_file, version:, artifacts:)
+        allow(cask).to receive(:installed_version).and_return(version)
+        stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version:, bundle_version:)
+
+        expect(cask.outdated?).to be(outdated)
       end
+    end
 
-      it "uses the recorded app target when the current cask renames the app" do
-        cask = write_auto_updates_cask(cask_file, version: "2.61", artifacts: ['app "App.app", target: "New.app"'])
-        stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "2.60")
-        stub_cask_bundle_version(cask.config.appdir/"New.app", short_version: "3.0")
+    test_each([
+      ["PS-263.7307.351", true],
+      ["PS-263.7307.352", false],
+      ["PS-263.7307.353", false],
+    ]) do |bundle_version, outdated|
+      it "compares the product-prefixed build #{bundle_version} with the cask build" do
+        cask = write_auto_updates_cask(cask_file, version: "2026.3.0.1,263.7307.352", artifacts:)
+        stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "2026.3.0.1", bundle_version:)
 
-        expect(cask.outdated_version).to eq("2.57")
+        expect(cask.outdated?).to be(outdated)
       end
+    end
 
-      it "is not outdated when the short version matches and the bundle version matches any CSV candidate" do
+    it "is not outdated when the installed short version directly matches the tap version" do
+      tap_version = "2.61"
+      cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
+      allow(cask).to receive(:installed_version).and_return("2.57")
+      stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "2.61", bundle_version: "2057")
+
+      expect(cask.outdated_version).to be_nil
+    end
+
+    it "is not outdated when the installed bundle version directly matches the tap version" do
+      tap_version = "2057"
+      cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
+      allow(cask).to receive(:installed_version).and_return("2.57")
+      stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "2.61", bundle_version: "2057")
+
+      expect(cask.outdated_version).to be_nil
+    end
+
+    it "is not outdated when the installed short and bundle versions combine to the tap version" do
+      tap_version = "2.61-2057"
+      cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
+      allow(cask).to receive(:installed_version).and_return("2.57-2056")
+      stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "2.61", bundle_version: "2057")
+
+      expect(cask.outdated_version).to be_nil
+    end
+
+    it "is not outdated when the tap version has a suffix absent from the app bundle" do
+      tap_version = "3.6.4-28955b81"
+      cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
+      allow(cask).to receive(:installed_version).and_return("3.6.3-931da4a1")
+      stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "3.6.4", bundle_version: "3.6.4")
+
+      expect(cask.outdated_version).to be_nil
+    end
+
+    it "is not outdated when the combined installed version is higher than the tap version" do
+      tap_version = "2.61-2057"
+      cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
+      allow(cask).to receive(:installed_version).and_return("2.57-2056")
+      stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "2.61", bundle_version: "2058")
+
+      expect(cask.outdated_version).to be_nil
+    end
+
+    it "is outdated when the combined installed version is lower than the tap version" do
+      tap_version = "2.61-2057"
+      cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
+      allow(cask).to receive(:installed_version).and_return("2.57-2056")
+      stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "2.61", bundle_version: "2056")
+
+      expect(cask.outdated_version).to eq("2.57-2056")
+    end
+
+    it "is not outdated when the installed short version matches a CSV build candidate" do
+      tap_version = "2.61,2057"
+      cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
+      allow(cask).to receive(:installed_version).and_return("2.57")
+      stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "2057", bundle_version: "3000")
+
+      expect(cask.outdated_version).to be_nil
+    end
+
+    it "is not outdated when the short version matches and the bundle version is higher than all CSV candidates" do
+      tap_version = "2.61,2056,2055"
+      cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
+      allow(cask).to receive(:installed_version).and_return("2.57")
+      stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "2.61", bundle_version: "2057")
+
+      expect(cask.outdated_version).to be_nil
+    end
+
+    context "with a CSV version list" do
+      let(:test_cask) do
         tap_version = "2.61,3000,2057"
-        cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
-        allow(cask).to receive(:installed_version).and_return("2.57")
-        stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "2.61", bundle_version: "2057")
-
-        expect(cask.outdated_version).to be_nil
+        write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
       end
 
-      it "is not outdated when the installed short version is higher than the tap version" do
-        tap_version = "2.61"
-        cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
-        allow(cask).to receive(:installed_version).and_return("2.57")
-        stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "2.62", bundle_version: "2057")
+      it "matches a bundle version after the first candidate", :aggregate_failures do
+        allow(test_cask).to receive(:installed_version).and_return("2.57")
+        stub_cask_bundle_version(test_cask.config.appdir/"MyFancyApp.app", short_version:  "2.61",
+                                                                           bundle_version: "2057")
 
-        expect(cask.outdated_version).to be_nil
+        expect(test_cask.version.csv.first).not_to eq("2057")
+        expect(test_cask.outdated_version).to be_nil
       end
+    end
 
-      it "is not outdated when kilohearts-installer 2.4.6 is installed and its app reports 1.1.69" do
-        cask = write_auto_updates_cask(dir/"kilohearts-installer.rb", version: "2.4.6", token: "kilohearts-installer",
-                                       artifacts: ['app "Kilohearts Installer.app"'])
-        InstallHelper.stub_cask_installation(cask)
-        stub_cask_bundle_version(cask.config.appdir/"Kilohearts Installer.app",
-                                 short_version: "1.1.69", bundle_version: "1.1.69")
+    it "is not outdated when the app bundle metadata cannot be read" do
+      tap_version = "2.61"
+      cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
+      allow(cask).to receive(:installed_version).and_return("2.57")
 
-        expect(cask.outdated?).to be(false)
+      expect(cask.outdated_version).to be_nil
+    end
+
+    it "falls back to the bundle version when the short version is missing" do
+      tap_version = "2.61,3000"
+      cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
+      allow(cask).to receive(:installed_version).and_return("2.57")
+      stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", bundle_version: "2057")
+
+      expect(cask.outdated_version).to eq("2.57")
+    end
+
+    it "ignores bad bundle versions when the short version is missing" do
+      tap_version = "2026.406.0"
+      cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
+      allow(cask).to receive(:installed_version).and_return("2025.816.0")
+      stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", bundle_version: "0.0")
+
+      expect(cask.outdated_version).to be_nil
+    end
+
+    it "is not outdated when the self-updated short version is a prefix of the tap version" do
+      cask = write_auto_updates_cask(cask_file, version: "2.4.5", artifacts:)
+      allow(cask).to receive(:installed_version).and_return("2.3")
+      stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "2.4", bundle_version: "200")
+
+      expect(cask.outdated_version).to be_nil
+    end
+
+    it "is outdated when a self-updated short version is lower than a tap version with fewer segments" do
+      cask = write_auto_updates_cask(cask_file, version: "7.3", artifacts:)
+      allow(cask).to receive(:installed_version).and_return("7.1.4")
+      stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "7.2.1", bundle_version: "7224")
+
+      expect(cask.outdated_version).to eq("7.1.4")
+    end
+
+    it "compares a single-number tap version with the build when the short version looks newer" do
+      cask = write_auto_updates_cask(cask_file, version: "820", artifacts:)
+      allow(cask).to receive(:installed_version).and_return("800")
+      stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version:  "2026.5.1",
+                                                                    bundle_version: "810")
+
+      expect(cask.outdated_version).to eq("800")
+    end
+
+    it "skips an older dotted build even when the shared short version segments suggest an upgrade" do
+      cask = write_auto_updates_cask(cask_file, version: "2026.4", artifacts:)
+      allow(cask).to receive(:installed_version).and_return("2026.3")
+      stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version:  "7.2.1",
+                                                                    bundle_version: "2026.5")
+
+      expect(cask.outdated_version).to be_nil
+    end
+
+    it "is outdated when the unchanged short version is lower than a tap version with more segments" do
+      tap_version = "158.0.1"
+      cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
+      allow(cask).to receive(:installed_version).and_return("158.0")
+      stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version:  "158.0",
+                                                                    bundle_version: "15826.10.13")
+
+      expect(cask.outdated_version).to eq("158.0")
+    end
+
+    it "is outdated when the unchanged short version is lower than a tap version with fewer segments" do
+      tap_version = "157.0"
+      cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
+      allow(cask).to receive(:installed_version).and_return("156.0.1")
+      stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version:  "156.0.1",
+                                                                    bundle_version: "15626.9.20")
+
+      expect(cask.outdated_version).to eq("156.0.1")
+    end
+
+    it "is not outdated when a self-updated short version is higher than a tap version with more segments" do
+      cask = write_auto_updates_cask(cask_file, version: "158.0.1", artifacts:)
+      allow(cask).to receive(:installed_version).and_return("158.0")
+      stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version:  "159.0",
+                                                                    bundle_version: "42.1.0")
+
+      expect(cask.outdated_version).to be_nil
+    end
+
+    it "is not outdated when the unchanged short version has a bundle version matching a CSV tap version" do
+      tap_version = "1.0.1,3000"
+      cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
+      allow(cask).to receive(:installed_version).and_return("1.0")
+      stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "1.0", bundle_version: "3000")
+
+      expect(cask.outdated_version).to be_nil
+    end
+
+    it "skips a tap version older than the unchanged short version" do
+      tap_version = "158.0"
+      cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
+      allow(cask).to receive(:installed_version).and_return("158.0.1")
+      stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version:  "158.0.1",
+                                                                    bundle_version: "15826.10.20")
+
+      expect(cask.outdated_version).to be_nil
+    end
+
+    it "is outdated when the unchanged short and bundle versions match a CSV installation record" do
+      tap_version = "2.61,2058"
+      cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
+      allow(cask).to receive(:installed_version).and_return("2.61,2057")
+      stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "2.61", bundle_version: "2057")
+
+      expect(cask.outdated_version).to eq("2.61,2057")
+    end
+
+    test_each([
+      ["3.0,9809", "3.0.1,9900", true],
+      ["3.0.1,9900", "3.0,9809", false],
+      ["3.0,9809", "3.0.0,9900", true],
+      ["3.0,9809", "3.0.0,9900,9809", false],
+    ]) do |installed, tap, outdated|
+      it "compares the short versions before the builds for #{installed} and #{tap}" do
+        cask = write_auto_updates_cask(cask_file, version: tap, artifacts:)
+        allow(cask).to receive(:installed_version).and_return(installed)
+        short_version, bundle_version = installed.split(",")
+        stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version:, bundle_version:)
+
+        expect(cask.outdated?(greedy: true)).to be(outdated)
       end
+    end
 
-      test_each([
-        ["2026.3.0.2,263.7307.351", "2026.3.0.2", "PY-263.7307.351", false],
-        ["90.0-82050,vHbjDs9q4X", "17.2.5", "90.0.82050", false],
-        ["8.8.0,7044145585217083655,540056698", "8.8.0", "014320", false],
-      ]) do |version, short_version, bundle_version, outdated|
-        it "checks the current receipt #{version} against app version #{short_version} and build #{bundle_version}" do
-          cask = write_auto_updates_cask(cask_file, version:, artifacts:)
-          allow(cask).to receive(:installed_version).and_return(version)
-          stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version:, bundle_version:)
+    it "refreshes the receipt when a self-update adds a short version component" do
+      cask = write_auto_updates_cask(cask_file, version: "3.0.1,9900", artifacts:)
+      allow(cask).to receive(:installed_version).and_return("3.0,9809")
+      stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "3.0.1", bundle_version: "9900")
 
-          expect(cask.outdated?).to be(outdated)
-        end
+      expect { |block| cask.outdated_version(greedy: true, &block) }.to yield_control
+    end
+
+    test_each([
+      ["2.61,2058", "2.61,2057.0"],
+      ["2.61,2058,2057.0", nil],
+      ["2.61,2058,2056.0", nil],
+    ]) do |tap, expected|
+      it "compares the recorded build 2057.0 with the builds in #{tap}" do
+        cask = write_auto_updates_cask(cask_file, version: tap, artifacts:)
+        allow(cask).to receive(:installed_version).and_return("2.61,2057.0")
+        stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version:  "2.61",
+                                                                      bundle_version: "2057.0")
+
+        expect(cask.outdated_version).to eq(expected)
       end
+    end
 
-      test_each([
-        ["PS-263.7307.351", true],
-        ["PS-263.7307.352", false],
-        ["PS-263.7307.353", false],
-      ]) do |bundle_version, outdated|
-        it "compares the product-prefixed build #{bundle_version} with the cask build" do
-          cask = write_auto_updates_cask(cask_file, version: "2026.3.0.1,263.7307.352", artifacts:)
-          stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "2026.3.0.1", bundle_version:)
+    it "skips a tap build rollback when the app still matches the CSV installation record" do
+      cask = write_auto_updates_cask(cask_file, version: "2.61,2056", artifacts:)
+      allow(cask).to receive(:installed_version).and_return("2.61,2057")
+      stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "2.61", bundle_version: "2057")
 
-          expect(cask.outdated?).to be(outdated)
-        end
+      expect(cask.outdated_version).to be_nil
+    end
+
+    test_each(["2.61,PS-2057.0", "2.61,2057.0"]) do |recorded_version|
+      it "recognises the installed build PS-2057.0 recorded as #{recorded_version}" do
+        cask = write_auto_updates_cask(cask_file, version: "2.61,2058", artifacts:)
+        allow(cask).to receive(:installed_version).and_return(recorded_version)
+        stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version:  "2.61",
+                                                                      bundle_version: "PS-2057.0")
+
+        expect(cask.outdated_version).to eq(recorded_version)
       end
+    end
 
-      it "is not outdated when the installed short version directly matches the tap version" do
-        tap_version = "2.61"
-        cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
-        allow(cask).to receive(:installed_version).and_return("2.57")
-        stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "2.61", bundle_version: "2057")
+    it "is outdated when the app has updated past the recorded build but is still behind the tap" do
+      tap_version = "2.61,2058"
+      cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
+      allow(cask).to receive(:installed_version).and_return("2.61,2056")
+      stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "2.61", bundle_version: "2057")
 
-        expect(cask.outdated_version).to be_nil
-      end
+      expect(cask.outdated_version).to eq("2.61,2056")
+    end
 
-      it "is not outdated when the installed bundle version directly matches the tap version" do
-        tap_version = "2057"
-        cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
-        allow(cask).to receive(:installed_version).and_return("2.57")
-        stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "2.61", bundle_version: "2057")
+    # Brave reports 158.1.100.59 for its cask version 1.100.59.0,200.59.
+    test_each([
+      ["158.1.100.59", "200.59", "1.100.59.0,200.59"],
+      ["158.1.100.65", "200.65", nil],
+    ]) do |short_version, bundle_version, expected|
+      it "compares the recorded version when the app installed as 158.1.100.59 reports #{short_version}" do
+        cask = write_auto_updates_cask(cask_file, version: "1.100.62.0,200.62", artifacts:)
+        allow(cask).to receive_messages(
+          installed_version: "1.100.59.0,200.59",
+          tab:               Cask::Tab.new(source: { "bundle_short_version" => "158.1.100.59",
+                                                     "bundle_version"       => "200.59" }),
+        )
+        stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version:, bundle_version:)
 
-        expect(cask.outdated_version).to be_nil
-      end
-
-      it "is not outdated when the installed short and bundle versions combine to the tap version" do
-        tap_version = "2.61-2057"
-        cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
-        allow(cask).to receive(:installed_version).and_return("2.57-2056")
-        stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "2.61", bundle_version: "2057")
-
-        expect(cask.outdated_version).to be_nil
-      end
-
-      it "is not outdated when the tap version has a suffix absent from the app bundle" do
-        tap_version = "3.6.4-28955b81"
-        cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
-        allow(cask).to receive(:installed_version).and_return("3.6.3-931da4a1")
-        stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "3.6.4", bundle_version: "3.6.4")
-
-        expect(cask.outdated_version).to be_nil
-      end
-
-      it "is not outdated when the combined installed version is higher than the tap version" do
-        tap_version = "2.61-2057"
-        cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
-        allow(cask).to receive(:installed_version).and_return("2.57-2056")
-        stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "2.61", bundle_version: "2058")
-
-        expect(cask.outdated_version).to be_nil
-      end
-
-      it "is outdated when the combined installed version is lower than the tap version" do
-        tap_version = "2.61-2057"
-        cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
-        allow(cask).to receive(:installed_version).and_return("2.57-2056")
-        stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "2.61", bundle_version: "2056")
-
-        expect(cask.outdated_version).to eq("2.57-2056")
-      end
-
-      it "is not outdated when the installed short version matches a CSV build candidate" do
-        tap_version = "2.61,2057"
-        cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
-        allow(cask).to receive(:installed_version).and_return("2.57")
-        stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "2057", bundle_version: "3000")
-
-        expect(cask.outdated_version).to be_nil
-      end
-
-      it "is not outdated when the short version matches and the bundle version is higher than all CSV candidates" do
-        tap_version = "2.61,2056,2055"
-        cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
-        allow(cask).to receive(:installed_version).and_return("2.57")
-        stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "2.61", bundle_version: "2057")
-
-        expect(cask.outdated_version).to be_nil
-      end
-
-      it "matches a bundle version candidate that is not first in the CSV list", :aggregate_failures do
-        tap_version = "2.61,3000,2057"
-        cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
-        allow(cask).to receive(:installed_version).and_return("2.57")
-        stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "2.61", bundle_version: "2057")
-
-        expect(cask.version.csv.first).not_to eq("2057")
-        expect(cask.outdated_version).to be_nil
-      end
-
-      it "is not outdated when the app bundle metadata cannot be read" do
-        tap_version = "2.61"
-        cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
-        allow(cask).to receive(:installed_version).and_return("2.57")
-
-        expect(cask.outdated_version).to be_nil
-      end
-
-      it "falls back to the bundle version when the short version is missing" do
-        tap_version = "2.61,3000"
-        cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
-        allow(cask).to receive(:installed_version).and_return("2.57")
-        stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", bundle_version: "2057")
-
-        expect(cask.outdated_version).to eq("2.57")
-      end
-
-      it "ignores bad bundle versions when the short version is missing" do
-        tap_version = "2026.406.0"
-        cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
-        allow(cask).to receive(:installed_version).and_return("2025.816.0")
-        stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", bundle_version: "0.0")
-
-        expect(cask.outdated_version).to be_nil
-      end
-
-      it "is not outdated when the self-updated short version is a prefix of the tap version" do
-        cask = write_auto_updates_cask(cask_file, version: "2.4.5", artifacts:)
-        allow(cask).to receive(:installed_version).and_return("2.3")
-        stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "2.4", bundle_version: "200")
-
-        expect(cask.outdated_version).to be_nil
-      end
-
-      it "is outdated when a self-updated short version is lower than a tap version with fewer segments" do
-        cask = write_auto_updates_cask(cask_file, version: "7.3", artifacts:)
-        allow(cask).to receive(:installed_version).and_return("7.1.4")
-        stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "7.2.1", bundle_version: "7224")
-
-        expect(cask.outdated_version).to eq("7.1.4")
-      end
-
-      it "compares a single-number tap version with the build when the short version looks newer" do
-        cask = write_auto_updates_cask(cask_file, version: "820", artifacts:)
-        allow(cask).to receive(:installed_version).and_return("800")
-        stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version:  "2026.5.1",
-                                                                      bundle_version: "810")
-
-        expect(cask.outdated_version).to eq("800")
-      end
-
-      it "skips an older dotted build even when the shared short version segments suggest an upgrade" do
-        cask = write_auto_updates_cask(cask_file, version: "2026.4", artifacts:)
-        allow(cask).to receive(:installed_version).and_return("2026.3")
-        stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version:  "7.2.1",
-                                                                      bundle_version: "2026.5")
-
-        expect(cask.outdated_version).to be_nil
-      end
-
-      it "is outdated when the unchanged short version is lower than a tap version with more segments" do
-        tap_version = "158.0.1"
-        cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
-        allow(cask).to receive(:installed_version).and_return("158.0")
-        stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version:  "158.0",
-                                                                      bundle_version: "15826.10.13")
-
-        expect(cask.outdated_version).to eq("158.0")
-      end
-
-      it "is outdated when the unchanged short version is lower than a tap version with fewer segments" do
-        tap_version = "157.0"
-        cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
-        allow(cask).to receive(:installed_version).and_return("156.0.1")
-        stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version:  "156.0.1",
-                                                                      bundle_version: "15626.9.20")
-
-        expect(cask.outdated_version).to eq("156.0.1")
-      end
-
-      it "is not outdated when a self-updated short version is higher than a tap version with more segments" do
-        cask = write_auto_updates_cask(cask_file, version: "158.0.1", artifacts:)
-        allow(cask).to receive(:installed_version).and_return("158.0")
-        stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version:  "159.0",
-                                                                      bundle_version: "42.1.0")
-
-        expect(cask.outdated_version).to be_nil
-      end
-
-      it "is not outdated when the unchanged short version has a bundle version matching a CSV tap version" do
-        tap_version = "1.0.1,3000"
-        cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
-        allow(cask).to receive(:installed_version).and_return("1.0")
-        stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "1.0", bundle_version: "3000")
-
-        expect(cask.outdated_version).to be_nil
-      end
-
-      it "skips a tap version older than the unchanged short version" do
-        tap_version = "158.0"
-        cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
-        allow(cask).to receive(:installed_version).and_return("158.0.1")
-        stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version:  "158.0.1",
-                                                                      bundle_version: "15826.10.20")
-
-        expect(cask.outdated_version).to be_nil
-      end
-
-      it "is outdated when the unchanged short and bundle versions match a CSV installation record" do
-        tap_version = "2.61,2058"
-        cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
-        allow(cask).to receive(:installed_version).and_return("2.61,2057")
-        stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "2.61", bundle_version: "2057")
-
-        expect(cask.outdated_version).to eq("2.61,2057")
-      end
-
-      test_each([
-        ["3.0,9809", "3.0.1,9900", true],
-        ["3.0.1,9900", "3.0,9809", false],
-        ["3.0,9809", "3.0.0,9900", true],
-        ["3.0,9809", "3.0.0,9900,9809", false],
-      ]) do |installed, tap, outdated|
-        it "compares the short versions before the builds for #{installed} and #{tap}" do
-          cask = write_auto_updates_cask(cask_file, version: tap, artifacts:)
-          allow(cask).to receive(:installed_version).and_return(installed)
-          short_version, bundle_version = installed.split(",")
-          stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version:, bundle_version:)
-
-          expect(cask.outdated?(greedy: true)).to be(outdated)
-        end
-      end
-
-      it "refreshes the receipt when a self-update adds a short version component" do
-        cask = write_auto_updates_cask(cask_file, version: "3.0.1,9900", artifacts:)
-        allow(cask).to receive(:installed_version).and_return("3.0,9809")
-        stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "3.0.1", bundle_version: "9900")
-
-        expect { |block| cask.outdated_version(greedy: true, &block) }.to yield_control
-      end
-
-      test_each([
-        ["2.61,2058", "2.61,2057.0"],
-        ["2.61,2058,2057.0", nil],
-        ["2.61,2058,2056.0", nil],
-      ]) do |tap, expected|
-        it "compares the recorded build 2057.0 with the builds in #{tap}" do
-          cask = write_auto_updates_cask(cask_file, version: tap, artifacts:)
-          allow(cask).to receive(:installed_version).and_return("2.61,2057.0")
-          stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version:  "2.61",
-                                                                        bundle_version: "2057.0")
-
-          expect(cask.outdated_version).to eq(expected)
-        end
-      end
-
-      it "skips a tap build rollback when the app still matches the CSV installation record" do
-        cask = write_auto_updates_cask(cask_file, version: "2.61,2056", artifacts:)
-        allow(cask).to receive(:installed_version).and_return("2.61,2057")
-        stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "2.61", bundle_version: "2057")
-
-        expect(cask.outdated_version).to be_nil
-      end
-
-      test_each(["2.61,PS-2057.0", "2.61,2057.0"]) do |recorded_version|
-        it "recognises the installed build PS-2057.0 recorded as #{recorded_version}" do
-          cask = write_auto_updates_cask(cask_file, version: "2.61,2058", artifacts:)
-          allow(cask).to receive(:installed_version).and_return(recorded_version)
-          stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version:  "2.61",
-                                                                        bundle_version: "PS-2057.0")
-
-          expect(cask.outdated_version).to eq(recorded_version)
-        end
-      end
-
-      it "is outdated when the app has updated past the recorded build but is still behind the tap" do
-        tap_version = "2.61,2058"
-        cask = write_auto_updates_cask(cask_file, version: tap_version, artifacts:)
-        allow(cask).to receive(:installed_version).and_return("2.61,2056")
-        stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "2.61", bundle_version: "2057")
-
-        expect(cask.outdated_version).to eq("2.61,2056")
-      end
-
-      # Brave reports 158.1.100.59 for its cask version 1.100.59.0,200.59.
-      test_each([
-        ["158.1.100.59", "200.59", "1.100.59.0,200.59"],
-        ["158.1.100.65", "200.65", nil],
-      ]) do |short_version, bundle_version, expected|
-        it "compares the recorded version when the app installed as 158.1.100.59 reports #{short_version}" do
-          cask = write_auto_updates_cask(cask_file, version: "1.100.62.0,200.62", artifacts:)
-          allow(cask).to receive_messages(
-            installed_version: "1.100.59.0,200.59",
-            tab:               Cask::Tab.new(source: { "bundle_short_version" => "158.1.100.59",
-                                                       "bundle_version"       => "200.59" }),
-          )
-          stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version:, bundle_version:)
-
-          expect(cask.outdated_version).to eq(expected)
-        end
+        expect(cask.outdated_version).to eq(expected)
       end
     end
   end
@@ -850,9 +880,9 @@ RSpec.describe Cask::Cask, :cask do
     end
 
     context "when loaded from cask file" do
-      it "returns expected hash", :aggregate_failures do
-        Homebrew::SimulateSystem.os = :sonoma
+      before { Homebrew::SimulateSystem.os = :sonoma }
 
+      it "returns expected hash", :aggregate_failures do
         cask = Cask::CaskLoader.load("everything")
 
         expect(cask.tap).to receive(:git_head).and_return("abcdef1234567890abcdef1234567890abcdef12")
@@ -876,18 +906,23 @@ RSpec.describe Cask::Cask, :cask do
   end
 
   describe "#refresh_copy" do
-    it "does not carry cached languages or downloads into another platform" do
-      original = Homebrew::SimulateSystem.with(os: :macos, arch: :arm) do
-        described_class.new("platform-languages") do
-          on_arm { language("en", default: true) { "en" } }
-          on_intel { language("fr", default: true) { "fr" } }
+    context "when changing platforms" do
+      let(:original) do
+        Homebrew::SimulateSystem.with(os: :macos, arch: :arm) do
+          described_class.new("platform-languages") do
+            on_arm { language("en", default: true) { "en" } }
+            on_intel { language("fr", default: true) { "fr" } }
+          end
         end
       end
-      original.languages
-      original.download = Pathname("/downloaded/archive.zip")
-      copy = Homebrew::SimulateSystem.with(os: :macos, arch: :intel) { original.refresh_copy }
 
-      expect([copy.languages, copy.download, original.languages]).to eq([["fr"], nil, ["en"]])
+      it "does not carry over cached languages or downloads" do
+        original.languages
+        original.download = Pathname("/downloaded/archive.zip")
+        copy = Homebrew::SimulateSystem.with(os: :macos, arch: :intel) { original.refresh_copy }
+
+        expect([copy.languages, copy.download, original.languages]).to eq([["fr"], nil, ["en"]])
+      end
     end
 
     it "honours the requested language over the installed configuration" do
@@ -898,42 +933,51 @@ RSpec.describe Cask::Cask, :cask do
       expect(original.refresh_copy(config: Cask::Config.new(explicit: { languages: ["cs"] })).language).to eq("cs")
     end
 
-    it "reloads API casks to select the simulated platform's values" do
-      original = Homebrew::SimulateSystem.with(os: :macos, arch: :arm) do
-        Cask::CaskLoader::FromAPILoader.new(
-          "sha256-os", from_json: JSON.parse(Cask::CaskLoader.load("sha256-os").to_hash_with_variations.to_json)
-        ).load(config: nil)
+    context "with an API cask" do
+      let(:original) do
+        Homebrew::SimulateSystem.with(os: :macos, arch: :arm) do
+          Cask::CaskLoader::FromAPILoader.new(
+            "sha256-os", from_json: JSON.parse(Cask::CaskLoader.load("sha256-os").to_hash_with_variations.to_json)
+          ).load(config: nil)
+        end
       end
 
-      expect(Homebrew::SimulateSystem.with(os: :linux, arch: :intel) { original.refresh_copy.url.to_s })
-        .to include("caffeine-intel-linux")
+      it "reloads the cask to select the simulated platform's values" do
+        expect(Homebrew::SimulateSystem.with(os: :linux, arch: :intel) { original.refresh_copy.url.to_s })
+          .to include("caffeine-intel-linux")
+      end
+    end
+  end
+
+  describe "#refresh_copy when loaded from installed JSON" do
+    let(:caskfile) do
+      (Cask::Caskroom.path/"removed-cask/.metadata/1.0/20250101000000.000/Casks").tap(&:mkpath)/"removed-cask.json"
     end
 
-    context "when loaded from installed JSON" do
-      let(:caskfile) do
-        (Cask::Caskroom.path/"removed-cask/.metadata/1.0/20250101000000.000/Casks").tap(&:mkpath)/"removed-cask.json"
-      end
+    before { caskfile.write("{}") }
 
-      before { caskfile.write("{}") }
+    it "reloads removed casks from their recorded installed path" do
+      original = Cask::CaskLoader.load_from_installed_caskfile(caskfile, api_fallback: false)
+      caskfile.write({ version: "2.0", artifacts: [{ app: ["Removed.app"] }] }.to_json)
+      copy = original.refresh_copy
 
-      it "reloads removed casks from their recorded installed path" do
-        original = Cask::CaskLoader.load_from_installed_caskfile(caskfile, api_fallback: false)
-        caskfile.write({ version: "2.0", artifacts: [{ app: ["Removed.app"] }] }.to_json)
-        copy = original.refresh_copy
+      expect([copy.version.to_s, copy.sourcefile_path, copy.loaded_from_metadata?]).to eq(["2.0", caskfile, true])
+    end
 
-        expect([copy.version.to_s, copy.sourcefile_path, copy.loaded_from_metadata?]).to eq(["2.0", caskfile, true])
-      end
+    it "preserves disabled API fallback" do
+      original = Cask::CaskLoader.load_from_installed_caskfile(caskfile, api_fallback: false)
+      expect(Homebrew::API).not_to receive(:cask_token?)
 
-      it "preserves disabled API fallback" do
-        original = Cask::CaskLoader.load_from_installed_caskfile(caskfile, api_fallback: false)
-        expect(Homebrew::API).not_to receive(:cask_token?)
+      original.refresh_copy
+    end
 
-        original.refresh_copy
-      end
-
-      it "preserves enabled API fallback for missing artifacts" do
+    context "with missing artifacts" do
+      before do
         allow(Cask::CaskLoader::FromAPILoader).to receive(:try_new).and_call_original
         allow(Cask::CaskLoader::FromAPILoader).to receive(:try_new).with("removed-cask").and_return(nil)
+      end
+
+      it "preserves enabled API fallback" do
         original = Cask::CaskLoader.load_from_installed_caskfile(caskfile)
         allow(Cask::CaskLoader::FromAPILoader).to receive(:try_new).with("removed-cask").and_return(
           instance_double(Cask::CaskLoader::FromAPILoader, load: described_class.new("removed-cask") {
@@ -949,6 +993,17 @@ RSpec.describe Cask::Cask, :cask do
   describe "#refresh_for_tag" do
     let(:cask) { Cask::CaskLoader.load("on-linux-asymmetric") }
 
+    let(:invalid_on_linux_cask) do
+      Homebrew::SimulateSystem.with(os: :macos) do
+        described_class.new("on-linux-invalid") do
+          on_macos { version "1.2.3" }
+          sha256 :no_check
+          major_minor = version&.major_minor || raise(Cask::CaskInvalidError.new(cask, "version is macOS-only"))
+          url "https://brew.sh/foo-#{major_minor}.zip"
+        end
+      end
+    end
+
     it "yields with the cask refreshed for a supported tag" do
       tag = Utils::Bottles::Tag.new(system: :sonoma, arch: :intel)
       expect(cask.refresh_for_tag(tag) { cask.url.to_s }).to include("caffeine-intel-darwin")
@@ -960,16 +1015,6 @@ RSpec.describe Cask::Cask, :cask do
     end
 
     it "returns nil for a tag the cask cannot be refreshed for" do
-      Homebrew::SimulateSystem.os = :macos
-      invalid_on_linux_cask = described_class.new("on-linux-invalid") do
-        on_macos do
-          version "1.2.3"
-        end
-        sha256 :no_check
-        major_minor = version&.major_minor || raise(Cask::CaskInvalidError.new(cask, "version is only set on macOS"))
-        url "https://brew.sh/foo-#{major_minor}.zip"
-      end
-
       tag = Utils::Bottles::Tag.new(system: :linux, arch: :arm)
       expect(invalid_on_linux_cask.refresh_for_tag(tag) { invalid_on_linux_cask.url }).to be_nil
     end
@@ -1191,29 +1236,50 @@ RSpec.describe Cask::Cask, :cask do
       )
     end
 
-    it "emits Linux variations for a cask with `on_linux` content but no `os` stanza" do
-      c = Cask::CaskLoader.load("on-linux-blocks")
-      h = JSON.parse(JSON.generate(c.to_hash_with_variations))
+    context "for a cask with `on_linux` content but no `os` stanza" do
+      let!(:h) do
+        c = Cask::CaskLoader.load("on-linux-blocks")
+        JSON.parse(JSON.generate(c.to_hash_with_variations))
+      end
 
-      app_image_artifacts = [{
-        "app_image" => ["Caffeine.AppImage"],
-        "target"    => "#{TEST_TMPDIR}/cask-appimagedir/Caffeine.AppImage",
-      }]
-      expect(h["variations"].slice("x86_64_linux", "arm64_linux").transform_values do |v|
-        v.slice("sha256", "artifacts")
-      end).to eq(
-        "x86_64_linux" => {
-          "sha256"    => "244d413861cecb3707cfbcc5c4346d5367daa827da5ea08fb3f3bc2b6276d239",
-          "artifacts" => app_image_artifacts,
-        },
-        "arm64_linux"  => {
-          "sha256"    => "9a1c0967baa46828930ccbbc88668d1b0db07e6edf778800ed4da073c00054f8",
-          "artifacts" => app_image_artifacts,
-        },
-      )
+      it "emits Linux variations" do
+        app_image_artifacts = [{
+          "app_image" => ["Caffeine.AppImage"],
+          "target"    => "#{TEST_TMPDIR}/cask-appimagedir/Caffeine.AppImage",
+        }]
+        expect(h["variations"].slice("x86_64_linux", "arm64_linux").transform_values do |v|
+          v.slice("sha256", "artifacts")
+        end).to eq(
+          "x86_64_linux" => {
+            "sha256"    => "244d413861cecb3707cfbcc5c4346d5367daa827da5ea08fb3f3bc2b6276d239",
+            "artifacts" => app_image_artifacts,
+          },
+          "arm64_linux"  => {
+            "sha256"    => "9a1c0967baa46828930ccbbc88668d1b0db07e6edf778800ed4da073c00054f8",
+            "artifacts" => app_image_artifacts,
+          },
+        )
+      end
     end
 
-    context "when recording supported platforms" do
+    def big_sur_cask(token)
+      described_class.new(token) do
+        if token == "architecture-varying"
+          arch arm: "ARM64", intel: "64"
+          version "1.2.3"
+          sha256 arm: "a" * 64, intel: "b" * 64
+          url "https://brew.sh/#{arch}.zip"
+        else
+          version :latest
+          sha256 :no_check
+          url "https://brew.sh/foo.zip"
+        end
+        depends_on macos: :big_sur
+        app "Foo.app"
+      end
+    end
+
+    shared_context "when recording supported platforms" do
       let(:platform_tags) do
         [
           Utils::Bottles::Tag.new(system: :sonoma, arch: :intel),
@@ -1232,6 +1298,10 @@ RSpec.describe Cask::Cask, :cask do
       before do
         stub_const("OnSystem::VALID_OS_ARCH_TAGS", platform_tags)
       end
+    end
+
+    context "when recording supported platforms" do
+      include_context "when recording supported platforms"
 
       it "records platforms allowed by scoped macOS requirements" do
         c = Cask::CaskLoader.load("with-depends-on-macos-in-on-macos")
@@ -1246,121 +1316,175 @@ RSpec.describe Cask::Cask, :cask do
 
         expect(c.to_hash_with_variations["supported_platforms"]).to eq(macos_platforms)
       end
+    end
 
-      it "excludes platforms rejected by architecture requirements" do
-        c = described_class.new("architecture-restricted") do
+    context "when recording supported platforms with architecture requirements" do
+      include_context "when recording supported platforms"
+
+      let(:test_cask) do
+        described_class.new("architecture-restricted") do
           version :latest
           arch arm: "arm64", intel: "x86_64"
           sha256 :no_check
           url "https://brew.sh/#{arch}.zip"
-          on_linux do
-            depends_on arch: :x86_64
-          end
+          on_linux { depends_on arch: :x86_64 }
           binary "foo"
         end
-
-        expect(c.to_hash_with_variations["supported_platforms"]).to eq(
-          [*macos_platforms, :x86_64_linux],
-        )
       end
 
-      it "does not infer macOS support from artifact types" do
-        c = described_class.new("macos-artifact") do
+      it "excludes unsupported platforms" do
+        expect(test_cask.to_hash_with_variations["supported_platforms"]).to eq([*macos_platforms, :x86_64_linux])
+      end
+    end
+
+    context "when recording supported platforms with macOS artifacts" do
+      include_context "when recording supported platforms"
+
+      let(:test_cask) do
+        described_class.new("macos-artifact") do
           version :latest
           arch arm: "arm64", intel: "x86_64"
           sha256 :no_check
           url "https://brew.sh/#{arch}.zip"
           app "Foo.app"
         end
-
-        expect(c.to_hash_with_variations["supported_platforms"]).to eq(platform_tags.map(&:to_sym))
       end
 
-      it "does not infer macOS support from manual installers" do
-        c = described_class.new("manual-installer") do
+      it "does not infer macOS support from artifact types" do
+        expect(test_cask.to_hash_with_variations["supported_platforms"]).to eq(platform_tags.map(&:to_sym))
+      end
+    end
+
+    context "when recording supported platforms with a manual installer" do
+      include_context "when recording supported platforms"
+
+      let(:test_cask) do
+        described_class.new("manual-installer") do
           version :latest
           arch arm: "arm64", intel: "x86_64"
           sha256 :no_check
           url "https://brew.sh/#{arch}.zip"
           installer manual: "Foo.app"
         end
-
-        expect(c.to_hash_with_variations["supported_platforms"]).to eq(platform_tags.map(&:to_sym))
       end
 
-      it "does not infer Linux support from artifact types" do
-        c = described_class.new("linux-artifact") do
+      it "does not infer macOS support from the installer" do
+        expect(test_cask.to_hash_with_variations["supported_platforms"]).to eq(platform_tags.map(&:to_sym))
+      end
+    end
+
+    context "when recording supported platforms with Linux artifacts" do
+      include_context "when recording supported platforms"
+
+      let(:test_cask) do
+        described_class.new("linux-artifact") do
           version :latest
           arch arm: "arm64", intel: "x86_64"
           sha256 :no_check
           url "https://brew.sh/#{arch}.zip"
           app_image "Foo.AppImage"
         end
-
-        expect(c.to_hash_with_variations["supported_platforms"]).to eq(platform_tags.map(&:to_sym))
       end
 
-      it "excludes Linux for casks with a bare macOS dependency" do
-        c = described_class.new("macos-only") do
+      it "does not infer Linux support from artifact types" do
+        expect(test_cask.to_hash_with_variations["supported_platforms"]).to eq(platform_tags.map(&:to_sym))
+      end
+    end
+
+    context "when recording supported platforms with a bare macOS dependency" do
+      include_context "when recording supported platforms"
+
+      let(:test_cask) do
+        described_class.new("macos-only") do
           version :latest
           sha256 :no_check
           url "https://brew.sh/foo.zip"
           depends_on :macos
           app "Foo.app"
         end
-
-        expect(c.to_hash_with_variations["supported_platforms"]).to eq(macos_platforms)
       end
 
-      it "excludes macOS for casks with a bare Linux dependency" do
-        c = described_class.new("linux-only") do
+      it "excludes Linux" do
+        expect(test_cask.to_hash_with_variations["supported_platforms"]).to eq(macos_platforms)
+      end
+    end
+
+    context "when recording supported platforms with a bare Linux dependency" do
+      include_context "when recording supported platforms"
+
+      let(:test_cask) do
+        described_class.new("linux-only") do
           version :latest
           sha256 :no_check
           url "https://brew.sh/foo.zip"
           depends_on :linux
           app_image "Foo.AppImage"
         end
-
-        expect(c.to_hash_with_variations["supported_platforms"]).to eq([:x86_64_linux, :arm64_linux])
       end
 
-      it "includes stage-only casks" do
-        c = described_class.new("stage-only") do
+      it "excludes macOS" do
+        expect(test_cask.to_hash_with_variations["supported_platforms"]).to eq([:x86_64_linux, :arm64_linux])
+      end
+    end
+
+    context "when recording supported platforms with a stage-only cask" do
+      include_context "when recording supported platforms"
+
+      let(:test_cask) do
+        described_class.new("stage-only") do
           version :latest
           arch arm: "arm64", intel: "x86_64"
           sha256 :no_check
           url "https://brew.sh/#{arch}.zip"
           stage_only true
         end
-
-        expect(c.to_hash_with_variations["supported_platforms"]).to eq(platform_tags.map(&:to_sym))
       end
 
-      it "records no supported platforms for a cask without an installable artifact" do
-        c = described_class.new("zap-only") do
+      it "includes the cask" do
+        expect(test_cask.to_hash_with_variations["supported_platforms"]).to eq(platform_tags.map(&:to_sym))
+      end
+    end
+
+    context "when recording supported platforms with no installable artifact" do
+      include_context "when recording supported platforms"
+
+      let(:test_cask) do
+        described_class.new("zap-only") do
           version :latest
           arch arm: "arm64", intel: "x86_64"
           sha256 :no_check
           url "https://brew.sh/#{arch}.zip"
           zap trash: "~/Library/Caches/brew-test"
         end
-
-        expect(c.to_hash_with_variations["supported_platforms"]).to eq([])
       end
 
-      it "records every platform when a cask has no platform variations" do
-        c = described_class.new("no-platform-variations") do
+      it "records no supported platforms" do
+        expect(test_cask.to_hash_with_variations["supported_platforms"]).to eq([])
+      end
+    end
+
+    context "when recording supported platforms and a cask has no platform variations" do
+      include_context "when recording supported platforms"
+
+      let(:test_cask) do
+        described_class.new("no-platform-variations") do
           version :latest
           sha256 :no_check
           url "https://brew.sh/foo.zip"
           binary "foo"
         end
-
-        expect(c.to_hash_with_variations["supported_platforms"]).to eq(platform_tags.map(&:to_sym))
       end
 
-      it "records top-level platform requirements without variations" do
-        c = described_class.new("top-level-platform-requirements") do
+      it "records every platform" do
+        expect(test_cask.to_hash_with_variations["supported_platforms"]).to eq(platform_tags.map(&:to_sym))
+      end
+    end
+
+    context "when recording supported platforms without variations" do
+      include_context "when recording supported platforms"
+
+      let(:test_cask) do
+        described_class.new("top-level-platform-requirements") do
           version :latest
           sha256 :no_check
           url "https://brew.sh/foo.zip"
@@ -1368,33 +1492,23 @@ RSpec.describe Cask::Cask, :cask do
           depends_on arch: :x86_64
           binary "foo"
         end
-
-        expect(c.to_hash_with_variations["supported_platforms"]).to eq([:sonoma, :monterey])
       end
 
-      def big_sur_cask(token)
-        described_class.new(token) do
-          if token == "architecture-varying"
-            arch arm: "ARM64", intel: "64"
-            version "1.2.3"
-            sha256 arm: "a" * 64, intel: "b" * 64
-            url "https://brew.sh/#{arch}.zip"
-          else
-            version :latest
-            sha256 :no_check
-            url "https://brew.sh/foo.zip"
-          end
-          depends_on macos: :big_sur
-          app "Foo.app"
-        end
+      it "records top-level platform requirements" do
+        expect(test_cask.to_hash_with_variations["supported_platforms"]).to eq([:sonoma, :monterey])
+      end
+    end
+
+    context "when recording supported platforms with the same macOS requirement" do
+      include_context "when recording supported platforms"
+
+      let(:tags) do
+        OnSystem::ALL_OS_ARCH_COMBINATIONS.map { |os, arch| Utils::Bottles::Tag.new(system: os, arch:) }
       end
 
-      it "serializes architecture-varying and universal casks with the same macOS requirement" do
-        tags = OnSystem::ALL_OS_ARCH_COMBINATIONS.map do |os, arch|
-          Utils::Bottles::Tag.new(system: os, arch:)
-        end
-        stub_const("OnSystem::VALID_OS_ARCH_TAGS", tags)
+      before { stub_const("OnSystem::VALID_OS_ARCH_TAGS", tags) }
 
+      it "serializes architecture-varying and universal casks" do
         architecture_varying = big_sur_cask("architecture-varying")
         universal = big_sur_cask("universal")
         architecture_varying.to_hash_with_variations
@@ -1402,9 +1516,13 @@ RSpec.describe Cask::Cask, :cask do
 
         expect(supported_platforms).to eq(tags.filter_map { |tag| tag.to_sym if tag.macos? })
       end
+    end
 
-      it "isolates macOS requirement comparisons between casks" do
-        supported_platforms = [:monterey, :sonoma].map do |minimum_macos|
+    context "when recording supported platforms with different macOS requirements" do
+      include_context "when recording supported platforms"
+
+      let(:supported_platforms) do
+        [:monterey, :sonoma].map do |minimum_macos|
           c = described_class.new("requires-#{minimum_macos}") do
             version :latest
             sha256 :no_check
@@ -1415,7 +1533,9 @@ RSpec.describe Cask::Cask, :cask do
 
           c.to_hash_with_variations["supported_platforms"]
         end
+      end
 
+      it "isolates comparisons between casks" do
         expect(supported_platforms).to eq(
           [
             [:sonoma, :arm64_sonoma, :monterey, :arm64_monterey],
@@ -1427,20 +1547,31 @@ RSpec.describe Cask::Cask, :cask do
 
     # NOTE: The calls to `Cask.generating_hash!` and `Cask.generated_hash!`
     #       are not idempotent so they can only be used in one test.
-    it "returns the correct hash placeholders", :aggregate_failures do
+    it "tracks when a hash is being generated", :aggregate_failures do
       described_class.generating_hash!
       expect(described_class).to be_generating_hash
-      c = Cask::CaskLoader.load("placeholders")
-      h = c.to_hash_with_variations
       described_class.generated_hash!
       expect(described_class).not_to be_generating_hash
+    end
 
-      expect(h).to be_a(Hash)
-      expect(h["artifacts"].first[:binary].first).to eq "$APPDIR/some/path"
-      expect(h["caveats"]).to eq "$HOMEBREW_PREFIX and /$HOME\n"
+    context "when generating a hash" do
+      before { described_class.generating_hash! }
+      after { described_class.generated_hash! }
+
+      it "returns the correct hash placeholders", :aggregate_failures do
+        h = Cask::CaskLoader.load("placeholders").to_hash_with_variations
+        expect(h).to be_a(Hash)
+        expect(h["artifacts"].first[:binary].first).to eq "$APPDIR/some/path"
+        expect(h["caveats"]).to eq "$HOMEBREW_PREFIX and /$HOME\n"
+      end
     end
 
     context "when loaded from json file" do
+      subject(:test_cask) do
+        Cask::CaskLoader::FromAPILoader.new("everything-with-variations", from_json: JSON.parse(expected_json))
+                                       .load(config: nil)
+      end
+
       let(:expected_json) do
         (TEST_FIXTURE_DIR/"cask/everything-with-variations.json").read
           .strip
@@ -1448,25 +1579,26 @@ RSpec.describe Cask::Cask, :cask do
       end
 
       it "returns expected hash with variations", :aggregate_failures do
-        cask = Cask::CaskLoader::FromAPILoader.new("everything-with-variations", from_json: JSON.parse(expected_json))
-                                              .load(config: nil)
+        hash = test_cask.to_hash_with_variations
 
-        hash = cask.to_hash_with_variations
-
-        expect(cask.loaded_from_api?).to be true
-        expect(cask.loaded_from_internal_api?).to be false
+        expect(test_cask.loaded_from_api?).to be true
+        expect(test_cask.loaded_from_internal_api?).to be false
         expect(hash).to be_a(Hash)
         expect(JSON.pretty_generate(hash)).to eq(expected_json)
       end
     end
 
-    it "does not include macOS dependency in Linux variations" do
-      c = Cask::CaskLoader.load("sha256-os")
-      h = c.to_hash_with_variations
+    context "for Linux variations" do
+      let(:h) do
+        c = Cask::CaskLoader.load("sha256-os")
+        c.to_hash_with_variations
+      end
 
-      [:x86_64_linux, :arm64_linux].each do |tag|
-        merged = Homebrew::API.merge_variations(h.deep_dup, bottle_tag: Utils::Bottles::Tag.from_symbol(tag))
-        expect(merged["depends_on"]).not_to include("macos") if merged["depends_on"].present?
+      it "does not include the macOS dependency" do
+        [:x86_64_linux, :arm64_linux].each do |tag|
+          merged = Homebrew::API.merge_variations(h.deep_dup, bottle_tag: Utils::Bottles::Tag.from_symbol(tag))
+          expect(merged["depends_on"]).not_to include("macos") if merged["depends_on"].present?
+        end
       end
     end
   end

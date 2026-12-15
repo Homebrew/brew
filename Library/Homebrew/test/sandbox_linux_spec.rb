@@ -42,27 +42,33 @@ RSpec.describe Sandbox, :needs_linux do
       end.not_to raise_error
     end
 
-    it "forwards child message handling and temporary directory options" do
-      stub_const("HOMEBREW_TEMP", mktmpdir)
-      messages = []
-      handler = proc do |message|
-        messages << message.chomp
-        "acknowledged"
-      end
-      script = <<~'RUBY'
-        UNIXSocket.open(ENV.fetch("HOMEBREW_ERROR_PIPE")) do |socket|
-          request_pipe = socket.recv_io
-          response_pipe = socket.recv_io
-          request_pipe.puts "privileged step"
-          request_pipe.flush
-          raise "parent did not acknowledge child message" if response_pipe.gets != "acknowledged\n"
+    context "with child message handling and temporary directory options" do
+      let(:messages) { [] }
+
+      before do
+        stub_const("HOMEBREW_TEMP", mktmpdir)
+
+        handler = proc do |message|
+          messages << message.chomp
+          "acknowledged"
         end
-      RUBY
+        script = <<~'RUBY'
+          UNIXSocket.open(ENV.fetch("HOMEBREW_ERROR_PIPE")) do |socket|
+            request_pipe = socket.recv_io
+            response_pipe = socket.recv_io
+            request_pipe.puts "privileged step"
+            request_pipe.flush
+            raise "parent did not acknowledge child message" if response_pipe.gets != "acknowledged\n"
+          end
+        RUBY
 
-      sandbox.run RUBY_PATH, "-rsocket", "-e", script,
-                  passthrough_stdin: false, child_message_handler: handler, retain_tmp: true, debug: true
+        sandbox.run RUBY_PATH, "-rsocket", "-e", script,
+                    passthrough_stdin: false, child_message_handler: handler, retain_tmp: true, debug: true
+      end
 
-      expect(messages).to eq(["privileged step"])
+      it "forwards the options" do
+        expect(messages).to eq(["privileged step"])
+      end
     end
 
     it "prevents listing a denied read hierarchy" do
@@ -74,15 +80,19 @@ RSpec.describe Sandbox, :needs_linux do
         .to raise_error(ErrorDuringExecution)
     end
 
-    it "prevents executing from a denied read hierarchy" do
-      denied_dir = mktmpdir
-      executable = denied_dir/"secret"
-      executable.write "#!/bin/sh\nexit 0\n"
-      executable.chmod 0755
-      sandbox.deny_read_path denied_dir
+    context "with a denied read hierarchy" do
+      let(:denied_dir) { mktmpdir }
 
-      expect { sandbox.run "/bin/sh", "-c", 'exec "$1"', "brew-test", executable }
-        .to raise_error(ErrorDuringExecution)
+      let(:executable) { denied_dir/"secret" }
+
+      it "prevents execution from the hierarchy" do
+        executable.write "#!/bin/sh\nexit 0\n"
+        executable.chmod 0755
+        sandbox.deny_read_path denied_dir
+
+        expect { sandbox.run "/bin/sh", "-c", 'exec "$1"', "brew-test", executable }
+          .to raise_error(ErrorDuringExecution)
+      end
     end
 
     it "allows standard devices and shared memory" do

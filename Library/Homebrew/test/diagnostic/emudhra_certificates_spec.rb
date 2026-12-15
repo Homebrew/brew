@@ -130,17 +130,19 @@ RSpec.describe Homebrew::Diagnostic::Checks do
   describe "#check_for_emudhra_certificates", :needs_macos do
     subject(:checks) { described_class.new }
 
-    it "selects the affected roots and mitigation" do
-      ENV.delete("GITHUB_ACTIONS")
+    describe "mitigation selection" do
+      before { ENV.delete("GITHUB_ACTIONS") }
 
-      expect(checks).to receive(:certificate_trust_check).with(
-        "/etc/ssl/cert.pem",
-        root_names:   ["emSign ECC Root CA - G3", "AAA Certificate Services"],
-        advisory_url: "https://support.apple.com/en-us/149555",
-        script:       (HOMEBREW_LIBRARY_PATH/"utils/emudhra_certificates.rb").to_s.shellescape,
-      )
+      it "selects the affected roots and mitigation" do
+        expect(checks).to receive(:certificate_trust_check).with(
+          "/etc/ssl/cert.pem",
+          root_names:   ["emSign ECC Root CA - G3", "AAA Certificate Services"],
+          advisory_url: "https://support.apple.com/en-us/149555",
+          script:       (HOMEBREW_LIBRARY_PATH/"utils/emudhra_certificates.rb").to_s.shellescape,
+        )
 
-      checks.check_for_emudhra_certificates
+        checks.check_for_emudhra_certificates
+      end
     end
 
     it "skips GitHub Actions runners" do
@@ -153,56 +155,72 @@ RSpec.describe Homebrew::Diagnostic::Checks do
   end
 
   describe "utils/emudhra_certificates" do
-    it "removes both roots while preserving unrelated certificates" do
-      bundle = mktmpdir/"cert.pem"
-      unaffected = certificate_pem("Unaffected Root CA")
-      bundle.write ["Unaffected Root CA", "emSign ECC Root CA - G3", "AAA Certificate Services"].map { |name|
-        certificate = if name == "Unaffected Root CA"
-          unaffected
-        else
-          certificate_pem(name)
-        end
-        "=== /CN=#{name}\n#{certificate}"
-      }.join + "=== /CN=Unaffected Root CA\n#{unaffected}"
-      original = bundle.read
-      _, _, status = run_mitigation(bundle)
+    let(:bundle) { mktmpdir/"cert.pem" }
 
-      expect([status.success?, OpenSSL::X509::Certificate.load(bundle.read).map(&:to_pem),
-              Pathname("#{bundle}.orig").read, Pathname("#{bundle}.bak").read])
-        .to eq([true, [unaffected, unaffected], original, original])
+    context "with unrelated certificates" do
+      let(:unaffected) { certificate_pem("Unaffected Root CA") }
+
+      before do
+        bundle.write ["Unaffected Root CA", "emSign ECC Root CA - G3", "AAA Certificate Services"].map { |name|
+          certificate = if name == "Unaffected Root CA"
+            unaffected
+          else
+            certificate_pem(name)
+          end
+          "=== /CN=#{name}\n#{certificate}"
+        }.join + "=== /CN=Unaffected Root CA\n#{unaffected}"
+      end
+
+      it "preserves them while removing both roots" do
+        original = bundle.read
+        _, _, status = run_mitigation(bundle)
+
+        expect([status.success?, OpenSSL::X509::Certificate.load(bundle.read).map(&:to_pem),
+                Pathname("#{bundle}.orig").read, Pathname("#{bundle}.bak").read])
+          .to eq([true, [unaffected, unaffected], original, original])
+      end
     end
 
-    it "preserves an existing backup when run repeatedly" do
-      bundle = mktmpdir/"cert.pem"
-      unaffected = certificate_pem("Unaffected Root CA")
-      bundle.write "=== /CN=emSign ECC Root CA - G3\n#{certificate_pem("emSign ECC Root CA - G3")}" \
-                   "=== /CN=Unaffected Root CA\n#{unaffected}"
-      Pathname("#{bundle}.orig").write "original backup"
-      original = bundle.read
+    context "when run repeatedly" do
+      let(:unaffected) { certificate_pem("Unaffected Root CA") }
 
-      statuses = Array.new(2) { run_mitigation(bundle).last.success? }
+      before do
+        bundle.write "=== /CN=emSign ECC Root CA - G3\n#{certificate_pem("emSign ECC Root CA - G3")}" \
+                     "=== /CN=Unaffected Root CA\n#{unaffected}"
+        Pathname("#{bundle}.orig").write "original backup"
+      end
 
-      expect([statuses, OpenSSL::X509::Certificate.load(bundle.read).map(&:to_pem),
-              Pathname("#{bundle}.orig").read, Pathname("#{bundle}.bak").read])
-        .to eq([[true, true], [unaffected], "original backup", original])
+      it "preserves an existing backup" do
+        original = bundle.read
+
+        statuses = Array.new(2) { run_mitigation(bundle).last.success? }
+
+        expect([statuses, OpenSSL::X509::Certificate.load(bundle.read).map(&:to_pem),
+                Pathname("#{bundle}.orig").read, Pathname("#{bundle}.bak").read])
+          .to eq([[true, true], [unaffected], "original backup", original])
+      end
     end
 
-    it "backs up the current bundle after a macOS update while retaining the first backup" do
-      bundle = mktmpdir/"cert.pem"
-      original = certificate_pem("emSign ECC Root CA - G3") + certificate_pem("Unaffected Root CA")
-      bundle.write original
-      run_mitigation(bundle)
-      updated = certificate_pem("AAA Certificate Services") + certificate_pem("New Root CA")
-      bundle.write updated
+    context "when macOS has been updated" do
+      let(:original) { certificate_pem("emSign ECC Root CA - G3") + certificate_pem("Unaffected Root CA") }
 
-      stdout, _, status = run_mitigation(bundle)
+      before do
+        bundle.write original
+        run_mitigation(bundle)
+      end
 
-      expect([status.success?, Pathname("#{bundle}.orig").read, Pathname("#{bundle}.bak").read,
-              stdout.include?("sudo cp -p #{bundle}.bak #{bundle}")]).to eq([true, original, updated, true])
+      it "backs up the current bundle and retains the first backup" do
+        updated = certificate_pem("AAA Certificate Services") + certificate_pem("New Root CA")
+        bundle.write updated
+
+        stdout, _, status = run_mitigation(bundle)
+
+        expect([status.success?, Pathname("#{bundle}.orig").read, Pathname("#{bundle}.bak").read,
+                stdout.include?("sudo cp -p #{bundle}.bak #{bundle}")]).to eq([true, original, updated, true])
+      end
     end
 
     it "rejects trusted certificate entries without changing the bundle or backups" do
-      bundle = mktmpdir/"cert.pem"
       trusted = certificate_pem("Trusted Root CA").gsub("CERTIFICATE", "TRUSTED CERTIFICATE")
       original = certificate_pem("emSign ECC Root CA - G3") + certificate_pem("Unaffected Root CA") + trusted
       bundle.write original
@@ -234,32 +252,41 @@ RSpec.describe Homebrew::Diagnostic::Checks do
       expect([status.success?, bundle.read]).to eq([true, unaffected])
     end
 
-    it "does not publish a partial backup or reuse it on retry" do
-      bundle = mktmpdir/"cert.pem"
-      bundle.write "=== /CN=emSign ECC Root CA - G3\n#{certificate_pem("emSign ECC Root CA - G3")}" \
-                   "=== /CN=Unaffected Root CA\n#{certificate_pem("Unaffected Root CA")}"
-      original = bundle.read
+    context "when the backup is interrupted" do
+      let(:original) { bundle.read }
 
-      _, _, status = run_mitigation(bundle, backup_failure: true)
-      failed_attempt = [status.success?, bundle.read, Pathname("#{bundle}.orig").exist?,
-                        Pathname("#{bundle}.bak").exist?]
+      before do
+        bundle.write "=== /CN=emSign ECC Root CA - G3\n#{certificate_pem("emSign ECC Root CA - G3")}" \
+                     "=== /CN=Unaffected Root CA\n#{certificate_pem("Unaffected Root CA")}"
+        original
+      end
 
-      _, _, status = run_mitigation(bundle)
+      it "does not publish or reuse a partial backup" do
+        _, _, status = run_mitigation(bundle, backup_failure: true)
+        failed_attempt = [status.success?, bundle.read, Pathname("#{bundle}.orig").exist?,
+                          Pathname("#{bundle}.bak").exist?]
 
-      expect([failed_attempt, status.success?, Pathname("#{bundle}.orig").read, Pathname("#{bundle}.bak").read])
-        .to eq([[false, original, false, false], true, original, original])
+        _, _, status = run_mitigation(bundle)
+
+        expect([failed_attempt, status.success?, Pathname("#{bundle}.orig").read, Pathname("#{bundle}.bak").read])
+          .to eq([[false, original, false, false], true, original, original])
+      end
     end
 
     test_each([".pem", ".bak"]) do |suffix|
-      it "leaves the bundle and backups untouched if syncing the staged #{suffix} file fails" do
-        bundle = mktmpdir/"cert.pem"
-        original = certificate_pem("emSign ECC Root CA - G3") + certificate_pem("Unaffected Root CA")
-        bundle.write original
+      context "when syncing the staged #{suffix} file fails" do
+        let!(:test_bundle) { mktmpdir/"cert.pem" }
 
-        _, _, status = run_mitigation(bundle, sync_failure: suffix)
+        it "leaves the bundle and backups untouched" do
+          original = certificate_pem("emSign ECC Root CA - G3") + certificate_pem("Unaffected Root CA")
+          test_bundle.write original
 
-        expect([status.success?, bundle.read, Pathname("#{bundle}.orig").exist?, Pathname("#{bundle}.bak").exist?])
-          .to eq([false, original, false, false])
+          _, _, status = run_mitigation(test_bundle, sync_failure: suffix)
+
+          expect([status.success?, test_bundle.read, Pathname("#{test_bundle}.orig").exist?,
+                  Pathname("#{test_bundle}.bak").exist?])
+            .to eq([false, original, false, false])
+        end
       end
     end
 

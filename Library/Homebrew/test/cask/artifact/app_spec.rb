@@ -4,10 +4,11 @@
 RSpec.describe Cask::Artifact::App, :cask do
   subject(:app) { cask.artifacts.find { |a| a.is_a?(described_class) } }
 
-  let(:install_options) { { adopt: false, force: false, auto_updates: false } }
+  def install_options = { adopt: false, force: false, auto_updates: false }
   let(:cask) { Cask::CaskLoader.from_path(cask_path("local-caffeine")) }
-  let(:install_phase) { app.install_phase(command:, **install_options) }
   let(:setup_cask) { InstallHelper.install_without_artifacts(cask) }
+
+  def install_phase = app.install_phase(command:, **install_options)
 
   def command = NeverSudoSystemCommand
 
@@ -30,183 +31,6 @@ RSpec.describe Cask::Artifact::App, :cask do
   end
 
   describe "install_phase" do
-    context "with postflight script permissions", :aggregate_failures do
-      let(:cask) do
-        Cask::Cask.new("with-script-permissions") do
-          version "1.2.3"
-          sha256 :no_check
-          url "file://#{TEST_FIXTURE_DIR}/cask/caffeine.zip"
-          app "caffeine_darwin", target: "Renamed App.app"
-        end
-      end
-      let(:prepared_steps) { [] }
-
-      def outside = cask.staged_path/"outside/installer.sh"
-      def target_path = cask.config.appdir/"Renamed App.app"
-      def source_path = cask.staged_path/"caffeine_darwin"
-
-      before do
-        FileUtils.mv(cask.staged_path/"Caffeine.app", source_path)
-        %w[installer.sh uninstaller.sh].each do |name|
-          (source_path/name).write "#!/bin/sh\n"
-          (source_path/name).chmod 0644
-        end
-        allow(Sandbox).to receive(:avoid_nested_sandboxing?).and_return(false)
-        if RSpec.current_example&.metadata&.fetch(:real_sandbox, false)
-          skip "Sandbox is not available." unless Sandbox.available?
-          skip "Nested sandboxing is not supported." if Sandbox.nested_sandbox?
-
-          (HOMEBREW_PREFIX/"bin").mkpath
-          FileUtils.touch HOMEBREW_PREFIX/"bin/brew"
-        else
-          sandbox = instance_double(Sandbox).as_null_object
-          allow(Sandbox).to receive_messages(available?: true, new: sandbox)
-          allow(Sandbox).to receive(:with_preserved_brew_file).and_yield
-          allow(sandbox).to receive(:run) do |*args, **options|
-            prepared_steps.concat(JSON.parse(File.binread(args.fetch(-2))).fetch("steps"))
-            Utils.safe_fork(child_message_handler: options[:child_message_handler]) { exec(*args.map(&:to_s)) }
-          end
-        end
-      end
-
-      sig { params(block: T.proc.bind(Homebrew::InstallSteps::DSL).void).returns(Cask::Artifact::PostflightSteps) }
-      def add_postflight_steps(&block)
-        steps = Homebrew::InstallSteps::DSL.build(&block)
-        postflight = Cask::Artifact::PostflightSteps.new(cask, steps)
-        cask.artifacts.add(postflight)
-        postflight
-      end
-
-      def installer_mode(app_path)
-        (app_path/"installer.sh").stat.mode & 0777
-      end
-
-      test_each([["0755", :stubbed], ["755", :stubbed], ["0755", :macos], ["0755", :linux]]) do |mode, platform|
-        it "prepares mode #{mode} with the #{platform} sandbox before installing the app",
-           needs_linux: platform == :linux, needs_macos: platform == :macos,
-           real_sandbox: platform != :stubbed do
-          postflight = add_postflight_steps do
-            set_permissions ["Renamed App.app/installer.sh", "Renamed App.app/uninstaller.sh"], mode,
-                            base: :appdir, recursive: false
-            run "Renamed App.app/installer.sh", args: ["{{version}}"], base: :appdir, sudo: true
-          end
-
-          install_phase
-
-          expect([installer_mode(target_path), (target_path/"uninstaller.sh").stat.mode & 0777]).to eq([0755, 0755])
-          if platform == :stubbed
-            expect(prepared_steps).to eq([{
-              "type" => "set_permissions", "permissions" => mode, "non_recursive" => true,
-              "paths" => %w[installer.sh uninstaller.sh].map do |name|
-                { "base" => "staged_path", "path" => "caffeine_darwin/#{name}" }
-              end
-            }])
-          end
-
-          expect(command).not_to receive(:run!).with("/usr/bin/sandbox-exec", any_args)
-          expect(command).to receive(:run)
-            .with(target_path/"installer.sh", hash_including(args: ["1.2.3"], sudo: true))
-            .and_return(instance_double(SystemCommand::Result, success?: true))
-          postflight.install_phase(command:)
-        end
-      end
-
-      test_each([false, true]) do |reverse_steps|
-        it "prepares both apps when permission step order is reversed: #{reverse_steps}" do
-          second_app = described_class.new(cask, "second_darwin", target: "Second App.app")
-          FileUtils.cp_r(source_path, second_app.source)
-          cask.artifacts.add(second_app)
-          add_postflight_steps do
-            names = ["Renamed App.app", "Second App.app"]
-            (reverse_steps ? names.reverse : names).each do |name|
-              set_permissions "#{name}/installer.sh", "0755", base: :appdir, recursive: false
-            end
-          end
-
-          install_phase
-          aggregate_failures do
-            expect(installer_mode(second_app.source)).to eq(0644)
-            second_app.install_phase(command:)
-
-            expect([installer_mode(target_path), installer_mode(second_app.target)]).to eq([0755, 0755])
-          end
-        end
-      end
-
-      test_each([
-        ["group writes", "0770", :appdir, false, "Renamed App.app/installer.sh"],
-        ["group writes with world reads", "0775", :appdir, false, "Renamed App.app/installer.sh"],
-        ["world writes", "0777", :appdir, false, "Renamed App.app/installer.sh"],
-        ["special bits", "4755", :appdir, false, "Renamed App.app/installer.sh"],
-        ["symbolic modes", "+x", :appdir, false, "Renamed App.app/installer.sh"],
-        ["invalid octal modes", "0755x", :appdir, false, "Renamed App.app/installer.sh"],
-        ["recursive changes", "0755", :appdir, true, "Renamed App.app/installer.sh"],
-        ["staged paths", "0755", :staged_path, false, "caffeine_darwin/installer.sh"],
-        ["an undeclared app", "0755", :appdir, false, "Other.app/installer.sh"],
-        ["globs", "0755", :appdir, false, "Renamed App.app/*.sh"],
-        ["traversal", "0755", :appdir, false, "Renamed App.app/../Renamed App.app/installer.sh"],
-        ["absolute paths", "0755", :appdir, false, "/Applications/Renamed App.app/installer.sh"],
-        ["app roots", "0755", :appdir, false, "Renamed App.app"],
-        ["mixed paths", "0755", :appdir, false, ["Renamed App.app/installer.sh", "Other.app/script"]],
-      ]) do |description, mode, base, recursive, paths|
-        it "does not prepare #{description}" do
-          add_postflight_steps do
-            set_permissions(paths, mode, base:, recursive:)
-            set_permissions "Renamed App.app/installer.sh", "0755", base: :appdir, recursive: false
-          end
-
-          install_phase
-
-          expect(installer_mode(target_path)).to eq(0644)
-        end
-      end
-
-      test_each(%w[guarded preceding_command unavailable_sandbox adopt]) do |condition|
-        it "does not prepare permissions with #{condition}" do
-          allow(Sandbox).to receive(:available?).and_return(false) if condition == "unavailable_sandbox"
-          add_postflight_steps do
-            run "/usr/bin/true" if condition == "preceding_command"
-            if condition == "guarded"
-              if_path_exists "Renamed App.app/installer.sh", base: :appdir do
-                set_permissions "Renamed App.app/installer.sh", "0755", base: :appdir, recursive: false
-              end
-            else
-              set_permissions "Renamed App.app/installer.sh", "0755", base: :appdir, recursive: false
-            end
-          end
-
-          app.install_phase(command:, adopt: condition == "adopt")
-
-          expect(installer_mode(target_path)).to eq(0644)
-        end
-      end
-
-      test_each_hash({
-        symlink:           "installer.sh",
-        hardlink:          "installer.sh",
-        directory_symlink: "linked/installer.sh",
-      }) do |link_type, relative_path|
-        it "does not prepare a #{link_type} to a file outside the app" do
-          write_test_file(outside, "#!/bin/sh\n").chmod 0644
-          (source_path/"installer.sh").unlink
-          if link_type == :directory_symlink
-            File.symlink(outside.dirname, source_path/"linked")
-          elsif link_type == :symlink
-            File.symlink(outside, source_path/"installer.sh")
-          else
-            File.link(outside, source_path/"installer.sh")
-          end
-          add_postflight_steps do
-            set_permissions "Renamed App.app/#{relative_path}", "0755", base: :appdir, recursive: false
-          end
-
-          install_phase
-
-          expect(outside.stat.mode & 0777).to eq(0644)
-        end
-      end
-    end
-
     it "installs the given app using the proper target directory", :aggregate_failures do
       expect(Sandbox).not_to receive(:use_for?)
       install_phase
@@ -291,17 +115,21 @@ RSpec.describe Cask::Artifact::App, :cask do
       end
     end
 
-    it "only uses apps when they are specified", :aggregate_failures do
-      staged_app_copy = source_path.sub("Caffeine.app", "Caffeine Deluxe.app")
-      FileUtils.cp_r source_path, staged_app_copy
+    context "with an extra app in the staging directory" do
+      before do
+        staged_app_copy = source_path.sub("Caffeine.app", "Caffeine Deluxe.app")
+        FileUtils.cp_r source_path, staged_app_copy
 
-      install_phase
+        install_phase
+      end
 
-      expect(target_path).to be_a_directory
-      expect(source_path).to be_a_symlink
+      it "only installs the specified apps", :aggregate_failures do
+        expect(target_path).to be_a_directory
+        expect(source_path).to be_a_symlink
 
-      expect(Pathname(cask.config.appdir).join("Caffeine Deluxe.app")).not_to exist
-      expect(cask.staged_path.join("Caffeine Deluxe.app")).to exist
+        expect(Pathname(cask.config.appdir).join("Caffeine Deluxe.app")).not_to exist
+        expect(cask.staged_path.join("Caffeine Deluxe.app")).to exist
+      end
     end
 
     describe "when the target is a broken symlink" do
@@ -320,19 +148,21 @@ RSpec.describe Cask::Artifact::App, :cask do
 
       let(:install_options) { super().merge(force: true) }
 
-      it "overwrites the existing app", :aggregate_failures do
-        stdout = <<~EOS
+      let!(:stdout) do
+        <<~EOS
           ==> Removing App '#{target_path}'
           ==> Moving App 'Caffeine.app' to '#{target_path}'
         EOS
+      end
 
-        stderr = <<~EOS
+      let(:stderr) do
+        <<~EOS
           Warning: It seems there is already an App at '#{target_path}'; overwriting.
         EOS
+      end
 
-        expect { install_phase }
-          .to output(stdout).to_stdout
-          .and output(stderr).to_stderr
+      it "overwrites the existing app", :aggregate_failures do
+        expect { install_phase }.to output(stdout).to_stdout.and output(stderr).to_stderr
 
         expect(source_path).to be_a_symlink
         expect(target_path).to be_a_directory
@@ -353,21 +183,236 @@ RSpec.describe Cask::Artifact::App, :cask do
     end
   end
 
+  describe "install_phase with postflight script permissions", :aggregate_failures do
+    subject(:cask) do
+      Cask::Cask.new("with-script-permissions") do
+        version "1.2.3"
+        sha256 :no_check
+        url "file://#{TEST_FIXTURE_DIR}/cask/caffeine.zip"
+        app "caffeine_darwin", target: "Renamed App.app"
+      end
+    end
+
+    let(:prepared_steps) { [] }
+
+    let(:run_options) { hash_including(args: ["1.2.3"], sudo: true) }
+
+    let(:success) { instance_double(SystemCommand::Result, success?: true) }
+
+    def outside = cask.staged_path/"outside/installer.sh"
+    def target_path = cask.config.appdir/"Renamed App.app"
+    def source_path = cask.staged_path/"caffeine_darwin"
+
+    before do
+      FileUtils.mv(cask.staged_path/"Caffeine.app", source_path)
+      %w[installer.sh uninstaller.sh].each do |name|
+        (source_path/name).write "#!/bin/sh\n"
+        (source_path/name).chmod 0644
+      end
+      allow(Sandbox).to receive(:avoid_nested_sandboxing?).and_return(false)
+      if RSpec.current_example&.metadata&.fetch(:real_sandbox, false)
+        skip "Sandbox is not available." unless Sandbox.available?
+        skip "Nested sandboxing is not supported." if Sandbox.nested_sandbox?
+
+        (HOMEBREW_PREFIX/"bin").mkpath
+        FileUtils.touch HOMEBREW_PREFIX/"bin/brew"
+      else
+        sandbox = instance_double(Sandbox).as_null_object
+        allow(Sandbox).to receive_messages(available?: true, new: sandbox)
+        allow(Sandbox).to receive(:with_preserved_brew_file).and_yield
+        allow(sandbox).to receive(:run) do |*args, **options|
+          prepared_steps.concat(JSON.parse(File.binread(args.fetch(-2))).fetch("steps"))
+          Utils.safe_fork(child_message_handler: options[:child_message_handler]) { exec(*args.map(&:to_s)) }
+        end
+      end
+    end
+
+    sig { params(block: T.proc.bind(Homebrew::InstallSteps::DSL).void).returns(Cask::Artifact::PostflightSteps) }
+    def add_postflight_steps(&block)
+      steps = Homebrew::InstallSteps::DSL.build(&block)
+      postflight = Cask::Artifact::PostflightSteps.new(cask, steps)
+      cask.artifacts.add(postflight)
+      postflight
+    end
+
+    def installer_mode(app_path)
+      (app_path/"installer.sh").stat.mode & 0777
+    end
+
+    def install_with_script_steps(mode)
+      postflight = add_postflight_steps do
+        set_permissions ["Renamed App.app/installer.sh", "Renamed App.app/uninstaller.sh"], mode,
+                        base: :appdir, recursive: false
+        run "Renamed App.app/installer.sh", args: ["{{version}}"], base: :appdir, sudo: true
+      end
+
+      install_phase
+      postflight
+    end
+
+    test_each([["0755", :stubbed], ["755", :stubbed], ["0755", :macos], ["0755", :linux]]) do |mode, platform|
+      context "with mode #{mode} and the #{platform} sandbox",
+              needs_linux: platform == :linux, needs_macos: platform == :macos,
+              real_sandbox: platform != :stubbed do
+        it "prepares permissions before installing the app" do
+          install_with_script_steps(mode)
+          expect([installer_mode(target_path), (target_path/"uninstaller.sh").stat.mode & 0777]).to eq([0755, 0755])
+        end
+
+        it "runs the installed script with elevated privileges" do
+          postflight = install_with_script_steps(mode)
+          expect(command).not_to receive(:run!).with("/usr/bin/sandbox-exec", any_args)
+          expect(command).to receive(:run).with(target_path/"installer.sh", run_options).and_return(success)
+          postflight.install_phase(command:)
+        end
+      end
+    end
+
+    test_each(%w[0755 755]) do |mode|
+      it "prepares the staged paths with mode #{mode}" do
+        install_with_script_steps(mode)
+        expect(prepared_steps).to eq([{
+          "type" => "set_permissions", "permissions" => mode, "non_recursive" => true,
+          "paths" => %w[installer.sh uninstaller.sh].map do |name|
+            { "base" => "staged_path", "path" => "caffeine_darwin/#{name}" }
+          end
+        }])
+      end
+    end
+
+    test_each([false, true]) do |reverse_steps|
+      context "with reverse_steps set to #{reverse_steps}" do
+        subject(:second_app) { described_class.new(cask, "second_darwin", target: "Second App.app") }
+
+        before do
+          FileUtils.cp_r(source_path, second_app.source)
+          cask.artifacts.add(second_app)
+          add_postflight_steps do
+            names = ["Renamed App.app", "Second App.app"]
+            (reverse_steps ? names.reverse : names).each do |name|
+              set_permissions "#{name}/installer.sh", "0755", base: :appdir, recursive: false
+            end
+          end
+
+          install_phase
+        end
+
+        it "prepares both apps" do
+          aggregate_failures do
+            expect(installer_mode(second_app.source)).to eq(0644)
+            second_app.install_phase(command:)
+
+            expect([installer_mode(target_path), installer_mode(second_app.target)]).to eq([0755, 0755])
+          end
+        end
+      end
+    end
+
+    test_each([
+      ["group writes", "0770", :appdir, false, "Renamed App.app/installer.sh"],
+      ["group writes with world reads", "0775", :appdir, false, "Renamed App.app/installer.sh"],
+      ["world writes", "0777", :appdir, false, "Renamed App.app/installer.sh"],
+      ["special bits", "4755", :appdir, false, "Renamed App.app/installer.sh"],
+      ["symbolic modes", "+x", :appdir, false, "Renamed App.app/installer.sh"],
+      ["invalid octal modes", "0755x", :appdir, false, "Renamed App.app/installer.sh"],
+      ["recursive changes", "0755", :appdir, true, "Renamed App.app/installer.sh"],
+      ["staged paths", "0755", :staged_path, false, "caffeine_darwin/installer.sh"],
+      ["an undeclared app", "0755", :appdir, false, "Other.app/installer.sh"],
+      ["globs", "0755", :appdir, false, "Renamed App.app/*.sh"],
+      ["traversal", "0755", :appdir, false, "Renamed App.app/../Renamed App.app/installer.sh"],
+      ["absolute paths", "0755", :appdir, false, "/Applications/Renamed App.app/installer.sh"],
+      ["app roots", "0755", :appdir, false, "Renamed App.app"],
+      ["mixed paths", "0755", :appdir, false, ["Renamed App.app/installer.sh", "Other.app/script"]],
+    ]) do |description, mode, base, recursive, paths|
+      context "with #{description}" do
+        before do
+          add_postflight_steps do
+            set_permissions(paths, mode, base:, recursive:)
+            set_permissions "Renamed App.app/installer.sh", "0755", base: :appdir, recursive: false
+          end
+
+          install_phase
+        end
+
+        it "does not prepare permissions" do
+          expect(installer_mode(target_path)).to eq(0644)
+        end
+      end
+    end
+
+    test_each(%w[guarded preceding_command unavailable_sandbox adopt]) do |condition|
+      context "with #{condition}" do
+        before do
+          allow(Sandbox).to receive(:available?).and_return(false) if condition == "unavailable_sandbox"
+          add_postflight_steps do
+            run "/usr/bin/true" if condition == "preceding_command"
+            if condition == "guarded"
+              if_path_exists "Renamed App.app/installer.sh", base: :appdir do
+                set_permissions "Renamed App.app/installer.sh", "0755", base: :appdir, recursive: false
+              end
+            else
+              set_permissions "Renamed App.app/installer.sh", "0755", base: :appdir, recursive: false
+            end
+          end
+
+          app.install_phase(command:, adopt: condition == "adopt")
+        end
+
+        it "does not prepare permissions" do
+          expect(installer_mode(target_path)).to eq(0644)
+        end
+      end
+    end
+
+    test_each_hash({
+      symlink:           "installer.sh",
+      hardlink:          "installer.sh",
+      directory_symlink: "linked/installer.sh",
+    }) do |link_type, relative_path|
+      context "with a #{link_type} to a file outside the app" do
+        before do
+          write_test_file(outside, "#!/bin/sh\n").chmod 0644
+          (source_path/"installer.sh").unlink
+          if link_type == :directory_symlink
+            File.symlink(outside.dirname, source_path/"linked")
+          elsif link_type == :symlink
+            File.symlink(outside, source_path/"installer.sh")
+          else
+            File.link(outside, source_path/"installer.sh")
+          end
+          add_postflight_steps do
+            set_permissions "Renamed App.app/#{relative_path}", "0755", base: :appdir, recursive: false
+          end
+
+          install_phase
+        end
+
+        it "does not prepare permissions" do
+          expect(outside.stat.mode & 0777).to eq(0644)
+        end
+      end
+    end
+  end
+
+  def expect_separate_apps
+    expect([source_path, target_path]).to all(be_a_directory)
+    expect(File.identical?(source_path, target_path)).to be false
+    expect(target_path/"Contents/Info.plist").not_to exist
+  end
+
+  def expect_installed_app
+    expect(source_path).to be_a_symlink
+    expect(target_path).to be_a_directory
+    expect(target_path/"Contents/Info.plist").to exist
+  end
+
   describe "install_phase when the target already exists" do
     before { target_path.mkpath }
 
     it "avoids clobbering an existing app", :aggregate_failures do
-      expect { install_phase }.to raise_error(
-        Cask::CaskError,
-        "It seems there is already an App at '#{target_path}'.",
-      )
-
-      expect(source_path).to be_a_directory
-      expect(target_path).to be_a_directory
-      expect(File.identical?(source_path, target_path)).to be false
-
-      contents_path = target_path.join("Contents/Info.plist")
-      expect(contents_path).not_to exist
+      expect { install_phase }
+        .to raise_error(Cask::CaskError, "It seems there is already an App at '#{target_path}'.")
+      expect_separate_apps
     end
   end
 
@@ -384,17 +429,8 @@ RSpec.describe Cask::Artifact::App, :cask do
 
       expect { install_phase }
         .to output(stdout).to_stdout
-        .and raise_error(
-          Cask::CaskError,
-          "It seems the existing App is different from the one being installed.",
-        )
-
-      expect(source_path).to be_a_directory
-      expect(target_path).to be_a_directory
-      expect(File.identical?(source_path, target_path)).to be false
-
-      contents_path = target_path.join("Contents/Info.plist")
-      expect(contents_path).not_to exist
+        .and raise_error(Cask::CaskError, "It seems the existing App is different from the one being installed.")
+      expect_separate_apps
     end
 
     describe "when the cask auto_updates" do
@@ -413,38 +449,35 @@ RSpec.describe Cask::Artifact::App, :cask do
 
         stderr = ""
 
-        expect { install_phase }
-          .to output(stdout).to_stdout
-          .and output(stderr).to_stderr
+        expect { install_phase }.to output(stdout).to_stdout.and output(stderr).to_stderr
+        expect_installed_app
+        expect((target_path/"Contents/Info.plist").read).to eq("different")
+      end
+    end
+
+    context "when the target compares the same as the source" do
+      let(:stdout) do
+        <<~EOS
+          ==> Adopting existing App at '#{target_path}'
+        EOS
+      end
+
+      before do
+        target_path.delete
+        FileUtils.cp_r source_path, target_path
+
+        stdout
+      end
+
+      it "adopts the existing app", :aggregate_failures do
+        expect { install_phase }.to output(stdout).to_stdout.and output("").to_stderr
 
         expect(source_path).to be_a_symlink
         expect(target_path).to be_a_directory
 
         contents_path = target_path.join("Contents/Info.plist")
         expect(contents_path).to exist
-        expect(File.read(contents_path)).to eq("different")
       end
-    end
-
-    it "adopts the existing app when the target compares the same as the source", :aggregate_failures do
-      target_path.delete
-      FileUtils.cp_r source_path, target_path
-
-      stdout = <<~EOS
-        ==> Adopting existing App at '#{target_path}'
-      EOS
-
-      stderr = ""
-
-      expect { install_phase }
-        .to output(stdout).to_stdout
-        .and output(stderr).to_stderr
-
-      expect(source_path).to be_a_symlink
-      expect(target_path).to be_a_directory
-
-      contents_path = target_path.join("Contents/Info.plist")
-      expect(contents_path).to exist
     end
   end
 
@@ -456,25 +489,29 @@ RSpec.describe Cask::Artifact::App, :cask do
 
     let(:install_options) { super().merge(force: true) }
 
-    it "target is both writable and user-owned overwrites the existing app", :aggregate_failures do
-      stdout = <<~EOS
-        ==> Removing App '#{target_path}'
-        ==> Moving App 'Caffeine.app' to '#{target_path}'
-      EOS
+    context "with a writable target owned by the user" do
+      let!(:stdout) do
+        <<~EOS
+          ==> Removing App '#{target_path}'
+          ==> Moving App 'Caffeine.app' to '#{target_path}'
+        EOS
+      end
 
-      stderr = <<~EOS
-        Warning: It seems there is already an App at '#{target_path}'; overwriting.
-      EOS
+      let(:stderr) do
+        <<~EOS
+          Warning: It seems there is already an App at '#{target_path}'; overwriting.
+        EOS
+      end
 
-      expect { install_phase }
-        .to output(stdout).to_stdout
-        .and output(stderr).to_stderr
+      it "overwrites the existing app", :aggregate_failures do
+        expect { install_phase }.to output(stdout).to_stdout.and output(stderr).to_stderr
 
-      expect(source_path).to be_a_symlink
-      expect(target_path).to be_a_directory
+        expect(source_path).to be_a_symlink
+        expect(target_path).to be_a_directory
 
-      contents_path = target_path.join("Contents/Info.plist")
-      expect(contents_path).to exist
+        contents_path = target_path.join("Contents/Info.plist")
+        expect(contents_path).to exist
+      end
     end
 
     describe "target is user-owned but contains read-only files" do
@@ -499,15 +536,8 @@ RSpec.describe Cask::Artifact::App, :cask do
           Warning: It seems there is already an App at '#{target_path}'; overwriting.
         EOS
 
-        expect { install_phase }
-          .to output(stdout).to_stdout
-          .and output(stderr).to_stderr
-
-        expect(source_path).to be_a_symlink
-        expect(target_path).to be_a_directory
-
-        contents_path = target_path.join("Contents/Info.plist")
-        expect(contents_path).to exist
+        expect { install_phase }.to output(stdout).to_stdout.and output(stderr).to_stderr
+        expect_installed_app
       end
     end
   end
@@ -556,18 +586,27 @@ RSpec.describe Cask::Artifact::App, :cask do
       expect(app.backup_copy_args(target_path, source_path)).to eq(["-pR", "#{target_path}/.", source_path])
     end
 
-    it "uses portable copy arguments across filesystems", :needs_macos do
-      install_phase
+    context "when copying across filesystems" do
+      subject(:test_source_path) { app.source }
 
-      source_path = app.source
-      target_path = app.target
-      source_dir = source_path.dirname
-      allow(MacOS).to receive(:version).and_return(MacOSVersion.from_symbol(:sonoma))
-      allow(target_path).to receive(:stat).and_return(instance_double(File::Stat, dev: 1))
-      allow(source_path).to receive(:dirname).and_return(source_dir)
-      allow(source_dir).to receive(:stat).and_return(instance_double(File::Stat, dev: 2))
+      let(:test_target_path) { app.target }
 
-      expect(app.backup_copy_args(target_path, source_path)).to eq(["-pR", "#{target_path}/.", source_path])
+      before do
+        install_phase
+
+        test_source_path
+        test_target_path
+        source_dir = test_source_path.dirname
+        allow(MacOS).to receive(:version).and_return(MacOSVersion.from_symbol(:sonoma))
+        allow(test_target_path).to receive(:stat).and_return(instance_double(File::Stat, dev: 1))
+        allow(test_source_path).to receive(:dirname).and_return(source_dir)
+        allow(source_dir).to receive(:stat).and_return(instance_double(File::Stat, dev: 2))
+      end
+
+      it "uses portable arguments", :needs_macos do
+        expect(app.backup_copy_args(test_target_path,
+                                    test_source_path)).to eq(["-pR", "#{test_target_path}/.", test_source_path])
+      end
     end
   end
 
@@ -596,69 +635,92 @@ RSpec.describe Cask::Artifact::App, :cask do
   end
 
   describe "upgrade" do
+    def contents_path = target_path/"Contents/Info.plist"
+
+    def source_contents_path = source_path.join("Contents")
+
+    let(:target_contents_path) { target_path.join("Contents") }
+
+    def uninstall_for_upgrade
+      app.uninstall_phase(command:, force: install_options.fetch(:force), successor: cask)
+    end
+
+    def install_upgrade
+      app.install_phase(command:, **install_options.slice(:adopt, :force), predecessor: cask)
+    end
+
     before do
       install_phase
     end
 
-    it "restores the installed app and its Caskroom link after a partial removal", :aggregate_failures do
-      plist = target_path/"Contents/Info.plist"
-      original = plist.read
-      allow(Cask::Utils).to receive(:gain_permissions_remove).and_call_original
-      allow(Cask::Utils).to receive(:gain_permissions_remove).with(plist.dirname, command:) do
-        plist.unlink
-        raise Errno::EACCES
+    context "when removal fails partway through" do
+      def plist = target_path/"Contents/Info.plist"
+
+      let!(:original) { plist.read }
+
+      before do
+        allow(Cask::Utils).to receive(:gain_permissions_remove).and_call_original
+        allow(Cask::Utils).to receive(:gain_permissions_remove).with(plist.dirname, command:) do
+          plist.unlink
+          raise Errno::EACCES
+        end
       end
 
-      expect { app.uninstall_phase(command:, successor: cask) }.to raise_error(Errno::EACCES)
-      expect(source_path.readlink).to eq(target_path)
-      expect(plist.read).to eq(original)
-
-      allow(Cask::Utils).to receive(:gain_permissions_remove).with(plist.dirname, command:).and_call_original
-      app.uninstall_phase(command:, successor: cask)
-      expect((source_path/"Contents/Info.plist").read).to eq(original)
+      it "restores the installed app and link for a retry", :aggregate_failures do
+        expect { app.uninstall_phase(command:, successor: cask) }.to raise_error(Errno::EACCES)
+        expect([source_path.readlink, plist.read]).to eq([target_path, original])
+        allow(Cask::Utils).to receive(:gain_permissions_remove).with(plist.dirname, command:).and_call_original
+        app.uninstall_phase(command:, successor: cask)
+        expect((source_path/"Contents/Info.plist").read).to eq(original)
+      end
     end
 
-    it "keeps the installed app and its Caskroom link when the backup copy fails", :aggregate_failures do
-      allow(command).to receive(:run!).and_call_original
-      allow(command).to receive(:run!).with("/bin/cp", any_args) do |_, args:, **|
-        FileUtils.cp_r(target_path, args.last)
-        raise Errno::ENOSPC
+    context "when the backup copy fails" do
+      before do
+        allow(command).to receive(:run!).and_call_original
+        allow(command).to receive(:run!).with("/bin/cp", any_args) do |_, args:, **|
+          FileUtils.cp_r(target_path, args.last)
+          raise Errno::ENOSPC
+        end
       end
 
-      expect { app.uninstall_phase(command:, successor: cask) }.to raise_error(Errno::ENOSPC)
-      expect(source_path.readlink).to eq(target_path)
-      expect(source_path.dirname.children).to contain_exactly(source_path)
+      it "keeps the installed app and its Caskroom link", :aggregate_failures do
+        expect { app.uninstall_phase(command:, successor: cask) }.to raise_error(Errno::ENOSPC)
+        expect(source_path.readlink).to eq(target_path)
+        expect(source_path.dirname.children).to contain_exactly(source_path)
+      end
     end
 
-    it "upgrades apps in the home directory without sudo" do
-      allow(Dir).to receive(:home).and_return(target_path.parent.to_s)
-      allow(command).to receive(:run).with("chgrp", hash_including(sudo: false))
-                                     .and_return(instance_double(SystemCommand::Result, success?: false))
-      expect(command).not_to receive(:run).with(anything, hash_including(sudo: true))
+    context "without sudo" do
+      before do
+        allow(Dir).to receive(:home).and_return(target_path.parent.to_s)
+        allow(command).to receive(:run).with("chgrp", hash_including(sudo: false))
+                                       .and_return(instance_double(SystemCommand::Result, success?: false))
+      end
 
-      app.uninstall_phase(command:, successor: cask)
-      app.install_phase(command:, predecessor: cask)
+      it "upgrades apps in the home directory" do
+        expect(command).not_to receive(:run).with(anything, hash_including(sudo: true))
+
+        app.uninstall_phase(command:, successor: cask)
+        app.install_phase(command:, predecessor: cask)
+      end
     end
 
     # Fix for https://github.com/Homebrew/homebrew-cask/issues/102721
-    it "reuses the same directory", :aggregate_failures do
-      contents_path = target_path.join("Contents/Info.plist")
-
-      expect(target_path).to exist
-      inode = target_path.stat.ino
-      expect(contents_path).to exist
-
-      app.uninstall_phase(command:, force: install_options.fetch(:force), successor: cask)
-
+    it "empties the installed directory without removing it", :aggregate_failures do
+      expect([target_path, contents_path]).to all(exist)
+      uninstall_for_upgrade
       expect(target_path).to exist
       expect(target_path.children).to be_empty
       expect(contents_path).not_to exist
+    end
 
-      app.install_phase(command:, **install_options.slice(:adopt, :force), predecessor: cask)
-      expect(target_path).to exist
+    it "reuses the same directory", :aggregate_failures do
+      inode = target_path.stat.ino
+      uninstall_for_upgrade
+      install_upgrade
+      expect([target_path, contents_path]).to all(exist)
       expect(target_path.stat.ino).to eq(inode)
-
-      expect(contents_path).to exist
     end
 
     describe "when quarantine support is unavailable" do
@@ -673,45 +735,58 @@ RSpec.describe Cask::Artifact::App, :cask do
       end
     end
 
-    describe "when the system blocks modifying apps" do
-      it "explains how to grant access if removing the whole app is also denied" do
-        allow(OnSystem).to receive(:os_condition_met?).with(:ventura, :or_newer).and_return(true)
-        allow(Cask::Quarantine).to receive(:app_management_permissions_granted?).and_return(false)
-        allow(Cask::Utils).to receive(:gain_permissions_remove).and_call_original
-        allow(Cask::Utils).to receive(:gain_permissions_remove).with(target_path, command:).and_raise(Errno::EPERM)
-
-        expect { app.uninstall_phase(command:, successor: cask) }
-          .to raise_error(Cask::CaskError, /System Settings → Privacy & Security → App Management/)
-      end
-
-      test_each([
-        ["Operation not permitted", Cask::CaskError, /App Management permissions/],
-        ["Permission denied", Cask::CaskError, /App Management permissions/],
-        ["Input/output error", ErrorDuringExecution, %r{Input/output error}],
-      ]) do |reason, error_class, message|
-        it "reports #{error_class} when elevated rm reports #{reason}" do
+    test_each([
+      ["Operation not permitted", Cask::CaskError, /App Management permissions/],
+      ["Permission denied", Cask::CaskError, /App Management permissions/],
+      ["Input/output error", ErrorDuringExecution, %r{Input/output error}],
+    ]) do |reason, error_class, message|
+      context "when the system blocks app changes and elevated rm reports #{reason}" do
+        before do
           allow(OnSystem).to receive(:os_condition_met?).with(:ventura, :or_newer).and_return(true)
           allow(Cask::Quarantine).to receive(:app_management_permissions_granted?).and_return(false)
           allow(app).to receive(:undeletable?).and_return(false)
           allow(app.target).to receive(:parent).and_return(instance_double(Pathname, writable?: false))
           allow(command).to receive(:run!).and_call_original
           rm_args = ["-R", "-f", "--", target_path]
-          allow(command).to receive(:run!)
-            .with("/bin/rm", args: rm_args, sudo: nil, print_stderr: false)
-            .and_raise(ErrorDuringExecution.new(
-                         ["/usr/bin/sudo", "--", "/bin/rm", *rm_args],
-                         status: 1, output: [[:stderr, "rm: #{target_path}: #{reason}\n"]],
-                       ))
+          allow(command).to receive(:run!).with("/bin/rm", args: rm_args, sudo: nil, print_stderr: false)
+                                          .and_raise(ErrorDuringExecution.new(
+                                                       ["/usr/bin/sudo", "--", "/bin/rm", *rm_args],
+                                                       status: 1,
+                                                       output: [[:stderr, "rm: #{target_path}: #{reason}\n"]],
+                                                     ))
+        end
 
+        it "reports #{error_class}" do
           expect { app.uninstall_phase(command:, successor: cask) }.to raise_error(error_class, message)
         end
       end
+    end
+
+    describe "when the system blocks modifying apps when removing the whole app is also denied" do
+      before do
+        allow(OnSystem).to receive(:os_condition_met?).with(:ventura, :or_newer).and_return(true)
+        allow(Cask::Quarantine).to receive(:app_management_permissions_granted?).and_return(false)
+        allow(Cask::Utils).to receive(:gain_permissions_remove).and_call_original
+      end
+
+      it "explains how to grant access" do
+        allow(Cask::Utils).to receive(:gain_permissions_remove).with(target_path, command:).and_raise(Errno::EPERM)
+
+        expect { app.uninstall_phase(command:, successor: cask) }
+          .to raise_error(Cask::CaskError, /System Settings → Privacy & Security → App Management/)
+      end
+    end
+
+    describe "when the system blocks modifying apps with a failed write probe" do
+      let(:file_write) do
+        receive(:write).with(target_path / ".homebrew-write-test",
+                             instance_of(String)).and_raise(Errno::EACCES)
+      end
+
+      let!(:target_contents_path) { target_path.join("Contents") }
 
       it "uninstalls and reinstalls the app", :aggregate_failures do
-        target_contents_path = target_path.join("Contents")
-
-        expect(File).to receive(:write).with(target_path / ".homebrew-write-test",
-                                             instance_of(String)).and_raise(Errno::EACCES)
+        expect(File).to file_write
 
         app.uninstall_phase(command:, force: install_options.fetch(:force), successor: cask)
         expect(target_path).not_to exist
@@ -721,43 +796,51 @@ RSpec.describe Cask::Artifact::App, :cask do
       end
     end
 
+    def stub_root_owned_directory
+      allow(app.target).to receive_messages(writable?: false, owned?: false)
+      allow(command).to receive(:run!).with(any_args).and_call_original
+    end
+
     describe "when the directory is owned by root" do
-      before do
-        allow(app.target).to receive_messages(writable?: false, owned?: false)
+      before { stub_root_owned_directory }
+
+      it "copies the contents without moving them", :aggregate_failures do
+        expect(command).to receive(:run!).with("/bin/cp", args: ["-pR", source_contents_path, target_path], sudo: nil)
+                                         .and_call_original
+        expect(FileUtils).not_to receive(:move).with(source_contents_path, an_instance_of(Pathname))
+        uninstall_for_upgrade
+        install_upgrade
       end
 
       it "reuses the same directory", :aggregate_failures do
-        source_contents_path = source_path.join("Contents")
-        target_contents_path = target_path.join("Contents")
-
-        allow(command).to receive(:run!).with(any_args).and_call_original
-
-        expect(command).to receive(:run!)
-          .with("/bin/cp", args: ["-pR", source_contents_path, target_path],
-                           sudo: nil)
-          .and_call_original
-        expect(FileUtils).not_to receive(:move).with(source_contents_path, an_instance_of(Pathname))
-
-        app.uninstall_phase(command:, force: install_options.fetch(:force), successor: cask)
+        uninstall_for_upgrade
         expect(target_contents_path).not_to exist
-        expect(target_path).to exist
-        expect(source_contents_path).to exist
-
-        app.install_phase(command:, **install_options.slice(:adopt, :force), predecessor: cask)
+        expect([target_path, source_contents_path]).to all(exist)
+        install_upgrade
         expect(target_contents_path).to exist
       end
+    end
 
-      it "uninstalls and reinstalls the app when the system blocks modifying apps", :aggregate_failures do
-        target_contents_path = target_path.join("Contents")
+    describe "when the directory is owned by root when the system blocks modifying apps" do
+      before do
+        stub_root_owned_directory
+
+        target_contents_path
 
         allow(command).to receive(:run!).with(any_args).and_call_original
+      end
 
-        expect(command).to receive(:run!)
-          .with("touch", args:         [target_path / ".homebrew-write-test"],
-                         print_stderr: false,
-                         sudo:         nil)
+      let(:run_command) do
+        receive(:run!)
+          .with("touch", args: [target_path / ".homebrew-write-test"], print_stderr: false, sudo: nil)
           .and_raise(ErrorDuringExecution.new([], status: 1,
-output: [[:stderr, "touch: #{target_path}/.homebrew-write-test: Operation not permitted\n"]], secrets: []))
+        output: [[:stderr, "touch: #{target_path}/.homebrew-write-test: Operation not permitted\n"]], secrets: []))
+      end
+
+      def target_contents_path = target_path.join("Contents")
+
+      it "uninstalls and reinstalls the app", :aggregate_failures do
+        expect(command).to run_command
 
         app.uninstall_phase(command:, force: install_options.fetch(:force), successor: cask)
         expect(target_path).not_to exist

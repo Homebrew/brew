@@ -23,32 +23,28 @@ RSpec.describe Cask::DSL::Version, :cask do
       it { is_expected.to be false }
     end
 
-    context "when other is a String" do
-      context "when other == self.raw_version" do
-        let(:other) { "1.2.3" }
+    context "when other is a String and other == self.raw_version" do
+      let(:other) { "1.2.3" }
 
-        it { is_expected.to be true }
-      end
-
-      context "when other != self.raw_version" do
-        let(:other) { "1.2.3.4" }
-
-        it { is_expected.to be false }
-      end
+      it { is_expected.to be true }
     end
 
-    context "when other is a #{described_class}" do
-      context "when other.raw_version == self.raw_version" do
-        let(:other) { described_class.new("1.2.3") }
+    context "when other is a String and other != self.raw_version" do
+      let(:other) { "1.2.3.4" }
 
-        it { is_expected.to be true }
-      end
+      it { is_expected.to be false }
+    end
 
-      context "when other.raw_version != self.raw_version" do
-        let(:other) { described_class.new("1.2.3.4") }
+    context "when other is a #{described_class} and other.raw_version == self.raw_version" do
+      let(:other) { described_class.new("1.2.3") }
 
-        it { is_expected.to be false }
-      end
+      it { is_expected.to be true }
+    end
+
+    context "when other is a #{described_class} and other.raw_version != self.raw_version" do
+      let(:other) { described_class.new("1.2.3.4") }
+
+      it { is_expected.to be false }
     end
   end
 

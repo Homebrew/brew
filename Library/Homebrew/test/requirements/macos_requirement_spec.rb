@@ -56,61 +56,46 @@ RSpec.describe MacOSRequirement do
     end
   end
 
-  specify "#minimum_version", :aggregate_failures do
-    no_requirement = described_class.new
-    max_requirement = described_class.new([:tahoe], comparator: "<=")
-    min_requirement = described_class.new([:tahoe], comparator: ">=")
-    exact_requirement = described_class.new([:tahoe], comparator: "==")
-    range_requirement = described_class.new([[:sonoma, :tahoe]], comparator: "==")
-    expect(no_requirement.minimum_version).to eq macos_oldest_allowed
-    expect(max_requirement.minimum_version).to eq macos_oldest_allowed
-    expect(min_requirement.minimum_version).to eq tahoe_major
-    expect(exact_requirement.minimum_version).to eq tahoe_major
-    expect(range_requirement.minimum_version).to eq "14"
+  it "limits the maximum version" do
+    expect(described_class.new([:tahoe], comparator: "<="))
+      .to have_attributes(minimum_version: macos_oldest_allowed, maximum_version: tahoe_major)
   end
 
-  specify "#maximum_version", :aggregate_failures do
-    no_requirement = described_class.new
-    max_requirement = described_class.new([:tahoe], comparator: "<=")
-    min_requirement = described_class.new([:tahoe], comparator: ">=")
-    exact_requirement = described_class.new([:tahoe], comparator: "==")
-    range_requirement = described_class.new([[:sonoma, :tahoe]], comparator: "==")
-    expect(no_requirement.maximum_version).to eq macos_newest_allowed
-    expect(max_requirement.maximum_version).to eq tahoe_major
-    expect(min_requirement.maximum_version).to eq macos_newest_allowed
-    expect(exact_requirement.maximum_version).to eq tahoe_major
-    expect(range_requirement.maximum_version).to eq tahoe_major
+  def min_requirement = described_class.new([:tahoe], comparator: ">=")
+  def exact_requirement = described_class.new([:tahoe], comparator: "==")
+  def range_requirement = described_class.new([[:sonoma, :tahoe]], comparator: "==")
+
+  it "reports the minimum and maximum versions", :aggregate_failures do
+    expect(requirement).to have_attributes(minimum_version: macos_oldest_allowed,
+                                           maximum_version: macos_newest_allowed)
+    expect(min_requirement).to have_attributes(minimum_version: tahoe_major, maximum_version: macos_newest_allowed)
+    expect(exact_requirement).to have_attributes(minimum_version: tahoe_major, maximum_version: tahoe_major)
+    expect(range_requirement).to have_attributes(minimum_version: "14", maximum_version: tahoe_major)
   end
 
   specify "#allows?", :aggregate_failures do
-    no_requirement = described_class.new
-    max_requirement = described_class.new([:sequoia], comparator: "<=")
-    min_requirement = described_class.new([:ventura], comparator: ">=")
-    exact_requirement = described_class.new([:tahoe], comparator: "==")
-    range_requirement = described_class.new([[:sonoma, :tahoe]], comparator: "==")
-    expect(no_requirement.allows?(tahoe_major)).to be true
-    expect(max_requirement.allows?(tahoe_major)).to be false
-    expect(min_requirement.allows?(tahoe_major)).to be true
+    expect(requirement.allows?(tahoe_major)).to be true
+    expect(described_class.new([:sequoia], comparator: "<=").allows?(tahoe_major)).to be false
+    expect(described_class.new([:ventura], comparator: ">=").allows?(tahoe_major)).to be true
     expect(exact_requirement.allows?(tahoe_major)).to be true
     expect(range_requirement.allows?(tahoe_major)).to be true
   end
 
   describe "#message" do
-    let(:min_requirement) { described_class.new([:tahoe], comparator: ">=") }
-    let(:no_requirement) { described_class.new }
-
     def max_requirement = described_class.new([:monterey], comparator: "<=")
 
     context "when running on macOS", :needs_macos do
-      it "reflects the dependent type", :aggregate_failures do
-        expect(min_requirement.message)
-          .to eq "This formula does not run on macOS versions older than Tahoe."
+      it "describes the supported formula versions", :aggregate_failures do
+        expect(min_requirement.message).to eq "This formula does not run on macOS versions older than Tahoe."
+        expect(requirement.message).to eq "This formula requires macOS."
+      end
+
+      it "describes the supported cask versions", :aggregate_failures do
         expect(min_requirement.message(type: :cask))
           .to eq "This cask does not run on macOS versions older than Tahoe."
         expect(max_requirement.message(type: :cask))
           .to eq "This cask does not run on macOS versions newer than Monterey."
-        expect(no_requirement.message).to eq "This formula requires macOS."
-        expect(no_requirement.message(type: :cask)).to eq "This cask requires macOS."
+        expect(requirement.message(type: :cask)).to eq "This cask requires macOS."
       end
     end
 
@@ -119,8 +104,8 @@ RSpec.describe MacOSRequirement do
         expect(min_requirement.message).to eq "This formula requires macOS."
         expect(min_requirement.message(type: :cask)).to eq "This cask requires macOS."
         expect(max_requirement.message(type: :cask)).to eq "This cask requires macOS."
-        expect(no_requirement.message).to eq "This formula requires macOS."
-        expect(no_requirement.message(type: :cask)).to eq "This cask requires macOS."
+        expect(requirement.message).to eq "This formula requires macOS."
+        expect(requirement.message(type: :cask)).to eq "This cask requires macOS."
       end
     end
   end

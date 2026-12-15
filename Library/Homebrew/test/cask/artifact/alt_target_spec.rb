@@ -13,16 +13,18 @@ RSpec.describe Cask::Artifact::App, :cask do
     let(:source_path) { cask.staged_path.join("Caffeine.app") }
     let(:target_path) { Pathname(cask.config.appdir).join("AnotherName.app") }
 
-    it "installs the given apps using the proper target directory", :aggregate_failures do
-      source_path.mkpath
+    context "with an alternate target directory" do
+      before { source_path.mkpath }
 
-      expect(source_path).to be_a_directory
-      expect(target_path).not_to exist
+      it "installs each app in the target directory", :aggregate_failures do
+        expect(source_path).to be_a_directory
+        expect(target_path).not_to exist
 
-      install_phase
+        install_phase
 
-      expect(target_path).to be_a_directory
-      expect(source_path).to be_a_symlink
+        expect(target_path).to be_a_directory
+        expect(source_path).to be_a_symlink
+      end
     end
 
     describe "when app is in a subdirectory" do
@@ -46,30 +48,38 @@ RSpec.describe Cask::Artifact::App, :cask do
       end
     end
 
-    it "only uses apps when they are specified", :aggregate_failures do
-      source_path.mkpath
-      staged_app_copy = source_path.sub("Caffeine.app", "Caffeine Deluxe.app")
-      staged_app_copy.mkpath
+    context "with an extra app in the staging directory" do
+      before do
+        source_path.mkpath
+        staged_app_copy = source_path.sub("Caffeine.app", "Caffeine Deluxe.app")
+        staged_app_copy.mkpath
 
-      install_phase
+        install_phase
+      end
 
-      expect(target_path).to be_a_directory
-      expect(source_path).to be_a_symlink
+      it "only installs the specified apps", :aggregate_failures do
+        expect(target_path).to be_a_directory
+        expect(source_path).to be_a_symlink
 
-      expect(Pathname(cask.config.appdir).join("Caffeine Deluxe.app")).not_to exist
-      expect(cask.staged_path.join("Caffeine Deluxe.app")).to be_a_directory
+        expect(Pathname(cask.config.appdir).join("Caffeine Deluxe.app")).not_to exist
+        expect(cask.staged_path.join("Caffeine Deluxe.app")).to be_a_directory
+      end
     end
 
-    it "avoids clobbering an existing app by moving over it", :aggregate_failures do
-      source_path.mkpath
-      target_path.mkpath
+    context "with an existing app" do
+      before do
+        source_path.mkpath
+        target_path.mkpath
+      end
 
-      expect { install_phase }
-        .to raise_error(Cask::CaskError, "It seems there is already an App at '#{target_path}'.")
+      it "avoids clobbering it during the move", :aggregate_failures do
+        expect { install_phase }
+          .to raise_error(Cask::CaskError, "It seems there is already an App at '#{target_path}'.")
 
-      expect(source_path).to be_a_directory
-      expect(target_path).to be_a_directory
-      expect(File.identical?(source_path, target_path)).to be false
+        expect(source_path).to be_a_directory
+        expect(target_path).to be_a_directory
+        expect(File.identical?(source_path, target_path)).to be false
+      end
     end
   end
 end

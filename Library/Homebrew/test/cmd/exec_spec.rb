@@ -120,6 +120,10 @@ RSpec.describe Homebrew::Cmd::Exec do
       FileUtils.rm_rf fake_brew.dirname
     end
 
+    def expect_active_version(env, *args, output:)
+      expect { expect(brew_sh(*args, env)).to be_a_success }.to output(output).to_stdout.and output("").to_stderr
+    end
+
     it "runs commands in formula environments and supports the x alias", :aggregate_failures, :integration_test do
       brew_sh_env = {
         "HOMEBREW_BREW_SH" => (HOMEBREW_PREFIX/"bin/brew").to_s,
@@ -127,21 +131,9 @@ RSpec.describe Homebrew::Cmd::Exec do
         "HOMEBREW_COLOR"   => nil,
         "GITHUB_ACTIONS"   => nil,
       }
-      expect do
-        expect(brew_sh("exec", executable_name, "arg", brew_sh_env))
-          .to be_a_success
-      end.to(
-        output("active-version arg\n").to_stdout
-          .and(output("").to_stderr),
-      )
-
-      expect do
-        expect(brew_sh("x", "--formulae=#{formula_name}", executable_name, brew_sh_env))
-          .to be_a_success
-      end.to(
-        output("active-version\n").to_stdout
-          .and(output("").to_stderr),
-      )
+      expect_active_version(brew_sh_env, "exec", executable_name, "arg", output: "active-version arg\n")
+      expect_active_version(brew_sh_env, "x", "--formulae=#{formula_name}", executable_name,
+                            output: "active-version\n")
     end
 
     it "runs a script with all the explicit formulae in its environment" do

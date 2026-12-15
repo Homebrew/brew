@@ -67,14 +67,19 @@ RSpec.describe Homebrew::Cmd::FetchCmd do
       expect(downloads).to eq([foo.resource("fixture"), bottle])
     end
 
-    it "loads the formula source to find test resources when using the API" do
-      ENV.delete("HOMEBREW_TEST_GENERIC_OS")
-      allow(foo).to receive(:loaded_from_api?).and_return(true)
-      source_foo = formula("foo", url: "https://brew.sh/foo-1.0.tar.gz")
-      allow(source_foo).to receive(:loaded_from_api?).and_return(false)
-      expect(Homebrew::API::Formula).to receive(:source_download_formula).with(foo).and_return(source_foo)
+    context "when using the API" do
+      before do
+        ENV.delete("HOMEBREW_TEST_GENERIC_OS")
+        allow(foo).to receive(:loaded_from_api?).and_return(true)
+      end
 
-      cmd.run
+      it "loads the formula source to find test resources" do
+        source_foo = formula("foo", url: "https://brew.sh/foo-1.0.tar.gz")
+        allow(source_foo).to receive(:loaded_from_api?).and_return(false)
+        expect(Homebrew::API::Formula).to receive(:source_download_formula).with(foo).and_return(source_foo)
+
+        cmd.run
+      end
     end
 
     it "runs the build fetch hook when fetching sources" do
@@ -90,134 +95,168 @@ RSpec.describe Homebrew::Cmd::FetchCmd do
     end
 
     test_each(%w[--build-from-source --build-bottle --force-bottle --bottle-tag=arm64_tahoe --deps]) do |flag|
-      it "combines test resource downloads with #{flag}" do
-        cmd = described_class.new(["--test", flag, "foo"])
-        allow(cmd.args.named).to receive_messages(to_formulae: [foo], to_formulae_and_casks: [foo])
-        allow(cmd).to receive(:fetch_bottle?).and_return(false)
-        allow(cmd).to receive(:run_fetch_hook)
-        allow(foo).to receive(:recursive_dependencies).and_return([])
+      context "with #{flag}" do
+        before do
+          cmd = described_class.new(["--test", flag, "foo"])
+          allow(cmd.args.named).to receive_messages(to_formulae: [foo], to_formulae_and_casks: [foo])
+          allow(cmd).to receive(:fetch_bottle?).and_return(false)
+          allow(cmd).to receive(:run_fetch_hook)
+          allow(foo).to receive(:recursive_dependencies).and_return([])
 
-        cmd.run
+          cmd.run
+        end
 
-        expect(downloads).to eq([foo.resource("fixture"), foo.resource, foo.resource("build")])
+        it "combines test resource downloads" do
+          expect(downloads).to eq([foo.resource("fixture"), foo.resource, foo.resource("build")])
+        end
       end
     end
   end
 
-  it "silently skips a formula's fetch hook until its dependencies are installed", :aggregate_failures do
-    cmd = described_class.new(["--build-from-source", "foo"])
-    dependency = formula("bar", url: "bar-1.0")
-    foo = formula("foo") do
-      T.bind(self, T.class_of(Formula))
-      url "foo-1.0"
+  context "with missing dependencies" do
+    let!(:command) { described_class.new(["--build-from-source", "foo"]) }
 
-      sig { void }
-      def fetch; end
+    let!(:dependency) { formula("bar", url: "bar-1.0") }
+
+    let(:test_foo) do
+      formula("foo") do
+        T.bind(self, T.class_of(Formula))
+        url "foo-1.0"
+
+        sig { void }
+        def fetch; end
+      end
     end
-    allow(foo).to receive(:recursive_dependencies).and_return([instance_double(Dependency, to_formula: dependency)])
-    expect(FormulaInstaller).not_to receive(:new)
 
-    expect { cmd.run_fetch_hook(foo) }.not_to output.to_stderr
+    it "silently skips the formula's fetch hook", :aggregate_failures do
+      allow(test_foo).to receive(:recursive_dependencies).and_return([instance_double(Dependency,
+                                                                                      to_formula: dependency)])
+      expect(FormulaInstaller).not_to receive(:new)
+
+      expect { command.run_fetch_hook(test_foo) }.not_to output.to_stderr
+    end
   end
 
-  it "loads the formula source to enqueue its resources when using the API" do
-    ENV.delete("HOMEBREW_TEST_GENERIC_OS")
-    cmd = described_class.new(["--build-from-source", "foo"])
-    api_foo = formula("foo", url: "https://brew.sh/foo-1.0.tar.gz")
-    allow(api_foo).to receive(:loaded_from_api?).and_return(true)
-    download_queue = instance_double(Homebrew::DownloadQueue, enqueue: nil, fetch: nil, shutdown: nil)
-    allow(Homebrew::DownloadQueue).to receive(:new).and_return(download_queue)
-    allow(cmd.args.named).to receive_messages(to_formulae_and_casks: [api_foo])
-    allow(Formulary).to receive_messages(factory: api_foo, from_path: api_foo)
-    allow(cmd).to receive(:run_fetch_hook)
-    allow(Homebrew::API::Formula).to receive(:source_download_formula).with(api_foo).and_return(foo)
-    expect(download_queue).to receive(:enqueue).with(foo.resource("build"))
+  context "when using the API" do
+    let(:cmd) { described_class.new(["--build-from-source", "foo"]) }
 
-    cmd.run
+    let(:download_queue) { instance_double(Homebrew::DownloadQueue, enqueue: nil, fetch: nil, shutdown: nil) }
+
+    before do
+      ENV.delete("HOMEBREW_TEST_GENERIC_OS")
+      cmd
+      api_foo = formula("foo", url: "https://brew.sh/foo-1.0.tar.gz")
+      allow(api_foo).to receive(:loaded_from_api?).and_return(true)
+
+      allow(Homebrew::DownloadQueue).to receive(:new).and_return(download_queue)
+      allow(cmd.args.named).to receive_messages(to_formulae_and_casks: [api_foo])
+      allow(Formulary).to receive_messages(factory: api_foo, from_path: api_foo)
+      allow(cmd).to receive(:run_fetch_hook)
+      allow(Homebrew::API::Formula).to receive(:source_download_formula).with(api_foo).and_return(foo)
+    end
+
+    it "loads the formula source to enqueue its resources" do
+      expect(download_queue).to receive(:enqueue).with(foo.resource("build"))
+
+      cmd.run
+    end
   end
 
-  it "uses API bottle metadata before loading simple core formulae", :aggregate_failures do
-    cmd = described_class.new(["fast-fetch"])
-    download_queue = instance_double(Homebrew::DownloadQueue, fetch: nil, shutdown: nil)
-    bottle_tag = with_env(HOMEBREW_TEST_GENERIC_OS: nil) { Utils::Bottles.tag }
-    formula_struct = Homebrew::API::FormulaStruct.from_hash(
-      "bottle_checksums"     => [
-        {
-          cellar:            :any_skip_relocation,
-          bottle_tag.to_sym => "d7b9f4e8bf83608b71fe958a99f19f2e5e68bb2582965d32e41759c24f1aef97",
-        },
-      ],
-      "bottle_present"       => true,
-      "desc"                 => "fast fetch",
-      "homepage"             => "https://brew.sh",
-      "license"              => "MIT",
-      "ruby_source_checksum" => "abc123",
-      "stable_present"       => true,
-      "stable_version"       => "1.0",
-    )
-    enqueued_downloads = []
+  context "with simple core formulae" do
+    let!(:cmd) { described_class.new(["fast-fetch"]) }
 
-    allow(Homebrew::DownloadQueue).to receive(:new).and_return(download_queue)
-    allow(download_queue).to receive(:enqueue) { |download| enqueued_downloads << download }
-    allow(Homebrew::API::Internal).to receive_messages(
-      formula_aliases: {},
-      formula_renames: {},
-      formula_struct:  formula_struct,
-    )
-    allow(Homebrew::API::Internal).to receive(:formula_name?) { |name| name == "fast-fetch" }
+    let!(:download_queue) { instance_double(Homebrew::DownloadQueue, fetch: nil, shutdown: nil) }
 
-    expect(cmd.args.named).not_to receive(:to_formulae_and_casks)
-    expect(Formulary).not_to receive(:factory)
-    expect(download_queue).to receive(:shutdown)
+    let(:enqueued_downloads) { [] }
 
-    with_env(HOMEBREW_TEST_GENERIC_OS: nil) { cmd.run }
+    before do
+      bottle_tag = with_env(HOMEBREW_TEST_GENERIC_OS: nil) { Utils::Bottles.tag }
+      formula_struct = Homebrew::API::FormulaStruct.from_hash(
+        "bottle_checksums"     => [
+          {
+            cellar:            :any_skip_relocation,
+            bottle_tag.to_sym => "d7b9f4e8bf83608b71fe958a99f19f2e5e68bb2582965d32e41759c24f1aef97",
+          },
+        ],
+        "bottle_present"       => true,
+        "desc"                 => "fast fetch",
+        "homepage"             => "https://brew.sh",
+        "license"              => "MIT",
+        "ruby_source_checksum" => "abc123",
+        "stable_present"       => true,
+        "stable_version"       => "1.0",
+      )
 
-    expect(enqueued_downloads).to include(an_instance_of(Bottle))
+      allow(Homebrew::DownloadQueue).to receive(:new).and_return(download_queue)
+      allow(download_queue).to receive(:enqueue) { |download| enqueued_downloads << download }
+      allow(Homebrew::API::Internal)
+        .to receive_messages(formula_aliases: {}, formula_renames: {}, formula_struct: formula_struct)
+      allow(Homebrew::API::Internal).to receive(:formula_name?) { |name| name == "fast-fetch" }
+    end
+
+    it "uses API bottle metadata before loading the formulae", :aggregate_failures do
+      expect(cmd.args.named).not_to receive(:to_formulae_and_casks)
+      expect(Formulary).not_to receive(:factory)
+      expect(download_queue).to receive(:shutdown)
+
+      with_env(HOMEBREW_TEST_GENERIC_OS: nil) { cmd.run }
+
+      expect(enqueued_downloads).to include(an_instance_of(Bottle))
+    end
   end
 
-  it "uses API cask metadata before loading simple core casks", :aggregate_failures do
-    cmd = described_class.new(["--cask", "fast-cask"])
-    download_queue = instance_double(Homebrew::DownloadQueue, fetch: nil, shutdown: nil)
-    cask_struct = Homebrew::API::CaskStruct.new(
-      sha256:   "d7b9f4e8bf83608b71fe958a99f19f2e5e68bb2582965d32e41759c24f1aef97",
-      url_args: ["https://example.com/fast-cask.zip"],
-      version:  "1.0",
-    )
-    enqueued_downloads = []
+  context "with simple core casks" do
+    let!(:cmd) { described_class.new(["--cask", "fast-cask"]) }
 
-    allow(Homebrew::DownloadQueue).to receive(:new).and_return(download_queue)
-    allow(download_queue).to receive(:enqueue) { |download| enqueued_downloads << download }
-    allow(Homebrew::API::Internal).to receive_messages(
-      cask_renames: {},
-      cask_struct:  cask_struct,
-    )
-    allow(Homebrew::API::Internal).to receive(:cask_name?) { |token| token == "fast-cask" }
+    let!(:download_queue) { instance_double(Homebrew::DownloadQueue, fetch: nil, shutdown: nil) }
 
-    expect(cmd.args.named).not_to receive(:to_formulae_and_casks)
-    expect(Cask::CaskLoader).not_to receive(:load)
-    expect(download_queue).to receive(:shutdown)
+    let(:enqueued_downloads) { [] }
 
-    with_env(HOMEBREW_TEST_GENERIC_OS: nil) { cmd.run }
+    before do
+      cask_struct = Homebrew::API::CaskStruct.new(
+        sha256:   "d7b9f4e8bf83608b71fe958a99f19f2e5e68bb2582965d32e41759c24f1aef97",
+        url_args: ["https://example.com/fast-cask.zip"],
+        version:  "1.0",
+      )
 
-    expect(enqueued_downloads).to include(an_instance_of(Cask::Download))
+      allow(Homebrew::DownloadQueue).to receive(:new).and_return(download_queue)
+      allow(download_queue).to receive(:enqueue) { |download| enqueued_downloads << download }
+      allow(Homebrew::API::Internal).to receive_messages(cask_renames: {}, cask_struct: cask_struct)
+      allow(Homebrew::API::Internal).to receive(:cask_name?) { |token| token == "fast-cask" }
+    end
+
+    it "uses API cask metadata before loading the casks", :aggregate_failures do
+      expect(cmd.args.named).not_to receive(:to_formulae_and_casks)
+      expect(Cask::CaskLoader).not_to receive(:load)
+      expect(download_queue).to receive(:shutdown)
+
+      with_env(HOMEBREW_TEST_GENERIC_OS: nil) { cmd.run }
+
+      expect(enqueued_downloads).to include(an_instance_of(Cask::Download))
+    end
   end
 
-  it "downloads Formula and Cask URLs concurrently", :aggregate_failures, :cask, :integration_test do
-    setup_test_formula "testball1"
-    setup_test_formula "testball2"
+  context "with two formulae and a cask" do
+    before do
+      setup_test_formula "testball1"
+      setup_test_formula "testball2"
+    end
 
-    expect do
-      brew "fetch", "--verbose", "testball1", "testball2", "local-caffeine"
-    end.to output(include(Formula["testball1"].cached_download.to_s,
-                          Formula["testball2"].cached_download.to_s,
-                          Cask::Download.new(Cask::CaskLoader.load("local-caffeine")).cached_download.to_s)).to_stdout
-      .and be_a_success
+    let(:downloads) do
+      [
+        Formula["testball1"].cached_download.to_s,
+        Formula["testball2"].cached_download.to_s,
+        Cask::Download.new(Cask::CaskLoader.load("local-caffeine")).cached_download.to_s,
+      ]
+    end
 
-    expect(HOMEBREW_CACHE/"testball1--0.1.tbz").to be_a_symlink
-    expect(HOMEBREW_CACHE/"testball1--0.1.tbz").to exist
-    expect(HOMEBREW_CACHE/"testball2--0.1.tbz").to be_a_symlink
-    expect(HOMEBREW_CACHE/"testball2--0.1.tbz").to exist
-    expect((HOMEBREW_CACHE/"downloads").glob("*--caffeine.zip")).not_to be_empty
+    it "downloads all URLs concurrently", :aggregate_failures, :cask, :integration_test do
+      expect { brew "fetch", "--verbose", "testball1", "testball2", "local-caffeine" }
+        .to output(include(*downloads)).to_stdout.and be_a_success
+      links = [HOMEBREW_CACHE/"testball1--0.1.tbz", HOMEBREW_CACHE/"testball2--0.1.tbz"]
+      expect(links).to all(be_a_symlink.and(exist))
+      expect((HOMEBREW_CACHE/"downloads").glob("*--caffeine.zip")).not_to be_empty
+    end
   end
 
   describe "#cask_downloads", :cask do
@@ -228,30 +267,34 @@ RSpec.describe Homebrew::Cmd::FetchCmd do
       described_class.new(["--cask", "--all-platforms", cask.token]).cask_downloads(cask)
     end
 
-    it "keeps each queued download's platform and language values independent" do
-      cask = Cask::CaskLoader.from_content(<<~RUBY)
-        cask "localised-platforms" do
-          version "1.0"
-          arch arm: "arm", intel: "intel"
-          os macos: "macos", linux: "linux"
-          language "en", default: true do
-            sha256 "#{"0" * 64}"
-            "en"
+    context "with multiple queued downloads" do
+      let(:downloads) do
+        cask = Cask::CaskLoader.from_content(<<~RUBY)
+          cask "localised-platforms" do
+            version "1.0"
+            arch arm: "arm", intel: "intel"
+            os macos: "macos", linux: "linux"
+            language "en", default: true do
+              sha256 "#{"0" * 64}"
+              "en"
+            end
+            language "fr" do
+              sha256 "#{"1" * 64}"
+              "fr"
+            end
+            url "https://example.com/\#{os}-\#{arch}-\#{language}.zip"
           end
-          language "fr" do
-            sha256 "#{"1" * 64}"
-            "fr"
-          end
-          url "https://example.com/\#{os}-\#{arch}-\#{language}.zip"
-        end
-      RUBY
-      downloads = described_class.new(["--cask", "--all-platforms", cask.token]).cask_downloads(cask)
+        RUBY
+        described_class.new(["--cask", "--all-platforms", cask.token]).cask_downloads(cask)
+      end
 
-      expect(downloads.map { |download| [File.basename(download.url.to_s), download.checksum.to_s] })
-        .to match_array(%w[macos linux].product(%w[intel arm], %w[en fr]).map do |os, arch, language|
-          english = language == "en"
-          ["#{os}-#{arch}-#{language}.zip", (english ? "0" : "1") * 64]
-        end)
+      it "keeps platform and language values independent" do
+        expect(downloads.map { |download| [File.basename(download.url.to_s), download.checksum.to_s] })
+          .to match_array(%w[macos linux].product(%w[intel arm], %w[en fr]).map do |os, arch, language|
+            english = language == "en"
+            ["#{os}-#{arch}-#{language}.zip", (english ? "0" : "1") * 64]
+          end)
+      end
     end
 
     it "fetches platform-specific artifacts with `--all-platforms` flag" do

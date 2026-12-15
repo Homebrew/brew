@@ -59,15 +59,20 @@ RSpec.describe Homebrew::DevCmd::GenerateInternalApi do
     end
   end
 
-  it "fails on a Homebrew/core bottle block that does not pin its manifest" do
-    stub_api_taps
-    allow(Formulary).to receive(:factory).with("foo").and_return(
-      instance_double(Formula, name:                    "foo",
-                               to_hash_with_variations: { "bottle" => { "stable" => { "files" => {} } } }),
-    )
+  context "with a homebrew/core bottle block without a pinned manifest" do
+    before do
+      stub_api_taps
+      allow(Formulary).to receive(:factory).with("foo").and_return(
+        instance_double(Formula, name:                    "foo",
+                                 to_hash_with_variations: { "bottle" => { "stable" => { "files" => {} } } }),
+      )
+    end
 
-    expect { mktmpdir { |path| path.cd { described_class.new(["--dry-run"]).run } } }
-      .to raise_error(RuntimeError, /no `manifest_sha256`/).and output(/generating data for formula 'foo'/).to_stderr
+    it "fails the check" do
+      expect { mktmpdir { |path| path.cd { described_class.new(["--dry-run"]).run } } }
+        .to raise_error(RuntimeError,
+                        /no `manifest_sha256`/).and output(/generating data for formula 'foo'/).to_stderr
+    end
   end
 
   describe "regenerating the internal API" do
@@ -118,23 +123,29 @@ RSpec.describe Homebrew::DevCmd::GenerateInternalApi do
         .and_return(instance_double(Homebrew::API::CaskStruct, serialize: { "token" => "old" }))
     end
 
-    it "regenerates metadata and package data on every run", :aggregate_failures do
-      expect(Formulary.factory("foo")).to receive(:to_hash_with_variations)
-        .with(include_compiler_variations: true)
-        .twice
-        .and_return({ "name" => "old" }, { "name" => "foo" })
+    context "with multiple runs" do
+      sig { returns(Formula) }
+      subject(:formula) { Formulary.factory("foo") }
 
-      mktmpdir do |path|
+      sig { returns(Pathname) }
+      let(:path) { mktmpdir }
+
+      before do
+        allow(formula).to receive(:to_hash_with_variations)
+          .with(include_compiler_variations: true)
+          .and_return({ "name" => "old" }, { "name" => "foo" })
+      end
+
+      it "regenerates metadata and package data on every run", :aggregate_failures do
+        expect(formula).to receive(:to_hash_with_variations).with(include_compiler_variations: true).twice
         path.cd { 2.times { described_class.new([]).run } }
-
         json = JSON.parse((path/"api/internal/packages.arm64_sonoma.json").read)
-        expect(json["metadata"]).to eq({
-          "homebrew_version" => "4.2.18",
-          "bottle_tag"       => "arm64_sonoma",
-          "generated_at"     => 1_714_056_000,
+        expect(json).to include({
+          "metadata" => { "homebrew_version" => "4.2.18", "bottle_tag" => "arm64_sonoma",
+                          "generated_at" => 1_714_056_000 },
+          "formulae" => include("foo" => include("executables" => ["foo-tool", "food"])),
+          "casks"    => include("c" => include("token" => "c")),
         })
-        expect(json.dig("formulae", "foo", "executables")).to eq(["foo-tool", "food"])
-        expect(json.dig("casks", "c", "token")).to eq("c")
       end
     end
   end

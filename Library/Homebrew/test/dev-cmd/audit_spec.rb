@@ -38,14 +38,16 @@ RSpec.describe Homebrew::DevCmd::Audit do
     subject(:audit) { described_class.new(["--tap=homebrew/test"]) }
 
     let(:tap_path) { Tap.fetch("homebrew/test-audit").path }
-    let(:macos_only_cask_file) { tap_path/"Casks/macos-only-example.rb" }
-    let(:linux_cask_file) { tap_path/"Casks/linux-example.rb" }
+
     let(:linux_only_cask_file) { tap_path/"Casks/linux-only-example.rb" }
+
     let(:tap) do
       instance_double(Tap, formula_files: [], cask_files: [macos_only_cask_file, linux_cask_file,
                                                            linux_only_cask_file])
     end
 
+    def macos_only_cask_file = tap_path/"Casks/macos-only-example.rb"
+    def linux_cask_file = tap_path/"Casks/linux-example.rb"
     after { FileUtils.rm_rf tap_path }
 
     before do
@@ -100,29 +102,38 @@ RSpec.describe Homebrew::DevCmd::Audit do
       allow(Tap).to receive(:installed).and_return([])
     end
 
-    it "audits a Linux-only cask on its supported platform" do
-      cask = Homebrew::SimulateSystem.with(os: :linux, arch: :arm) do
-        Cask::CaskLoader.from_path(linux_only_cask_file)
-      end
-      audited_systems = []
-      allow(Cask::Auditor).to receive(:audit) do
-        audited_systems << [Homebrew::SimulateSystem.current_os, Homebrew::SimulateSystem.current_arch]
-        []
+    context "with a Linux-only cask" do
+      let(:audited_systems) { [] }
+
+      before do
+        cask = Homebrew::SimulateSystem.with(os: :linux, arch: :arm) do
+          Cask::CaskLoader.from_path(linux_only_cask_file)
+        end
+
+        allow(Cask::Auditor).to receive(:audit) do
+          audited_systems << [Homebrew::SimulateSystem.current_os, Homebrew::SimulateSystem.current_arch]
+          []
+        end
+
+        audit.audit_cask(cask, [[:macos, :arm]], no_named_args: true)
       end
 
-      audit.audit_cask(cask, [[:macos, :arm]], no_named_args: true)
-
-      expect(audited_systems).to eq([[:linux, :arm]])
+      it "audits the cask on its supported platform" do
+        expect(audited_systems).to eq([[:linux, :arm]])
+      end
     end
 
-    it "audits Linux-supporting casks and skips macOS-only ones on Linux" do
-      problems = a_string_matching(
-        /\A(?=.*linux-example)(?=.*a sha256 stanza is required)(?!.*macos-only-example).*\z/m,
-      )
+    context "for Linux" do
+      let(:problems) do
+        a_string_matching(
+          /\A(?=.*linux-example)(?=.*a sha256 stanza is required)(?!.*macos-only-example).*\z/m,
+        )
+      end
 
-      Homebrew::SimulateSystem.with(os: :linux) do
-        expect { audit.run }.to output(problems).to_stdout
-                                                .and output(/1 problem in 1 cask detected/).to_stderr
+      it "audits Linux-supporting casks and skips macOS-only ones" do
+        Homebrew::SimulateSystem.with(os: :linux) do
+          expect { audit.run }.to output(problems).to_stdout.and output(/1 problem in 1 cask detected/).to_stderr
+        end
       end
     end
 
@@ -159,31 +170,35 @@ RSpec.describe Homebrew::DevCmd::Audit do
         .not_to output.to_stdout
     end
 
-    it "audits ARM-only casks under ARM when auditing Intel" do
-      arm_url_cask_file = tap_path/"Casks/arm-url-example.rb"
-      arm_url_cask_file.write <<~RUBY
-        cask "arm-url-example" do
-          version "1.0"
-          sha256 "0000000000000000000000000000000000000000000000000000000000000000"
+    context "when auditing Intel" do
+      before do
+        arm_url_cask_file = tap_path/"Casks/arm-url-example.rb"
+        arm_url_cask_file.write <<~RUBY
+          cask "arm-url-example" do
+            version "1.0"
+            sha256 "0000000000000000000000000000000000000000000000000000000000000000"
 
-          on_arm do
-            url "https://example.invalid/x-\#{version}.tar.gz"
+            on_arm do
+              url "https://example.invalid/x-\#{version}.tar.gz"
+            end
+
+            name "Example"
+            desc "ARM-only cask"
+            homepage "https://example.invalid/"
+
+            depends_on arch: :arm64
+
+            binary "x"
+            zap :not_required
           end
+        RUBY
+        allow(tap).to receive(:cask_files).and_return([arm_url_cask_file])
+      end
 
-          name "Example"
-          desc "ARM-only cask"
-          homepage "https://example.invalid/"
-
-          depends_on arch: :arm64
-
-          binary "x"
-          zap :not_required
+      it "audits ARM-only casks under ARM" do
+        Homebrew::SimulateSystem.with(os: :macos, arch: :intel) do
+          expect { audit.run }.not_to output.to_stdout
         end
-      RUBY
-      allow(tap).to receive(:cask_files).and_return([arm_url_cask_file])
-
-      Homebrew::SimulateSystem.with(os: :macos, arch: :intel) do
-        expect { audit.run }.not_to output.to_stdout
       end
     end
 
@@ -246,20 +261,27 @@ RSpec.describe Homebrew::DevCmd::Audit do
         .to output(/a sha256 stanza is required/).to_stdout
     end
 
-    it "audits an installed cask whose tap source has been removed" do
-      path = write_test_file(Cask::Caskroom.path/"removed/.metadata/1.0/20200101000000.000/Casks/removed.rb", <<~RUBY)
-        cask "removed" do
-          version "1.0"
-          sha256 :no_check
-          url "https://example.com/removed-1.0.zip"
-        end
-      RUBY
-      cask = Cask::CaskLoader.load_from_installed_caskfile(path)
-      allow(Formula).to receive(:installed).and_return([])
-      allow(Cask::Caskroom).to receive(:casks).and_return([cask])
-      allow(Cask::Auditor).to receive(:audit).and_return([])
+    context "with an installed cask whose tap source was removed" do
+      before do
+        path = write_test_file(Cask::Caskroom.path/"removed/.metadata/1.0/20200101000000.000/Casks/removed.rb",
+                               <<~RUBY)
+                                 cask "removed" do
+                                   version "1.0"
+                                   sha256 :no_check
+                                   url "https://example.com/removed-1.0.zip"
+                                 end
+                               RUBY
+        cask = Cask::CaskLoader.load_from_installed_caskfile(path)
+        allow(Formula).to receive(:installed).and_return([])
+        allow(Cask::Caskroom).to receive(:casks).and_return([cask])
+        allow(Cask::Auditor).to receive(:audit).and_return([])
+      end
 
-      expect { described_class.new(["--installed", "--skip-style", "--os=all", "--arch=all"]).run }.not_to raise_error
+      it "audits the installed cask" do
+        expect do
+          described_class.new(["--installed", "--skip-style", "--os=all", "--arch=all"]).run
+        end.not_to raise_error
+      end
     end
 
     it "enumerates cask paths only once when auditing a tap across platforms" do
@@ -279,109 +301,140 @@ RSpec.describe Homebrew::DevCmd::Audit do
       described_class.new(["--tap=homebrew/test", "--os=all", "--arch=all"]).run
     end
 
-    it "re-evaluates casks for each platform without exposing sensitive environment variables" do
-      linux_cask_file.write <<~RUBY
-        cask "linux-example" do
-          on_macos do
-            on_intel do
-              version "1.0"
+    context "for each platform without exposing sensitive environment variables" do
+      let(:cask) do
+        Homebrew::SimulateSystem.with(os: :macos, arch: :intel) do
+          Cask::CaskLoader.from_path(linux_cask_file)
+        end
+      end
+
+      let(:urls) { [] }
+
+      before do
+        linux_cask_file.write <<~RUBY
+          cask "linux-example" do
+            on_macos do
+              on_intel do
+                version "1.0"
+              end
+              on_arm do
+                version "2.0"
+              end
             end
-            on_arm do
-              version "2.0"
+            on_linux do
+              version "3.0"
             end
+            url "https://example.invalid/\#{version}/\#{ENV["HOMEBREW_SECRET_TOKEN"] == "secret" ? "exposed" : "scrubbed"}.zip"
           end
-          on_linux do
-            version "3.0"
+        RUBY
+        cask
+
+        stub_const("OnSystem::ALL_OS_OPTIONS", [:macos, :linux])
+        command = described_class.new(["--cask", "--skip-style", "--os=all", "--arch=all", "linux-example"])
+        allow(command.args.named).to receive(:to_formulae_and_casks_with_taps).and_return([cask])
+
+        allow(Cask::Auditor).to receive(:audit) do |loaded_cask, **|
+          urls << loaded_cask.url.to_s
+          []
+        end
+        ENV["HOMEBREW_SECRET_TOKEN"] = "secret"
+
+        command.run
+      end
+
+      it "re-evaluates casks" do
+        expect([urls, cask.url.to_s, ENV.fetch("HOMEBREW_SECRET_TOKEN")]).to eq([
+          %w[https://example.invalid/1.0/scrubbed.zip https://example.invalid/2.0/scrubbed.zip
+             https://example.invalid/3.0/scrubbed.zip https://example.invalid/3.0/scrubbed.zip],
+          "https://example.invalid/1.0/scrubbed.zip",
+          "secret",
+        ])
+      end
+    end
+
+    context "with cask corrections" do
+      let(:versions) { [] }
+
+      before do
+        allow(tap).to receive(:cask_files).and_return([linux_cask_file])
+
+        allow(Cask::Auditor).to receive(:audit) do |cask, **|
+          versions << cask.version.to_s
+          linux_cask_file.atomic_write(linux_cask_file.read.sub('version "1.0"', 'version "2.0"'))
+          []
+        end
+
+        described_class.new(["--tap=homebrew/test", "--fix", "--os=linux", "--arch=all"]).run
+      end
+
+      it "reloads corrections before auditing the next platform" do
+        expect(versions).to eq(["1.0", "2.0"])
+      end
+    end
+
+    context "with an installed formula whose tap source was removed" do
+      before do
+        path = write_test_file(HOMEBREW_CELLAR/"removed/1.0/.brew/removed.rb", <<~RUBY)
+          class Removed < Formula
+            url "https://example.com/removed-1.0.tar.gz"
           end
-          url "https://example.invalid/\#{version}/\#{ENV["HOMEBREW_SECRET_TOKEN"] == "secret" ? "exposed" : "scrubbed"}.zip"
-        end
-      RUBY
-      cask = Homebrew::SimulateSystem.with(os: :macos, arch: :intel) do
-        Cask::CaskLoader.from_path(linux_cask_file)
-      end
-      stub_const("OnSystem::ALL_OS_OPTIONS", [:macos, :linux])
-      command = described_class.new(["--cask", "--skip-style", "--os=all", "--arch=all", "linux-example"])
-      allow(command.args.named).to receive(:to_formulae_and_casks_with_taps).and_return([cask])
-      urls = []
-      allow(Cask::Auditor).to receive(:audit) do |loaded_cask, **|
-        urls << loaded_cask.url.to_s
-        []
-      end
-      ENV["HOMEBREW_SECRET_TOKEN"] = "secret"
-
-      command.run
-
-      expect([urls, cask.url.to_s, ENV.fetch("HOMEBREW_SECRET_TOKEN")]).to eq([
-        %w[https://example.invalid/1.0/scrubbed.zip https://example.invalid/2.0/scrubbed.zip
-           https://example.invalid/3.0/scrubbed.zip https://example.invalid/3.0/scrubbed.zip],
-        "https://example.invalid/1.0/scrubbed.zip",
-        "secret",
-      ])
-    end
-
-    it "reloads cask corrections before auditing the next platform" do
-      allow(tap).to receive(:cask_files).and_return([linux_cask_file])
-      versions = []
-      allow(Cask::Auditor).to receive(:audit) do |cask, **|
-        versions << cask.version.to_s
-        linux_cask_file.atomic_write(linux_cask_file.read.sub('version "1.0"', 'version "2.0"'))
-        []
+        RUBY
+        allow(Formula).to receive(:installed).and_return([Formulary.from_path(path)])
+        allow(Cask::Caskroom).to receive(:casks).and_return([])
       end
 
-      described_class.new(["--tap=homebrew/test", "--fix", "--os=linux", "--arch=all"]).run
+      it "audits the installed formula" do
+        auditor = instance_double(Homebrew::FormulaAuditor, audit: nil, problems: [], new_formula_problems: [])
+        allow(Homebrew::FormulaAuditor).to receive(:new).and_return(auditor)
 
-      expect(versions).to eq(["1.0", "2.0"])
+        expect { described_class.new(["--installed", "--skip-style"]).run }.not_to raise_error
+      end
     end
 
-    it "audits an installed formula whose tap source has been removed" do
-      path = write_test_file(HOMEBREW_CELLAR/"removed/1.0/.brew/removed.rb", <<~RUBY)
-        class Removed < Formula
-          url "https://example.com/removed-1.0.tar.gz"
-        end
-      RUBY
-      allow(Formula).to receive(:installed).and_return([Formulary.from_path(path)])
-      allow(Cask::Caskroom).to receive(:casks).and_return([])
-      auditor = instance_double(Homebrew::FormulaAuditor, audit: nil, problems: [], new_formula_problems: [])
-      allow(Homebrew::FormulaAuditor).to receive(:new).and_return(auditor)
+    context "when auditing a tap across platforms" do
+      let(:real_tap) { Tap.fetch("homebrew/test-audit") }
 
-      expect { described_class.new(["--installed", "--skip-style"]).run }.not_to raise_error
+      before do
+        write_test_file(real_tap.path/"Formula/example.rb", <<~RUBY)
+          class Example < Formula
+            url "https://example.com/example-1.0.tar.gz"
+          end
+        RUBY
+        allow(Tap).to receive(:fetch).with("homebrew/test").and_return(real_tap)
+        auditor = instance_double(Homebrew::FormulaAuditor, audit: nil, problems: [], new_formula_problems: [])
+        allow(Homebrew::FormulaAuditor).to receive(:new).and_return(auditor)
+        allow(real_tap).to receive(:cask_files).and_return([])
+      end
+
+      it "enumerates formula paths only once" do
+        expect(real_tap).to receive(:formula_files).once.and_call_original
+
+        described_class.new(["--tap=homebrew/test", "--skip-style", "--os=all", "--arch=all"]).run
+      end
     end
 
-    it "enumerates formula paths only once when auditing a tap across platforms" do
-      real_tap = Tap.fetch("homebrew/test-audit")
-      write_test_file(real_tap.path/"Formula/example.rb", <<~RUBY)
-        class Example < Formula
-          url "https://example.com/example-1.0.tar.gz"
-        end
-      RUBY
-      allow(Tap).to receive(:fetch).with("homebrew/test").and_return(real_tap)
-      auditor = instance_double(Homebrew::FormulaAuditor, audit: nil, problems: [], new_formula_problems: [])
-      allow(Homebrew::FormulaAuditor).to receive(:new).and_return(auditor)
-      allow(real_tap).to receive(:cask_files).and_return([])
-      expect(real_tap).to receive(:formula_files).once.and_call_original
+    context "with automatically disabled API access" do
+      before do
+        formula_file = write_test_file(tap_path/"Formula/example.rb", <<~RUBY)
+          class Example < Formula
+            desc "Example"
+            homepage "https://example.com"
+            url "https://example.com/example-1.0.tar.gz"
+            sha256 "0000000000000000000000000000000000000000000000000000000000000000"
 
-      described_class.new(["--tap=homebrew/test", "--skip-style", "--os=all", "--arch=all"]).run
-    end
+            depends_on "dependency"
+          end
+        RUBY
+        allow(tap).to receive_messages(formula_files: [formula_file], cask_files: [])
+        ENV["HOMEBREW_NO_INSTALL_FROM_API"] = "1"
+        ENV["HOMEBREW_AUTOMATICALLY_SET_NO_INSTALL_FROM_API"] = "1"
+      end
 
-    it "enables API access when auditing external formulae after it was automatically disabled",
-       :aggregate_failures do
-      formula_file = write_test_file(tap_path/"Formula/example.rb", <<~RUBY)
-        class Example < Formula
-          desc "Example"
-          homepage "https://example.com"
-          url "https://example.com/example-1.0.tar.gz"
-          sha256 "0000000000000000000000000000000000000000000000000000000000000000"
-
-          depends_on "dependency"
-        end
-      RUBY
-      allow(tap).to receive_messages(formula_files: [formula_file], cask_files: [])
-      formula_auditor = instance_double(Homebrew::FormulaAuditor, audit: nil, problems: [], new_formula_problems: [])
-
-      with_env(HOMEBREW_NO_INSTALL_FROM_API: "1", HOMEBREW_AUTOMATICALLY_SET_NO_INSTALL_FROM_API: "1") do
+      it "enables API access when auditing external formulae",
+         :aggregate_failures do
         expect(Homebrew::FormulaAuditor).to receive(:new) do
           expect(Homebrew::EnvConfig.no_install_from_api?).to be(false)
-          formula_auditor
+          instance_double(Homebrew::FormulaAuditor, audit: nil, problems: [], new_formula_problems: [])
         end
 
         audit.run
@@ -395,25 +448,33 @@ RSpec.describe Homebrew::DevCmd::Audit do
       ["--except-cops=FormulaAudit/Desc"]          => { only_cops: nil, except_cops: ["FormulaAudit/Desc"] },
       ["--only-cops=FormulaAudit/Desc"]            => { only_cops: ["FormulaAudit/Desc"], except_cops: nil },
     }) do |flags, cops|
-      it "checks style with #{cops} for #{flags}" do
-        formula_file = write_test_file(tap_path/"Formula/example.rb", <<~RUBY)
-          class Example < Formula
-            url "https://example.com/example-1.0.tar.gz"
-          end
-        RUBY
-        command = described_class.new([*flags, "example"])
-        allow(command.args.named).to receive_messages(
-          to_formulae_and_casks_with_taps: [Formulary.from_path(formula_file)],
-          to_paths:                        [formula_file],
-        )
-        allow(Homebrew::FormulaAuditor).to receive(:new)
-          .and_return(instance_double(Homebrew::FormulaAuditor, audit: nil, problems: [], new_formula_problems: []))
+      context "with #{flags}" do
+        let!(:formula_file) do
+          write_test_file(tap_path/"Formula/example.rb", <<~RUBY)
+            class Example < Formula
+              url "https://example.com/example-1.0.tar.gz"
+            end
+          RUBY
+        end
 
-        expect(Homebrew::Style).to receive(:check_style_json)
-          .with([formula_file], hash_including(cops))
-          .and_return(instance_double(Homebrew::Style::Offenses, for_path: []))
+        let(:command) { described_class.new([*flags, "example"]) }
 
-        command.run
+        before do
+          allow(command.args.named).to receive_messages(
+            to_formulae_and_casks_with_taps: [Formulary.from_path(formula_file)],
+            to_paths:                        [formula_file],
+          )
+          allow(Homebrew::FormulaAuditor).to receive(:new)
+            .and_return(instance_double(Homebrew::FormulaAuditor, audit: nil, problems: [], new_formula_problems: []))
+        end
+
+        it "checks style with #{cops}" do
+          expect(Homebrew::Style).to receive(:check_style_json).with([formula_file], hash_including(cops))
+                                                               .and_return(instance_double(Homebrew::Style::Offenses,
+                                                                                           for_path: []))
+
+          command.run
+        end
       end
     end
   end

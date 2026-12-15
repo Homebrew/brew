@@ -148,31 +148,40 @@ RSpec.describe Homebrew::API::Formula::FormulaStructGenerator do
       ])
     end
 
-    it "preserves custom autobump and lifecycle reasons through both API formats" do
-      hash["no_autobump_message"] = ":vendor-managed"
-      hash["deprecate_args"] = { "date" => "2020-01-01", "because" => "\\vendor-managed" }
-      hash["disable_args"] = { "date" => "2021-01-01", "because" => ":vendor-managed" }
-      restored = Homebrew::API::FormulaStruct.deserialize(JSON.parse(JSON.generate(struct.serialize)))
+    context "with custom autobump and lifecycle reasons" do
+      before do
+        hash["no_autobump_message"] = ":vendor-managed"
+        hash["deprecate_args"] = { "date" => "2020-01-01", "because" => "\\vendor-managed" }
+        hash["disable_args"] = { "date" => "2021-01-01", "because" => ":vendor-managed" }
+      end
 
-      expect([struct, restored]).to all(
-        have_attributes(
-          no_autobump_args: { because: ":vendor-managed" },
-          deprecate_args:   { date: "2020-01-01", because: "\\vendor-managed" },
-          disable_args:     { date: "2021-01-01", because: ":vendor-managed" },
-        ),
-      )
+      it "preserves the reasons through both API formats" do
+        restored = Homebrew::API::FormulaStruct.deserialize(JSON.parse(JSON.generate(struct.serialize)))
+
+        expect([struct, restored]).to all(
+          have_attributes(
+            no_autobump_args: { because: ":vendor-managed" },
+            deprecate_args:   { date: "2020-01-01", because: "\\vendor-managed" },
+            disable_args:     { date: "2021-01-01", because: ":vendor-managed" },
+          ),
+        )
+      end
     end
 
-    it "keeps requirements from a formula hash that wasn't converted to JSON" do
-      requirements_formula = formula do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/foo-1.0.tar.gz"
-        depends_on arch: :arm64
-        depends_on macos: :sonoma
+    context "with a formula hash that has not been converted to JSON" do
+      before do
+        requirements_formula = formula do
+          T.bind(self, T.class_of(Formula))
+          url "https://brew.sh/foo-1.0.tar.gz"
+          depends_on arch: :arm64
+          depends_on macos: :sonoma
+        end
+        hash["requirements"] = requirements_formula.to_hash["requirements"]
       end
-      hash["requirements"] = requirements_formula.to_hash["requirements"]
 
-      expect(struct.stable_dependencies).to eq([{ arch: [:arm64] }, { macos: [:sonoma] }])
+      it "keeps its requirements" do
+        expect(struct.stable_dependencies).to eq([{ arch: [:arm64] }, { macos: [:sonoma] }])
+      end
     end
 
     test_each([[:arm64_sonoma, false], [:arm64_ventura, true], [:sonoma, true]]) do |(tag, incompatible)|

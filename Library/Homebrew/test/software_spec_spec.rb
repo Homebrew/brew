@@ -30,13 +30,17 @@ RSpec.describe SoftwareSpec do
       expect(spec.resource("foo")).not_to be_test
     end
 
-    it "rejects unknown resource types" do
-      expect do
+    context "with an unknown resource type" do
+      let(:test_resource) do
         spec.resource("fixture", :unknown) do
           T.bind(self, Resource)
           url "fixture-1.0"
         end
-      end.to raise_error(ArgumentError, "Unknown resource type: :unknown")
+      end
+
+      it "rejects the resource" do
+        expect { test_resource }.to raise_error(ArgumentError, "Unknown resource type: :unknown")
+      end
     end
 
     it "defines a resource" do
@@ -47,39 +51,53 @@ RSpec.describe SoftwareSpec do
       expect(spec).to have_defined_resource("foo")
     end
 
-    it "sets itself to be the resource's owner" do
-      spec.resource("foo") do
-        T.bind(self, Resource)
-        url "foo-1.0"
-      end
-      spec.owner = owner
-      spec.resources.each_value do |r|
-        expect(r.owner).to eq(spec)
-      end
-    end
-
-    it "receives the owner's version if it has no own version" do
-      spec.url("foo-42")
-      spec.resource("bar") do
-        T.bind(self, Resource)
-        url "bar"
-      end
-      spec.owner = owner
-
-      expect(spec.resource("bar").version).to eq("42")
-    end
-
-    it "raises an error when duplicate resources are defined" do
-      spec.resource("foo") do
-        T.bind(self, Resource)
-        url "foo-1.0"
-      end
-      expect do
+    context "with a resource" do
+      before do
         spec.resource("foo") do
           T.bind(self, Resource)
           url "foo-1.0"
         end
-      end.to raise_error(DuplicateResourceError)
+        spec.owner = owner
+      end
+
+      it "sets itself as the resource's owner" do
+        spec.resources.each_value { |r| expect(r.owner).to eq(spec) }
+      end
+    end
+
+    context "if it has no own version" do
+      before do
+        spec.url("foo-42")
+        spec.resource("bar") do
+          T.bind(self, Resource)
+          url "bar"
+        end
+        spec.owner = owner
+      end
+
+      it "receives the owner's version" do
+        expect(spec.resource("bar").version).to eq("42")
+      end
+    end
+
+    context "when duplicate resources are defined" do
+      before do
+        spec.resource("foo") do
+          T.bind(self, Resource)
+          url "foo-1.0"
+        end
+      end
+
+      let(:duplicate_resource) do
+        spec.resource("foo") do
+          T.bind(self, Resource)
+          url "foo-1.0"
+        end
+      end
+
+      it "raises an error" do
+        expect { duplicate_resource }.to raise_error(DuplicateResourceError)
+      end
     end
 
     it "raises an error when accessing missing resources" do
@@ -141,12 +159,13 @@ RSpec.describe SoftwareSpec do
 
     it "allows specifying deprecated options as a Hash from an Array/String to an Array/String" do
       spec.deprecated_option(["foo1", "foo2"] => "bar1", "foo3" => ["bar2", "bar3"])
-      expect(spec.deprecated_options).to include(
+      options = [
         DeprecatedOption.new("foo1", "bar1"),
         DeprecatedOption.new("foo2", "bar1"),
         DeprecatedOption.new("foo3", "bar2"),
         DeprecatedOption.new("foo3", "bar3"),
-      )
+      ]
+      expect(spec.deprecated_options).to include(*options)
     end
 
     it "raises an error when empty" do
@@ -178,139 +197,123 @@ RSpec.describe SoftwareSpec do
     end
   end
 
-  describe "#uses_from_macos" do
-    context "when simulating Linux" do
-      around do |example|
-        Homebrew::SimulateSystem.with(os: :linux) do
-          example.run
-        end
-      end
-
-      it "allows specifying dependencies", :aggregate_failures do
-        spec.uses_from_macos("foo")
-
-        expect(spec.declared_deps).not_to be_empty
-        expect(spec.deps).not_to be_empty
-        expect(spec.deps.first.name).to eq("foo")
-        expect(spec.deps.first).to be_uses_from_macos
-        expect(spec.deps.first).not_to be_use_macos_install
-      end
-
-      it "works with tags", :aggregate_failures do
-        spec.uses_from_macos("foo" => :build)
-
-        expect(spec.declared_deps).not_to be_empty
-        expect(spec.deps).not_to be_empty
-        expect(spec.deps.first.name).to eq("foo")
-        expect(spec.deps.first.tags).to include(:build)
-        expect(spec.deps.first).to be_uses_from_macos
-        expect(spec.deps.first).not_to be_use_macos_install
-      end
-
-      it "handles dependencies when simulating generic macOS", :aggregate_failures do
-        Homebrew::SimulateSystem.with(os: :macos) do
-          spec.uses_from_macos("foo")
-
-          expect(spec.deps).to be_empty
-          expect(spec.declared_deps.first.name).to eq("foo")
-          expect(spec.declared_deps.first.tags).to be_empty
-          expect(spec.declared_deps.first).to be_uses_from_macos
-          expect(spec.declared_deps.first).to be_use_macos_install
-        end
-      end
-
-      it "handles dependencies with tags when simulating generic macOS", :aggregate_failures do
-        Homebrew::SimulateSystem.with(os: :macos) do
-          spec.uses_from_macos("foo" => :build)
-
-          expect(spec.deps).to be_empty
-          expect(spec.declared_deps.first.name).to eq("foo")
-          expect(spec.declared_deps.first.tags).to include(:build)
-          expect(spec.declared_deps.first).to be_uses_from_macos
-          expect(spec.declared_deps.first).to be_use_macos_install
-        end
-      end
-
-      it "ignores OS version specifications", :aggregate_failures do
-        spec.uses_from_macos("foo", since: :sequoia)
-        spec.uses_from_macos("bar" => :build, :since => :sequoia)
-
-        expect(spec.deps.count).to eq 2
-        expect(spec.deps.first.name).to eq("foo")
-        expect(spec.deps.first).to be_uses_from_macos
-        expect(spec.deps.first).not_to be_use_macos_install
-        expect(spec.deps.last.name).to eq("bar")
-        expect(spec.deps.last.tags).to include(:build)
-        expect(spec.deps.last).to be_uses_from_macos
-        expect(spec.deps.last).not_to be_use_macos_install
-        expect(spec.declared_deps.count).to eq 2
+  describe "#uses_from_macos when simulating Linux" do
+    around do |example|
+      Homebrew::SimulateSystem.with(os: :linux) do
+        example.run
       end
     end
 
-    context "when simulating Sonoma" do
-      around do |example|
-        Homebrew::SimulateSystem.with(os: :sonoma) do
-          example.run
-        end
-      end
+    context "with dependencies" do
+      before { spec.uses_from_macos("foo") }
 
-      it "adds a macOS dependency if the OS version meets requirements", :aggregate_failures do
-        spec.uses_from_macos("foo", since: :sonoma)
-
-        expect(spec.deps).to be_empty
-        expect(spec.declared_deps).not_to be_empty
-        expect(spec.declared_deps.first).to be_uses_from_macos
-        expect(spec.declared_deps.first).to be_use_macos_install
-      end
-
-      it "adds a macOS dependency if the OS version doesn't meet requirements", :aggregate_failures do
-        spec.uses_from_macos("foo", since: :sequoia)
-
+      it "allows specifying dependencies", :aggregate_failures do
         expect(spec.declared_deps).not_to be_empty
         expect(spec.deps).not_to be_empty
         expect(spec.deps.first.name).to eq("foo")
         expect(spec.deps.first).to be_uses_from_macos
         expect(spec.deps.first).not_to be_use_macos_install
       end
+    end
 
-      it "works with tags", :aggregate_failures do
-        spec.uses_from_macos("foo" => :build, :since => :sequoia)
+    it "works with tags", :aggregate_failures do
+      spec.uses_from_macos("foo" => :build)
+      expect([spec.declared_deps, spec.deps]).to all(satisfy { |deps| !deps.empty? })
+      expect(spec.deps.first).to have_attributes(name: "foo", tags: include(:build))
+      expect(spec.deps.first).to be_uses_from_macos
+      expect(spec.deps.first).not_to be_use_macos_install
+    end
 
+    it "handles dependencies when simulating generic macOS", :aggregate_failures do
+      Homebrew::SimulateSystem.with(os: :macos) do
+        spec.uses_from_macos("foo")
+        expect(spec.deps).to be_empty
+        expect(spec.declared_deps.first).to have_attributes({
+          name: "foo", tags: be_empty, uses_from_macos?: true, use_macos_install?: true
+        })
+      end
+    end
+
+    it "handles dependencies with tags when simulating generic macOS", :aggregate_failures do
+      Homebrew::SimulateSystem.with(os: :macos) do
+        spec.uses_from_macos("foo" => :build)
+        expect(spec.deps).to be_empty
+        expect(spec.declared_deps.first).to have_attributes({
+          name: "foo", tags: include(:build), uses_from_macos?: true, use_macos_install?: true
+        })
+      end
+    end
+
+    it "ignores OS version specifications", :aggregate_failures do
+      spec.uses_from_macos("foo", since: :sequoia)
+      spec.uses_from_macos("bar" => :build, :since => :sequoia)
+      expect([spec.deps.count, spec.declared_deps.count]).to eq([2, 2])
+      expect(spec.deps.first).to have_attributes(name: "foo", uses_from_macos?: true, use_macos_install?: false)
+      expect(spec.deps.last).to have_attributes({
+        name: "bar", tags: include(:build), uses_from_macos?: true, use_macos_install?: false
+      })
+    end
+  end
+
+  describe "#uses_from_macos when simulating Sonoma" do
+    around do |example|
+      Homebrew::SimulateSystem.with(os: :sonoma) do
+        example.run
+      end
+    end
+
+    it "adds a macOS dependency if the OS version meets requirements", :aggregate_failures do
+      spec.uses_from_macos("foo", since: :sonoma)
+
+      expect(spec.deps).to be_empty
+      expect(spec.declared_deps).not_to be_empty
+      expect(spec.declared_deps.first).to be_uses_from_macos
+      expect(spec.declared_deps.first).to be_use_macos_install
+    end
+
+    context "with an OS version below the minimum" do
+      before { spec.uses_from_macos("foo", since: :sequoia) }
+
+      it "adds a macOS dependency", :aggregate_failures do
         expect(spec.declared_deps).not_to be_empty
         expect(spec.deps).not_to be_empty
-
-        dep = spec.deps.first
-
-        expect(dep.name).to eq("foo")
-        expect(dep.tags).to include(:build)
-        expect(dep).to be_uses_from_macos
-        expect(dep).not_to be_use_macos_install
+        expect(spec.deps.first.name).to eq("foo")
+        expect(spec.deps.first).to be_uses_from_macos
+        expect(spec.deps.first).not_to be_use_macos_install
       end
+    end
 
-      it "doesn't add an effective dependency if no OS version is specified", :aggregate_failures do
+    it "works with tags", :aggregate_failures do
+      spec.uses_from_macos("foo" => :build, :since => :sequoia)
+      expect(spec.declared_deps).not_to be_empty
+      expect(spec.deps).not_to be_empty
+      expect(spec.deps.first).to have_attributes({
+        name: "foo", tags: include(:build), uses_from_macos?: true, use_macos_install?: false
+      })
+    end
+
+    context "with no minimum OS version" do
+      before do
         spec.uses_from_macos("foo")
         spec.uses_from_macos("bar" => :build)
+      end
 
+      it "only adds declared dependencies", :aggregate_failures do
         expect(spec.deps).to be_empty
         expect(spec.declared_deps).not_to be_empty
-
-        dep = spec.declared_deps.first
-        expect(dep.name).to eq("foo")
-        expect(dep).to be_uses_from_macos
-        expect(dep).to be_use_macos_install
-
-        dep = spec.declared_deps.last
-        expect(dep.name).to eq("bar")
-        expect(dep.tags).to include(:build)
-        expect(dep).to be_uses_from_macos
-        expect(dep).to be_use_macos_install
+        expect(spec.declared_deps.first).to have_attributes({
+          name: "foo", uses_from_macos?: true, use_macos_install?: true
+        })
+        expect(spec.declared_deps.last).to have_attributes({
+          name: "bar", tags: include(:build), uses_from_macos?: true, use_macos_install?: true
+        })
       end
+    end
 
-      it "treats invalid OS versions as macOS-provided dependencies" do
-        spec.uses_from_macos("foo", since: :bar)
+    it "treats invalid OS versions as macOS-provided dependencies" do
+      spec.uses_from_macos("foo", since: :bar)
 
-        expect([spec.deps, spec.declared_deps.first]).to match([be_empty, be_use_macos_install])
-      end
+      expect([spec.deps, spec.declared_deps.first]).to match([be_empty, be_use_macos_install])
     end
   end
 

@@ -40,18 +40,15 @@ RSpec.describe Homebrew::Cmd::Bundle do
       .to raise_error(MethodDeprecatedError, /`--cleanup` switch.*disabled/)
   end
 
-  it "treats upgrade as install --upgrade", :aggregate_failures do
-    with_env("HOMEBREW_BUNDLE_NO_UPGRADE" => "1") do
+  context "with HOMEBREW_BUNDLE_NO_UPGRADE set" do
+    before { ENV["HOMEBREW_BUNDLE_NO_UPGRADE"] = "1" }
+
+    it "treats upgrade as install --upgrade", :aggregate_failures do
       args = described_class.new(%w[upgrade -fq]).args
       context = described_class.context(args, extensions: Homebrew::Cmd::Bundle::BUNDLE_EXTENSIONS)
-      install_args = Homebrew::Cmd::Bundle::InstallSubcommand.new(args).args
-
-      expect(args.subcommand).to eq("install")
-      expect(install_args.upgrade?).to be(true)
-      expect(install_args.force?).to be(true)
-      expect(args.quiet?).to be(true)
-      expect(context.subcommand).to eq("install")
-      expect(context.no_upgrade).to be(false)
+      expect(args).to have_attributes(subcommand: "install", quiet?: true)
+      expect(Homebrew::Cmd::Bundle::InstallSubcommand.new(args).args).to have_attributes(upgrade?: true, force?: true)
+      expect(context).to have_attributes(subcommand: "install", no_upgrade: false)
     end
   end
 
@@ -62,17 +59,19 @@ RSpec.describe Homebrew::Cmd::Bundle do
     expect(context.ask).to be(true)
   end
 
-  it "disables ask mode for subcommands", :aggregate_failures do
-    with_env(HOMEBREW_ASK: nil, HOMEBREW_NO_ASK: nil) do
-      args = described_class.new(%w[cleanup]).args
+  context "without ask overrides" do
+    before do
+      ENV["HOMEBREW_ASK"] = nil
+      ENV["HOMEBREW_NO_ASK"] = nil
+    end
+
+    it "disables ask mode for subcommands", :aggregate_failures do
       expect(Homebrew::Cmd::Bundle::CleanupSubcommand).to receive(:new) do |_, context:, **|
-        expect(context.ask).to be(true)
-        expect(ENV.fetch("HOMEBREW_ASK", nil)).to be_nil
-        expect(ENV.fetch("HOMEBREW_NO_ASK", nil)).to eq("1")
+        expect([context.ask, ENV.fetch("HOMEBREW_ASK", nil),
+                ENV.fetch("HOMEBREW_NO_ASK", nil)]).to eq([true, nil, "1"])
         instance_double(Homebrew::Cmd::Bundle::CleanupSubcommand, run: nil)
       end
-
-      described_class.dispatch(args, extensions: Homebrew::Cmd::Bundle::BUNDLE_EXTENSIONS)
+      described_class.dispatch(described_class.new(%w[cleanup]).args, extensions: Homebrew::Cmd::Bundle::BUNDLE_EXTENSIONS)
     end
   end
 
@@ -134,8 +133,13 @@ RSpec.describe Homebrew::Cmd::Bundle do
     expect(help_text).not_to include("Clean up VSCode (and forks/variants) extensions.")
   end
 
-  it "lets explicit dump type flags override environment disables", :aggregate_failures do
-    with_env("HOMEBREW_BUNDLE_DUMP_NO_BREW" => "1", "HOMEBREW_BUNDLE_DUMP_NO_MAS" => "1") do
+  context "with environment settings disabling dump types" do
+    before do
+      ENV["HOMEBREW_BUNDLE_DUMP_NO_BREW"] = "1"
+      ENV["HOMEBREW_BUNDLE_DUMP_NO_MAS"] = "1"
+    end
+
+    it "lets explicit dump flags override them", :aggregate_failures do
       args = Homebrew::Cmd::Bundle::DumpSubcommand.new(described_class.new(%w[dump --formula --mas]).args).args
 
       expect(args.formulae?).to be(true)
@@ -145,8 +149,13 @@ RSpec.describe Homebrew::Cmd::Bundle do
     end
   end
 
-  it "lets explicit cleanup type flags override environment disables", :aggregate_failures do
-    with_env("HOMEBREW_BUNDLE_CLEANUP_NO_BREW" => "1", "HOMEBREW_BUNDLE_CLEANUP_NO_MAS" => "1") do
+  context "with environment settings disabling cleanup types" do
+    before do
+      ENV["HOMEBREW_BUNDLE_CLEANUP_NO_BREW"] = "1"
+      ENV["HOMEBREW_BUNDLE_CLEANUP_NO_MAS"] = "1"
+    end
+
+    it "lets explicit cleanup flags override them", :aggregate_failures do
       args = Homebrew::Cmd::Bundle::CleanupSubcommand.new(described_class.new(%w[cleanup --formula --mas]).args).args
 
       expect(args.formulae?).to be(true)
@@ -156,53 +165,28 @@ RSpec.describe Homebrew::Cmd::Bundle do
     end
   end
 
-  it "passes HOMEBREW_BUNDLE_CHECK through to exec" do
-    with_env("HOMEBREW_BUNDLE_CHECK" => "1", "HOMEBREW_BUNDLE_NO_SECRETS" => nil,
-             "HOMEBREW_BUNDLE_SECRETS" => nil) do
-      expect(Homebrew::Cmd::Bundle::ExecSubcommand).to receive(:run_external_command)
-        .with(
-          "/usr/bin/true",
-          global:     false,
-          file:       nil,
-          subcommand: "exec",
-          services:   false,
-          check:      true,
-          no_secrets: true,
-        )
-
-      described_class.new(["exec", "/usr/bin/true"]).run
+  context "without a secrets preference" do
+    before do
+      ENV.delete("HOMEBREW_BUNDLE_NO_SECRETS")
+      ENV.delete("HOMEBREW_BUNDLE_SECRETS")
     end
-  end
 
-  it "passes --check through to exec" do
-    with_env("HOMEBREW_BUNDLE_NO_SECRETS" => nil, "HOMEBREW_BUNDLE_SECRETS" => nil) do
-      expect(Homebrew::Cmd::Bundle::ExecSubcommand).to receive(:run_external_command)
-        .with(
-          "/usr/bin/true",
-          global:     false,
-          file:       nil,
-          subcommand: "exec",
-          services:   false,
-          check:      true,
-          no_secrets: true,
-        )
-
-      described_class.new(["exec", "--check", "/usr/bin/true"]).run
+    test_each_hash({ "HOMEBREW_BUNDLE_CHECK" => %w[exec /usr/bin/true],
+                     "--check"               => %w[exec --check /usr/bin/true] }) do |option, args|
+      it "passes #{option} through to exec" do
+        ENV["HOMEBREW_BUNDLE_CHECK"] = "1" if option == "HOMEBREW_BUNDLE_CHECK"
+        options = { global: false, file: nil, subcommand: "exec", services: false, check: true, no_secrets: true }
+        expect(Homebrew::Cmd::Bundle::ExecSubcommand).to receive(:run_external_command)
+          .with("/usr/bin/true", **options)
+        described_class.new(args).run
+      end
     end
   end
 
   it "passes --check through to sh" do
     with_env("HOMEBREW_BUNDLE_NO_SECRETS" => nil, "HOMEBREW_BUNDLE_SECRETS" => nil) do
       expect(Homebrew::Cmd::Bundle::ExecSubcommand).to receive(:run_external_command)
-        .with(
-          "sh",
-          global:     false,
-          file:       nil,
-          subcommand: "sh",
-          services:   false,
-          check:      true,
-          no_secrets: true,
-        )
+        .with("sh", global: false, file: nil, subcommand: "sh", services: false, check: true, no_secrets: true)
 
       described_class.new(["sh", "--check"]).run
     end
@@ -211,33 +195,30 @@ RSpec.describe Homebrew::Cmd::Bundle do
   it "passes --check through to env" do
     with_env("HOMEBREW_BUNDLE_NO_SECRETS" => nil, "HOMEBREW_BUNDLE_SECRETS" => nil) do
       expect(Homebrew::Cmd::Bundle::ExecSubcommand).to receive(:run_external_command)
-        .with(
-          "env",
-          global:     false,
-          file:       nil,
-          subcommand: "env",
-          services:   false,
-          check:      true,
-          no_secrets: true,
-        )
+        .with("env", global: false, file: nil, subcommand: "env", services: false, check: true, no_secrets: true)
 
       described_class.new(["env", "--check"]).run
     end
   end
 
-  it "checks if a Brewfile's dependencies are satisfied", :integration_test do
-    HOMEBREW_REPOSITORY.cd do
-      system "git", "init"
-      system "git", "commit", "--allow-empty", "-m", "This is a test commit"
+  context "with a Brewfile" do
+    sig { returns(Pathname) }
+    let(:path) { mktmpdir }
+
+    before do
+      HOMEBREW_REPOSITORY.cd do
+        system "git", "init"
+        system "git", "commit", "--allow-empty", "-m", "This is a test commit"
+      end
+
+      FileUtils.touch "#{path}/Brewfile"
     end
 
-    mktmpdir do |path|
-      FileUtils.touch "#{path}/Brewfile"
+    it "checks whether its dependencies are satisfied", :integration_test do
       path.cd do
         expect { brew "bundle", "check" }
           .to output("The Brewfile's dependencies are satisfied.\n").to_stdout
-          .and not_to_output.to_stderr
-          .and be_a_success
+          .and not_to_output.to_stderr.and be_a_success
       end
     end
   end

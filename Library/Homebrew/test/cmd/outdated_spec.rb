@@ -31,18 +31,22 @@ RSpec.describe Homebrew::Cmd::Outdated do
     end
   end
 
-  it "lists only vulnerable outdated formulae in JSON" do
-    write_formula "act", <<~RUBY
-      url "https://github.com/nektos/act/archive/refs/tags/v0.2.84.tar.gz"
-    RUBY
-    install_formula_version "act", "0.2.80"
-    FileUtils.cp(TEST_FIXTURE_DIR/"vulns/sbom.spdx.json", HOMEBREW_CELLAR/"act/0.2.80")
-    require "vulns"
-    allow(Homebrew::Vulns::OSV).to receive_messages(query_batch:   [[{ "id" => "CVE-TEST" }]],
-                                                    vulnerability: { "id" => "CVE-TEST" })
+  context "with JSON output" do
+    before do
+      write_formula "act", <<~RUBY
+        url "https://github.com/nektos/act/archive/refs/tags/v0.2.84.tar.gz"
+      RUBY
+      install_formula_version "act", "0.2.80"
+      FileUtils.cp(TEST_FIXTURE_DIR/"vulns/sbom.spdx.json", HOMEBREW_CELLAR/"act/0.2.80")
+      require "vulns"
+    end
 
-    expect { described_class.new(["--vulnerable", "--json=v2"]).run }
-      .to output(/"name": "act"/).to_stdout
+    it "lists only vulnerable outdated formulae" do
+      allow(Homebrew::Vulns::OSV).to receive_messages(query_batch:   [[{ "id" => "CVE-TEST" }]],
+                                                      vulnerability: { "id" => "CVE-TEST" })
+
+      expect { described_class.new(["--vulnerable", "--json=v2"]).run }.to output(/"name": "act"/).to_stdout
+    end
   end
 
   it "rejects cask vulnerability filtering" do
@@ -64,50 +68,70 @@ RSpec.describe Homebrew::Cmd::Outdated do
   end
 
   test_each([[], ["--fetch-HEAD"], ["--minimum-version=1.2.3"]]) do |args|
-    it "excludes disabled formulae with #{args.inspect}" do
-      f = formula("disabled") do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/disabled-1.2.3.tar.gz"
-        disable! date: Date.today.to_s, because: :does_not_build
+    context "with arguments #{args.inspect}" do
+      let(:f) do
+        formula("disabled") do
+          T.bind(self, T.class_of(Formula))
+          url "https://brew.sh/disabled-1.2.3.tar.gz"
+          disable! date: Date.today.to_s, because: :does_not_build
+        end
       end
-      install_formula_version f.name, "1.2.2"
 
-      expect(described_class.new(args).select_outdated([f])).to be_empty
+      it "excludes disabled formulae" do
+        install_formula_version f.name, "1.2.2"
+
+        expect(described_class.new(args).select_outdated([f])).to be_empty
+      end
     end
   end
 
-  it "includes outdated formulae before their disable date" do
-    f = formula("deprecated") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/deprecated-1.2.3.tar.gz"
-      disable! date: (Date.today + 1).to_s, because: :does_not_build
+  context "with a formula before its disable date" do
+    let(:f) do
+      formula("deprecated") do
+        T.bind(self, T.class_of(Formula))
+        url "https://brew.sh/deprecated-1.2.3.tar.gz"
+        disable! date: (Date.today + 1).to_s, because: :does_not_build
+      end
     end
-    install_formula_version f.name, "1.2.2"
 
-    expect(described_class.new([]).select_outdated([f])).to eq([f])
+    it "includes the outdated formula" do
+      install_formula_version f.name, "1.2.2"
+
+      expect(described_class.new([]).select_outdated([f])).to eq([f])
+    end
   end
 
   describe "#select_outdated", :cask do
     test_each([[], ["--greedy"], ["--minimum-version=1.2.3"]]) do |args|
-      it "excludes disabled casks with #{args.inspect}" do
-        cask = Cask::Cask.new("disabled") do
-          version "1.2.3"
-          disable! date: Date.today.to_s, because: :fails_gatekeeper_check
+      context "with cask arguments #{args.inspect}" do
+        let(:cask) do
+          Cask::Cask.new("disabled") do
+            version "1.2.3"
+            disable! date: Date.today.to_s, because: :fails_gatekeeper_check
+          end
         end
-        allow(cask).to receive(:installed_version).and_return("1.2.2")
 
-        expect(described_class.new(args).select_outdated([cask])).to be_empty
+        it "excludes disabled casks" do
+          allow(cask).to receive(:installed_version).and_return("1.2.2")
+
+          expect(described_class.new(args).select_outdated([cask])).to be_empty
+        end
       end
     end
 
-    it "includes outdated casks before their disable date" do
-      cask = Cask::Cask.new("deprecated") do
-        version "1.2.3"
-        disable! date: (Date.today + 1).to_s, because: :fails_gatekeeper_check
+    context "with a cask before its disable date" do
+      let(:cask) do
+        Cask::Cask.new("deprecated") do
+          version "1.2.3"
+          disable! date: (Date.today + 1).to_s, because: :fails_gatekeeper_check
+        end
       end
-      allow(cask).to receive(:installed_version).and_return("1.2.2")
 
-      expect(described_class.new([]).select_outdated([cask])).to eq([cask])
+      it "includes the outdated cask" do
+        allow(cask).to receive(:installed_version).and_return("1.2.2")
+
+        expect(described_class.new([]).select_outdated([cask])).to eq([cask])
+      end
     end
   end
 
@@ -129,27 +153,30 @@ RSpec.describe Homebrew::Cmd::Outdated do
     expect(cmd.select_outdated([cask])).to eq([cask])
   end
 
-  it "excludes auto-updating casks when auto-update upgrades are disabled", :cask do
-    InstallHelper.stub_cask_installation(Cask::CaskLoader.from_path(cask_path("outdated/auto-updates")))
+  context "when auto-update upgrades are disabled" do
+    before do
+      InstallHelper.stub_cask_installation(Cask::CaskLoader.from_path(cask_path("outdated/auto-updates")))
 
-    info_plist = Pathname(Cask::CaskLoader.from_path(cask_path("auto-updates")).config.appdir)
-                 .join("MyFancyApp.app/Contents/Info.plist")
-    write_test_file(info_plist, <<~PLIST)
-      <?xml version="1.0" encoding="UTF-8"?>
-      <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
-      <plist version="1.0">
-      <dict>
-        <key>CFBundleShortVersionString</key>
-        <string>2.57</string>
-        <key>CFBundleVersion</key>
-        <string>2057</string>
-      </dict>
-      </plist>
-    PLIST
+      info_plist = Pathname(Cask::CaskLoader.from_path(cask_path("auto-updates")).config.appdir)
+                   .join("MyFancyApp.app/Contents/Info.plist")
+      write_test_file(info_plist, <<~PLIST)
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0">
+        <dict>
+          <key>CFBundleShortVersionString</key>
+          <string>2.57</string>
+          <key>CFBundleVersion</key>
+          <string>2057</string>
+        </dict>
+        </plist>
+      PLIST
 
-    with_env(HOMEBREW_NO_UPGRADE_AUTO_UPDATES_CASKS: "1") do
-      expect { described_class.new(["--cask"]).run }
-        .not_to output.to_stdout
+      ENV["HOMEBREW_NO_UPGRADE_AUTO_UPDATES_CASKS"] = "1"
+    end
+
+    it "excludes auto-updating casks", :cask do
+      expect { described_class.new(["--cask"]).run }.not_to output.to_stdout
     end
   end
 
@@ -176,31 +203,35 @@ RSpec.describe Homebrew::Cmd::Outdated do
     end
   end
 
-  it "outputs JSON for outdated formulae and casks", :cask, :integration_test do
-    setup_test_formula "testball"
-    (HOMEBREW_CELLAR/"testball/0.0.1/foo").mkpath
-    InstallHelper.stub_cask_installation(Cask::CaskLoader.from_path(cask_path("outdated/local-caffeine")))
+  context "for outdated formulae and casks" do
+    before do
+      setup_test_formula "testball"
+      (HOMEBREW_CELLAR/"testball/0.0.1/foo").mkpath
+      InstallHelper.stub_cask_installation(Cask::CaskLoader.from_path(cask_path("outdated/local-caffeine")))
+    end
 
-    expected_json = JSON.pretty_generate({
-      formulae: [{
-        name:               "testball",
-        installed_versions: ["0.0.1"],
-        current_version:    "0.1",
-        pinned:             false,
-        pinned_version:     nil,
-      }],
-      casks:    [{
-        name:               "local-caffeine",
-        installed_versions: ["1.2.2"],
-        current_version:    "1.2.3",
-        pinned:             false,
-        pinned_version:     nil,
-      }],
-    })
+    it "outputs JSON", :cask, :integration_test do
+      expected_json = JSON.pretty_generate({
+        formulae: [{
+          name:               "testball",
+          installed_versions: ["0.0.1"],
+          current_version:    "0.1",
+          pinned:             false,
+          pinned_version:     nil,
+        }],
+        casks:    [{
+          name:               "local-caffeine",
+          installed_versions: ["1.2.2"],
+          current_version:    "1.2.3",
+          pinned:             false,
+          pinned_version:     nil,
+        }],
+      })
 
-    expect { brew "outdated", "--json=v2" }
-      .to output("#{expected_json}\n").to_stdout
-      .and be_a_success
+      expect { brew "outdated", "--json=v2" }
+        .to output("#{expected_json}\n").to_stdout
+        .and be_a_success
+    end
   end
 
   it "reports a formula installed below the minimum version", :aggregate_failures do
@@ -255,26 +286,30 @@ RSpec.describe Homebrew::Cmd::Outdated do
       .not_to output.to_stdout
   end
 
-  it "outputs JSON for a formula installed below --minimum-version", :aggregate_failures do
-    write_formula "minimum-version-formula", <<~RUBY
-      url "https://brew.sh/minimum-version-formula-1.2.3"
-    RUBY
-    install_formula_version "minimum-version-formula", "1.2.2"
+  context "for a formula installed below --minimum-version" do
+    before do
+      write_formula "minimum-version-formula", <<~RUBY
+        url "https://brew.sh/minimum-version-formula-1.2.3"
+      RUBY
+      install_formula_version "minimum-version-formula", "1.2.2"
+    end
 
-    expected_json = JSON.pretty_generate({
-      formulae: [{
-        name:               "minimum-version-formula",
-        installed_versions: ["1.2.2"],
-        current_version:    "1.2.3",
-        pinned:             false,
-        pinned_version:     nil,
-      }],
-      casks:    [],
-    })
+    it "outputs JSON", :aggregate_failures do
+      expected_json = JSON.pretty_generate({
+        formulae: [{
+          name:               "minimum-version-formula",
+          installed_versions: ["1.2.2"],
+          current_version:    "1.2.3",
+          pinned:             false,
+          pinned_version:     nil,
+        }],
+        casks:    [],
+      })
 
-    expect { described_class.new(["minimum-version-formula", "--minimum-version=1.2.3", "--json=v2"]).run }
-      .to output("#{expected_json}\n").to_stdout
-    expect(Homebrew).to have_failed
+      expect { described_class.new(["minimum-version-formula", "--minimum-version=1.2.3", "--json=v2"]).run }
+        .to output("#{expected_json}\n").to_stdout
+      expect(Homebrew).to have_failed
+    end
   end
 
   it "outputs JSON for a cask installed below --minimum-version", :aggregate_failures, :cask do

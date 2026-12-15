@@ -26,23 +26,28 @@ RSpec.describe Utils do
   end
 
   describe ".parallel_map" do
-    it "runs all blocks concurrently" do
-      # A barrier no block passes until every block has started: this
-      # deadlocks (and times out) if the blocks run serially.
-      mutex = Mutex.new
-      condvar = ConditionVariable.new
-      started = 0
-      results = Timeout.timeout(5) do
-        described_class.parallel_map([1, 2, 3]) do |i|
-          mutex.synchronize do
-            started += 1
-            condvar.broadcast
-            condvar.wait(mutex) while started < 3
+    context "with multiple blocks" do
+      let(:results) do
+        # A barrier no block passes until every block has started: this
+        # deadlocks (and times out) if the blocks run serially.
+        mutex = Mutex.new
+        condvar = ConditionVariable.new
+        started = 0
+        Timeout.timeout(5) do
+          described_class.parallel_map([1, 2, 3]) do |i|
+            mutex.synchronize do
+              started += 1
+              condvar.broadcast
+              condvar.wait(mutex) while started < 3
+            end
+            i * 10
           end
-          i * 10
         end
       end
-      expect(results).to eq [10, 20, 30]
+
+      it "runs all blocks concurrently" do
+        expect(results).to eq [10, 20, 30]
+      end
     end
 
     it "returns results in input order, not completion order" do
@@ -137,17 +142,16 @@ RSpec.describe Utils do
     end
   end
 
-  specify ".parse_author!", :aggregate_failures do
-    parse_error_msg = /Unable to parse name and email/
+  describe ".parse_author!" do
+    let!(:parse_error_msg) { /Unable to parse name and email/ }
 
-    expect(described_class.parse_author!("John Doe <john.doe@example.com>"))
-      .to eq({ name: "John Doe", email: "john.doe@example.com" })
-    expect { described_class.parse_author!("") }
-      .to raise_error(parse_error_msg)
-    expect { described_class.parse_author!("John Doe") }
-      .to raise_error(parse_error_msg)
-    expect { described_class.parse_author!("<john.doe@example.com>") }
-      .to raise_error(parse_error_msg)
+    specify ".parse_author!", :aggregate_failures do
+      expect(described_class.parse_author!("John Doe <john.doe@example.com>"))
+        .to eq({ name: "John Doe", email: "john.doe@example.com" })
+      expect { described_class.parse_author!("") }.to raise_error(parse_error_msg)
+      expect { described_class.parse_author!("John Doe") }.to raise_error(parse_error_msg)
+      expect { described_class.parse_author!("<john.doe@example.com>") }.to raise_error(parse_error_msg)
+    end
   end
 
   describe ".pluralize" do
@@ -231,14 +235,17 @@ RSpec.describe Utils do
   end
 
   describe ".safe_filename?" do
-    specify(:aggregate_failures) do
-      expect(described_class.safe_filename?("formula-1.2.3.tar.gz")).to be(true)
-      expect(described_class.safe_filename?("")).to be(true)
-
-      expect(described_class.safe_filename?("etc/passwd")).to be(false)
-      expect(described_class.safe_filename?("with\nnewline")).to be(false)
-      expect(described_class.safe_filename?("with\0null")).to be(false)
-      expect(described_class.safe_filename?("with\ttab")).to be(false)
+    test_each_hash({
+      "formula-1.2.3.tar.gz" => true,
+      ""                     => true,
+      "etc/passwd"           => false,
+      "with\nnewline"        => false,
+      "with\0null"           => false,
+      "with\ttab"            => false,
+    }) do |filename, safe|
+      it "checks the safety of #{filename.inspect}" do
+        expect(described_class.safe_filename?(filename)).to be(safe)
+      end
     end
 
     # A basename is only unsafe here if it can escape its directory or smuggle a

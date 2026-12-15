@@ -105,26 +105,36 @@ RSpec.describe StaleLeadMaintainerPrApproval do
     end
   end
 
-  it "loads independently of Homebrew without running approvals" do
-    stdout, stderr, status = Open3.capture3(
-      { "RUBYOPT" => nil, "RUBYLIB" => nil, "GITHUB_REPOSITORY" => nil },
-      RbConfig.ruby, "-I", "#{sorbet_runtime_path}/lib",
-      "-e", "require ARGV.fetch(0); puts defined?(Homebrew).inspect",
-      File.expand_path("../../../.github/scripts/approve_stale_lead_maintainer_prs.rb", __dir__)
-    )
+  context "without running approvals" do
+    subject(:command_result) do
+      Open3.capture3(
+        { "RUBYOPT" => nil, "RUBYLIB" => nil, "GITHUB_REPOSITORY" => nil },
+        RbConfig.ruby, "-I", "#{sorbet_runtime_path}/lib",
+        "-e", "require ARGV.fetch(0); puts defined?(Homebrew).inspect",
+        File.expand_path("../../../.github/scripts/approve_stale_lead_maintainer_prs.rb", __dir__)
+      )
+    end
 
-    expect([status.success?, stdout, stderr]).to eq([true, "nil\n", ""])
+    it "loads independently of Homebrew" do
+      stdout, stderr, status = command_result
+      expect([status.success?, stdout, stderr]).to eq([true, "nil\n", ""])
+    end
   end
 
-  it "runs as a standalone Ruby script when there are no open PRs" do
-    stdout, stderr, status = Open3.capture3(
-      { "RUBYOPT" => nil, "RUBYLIB" => nil },
-      RbConfig.ruby, "-I", "#{sorbet_runtime_path}/lib",
-      File.expand_path("../../../.github/scripts/approve_stale_lead_maintainer_prs.rb", __dir__)
-    )
+  context "when there are no open PRs" do
+    subject(:command_result) do
+      Open3.capture3(
+        { "RUBYOPT" => nil, "RUBYLIB" => nil },
+        RbConfig.ruby, "-I", "#{sorbet_runtime_path}/lib",
+        File.expand_path("../../../.github/scripts/approve_stale_lead_maintainer_prs.rb", __dir__)
+      )
+    end
 
-    expect([status.success?, stdout, stderr])
-      .to eq([true, "Evaluating 0 pull request(s).\nApproving 0 pull request(s).\n", ""])
+    it "runs as a standalone Ruby script" do
+      stdout, stderr, status = command_result
+      expect([status.success?, stdout, stderr])
+        .to eq([true, "Evaluating 0 pull request(s).\nApproving 0 pull request(s).\n", ""])
+    end
   end
 
   it "approves an eligible PR at the age and recent-approval boundaries" do
@@ -135,58 +145,79 @@ RSpec.describe StaleLeadMaintainerPrApproval do
     )
   end
 
-  it "runs the complete approval path under standalone Ruby" do
-    query = URI.encode_www_form(
-      q:        "repo:Homebrew/brew is:pr reviewed-by:lead-maintainer review:approved updated:>=2026-09-01",
-      per_page: 100,
-      page:     1,
-    )
-    responses["https://api.github.com/search/issues?#{query}"] = { "items" => search_pages.fetch(1) }
-    responses["#{api_url}/pulls/1/reviews"] = {}
-    File.write("responses.json", JSON.generate(responses))
-    ENV["GH_TEST_RESPONSES"] = File.expand_path("responses.json")
-    File.write("clock.rb", "def Time.now = Time.at(#{evaluation_time.to_i}).utc\n")
-    stdout, stderr, status = Open3.capture3(
-      { "RUBYOPT" => nil, "RUBYLIB" => nil },
-      RbConfig.ruby, "-I", "#{sorbet_runtime_path}/lib",
-      "-r", "./clock.rb", File.expand_path("../../../.github/scripts/approve_stale_lead_maintainer_prs.rb", __dir__)
-    )
+  context "with standalone Ruby" do
+    subject(:command_result) do
+      Open3.capture3(
+        { "RUBYOPT" => nil, "RUBYLIB" => nil },
+        RbConfig.ruby, "-I", "#{sorbet_runtime_path}/lib",
+        "-r", "./clock.rb", File.expand_path("../../../.github/scripts/approve_stale_lead_maintainer_prs.rb", __dir__)
+      )
+    end
 
-    expect([status.success?, stdout, stderr, JSON.parse(File.read(ENV.fetch("GH_TEST_INPUT")))])
-      .to match([true, include("Approved pull request #1."), "", hash_including("event" => "APPROVE")])
+    before do
+      query = URI.encode_www_form(
+        q:        "repo:Homebrew/brew is:pr reviewed-by:lead-maintainer review:approved updated:>=2026-09-01",
+        per_page: 100,
+        page:     1,
+      )
+      responses["https://api.github.com/search/issues?#{query}"] = { "items" => search_pages.fetch(1) }
+      responses["#{api_url}/pulls/1/reviews"] = {}
+      File.write("responses.json", JSON.generate(responses))
+      ENV["GH_TEST_RESPONSES"] = File.expand_path("responses.json")
+      File.write("clock.rb", "def Time.now = Time.at(#{evaluation_time.to_i}).utc\n")
+    end
+
+    it "runs the complete approval path" do
+      stdout, stderr, status = command_result
+      expect([status.success?, stdout, stderr, JSON.parse(File.read(ENV.fetch("GH_TEST_INPUT")))])
+        .to match([true, include("Approved pull request #1."), "", hash_including("event" => "APPROVE")])
+    end
   end
 
-  it "parses non-ASCII API responses without a UTF-8 locale" do
-    pull_request["title"] = "Update a command \u{1F37A}"
-    query = URI.encode_www_form(
-      q:        "repo:Homebrew/brew is:pr reviewed-by:lead-maintainer review:approved updated:>=2026-09-01",
-      per_page: 100,
-      page:     1,
-    )
-    responses["https://api.github.com/search/issues?#{query}"] = { "items" => search_pages.fetch(1) }
-    responses["#{api_url}/pulls/1/reviews"] = {}
-    File.write("responses.json", JSON.generate(responses))
-    File.write("clock.rb", "def Time.now = Time.at(#{evaluation_time.to_i}).utc\n")
-    stdout, stderr, status = Open3.capture3(
-      { "RUBYOPT" => nil, "RUBYLIB" => nil, "LC_ALL" => "C", "LANG" => "C",
-        "GH_TEST_RESPONSES" => File.expand_path("responses.json") },
-      RbConfig.ruby, "-I", "#{sorbet_runtime_path}/lib",
-      "-r", "./clock.rb", File.expand_path("../../../.github/scripts/approve_stale_lead_maintainer_prs.rb", __dir__)
-    )
+  context "without a UTF-8 locale and with non-ASCII pull request titles" do
+    subject(:command_result) do
+      Open3.capture3(
+        { "RUBYOPT" => nil, "RUBYLIB" => nil, "LC_ALL" => "C", "LANG" => "C",
+          "GH_TEST_RESPONSES" => File.expand_path("responses.json") },
+        RbConfig.ruby, "-I", "#{sorbet_runtime_path}/lib",
+        "-r", "./clock.rb", File.expand_path("../../../.github/scripts/approve_stale_lead_maintainer_prs.rb", __dir__)
+      )
+    end
 
-    expect([status.success?, stdout, stderr]).to match([true, include("\u{1F37A}"), ""])
+    before do
+      pull_request["title"] = "Update a command \u{1F37A}"
+      query = URI.encode_www_form(
+        q:        "repo:Homebrew/brew is:pr reviewed-by:lead-maintainer review:approved updated:>=2026-09-01",
+        per_page: 100,
+        page:     1,
+      )
+      responses["https://api.github.com/search/issues?#{query}"] = { "items" => search_pages.fetch(1) }
+      responses["#{api_url}/pulls/1/reviews"] = {}
+      File.write("responses.json", JSON.generate(responses))
+      File.write("clock.rb", "def Time.now = Time.at(#{evaluation_time.to_i}).utc\n")
+    end
+
+    it "parses non-ASCII API responses" do
+      stdout, stderr, status = command_result
+      expect([status.success?, stdout, stderr]).to match([true, include("\u{1F37A}"), ""])
+    end
   end
 
-  it "reports a non-ASCII API error without a UTF-8 locale" do
-    stdout, stderr, status = Open3.capture3(
-      { "RUBYOPT" => nil, "RUBYLIB" => nil, "LC_ALL" => "C", "LANG" => "C",
-        "GH_TEST_ERROR" => "gh: not found \u{1F37A}", "GH_TEST_EXIT" => "1" },
-      RbConfig.ruby, "-I", "#{sorbet_runtime_path}/lib",
-      File.expand_path("../../../.github/scripts/approve_stale_lead_maintainer_prs.rb", __dir__)
-    )
+  context "without a UTF-8 locale and with a non-ASCII API error" do
+    subject(:command_result) do
+      Open3.capture3(
+        { "RUBYOPT" => nil, "RUBYLIB" => nil, "LC_ALL" => "C", "LANG" => "C",
+          "GH_TEST_ERROR" => "gh: not found \u{1F37A}", "GH_TEST_EXIT" => "1" },
+        RbConfig.ruby, "-I", "#{sorbet_runtime_path}/lib",
+        File.expand_path("../../../.github/scripts/approve_stale_lead_maintainer_prs.rb", __dir__)
+      )
+    end
 
-    expect([status.success?, stdout, stderr])
-      .to match([false, "", include("GitHub API request failed: gh: not found \u{1F37A}")])
+    it "reports a non-ASCII API error" do
+      stdout, stderr, status = command_result
+      expect([status.success?, stdout, stderr])
+        .to match([false, "", include("GitHub API request failed: gh: not found \u{1F37A}")])
+    end
   end
 
   it "rejects a draft" do
@@ -330,14 +361,18 @@ RSpec.describe StaleLeadMaintainerPrApproval do
     expect(approvals).to be_empty
   end
 
-  it "accepts neutral and skipped checks" do
-    check_runs.push(
-      { "name" => "neutral", "status" => "completed", "conclusion" => "neutral" },
-      { "name" => "skipped", "status" => "completed", "conclusion" => "skipped" },
-    )
-    approval.run
+  context "with neutral and skipped checks" do
+    before do
+      check_runs.push(
+        { "name" => "neutral", "status" => "completed", "conclusion" => "neutral" },
+        { "name" => "skipped", "status" => "completed", "conclusion" => "skipped" },
+      )
+      approval.run
+    end
 
-    expect(approvals.length).to eq(1)
+    it "accepts both results" do
+      expect(approvals.length).to eq(1)
+    end
   end
 
   it "rejects a failing commit status" do
@@ -357,15 +392,17 @@ RSpec.describe StaleLeadMaintainerPrApproval do
   end
 
   context "when triggered manually", event_name: "workflow_dispatch", pr_number: "1" do
-    it "fails a request for an ineligible PR" do
+    subject(:status) do
       pull_request["draft"] = true
 
-      status = begin
+      begin
         approval.run
       rescue SystemExit => e
         e.status
       end
+    end
 
+    it "fails a request for an ineligible PR" do
       expect(status).to eq(1)
     end
 

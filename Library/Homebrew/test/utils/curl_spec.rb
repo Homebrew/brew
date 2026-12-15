@@ -335,20 +335,25 @@ RSpec.describe "Utils::Curl" do
 
   describe "::curl_with_workarounds" do
     test_each([16, 56]) do |exit_status|
-      it "keeps secrets and output options on the HTTP/1.1 retry after exit status #{exit_status}" do
-        allow(self).to receive(:curl_output).with("-V", use_homebrew_curl: false)
-                                            .and_return(instance_double(SystemCommand::Result,
-                                                                        stdout: "curl 7.59.0\nFeatures: HTTP2\n"))
-        allow(self).to receive(:system_command)
-          .and_return(instance_double(SystemCommand::Result, success?: false, exit_status:))
-        expect(self).to receive(:system_command).with(
-          anything,
-          hash_including(args: array_including("--http1.1"), secrets: ["test-token"], print_stdout: true,
-                         print_stderr: true, debug: true, verbose: true),
-        ).and_return(instance_double(SystemCommand::Result, success?: true))
+      context "with exit status #{exit_status}" do
+        before do
+          allow(self).to receive(:curl_output).with("-V", use_homebrew_curl: false)
+                                              .and_return(instance_double(SystemCommand::Result,
+                                                                          stdout: "curl 7.59.0\nFeatures: HTTP2\n"))
+          allow(self).to receive(:system_command)
+            .and_return(instance_double(SystemCommand::Result, success?: false, exit_status:))
+        end
 
-        curl_with_workarounds("https://example.com/", secrets: ["test-token"], print_stdout: true,
-                                                      print_stderr: true, debug: true, verbose: true)
+        it "keeps secrets and output options on the HTTP/1.1 retry" do
+          expect(self).to receive(:system_command).with(
+            anything,
+            hash_including(args: array_including("--http1.1"), secrets: ["test-token"], print_stdout: true,
+                           print_stderr: true, debug: true, verbose: true),
+          ).and_return(instance_double(SystemCommand::Result, success?: true))
+
+          curl_with_workarounds("https://example.com/", secrets: ["test-token"], print_stdout: true,
+                                                        print_stderr: true, debug: true, verbose: true)
+        end
       end
     end
   end
@@ -373,15 +378,11 @@ RSpec.describe "Utils::Curl" do
     end
 
     it "returns `--config` when HOMEBREW_CURLRC is a valid path" do
-      Tempfile.create do |tmpfile|
-        path = tmpfile.path
-        ENV["HOMEBREW_CURLRC"] = path
-        # We still expect --disable
-        expect([curl_args(*args).first, curl_args(*args).join(" ")])
-          .to match(["--disable", include("--config #{path}")])
-      end
-    ensure
-      ENV["HOMEBREW_CURLRC"] = nil
+      path = write_test_file(mktmpdir/"curlrc", "").to_s
+      ENV["HOMEBREW_CURLRC"] = path
+      # We still expect --disable
+      expect([curl_args(*args).first, curl_args(*args).join(" ")])
+        .to match(["--disable", include("--config #{path}")])
     end
 
     test_each([[123, "123"], [123.4, "123.4"], [123.4567, "123.457"]]) do |timeout, formatted|
@@ -529,7 +530,9 @@ RSpec.describe "Utils::Curl" do
         with_context quiet: false do
           expect(curl_args(*args).join(" ")).not_to include("--silent")
         end
+      end
 
+      it "uses --silent in quiet mode" do
         with_context quiet: true do
           expect(curl_args(*args).join(" ")).to include("--silent")
         end
@@ -546,12 +549,12 @@ RSpec.describe "Utils::Curl" do
     end
 
     it "returns `false` when a URL is not protected by Cloudflare", :aggregate_failures do
-      expect(url_protected_by_cloudflare?(details[:cloudflare][:no_server])).to be(false)
-      expect(url_protected_by_cloudflare?(details[:cloudflare][:wrong_server])).to be(false)
-      expect(url_protected_by_cloudflare?(details[:normal][:no_cookie])).to be(false)
-      expect(url_protected_by_cloudflare?(details[:normal][:ok])).to be(false)
-      expect(url_protected_by_cloudflare?(details[:normal][:single_cookie])).to be(false)
-      expect(url_protected_by_cloudflare?(details[:normal][:multiple_cookies])).to be(false)
+      {
+        cloudflare: [:no_server, :wrong_server],
+        normal:     [:no_cookie, :ok, :single_cookie, :multiple_cookies],
+      }.each do |group, keys|
+        keys.each { |key| expect(url_protected_by_cloudflare?(details[group][key])).to be(false) }
+      end
     end
 
     it "returns `false` when response headers are blank" do
@@ -584,26 +587,35 @@ RSpec.describe "Utils::Curl" do
       ENV.delete("HOMEBREW_CURL_VERSION")
     end
 
-    it "reuses the Bash version for the same executable without probing curl" do
-      ENV["HOMEBREW_CURL"] = "/usr/bin/curl"
-      ENV["HOMEBREW_CURL_VERSION"] = "8.7.1"
-      ENV["HOMEBREW_CURL_VERSION_PATH"] = "/usr/bin/curl"
-      allow(self).to receive(:curl_path).and_return("/usr/bin/curl")
-      allow(self).to receive(:curl_with_workarounds).and_raise("Unexpected version probe")
+    context "for the same executable without probing curl" do
+      before do
+        ENV["HOMEBREW_CURL"] = "/usr/bin/curl"
+        ENV["HOMEBREW_CURL_VERSION"] = "8.7.1"
+        ENV["HOMEBREW_CURL_VERSION_PATH"] = "/usr/bin/curl"
+      end
 
-      expect(curl_version).to eq(Version.new("8.7.1"))
+      it "reuses the Bash version" do
+        allow(self).to receive(:curl_path).and_return("/usr/bin/curl")
+        allow(self).to receive(:curl_with_workarounds).and_raise("Unexpected version probe")
+
+        expect(curl_version).to eq(Version.new("8.7.1"))
+      end
     end
 
-    it "probes a different executable instead of reusing another curl's version" do
-      ENV["HOMEBREW_CURL"] = "/another/curl"
-      ENV["HOMEBREW_CURL_VERSION"] = "8.7.1"
-      ENV["HOMEBREW_CURL_VERSION_PATH"] = "/usr/bin/curl"
-      allow(self).to receive(:curl_path).and_return("/another/curl")
-      allow(self).to receive(:curl_with_workarounds).with("-V", print_stderr: false, show_output: true).and_return(
-        instance_double(SystemCommand::Result, success?: true, stdout: "curl 8.8.0"),
-      )
+    context "with a different curl executable" do
+      before do
+        ENV["HOMEBREW_CURL"] = "/another/curl"
+        ENV["HOMEBREW_CURL_VERSION"] = "8.7.1"
+        ENV["HOMEBREW_CURL_VERSION_PATH"] = "/usr/bin/curl"
+        allow(self).to receive(:curl_path).and_return("/another/curl")
+        allow(self).to receive(:curl_with_workarounds).with("-V", print_stderr: false, show_output: true).and_return(
+          instance_double(SystemCommand::Result, success?: true, stdout: "curl 8.8.0"),
+        )
+      end
 
-      expect(curl_version).to eq(Version.new("8.8.0"))
+      it "probes it instead of reusing the previous version" do
+        expect(curl_version).to eq(Version.new("8.8.0"))
+      end
     end
 
     it "ignores malformed version data from the environment" do
@@ -615,15 +627,18 @@ RSpec.describe "Utils::Curl" do
       expect(curl_version).to eq(Version.new("8.8.0"))
     end
 
-    it "invalidates selection when the version probe fails and preserves the error" do
-      selection_cache = write_test_file(HOMEBREW_CACHE/"tool-selection/curl", "cached selection")
-      error = ErrorDuringExecution.new(["curl", "-V"], status: 127)
-      result = instance_double(SystemCommand::Result, success?: false, stdout: "")
-      allow(result).to receive(:assert_success!).and_raise(error)
-      allow(self).to receive(:curl_with_workarounds).with("-V", print_stderr: false,
-                                                                show_output:  true).and_return(result)
+    context "when the version probe fails and preserves the error" do
+      let!(:selection_cache) { write_test_file(HOMEBREW_CACHE/"tool-selection/curl", "cached selection") }
 
-      expect { curl_version }.to raise_error(error).and change(selection_cache, :exist?).from(true).to(false)
+      it "invalidates selection" do
+        error = ErrorDuringExecution.new(["curl", "-V"], status: 127)
+        result = instance_double(SystemCommand::Result, success?: false, stdout: "")
+        allow(result).to receive(:assert_success!).and_raise(error)
+        allow(self).to receive(:curl_with_workarounds).with("-V", print_stderr: false,
+                                                                  show_output:  true).and_return(result)
+
+        expect { curl_version }.to raise_error(error).and change(selection_cache, :exist?).from(true).to(false)
+      end
     end
 
     it "invalidates selection when the version probe returns malformed output" do
@@ -647,16 +662,21 @@ RSpec.describe "Utils::Curl" do
       2.times { expect(curl_version).to eq(Version.new("8.7.1")) }
     end
 
-    it "discards the version when clearing the executable cache" do
-      allow(self).to receive(:curl_path).and_return("/usr/bin/curl")
-      allow(self).to receive(:curl_with_workarounds).with("-V", print_stderr: false, show_output: true).and_return(
-        instance_double(SystemCommand::Result, success?: true, stdout: "curl 8.7.1"),
-        instance_double(SystemCommand::Result, success?: true, stdout: "curl 8.8.0"),
-      )
-      curl_version
-      clear_path_cache
+    context "when clearing the executable cache" do
+      before do
+        allow(self).to receive(:curl_path).and_return("/usr/bin/curl")
+        allow(self).to receive(:curl_with_workarounds).with("-V", print_stderr: false, show_output: true).and_return(
+          instance_double(SystemCommand::Result, success?: true, stdout: "curl 8.7.1"),
+          instance_double(SystemCommand::Result, success?: true, stdout: "curl 8.8.0"),
+        )
+      end
 
-      expect(curl_version).to eq(Version.new("8.8.0"))
+      it "discards the version" do
+        curl_version
+        clear_path_cache
+
+        expect(curl_version).to eq(Version.new("8.8.0"))
+      end
     end
   end
 
@@ -690,12 +710,12 @@ RSpec.describe "Utils::Curl" do
       it "handles curlrc=#{curlrc.inspect}, retries=#{retries.inspect}, verbose=#{verbose.inspect}, " \
          "no_insecure_redirect=#{no_insecure_redirect.inspect}" do
         T.bind(self, RSpec::Core::ExampleGroup)
-
-        ENV["HOMEBREW_CURLRC"] = curlrc
-        ENV["HOMEBREW_CURL_RETRIES"] = retries
-        ENV["HOMEBREW_CURL_VERBOSE"] = verbose
-        ENV["HOMEBREW_NO_INSECURE_REDIRECT"] = no_insecure_redirect
-
+        ENV.update({
+          "HOMEBREW_CURLRC"               => curlrc,
+          "HOMEBREW_CURL_RETRIES"         => retries,
+          "HOMEBREW_CURL_VERBOSE"         => verbose,
+          "HOMEBREW_NO_INSECURE_REDIRECT" => no_insecure_redirect,
+        })
         expect(SystemCommand.run!("/bin/bash", args: [
           "-c", 'source "$1"; setup_curl_args; printf "%s\0" "${CURL_DISABLE_CURLRC_ARGS[@]}"',
           "--", HOMEBREW_LIBRARY_PATH/"utils/curl.sh"
@@ -705,16 +725,20 @@ RSpec.describe "Utils::Curl" do
   end
 
   describe "::curl_supports_tls13?" do
-    it "returns `true` if curl command is successful" do
-      ENV["HOMEBREW_CURLRC"] = "/path with spaces/curlrc"
-      ENV["HOMEBREW_CURL_RETRIES"] = "10"
-      ENV["HOMEBREW_CURL_VERBOSE"] = "1"
+    context "if curl command is successful" do
+      before do
+        ENV["HOMEBREW_CURLRC"] = "/path with spaces/curlrc"
+        ENV["HOMEBREW_CURL_RETRIES"] = "10"
+        ENV["HOMEBREW_CURL_VERBOSE"] = "1"
+      end
 
-      allow(SystemCommand).to receive(:quiet_system)
-        .with(curl_executable, args: curl_args("--tlsv1.3", "--head", "https://brew.sh/"))
-        .and_return(true)
+      it "returns `true`" do
+        allow(SystemCommand).to receive(:quiet_system)
+          .with(curl_executable, args: curl_args("--tlsv1.3", "--head", "https://brew.sh/"))
+          .and_return(true)
 
-      expect(curl_supports_tls13?).to be(true)
+        expect(curl_supports_tls13?).to be(true)
+      end
     end
 
     it "returns `false` if curl command is not successful" do
@@ -753,20 +777,26 @@ RSpec.describe "Utils::Curl" do
       ["7.55.0", %w[--header @-], "Authorization: token test-token\nAuthorization: Bearer test-bearer\n" \
                                   "Authorization: Basic test-basic\n"],
     ]) do |version, header_args, input|
-      it "only passes private authorisation headers with curl 7.55 or newer (#{version})" do
-        allow(self).to receive(:curl_version).and_return(Version.new(version))
-        expect(self).to receive(:system_command).with(
-          /curl/,
-          hash_including(
-            args:    curl_args("https://example.com/", *header_args, show_output: true),
-            input:,
-            secrets: ["test-token"],
-          ),
-        ).and_return(instance_double(SystemCommand::Result, success?: true))
+      context "with curl 7.55 or newer (#{version})" do
+        let(:command_call) do
+          receive(:system_command).with(
+            /curl/,
+            hash_including(
+              args:    curl_args("https://example.com/", *header_args, show_output: true),
+              input:,
+              secrets: ["test-token"],
+            ),
+          ).and_return(instance_double(SystemCommand::Result, success?: true))
+        end
 
-        curl_output("https://example.com/", "--header", "Authorization: token test-token",
-                    "--header", "Authorization: Bearer test-bearer", "--header", "Authorization: Basic test-basic",
-                    secrets: ["test-token"])
+        it "only passes private authorisation headers" do
+          allow(self).to receive(:curl_version).and_return(Version.new(version))
+          expect(self).to command_call
+
+          curl_output("https://example.com/", "--header", "Authorization: token test-token",
+                      "--header", "Authorization: Bearer test-bearer", "--header", "Authorization: Basic test-basic",
+                      secrets: ["test-token"])
+        end
       end
     end
 
@@ -789,9 +819,7 @@ RSpec.describe "Utils::Curl" do
           (HOMEBREW_PREFIX/"opt").mkpath
           (HOMEBREW_PREFIX/"opt/curl").make_symlink(prefix)
           stub_const("HOMEBREW_BREWED_CURL_PATH", HOMEBREW_PREFIX/"opt/curl/bin/curl")
-        end
 
-        it "uses the brewed curl version to select header arguments" do
           if exit_status
             allow(self).to receive(:system_command).with(
               HOMEBREW_BREWED_CURL_PATH, hash_including(args: array_including("-V"))
@@ -802,7 +830,9 @@ RSpec.describe "Utils::Curl" do
               hash_including(args: curl_args("https://example.com/", *header_args, show_output: true), input:),
             ).and_return(instance_double(SystemCommand::Result, success?: false, exit_status:))
           end
+        end
 
+        it "uses the brewed curl version to select header arguments" do
           expect(self).to receive(:system_command).with(
             HOMEBREW_BREWED_CURL_PATH,
             hash_including(
@@ -817,37 +847,45 @@ RSpec.describe "Utils::Curl" do
       end
     end
 
-    it "keeps anonymous registry authentication with older curl" do
-      allow(self).to receive(:curl_version).and_return(Version.new("7.41.0"))
-      expect(self).to receive(:system_command).with(
-        /curl/,
-        hash_including(
-          args:  curl_args("https://ghcr.io/", header: "Authorization: Bearer QQ==", show_output: true),
-          input: "",
-        ),
-      ).and_return(instance_double(SystemCommand::Result, success?: true))
+    context "with older curl" do
+      before { allow(self).to receive(:curl_version).and_return(Version.new("7.41.0")) }
 
-      curl_output("https://ghcr.io/", header: "Authorization: Bearer QQ==")
+      it "keeps anonymous registry authentication" do
+        expect(self).to receive(:system_command).with(
+          /curl/,
+          hash_including(
+            args:  curl_args("https://ghcr.io/", header: "Authorization: Bearer QQ==", show_output: true),
+            input: "",
+          ),
+        ).and_return(instance_double(SystemCommand::Result, success?: true))
+
+        curl_output("https://ghcr.io/", header: "Authorization: Bearer QQ==")
+      end
     end
 
-    it "passes header options through standard input again on HTTP/1.1 fallback" do
-      allow(self).to receive(:curl_version).and_return(Version.new("7.55.0"))
-      allow(self).to receive(:system_command).with(
-        /curl/,
-        hash_including(
-          args:  curl_args("https://example.com/", "--header", "@-", show_output: true),
-          input: "authorization: token test-token\n",
-        ),
-      ).and_return(instance_double(SystemCommand::Result, success?: false, exit_status: 16))
-      expect(self).to receive(:system_command).with(
-        /curl/,
-        hash_including(
-          args:  curl_args("https://example.com/", "--http1.1", "--header", "@-", show_output: true),
-          input: "authorization: token test-token\n",
-        ),
-      ).and_return(instance_double(SystemCommand::Result, success?: true))
+    context "with an HTTP/1.1 fallback" do
+      before do
+        allow(self).to receive(:curl_version).and_return(Version.new("7.55.0"))
+        allow(self).to receive(:system_command).with(
+          /curl/,
+          hash_including(
+            args:  curl_args("https://example.com/", "--header", "@-", show_output: true),
+            input: "authorization: token test-token\n",
+          ),
+        ).and_return(instance_double(SystemCommand::Result, success?: false, exit_status: 16))
+      end
 
-      curl_output("https://example.com/", header: "authorization: token test-token")
+      it "passes header options through standard input again" do
+        expect(self).to receive(:system_command).with(
+          /curl/,
+          hash_including(
+            args:  curl_args("https://example.com/", "--http1.1", "--header", "@-", show_output: true),
+            input: "authorization: token test-token\n",
+          ),
+        ).and_return(instance_double(SystemCommand::Result, success?: true))
+
+        curl_output("https://example.com/", header: "authorization: token test-token")
+      end
     end
 
     test_each([
@@ -868,33 +906,40 @@ RSpec.describe "Utils::Curl" do
       end
     end
 
-    it "enforces HTTPS redirects before running curl" do
-      allow(Homebrew::EnvConfig).to receive(:no_insecure_redirect?).and_return(true)
+    context "with HTTPS redirects" do
+      before { allow(Homebrew::EnvConfig).to receive(:no_insecure_redirect?).and_return(true) }
 
-      expect(self).to receive(:system_command).with(
-        /curl/,
-        hash_including(args: array_including("--proto-redir", "=https")),
-      ).and_return(
-        instance_double(SystemCommand::Result, success?: true, stdout: ""),
-      )
-
-      curl_output("--location", "https://example.com/example.tar.gz")
-    end
-
-    it "does not expand deferred environment placeholders" do
-      ENV["HOMEBREW_PRIVATE_TOKEN"] = "glpat-secret"
-      url = ENV.clear_sensitive_environment_for_eval! do
-        "https://example.com/example.tar.gz?private_token=#{ENV.fetch("HOMEBREW_PRIVATE_TOKEN", nil)}"
+      let(:command_call) do
+        receive(:system_command)
+          .with(/curl/, hash_including(args: array_including("--proto-redir", "=https")))
+          .and_return(
+            instance_double(SystemCommand::Result, success?: true, stdout: ""),
+          )
       end
 
-      expect(self).to receive(:system_command).with(
-        /curl/,
-        hash_including(args: array_including(url)),
-      ).and_return(
-        instance_double(SystemCommand::Result, success?: true, stdout: ""),
-      )
+      it "enforces the policy before running curl" do
+        expect(self).to command_call
 
-      curl_output(url)
+        curl_output("--location", "https://example.com/example.tar.gz")
+      end
+    end
+
+    context "with deferred environment placeholders" do
+      let(:url) do
+        ENV.clear_sensitive_environment_for_eval! do
+          "https://example.com/example.tar.gz?private_token=#{ENV.fetch("HOMEBREW_PRIVATE_TOKEN", nil)}"
+        end
+      end
+
+      before { ENV["HOMEBREW_PRIVATE_TOKEN"] = "glpat-secret" }
+
+      it "leaves the placeholders unexpanded" do
+        expect(self).to receive(:system_command).with(/curl/, hash_including(args: array_including(url))).and_return(
+          instance_double(SystemCommand::Result, success?: true, stdout: ""),
+        )
+
+        curl_output(url)
+      end
     end
   end
 
@@ -925,20 +970,25 @@ RSpec.describe "Utils::Curl" do
       expect(curl_args_for(head_only: false)).to include("--output")
     end
 
-    it "uses the last value of a header that was sent more than once" do
-      output = "HTTP/1.1 301 Moved Permanently\r\n" \
-               "Location: https://brew.sh/a\r\n" \
-               "Location: https://brew.sh/b\r\n" \
-               "\r\n" \
-               "HTTP/1.1 200 OK\r\n" \
-               "ETag: \"aaa\"\r\n" \
-               "ETag: \"bbb\"\r\n" \
-               "\r\n"
-      allow(self).to receive(:curl_output)
-        .and_return([output, "", instance_double(Process::Status, success?: false, exitstatus: 0)])
+    context "with a repeated header" do
+      let(:output) do
+        "HTTP/1.1 301 Moved Permanently\r\n" \
+          "Location: https://brew.sh/a\r\n" \
+          "Location: https://brew.sh/b\r\n" \
+          "\r\n" \
+          "HTTP/1.1 200 OK\r\n" \
+          "ETag: \"aaa\"\r\n" \
+          "ETag: \"bbb\"\r\n" \
+          "\r\n"
+      end
 
-      response = curl_http_content_headers_and_checksum("https://brew.sh/", head_only: true)
-      expect(response).to include(etag: "bbb", final_url: "https://brew.sh/b")
+      it "uses the last value" do
+        allow(self).to receive(:curl_output)
+          .and_return([output, "", instance_double(Process::Status, success?: false, exitstatus: 0)])
+
+        response = curl_http_content_headers_and_checksum("https://brew.sh/", head_only: true)
+        expect(response).to include(etag: "bbb", final_url: "https://brew.sh/b")
+      end
     end
 
     describe "body encoding" do
@@ -1066,17 +1116,22 @@ RSpec.describe "Utils::Curl" do
         .to include("is not reachable")
     end
 
-    it "matches the same content declared in different charsets" do
-      body = "<p>café</p>"
-      allow(self).to receive(:curl_http_content_headers_and_checksum) do |url, **_options|
-        if url.start_with?("https:")
-          response.merge(final_url: url, file: body, file_hash: "https")
-        else
-          response.merge(file: body.encode(Encoding::ISO_8859_1), file_hash: "http")
+    context "with different declared charsets" do
+      before do
+        body = "<p>café</p>"
+        allow(self).to receive(:curl_http_content_headers_and_checksum) do |url, **_options|
+          if url.start_with?("https:")
+            response.merge(final_url: url, file: body, file_hash: "https")
+          else
+            response.merge(file: body.encode(Encoding::ISO_8859_1), file_hash: "http")
+          end
         end
       end
-      expect(curl_check_http_content("http://brew.sh/", "homepage URL", check_content: true))
-        .to eq("The homepage URL http://brew.sh/ should use HTTPS rather than HTTP")
+
+      it "matches the same content" do
+        expect(curl_check_http_content("http://brew.sh/", "homepage URL", check_content: true))
+          .to eq("The homepage URL http://brew.sh/ should use HTTPS rather than HTTP")
+      end
     end
 
     it "compares content in a charset that cannot be converted to UTF-8" do
@@ -1109,14 +1164,16 @@ RSpec.describe "Utils::Curl" do
       EOS
     end
 
-    it "preserves the partial download after a write failure" do
-      begin
+    context "with a write failure" do
+      before do
         curl_download(url, to: destination)
       rescue RuntimeError
         nil
       end
 
-      expect(destination.read).to eq("partial")
+      it "preserves the partial download" do
+        expect(destination.read).to eq("partial")
+      end
     end
 
     it "preserves the original error as the cause", :aggregate_failures do
@@ -1146,10 +1203,11 @@ RSpec.describe "Utils::Curl" do
 
   describe "curl request deadlines" do
     def url = "https://example.com/download.zip"
-    let(:start_time) { Time.at(1_700_000_000) }
-    let(:result) do
+    subject(:result) do
       instance_double(SystemCommand::Result, success?: true, stdout: "HTTP/1.1 200 OK\r\n\r\n")
     end
+
+    let(:start_time) { Time.at(1_700_000_000) }
 
     before do
       allow(Time).to receive(:now).and_return(start_time)
@@ -1183,40 +1241,55 @@ RSpec.describe "Utils::Curl" do
       end
     end
 
-    it "shares an explicit deadline between HEAD and its GET fallback" do
-      timeouts = []
-      allow(self).to receive(:curl_output) do |*_args, **options|
-        timeouts << options[:timeout]
-        allow(Time).to receive(:now).and_return(start_time + 2)
-        result
-      end
+    context "with an explicit deadline" do
+      let(:timeouts) { [] }
 
-      curl_headers(url, wanted_headers: ["content-disposition"], deadline: start_time + 3)
-
-      expect(timeouts).to eq([3, 1])
-    end
-
-    it "does not start the GET fallback after the deadline" do
-      allow(self).to receive(:curl_output) do
-        allow(Time).to receive(:now).and_return(start_time + 3)
-        result
-      end
-
-      expect { curl_headers(url, wanted_headers: ["content-disposition"], deadline: start_time + 3) }
-        .to raise_error(Timeout::Error)
-    end
-
-    it "subtracts the resume probe from the download timeout" do
-      destination = mktmpdir/"download.zip"
-      destination.write("partial")
-      allow(self).to receive(:curl_headers)
-        .with(any_args, hash_including(wanted_headers: ["accept-ranges"], deadline: start_time + 3)) do
+      before do
+        allow(self).to receive(:curl_output) do |*_args, **options|
+          timeouts << options[:timeout]
           allow(Time).to receive(:now).and_return(start_time + 2)
-          { responses: [{ headers: { "accept-ranges" => "bytes" } }] }
+          result
         end
-      expect(self).to receive(:curl).with(any_args, hash_including(timeout: 1))
 
-      curl_download(url, to: destination, try_partial: true, timeout: 3)
+        curl_headers(url, wanted_headers: ["content-disposition"], deadline: start_time + 3)
+      end
+
+      it "shares the deadline between HEAD and its GET fallback" do
+        expect(timeouts).to eq([3, 1])
+      end
+    end
+
+    context "with an expired deadline" do
+      before do
+        allow(self).to receive(:curl_output) do
+          allow(Time).to receive(:now).and_return(start_time + 3)
+          result
+        end
+      end
+
+      it "does not start the GET fallback" do
+        expect { curl_headers(url, wanted_headers: ["content-disposition"], deadline: start_time + 3) }
+          .to raise_error(Timeout::Error)
+      end
+    end
+
+    context "with a resume probe" do
+      let(:destination) { mktmpdir/"download.zip" }
+
+      before do
+        destination.write("partial")
+        allow(self).to receive(:curl_headers)
+          .with(any_args, hash_including(wanted_headers: ["accept-ranges"], deadline: start_time + 3)) do
+            allow(Time).to receive(:now).and_return(start_time + 2)
+            { responses: [{ headers: { "accept-ranges" => "bytes" } }] }
+          end
+      end
+
+      it "subtracts the probe time from the download timeout" do
+        expect(self).to receive(:curl).with(any_args, hash_including(timeout: 1))
+
+        curl_download(url, to: destination, try_partial: true, timeout: 3)
+      end
     end
   end
 
@@ -1390,21 +1463,17 @@ RSpec.describe "Utils::Curl" do
 
   describe "::curl_response_follow_redirections" do
     it "returns the original URL when there are no location headers" do
-      expect(
-        curl_response_follow_redirections(
-          [response_hash[:ok]],
-          "https://brew.sh/test1/test2",
-        ),
-      ).to eq("https://brew.sh/test1/test2")
+      expect(curl_response_follow_redirections([response_hash[:ok]], "https://brew.sh/test1/test2"))
+        .to eq("https://brew.sh/test1/test2")
     end
 
     it "uses the last location when the header was sent more than once" do
-      expect(
-        curl_response_follow_redirections(
-          [{ status_code: "301", headers: { "location" => ["/a", "/b"] } }, response_hash[:ok]],
-          "https://brew.sh/test1/test2",
-        ),
-      ).to eq("https://brew.sh/b")
+      redirect_url = curl_response_follow_redirections(
+        [{ status_code: "301", headers: { "location" => ["/a", "/b"] } }, response_hash[:ok]],
+        "https://brew.sh/test1/test2",
+      )
+
+      expect(redirect_url).to eq("https://brew.sh/b")
     end
 
     test_each([
@@ -1419,23 +1488,15 @@ RSpec.describe "Utils::Curl" do
     end
 
     it "returns new base when there are absolute location(s)", :aggregate_failures do
-      expect(
-        curl_response_follow_redirections(
-          [response_hash[:redirection], response_hash[:ok]],
-          "https://brew.sh/test1/test2",
-        ),
-      ).to eq(location_urls[0])
-
-      expect(
-        curl_response_follow_redirections(
-          [response_hash[:redirection], response_hash[:redirection_parent_relative], response_hash[:ok]],
-          "https://brew.sh/test1/test2",
-        ),
-      ).to eq("#{location_urls[0]}example/")
+      url = "https://brew.sh/test1/test2"
+      responses = response_hash.values_at(:redirection, :ok)
+      expect(curl_response_follow_redirections(responses, url)).to eq(location_urls[0])
+      responses = response_hash.values_at(:redirection, :redirection_parent_relative, :ok)
+      expect(curl_response_follow_redirections(responses, url)).to eq("#{location_urls[0]}example/")
     end
 
-    it "skips response hashes without a `:headers` value" do
-      expect(
+    context "without a `:headers` value" do
+      let(:redirect_url) do
         curl_response_follow_redirections(
           [
             response_hash[:redirection_root_relative],
@@ -1443,8 +1504,12 @@ RSpec.describe "Utils::Curl" do
             response_hash[:ok],
           ],
           "https://brew.sh/test1/test2",
-        ),
-      ).to eq("https://brew.sh/example/")
+        )
+      end
+
+      it "skips response hashes" do
+        expect(redirect_url).to eq("https://brew.sh/example/")
+      end
     end
   end
 end

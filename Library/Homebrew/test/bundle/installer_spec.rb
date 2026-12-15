@@ -40,10 +40,8 @@ RSpec.describe Homebrew::Bundle::Installer do
   end
 
   it "resets cached package state before installing", :aggregate_failures do
-    expect(Homebrew::Bundle::Cask).to receive(:casks).twice.and_return(
-      [double(to_s: "stale")],
-      [double(to_s: "google-chrome")],
-    )
+    expect(Homebrew::Bundle::Cask)
+      .to receive(:casks).twice.and_return([double(to_s: "stale")], [double(to_s: "google-chrome")])
 
     expect(Homebrew::Bundle::Cask.cask_names).to eq(["stale"])
 
@@ -66,54 +64,61 @@ RSpec.describe Homebrew::Bundle::Installer do
     described_class.install!([formula_entry], quiet: true)
   end
 
-  it "fails a missing Flatpak entry without skipping following entries or claiming success", :aggregate_failures do
-    tap_entry = Homebrew::Bundle::Dsl::Entry.new(:tap, "example/tap")
-    allow(Homebrew::Bundle::Flatpak).to receive(:package_manager_executable).and_return(nil)
-    expect(Homebrew::Bundle::Tap).to receive(:preinstall!)
-      .with("example/tap", no_upgrade: false, verbose: false)
-      .and_return(true)
-    expect(Homebrew::Bundle::Tap).to receive(:install!)
-      .with("example/tap", preinstall: true, no_upgrade: false, verbose: false, force: false)
-      .and_return(true)
-
-    result = T.let(nil, T.nilable(T::Boolean))
-    expect do
-      result = described_class.install!([flatpak_entry, tap_entry], quiet: false)
-    end.to output(
-      /flatpak is not installed.*Installing org\.gnome\.Calculator has failed!.*`brew bundle` failed!/m,
-    ).to_stderr.and not_to_output(/Using org\.gnome\.Calculator/).to_stdout
-    expect(result).to be(false)
+  def expect_install(installer, name, preinstall: true, success: true, **options)
+    expect(installer).to receive(:install!)
+      .with(name, preinstall:, no_upgrade: false, verbose: false, force: false, **options)
+      .and_return(success)
   end
 
-  it "trusts `trusted: true` formulae before loading them", :aggregate_failures do
-    trusted_formula_entry = Homebrew::Bundle::Dsl::Entry.new(:brew, "thirdparty/tap/bar", { trusted: true })
+  context "with a missing Flatpak entry" do
+    let(:tap_entry) { Homebrew::Bundle::Dsl::Entry.new(:tap, "example/tap") }
+    let(:failed_install) do
+      output(/flatpak is not installed.*Installing org\.gnome\.Calculator has failed!.*`brew bundle` failed!/m)
+        .to_stderr
+        .and not_to_output(/Using org\.gnome\.Calculator/).to_stdout
+    end
 
-    allow(Homebrew::Bundle::Tap).to receive(:installed_taps).and_return(["thirdparty/tap"])
+    before { allow(Homebrew::Bundle::Flatpak).to receive(:package_manager_executable).and_return(nil) }
 
-    expect(Homebrew::Trust).to receive(:trust!).with(:formula, "thirdparty/tap/bar").ordered.and_return(true)
-    expect(Formula).to receive(:[]).with("thirdparty/tap/bar")
-                                   .ordered
-                                   .and_return(instance_double(Formula, full_name: "thirdparty/tap/bar",
-                                                                        tap:       Tap.fetch("thirdparty/tap"),
-                                                                        conflicts: []))
-
-    described_class.install!([trusted_formula_entry], quiet: true)
+    it "reports failure and continues installing the next entry", :aggregate_failures do
+      expect(Homebrew::Bundle::Tap).to receive(:preinstall!).with("example/tap", no_upgrade: false, verbose: false)
+                                                            .and_return(true)
+      expect_install(Homebrew::Bundle::Tap, "example/tap")
+      expect { expect(described_class.install!([flatpak_entry, tap_entry], quiet: false)).to be(false) }
+        .to failed_install
+    end
   end
 
-  it "trusts `trusted: true` casks before loading them", :aggregate_failures do
-    options = { args: {}, full_name: "thirdparty/tap/baz", trusted: true }
-    trusted_cask_entry = Homebrew::Bundle::Dsl::Entry.new(:cask, "baz", options)
+  describe ".install!" do
+    let!(:trusted_formula_entry) { Homebrew::Bundle::Dsl::Entry.new(:brew, "thirdparty/tap/bar", { trusted: true }) }
 
-    allow(Homebrew::Bundle::Tap).to receive(:installed_taps).and_return(["thirdparty/tap"])
+    before { allow(Homebrew::Bundle::Tap).to receive(:installed_taps).and_return(["thirdparty/tap"]) }
 
-    expect(Homebrew::Trust).to receive(:trust!).with(:cask, "thirdparty/tap/baz").ordered.and_return(true)
-    expect(::Cask::CaskLoader).to receive(:load).with("thirdparty/tap/baz")
-                                                .ordered
-                                                .and_return(instance_double(::Cask::Cask,
-                                                                            full_name: "thirdparty/tap/baz",
-                                                                            tap:       Tap.fetch("thirdparty/tap")))
+    it "trusts `trusted: true` formulae before loading them", :aggregate_failures do
+      expect(Homebrew::Trust).to receive(:trust!).with(:formula, "thirdparty/tap/bar").ordered.and_return(true)
+      expect(Formula).to receive(:[]).with("thirdparty/tap/bar")
+                                     .ordered
+                                     .and_return(instance_double(Formula, full_name: "thirdparty/tap/bar",
+                                                                          tap:       Tap.fetch("thirdparty/tap"),
+                                                                          conflicts: []))
 
-    described_class.install!([trusted_cask_entry], quiet: true)
+      described_class.install!([trusted_formula_entry], quiet: true)
+    end
+  end
+
+  context "with casks marked `trusted: true`" do
+    let(:options) { { args: {}, full_name: "thirdparty/tap/baz", trusted: true } }
+
+    let!(:trusted_cask_entry) { Homebrew::Bundle::Dsl::Entry.new(:cask, "baz", options) }
+
+    before { allow(Homebrew::Bundle::Tap).to receive(:installed_taps).and_return(["thirdparty/tap"]) }
+
+    it "trusts them before loading them", :aggregate_failures do
+      expect(Homebrew::Trust).to receive(:trust!).with(:cask, "thirdparty/tap/baz").ordered.and_return(true)
+      cask = instance_double(::Cask::Cask, full_name: "thirdparty/tap/baz", tap: Tap.fetch("thirdparty/tap"))
+      expect(::Cask::CaskLoader).to receive(:load).with("thirdparty/tap/baz").ordered.and_return(cask)
+      described_class.install!([trusted_cask_entry], quiet: true)
+    end
   end
 
   it "trusts `trusted: true` taps by name" do
@@ -134,29 +139,33 @@ RSpec.describe Homebrew::Bundle::Installer do
     described_class.install!([tap_entry], quiet: true)
   end
 
-  it "trusts tap `trusted` hash entries", :aggregate_failures do
-    tap_entry = Homebrew::Bundle::Dsl::Entry.new(
-      :tap, "thirdparty/tap",
-      {
-        trusted: {
-          formula:  "foo",
-          formulae: ["bar"],
-          cask:     "baz",
-          casks:    ["qux"],
-          command:  "hello",
-          commands: ["world"],
-        },
-      }
-    )
+  context "with a hash of trusted tap entries" do
+    let(:tap_entry) do
+      Homebrew::Bundle::Dsl::Entry.new(
+        :tap, "thirdparty/tap",
+        {
+          trusted: {
+            formula:  "foo",
+            formulae: ["bar"],
+            cask:     "baz",
+            casks:    ["qux"],
+            command:  "hello",
+            commands: ["world"],
+          },
+        }
+      )
+    end
 
-    expect(Homebrew::Trust).to receive(:trust!).with(:formula, "thirdparty/tap/foo").and_return(true)
-    expect(Homebrew::Trust).to receive(:trust!).with(:formula, "thirdparty/tap/bar").and_return(true)
-    expect(Homebrew::Trust).to receive(:trust!).with(:cask, "thirdparty/tap/baz").and_return(true)
-    expect(Homebrew::Trust).to receive(:trust!).with(:cask, "thirdparty/tap/qux").and_return(true)
-    expect(Homebrew::Trust).to receive(:trust!).with(:command, "thirdparty/tap/hello").and_return(true)
-    expect(Homebrew::Trust).to receive(:trust!).with(:command, "thirdparty/tap/world").and_return(true)
+    let(:trusted_items) do
+      [[:formula, "foo"], [:formula, "bar"], [:cask, "baz"], [:cask, "qux"], [:command, "hello"], [:command, "world"]]
+    end
 
-    described_class.install!([tap_entry], quiet: true)
+    it "trusts each listed item", :aggregate_failures do
+      trusted_items.each do |type, name|
+        expect(Homebrew::Trust).to receive(:trust!).with(type, "thirdparty/tap/#{name}").and_return(true)
+      end
+      described_class.install!([tap_entry], quiet: true)
+    end
   end
 
   it "rejects unsupported tap `trusted` hash keys" do
@@ -187,70 +196,70 @@ RSpec.describe Homebrew::Bundle::Installer do
       described_class.install!([formula_entry, second_formula_entry], quiet: true)
     end
 
-    it "installs and upgrades formulae in a single `brew install`" do
-      allow(Homebrew::Bundle::Brew).to receive(:formula_installed?).with("mysql").and_return(false)
-      allow(Homebrew::Bundle::Brew).to receive(:formula_installed?).with("redis").and_return(true)
+    context "with new and outdated formulae" do
+      before do
+        allow(Homebrew::Bundle::Brew).to receive(:formula_installed?).with("mysql").and_return(false)
+        allow(Homebrew::Bundle::Brew).to receive(:formula_installed?).with("redis").and_return(true)
+      end
 
-      expect(Homebrew::Bundle).to receive(:brew)
-        .with("install", "homebrew/core/mysql", "homebrew/core/redis", verbose: false)
-        .and_return(true)
+      it "installs and upgrades in a single `brew install`" do
+        expect(Homebrew::Bundle).to receive(:brew)
+          .with("install", "homebrew/core/mysql", "homebrew/core/redis", verbose: false)
+          .and_return(true)
 
-      described_class.install!([formula_entry, second_formula_entry], quiet: true)
+        described_class.install!([formula_entry, second_formula_entry], quiet: true)
+      end
     end
 
     it "counts every entry of a successful batch as installed" do
       expect(described_class.install!([formula_entry, second_formula_entry], quiet: true)).to be(true)
     end
 
-    it "attributes a failed batch to the entries that are not installed afterwards", :aggregate_failures do
-      allow(Homebrew::Bundle).to receive(:brew).with("install", any_args).and_return(false)
-      allow(Homebrew::Bundle::Brew).to receive(:formula_installed_and_up_to_date?)
-        .with("mysql", no_upgrade: false)
-        .and_return(true)
-      allow(Homebrew::Bundle::Brew).to receive(:formula_installed_and_up_to_date?)
-        .with("redis", no_upgrade: false)
-        .and_return(false)
+    describe ".install!" do
+      before do
+        allow(Homebrew::Bundle).to receive(:brew).with("install", any_args).and_return(false)
+        allow(Homebrew::Bundle::Brew).to receive(:formula_installed_and_up_to_date?).with("mysql", no_upgrade: false)
+                                                                                    .and_return(true)
+        allow(Homebrew::Bundle::Brew).to receive(:formula_installed_and_up_to_date?).with("redis", no_upgrade: false)
+                                                                                    .and_return(false)
+      end
 
-      expect do
-        expect(described_class.install!([formula_entry, second_formula_entry], quiet: true)).to be(false)
-      end.to output(/Installing redis has failed!/).to_stderr
+      it "attributes a failed batch to the entries that are not installed afterwards", :aggregate_failures do
+        expect do
+          expect(described_class.install!([formula_entry, second_formula_entry], quiet: true))
+            .to be(false)
+        end.to output(/Installing redis has failed!/).to_stderr
+      end
     end
 
     it "refreshes the cached view of what is installed before finishing each entry", :aggregate_failures do
       expect(Homebrew::Bundle::Brew).to receive(:reset!).and_call_original.ordered
-      expect(Homebrew::Bundle::Brew).to receive(:install!)
-        .with("mysql", preinstall: false, no_upgrade: false, verbose: false, force: false)
-        .ordered
-        .and_return(true)
-
+      options = { preinstall: false, no_upgrade: false, verbose: false, force: false }
+      expect(Homebrew::Bundle::Brew).to receive(:install!).with("mysql", **options).ordered.and_return(true)
       described_class.install!([formula_entry], quiet: true)
     end
 
     it "keeps an entry carrying options out of the batch", :aggregate_failures do
       service_entry = Homebrew::Bundle::Dsl::Entry.new(:brew, "redis", { restart_service: :changed })
-
-      expect(Homebrew::Bundle).to receive(:brew)
-        .with("install", "homebrew/core/mysql", verbose: false)
-        .and_return(true)
-      expect(Homebrew::Bundle::Brew).to receive(:install!)
-        .with("redis", restart_service: :changed, preinstall: true, no_upgrade: false, verbose: false, force: false)
-        .and_return(true)
-
+      expect_brew "install", "homebrew/core/mysql"
+      expect_install(Homebrew::Bundle::Brew, "redis", restart_service: :changed)
       described_class.install!([formula_entry, service_entry], quiet: true)
     end
 
-    it "keeps an unloadable formula out of the batch", :aggregate_failures do
-      allow(Formula).to receive(:[]).with("mysql").and_raise(FormulaUnavailableError, "mysql")
+    context "with an unloadable formula" do
+      before { allow(Formula).to receive(:[]).with("mysql").and_raise(FormulaUnavailableError, "mysql") }
 
-      expect(Homebrew::Bundle).not_to receive(:brew).with("install", any_args)
-      expect(Homebrew::Bundle::Brew).to receive(:install!)
-        .with("mysql", preinstall: true, no_upgrade: false, verbose: false, force: false)
-        .and_return(true)
+      it "keeps it out of the batch", :aggregate_failures do
+        expect(Homebrew::Bundle).not_to receive(:brew).with("install", any_args)
+        expect(Homebrew::Bundle::Brew).to receive(:install!)
+          .with("mysql", preinstall: true, no_upgrade: false, verbose: false, force: false)
+          .and_return(true)
 
-      described_class.install!([formula_entry], quiet: true)
+        described_class.install!([formula_entry], quiet: true)
+      end
     end
 
-    context "with formula conflicts" do
+    shared_context "with formula conflicts" do
       let(:conflicting_formula) do
         formula("mysql", tap: CoreTap.instance) do
           T.bind(self, T.class_of(Formula))
@@ -258,6 +267,7 @@ RSpec.describe Homebrew::Bundle::Installer do
           conflicts_with "mysql@8.4"
         end
       end
+
       let(:unrelated_formula) do
         formula("redis", tap: CoreTap.instance) do
           T.bind(self, T.class_of(Formula))
@@ -272,6 +282,12 @@ RSpec.describe Homebrew::Bundle::Installer do
         allow(Formula).to receive(:[]).with("redis").and_return(unrelated_formula)
         allow(Homebrew::Bundle::Brew).to receive(:install!).and_call_original
       end
+    end
+
+    context "with formula conflicts" do
+      include_context "with formula conflicts"
+
+      let(:requested_formula) { formula("mysql@8.4", tap: CoreTap.instance, url: "mysql-8.4") }
 
       it "batches a formula whose conflicts are neither installed nor requested" do
         expect(Homebrew::Bundle).to receive(:brew)
@@ -293,43 +309,33 @@ RSpec.describe Homebrew::Bundle::Installer do
 
       it "unlinks installed conflicts before installing a formula", :aggregate_failures do
         (HOMEBREW_CELLAR/"mysql@8.4/8.4").mkpath
-
-        expect(Homebrew::Bundle).to receive(:brew).with("unlink", "mysql@8.4", verbose: false)
-                                                  .ordered
-                                                  .and_return(true)
-        expect(Homebrew::Bundle).to receive(:brew).with("install", "--formula", "mysql", verbose: false)
-                                                  .ordered
-                                                  .and_return(true)
-
+        expect_brew "unlink", "mysql@8.4"
+        expect_brew "install", "--formula", "mysql"
         described_class.install!([formula_entry], quiet: true)
       end
 
       it "unlinks a conflicting formula requested through an alias before installing a formula",
          :aggregate_failures do
-        requested_formula = formula("mysql@8.4", tap: CoreTap.instance, url: "mysql-8.4")
         allow(Formula).to receive(:[]).with("mysql-lts").and_return(requested_formula)
-
-        expect(Homebrew::Bundle).to receive(:brew).with("install", "homebrew/core/mysql@8.4", verbose: false)
-                                                  .ordered do
-          requested_formula.prefix.mkpath
-          true
-        end
-        expect(Homebrew::Bundle).to receive(:brew).with("unlink", "mysql@8.4", verbose: false)
-                                                  .ordered
-                                                  .and_return(true)
-        expect(Homebrew::Bundle).to receive(:brew).with("install", "--formula", "mysql", verbose: false)
-                                                  .ordered
-                                                  .and_return(true)
-
+        expect_brew("install", "homebrew/core/mysql@8.4") { requested_formula.prefix.mkpath }
+        expect_brew "unlink", "mysql@8.4"
+        expect_brew "install", "--formula", "mysql"
         described_class.install!([Homebrew::Bundle::Dsl::Entry.new(:brew, "mysql-lts"), formula_entry], quiet: true)
       end
+    end
 
-      it "expands dependencies once when checking multiple formulae for conflicts" do
-        second_formula = formula("redis", tap: CoreTap.instance) do
+    context "with formula conflicts when checking multiple formulae for conflicts" do
+      include_context "with formula conflicts"
+
+      let(:second_formula) do
+        formula("redis", tap: CoreTap.instance) do
           T.bind(self, T.class_of(Formula))
           url "redis-1.0"
           conflicts_with "valkey"
         end
+      end
+
+      it "expands dependencies once" do
         allow(Formula).to receive(:[]).with("redis").and_return(second_formula)
 
         expect(described_class).to receive(:formula_names_with_dependencies).once.and_call_original
@@ -339,10 +345,13 @@ RSpec.describe Homebrew::Bundle::Installer do
     end
 
     def expect_brew(*args, success: true)
-      expect(Homebrew::Bundle).to receive(:brew).with(*args, verbose: false).ordered.and_return(success)
+      expect(Homebrew::Bundle).to receive(:brew).with(*args, verbose: false).ordered do
+        yield if block_given?
+        success
+      end
     end
 
-    context "with conflicts introduced by dependencies" do
+    shared_context "with conflicts introduced by dependencies" do
       let(:conflicting_formula) do
         formula("ctags", tap: CoreTap.instance) do
           T.bind(self, T.class_of(Formula))
@@ -367,11 +376,19 @@ RSpec.describe Homebrew::Bundle::Installer do
           dependency_formula.prefix.mkpath
           true
         end
-        expect_brew "unlink", "universal-ctags"
-        expect_brew "install", "--formula", "ctags"
+        expect(Homebrew::Bundle).to receive(:brew).with("unlink", "universal-ctags", verbose: false)
+                                                  .ordered
+                                                  .and_return(true)
+        expect(Homebrew::Bundle).to receive(:brew).with("install", "--formula", "ctags", verbose: false)
+                                                  .ordered
+                                                  .and_return(true)
       end
+    end
 
-      it "unlinks conflicts from transitive optional formula dependencies", :aggregate_failures do
+    context "with transitive optional dependencies" do
+      include_context "with conflicts introduced by dependencies"
+
+      before do
         requested_formula = formula("ctags-lsp", tap: CoreTap.instance, url: "ctags-lsp-1.0") do
           T.bind(self, T.class_of(Formula))
           depends_on "backend"
@@ -382,7 +399,9 @@ RSpec.describe Homebrew::Bundle::Installer do
         end)
         stub_formula_loader(dependency_formula)
         allow(Formula).to receive(:[]).with("ctags-lsp").and_return(requested_formula)
+      end
 
+      it "unlinks conflicts", :aggregate_failures do
         expect_ctags_install("homebrew/core/ctags-lsp")
 
         described_class.install!([
@@ -390,13 +409,20 @@ RSpec.describe Homebrew::Bundle::Installer do
           Homebrew::Bundle::Dsl::Entry.new(:brew, "ctags"),
         ], quiet: true)
       end
+    end
 
-      it "unlinks conflicts installed by a cask before installing a formula", :aggregate_failures do
-        requested_cask = ::Cask::Cask.new("editor", tap: CoreCaskTap.instance) do
+    context "with a conflict introduced by a cask" do
+      include_context "with conflicts introduced by dependencies"
+
+      let!(:requested_cask) do
+        ::Cask::Cask.new("editor", tap: CoreCaskTap.instance) do
           version "1.0"
           url "https://example.com/editor.zip"
           depends_on formula: "universal-ctags"
         end
+      end
+
+      it "unlinks conflicts installed by a cask before installing a formula", :aggregate_failures do
         allow(Formula).to receive(:[]).with("universal-ctags").and_return(dependency_formula)
         allow(::Cask::CaskLoader).to receive(:load).with("editor").and_return(requested_cask)
 
@@ -409,40 +435,43 @@ RSpec.describe Homebrew::Bundle::Installer do
       end
     end
 
-    it "keeps an already up-to-date entry out of the batch but still finishes it", :aggregate_failures do
-      allow(Homebrew::Bundle::Brew).to receive(:preinstall!).with("mysql", any_args).and_return(false)
+    context "with an up-to-date entry" do
+      before { allow(Homebrew::Bundle::Brew).to receive(:preinstall!).with("mysql", any_args).and_return(false) }
 
-      expect(Homebrew::Bundle).not_to receive(:brew).with("install", any_args)
-      expect(Homebrew::Bundle::Brew).to receive(:install!)
-        .with("mysql", preinstall: false, no_upgrade: false, verbose: false, force: false)
-        .and_return(true)
+      it "finishes it outside the batch", :aggregate_failures do
+        expect(Homebrew::Bundle).not_to receive(:brew).with("install", any_args)
+        expect(Homebrew::Bundle::Brew).to receive(:install!)
+          .with("mysql", preinstall: false, no_upgrade: false, verbose: false, force: false)
+          .and_return(true)
 
-      expect { described_class.install!([formula_entry], quiet: false) }.to output(/Using mysql/).to_stdout
+        expect { described_class.install!([formula_entry], quiet: false) }.to output(/Using mysql/).to_stdout
+      end
     end
 
     it "batches casks with Homebrew's native download queue", :aggregate_failures do
-      expect(Homebrew::Bundle).to receive(:brew)
-        .with("install", "--adopt", "homebrew/cask/google-chrome", verbose: false)
-        .and_return(true)
-      expect(Homebrew::Bundle::Cask).to receive(:install!)
-        .with("google-chrome", **cask_options, preinstall: false, no_upgrade: false, verbose: false, force: false)
-        .and_return(true)
-
+      expect_brew "install", "--adopt", "homebrew/cask/google-chrome"
+      expect_install(Homebrew::Bundle::Cask, "google-chrome", preinstall: false, **cask_options)
       described_class.install!([cask_entry], quiet: true)
     end
 
-    it "installs a cask sharing a token with a formula as a cask" do
-      options = { args: {}, full_name: "ambiguous" }
-      entry = Homebrew::Bundle::Dsl::Entry.new(:cask, "ambiguous", options)
-      allow(::Cask::CaskLoader).to receive(:load)
-        .with("ambiguous")
-        .and_return(instance_double(::Cask::Cask, full_name: "ambiguous", tap: CoreCaskTap.instance))
+    context "with a formula as a cask" do
+      let!(:entry) do
+        options = { args: {}, full_name: "ambiguous" }
+        Homebrew::Bundle::Dsl::Entry.new(:cask, "ambiguous", options)
+      end
 
-      expect(Homebrew::Bundle).to receive(:brew)
-        .with("install", "--adopt", "homebrew/cask/ambiguous", verbose: false)
-        .and_return(true)
+      before do
+        cask = instance_double(::Cask::Cask, full_name: "ambiguous", tap: CoreCaskTap.instance)
+        allow(::Cask::CaskLoader).to receive(:load).with("ambiguous").and_return(cask)
+      end
 
-      described_class.install!([entry], quiet: true)
+      it "installs a cask sharing a token" do
+        expect(Homebrew::Bundle).to receive(:brew).with("install", "--adopt", "homebrew/cask/ambiguous",
+                                                        verbose: false)
+                                                  .and_return(true)
+
+        described_class.install!([entry], quiet: true)
+      end
     end
 
     it "uses the resolved formula name when batching an alias" do
@@ -457,93 +486,102 @@ RSpec.describe Homebrew::Bundle::Installer do
       described_class.install!([formula_entry], quiet: true)
     end
 
-    it "preserves third-party tap names in a mixed batch" do
-      allow(Formula).to receive(:[]).with("mysql")
-                                    .and_return(instance_double(Formula, full_name: "thirdparty/tap/mysql",
-                                                                         tap:       Tap.fetch("thirdparty/tap"),
-                                                                         conflicts: []))
-      allow(::Cask::CaskLoader).to receive(:load)
-        .and_return(instance_double(::Cask::Cask, full_name: "thirdparty/tap/google-chrome",
-                                                  tap:       Tap.fetch("thirdparty/tap")))
+    context "with a mixed batch" do
+      before do
+        allow(Formula).to receive(:[]).with("mysql")
+                                      .and_return(instance_double(Formula, full_name: "thirdparty/tap/mysql",
+                                                                           tap:       Tap.fetch("thirdparty/tap"),
+                                                                           conflicts: []))
+        allow(::Cask::CaskLoader).to receive(:load)
+          .and_return(instance_double(::Cask::Cask, full_name: "thirdparty/tap/google-chrome",
+                                                    tap:       Tap.fetch("thirdparty/tap")))
+      end
 
-      expect(Homebrew::Bundle).to receive(:brew)
-        .with("install", "--adopt", "thirdparty/tap/mysql", "thirdparty/tap/google-chrome", verbose: false)
-        .once
-        .and_return(true)
-
-      described_class.install!([formula_entry, cask_entry], quiet: true)
-    end
-
-    it "reinstalls a formula from a different tap outside the batch" do
-      allow(Homebrew::Bundle::Brew).to receive(:preinstall!).and_call_original
-      allow(Homebrew::Bundle::Brew).to receive(:install!).and_call_original
-      allow_any_instance_of(Homebrew::Bundle::Brew).to receive_messages(resolve_conflicts!: true, linked?: true,
-                                                                        keg_only?: false)
-      allow(Keg).to receive(:from_rack).with(HOMEBREW_CELLAR/"mysql").and_return(
-        instance_double(Keg, tab: instance_double(Tab, tap: CoreTap.instance)),
-      )
-      allow(Homebrew::Bundle::Brew).to receive(:installed_formulae).and_return(["mysql"])
-
-      expect(Homebrew::Bundle).to receive(:brew)
-        .with("reinstall", "--formula", "thirdparty/tap/mysql", verbose: false)
-        .and_return(true)
-
-      described_class.install!(
-        Homebrew::Bundle::Dsl.new(StringIO.new('brew "thirdparty/tap/mysql"')).entries,
-        quiet: true,
-      )
-    end
-
-    it "reinstalls a cask from a different tap outside the batch" do
-      allow(Homebrew::Bundle::Cask).to receive(:casks).and_return([
-        instance_double(Cask::Cask, to_s: "google-chrome", tap: CoreCaskTap.instance, pinned?: false),
-      ])
-      allow(Homebrew::Bundle::Cask).to receive(:preinstall!).and_call_original
-      allow(Homebrew::Bundle::Cask).to receive(:install!).and_call_original
-
-      expect(Homebrew::Bundle).to receive(:brew)
-        .with("reinstall", "--cask", "thirdparty/tap/google-chrome", "--adopt", verbose: false)
-        .and_return(true)
-
-      described_class.install!(
-        Homebrew::Bundle::Dsl.new(StringIO.new('cask "thirdparty/tap/google-chrome"')).entries,
-        quiet: true,
-      )
-    end
-
-    [:brew, :cask].each do |type|
-      it "preserves a tapless #{type} name" do
-        T.bind(self, RSpec::Core::ExampleGroup)
-
-        entry = Homebrew::Bundle::Dsl::Entry.new(type, "local")
-        if type == :brew
-          allow(Formula).to receive(:[]).with("local")
-                                        .and_return(instance_double(Formula, full_name: "local", tap: nil,
-                                                                             conflicts: []))
-        else
-          allow(::Cask::CaskLoader).to receive(:load).with("local")
-                                                     .and_return(instance_double(::Cask::Cask, full_name: "local",
-                                                                                               tap:       nil))
-        end
-
-        expect(Homebrew::Bundle.installable(type)).to receive(:install!)
-          .with("local", preinstall: true, no_upgrade: false, verbose: false, force: false)
+      it "preserves third-party tap names" do
+        expect(Homebrew::Bundle).to receive(:brew)
+          .with("install", "--adopt", "thirdparty/tap/mysql", "thirdparty/tap/google-chrome", verbose: false)
+          .once
           .and_return(true)
 
-        described_class.install!([entry], quiet: true)
+        described_class.install!([formula_entry, cask_entry], quiet: true)
       end
     end
 
-    context "with a cask sharing a formula name" do
+    context "with a formula from a different tap" do
       before do
-        allow(Homebrew::Bundle::Cask).to receive(:install!).and_call_original
-        allow(Homebrew::Bundle::Cask).to receive(:cask_installed?).and_return(false)
-        allow(Homebrew::Bundle::Tap).to receive(:installed_taps).and_return(["thirdparty/tap"])
+        allow(Homebrew::Bundle::Brew).to receive(:preinstall!).and_call_original
+        allow(Homebrew::Bundle::Brew).to receive(:install!).and_call_original
+        allow_any_instance_of(Homebrew::Bundle::Brew).to receive_messages(resolve_conflicts!: true, linked?: true,
+                                                                          keg_only?: false)
+        allow(Keg).to receive(:from_rack).with(HOMEBREW_CELLAR/"mysql").and_return(
+          instance_double(Keg, tab: instance_double(Tab, tap: CoreTap.instance)),
+        )
+        allow(Homebrew::Bundle::Brew).to receive(:installed_formulae).and_return(["mysql"])
       end
 
-      test_each(["thirdparty/tap/collision", "collision"].product([false, true],
-                                                                  [false, true])) do |name, force, success|
-        it "installs the colliding #{name} cask with an explicit type (force: #{force}, success: #{success})" do
+      it "reinstalls it outside the batch" do
+        expect_brew "reinstall", "--formula", "thirdparty/tap/mysql"
+        described_class.install!(
+          Homebrew::Bundle::Dsl.new(StringIO.new('brew "thirdparty/tap/mysql"')).entries,
+          quiet: true,
+        )
+      end
+    end
+
+    context "with an installed cask from another tap" do
+      before do
+        allow(Homebrew::Bundle::Cask).to receive(:casks).and_return([
+          instance_double(Cask::Cask, to_s: "google-chrome", tap: CoreCaskTap.instance, pinned?: false),
+        ])
+        allow(Homebrew::Bundle::Cask).to receive(:preinstall!).and_call_original
+        allow(Homebrew::Bundle::Cask).to receive(:install!).and_call_original
+      end
+
+      it "reinstalls the cask outside the batch" do
+        expect_brew "reinstall", "--cask", "thirdparty/tap/google-chrome", "--adopt"
+        described_class.install!(
+          Homebrew::Bundle::Dsl.new(StringIO.new('cask "thirdparty/tap/google-chrome"')).entries,
+          quiet: true,
+        )
+      end
+    end
+
+    test_each([:brew, :cask]) do |type|
+      context "with a tapless #{type}" do
+        before do
+          if type == :brew
+            allow(Formula).to receive(:[])
+              .with("local")
+              .and_return(instance_double(Formula, full_name: "local", tap: nil, conflicts: []))
+          else
+            allow(::Cask::CaskLoader)
+              .to receive(:load).with("local").and_return(instance_double(::Cask::Cask, full_name: "local", tap: nil))
+          end
+        end
+
+        it "preserves the name" do
+          entry = Homebrew::Bundle::Dsl::Entry.new(type, "local")
+          expect_install(Homebrew::Bundle.installable(type), "local")
+          described_class.install!([entry], quiet: true)
+        end
+      end
+    end
+
+    def expect_cask_install(name, force:, success:)
+      expect(Formulary).not_to receive(:factory)
+      expect_brew "install", *(["--force", "--overwrite"] if force), "homebrew/core/mysql"
+      expect_brew("install", "--cask", name, force ? "--force" : "--adopt", success:)
+
+      entries = [formula_entry, Homebrew::Bundle::Dsl::Entry.new(:cask, name)]
+      expect(described_class.install!(entries, force:, quiet: true)).to be(success)
+    end
+
+    test_each(["thirdparty/tap/collision", "collision"].product([false, true])) do |name, force|
+      context "when #{name} shares a formula name and force is #{force}" do
+        before do
+          allow(Homebrew::Bundle::Cask).to receive(:install!).and_call_original
+          allow(Homebrew::Bundle::Cask).to receive(:cask_installed?).and_return(false)
+          allow(Homebrew::Bundle::Tap).to receive(:installed_taps).and_return(["thirdparty/tap"])
           if name.include?("/")
             tap = Tap.fetch("thirdparty/tap")
             allow(tap).to receive(:formula_dir).and_return(mktmpdir)
@@ -551,59 +589,64 @@ RSpec.describe Homebrew::Bundle::Installer do
           end
           allow(::Cask::CaskLoader).to receive(:load).with(name)
                                                      .and_return(instance_double(Cask::Cask, full_name: name, tap:))
+        end
+
+        it "installs the colliding cask with an explicit type" do
           aggregate_failures do
-            expect(Formulary).not_to receive(:factory)
+            expect { expect_cask_install(name, force:, success: true) }
+              .not_to output.to_stderr
+          end
+        end
 
-            expect_brew "install", *(["--force", "--overwrite"] if force), "homebrew/core/mysql"
-            expect_brew("install", "--cask", name, force ? "--force" : "--adopt", success:)
-
-            expect do
-              expect(described_class.install!([
-                formula_entry,
-                Homebrew::Bundle::Dsl::Entry.new(:cask, name),
-              ], force:, quiet: true)).to be(success)
-            end.to output(success ? "" : /Installing #{name} has failed!/).to_stderr
+        it "reports a failed installation of the colliding cask" do
+          aggregate_failures do
+            expect { expect_cask_install(name, force:, success: false) }
+              .to output(/Installing #{name} has failed!/).to_stderr
           end
         end
       end
     end
 
-    it "keeps a cask matching a formula alias out of the batch without loading the formula", :aggregate_failures do
-      tap = Tap.fetch("thirdparty/tap")
-      allow(tap).to receive_messages(formula_dir: mktmpdir, alias_dir: mktmpdir)
-      (tap.formula_dir/"foo.rb").write("class WrongClass < Formula; end")
-      (tap.alias_dir/"google-chrome").make_symlink(tap.formula_dir/"foo.rb")
-      allow(::Cask::CaskLoader).to receive(:load)
-        .and_return(instance_double(Cask::Cask, full_name: "thirdparty/tap/google-chrome", tap:))
+    context "without loading the formula" do
+      before do
+        tap = Tap.fetch("thirdparty/tap")
+        allow(tap).to receive_messages(formula_dir: mktmpdir, alias_dir: mktmpdir)
+        (tap.formula_dir/"foo.rb").write("class WrongClass < Formula; end")
+        (tap.alias_dir/"google-chrome").make_symlink(tap.formula_dir/"foo.rb")
+        allow(::Cask::CaskLoader).to receive(:load)
+          .and_return(instance_double(Cask::Cask, full_name: "thirdparty/tap/google-chrome", tap:))
+      end
 
-      expect(Formulary).not_to receive(:factory)
-      expect(Homebrew::Bundle::Cask).to receive(:install!)
-        .with("google-chrome", **cask_options, preinstall: true, no_upgrade: false, verbose: false, force: false)
-        .and_return(true)
+      it "keeps a cask matching a formula alias out of the batch", :aggregate_failures do
+        expect(Formulary).not_to receive(:factory)
+        expect(Homebrew::Bundle::Cask).to receive(:install!)
+          .with("google-chrome", **cask_options, preinstall: true, no_upgrade: false, verbose: false, force: false)
+          .and_return(true)
 
-      described_class.install!([cask_entry], quiet: true)
+        described_class.install!([cask_entry], quiet: true)
+      end
     end
 
-    it "installs a formula sharing a cask token with an explicit type", :aggregate_failures do
-      tap = Tap.fetch("thirdparty/tap")
-      allow(tap).to receive(:cask_dir).and_return(mktmpdir)
-      (tap.cask_dir/"collision.rb").write('raise "Do not load this cask"')
-      allow(Homebrew::Bundle::Tap).to receive(:installed_taps).and_return([tap.name])
-      allow(Formula).to receive(:[]).with("thirdparty/tap/collision")
-                                    .and_return(instance_double(Formula, full_name: "thirdparty/tap/collision", tap:,
-                                                                         conflicts: []))
-      allow(Homebrew::Bundle::Brew).to receive(:install!).and_call_original
-      allow(Homebrew::Bundle::Brew).to receive_messages(formula_installed?: false, formulae_by_full_name: nil,
-                                                        installed_formulae: [])
+    context "with an explicit type" do
+      before do
+        tap = Tap.fetch("thirdparty/tap")
+        allow(tap).to receive(:cask_dir).and_return(mktmpdir)
+        (tap.cask_dir/"collision.rb").write('raise "Do not load this cask"')
+        allow(Homebrew::Bundle::Tap).to receive(:installed_taps).and_return([tap.name])
+        formula = instance_double(Formula, full_name: "thirdparty/tap/collision", tap:, conflicts: [])
+        allow(Formula).to receive(:[]).with("thirdparty/tap/collision").and_return(formula)
+        allow(Homebrew::Bundle::Brew).to receive(:install!).and_call_original
+        allow(Homebrew::Bundle::Brew).to receive_messages(formula_installed?: false, formulae_by_full_name: nil,
+                                                          installed_formulae: [])
+      end
 
-      expect(::Cask::CaskLoader).not_to receive(:load)
-      expect(Homebrew::Bundle).to receive(:brew)
-        .with("install", "--formula", "thirdparty/tap/collision", verbose: false)
-        .and_return(true)
-
-      expect do
-        described_class.install!([Homebrew::Bundle::Dsl::Entry.new(:brew, "thirdparty/tap/collision")], quiet: true)
-      end.not_to output.to_stderr
+      it "installs a formula sharing a cask token", :aggregate_failures do
+        expect(::Cask::CaskLoader).not_to receive(:load)
+        expect_brew "install", "--formula", "thirdparty/tap/collision"
+        expect do
+          described_class.install!([Homebrew::Bundle::Dsl::Entry.new(:brew, "thirdparty/tap/collision")], quiet: true)
+        end.not_to output.to_stderr
+      end
     end
 
     it "forces formulae and casks in one batch" do
@@ -615,15 +658,19 @@ RSpec.describe Homebrew::Bundle::Installer do
       described_class.install!([formula_entry, cask_entry], force: true, quiet: true)
     end
 
-    it "finishes installed casks when a mixed batch fails" do
-      allow(Homebrew::Bundle).to receive(:brew).with("install", any_args).and_return(false)
-      allow(Homebrew::Bundle::Cask).to receive(:cask_installed_and_up_to_date?).and_return(true)
+    context "when a mixed batch fails" do
+      before do
+        allow(Homebrew::Bundle).to receive(:brew).with("install", any_args).and_return(false)
+        allow(Homebrew::Bundle::Cask).to receive(:cask_installed_and_up_to_date?).and_return(true)
+      end
 
-      expect(Homebrew::Bundle::Cask).to receive(:install!)
-        .with("google-chrome", **cask_options, preinstall: false, no_upgrade: false, verbose: false, force: false)
-        .and_return(true)
+      it "finishes installed casks" do
+        expect(Homebrew::Bundle::Cask).to receive(:install!)
+          .with("google-chrome", **cask_options, preinstall: false, no_upgrade: false, verbose: false, force: false)
+          .and_return(true)
 
-      described_class.install!([formula_entry, cask_entry], quiet: true)
+        described_class.install!([formula_entry, cask_entry], quiet: true)
+      end
     end
 
     it "attributes a failed batch to casks that are not installed afterwards", :aggregate_failures do
@@ -634,58 +681,66 @@ RSpec.describe Homebrew::Bundle::Installer do
       end.to output(/Installing google-chrome has failed!/).to_stderr
     end
 
-    it "keeps a cask with arguments out of the batch", :aggregate_failures do
-      options = cask_options.merge(args: { appdir: "/Applications" })
-      entry = Homebrew::Bundle::Dsl::Entry.new(:cask, "google-chrome", options)
+    context "with arguments out of the batch" do
+      let(:options) { cask_options.merge(args: { appdir: "/Applications" }) }
 
-      expect(Homebrew::Bundle).not_to receive(:brew).with("install", any_args)
-      expect(Homebrew::Bundle::Cask).to receive(:install!)
-        .with("google-chrome", **options, preinstall: true, no_upgrade: false, verbose: false, force: false)
-        .and_return(true)
+      let!(:entry) { Homebrew::Bundle::Dsl::Entry.new(:cask, "google-chrome", options) }
 
-      described_class.install!([entry], quiet: true)
+      it "keeps a cask", :aggregate_failures do
+        expect(Homebrew::Bundle).not_to receive(:brew).with("install", any_args)
+        expect(Homebrew::Bundle::Cask).to receive(:install!)
+          .with("google-chrome", **options, preinstall: true, no_upgrade: false, verbose: false, force: false)
+          .and_return(true)
+
+        described_class.install!([entry], quiet: true)
+      end
     end
 
-    it "keeps an unloadable cask out of the batch", :aggregate_failures do
-      allow(::Cask::CaskLoader).to receive(:load).with("homebrew/cask/google-chrome")
-                                                 .and_raise(::Cask::CaskUnavailableError, "google-chrome")
+    context "with an unloadable cask" do
+      before do
+        allow(::Cask::CaskLoader).to receive(:load).with("homebrew/cask/google-chrome")
+                                                   .and_raise(::Cask::CaskUnavailableError, "google-chrome")
+      end
 
-      expect(Homebrew::Bundle).not_to receive(:brew).with("install", any_args)
-      expect(Homebrew::Bundle::Cask).to receive(:install!)
-        .with("google-chrome", **cask_options, preinstall: true, no_upgrade: false, verbose: false, force: false)
-        .and_return(true)
+      it "keeps it out of the batch", :aggregate_failures do
+        expect(Homebrew::Bundle).not_to receive(:brew).with("install", any_args)
+        expect(Homebrew::Bundle::Cask).to receive(:install!)
+          .with("google-chrome", **cask_options, preinstall: true, no_upgrade: false, verbose: false, force: false)
+          .and_return(true)
 
-      described_class.install!([cask_entry], quiet: true)
+        described_class.install!([cask_entry], quiet: true)
+      end
     end
 
     it "preserves upgrades when `HOMEBREW_NO_INSTALL_UPGRADE` is set", :aggregate_failures do
       ENV["HOMEBREW_NO_INSTALL_UPGRADE"] = "1"
-
-      expect(Homebrew::Bundle).to receive(:brew) do |*args, **options|
-        expect(args).to eq(["install", "homebrew/core/mysql"])
-        expect(options).to eq(verbose: false)
+      expect_brew("install", "homebrew/core/mysql") do
         expect(ENV.fetch("HOMEBREW_NO_INSTALL_UPGRADE", nil)).to be_nil
-        true
       end
-
       described_class.install!([formula_entry], quiet: true)
     end
 
-    it "installs Brewfile taps before batching the formulae" do
-      tap_entry = Homebrew::Bundle::Dsl::Entry.new(:tap, "homebrew/foo")
-      order = []
-      allow(Homebrew::Bundle::Tap).to receive(:install!) do |name, **_options|
-        order << name
-        true
-      end
-      allow(Homebrew::Bundle).to receive(:brew) do |*args, **_options|
-        order << args.first
-        true
+    context "with taps in the Brewfile" do
+      let(:order) { [] }
+
+      before do
+        tap_entry = Homebrew::Bundle::Dsl::Entry.new(:tap, "homebrew/foo")
+
+        allow(Homebrew::Bundle::Tap).to receive(:install!) do |name, **_options|
+          order << name
+          true
+        end
+        allow(Homebrew::Bundle).to receive(:brew) do |*args, **_options|
+          order << args.first
+          true
+        end
+
+        described_class.install!([formula_entry, tap_entry], quiet: true)
       end
 
-      described_class.install!([formula_entry, tap_entry], quiet: true)
-
-      expect(order).to eq(["homebrew/foo", "install"])
+      it "installs the taps before batching formulae" do
+        expect(order).to eq(["homebrew/foo", "install"])
+      end
     end
   end
 
@@ -774,11 +829,14 @@ RSpec.describe Homebrew::Bundle::Installer do
       describe "when #{method} fails during a native batch retry" do
         let(:entries) { [failed_entry, actionable_entry, independent_batch_entry, later_entry] }
 
-        it "counts the failed retry and continues other retries and entries" do
+        before do
           allow(Homebrew::Bundle::Npm).to receive(:install_batch!) do
             allow(Homebrew::Bundle::Npm).to receive(method).with("example-tool", any_args).and_raise(inventory_error)
             false
           end
+        end
+
+        it "counts the failed retry and continues other retries and entries" do
           expect(Homebrew::Bundle::Npm).to receive(:install!)
             .with("other-tool", preinstall: true, no_upgrade: false, verbose: false, force: false)
 
@@ -821,33 +879,40 @@ RSpec.describe Homebrew::Bundle::Installer do
   end
 
   describe "native extension batches" do
-    it "delegates entries to an extension that registers batch support", :aggregate_failures do
-      first_entry = Homebrew::Bundle::Dsl::Entry.new(:npm, "typescript")
-      second_entry = Homebrew::Bundle::Dsl::Entry.new(:npm, "prettier")
-      allow(Homebrew::Bundle::Npm).to receive_messages(preinstall!: true, reset!: nil)
+    describe ".install!" do
+      let!(:first_entry) { Homebrew::Bundle::Dsl::Entry.new(:npm, "typescript") }
 
-      expect(Homebrew::Bundle::Npm).to receive(:install_batch!)
-        .with([first_entry, second_entry], verbose: false)
-        .and_return(true)
-      expect(Homebrew::Bundle::Npm).not_to receive(:install!)
+      let!(:second_entry) { Homebrew::Bundle::Dsl::Entry.new(:npm, "prettier") }
 
-      expect(described_class.install!([first_entry, second_entry], quiet: true)).to be(true)
+      it "delegates entries to an extension that registers batch support", :aggregate_failures do
+        allow(Homebrew::Bundle::Npm).to receive_messages(preinstall!: true, reset!: nil)
+
+        expect(Homebrew::Bundle::Npm).to receive(:install_batch!).with([first_entry, second_entry], verbose: false)
+                                                                 .and_return(true)
+        expect(Homebrew::Bundle::Npm).not_to receive(:install!)
+
+        expect(described_class.install!([first_entry, second_entry], quiet: true)).to be(true)
+      end
     end
 
-    it "retries only entries left uninstalled by a failed native batch", :aggregate_failures do
-      first_entry = Homebrew::Bundle::Dsl::Entry.new(:npm, "typescript")
-      second_entry = Homebrew::Bundle::Dsl::Entry.new(:npm, "prettier")
-      allow(Homebrew::Bundle::Npm).to receive(:preinstall!).with("typescript", any_args).and_return(true, false)
-      allow(Homebrew::Bundle::Npm).to receive(:preinstall!).with("prettier", any_args).and_return(true, true)
-      allow(Homebrew::Bundle::Npm).to receive(:install_batch!).and_return(false)
-      expect(Homebrew::Bundle::Npm).not_to receive(:install!).with("typescript", any_args)
-      expect(Homebrew::Bundle::Npm).to receive(:install!)
-        .with("prettier", preinstall: true, no_upgrade: false, verbose: false, force: false)
-        .and_return(false)
+    context "when a native batch fails" do
+      let!(:first_entry) { Homebrew::Bundle::Dsl::Entry.new(:npm, "typescript") }
 
-      expect do
-        expect(described_class.install!([first_entry, second_entry], quiet: true)).to be(false)
-      end.to output(/Installing prettier has failed!/).to_stderr
+      let!(:second_entry) { Homebrew::Bundle::Dsl::Entry.new(:npm, "prettier") }
+
+      before do
+        allow(Homebrew::Bundle::Npm).to receive(:preinstall!).with("typescript", any_args).and_return(true, false)
+        allow(Homebrew::Bundle::Npm).to receive(:preinstall!).with("prettier", any_args).and_return(true, true)
+        allow(Homebrew::Bundle::Npm).to receive(:install_batch!).and_return(false)
+      end
+
+      it "retries only uninstalled entries", :aggregate_failures do
+        expect(Homebrew::Bundle::Npm).not_to receive(:install!).with("typescript", any_args)
+        expect_install(Homebrew::Bundle::Npm, "prettier", success: false)
+        expect do
+          expect(described_class.install!([first_entry, second_entry], quiet: true)).to be(false)
+        end.to output(/Installing prettier has failed!/).to_stderr
+      end
     end
   end
 end

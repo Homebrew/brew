@@ -50,14 +50,18 @@ RSpec.describe Homebrew::DevCmd::DetermineTestRunners do
 
   it_behaves_like "parseable arguments"
 
-  it "selects runners and new-cask checks for a detected cask", :cask do
-    ENV["GITHUB_REPOSITORY"] = "Homebrew/homebrew-cask"
-    ENV["GITHUB_OUTPUT"] = github_output
-    described_class.new(%w[--cask local-caffeine local-caffeine]).run
+  context "for a detected cask" do
+    before do
+      ENV["GITHUB_REPOSITORY"] = "Homebrew/homebrew-cask"
+      ENV["GITHUB_OUTPUT"] = github_output
+      described_class.new(%w[--cask local-caffeine local-caffeine]).run
+    end
 
-    rows = JSON.parse(File.open(github_output, &:readline).delete_prefix("runners="))
-    expect(rows.map { |row| row.values_at("testing_casks", "added_casks", "test_bot_args") }.uniq)
-      .to eq([["local-caffeine", "local-caffeine", ["--only-casks", "--added-casks=local-caffeine"]]])
+    it "selects runners and new-cask checks", :cask do
+      rows = JSON.parse(File.open(github_output, &:readline).delete_prefix("runners="))
+      expect(rows.map { |row| row.values_at("testing_casks", "added_casks", "test_bot_args") }.uniq)
+        .to eq([["local-caffeine", "local-caffeine", ["--only-casks", "--added-casks=local-caffeine"]]])
+    end
   end
 
   it "outputs no cask runners for a syntax-only pull request" do
@@ -70,28 +74,31 @@ RSpec.describe Homebrew::DevCmd::DetermineTestRunners do
     expect(File.readlines(github_output, chomp: true)).to eq(%w[runners=[] runners_present=false])
   end
 
-  it "keeps base-branch transition coverage for a removed bottle block", :aggregate_failures, :integration_test do
-    path = setup_test_formula "testball", bottle_block: <<~RUBY
-      bottle do
-        sha256 arm64_golden_gate: "#{"a" * 64}"
-      end
-    RUBY
-    git = ->(*args) { Utils.safe_popen_read("git", "-C", CoreTap.instance.path, *args) }
-    git.call("init", "--quiet")
-    git.call("add", path)
-    git.call("-c", "user.name=Test", "-c", "user.email=test@brew.sh", "commit", "--quiet", "--no-gpg-sign", "-m",
-             "Initial bottle")
-    revision = git.call("rev-parse", "HEAD").strip
-    git.call("update-ref", "refs/remotes/origin/main", revision)
-    git.call("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
-    setup_test_formula "testball"
+  context "for a removed bottle block" do
+    before do
+      path = setup_test_formula "testball", bottle_block: <<~RUBY
+        bottle do
+          sha256 arm64_golden_gate: "#{"a" * 64}"
+        end
+      RUBY
+      git = ->(*args) { Utils.safe_popen_read("git", "-C", CoreTap.instance.path, *args) }
+      git.call("init", "--quiet")
+      git.call("add", path)
+      git.call("-c", "user.name=Test", "-c", "user.email=test@brew.sh", "commit", "--quiet", "--no-gpg-sign", "-m",
+               "Initial bottle")
+      revision = git.call("rev-parse", "HEAD").strip
+      git.call("update-ref", "refs/remotes/origin/main", revision)
+      git.call("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+      setup_test_formula "testball"
+    end
 
-    expect { brew "determine-test-runners", "testball", runner_env.merge({ "GITHUB_OUTPUT" => github_output }) }
-      .to not_to_output.to_stderr
-      .and be_a_success
+    it "keeps base-branch transition coverage", :aggregate_failures, :integration_test do
+      expect { brew "determine-test-runners", "testball", runner_env.merge({ "GITHUB_OUTPUT" => github_output }) }
+        .to not_to_output.to_stderr.and be_a_success
 
-    expect(File.read(github_output)).not_to be_empty
-    expect(get_runners(github_output).sort).to eq((all_runners + ["27-arm64"]).uniq.sort)
+      expect(File.read(github_output)).not_to be_empty
+      expect(get_runners(github_output).sort).to eq((all_runners + ["27-arm64"]).uniq.sort)
+    end
   end
 end
 

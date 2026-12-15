@@ -97,18 +97,22 @@ RSpec.describe "brew shellenv", type: :system do
         .and end_with("/custom path:/usr/bin:/bin")
     end
 
-    it "ignores customised path_helper configuration in #{shell}" do
-      ENV["HOMEBREW_MACOS"] = "1"
-      ENV["HOMEBREW_MACOS_VERSION_NUMERIC"] = "140000"
-      ENV["PATH_HELPER_ROOT"] = HOMEBREW_PREFIX.to_s
-      ENV["PATH"] = "/usr/bin:/bin:/wrapper/bin"
-      expected_path = shellenv_environment(shell, shell_args).fetch("PATH")
-      (HOMEBREW_PREFIX/"etc/paths.d").mkpath
-      (HOMEBREW_PREFIX/"etc/paths").write("/wrapper/bin\n#{HOMEBREW_PREFIX}/bin\n#{HOMEBREW_PREFIX}/sbin\n")
-      (HOMEBREW_PREFIX/"etc/paths.d/wrapper").write("/another/wrapper/bin\n")
+    context "for #{shell}" do
+      before do
+        ENV["HOMEBREW_MACOS"] = "1"
+        ENV["HOMEBREW_MACOS_VERSION_NUMERIC"] = "140000"
+        ENV["PATH_HELPER_ROOT"] = HOMEBREW_PREFIX.to_s
+        ENV["PATH"] = "/usr/bin:/bin:/wrapper/bin"
+      end
 
-      expect(shellenv_environment(shell, shell_args).fetch("PATH"))
-        .to eq(expected_path)
+      it "ignores customised path_helper configuration" do
+        expected_path = shellenv_environment(shell, shell_args).fetch("PATH")
+        (HOMEBREW_PREFIX/"etc/paths.d").mkpath
+        (HOMEBREW_PREFIX/"etc/paths").write("/wrapper/bin\n#{HOMEBREW_PREFIX}/bin\n#{HOMEBREW_PREFIX}/sbin\n")
+        (HOMEBREW_PREFIX/"etc/paths.d/wrapper").write("/another/wrapper/bin\n")
+
+        expect(shellenv_environment(shell, shell_args).fetch("PATH")).to eq(expected_path)
+      end
     end
 
     it "preserves existing FPATH entries and adds completions for #{shell}" do

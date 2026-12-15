@@ -7,34 +7,43 @@ require "dev-cmd/generate-analytics-api"
 RSpec.describe Homebrew::DevCmd::GenerateAnalyticsApi do
   it_behaves_like "parseable arguments"
 
-  it "generates InfluxDB reports without local Git histories or GitHub queries" do
-    stub_const("Utils::Analytics::API::CATEGORIES", ["install"])
-    stub_const("Utils::Analytics::API::DAYS", ["30"])
-    allow(GitHub::API).to receive(:open_rest).and_raise("Unexpected GitHub query")
-    allow(Utils::Analytics::Repository).to receive(:new).and_raise("Unexpected Git history")
-    allow(Utils::Analytics::Influx).to receive(:new).and_return(
-      instance_double(Utils::Analytics::Influx, setup_python: nil, venv_python: Pathname("python"),
-                       influxdb_query_script: Pathname("query.py"), query: [{ total_count: 42 }]),
-    )
-    allow(SystemCommand).to receive(:safe_system).with(Pathname("python"), Pathname("query.py"), "--check")
-    mktmpdir.cd do
-      described_class.new(["--influx"]).run
+  context "without local Git histories or GitHub queries" do
+    before do
+      stub_const("Utils::Analytics::API::CATEGORIES", ["install"])
+      stub_const("Utils::Analytics::API::DAYS", ["30"])
+      allow(GitHub::API).to receive(:open_rest).and_raise("Unexpected GitHub query")
+      allow(Utils::Analytics::Repository).to receive(:new).and_raise("Unexpected Git history")
+      allow(Utils::Analytics::Influx).to receive(:new).and_return(
+        instance_double(Utils::Analytics::Influx, setup_python: nil, venv_python: Pathname("python"),
+                         influxdb_query_script: Pathname("query.py"), query: [{ total_count: 42 }]),
+      )
+      allow(SystemCommand).to receive(:safe_system).with(Pathname("python"), Pathname("query.py"), "--check")
+    end
 
-      expect(JSON.parse(Pathname("_data/analytics/install/30d.json").read)).to eq("total_count" => 42)
+    it "generates InfluxDB reports" do
+      mktmpdir.cd do
+        described_class.new(["--influx"]).run
+
+        expect(JSON.parse(Pathname("_data/analytics/install/30d.json").read)).to eq("total_count" => 42)
+      end
     end
   end
 
-  it "generates release analytics without InfluxDB or GitHub queries" do
-    allow_any_instance_of(Utils::Analytics::Influx).to receive(:setup_python).and_raise("Unexpected InfluxDB setup")
-    allow(GitHub::API).to receive(:open_rest).and_raise("Unexpected GitHub query")
-    allow(Utils::Analytics::Releases).to receive(:new).and_return(
-      instance_double(Utils::Analytics::Releases, report: { "releases" => [{ "version" => "1.0.0" }] }),
-    )
-    mktmpdir.cd do
-      described_class.new(["--releases"]).run
+  context "without InfluxDB or GitHub queries" do
+    before do
+      allow_any_instance_of(Utils::Analytics::Influx).to receive(:setup_python).and_raise("Unexpected InfluxDB setup")
+      allow(GitHub::API).to receive(:open_rest).and_raise("Unexpected GitHub query")
+      allow(Utils::Analytics::Releases).to receive(:new)
+        .and_return(instance_double(Utils::Analytics::Releases, report: { "releases" => [{ "version" => "1.0.0" }] }))
+    end
 
-      expect(JSON.parse(Pathname("_data/analytics/releases/history.json").read))
-        .to eq("releases" => [{ "version" => "1.0.0" }])
+    it "generates release analytics" do
+      mktmpdir.cd do
+        described_class.new(["--releases"]).run
+
+        expect(JSON.parse(Pathname("_data/analytics/releases/history.json").read))
+          .to eq("releases" => [{ "version" => "1.0.0" }])
+      end
     end
   end
 

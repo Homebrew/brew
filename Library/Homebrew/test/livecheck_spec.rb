@@ -6,6 +6,8 @@ require "livecheck"
 require "livecheck/livecheck"
 
 RSpec.describe Livecheck do
+  subject(:livecheck_f) { described_class.new(f.class) }
+
   let(:f) do
     formula do
       T.bind(self, T.class_of(Formula))
@@ -14,7 +16,6 @@ RSpec.describe Livecheck do
       head "https://github.com/Homebrew/brew.git", branch: "main"
     end
   end
-  let(:livecheck_f) { described_class.new(f.class) }
 
   let(:c) do
     Cask::CaskLoader.from_content(+<<-RUBY)
@@ -28,6 +29,7 @@ RSpec.describe Livecheck do
       end
     RUBY
   end
+
   let(:livecheck_c) { described_class.new(c) }
 
   describe "#formula" do
@@ -223,53 +225,62 @@ RSpec.describe Livecheck do
       expect(livecheck_f.url).to eq(url_string)
     end
 
-    it "returns the URL symbol if valid", :aggregate_failures do
-      livecheck_f.url(:head)
-      expect(livecheck_f.url).to eq(:head)
+    it "returns valid formula URL symbols" do
+      [:head, :homepage, :stable].each do |symbol|
+        livecheck_f.url(symbol)
+        expect(livecheck_f.url).to eq(symbol)
+      end
+    end
 
-      livecheck_f.url(:homepage)
-      expect(livecheck_f.url).to eq(:homepage)
-
-      livecheck_f.url(:stable)
-      expect(livecheck_f.url).to eq(:stable)
-
+    it "returns the cask URL symbol" do
       livecheck_c.url(:url)
       expect(livecheck_c.url).to eq(:url)
     end
 
-    it "sets `url` options when provided", :aggregate_failures do
-      referer_url = "https://example.com/referer"
-      cookies = { "cookie_key" => "cookie_value" }
-      header_str = "Accept: */*"
+    context "with multiple URL options" do
+      let(:options) do
+        referer_url = "https://example.com/referer"
+        cookies = { "cookie_key" => "cookie_value" }
+        header_str = "Accept: */*"
+        # This test makes sure that we can set multiple options at once and
+        # options from subsequent `url` calls are merged with existing values
+        # (i.e. existing values aren't reset to `nil`). [We only call `url` once
+        # in a `livecheck` block but this should technically work due to how it's
+        # implemented.]
+        {
+          compressed:    false,
+          cookies:,
+          header:        header_str,
+          homebrew_curl: true,
+          post_form:     post_hash,
+          referer:       referer_url,
+          user_agent:    :browser,
+        }
+      end
 
-      # This test makes sure that we can set multiple options at once and
-      # options from subsequent `url` calls are merged with existing values
-      # (i.e. existing values aren't reset to `nil`). [We only call `url` once
-      # in a `livecheck` block but this should technically work due to how it's
-      # implemented.]
-      options = {
-        compressed:    false,
-        cookies:,
-        header:        header_str,
-        homebrew_curl: true,
-        post_form:     post_hash,
-        referer:       referer_url,
-        user_agent:    :browser,
-      }
-      livecheck_f.url(url_string, **options)
-      expect(livecheck_f.options).to have_attributes(options)
+      before { livecheck_f.url(url_string, **options) }
 
-      # `post_form` and `post_json` can't be set at the same time
-      livecheck_f.options.post_form = nil
-      livecheck_f.url(url_string, post_json: post_hash)
-      expect(livecheck_f.options.post_json).to eq(post_hash)
+      it "sets all options at once" do
+        expect(livecheck_f.options).to have_attributes(options)
+      end
 
-      header_array = ["Accept: */*", "X-Requested-With: XMLHttpRequest"]
-      livecheck_f.url(url_string, header: header_array)
-      expect(livecheck_f.options.header).to eq(header_array)
+      it "switches from form data to JSON" do
+        # `post_form` and `post_json` can't be set at the same time
+        livecheck_f.options.post_form = nil
+        livecheck_f.url(url_string, post_json: post_hash)
+        expect(livecheck_f.options.post_json).to eq(post_hash)
+      end
 
-      livecheck_f.url(url_string, user_agent: "Example")
-      expect(livecheck_f.options.user_agent).to eq("Example")
+      it "accepts multiple headers" do
+        header_array = ["Accept: */*", "X-Requested-With: XMLHttpRequest"]
+        livecheck_f.url(url_string, header: header_array)
+        expect(livecheck_f.options.header).to eq(header_array)
+      end
+
+      it "accepts a string user agent" do
+        livecheck_f.url(url_string, user_agent: "Example")
+        expect(livecheck_f.options.user_agent).to eq("Example")
+      end
     end
 
     it "raises an ArgumentError if the argument isn't a valid Symbol" do

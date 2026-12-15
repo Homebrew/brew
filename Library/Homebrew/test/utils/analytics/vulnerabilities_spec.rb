@@ -4,8 +4,11 @@
 require "utils/analytics/vulnerabilities"
 
 RSpec.describe Utils::Analytics::Vulnerabilities do
-  it "separates withdrawn and uncomparable records without counting upstream identifiers as unique vulnerabilities" do
-    mktmpdir do |repository|
+  context "without counting upstream identifiers as unique vulnerabilities" do
+    sig { returns(Pathname) }
+    let(:repository) { mktmpdir }
+
+    before do
       (repository/"advisories").mkpath
       [
         ["foo", "CVE-1", "patch", nil, nil],
@@ -20,7 +23,9 @@ RSpec.describe Utils::Analytics::Vulnerabilities do
           affected: [{ package: { name: }, ecosystem_specific: { fix:, range_state: state } }]
         }))
       end
+    end
 
+    it "separates withdrawn and uncomparable records" do
       expect(described_class.corpus(repository).fetch("counts")).to include(
         "records" => 4, "withdrawn" => 1, "formulae" => 2, "upstream_identifiers" => 2,
         "patch" => 1, "unresolved" => 1, "uncomparable" => 1

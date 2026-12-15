@@ -7,18 +7,20 @@ require "cmd/shared_examples/args_parse"
 RSpec.describe Homebrew::Cmd::Caskroom do
   it_behaves_like "parseable arguments"
 
-  it "prints Homebrew's Caskroom and a Cask's Caskroom", :aggregate_failures, :cask, :integration_test do
-    expect { brew_sh "--caskroom" }
-      .to output("#{ENV.fetch("HOMEBREW_PREFIX")}/Caskroom\n").to_stdout
-      .and not_to_output.to_stderr
-      .and be_a_success
-    expect do
-      brew_sh "--caskroom", "basic-cask", "HOMEBREW_BREW_SH" => test_prefix_brew_sh,
-                                          "HOMEBREW_TEMP"    => HOMEBREW_TEMP.to_s
+  sig { params(expected: T.any(String, Regexp), name: T.nilable(String)).void }
+  def expect_caskroom_path(expected, name = nil)
+    env = {}
+    if name
+      env["HOMEBREW_BREW_SH"] = test_prefix_brew_sh
+      env["HOMEBREW_TEMP"] = HOMEBREW_TEMP.to_s
     end
-      .to output("#{HOMEBREW_PREFIX}/Caskroom/basic-cask\n").to_stdout
-      .and not_to_output.to_stderr
-      .and be_a_success
+    expect { brew_sh "--caskroom", *Array(name), env }
+      .to output(expected).to_stdout.and not_to_output.to_stderr.and be_a_success
+  end
+
+  it "prints Homebrew's Caskroom and a Cask's Caskroom", :aggregate_failures, :cask, :integration_test do
+    expect_caskroom_path("#{ENV.fetch("HOMEBREW_PREFIX")}/Caskroom\n")
+    expect_caskroom_path("#{HOMEBREW_PREFIX}/Caskroom/basic-cask\n", "basic-cask")
   end
 
   it "prints the Caskroom for Casks" do

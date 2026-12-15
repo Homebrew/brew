@@ -12,45 +12,54 @@ RSpec.describe "Workflows" do
     ENV["HEAD_SHA"] = ""
   end
 
+  sig { params(workflow: String, step_id: String).returns(String) }
+  def workflow_script(workflow, step_id)
+    step = YAML.load_file(HOMEBREW_LIBRARY_PATH.parent.parent/".github/workflows/#{workflow}.yml")
+               .fetch("jobs")
+               .values
+               .fetch(0)
+               .fetch("steps")
+               .find { |s| s["id"] == step_id }
+    raise "Missing workflow step #{step_id}" unless step
+
+    step.fetch("run")
+  end
+
+  sig { params(script: String, head_repository: String, api_status: Integer).returns(T.nilable(Integer)) }
+  def run_step(script, head_repository, api_status)
+    ENV["HEAD_REPOSITORY"] = head_repository
+    ENV["API_STATUS"] = api_status.to_s
+    _, _, status = Open3.capture3("/bin/bash", "-euo", "pipefail", "-c", <<~BASH)
+      gh() {
+        if [[ "$1" == "api" && "$2" == "repos/Homebrew/brew/pulls/123" ]]
+        then
+          printf '%s\\n' "$HEAD_REPOSITORY"
+          return "$API_STATUS"
+        fi
+        exit 0
+      }
+      brew() { exit 0; }
+      #{script}
+    BASH
+
+    status.exitstatus
+  end
+
   test_each([
-    ["vendor-gems", "push-target", [0, 1, 1, 1, 1]],
-    ["tap-new-publish", "pull_bottles", [0, 0, 0, 0, 0]],
-  ]) do |workflow, step_id, expected_statuses|
-    it "accepts the expected pull request origins for #{workflow}" do
-      step = YAML.load_file(HOMEBREW_LIBRARY_PATH.parent.parent/".github/workflows/#{workflow}.yml")
-                 .fetch("jobs")
-                 .values
-                 .fetch(0)
-                 .fetch("steps")
-                 .find { |s| s["id"] == step_id }
-      raise "Missing workflow step #{step_id}" unless step
+    ["Homebrew/brew", 0, 0],
+    ["contributor/brew", 0, 1],
+    ["Homebrew/other", 0, 1],
+    ["null", 0, 1],
+    ["Homebrew/brew", 1, 1],
+  ]) do |head_repository, api_status, expected|
+    it "checks vendor-gems for #{head_repository} with API status #{api_status}" do
+      script = workflow_script("vendor-gems", "push-target")
+      expect(run_step(script, head_repository, api_status)).to eq(expected)
+    end
 
-      results = [
-        ["Homebrew/brew", 0],
-        ["contributor/brew", 0],
-        ["Homebrew/other", 0],
-        ["null", 0],
-        ["Homebrew/brew", 1],
-      ].map do |head_repository, api_status|
-        ENV["HEAD_REPOSITORY"] = head_repository
-        ENV["API_STATUS"] = api_status.to_s
-        _, _, status = Open3.capture3("/bin/bash", "-euo", "pipefail", "-c", <<~BASH)
-          gh() {
-            if [[ "$1" == "api" && "$2" == "repos/Homebrew/brew/pulls/123" ]]
-            then
-              printf '%s\\n' "$HEAD_REPOSITORY"
-              return "$API_STATUS"
-            fi
-            exit 0
-          }
-          brew() { exit 0; }
-          #{step.fetch("run")}
-        BASH
-
-        status.exitstatus
-      end
-
-      expect(results).to eq(expected_statuses)
+    it "allows tap-new-publish for #{head_repository} with API status #{api_status}" do
+      script = workflow_script("tap-new-publish", "pull_bottles")
+      expect(run_step(script, head_repository, api_status)).to eq(0)
     end
   end
 end

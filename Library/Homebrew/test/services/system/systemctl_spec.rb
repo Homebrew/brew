@@ -32,9 +32,7 @@ RSpec.describe Homebrew::Services::System::Systemctl do
       systemctl.chmod 0755
       reset_services_memoization!
 
-      with_env(PATH: bindir.to_s) do
-        expect(described_class.executable).to eq(systemctl)
-      end
+      with_env(PATH: bindir.to_s) { expect(described_class.executable).to eq(systemctl) }
     end
   end
 end

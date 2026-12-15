@@ -40,13 +40,17 @@ RSpec.describe Utils::Inreplace do
       end.to raise_error(Utils::Inreplace::Error)
     end
 
-    it "raises error if there is no make variables to replace" do
-      expect do
+    context "with missing make variables" do
+      subject(:replacement) do
         described_class.inreplace(file.path) do |s|
           s.change_make_var! "VAR", "value"
           s.remove_make_var! "VAR2"
         end
-      end.to raise_error(Utils::Inreplace::Error)
+      end
+
+      it "raises an error" do
+        expect { replacement }.to raise_error(Utils::Inreplace::Error)
+      end
     end
 
     it "substitutes pathname within file" do

@@ -101,13 +101,13 @@ RSpec.describe Homebrew::Cmd::Bundle::ExecSubcommand do
           url "rbenv-1.0"
         }
         ENV["HOMEBREW_RBENV_ROOT"] = rbenv_root.to_s
-      end
 
-      it "prepends the path of the rbenv shims to PATH before running", :aggregate_failures do
         allow(described_class).to receive(:exec).with("/usr/bin/true").and_return(0)
         allow(ENV).to receive(:fetch).with(any_args).and_call_original
         allow(ENV).to receive(:prepend_path).with(any_args).once.and_call_original
+      end
 
+      it "prepends the path of the rbenv shims to PATH before running", :aggregate_failures do
         expect(ENV).to receive(:fetch).with("HOMEBREW_RBENV_ROOT", "#{Dir.home}/.rbenv").once.and_call_original
         expect(ENV).to receive(:prepend_path).with("PATH", rbenv_root/"shims").once.and_call_original
         described_class.run_external_command("/usr/bin/true")
@@ -144,35 +144,46 @@ RSpec.describe Homebrew::Cmd::Bundle::ExecSubcommand do
       expect { described_class.run_external_command("bundle", "install") }.not_to raise_error
     end
 
-    it "runs the check subcommand with a real `Bundle::Args` extended with `CheckSubcommand::Args`",
-       :aggregate_failures do
-      allow(Homebrew::Bundle::Checker).to receive(:check)
-        .and_return(Homebrew::Bundle::Checker::CheckResult.new(work_to_be_done: false, errors: []))
-      allow(Homebrew::Cmd::Bundle::CheckSubcommand).to receive(:new).and_wrap_original do |original, args, **kwargs|
-        expect(args).to be_a(Homebrew::Cmd::Bundle::Args)
-        instance = original.call(args, **kwargs)
-        expect(instance.args).to be_a(Homebrew::Cmd::Bundle::CheckSubcommand.args_module)
-        instance
+    context "with the check flag" do
+      let(:args_classes) { [] }
+
+      before do
+        allow(Homebrew::Bundle::Checker).to receive(:check)
+          .and_return(Homebrew::Bundle::Checker::CheckResult.new(work_to_be_done: false, errors: []))
+        allow(Homebrew::Cmd::Bundle::CheckSubcommand).to receive(:new).and_wrap_original do |original, args, **kwargs|
+          original.call(args, **kwargs).tap { |instance| args_classes << [args, instance.args] }
+        end
       end
 
-      described_class.run_external_command("bundle", "install", check: true)
+      it "runs check with a real subcommand argument object",
+         :aggregate_failures do
+        described_class.run_external_command("bundle", "install", check: true)
+        expect(args_classes).not_to be_empty
+        expect(args_classes).to all(match([
+          be_a(Homebrew::Cmd::Bundle::Args), be_a(Homebrew::Cmd::Bundle::CheckSubcommand.args_module)
+        ]))
+      end
     end
 
-    it "uses the formula version from the environment variable", :aggregate_failures do
-      openssl_version = "1.1.1"
-      ENV["PATH"] = "/opt/homebrew/opt/openssl/bin:/usr/bin:/bin"
-      ENV["MANPATH"] = "/opt/homebrew/opt/openssl/man"
-      ENV["PKG_CONFIG_PATH"] = "/usr/lib/pkgconfig:/opt/homebrew/opt/openssl/lib/pkgconfig"
-      ENV["OPENSSL_DIR"] = "/opt/homebrew/opt/openssl"
-      ENV["HOMEBREW_BUNDLE_FORMULA_VERSION_OPENSSL"] = openssl_version
-      allow(described_class).to receive(:which).and_return(Pathname("/usr/bin/bundle"))
-      described_class.run_external_command("bundle", "install")
-      expect(ENV.fetch("PATH")).to include("/Cellar/openssl/1.1.1/bin")
-      expect(ENV.fetch("MANPATH")).to eq("/opt/homebrew/Cellar/openssl/1.1.1/man")
-      expect(ENV.fetch("PKG_CONFIG_PATH")).to eq(
-        "/opt/homebrew/Cellar/openssl/1.1.1/lib/pkgconfig:/usr/lib/pkgconfig",
-      )
-      expect(ENV.fetch("OPENSSL_DIR")).to eq("/opt/homebrew/Cellar/openssl/1.1.1")
+    context "with a formula version in the environment" do
+      before do
+        openssl_version = "1.1.1"
+        ENV["PATH"] = "/opt/homebrew/opt/openssl/bin:/usr/bin:/bin"
+        ENV["MANPATH"] = "/opt/homebrew/opt/openssl/man"
+        ENV["PKG_CONFIG_PATH"] = "/usr/lib/pkgconfig:/opt/homebrew/opt/openssl/lib/pkgconfig"
+        ENV["OPENSSL_DIR"] = "/opt/homebrew/opt/openssl"
+        ENV["HOMEBREW_BUNDLE_FORMULA_VERSION_OPENSSL"] = openssl_version
+        allow(described_class).to receive(:which).and_return(Pathname("/usr/bin/bundle"))
+        described_class.run_external_command("bundle", "install")
+      end
+
+      it "uses the configured version", :aggregate_failures do
+        expect(ENV.fetch("PATH")).to include("/Cellar/openssl/1.1.1/bin")
+        expect(ENV.fetch("MANPATH")).to eq("/opt/homebrew/Cellar/openssl/1.1.1/man")
+        expect(ENV.fetch("PKG_CONFIG_PATH"))
+          .to eq("/opt/homebrew/Cellar/openssl/1.1.1/lib/pkgconfig:/usr/lib/pkgconfig")
+        expect(ENV.fetch("OPENSSL_DIR")).to eq("/opt/homebrew/Cellar/openssl/1.1.1")
+      end
     end
 
     context "with a formula name containing regex metacharacters" do
@@ -183,17 +194,17 @@ RSpec.describe Homebrew::Cmd::Bundle::ExecSubcommand do
           T.bind(self, T.class_of(Formula))
           url "gtk+3-3.24.0"
         }
-      end
 
-      it "escapes the formula name when replacing opt paths", :aggregate_failures do
         ENV["PKG_CONFIG_PATH"] = "/opt/homebrew/opt/gtk+3/lib/pkgconfig:/usr/lib/pkgconfig"
         ENV["GTK3_DIR"] = "/opt/homebrew/opt/gtk+3"
         ENV["HOMEBREW_BUNDLE_FORMULA_VERSION_GTKX3"] = "3.24.0"
         allow(described_class).to receive(:which).and_return(Pathname("/usr/bin/bundle"))
         described_class.run_external_command("bundle", "install")
-        expect(ENV.fetch("PKG_CONFIG_PATH")).to eq(
-          "/opt/homebrew/Cellar/gtk+3/3.24.0/lib/pkgconfig:/usr/lib/pkgconfig",
-        )
+      end
+
+      it "escapes the formula name when replacing opt paths", :aggregate_failures do
+        expect(ENV.fetch("PKG_CONFIG_PATH"))
+          .to eq("/opt/homebrew/Cellar/gtk+3/3.24.0/lib/pkgconfig:/usr/lib/pkgconfig")
         expect(ENV.fetch("GTK3_DIR")).to eq("/opt/homebrew/Cellar/gtk+3/3.24.0")
       end
     end
@@ -245,11 +256,7 @@ RSpec.describe Homebrew::Cmd::Bundle::ExecSubcommand do
   end
 
   context "when a Brewfile is found --services", :no_api do
-    include_context "when a Brewfile is found"
-
-    let(:brewfile_contents) { "brew 'nginx'\nbrew 'redis'" }
-
-    let(:nginx_formula) do
+    subject(:nginx_formula) do
       nginx = formula("nginx", url: "nginx-1.0")
       allow(nginx).to receive_messages(
         any_version_installed?:   true,
@@ -263,6 +270,10 @@ RSpec.describe Homebrew::Cmd::Bundle::ExecSubcommand do
       nginx
     end
 
+    include_context "when a Brewfile is found"
+
+    let(:brewfile_contents) { "brew 'nginx'\nbrew 'redis'" }
+
     let(:redis_formula) do
       redis = formula("redis", url: "redis-1.0")
       allow(redis).to receive_messages(
@@ -275,6 +286,30 @@ RSpec.describe Homebrew::Cmd::Bundle::ExecSubcommand do
         keg_only?:                false,
       )
       redis
+    end
+
+    let(:services_info_pre) do
+      [
+        { "name" => "nginx", "running" => true, "loaded" => true },
+        { "name" => "httpd", "running" => true, "loaded" => true },
+        { "name" => "redis", "running" => false, "loaded" => false },
+        { "name" => "redis@6.2", "running" => true, "loaded" => true, "registered" => true },
+      ]
+    end
+
+    let(:services_info_post) do
+      [
+        { "name" => "nginx", "running" => true, "loaded" => true },
+        { "name" => "httpd", "running" => false, "loaded" => false },
+        { "name" => "redis", "running" => true, "loaded" => true },
+        { "name" => "redis@6.2", "running" => false, "loaded" => false, "registered" => true },
+      ]
+    end
+
+    let(:info_query) do
+      receive(:safe_popen_read)
+        .with(HOMEBREW_BREW_FILE, "services", "info", "--json", args: ["nginx", "httpd", "redis", "redis@6.2"])
+        .and_return(services_info_pre.to_json, services_info_post.to_json)
     end
 
     before do
@@ -291,58 +326,30 @@ RSpec.describe Homebrew::Cmd::Bundle::ExecSubcommand do
       allow(described_class).to receive(:exit!).and_return(nil)
     end
 
-    shared_examples "handles service lifecycle correctly" do |nginx_service_file:, redis_service_file:|
-      let(:services_info_pre) do
-        [
-          { "name" => "nginx", "running" => true, "loaded" => true },
-          { "name" => "httpd", "running" => true, "loaded" => true },
-          { "name" => "redis", "running" => false, "loaded" => false },
-          { "name" => "redis@6.2", "running" => true, "loaded" => true, "registered" => true },
-        ]
+    def expect_service_actions(actions)
+      actions.each do |action, name, options|
+        expect(Homebrew::Bundle::Brew::Services).to receive(action).with(name, **options).and_return(true).ordered
       end
+    end
 
-      let(:services_info_post) do
-        [
-          { "name" => "nginx", "running" => true, "loaded" => true },
-          { "name" => "httpd", "running" => false, "loaded" => false },
-          { "name" => "redis", "running" => true, "loaded" => true },
-          { "name" => "redis@6.2", "running" => false, "loaded" => false, "registered" => true },
-        ]
-      end
-
-      it "handles service lifecycle correctly" do
-        # The order of operations is important.
-        aggregate_failures do
-          expect(Utils).to receive(:safe_popen_read)
-            .with(HOMEBREW_BREW_FILE, "services", "info", "--json", args: ["nginx", "httpd", "redis", "redis@6.2"])
-            .and_return(services_info_pre.to_json, services_info_post.to_json)
-
-          services = Homebrew::Bundle::Brew::Services
-          # Redis was not running, so only its conflicting service needs to stop.
-          [
-            [:stop, "nginx", { keep: true }],
-            [:stop, "httpd", { keep: true }],
-            [:run, "nginx", { file: nginx_service_file }],
-            [:stop, "redis@6.2", { keep: true }],
-            [:run, "redis", { file: redis_service_file }],
-          ].each do |action, name, options|
-            expect(services).to receive(action).with(name, **options).and_return(true).ordered
-          end
-
-          # Run exec commands
-          expect(Kernel).to receive(:system).with("/usr/bin/true").and_return(true).ordered
-
-          # Stop new services
-          %w[nginx redis].each do |service|
-            expect(services).to receive(:stop).with(service, keep: true).and_return(true).ordered
-          end
-
-          # Restart registered services we stopped due to conflicts (skip httpd as not registered)
-          expect(services).to receive(:run).with("redis@6.2").and_return(true).ordered
-
-          described_class.run_external_command("/usr/bin/true", services: true)
-        end
-      end
+    def expect_service_lifecycle(nginx_service_file:, redis_service_file:)
+      expect(Utils).to info_query
+      # Redis was not running, so only its conflicting service needs to stop.
+      expect_service_actions([
+        [:stop, "nginx", { keep: true }],
+        [:stop, "httpd", { keep: true }],
+        [:run, "nginx", { file: nginx_service_file }],
+        [:stop, "redis@6.2", { keep: true }],
+        [:run, "redis", { file: redis_service_file }],
+      ])
+      expect(Kernel).to receive(:system).with("/usr/bin/true").and_return(true).ordered
+      # Stop new services and restart registered conflicts (httpd was not registered).
+      expect_service_actions([
+        [:stop, "nginx", { keep: true }],
+        [:stop, "redis", { keep: true }],
+        [:run, "redis@6.2", {}],
+      ])
+      described_class.run_external_command("/usr/bin/true", services: true)
     end
 
     context "with launchctl" do
@@ -350,9 +357,12 @@ RSpec.describe Homebrew::Cmd::Bundle::ExecSubcommand do
         allow(Homebrew::Services::System).to receive(:launchctl?).and_return(true)
       end
 
-      include_examples "handles service lifecycle correctly",
-                       nginx_service_file: HOMEBREW_PREFIX/"opt/nginx/sh.brew.nginx.plist",
-                       redis_service_file: HOMEBREW_PREFIX/"opt/redis/sh.brew.redis.plist"
+      it "handles the service lifecycle in order", :aggregate_failures do
+        expect_service_lifecycle(
+          nginx_service_file: HOMEBREW_PREFIX/"opt/nginx/sh.brew.nginx.plist",
+          redis_service_file: HOMEBREW_PREFIX/"opt/redis/sh.brew.redis.plist",
+        )
+      end
     end
 
     context "with systemd" do
@@ -360,9 +370,12 @@ RSpec.describe Homebrew::Cmd::Bundle::ExecSubcommand do
         allow(Homebrew::Services::System).to receive(:launchctl?).and_return(false)
       end
 
-      include_examples "handles service lifecycle correctly",
-                       nginx_service_file: HOMEBREW_PREFIX/"opt/nginx/nginx.service",
-                       redis_service_file: HOMEBREW_PREFIX/"opt/redis/redis.service"
+      it "handles the service lifecycle in order", :aggregate_failures do
+        expect_service_lifecycle(
+          nginx_service_file: HOMEBREW_PREFIX/"opt/nginx/nginx.service",
+          redis_service_file: HOMEBREW_PREFIX/"opt/redis/redis.service",
+        )
+      end
     end
   end
 end

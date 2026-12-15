@@ -11,19 +11,20 @@ RSpec.describe Language::Node do
       described_class.env_set = false
     end
 
-    it "calls prepend_path when node formula exists only during the first call", :aggregate_failures do
-      node = formula("node", url: "node-test-v1.0")
-      stub_formula_loader(node)
-      without_partial_double_verification do
-        expect(ENV).to receive(:prepend_path)
+    context "when node formula exists only during the first call" do
+      before do
+        node = formula("node", url: "node-test-v1.0")
+        stub_formula_loader(node)
       end
-      described_class.setup_npm_environment
 
-      expect(described_class.env_set).to be(true)
-      without_partial_double_verification do
-        expect(ENV).not_to receive(:prepend_path)
+      it "calls prepend_path", :aggregate_failures do
+        without_partial_double_verification { expect(ENV).to receive(:prepend_path) }
+        described_class.setup_npm_environment
+
+        expect(described_class.env_set).to be(true)
+        without_partial_double_verification { expect(ENV).not_to receive(:prepend_path) }
+        described_class.setup_npm_environment
       end
-      described_class.setup_npm_environment
     end
 
     it "does not call prepend_path when node formula does not exist" do
@@ -36,15 +37,21 @@ RSpec.describe Language::Node do
   end
 
   describe "#std_pack_for_installation" do
+    around do |example|
+      Dir.mktmpdir { |dir| Dir.chdir(dir) { example.run } }
+    end
+
+    let(:path) { Pathname("package.json") }
+
+    before do
+      path.atomic_write("{\"scripts\":{\"prepare\": \"ls\", \"prepack\": \"ls\", \"test\": \"ls\"}}")
+      system "true"
+      allow(Utils).to receive(:popen_read).with(*npm_pack_cmd).and_return("pack.tgz\n")
+    end
+
     it "removes prepare and prepack scripts" do
-      mktmpdir.cd do
-        path = Pathname("package.json")
-        path.atomic_write("{\"scripts\":{\"prepare\": \"ls\", \"prepack\": \"ls\", \"test\": \"ls\"}}")
-        system "true"
-        allow(Utils).to receive(:popen_read).with(*npm_pack_cmd).and_return("pack.tgz\n")
-        described_class.pack_for_installation
-        expect(path.read).to exclude("prepare").and exclude("prepack").and include("test")
-      end
+      described_class.pack_for_installation
+      expect(path.read).to exclude("prepare").and exclude("prepack").and include("test")
     end
   end
 

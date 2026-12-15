@@ -8,7 +8,8 @@ RSpec.describe Cask::Artifact::PreflightBlock, :cask do
   end
 
   describe "install_phase" do
-    it "calls the specified block before installing, passing a Cask mini-dsl" do
+    sig { returns([T::Boolean, T.nilable(Cask::DSL::Preflight)]) }
+    let(:block_call) do
       called = T.let(false, T::Boolean)
       yielded_arg = T.let(nil, T.nilable(Cask::DSL::Preflight))
 
@@ -22,13 +23,17 @@ RSpec.describe Cask::Artifact::PreflightBlock, :cask do
       cask.artifacts.grep(described_class).each do |artifact|
         artifact.install_phase(command: NeverSudoSystemCommand, force: false)
       end
+      [called, yielded_arg]
+    end
 
-      expect([called, yielded_arg]).to match([be(true), be_a(Cask::DSL::Preflight)])
+    it "calls the specified block before installing, passing a Cask mini-dsl" do
+      expect(block_call).to match([be(true), be_a(Cask::DSL::Preflight)])
     end
   end
 
   describe "uninstall_phase" do
-    it "calls the specified block before uninstalling, passing a Cask mini-dsl" do
+    sig { returns([T::Boolean, T.nilable(Cask::DSL::UninstallPreflight)]) }
+    let(:block_call) do
       called = T.let(false, T::Boolean)
       yielded_arg = T.let(nil, T.nilable(Cask::DSL::UninstallPreflight))
 
@@ -42,8 +47,11 @@ RSpec.describe Cask::Artifact::PreflightBlock, :cask do
       cask.artifacts.grep(described_class).each do |artifact|
         artifact.uninstall_phase(command: NeverSudoSystemCommand, force: false)
       end
+      [called, yielded_arg]
+    end
 
-      expect([called, yielded_arg]).to match([be(true), be_a(Cask::DSL::UninstallPreflight)])
+    it "calls the specified block before uninstalling, passing a Cask mini-dsl" do
+      expect(block_call).to match([be(true), be_a(Cask::DSL::UninstallPreflight)])
     end
   end
 end

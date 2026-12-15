@@ -29,21 +29,27 @@ RSpec.describe Utils do
   end
 
   describe "::report_forked_child_error" do
-    it "preserves a BuildError with Pathname commands and arguments" do
-      error = BuildError.new(nil, Pathname("/bin/false"), ["arg1", 2, Pathname("arg 3"), :arg4], { "PATH" => "/bin" })
-      error.set_backtrace ["/some/file.rb:1:in 'block'"]
+    context "with Pathname commands and arguments" do
+      sig { returns(BuildError) }
+      let(:error) do
+        BuildError.new(nil, Pathname("/bin/false"), ["arg1", 2, Pathname("arg 3"), :arg4], { "PATH" => "/bin" })
+      end
 
-      IO.pipe do |reader, writer|
-        described_class.report_forked_child_error(writer, error)
+      it "preserves a BuildError" do
+        error.set_backtrace ["/some/file.rb:1:in 'block'"]
 
-        expect(described_class.rewrite_child_error(JSON.parse(reader.read))).to have_attributes(
-          class:     BuildError,
-          cmd:       "/bin/false",
-          args:      ["arg1", "2", "arg 3", "arg4"],
-          env:       { "PATH" => "/bin" },
-          message:   error.message,
-          backtrace: error.backtrace,
-        )
+        IO.pipe do |reader, writer|
+          described_class.report_forked_child_error(writer, error)
+
+          expect(described_class.rewrite_child_error(JSON.parse(reader.read))).to have_attributes(
+            class:     BuildError,
+            cmd:       "/bin/false",
+            args:      ["arg1", "2", "arg 3", "arg4"],
+            env:       { "PATH" => "/bin" },
+            message:   error.message,
+            backtrace: error.backtrace,
+          )
+        end
       end
     end
 
@@ -62,12 +68,11 @@ RSpec.describe Utils do
   end
 
   describe "#safe_fork" do
-    it "reports only the parent error when the child reports a failure after disconnection" do
-      handler = proc do |_message|
-        raise Errno::EACCES, "/usr/local/bin/kubectl"
-      end
+    context "with a child failure after disconnection" do
+      sig { returns(NilClass) }
+      subject(:disconnect) do
+        handler = proc { |_message| raise Errno::EACCES, "/usr/local/bin/kubectl" }
 
-      expect do
         Timeout.timeout(10) do
           described_class.safe_fork(child_message_handler: handler) do
             exec RUBY_PATH.to_s, "-I", HOMEBREW_LIBRARY_PATH.to_s, "-rglobal", "-rutils/fork", "-e", <<~RUBY
@@ -81,14 +86,21 @@ RSpec.describe Utils do
             RUBY
           end
         end
+        nil
       rescue Errno::EACCES => e
         warn e.message
-      end.to output("Permission denied - /usr/local/bin/kubectl\n").to_stderr_from_any_process
+        nil
+      end
+
+      it "reports only the parent error" do
+        expect { disconnect }.to output("Permission denied - /usr/local/bin/kubectl\n").to_stderr_from_any_process
+      end
     end
 
-    it "preserves a parent failure while the child error pipe is open" do
-      IO.pipe do |ready_read, ready_write|
-        expect do
+    context "with an open child error pipe" do
+      sig { returns(NilClass) }
+      subject(:fork_with_open_pipe) do
+        IO.pipe do |ready_read, ready_write|
           described_class.safe_fork(yield_parent: true) do |error_pipe|
             if error_pipe
               ready_read.close
@@ -100,35 +112,45 @@ RSpec.describe Utils do
               raise "parent failed"
             end
           end
-        end.to raise_error(RuntimeError, "parent failed")
+        end
+        nil
+      end
+
+      it "preserves a parent failure" do
+        expect { fork_with_open_pipe }.to raise_error(RuntimeError, "parent failed")
       end
     end
 
-    it "responds to messages from the forked child" do
-      messages = []
-      handler = proc do |message|
-        messages << message.chomp
-        "acknowledged"
+    context "with messages from the forked child" do
+      sig { returns(T::Array[String]) }
+      let(:messages) do
+        messages = []
+        handler = proc do |message|
+          messages << message.chomp
+          "acknowledged"
+        end
+
+        described_class.safe_fork(child_message_handler: handler) do
+          channel = described_class.forked_child_channel
+          channel.puts "privileged step"
+          channel.flush
+          raise "parent did not acknowledge child message" if channel.gets != "acknowledged\n"
+
+          channel.close
+        end
+        messages
       end
 
-      described_class.safe_fork(child_message_handler: handler) do
-        channel = described_class.forked_child_channel
-        channel.puts "privileged step"
-        channel.flush
-        raise "parent did not acknowledge child message" if channel.gets != "acknowledged\n"
-
-        channel.close
+      it "responds to the messages" do
+        expect(messages).to eq(["privileged step"])
       end
-
-      expect(messages).to eq(["privileged step"])
     end
 
-    it "interrupts a child waiting for a parent response without deadlocking" do
-      expect do
+    context "with a child waiting for a parent response" do
+      sig { returns(NilClass) }
+      subject(:interrupt_child) do
         Timeout.timeout(2) do
-          handler = proc do |_message|
-            raise Interrupt
-          end
+          handler = proc { |_message| raise Interrupt }
           described_class.safe_fork(child_message_handler: handler) do
             channel = described_class.forked_child_channel
             channel.puts "privileged step"
@@ -137,28 +159,38 @@ RSpec.describe Utils do
             channel.close
           end
         end
-      end.to raise_error(Interrupt)
-    end
-
-    it "reaps the child when a parent message handler raises", :aggregate_failures do
-      child_pid = T.let(nil, T.nilable(Integer))
-      handler = proc do |message|
-        child_pid = message.to_i
-        raise "parent message handler failed"
+        nil
       end
 
-      expect do
+      it "interrupts the child without deadlocking" do
+        expect { interrupt_child }.to raise_error(Interrupt)
+      end
+    end
+
+    context "with a failing parent message handler" do
+      sig { returns(NilClass) }
+      subject(:fork_child) do
+        handler = proc do |message|
+          pids << message.to_i
+          raise "parent message handler failed"
+        end
         described_class.safe_fork(child_message_handler: handler) do
           channel = described_class.forked_child_channel
           channel.puts Process.pid.to_s
           channel.flush
           channel.close
         end
-      end.to raise_error(RuntimeError, "parent message handler failed")
+        nil
+      end
 
-      pid = child_pid || raise("child did not send its process ID")
+      sig { returns(T::Array[Integer]) }
+      let!(:pids) { [] }
 
-      expect { Process.waitpid(pid) }.to raise_error(Errno::ECHILD)
+      it "reaps the child", :aggregate_failures do
+        expect { fork_child }.to raise_error(RuntimeError, "parent message handler failed")
+        pid = pids.first || raise("child did not send its process ID")
+        expect { Process.waitpid(pid) }.to raise_error(Errno::ECHILD)
+      end
     end
 
     it "raises a RuntimeError on an error that isn't ErrorDuringExecution" do

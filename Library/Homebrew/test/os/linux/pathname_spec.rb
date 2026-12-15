@@ -52,22 +52,24 @@ RSpec.describe Pathname do
   end
 
   describe "metadata" do
+    let(:elf) do
+      tmp_dir = mktmpdir
+      path = tmp_dir/exec.basename
+      FileUtils.cp(exec, path)
+      program_header_count_offset = 0x38
+      program_header_count_in_first_section = 0xffff
+      File.binwrite(path, [program_header_count_in_first_section].pack("v"), program_header_count_offset)
+      ELFPathname.wrap(path)
+    end
+
     it "is read without patchelf.rb" do
       expect(exec).not_to receive(:patchelf_patcher)
       exec.rpath
     end
 
     it "is read with patchelf.rb when the header can't hold the program header count" do
-      mktmpdir do |tmp_dir|
-        path = tmp_dir/exec.basename
-        FileUtils.cp(exec, path)
-        program_header_count_offset = 0x38
-        program_header_count_in_first_section = 0xffff
-        File.binwrite(path, [program_header_count_in_first_section].pack("v"), program_header_count_offset)
-        elf = ELFPathname.wrap(path)
-        expect(elf).to receive(:patchelf_patcher).and_call_original
-        elf.rpath
-      end
+      expect(elf).to receive(:patchelf_patcher).and_call_original
+      elf.rpath
     end
 
     it "is read from a 32-bit little-endian library" do
@@ -100,43 +102,39 @@ RSpec.describe Pathname do
     end
 
     # file is copied as modified_elf to avoid caching issues
-    it "only interpreter" do
+    def each_patched_elf(interpreter: false, rpath: false)
       prefixes.each do |new_prefix|
         patch_elfs do |elf|
-          interpreter = elf.interpreter.gsub(placeholder_prefix, new_prefix)
-          elf.patch!(interpreter:)
+          options = {}
+          options[:interpreter] = elf.interpreter.gsub(placeholder_prefix, new_prefix) if interpreter
+          options[:rpath] = elf.rpath.gsub(placeholder_prefix, new_prefix) if rpath
+          elf.patch!(**options)
 
           modified_elf = ELFPathname.wrap(elf.dirname/"mod.#{elf.basename}")
           FileUtils.cp(elf, modified_elf.to_path)
-          expect(modified_elf).to have_attributes(interpreter: eq(interpreter), rpath: "@@HOMEBREW_PREFIX@@/lib")
+          yield modified_elf, options
         end
+      end
+    end
+
+    it "only interpreter" do
+      each_patched_elf(interpreter: true) do |modified_elf, options|
+        expect(modified_elf).to have_attributes(interpreter: options.fetch(:interpreter),
+                                                rpath:       "@@HOMEBREW_PREFIX@@/lib")
       end
     end
 
     it "only rpath" do
-      prefixes.each do |new_prefix|
-        patch_elfs do |elf|
-          rpath = elf.rpath.gsub(placeholder_prefix, new_prefix)
-          elf.patch!(rpath:)
-
-          modified_elf = ELFPathname.wrap(elf.dirname/"mod.#{elf.basename}")
-          FileUtils.cp(elf, modified_elf.to_path)
-          expect(modified_elf).to have_attributes(interpreter: "@@HOMEBREW_PREFIX@@/lib/ld.so", rpath: eq(rpath))
-        end
+      each_patched_elf(rpath: true) do |modified_elf, options|
+        expect(modified_elf).to have_attributes(interpreter: "@@HOMEBREW_PREFIX@@/lib/ld.so",
+                                                rpath:       options.fetch(:rpath))
       end
     end
 
     it "both" do
-      prefixes.each do |new_prefix|
-        patch_elfs do |elf|
-          interpreter = elf.interpreter.gsub(placeholder_prefix, new_prefix)
-          rpath = elf.rpath.gsub(placeholder_prefix, new_prefix)
-          elf.patch!(interpreter:, rpath:)
-
-          modified_elf = ELFPathname.wrap(elf.dirname/"mod.#{elf.basename}")
-          FileUtils.cp(elf, modified_elf.to_path)
-          expect(modified_elf).to have_attributes(interpreter: eq(interpreter), rpath: eq(rpath))
-        end
+      each_patched_elf(interpreter: true, rpath: true) do |modified_elf, options|
+        expect(modified_elf).to have_attributes(interpreter: options.fetch(:interpreter),
+                                                rpath:       options.fetch(:rpath))
       end
     end
   end

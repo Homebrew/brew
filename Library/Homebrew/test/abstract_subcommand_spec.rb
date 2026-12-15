@@ -6,6 +6,13 @@ require "abstract_subcommand"
 
 RSpec.describe Homebrew::AbstractSubcommand do
   describe "subclasses" do
+    let(:nested_subcommand) do
+      Class.new(Homebrew::AbstractSubcommand) do
+        subcommand_args { named_args :none }
+        def run; end
+      end
+    end
+
     before do
       subcommand = Class.new(Homebrew::AbstractSubcommand) do
         subcommand_args aliases: ["ts"], default: true do
@@ -23,16 +30,16 @@ RSpec.describe Homebrew::AbstractSubcommand do
       stub_const("SubcommandTestCmd", Class.new(Homebrew::AbstractCommand))
     end
 
-    it "defines parser metadata from subcommand_args", :aggregate_failures do
-      parser = Homebrew::CLI::Parser.new(SubcommandTestCmd) do
-        TestSubcommand.define(self)
-      end
+    context "with subcommand arguments" do
+      let(:parser) { Homebrew::CLI::Parser.new(SubcommandTestCmd) { TestSubcommand.define(self) } }
 
-      subcommand = parser.subcommands.fetch(0)
-      expect(subcommand.name).to eq("test")
-      expect(subcommand.aliases).to eq(["ts"])
-      expect(subcommand.default).to be(true)
-      expect(parser.processed_options_for_subcommand("test").map(&:second)).to include("--foo")
+      it "defines parser metadata", :aggregate_failures do
+        subcommand = parser.subcommands.fetch(0)
+        expect(subcommand.name).to eq("test")
+        expect(subcommand.aliases).to eq(["ts"])
+        expect(subcommand.default).to be(true)
+        expect(parser.processed_options_for_subcommand("test").map(&:second)).to include("--foo")
+      end
     end
 
     it "allows access to args" do
@@ -40,46 +47,50 @@ RSpec.describe Homebrew::AbstractSubcommand do
       expect(TestSubcommand.new(args).args).to be_a(Homebrew::CLI::Args)
     end
 
-    it "finds subcommands nested under a command class", :aggregate_failures do
-      nested_subcommand = Class.new(Homebrew::AbstractSubcommand) do
-        subcommand_args { named_args :none }
-        def run; end
+    describe ".subcommands_for" do
+      let(:other_subcommand) do
+        Class.new(Homebrew::AbstractSubcommand) do
+          subcommand_args { named_args :none }
+          def run; end
+        end
       end
-      stub_const("SubcommandTestCmd::NestedSubcommand", nested_subcommand)
-      stub_const("OtherSubcommandTestCmd", Class.new(Homebrew::AbstractCommand))
-      other_subcommand = Class.new(Homebrew::AbstractSubcommand) do
-        subcommand_args { named_args :none }
-        def run; end
-      end
-      stub_const("OtherSubcommandTestCmd::NestedSubcommand", other_subcommand)
 
-      expect(described_class.subcommands_for(SubcommandTestCmd)).to include(nested_subcommand)
-      expect(described_class.subcommands_for(SubcommandTestCmd)).not_to include(other_subcommand)
+      before do
+        stub_const("SubcommandTestCmd::NestedSubcommand", nested_subcommand)
+        stub_const("OtherSubcommandTestCmd", Class.new(Homebrew::AbstractCommand))
+
+        stub_const("OtherSubcommandTestCmd::NestedSubcommand", other_subcommand)
+      end
+
+      it "finds subcommands nested under a command class", :aggregate_failures do
+        expect(described_class.subcommands_for(SubcommandTestCmd)).to include(nested_subcommand)
+        expect(described_class.subcommands_for(SubcommandTestCmd)).not_to include(other_subcommand)
+      end
     end
 
-    it "defines all subcommands nested under a command class" do
-      stub_const("SubcommandTestCmd::FirstSubcommand", Class.new(Homebrew::AbstractSubcommand) do
-        subcommand_args { named_args :none }
-        def run; end
-      end)
-      stub_const("SubcommandTestCmd::SecondSubcommand", Class.new(Homebrew::AbstractSubcommand) do
-        subcommand_args { named_args :none }
-        def run; end
-      end)
-
-      abstract_subcommand = described_class
-      parser = Homebrew::CLI::Parser.new(SubcommandTestCmd) do
-        abstract_subcommand.define_all(self, command: SubcommandTestCmd)
+    context "with a command class containing subcommands" do
+      before do
+        stub_const("SubcommandTestCmd::FirstSubcommand", Class.new(Homebrew::AbstractSubcommand) do
+          subcommand_args { named_args :none }
+          def run; end
+        end)
+        stub_const("SubcommandTestCmd::SecondSubcommand", Class.new(Homebrew::AbstractSubcommand) do
+          subcommand_args { named_args :none }
+          def run; end
+        end)
       end
 
-      expect(parser.subcommand_names).to include("first", "second")
+      it "defines all nested subcommands" do
+        abstract_subcommand = described_class
+        parser = Homebrew::CLI::Parser.new(SubcommandTestCmd) do
+          abstract_subcommand.define_all(self, command: SubcommandTestCmd)
+        end
+
+        expect(parser.subcommand_names).to include("first", "second")
+      end
     end
 
     it "finds its owning command, even when called on the subcommand subclass itself" do
-      nested_subcommand = Class.new(Homebrew::AbstractSubcommand) do
-        subcommand_args { named_args :none }
-        def run; end
-      end
       stub_const("SubcommandTestCmd::NestedSubcommand", nested_subcommand)
       allow(Homebrew::AbstractCommand).to receive(:subclasses).and_return([SubcommandTestCmd])
 
@@ -87,10 +98,6 @@ RSpec.describe Homebrew::AbstractSubcommand do
     end
 
     it "builds a real module and memoizes it" do
-      nested_subcommand = Class.new(Homebrew::AbstractSubcommand) do
-        subcommand_args { named_args :none }
-        def run; end
-      end
       stub_const("SubcommandTestCmd::NestedSubcommand", nested_subcommand)
 
       args_module = nested_subcommand.args_module
@@ -99,10 +106,6 @@ RSpec.describe Homebrew::AbstractSubcommand do
     end
 
     it "extends the parsed args with its module, so `is_a?` genuinely holds" do
-      nested_subcommand = Class.new(Homebrew::AbstractSubcommand) do
-        subcommand_args { named_args :none }
-        def run; end
-      end
       stub_const("SubcommandTestCmd::NestedSubcommand", nested_subcommand)
 
       args = Homebrew::CLI::Args.new

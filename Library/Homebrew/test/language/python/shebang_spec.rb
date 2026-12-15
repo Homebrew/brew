@@ -61,8 +61,7 @@ RSpec.describe Language::Python::Shebang do
     it "can be used to replace Python shebangs" do
       allow(Formulary).to receive(:factory).with(f[:python311].name).and_return(f[:python311])
       Utils::Shebang.rewrite_shebang(
-        described_class.detected_python_shebang(f[:versioned_python_dep],
-                                                use_python_from_path: false), file.path
+        described_class.detected_python_shebang(f[:versioned_python_dep], use_python_from_path: false), file.path
       )
 
       expect(File.read(file)).to eq <<~EOS
@@ -101,25 +100,26 @@ RSpec.describe Language::Python::Shebang do
       EOS
     end
 
-    it "errors if formula doesn't depend on python" do
-      expect do
-        Utils::Shebang.rewrite_shebang(
-          described_class.detected_python_shebang(f[:no_deps], use_python_from_path: false),
-          file.path,
-        )
-      end.to raise_error(ShebangDetectionError, "Cannot detect Python shebang: formula does not depend on Python.")
+    context "with no Python dependency" do
+      let(:shebang) { described_class.detected_python_shebang(f[:no_deps], use_python_from_path: false) }
+
+      it "raises a detection error" do
+        expect do
+          Utils::Shebang.rewrite_shebang(shebang,
+                                         file.path)
+        end.to raise_error(ShebangDetectionError, "Cannot detect Python shebang: formula does not depend on Python.")
+      end
     end
 
-    it "errors if formula depends on more than one python" do
-      expect do
-        Utils::Shebang.rewrite_shebang(
-          described_class.detected_python_shebang(f[:multiple_deps], use_python_from_path: false),
-          file.path,
+    context "with multiple Python dependencies" do
+      let(:shebang) { described_class.detected_python_shebang(f[:multiple_deps], use_python_from_path: false) }
+
+      it "raises a detection error" do
+        expect { Utils::Shebang.rewrite_shebang(shebang, file.path) }.to raise_error(
+          ShebangDetectionError,
+          "Cannot detect Python shebang: formula has multiple Python dependencies.",
         )
-      end.to raise_error(
-        ShebangDetectionError,
-        "Cannot detect Python shebang: formula has multiple Python dependencies.",
-      )
+      end
     end
   end
 end

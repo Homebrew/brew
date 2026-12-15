@@ -50,10 +50,7 @@ RSpec.describe Homebrew::Cmd::Bundle::DumpSubcommand do
     end
   end
 
-  it "does not dump disabled types by default", :aggregate_failures do
-    args_object = args_for_subcommand(:dump, describe?: false, no_restart?: false, no_formulae?: true, no_mas?: true)
-    context = bundle_subcommand_context(:dump)
-
+  def expect_enabled_types
     expect(Homebrew::Bundle::Dumper).to receive(:dump_brewfile) do |formulae:, casks:, taps:, extension_types:, **|
       expect(formulae).to be(false)
       expect(casks).to be(true)
@@ -61,34 +58,34 @@ RSpec.describe Homebrew::Cmd::Bundle::DumpSubcommand do
       expect(extension_types[:mas]).to be(false)
       expect(extension_types[:vscode]).to be(true)
     end
+  end
 
+  it "does not dump disabled types by default", :aggregate_failures do
+    args_object = args_for_subcommand(:dump, describe?: false, no_restart?: false, no_formulae?: true, no_mas?: true)
+    context = bundle_subcommand_context(:dump)
+    expect_enabled_types
     described_class.new(args_object, context:).run
   end
 
-  it "treats --no-tap as --no-dump-tap", :aggregate_failures do
-    args_object = args_for_subcommand(:dump, describe?: false, no_restart?: false, no_taps?: true)
-    context = bundle_subcommand_context(:dump)
+  context "with --no-tap" do
+    let!(:test_args_object) { args_for_subcommand(:dump, describe?: false, no_restart?: false, no_taps?: true) }
 
-    expect(Homebrew::Bundle::Dumper).to receive(:dump_brewfile) do |taps:, **|
-      expect(taps).to be(false)
+    it "treats the option as --no-dump-tap", :aggregate_failures do
+      context = bundle_subcommand_context(:dump)
+
+      expect(Homebrew::Bundle::Dumper).to receive(:dump_brewfile) do |taps:, **|
+        expect(taps).to be(false)
+      end
+
+      described_class.new(test_args_object, context:).run
     end
-
-    described_class.new(args_object, context:).run
   end
 
   it "does not dump types disabled by environment", :aggregate_failures do
     args_object = args_for_subcommand(:dump, describe?: false, no_restart?: false, no_dump_brew?: true,
                                              no_dump_mas?: true)
     context = bundle_subcommand_context(:dump)
-
-    expect(Homebrew::Bundle::Dumper).to receive(:dump_brewfile) do |formulae:, casks:, taps:, extension_types:, **|
-      expect(formulae).to be(false)
-      expect(casks).to be(true)
-      expect(taps).to be(true)
-      expect(extension_types[:mas]).to be(false)
-      expect(extension_types[:vscode]).to be(true)
-    end
-
+    expect_enabled_types
     described_class.new(args_object, context:).run
   end
 

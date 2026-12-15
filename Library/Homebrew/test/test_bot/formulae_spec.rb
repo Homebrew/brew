@@ -18,21 +18,18 @@ RSpec.describe Homebrew::TestBot::Formulae do
 
     let(:artifact_names) { %w[foo.bottle.tar.gz foo.bottle.json] }
 
+    let(:source) { HOMEBREW_TEMP/"source" }
+
+    let(:artifacts) { artifact_names.map { |name| write_test_file(source/name, name).realpath } }
+
+    before { artifacts.each { |path| formulae.bottle_checksums[path] = path.sha256 } }
+
     test_each(%w[cache failed]) do |directory|
       it "preserves artifact checksums when moving to #{directory}" do
-        source = HOMEBREW_TEMP/"source"
-        artifacts = artifact_names.map { |name| write_test_file(source/name, name).realpath }
-        artifacts.each { |path| formulae.bottle_checksums[path] = path.sha256 }
         destination = HOMEBREW_TEMP/directory
-
         formulae.relocate_bottle_artifacts(artifacts, destination)
-
-        expect(formulae.bottle_checksums).to eq(
-          artifacts.to_h do |path|
-            relocated = (destination/path.basename).realpath
-            [relocated, relocated.sha256]
-          end,
-        )
+        expected = artifact_names.to_h { |name| [(destination/name).realpath, (destination/name).sha256] }
+        expect(formulae.bottle_checksums).to eq(expected)
       end
     end
   end
@@ -68,24 +65,28 @@ RSpec.describe Homebrew::TestBot::Formulae do
       )
     end
 
-    it "fetches test resources and respects offline and online audit options for the bottle build" do
-      foo = formula("foo", url: "https://brew.sh/foo-1.0.tar.gz")
-      stub_formula_loader foo
-      allow(formulae).to receive_messages(bottled?: true, build_bottle?: true, cleanup?: false,
-                                          unsatisfied_requirements_messages: "Unavailable requirement")
-      allow(formulae).to receive(:annotate_added_dependencies)
-      allow(formulae).to receive(:install_ca_certificates_if_needed)
-      allow(formulae).to receive(:skipped)
+    context "for the bottle build" do
+      before do
+        foo = formula("foo", url: "https://brew.sh/foo-1.0.tar.gz")
+        stub_formula_loader foo
+        allow(formulae).to receive_messages(bottled?: true, build_bottle?: true, cleanup?: false,
+                                            unsatisfied_requirements_messages: "Unavailable requirement")
+        allow(formulae).to receive(:annotate_added_dependencies)
+        allow(formulae).to receive(:install_ca_certificates_if_needed)
+        allow(formulae).to receive(:skipped)
 
-      args = Homebrew::Cmd::TestBotCmd.new(%w[--except=homepage --skip-revision-audit]).args
-      formulae.formula!("foo", args:)
-      formulae.added_formulae = ["foo"]
-      formulae.formula!("foo", args: Homebrew::Cmd::TestBotCmd.new(["--skip-online-checks"]).args)
+        args = Homebrew::Cmd::TestBotCmd.new(%w[--except=homepage --skip-revision-audit]).args
+        formulae.formula!("foo", args:)
+        formulae.added_formulae = ["foo"]
+        formulae.formula!("foo", args: Homebrew::Cmd::TestBotCmd.new(["--skip-online-checks"]).args)
+      end
 
-      expect(formulae.steps.map(&:command)).to include(%w[brew audit --formula foo --strict],
-                                                       %w[brew fetch --formula --retry foo --test --build-bottle],
-                                                       %w[brew audit --formula foo --online --git --skip-style
-                                                          --except=homepage,revision])
+      it "fetches test resources and respects offline and online audit options" do
+        expect(formulae.steps.map(&:command)).to include(%w[brew audit --formula foo --strict],
+                                                         %w[brew fetch --formula --retry foo --test --build-bottle],
+                                                         %w[brew audit --formula foo --online --git --skip-style
+                                                            --except=homepage,revision])
+      end
     end
 
     context "when cleaning up dependencies" do
@@ -150,52 +151,56 @@ RSpec.describe Homebrew::TestBot::Formulae do
   end
 
   describe "#dependency_name_match?" do
-    it "requires exact matches when either name is tap-qualified", :aggregate_failures do
-      Dir.mktmpdir do |tmpdir|
-        output_paths = {
-          bottle:                     Pathname.new("#{tmpdir}/bottle.txt"),
-          linkage:                    Pathname.new("#{tmpdir}/linkage.txt"),
-          skipped_or_failed_formulae: Pathname.new("#{tmpdir}/skipped.txt"),
-        }
-        formulae = described_class.new(
-          tap: nil, git: "git", dry_run: true, fail_fast: false, verbose: false,
-          output_paths:
-        )
+    let(:formulae) do
+      tmpdir = mktmpdir.to_s
+      output_paths = {
+        bottle:                     Pathname.new("#{tmpdir}/bottle.txt"),
+        linkage:                    Pathname.new("#{tmpdir}/linkage.txt"),
+        skipped_or_failed_formulae: Pathname.new("#{tmpdir}/skipped.txt"),
+      }
+      described_class.new(
+        tap: nil, git: "git", dry_run: true, fail_fast: false, verbose: false,
+        output_paths:
+      )
+    end
 
-        expect(formulae.dependency_name_match?(Dependency.new("foo"), "foo")).to be(true)
-        expect(formulae.dependency_name_match?(Dependency.new("homebrew/core/foo"), "homebrew/core/foo"))
-          .to be(true)
-        expect(formulae.dependency_name_match?(Dependency.new("homebrew/core/foo"), "foo")).to be(false)
-        expect(formulae.dependency_name_match?(Dependency.new("homebrew/core/foo"), "user/tap/foo"))
-          .to be(false)
-      end
+    it "requires exact matches when either name is tap-qualified", :aggregate_failures do
+      expect(formulae.dependency_name_match?(Dependency.new("foo"), "foo")).to be(true)
+      expect(formulae.dependency_name_match?(Dependency.new("homebrew/core/foo"), "homebrew/core/foo")).to be(true)
+      expect(formulae.dependency_name_match?(Dependency.new("homebrew/core/foo"), "foo")).to be(false)
+      expect(formulae.dependency_name_match?(Dependency.new("homebrew/core/foo"), "user/tap/foo")).to be(false)
     end
   end
 
   describe "#install_padded_prefix_source_dependencies" do
+    let!(:formulae) do
+      tmpdir = mktmpdir.to_s
+      described_class.new(
+        tap: nil, git: "git", dry_run: true, fail_fast: false, verbose: false,
+        output_paths: {
+          bottle:                     Pathname.new("#{tmpdir}/bottle.txt"),
+          linkage:                    Pathname.new("#{tmpdir}/linkage.txt"),
+          skipped_or_failed_formulae: Pathname.new("#{tmpdir}/skipped.txt"),
+        }
+      )
+    end
+
+    before do
+      compatible = instance_double(Formula, bottle: instance_double(Bottle))
+      incompatible = instance_double(Formula, bottle: nil)
+      allow(Formulary).to receive(:factory).with("compatible").and_return(compatible)
+      allow(Formulary).to receive(:factory).with("incompatible").and_return(incompatible)
+      allow(Utils::Bottles).to receive(:tag).and_return(Utils::Bottles::Tag.from_symbol(:arm64_tahoe))
+    end
+
     it "installs dependencies without compatible bottles at a padded prefix" do
-      Dir.mktmpdir do |tmpdir|
-        formulae = described_class.new(
-          tap: nil, git: "git", dry_run: true, fail_fast: false, verbose: false,
-          output_paths: {
-            bottle:                     Pathname.new("#{tmpdir}/bottle.txt"),
-            linkage:                    Pathname.new("#{tmpdir}/linkage.txt"),
-            skipped_or_failed_formulae: Pathname.new("#{tmpdir}/skipped.txt"),
-          }
-        )
-        compatible = instance_double(Formula, bottle: instance_double(Bottle))
-        incompatible = instance_double(Formula, bottle: nil)
-        allow(Formulary).to receive(:factory).with("compatible").and_return(compatible)
-        allow(Formulary).to receive(:factory).with("incompatible").and_return(incompatible)
-        allow(Utils::Bottles).to receive(:tag).and_return(Utils::Bottles::Tag.from_symbol(:arm64_tahoe))
-        stub_const("HOMEBREW_PREFIX", Pathname(Homebrew::MACOS_ARM64_BOTTLE_PREFIX))
+      stub_const("HOMEBREW_PREFIX", Pathname(Homebrew::MACOS_ARM64_BOTTLE_PREFIX))
 
-        formulae.install_padded_prefix_source_dependencies(%w[compatible incompatible])
+      formulae.install_padded_prefix_source_dependencies(%w[compatible incompatible])
 
-        expect(formulae.steps.map(&:command)).to eq [
-          %w[brew install --formulae --build-from-source incompatible],
-        ]
-      end
+      expect(formulae.steps.map(&:command)).to eq [
+        %w[brew install --formulae --build-from-source incompatible],
+      ]
     end
   end
 
@@ -244,36 +249,40 @@ RSpec.describe Homebrew::TestBot::Formulae do
       end
     end
 
-    it "writes a warning annotation for the new recursive dependency impact" do
-      formula = packages.fetch("foo")
+    context "for the new recursive dependency impact" do
+      let!(:test_formula) { packages.fetch("foo") }
 
-      packages.except("foo").each_value { |package| stub_formula_loader package }
-      { "bar" => 1_000_000, "baz" => 500_000, "recommended" => 400_000 }.each do |name, size|
-        allow(packages.fetch(name)).to receive(:bottle_for_tag)
-          .and_return(instance_double(Bottle, fetch_tab: nil, installed_size: size))
+      before do
+        packages.except("foo").each_value { |package| stub_formula_loader package }
+        { "bar" => 1_000_000, "baz" => 500_000, "recommended" => 400_000 }.each do |name, size|
+          allow(packages.fetch(name)).to receive(:bottle_for_tag)
+            .and_return(instance_double(Bottle, fetch_tab: nil, installed_size: size))
+        end
+        allow(Utils).to receive(:safe_popen_read)
+          .with("git", "-C", repository, "diff", "--no-ext-diff", "--unified=0",
+                "origin/HEAD", "HEAD", "--", test_formula.path.relative_path_from(repository).to_s).and_return <<~DIFF
+                  @@ -2,0 +7,2 @@
+                  +  depends_on "bar"
+                  +  depends_on "baz"
+                DIFF
+        allow(Utils).to receive(:safe_popen_read)
+          .with("git", "-C", repository, "show",
+                "origin/HEAD:#{test_formula.path.relative_path_from(repository)}").and_return <<~RUBY
+                  class Foo < Formula
+                    url "foo-1.0"
+                    depends_on "existing"
+                  end
+                RUBY
       end
-      allow(Utils).to receive(:safe_popen_read)
-        .with("git", "-C", repository, "diff", "--no-ext-diff", "--unified=0",
-              "origin/HEAD", "HEAD", "--", formula.path.relative_path_from(repository).to_s).and_return <<~DIFF
-                @@ -2,0 +7,2 @@
-                +  depends_on "bar"
-                +  depends_on "baz"
-              DIFF
-      allow(Utils).to receive(:safe_popen_read)
-        .with("git", "-C", repository, "show",
-              "origin/HEAD:#{formula.path.relative_path_from(repository)}").and_return <<~RUBY
-                class Foo < Formula
-                  url "foo-1.0"
-                  depends_on "existing"
-                end
-              RUBY
 
-      expect { formulae.annotate_added_dependencies(formula) }.to output(<<~EOS).to_stdout
-        ::warning file=#{formula.path.relative_path_from(repository)},line=7,\
-        title=foo: dependency impact::Recursive runtime dependencies on #{Utils::Bottles.tag}: \
-        3 added, 0 removed (net change: 3). Installed size change: +1.9MB. \
-        Added: `bar`, `baz`, `recommended`.
-      EOS
+      it "writes a warning annotation" do
+        expect { formulae.annotate_added_dependencies(test_formula) }.to output(<<~EOS).to_stdout
+          ::warning file=#{test_formula.path.relative_path_from(repository)},line=7,\
+          title=foo: dependency impact::Recursive runtime dependencies on #{Utils::Bottles.tag}: \
+          3 added, 0 removed (net change: 3). Installed size change: +1.9MB. \
+          Added: `bar`, `baz`, `recommended`.
+        EOS
+      end
     end
   end
 
@@ -328,28 +337,26 @@ RSpec.describe Homebrew::TestBot::Formulae do
       write_impact_formula("foo", %w[libssh2 openssl@4])
       write_impact_formula("libssh2", %w[openssl@4])
       commit_impact_formulae
-
-      expect { formulae.annotate_added_dependencies(Formulary.factory("foo")) }
-        .to output(
-          "::warning file=Formula/foo.rb,line=4," \
-          "title=foo: dependency impact::Recursive runtime dependencies on #{Utils::Bottles.tag}: " \
-          "1 added, 1 removed (net change: 0). Installed size change: +1MB. " \
-          "Added: `openssl@4`. Removed: `openssl@3`.\n",
-        ).to_stdout
+      warning = [
+        "::warning file=Formula/foo.rb,line=4,",
+        "title=foo: dependency impact::Recursive runtime dependencies on #{Utils::Bottles.tag}: ",
+        "1 added, 1 removed (net change: 0). Installed size change: +1MB. ",
+        "Added: `openssl@4`. Removed: `openssl@3`.\n",
+      ].join
+      expect { formulae.annotate_added_dependencies(Formulary.factory("foo")) }.to output(warning).to_stdout
     end
 
     it "traverses a deleted previous dependency and its descendants" do
       write_impact_formula("foo", %w[openssl@4])
       (repository/"Formula/libssh2.rb").unlink
       commit_impact_formulae
-
-      expect { formulae.annotate_added_dependencies(Formulary.factory("foo")) }
-        .to output(
-          "::warning file=Formula/foo.rb,line=3," \
-          "title=foo: dependency impact::Recursive runtime dependencies on #{Utils::Bottles.tag}: " \
-          "1 added, 2 removed (net change: -1). Installed size change: unknown (1 unknown size). " \
-          "Added: `openssl@4`. Removed: `libssh2`, `openssl@3`.\n",
-        ).to_stdout
+      warning = [
+        "::warning file=Formula/foo.rb,line=3,",
+        "title=foo: dependency impact::Recursive runtime dependencies on #{Utils::Bottles.tag}: ",
+        "1 added, 2 removed (net change: -1). Installed size change: unknown (1 unknown size). ",
+        "Added: `openssl@4`. Removed: `libssh2`, `openssl@3`.\n",
+      ].join
+      expect { formulae.annotate_added_dependencies(Formulary.factory("foo")) }.to output(warning).to_stdout
     end
 
     it "reports a lower bound when only added dependency sizes are unknown" do
@@ -361,61 +368,81 @@ RSpec.describe Homebrew::TestBot::Formulae do
         .to output(/Installed size change: at least \+24MB \(1 unknown size\)\./).to_stdout
     end
 
-    it "includes explicitly enabled optional transitive dependencies" do
-      write_impact_formula("newlib", [])
-      (repository/"Formula/foo.rb").write <<~RUBY
-        class Foo < Formula
-          url "https://example.com/foo-1.0.tar.gz"
-          depends_on "libssh2" => "with-newlib"
-        end
-      RUBY
-      (repository/"Formula/libssh2.rb").write <<~RUBY
-        class Libssh2 < Formula
-          url "https://example.com/libssh2-1.0.tar.gz"
-          depends_on "openssl@3"
-          depends_on "newlib" => :optional
-        end
-      RUBY
-      commit_impact_formulae
+    context "with explicitly enabled optional dependencies" do
+      before do
+        write_impact_formula("newlib", [])
+        (repository/"Formula/foo.rb").write <<~RUBY
+          class Foo < Formula
+            url "https://example.com/foo-1.0.tar.gz"
+            depends_on "libssh2" => "with-newlib"
+          end
+        RUBY
+        (repository/"Formula/libssh2.rb").write <<~RUBY
+          class Libssh2 < Formula
+            url "https://example.com/libssh2-1.0.tar.gz"
+            depends_on "openssl@3"
+            depends_on "newlib" => :optional
+          end
+        RUBY
+        commit_impact_formulae
+      end
 
-      expect { formulae.annotate_added_dependencies(Formulary.factory("foo")) }
-        .to output(/1 added, 0 removed \(net change: 1\).*Added: `newlib`\./).to_stdout
+      it "includes transitive dependencies" do
+        expect { formulae.annotate_added_dependencies(Formulary.factory("foo")) }
+          .to output(/1 added, 0 removed \(net change: 1\).*Added: `newlib`\./).to_stdout
+      end
     end
 
-    it "loads each historical formula only once across annotations" do
-      write_impact_formula("foo", %w[libssh2 openssl@4])
-      write_impact_formula("libssh2", %w[openssl@4])
-      commit_impact_formulae
-      allow(formulae).to receive(:puts)
+    context "with multiple annotations" do
+      before do
+        write_impact_formula("foo", %w[libssh2 openssl@4])
+        write_impact_formula("libssh2", %w[openssl@4])
+        commit_impact_formulae
+        allow(formulae).to receive(:puts)
+      end
 
-      expect(Utils).to receive(:safe_popen_read)
-        .with("git", "-C", repository, "show", "origin/HEAD:Formula/libssh2.rb")
-        .once
-        .and_call_original
+      it "loads each historical formula only once" do
+        expect(Utils)
+          .to receive(:safe_popen_read).with("git", "-C", repository, "show", "origin/HEAD:Formula/libssh2.rb")
+          .once
+                                       .and_call_original
 
-      2.times { formulae.annotate_added_dependencies(Formulary.factory("foo")) }
+        2.times { formulae.annotate_added_dependencies(Formulary.factory("foo")) }
+      end
+    end
+
+    shared_context "with a non-core tap" do
+      let(:impact_tap) { Tap.fetch("homebrew/test-bot") }
     end
 
     context "with a non-core tap" do
-      let(:impact_tap) { Tap.fetch("homebrew/test-bot") }
+      include_context "with a non-core tap"
 
-      it "finds a deleted dependency declared without its tap prefix" do
+      before do
         write_impact_formula("foo", %w[openssl@4])
         (repository/"Formula/libssh2.rb").unlink
         commit_impact_formulae
-
-        expect { formulae.annotate_added_dependencies(Formulary.factory("#{impact_tap}/foo")) }
-          .to output(
-            "::warning file=Formula/foo.rb,line=3," \
-            "title=foo: dependency impact::" \
-            "Recursive runtime dependencies on #{Utils::Bottles.tag}: " \
-            "1 added, 2 removed (net change: -1). Installed size change: unknown (1 unknown size). " \
-            "Added: `homebrew/test-bot/openssl@4`. " \
-            "Removed: `homebrew/test-bot/libssh2`, `homebrew/test-bot/openssl@3`.\n",
-          ).to_stdout
       end
 
-      it "preserves core precedence over a deleted non-core formula with the same name" do
+      it "finds a deleted dependency declared without its tap prefix" do
+        warning = [
+          "::warning file=Formula/foo.rb,line=3,",
+          "title=foo: dependency impact::",
+          "Recursive runtime dependencies on #{Utils::Bottles.tag}: ",
+          "1 added, 2 removed (net change: -1). Installed size change: unknown (1 unknown size). ",
+          "Added: `homebrew/test-bot/openssl@4`. ",
+          "Removed: `homebrew/test-bot/libssh2`, `homebrew/test-bot/openssl@3`.\n",
+        ].join
+        expect do
+          formulae.annotate_added_dependencies(Formulary.factory("#{impact_tap}/foo"))
+        end.to output(warning).to_stdout
+      end
+    end
+
+    context "with a non-core tap and the same name" do
+      include_context "with a non-core tap"
+
+      before do
         (CoreTap.instance.path/"Formula/libssh2.rb").write <<~RUBY
           class Libssh2 < Formula
             url "https://example.com/libssh2-1.0.tar.gz"
@@ -423,6 +450,9 @@ RSpec.describe Homebrew::TestBot::Formulae do
         RUBY
         write_impact_formula("foo", %w[openssl@4])
         (repository/"Formula/libssh2.rb").unlink
+      end
+
+      it "preserves core precedence over a deleted non-core formula" do
         commit_impact_formulae
 
         expect { formulae.annotate_added_dependencies(Formulary.factory("#{impact_tap}/foo")) }
@@ -477,13 +507,13 @@ RSpec.describe Homebrew::TestBot::Formulae do
     end
 
     it "reports the replacement and net size without counting shared dependencies" do
-      expect { formulae.annotate_added_dependencies(current) }
-        .to output(
-          "::warning file=#{current.path.relative_path_from(repository)},line=3," \
-          "title=foo: dependency impact::Recursive runtime dependencies on #{Utils::Bottles.tag}: " \
-          "1 added, 1 removed (net change: 0). Installed size change: +1MB. " \
-          "Added: `openssl@4`. Removed: `openssl@3`.\n",
-        ).to_stdout
+      warning = [
+        "::warning file=#{current.path.relative_path_from(repository)},line=3,",
+        "title=foo: dependency impact::Recursive runtime dependencies on #{Utils::Bottles.tag}: ",
+        "1 added, 1 removed (net change: 0). Installed size change: +1MB. ",
+        "Added: `openssl@4`. Removed: `openssl@3`.\n",
+      ].join
+      expect { formulae.annotate_added_dependencies(current) }.to output(warning).to_stdout
     end
 
     context "when the replacement is smaller" do
@@ -543,13 +573,13 @@ RSpec.describe Homebrew::TestBot::Formulae do
       end
 
       it "reports the combined growth without subtracting the retained dependency" do
-        expect { formulae.annotate_added_dependencies(current) }
-          .to output(
-            "::warning file=#{current.path.relative_path_from(repository)},line=3," \
-            "title=foo: dependency impact::Recursive runtime dependencies on #{Utils::Bottles.tag}: " \
-            "2 added, 0 removed (net change: 2). Installed size change: +24.5MB. " \
-            "Added: `consumer`, `openssl@4`.\n",
-          ).to_stdout
+        warning = [
+          "::warning file=#{current.path.relative_path_from(repository)},line=3,",
+          "title=foo: dependency impact::Recursive runtime dependencies on #{Utils::Bottles.tag}: ",
+          "2 added, 0 removed (net change: 2). Installed size change: +24.5MB. ",
+          "Added: `consumer`, `openssl@4`.\n",
+        ].join
+        expect { formulae.annotate_added_dependencies(current) }.to output(warning).to_stdout
       end
     end
   end
@@ -639,14 +669,14 @@ RSpec.describe Homebrew::TestBot::Formulae do
     it "writes a warning annotation for a platform-specific bottle replacing an all bottle" do
       write_bottle_json(tap_path, alternative_tag(tag), "d" * 64)
       old_formula = all_bottle_formula(formula_path)
-
-      expect { formulae.annotate_missing_all_bottle(old_formula, bottle_dir: tap_path) }.to output(
-        "::warning file=Formula/foo.rb,line=8,title=foo: missing :all bottle::" \
-        "This formula had an `:all` bottle but the #{tag} test-bot bottle is platform-specific " \
-        "(cellar `any_skip_relocation`, sha256 `#{sha256}`). " \
-        "If the final bottle merge cannot create a new `:all` bottle, expect publishing without one anyway; " \
+      warning = [
+        "::warning file=Formula/foo.rb,line=8,title=foo: missing :all bottle::",
+        "This formula had an `:all` bottle but the #{tag} test-bot bottle is platform-specific ",
+        "(cellar `any_skip_relocation`, sha256 `#{sha256}`). ",
+        "If the final bottle merge cannot create a new `:all` bottle, expect publishing without one anyway; ",
         "this is for information only and should not block merge.\n",
-      ).to_stdout
+      ].join
+      expect { formulae.annotate_missing_all_bottle(old_formula, bottle_dir: tap_path) }.to output(warning).to_stdout
     end
 
     it "does not write a warning annotation when local JSON already has an all bottle" do
@@ -684,20 +714,19 @@ RSpec.describe Homebrew::TestBot::Formulae do
     it "returns false (not nil) when tap is nil" do
       # Regression test: without `!!`, tap&.core_tap? returns nil when tap is nil,
       # and `nil && ...` evaluates to nil, violating the T::Boolean return type.
-      Dir.mktmpdir do |tmpdir|
-        output_paths = {
-          bottle:                     Pathname.new("#{tmpdir}/bottle.txt"),
-          linkage:                    Pathname.new("#{tmpdir}/linkage.txt"),
-          skipped_or_failed_formulae: Pathname.new("#{tmpdir}/skipped.txt"),
-        }
-        formulae = described_class.new(
-          tap: nil, git: "git", dry_run: true, fail_fast: false, verbose: false,
-          output_paths:
-        )
+      tmpdir = mktmpdir.to_s
+      output_paths = {
+        bottle:                     Pathname.new("#{tmpdir}/bottle.txt"),
+        linkage:                    Pathname.new("#{tmpdir}/linkage.txt"),
+        skipped_or_failed_formulae: Pathname.new("#{tmpdir}/skipped.txt"),
+      }
+      formulae = described_class.new(
+        tap: nil, git: "git", dry_run: true, fail_fast: false, verbose: false,
+        output_paths:
+      )
 
-        result = formulae.testing_portable_ruby?
-        expect(result).to be(false)
-      end
+      result = formulae.testing_portable_ruby?
+      expect(result).to be(false)
     end
   end
 
@@ -727,33 +756,41 @@ RSpec.describe Homebrew::TestBot::Formulae do
   end
 
   describe "#verify_local_bottles" do
-    it "returns false (not nil) when testing portable ruby" do
+    let(:formulae) do
       # Regression test: the early return for portable ruby must be `return false`,
       # not bare `return` (which returns nil), to satisfy the T::Boolean return type.
-      Dir.mktmpdir do |tmpdir|
-        output_paths = {
-          bottle:                     Pathname.new("#{tmpdir}/bottle.txt"),
-          linkage:                    Pathname.new("#{tmpdir}/linkage.txt"),
-          skipped_or_failed_formulae: Pathname.new("#{tmpdir}/skipped.txt"),
-        }
-        formulae = described_class.new(
-          tap: CoreTap.instance, git: "git", dry_run: true, fail_fast: false, verbose: false,
-          output_paths:
-        )
-        formulae.testing_formulae = ["portable-ruby"]
+      tmpdir = mktmpdir.to_s
+      output_paths = {
+        bottle:                     Pathname.new("#{tmpdir}/bottle.txt"),
+        linkage:                    Pathname.new("#{tmpdir}/linkage.txt"),
+        skipped_or_failed_formulae: Pathname.new("#{tmpdir}/skipped.txt"),
+      }
+      described_class.new(
+        tap: CoreTap.instance, git: "git", dry_run: true, fail_fast: false, verbose: false,
+        output_paths:
+      )
+    end
 
-        result = formulae.verify_local_bottles
-        expect(result).to be(false)
-      end
+    it "returns false (not nil) when testing portable ruby" do
+      formulae.testing_formulae = ["portable-ruby"]
+
+      result = formulae.verify_local_bottles
+      expect(result).to be(false)
     end
   end
 
   describe "#cleanup_bottle_etc_var" do
-    it "restores bottled config with InstallRenamed handling" do
+    let(:f) { formula("test-bot-config", path: Formulary.core_path("test-bot-config"), url: "foo-2.0") }
+
+    let(:config_file) { HOMEBREW_PREFIX/"etc/test-bot-config.conf" }
+
+    let(:default_config_file) { Pathname.new("#{config_file}.default") }
+
+    before do
       tmpdir = mktmpdir
-      f = formula("test-bot-config", path: Formulary.core_path("test-bot-config"), url: "foo-2.0")
-      config_file = HOMEBREW_PREFIX/"etc/test-bot-config.conf"
-      default_config_file = Pathname.new("#{config_file}.default")
+      f
+
+      default_config_file
       FileUtils.rm_rf f.rack
       FileUtils.rm_f [config_file, default_config_file]
 
@@ -769,7 +806,9 @@ RSpec.describe Homebrew::TestBot::Formulae do
           skipped_or_failed_formulae: Pathname.new("#{tmpdir}/skipped.txt"),
         }
       ).cleanup_bottle_etc_var(f)
+    end
 
+    it "restores bottled config with InstallRenamed handling" do
       expect([config_file.read, default_config_file.exist?]).to eq(["new\n", false])
     ensure
       FileUtils.rm_rf f.rack if f

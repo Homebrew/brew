@@ -6,7 +6,7 @@ require "utils/attestation"
 
 RSpec.describe Homebrew::Attestation do
   # A bottle that the real `publish-commit-bottles.yml` bundle attests.
-  let(:fake_bottle) { build_bottle }
+  subject(:fake_bottle) { build_bottle }
 
   def published_bundle = (TEST_FIXTURE_DIR/"attestation/publish-commit-bottles.json").read
   def fake_bottle_digest = "6647e78fa0031ae48458496a4c46dee645fa8f8dda44d35f3a095627590e77b1"
@@ -109,15 +109,19 @@ RSpec.describe Homebrew::Attestation do
         .to raise_error(Homebrew::Attestation::MissingAttestationError, /none published/)
     end
 
-    it "does not verify bottles from other taps" do
-      allow(fake_bottle.resource).to receive(:owner)
-        .and_return(formula("fformula-name", tap: Tap.fetch("thirdparty", "tap")) do
-          T.bind(self, T.class_of(Formula))
-          url "https://brew.sh/fformula-name-1.0.tar.gz"
-        end)
+    context "with bottles from other taps" do
+      before do
+        allow(fake_bottle.resource).to receive(:owner)
+          .and_return(formula("fformula-name", tap: Tap.fetch("thirdparty", "tap")) do
+            T.bind(self, T.class_of(Formula))
+            url "https://brew.sh/fformula-name-1.0.tar.gz"
+          end)
+      end
 
-      expect { described_class.check_formula_attestation fake_bottle }
-        .to raise_error(Homebrew::Attestation::UnsupportedTapError, %r{not from Homebrew/core})
+      it "does not verify them" do
+        expect { described_class.check_formula_attestation fake_bottle }
+          .to raise_error(Homebrew::Attestation::UnsupportedTapError, %r{not from Homebrew/core})
+      end
     end
   end
 
@@ -144,13 +148,30 @@ RSpec.describe Homebrew::Attestation do
 
   describe "::verify_bundle" do
     def digest = "6647e78fa0031ae48458496a4c46dee645fa8f8dda44d35f3a095627590e77b1"
-    let(:bundle) { JSON.parse((TEST_FIXTURE_DIR/"attestation/publish-commit-bottles.json").read) }
+    subject(:bundle) { JSON.parse((TEST_FIXTURE_DIR/"attestation/publish-commit-bottles.json").read) }
+
     let(:leaf) do
       OpenSSL::X509::Certificate.new(
         bundle.fetch("verificationMaterial").fetch("certificate").fetch("rawBytes").unpack1("m0"),
       )
     end
+
     let(:entry) { verifier.parse_bundle(JSON.generate(bundle)).log_entry }
+
+    let(:issuer) { verifier.verify_certificate(leaf, time).fetch(1) }
+
+    let(:certificate_der) do
+      # Changing the issuer also invalidates the certificate, SCT and log binding.
+      allow(verifier).to receive_messages(verify_certificate: [leaf, issuer], verify_sct: nil, verify_body: nil)
+      replace_issuer("1.3.6.1.4.1.57264.1.1", "https://example.com")
+      leaf.tbs_bytes
+      leaf.to_der
+    end
+
+    let(:issuer_mismatch) do
+      raise_error(Homebrew::Attestation::InvalidAttestationError,
+                  "attestation verification failed: OIDC issuer does not match")
+    end
 
     def verifier = Homebrew::Attestation::Verifier
 
@@ -363,19 +384,21 @@ RSpec.describe Homebrew::Attestation do
       end
     end
 
-    it "reports unexpected exceptions by class without their message" do
-      require "attestation/verifier"
-      allow(Homebrew::Attestation::Verifier).to receive(:verify).and_raise(ArgumentError, "signature bytes")
-      error = begin
+    context "without their message" do
+      subject(:error) do
         described_class.verify_bundle(JSON.generate(bundle), digest, signing_repo)
       rescue Homebrew::Attestation::InvalidAttestationError => e
         e
       end
 
-      expect(error).to have_attributes(
-        message: "attestation verification failed: ArgumentError",
-        cause:   nil,
-      )
+      before do
+        require "attestation/verifier"
+        allow(Homebrew::Attestation::Verifier).to receive(:verify).and_raise(ArgumentError, "signature bytes")
+      end
+
+      it "reports unexpected exceptions by class" do
+        expect(error).to have_attributes(message: "attestation verification failed: ArgumentError", cause: nil)
+      end
     end
 
     def proof = entry.inclusion_proof
@@ -444,22 +467,35 @@ RSpec.describe Homebrew::Attestation do
       end
     end
 
+    def policy = Homebrew::Attestation::Verifier::POLICIES.fetch(0)
+
+    def expect_invalid_bundle
+      expect { described_class.verify_bundle(JSON.generate(bundle), digest, signing_repo) }
+        .to raise_error(Homebrew::Attestation::InvalidAttestationError)
+    end
+
+    def expect_invalid_certificate
+      leaf.tbs_bytes
+      bundle.fetch("verificationMaterial").fetch("certificate")["rawBytes"] = [leaf.to_der].pack("m0")
+      expect_invalid_bundle
+    end
+
+    def isolate_sct
+      # Changing the SCT also invalidates the certificate and its log binding.
+      allow(verifier).to receive(:verify_certificate).and_return([leaf, issuer])
+      allow(verifier).to receive(:verify_body)
+    end
+
+    def root_with_invalid_boundary(kind, boundary)
+      root = JSON.parse((HOMEBREW_LIBRARY_PATH/"attestation/trusted_root.json").read, symbolize_names: true)
+      offset = { start: 1, end: -1 }.fetch(boundary)
+      root.fetch(kind).each do |authority|
+        authority.fetch(:publicKey, authority).fetch(:validFor)[boundary] = (time + offset).iso8601
+      end
+      verifier.parse_trusted_root(JSON.generate(root))
+    end
+
     context "with individual verification checks" do
-      let(:issuer) { verifier.verify_certificate(leaf, time).fetch(1) }
-
-      def policy = Homebrew::Attestation::Verifier::POLICIES.fetch(0)
-
-      def expect_invalid_bundle
-        expect { described_class.verify_bundle(JSON.generate(bundle), digest, signing_repo) }
-          .to raise_error(Homebrew::Attestation::InvalidAttestationError)
-      end
-
-      def expect_invalid_certificate
-        leaf.tbs_bytes
-        bundle.fetch("verificationMaterial").fetch("certificate")["rawBytes"] = [leaf.to_der].pack("m0")
-        expect_invalid_bundle
-      end
-
       it "rejects a bundle with an invalid promise" do
         promise = log_entry(bundle).fetch("inclusionPromise")
         promise["signedEntryTimestamp"] = corrupt_signature(promise.fetch("signedEntryTimestamp"))
@@ -478,27 +514,9 @@ RSpec.describe Homebrew::Attestation do
         expect_invalid_certificate
       end
 
-      def isolate_sct
-        # Changing the SCT also invalidates the certificate and its log binding.
-        allow(verifier).to receive(:verify_certificate).and_return([leaf, issuer])
-        allow(verifier).to receive(:verify_body)
-      end
-
       it "rejects a bundle with a missing SCT" do
         isolate_sct
         leaf.extensions = leaf.extensions.reject { |ext| ext.oid == "ct_precert_scts" }
-        expect_invalid_certificate
-      end
-
-      it "rejects a bundle with an altered SCT" do
-        isolate_sct
-        leaf.extensions = leaf.extensions.map do |ext|
-          next ext if ext.oid != "ct_precert_scts"
-
-          bytes = ext.value_der.dup
-          bytes.setbyte(-1, bytes.bytes.fetch(-1) ^ 1)
-          OpenSSL::X509::Extension.new(ext.oid, bytes)
-        end
         expect_invalid_certificate
       end
 
@@ -514,38 +532,11 @@ RSpec.describe Homebrew::Attestation do
         expect_invalid_bundle
       end
 
-      test_each(%w[log_payload log_signature log_certificate]) do |tamper|
-        it "rejects a bundle with a mismatched #{tamper.tr("_", " ")}" do
-          # Isolate the binding check from the log signatures covering the body.
-          allow(verifier).to receive_messages(verify_promise: nil, verify_inclusion: nil)
-          logged = JSON.parse(body)
-          case tamper
-          when "log_payload" then logged.fetch("spec").fetch("payloadHash")["value"] = "0" * 64
-          when "log_signature" then logged.fetch("spec").fetch("signatures").fetch(0)["signature"] =
-                                      ["other"].pack("m0")
-          when "log_certificate" then logged.fetch("spec").fetch("signatures").fetch(0)["verifier"] =
-                                        ["other"].pack("m0")
-          end
-          log_entry(bundle)["canonicalizedBody"] = [JSON.generate(logged)].pack("m0")
-
-          expect_invalid_bundle
-        end
-      end
-
       it "rejects a bundle with another OIDC issuer", :aggregate_failures do
-        # Changing the issuer also invalidates the certificate, SCT and log binding.
-        allow(verifier).to receive_messages(verify_certificate: [leaf, issuer], verify_sct: nil, verify_body: nil)
-        replace_issuer("1.3.6.1.4.1.57264.1.1", "https://example.com")
-        leaf.tbs_bytes
-        certificate_der = leaf.to_der
         expect(OpenSSL::X509::Certificate.new(certificate_der).extensions)
           .to include(have_attributes(oid: "1.3.6.1.4.1.57264.1.1", value_der: "https://example.com"))
-        bundle.fetch("verificationMaterial").fetch("certificate")["rawBytes"] =
-          [certificate_der].pack("m0")
-
-        expect { described_class.verify_bundle(JSON.generate(bundle), digest, signing_repo) }
-          .to raise_error(Homebrew::Attestation::InvalidAttestationError,
-                          "attestation verification failed: OIDC issuer does not match")
+        bundle.fetch("verificationMaterial").fetch("certificate")["rawBytes"] = [certificate_der].pack("m0")
+        expect { described_class.verify_bundle(JSON.generate(bundle), digest, signing_repo) }.to issuer_mismatch
       end
 
       it "rejects a proof size not signed by the checkpoint" do
@@ -589,16 +580,6 @@ RSpec.describe Homebrew::Attestation do
           .to raise_error(Homebrew::Attestation::InvalidAttestationError, /checkpoint/)
       end
 
-      it "rejects a bad checkpoint signature" do
-        checkpoint = proof.checkpoint.sub(/(\S+)\n\z/) do
-          signature = corrupt_signature(Regexp.last_match(1))
-          "#{signature}\n"
-        end
-
-        expect { verifier.verify_checkpoint(proof.with(checkpoint:), key_id, key) }
-          .to raise_error(Homebrew::Attestation::InvalidAttestationError, /checkpoint/)
-      end
-
       it "rejects a certificate signed by another CA" do
         leaf.sign(OpenSSL::PKey::EC.generate("prime256v1"), "SHA256")
 
@@ -639,20 +620,6 @@ RSpec.describe Homebrew::Attestation do
 
         expect { verifier.verify_sct(leaf, trusted_issuer, time) }
           .to raise_error(Homebrew::Attestation::InvalidAttestationError, /missing SCT/)
-      end
-
-      it "rejects an altered SCT signature" do
-        trusted_issuer = issuer
-        leaf.extensions = leaf.extensions.map do |ext|
-          next ext if ext.oid != "ct_precert_scts"
-
-          bytes = ext.value_der.dup
-          bytes.setbyte(-1, bytes.bytes.fetch(-1) ^ 1)
-          OpenSSL::X509::Extension.new(ext.oid, bytes)
-        end
-
-        expect { verifier.verify_sct(leaf, trusted_issuer, time) }
-          .to raise_error(Homebrew::Attestation::InvalidAttestationError, /SCT signature/)
       end
 
       test_each(%w[1.3.6.1.4.1.57264.1.1 1.3.6.1.4.1.57264.1.8]) do |issuer_extension|
@@ -738,24 +705,6 @@ RSpec.describe Homebrew::Attestation do
           .to raise_error(Homebrew::Attestation::InvalidAttestationError, /SANs/)
       end
 
-      test_each_hash({
-        "backfill"                      => ["0ebfa147cd1a513a86323167ab696a94b490dcd215d6685188bc376bf1313953",
-                                            "refs/heads/main", Time.utc(2024, 3, 9)],
-        "publish-commit-bottles-master" => ["345e99255a69e9cb188a5a8e6bd8e6f50c334830c8a72877fc6b504c95e5cbd1",
-                                            "refs/heads/master", Time.utc(2024, 12, 1)],
-      }) do |fixture, (digest, ref, cutoff)|
-        it "rejects a #{fixture} bundle signed after the #{ref} cutoff" do
-          policies = Homebrew::Attestation::Verifier::POLICIES.map do |trusted|
-            trusted.with(refs: trusted.refs.merge(ref => cutoff))
-          end
-          stub_const("Homebrew::Attestation::Verifier::POLICIES", policies)
-
-          backfill = fixture == "backfill"
-          expect { verified_digests(fixture, digest, policies.fetch(backfill ? 1 : 0).repository) }
-            .to raise_error(Homebrew::Attestation::InvalidAttestationError, /signed after the #{ref} cutoff/)
-        end
-      end
-
       it "rejects a DSSE signature over another payload" do
         expect { verifier.verify_dsse(leaf, "#{payload} ", signature) }
           .to raise_error(Homebrew::Attestation::InvalidAttestationError, /DSSE signature/)
@@ -780,25 +729,21 @@ RSpec.describe Homebrew::Attestation do
           .to raise_error(Homebrew::Attestation::InvalidAttestationError, /in-toto v1/)
       end
 
-      test_each([:tlogs, :ctlogs, :certificateAuthorities].product([:start, :end])) do |(kind, boundary)|
-        it "requires #{kind} #{boundary} to cover the integrated time" do
-          root = JSON.parse((HOMEBREW_LIBRARY_PATH/"attestation/trusted_root.json").read, symbolize_names: true)
-          offset = { start: 1, end: -1 }.fetch(boundary)
-          root.fetch(kind).each do |authority|
-            authority.fetch(:publicKey, authority).fetch(:validFor)[boundary] = (time + offset).iso8601
-          end
-          trusted_root = verifier.parse_trusted_root(JSON.generate(root))
-          allow(verifier).to receive(:trusted_root).and_return(trusted_root)
+      test_each([:start, :end]) do |boundary|
+        it "requires the certificate authority #{boundary} to cover the integrated time" do
+          root = root_with_invalid_boundary(:certificateAuthorities, boundary)
+          allow(verifier).to receive(:trusted_root).and_return(root)
+          expect { verifier.verify_certificate(leaf, time) }.to raise_error(Homebrew::Attestation::InvalidAttestationError)
+        end
+      end
 
-          expect do
-            if kind == :certificateAuthorities
-              verifier.verify_certificate(leaf, time)
-            else
-              log_keys = { tlogs:  trusted_root.transparency_logs,
-                           ctlogs: trusted_root.certificate_transparency_logs }.fetch(kind)
-              verifier.trusted_key(log_keys, log_keys.fetch(-1).log_id, time)
-            end
-          end.to raise_error(Homebrew::Attestation::InvalidAttestationError)
+      test_each([:tlogs, :ctlogs].product([:start, :end])) do |(kind, boundary)|
+        it "requires #{kind} #{boundary} to cover the integrated time" do
+          root = root_with_invalid_boundary(kind, boundary)
+          allow(verifier).to receive(:trusted_root).and_return(root)
+          keys = { tlogs: root.transparency_logs, ctlogs: root.certificate_transparency_logs }.fetch(kind)
+          expect { verifier.trusted_key(keys, keys.fetch(-1).log_id, time) }
+            .to raise_error(Homebrew::Attestation::InvalidAttestationError)
         end
       end
 
@@ -818,20 +763,117 @@ RSpec.describe Homebrew::Attestation do
       end
     end
 
-    test_each(%w[shape parsing verification]) do |failure|
-      it "names the opt-out once when #{failure} fails an installation" do
-        allow(fake_bottle).to receive(:name).and_return("fakebottle")
-        allow(described_class).to receive(:check_formula_attestation) do
-          input = { "shape" => "{}", "parsing" => "{" }.fetch(failure) { JSON.generate(bundle) }
-          described_class.verify_bundle(input, "0" * 64, signing_repo)
+    test_each(%w[log_payload log_signature log_certificate]) do |tamper|
+      context "with a mismatched #{tamper.tr("_", " ")}" do
+        before do
+          # Isolate the binding check from the log signatures covering the body.
+          allow(verifier).to receive_messages(verify_promise: nil, verify_inclusion: nil)
+          logged = JSON.parse(body)
+          case tamper
+          when "log_payload" then logged.fetch("spec").fetch("payloadHash")["value"] = "0" * 64
+          when "log_signature" then logged.fetch("spec").fetch("signatures").fetch(0)["signature"] =
+                                      ["other"].pack("m0")
+          when "log_certificate" then logged.fetch("spec").fetch("signatures").fetch(0)["verifier"] =
+                                        ["other"].pack("m0")
+          end
+          log_entry(bundle)["canonicalizedBody"] = [JSON.generate(logged)].pack("m0")
         end
 
-        aggregate_failures do
-          expect { Utils::Attestation.check_attestation(fake_bottle, quiet: true) }
-            .to raise_error(CannotInstallFormulaError) { |error|
-              expect(error.message.scan("HOMEBREW_NO_VERIFY_ATTESTATIONS=1"))
-                .to eq(["HOMEBREW_NO_VERIFY_ATTESTATIONS=1"])
-            }
+        it "rejects the bundle" do
+          expect_invalid_bundle
+        end
+      end
+    end
+
+    test_each_hash({
+      "backfill"                      => ["0ebfa147cd1a513a86323167ab696a94b490dcd215d6685188bc376bf1313953",
+                                          "refs/heads/main", Time.utc(2024, 3, 9)],
+      "publish-commit-bottles-master" => ["345e99255a69e9cb188a5a8e6bd8e6f50c334830c8a72877fc6b504c95e5cbd1",
+                                          "refs/heads/master", Time.utc(2024, 12, 1)],
+    }) do |fixture, (digest, ref, cutoff)|
+      context "with a #{fixture} bundle signed after the #{ref} cutoff" do
+        subject(:policies) do
+          Homebrew::Attestation::Verifier::POLICIES.map do |trusted|
+            trusted.with(refs: trusted.refs.merge(ref => cutoff))
+          end
+        end
+
+        it "rejects the bundle" do
+          stub_const("Homebrew::Attestation::Verifier::POLICIES", policies)
+
+          backfill = fixture == "backfill"
+          expect { verified_digests(fixture, digest, policies.fetch(backfill ? 1 : 0).repository) }
+            .to raise_error(Homebrew::Attestation::InvalidAttestationError, /signed after the #{ref} cutoff/)
+        end
+      end
+    end
+
+    context "with individual verification checks and an altered SCT" do
+      before do
+        isolate_sct
+        leaf.extensions = leaf.extensions.map do |ext|
+          next ext if ext.oid != "ct_precert_scts"
+
+          bytes = ext.value_der.dup
+          bytes.setbyte(-1, bytes.bytes.fetch(-1) ^ 1)
+          OpenSSL::X509::Extension.new(ext.oid, bytes)
+        end
+      end
+
+      it "rejects a bundle" do
+        expect_invalid_certificate
+      end
+    end
+
+    context "with individual verification checks and a bad checkpoint signature" do
+      subject(:checkpoint) do
+        proof.checkpoint.sub(/(\S+)\n\z/) do
+          signature = corrupt_signature(Regexp.last_match(1))
+          "#{signature}\n"
+        end
+      end
+
+      it "rejects the checkpoint" do
+        expect { verifier.verify_checkpoint(proof.with(checkpoint:), key_id, key) }
+          .to raise_error(Homebrew::Attestation::InvalidAttestationError, /checkpoint/)
+      end
+    end
+
+    context "with individual verification checks and an altered SCT signature" do
+      before do
+        issuer
+        leaf.extensions = leaf.extensions.map do |ext|
+          next ext if ext.oid != "ct_precert_scts"
+
+          bytes = ext.value_der.dup
+          bytes.setbyte(-1, bytes.bytes.fetch(-1) ^ 1)
+          OpenSSL::X509::Extension.new(ext.oid, bytes)
+        end
+      end
+
+      it "rejects the signature" do
+        expect { verifier.verify_sct(leaf, issuer, time) }
+          .to raise_error(Homebrew::Attestation::InvalidAttestationError, /SCT signature/)
+      end
+    end
+
+    test_each(%w[shape parsing verification]) do |failure|
+      context "when #{failure} fails an installation" do
+        subject(:opt_out) { "HOMEBREW_NO_VERIFY_ATTESTATIONS=1" }
+
+        before do
+          allow(fake_bottle).to receive(:name).and_return("fakebottle")
+          allow(described_class).to receive(:check_formula_attestation) do
+            input = { "shape" => "{}", "parsing" => "{" }.fetch(failure) { JSON.generate(bundle) }
+            described_class.verify_bundle(input, "0" * 64, signing_repo)
+          end
+        end
+
+        it "names the opt-out once" do
+          aggregate_failures do
+            expect { Utils::Attestation.check_attestation(fake_bottle, quiet: true) }
+              .to raise_error(CannotInstallFormulaError) { |e| expect(e.message.scan(opt_out)).to eq([opt_out]) }
+          end
         end
       end
     end

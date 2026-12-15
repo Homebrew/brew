@@ -263,13 +263,13 @@ RSpec.describe TestRunnerFormula do
     end
 
     context "when a formula has no declared MacOSRequirement" do
-      it "returns true", :aggregate_failures do
-        MacOSVersion::SYMBOLS.each_value do |v|
-          version = MacOSVersion.new(v)
-          expect(described_class.new(testball).compatible_with?(version)).to be(true)
-          expect(runner_with(:linux).compatible_with?(version)).to be(true)
-          expect(runner_with({ arch: :x86_64 }).compatible_with?(version)).to be(true)
-          expect(runner_with({ arch: :arm64 }).compatible_with?(version)).to be(true)
+      test_each(MacOSVersion::SYMBOLS.values) do |v|
+        it "is compatible with macOS #{v}" do
+          runners = [
+            described_class.new(testball), runner_with(:linux),
+            runner_with({ arch: :x86_64 }), runner_with({ arch: :arm64 })
+          ]
+          expect(runners.map { |runner| runner.compatible_with?(MacOSVersion.new(v)) }).to all(be(true))
         end
       end
     end
@@ -337,34 +337,46 @@ RSpec.describe TestRunnerFormula do
     let(:testball_user) { setup_test_runner_formula("testball_user", ["testball"]) }
 
     context "when a formula has no dependents" do
-      it "returns an empty array", :aggregate_failures do
-        expect(described_class.new(testball).dependents(**current_system)).to eq([])
-        expect(runner_with(:macos).dependents(**current_system)).to eq([])
-        expect(runner_with(:linux).dependents(**current_system)).to eq([])
-        expect(runner_with({ arch: :x86_64 }).dependents(**current_system)).to eq([])
-        expect(runner_with({ arch: :arm64 }).dependents(**current_system)).to eq([])
-        expect(runner_with({ macos: :ventura }).dependents(**current_system)).to eq([])
+      it "returns an empty array" do
+        runners = [
+          described_class.new(testball), runner_with(:macos), runner_with(:linux),
+          runner_with({ arch: :x86_64 }), runner_with({ arch: :arm64 }), runner_with({ macos: :ventura })
+        ]
+        expect(runners.map { |runner| runner.dependents(**current_system) }).to all(eq([]))
       end
     end
 
     context "when a formula has dependents" do
-      it "returns an array of direct dependents", :aggregate_failures do
+      before do
         recursive_testball_dependent = setup_test_runner_formula("recursive_testball_dependent", ["testball_user"])
         allow(Formula).to receive(:all).and_return([testball_user, recursive_testball_dependent])
+      end
 
-        expect(
-          described_class.new(testball, include_uninstalled: true).dependents(**current_system).map(&:name),
-        ).to eq(["testball_user"])
+      it "returns an array of direct dependents", :aggregate_failures do
+        expect(described_class.new(testball, include_uninstalled: true).dependents(**current_system).map(&:name))
+          .to eq(["testball_user"])
 
-        expect(
-          described_class.new(testball_user, include_uninstalled: true).dependents(**current_system).map(&:name),
-        ).to eq(["recursive_testball_dependent"])
+        expect(described_class.new(testball_user, include_uninstalled: true).dependents(**current_system).map(&:name))
+          .to eq(["recursive_testball_dependent"])
       end
     end
 
     context "with dependents on different platforms" do
       let(:testball_user_ventura) do
         setup_test_runner_formula("testball_user-ventura", ventura: ["testball"])
+      end
+
+      before do
+        allow(Formula).to receive(:all) do
+          [
+            testball_user,
+            setup_test_runner_formula("testball_user-intel", intel: ["testball"]),
+            setup_test_runner_formula("testball_user-arm", arm: ["testball"]),
+            setup_test_runner_formula("testball_user-macos", macos: ["testball"]),
+            setup_test_runner_formula("testball_user-linux", linux: ["testball"]),
+            testball_user_ventura,
+          ]
+        end
       end
 
       test_each([
@@ -375,19 +387,9 @@ RSpec.describe TestRunnerFormula do
         [:macos, :arm64, :ventura, %w[testball_user testball_user-arm testball_user-macos testball_user-ventura]],
       ]) do |platform, arch, macos_version, expected|
         it "selects dependents for #{platform} on #{arch} with macOS version #{macos_version.inspect}" do
-          allow(Formula).to receive(:all) do
-            [
-              testball_user,
-              setup_test_runner_formula("testball_user-intel", intel: ["testball"]),
-              setup_test_runner_formula("testball_user-arm", arm: ["testball"]),
-              setup_test_runner_formula("testball_user-macos", macos: ["testball"]),
-              setup_test_runner_formula("testball_user-linux", linux: ["testball"]),
-              testball_user_ventura,
-            ]
-          end
-
           expect(described_class.new(testball, include_uninstalled: true)
-                                .dependents(platform:, arch:, macos_version:)
+                                .dependents(platform:, arch:,
+                                            macos_version:)
                                 .map(&:name)
                                 .sort).to eq(expected)
         end

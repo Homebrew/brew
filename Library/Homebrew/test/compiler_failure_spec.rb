@@ -30,38 +30,23 @@ RSpec.describe CompilerFailure do
       )
     end
 
-    it "creates a failure when given a hash", :aggregate_failures do
-      failure = described_class.create(gcc: "7")
-      expect(failure).to fail_with(
-        instance_double(CompilerSelector::Compiler, "Compiler", type: :gcc, name: "gcc-7", version: Version.new("7")),
-      )
-      expect(failure).to fail_with(
-        instance_double(
-          CompilerSelector::Compiler, "Compiler", type: :gcc, name: "gcc-7", version: Version.new("7.1")
-        ),
-      )
-      expect(failure).not_to fail_with(
-        instance_double(
-          CompilerSelector::Compiler, "Compiler", type: :gcc, name: "gcc-6", version: Version.new("6.0")
-        ),
-      )
+    sig { params(name: String, version: String).returns(CompilerSelector::Compiler) }
+    def gcc(name, version)
+      instance_double(CompilerSelector::Compiler, "Compiler", type: :gcc, name:, version: Version.new(version))
     end
 
-    it "creates a failure when given a hash and a block with aversion", :aggregate_failures do
+    it "creates a failure when given a hash", :aggregate_failures do
+      failure = described_class.create(gcc: "7")
+      expect(failure).to fail_with(gcc("gcc-7", "7"))
+      expect(failure).to fail_with(gcc("gcc-7", "7.1"))
+      expect(failure).not_to fail_with(gcc("gcc-6", "6.0"))
+    end
+
+    it "creates a failure when given a hash and a block with a version", :aggregate_failures do
       failure = described_class.create(gcc: "7") { version "7.1" }
-      expect(failure).to fail_with(
-        instance_double(CompilerSelector::Compiler, "Compiler", type: :gcc, name: "gcc-7", version: Version.new("7")),
-      )
-      expect(failure).to fail_with(
-        instance_double(
-          CompilerSelector::Compiler, "Compiler", type: :gcc, name: "gcc-7", version: Version.new("7.1")
-        ),
-      )
-      expect(failure).not_to fail_with(
-        instance_double(
-          CompilerSelector::Compiler, "Compiler", type: :gcc, name: "gcc-7", version: Version.new("7.2")
-        ),
-      )
+      expect(failure).to fail_with(gcc("gcc-7", "7"))
+      expect(failure).to fail_with(gcc("gcc-7", "7.1"))
+      expect(failure).not_to fail_with(gcc("gcc-7", "7.2"))
     end
   end
 end

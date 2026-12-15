@@ -37,16 +37,19 @@ RSpec.describe Homebrew::Cmd::Leaves do
   end
 
   context "when there are installed Formulae", :no_api do
-    it "prints all installed Formulae that are not dependencies of another installed Formula", :integration_test do
-      setup_test_formula "foo"
-      setup_test_formula "bar"
-      (HOMEBREW_CELLAR/"foo/0.1/somedir").mkpath
-      (HOMEBREW_CELLAR/"bar/0.1/somedir").mkpath
+    context "with installed dependencies" do
+      before do
+        setup_test_formula "foo"
+        setup_test_formula "bar"
+        (HOMEBREW_CELLAR/"foo/0.1/somedir").mkpath
+        (HOMEBREW_CELLAR/"bar/0.1/somedir").mkpath
+      end
 
-      expect { brew "leaves" }
-        .to output("bar\n").to_stdout
-        .and not_to_output.to_stderr
-        .and be_a_success
+      it "prints only formulae that no other installed formula depends on", :integration_test do
+        expect { brew "leaves" }
+          .to output("bar\n").to_stdout
+          .and not_to_output.to_stderr.and be_a_success
+      end
     end
 
     it "does not list a renamed formula as a leaf when a stale tab records its old name" do

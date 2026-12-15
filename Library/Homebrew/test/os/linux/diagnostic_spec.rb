@@ -43,13 +43,12 @@ RSpec.describe Homebrew::Diagnostic::Checks do
 
   specify "#check_for_installed_developer_tools explains system build tools" do
     allow(DevelopmentTools).to receive(:installed?).and_return(false)
-
-    expect(checks.check_for_installed_developer_tools&.to_s)
-      .to include(
-        "No developer tools installed.",
-        "Install a system C compiler and the standard development tools",
-        "https://docs.brew.sh/Homebrew-on-Linux#requirements",
-      )
+    expected = [
+      "No developer tools installed.",
+      "Install a system C compiler and the standard development tools",
+      "https://docs.brew.sh/Homebrew-on-Linux#requirements",
+    ]
+    expect(checks.check_for_installed_developer_tools&.to_s).to include(*expected)
   end
 
   describe ".custom_installation_instructions" do
@@ -87,38 +86,39 @@ RSpec.describe Homebrew::Diagnostic::Checks do
     end
   end
 
-  specify "#check_linux_sandbox describes unsupported Landlock" do
-    allow(Sandbox).to receive_messages(
-      state:          :unsupported,
-      failure_reason: "Landlock is not supported by this Linux kernel.",
-    )
+  context "with unsupported Landlock" do
+    before do
+      allow(Sandbox)
+        .to receive_messages(state: :unsupported, failure_reason: "Landlock is not supported by this Linux kernel.")
+      ENV["HOMEBREW_NO_SANDBOX_LINUX"] = nil
+    end
 
-    with_env(HOMEBREW_NO_SANDBOX_LINUX: nil) do
+    it "explains the sandbox requirement" do
       message = checks.check_linux_sandbox&.to_s
-
-      expect(message)
-        .to include(
-          "Landlock is not supported by this Linux kernel.",
-          "Homebrew's Linux sandbox requires a kernel with Landlock enabled.",
-          "Upgrade to a Linux kernel with Landlock enabled.",
-        )
+      expected = [
+        "Landlock is not supported by this Linux kernel.",
+        "Homebrew's Linux sandbox requires a kernel with Landlock enabled.",
+        "Upgrade to a Linux kernel with Landlock enabled.",
+      ]
+      expect(message).to include(*expected)
     end
   end
 
-  specify "#check_linux_sandbox describes missing Fiddle", :aggregate_failures do
-    allow(Sandbox).to receive_messages(
-      state:          :missing_fiddle,
-      failure_reason: "Landlock requires Ruby's bundled Fiddle library.",
-    )
+  context "with missing Fiddle" do
+    before do
+      allow(Sandbox)
+        .to receive_messages(state:          :missing_fiddle,
+                             failure_reason: "Landlock requires Ruby's bundled Fiddle library.")
+      ENV["HOMEBREW_NO_SANDBOX_LINUX"] = nil
+    end
 
-    with_env(HOMEBREW_NO_SANDBOX_LINUX: nil) do
+    it "explains the sandbox requirement", :aggregate_failures do
       message = checks.check_linux_sandbox&.to_s
-
-      expect(message)
-        .to include(
-          "Landlock requires Ruby's bundled Fiddle library.",
-          "Run Homebrew with its vendored Ruby, which includes Fiddle.",
-        )
+      expected = [
+        "Landlock requires Ruby's bundled Fiddle library.",
+        "Run Homebrew with its vendored Ruby, which includes Fiddle.",
+      ]
+      expect(message).to include(*expected)
       expect(message).not_to include("kernel with Landlock")
     end
   end

@@ -60,7 +60,7 @@ RSpec.describe Homebrew::DevCmd::Tests do
     context "when loading tests without running examples" do
       let(:args) { ["--load-only", "--no-parallel", "--only=warnings,exceptions"] }
 
-      it "loads each selected file in a separate RSpec process" do
+      let(:invoked_arguments) do
         invoked_arguments = T.let([], T::Array[String])
         allow(tests).to receive(:system) do |*arguments|
           invoked_arguments = arguments
@@ -68,19 +68,21 @@ RSpec.describe Homebrew::DevCmd::Tests do
         end
 
         tests.run
+        invoked_arguments
+      end
 
+      it "loads each selected file in a separate RSpec process" do
         expect(invoked_arguments)
           .to start_with("bundle", "exec", "parallel_rspec")
           .and array_including_cons("--test-file-limit", "1", "-n", "1", "--")
-          .and include("--dry-run")
-          .and end_with("--", "test/warnings_spec.rb", "test/exceptions_spec.rb")
+          .and include("--dry-run").and end_with("--", "test/warnings_spec.rb", "test/exceptions_spec.rb")
       end
     end
 
     context "when loading a line-qualified test" do
       let(:args) { ["--load-only", "--only=warnings:7"] }
 
-      it "loads the entire file" do
+      let(:invoked_arguments) do
         invoked_arguments = T.let([], T::Array[String])
         allow(tests).to receive(:system) do |*arguments|
           invoked_arguments = arguments
@@ -88,7 +90,10 @@ RSpec.describe Homebrew::DevCmd::Tests do
         end
 
         tests.run
+        invoked_arguments
+      end
 
+      it "loads the entire file" do
         expect(invoked_arguments).to end_with("--", "test/warnings_spec.rb")
       end
     end
@@ -96,25 +101,28 @@ RSpec.describe Homebrew::DevCmd::Tests do
     context "when sharding tests" do
       let(:args) { ["--shard=2/2"] }
 
-      it "runs only the selected shard", :aggregate_failures do
+      let(:invoked_arguments) { T.let([], T::Array[String]) }
+
+      let(:specs) { %w[test/a_spec.rb test/b_spec.rb test/c_spec.rb test/d_spec.rb] }
+
+      before do
         ENV["CI"] = "1"
         allow(Dir).to receive(:glob).with("test/**/*_spec.rb")
                                     .and_return(%w[test/a_spec.rb test/b_spec.rb test/c_spec.rb test/d_spec.rb])
+        allow(tests).to receive(:system) do |*arguments|
+          invoked_arguments.replace(arguments)
+          system "/usr/bin/true"
+        end
+      end
+
+      it "runs only the selected shard", :aggregate_failures do
         expect(ParallelTests::RSpec::Runner).to receive(:tests_in_groups)
-          .with(%w[test/a_spec.rb test/b_spec.rb test/c_spec.rb test/d_spec.rb], 2,
-                runtime_log: "tests/parallel_runtime_rspec.log")
+          .with(specs, 2, runtime_log: "tests/parallel_runtime_rspec.log")
           .and_return([
             %w[test/a_spec.rb test/c_spec.rb],
             %w[test/b_spec.rb test/d_spec.rb],
           ])
-        invoked_arguments = T.let([], T::Array[String])
-        allow(tests).to receive(:system) do |*arguments|
-          invoked_arguments = arguments
-          system "/usr/bin/true"
-        end
-
         tests.run
-
         expect(invoked_arguments).to end_with("--", "test/b_spec.rb", "test/d_spec.rb")
       end
     end
@@ -282,15 +290,17 @@ RSpec.describe Homebrew::DevCmd::Tests do
       ensure_test_dependency!(false, "Dependency is not installed.")
     end
 
-    it "skips when a dependency is missing under `brew test-bot`" do
-      mktmpdir do |dir|
+    context "with a missing dependency" do
+      let(:command_result) do
+        dir = mktmpdir
         spec = dir/"dependency_spec.rb"
         spec.write <<~RUBY
           RSpec.describe "missing dependency" do
             it("skips") { ensure_test_dependency!(false, "Dependency is not installed.") }
           end
         RUBY
-        output, status = Open3.capture2e(
+
+        Open3.capture2e(
           {
             "CI" => "1", "HOMEBREW_TEST_BOT" => "1", "HOMEBREW_TESTS_COVERAGE" => nil,
             # Use a separate test prefix and cache from the running suite.
@@ -299,7 +309,10 @@ RSpec.describe Homebrew::DevCmd::Tests do
           "bundle", "exec", "rspec",
           "--require", (HOMEBREW_LIBRARY_PATH/"test/spec_helper").to_s, spec.to_s
         )
+      end
 
+      it "skips under `brew test-bot`" do
+        output, status = command_result
         expect(status.exitstatus).to eq(0), output
       end
     end
@@ -334,8 +347,9 @@ RSpec.describe Homebrew::DevCmd::Tests do
       )
     end
 
-    it "reports only the selected line when RSpec filters out every example", :aggregate_failures do
-      mktmpdir do |dir|
+    context "when RSpec filters out every example" do
+      let(:command_result) do
+        dir = mktmpdir
         spec = dir/"filtered_spec.rb"
         spec.write <<~RUBY
           RSpec.describe "first group" do
@@ -346,12 +360,16 @@ RSpec.describe Homebrew::DevCmd::Tests do
             it("selected", if: false) {}
           end
         RUBY
-        output, status = Open3.capture2e(
+
+        Open3.capture2e(
           { "CI" => "1", "HOMEBREW_TESTS_COVERAGE" => nil },
           "bundle", "exec", "rspec",
           "--require", (HOMEBREW_LIBRARY_PATH/"test/spec_helper").to_s, "#{spec}:6"
         )
+      end
 
+      it "reports only the selected line", :aggregate_failures do
+        output, status = command_result
         expect(status.exitstatus).to eq(1), output
         expect(output.lines.grep(/ \(filtered out\)$/))
           .to contain_exactly(a_string_ending_with("filtered_spec.rb:6 second group selected (filtered out)\n"))

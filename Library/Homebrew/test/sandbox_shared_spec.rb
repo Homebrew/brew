@@ -13,16 +13,22 @@ RSpec.describe Sandbox do
       allow(described_class).to receive(:isolate_operation?).and_call_original
     end
 
-    it "ignores sandbox environment flags even when Homebrew is not writable" do
-      ENV["HOMEBREW_SANDBOX"] = "1"
-      ENV["HOMEBREW_AVOID_NESTED_SANDBOXING"] = "1"
-      allow(described_class).to receive_messages(available?: true, nested_sandbox?: false)
-      brew_file = mktmpdir/"brew"
-      brew_file.write("unchanged")
-      brew_file.chmod(0400)
-      stub_const("HOMEBREW_BREW_FILE", brew_file)
+    let!(:program_name) { $PROGRAM_NAME }
 
-      expect(described_class.isolate_operation?).to be(true)
+    context "when Homebrew is not writable" do
+      before do
+        ENV["HOMEBREW_SANDBOX"] = "1"
+        ENV["HOMEBREW_AVOID_NESTED_SANDBOXING"] = "1"
+        allow(described_class).to receive_messages(available?: true, nested_sandbox?: false)
+        brew_file = mktmpdir/"brew"
+        brew_file.write("unchanged")
+        brew_file.chmod(0400)
+        stub_const("HOMEBREW_BREW_FILE", brew_file)
+      end
+
+      it "ignores sandbox environment flags even" do
+        expect(described_class.isolate_operation?).to be(true)
+      end
     end
 
     it "inherits a sandbox only after checking that Homebrew is protected" do
@@ -34,7 +40,6 @@ RSpec.describe Sandbox do
     end
 
     it "does not trust a worker's filename as evidence of sandboxing" do
-      program_name = $PROGRAM_NAME
       $PROGRAM_NAME = (HOMEBREW_LIBRARY_PATH/"sandbox_operation.rb").to_s
       allow(described_class).to receive(:use_for?).and_return(true)
 
@@ -60,16 +65,23 @@ RSpec.describe Sandbox do
         .to eq(["completed\n", ["Sandbox unavailable: processing downloaded files without sandboxing!"]])
     end
 
-    it "extracts archives with a warning when relying on an outer sandbox" do
-      allow(described_class).to receive_messages(available?: true, avoid_nested_sandboxing?: true)
-      directory = mktmpdir
-      warnings = []
-      allow(described_class).to receive(:opoo) { |message| warnings << message }
-      UnpackStrategy::Tar.new(TEST_FIXTURE_DIR/"cask/container.tar.gz").extract(to: directory)
+    context "when relying on an outer sandbox" do
+      let(:directory) { mktmpdir }
 
-      expect([directory.children(false).map(&:to_s), warnings])
-        .to eq([["container"],
-                ["Processing downloaded files without Homebrew's sandbox; relying on the outer sandbox."]])
+      before do
+        allow(described_class).to receive_messages(available?: true, avoid_nested_sandboxing?: true)
+        directory
+      end
+
+      it "extracts archives with a warning" do
+        warnings = []
+        allow(described_class).to receive(:opoo) { |message| warnings << message }
+        UnpackStrategy::Tar.new(TEST_FIXTURE_DIR/"cask/container.tar.gz").extract(to: directory)
+
+        expect([directory.children(false).map(&:to_s), warnings])
+          .to eq([["container"],
+                  ["Processing downloaded files without Homebrew's sandbox; relying on the outer sandbox."]])
+      end
     end
   end
 
@@ -82,25 +94,34 @@ RSpec.describe Sandbox do
                                     filter: have_attributes(path: directory.realpath.to_s)))
     end
 
-    it "allows a prefix inside the repository while protecting Homebrew's code" do
-      repository = mktmpdir
-      stub_const("HOMEBREW_REPOSITORY", repository)
-      stub_const("HOMEBREW_PREFIX", repository/".brew-padded")
-      stub_const("HOMEBREW_LIBRARY", repository/"Library")
-      stub_const("HOMEBREW_BREW_FILE", repository/"bin/brew")
+    context "with a prefix inside the repository" do
+      let(:repository) { mktmpdir }
 
-      expect(described_class.for_operation(write_paths: [HOMEBREW_PREFIX]).profile.rules.filter_map do |rule|
-        rule.filter&.path if !rule.allow && rule.operation == "file-write*"
-      end).to contain_exactly((repository/"Library").to_s, (repository/".git").to_s, (repository/"bin/brew").to_s)
+      before do
+        stub_const("HOMEBREW_REPOSITORY", repository)
+        stub_const("HOMEBREW_PREFIX", repository/".brew-padded")
+        stub_const("HOMEBREW_LIBRARY", repository/"Library")
+        stub_const("HOMEBREW_BREW_FILE", repository/"bin/brew")
+      end
+
+      it "allows the prefix and protects Homebrew's code" do
+        expect(described_class.for_operation(write_paths: [HOMEBREW_PREFIX]).profile.rules.filter_map do |rule|
+          rule.filter&.path if !rule.allow && rule.operation == "file-write*"
+        end).to contain_exactly((repository/"Library").to_s, (repository/".git").to_s, (repository/"bin/brew").to_s)
+      end
     end
   end
 
   describe "#denied_read_paths" do
-    it "lists literal paths and subpaths without allowed paths, writes or regex rules" do
-      directory = mktmpdir
+    let(:directory) { mktmpdir }
+
+    before do
       sandbox.deny_read(path: directory/"literal")
       sandbox.deny_read_path(directory/"subpath")
       sandbox.allow_read(path: directory/"allowed")
+    end
+
+    it "lists literal paths and subpaths without allowed paths, writes or regex rules" do
       sandbox.deny_write_path(directory/"write")
       sandbox.deny_read(path: "regex", type: :regex)
 
@@ -238,7 +259,18 @@ RSpec.describe Sandbox do
       let(:directory) { mktmpdir }
       let(:helper_pid) { directory/"pid" }
 
+      let(:result) { directory/"result" }
+
+      let!(:interrupter) do
+        test_caller = Thread.current
+        Thread.new do
+          wait_for_file(helper_pid)
+          test_caller.raise Interrupt
+        end
+      end
+
       after do
+        interrupter.kill
         pid = helper_pid.read.to_i if helper_pid.exist?
         Process.kill("KILL", pid) if pid&.positive?
       rescue Errno::ESRCH
@@ -246,13 +278,6 @@ RSpec.describe Sandbox do
       end
 
       it "interrupts helpers even after they close their output pipes", :aggregate_failures do
-        result = directory/"result"
-        caller = Thread.current
-        interrupter = Thread.new do
-          wait_for_file(helper_pid)
-          caller.raise Interrupt
-        end
-
         expect do
           sandbox.capture(RbConfig.ruby, args: ["-e", <<~RUBY, helper_pid, result])
             trap("INT") { exit! }
@@ -273,8 +298,6 @@ RSpec.describe Sandbox do
 
         wait_for_file(result)
         expect(result.read).to eq("interrupted")
-      ensure
-        interrupter&.kill
       end
     end
   end
@@ -288,8 +311,9 @@ RSpec.describe Sandbox do
 
     test_each(%w[macos linux]) do |platform|
       context "with the #{platform} sandbox", needs_linux: platform == "linux", needs_macos: platform == "macos" do
+        let(:temporary_directory) { mktmpdir }
+
         it "allows reading only its private temporary directory under a denied parent" do
-          temporary_directory = mktmpdir
           outside = temporary_directory/"outside"
           outside.write("secret")
           sandbox.deny_read_path temporary_directory
@@ -307,10 +331,15 @@ RSpec.describe Sandbox do
 
           expect(result.stdout).to eq("contents\n")
         end
+      end
 
-        it "allows its output directory and denies writes through an escaping symlink" do
-          directory = mktmpdir
-          output = directory/"output"
+      context "with the #{platform} sandbox and a symlink escaping the output directory",
+              needs_linux: platform == "linux", needs_macos: platform == "macos" do
+        let(:directory) { mktmpdir }
+
+        let(:output) { directory/"output" }
+
+        it "allows the directory and denies writes through the symlink" do
           output.mkpath
           (output/"escape").make_symlink(directory/"outside")
           sandbox = described_class.for_operation(read_paths: [directory], write_paths: [output])
@@ -342,26 +371,35 @@ RSpec.describe Sandbox do
       ENV.delete("HOMEBREW_SANDBOX")
     end
 
-    it "quietly inherits a Homebrew sandbox after probing its write protection" do
-      allow(IO).to receive(:new).with(198, autoclose: false).and_return($stdin)
-      allow(File).to receive(:identical?).with($stdin, (HOMEBREW_LIBRARY_PATH/"sandbox.rb").to_s).and_return(true)
-      allow(described_class).to receive_messages(available?: true, avoid_nested_sandboxing?: true)
-      allow(File).to receive(:open).with(HOMEBREW_BREW_FILE, File::WRONLY).and_raise(Errno::EPERM)
-      warnings = []
-      allow(described_class).to receive(:opoo) { |message| warnings << message }
+    context "with an existing Homebrew sandbox" do
+      before do
+        allow(IO).to receive(:new).with(198, autoclose: false).and_return($stdin)
+        allow(File).to receive(:identical?).with($stdin, (HOMEBREW_LIBRARY_PATH/"sandbox.rb").to_s).and_return(true)
+        allow(described_class).to receive_messages(available?: true, avoid_nested_sandboxing?: true)
+        allow(File).to receive(:open).with(HOMEBREW_BREW_FILE, File::WRONLY).and_raise(Errno::EPERM)
+      end
 
-      expect([described_class.use_for?("running post-install"), warnings]).to eq([false, []])
+      it "probes its write protection and quietly inherits it" do
+        warnings = []
+        allow(described_class).to receive(:opoo) { |message| warnings << message }
+
+        expect([described_class.use_for?("running post-install"), warnings]).to eq([false, []])
+      end
     end
 
-    it "rejects an inherited descriptor without enforced write protection" do
-      allow(IO).to receive(:new).with(198, autoclose: false).and_return($stdin)
-      allow(File).to receive(:identical?).with($stdin, (HOMEBREW_LIBRARY_PATH/"sandbox.rb").to_s).and_return(true)
-      allow(described_class).to receive_messages(available?: true, avoid_nested_sandboxing?: true)
-      brew_file = mktmpdir/"brew"
-      brew_file.write("unchanged")
-      stub_const("HOMEBREW_BREW_FILE", brew_file)
+    context "without enforced write protection" do
+      before do
+        allow(IO).to receive(:new).with(198, autoclose: false).and_return($stdin)
+        allow(File).to receive(:identical?).with($stdin, (HOMEBREW_LIBRARY_PATH/"sandbox.rb").to_s).and_return(true)
+        allow(described_class).to receive_messages(available?: true, avoid_nested_sandboxing?: true)
+        brew_file = mktmpdir/"brew"
+        brew_file.write("unchanged")
+        stub_const("HOMEBREW_BREW_FILE", brew_file)
+      end
 
-      expect { described_class.use_for?("building") }.to raise_error(/Inherited sandbox permits writes/)
+      it "rejects an inherited descriptor" do
+        expect { described_class.use_for?("building") }.to raise_error(/Inherited sandbox permits writes/)
+      end
     end
 
     it "uses an available non-nested sandbox" do
@@ -414,9 +452,7 @@ RSpec.describe Sandbox do
       expect(described_class).not_to receive(:new)
       expect(Utils).to receive(:safe_fork)
 
-      described_class.run_or_fork("command", step: "running a command") do
-        raise "sandbox should not be configured"
-      end
+      described_class.run_or_fork("command", step: "running a command") { raise "sandbox should not be configured" }
     end
   end
 
@@ -437,27 +473,42 @@ RSpec.describe Sandbox do
       allow(sandbox).to receive(:record_sandbox_log)
     end
 
-    it "gives the child a private writable socket directory and removes it afterwards", :aggregate_failures do
-      sandbox.allow_write_system_temp
-      sandbox.deny_all_network
-      expect(sandbox).to receive(:sandbox_command) do |args, tmpdir|
-        expect(sandbox.profile
-          .rules
-          .select { |rule| rule.allow && rule.operation == "network*" }
-          .map { |rule| [rule.filter&.path, rule.filter&.type] }).to eq([[tmpdir, :subpath]])
-        args
+    context "with a private writable socket directory" do
+      let(:allowed_sockets) do
+        sandbox.profile
+               .rules
+               .select { |rule| rule.allow && rule.operation == "network*" }
+               .map { |rule| [rule.filter&.path, rule.filter&.type] }
       end
-      expect do
-        sandbox.run RbConfig.ruby, "-e", <<~RUBY, HOMEBREW_TEMP
+
+      let(:child_script) do
+        <<~RUBY
           temporary = ENV.fetch("HOMEBREW_TEMP")
           abort "Shared temporary directory" unless File.dirname(temporary) == ARGV.fetch(0)
           abort "Unexpected permissions" unless File.stat(temporary).mode & 0777 == 0700
           abort "Inconsistent environment" unless %w[TMPDIR TEMP TMP].all? { |key| ENV[key] == temporary }
           File.write(File.join(temporary, "child-file"), "written")
         RUBY
-      end.not_to raise_error
-      expect(sandbox.profile.rules).to include(have_attributes(allow: false, operation: "network*", filter: nil))
-      expect(HOMEBREW_TEMP.children).to be_empty
+      end
+
+      before do
+        sandbox.allow_write_system_temp
+        sandbox.deny_all_network
+      end
+
+      it "allows only private sockets", :aggregate_failures do
+        expect(sandbox).to receive(:sandbox_command) do |args, tmpdir|
+          expect(allowed_sockets).to eq([[tmpdir, :subpath]])
+          args
+        end
+        sandbox.run RbConfig.ruby, "-e", child_script, HOMEBREW_TEMP
+      end
+
+      it "removes the child directory afterwards", :aggregate_failures do
+        expect { sandbox.run RbConfig.ruby, "-e", child_script, HOMEBREW_TEMP }.not_to raise_error
+        expect(sandbox.profile.rules).to include(have_attributes(allow: false, operation: "network*", filter: nil))
+        expect(HOMEBREW_TEMP.children).to be_empty
+      end
     end
 
     it "retains temporary files when requested" do
@@ -490,17 +541,22 @@ RSpec.describe Sandbox do
     context "with an isolated Homebrew prefix" do
       let(:prefix) { mktmpdir }
 
+      let(:brew_file) { prefix/"bin/brew" }
+
+      let(:original_target) { brew_file.readlink }
+
+      let(:original_directory_mode) { brew_file.dirname.stat.mode & 07777 }
+
       before do
         stub_const("HOMEBREW_PREFIX", prefix)
-      end
 
-      it "restores bin/brew after a sandboxed process replaces it", :aggregate_failures do
-        brew_file = prefix/"bin/brew"
+        brew_file
+
         original_brew_file = write_test_file(prefix/"Homebrew/bin/brew", "#!/bin/sh\n")
         brew_file.dirname.mkpath
         brew_file.make_relative_symlink original_brew_file
-        original_target = brew_file.readlink
-        original_directory_mode = brew_file.dirname.stat.mode & 07777
+        original_target
+        original_directory_mode
         allow(described_class).to receive(:full_write_isolation?).and_return(false)
 
         described_class.with_preserved_brew_file do
@@ -508,7 +564,9 @@ RSpec.describe Sandbox do
           brew_file.write "malicious\n"
           brew_file.dirname.chmod 0500
         end
+      end
 
+      it "restores bin/brew after a sandboxed process replaces it", :aggregate_failures do
         expect(brew_file).to be_a_symlink
         expect(brew_file.readlink).to eq(original_target)
         expect(brew_file.dirname.stat.mode & 07777).to eq(original_directory_mode)
@@ -517,12 +575,14 @@ RSpec.describe Sandbox do
   end
 
   describe "#protect_homebrew_state" do
-    it "protects locks after granting access to var on macOS" do
+    before do
       allow(described_class).to receive(:full_write_isolation?).and_return(true)
       sandbox.allow_read path: HOMEBREW_PREFIX/"var", type: :subpath
       sandbox.allow_write_path HOMEBREW_PREFIX/"var"
       sandbox.protect_homebrew_state
+    end
 
+    it "protects locks after granting access to var on macOS" do
       expect(sandbox.profile.rules.select { |rule| rule.filter&.path == HOMEBREW_LOCKS.realpath.to_s })
         .to contain_exactly(
           have_attributes(allow: false, operation: "file-write*"),
@@ -555,7 +615,20 @@ RSpec.describe Sandbox do
 
   describe "::run_command" do
     let(:command_sandbox) { instance_double(described_class) }
+
     let(:writable_path) { mktmpdir }
+
+    let(:args) do
+      [
+        "/bin/sh",
+        "-c",
+        "cd \"$1\" && shift && exec \"$@\"",
+        "brew-sandbox-exec",
+        writable_path.realpath,
+        "make",
+        "test",
+      ]
+    end
 
     before do
       allow(described_class).to receive_messages(
@@ -575,17 +648,12 @@ RSpec.describe Sandbox do
       expect(command_sandbox).to receive(:allow_write_temp_and_cache).ordered
       expect(command_sandbox).to receive(:allow_write_path).with(writable_path.realpath).ordered
       expect(command_sandbox).to receive(:deny_read_home).ordered
-      expect(command_sandbox).not_to receive(:deny_all_network)
-      expect(command_sandbox).to receive(:run).with(
-        "/bin/sh",
-        "-c",
-        "cd \"$1\" && shift && exec \"$@\"",
-        "brew-sandbox-exec",
-        writable_path.realpath,
-        "make",
-        "test",
-      ).ordered
+      expect(command_sandbox).to receive(:run).with(*args).ordered
+      described_class.run_command("make", "test", writable_path:)
+    end
 
+    it "leaves networking enabled by default" do
+      expect(command_sandbox).not_to receive(:deny_all_network)
       described_class.run_command("make", "test", writable_path:)
     end
 
@@ -674,28 +742,34 @@ RSpec.describe Sandbox do
       stub_const("HOMEBREW_BREW_FILE", homebrew_bin/"brew")
     end
 
-    it "uses the first suitable executable candidate" do
-      FileUtils.touch first_executable
-      FileUtils.chmod "+x", first_executable
-      FileUtils.touch second_executable
-      FileUtils.chmod "+x", second_executable
-      stub_const("ORIGINAL_PATHS", [first_dir])
+    context "with multiple executable candidates" do
+      before do
+        FileUtils.touch first_executable
+        FileUtils.chmod "+x", first_executable
+        FileUtils.touch second_executable
+      end
 
-      with_env(PATH: second_dir.to_s) do
-        expect(sandbox_class.executable).to eq(first_executable)
+      it "uses the first suitable candidate" do
+        FileUtils.chmod "+x", second_executable
+        stub_const("ORIGINAL_PATHS", [first_dir])
+
+        with_env(PATH: second_dir.to_s) { expect(sandbox_class.executable).to eq(first_executable) }
       end
     end
 
-    it "skips unsuitable executable candidates" do
-      FileUtils.touch first_executable
-      FileUtils.chmod "+x", first_executable
-      FileUtils.touch second_executable
-      FileUtils.chmod "+x", second_executable
-      stub_const("ORIGINAL_PATHS", [first_dir])
-      sandbox_class.unsuitable_executables = [first_executable]
+    context "with unsuitable executable candidates" do
+      before do
+        FileUtils.touch first_executable
+        FileUtils.chmod "+x", first_executable
+        FileUtils.touch second_executable
+        FileUtils.chmod "+x", second_executable
+      end
 
-      with_env(PATH: second_dir.to_s) do
-        expect(sandbox_class.executable).to eq(second_executable)
+      it "skips those candidates" do
+        stub_const("ORIGINAL_PATHS", [first_dir])
+        sandbox_class.unsuitable_executables = [first_executable]
+
+        with_env(PATH: second_dir.to_s) { expect(sandbox_class.executable).to eq(second_executable) }
       end
     end
 
@@ -705,9 +779,7 @@ RSpec.describe Sandbox do
       FileUtils.chmod "+x", homebrew_executable
       stub_const("ORIGINAL_PATHS", [])
 
-      with_env(PATH: mktmpdir.to_s) do
-        expect(sandbox_class.executable).to eq(homebrew_executable)
-      end
+      with_env(PATH: mktmpdir.to_s) { expect(sandbox_class.executable).to eq(homebrew_executable) }
     end
 
     it "checks absolute executable paths directly" do
@@ -716,9 +788,7 @@ RSpec.describe Sandbox do
       sandbox_class.test_executable_name = first_executable.to_s
       stub_const("ORIGINAL_PATHS", [])
 
-      with_env(PATH: mktmpdir.to_s) do
-        expect(sandbox_class.executable).to eq(first_executable)
-      end
+      with_env(PATH: mktmpdir.to_s) { expect(sandbox_class.executable).to eq(first_executable) }
     end
 
     it "raises when no executable candidate exists" do
@@ -799,13 +869,14 @@ RSpec.describe Sandbox do
   end
 
   describe "#deny_read_home" do
+    subject(:repository) { mktmpdir/"repository" }
+
     let(:home) { mktmpdir/"home" }
-    let(:repository) { mktmpdir/"repository" }
-    let(:temp) { mktmpdir/"tmp" }
-    let(:cache) { mktmpdir/"cache" }
-    let(:logs) { mktmpdir/"logs" }
 
     before do
+      temp = mktmpdir/"tmp"
+      cache = mktmpdir/"cache"
+      logs = mktmpdir/"logs"
       prefix = mktmpdir/"prefix"
       [home, prefix, repository, temp, cache, logs].each(&:mkpath)
       allow(Dir).to receive(:home).with(ENV.fetch("USER")).and_return(home.to_s)
@@ -865,79 +936,96 @@ RSpec.describe Sandbox do
       workspace_link = mktmpdir/"workspace"
       FileUtils.ln_s home/"workspace", workspace_link
 
-      with_env(GITHUB_WORKSPACE: workspace_link.to_s) do
-        sandbox.deny_read_home
-      end
+      with_env(GITHUB_WORKSPACE: workspace_link.to_s) { sandbox.deny_read_home }
 
       expect(sandbox.profile.rules).to be_empty
     end
 
-    it "denies known sensitive home paths when Homebrew needs home access" do
-      cache = home/"Library/Caches/Homebrew"
-      stub_const("HOMEBREW_CACHE", cache)
-      allowed_dirs = [
-        cache,
-        home/"Library/Preferences",
-        home/".config",
-        home/".config/homebrew",
-        home/"src",
-      ]
-      sensitive_dirs = [
-        home/".claude",
-        home/".config/gcloud",
-        home/".config/gh",
-        home/".config/fish",
-        home/".config/huggingface",
-        home/".config/pip",
-        home/".config/pypoetry",
-        home/".config/rclone",
-        home/".kiro",
-        home/".pip",
-        home/".ssh",
-        home/"Documents",
-      ]
-      sensitive_files = [
-        home/".bash_login",
-        home/".bash_logout",
-        home/".bash_profile",
-        home/".bashrc",
-        home/".bash_history",
-        home/".cache/huggingface/token",
-        home/".claude.json",
-        home/".config/composer/auth.json",
-        home/".config/containers/auth.json",
-        home/".config/sops/age/keys.txt",
-        home/".cargo/credentials.toml",
-        home/".gem/credentials",
-        home/".git-credentials",
-        home/".mysql_history",
-        home/".netrc",
-        home/".npmrc",
-        home/".profile",
-        home/".psql_history",
-        home/".pypirc",
-        home/".python_history",
-        home/".terraform.d/credentials.tfrc.json",
-        home/".zlogin",
-        home/".zlogout",
-        home/".zprofile",
-        home/".zshenv",
-        home/".zshrc",
-        home/".zsh_history",
-      ]
+    context "when Homebrew needs home access" do
+      def test_cache = home/"Library/Caches/Homebrew"
 
-      [*allowed_dirs, *sensitive_dirs].each(&:mkpath)
-      sensitive_files.each do |path|
-        path.dirname.mkpath
-        FileUtils.touch path
+      subject(:allowed_dirs) do
+        [
+          test_cache,
+          home/"Library/Preferences",
+          home/".config",
+          home/".config/homebrew",
+          home/"src",
+        ]
       end
 
-      sandbox.deny_read_home
+      let(:sensitive_dirs) do
+        [
+          home/".claude",
+          home/".config/gcloud",
+          home/".config/gh",
+          home/".config/fish",
+          home/".config/huggingface",
+          home/".config/pip",
+          home/".config/pypoetry",
+          home/".config/rclone",
+          home/".kiro",
+          home/".pip",
+          home/".ssh",
+          home/"Documents",
+        ]
+      end
 
-      denied = sandbox.profile.rules.map { |rule| rule.filter&.path }
-      expect(denied)
-        .to include(*(sensitive_dirs + sensitive_files).map { |path| path.realpath.to_s })
-        .and exclude(*allowed_dirs.map { |path| path.realpath.to_s })
+      let(:sensitive_files) do
+        [
+          home/".bash_login",
+          home/".bash_logout",
+          home/".bash_profile",
+          home/".bashrc",
+          home/".bash_history",
+          home/".cache/huggingface/token",
+          home/".claude.json",
+          home/".config/composer/auth.json",
+          home/".config/containers/auth.json",
+          home/".config/sops/age/keys.txt",
+          home/".cargo/credentials.toml",
+          home/".gem/credentials",
+          home/".git-credentials",
+          home/".mysql_history",
+          home/".netrc",
+          home/".npmrc",
+          home/".profile",
+          home/".psql_history",
+          home/".pypirc",
+          home/".python_history",
+          home/".terraform.d/credentials.tfrc.json",
+          home/".zlogin",
+          home/".zlogout",
+          home/".zprofile",
+          home/".zshenv",
+          home/".zshrc",
+          home/".zsh_history",
+        ]
+      end
+
+      before do
+        stub_const("HOMEBREW_CACHE", test_cache)
+        allowed_dirs
+
+        sensitive_dirs
+
+        sensitive_files
+
+        [*allowed_dirs, *sensitive_dirs].each(&:mkpath)
+        sensitive_files.each do |path|
+          path.dirname.mkpath
+          FileUtils.touch path
+        end
+
+        sandbox.deny_read_home
+      end
+
+      it "denies known sensitive home paths" do
+        denied = sandbox.profile.rules.map { |rule| rule.filter&.path }
+        expect(denied)
+          .to include(*(sensitive_dirs + sensitive_files).map { |path| path.realpath.to_s })
+          .and exclude(*allowed_dirs.map { |path| path.realpath.to_s })
+      end
     end
 
     it "blocks sensitive paths when Git credentials are excepted" do
@@ -950,33 +1038,43 @@ RSpec.describe Sandbox do
     end
 
     test_each(%w[.gitconfig .git-credentials .netrc]) do |path|
-      it "allows only the file targeted by a Git credential symlink at #{path}" do
-        (home/"Dropbox/dotfiles").mkpath
-        target = home/"Dropbox/dotfiles"/path
-        target.write("credential")
-        (home/path).make_symlink(target)
+      context "with a Git credential symlink at #{path}" do
+        let(:target) { home/"Dropbox/dotfiles"/path }
 
-        sandbox.deny_read_home(except: :git)
+        before do
+          (home/"Dropbox/dotfiles").mkpath
 
-        expect(sandbox.profile.rules.map do |rule|
-          [rule.allow, rule.operation, rule.filter&.path, rule.filter&.type]
-        end).to eq([
-          [false, "file-read*", (home/"Dropbox").realpath.to_s, :subpath],
-          [true, "file-read*", target.realpath.to_s, :literal],
-        ])
+          target.write("credential")
+          (home/path).make_symlink(target)
+
+          sandbox.deny_read_home(except: :git)
+        end
+
+        it "allows only the target file" do
+          expect(sandbox.profile.rules.map do |rule|
+            [rule.allow, rule.operation, rule.filter&.path, rule.filter&.type]
+          end).to eq([
+            [false, "file-read*", (home/"Dropbox").realpath.to_s, :subpath],
+            [true, "file-read*", target.realpath.to_s, :literal],
+          ])
+        end
       end
     end
 
-    it "does not allow Git credential symlink targets without the Git exception" do
-      stub_const("HOMEBREW_CACHE", home/"cache")
-      (home/"Documents").mkpath
-      target = home/"Documents/gitconfig"
-      target.write("credential")
-      (home/".gitconfig").make_symlink(target)
+    context "without the Git exception" do
+      before do
+        stub_const("HOMEBREW_CACHE", home/"cache")
+        (home/"Documents").mkpath
+        target = home/"Documents/gitconfig"
+        target.write("credential")
+        (home/".gitconfig").make_symlink(target)
 
-      sandbox.deny_read_home
+        sandbox.deny_read_home
+      end
 
-      expect(sandbox.profile.rules.map(&:allow)).to all(be(false))
+      it "does not allow Git credential symlink targets" do
+        expect(sandbox.profile.rules.map(&:allow)).to all(be(false))
+      end
     end
 
     test_each(%w[.ssh .gitconfig .config/gh]) do |path|
@@ -1030,41 +1128,57 @@ RSpec.describe Sandbox do
       sandbox.deny_read_home
     end
 
-    it "does not deny arbitrary home entries whose names contain parentheses or backslashes" do
-      stub_const("HOMEBREW_LOGS", home/"Library/Logs/Homebrew")
-      teams_log = home/"Library/Logs/Microsoft Teams Helper (Renderer)"
-      backslash_dir = home/"I:\\"
-      [home/"Library/Logs/Homebrew", teams_log, backslash_dir, home/".ssh"].each(&:mkpath)
+    context "with home entries containing parentheses or backslashes" do
+      def teams_log = home/"Library/Logs/Microsoft Teams Helper (Renderer)"
 
-      sandbox.deny_read_home
+      let(:backslash_dir) { home/"I:\\" }
 
-      denied = sandbox.profile.rules.map { |rule| rule.filter&.path }
-      expect(denied)
-        .to include((home/".ssh").realpath.to_s)
-        .and exclude(teams_log.realpath.to_s, backslash_dir.realpath.to_s)
+      before do
+        stub_const("HOMEBREW_LOGS", home/"Library/Logs/Homebrew")
+        teams_log
+
+        [home/"Library/Logs/Homebrew", teams_log, backslash_dir, home/".ssh"].each(&:mkpath)
+
+        sandbox.deny_read_home
+      end
+
+      it "does not deny arbitrary entries" do
+        denied = sandbox.profile.rules.map { |rule| rule.filter&.path }
+        expect(denied)
+          .to include((home/".ssh").realpath.to_s).and exclude(teams_log.realpath.to_s, backslash_dir.realpath.to_s)
+      end
     end
 
-    it "does not deny sensitive symlinks that resolve outside home" do
-      stub_const("HOMEBREW_CACHE", home/"Library/Caches/Homebrew")
-      HOMEBREW_CACHE.mkpath
-      FileUtils.ln_s File::NULL, home/".mysql_history"
+    context "with sensitive symlinks resolving outside home" do
+      before do
+        stub_const("HOMEBREW_CACHE", home/"Library/Caches/Homebrew")
+        HOMEBREW_CACHE.mkpath
+        FileUtils.ln_s File::NULL, home/".mysql_history"
+      end
 
-      sandbox.deny_read_home
+      it "does not deny the symlinks" do
+        sandbox.deny_read_home
 
-      denied = sandbox.profile.rules.map { |rule| rule.filter&.path }
-      expect(denied).not_to include(File::NULL)
+        denied = sandbox.profile.rules.map { |rule| rule.filter&.path }
+        expect(denied).not_to include(File::NULL)
+      end
     end
 
-    it "passes resolved sensitive paths to deny_read_path" do
-      stub_const("HOMEBREW_CACHE", home/"Library/Caches/Homebrew")
-      HOMEBREW_CACHE.mkpath
-      target = home/"history"
-      FileUtils.touch target
-      FileUtils.ln_s target, home/".mysql_history"
+    context "with sensitive paths" do
+      before do
+        stub_const("HOMEBREW_CACHE", home/"Library/Caches/Homebrew")
+        HOMEBREW_CACHE.mkpath
+      end
 
-      expect(sandbox).to receive(:deny_read_path).with(target.realpath)
+      it "passes the resolved paths to deny_read_path" do
+        target = home/"history"
+        FileUtils.touch target
+        FileUtils.ln_s target, home/".mysql_history"
 
-      sandbox.deny_read_home
+        expect(sandbox).to receive(:deny_read_path).with(target.realpath)
+
+        sandbox.deny_read_home
+      end
     end
 
     it "ignores broken sensitive symlinks" do
@@ -1075,50 +1189,67 @@ RSpec.describe Sandbox do
       expect { sandbox.deny_read_home }.not_to raise_error
     end
 
-    it "keeps the trust store readable so sandboxed builds can re-check tap trust" do
-      stub_const("HOMEBREW_CACHE", home/"Library/Caches/Homebrew")
-      config_home = home/".homebrew"
-      [home/"Library/Caches/Homebrew", config_home, home/".ssh"].each(&:mkpath)
-      trust_file = config_home/"trust.json"
-      FileUtils.touch trust_file
+    context "with the default trust store" do
+      let(:config_home) { home/".homebrew" }
 
-      with_env(HOMEBREW_USER_CONFIG_HOME: config_home.to_s) do
-        sandbox.deny_read_home
+      before do
+        stub_const("HOMEBREW_CACHE", home/"Library/Caches/Homebrew")
+
+        [home/"Library/Caches/Homebrew", config_home, home/".ssh"].each(&:mkpath)
       end
 
-      denied = sandbox.profile.rules.map { |rule| rule.filter&.path }
-      expect(denied).to include((home/".ssh").realpath.to_s).and exclude(trust_file.realpath.to_s)
+      it "keeps the store readable so builds can re-check tap trust" do
+        trust_file = config_home/"trust.json"
+        FileUtils.touch trust_file
+
+        with_env(HOMEBREW_USER_CONFIG_HOME: config_home.to_s) { sandbox.deny_read_home }
+
+        denied = sandbox.profile.rules.map { |rule| rule.filter&.path }
+        expect(denied).to include((home/".ssh").realpath.to_s).and exclude(trust_file.realpath.to_s)
+      end
     end
 
-    it "keeps the XDG trust store readable so sandboxed builds can re-check tap trust", :aggregate_failures do
-      stub_const("HOMEBREW_CACHE", home/"Library/Caches/Homebrew")
-      config_home = home/".config/homebrew"
-      gh_config = home/".config/gh"
-      [home/"Library/Caches/Homebrew", config_home, gh_config, home/".ssh"].each(&:mkpath)
-      trust_file = config_home/"trust.json"
-      FileUtils.touch trust_file
+    context "with an XDG trust store" do
+      def config_home = home/".config/homebrew"
 
-      with_env(HOMEBREW_USER_CONFIG_HOME: config_home.to_s) do
-        sandbox.deny_read_home
+      def gh_config = home/".config/gh"
+
+      let(:trust_file) { config_home/"trust.json" }
+
+      before do
+        stub_const("HOMEBREW_CACHE", home/"Library/Caches/Homebrew")
+        config_home
+
+        [home/"Library/Caches/Homebrew", config_home, gh_config, home/".ssh"].each(&:mkpath)
+
+        FileUtils.touch trust_file
+
+        with_env(HOMEBREW_USER_CONFIG_HOME: config_home.to_s) { sandbox.deny_read_home }
       end
 
-      denied = sandbox.profile.rules.map { |rule| rule.filter&.path }
-      expect(denied).to include(gh_config.realpath.to_s)
-      expect(denied).to include((home/".ssh").realpath.to_s)
-      expect(denied).not_to include((home/".config").realpath.to_s)
-      expect(denied).not_to include(trust_file.realpath.to_s)
+      it "keeps the store readable so builds can re-check tap trust", :aggregate_failures do
+        denied = sandbox.profile.rules.map { |rule| rule.filter&.path }
+        expect(denied).to include(gh_config.realpath.to_s)
+        expect(denied).to include((home/".ssh").realpath.to_s)
+        expect(denied).not_to include((home/".config").realpath.to_s)
+        expect(denied).not_to include(trust_file.realpath.to_s)
+      end
     end
 
-    it "keeps the Xcode directories readable so builds can use them", :needs_macos do
-      developer = home/"Library/Developer"
-      swiftpm = home/"Library/Caches/org.swift.swiftpm"
-      [developer, swiftpm, home/".ssh"].each(&:mkpath)
+    context "with Xcode directories" do
+      let!(:developer) { home/"Library/Developer" }
 
-      sandbox.deny_read_home
+      def swiftpm = home/"Library/Caches/org.swift.swiftpm"
 
-      denied = sandbox.profile.rules.map { |rule| rule.filter&.path }
-      expect(denied).to exclude(developer.realpath.to_s,
-                                swiftpm.realpath.to_s).and include((home/".ssh").realpath.to_s)
+      it "keeps the directories readable for builds", :needs_macos do
+        [developer, swiftpm, home/".ssh"].each(&:mkpath)
+
+        sandbox.deny_read_home
+
+        denied = sandbox.profile.rules.map { |rule| rule.filter&.path }
+        expect(denied).to exclude(developer.realpath.to_s,
+                                  swiftpm.realpath.to_s).and include((home/".ssh").realpath.to_s)
+      end
     end
   end
 

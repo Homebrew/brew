@@ -62,21 +62,28 @@ RSpec.describe Homebrew::Search do
     end
   end
 
-  it "keeps the installed formula tap distinct in bare and qualified search results" do
-    allow($stdout).to receive(:tty?).and_return(true)
-    fork_name = "thirdparty/foo/testball"
-    allow(Formula).to receive_messages(full_names: ["testball", fork_name], alias_full_names: [], fuzzy_search: [])
-    [CoreTap.instance, Tap.fetch("thirdparty/foo")].each do |tap|
-      testball = formula("testball", tap:, url: "https://brew.sh/testball-1.0.tar.gz")
-      allow(Formulary).to receive(:factory).with(testball.full_name).and_return(testball)
-    end
-    receipt = HOMEBREW_CELLAR/"testball/1.0"/AbstractTab::FILENAME
-    receipt.dirname.mkpath
-    receipt.write({ source: { tap: "thirdparty/foo" } }.to_json)
-    marked_fork = described_class.pretty_installed(fork_name)
+  describe ".search_formulae" do
+    let(:fork_name) { "thirdparty/foo/testball" }
 
-    expect([described_class.search_formulae("testball"), described_class.search_formulae(fork_name)])
-      .to eq([["testball", marked_fork], [marked_fork]])
+    before do
+      allow($stdout).to receive(:tty?).and_return(true)
+
+      allow(Formula).to receive_messages(full_names: ["testball", fork_name], alias_full_names: [], fuzzy_search: [])
+      [CoreTap.instance, Tap.fetch("thirdparty/foo")].each do |tap|
+        testball = formula("testball", tap:, url: "https://brew.sh/testball-1.0.tar.gz")
+        allow(Formulary).to receive(:factory).with(testball.full_name).and_return(testball)
+      end
+      receipt = HOMEBREW_CELLAR/"testball/1.0"/AbstractTab::FILENAME
+      receipt.dirname.mkpath
+      receipt.write({ source: { tap: "thirdparty/foo" } }.to_json)
+    end
+
+    it "keeps the installed formula tap distinct in bare and qualified search results" do
+      marked_fork = described_class.pretty_installed(fork_name)
+
+      expect([described_class.search_formulae("testball"), described_class.search_formulae(fork_name)])
+        .to eq([["testball", marked_fork], [marked_fork]])
+    end
   end
 
   describe "#search_formulae" do
@@ -185,15 +192,20 @@ RSpec.describe Homebrew::Search do
         .to eq([described_class.pretty_installed("testball")])
     end
 
-    it "does not evaluate cask source in cask file names" do
-      allow(Tap).to receive(:flat_map)
-        .and_return(['cask "testball" do HOMEBREW_CACHE.join("evaluated").write("yes") end'])
-      allow(Cask::CaskLoader).to receive(:load).and_call_original
-      allow(Cask::CaskLoader).to receive(:load_from_name).and_call_original
+    describe ".search_casks" do
+      before do
+        allow(Tap).to receive(:flat_map)
+          .and_return(['cask "testball" do HOMEBREW_CACHE.join("evaluated").write("yes") end'])
+        allow(Cask::CaskLoader).to receive(:load).and_call_original
+      end
 
-      described_class.search_casks(/testball/)
+      it "does not evaluate cask source in cask file names" do
+        allow(Cask::CaskLoader).to receive(:load_from_name).and_call_original
 
-      expect(HOMEBREW_CACHE/"evaluated").not_to exist
+        described_class.search_casks(/testball/)
+
+        expect(HOMEBREW_CACHE/"evaluated").not_to exist
+      end
     end
 
     it "loads tap-qualified casks by full name" do
@@ -227,7 +239,7 @@ RSpec.describe Homebrew::Search do
   describe "#search_descriptions" do
     let(:args) { Homebrew::Cmd::Desc.new(["min_arg_placeholder"]).args }
 
-    context "with api" do
+    shared_context "with api" do
       let(:api_formulae) do
         {
           "testball" => {
@@ -262,22 +274,14 @@ RSpec.describe Homebrew::Search do
         allow(Homebrew::API::Internal).to receive(:cask_name?) { |token| api_casks.key?(token) }
         allow(Homebrew::API::Internal).to receive(:cask_hash) { |token| api_casks[token] }
       end
+    end
+
+    context "with api" do
+      include_context "with api"
 
       it "searches formula descriptions" do
         expect { described_class.search_descriptions(described_class.query_regexp("some"), args) }
           .to output(/testball: Some test/).to_stdout
-      end
-
-      it "searches all trusted descriptions" do
-        cache_store = instance_double(DescriptionCacheStore)
-        allow(DescriptionCacheStore).to receive(:new).and_return(cache_store)
-        allow(CacheStoreDatabase).to receive(:use).with(:descriptions).and_yield(instance_double(CacheStoreDatabase))
-        expect(Descriptions).to receive(:search)
-          .with("some", Descriptions::SearchField::Description, cache_store)
-          .and_return(instance_double(Descriptions, print: nil))
-
-        args = Homebrew::Cmd::Desc.new(["--formula", "min_arg_placeholder"]).args
-        described_class.search_descriptions("some", args)
       end
 
       it "searches cask descriptions" do
@@ -293,6 +297,25 @@ RSpec.describe Homebrew::Search do
           described_class.search_descriptions(described_class.query_regexp("ball"), args, show_missing: true)
         end
           .to output(/testball: \(Test Ball\) \[no description\]/).to_stdout
+      end
+    end
+
+    context "with api and trusted descriptions" do
+      include_context "with api"
+
+      let(:cache_store) { instance_double(DescriptionCacheStore) }
+
+      before do
+        allow(DescriptionCacheStore).to receive(:new).and_return(cache_store)
+        allow(CacheStoreDatabase).to receive(:use).with(:descriptions).and_yield(instance_double(CacheStoreDatabase))
+      end
+
+      it "searches all trusted descriptions" do
+        expect(Descriptions).to receive(:search).with("some", Descriptions::SearchField::Description, cache_store)
+                                                .and_return(instance_double(Descriptions, print: nil))
+
+        args = Homebrew::Cmd::Desc.new(["--formula", "min_arg_placeholder"]).args
+        described_class.search_descriptions("some", args)
       end
     end
   end

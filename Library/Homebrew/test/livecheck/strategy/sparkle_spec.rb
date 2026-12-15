@@ -309,18 +309,22 @@ RSpec.describe Homebrew::Livecheck::Strategy::Sparkle do
       expect(sparkle.items_from_content("")).to eq([])
     end
 
-    it "returns an array of Items when given XML data", :aggregate_failures do
+    it "parses the appcast and its first item", :aggregate_failures do
       items_from_appcast = sparkle.items_from_content(xml[:appcast])
       expect(items_from_appcast).to eq(item_arrays[:appcast])
-      expect(items_from_appcast[0].title).to eq(item_hashes[:v123][:title])
-      expect(items_from_appcast[0].pub_date).to eq(Time.parse(item_hashes[:v123][:pub_date]))
-      expect(items_from_appcast[0].url).to eq(item_hashes[:v123][:url])
-      expect(items_from_appcast[0].short_version).to eq(item_hashes[:v123][:short_version])
-      expect(items_from_appcast[0].version).to eq(item_hashes[:v123][:version])
+      expect(items_from_appcast[0]).to have_attributes({
+        title:         item_hashes[:v123][:title],
+        pub_date:      Time.parse(item_hashes[:v123][:pub_date]),
+        url:           item_hashes[:v123][:url],
+        short_version: item_hashes[:v123][:short_version],
+        version:       item_hashes[:v123][:version],
+      })
+    end
 
-      expect(sparkle.items_from_content(xml[:bad_macos_version])).to eq(item_arrays[:bad_macos_version])
-      expect(sparkle.items_from_content(xml[:beta_channel_item])).to eq(item_arrays[:beta_channel_item])
-      expect(sparkle.items_from_content(xml[:no_versions_item])).to eq(item_arrays[:no_versions_item])
+    it "handles missing versions, invalid macOS versions and beta channels" do
+      [:bad_macos_version, :beta_channel_item, :no_versions_item].each do |key|
+        expect(sparkle.items_from_content(xml[key])).to eq(item_arrays[key])
+      end
     end
   end
 
@@ -349,38 +353,42 @@ RSpec.describe Homebrew::Livecheck::Strategy::Sparkle do
   # For example, the version 122 item doesn't have a parseable `pub_date` and
   # the substituted default will cause it to be sorted last.
   describe "::versions_from_content" do
-    let(:subbed_items) { item_arrays[:appcast_sorted].map { |item| item.nice_version.sub("1", "0") } }
+    subject(:subbed_items) { item_arrays[:appcast_sorted].map { |item| item.nice_version.sub("1", "0") } }
 
     def title_regex = /Version\s+v?(\d+(?:\.\d+)+)\s*$/i
 
-    it "returns an array of version strings when given content", :aggregate_failures do
-      versions = [items[:v123].nice_version]
-      expect(sparkle.versions_from_content(xml[:appcast])).to eq(versions)
-      expect(sparkle.versions_from_content(xml[:omitted_items])).to eq([])
-      expect(sparkle.versions_from_content(xml[:beta_channel_item])).to eq(versions)
-      expect(sparkle.versions_from_content(xml[:no_versions_item])).to eq([])
-      expect(sparkle.versions_from_content(xml[:undefined_namespace])).to eq(versions)
+    context "when given content" do
+      let(:versions) { [items[:v123].nice_version] }
+
+      it "returns an array of version strings", :aggregate_failures do
+        expect(sparkle.versions_from_content(xml[:appcast])).to eq(versions)
+        expect(sparkle.versions_from_content(xml[:omitted_items])).to eq([])
+        expect(sparkle.versions_from_content(xml[:beta_channel_item])).to eq(versions)
+        expect(sparkle.versions_from_content(xml[:no_versions_item])).to eq([])
+        expect(sparkle.versions_from_content(xml[:undefined_namespace])).to eq(versions)
+      end
     end
 
     it "returns an empty array if no items are found" do
       expect(sparkle.versions_from_content(xml[:no_items])).to eq([])
     end
 
-    it "returns an array of version strings when given content and a block", :aggregate_failures do
+    it "uses the version returned for an item" do
       # Returning a string from block
-      expect(
-        sparkle.versions_from_content(xml[:appcast]) do |item|
-          item.nice_version&.sub("1", "0")
-        end,
-      ).to eq([subbed_items[0]])
+      expect(sparkle.versions_from_content(xml[:appcast]) { |item| item.nice_version&.sub("1", "0") })
+        .to eq([subbed_items[0]])
+    end
 
+    it "uses the versions returned for all items" do
       # Returning an array of strings from block
       expect(
         sparkle.versions_from_content(xml[:appcast]) do |items|
           items.map { |item| item.nice_version&.sub("1", "0") }
         end,
       ).to eq(subbed_items)
+    end
 
+    it "selects the item without a channel" do
       expect(
         sparkle.versions_from_content(xml[:beta_channel_item]) do |items|
           items.find { |item| item.channel.nil? }&.nice_version
@@ -393,9 +401,8 @@ RSpec.describe Homebrew::Livecheck::Strategy::Sparkle do
         .to eq([item_hashes[:v123][:short_version]])
     end
 
-    it "combines the first item's title and version" do
-      v123 = item_hashes[:v123]
-      expect(
+    context "with a title and version" do
+      let(:versions) do
         sparkle.versions_from_content(xml[:appcast], title_regex) do |items, regex|
           next if (item = items[0]).blank?
 
@@ -403,8 +410,13 @@ RSpec.describe Homebrew::Livecheck::Strategy::Sparkle do
           next if match.blank?
 
           "#{match[1]},#{item.version}"
-        end,
-      ).to eq(["#{v123[:short_version]},#{v123[:version]}"])
+        end
+      end
+
+      it "combines the first item's title and version" do
+        v123 = item_hashes[:v123]
+        expect(versions).to eq(["#{v123[:short_version]},#{v123[:version]}"])
+      end
     end
 
     it "accepts a single version returned in an array" do
@@ -426,21 +438,25 @@ RSpec.describe Homebrew::Livecheck::Strategy::Sparkle do
     end
 
     it "allows a nil return from a block" do
-      expect(
-        sparkle.versions_from_content(xml[:appcast]) do |item|
-          _ = item # To appease `brew style` without modifying arg name
-          next
-        end,
-      ).to eq([])
+      versions = sparkle.versions_from_content(xml[:appcast]) do |item|
+        _ = item # To appease `brew style` without modifying arg name
+        next
+      end
+
+      expect(versions).to eq([])
     end
 
-    it "errors on an invalid return type from a block" do
-      expect do
+    context "with an invalid block return type" do
+      let(:versions) do
         sparkle.versions_from_content(xml[:appcast]) do |item|
           _ = item # To appease `brew style` without modifying arg name
           123
         end
-      end.to raise_error(TypeError, Homebrew::Livecheck::Strategy::INVALID_BLOCK_RETURN_VALUE_MSG)
+      end
+
+      it "raises an error" do
+        expect { versions }.to raise_error(TypeError, Homebrew::Livecheck::Strategy::INVALID_BLOCK_RETURN_VALUE_MSG)
+      end
     end
 
     it "errors if the first block argument uses an unhandled name" do
@@ -482,11 +498,10 @@ RSpec.describe Homebrew::Livecheck::Strategy::Sparkle do
       # This `strategy` block is unnecessary but it's intended to test using a
       # regex in a `strategy` block.
       expect(sparkle.find_versions(url: appcast_url, regex: appcast_regex, content: xml[:appcast]) do |item, regex|
-        match = item.url.match(regex)
-        next if match.blank?
+        version = item.url[regex, 1]
+        next if version.blank?
 
-        compact_version = match[1].tr(".", "")
-        "#{match[1]},#{compact_version}"
+        "#{version},#{version.tr(".", "")}"
       end).to eq(match_data[:cached].merge({ regex: appcast_regex }))
     end
 

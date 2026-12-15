@@ -108,24 +108,29 @@ RSpec.describe FormulaCellarChecks do
     end
   end
 
-  it "reports the tier guidance regardless of whether rebuilding fixes broken linkage", :needs_macos do
-    allow(Tty).to receive(:color?).and_return(false)
-    allow(f).to receive(:prefix).and_return(f.prefix)
-    allow(Keg).to receive(:new).and_return(instance_double(Keg, tab: instance_double(Tab, poured_from_bottle: true)))
-    allow(LinkageChecker).to receive(:new).and_return(
-      instance_double(LinkageChecker, broken_library_linkage?: true, display_test_output: "missing library"),
-    )
-    allow(Homebrew::Diagnostic).to receive(:support_tier).and_return(:unsupported)
-    allow(OS).to receive(:third_party_homebrew).and_return(nil)
+  context "with broken linkage" do
+    before do
+      allow(Tty).to receive(:color?).and_return(false)
+      allow(f).to receive(:prefix).and_return(f.prefix)
+      allow(Keg).to receive(:new).and_return(instance_double(Keg,
+                                                             tab: instance_double(Tab, poured_from_bottle: true)))
+      allow(LinkageChecker).to receive(:new).and_return(
+        instance_double(LinkageChecker, broken_library_linkage?: true, display_test_output: "missing library"),
+      )
+      allow(Homebrew::Diagnostic).to receive(:support_tier).and_return(:unsupported)
+      allow(OS).to receive(:third_party_homebrew).and_return(nil)
+    end
 
-    expect(checks).to receive(:problem_if_output).with(<<~EOS)
-      #{f} has broken dynamic library links:
-        missing library
-      Rebuild this from source with:
-        brew reinstall --build-from-source #{f}
-      Do not file issues for this configuration.
-    EOS
-    checks.check_linkage
+    it "reports tier guidance regardless of whether rebuilding fixes it", :needs_macos do
+      expect(checks).to receive(:problem_if_output).with(<<~EOS)
+        #{f} has broken dynamic library links:
+          missing library
+        Rebuild this from source with:
+          brew reinstall --build-from-source #{f}
+        Do not file issues for this configuration.
+      EOS
+      checks.check_linkage
+    end
   end
 
   describe "#binary_program?", :needs_linux do
@@ -188,14 +193,18 @@ RSpec.describe FormulaCellarChecks do
       expect(checks.check_prebuilt_npm_binaries(f)).to be_nil
     end
 
-    it "keeps reading past a cache line that is not an object" do
-      binary = install_at "lib/node_modules/foo/node_modules/dl-darwin-arm64/dl"
-      index = npm_cache/"index-v5/00/00/index"
-      index.dirname.mkpath
-      index.open("a") { |io| io.puts("0000\tnull") }
-      cache_package({ "package/dl" => binary.binread }, name: "dl-darwin-arm64")
+    context "with a cache line that is not an object" do
+      before do
+        binary = install_at "lib/node_modules/foo/node_modules/dl-darwin-arm64/dl"
+        index = npm_cache/"index-v5/00/00/index"
+        index.dirname.mkpath
+        index.open("a") { |io| io.puts("0000\tnull") }
+        cache_package({ "package/dl" => binary.binread }, name: "dl-darwin-arm64")
+      end
 
-      expect(checks.check_prebuilt_npm_binaries(f)).to include("dl-darwin-arm64/dl")
+      it "continues reading the cache" do
+        expect(checks.check_prebuilt_npm_binaries(f)).to include("dl-darwin-arm64/dl")
+      end
     end
 
     it "ignores an executable npm packed from the build rather than downloaded" do
@@ -266,18 +275,23 @@ RSpec.describe FormulaCellarChecks do
       expect(checks.check_prebuilt_npm_binaries(f)).to be_nil
     end
 
-    it "applies the allowlist to a versioned formula from its unversioned name" do
-      versioned = formula("cellar_checks_test@2", url: "foo-1.0")
-      versioned.prefix.mkpath
-      allow(versioned).to receive(:tap).and_return(tap)
-      allow(tap).to receive(:audit_exception).with(:prebuilt_binary_allowlist, "cellar_checks_test")
-                                             .and_return(true)
-      target = versioned.libexec/"lib/node_modules/foo/node_modules/foo-darwin-arm64/foo"
-      target.dirname.mkpath
-      cp executable, target
-      cache_package({ "package/foo" => target.binread })
+    context "with a versioned formula" do
+      let(:versioned) { formula("cellar_checks_test@2", url: "foo-1.0") }
 
-      expect(checker_class.new(versioned).check_prebuilt_npm_binaries(versioned)).to be_nil
+      before do
+        versioned.prefix.mkpath
+        allow(versioned).to receive(:tap).and_return(tap)
+        allow(tap).to receive(:audit_exception).with(:prebuilt_binary_allowlist,
+                                                     "cellar_checks_test").and_return(true)
+        target = versioned.libexec/"lib/node_modules/foo/node_modules/foo-darwin-arm64/foo"
+        target.dirname.mkpath
+        cp executable, target
+        cache_package({ "package/foo" => target.binread })
+      end
+
+      it "uses the unversioned name for the allowlist" do
+        expect(checker_class.new(versioned).check_prebuilt_npm_binaries(versioned)).to be_nil
+      end
     end
   end
 end

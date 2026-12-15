@@ -30,18 +30,22 @@ RSpec.describe Descriptions do
     ).to_stdout
   end
 
-  it "can print descriptions for duplicate core and external Formulae" do
-    descriptions_hash["homebrew/core/foo"] = "Core foo"
-    descriptions_hash["somedev/external/foo"] = "External foo"
-    descriptions_hash["otherdev/external/foo"] = "Other external foo"
+  context "for duplicate core and external Formulae" do
+    before do
+      descriptions_hash["homebrew/core/foo"] = "Core foo"
+      descriptions_hash["somedev/external/foo"] = "External foo"
+      descriptions_hash["otherdev/external/foo"] = "Other external foo"
+    end
 
-    expect { descriptions.print }.to output(
-      <<~EOS,
-        foo: Core foo
-        otherdev/external/foo: Other external foo
-        somedev/external/foo: External foo
-      EOS
-    ).to_stdout
+    it "can print descriptions" do
+      expect { descriptions.print }.to output(
+        <<~EOS,
+          foo: Core foo
+          otherdev/external/foo: Other external foo
+          somedev/external/foo: External foo
+        EOS
+      ).to_stdout
+    end
   end
 
   it "can print description for a cask" do
@@ -73,33 +77,39 @@ RSpec.describe Descriptions do
     expect { descriptions.print(show_missing: true) }.to output("foo: (Foo) [no description]\n").to_stdout
   end
 
-  it "prints trailing status for interactive formula descriptions" do
-    allow_any_instance_of(StringIO).to receive(:tty?).and_return(true)
-    descriptions_hash["homebrew/core/foo"] = "Core foo"
+  context "for interactive formula descriptions" do
+    before do
+      allow_any_instance_of(StringIO).to receive(:tty?).and_return(true)
+      descriptions_hash["homebrew/core/foo"] = "Core foo"
 
-    allow(Formula).to receive(:installed).and_return(
-      [instance_double(Formula, full_name: "foo")],
-    )
-    formula = instance_double(Formula, any_version_installed?: true, deprecated?: false, disabled?: false,
-                                       incompatible?: false)
-    allow(Formulary).to receive(:factory).with("homebrew/core/foo").and_return(formula)
+      allow(Formula).to receive(:installed).and_return([instance_double(Formula, full_name: "foo")])
+      formula = instance_double(Formula, any_version_installed?: true, deprecated?: false, disabled?: false,
+                                         incompatible?: false)
+      allow(Formulary).to receive(:factory).with("homebrew/core/foo").and_return(formula)
+    end
 
-    expect { descriptions.print }.to output(/foo .*: Core foo/).to_stdout
+    it "prints trailing status" do
+      expect { descriptions.print }.to output(/foo .*: Core foo/).to_stdout
+    end
   end
 
-  it "marks only the installed tap when two formulae share a name" do
-    allow_any_instance_of(StringIO).to receive(:tty?).and_return(true)
-    ENV["HOMEBREW_NO_EMOJI"] = "1"
-    descriptions_hash["foo"] = "Core foo"
-    descriptions_hash["somedev/external/foo"] = "External foo"
-    fork = instance_double(Formula, name: "foo", full_name: "somedev/external/foo",
-                                    disabled?: false, deprecated?: false, incompatible?: false)
-    allow(Formula).to receive(:installed).and_return([fork])
-    allow(Formulary).to receive(:factory).and_return(fork)
+  context "when two formulae share a name" do
+    before do
+      allow_any_instance_of(StringIO).to receive(:tty?).and_return(true)
+      ENV["HOMEBREW_NO_EMOJI"] = "1"
+      descriptions_hash["foo"] = "Core foo"
+      descriptions_hash["somedev/external/foo"] = "External foo"
+      fork = instance_double(Formula, name: "foo", full_name: "somedev/external/foo",
+                                      disabled?: false, deprecated?: false, incompatible?: false)
+      allow(Formula).to receive(:installed).and_return([fork])
+      allow(Formulary).to receive(:factory).and_return(fork)
+    end
 
-    expect do
-      descriptions.print
-    end.to output("foo: Core foo\nsomedev/external/foo (installed): External foo\n").to_stdout
+    it "marks only the installed tap" do
+      expect do
+        descriptions.print
+      end.to output("foo: Core foo\nsomedev/external/foo (installed): External foo\n").to_stdout
+    end
   end
 
   it "marks incompatible formulae in interactive descriptions, even deprecated ones" do
@@ -112,51 +122,72 @@ RSpec.describe Descriptions do
     expect { descriptions.print }.to output(/foo .*\(incompatible\).*: Core foo/).to_stdout
   end
 
-  it "loads cask entries as casks for their status" do
-    allow_any_instance_of(StringIO).to receive(:tty?).and_return(true)
-    descriptions_hash["homebrew/cask/foo"] = ["Foo", "Cask foo"]
+  context "for their status" do
+    before do
+      allow_any_instance_of(StringIO).to receive(:tty?).and_return(true)
+      descriptions_hash["homebrew/cask/foo"] = ["Foo", "Cask foo"]
 
-    formula = instance_double(Formula, deprecated?: true, disabled?: false, incompatible?: false)
-    cask = instance_double(Cask::Cask, deprecated?: false, disabled?: false, incompatible?: true)
-    allow(Formulary).to receive(:factory).with("homebrew/cask/foo").and_return(formula)
-    allow(Cask::CaskLoader).to receive(:load).with("homebrew/cask/foo").and_return(cask)
+      formula = instance_double(Formula, deprecated?: true, disabled?: false, incompatible?: false)
+      cask = instance_double(Cask::Cask, deprecated?: false, disabled?: false, incompatible?: true)
+      allow(Formulary).to receive(:factory).with("homebrew/cask/foo").and_return(formula)
+      allow(Cask::CaskLoader).to receive(:load).with("homebrew/cask/foo").and_return(cask)
+    end
 
-    expect { descriptions.print }.to output(/foo .*\(incompatible\).*: \(Foo\) Cask foo/).to_stdout
+    it "loads cask entries as casks" do
+      expect { descriptions.print }.to output(/foo .*\(incompatible\).*: \(Foo\) Cask foo/).to_stdout
+    end
   end
 
   test_each([[false, "deprecated"], [true, "disabled"]]) do |disabled, status|
-    it "shows #{status} from metadata without loading the formula" do
-      allow_any_instance_of(StringIO).to receive(:tty?).and_return(true)
-      descriptions_hash["homebrew/core/foo"] = "Core foo"
+    context "with #{status} in metadata" do
+      let(:test_descriptions) do
+        described_class.new(
+          descriptions_hash,
+          status_data: { "homebrew/core/foo" => { deprecated: true, disabled: } },
+        )
+      end
 
-      descriptions = described_class.new(
-        descriptions_hash,
-        status_data: { "homebrew/core/foo" => { deprecated: true, disabled: } },
-      )
+      before do
+        allow_any_instance_of(StringIO).to receive(:tty?).and_return(true)
+        descriptions_hash["homebrew/core/foo"] = "Core foo"
 
-      allow(Formula).to receive(:installed).and_return(
-        [instance_double(Formula, full_name: "foo")],
-      )
-      aggregate_failures do
-        expect(Formulary).not_to receive(:factory)
-        expect(Cask::CaskLoader).not_to receive(:load)
+        test_descriptions
 
-        expect { descriptions.print }.to output(/foo .*#{status}.*: Core foo/).to_stdout
+        allow(Formula).to receive(:installed).and_return(
+          [instance_double(Formula, full_name: "foo")],
+        )
+      end
+
+      it "shows the status without loading the formula" do
+        aggregate_failures do
+          expect(Formulary).not_to receive(:factory)
+          expect(Cask::CaskLoader).not_to receive(:load)
+
+          expect { test_descriptions.print }.to output(/foo .*#{status}.*: Core foo/).to_stdout
+        end
       end
     end
   end
 
-  it "prefers cached incompatible metadata over deprecated without loading formulae", :aggregate_failures do
-    allow_any_instance_of(StringIO).to receive(:tty?).and_return(true)
-    descriptions_hash["homebrew/core/foo"] = "Core foo"
+  context "without loading formulae" do
+    let(:test_descriptions) do
+      described_class.new(
+        descriptions_hash,
+        status_data: { "homebrew/core/foo" => { deprecated: true, disabled: false, incompatible: true } },
+      )
+    end
 
-    descriptions = described_class.new(
-      descriptions_hash,
-      status_data: { "homebrew/core/foo" => { deprecated: true, disabled: false, incompatible: true } },
-    )
+    before do
+      allow_any_instance_of(StringIO).to receive(:tty?).and_return(true)
+      descriptions_hash["homebrew/core/foo"] = "Core foo"
 
-    expect(Formulary).not_to receive(:factory)
+      test_descriptions
+    end
 
-    expect { descriptions.print }.to output(/foo .*\(incompatible\).*: Core foo/).to_stdout
+    it "prefers cached incompatible metadata over deprecated", :aggregate_failures do
+      expect(Formulary).not_to receive(:factory)
+
+      expect { test_descriptions.print }.to output(/foo .*\(incompatible\).*: Core foo/).to_stdout
+    end
   end
 end

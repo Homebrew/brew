@@ -73,6 +73,9 @@ RSpec.describe Tty do
   end
 
   describe "::size" do
+    sig { returns(Queue) }
+    let(:probe_started) { Queue.new }
+
     before do
       described_class.size_stale!
       allow(Utils).to receive(:popen_read_text).and_raise("unexpected subprocess")
@@ -82,27 +85,31 @@ RSpec.describe Tty do
       described_class.size_stale!
     end
 
-    it "reads and memoises the terminal size without a subprocess" do
+    sig {
+      params(block: T.proc.returns(T.nilable([Integer, Integer])))
+        .returns(T::Array[T.nilable([Integer, Integer])])
+    }
+    def sizes_before_and_after_resize(&block)
       PTY.open do |controller, terminal|
         controller.winsize = [40, 160]
         $stdin.reopen(terminal)
-        size = described_class.size
+        original = yield
         controller.winsize = [50, 180]
-
-        expect([size, described_class.size]).to eq([[40, 160], [40, 160]])
+        [original, yield]
       end
     end
 
-    it "reads the new terminal size after the cached size is reset" do
-      PTY.open do |controller, terminal|
-        controller.winsize = [40, 160]
-        $stdin.reopen(terminal)
-        size = [described_class.height, described_class.width]
-        controller.winsize = [50, 180]
-        described_class.size_stale!
+    it "reads and memoises the terminal size without a subprocess" do
+      sizes = sizes_before_and_after_resize { described_class.size }
+      expect(sizes).to eq([[40, 160], [40, 160]])
+    end
 
-        expect([size, [described_class.height, described_class.width]]).to eq([[40, 160], [50, 180]])
+    it "reads the new terminal size after the cached size is reset" do
+      sizes = sizes_before_and_after_resize do
+        described_class.size_stale!
+        [described_class.height, described_class.width]
       end
+      expect(sizes).to eq([[40, 160], [50, 180]])
     end
 
     it "returns nil when stdin is redirected" do
@@ -111,14 +118,19 @@ RSpec.describe Tty do
       expect(described_class.size).to be_nil
     end
 
-    it "returns nil when stdin is closed" do
-      original_stdin = $stdin
-      $stdin = $stdin.dup
-      $stdin.close
+    context "with closed stdin" do
+      around do |example|
+        original_stdin = $stdin
+        $stdin = $stdin.dup
+        $stdin.close
+        example.run
+      ensure
+        $stdin = original_stdin
+      end
 
-      expect(described_class.size).to be_nil
-    ensure
-      $stdin = original_stdin
+      it "returns nil" do
+        expect(described_class.size).to be_nil
+      end
     end
 
     it "retries a failed terminal size probe" do
@@ -128,29 +140,34 @@ RSpec.describe Tty do
       expect([described_class.size, described_class.size]).to eq([nil, [40, 160]])
     end
 
-    it "re-reads the terminal size when reset while reading it" do
-      allow($stdin).to receive(:tty?).and_return(true)
-      # Reset during the probe, as a `SIGWINCH` handler can.
-      allow($stdin).to receive(:winsize).and_invoke(
-        proc {
-          described_class.size_stale!
-          [40, 160]
-        },
-        proc { [50, 180] },
-      )
-      described_class.size
+    context "when reset while reading it" do
+      before do
+        allow($stdin).to receive(:tty?).and_return(true)
+        # Reset during the probe, as a `SIGWINCH` handler can.
+        allow($stdin).to receive(:winsize).and_invoke(
+          proc {
+            described_class.size_stale!
+            [40, 160]
+          },
+          proc { [50, 180] },
+        )
+        described_class.size
+      end
 
-      expect(described_class.size).to eq([50, 180])
+      it "re-reads the terminal size" do
+        expect(described_class.size).to eq([50, 180])
+      end
     end
 
     context "when a terminal size probe blocks" do
+      sig { returns(Thread) }
+      subject(:probing_thread) { Thread.new { described_class.size } }
+
       sig { returns(Queue) }
-      let(:probe_started) { Queue.new }
+      let(:release_probe) { Queue.new }
 
-      before { allow($stdin).to receive(:tty?).and_return(true) }
-
-      it "does not expose an unfinished size to another thread" do
-        release_probe = Queue.new
+      before do
+        allow($stdin).to receive(:tty?).and_return(true)
         allow($stdin).to receive(:winsize).and_invoke(
           proc {
             probe_started << true
@@ -159,14 +176,17 @@ RSpec.describe Tty do
           },
           proc { [40, 160] },
         )
+      end
 
-        probing_thread = Thread.new { described_class.size }
+      after do
+        release_probe << true
+        probing_thread.value
+      end
+
+      it "does not expose an unfinished size to another thread" do
+        probing_thread
         probe_started.pop(timeout: 5)
-
         expect(described_class.size).to eq([40, 160])
-      ensure
-        release_probe&.push(true)
-        probing_thread&.value
       end
     end
   end

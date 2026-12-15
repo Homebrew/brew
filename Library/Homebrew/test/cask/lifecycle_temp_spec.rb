@@ -108,28 +108,36 @@ RSpec.describe Cask::Installer, :cask do
       ]).to eq(["preserve me\n", 1, [HOMEBREW_TEMP], [0700], false])
     end
 
-    it "retains backups when installation and restoration fail" do
-      allow_any_instance_of(Cask::Artifact::PostflightSteps).to receive(:install_phase).and_raise("restore failed")
+    context "when installation and restoration fail" do
+      before do
+        allow_any_instance_of(Cask::Artifact::PostflightSteps).to receive(:install_phase).and_raise("restore failed")
+      end
 
-      aggregate_failures do
-        expect { run_operation(operation) }.to raise_error("restore failed")
-          .and output(/Temporary files retained at:/).to_stderr
-        expect((temporary_paths.fetch(0)/"#{old_cask.token}-envs/demo/marker").read).to eq("preserve me\n")
+      it "retains backups" do
+        aggregate_failures do
+          expect { run_operation(operation) }.to raise_error("restore failed")
+            .and output(/Temporary files retained at:/).to_stderr
+          expect((temporary_paths.fetch(0)/"#{old_cask.token}-envs/demo/marker").read).to eq("preserve me\n")
+        end
       end
     end
 
-    it "fails and retains temporary storage when an expected backup disappears" do
-      allow_any_instance_of(Cask::Artifact::PostflightSteps).to receive(:install_phase)
-        .and_wrap_original do |method, **args|
-        FileUtils.remove_entry_secure(new_cask.temp/"#{old_cask.token}-envs") if
-          (new_cask.temp/"#{old_cask.token}-envs").exist?
-        method.call(**args)
+    context "when an expected backup disappears" do
+      before do
+        allow_any_instance_of(Cask::Artifact::PostflightSteps).to receive(:install_phase)
+          .and_wrap_original do |method, **args|
+          FileUtils.remove_entry_secure(new_cask.temp/"#{old_cask.token}-envs") if
+            (new_cask.temp/"#{old_cask.token}-envs").exist?
+          method.call(**args)
+        end
       end
 
-      aggregate_failures do
-        expect { run_operation(operation) }.to raise_error(/Expected cask backup is missing:/)
-          .and output(/Temporary files retained at:/).to_stderr
-        expect(temporary_paths.fetch(0)).to be_a_directory
+      it "fails and retains temporary storage" do
+        aggregate_failures do
+          expect { run_operation(operation) }.to raise_error(/Expected cask backup is missing:/)
+            .and output(/Temporary files retained at:/).to_stderr
+          expect(temporary_paths.fetch(0)).to be_a_directory
+        end
       end
     end
 

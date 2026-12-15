@@ -52,10 +52,11 @@ RSpec.describe CPAN do
       end
     end
 
-    describe ".latest_cpan_info" do
+    shared_context "for .latest_cpan_info" do
       def latest_package_url
         "https://cpan.metacpan.org/authors/id/P/PE/PEVANS/Scalar-List-Utils-1.69.tar.gz"
       end
+
       let(:latest_metadata) do
         JSON.generate(
           "download_url"    => latest_package_url,
@@ -63,17 +64,10 @@ RSpec.describe CPAN do
           "version"         => "1.69",
         )
       end
+    end
 
-      it "returns and caches release metadata", :aggregate_failures do
-        expect(Utils::Curl).to receive(:curl_output)
-          .with("https://fastapi.metacpan.org/v1/download_url/Scalar::Util", "--location", "--fail")
-          .once
-          .and_return(curl_result(stdout: latest_metadata))
-        expected = ["Scalar::Util", latest_package_url, "a" * 64, "1.69"]
-
-        expect([package_from_cpan_url.latest_cpan_info, package_from_cpan_url.latest_cpan_info])
-          .to eq([expected, expected])
-      end
+    describe ".latest_cpan_info" do
+      include_context "for .latest_cpan_info"
 
       it "does not query MetaCPAN for non-CPAN resources", :aggregate_failures do
         expect(Utils::Curl).not_to receive(:curl_output)
@@ -108,6 +102,25 @@ RSpec.describe CPAN do
       end
     end
 
+    describe ".latest_cpan_info with release metadata" do
+      include_context "for .latest_cpan_info"
+
+      let(:curl_request) do
+        receive(:curl_output)
+          .with("https://fastapi.metacpan.org/v1/download_url/Scalar::Util", "--location", "--fail")
+          .once
+          .and_return(curl_result(stdout: latest_metadata))
+      end
+
+      it "returns and caches the metadata", :aggregate_failures do
+        expect(Utils::Curl).to curl_request
+        expected = ["Scalar::Util", latest_package_url, "a" * 64, "1.69"]
+
+        expect([package_from_cpan_url.latest_cpan_info, package_from_cpan_url.latest_cpan_info])
+          .to eq([expected, expected])
+      end
+    end
+
     describe ".to_s" do
       it "returns resource name" do
         expect(package_from_cpan_url.to_s).to eq "Scalar::Util"
@@ -116,7 +129,21 @@ RSpec.describe CPAN do
   end
 
   describe ".update_perl_resources!" do
+    subject(:test_formula) do
+      formula_path.write(formula_contents)
+      resource_url = cpan_package_url
+      formula("foo", path: formula_path) do
+        T.bind(self, T.class_of(Formula))
+        url "https://example.com/foo-1.0.tar.gz"
+        resource "Scalar::Util" do
+          url resource_url
+          sha256 "c" * 64
+        end
+      end
+    end
+
     let(:formula_path) { mktmpdir/"foo.rb" }
+
     let(:formula_contents) do
       <<~RUBY
         class Foo < Formula
@@ -136,6 +163,7 @@ RSpec.describe CPAN do
         end
       RUBY
     end
+
     let(:mixed_formula_contents) do
       formula_contents.sub(
         "  def install",
@@ -149,6 +177,7 @@ RSpec.describe CPAN do
         ].join("\n"),
       )
     end
+
     let(:livecheck_formula_contents) do
       formula_contents.sub(
         "    sha256 \"#{"c" * 64}\"",
@@ -159,18 +188,6 @@ RSpec.describe CPAN do
           "    end",
         ].join("\n"),
       )
-    end
-    let(:test_formula) do
-      formula_path.write(formula_contents)
-      resource_url = cpan_package_url
-      formula("foo", path: formula_path) do
-        T.bind(self, T.class_of(Formula))
-        url "https://example.com/foo-1.0.tar.gz"
-        resource "Scalar::Util" do
-          url resource_url
-          sha256 "c" * 64
-        end
-      end
     end
 
     def mixed_formula
@@ -245,12 +262,9 @@ RSpec.describe CPAN do
 
     it "fails without modifying formulas containing non-CPAN resources", :aggregate_failures do
       expect(Utils::Curl).not_to receive(:curl_output)
-
-      expect do
-        described_class.update_perl_resources!(mixed_formula, quiet: true)
-      end.to raise_error(SystemExit).and output(
-        /"foo" contains non-CPAN resources: vendored-blob.*Please update the resources manually/m,
-      ).to_stderr
+      warning = /"foo" contains non-CPAN resources: vendored-blob.*Please update the resources manually/m
+      expect { described_class.update_perl_resources!(mixed_formula, quiet: true) }
+        .to raise_error(SystemExit).and output(warning).to_stderr
       expect(formula_path.read).to eq mixed_formula_contents
     end
 
@@ -262,12 +276,9 @@ RSpec.describe CPAN do
 
     it "fails without modifying formulas containing CPAN resource livecheck blocks", :aggregate_failures do
       expect(Utils::Curl).not_to receive(:curl_output)
-
-      expect do
-        described_class.update_perl_resources!(livecheck_formula, quiet: true)
-      end.to raise_error(SystemExit).and output(
-        /"foo" contains CPAN resources with livecheck blocks: Scalar::Util.*Please update the resources manually/m,
-      ).to_stderr
+      msg = /"foo" contains CPAN resources with livecheck blocks: Scalar::Util.*Please update the resources manually/m
+      expect { described_class.update_perl_resources!(livecheck_formula, quiet: true) }
+        .to raise_error(SystemExit).and output(msg).to_stderr
       expect(formula_path.read).to eq livecheck_formula_contents
     end
 
@@ -298,20 +309,23 @@ RSpec.describe CPAN do
       end.to output(/"Scalar::Util": already up to date \(1\.68\)/).to_stdout
     end
 
-    it "fails when the formula has no CPAN resources" do
-      non_cpan_url = non_cpan_package_url
-      test_formula = formula("foo") do
-        T.bind(self, T.class_of(Formula))
-        url "https://example.com/foo-1.0.tar.gz"
-        resource "Example" do
-          url non_cpan_url
-          sha256 "e" * 64
+    context "without CPAN resources" do
+      let(:test_test_formula) do
+        non_cpan_url = non_cpan_package_url
+        formula("foo") do
+          T.bind(self, T.class_of(Formula))
+          url "https://example.com/foo-1.0.tar.gz"
+          resource "Example" do
+            url non_cpan_url
+            sha256 "e" * 64
+          end
         end
       end
 
-      expect do
-        described_class.update_perl_resources!(test_formula)
-      end.to raise_error(SystemExit).and output(/"foo" has no CPAN resources to update/).to_stderr
+      it "fails the check" do
+        expect { described_class.update_perl_resources!(test_test_formula) }
+          .to raise_error(SystemExit).and output(/"foo" has no CPAN resources to update/).to_stderr
+      end
     end
 
     it "fails when release metadata cannot be resolved" do
@@ -330,17 +344,20 @@ RSpec.describe CPAN do
       end.to output("  # RESOURCE-ERROR: Unable to resolve \"Scalar::Util\"\n").to_stdout
     end
 
-    it "writes error comments and marks the command failed when unresolved resources are ignored",
-       :aggregate_failures do
-      allow(Utils::Curl).to receive(:curl_output).and_return(curl_result(success: false))
-      test_formula
-      Homebrew.failed = false
+    context "when unresolved resources are ignored" do
+      before do
+        allow(Utils::Curl).to receive(:curl_output).and_return(curl_result(success: false))
+        test_formula
+        Homebrew.failed = false
+      end
 
-      expect do
-        described_class.update_perl_resources!(test_formula, ignore_errors: true, quiet: true)
-      end.to output(/Unable to resolve some dependencies/).to_stderr
-      expect([formula_path.read.include?('  # RESOURCE-ERROR: Unable to resolve "Scalar::Util"'), Homebrew.failed?])
-        .to eq([true, true])
+      it "writes error comments and marks the command failed",
+         :aggregate_failures do
+        expect { described_class.update_perl_resources!(test_formula, ignore_errors: true, quiet: true) }
+          .to output(/Unable to resolve some dependencies/).to_stderr
+        expect([formula_path.read.include?('  # RESOURCE-ERROR: Unable to resolve "Scalar::Util"'), Homebrew.failed?])
+          .to eq([true, true])
+      end
     end
   end
 end

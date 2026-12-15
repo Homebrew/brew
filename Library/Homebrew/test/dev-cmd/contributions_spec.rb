@@ -73,25 +73,30 @@ RSpec.describe Homebrew::DevCmd::Contributions do
   it_behaves_like "parseable arguments"
   it_behaves_like "a documented command", "contributions"
 
-  it "matches merger identities without conflating names or email local parts" do
-    command = described_class.new([])
-    results = [
-      ["Alice Example", "a.example@example.com"],
-      ["Alex", "unknown@example.com"],
-      ["Alex", "bob@example.com"],
-      ["A. Example", "123+alice@users.noreply.github.com"],
-      ["Unknown", "alice@unrelated.example.com"],
-    ].map do |name, email|
-      output = ["merge", "base tip", name, email, name, email, "Merge pull request #123 from contributor/topic"]
-               .join(Homebrew::DevCmd::Contributions::GIT_LOG_FIELD_SEPARATOR)
-      command.parse_git_log(
-        output, { "alice" => "alice", "bob" => "bob" },
-        github_identities: { "alice" => ["Alice Example", "Alex", "a.example@example.com"],
-                             "bob"   => ["Alex", "bob@example.com"] }
-      ).select { |_, contributions| contributions.fetch(:merged_pr_merger).positive? }.keys
+  context "without conflating names or email local parts" do
+    sig { returns(T::Array[T::Array[String]]) }
+    let(:results) do
+      command = described_class.new([])
+      [
+        ["Alice Example", "a.example@example.com"],
+        ["Alex", "unknown@example.com"],
+        ["Alex", "bob@example.com"],
+        ["A. Example", "123+alice@users.noreply.github.com"],
+        ["Unknown", "alice@unrelated.example.com"],
+      ].map do |name, email|
+        output = ["merge", "base tip", name, email, name, email, "Merge pull request #123 from contributor/topic"]
+                 .join(Homebrew::DevCmd::Contributions::GIT_LOG_FIELD_SEPARATOR)
+        command.parse_git_log(
+          output, { "alice" => "alice", "bob" => "bob" },
+          github_identities: { "alice" => ["Alice Example", "Alex", "a.example@example.com"],
+                               "bob"   => ["Alex", "bob@example.com"] }
+        ).select { |_, contributions| contributions.fetch(:merged_pr_merger).positive? }.keys
+      end
     end
 
-    expect(results).to eq([["alice"], [], ["bob"], ["alice"], []])
+    it "matches merger identities" do
+      expect(results).to eq([["alice"], [], ["bob"], ["alice"], []])
+    end
   end
 
   it "does not learn maintainer merger identities from someone else's PR commits" do
@@ -109,8 +114,7 @@ RSpec.describe Homebrew::DevCmd::Contributions do
 
   it "documents the governance reporting quarters" do
     help_text = described_class.parser.generate_help_text.gsub(/\s+/, " ")
-
-    expect(help_text).to include(
+    expected = [
       "--maintainer-report-csv=2026-2",
       "current directory",
       "brew-contributions-FROM-to-TO-USER.csv",
@@ -123,160 +127,187 @@ RSpec.describe Homebrew::DevCmd::Contributions do
       "YEAR-2 is March through May",
       "YEAR-3 is June through August",
       "YEAR-4 is September through November",
-    )
+    ]
+    expect(help_text).to include(*expected)
   end
 
-  it "counts only the first approver in brew and each approver in core and cask", :aggregate_failures do
-    command = described_class.new([])
-    allow(GitHub::API).to receive(:paginate_graphql) do |query, variables:, &block|
-      expect(query).to include("mergedAt", "author { login }")
-      expect(variables).to include(number: 123)
-      block.call("repository" => { "pullRequest" => {
-        "mergedAt" => "2026-01-20T00:00:00Z", "author" => { "login" => "author" },
-        "timelineItems" => {
-          "nodes"    => [
-            { "id" => "review-1", "author" => { "login" => "author" }, "submittedAt" => "2025-12-01T00:00:00Z",
-              "state" => "APPROVED", "authorCanPushToRepository" => true },
-            { "id" => "review-2", "author" => { "login" => "carol" }, "submittedAt" => "2025-12-10T00:00:00Z",
-              "state" => "APPROVED", "authorCanPushToRepository" => false },
-            { "id" => "review-3", "author" => { "login" => "alice" }, "submittedAt" => "2025-12-31T23:59:59Z",
-              "state" => "APPROVED", "authorCanPushToRepository" => true },
-            { "id" => "review-4", "author" => { "login" => "bob" }, "submittedAt" => "2026-01-15T12:00:00Z",
-              "state" => "APPROVED", "authorCanPushToRepository" => true },
-            { "id" => "review-5", "author" => { "login" => "alice" }, "submittedAt" => "2026-01-16T12:00:00Z",
-              "state" => "APPROVED", "authorCanPushToRepository" => true },
-          ],
-          "pageInfo" => { "hasNextPage" => false },
-        }
-      } })
-    end
-
-    results = [
-      ["Homebrew/brew", "alice"], ["Homebrew/brew", "bob"],
-      ["Homebrew/homebrew-core", "bob"], ["Homebrew/homebrew-cask", "bob"],
-      ["Homebrew/brew", "carol"], ["Homebrew/brew", "author"]
-    ].map do |repository, user|
-      command.approved_pull_request?(repository, 123, user, from: "2026-01-01", to: "2026-02-01")
-    end
-
-    expect(results).to eq([true, false, true, true, false, false])
-  end
-
-  it "reuses approval queries across users and reporting periods without moving the merge date" do
-    command = described_class.new([])
-    calls = 0
-    allow(GitHub::API).to receive(:paginate_graphql) do |*_args, &block|
-      calls += 1
-      block.call("repository" => { "pullRequest" => {
-        "mergedAt" => "2026-01-20T00:00:00Z", "author" => { "login" => "author" },
-        "timelineItems" => {
-          "nodes"    => [{ "id" => "review", "author" => { "login" => "alice" },
-                        "submittedAt" => "2026-01-15T12:00:00Z",
-                        "state" => "APPROVED", "authorCanPushToRepository" => true }],
-          "pageInfo" => { "hasNextPage" => false },
-        }
-      } })
-    end
-    results = [
-      ["alice", "2025-12-01", "2026-01-01"], ["alice", "2026-01-01", "2026-02-01"],
-      ["alice", "2025-12-01", "2026-03-01"], ["bob", "2026-01-01", "2026-02-01"],
-      ["alice", "2026-02-01", "2026-03-01"]
-    ].map do |user, from, to|
-      command.approved_pull_request?("Homebrew/brew", 123, user, from:, to:)
-    end
-
-    expect([results, calls]).to eq([[false, true, true, false, false], 1])
-  end
-
-  it "excludes unmerged PRs and merges outside the reporting period" do
-    results = [nil, "2025-12-31T23:59:59Z", "2026-02-01T00:00:00Z"].each_with_index.map do |merged_at, index|
-      command = described_class.new([])
-      allow(GitHub::API).to receive(:paginate_graphql) do |*_args, &block|
+  context "with reviews before the merge" do
+    before do
+      allow(GitHub::API).to receive(:paginate_graphql)
+        .with(include("mergedAt", "author { login }"), variables: include(number: 123)) do |_query, **, &block|
         block.call("repository" => { "pullRequest" => {
-          "mergedAt" => merged_at, "author" => { "login" => "author" },
+          "mergedAt" => "2026-01-20T00:00:00Z", "author" => { "login" => "author" },
           "timelineItems" => {
-            "nodes"    => [{ "id" => "review-6", "author" => { "login" => "alice" },
-                            "submittedAt" => "2026-01-15T12:00:00Z",
+            "nodes"    => [
+              { "id" => "review-1", "author" => { "login" => "author" }, "submittedAt" => "2025-12-01T00:00:00Z",
+                "state" => "APPROVED", "authorCanPushToRepository" => true },
+              { "id" => "review-2", "author" => { "login" => "carol" }, "submittedAt" => "2025-12-10T00:00:00Z",
+                "state" => "APPROVED", "authorCanPushToRepository" => false },
+              { "id" => "review-3", "author" => { "login" => "alice" }, "submittedAt" => "2025-12-31T23:59:59Z",
+                "state" => "APPROVED", "authorCanPushToRepository" => true },
+              { "id" => "review-4", "author" => { "login" => "bob" }, "submittedAt" => "2026-01-15T12:00:00Z",
+                "state" => "APPROVED", "authorCanPushToRepository" => true },
+              { "id" => "review-5", "author" => { "login" => "alice" }, "submittedAt" => "2026-01-16T12:00:00Z",
+                "state" => "APPROVED", "authorCanPushToRepository" => true },
+            ],
+            "pageInfo" => { "hasNextPage" => false },
+          }
+        } })
+      end
+    end
+
+    it "counts only the first approver in brew and each approver in core and cask" do
+      command = described_class.new([])
+      results = [
+        ["Homebrew/brew", "alice"], ["Homebrew/brew", "bob"],
+        ["Homebrew/homebrew-core", "bob"], ["Homebrew/homebrew-cask", "bob"],
+        ["Homebrew/brew", "carol"], ["Homebrew/brew", "author"]
+      ].map do |repository, user|
+        command.approved_pull_request?(repository, 123, user, from: "2026-01-01", to: "2026-02-01")
+      end
+      expect(results).to eq([true, false, true, true, false, false])
+    end
+  end
+
+  context "with multiple users and reporting periods" do
+    sig { returns([T::Array[T::Boolean], Integer]) }
+    let(:approval_results) do
+      command = described_class.new([])
+      calls = 0
+      allow(GitHub::API).to receive(:paginate_graphql) do |*_args, &block|
+        calls += 1
+        block.call("repository" => { "pullRequest" => {
+          "mergedAt" => "2026-01-20T00:00:00Z", "author" => { "login" => "author" },
+          "timelineItems" => {
+            "nodes"    => [{ "id" => "review", "author" => { "login" => "alice" },
+                          "submittedAt" => "2026-01-15T12:00:00Z",
                           "state" => "APPROVED", "authorCanPushToRepository" => true }],
             "pageInfo" => { "hasNextPage" => false },
           }
         } })
       end
-
-      command.approved_pull_request?("Homebrew/brew", 123 + index, "alice",
-                                     from: "2026-01-01", to: "2026-02-01")
+      results = [
+        ["alice", "2025-12-01", "2026-01-01"], ["alice", "2026-01-01", "2026-02-01"],
+        ["alice", "2025-12-01", "2026-03-01"], ["bob", "2026-01-01", "2026-02-01"],
+        ["alice", "2026-02-01", "2026-03-01"]
+      ].map { |user, from, to| command.approved_pull_request?("Homebrew/brew", 123, user, from:, to:) }
+      [results, calls]
     end
 
-    expect(results).to eq([false, false, false])
+    it "reuses the approval query without moving the merge date" do
+      expect(approval_results).to eq([[false, true, true, false, false], 1])
+    end
   end
 
-  it "ignores superseded approvals and reviews submitted after the merge" do
-    command = described_class.new([])
-    allow(GitHub::API).to receive(:paginate_graphql) do |*_args, &block|
-      block.call("repository" => { "pullRequest" => {
-        "mergedAt" => "2026-01-20T00:00:00Z", "author" => { "login" => "author" },
-        "timelineItems" => {
-          "nodes"    => [
-            { "id" => "review-7", "author" => { "login" => "alice" }, "submittedAt" => "2026-01-01T00:00:00Z",
-              "state" => "APPROVED", "authorCanPushToRepository" => true },
-            { "id" => "review-8", "author" => { "login" => "alice" }, "submittedAt" => "2026-01-02T00:00:00Z",
-              "state" => "CHANGES_REQUESTED", "authorCanPushToRepository" => true },
-            { "id" => "review-9", "author" => { "login" => "bob" }, "submittedAt" => "2026-01-03T00:00:00Z",
-              "state" => "APPROVED", "authorCanPushToRepository" => true },
-            { "id" => "review-10", "author" => { "login" => "alice" }, "submittedAt" => "2026-01-21T00:00:00Z",
-              "state" => "APPROVED", "authorCanPushToRepository" => true },
-          ],
-          "pageInfo" => { "hasNextPage" => false },
-        }
-      } })
+  context "with a reporting period" do
+    sig { returns(T::Array[T::Boolean]) }
+    let(:results) do
+      [nil, "2025-12-31T23:59:59Z", "2026-02-01T00:00:00Z"].each_with_index.map do |merged_at, index|
+        command = described_class.new([])
+        allow(GitHub::API).to receive(:paginate_graphql) do |*_args, &block|
+          block.call("repository" => { "pullRequest" => {
+            "mergedAt" => merged_at, "author" => { "login" => "author" },
+            "timelineItems" => {
+              "nodes"    => [{ "id" => "review-6", "author" => { "login" => "alice" },
+                              "submittedAt" => "2026-01-15T12:00:00Z",
+                            "state" => "APPROVED", "authorCanPushToRepository" => true }],
+              "pageInfo" => { "hasNextPage" => false },
+            }
+          } })
+        end
+
+        command.approved_pull_request?("Homebrew/brew", 123 + index, "alice", from: "2026-01-01", to: "2026-02-01")
+      end
     end
 
-    expect(command.approved_pull_request?("Homebrew/brew", 123, "alice",
-                                          from: "2026-01-01", to: "2026-02-01")).to be false
+    it "excludes unmerged PRs and merges outside the period" do
+      expect(results).to eq([false, false, false])
+    end
   end
 
-  it "finds the first qualifying approval across review pages" do
-    command = described_class.new([])
-    allow(GitHub::API).to receive(:paginate_graphql) do |*_args, &block|
-      [[], [{ "id" => "review-11", "author" => { "login" => "alice" }, "submittedAt" => "2026-01-15T12:00:00Z",
-              "state" => "APPROVED", "authorCanPushToRepository" => true }]].each do |nodes|
+  context "with superseded approvals and post-merge reviews" do
+    sig { returns(Homebrew::DevCmd::Contributions) }
+    let!(:command) { described_class.new([]) }
+
+    it "ignores both kinds of review" do
+      allow(GitHub::API).to receive(:paginate_graphql) do |*_args, &block|
         block.call("repository" => { "pullRequest" => {
           "mergedAt" => "2026-01-20T00:00:00Z", "author" => { "login" => "author" },
-          "timelineItems" => { "nodes" => nodes, "pageInfo" => { "hasNextPage" => nodes.empty? } }
+          "timelineItems" => {
+            "nodes"    => [
+              { "id" => "review-7", "author" => { "login" => "alice" }, "submittedAt" => "2026-01-01T00:00:00Z",
+                "state" => "APPROVED", "authorCanPushToRepository" => true },
+              { "id" => "review-8", "author" => { "login" => "alice" }, "submittedAt" => "2026-01-02T00:00:00Z",
+                "state" => "CHANGES_REQUESTED", "authorCanPushToRepository" => true },
+              { "id" => "review-9", "author" => { "login" => "bob" }, "submittedAt" => "2026-01-03T00:00:00Z",
+                "state" => "APPROVED", "authorCanPushToRepository" => true },
+              { "id" => "review-10", "author" => { "login" => "alice" }, "submittedAt" => "2026-01-21T00:00:00Z",
+                "state" => "APPROVED", "authorCanPushToRepository" => true },
+            ],
+            "pageInfo" => { "hasNextPage" => false },
+          }
+        } })
+      end
+
+      expect(command.approved_pull_request?("Homebrew/brew", 123, "alice",
+                                            from: "2026-01-01", to: "2026-02-01")).to be false
+    end
+  end
+
+  context "with multiple review pages" do
+    sig { returns(Homebrew::DevCmd::Contributions) }
+    let!(:command) { described_class.new([]) }
+
+    before do
+      allow(GitHub::API).to receive(:paginate_graphql) do |*_args, &block|
+        [[], [{ "id" => "review-11", "author" => { "login" => "alice" }, "submittedAt" => "2026-01-15T12:00:00Z",
+                "state" => "APPROVED", "authorCanPushToRepository" => true }]].each do |nodes|
+          block.call("repository" => { "pullRequest" => {
+            "mergedAt" => "2026-01-20T00:00:00Z", "author" => { "login" => "author" },
+            "timelineItems" => { "nodes" => nodes, "pageInfo" => { "hasNextPage" => nodes.empty? } }
+          } })
+        end
+      end
+    end
+
+    it "finds the first qualifying approval" do
+      expect(command.approved_pull_request?("Homebrew/brew", 123, "alice",
+                                            from: "2026-01-01", to: "2026-02-01")).to be true
+    end
+  end
+
+  context "with approvals dismissed after pushes" do
+    sig { returns(Homebrew::DevCmd::Contributions) }
+    let!(:command) { described_class.new([]) }
+
+    before do
+      allow(GitHub::API).to receive(:paginate_graphql) do |*_args, &block|
+        block.call("repository" => { "pullRequest" => {
+          "mergedAt" => "2026-01-20T00:00:00Z", "author" => { "login" => "author" },
+          "timelineItems" => {
+            "nodes"    => [
+              { "id" => "alice-review", "author" => { "login" => "alice" },
+                "submittedAt" => "2026-01-01T00:00:00Z", "state" => "DISMISSED",
+                "authorCanPushToRepository" => true },
+              { "createdAt" => "2026-01-02T00:00:00Z", "previousReviewState" => "APPROVED",
+                "review" => { "id" => "alice-review", "author" => { "login" => "alice" },
+                              "submittedAt" => "2026-01-01T00:00:00Z", "state" => "DISMISSED",
+                              "authorCanPushToRepository" => true } },
+              { "id" => "bob-review", "author" => { "login" => "bob" },
+                "submittedAt" => "2026-01-03T00:00:00Z", "state" => "APPROVED",
+                "authorCanPushToRepository" => true },
+            ],
+            "pageInfo" => { "hasNextPage" => false },
+          }
         } })
       end
     end
 
-    expect(command.approved_pull_request?("Homebrew/brew", 123, "alice",
-                                          from: "2026-01-01", to: "2026-02-01")).to be true
-  end
-
-  it "retains approvals dismissed after pushes in core and cask but not brew" do
-    command = described_class.new([])
-    allow(GitHub::API).to receive(:paginate_graphql) do |*_args, &block|
-      block.call("repository" => { "pullRequest" => {
-        "mergedAt" => "2026-01-20T00:00:00Z", "author" => { "login" => "author" },
-        "timelineItems" => {
-          "nodes"    => [
-            { "id" => "alice-review", "author" => { "login" => "alice" },
-              "submittedAt" => "2026-01-01T00:00:00Z", "state" => "DISMISSED",
-              "authorCanPushToRepository" => true },
-            { "createdAt" => "2026-01-02T00:00:00Z", "previousReviewState" => "APPROVED",
-              "review" => { "id" => "alice-review", "author" => { "login" => "alice" },
-                            "submittedAt" => "2026-01-01T00:00:00Z", "state" => "DISMISSED",
-                            "authorCanPushToRepository" => true } },
-            { "id" => "bob-review", "author" => { "login" => "bob" },
-              "submittedAt" => "2026-01-03T00:00:00Z", "state" => "APPROVED",
-              "authorCanPushToRepository" => true },
-          ],
-          "pageInfo" => { "hasNextPage" => false },
-        }
-      } })
+    it "retains the approvals in core and cask but not brew" do
+      expect(Homebrew::DevCmd::Contributions::PRIMARY_REPOS.map do |repository|
+        command.approved_pull_request?(repository, 123, "alice", from: "2026-01-01", to: "2026-02-01")
+      end).to eq([false, true, true])
     end
-
-    expect(Homebrew::DevCmd::Contributions::PRIMARY_REPOS.map do |repository|
-      command.approved_pull_request?(repository, 123, "alice", from: "2026-01-01", to: "2026-02-01")
-    end).to eq([false, true, true])
   end
 
   it "counts manual issue closures without duplicating PRs, self-closures or repeated closures" do
@@ -308,119 +339,162 @@ RSpec.describe Homebrew::DevCmd::Contributions do
     expect(command.closed_issue_counts("Homebrew/brew", from: "2026-01-01", to: "2026-02-01")).to eq("alice" => 1)
   end
 
-  it "stops fetching issues when creation dates reach the reporting period end" do
-    command = described_class.new([])
-    pagination = { "hasNextPage" => true }
-    allow(GitHub::API).to receive(:paginate_graphql) do |*_args, &block|
-      pagination.replace(block.call("repository" => { "issues" => {
-        "nodes"    => [{ "createdAt" => "2026-02-01T00:00:00Z" }],
-        "pageInfo" => { "hasNextPage" => true, "endCursor" => "more" },
-      } }))
+  context "when creation dates reach the reporting period end" do
+    sig { returns(T::Hash[String, T::Boolean]) }
+    let(:pagination) do
+      command = described_class.new([])
+      pagination = { "hasNextPage" => true }
+      allow(GitHub::API).to receive(:paginate_graphql) do |*_args, &block|
+        pagination.replace(block.call("repository" => { "issues" => {
+          "nodes"    => [{ "createdAt" => "2026-02-01T00:00:00Z" }],
+          "pageInfo" => { "hasNextPage" => true, "endCursor" => "more" },
+        } }))
+      end
+      command.closed_issue_counts("Homebrew/brew", from: "2026-01-01", to: "2026-02-01")
+      pagination
     end
-    command.closed_issue_counts("Homebrew/brew", from: "2026-01-01", to: "2026-02-01")
 
-    expect(pagination).to eq("hasNextPage" => false)
+    it "stops fetching issues" do
+      expect(pagination).to eq("hasNextPage" => false)
+    end
   end
 
-  it "uses the first README mention for Maintainer tenure" do
-    command = described_class.new(["--maintainer-report-csv=2026-1"])
-    repository_path = Pathname("/Homebrew/brew")
-    git_log_format = [
-      Homebrew::DevCmd::Contributions::GIT_LOG_COMMIT_HASH_FORMAT,
-      Homebrew::DevCmd::Contributions::GIT_LOG_COMMITTER_DATE_SHORT_FORMAT,
-    ].join(Homebrew::DevCmd::Contributions::GIT_LOG_FIELD_SEPARATOR)
-    allow(Utils).to receive(:safe_popen_read).and_return("")
-    allow(Utils).to receive(:safe_popen_read)
-      .with(Utils::Git.git, "-C", repository_path, "log", "quarter-end-ref", "--fixed-strings",
-            "-SAlice", "--format=#{git_log_format}", "--", "README.md")
-      .and_return("first-mention#{Homebrew::DevCmd::Contributions::GIT_LOG_FIELD_SEPARATOR}2020-01-02\n")
-    allow(Utils).to receive(:safe_popen_read)
-      .with(Utils::Git.git, "-C", repository_path, "show", "first-mention:README.md")
-      .and_return("Homebrew was created by Alice.\n")
-    allow(command).to receive(:system_command)
-      .with(Utils::Git.git, args: ["-C", repository_path, "show", "first-mention^:README.md"], print_stderr: false)
-      .and_return(instance_double(SystemCommand::Result, stdout: ""))
+  context "for Maintainer tenure" do
+    sig { returns(Homebrew::DevCmd::Contributions) }
+    let!(:command) { described_class.new(["--maintainer-report-csv=2026-1"]) }
 
-    expect(command.maintainer_since(repository_path, "quarter-end-ref", "alice", "Alice")).to eq("2020-01-02")
+    sig { returns(Pathname) }
+    def repository_path = Pathname("/Homebrew/brew")
+
+    before do
+      git_log_format = [
+        Homebrew::DevCmd::Contributions::GIT_LOG_COMMIT_HASH_FORMAT,
+        Homebrew::DevCmd::Contributions::GIT_LOG_COMMITTER_DATE_SHORT_FORMAT,
+      ].join(Homebrew::DevCmd::Contributions::GIT_LOG_FIELD_SEPARATOR)
+      allow(Utils).to receive(:safe_popen_read).and_return("")
+      allow(Utils).to receive(:safe_popen_read)
+        .with(Utils::Git.git, "-C", repository_path, "log", "quarter-end-ref", "--fixed-strings",
+              "-SAlice", "--format=#{git_log_format}", "--", "README.md")
+        .and_return("first-mention#{Homebrew::DevCmd::Contributions::GIT_LOG_FIELD_SEPARATOR}2020-01-02\n")
+      allow(Utils).to receive(:safe_popen_read)
+        .with(Utils::Git.git, "-C", repository_path, "show", "first-mention:README.md")
+        .and_return("Homebrew was created by Alice.\n")
+      allow(command).to receive(:system_command)
+        .with(Utils::Git.git, args: ["-C", repository_path, "show", "first-mention^:README.md"], print_stderr: false)
+        .and_return(instance_double(SystemCommand::Result, stdout: ""))
+    end
+
+    it "uses the first README mention" do
+      expect(command.maintainer_since(repository_path, "quarter-end-ref", "alice", "Alice")).to eq("2020-01-02")
+    end
   end
 
-  it "reads historical Maintainer lists using current usernames" do
-    command = described_class.new(["--maintainer-report-csv=2025-3"])
-    repository_path = Pathname("/Homebrew/brew")
-    repository_refs = { "Homebrew/brew" => [repository_path, "origin/HEAD"] }
-    stub_quarter_end_readme(<<~MARKDOWN)
-      Homebrew's maintainers are [Branch Vincent](https://github.com/branchvincent) and [Bob](https://github.com/bob).
-      Former maintainers include [Carol](https://github.com/carol).
-    MARKDOWN
-    allow(command).to receive(:maintainer_since).and_return("2020-01-02")
+  context "with historical Maintainer lists" do
+    sig { returns(Homebrew::DevCmd::Contributions) }
+    let!(:command) { described_class.new(["--maintainer-report-csv=2025-3"]) }
 
-    expect(command.maintainer_report_users(repository_refs, "2025-09-01")).to eq([
-      { "branchv" => "Branch Vincent", "bob" => "Bob" }, {}, { "branchv" => "2020-01-02", "bob" => "2020-01-02" }
-    ])
-  end
+    it "uses current usernames" do
+      repository_path = Pathname("/Homebrew/brew")
+      repository_refs = { "Homebrew/brew" => [repository_path, "origin/HEAD"] }
+      stub_quarter_end_readme(<<~MARKDOWN)
+        Homebrew's maintainers are [Branch Vincent](https://github.com/branchvincent) and [Bob](https://github.com/bob).
+        Former maintainers include [Carol](https://github.com/carol).
+      MARKDOWN
+      allow(command).to receive(:maintainer_since).and_return("2020-01-02")
 
-  it "filters historical Maintainers for a requested maintainer report user", :aggregate_failures do
-    command = described_class.new(["--maintainer-report-csv=2025-3", "--user=ALICE"])
-    repository_path = Pathname("/Homebrew/brew")
-    repository_refs = { "Homebrew/brew" => [repository_path, "origin/HEAD"] }
-    stub_quarter_end_readme(<<~MARKDOWN)
-      Homebrew's [Lead Maintainers](url) are [Alice](https://github.com/Alice).
-      Homebrew's other Maintainers are [Bob](https://github.com/bob).
-    MARKDOWN
-    allow(command).to receive(:maintainer_since)
-      .with(repository_path, "quarter-end-ref", "Alice", "Alice")
-      .and_return("2020-01-02")
-
-    expect do
       expect(command.maintainer_report_users(repository_refs, "2025-09-01")).to eq([
-        { "Alice" => "Alice" }, { "alice" => true }, { "Alice" => "2020-01-02" }
+        { "branchv" => "Branch Vincent", "bob" => "Bob" }, {}, { "branchv" => "2020-01-02", "bob" => "2020-01-02" }
       ])
-    end.to output("Scanning contributions for 1 maintainer...\n").to_stderr
+    end
   end
 
-  it "reports an unresolved maintainer report email as an identity error" do
-    command = described_class.new(["--maintainer-report-csv=2025-3", "--user=alice@example.com"])
-    repository_path = Pathname("/Homebrew/brew")
-    repository_refs = { "Homebrew/brew" => [repository_path, "origin/HEAD"] }
-    stub_quarter_end_readme("Homebrew's maintainers are [Alice](https://github.com/alice).\n")
-    allow(command).to receive(:github_username_for).with("alice@example.com", to: "2025-09-01")
+  context "with a requested maintainer report user" do
+    sig { returns(Homebrew::DevCmd::Contributions) }
+    let(:command) { described_class.new(["--maintainer-report-csv=2025-3", "--user=ALICE"]) }
 
-    expect { command.maintainer_report_users(repository_refs, "2025-09-01") }
-      .to raise_error(SystemExit)
-      .and output(/Could not resolve GitHub usernames for: alice@example\.com/).to_stderr
+    sig { returns(Pathname) }
+    def repository_path = Pathname("/Homebrew/brew")
+
+    before do
+      stub_quarter_end_readme(<<~MARKDOWN)
+        Homebrew's [Lead Maintainers](url) are [Alice](https://github.com/Alice).
+        Homebrew's other Maintainers are [Bob](https://github.com/bob).
+      MARKDOWN
+      allow(command).to receive(:maintainer_since)
+        .with(repository_path, "quarter-end-ref", "Alice", "Alice")
+        .and_return("2020-01-02")
+    end
+
+    it "filters historical maintainers", :aggregate_failures do
+      repository_refs = { "Homebrew/brew" => [repository_path, "origin/HEAD"] }
+      expect do
+        expect(command.maintainer_report_users(repository_refs, "2025-09-01")).to eq([
+          { "Alice" => "Alice" }, { "alice" => true }, { "Alice" => "2020-01-02" }
+        ])
+      end.to output("Scanning contributions for 1 maintainer...\n").to_stderr
+    end
   end
 
-  it "filters maintainer reports using a username resolved from an email" do
-    command = described_class.new([
-      "--maintainer-report-csv=2025-3",
-      "--user=39449589+alice@users.noreply.github.com",
-    ])
-    repository_path = Pathname("/Homebrew/brew")
-    repository_refs = { "Homebrew/brew" => [repository_path, "origin/HEAD"] }
-    stub_quarter_end_readme("Homebrew's maintainers are [Alice](https://github.com/alice).\n")
-    allow(command).to receive(:maintainer_since)
-      .with(repository_path, "quarter-end-ref", "alice", "Alice")
-      .and_return("2020-01-02")
+  context "with an unresolved maintainer email" do
+    sig { returns(Homebrew::DevCmd::Contributions) }
+    let(:command) { described_class.new(["--maintainer-report-csv=2025-3", "--user=alice@example.com"]) }
 
-    expect(command.maintainer_report_users(repository_refs, "2025-09-01")).to eq([
-      { "alice" => "Alice" }, {}, { "alice" => "2020-01-02" }
-    ])
+    before do
+      stub_quarter_end_readme("Homebrew's maintainers are [Alice](https://github.com/alice).\n")
+      allow(command).to receive(:github_username_for).with("alice@example.com", to: "2025-09-01")
+    end
+
+    it "reports an identity error" do
+      repository_refs = { "Homebrew/brew" => [Pathname("/Homebrew/brew"), "origin/HEAD"] }
+      expect { command.maintainer_report_users(repository_refs, "2025-09-01") }
+        .to raise_error(SystemExit)
+        .and output(/Could not resolve GitHub usernames for: alice@example\.com/).to_stderr
+    end
   end
 
-  it "reports only requested users not listed as quarter-end Maintainers" do
-    command = described_class.new([
-      "--maintainer-report-csv=2025-3",
-      "--user=bob,carol,dave",
-    ])
-    repository_path = Pathname("/Homebrew/brew")
-    repository_refs = { "Homebrew/brew" => [repository_path, "origin/HEAD"] }
-    stub_quarter_end_readme("Homebrew's maintainers are [Bob](https://github.com/bob).\n")
+  context "with a username resolved from an email" do
+    sig { returns(Homebrew::DevCmd::Contributions) }
+    let!(:command) do
+      described_class.new([
+        "--maintainer-report-csv=2025-3",
+        "--user=39449589+alice@users.noreply.github.com",
+      ])
+    end
 
-    expect { command.maintainer_report_users(repository_refs, "2025-09-01") }
-      .to raise_error(SystemExit)
-      .and output(<<~EOS).to_stderr
-        Error: Not listed as Maintainers at the end of the reporting period: carol and dave.
-      EOS
+    sig { returns(Pathname) }
+    def repository_path = Pathname("/Homebrew/brew")
+
+    it "filters maintainer reports by username" do
+      repository_refs = { "Homebrew/brew" => [repository_path, "origin/HEAD"] }
+      stub_quarter_end_readme("Homebrew's maintainers are [Alice](https://github.com/alice).\n")
+      allow(command).to receive(:maintainer_since).with(repository_path, "quarter-end-ref", "alice", "Alice")
+                                                  .and_return("2020-01-02")
+
+      expect(command.maintainer_report_users(repository_refs, "2025-09-01")).to eq([
+        { "alice" => "Alice" }, {}, { "alice" => "2020-01-02" }
+      ])
+    end
+  end
+
+  context "with requested users" do
+    sig { returns(Homebrew::DevCmd::Contributions) }
+    let!(:command) do
+      described_class.new([
+        "--maintainer-report-csv=2025-3",
+        "--user=bob,carol,dave",
+      ])
+    end
+
+    it "reports only those missing from the quarter-end Maintainer list" do
+      repository_refs = { "Homebrew/brew" => [Pathname("/Homebrew/brew"), "origin/HEAD"] }
+      stub_quarter_end_readme("Homebrew's maintainers are [Bob](https://github.com/bob).\n")
+
+      expect { command.maintainer_report_users(repository_refs, "2025-09-01") }
+        .to raise_error(SystemExit)
+        .and output(<<~EOS).to_stderr
+          Error: Not listed as Maintainers at the end of the reporting period: carol and dave.
+        EOS
+    end
   end
 
   it "rejects empty maintainer report user values", :aggregate_failures do
@@ -510,44 +584,53 @@ RSpec.describe Homebrew::DevCmd::Contributions do
     end
   end
 
-  it "reads contiguous full reports for the three preceding quarters" do
-    command = described_class.new(["--maintainer-report-csv=2026-1"])
+  context "with contiguous reports" do
+    sig { returns(T::Array[T::Hash[String, [T::Boolean, T::Boolean]]]) }
+    let(:reports) do
+      command = described_class.new(["--maintainer-report-csv=2026-1"])
 
-    reports = Dir.chdir(mktmpdir) do
-      {
-        "2025-09-01-to-2025-12-01" => [25, 25],
-        "2025-06-01-to-2025-09-01" => [50, 0],
-        "2025-03-01-to-2025-06-01" => [0, 0],
-      }.each do |dates, totals|
-        Pathname("brew-contributions-#{dates}.csv")
-          .write("username,brew first approvals,brew total,core total,cask total\nAlice,0,#{totals.join(",")},0\n")
+      Dir.chdir(mktmpdir) do
+        {
+          "2025-09-01-to-2025-12-01" => [25, 25],
+          "2025-06-01-to-2025-09-01" => [50, 0],
+          "2025-03-01-to-2025-06-01" => [0, 0],
+        }.each do |dates, totals|
+          Pathname("brew-contributions-#{dates}.csv")
+            .write("username,brew first approvals,brew total,core total,cask total\nAlice,0,#{totals.join(",")},0\n")
+        end
+
+        command.previous_maintainer_reports("2025-12-01")
       end
-
-      command.previous_maintainer_reports("2025-12-01")
     end
 
-    expect(reports).to eq([
-      { "alice" => [true, true] },
-      { "alice" => [true, false] },
-      { "alice" => [false, false] },
-    ])
+    it "reads full reports for the three preceding quarters" do
+      expect(reports).to eq([
+        { "alice" => [true, true] },
+        { "alice" => [true, false] },
+        { "alice" => [false, false] },
+      ])
+    end
   end
 
-  it "assesses the 40 overall and 20 per-repository boundaries" do
-    command = described_class.new(["--maintainer-report-csv=2026-1"])
-    reports = Dir.chdir(mktmpdir) do
-      Pathname("brew-contributions-2025-12-01-to-2026-03-01.csv").write(<<~CSV)
-        username,brew first approvals,brew total,core total,cask total
-        below,0,19,20,0
-        single,0,40,0,0
-        lead,0,20,20,0
-        uneven,0,21,19,0
-      CSV
-      command.maintainer_activity_report("2025-12-01", "2026-03-01")
-    end
+  describe "activity thresholds" do
+    sig { returns(Homebrew::DevCmd::Contributions) }
+    let(:command) { described_class.new(["--maintainer-report-csv=2026-1"]) }
 
-    expect(reports).to eq("below" => [false, false], "single" => [true, false],
-                          "lead" => [true, true], "uneven" => [true, false])
+    it "checks the 40 overall and 20 per-repository boundaries" do
+      reports = Dir.chdir(mktmpdir) do
+        Pathname("brew-contributions-2025-12-01-to-2026-03-01.csv").write(<<~CSV)
+          username,brew first approvals,brew total,core total,cask total
+          below,0,19,20,0
+          single,0,40,0,0
+          lead,0,20,20,0
+          uneven,0,21,19,0
+        CSV
+        command.maintainer_activity_report("2025-12-01", "2026-03-01")
+      end
+
+      expect(reports).to eq("below" => [false, false], "single" => [true, false],
+                            "lead" => [true, true], "uneven" => [true, false])
+    end
   end
 
   it "warns when the immediately preceding report is unavailable", :aggregate_failures do
@@ -560,25 +643,30 @@ RSpec.describe Homebrew::DevCmd::Contributions do
     EOS
   end
 
-  it "combines monthly counts into quarterly activity alongside quarterly reports" do
-    command = described_class.new(["--maintainer-report-csv", "--from=2026-12-01", "--to=2027-01-01"])
-    reports = Dir.chdir(mktmpdir) do
-      [9, 10, 11].each do |month|
-        from = Date.new(2026, month, 1)
-        Pathname("brew-contributions-#{from}-to-#{from.next_month}.csv")
-          .write("username,brew first approvals,brew total,core total,cask total,maintainer met,lead met\n" \
-                 "Alice,0,10,10,0,false,false\n")
+  context "with monthly and quarterly reports" do
+    sig { returns(T::Array[T::Hash[String, [T::Boolean, T::Boolean]]]) }
+    let(:reports) do
+      command = described_class.new(["--maintainer-report-csv", "--from=2026-12-01", "--to=2027-01-01"])
+      Dir.chdir(mktmpdir) do
+        [9, 10, 11].each do |month|
+          from = Date.new(2026, month, 1)
+          Pathname("brew-contributions-#{from}-to-#{from.next_month}.csv")
+            .write("username,brew first approvals,brew total,core total,cask total,maintainer met,lead met\n" \
+                   "Alice,0,10,10,0,false,false\n")
+        end
+        Pathname("brew-contributions-2026-06-01-to-2026-09-01.csv")
+          .write("username,brew first approvals,brew total,core total,cask total\nAlice,0,50,0,0\n")
+        Pathname("brew-contributions-2026-03-01-to-2026-06-01.csv")
+          .write("username,brew first approvals,brew total,core total,cask total\nAlice,0,0,0,0\n")
+        command.previous_maintainer_reports("2026-12-01")
       end
-      Pathname("brew-contributions-2026-06-01-to-2026-09-01.csv")
-        .write("username,brew first approvals,brew total,core total,cask total\nAlice,0,50,0,0\n")
-      Pathname("brew-contributions-2026-03-01-to-2026-06-01.csv")
-        .write("username,brew first approvals,brew total,core total,cask total\nAlice,0,0,0,0\n")
-      command.previous_maintainer_reports("2026-12-01")
     end
 
-    expect(reports).to eq([
-      { "alice" => [true, true] }, { "alice" => [true, false] }, { "alice" => [false, false] }
-    ])
+    it "combines monthly counts into quarterly activity" do
+      expect(reports).to eq([
+        { "alice" => [true, true] }, { "alice" => [true, false] }, { "alice" => [false, false] }
+      ])
+    end
   end
 
   context "with monthly reports" do
@@ -607,23 +695,27 @@ RSpec.describe Homebrew::DevCmd::Contributions do
         .and_return([{ "alice" => [false, false] }])
     end
 
-    it "normalises former usernames when exempting Maintainers" do
-      allow(command).to receive_messages(args: described_class.new(
-        ["--maintainer-report-csv", "--from=2026-11-01", "--to=2026-12-01", "--maintainer-exempt=BRANCHVINCENT"],
-      ).args, maintainer_report_users: [
-        { "branchv" => "Branch" }, {}, { "branchv" => "2020-01-01" }
-      ], scan_contributions: {
-        "branchv" => Homebrew::DevCmd::Contributions::PRIMARY_REPOS.to_h do |repository|
-          [repository, { merged_pr_merger: 0, approved_pr_review: 0, closed_issue: 0 }]
-        end,
-      })
-      report = Dir.chdir(mktmpdir) do
-        command.run
-        CSV.read("brew-contributions-2026-11-01-to-2026-12-01.csv", headers: true).first
+    context "when exempting Maintainers" do
+      before do
+        allow(command).to receive_messages(args: described_class.new(
+          ["--maintainer-report-csv", "--from=2026-11-01", "--to=2026-12-01", "--maintainer-exempt=BRANCHVINCENT"],
+        ).args, maintainer_report_users: [
+          { "branchv" => "Branch" }, {}, { "branchv" => "2020-01-01" }
+        ], scan_contributions: {
+          "branchv" => Homebrew::DevCmd::Contributions::PRIMARY_REPOS.to_h do |repository|
+            [repository, { merged_pr_merger: 0, approved_pr_review: 0, closed_issue: 0 }]
+          end,
+        })
       end
 
-      expect(report&.values_at("maintainer exempt", "potential new role"))
-        .to eq(["true", "Maintainer"])
+      it "normalises former usernames" do
+        report = Dir.chdir(mktmpdir) do
+          command.run
+          CSV.read("brew-contributions-2026-11-01-to-2026-12-01.csv", headers: true).first
+        end
+
+        expect(report&.values_at("maintainer exempt", "potential new role")).to eq(["true", "Maintainer"])
+      end
     end
 
     it "warns about unmatched exemptions without blocking historical or filtered reports" do
@@ -635,34 +727,47 @@ RSpec.describe Homebrew::DevCmd::Contributions do
         .to output(/Exempt usernames not listed in this maintainer report: andrew/).to_stderr
     end
 
-    it "retains exempt Maintainers without inventing qualifying activity" do
-      allow(command).to receive_messages(args: described_class.new(
-        ["--maintainer-report-csv", "--from=2026-11-01", "--to=2026-12-01", "--maintainer-exempt=ALICE"],
-      ).args, maintainer_report_users: [
-        { "alice" => "Alice" }, {}, { "alice" => "2020-01-01" }
-      ])
-      report = Dir.chdir(mktmpdir) do
-        command.run
-        CSV.read("brew-contributions-2026-11-01-to-2026-12-01.csv", headers: true).first
+    context "without inventing qualifying activity" do
+      before do
+        allow(command).to receive_messages(args: described_class.new(
+          ["--maintainer-report-csv", "--from=2026-11-01", "--to=2026-12-01", "--maintainer-exempt=ALICE"],
+        ).args, maintainer_report_users: [
+          { "alice" => "Alice" }, {}, { "alice" => "2020-01-01" }
+        ])
       end
 
-      expect(report&.values_at("maintainer exempt", "maintainer met", "lead met", "potential new role"))
-        .to eq(["true", nil, nil, "Maintainer"])
+      sig { returns(T.nilable(CSV::Row)) }
+      let(:report) do
+        Dir.chdir(mktmpdir) do
+          command.run
+          CSV.read("brew-contributions-2026-11-01-to-2026-12-01.csv", headers: true).first
+        end
+      end
+
+      it "retains exempt Maintainers" do
+        expect(report&.values_at("maintainer exempt", "maintainer met", "lead met", "potential new role"))
+          .to eq(["true", nil, nil, "Maintainer"])
+      end
     end
 
-    it "writes one month of counts but assesses a complete quarter" do
-      report = Dir.chdir(mktmpdir) do
-        [9, 10].each do |month|
-          from = Date.new(2026, month, 1)
-          Pathname("brew-contributions-#{from}-to-#{from.next_month}.csv")
-            .write("username,brew first approvals,brew total,core total,cask total\nAlice,0,10,10,0\n")
+    context "with a monthly report" do
+      sig { returns(T.nilable(CSV::Row)) }
+      let(:report) do
+        Dir.chdir(mktmpdir) do
+          [9, 10].each do |month|
+            from = Date.new(2026, month, 1)
+            Pathname("brew-contributions-#{from}-to-#{from.next_month}.csv")
+              .write("username,brew first approvals,brew total,core total,cask total\nAlice,0,10,10,0\n")
+          end
+          command.run
+          CSV.read("brew-contributions-2026-11-01-to-2026-12-01.csv", headers: true).first
         end
-        command.run
-        CSV.read("brew-contributions-2026-11-01-to-2026-12-01.csv", headers: true).first
       end
 
-      expect(report&.values_at("total", "maintainer met", "lead met", "potential new role"))
-        .to eq(["10", "true", "true", "Lead Maintainer"])
+      it "writes one month of counts but assesses a complete quarter" do
+        expect(report&.values_at("total", "maintainer met", "lead met", "potential new role"))
+          .to eq(["10", "true", "true", "Lead Maintainer"])
+      end
     end
 
     it "omits recommendations when a month of the assessment quarter is missing" do
@@ -674,55 +779,73 @@ RSpec.describe Homebrew::DevCmd::Contributions do
       expect(report.headers).not_to include("potential new role")
     end
 
-    it "uses the latest completed quarter during an incomplete quarter" do
-      allow(command).to receive(:args).and_return(described_class.new(
-        ["--maintainer-report-csv", "--from=2026-09-01", "--to=2026-10-01"],
-      ).args)
-      allow(command).to receive(:previous_maintainer_reports)
-        .with("2026-06-01")
-        .and_return([{ "alice" => [false, false] }])
-      report = Dir.chdir(mktmpdir) do
-        Pathname("brew-contributions-2026-06-01-to-2026-09-01.csv")
-          .write("username,brew first approvals,brew total,core total,cask total\nalice,0,25,25,0\n")
-        command.run
-        CSV.read("brew-contributions-2026-09-01-to-2026-10-01.csv", headers: true).first
-      end
-
-      expect(report&.values_at("total", "maintainer met", "lead met", "potential new role"))
-        .to eq(["10", "true", "true", "Lead Maintainer"])
-    end
-
-    it "combines weekly reports without counting overlapping monthly reports twice" do
-      args = ["--maintainer-report-csv", "--from=2026-11-24", "--to=2026-12-01"]
-      allow(command).to receive(:args).and_return(described_class.new(args).args)
-      report = Dir.chdir(mktmpdir) do
-        (Date.new(2026, 9, 1)...Date.new(2026, 11, 24)).step(7) do |from|
-          end_date = from + 7
-          Pathname("brew-contributions-#{from}-to-#{end_date}.csv")
-            .write("username,brew first approvals,brew total,core total,cask total\nalice,0,1,1,0\n")
+    context "with an incomplete quarter" do
+      sig { returns(T.nilable(CSV::Row)) }
+      let(:report) do
+        Dir.chdir(mktmpdir) do
+          Pathname("brew-contributions-2026-06-01-to-2026-09-01.csv")
+            .write("username,brew first approvals,brew total,core total,cask total\nalice,0,25,25,0\n")
+          command.run
+          CSV.read("brew-contributions-2026-09-01-to-2026-10-01.csv", headers: true).first
         end
-        Pathname("brew-contributions-2026-11-01-to-2026-12-01.csv")
-          .write("username,brew first approvals,brew total,core total,cask total\nalice,0,50,50,0\n")
-        command.run
-        CSV.read("brew-contributions-2026-11-24-to-2026-12-01.csv", headers: true).first
       end
 
-      expect(report&.values_at("total", "maintainer met", "lead met", "potential new role"))
-        .to eq(%w[10 false false None])
+      before do
+        allow(command).to receive(:args)
+          .and_return(described_class.new(["--maintainer-report-csv", "--from=2026-09-01", "--to=2026-10-01"]).args)
+        allow(command).to receive(:previous_maintainer_reports).with("2026-06-01")
+                                                               .and_return([{ "alice" => [false, false] }])
+      end
+
+      it "uses the latest completed quarter" do
+        expect(report&.values_at("total", "maintainer met", "lead met", "potential new role"))
+          .to eq(["10", "true", "true", "Lead Maintainer"])
+      end
     end
 
-    it "can assess monthly requirements independently of the reporting dates" do
-      stub_const("Homebrew::DevCmd::Contributions::ACTIVITY_PERIOD_MONTHS", 1)
-      allow(command).to receive(:previous_maintainer_reports)
-        .with("2026-11-01")
-        .and_return([{ "alice" => [false, false] }])
-      report = Dir.chdir(mktmpdir) do
-        command.run
-        CSV.read("brew-contributions-2026-11-01-to-2026-12-01.csv", headers: true).first
+    context "without counting overlapping monthly reports twice" do
+      sig { returns(T.nilable(CSV::Row)) }
+      let(:report) do
+        args = ["--maintainer-report-csv", "--from=2026-11-24", "--to=2026-12-01"]
+        allow(command).to receive(:args).and_return(described_class.new(args).args)
+        Dir.chdir(mktmpdir) do
+          (Date.new(2026, 9, 1)...Date.new(2026, 11, 24)).step(7) do |from|
+            end_date = from + 7
+            Pathname("brew-contributions-#{from}-to-#{end_date}.csv")
+              .write("username,brew first approvals,brew total,core total,cask total\nalice,0,1,1,0\n")
+          end
+          Pathname("brew-contributions-2026-11-01-to-2026-12-01.csv")
+            .write("username,brew first approvals,brew total,core total,cask total\nalice,0,50,50,0\n")
+          command.run
+          CSV.read("brew-contributions-2026-11-24-to-2026-12-01.csv", headers: true).first
+        end
       end
 
-      expect(report&.values_at("total", "maintainer met", "lead met", "potential new role"))
-        .to eq(%w[10 false false None])
+      it "combines weekly reports" do
+        expect(report&.values_at("total", "maintainer met", "lead met", "potential new role"))
+          .to eq(%w[10 false false None])
+      end
+    end
+
+    context "with monthly requirements" do
+      sig { returns(T.nilable(CSV::Row)) }
+      let(:report) do
+        Dir.chdir(mktmpdir) do
+          command.run
+          CSV.read("brew-contributions-2026-11-01-to-2026-12-01.csv", headers: true).first
+        end
+      end
+
+      before do
+        stub_const("Homebrew::DevCmd::Contributions::ACTIVITY_PERIOD_MONTHS", 1)
+        allow(command).to receive(:previous_maintainer_reports).with("2026-11-01")
+                                                               .and_return([{ "alice" => [false, false] }])
+      end
+
+      it "assesses them independently of the reporting dates" do
+        expect(report&.values_at("total", "maintainer met", "lead met", "potential new role"))
+          .to eq(%w[10 false false None])
+      end
     end
 
     context "with a Markdown summary" do
@@ -779,9 +902,7 @@ RSpec.describe Homebrew::DevCmd::Contributions do
         current_quarter_gap = "| alice | 15 | 15 | 0 | 30 | 10 more for Maintainer activity; " \
                               "Lead: reach 20 in 2 more repositories (brew: 5 more, core: 5 more, cask: 20 more) |"
 
-        expect(summary).to include(completed_quarter)
-          .and include(current_quarter)
-          .and include(current_quarter_gap)
+        expect(summary).to include(completed_quarter).and include(current_quarter).and include(current_quarter_gap)
       end
 
       it "marks numerical gaps as lower bounds when any report in the quarter is capped" do
@@ -839,229 +960,301 @@ RSpec.describe Homebrew::DevCmd::Contributions do
     end
   end
 
-  it "applies multi-quarter activity requirements to potential roles" do
-    command = described_class.new(["--maintainer-report-csv=2026-1"])
-    period_end = Date.new(2026, 3, 1)
-    maintainer_since = Date.new(2022, 3, 1)
-    previous_reports = [
-      {
-        "promoted" => [true, true], "not_promoted" => [true, true],
-        "demoted" => [true, false], "removed" => [false, false], "incomplete" => [true, true]
-      },
-      { "promoted" => [true, true], "not_promoted" => [true, false], "incomplete" => [true, true] },
-      { "promoted" => [true, true], "not_promoted" => [true, true] },
-    ]
+  context "with potential roles" do
+    sig { returns(Homebrew::DevCmd::Contributions) }
+    subject(:command) { described_class.new(["--maintainer-report-csv=2026-1"]) }
 
-    expect({
-      "promoted"     => ["Maintainer", [true, true]],
-      "not_promoted" => ["Maintainer", [true, true]],
-      "demoted"      => ["Lead Maintainer", [true, false]],
-      "removed"      => ["Maintainer", [false, false]],
-      "incomplete"   => ["Maintainer", [true, true]],
-    }.to_h do |user, (role, activity)|
-      [user.to_sym, command.potential_maintainer_role(
-        user, role, maintainer_since_date: maintainer_since, period_end:, activity:, previous_reports:
-      )]
-    end).to eq(
-      promoted:     "Lead Maintainer",
-      not_promoted: "Maintainer",
-      demoted:      "Maintainer",
-      removed:      "None",
-      incomplete:   nil,
-    )
+    sig { returns(Date) }
+    let!(:period_end) { Date.new(2026, 3, 1) }
+
+    it "applies multi-quarter activity requirements" do
+      maintainer_since = Date.new(2022, 3, 1)
+      previous_reports = [
+        {
+          "promoted" => [true, true], "not_promoted" => [true, true],
+          "demoted" => [true, false], "removed" => [false, false], "incomplete" => [true, true]
+        },
+        { "promoted" => [true, true], "not_promoted" => [true, false], "incomplete" => [true, true] },
+        { "promoted" => [true, true], "not_promoted" => [true, true] },
+      ]
+
+      expect({
+        "promoted"     => ["Maintainer", [true, true]],
+        "not_promoted" => ["Maintainer", [true, true]],
+        "demoted"      => ["Lead Maintainer", [true, false]],
+        "removed"      => ["Maintainer", [false, false]],
+        "incomplete"   => ["Maintainer", [true, true]],
+      }.to_h do |user, (role, activity)|
+        [user.to_sym, command.potential_maintainer_role(
+          user, role, maintainer_since_date: maintainer_since, period_end:, activity:, previous_reports:
+        )]
+      end).to eq(
+        promoted:     "Lead Maintainer",
+        not_promoted: "Maintainer",
+        demoted:      "Maintainer",
+        removed:      "None",
+        incomplete:   nil,
+      )
+    end
   end
 
-  it "writes filtered maintainer reports without overwriting the full report", :aggregate_failures do
-    command = described_class.new([
-      "--maintainer-report-csv=2026-1",
-      "--user=BOB,39449589+alice@users.noreply.github.com",
-    ])
-    no_contributions = {
-      merged_pr_merger: 0, approved_pr_review: 0, closed_issue: 0
-    }
-    results = {
-      "bob"   => Homebrew::DevCmd::Contributions::PRIMARY_REPOS.to_h do |repository|
-        [repository, no_contributions]
-      end,
-      "Alice" => Homebrew::DevCmd::Contributions::PRIMARY_REPOS.to_h do |repository|
-        [repository, no_contributions]
-      end,
-    }
-    csv = "filtered maintainer report\n"
+  context "without overwriting the full report" do
+    sig { returns(Homebrew::DevCmd::Contributions) }
+    let!(:command) do
+      described_class.new([
+        "--maintainer-report-csv=2026-1",
+        "--user=BOB,39449589+alice@users.noreply.github.com",
+      ])
+    end
 
-    repository_refs = stub_contribution_repositories(command)
-    allow(command).to receive(:maintainer_report_users).with(repository_refs, "2026-03-01").and_return([
-      { "bob" => "Bob", "Alice" => "Alice" },
-      {},
-      { "bob" => "2020-01-02", "Alice" => "2020-01-02" },
-    ])
-    allow(command).to receive(:scan_contributions)
-      .with("Homebrew", Homebrew::DevCmd::Contributions::PRIMARY_REPOS, repository_refs,
-            { "bob" => "Bob", "Alice" => "Alice" }, from: "2025-12-01", to: "2026-03-01",
-            skip_reviews_if_lead_met: true, progress: true)
-      .and_return(results)
-    allow(command).to receive(:generate_maintainer_report_csv).and_return(csv)
-    expect(File).to receive(:write).with("brew-contributions-2025-12-01-to-2026-03-01-alice-bob.csv", csv)
-    expect(File).to receive(:write).with("brew-contributions-2025-12-01-to-2026-03-01-alice-bob.md", String)
+    sig { returns(String) }
+    def csv = "filtered maintainer report\n"
 
-    expect { command.run }
-      .to output(csv).to_stdout.and output("Maintainer report dates: 2025-12-01-to-2026-03-01\n").to_stderr
+    before do
+      no_contributions = {
+        merged_pr_merger: 0, approved_pr_review: 0, closed_issue: 0
+      }
+      results = {
+        "bob"   => Homebrew::DevCmd::Contributions::PRIMARY_REPOS.to_h do |repository|
+          [repository, no_contributions]
+        end,
+        "Alice" => Homebrew::DevCmd::Contributions::PRIMARY_REPOS.to_h do |repository|
+          [repository, no_contributions]
+        end,
+      }
+
+      repository_refs = stub_contribution_repositories(command)
+      allow(command).to receive(:maintainer_report_users).with(repository_refs, "2026-03-01").and_return([
+        { "bob" => "Bob", "Alice" => "Alice" },
+        {},
+        { "bob" => "2020-01-02", "Alice" => "2020-01-02" },
+      ])
+      allow(command).to receive(:scan_contributions)
+        .with("Homebrew", Homebrew::DevCmd::Contributions::PRIMARY_REPOS, repository_refs,
+              { "bob" => "Bob", "Alice" => "Alice" }, from: "2025-12-01", to: "2026-03-01",
+              skip_reviews_if_lead_met: true, progress: true)
+        .and_return(results)
+      allow(command).to receive(:generate_maintainer_report_csv).and_return(csv)
+    end
+
+    it "writes filtered maintainer reports", :aggregate_failures do
+      expect(File).to receive(:write).with("brew-contributions-2025-12-01-to-2026-03-01-alice-bob.csv", csv)
+      expect(File).to receive(:write).with("brew-contributions-2025-12-01-to-2026-03-01-alice-bob.md", String)
+
+      expect { command.run }
+        .to output(csv).to_stdout.and output("Maintainer report dates: 2025-12-01-to-2026-03-01\n").to_stderr
+    end
   end
 
-  it "uses the shared Git scanner for non-Maintainers" do
-    command = described_class.new([
-      "--user=alice", "--repositories=Homebrew/brew", "--from=2026-01-01", "--to=2026-02-01", "--csv"
-    ])
-    repository_refs = { "Homebrew/brew" => [Pathname("/Homebrew/brew"), "origin/HEAD"] }
-    results = { "alice" => { "Homebrew/brew" => {
-      merged_pr_author: 1, merged_pr_merger: 0, merged_pr: 1, approved_pr_review: 2, coauthor: 3
-    } } }
+  context "for non-Maintainers" do
+    sig { returns(Homebrew::DevCmd::Contributions) }
+    let!(:command) do
+      described_class.new([
+        "--user=alice", "--repositories=Homebrew/brew", "--from=2026-01-01", "--to=2026-02-01", "--csv"
+      ])
+    end
 
-    allow(Utils::GemSetup).to receive(:install_bundler_gems!).with(groups: ["contributions"])
-    allow(command).to receive(:prepare_contribution_repositories)
-      .with(["Homebrew/brew"], required: false)
-      .and_return(repository_refs)
-    allow(command).to receive(:scan_contributions)
-      .with("Homebrew", ["Homebrew/brew"], repository_refs, { "alice" => "alice" },
-            from: "2026-01-01", to: "2026-02-01", skip_reviews_if_lead_met: false, progress: false)
-      .and_return(results)
+    before do
+      repository_refs = { "Homebrew/brew" => [Pathname("/Homebrew/brew"), "origin/HEAD"] }
+      results = { "alice" => { "Homebrew/brew" => {
+        merged_pr_author: 1, merged_pr_merger: 0, merged_pr: 1, approved_pr_review: 2, coauthor: 3
+      } } }
 
-    expect do
-      command.run
-    end.to output(<<~CSV).to_stdout.and output(/alice contributed.*6 times \(total\)/).to_stderr
-      username,repo,authored,merged,PRs,reviews,coauthored,total
-      alice,all,1,0,1,2,3,6
-    CSV
+      allow(Utils::GemSetup).to receive(:install_bundler_gems!).with(groups: ["contributions"])
+      allow(command).to receive(:prepare_contribution_repositories).with(["Homebrew/brew"], required: false)
+                                                                   .and_return(repository_refs)
+      allow(command).to receive(:scan_contributions)
+        .with("Homebrew", ["Homebrew/brew"], repository_refs, { "alice" => "alice" },
+              from: "2026-01-01", to: "2026-02-01", skip_reviews_if_lead_met: false, progress: false)
+        .and_return(results)
+    end
+
+    it "uses the shared Git scanner" do
+      expect do
+        command.run
+      end.to output(<<~CSV).to_stdout.and output(/alice contributed.*6 times \(total\)/).to_stderr
+        username,repo,authored,merged,PRs,reviews,coauthored,total
+        alice,all,1,0,1,2,3,6
+      CSV
+    end
   end
 
-  it "marks capped merged-PR searches with no matching requested repositories as lower bounds" do
-    command = described_class.new([
-      "--user=alice", "--repositories=Homebrew/brew", "--from=2026-01-01", "--to=2026-02-01"
-    ])
-    repository_refs = { "Homebrew/brew" => [Pathname("/Homebrew/brew"), "origin/HEAD"] }
-    results = { "alice" => { "Homebrew/brew" => {
-      merged_pr_author: 0, merged_pr_merger: 0, merged_pr: 0, approved_pr_review: 0, coauthor: 0,
-      merged_pr_author_hit_cap: 1
-    } } }
+  context "with no matching requested repositories as lower bounds" do
+    sig { returns(Homebrew::DevCmd::Contributions) }
+    let!(:command) do
+      described_class.new([
+        "--user=alice", "--repositories=Homebrew/brew", "--from=2026-01-01", "--to=2026-02-01"
+      ])
+    end
 
-    allow(command).to receive(:prepare_contribution_repositories)
-      .with(["Homebrew/brew"], required: false)
-      .and_return(repository_refs)
-    allow(command).to receive(:scan_contributions)
-      .with("Homebrew", ["Homebrew/brew"], repository_refs, { "alice" => "alice" },
-            from: "2026-01-01", to: "2026-02-01", skip_reviews_if_lead_met: false, progress: false)
-      .and_return(results)
+    before do
+      repository_refs = { "Homebrew/brew" => [Pathname("/Homebrew/brew"), "origin/HEAD"] }
+      results = { "alice" => { "Homebrew/brew" => {
+        merged_pr_author: 0, merged_pr_merger: 0, merged_pr: 0, approved_pr_review: 0, coauthor: 0,
+        merged_pr_author_hit_cap: 1
+      } } }
 
-    expect { command.run }.to output(/alice contributed >=0 times \(total\)/).to_stdout
+      allow(command).to receive(:prepare_contribution_repositories).with(["Homebrew/brew"], required: false)
+                                                                   .and_return(repository_refs)
+      allow(command).to receive(:scan_contributions)
+        .with("Homebrew", ["Homebrew/brew"], repository_refs, { "alice" => "alice" },
+              from: "2026-01-01", to: "2026-02-01", skip_reviews_if_lead_met: false, progress: false)
+        .and_return(results)
+    end
+
+    it "marks capped merged-PR searches" do
+      expect { command.run }.to output(/alice contributed >=0 times \(total\)/).to_stdout
+    end
   end
 
-  it "bounds local Git history by whole UTC days rather than the current time of day" do
-    command = described_class.new(["--user=alice"])
-    repository_path = Pathname("/Homebrew/brew")
-    allow(GitHub).to receive_messages(search_issues: [], search_approved_pull_requests_in_user_or_organisation: [])
-    expect(Utils).to receive(:safe_popen_read)
-      .with(Utils::Git.git, "-C", repository_path, "log", "origin/HEAD", "--since=2026-11-01T00:00:00Z",
-            "--before=2026-11-30T23:59:59Z", anything)
-      .and_return("")
+  context "with a November reporting period" do
+    sig { returns(Homebrew::DevCmd::Contributions) }
+    subject(:command) { described_class.new(["--user=alice"]) }
 
-    command.scan_contributions(
-      "Homebrew",
-      ["Homebrew/brew"],
-      { "Homebrew/brew" => [repository_path, "origin/HEAD"] },
-      { "alice" => "alice" },
-      from:                     "2026-11-01",
-      to:                       "2026-12-01",
-      skip_reviews_if_lead_met: false,
-      progress:                 false,
-    )
+    sig { returns(Pathname) }
+    def repository_path = Pathname("/Homebrew/brew")
+
+    before do
+      allow(GitHub).to receive_messages(search_issues: [], search_approved_pull_requests_in_user_or_organisation: [])
+    end
+
+    sig { returns([String, T::Array[String], T::Hash[String, [Pathname, String]], T::Hash[String, String]]) }
+    let(:args) do
+      ["Homebrew", ["Homebrew/brew"], { "Homebrew/brew" => [repository_path, "origin/HEAD"] }, { "alice" => "alice" }]
+    end
+
+    it "bounds local Git history by whole UTC days" do
+      expect(Utils).to receive(:safe_popen_read)
+        .with(Utils::Git.git, "-C", repository_path, "log", "origin/HEAD", "--since=2026-11-01T00:00:00Z",
+              "--before=2026-11-30T23:59:59Z", anything)
+        .and_return("")
+      command.scan_contributions(*args, from: "2026-11-01", to: "2026-12-01", skip_reviews_if_lead_met: false,
+                                        progress: false)
+    end
   end
 
-  it "uses merge dates for repositories without local Git history", :aggregate_failures do
-    command = described_class.new(["--user=alice", "--repositories=Homebrew/untapped"])
-    repository = "Homebrew/untapped"
-    allow(GitHub).to receive(:search_approved_pull_requests_in_user_or_organisation).and_return([])
-    expect(GitHub).to receive(:search_issues)
-      .with("", is: "merged", user: "Homebrew", author: "alice", merged: "2026-01-01..2026-01-31")
-      .and_return([{ "number" => 123, "repository_url" => "#{GitHub::API_URL}/repos/#{repository}" }])
+  context "with an untapped repository" do
+    sig { returns(Homebrew::DevCmd::Contributions) }
+    let(:command) { described_class.new(["--user=alice", "--repositories=Homebrew/untapped"]) }
 
-    results = command.scan_contributions(
-      "Homebrew",
-      [repository],
-      {},
-      { "alice" => "alice" },
-      from:                     "2026-01-01",
-      to:                       "2026-02-01",
-      skip_reviews_if_lead_met: false,
-      progress:                 false,
-    )
+    sig { returns(String) }
+    def repository = "Homebrew/untapped"
 
-    expect(results.fetch("alice").fetch(repository)).to eq(
-      merged_pr_author: 1, merged_pr_merger: 0, merged_pr: 1, approved_pr_review: 0, coauthor: 0,
-    )
+    before { allow(GitHub).to receive(:search_approved_pull_requests_in_user_or_organisation).and_return([]) }
+
+    it "uses merge dates for repositories without local Git history", :aggregate_failures do
+      expect(GitHub).to receive(:search_issues)
+        .with("", is: "merged", user: "Homebrew", author: "alice", merged: "2026-01-01..2026-01-31")
+        .and_return([{ "number" => 123, "repository_url" => "#{GitHub::API_URL}/repos/#{repository}" }])
+      expect(scan_repository(command, repository, local: false).fetch("alice").fetch(repository))
+        .to eq(merged_pr_author: 1, merged_pr_merger: 0, merged_pr: 1, approved_pr_review: 0, coauthor: 0)
+    end
   end
 
-  it "distributes organisation-wide merged PR searches by repository", :aggregate_failures do
-    command = described_class.new(["--user=alice", "--repositories=Homebrew/brew,Homebrew/homebrew-core"])
-    repositories = %w[Homebrew/brew Homebrew/homebrew-core]
-    allow(GitHub).to receive(:search_approved_pull_requests_in_user_or_organisation).and_return([])
-    expect(GitHub).to receive(:search_issues)
-      .with("", is: "merged", user: "Homebrew", author: "alice", merged: "2026-01-01..2026-01-31")
-      .and_return([{ "number" => 123, "repository_url" => "#{GitHub::API_URL}/repos/Homebrew/homebrew-core" }])
+  context "with merged pull requests across repositories" do
+    sig { returns(Homebrew::DevCmd::Contributions) }
+    subject(:command) { described_class.new(["--user=alice", "--repositories=Homebrew/brew,Homebrew/homebrew-core"]) }
 
-    results = command.scan_contributions(
-      "Homebrew",
-      repositories,
-      {},
-      { "alice" => "alice" },
-      from:                     "2026-01-01",
-      to:                       "2026-02-01",
-      skip_reviews_if_lead_met: false,
-      progress:                 false,
-    )
+    before { allow(GitHub).to receive(:search_approved_pull_requests_in_user_or_organisation).and_return([]) }
 
-    expect(results.fetch("alice").transform_values { |counts| counts.fetch(:merged_pr_author) }).to eq(
-      "Homebrew/brew" => 0, "Homebrew/homebrew-core" => 1,
-    )
+    sig { returns(T::Hash[String, T::Hash[String, T::Hash[Symbol, Integer]]]) }
+    let(:results) do
+      repositories = %w[Homebrew/brew Homebrew/homebrew-core]
+      command.scan_contributions(
+        "Homebrew",
+        repositories,
+        {},
+        { "alice" => "alice" },
+        from:                     "2026-01-01",
+        to:                       "2026-02-01",
+        skip_reviews_if_lead_met: false,
+        progress:                 false,
+      )
+    end
+
+    it "distributes organisation-wide merged PR searches by repository", :aggregate_failures do
+      expect(GitHub).to receive(:search_issues)
+        .with("", is: "merged", user: "Homebrew", author: "alice", merged: "2026-01-01..2026-01-31")
+        .and_return([{ "number" => 123, "repository_url" => "#{GitHub::API_URL}/repos/Homebrew/homebrew-core" }])
+      expect(results.fetch("alice").transform_values { |counts| counts.fetch(:merged_pr_author) })
+        .to eq("Homebrew/brew" => 0, "Homebrew/homebrew-core" => 1)
+    end
   end
 
-  it "scopes capped merged PR searches by repository until Lead activity is known", :aggregate_failures do
-    command = described_class.new(["--user=alice"])
-    allow(Utils).to receive(:safe_popen_read).and_return("brew", "core", "cask")
-    allow(command).to receive(:parse_git_log) { { "alice" => empty_contributions } }
-    expect(GitHub).to receive(:search_issues)
-      .with("", is: "merged", user: "Homebrew", author: "alice", merged: "2025-12-01..2026-02-28")
-      .and_return(Array.new(100) do |index|
+  context "with a capped organisation-wide search for merged pull requests" do
+    sig { returns(Homebrew::DevCmd::Contributions) }
+    subject(:command) { described_class.new(["--user=alice"]) }
+
+    sig { returns(T::Hash[String, T::Hash[String, T::Hash[Symbol, Integer]]]) }
+    let(:results) { scan_primary_repositories(command, primary_repository_refs) }
+
+    sig { returns(T::Hash[Symbol, String]) }
+    def filters = { is: "merged", author: "alice", merged: "2025-12-01..2026-02-28" }
+
+    before do
+      cask_prs = Array.new(100) do |index|
         { "number" => index, "repository_url" => "#{GitHub::API_URL}/repos/Homebrew/homebrew-cask" }
-      end)
-    expect(GitHub).to receive(:search_issues)
-      .with("", is: "merged", repo: "Homebrew/brew", author: "alice", merged: "2025-12-01..2026-02-28")
-      .and_return(Array.new(25) { |index| { "number" => index + 100 } })
-    expect(GitHub).not_to receive(:search_approved_pull_requests_in_user_or_organisation)
+      end
+      allow(Utils).to receive(:safe_popen_read).and_return("brew", "core", "cask")
+      allow(command).to receive(:parse_git_log) { { "alice" => empty_contributions } }
+      allow(GitHub).to receive(:search_issues).with("", user: "Homebrew", **filters).and_return(cask_prs)
+      allow(GitHub).to receive(:search_issues)
+        .with("", repo: "Homebrew/brew", **filters)
+        .and_return(Array.new(25) { |index| { "number" => index + 100 } })
+    end
 
-    results = scan_primary_repositories(command, primary_repository_refs)
+    it "scopes the follow-up search to brew", :aggregate_failures do
+      expect(GitHub).to receive(:search_issues).with("", user: "Homebrew", **filters).once
+      expect(GitHub).to receive(:search_issues).with("", repo: "Homebrew/brew", **filters).once
+      expect(GitHub).not_to receive(:search_approved_pull_requests_in_user_or_organisation)
+      results
+    end
 
-    expect(results.fetch("alice").transform_values { |counts| counts.fetch(:merged_pr_author) }).to eq(
-      "Homebrew/brew" => 25, "Homebrew/homebrew-core" => 0, "Homebrew/homebrew-cask" => 100,
-    )
+    it "counts both searches" do
+      expect(results.fetch("alice").transform_values { |counts| counts.fetch(:merged_pr_author) })
+        .to eq("Homebrew/brew" => 25, "Homebrew/homebrew-core" => 0, "Homebrew/homebrew-cask" => 100)
+    end
   end
 
-  it "uses a GitHub username resolved from a public email address", :aggregate_failures do
-    command = described_class.new(["--user=alice@example.com", "--repositories=Homebrew/untapped"])
-    repository = "Homebrew/untapped"
-    allow(GitHub).to receive(:search).with("users", "\"alice@example.com\" in:email")
-                                     .and_return({ "items" => [{ "login" => "alice" }] })
-    expect(GitHub).to receive(:search_issues)
-      .with("", is: "merged", user: "Homebrew", author: "alice", merged: "2026-01-01..2026-01-31")
-      .and_return([{ "number" => 123, "repository_url" => "#{GitHub::API_URL}/repos/#{repository}" }])
-    expect(GitHub).to receive(:search_approved_pull_requests_in_user_or_organisation)
-      .with("Homebrew", "alice", from: "2026-01-01", to: "2026-01-31")
-      .and_return([])
+  context "with a username resolved by email" do
+    sig { returns(Homebrew::DevCmd::Contributions) }
+    subject(:command) { described_class.new(["--user=alice@example.com", "--repositories=Homebrew/untapped"]) }
 
-    results = scan_repository(command, repository, username: "alice@example.com", local: false)
+    sig { returns(String) }
+    def repository = "Homebrew/untapped"
 
-    expect(results.fetch("alice@example.com").fetch(repository)).to eq(
-      merged_pr_author: 1, merged_pr_merger: 0, merged_pr: 1, approved_pr_review: 0, coauthor: 0,
-    )
+    sig { returns(T::Hash[String, T::Hash[String, T::Hash[Symbol, Integer]]]) }
+    let(:results) { scan_repository(command, repository, username: "alice@example.com", local: false) }
+
+    before do
+      allow(GitHub).to receive(:search).with("users", "\"alice@example.com\" in:email")
+                                       .and_return({ "items" => [{ "login" => "alice" }] })
+      allow(GitHub).to receive(:search_issues)
+        .with("", is: "merged", user: "Homebrew", author: "alice", merged: "2026-01-01..2026-01-31")
+        .and_return([{ "number" => 123, "repository_url" => "#{GitHub::API_URL}/repos/#{repository}" }])
+      allow(GitHub).to receive(:search_approved_pull_requests_in_user_or_organisation)
+        .with("Homebrew", "alice", from: "2026-01-01", to: "2026-01-31")
+        .and_return([])
+    end
+
+    it "searches for merges by username" do
+      expect(GitHub).to receive(:search_issues)
+        .with("", is: "merged", user: "Homebrew", author: "alice", merged: "2026-01-01..2026-01-31")
+        .and_return([{ "number" => 123, "repository_url" => "#{GitHub::API_URL}/repos/#{repository}" }])
+      results
+    end
+
+    it "searches for reviews by username" do
+      expect(GitHub).to receive(:search_approved_pull_requests_in_user_or_organisation)
+        .with("Homebrew", "alice", from: "2026-01-01", to: "2026-01-31")
+        .and_return([])
+      results
+    end
+
+    it "attributes contributions to the requested email" do
+      expect(results.fetch("alice@example.com").fetch(repository))
+        .to eq(merged_pr_author: 1, merged_pr_merger: 0, merged_pr: 1, approved_pr_review: 0, coauthor: 0)
+    end
   end
 
   it "uses the username embedded in a GitHub no-reply email address", :aggregate_failures do
@@ -1072,227 +1265,289 @@ RSpec.describe Homebrew::DevCmd::Contributions do
       .to eq("krehel")
   end
 
-  it "counts authored squash-merged PRs in repositories with local Git history", :aggregate_failures do
-    command = described_class.new(["--user=alice", "--repositories=Homebrew/homebrew-core"])
-    repository = "Homebrew/homebrew-core"
-    git_counts = { merged_pr_author: 1, merged_pr_merger: 0, merged_pr: 1, approved_pr_review: 0, coauthor: 0 }
-    allow(Utils).to receive(:safe_popen_read).and_return("git log")
-    allow(command).to receive(:parse_git_log).and_return("alice" => git_counts)
-    allow(GitHub).to receive(:search_approved_pull_requests_in_user_or_organisation).and_return([])
-    expect(GitHub).to receive(:search_issues)
-      .with("", is: "merged", user: "Homebrew", author: "alice", merged: "2026-01-01..2026-01-31")
-      .and_return([
-        { "number" => 123, "repository_url" => "#{GitHub::API_URL}/repos/#{repository}" },
-        { "number" => 124, "repository_url" => "#{GitHub::API_URL}/repos/#{repository}" },
-      ])
+  context "with squash merges in the Git log" do
+    sig { returns(Homebrew::DevCmd::Contributions) }
+    subject(:command) { described_class.new(["--user=alice", "--repositories=Homebrew/homebrew-core"]) }
 
-    results = scan_repository(command, repository)
+    sig { returns(String) }
+    def repository = "Homebrew/homebrew-core"
 
-    expect(results.fetch("alice").fetch(repository)).to eq(
-      merged_pr_author: 2, merged_pr_merger: 0, merged_pr: 2, approved_pr_review: 0, coauthor: 0,
-    )
+    sig { returns(T::Hash[String, T::Hash[String, T::Hash[Symbol, Integer]]]) }
+    let(:results) { scan_repository(command, repository) }
+
+    before do
+      git_counts = { merged_pr_author: 1, merged_pr_merger: 0, merged_pr: 1, approved_pr_review: 0, coauthor: 0 }
+      allow(Utils).to receive(:safe_popen_read).and_return("git log")
+      allow(command).to receive(:parse_git_log).and_return("alice" => git_counts)
+      allow(GitHub).to receive(:search_approved_pull_requests_in_user_or_organisation).and_return([])
+    end
+
+    it "counts authored squash-merged PRs in repositories with local Git history", :aggregate_failures do
+      expect(GitHub).to receive(:search_issues)
+        .with("", is: "merged", user: "Homebrew", author: "alice", merged: "2026-01-01..2026-01-31")
+        .and_return([
+          { "number" => 123, "repository_url" => "#{GitHub::API_URL}/repos/#{repository}" },
+          { "number" => 124, "repository_url" => "#{GitHub::API_URL}/repos/#{repository}" },
+        ])
+      expect(results.fetch("alice").fetch(repository))
+        .to eq(merged_pr_author: 2, merged_pr_merger: 0, merged_pr: 2, approved_pr_review: 0, coauthor: 0)
+    end
   end
 
-  it "counts a self-merged PR once", :aggregate_failures do
-    command = described_class.new(["--user=alice", "--repositories=Homebrew/homebrew-core"])
-    repository = "Homebrew/homebrew-core"
-    separator = Homebrew::DevCmd::Contributions::GIT_LOG_FIELD_SEPARATOR
-    merge = [
-      "merge", "base pull-request", "Alice", "alice@example.com", "Alice", "alice@example.com",
-      "Merge pull request #123 from alice/topic"
-    ].join(separator)
-    pull_request = [
-      "pull-request", "base", "Alice", "alice@example.com", "Alice", "alice@example.com", "Change something"
-    ].join(separator)
-    git_log = [merge, pull_request, ""].join(Homebrew::DevCmd::Contributions::GIT_LOG_RECORD_SEPARATOR)
-    allow(Utils).to receive(:safe_popen_read).and_return(git_log)
-    allow(GitHub).to receive(:search_approved_pull_requests_in_user_or_organisation).and_return([])
-    expect(GitHub).to receive(:search_issues)
-      .with("", is: "merged", user: "Homebrew", author: "alice", merged: "2026-01-01..2026-01-31")
-      .and_return([{ "number" => 123, "repository_url" => "#{GitHub::API_URL}/repos/#{repository}" }])
+  context "with a self-merged pull request" do
+    sig { returns(Homebrew::DevCmd::Contributions) }
+    let(:command) { described_class.new(["--user=alice", "--repositories=Homebrew/homebrew-core"]) }
 
-    results = scan_repository(command, repository, name: "Alice")
+    sig { returns(String) }
+    def repository = "Homebrew/homebrew-core"
 
-    expect(results.fetch("alice").fetch(repository)).to eq(
-      merged_pr_author: 1, merged_pr_merger: 1, merged_pr: 1, approved_pr_review: 0, coauthor: 0,
-    )
+    before do
+      separator = Homebrew::DevCmd::Contributions::GIT_LOG_FIELD_SEPARATOR
+      merge = [
+        "merge", "base pull-request", "Alice", "alice@example.com", "Alice", "alice@example.com",
+        "Merge pull request #123 from alice/topic"
+      ].join(separator)
+      pull_request = [
+        "pull-request", "base", "Alice", "alice@example.com", "Alice", "alice@example.com", "Change something"
+      ].join(separator)
+      git_log = [merge, pull_request, ""].join(Homebrew::DevCmd::Contributions::GIT_LOG_RECORD_SEPARATOR)
+      allow(Utils).to receive(:safe_popen_read).and_return(git_log)
+      allow(GitHub).to receive(:search_approved_pull_requests_in_user_or_organisation).and_return([])
+    end
+
+    it "counts a self-merged PR once", :aggregate_failures do
+      expect(GitHub).to receive(:search_issues)
+        .with("", is: "merged", user: "Homebrew", author: "alice", merged: "2026-01-01..2026-01-31")
+        .and_return([{ "number" => 123, "repository_url" => "#{GitHub::API_URL}/repos/#{repository}" }])
+      expect(scan_repository(command, repository, name: "Alice").fetch("alice").fetch(repository))
+        .to eq(merged_pr_author: 1, merged_pr_merger: 1, merged_pr: 1, approved_pr_review: 0, coauthor: 0)
+    end
   end
 
-  it "counts a GitHub-authored PR once when Git only identifies its merger", :aggregate_failures do
-    command = described_class.new(["--user=alice", "--repositories=Homebrew/homebrew-core"])
-    repository = "Homebrew/homebrew-core"
-    separator = Homebrew::DevCmd::Contributions::GIT_LOG_FIELD_SEPARATOR
-    merge = [
-      "merge", "base pull-request", "Alice", "alice@example.com", "Alice", "alice@example.com",
-      "Merge pull request #123 from Homebrew/topic"
-    ].join(separator)
-    pull_request = [
-      "pull-request", "base", "BrewTestBot", "test-bot@example.com", "BrewTestBot", "test-bot@example.com",
-      "Change something"
-    ].join(separator)
-    git_log = [merge, pull_request, ""].join(Homebrew::DevCmd::Contributions::GIT_LOG_RECORD_SEPARATOR)
-    allow(Utils).to receive(:safe_popen_read).and_return(git_log)
-    allow(GitHub).to receive(:search_approved_pull_requests_in_user_or_organisation).and_return([])
-    expect(GitHub).to receive(:search_issues)
-      .with("", is: "merged", user: "Homebrew", author: "alice", merged: "2026-01-01..2026-01-31")
-      .and_return([{ "number" => 123, "repository_url" => "#{GitHub::API_URL}/repos/#{repository}" }])
+  context "with a commit authored by the test bot" do
+    sig { returns(Homebrew::DevCmd::Contributions) }
+    let(:command) { described_class.new(["--user=alice", "--repositories=Homebrew/homebrew-core"]) }
 
-    results = scan_repository(command, repository, name: "Alice")
+    sig { returns(String) }
+    def repository = "Homebrew/homebrew-core"
 
-    expect(results.fetch("alice").fetch(repository)).to eq(
-      merged_pr_author: 1, merged_pr_merger: 1, merged_pr: 1, approved_pr_review: 0, coauthor: 0,
-    )
+    before do
+      separator = Homebrew::DevCmd::Contributions::GIT_LOG_FIELD_SEPARATOR
+      merge = [
+        "merge", "base pull-request", "Alice", "alice@example.com", "Alice", "alice@example.com",
+        "Merge pull request #123 from Homebrew/topic"
+      ].join(separator)
+      pull_request = [
+        "pull-request", "base", "BrewTestBot", "test-bot@example.com", "BrewTestBot", "test-bot@example.com",
+        "Change something"
+      ].join(separator)
+      git_log = [merge, pull_request, ""].join(Homebrew::DevCmd::Contributions::GIT_LOG_RECORD_SEPARATOR)
+      allow(Utils).to receive(:safe_popen_read).and_return(git_log)
+      allow(GitHub).to receive(:search_approved_pull_requests_in_user_or_organisation).and_return([])
+    end
+
+    it "counts a GitHub-authored PR once when Git only identifies its merger", :aggregate_failures do
+      expect(GitHub).to receive(:search_issues)
+        .with("", is: "merged", user: "Homebrew", author: "alice", merged: "2026-01-01..2026-01-31")
+        .and_return([{ "number" => 123, "repository_url" => "#{GitHub::API_URL}/repos/#{repository}" }])
+      expect(scan_repository(command, repository, name: "Alice").fetch("alice").fetch(repository))
+        .to eq(merged_pr_author: 1, merged_pr_merger: 1, merged_pr: 1, approved_pr_review: 0, coauthor: 0)
+    end
   end
 
-  it "attributes merged PRs once and learns non-Maintainer Git identities" do
-    command = described_class.new(["--user=alice"])
-    separator = Homebrew::DevCmd::Contributions::GIT_LOG_FIELD_SEPARATOR
-    record_separator = Homebrew::DevCmd::Contributions::GIT_LOG_RECORD_SEPARATOR
-    merge = [
-      "merge", "base pull-request", "Alice Example", "alice@example.com", "Alice Example", "alice@example.com",
-      "Merge pull request #123 from Homebrew/topic"
-    ].join(separator)
-    pull_request = [
-      "pull-request", "base", "Bob Example", "bob@example.com", "Bob Example", "bob@example.com",
-      "Change something\n\nCo-authored-by: Alice Example <123+alice@users.noreply.github.com>"
-    ].join(separator)
-    coauthored = [
-      "coauthored", "base", "Someone Else", "someone@example.com", "Someone Else", "someone@example.com",
-      "Change another thing\n\nCo-authored-by: Bob Example <bob@example.com>"
-    ].join(separator)
+  context "with a merge and coauthored commits" do
+    sig { returns(T::Hash[String, T::Hash[Symbol, Integer]]) }
+    let(:counts) do
+      command = described_class.new(["--user=alice"])
+      separator = Homebrew::DevCmd::Contributions::GIT_LOG_FIELD_SEPARATOR
+      record_separator = Homebrew::DevCmd::Contributions::GIT_LOG_RECORD_SEPARATOR
+      merge = [
+        "merge", "base pull-request", "Alice Example", "alice@example.com", "Alice Example", "alice@example.com",
+        "Merge pull request #123 from Homebrew/topic"
+      ].join(separator)
+      pull_request = [
+        "pull-request", "base", "Bob Example", "bob@example.com", "Bob Example", "bob@example.com",
+        "Change something\n\nCo-authored-by: Alice Example <123+alice@users.noreply.github.com>"
+      ].join(separator)
+      coauthored = [
+        "coauthored", "base", "Someone Else", "someone@example.com", "Someone Else", "someone@example.com",
+        "Change another thing\n\nCo-authored-by: Bob Example <bob@example.com>"
+      ].join(separator)
 
-    counts = command.parse_git_log(
-      "#{merge}#{record_separator}#{pull_request}#{record_separator}#{coauthored}#{record_separator}",
-      { "alice" => "Alice Example", "bob" => "bob" },
-      github_identities: { "alice" => ["alice@example.com"], "bob" => ["bob", "Bob Example", "bob@example.com"] },
-    )
+      command.parse_git_log(
+        "#{merge}#{record_separator}#{pull_request}#{record_separator}#{coauthored}#{record_separator}",
+        { "alice" => "Alice Example", "bob" => "bob" },
+        github_identities: { "alice" => ["alice@example.com"], "bob" => ["bob", "Bob Example", "bob@example.com"] },
+      )
+    end
 
-    expect(counts).to eq(
-      "alice" => {
-        merged_pr_author: 0, merged_pr_merger: 1, merged_pr: 1, approved_pr_review: 0, coauthor: 1
-      },
-      "bob"   => {
-        merged_pr_author: 1, merged_pr_merger: 0, merged_pr: 1, approved_pr_review: 0, coauthor: 1
-      },
-    )
+    it "attributes merged PRs once and learns non-Maintainer Git identities" do
+      expect(counts).to eq(
+        "alice" => {
+          merged_pr_author: 0, merged_pr_merger: 1, merged_pr: 1, approved_pr_review: 0, coauthor: 1
+        },
+        "bob"   => {
+          merged_pr_author: 1, merged_pr_merger: 0, merged_pr: 1, approved_pr_review: 0, coauthor: 1
+        },
+      )
+    end
   end
 
-  it "attributes amended committers as coauthors" do
-    command = described_class.new(["--user=alice"])
-    separator = Homebrew::DevCmd::Contributions::GIT_LOG_FIELD_SEPARATOR
-    record_separator = Homebrew::DevCmd::Contributions::GIT_LOG_RECORD_SEPARATOR
-    base = ["base", "", "Maintainer", "maintainer@example.com", "Maintainer", "maintainer@example.com", "Base"]
-           .join(separator)
-    amended = [
-      "amended", "base", "Alice Example", "alice@example.com", "John", "bob@example.com", "Change something"
-    ].join(separator)
-    merge = [
-      "merge", "base amended", "Alice Example", "alice@example.com", "Joe", "alice@example.com",
-      "Merge pull request #123 from Homebrew/topic"
-    ].join(separator)
+  context "with amended commits" do
+    sig { returns(T::Hash[String, T::Hash[Symbol, Integer]]) }
+    let(:counts) do
+      command = described_class.new(["--user=alice"])
+      separator = Homebrew::DevCmd::Contributions::GIT_LOG_FIELD_SEPARATOR
+      record_separator = Homebrew::DevCmd::Contributions::GIT_LOG_RECORD_SEPARATOR
+      base = ["base", "", "Maintainer", "maintainer@example.com", "Maintainer", "maintainer@example.com", "Base"]
+             .join(separator)
+      amended = [
+        "amended", "base", "Alice Example", "alice@example.com", "John", "bob@example.com", "Change something"
+      ].join(separator)
+      merge = [
+        "merge", "base amended", "Alice Example", "alice@example.com", "Joe", "alice@example.com",
+        "Merge pull request #123 from Homebrew/topic"
+      ].join(separator)
 
-    counts = command.parse_git_log(
-      "#{merge}#{record_separator}#{amended}#{record_separator}#{base}#{record_separator}",
-      { "alice" => "Alice Example", "bob" => "Bob Example" },
-      github_identities: { "alice" => ["alice@example.com"], "bob" => ["bob@example.com"] },
-    )
+      command.parse_git_log(
+        "#{merge}#{record_separator}#{amended}#{record_separator}#{base}#{record_separator}",
+        { "alice" => "Alice Example", "bob" => "Bob Example" },
+        github_identities: { "alice" => ["alice@example.com"], "bob" => ["bob@example.com"] },
+      )
+    end
 
-    expect(counts.fetch("bob").fetch(:coauthor)).to eq(1)
+    it "attributes amended committers as coauthors" do
+      expect(counts.fetch("bob").fetch(:coauthor)).to eq(1)
+    end
   end
 
-  it "matches commits under a GitHub profile's name and email for a username" do
-    command = described_class.new(["--user=alice", "--repositories=Homebrew/homebrew-core"])
-    repository = "Homebrew/homebrew-core"
-    commit = [
-      "commit", "base", "Someone Else", "someone@example.com", "Someone Else", "someone@example.com",
-      "Change something\n\nCo-authored-by: Alice Example <a.example@example.com>"
-    ].join(Homebrew::DevCmd::Contributions::GIT_LOG_FIELD_SEPARATOR)
-    allow(Utils).to receive(:safe_popen_read)
-      .and_return("#{commit}#{Homebrew::DevCmd::Contributions::GIT_LOG_RECORD_SEPARATOR}")
-    allow(GitHub::API).to receive(:open_rest).with(GitHub.url_to("users", "alice"))
-                                             .and_return({ "name"  => "Alice Example",
-                                                           "email" => "a.example@example.com" })
-    allow(GitHub).to receive_messages(search_issues: [], search_approved_pull_requests_in_user_or_organisation: [])
+  context "for a username" do
+    sig { returns(Homebrew::DevCmd::Contributions) }
+    let!(:command) { described_class.new(["--user=alice", "--repositories=Homebrew/homebrew-core"]) }
 
-    results = scan_repository(command, repository)
+    sig { returns(String) }
+    def repository = "Homebrew/homebrew-core"
 
-    expect(results.fetch("alice").fetch(repository).fetch(:coauthor)).to eq(1)
+    before do
+      commit = [
+        "commit", "base", "Someone Else", "someone@example.com", "Someone Else", "someone@example.com",
+        "Change something\n\nCo-authored-by: Alice Example <a.example@example.com>"
+      ].join(Homebrew::DevCmd::Contributions::GIT_LOG_FIELD_SEPARATOR)
+      allow(Utils).to receive(:safe_popen_read)
+        .and_return("#{commit}#{Homebrew::DevCmd::Contributions::GIT_LOG_RECORD_SEPARATOR}")
+      allow(GitHub::API).to receive(:open_rest).with(GitHub.url_to("users", "alice"))
+                                               .and_return({ "name"  => "Alice Example",
+                                                             "email" => "a.example@example.com" })
+    end
+
+    it "matches commits under a GitHub profile's name and email" do
+      allow(GitHub).to receive_messages(search_issues: [], search_approved_pull_requests_in_user_or_organisation: [])
+
+      results = scan_repository(command, repository)
+
+      expect(results.fetch("alice").fetch(repository).fetch(:coauthor)).to eq(1)
+    end
   end
 
-  it "skips GitHub profile names shared by multiple requested users" do
-    command = described_class.new(["--user=alice"])
-    ambiguous = [
-      "ambiguous", "base", "Someone Else", "someone@example.com", "Someone Else", "someone@example.com",
-      "Change something\n\nCo-authored-by: Alex <unknown@example.com>"
-    ].join(Homebrew::DevCmd::Contributions::GIT_LOG_FIELD_SEPARATOR)
-    by_email = [
-      "by-email", "base", "Someone Else", "someone@example.com", "Someone Else", "someone@example.com",
-      "Change another thing\n\nCo-authored-by: Alex <bob@example.com>"
-    ].join(Homebrew::DevCmd::Contributions::GIT_LOG_FIELD_SEPARATOR)
+  context "with a shared GitHub profile name" do
+    sig { returns(T::Hash[String, T::Hash[Symbol, Integer]]) }
+    let(:counts) do
+      command = described_class.new(["--user=alice"])
+      ambiguous = [
+        "ambiguous", "base", "Someone Else", "someone@example.com", "Someone Else", "someone@example.com",
+        "Change something\n\nCo-authored-by: Alex <unknown@example.com>"
+      ].join(Homebrew::DevCmd::Contributions::GIT_LOG_FIELD_SEPARATOR)
+      by_email = [
+        "by-email", "base", "Someone Else", "someone@example.com", "Someone Else", "someone@example.com",
+        "Change another thing\n\nCo-authored-by: Alex <bob@example.com>"
+      ].join(Homebrew::DevCmd::Contributions::GIT_LOG_FIELD_SEPARATOR)
 
-    counts = command.parse_git_log(
-      "#{ambiguous}#{Homebrew::DevCmd::Contributions::GIT_LOG_RECORD_SEPARATOR}#{by_email}#{Homebrew::DevCmd::Contributions::GIT_LOG_RECORD_SEPARATOR}",
-      { "alice" => "alice", "bob" => "bob" },
-      github_identities: { "alice" => %w[alice Alex alice@example.com], "bob" => %w[bob Alex bob@example.com] },
-    )
+      command.parse_git_log(
+        "#{ambiguous}#{Homebrew::DevCmd::Contributions::GIT_LOG_RECORD_SEPARATOR}#{by_email}#{Homebrew::DevCmd::Contributions::GIT_LOG_RECORD_SEPARATOR}",
+        { "alice" => "alice", "bob" => "bob" },
+        github_identities: { "alice" => %w[alice Alex alice@example.com], "bob" => %w[bob Alex bob@example.com] },
+      )
+    end
 
-    expect(counts.transform_values { |user_counts| user_counts.fetch(:coauthor) }).to eq("alice" => 0, "bob" => 1)
+    it "skips the ambiguous name" do
+      expect(counts.transform_values { |user_counts| user_counts.fetch(:coauthor) }).to eq("alice" => 0, "bob" => 1)
+    end
   end
 
-  it "prefers an exact email match over a GitHub profile name" do
-    command = described_class.new(["--user=alice"])
-    commit = [
-      "commit", "base", "Someone Else", "someone@example.com", "Someone Else", "someone@example.com",
-      "Change something\n\nCo-authored-by: Alex <bob@example.com>"
-    ].join(Homebrew::DevCmd::Contributions::GIT_LOG_FIELD_SEPARATOR)
+  context "with an exact email match" do
+    sig { returns(T::Hash[String, T::Hash[Symbol, Integer]]) }
+    let(:counts) do
+      command = described_class.new(["--user=alice"])
+      commit = [
+        "commit", "base", "Someone Else", "someone@example.com", "Someone Else", "someone@example.com",
+        "Change something\n\nCo-authored-by: Alex <bob@example.com>"
+      ].join(Homebrew::DevCmd::Contributions::GIT_LOG_FIELD_SEPARATOR)
 
-    counts = command.parse_git_log(
-      "#{commit}#{Homebrew::DevCmd::Contributions::GIT_LOG_RECORD_SEPARATOR}",
-      { "alice" => "alice", "bob" => "bob" },
-      github_identities: { "alice" => %w[alice Alex alice@example.com], "bob" => %w[bob bob@example.com] },
-    )
+      command.parse_git_log(
+        "#{commit}#{Homebrew::DevCmd::Contributions::GIT_LOG_RECORD_SEPARATOR}",
+        { "alice" => "alice", "bob" => "bob" },
+        github_identities: { "alice" => %w[alice Alex alice@example.com], "bob" => %w[bob bob@example.com] },
+      )
+    end
 
-    expect(counts.transform_values { |user_counts| user_counts.fetch(:coauthor) }).to eq("alice" => 0, "bob" => 1)
+    it "prefers it over a GitHub profile name" do
+      expect(counts.transform_values { |user_counts| user_counts.fetch(:coauthor) }).to eq("alice" => 0, "bob" => 1)
+    end
   end
 
-  it "matches GitHub no-reply usernames but not other emails' local parts" do
-    command = described_class.new(["--user=alice"])
-    unrelated = [
-      "unrelated", "base", "Someone Else", "someone@example.com", "Someone Else", "someone@example.com",
-      "Change something\n\nCo-authored-by: Other Alice <alice@unrelated.example.com>"
-    ].join(Homebrew::DevCmd::Contributions::GIT_LOG_FIELD_SEPARATOR)
-    noreply = [
-      "noreply", "base", "Someone Else", "someone@example.com", "Someone Else", "someone@example.com",
-      "Change another thing\n\nCo-authored-by: A. Example <123+alice@users.noreply.github.com>"
-    ].join(Homebrew::DevCmd::Contributions::GIT_LOG_FIELD_SEPARATOR)
+  context "with GitHub no-reply usernames" do
+    sig { returns(T::Hash[String, T::Hash[Symbol, Integer]]) }
+    let(:counts) do
+      command = described_class.new(["--user=alice"])
+      unrelated = [
+        "unrelated", "base", "Someone Else", "someone@example.com", "Someone Else", "someone@example.com",
+        "Change something\n\nCo-authored-by: Other Alice <alice@unrelated.example.com>"
+      ].join(Homebrew::DevCmd::Contributions::GIT_LOG_FIELD_SEPARATOR)
+      noreply = [
+        "noreply", "base", "Someone Else", "someone@example.com", "Someone Else", "someone@example.com",
+        "Change another thing\n\nCo-authored-by: A. Example <123+alice@users.noreply.github.com>"
+      ].join(Homebrew::DevCmd::Contributions::GIT_LOG_FIELD_SEPARATOR)
 
-    counts = command.parse_git_log(
-      "#{unrelated}#{Homebrew::DevCmd::Contributions::GIT_LOG_RECORD_SEPARATOR}#{noreply}#{Homebrew::DevCmd::Contributions::GIT_LOG_RECORD_SEPARATOR}",
-      { "alice" => "Alice Example" },
-    )
+      command.parse_git_log(
+        "#{unrelated}#{Homebrew::DevCmd::Contributions::GIT_LOG_RECORD_SEPARATOR}#{noreply}#{Homebrew::DevCmd::Contributions::GIT_LOG_RECORD_SEPARATOR}",
+        { "alice" => "Alice Example" },
+      )
+    end
 
-    expect(counts.fetch("alice").fetch(:coauthor)).to eq(1)
+    it "matches them and ignores other emails' local parts" do
+      expect(counts.fetch("alice").fetch(:coauthor)).to eq(1)
+    end
   end
 
-  it "skips approval queries after Git meets the Lead repository thresholds", :aggregate_failures do
-    command = described_class.new(["--user=alice"])
-    repositories = {
-      "Homebrew/brew"          => [Pathname("/Homebrew/brew"), "origin/HEAD"],
-      "Homebrew/homebrew-core" => [Pathname("/Homebrew/homebrew-core"), "origin/HEAD"],
-    }
-    counts = {
-      merged_pr_author: 0, merged_pr_merger: 0, merged_pr: 25, approved_pr_review: 0, coauthor: 0
-    }
-    allow(Utils).to receive(:safe_popen_read).and_return("")
-    allow(command).to receive(:parse_git_log).and_return("alice" => counts)
-    allow(GitHub).to receive(:search_issues)
-      .with("", is: "merged", user: "Homebrew", author: "alice", merged: "2025-12-01..2026-02-28")
-      .and_return([])
-    expect(GitHub).not_to receive(:search_approved_pull_requests_in_user_or_organisation)
+  context "with Git contributions meeting the Lead thresholds" do
+    sig { returns(Homebrew::DevCmd::Contributions) }
+    subject(:command) { described_class.new(["--user=alice"]) }
 
-    expect(scan_primary_repositories(command,
-                                     repositories)).to eq("alice" => { "Homebrew/brew"          => counts,
-                                                                       "Homebrew/homebrew-core" => counts })
+    sig { returns(T::Hash[Symbol, Integer]) }
+    let(:counts) do
+      {
+        merged_pr_author: 0, merged_pr_merger: 0, merged_pr: 25, approved_pr_review: 0, coauthor: 0
+      }
+    end
+
+    before do
+      allow(Utils).to receive(:safe_popen_read).and_return("")
+      allow(command).to receive(:parse_git_log).and_return("alice" => counts)
+      allow(GitHub).to receive(:search_issues)
+        .with("", is: "merged", user: "Homebrew", author: "alice", merged: "2025-12-01..2026-02-28")
+        .and_return([])
+    end
+
+    it "skips approval queries", :aggregate_failures do
+      repositories = {
+        "Homebrew/brew"          => [Pathname("/Homebrew/brew"), "origin/HEAD"],
+        "Homebrew/homebrew-core" => [Pathname("/Homebrew/homebrew-core"), "origin/HEAD"],
+      }
+      expect(GitHub).not_to receive(:search_approved_pull_requests_in_user_or_organisation)
+      expect(scan_primary_repositories(command, repositories)).to eq({
+        "alice" => { "Homebrew/brew" => counts, "Homebrew/homebrew-core" => counts },
+      })
+    end
   end
 
   sig { params(repositories: T::Array[String]).void }
@@ -1305,41 +1560,52 @@ RSpec.describe Homebrew::DevCmd::Contributions do
       .and_return(repositories.map { |repo| { "repository_url" => "#{GitHub::API_URL}/repos/Homebrew/#{repo}" } })
   end
 
-  it "scopes capped review searches by repository until Lead activity is known", :aggregate_failures do
-    command = described_class.new(["--user=alice"])
-    repositories = primary_repository_refs
-    allow(Utils).to receive(:safe_popen_read).and_return("brew", "core", "cask")
-    allow(command).to receive(:parse_git_log) do |output, _|
-      contributions = empty_contributions
-      contributions[:coauthor] = 500 if output == "cask"
-      { "alice" => contributions }
+  context "with a capped organisation-wide review search" do
+    sig { returns(Homebrew::DevCmd::Contributions) }
+    subject(:command) { described_class.new(["--user=alice"]) }
+
+    before do
+      allow(Utils).to receive(:safe_popen_read).and_return("brew", "core", "cask")
+      allow(command).to receive(:parse_git_log) do |output, _|
+        contributions = empty_contributions
+        contributions[:coauthor] = 500 if output == "cask"
+        { "alice" => contributions }
+      end
+      stub_approved_reviews(Array.new(100, "homebrew-cask"))
     end
-    stub_approved_reviews(Array.new(100, "homebrew-cask"))
-    expect(GitHub).to receive(:search_issues)
-      .with("", is: "pr", review: "approved", repo: "Homebrew/brew", reviewed_by: "alice",
-            from: "2025-12-01", to: "2026-02-28")
-      .and_return(Array.new(25) { {} })
 
-    results = scan_primary_repositories(command, repositories)
+    sig { returns(T::Hash[String, Integer]) }
+    let(:approvals) do
+      results = scan_primary_repositories(command, primary_repository_refs)
+      results.fetch("alice").transform_values { |counts| counts.fetch(:approved_pr_review) }
+    end
 
-    approvals = results.fetch("alice").transform_values { |counts| counts.fetch(:approved_pr_review) }
-    expect(approvals).to eq("Homebrew/brew" => 25, "Homebrew/homebrew-core" => 0, "Homebrew/homebrew-cask" => 100)
+    it "scopes capped review searches by repository until Lead activity is known", :aggregate_failures do
+      expect(GitHub).to receive(:search_issues)
+        .with("", is: "pr", review: "approved", repo: "Homebrew/brew", reviewed_by: "alice",
+              from: "2025-12-01", to: "2026-02-28")
+        .and_return(Array.new(25) { {} })
+      expect(approvals).to eq("Homebrew/brew" => 25, "Homebrew/homebrew-core" => 0, "Homebrew/homebrew-cask" => 100)
+    end
   end
 
-  it "excludes the end date from approved review searches" do
-    command = described_class.new(["--user=alice"])
-    repositories = primary_repository_refs
-    allow(Utils).to receive(:safe_popen_read).and_return("")
-    allow(command).to receive(:parse_git_log) { { "alice" => empty_contributions } }
-    stub_approved_reviews(%w[brew homebrew-core])
+  context "with approved review searches" do
+    sig { returns(T::Hash[String, T::Hash[String, T::Hash[Symbol, Integer]]]) }
+    let(:results) do
+      command = described_class.new(["--user=alice"])
+      repositories = primary_repository_refs
+      allow(Utils).to receive(:safe_popen_read).and_return("")
+      allow(command).to receive(:parse_git_log) { { "alice" => empty_contributions } }
+      stub_approved_reviews(%w[brew homebrew-core])
 
-    results = scan_primary_repositories(command, repositories)
+      scan_primary_repositories(command, repositories)
+    end
 
-    expect(results.transform_values do |repository_counts|
-      repository_counts.transform_values { |repository_count| repository_count.fetch(:approved_pr_review) }
-    end).to eq("alice" => {
-      "Homebrew/brew" => 1, "Homebrew/homebrew-core" => 1, "Homebrew/homebrew-cask" => 0
-    })
+    it "excludes the end date" do
+      expect(results.transform_values do |repository_counts|
+        repository_counts.transform_values { |repository_count| repository_count.fetch(:approved_pr_review) }
+      end).to eq("alice" => { "Homebrew/brew" => 1, "Homebrew/homebrew-core" => 1, "Homebrew/homebrew-cask" => 0 })
+    end
   end
 
   context "when scanning maintainer activity" do
@@ -1361,52 +1627,79 @@ RSpec.describe Homebrew::DevCmd::Contributions do
       allow(command).to receive_messages(github_identities_for_username: ["alice"], closed_issue_counts: {})
     end
 
-    it "excludes self-merges even when another person authored the last commit" do
-      allow(command).to receive(:parse_git_log).and_call_original
-      output = [
-        ["merge", "base tip", "Alice", "alice@example.com", "Alice", "alice@example.com",
-         "Merge pull request #123 from Homebrew/topic"],
-        ["tip", "base", "Bot", "bot@example.com", "Bot", "bot@example.com", "Change something"],
-      ].map { |fields| fields.join(Homebrew::DevCmd::Contributions::GIT_LOG_FIELD_SEPARATOR) }
-       .join(Homebrew::DevCmd::Contributions::GIT_LOG_RECORD_SEPARATOR)
-      allow(Utils).to receive(:safe_popen_read).and_return(output)
-      allow(GitHub::API).to receive(:open_graphql)
-        .and_return({ "data" => { "repository" => { "pr123" => { "author" => { "login" => "alice" } } } } })
-      allow(GitHub::API).to receive(:open_rest).with(an_instance_of(URI::HTTPS)) do |uri|
-        if URI.decode_www_form(uri.query.to_s).to_h.fetch("q").include?("reviewed-by:")
-          { "items" => [], "total_count" => 0 }
-        else
-          { "items" => [{ "number" => 123 }], "total_count" => 1 }
+    context "when another person authored the last commit" do
+      before do
+        allow(command).to receive(:parse_git_log).and_call_original
+        output = [
+          ["merge", "base tip", "Alice", "alice@example.com", "Alice", "alice@example.com",
+           "Merge pull request #123 from Homebrew/topic"],
+          ["tip", "base", "Bot", "bot@example.com", "Bot", "bot@example.com", "Change something"],
+        ].map { |fields| fields.join(Homebrew::DevCmd::Contributions::GIT_LOG_FIELD_SEPARATOR) }
+         .join(Homebrew::DevCmd::Contributions::GIT_LOG_RECORD_SEPARATOR)
+        allow(Utils).to receive(:safe_popen_read).and_return(output)
+        allow(GitHub::API).to receive(:open_graphql)
+          .and_return({ "data" => { "repository" => { "pr123" => { "author" => { "login" => "alice" } } } } })
+        allow(GitHub::API).to receive(:open_rest).with(an_instance_of(URI::HTTPS)) do |uri|
+          if URI.decode_www_form(uri.query.to_s).to_h.fetch("q").include?("reviewed-by:")
+            { "items" => [], "total_count" => 0 }
+          else
+            { "items" => [{ "number" => 123 }], "total_count" => 1 }
+          end
         end
       end
 
-      results = scan_repository(command, "Homebrew/brew", name: "Alice", skip_reviews: true)
+      it "excludes self-merges even" do
+        results = scan_repository(command, "Homebrew/brew", name: "Alice", skip_reviews: true)
 
-      expect(results.fetch("alice").fetch("Homebrew/brew").fetch(:merged_pr_merger)).to eq(0)
+        expect(results.fetch("alice").fetch("Homebrew/brew").fetch(:merged_pr_merger)).to eq(0)
+      end
     end
 
-    it "caches unavailable PRs and stops once enough non-self merges are verified" do
-      calls = 0
-      allow(GitHub::API).to receive(:open_graphql).with(anything, variables: anything, raise_errors: false) do
-        calls += 1
-        { "data"   => { "repository" => (1..100).to_h do |number|
-          next ["pr1", nil] if number == 1
+    context "with an unavailable pull request" do
+      sig { returns([T::Array[T::Array[T.nilable(Integer)]], Integer]) }
+      let(:merge_counts) do
+        calls = 0
+        allow(GitHub::API).to receive(:open_graphql).with(anything, variables: anything, raise_errors: false) do
+          calls += 1
+          { "data"   => { "repository" => (1..100).to_h do |number|
+            next ["pr1", nil] if number == 1
 
-          first_batch = number <= 50
-          ["pr#{number}", { "author" => { "login" => first_batch ? "ALICE" : "bob" } }]
-        end },
-          "errors" => [{ "type" => "NOT_FOUND", "path" => ["repository", "pr1"], "message" => "PR unavailable" }] }
-      end
-      allow(GitHub::API).to receive(:open_rest).and_raise("Unexpected API search")
-      results = Array.new(2) do
-        command.scan_maintainer_contributions(
-          ["Homebrew/brew"], { "alice" => { "Homebrew/brew" => counts.dup } }, { "alice" => "alice" },
-          { "alice" => { "Homebrew/brew" => (1..2000).to_set(&:to_s) } },
-          from: "2026-01-01", to: "2026-02-01", skip_reviews_if_lead_met: true, progress: false
-        ).fetch("alice").fetch("Homebrew/brew").values_at(:merged_pr_merger, :merges_skipped)
+            first_batch = number <= 50
+            ["pr#{number}", { "author" => { "login" => first_batch ? "ALICE" : "bob" } }]
+          end },
+            "errors" => [{ "type" => "NOT_FOUND", "path" => ["repository", "pr1"], "message" => "PR unavailable" }] }
+        end
+        allow(GitHub::API).to receive(:open_rest).and_raise("Unexpected API search")
+        results = Array.new(2) do
+          command.scan_maintainer_contributions(
+            ["Homebrew/brew"], { "alice" => { "Homebrew/brew" => counts.dup } }, { "alice" => "alice" },
+            { "alice" => { "Homebrew/brew" => (1..2000).to_set(&:to_s) } },
+            from: "2026-01-01", to: "2026-02-01", skip_reviews_if_lead_met: true, progress: false
+          ).fetch("alice").fetch("Homebrew/brew").values_at(:merged_pr_merger, :merges_skipped)
+        end
+        [results, calls]
       end
 
-      expect([results, calls]).to eq([[[50, 1], [50, 1]], 1])
+      it "caches missing PRs and stops after verifying enough non-self merges" do
+        expect(merge_counts).to eq([[[50, 1], [50, 1]], 1])
+      end
+    end
+
+    sig { params(numbers: T::Set[String]).void }
+    def scan_merged_pull_requests(numbers)
+      command.scan_maintainer_contributions(
+        ["Homebrew/brew"], { "alice" => { "Homebrew/brew" => counts.dup } }, { "alice" => "alice" },
+        { "alice" => { "Homebrew/brew" => numbers } },
+        from: "2026-01-01", to: "2026-02-01", skip_reviews_if_lead_met: true, progress: false
+      )
+    end
+
+    sig { params(repos: T::Array[String], refs: T::Hash[String, [Pathname, String]]).void }
+    def scan_activity(repos, refs = {})
+      command.scan_contributions(
+        "Homebrew", repos, refs, { "alice" => "Alice" }, from: "2026-01-01", to: "2026-02-01",
+        skip_reviews_if_lead_met: true, progress: false
+      )
     end
 
     it "does not assess inactivity when an unavailable PR could change the result" do
@@ -1417,14 +1710,8 @@ RSpec.describe Homebrew::DevCmd::Contributions do
           ["pr#{number}", { "author" => { "login" => "bob" } }]
         end,
       } }, open_rest: { "items" => [], "total_count" => 0 })
-
-      expect do
-        command.scan_maintainer_contributions(
-          ["Homebrew/brew"], { "alice" => { "Homebrew/brew" => counts.dup } }, { "alice" => "alice" },
-          { "alice" => { "Homebrew/brew" => (1..40).to_set(&:to_s) } },
-          from: "2026-01-01", to: "2026-02-01", skip_reviews_if_lead_met: true, progress: false
-        )
-      end.to raise_error(SystemExit).and output(/unavailable PRs could change the activity assessment/).to_stderr
+      expect { scan_merged_pull_requests((1..40).to_set(&:to_s)) }
+        .to raise_error(SystemExit).and output(/unavailable PRs could change the activity assessment/).to_stderr
     end
 
     it "propagates API errors unrelated to individual missing PRs" do
@@ -1432,183 +1719,215 @@ RSpec.describe Homebrew::DevCmd::Contributions do
         "data"   => { "repository" => nil },
         "errors" => [{ "type" => "NOT_FOUND", "path" => ["repository"], "message" => "Repository unavailable" }],
       })
-
-      expect do
-        command.scan_maintainer_contributions(
-          ["Homebrew/brew"], { "alice" => { "Homebrew/brew" => counts.dup } }, { "alice" => "alice" },
-          { "alice" => { "Homebrew/brew" => Set["123"] } },
-          from: "2026-01-01", to: "2026-02-01", skip_reviews_if_lead_met: true, progress: false
-        )
-      end.to raise_error(GitHub::API::Error, "Repository unavailable")
+      expect { scan_merged_pull_requests(Set["123"]) }
+        .to raise_error(GitHub::API::Error, "Repository unavailable")
     end
 
     it "skips review queries when merges already meet both repository thresholds" do
       expect(command).not_to receive(:approved_pull_request?)
-      command.scan_contributions(
-        "Homebrew",
-        repositories, repositories.to_h { |repo| [repo, [Pathname("/#{repo}"), "origin/HEAD"]] },
-        { "alice" => "Alice" }, from: "2026-01-01", to: "2026-02-01",
-        skip_reviews_if_lead_met: true, progress: false
-      )
+      refs = repositories.to_h { |repo| [repo, [Pathname("/#{repo}"), "origin/HEAD"]] }
+      scan_activity(repositories, refs)
     end
 
-    it "stops verifying approvals once confirmed contributions meet the thresholds" do
-      counts[:merged_pr_merger] = 19
-      allow(GitHub::API).to receive(:open_rest).with(an_instance_of(URI::HTTPS)).and_return(
-        { "items" => [{ "number" => 123 }, { "number" => 124 }, { "number" => 125 }], "total_count" => 3 },
-      )
-      allow(command).to receive(:approved_pull_request?).and_return(true)
+    context "with enough confirmed contributions" do
+      sig { returns(T::Hash[String, T::Hash[String, T::Hash[Symbol, Integer]]]) }
+      let(:results) do
+        counts[:merged_pr_merger] = 19
+        allow(GitHub::API).to receive(:open_rest).with(an_instance_of(URI::HTTPS)).and_return(
+          { "items" => [{ "number" => 123 }, { "number" => 124 }, { "number" => 125 }], "total_count" => 3 },
+        )
+        allow(command).to receive(:approved_pull_request?).and_return(true)
 
-      results = command.scan_contributions(
-        "Homebrew",
-        repositories, repositories.to_h { |repo| [repo, [Pathname("/#{repo}"), "origin/HEAD"]] },
-        { "alice" => "Alice" }, from: "2026-01-01", to: "2026-02-01",
-        skip_reviews_if_lead_met: true, progress: false
-      )
-
-      expect(results.fetch("alice").transform_values { |result| result.fetch(:approved_pr_review) })
-        .to eq("Homebrew/brew" => 2, "Homebrew/homebrew-core" => 1)
-    end
-
-    it "continues onto later candidate pages when earlier matches are not approvals" do
-      allow(GitHub::API).to receive(:open_rest).with(an_instance_of(URI::HTTPS)) do |uri|
-        { "items" => [{ "number" => uri.query.include?("page=2") ? 124 : 123 }], "total_count" => 101 }
+        command.scan_contributions(
+          "Homebrew",
+          repositories, repositories.to_h { |repo| [repo, [Pathname("/#{repo}"), "origin/HEAD"]] },
+          { "alice" => "Alice" }, from: "2026-01-01", to: "2026-02-01",
+          skip_reviews_if_lead_met: true, progress: false
+        )
       end
-      allow(command).to receive(:approved_pull_request?) { |_, number, *_args| number == 124 }
 
-      results = command.scan_maintainer_contributions(
-        ["Homebrew/brew"],
-        { "alice" => { "Homebrew/brew" => { merged_pr_merger: 0, approved_pr_review: 0, closed_issue: 0 } } },
-        { "alice" => "alice" }, { "alice" => { "Homebrew/brew" => Set.new } },
-        from: "2026-01-01", to: "2026-02-01", skip_reviews_if_lead_met: false, progress: false
-      )
-
-      expect(results.fetch("alice").fetch("Homebrew/brew").fetch(:approved_pr_review)).to eq(1)
+      it "stops verifying approvals" do
+        expect(results.fetch("alice").transform_values { |result| result.fetch(:approved_pr_review) })
+          .to eq("Homebrew/brew" => 2, "Homebrew/homebrew-core" => 1)
+      end
     end
 
-    it "does not count a review again when the same maintainer merged the PR" do
-      allow(GitHub::API).to receive(:open_graphql)
-        .and_return({ "data" => { "repository" => { "pr123" => { "author" => { "login" => "bob" } } } } })
-      allow(command).to receive(:parse_git_log) do |_, _, merger_pull_requests:, **_kwargs|
-        merger_pull_requests.fetch("alice") << "123"
-        { "alice" => counts.dup }
+    context "when earlier matches are not approvals" do
+      sig { returns(T::Hash[String, T::Hash[String, T::Hash[Symbol, Integer]]]) }
+      let(:results) do
+        allow(GitHub::API).to receive(:open_rest).with(an_instance_of(URI::HTTPS)) do |uri|
+          { "items" => [{ "number" => uri.query.include?("page=2") ? 124 : 123 }], "total_count" => 101 }
+        end
+        allow(command).to receive(:approved_pull_request?) { |_, number, *_args| number == 124 }
+
+        command.scan_maintainer_contributions(
+          ["Homebrew/brew"],
+          { "alice" => { "Homebrew/brew" => { merged_pr_merger: 0, approved_pr_review: 0, closed_issue: 0 } } },
+          { "alice" => "alice" }, { "alice" => { "Homebrew/brew" => Set.new } },
+          from: "2026-01-01", to: "2026-02-01", skip_reviews_if_lead_met: false, progress: false
+        )
       end
-      allow(GitHub::API).to receive(:open_rest).with(an_instance_of(URI::HTTPS)) do |uri|
-        if URI.decode_www_form(uri.query.to_s).to_h.fetch("q").include?("reviewed-by:")
-          { "items" => [{ "number" => 123 }], "total_count" => 1 }
-        else
-          { "items" => [], "total_count" => 0 }
+
+      it "continues onto later candidate pages" do
+        expect(results.fetch("alice").fetch("Homebrew/brew").fetch(:approved_pr_review)).to eq(1)
+      end
+    end
+
+    context "when the same maintainer merged the PR" do
+      before do
+        allow(GitHub::API).to receive(:open_graphql)
+          .and_return({ "data" => { "repository" => { "pr123" => { "author" => { "login" => "bob" } } } } })
+        allow(command).to receive(:parse_git_log) do |_, _, merger_pull_requests:, **_kwargs|
+          merger_pull_requests.fetch("alice") << "123"
+          { "alice" => counts.dup }
+        end
+        allow(GitHub::API).to receive(:open_rest).with(an_instance_of(URI::HTTPS)) do |uri|
+          if URI.decode_www_form(uri.query.to_s).to_h.fetch("q").include?("reviewed-by:")
+            { "items" => [{ "number" => 123 }], "total_count" => 1 }
+          else
+            { "items" => [], "total_count" => 0 }
+          end
         end
       end
-      expect(command).not_to receive(:approved_pull_request?)
 
-      scan_repository(command, "Homebrew/brew", name: "Alice")
+      it "does not count a review again" do
+        expect(command).not_to receive(:approved_pull_request?)
+
+        scan_repository(command, "Homebrew/brew", name: "Alice")
+      end
     end
 
     it "rejects incomplete candidate searches before reporting inactivity" do
       allow(GitHub::API).to receive(:open_rest).with(an_instance_of(URI::HTTPS)).and_return(
         { "items" => [], "total_count" => 0, "incomplete_results" => true },
       )
-
-      expect do
-        command.scan_contributions(
-          "Homebrew",
-          ["Homebrew/brew"], {}, { "alice" => "Alice" },
-          from: "2026-01-01", to: "2026-02-01", skip_reviews_if_lead_met: true, progress: false
-        )
-      end.to raise_error(SystemExit)
+      expect { scan_activity(["Homebrew/brew"]) }.to raise_error(SystemExit)
     end
 
     it "counts issue closures towards the activity thresholds" do
       allow(command).to receive(:closed_issue_counts).and_return("alice" => 25)
       expect(command).not_to receive(:approved_pull_request?)
-
-      command.scan_contributions(
-        "Homebrew",
-        repositories, {}, { "alice" => "Alice" },
-        from: "2026-01-01", to: "2026-02-01", skip_reviews_if_lead_met: true, progress: false
-      )
+      scan_activity(repositories)
     end
   end
 
   sig { returns(Homebrew::DevCmd::Contributions) }
   def report_command = described_class.new(["--maintainer-report-csv=2026-1"])
 
-  it "reuses all API responses for an identical completed-period maintainer scan" do
-    output = ["merge", "base tip", "Alice", "alice@example.com", "Alice", "alice@example.com",
-              "Merge pull request #123 from bob/topic"]
-             .join(Homebrew::DevCmd::Contributions::GIT_LOG_FIELD_SEPARATOR)
-    allow(Utils).to receive(:safe_popen_read).and_return(output)
-    allow(GitHub::API).to receive_messages(
-      open_rest:    { "items" => [{ "number" => 456 }], "total_count" => 1 },
-      open_graphql: { "data" => { "repository" => { "pr123" => { "author" => { "login" => "bob" } } } } },
-    )
-    issues = { "issues" => { "nodes" => [], "pageInfo" => { "hasNextPage" => false } } }
-    pull_request = { "pullRequest" => {
-      "mergedAt" => "2026-01-20T00:00:00Z", "author" => { "login" => "bob" },
-      "timelineItems" => {
-        "nodes"    => [{ "id" => "review", "author" => { "login" => "alice" },
-                      "submittedAt" => "2026-01-15T12:00:00Z", "state" => "APPROVED",
-                      "authorCanPushToRepository" => true }],
-        "pageInfo" => { "hasNextPage" => false },
-      }
-    } }
-    allow(GitHub::API).to receive(:paginate_graphql) do |query, **_kwargs, &block|
-      block.call("repository" => (query.include?("issues(") ? issues : pull_request))
-    end
-    scan = -> { scan_repository(report_command, "Homebrew/brew", name: "Alice", skip_reviews: true) }
-    scan.call
-    [:open_rest, :open_graphql, :paginate_graphql].each do |method|
-      allow(GitHub::API).to receive(method).and_raise("Unexpected API call on a cached rerun")
-    end
-
-    expect(scan.call.dig("alice", "Homebrew/brew")).to eq(merged_pr_merger: 1, approved_pr_review: 1, closed_issue: 0)
-  end
-
-  it "rejects historical reports using the old contribution criteria" do
-    command = described_class.new([])
-    result = Dir.chdir(mktmpdir) do
-      Pathname("brew-contributions-2026-01-01-to-2026-02-01.csv")
-        .write("username,brew issues closed,brew total,core total,cask total\nAlice,0,50,50,0\n")
-      command.maintainer_activity_report("2026-01-01", "2026-02-01")
-    end
-
-    expect(result).to be_nil
-  end
-
-  it "caches completed GitHub searches in the prunable Homebrew cache", :aggregate_failures do
-    command = report_command
-    results = [{ "repository_url" => "#{GitHub::API_URL}/repos/Homebrew/brew" }]
-    key = %w[approved Homebrew alice 2026-1]
-    expect(command.cached_github_request(Array, *key, to: "2026-03-01") { results }).to eq(results)
-    expect(command.cached_github_request(Array, *key, to: "2026-03-01") { raise "Cache miss" }).to eq(results)
-    cache_file = HOMEBREW_CACHE.children.fetch(0)
-    expect(cache_file.basename.to_s).to match(/\Acontributions--[a-f\d]{64}\.json\z/)
-
-    expect do
-      Homebrew::Cleanup.new(days: 0, cache: HOMEBREW_CACHE)
-                       .cleanup_cache([{ path: cache_file, type: nil }], cleanup_unreferenced: false)
-    end.to output(/Removing:/).to_stdout
-    expect(cache_file).not_to exist
-  end
-
-  it "backs off secondary limits and stops after three retries", :aggregate_failures do
-    command = described_class.new([])
-    error = GitHub::API::RateLimitExceededError.new("Secondary rate limit", reset: 0, resource: "secondary", limit: 0)
-    delays = []
-    calls = 0
-    allow(GitHub::API).to receive(:sleep_for_rate_limit) do |_, minimum:|
-      delays << minimum
-      raise "Too many retries" if delays.length > 3
-    end
-    expect do
-      command.cached_github_request(Array, "limited", to: "2026-03-01") do
-        calls += 1
-        raise error
+  context "for an identical completed-period maintainer scan" do
+    before do
+      output = ["merge", "base tip", "Alice", "alice@example.com", "Alice", "alice@example.com",
+                "Merge pull request #123 from bob/topic"]
+               .join(Homebrew::DevCmd::Contributions::GIT_LOG_FIELD_SEPARATOR)
+      allow(Utils).to receive(:safe_popen_read).and_return(output)
+      allow(GitHub::API).to receive_messages(
+        open_rest:    { "items" => [{ "number" => 456 }], "total_count" => 1 },
+        open_graphql: { "data" => { "repository" => { "pr123" => { "author" => { "login" => "bob" } } } } },
+      )
+      issues = { "issues" => { "nodes" => [], "pageInfo" => { "hasNextPage" => false } } }
+      pull_request = { "pullRequest" => {
+        "mergedAt" => "2026-01-20T00:00:00Z", "author" => { "login" => "bob" },
+        "timelineItems" => {
+          "nodes"    => [{ "id" => "review", "author" => { "login" => "alice" },
+                        "submittedAt" => "2026-01-15T12:00:00Z", "state" => "APPROVED",
+                        "authorCanPushToRepository" => true }],
+          "pageInfo" => { "hasNextPage" => false },
+        }
+      } }
+      allow(GitHub::API).to receive(:paginate_graphql) do |query, **_kwargs, &block|
+        block.call("repository" => (query.include?("issues(") ? issues : pull_request))
       end
-    end.to raise_error(error)
+    end
 
-    expect([calls, delays]).to eq([4, [60, 120, 240]])
+    sig { returns(T::Hash[String, T::Hash[String, T::Hash[Symbol, Integer]]]) }
+    let(:cached_scan) do
+      scan = -> { scan_repository(report_command, "Homebrew/brew", name: "Alice", skip_reviews: true) }
+      scan.call
+      [:open_rest, :open_graphql, :paginate_graphql].each do |method|
+        allow(GitHub::API).to receive(method).and_raise("Unexpected API call on a cached rerun")
+      end
+      scan.call
+    end
+
+    it "reuses all API responses" do
+      expect(cached_scan.dig("alice",
+                             "Homebrew/brew")).to eq(merged_pr_merger: 1, approved_pr_review: 1, closed_issue: 0)
+    end
+  end
+
+  context "with historical reports using the old contribution criteria" do
+    sig { returns(T.nilable(T::Hash[String, [T::Boolean, T::Boolean]])) }
+    let(:result) do
+      command = described_class.new([])
+      Dir.chdir(mktmpdir) do
+        Pathname("brew-contributions-2026-01-01-to-2026-02-01.csv")
+          .write("username,brew issues closed,brew total,core total,cask total\nAlice,0,50,50,0\n")
+        command.maintainer_activity_report("2026-01-01", "2026-02-01")
+      end
+    end
+
+    it "rejects the reports" do
+      expect(result).to be_nil
+    end
+  end
+
+  context "with a completed GitHub request" do
+    sig { returns(Homebrew::DevCmd::Contributions) }
+    subject(:command) { report_command }
+
+    sig { returns(T::Array[String]) }
+    def key = %w[approved Homebrew alice 2026-1]
+
+    sig { returns(T::Array[T::Hash[String, String]]) }
+    def results = [{ "repository_url" => "#{GitHub::API_URL}/repos/Homebrew/brew" }]
+
+    sig { returns(Pathname) }
+    let(:cache_file) do
+      command.cached_github_request(Array, *key, to: "2026-03-01") { results }
+      HOMEBREW_CACHE.children.fetch(0)
+    end
+
+    it "serves the second request from the cache", :aggregate_failures do
+      expect(command.cached_github_request(Array, *key, to: "2026-03-01") { results }).to eq(results)
+      expect(command.cached_github_request(Array, *key, to: "2026-03-01") { raise "Cache miss" }).to eq(results)
+    end
+
+    it "names the cache file using the request digest" do
+      expect(cache_file.basename.to_s).to match(/\Acontributions--[a-f\d]{64}\.json\z/)
+    end
+
+    it "writes a cache file that brew cleanup can remove", :aggregate_failures do
+      expect do
+        Homebrew::Cleanup.new(days: 0, cache: HOMEBREW_CACHE)
+                         .cleanup_cache([{ path: cache_file, type: nil }], cleanup_unreferenced: false)
+      end.to output(/Removing:/).to_stdout
+      expect(cache_file).not_to exist
+    end
+  end
+
+  context "with a secondary rate limit" do
+    sig { returns(GitHub::API::RateLimitExceededError) }
+    subject(:error) do
+      GitHub::API::RateLimitExceededError.new("Secondary rate limit", reset: 0, resource: "secondary", limit: 0)
+    end
+
+    sig { returns(T::Array[Integer]) }
+    let(:delays) { [] }
+
+    before do
+      allow(GitHub::API).to receive(:sleep_for_rate_limit) do |_, minimum:|
+        delays << minimum
+        raise "Too many retries" if delays.length > 3
+      end
+    end
+
+    it "backs off secondary limits and stops after three retries", :aggregate_failures do
+      api = instance_double(Proc)
+      expect(api).to receive(:call).exactly(4).times.and_raise(error)
+      expect { described_class.new([]).cached_github_request(Array, "limited", to: "2026-03-01", &api.method(:call)) }
+        .to raise_error(error)
+      expect(delays).to eq([60, 120, 240])
+    end
   end
 
   it "warns about unreadable cache files before deleting them" do
@@ -1629,16 +1948,20 @@ RSpec.describe Homebrew::DevCmd::Contributions do
     end.to output(/Deleting contributions cache .* containing Hash rather than Array/).to_stderr
   end
 
-  it "caches GitHub profile lookups", :aggregate_failures do
-    command = described_class.new(["--user=alice"])
-    expect(GitHub::API).to receive(:open_rest).with(GitHub.url_to("users", "alice"))
-                                              .once
-                                              .and_return({ "name"  => "Alice Example",
-                                                            "email" => "alice@example.com" })
+  context "with GitHub profile lookups" do
+    sig { returns(Homebrew::DevCmd::Contributions) }
+    let!(:command) { described_class.new(["--user=alice"]) }
 
-    identities = Array.new(2) { command.github_identities_for_username("alice", to: "2026-03-01") }
+    it "caches the results", :aggregate_failures do
+      expect(GitHub::API).to receive(:open_rest).with(GitHub.url_to("users", "alice"))
+                                                .once
+                                                .and_return({ "name"  => "Alice Example",
+                                                              "email" => "alice@example.com" })
 
-    expect(identities).to eq([["alice", "Alice Example", "alice@example.com"]] * 2)
+      identities = Array.new(2) { command.github_identities_for_username("alice", to: "2026-03-01") }
+
+      expect(identities).to eq([["alice", "Alice Example", "alice@example.com"]] * 2)
+    end
   end
 
   it "retains former usernames as Git identities in maintainer reports" do

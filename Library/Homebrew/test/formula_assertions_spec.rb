@@ -72,8 +72,12 @@ RSpec.describe Homebrew::Assertions do
       end
     end
 
-    context "when escalating to KILL" do
+    shared_context "when escalating to KILL" do
       before { stub_const("Homebrew::Assertions::TEST_PROCESS_GRACE_PERIOD", 0.1) }
+    end
+
+    context "when escalating to KILL" do
+      include_context "when escalating to KILL"
 
       it "kills the worker when its leader ignores the requested signal" do
         expect(remaining_worker_output(:ignore)).to eq("")
@@ -90,8 +94,12 @@ RSpec.describe Homebrew::Assertions do
       it "kills the worker and the leader when the leader changes process groups" do
         expect(remaining_worker_output(:move_group)).to eq("")
       end
+    end
 
-      it "kills and reaps a child that ignores the requested signal" do
+    context "when escalating to KILL with a child that ignores the requested signal" do
+      include_context "when escalating to KILL"
+
+      before do
         IO.pipe do |reader, writer|
           formula_assertions.with_test_process(RbConfig.ruby, "-e", <<~RUBY, out: writer) do
             Signal.trap(:TERM, :IGNORE)
@@ -103,7 +111,9 @@ RSpec.describe Homebrew::Assertions do
             reader.gets
           end
         end
+      end
 
+      it "kills and reaps the child" do
         expect($CHILD_STATUS.termsig).to eq Signal.list.fetch("KILL")
       end
     end
@@ -114,19 +124,22 @@ RSpec.describe Homebrew::Assertions do
       end.to raise_error(RuntimeError, "test failed")
     end
 
+    sig { params(error: T.nilable(Exception)).void }
+    def reap_child(error = nil)
+      formula_assertions.with_test_process("/bin/sh", "-c", "exit 0") do |pid|
+        Process.wait(pid)
+        raise error if error
+      end
+    end
+
     it "leaves a child reaped by the test block alone" do
       expect(Process).not_to receive(:kill)
 
-      formula_assertions.with_test_process("/bin/sh", "-c", "exit 0") { |pid| Process.wait(pid) }
+      reap_child
     end
 
     it "preserves the test block's exception after it reaps the child" do
-      expect do
-        formula_assertions.with_test_process("/bin/sh", "-c", "exit 0") do |pid|
-          Process.wait(pid)
-          raise Errno::ECHILD, "test failed"
-        end
-      end.to raise_error(Errno::ECHILD, /test failed/)
+      expect { reap_child(Errno::ECHILD.new("test failed")) }.to raise_error(Errno::ECHILD, /test failed/)
     end
 
     it "preserves errors when spawning the child fails" do
@@ -188,16 +201,22 @@ RSpec.describe Homebrew::Assertions do
     expect(formula_assertions.shell_output(executable)).to eq("literal")
   end
 
-  it "executes a relative Pathname literally rather than through PATH" do
-    directory = mktmpdir
-    (directory/"tool").write("#!/bin/sh\nprintf local\n")
-    (directory/"tool").chmod(0755)
-    shadow = directory/"shadow"
-    shadow.mkpath
-    (shadow/"tool").write("#!/bin/sh\nprintf shadowed\n")
-    (shadow/"tool").chmod(0755)
-    ENV["PATH"] = "#{shadow}:/usr/bin:/bin"
+  context "with a relative Pathname" do
+    sig { returns(Pathname) }
+    let(:directory) { mktmpdir }
 
-    expect(directory.cd { formula_assertions.shell_output(Pathname("tool")) }).to eq("local")
+    before do
+      (directory/"tool").write("#!/bin/sh\nprintf local\n")
+      (directory/"tool").chmod(0755)
+      shadow = directory/"shadow"
+      shadow.mkpath
+      (shadow/"tool").write("#!/bin/sh\nprintf shadowed\n")
+      (shadow/"tool").chmod(0755)
+      ENV["PATH"] = "#{shadow}:/usr/bin:/bin"
+    end
+
+    it "executes it literally without searching PATH" do
+      expect(directory.cd { formula_assertions.shell_output(Pathname("tool")) }).to eq("local")
+    end
   end
 end

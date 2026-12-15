@@ -157,17 +157,16 @@ RSpec.describe Homebrew::Livecheck::Strategy::GithubReleases do
       expect(github_releases.versions_from_content(content, regex)).to eq(matches)
     end
 
-    it "returns an array of version strings when given content and a block", :aggregate_failures do
+    it "wraps the version returned by a block in an array" do
       # Returning a string from block
       expect(github_releases.versions_from_content(content, regex) { "1.2.3" }).to eq(["1.2.3"])
+    end
 
+    it "skips drafts and prereleases in the block" do
       # Returning an array of strings from block
       expect(github_releases.versions_from_content(content, regex) do |json, regex|
-        json.map do |release|
-          next if release["draft"] || release["prerelease"]
-
-          release["tag_name"]&.[](regex, 1)
-        end
+        json.reject { |release| release["draft"] || release["prerelease"] }
+            .map { |release| release["tag_name"]&.[](regex, 1) }
       end).to eq(matches)
     end
 
@@ -182,7 +181,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::GithubReleases do
   end
 
   describe "::find_versions" do
-    let(:match_data) do
+    subject(:match_data) do
       base = {
         matches: matches.to_h { |v| [v, Version.new(v)] },
         regex:,
@@ -288,13 +287,14 @@ RSpec.describe Homebrew::Livecheck::Strategy::GithubReleases do
         .to eq(match_data[:cached])
     end
 
-    it "finds versions in provided content with a strategy block" do
-      brew_regex = /^v?(\d+(?:\.\d+)+)$/i
-      allow(GitHub::API).to receive(:credentials).and_return(nil)
+    context "with a strategy block" do
+      subject(:brew_regex) { /^v?(\d+(?:\.\d+)+)$/i }
 
-      # This `strategy` block is unnecessary but it's intended to test using a
-      # regex in a `strategy` block.
-      expect(
+      let(:matched_versions) do
+        allow(GitHub::API).to receive(:credentials).and_return(nil)
+
+        # This `strategy` block is unnecessary but it's intended to test using a
+        # regex in a `strategy` block.
         github_releases.find_versions(
           url:     github_urls[:brew_tag_archive],
           regex:   brew_regex,
@@ -308,11 +308,15 @@ RSpec.describe Homebrew::Livecheck::Strategy::GithubReleases do
 
             match[1]
           end
-        end,
-      ).to eq(match_data[:cached].merge({
-        matches: ["1.2.3", "1.2.2"].to_h { |v| [v, Version.new(v)] },
-        regex:   brew_regex,
-      }))
+        end
+      end
+
+      it "finds versions in provided content" do
+        expect(matched_versions).to eq(match_data[:cached].merge({
+          matches: ["1.2.3", "1.2.2"].to_h { |v| [v, Version.new(v)] },
+          regex:   brew_regex,
+        }))
+      end
     end
 
     it "raises an error when `HOMEBREW_NO_GITHUB_API` is set and an API request would be made" do

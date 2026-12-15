@@ -73,17 +73,21 @@ RSpec.describe Homebrew::Diagnostic::Checks do
       ENV.delete("HOMEBREW_DEVELOPER")
     end
 
-    it "reports Tier 2 for a pre-release macOS version on Apple Silicon" do
-      macos_version = MacOSVersion.new("30")
-      allow(Hardware::CPU).to receive(:intel?).and_return(false)
-      allow(OS::Mac).to receive_messages(version: macos_version, full_version: macos_version)
-      allow(OS::Mac.version).to receive_messages(outdated_release?: false, prerelease?: true)
+    context "for a pre-release macOS version on Apple Silicon" do
+      before do
+        macos_version = MacOSVersion.new("30")
+        allow(Hardware::CPU).to receive(:intel?).and_return(false)
+        allow(OS::Mac).to receive_messages(version: macos_version, full_version: macos_version)
+        allow(OS::Mac.version).to receive_messages(outdated_release?: false, prerelease?: true)
+      end
 
-      finding = checks.check_for_unsupported_macos
-      expect(finding).to have_attributes(
-        tier: 2,
-        text: match("We do not provide support for this pre-release version."),
-      )
+      it "reports Tier 2" do
+        finding = checks.check_for_unsupported_macos
+        expect(finding).to have_attributes(
+          tier: 2,
+          text: match("We do not provide support for this pre-release version."),
+        )
+      end
     end
 
     it "reports Tier 3 on Intel macOS" do
@@ -102,18 +106,22 @@ RSpec.describe Homebrew::Diagnostic::Checks do
       )
     end
 
-    it "preserves the remediation for outdated macOS on Intel" do
-      macos_version = MacOSVersion.new("13")
-      allow(Hardware::CPU).to receive(:intel?).and_return(true)
-      allow(OS::Mac).to receive_messages(version: macos_version, full_version: macos_version)
-      allow(OS::Mac.version).to receive_messages(outdated_release?: true, prerelease?: false)
+    context "for outdated macOS on Intel" do
+      before do
+        macos_version = MacOSVersion.new("13")
+        allow(Hardware::CPU).to receive(:intel?).and_return(true)
+        allow(OS::Mac).to receive_messages(version: macos_version, full_version: macos_version)
+        allow(OS::Mac.version).to receive_messages(outdated_release?: true, prerelease?: false)
+      end
 
-      finding = checks.check_for_unsupported_macos
-      expect(finding).to have_attributes(
-        tier:        3,
-        text:        include("We (and Apple) do not provide support for this old version."),
-        remediation: have_attributes(text: include("MacPorts")),
-      )
+      it "preserves the remediation" do
+        finding = checks.check_for_unsupported_macos
+        expect(finding).to have_attributes(
+          tier:        3,
+          text:        include("We (and Apple) do not provide support for this old version."),
+          remediation: have_attributes(text: include("MacPorts")),
+        )
+      end
     end
   end
 

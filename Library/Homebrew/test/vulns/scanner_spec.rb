@@ -78,32 +78,37 @@ RSpec.describe Homebrew::Vulns::Scanner do
   end
 
   describe "#build_target" do
-    it "derives repo from head and tag from stable version for a non-forge tarball" do
-      curl = formula("curl") do
-        T.bind(self, T.class_of(Formula))
-        url "https://curl.se/download/curl-8.5.0.tar.bz2"
-        head "https://github.com/curl/curl.git"
+    context "for a non-forge tarball" do
+      let(:target) do
+        curl = formula("curl") do
+          T.bind(self, T.class_of(Formula))
+          url "https://curl.se/download/curl-8.5.0.tar.bz2"
+          head "https://github.com/curl/curl.git"
+        end
+
+        described_class.new([curl]).build_target(curl)
       end
 
-      target = described_class.new([curl]).build_target(curl)
-
-      expect(target).to have_attributes(repo_url: "https://github.com/curl/curl",
-                                        tag:      "8.5.0",
-                                        version:  "8.5.0")
+      it "derives repo from head and tag from stable version" do
+        expect(target).to have_attributes(repo_url: "https://github.com/curl/curl", tag: "8.5.0", version: "8.5.0")
+      end
     end
 
-    it "queries a non-forge head URL verbatim when no candidate is a supported forge" do
-      bash = formula("bash") do
-        T.bind(self, T.class_of(Formula))
-        homepage "https://www.gnu.org/software/bash/"
-        url "https://ftpmirror.gnu.org/gnu/bash/bash-5.3.tar.gz"
-        head "https://git.savannah.gnu.org/git/bash.git"
+    context "when no candidate is a supported forge" do
+      let(:target) do
+        bash = formula("bash") do
+          T.bind(self, T.class_of(Formula))
+          homepage "https://www.gnu.org/software/bash/"
+          url "https://ftpmirror.gnu.org/gnu/bash/bash-5.3.tar.gz"
+          head "https://git.savannah.gnu.org/git/bash.git"
+        end
+
+        described_class.new([bash]).build_target(bash)
       end
 
-      target = described_class.new([bash]).build_target(bash)
-
-      expect(target).to have_attributes(repo_url: "https://git.savannah.gnu.org/git/bash.git",
-                                        tag:      "5.3")
+      it "queries a non-forge head URL verbatim" do
+        expect(target).to have_attributes(repo_url: "https://git.savannah.gnu.org/git/bash.git", tag: "5.3")
+      end
     end
 
     it "queries a non-forge stable URL verbatim when its path yields a tag" do
@@ -115,64 +120,73 @@ RSpec.describe Homebrew::Vulns::Scanner do
                                         tag:      "v1.2.3")
     end
 
-    it "prefers an explicit stable tag over the derived version" do
-      aom = formula("aom") do
-        T.bind(self, T.class_of(Formula))
-        homepage "https://github.com/AomediaOrg/aom"
-        url "https://aomedia.googlesource.com/aom.git", tag: "v3.13.1"
+    context "with an explicit stable tag" do
+      let(:target) do
+        aom = formula("aom") do
+          T.bind(self, T.class_of(Formula))
+          homepage "https://github.com/AomediaOrg/aom"
+          url "https://aomedia.googlesource.com/aom.git", tag: "v3.13.1"
+        end
+
+        described_class.new([aom]).build_target(aom)
       end
 
-      target = described_class.new([aom]).build_target(aom)
-
-      expect(target).to have_attributes(repo_url: "https://github.com/aomediaorg/aom",
-                                        tag:      "v3.13.1")
+      it "prefers the tag over the derived version" do
+        expect(target).to have_attributes(repo_url: "https://github.com/aomediaorg/aom", tag: "v3.13.1")
+      end
     end
 
-    it "queries the SBOM versionInfo when the SBOM downloadLocation has no extractable tag" do
-      curl = formula("curl") do
-        T.bind(self, T.class_of(Formula))
-        url "https://curl.se/download/curl-8.5.0.tar.bz2"
-        head "https://github.com/curl/curl.git"
+    context "when the SBOM downloadLocation has no extractable tag" do
+      let!(:curl) do
+        formula("curl") do
+          T.bind(self, T.class_of(Formula))
+          url "https://curl.se/download/curl-8.5.0.tar.bz2"
+          head "https://github.com/curl/curl.git"
+        end
       end
-      Dir.mktmpdir do |dir|
+
+      before do
+        dir = mktmpdir.to_s
         prefix = Pathname(dir)
         (prefix/"sbom.spdx.json").write JSON.generate(
           packages: [{ SPDXID:           "SPDXRef-Archive-curl-src",
                        downloadLocation: "https://curl.se/download/curl-8.4.0.tar.bz2",
                        versionInfo:      "8.4.0" }],
         )
-        allow(curl).to receive_messages(
-          any_installed_prefix:  prefix,
-          any_installed_version: PkgVersion.parse("8.4.0"),
-        )
+        allow(curl)
+          .to receive_messages(any_installed_prefix: prefix, any_installed_version: PkgVersion.parse("8.4.0"))
+      end
 
+      it "queries the SBOM versionInfo" do
         target = described_class.new([curl]).build_target(curl)
 
-        expect(target).to have_attributes(repo_url:            "https://github.com/curl/curl",
-                                          tag:                 "8.4.0",
-                                          from_installed_sbom: true)
+        expect(target)
+          .to have_attributes(repo_url: "https://github.com/curl/curl", tag: "8.4.0", from_installed_sbom: true)
       end
     end
 
-    it "queries a non-forge head URL verbatim when the SBOM downloadLocation host is unsupported" do
-      bash = formula("bash") do
-        T.bind(self, T.class_of(Formula))
-        homepage "https://www.gnu.org/software/bash/"
-        url "https://ftpmirror.gnu.org/gnu/bash/bash-5.3.tar.gz"
-        head "https://git.savannah.gnu.org/git/bash.git"
+    context "when the SBOM downloadLocation host is unsupported" do
+      let!(:bash) do
+        formula("bash") do
+          T.bind(self, T.class_of(Formula))
+          homepage "https://www.gnu.org/software/bash/"
+          url "https://ftpmirror.gnu.org/gnu/bash/bash-5.3.tar.gz"
+          head "https://git.savannah.gnu.org/git/bash.git"
+        end
       end
-      Dir.mktmpdir do |dir|
+
+      before do
+        dir = mktmpdir.to_s
         prefix = Pathname(dir)
         (prefix/"sbom.spdx.json").write JSON.generate(
           packages: [{ SPDXID:           "SPDXRef-Archive-bash-src",
                        downloadLocation: "https://ftpmirror.gnu.org/gnu/bash/bash-5.2.tar.gz",
                        versionInfo:      "5.2" }],
         )
-        allow(bash).to receive_messages(
-          any_installed_prefix:  prefix,
-          any_installed_version: PkgVersion.parse("5.2"),
-        )
+        allow(bash).to receive_messages(any_installed_prefix: prefix, any_installed_version: PkgVersion.parse("5.2"))
+      end
 
+      it "queries a non-forge head URL verbatim" do
         target = described_class.new([bash]).build_target(bash)
 
         expect(target).to have_attributes(repo_url:            "https://git.savannah.gnu.org/git/bash.git",
@@ -183,9 +197,10 @@ RSpec.describe Homebrew::Vulns::Scanner do
   end
 
   describe "#scan" do
-    let(:act) do
+    subject(:act) do
       formula("act", url: "https://github.com/nektos/act/archive/refs/tags/v0.2.84.tar.gz")
     end
+
     let(:libquicktime) do
       formula("libquicktime") do
         T.bind(self, T.class_of(Formula))
@@ -197,6 +212,8 @@ RSpec.describe Homebrew::Vulns::Scanner do
         end
       end
     end
+
+    let(:installed_prefix) { TEST_FIXTURE_DIR/"vulns" }
 
     def openssl
       formula("openssl@3") do
@@ -220,24 +237,18 @@ RSpec.describe Homebrew::Vulns::Scanner do
       allow(Homebrew::Vulns::OSV).to receive(:vulnerability) { |id| osv_record(id) }
     end
 
-    it "returns findings for formulae with open vulnerabilities", :aggregate_failures do
-      allow(Homebrew::Vulns::OSV).to receive(:query_batch).and_return(
-        [[{ "id" => "CVE-2024-1111" }], []],
-      )
+    context "with an open advisory for one of two formulae" do
+      before { allow(Homebrew::Vulns::OSV).to receive(:query_batch).and_return([[{ "id" => "CVE-2024-1111" }], []]) }
 
-      results = described_class.new([act, openssl]).scan
+      let(:results) { described_class.new([act, openssl]).scan }
 
-      expect(results.checked).to eq 2
-      expect(results.skipped).to eq 0
-      expect(results.any_open?).to be true
-      expect(results.findings.size).to eq 1
-      f = results.findings.fetch(0)
-      expect(f.name).to eq "act"
-      expect(f.version).to eq "0.2.84"
-      expect(f.tag).to eq "v0.2.84"
-      expect(f.repo_url).to eq "https://github.com/nektos/act"
-      expect(f.open.map(&:id)).to eq ["CVE-2024-1111"]
-      expect(f.patched).to eq []
+      it "returns findings for formulae with open vulnerabilities", :aggregate_failures do
+        expect(results).to have_attributes(checked: 2, skipped: 0, any_open?: true)
+        expect(results.findings).to contain_exactly(have_attributes({
+          name: "act", version: "0.2.84", tag: "v0.2.84", repo_url: "https://github.com/nektos/act",
+          open: [have_attributes(id: "CVE-2024-1111")], patched: []
+        }))
+      end
     end
 
     it "reports empty results when nothing is found" do
@@ -264,36 +275,58 @@ RSpec.describe Homebrew::Vulns::Scanner do
       expect(results.findings).to eq []
     end
 
-    it "fetches full records for each returned vuln id", :aggregate_failures do
-      allow(Homebrew::Vulns::OSV).to receive(:query_batch)
-        .and_return([[{ "id" => "CVE-2024-1111" }, { "id" => "CVE-2024-2222" }]])
-      expect(Homebrew::Vulns::OSV).to receive(:vulnerability).with("CVE-2024-1111").and_return(
-        osv_record("CVE-2024-1111", severity: "CRITICAL"),
-      )
-      expect(Homebrew::Vulns::OSV).to receive(:vulnerability).with("CVE-2024-2222").and_return(
-        osv_record("CVE-2024-2222", severity: "LOW"),
-      )
+    context "with vulnerability IDs" do
+      let(:vulnerability_lookup) do
+        receive(:vulnerability)
+          .with("CVE-2024-1111")
+          .and_return(osv_record("CVE-2024-1111", severity: "CRITICAL"))
+      end
 
-      results = described_class.new([act]).scan
+      before do
+        allow(Homebrew::Vulns::OSV).to receive(:query_batch)
+          .and_return([[{ "id" => "CVE-2024-1111" }, { "id" => "CVE-2024-2222" }]])
+      end
 
-      expect(results.findings.fetch(0).open.map(&:id)).to contain_exactly("CVE-2024-1111", "CVE-2024-2222")
+      it "fetches a full record for each ID", :aggregate_failures do
+        expect(Homebrew::Vulns::OSV).to vulnerability_lookup
+        expect(Homebrew::Vulns::OSV)
+          .to receive(:vulnerability).with("CVE-2024-2222").and_return(osv_record("CVE-2024-2222", severity: "LOW"))
+
+        results = described_class.new([act]).scan
+
+        expect(results.findings.fetch(0).open.map(&:id)).to contain_exactly("CVE-2024-1111", "CVE-2024-2222")
+      end
     end
 
-    it "drops vulnerabilities that do not affect the queried tag" do
-      allow(Homebrew::Vulns::OSV).to receive(:query_batch).and_return([[{ "id" => "CVE-2024-1111" }]])
-      allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("CVE-2024-1111").and_return(
-        osv_record("CVE-2024-1111",
-                   "affected" => [{ "ranges" => [{ "type"   => "SEMVER",
-                                                   "events" => [{ "introduced" => "0" },
-                                                                { "fixed" => "0.2.0" }] }] }]),
-      )
+    context "with a specific tag" do
+      before do
+        allow(Homebrew::Vulns::OSV).to receive(:query_batch).and_return([[{ "id" => "CVE-2024-1111" }]])
+        allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("CVE-2024-1111").and_return(
+          osv_record("CVE-2024-1111",
+                     "affected" => [{ "ranges" => [{ "type"   => "SEMVER",
+                                                     "events" => [{ "introduced" => "0" },
+                                                                  { "fixed" => "0.2.0" }] }] }]),
+        )
+      end
 
-      results = described_class.new([act]).scan
+      it "drops vulnerabilities that do not affect the queried tag" do
+        results = described_class.new([act]).scan
 
-      expect(results.findings).to eq []
+        expect(results.findings).to eq []
+      end
     end
 
-    context "with commit-only fixes for an installed release" do
+    def stub_fix_commits(versions, repository, fix_commits)
+      allow(Homebrew::Vulns::OSV).to receive(:vulnerability) do |id|
+        osv_record(id, "affected" => [{
+          "versions" => versions,
+          "ranges"   => [{ "type" => "GIT", "repo" => repository,
+                           "events" => [{ "introduced" => "0" }, { "fixed" => fix_commits.fetch(id) }] }],
+        }])
+      end
+    end
+
+    shared_context "with commit-only fixes for an installed release" do
       let(:ffmpeg) do
         formula("ffmpeg") do
           T.bind(self, T.class_of(Formula))
@@ -301,13 +334,19 @@ RSpec.describe Homebrew::Vulns::Scanner do
           head "https://github.com/FFmpeg/FFmpeg.git"
         end
       end
+
       let(:versions) { ["n9.1-dev"] }
+
       let(:fix_commits) { { "CVE-TEST" => fix } }
 
       def repository = "https://github.com/ffmpeg/ffmpeg"
+
       def api = "https://api.github.com/repos/ffmpeg/ffmpeg"
+
       def release = "f" * 40
+
       def fix = "a" * 40
+
       def comparison = "#{api}/compare/#{fix}...#{release}?per_page=1"
 
       before do
@@ -316,19 +355,18 @@ RSpec.describe Homebrew::Vulns::Scanner do
         allow(described_class).to receive(:source_from_sbom)
           .and_return(["https://ffmpeg.org/ffmpeg-9.1.tar.xz", "9.1"])
         allow(Homebrew::Vulns::OSV).to receive(:query_batch) { [fix_commits.keys.map { |id| { "id" => id } }] }
-        allow(Homebrew::Vulns::OSV).to receive(:vulnerability) do |id|
-          osv_record(id, "affected" => [{
-            "versions" => versions,
-            "ranges"   => [{ "type" => "GIT", "repo" => repository,
-                             "events" => [{ "introduced" => "0" }, { "fixed" => fix_commits.fetch(id) }] }],
-          }])
-        end
         allow(Homebrew::Livecheck::Strategy::Git).to receive(:ls_remote_tags)
           .with(repository)
           .and_return(content: "#{release}\trefs/tags/n9.1\n")
         allow(GitHub::API).to receive(:open_rest).with("#{api}/commits/refs%2Ftags%2Fn9.1")
                                                  .and_return("sha" => release)
       end
+    end
+
+    context "with commit-only fixes for an installed release" do
+      include_context "with commit-only fixes for an installed release"
+
+      before { stub_fix_commits(versions, repository, fix_commits) }
 
       it "drops a finding only when the release tag contains its fix" do
         expect(%w[ahead identical behind diverged].map do |status|
@@ -349,20 +387,6 @@ RSpec.describe Homebrew::Vulns::Scanner do
         allow(GitHub::API).to receive(:open_rest).with(comparison)
                                                  .and_raise(GitHub::API::HTTPNotFoundError, "Not Found")
         expect(described_class.new([ffmpeg]).scan.any_open?).to be true
-      end
-
-      it "warns once and keeps the remaining findings when GitHub reaches its rate limit", :aggregate_failures do
-        limited_fix = "b" * 40
-        fix_commits.merge!("CVE-LIMITED" => limited_fix, "CVE-UNCHECKED" => "c" * 40)
-        allow(GitHub::API).to receive(:credentials).and_return(nil)
-        allow(GitHub::API).to receive(:open_rest).with(comparison).and_return("status" => "ahead")
-        allow(GitHub::API).to receive(:open_rest).with("#{api}/compare/#{limited_fix}...#{release}?per_page=1") do
-          raise GitHub::API::RateLimitExceededError.new("Rate limit exceeded", reset: 0, resource: "core", limit: 60)
-        end
-
-        scanner = described_class.new([ffmpeg])
-        expect(scanner).to receive(:opoo).with(/unverified fixes remain open.*Rate limit exceeded/m).once
-        expect(scanner.scan.findings.fetch(0).open.map(&:id)).to eq %w[CVE-LIMITED CVE-UNCHECKED]
       end
 
       it "keeps the finding when multiple tags match the installed version" do
@@ -395,76 +419,139 @@ RSpec.describe Homebrew::Vulns::Scanner do
         versions.replace(["9.1"])
         expect(described_class.new([ffmpeg]).scan.any_open?).to be true
       end
+    end
 
-      it "checks the pinned source revision when the release tag has moved" do
-        pinned = "b" * 40
-        formula = formula("pinned") do
-          T.bind(self, T.class_of(Formula))
-          url "https://github.com/ffmpeg/ffmpeg.git", tag: "n9.1", revision: pinned
+    context "with commit-only fixes for an installed release when GitHub reaches its rate limit" do
+      include_context "with commit-only fixes for an installed release"
+
+      before do
+        stub_fix_commits(versions, repository, fix_commits)
+        limited_fix = "b" * 40
+        fix_commits.merge!("CVE-LIMITED" => limited_fix, "CVE-UNCHECKED" => "c" * 40)
+        allow(GitHub::API).to receive(:credentials).and_return(nil)
+        allow(GitHub::API).to receive(:open_rest).with(comparison).and_return("status" => "ahead")
+        allow(GitHub::API).to receive(:open_rest).with("#{api}/compare/#{limited_fix}...#{release}?per_page=1") do
+          raise GitHub::API::RateLimitExceededError.new("Rate limit exceeded", reset: 0, resource: "core",
+                                                       limit: 60)
         end
+      end
+
+      it "warns once and keeps the remaining findings", :aggregate_failures do
+        scanner = described_class.new([ffmpeg])
+        expect(scanner).to receive(:opoo).with(/unverified fixes remain open.*Rate limit exceeded/m).once
+        expect(scanner.scan.findings.fetch(0).open.map(&:id)).to eq %w[CVE-LIMITED CVE-UNCHECKED]
+      end
+    end
+
+    context "with commit-only fixes for an installed release when the release tag has moved" do
+      include_context "with commit-only fixes for an installed release"
+
+      before do
+        stub_fix_commits(versions, repository, fix_commits)
+
+        test_formula
+
         allow(GitHub::API).to receive(:open_rest).with(comparison).and_return("status" => "ahead")
         allow(GitHub::API).to receive(:open_rest).with("#{api}/commits/#{pinned}").and_return("sha" => pinned)
         allow(GitHub::API).to receive(:open_rest).with("#{api}/compare/#{fix}...#{pinned}?per_page=1")
                                                  .and_return("status" => "behind")
-        expect(described_class.new([formula]).scan.any_open?).to be true
       end
 
-      it "keeps findings when only the current recipe supplies a Git pin for the installed version" do
-        formula = formula("pinned") do
+      let(:pinned) { "b" * 40 }
+
+      let(:test_formula) do
+        revision = pinned
+        formula("pinned") do
+          T.bind(self, T.class_of(Formula))
+          url "https://github.com/ffmpeg/ffmpeg.git", tag: "n9.1", revision:
+        end
+      end
+
+      it "checks the pinned source revision" do
+        expect(described_class.new([test_formula]).scan.any_open?).to be true
+      end
+    end
+
+    context "when only the current recipe pins the installed version and the fixes are commit-only" do
+      include_context "with commit-only fixes for an installed release"
+
+      before do
+        stub_fix_commits(versions, repository, fix_commits)
+
+        allow(test_formula).to receive_messages(any_installed_prefix:  Pathname("/nonexistent"),
+                                                any_installed_version: test_formula.pkg_version)
+        allow(GitHub::API).to receive(:open_rest).with("#{api}/commits/#{release}").and_return("sha" => release)
+        allow(GitHub::API).to receive(:open_rest).with(comparison).and_return("status" => "ahead")
+      end
+
+      let(:test_formula) do
+        formula("pinned") do
           T.bind(self, T.class_of(Formula))
           url "https://github.com/ffmpeg/ffmpeg.git", tag: "n9.1", revision: "f" * 40
         end
-        allow(formula).to receive_messages(any_installed_prefix:  Pathname("/nonexistent"),
-                                           any_installed_version: formula.pkg_version)
-        allow(GitHub::API).to receive(:open_rest).with("#{api}/commits/#{release}").and_return("sha" => release)
-        allow(GitHub::API).to receive(:open_rest).with(comparison).and_return("status" => "ahead")
+      end
+
+      it "keeps findings" do
         expect([["#{repository}.git", "9.1"], nil].map do |sbom|
           allow(described_class).to receive(:source_from_sbom).and_return(sbom)
-          described_class.new([formula]).scan.any_open?
+          described_class.new([test_formula]).scan.any_open?
         end).to all(be true)
       end
     end
 
-    it "filters below the minimum severity" do
-      allow(Homebrew::Vulns::OSV).to receive(:query_batch)
-        .and_return([[{ "id" => "CVE-LOW" }, { "id" => "CVE-CRIT" }]])
-      allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("CVE-LOW")
-                                                            .and_return(osv_record("CVE-LOW", severity: "LOW"))
-      allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("CVE-CRIT")
-                                                            .and_return(osv_record("CVE-CRIT", severity: "CRITICAL"))
+    context "with a minimum severity" do
+      before do
+        allow(Homebrew::Vulns::OSV).to receive(:query_batch)
+          .and_return([[{ "id" => "CVE-LOW" }, { "id" => "CVE-CRIT" }]])
+        allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("CVE-LOW")
+                                                              .and_return(osv_record("CVE-LOW", severity: "LOW"))
+      end
 
-      results = described_class.new([act], min_severity: :high).scan
+      it "excludes lower-severity vulnerabilities" do
+        allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("CVE-CRIT")
+                                                              .and_return(osv_record("CVE-CRIT",
+                                                                                     severity: "CRITICAL"))
 
-      expect(results.findings.fetch(0).open.map(&:id)).to eq ["CVE-CRIT"]
+        results = described_class.new([act], min_severity: :high).scan
+
+        expect(results.findings.fetch(0).open.map(&:id)).to eq ["CVE-CRIT"]
+      end
     end
 
-    it "moves vulnerabilities resolved by formula patches into patched", :aggregate_failures do
-      allow(Homebrew::Vulns::OSV).to receive(:query_batch)
-        .and_return([[{ "id" => "CVE-2016-2399" }, { "id" => "CVE-2024-9999" }]])
-      allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("CVE-2016-2399")
-                                                            .and_return(osv_record("CVE-2016-2399"))
-      allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("CVE-2024-9999")
-                                                            .and_return(osv_record("CVE-2024-9999"))
+    context "with vulnerabilities resolved by formula patches" do
+      before do
+        allow(Homebrew::Vulns::OSV).to receive(:query_batch)
+          .and_return([[{ "id" => "CVE-2016-2399" }, { "id" => "CVE-2024-9999" }]])
+        allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("CVE-2016-2399")
+                                                              .and_return(osv_record("CVE-2016-2399"))
+        allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("CVE-2024-9999")
+                                                              .and_return(osv_record("CVE-2024-9999"))
+      end
 
-      results = described_class.new([libquicktime]).scan
+      it "moves them into patched", :aggregate_failures do
+        results = described_class.new([libquicktime]).scan
 
-      finding = results.findings.fetch(0)
-      expect(finding.open.map(&:id)).to eq ["CVE-2024-9999"]
-      expect(finding.patched.map(&:id)).to eq ["CVE-2016-2399"]
-      expect(results.any_open?).to be true
+        finding = results.findings.fetch(0)
+        expect(finding.open.map(&:id)).to eq ["CVE-2024-9999"]
+        expect(finding.patched.map(&:id)).to eq ["CVE-2016-2399"]
+        expect(results.any_open?).to be true
+      end
     end
 
-    it "matches patch resolves against vulnerability aliases case-insensitively", :aggregate_failures do
-      allow(Homebrew::Vulns::OSV).to receive(:query_batch).and_return([[{ "id" => "GHSA-x" }]])
-      allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("GHSA-x")
-                                                            .and_return(osv_record("GHSA-x",
-                                                                                   "aliases" => ["cve-2017-9122"]))
+    context "with vulnerability aliases" do
+      before do
+        allow(Homebrew::Vulns::OSV).to receive(:query_batch).and_return([[{ "id" => "GHSA-x" }]])
+        allow(Homebrew::Vulns::OSV)
+          .to receive(:vulnerability).with("GHSA-x").and_return(osv_record("GHSA-x", "aliases" => ["cve-2017-9122"]))
+      end
 
-      results = described_class.new([libquicktime]).scan
+      it "matches patch resolves case-insensitively", :aggregate_failures do
+        results = described_class.new([libquicktime]).scan
 
-      expect(results.findings.fetch(0).open).to eq []
-      expect(results.findings.fetch(0).patched.map(&:id)).to eq ["GHSA-x"]
-      expect(results.any_open?).to be false
+        expect(results.findings.fetch(0).open).to eq []
+        expect(results.findings.fetch(0).patched.map(&:id)).to eq ["GHSA-x"]
+        expect(results.any_open?).to be false
+      end
     end
 
     context "with a core formula" do
@@ -475,21 +562,25 @@ RSpec.describe Homebrew::Vulns::Scanner do
         end
       end
 
-      it "does not conflate formulae with the same short name from different taps", :aggregate_failures do
-        tap_thing = formula("thing", tap: Tap.fetch("someone", "tap")) do
+      let(:tap_thing) do
+        formula("thing", tap: Tap.fetch("someone", "tap")) do
           T.bind(self, T.class_of(Formula))
           url "https://github.com/owner-b/thing/archive/refs/tags/v2.0.0.tar.gz"
         end
-        expect(core_thing.name).to eq tap_thing.name
+      end
 
-        queried = []
+      let(:queried) { [] }
+
+      before do
         allow(Homebrew::Vulns::OSV).to receive(:query_batch) do |packages|
           queried.replace(packages)
           Array.new(packages.size) { [] }
         end
+      end
 
+      it "does not conflate formulae with the same short name from different taps", :aggregate_failures do
+        expect(core_thing.name).to eq tap_thing.name
         described_class.new([core_thing, tap_thing]).scan
-
         expect(queried).to eq [
           { ecosystem: "GIT", name: "https://github.com/owner-a/thing", version: "v1.0.0" },
           { ecosystem: "GIT", name: "https://github.com/owner-b/thing", version: "v2.0.0" },
@@ -520,22 +611,26 @@ RSpec.describe Homebrew::Vulns::Scanner do
         .to eq([["CVE-2016-2399"], []])
     end
 
-    it "does not suppress when the opt-linked keg is old even if the current version is also installed",
-       :aggregate_failures do
-      allow(libquicktime).to receive_messages(
-        any_installed_prefix:      Pathname("/nonexistent"),
-        any_installed_version:     PkgVersion.parse("1.2.3"),
-        installed_kegs:            [instance_double(Keg, version: PkgVersion.parse("1.2.3")),
-                                    instance_double(Keg, version: libquicktime.pkg_version)],
-        latest_version_installed?: true,
-      )
-      allow(Homebrew::Vulns::OSV).to receive(:query_batch).and_return([[{ "id" => "CVE-2016-2399" }]])
+    context "when the opt-linked keg is old even if the current version is also installed" do
+      before do
+        allow(libquicktime).to receive_messages(
+          any_installed_prefix:      Pathname("/nonexistent"),
+          any_installed_version:     PkgVersion.parse("1.2.3"),
+          installed_kegs:            [instance_double(Keg, version: PkgVersion.parse("1.2.3")),
+                                      instance_double(Keg, version: libquicktime.pkg_version)],
+          latest_version_installed?: true,
+        )
+        allow(Homebrew::Vulns::OSV).to receive(:query_batch).and_return([[{ "id" => "CVE-2016-2399" }]])
+      end
 
-      results = described_class.new([libquicktime]).scan
+      it "does not suppress",
+         :aggregate_failures do
+        results = described_class.new([libquicktime]).scan
 
-      expect(results.findings.fetch(0).open.map(&:id)).to eq ["CVE-2016-2399"]
-      expect(results.findings.fetch(0).patched).to eq []
-      expect(results.outdated_without_sbom).to eq ["libquicktime"]
+        expect(results.findings.fetch(0).open.map(&:id)).to eq ["CVE-2016-2399"]
+        expect(results.findings.fetch(0).patched).to eq []
+        expect(results.outdated_without_sbom).to eq ["libquicktime"]
+      end
     end
 
     it "suppresses via patches when the scanned keg matches the current recipe" do
@@ -560,28 +655,16 @@ RSpec.describe Homebrew::Vulns::Scanner do
       expect(results.findings.fetch(0).patched.map(&:id)).to eq ["CVE-2016-2399"]
     end
 
+    def stub_outdated_keg
+      allow(act).to receive_messages(
+        any_installed_prefix:  installed_prefix,
+        any_installed_version: PkgVersion.parse("0.2.80"),
+        installed_kegs:        [instance_double(Keg, version: PkgVersion.parse("0.2.80"))],
+      )
+    end
+
     context "when an outdated keg is installed" do
-      let(:installed_prefix) { TEST_FIXTURE_DIR/"vulns" }
-
-      before do
-        allow(act).to receive_messages(
-          any_installed_prefix:  installed_prefix,
-          any_installed_version: PkgVersion.parse("0.2.80"),
-          installed_kegs:        [instance_double(Keg, version: PkgVersion.parse("0.2.80"))],
-        )
-      end
-
-      it "queries OSV using the installed keg's SBOM source URL, not the current formula" do
-        queried = []
-        allow(Homebrew::Vulns::OSV).to receive(:query_batch) do |packages|
-          queried.replace(packages)
-          Array.new(packages.size) { [] }
-        end
-
-        described_class.new([act]).scan
-
-        expect(queried).to eq [{ ecosystem: "GIT", name: "https://github.com/nektos/act", version: "v0.2.80" }]
-      end
+      before { stub_outdated_keg }
 
       it "reports the installed version in findings" do
         allow(Homebrew::Vulns::OSV).to receive(:query_batch).and_return([[{ "id" => "CVE-2024-1111" }]])
@@ -589,82 +672,6 @@ RSpec.describe Homebrew::Vulns::Scanner do
         results = described_class.new([act]).scan
 
         expect([results.findings.fetch(0).version, results.findings.fetch(0).tag]).to eq(["0.2.80", "v0.2.80"])
-      end
-
-      it "filters affects_version? against the installed tag" do
-        allow(Homebrew::Vulns::OSV).to receive(:query_batch).and_return([[{ "id" => "CVE-2024-1111" }]])
-        allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("CVE-2024-1111").and_return(
-          osv_record("CVE-2024-1111",
-                     "affected" => [{ "ranges" => [{ "type"   => "SEMVER",
-                                                     "events" => [{ "introduced" => "0" },
-                                                                  { "fixed" => "0.2.81" }] }] }]),
-        )
-
-        results = described_class.new([act]).scan
-
-        expect(results.findings.fetch(0).open.map(&:id)).to eq ["CVE-2024-1111"]
-      end
-
-      it "falls back to the current formula URL when the keg has no SBOM" do
-        allow(act).to receive(:any_installed_prefix).and_return(Pathname("/nonexistent"))
-        queried = []
-        allow(Homebrew::Vulns::OSV).to receive(:query_batch) do |packages|
-          queried.replace(packages)
-          Array.new(packages.size) { [] }
-        end
-
-        results = described_class.new([act]).scan
-
-        expect([queried, results.outdated_without_sbom])
-          .to eq([[{ ecosystem: "GIT", name: "https://github.com/nektos/act", version: "v0.2.84" }], ["act"]])
-      end
-
-      it "filters out vulnerabilities that do not have a fix available when only_fixed is true" do
-        no_fix_vuln = osv_record("CVE-NO-FIX", "affected" => [{
-          "ranges" => [{
-            "type"   => "SEMVER",
-            "events" => [{ "introduced" => "0" }],
-          }],
-        }])
-        with_fix_vuln = osv_record("CVE-WITH-FIX", "affected" => [{
-          "ranges" => [{
-            "type"   => "SEMVER",
-            "events" => [{ "introduced" => "0" }, { "fixed" => "1.2.3" }],
-          }],
-        }])
-
-        allow(Homebrew::Vulns::OSV).to receive(:query_batch)
-          .and_return([[{ "id" => "CVE-NO-FIX" }, { "id" => "CVE-WITH-FIX" }]])
-        allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("CVE-NO-FIX").and_return(no_fix_vuln)
-        allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("CVE-WITH-FIX").and_return(with_fix_vuln)
-
-        results = described_class.new([act], fix_type: :any).scan
-
-        expect(results.findings.fetch(0).open.map(&:id)).to eq ["CVE-WITH-FIX"]
-      end
-
-      it "filters out vulnerabilities that do have a fix available when except_fixed is true" do
-        no_fix_vuln = osv_record("CVE-NO-FIX", "affected" => [{
-          "ranges" => [{
-            "type"   => "SEMVER",
-            "events" => [{ "introduced" => "0" }],
-          }],
-        }])
-        with_fix_vuln = osv_record("CVE-WITH-FIX", "affected" => [{
-          "ranges" => [{
-            "type"   => "SEMVER",
-            "events" => [{ "introduced" => "0" }, { "fixed" => "1.2.3" }],
-          }],
-        }])
-
-        allow(Homebrew::Vulns::OSV).to receive(:query_batch)
-          .and_return([[{ "id" => "CVE-NO-FIX" }, { "id" => "CVE-WITH-FIX" }]])
-        allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("CVE-NO-FIX").and_return(no_fix_vuln)
-        allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("CVE-WITH-FIX").and_return(with_fix_vuln)
-
-        results = described_class.new([act], fix_type: :none).scan
-
-        expect(results.findings.fetch(0).open.map(&:id)).to eq ["CVE-NO-FIX"]
       end
 
       it "filters out vulnerabilities that are matched in an open-ended interval when only_fixed is true" do
@@ -706,8 +713,133 @@ RSpec.describe Homebrew::Vulns::Scanner do
 
         expect(results.findings).to be_empty
       end
+    end
 
-      it "filters vulnerabilities with released and patch fix options", :aggregate_failures do
+    context "when an outdated keg is installed with an installed keg" do
+      before do
+        stub_outdated_keg
+
+        allow(Homebrew::Vulns::OSV).to receive(:query_batch) do |packages|
+          queried.replace(packages)
+          Array.new(packages.size) { [] }
+        end
+      end
+
+      let(:queried) { [] }
+
+      it "queries OSV using its SBOM source URL instead of the current formula" do
+        described_class.new([act]).scan
+
+        expect(queried).to eq [{ ecosystem: "GIT", name: "https://github.com/nektos/act", version: "v0.2.80" }]
+      end
+    end
+
+    context "when an outdated keg is installed with an installed tag" do
+      before do
+        stub_outdated_keg
+
+        allow(Homebrew::Vulns::OSV).to receive(:query_batch).and_return([[{ "id" => "CVE-2024-1111" }]])
+        allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("CVE-2024-1111").and_return(
+          osv_record("CVE-2024-1111",
+                     "affected" => [{ "ranges" => [{ "type"   => "SEMVER",
+                                                     "events" => [{ "introduced" => "0" },
+                                                                  { "fixed" => "0.2.81" }] }] }]),
+        )
+      end
+
+      it "filters affects_version? against the tag" do
+        results = described_class.new([act]).scan
+
+        expect(results.findings.fetch(0).open.map(&:id)).to eq ["CVE-2024-1111"]
+      end
+    end
+
+    context "when an outdated keg is installed and the keg has no SBOM" do
+      before do
+        stub_outdated_keg
+
+        allow(act).to receive(:any_installed_prefix).and_return(Pathname("/nonexistent"))
+
+        allow(Homebrew::Vulns::OSV).to receive(:query_batch) do |packages|
+          queried.replace(packages)
+          Array.new(packages.size) { [] }
+        end
+      end
+
+      let(:queried) { [] }
+
+      it "falls back to the current formula URL" do
+        results = described_class.new([act]).scan
+
+        expect([queried, results.outdated_without_sbom])
+          .to eq([[{ ecosystem: "GIT", name: "https://github.com/nektos/act", version: "v0.2.84" }], ["act"]])
+      end
+    end
+
+    context "when an outdated keg is installed and only_fixed is true" do
+      before do
+        stub_outdated_keg
+
+        no_fix_vuln = osv_record("CVE-NO-FIX", "affected" => [{
+          "ranges" => [{
+            "type"   => "SEMVER",
+            "events" => [{ "introduced" => "0" }],
+          }],
+        }])
+        with_fix_vuln = osv_record("CVE-WITH-FIX", "affected" => [{
+          "ranges" => [{
+            "type"   => "SEMVER",
+            "events" => [{ "introduced" => "0" }, { "fixed" => "1.2.3" }],
+          }],
+        }])
+
+        allow(Homebrew::Vulns::OSV).to receive(:query_batch)
+          .and_return([[{ "id" => "CVE-NO-FIX" }, { "id" => "CVE-WITH-FIX" }]])
+        allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("CVE-NO-FIX").and_return(no_fix_vuln)
+        allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("CVE-WITH-FIX").and_return(with_fix_vuln)
+      end
+
+      it "filters out vulnerabilities that do not have a fix available" do
+        results = described_class.new([act], fix_type: :any).scan
+
+        expect(results.findings.fetch(0).open.map(&:id)).to eq ["CVE-WITH-FIX"]
+      end
+    end
+
+    context "when an outdated keg is installed and except_fixed is true" do
+      before do
+        stub_outdated_keg
+
+        no_fix_vuln = osv_record("CVE-NO-FIX", "affected" => [{
+          "ranges" => [{
+            "type"   => "SEMVER",
+            "events" => [{ "introduced" => "0" }],
+          }],
+        }])
+        with_fix_vuln = osv_record("CVE-WITH-FIX", "affected" => [{
+          "ranges" => [{
+            "type"   => "SEMVER",
+            "events" => [{ "introduced" => "0" }, { "fixed" => "1.2.3" }],
+          }],
+        }])
+
+        allow(Homebrew::Vulns::OSV).to receive(:query_batch)
+          .and_return([[{ "id" => "CVE-NO-FIX" }, { "id" => "CVE-WITH-FIX" }]])
+        allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("CVE-NO-FIX").and_return(no_fix_vuln)
+        allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("CVE-WITH-FIX").and_return(with_fix_vuln)
+      end
+
+      it "filters out vulnerabilities that do have a fix available" do
+        results = described_class.new([act], fix_type: :none).scan
+
+        expect(results.findings.fetch(0).open.map(&:id)).to eq ["CVE-NO-FIX"]
+      end
+    end
+
+    context "when an outdated keg is installed with released and patch fix options" do
+      before do
+        stub_outdated_keg
+
         released_fix_vuln = osv_record("CVE-RELEASED", "affected" => [{
           "ranges" => [{
             "type"   => "SEMVER",
@@ -725,8 +857,11 @@ RSpec.describe Homebrew::Vulns::Scanner do
           .and_return([[{ "id" => "CVE-RELEASED" }, { "id" => "CVE-PATCH" }]])
         allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("CVE-RELEASED").and_return(released_fix_vuln)
         allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("CVE-PATCH").and_return(patch_fix_vuln)
+      end
 
-        r_only = described_class.new([act], fix_type: :released).scan
+      let(:r_only) { described_class.new([act], fix_type: :released).scan }
+
+      it "filters vulnerabilities", :aggregate_failures do
         expect(r_only.findings.fetch(0).open.map(&:id)).to eq ["CVE-RELEASED"]
 
         r_except = described_class.new([act], fix_type: :unreleased).scan

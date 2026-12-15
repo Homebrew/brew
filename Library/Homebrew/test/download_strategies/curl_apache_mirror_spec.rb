@@ -52,18 +52,19 @@ RSpec.describe CurlApacheMirrorDownloadStrategy do
       end
     end
 
-    it "clears the Apache request deadline after a failed fetch" do
-      begin
+    context "when an Apache fetch fails" do
+      before do
         strategy.fetch(timeout: 3)
       rescue Timeout::Error
         nil
       end
 
-      expect(strategy).to receive(:curl_output)
-        .with("--silent", "--location", "#{url}&asjson=1", timeout: nil)
-        .and_return(metadata_result)
+      it "clears the request deadline" do
+        expect(strategy).to receive(:curl_output).with("--silent", "--location", "#{url}&asjson=1", timeout: nil)
+                                                 .and_return(metadata_result)
 
-      strategy.mirrors
+        strategy.mirrors
+      end
     end
   end
 

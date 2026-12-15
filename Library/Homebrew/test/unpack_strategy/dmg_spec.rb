@@ -27,12 +27,15 @@ RSpec.describe UnpackStrategy::Dmg do
 
     include_examples "UnpackStrategy::detect"
 
-    specify "#extract" do
-      allow(Sandbox).to receive(:isolate_operation?).and_return(true)
-      allow(Sandbox).to receive(:operation)
+    describe "archive extraction" do
+      let(:dir) { mktmpdir.to_s }
 
-      Dir.mktmpdir do |dir|
-        unpack_dir = Pathname(dir)
+      let(:unpack_dir) { Pathname(dir) }
+
+      before do
+        allow(Sandbox).to receive(:isolate_operation?).and_return(true)
+        allow(Sandbox).to receive(:operation)
+
         mount = instance_double(UnpackStrategy::Dmg::Mount)
         unpack_strategy = described_class.new(path)
 
@@ -42,21 +45,33 @@ RSpec.describe UnpackStrategy::Dmg do
         end
 
         unpack_strategy.extract(to: unpack_dir)
+      end
+
+      specify "#extract" do
         expect(unpack_dir.children(false).map(&:to_s)).to contain_exactly("container")
       end
     end
 
-    it "does not treat an unrelated attach failure as a license agreement", :aggregate_failures do
-      allow(described_class).to receive(:diskutil_image?).and_return(false)
-      unpack_strategy = described_class.new(path)
-      attach_result = instance_double(SystemCommand::Result, success?: false, stdout: "")
-      attach_error = ErrorDuringExecution.new(["hdiutil", "attach"], status: 1)
+    context "with an unrelated attach failure" do
+      let(:unpack_strategy) { described_class.new(path) }
 
-      allow(unpack_strategy).to receive(:system_command).and_return(attach_result)
-      expect(attach_result).to receive(:assert_success!).and_raise(attach_error)
-      expect(unpack_strategy).not_to receive(:system_command!)
+      let(:attach_result) { instance_double(SystemCommand::Result, success?: false, stdout: "") }
 
-      expect { unpack_strategy.mount { nil } }.to raise_error(attach_error)
+      before do
+        allow(described_class).to receive(:diskutil_image?).and_return(false)
+        unpack_strategy
+        attach_result
+      end
+
+      it "does not treat the failure as a licence agreement", :aggregate_failures do
+        attach_error = ErrorDuringExecution.new(["hdiutil", "attach"], status: 1)
+
+        allow(unpack_strategy).to receive(:system_command).and_return(attach_result)
+        expect(attach_result).to receive(:assert_success!).and_raise(attach_error)
+        expect(unpack_strategy).not_to receive(:system_command!)
+
+        expect { unpack_strategy.mount { nil } }.to raise_error(attach_error)
+      end
     end
   end
 
@@ -94,14 +109,16 @@ RSpec.describe UnpackStrategy::Dmg do
       EOS
     end
 
-    it "preserves the command failure details without chaining the error" do
-      error = begin
+    context "without chaining the error" do
+      let(:error) do
         unpack_strategy.mount { nil }
       rescue ErrorDuringExecution => e
         e
       end
 
-      expect(error).to have_attributes(cmd: attach_error.cmd, exitstatus: 1, stderr:, cause: nil)
+      it "preserves the command failure details" do
+        expect(error).to have_attributes(cmd: attach_error.cmd, exitstatus: 1, stderr:, cause: nil)
+      end
     end
 
     context "without the disk image warning" do
@@ -134,7 +151,8 @@ RSpec.describe UnpackStrategy::Dmg do
   end
 
   describe "#mount with diskutil" do
-    let(:path) { TEST_FIXTURE_DIR/"cask/container.dmg" }
+    def path = TEST_FIXTURE_DIR/"cask/container.dmg"
+
     let(:license_plist) do
       <<~XML
         <?xml version="1.0" encoding="UTF-8"?>
@@ -143,6 +161,8 @@ RSpec.describe UnpackStrategy::Dmg do
         </dict></dict></plist>
       XML
     end
+
+    let(:licensed_path) { udif_image("licensed.dmg", license_plist) }
 
     before { allow(described_class).to receive(:diskutil_image?).and_return(true) }
 
@@ -160,41 +180,51 @@ RSpec.describe UnpackStrategy::Dmg do
       (mktmpdir/name).tap { |image| image.binwrite(xml.b + trailer) }
     end
 
-    it "attaches without answering a license agreement", :aggregate_failures do
-      unpack_strategy = described_class.new(path)
+    context "without a licence agreement" do
+      let(:command_call) do
+        receive(:system_command).with(
+          "diskutil",
+          args:         [
+            "image", "attach", "--plist", "--readOnly", "--nobrowse",
+            "--mountPoint", kind_of(Pathname), unpack_strategy.path
+          ],
+          env:          { "PAGER" => "true" },
+          print_stderr: false,
+          verbose:      false,
+        ).and_return(attach_result)
+      end
 
-      expect(unpack_strategy).to receive(:system_command).with(
-        "diskutil",
-        args:         [
-          "image", "attach", "--plist", "--readOnly", "--nobrowse",
-          "--mountPoint", kind_of(Pathname), unpack_strategy.path
-        ],
-        env:          { "PAGER" => "true" },
-        print_stderr: false,
-        verbose:      false,
-      ).and_return(attach_result)
-      expect(unpack_strategy).not_to receive(:system_command).with("hdiutil", any_args)
+      let(:unpack_strategy) { described_class.new(path) }
 
-      unpack_strategy.mount { |mounts| expect(mounts).to be_empty }
+      it "attaches the image without answering a prompt", :aggregate_failures do
+        expect(unpack_strategy).to command_call
+        expect(unpack_strategy).not_to receive(:system_command).with("hdiutil", any_args)
+
+        unpack_strategy.mount { |mounts| expect(mounts).to be_empty }
+      end
     end
 
-    context "with a license agreement" do
+    shared_context "with a license agreement" do
+      let(:raw_image) { satisfy { |image| image.is_a?(Pathname) && image.extname == ".img" } }
+    end
+
+    context "with a license agreement and diskutil before attaching" do
       subject(:unpack_strategy) { described_class.new(licensed_path) }
 
-      let(:licensed_path) { udif_image("licensed.dmg", license_plist) }
-      let(:raw_image) { satisfy { |image| image.is_a?(Pathname) && image.extname == ".img" } }
+      include_context "with a license agreement"
 
-      it "strips it with diskutil before attaching", :aggregate_failures do
-        result = instance_double(SystemCommand::Result, success?: true, plist: { "system-entities" => [] })
-
-        expect(unpack_strategy).to receive(:system_command).with(
+      let(:diskutil_command) do
+        receive(:system_command).with(
           "diskutil",
           args:         ["image", "create", "from", "--format", "RAW", unpack_strategy.path, raw_image],
           env:          { "PAGER" => "true" },
           print_stderr: false,
           verbose:      false,
         ).ordered.and_return(result)
-        expect(unpack_strategy).to receive(:system_command).with(
+      end
+
+      let(:hdiutil_command) do
+        receive(:system_command).with(
           "diskutil",
           args:         [
             "image", "attach", "--plist", "--readOnly", "--nobrowse",
@@ -204,81 +234,121 @@ RSpec.describe UnpackStrategy::Dmg do
           print_stderr: false,
           verbose:      false,
         ).ordered.and_return(result)
+      end
+
+      let(:result) { instance_double(SystemCommand::Result, success?: true, plist: { "system-entities" => [] }) }
+
+      it "strips it", :aggregate_failures do
+        expect(unpack_strategy).to diskutil_command
+        expect(unpack_strategy).to hdiutil_command
         expect(unpack_strategy).not_to receive(:system_command).with("hdiutil", any_args)
 
         unpack_strategy.mount { |mounts| expect(mounts).to be_empty }
       end
+    end
 
-      it "strips it when the XML declaration uses single quotes" do
-        unpack_strategy = described_class.new(udif_image("quoted.dmg", license_plist.sub('"UTF-8"', "'UTF-8'")))
-        result = instance_double(SystemCommand::Result, success?: true, plist: { "system-entities" => [] })
+    context "with a license agreement and a single-quoted XML declaration" do
+      subject(:unpack_strategy) do
+        described_class.new(udif_image("quoted.dmg", license_plist.sub('"UTF-8"', "'UTF-8'")))
+      end
 
-        expect(unpack_strategy).to receive(:system_command)
-          .with("diskutil", hash_including(args: array_including("create")))
-          .and_return(result)
+      let(:result) { instance_double(SystemCommand::Result, success?: true, plist: { "system-entities" => [] }) }
+
+      before do
         allow(unpack_strategy).to receive(:system_command)
           .with("diskutil", hash_including(args: array_including("attach")))
           .and_return(result)
-
-        unpack_strategy.mount { nil }
       end
 
-      it "falls back to hdiutil when diskutil can't strip it", :aggregate_failures do
-        failed_result = instance_double(SystemCommand::Result, success?: false, stderr: "")
-
+      it "strips the licence" do
         expect(unpack_strategy).to receive(:system_command)
           .with("diskutil", hash_including(args: array_including("create")))
-          .ordered
-          .and_return(failed_result)
-        expect(unpack_strategy).not_to receive(:system_command)
-          .with("diskutil", hash_including(args: array_including("attach")))
-        expect(unpack_strategy).to receive(:system_command)
+          .and_return(result)
+        unpack_strategy.mount { nil }
+      end
+    end
+
+    context "with a license agreement when diskutil can't strip it" do
+      subject(:unpack_strategy) { described_class.new(licensed_path) }
+
+      include_context "with a license agreement"
+
+      let(:attach_command) do
+        receive(:system_command).with("diskutil", hash_including(args: array_including("create")))
+                                .ordered
+                                .and_return(failed_result)
+      end
+
+      let(:detach_command) do
+        receive(:system_command)
           .with("hdiutil", hash_including(input: "qn\n"))
           .ordered
           .and_return(attach_result)
+      end
+
+      let(:failed_result) { instance_double(SystemCommand::Result, success?: false, stderr: "") }
+
+      it "falls back to hdiutil", :aggregate_failures do
+        expect(unpack_strategy).to attach_command
+        expect(unpack_strategy).not_to receive(:system_command)
+          .with("diskutil", hash_including(args: array_including("attach")))
+        expect(unpack_strategy).to detach_command
 
         unpack_strategy.mount { |mounts| expect(mounts).to be_empty }
       end
+    end
 
-      it "deletes the RAW copy before falling back to hdiutil", :aggregate_failures do
-        raw_copy = T.let(nil, T.nilable(Pathname))
+    context "with a license agreement and a refused RAW attachment" do
+      subject(:unpack_strategy) { described_class.new(licensed_path) }
 
+      include_context "with a license agreement"
+
+      let(:raw_copies) { [] }
+
+      before do
         allow(unpack_strategy).to receive(:system_command)
           .with("diskutil", hash_including(args: array_including("create"))) do |_executable, args:, **|
-            raw_copy = args.last.tap { |image| image.write("") }
+            raw_copies << args.last.tap { |image| image.write("") }
             instance_double(SystemCommand::Result, success?: true)
           end
         allow(unpack_strategy).to receive(:system_command)
           .with("diskutil", hash_including(args: array_including("attach")))
           .and_return(refused_result)
+      end
+
+      it "deletes the RAW copy before falling back", :aggregate_failures do
         expect(unpack_strategy).to receive(:system_command).with("hdiutil", any_args) do
-          expect(raw_copy&.exist?).to be(false)
+          expect(raw_copies.last.exist?).to be(false)
           attach_result
         end
-
         unpack_strategy.mount { nil }
       end
     end
 
-    it "falls back to hdiutil when diskutil refuses the image", :aggregate_failures do
-      unpack_strategy = described_class.new(path)
+    context "when diskutil refuses the image" do
+      let(:hdiutil_command) do
+        receive(:system_command).with(
+          "hdiutil",
+          args:         [
+            "attach", "-plist", "-nobrowse", "-readonly",
+            "-mountrandom", kind_of(Pathname), unpack_strategy.path
+          ],
+          input:        "qn\n",
+          print_stderr: false,
+          verbose:      false,
+        ).ordered.and_return(attach_result)
+      end
 
-      expect(unpack_strategy).to receive(:system_command)
-        .with("diskutil", any_args)
-        .ordered
-        .and_return(refused_result)
-      expect(unpack_strategy).to receive(:system_command).with(
-        "hdiutil",
-        args:         [
-          "attach", "-plist", "-nobrowse", "-readonly",
-          "-mountrandom", kind_of(Pathname), unpack_strategy.path
-        ],
-        input:        "qn\n",
-        print_stderr: false,
-        verbose:      false,
-      ).ordered.and_return(attach_result)
+      let(:unpack_strategy) { described_class.new(path) }
 
-      unpack_strategy.mount { |mounts| expect(mounts).to be_empty }
+      it "falls back to hdiutil", :aggregate_failures do
+        expect(unpack_strategy).to receive(:system_command).with("diskutil", any_args)
+                                                           .ordered
+                                                           .and_return(refused_result)
+        expect(unpack_strategy).to hdiutil_command
+
+        unpack_strategy.mount { |mounts| expect(mounts).to be_empty }
+      end
     end
   end
 end

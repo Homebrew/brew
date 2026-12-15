@@ -5,9 +5,9 @@ require "completions"
 require "open3"
 
 RSpec.describe Homebrew::Completions do
-  let(:completions_dir) { HOMEBREW_REPOSITORY/"completions" }
-  let(:internal_path) { HOMEBREW_REPOSITORY/"Library/Taps/homebrew/homebrew-bar" }
-  let(:external_path) { HOMEBREW_REPOSITORY/"Library/Taps/foo/homebrew-bar" }
+  def completions_dir = HOMEBREW_REPOSITORY/"completions"
+  def internal_path = HOMEBREW_REPOSITORY/"Library/Taps/homebrew/homebrew-bar"
+  def external_path = HOMEBREW_REPOSITORY/"Library/Taps/foo/homebrew-bar"
 
   before do
     HOMEBREW_REPOSITORY.cd do
@@ -281,19 +281,22 @@ RSpec.describe Homebrew::Completions do
         options = described_class.command_options("upgrade")
         expect(options["--verbose"]).to eq "Print the verification and post-install steps."
       end
+    end
 
-      it "returns options for a nested subcommand", :aggregate_failures do
-        stub_nested_completion_command(nested_completion_command, nested_completion_subcommands)
+    describe ".command_options with nested subcommands" do
+      before { stub_nested_completion_command(nested_completion_command, nested_completion_subcommands) }
 
-        root_options = described_class.command_options(nested_completion_command)
-        info_options = described_class.command_options(nested_completion_command, subcommand: "info")
-        start_options = described_class.command_options(nested_completion_command, subcommand: "start")
+      let(:root_options) { described_class.command_options(nested_completion_command) }
 
-        expect(root_options).to include("--global")
+      let(:info_options) { described_class.command_options(nested_completion_command, subcommand: "info") }
+
+      let(:start_options) { described_class.command_options(nested_completion_command, subcommand: "start") }
+
+      it "keeps options scoped to each subcommand", :aggregate_failures do
+        expect([root_options, info_options,
+                start_options]).to match([include("--global"), include("--json"), include("--file")])
         expect(root_options).not_to include("--all")
-        expect(info_options).to include("--json")
         expect(info_options).not_to include("--file")
-        expect(start_options).to include("--file")
         expect(start_options).not_to include("--json")
       end
     end
@@ -368,50 +371,29 @@ RSpec.describe Homebrew::Completions do
         completion = described_class.generate_bash_subcommand_completion("upgrade")
         expect(completion).to match(/__brew_complete_installed_formulae\n  __brew_complete_installed_casks\n}$/)
       end
+    end
 
-      it "returns appropriate completion for a command with nested subcommands", :aggregate_failures do
+    describe ".generate_bash_subcommand_completion with nested subcommands" do
+      let(:completion) do
         stub_nested_completion_command(nested_completion_command, nested_completion_subcommands)
-        completion = described_class.generate_bash_subcommand_completion(nested_completion_command)
+        described_class.generate_bash_subcommand_completion(nested_completion_command)
+      end
 
-        expect(completion).to include('info|i) subcommand="info"; break ;;')
-        expect(completion).to include('__brewcomp "list ls info i start s"')
-        expect(completion).to include("          --global\n          \"")
+      it "generates Bash completions", :aggregate_failures do
+        expected = [
+          'info|i) subcommand="info"; break ;;',
+          '__brewcomp "list ls info i start s"',
+          "          --global\n          \"",
+          "list)\n        __brewcomp \"\n        --all",
+          "__brew_complete_services",
+          "        *) ;;\n      esac\n      ;;",
+        ]
+        expect(completion).to include(*expected)
         expect(completion).not_to include("          --all\n          \"")
-        expect(completion).to include("list)\n        __brewcomp \"\n        --all")
-        expect(completion).to include("__brew_complete_services")
-        expect(completion).to include("        *) ;;\n      esac\n      ;;")
       end
     end
 
     describe ".generate_bash_completion_file" do
-      it "completes unique service formula names" do
-        cellar = mktmpdir/"Cellar"
-        %w[
-          redis/1.0/homebrew.redis.service
-          redis/2.0/sh.brew.redis.service
-          memcached/1.0/homebrew.memcached.service
-          postgresql@18/18.0/sh.brew.postgresql@18.service
-          unbound/1.0/custom.dns.service
-          no-service/1.0/bin/no-service
-          nested/1.0/lib/nested.service
-        ].each do |file|
-          (cellar/file).dirname.mkpath
-          (cellar/file).write ""
-        end
-
-        script = described_class.generate_bash_completion_file(%w[services]) + <<~'BASH'
-          brew() { printf '%s\n' "$TEST_CELLAR"; }
-          COMP_WORDS=(brew services start '')
-          COMP_CWORD=3
-          COMPREPLY=()
-          __brew_complete_services
-          printf '%s\n' "${COMPREPLY[@]}"
-        BASH
-
-        stdout, stderr, status = Open3.capture3({ "TEST_CELLAR" => cellar.to_s }, "/bin/bash", "-c", script)
-        expect([stdout, stderr, status.exitstatus]).to eq(["memcached\npostgresql@18\nredis\nunbound\n", "", 0])
-      end
-
       it "completes literal package names without invoking an expanding wordlist" do
         script = described_class.generate_bash_completion_file(%w[install]) + <<~'BASH'
           compgen() { return 99; }
@@ -440,23 +422,40 @@ RSpec.describe Homebrew::Completions do
         expect(Open3.capture3("/bin/bash", "-c", script).first).to eq("alpha*\nalpha space\nalpha\\path\n")
       end
 
-      it "returns the correct completion file", :aggregate_failures do
-        file = described_class.generate_bash_completion_file(%w[install missing update])
-        expect(file).to match(/^__brewcomp\(\) {$/)
-        expect(file).to match(/^__brew_complete_services\(\) {$/)
-        expect(file).to match(/^_brew_install\(\) {$/)
-        expect(file).to match(/^_brew_missing\(\) {$/)
-        expect(file).to match(/^_brew_update\(\) {$/)
-        expect(file).to match(/^_brew\(\) {$/)
-        expect(file).to match(/^ {4}install\) _brew_install ;;/)
-        expect(file).to match(/^ {4}missing\) _brew_missing ;;/)
-        expect(file).to match(/^ {4}update\) _brew_update ;;/)
-        expect(file).to match(/^complete -o bashdefault -o default -F _brew brew$/)
+      it "keeps argument completions for commands hidden from the manpage", :aggregate_failures do
+        file = described_class.generate_bash_completion_file(%w[generate-internal-api])
+        expect(file).to include("if [[ -n ${HOMEBREW_DEVELOPER:-} ]]")
+        expect(file).to include('maintainer_cmds="generate-internal-api"')
+        expect(file).to match(/^_brew_generate_internal_api\(\) {$/)
+        expect(file).to match(/^ {4}generate-internal-api\) _brew_generate_internal_api ;;/)
       end
+    end
 
-      it "doesn't add internal aliases to command completions", :aggregate_failures do
-        file = described_class.generate_bash_completion_file(%w[install missing up update])
-        expect(file).to include(
+    describe ".generate_bash_completion_file with install, missing and update" do
+      let(:file) { described_class.generate_bash_completion_file(%w[install missing update]) }
+
+      it "generates the Bash completion file", :aggregate_failures do
+        expected = [
+          /^__brewcomp\(\) {$/,
+          /^__brew_complete_services\(\) {$/,
+          /^_brew_install\(\) {$/,
+          /^_brew_missing\(\) {$/,
+          /^_brew_update\(\) {$/,
+          /^_brew\(\) {$/,
+          /^ {4}install\) _brew_install ;;/,
+          /^ {4}missing\) _brew_missing ;;/,
+          /^ {4}update\) _brew_update ;;/,
+          /^complete -o bashdefault -o default -F _brew brew$/,
+        ]
+        expect(file).to include(*expected)
+      end
+    end
+
+    describe ".generate_bash_completion_file with internal command aliases" do
+      let(:file) { described_class.generate_bash_completion_file(%w[install missing up update]) }
+
+      it "excludes the aliases from Bash command completions", :aggregate_failures do
+        expected = [
           'user_aliases="$(__brew_list_aliases)"',
           'local pattern="alias: brew ([^[:space:]]+)"',
           'alias_name="${file##*/}"',
@@ -464,20 +463,44 @@ RSpec.describe Homebrew::Completions do
           '[[ $(__brew_internal_command_alias "${line}") == "${line}" ]] || continue',
           'cmd="$(__brew_internal_command_alias "${cmd}")"',
           '__brewcomp_words "${cmds} ${maintainer_cmds} ${user_aliases}"',
-        )
-        expect(file).not_to include("cmd_aliases")
-        expect(file).not_to match(/^_brew_up\(\) {$/)
-        expect(file).not_to match(/^ {4}up\) _brew_up ;;/)
-        expect(file).to match(/^ {4}up\) echo "update" ;;$/)
-        expect(file).to match(/^ {4}update\) _brew_update ;;$/)
+          /^ {4}up\) echo "update" ;;$/,
+          /^ {4}update\) _brew_update ;;$/,
+        ]
+        expect(file).to include(*expected)
+        expect(file).not_to include("cmd_aliases", /^_brew_up\(\) {$/, /^ {4}up\) _brew_up ;;/)
+      end
+    end
+
+    describe ".generate_bash_completion_file with service formulae" do
+      let(:cellar) { mktmpdir/"Cellar" }
+
+      before do
+        %w[
+          redis/1.0/homebrew.redis.service
+          redis/2.0/sh.brew.redis.service
+          memcached/1.0/homebrew.memcached.service
+          postgresql@18/18.0/sh.brew.postgresql@18.service
+          unbound/1.0/custom.dns.service
+          no-service/1.0/bin/no-service
+          nested/1.0/lib/nested.service
+        ].each do |file|
+          (cellar/file).dirname.mkpath
+          (cellar/file).write ""
+        end
       end
 
-      it "keeps argument completions for commands hidden from the manpage", :aggregate_failures do
-        file = described_class.generate_bash_completion_file(%w[generate-internal-api])
-        expect(file).to include("if [[ -n ${HOMEBREW_DEVELOPER:-} ]]")
-        expect(file).to include('maintainer_cmds="generate-internal-api"')
-        expect(file).to match(/^_brew_generate_internal_api\(\) {$/)
-        expect(file).to match(/^ {4}generate-internal-api\) _brew_generate_internal_api ;;/)
+      it "completes unique formula names" do
+        script = described_class.generate_bash_completion_file(%w[services]) + <<~'BASH'
+          brew() { printf '%s\n' "$TEST_CELLAR"; }
+          COMP_WORDS=(brew services start '')
+          COMP_CWORD=3
+          COMPREPLY=()
+          __brew_complete_services
+          printf '%s\n' "${COMPREPLY[@]}"
+        BASH
+
+        stdout, stderr, status = Open3.capture3({ "TEST_CELLAR" => cellar.to_s }, "/bin/bash", "-c", script)
+        expect([stdout, stderr, status.exitstatus]).to eq(["memcached\npostgresql@18\nredis\nunbound\n", "", 0])
       end
     end
 
@@ -525,42 +548,51 @@ RSpec.describe Homebrew::Completions do
         completion = described_class.generate_zsh_subcommand_completion("livecheck")
         expect(completion).to match(/'*:formula:__brew_formulae'/).and match(/'*:cask:__brew_casks'\n}$/)
       end
+    end
 
-      it "returns appropriate completion for a command with nested subcommands", :aggregate_failures do
+    describe ".generate_zsh_subcommand_completion with nested subcommands" do
+      let(:completion) do
         stub_nested_completion_command(nested_completion_command, nested_completion_subcommands)
-        completion = described_class.generate_zsh_subcommand_completion(nested_completion_command)
-
-        expect(completion).to include('case "$words[1]" in')
-        expect(completion).to include("'1:subcommand:->subcommand'")
-        expect(completion).to include("  _arguments -C \\\n    '--global[Use the global test file]' \\\n    " \
-                                      "'1:subcommand:->subcommand'")
-        expect(completion).to include(
-          "list|ls)\n        _arguments \\\n          '--all[List all test services]'",
-        )
-        expect(completion).to include("'i:Show service information'")
-        expect(completion).to include("info|i)")
-        expect(completion).to include("*:service:__brew_services")
+        described_class.generate_zsh_subcommand_completion(nested_completion_command)
       end
 
-      it "doesn't generate internal alias completion functions", :aggregate_failures do
-        file = described_class.generate_zsh_completion_file(%w[up update])
-        expect(file).not_to match(/^# brew up$/)
-        expect(file).not_to match(/^_brew_up\(\) {$/)
-        expect(file).to match(/^    up update$/)
-        expect(file).to match(/^__brew_user_aliases\(\) {$/)
-        expect(file).to include('local pattern="alias: brew ([^[:space:]]+)"')
-        expect(file).to include('alias_name="${file:t}"')
-        expect(file).to include("if read -r line && [[ ${line} =~ ${pattern} ]]; then")
-        expect(file).to include("'user-aliases:alias:__brew_user_aliases'")
-        expect(file).to include('command="${aliases[$command_or_alias]:-$command_or_alias}"')
-        expect(file).to include('local completion_func="_brew_${command//-/_}"')
+      it "generates Zsh completions", :aggregate_failures do
+        expected = [
+          'case "$words[1]" in',
+          "'1:subcommand:->subcommand'",
+          "  _arguments -C \\\n    '--global[Use the global test file]' \\\n    " \
+          "'1:subcommand:->subcommand'",
+          "list|ls)\n        _arguments \\\n          '--all[List all test services]'",
+          "'i:Show service information'",
+          "info|i)",
+          "*:service:__brew_services",
+        ]
+        expect(completion).to include(*expected)
+      end
+    end
+
+    describe ".generate_zsh_subcommand_completion with internal command aliases" do
+      let(:file) { described_class.generate_zsh_completion_file(%w[up update]) }
+
+      it "omits alias functions from Zsh completions", :aggregate_failures do
+        expect(file).not_to include(/^# brew up$/, /^_brew_up\(\) {$/)
+        expected = [
+          /^    up update$/,
+          /^__brew_user_aliases\(\) {$/,
+          'local pattern="alias: brew ([^[:space:]]+)"',
+          'alias_name="${file:t}"',
+          "if read -r line && [[ ${line} =~ ${pattern} ]]; then",
+          "'user-aliases:alias:__brew_user_aliases'",
+          'command="${aliases[$command_or_alias]:-$command_or_alias}"',
+          'local completion_func="_brew_${command//-/_}"',
+        ]
+        expect(file).to include(*expected)
       end
     end
 
     describe ".generate_zsh_completion_file" do
-      it "returns the correct completion file" do
-        file = described_class.generate_zsh_completion_file(%w[install missing update])
-        expect(file.lines(chomp: true)).to include(
+      let(:expected_lines) do
+        [
           "__brew_list_aliases() {",
           "__brew_services() {",
           "    up update",
@@ -572,7 +604,12 @@ RSpec.describe Homebrew::Completions do
           "_brew_missing() {",
           "_brew_update() {",
           '_brew "$@"',
-        )
+        ]
+      end
+
+      it "returns the correct completion file" do
+        file = described_class.generate_zsh_completion_file(%w[install missing update])
+        expect(file.lines(chomp: true)).to include(*expected_lines)
       end
 
       it "maintainer-gates command completions but keeps argument completions for commands hidden from the manpage",
@@ -619,32 +656,40 @@ RSpec.describe Homebrew::Completions do
 
       it "returns appropriate completion for a command with multiple named arg types", :aggregate_failures do
         completion = described_class.generate_fish_subcommand_completion("upgrade")
-        expected_line_start = "__fish_brew_complete_arg 'upgrade; and not __fish_seen_argument"
-        expect(completion).to match(
-          /#{expected_line_start} -l cask -l casks' -a '\(__fish_brew_suggest_formulae_installed\)'/,
-        )
-        expect(completion).to match(
-          /#{expected_line_start} -l formula -l formulae' -a '\(__fish_brew_suggest_casks_installed\)'/,
-        )
+        prefix = "__fish_brew_complete_arg 'upgrade; and not __fish_seen_argument"
+        expect(completion).to match(/#{prefix} -l cask -l casks' -a '\(__fish_brew_suggest_formulae_installed\)'/)
+        expect(completion).to match(/#{prefix} -l formula -l formulae' -a '\(__fish_brew_suggest_casks_installed\)'/)
+      end
+    end
+
+    describe ".generate_fish_subcommand_completion with nested subcommands" do
+      before { stub_nested_completion_command(nested_completion_command, nested_completion_subcommands) }
+
+      let(:root_option) { "__fish_brew_complete_arg 'subcommand-test; and [ (count (__fish_brew_args)) = 1 ]' " }
+
+      let(:expected_lines) do
+        [
+          "__fish_brew_complete_sub_cmd 'subcommand-test' 'info'",
+          "__fish_brew_complete_sub_cmd 'subcommand-test' 'i' " \
+          "'Show service information'",
+          "#{root_option}-l global -d 'Use the global test file'",
+          "__fish_brew_complete_sub_arg 'subcommand-test' 'list ls' " \
+          "-l all -d 'List all test services'",
+          "__fish_brew_complete_sub_arg 'subcommand-test' 'info i' " \
+          "-a '(__fish_brew_suggest_services)'",
+        ]
       end
 
-      it "returns appropriate completion for a command with nested subcommands", :aggregate_failures do
-        stub_nested_completion_command(nested_completion_command, nested_completion_subcommands)
+      it "completes aliases and scoped arguments", :aggregate_failures do
         completion = described_class.generate_fish_subcommand_completion(nested_completion_command)
-
-        expect(completion).to include("__fish_brew_complete_sub_cmd 'subcommand-test' 'info'")
-        expect(completion).to include("__fish_brew_complete_sub_cmd 'subcommand-test' 'i' " \
-                                      "'Show service information'")
-        root_option = "__fish_brew_complete_arg 'subcommand-test; and [ (count (__fish_brew_args)) = 1 ]' "
-        expect(completion).to include("#{root_option}-l global -d 'Use the global test file'")
-        expect(completion).to include("__fish_brew_complete_sub_arg 'subcommand-test' 'list ls' " \
-                                      "-l all -d 'List all test services'")
-        expect(completion).to include("__fish_brew_complete_sub_arg 'subcommand-test' 'info i' " \
-                                      "-a '(__fish_brew_suggest_services)'")
+        expect(completion).to include(*expected_lines)
       end
+    end
 
-      it "maintainer-gates command completions but keeps argument completions for commands hidden from the manpage" do
-        completion = described_class.generate_fish_subcommand_completion("generate-internal-api")
+    describe ".generate_fish_subcommand_completion with commands hidden from the manpage" do
+      let(:completion) { described_class.generate_fish_subcommand_completion("generate-internal-api") }
+
+      it "restricts command completions to maintainers and keeps argument completions" do
         expect(completion).to include(
           "set -q HOMEBREW_DEVELOPER",
           "-a 'generate-internal-api'",
@@ -661,19 +706,24 @@ RSpec.describe Homebrew::Completions do
         expect(file).to match(/^__fish_brew_complete_cmd 'missing' 'Check the given formula kegs and cask .*'$/)
         expect(file).to match(/^__fish_brew_complete_cmd 'update' 'Fetch the newest version of Homebrew .*'$/)
       end
+    end
 
-      it "omits internal aliases from command completions", :aggregate_failures do
-        file = described_class.generate_fish_completion_file(%w[up update])
-        expect(file).not_to match(/^__fish_brew_complete_cmd 'up'/)
-        expect(file).not_to match(/^__fish_brew_complete_arg 'up'/)
-        expect(file).to match(/^function __fish_brew_suggest_aliases/)
-        expect(file).to include("set -l alias_name (string replace -r '^.*/' '' -- $file)")
-        expect(file).to include("set -l match (string match -rg 'alias: brew ([^[:space:]]+)' -- $line)")
-        expect(file).to include("    __fish_brew_suggest_aliases\nend")
-        expect(file).to match(/^        case 'up'$/)
-        expect(file).to match(/^            echo 'update'$/)
-        expect(file).to include("set -l cmd (__fish_brew_expand_alias $args[1])")
-        expect(file).to match(/^__fish_brew_complete_cmd 'update'/)
+    describe ".generate_fish_completion_file with internal command aliases" do
+      let(:file) { described_class.generate_fish_completion_file(%w[up update]) }
+
+      it "omits aliases from Fish command completions", :aggregate_failures do
+        expect(file).not_to include(/^__fish_brew_complete_cmd 'up'/, /^__fish_brew_complete_arg 'up'/)
+        expected = [
+          /^function __fish_brew_suggest_aliases/,
+          "set -l alias_name (string replace -r '^.*/' '' -- $file)",
+          "set -l match (string match -rg 'alias: brew ([^[:space:]]+)' -- $line)",
+          "    __fish_brew_suggest_aliases\nend",
+          /^        case 'up'$/,
+          /^            echo 'update'$/,
+          "set -l cmd (__fish_brew_expand_alias $args[1])",
+          /^__fish_brew_complete_cmd 'update'/,
+        ]
+        expect(file).to include(*expected)
       end
     end
   end

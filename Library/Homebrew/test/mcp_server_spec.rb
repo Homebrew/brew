@@ -174,32 +174,37 @@ RSpec.describe Homebrew::McpServer do
     end
 
     test_each_hash(Homebrew::McpServer::TOOLS) do |tool_name, tool_definition|
-      it "responds to tools/call for #{tool_name}" do
-        allow(Open3).to receive(:popen2e)
-          .and_yield(StringIO.new, StringIO.new("output for #{tool_name}"), command_waiter)
-        arguments = {}
-        input_schema = tool_definition.fetch(:inputSchema)
-        required_keys = case input_schema
-        when Hash then Array(input_schema[:required])
-        else []
+      context "with a tools/call request for #{tool_name}" do
+        subject(:arguments) { {} }
+
+        before do
+          allow(Open3).to receive(:popen2e)
+            .and_yield(StringIO.new, StringIO.new("output for #{tool_name}"), command_waiter)
+
+          input_schema = tool_definition.fetch(:inputSchema)
+          required_keys = case input_schema
+          when Hash then Array(input_schema[:required])
+          else []
+          end
+          required_keys.each { |required_key| arguments[required_key] = "dummy" }
         end
-        required_keys.each do |required_key|
-          arguments[required_key] = "dummy"
+
+        it "responds to the request" do
+          request = {
+            "id"     => id,
+            "method" => "tools/call",
+            "params" => {
+              "name"      => tool_name.to_s,
+              "arguments" => arguments,
+            },
+          }
+          result = server.handle_request(request)
+          expect(result).to eq({
+            jsonrpc: jsonrpc,
+            id:      id,
+            result:  { content: [{ type: "text", text: "output for #{tool_name}" }], isError: false },
+          })
         end
-        request = {
-          "id"     => id,
-          "method" => "tools/call",
-          "params" => {
-            "name"      => tool_name.to_s,
-            "arguments" => arguments,
-          },
-        }
-        result = server.handle_request(request)
-        expect(result).to eq({
-          jsonrpc: jsonrpc,
-          id:      id,
-          result:  { content: [{ type: "text", text: "output for #{tool_name}" }], isError: false },
-        })
       end
     end
 
@@ -448,22 +453,26 @@ RSpec.describe Homebrew::McpServer do
   describe "#run" do
     def sleep_time = 0.001
 
-    it "handles a tool call without arguments before a ping" do
-      allow(Open3).to receive(:popen2e)
-        .and_yield(StringIO.new, StringIO.new("commands output"), command_waiter)
-      stdin.puts({ jsonrpc:, id:, method: "tools/call", params: { name: "commands" } }.to_json)
-      stdin.puts({ jsonrpc:, id: id + 1, method: "ping" }.to_json)
-      stdin.rewind
+    context "without arguments before a ping" do
+      before do
+        allow(Open3).to receive(:popen2e).and_yield(StringIO.new, StringIO.new("commands output"), command_waiter)
+        stdin.puts({ jsonrpc:, id:, method: "tools/call", params: { name: "commands" } }.to_json)
+        stdin.puts({ jsonrpc:, id: id + 1, method: "ping" }.to_json)
+      end
 
-      server.run
+      it "handles a tool call" do
+        stdin.rewind
 
-      expect(stdout.string.lines.map { |line| JSON.parse(line) }).to match([
-        a_hash_including(
-          "id"     => id,
-          "result" => a_hash_including("content" => [{ "type" => "text", "text" => "commands output" }]),
-        ),
-        { "jsonrpc" => jsonrpc, "id" => id + 1, "result" => {} },
-      ])
+        server.run
+
+        expect(stdout.string.lines.map { |line| JSON.parse(line) }).to match([
+          a_hash_including(
+            "id"     => id,
+            "result" => a_hash_including("content" => [{ "type" => "text", "text" => "commands output" }]),
+          ),
+          { "jsonrpc" => jsonrpc, "id" => id + 1, "result" => {} },
+        ])
+      end
     end
 
     it "answers malformed JSON with a parse error and keeps serving" do
@@ -513,63 +522,79 @@ RSpec.describe Homebrew::McpServer do
       ])
     end
 
-    it "runs the loop and exits cleanly on interrupt" do
-      stub_const("ARGV", ["--debug"])
-      stdin.puts({ id:, method: "ping" }.to_json)
-      stdin.rewind
-      server_thread = Thread.new do
-        server.run
-      rescue SystemExit
-        # expected, do nothing
+    context "with an interrupt" do
+      subject(:response_hash_string) { "Response: {" }
+
+      before do
+        stub_const("ARGV", ["--debug"])
+        stdin.puts({ id:, method: "ping" }.to_json)
+        stdin.rewind
+        server_thread = Thread.new do
+          server.run
+        rescue SystemExit
+          # expected, do nothing
+        end
+
+        sleep(sleep_time)
+        server_thread.raise(Interrupt)
+        server_thread.join
       end
 
-      response_hash_string = "Response: {"
-      sleep(sleep_time)
-      server_thread.raise(Interrupt)
-      server_thread.join
-
-      expect(stderr.string).to include(response_hash_string)
+      it "runs the loop and exits cleanly" do
+        expect(stderr.string).to include(response_hash_string)
+      end
     end
 
-    it "runs the loop and logs 'Response: nil' when handle_request returns nil" do
-      stub_const("ARGV", ["--debug"])
-      stdin.puts({ id:, method: "notifications/initialized" }.to_json)
-      stdin.rewind
-      server_thread = Thread.new do
-        server.run
-      rescue SystemExit
-        # expected, do nothing
+    context "when handle_request returns nil" do
+      subject(:response_nil_string) { "Response: nil" }
+
+      before do
+        stub_const("ARGV", ["--debug"])
+        stdin.puts({ id:, method: "notifications/initialized" }.to_json)
+        stdin.rewind
+        server_thread = Thread.new do
+          server.run
+        rescue SystemExit
+          # expected, do nothing
+        end
+
+        sleep(sleep_time)
+        server_thread.raise(Interrupt)
+        server_thread.join
       end
 
-      response_nil_string = "Response: nil"
-      sleep(sleep_time)
-      server_thread.raise(Interrupt)
-      server_thread.join
-
-      expect(stderr.string).to include(response_nil_string)
+      it "runs the loop and logs 'Response: nil'" do
+        expect(stderr.string).to include(response_nil_string)
+      end
     end
 
-    it "exits on Interrupt" do
-      stdin.puts
-      stdin.rewind
-      allow(stdin).to receive(:gets).and_raise(Interrupt)
-      expect do
-        server.run
-      rescue
-        SystemExit
-      end.to raise_error(SystemExit)
+    context "with an Interrupt" do
+      before do
+        stdin.puts
+        stdin.rewind
+        allow(stdin).to receive(:gets).and_raise(Interrupt)
+      end
+
+      it "exits the loop" do
+        expect do
+          server.run
+        rescue
+          SystemExit
+        end.to raise_error(SystemExit)
+      end
     end
 
-    it "exits on error", :aggregate_failures do
-      stdin.puts
-      stdin.rewind
-      allow(stdin).to receive(:gets).and_raise(StandardError, "fail")
-      expect do
-        server.run
-      rescue
-        SystemExit
-      end.to raise_error(SystemExit)
-      expect(stderr.string).to include("Error: fail")
+    context "with an input error" do
+      before do
+        stdin.puts
+        stdin.rewind
+        allow(stdin).to receive(:gets).and_raise(StandardError, "fail")
+      end
+
+      it "exits on error", :aggregate_failures do
+        expect { server.run }.to raise_error(SystemExit)
+        expect(stderr.string).to include("Error: fail")
+      end
     end
   end
 end

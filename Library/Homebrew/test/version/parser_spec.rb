@@ -27,21 +27,16 @@ RSpec.describe Version::Parser do
       expect { described_class.new(/[._-](\d+(?:\.\d+)+)/) }.not_to raise_error
     end
 
-    specify "::process_spec", :aggregate_failures do
-      expect(described_class.process_spec(Pathname("#{TEST_TMPDIR}/testdir-0.1.test")))
-        .to eq("#{TEST_TMPDIR}/testdir-0.1.test")
-
-      expect(described_class.process_spec(Pathname("https://sourceforge.net/foo_bar-1.21.tar.gz/download")))
-        .to eq("https://sourceforge.net/foo_bar-1.21.tar.gz/download")
-
-      expect(described_class.process_spec(Pathname("https://sf.net/foo_bar-1.21.tar.gz/download")))
-        .to eq("https://sf.net/foo_bar-1.21.tar.gz/download")
-
-      expect(described_class.process_spec(Pathname("https://brew.sh/testball-0.1")))
-        .to eq("https://brew.sh/testball-0.1")
-
-      expect(described_class.process_spec(Pathname("https://brew.sh/testball-0.1.tgz")))
-        .to eq("https://brew.sh/testball-0.1.tgz")
+    test_each([
+      "#{TEST_TMPDIR}/testdir-0.1.test",
+      "https://sourceforge.net/foo_bar-1.21.tar.gz/download",
+      "https://sf.net/foo_bar-1.21.tar.gz/download",
+      "https://brew.sh/testball-0.1",
+      "https://brew.sh/testball-0.1.tgz",
+    ]) do |spec|
+      it "processes the path #{spec}" do
+        expect(described_class.process_spec(Pathname(spec))).to eq(spec)
+      end
     end
   end
 

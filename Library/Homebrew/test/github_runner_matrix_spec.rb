@@ -43,16 +43,21 @@ RSpec.describe GitHubRunnerMatrix, :no_api do
         .to eq(["macOS 27-arm64", "macOS 26-arm64", "macOS 15-arm64"])
     end
 
-    it "uses GitHub runners for macOS dependents with a six-hour timeout" do
-      allow(Formula).to receive(:all).and_return([testball, testball_depender].map(&:formula))
-      runners = described_class.new([testball], [], all_supported: false, dependent_matrix: true)
-                               .active_runner_specs_hash
+    context "for macOS dependents with a six-hour timeout" do
+      let(:runners) do
+        described_class.new([testball], [], all_supported: false, dependent_matrix: true)
+                       .active_runner_specs_hash
+      end
 
-      expect(runners).to include(
-        include(name: "macOS 27-arm64", runner: "xcode-27", timeout: 360, cleanup: true),
-        include(name: "macOS 26-arm64", runner: "macos-26", timeout: 360),
-        include(name: "macOS 15-arm64", runner: "macos-15", timeout: 360),
-      )
+      before { allow(Formula).to receive(:all).and_return([testball, testball_depender].map(&:formula)) }
+
+      it "uses GitHub runners" do
+        expect(runners).to include(
+          include(name: "macOS 27-arm64", runner: "xcode-27", timeout: 360, cleanup: true),
+          include(name: "macOS 26-arm64", runner: "macos-26", timeout: 360),
+          include(name: "macOS 15-arm64", runner: "macos-15", timeout: 360),
+        )
+      end
     end
 
     it "uses a GitHub runner for Golden Gate bottles when requested" do
@@ -60,201 +65,28 @@ RSpec.describe GitHubRunnerMatrix, :no_api do
       runners = described_class.new([testball], [], all_supported: false, dependent_matrix: false)
                                .active_runner_specs_hash
 
-      expect(runners).to include(
-        include(name: "macOS 27-arm64", runner: "xcode-27", timeout: 360, cleanup: true),
-      )
+      expect(runners).to include(include(name: "macOS 27-arm64", runner: "xcode-27", timeout: 360, cleanup: true))
     end
 
-    it "preserves GitHub runner labels when older macOS symbols are removed" do
-      allow(BottleTransition).to receive(:active?).and_return(false)
-      stub_const("MacOSVersion::SYMBOLS", { future: "28" }.merge(MacOSVersion::SYMBOLS.except(:golden_gate)))
-      stub_const("GitHubRunnerMatrix::NEWEST_HOMEBREW_CORE_MACOS_RUNNER", :future)
-      stub_const("GitHubRunnerMatrix::NEWEST_GITHUB_ACTIONS_ARM_MACOS_RUNNER", :future)
-      ENV["HOMEBREW_MACOS_BUILD_ON_GITHUB_RUNNER"] = "true"
-      runners = described_class.new([], [], all_supported: true, dependent_matrix: false)
-                               .active_runner_specs_hash
+    context "when older macOS symbols are removed" do
+      let(:runners) do
+        described_class.new([], [], all_supported: true, dependent_matrix: false).active_runner_specs_hash
+      end
 
-      expect(runners).to include(
-        include(name: "macOS 28-arm64", runner: "xcode-28", timeout: 360, cleanup: true),
-        include(name: "macOS 26-arm64", runner: "macos-26", timeout: 360, cleanup: true),
-        include(name: "macOS 15-arm64", runner: "macos-15", timeout: 360, cleanup: true),
-      )
-    end
-
-    context "when bootstrapping a macOS release" do
       before do
-        stub_const("GitHubRunnerMatrix::NEWEST_HOMEBREW_CORE_MACOS_RUNNER", :tahoe)
-        stub_const("GitHubRunnerMatrix::OLDEST_HOMEBREW_CORE_MACOS_RUNNER", :sonoma)
-        stub_const("HOMEBREW_MACOS_NEWEST_SUPPORTED", "26")
+        allow(BottleTransition).to receive(:active?).and_return(false)
+        stub_const("MacOSVersion::SYMBOLS", { future: "28" }.merge(MacOSVersion::SYMBOLS.except(:golden_gate)))
+        stub_const("GitHubRunnerMatrix::NEWEST_HOMEBREW_CORE_MACOS_RUNNER", :future)
+        stub_const("GitHubRunnerMatrix::NEWEST_GITHUB_ACTIONS_ARM_MACOS_RUNNER", :future)
+        ENV["HOMEBREW_MACOS_BUILD_ON_GITHUB_RUNNER"] = "true"
       end
 
-      it "assigns exactly the default runners to an unenrolled formula" do
-        runners = described_class.new([testball], [], all_supported: false, dependent_matrix: false)
-                                 .active_runner_specs_hash
-
-        expect(runners.map { |runner| runner[:name] }).to contain_exactly(
-          "Linux arm64", "Linux x86_64", "macOS 26-arm64", "macOS 15-arm64", "macOS 14-arm64"
+      it "preserves GitHub runner labels" do
+        expect(runners).to include(
+          include(name: "macOS 28-arm64", runner: "xcode-28", timeout: 360, cleanup: true),
+          include(name: "macOS 26-arm64", runner: "macos-26", timeout: 360, cleanup: true),
+          include(name: "macOS 15-arm64", runner: "macos-15", timeout: 360, cleanup: true),
         )
-      end
-
-      it "selects only already-bottled formulae for the transition runner" do
-        allow_any_instance_of(BottleTransition).to receive(:required?).with(testball.formula).and_return(true)
-        runners = described_class.new([testball, testball_depender], [],
-                                      all_supported: false, dependent_matrix: false)
-                                 .active_runner_specs_hash
-
-        expect(runners.find { |runner| runner[:name] == "macOS 27-arm64" }).to include(testing_formulae: "testball")
-      end
-
-      it "does not add transition runners to dependent testing" do
-        allow_any_instance_of(BottleTransition).to receive(:required?).and_return(true)
-        allow(Formula).to receive(:all).and_return([testball, testball_depender].map(&:formula))
-        runners = described_class.new([testball], [], all_supported: false, dependent_matrix: true)
-                                 .active_runner_specs_hash
-
-        expect(runners.map { |runner| runner[:name] }).not_to include("macOS 27-arm64")
-      end
-
-      it "includes changed dependencies needed by an already-bottled formula" do
-        allow_any_instance_of(BottleTransition).to receive(:required?)
-          .with(testball_depender.formula)
-          .and_return(true)
-        runners = described_class.new([testball, testball_depender], [],
-                                      all_supported: false, dependent_matrix: false)
-                                 .active_runner_specs_hash
-
-        expect(runners.find { |runner| runner[:name] == "macOS 27-arm64" })
-          .to include(testing_formulae: "testball,testball-depender")
-      end
-
-      test_each([{ maximum_macos: :tahoe }, { arch: :x86_64 }, :linux]) do |requirement|
-        it "skips a covered parent whose changed dependency requires #{requirement}" do
-          dependency = setup_test_runner_formula("incompatible-dependency", [requirement])
-          covered = setup_test_runner_formula("covered", [dependency.name])
-          allow_any_instance_of(BottleTransition).to receive(:required?).with(covered.formula).and_return(true)
-          runners = described_class.new([dependency, covered], [], all_supported: false, dependent_matrix: false)
-                                   .active_runner_specs_hash
-
-          expect(runners.map { |runner| runner[:name] }).to contain_exactly(
-            "Linux arm64", "Linux x86_64", "macOS 26-arm64", "macOS 15-arm64", "macOS 14-arm64"
-          )
-        end
-      end
-
-      it "does not reuse a bottle for an incompatible changed dependency" do
-        dependency = setup_test_runner_formula("incompatible-dependency", [{ maximum_macos: :tahoe }])
-        dependency.formula.bottle_specification.sha256(arm64_golden_gate: "a" * 64)
-        covered = setup_test_runner_formula("covered", [dependency.name])
-        allow_any_instance_of(BottleTransition).to receive(:required?).with(covered.formula).and_return(true)
-        runners = described_class.new([dependency, covered], [], all_supported: false, dependent_matrix: false)
-                                 .active_runner_specs_hash
-
-        expect(runners.map { |runner| runner[:name] }).not_to include("macOS 27-arm64")
-      end
-
-      it "keeps standard runners when transition prerequisites are missing" do
-        testball
-        allow_any_instance_of(BottleTransition).to receive(:required?)
-          .with(testball_depender.formula)
-          .and_return(true)
-
-        runners = described_class.new([testball_depender], [], all_supported: false, dependent_matrix: false)
-                                 .active_runner_specs_hash
-
-        expect(runners.map { |runner| runner[:name] }).to contain_exactly(
-          "Linux arm64", "Linux x86_64", "macOS 26-arm64", "macOS 15-arm64", "macOS 14-arm64"
-        )
-      end
-
-      it "does not require build dependencies of unchanged bottled dependencies" do
-        setup_test_runner_formula("unbottled-tool")
-        dependency = setup_test_runner_formula("bottled-dependency", [{ "unbottled-tool" => :build }])
-        dependency.formula.bottle_specification.sha256(arm64_golden_gate: "a" * 64)
-        covered = setup_test_runner_formula("covered", [dependency.name])
-        allow_any_instance_of(BottleTransition).to receive(:required?).with(covered.formula).and_return(true)
-        runners = described_class.new([covered], [], all_supported: false, dependent_matrix: false)
-                                 .active_runner_specs_hash
-
-        expect(runners.find { |runner| runner[:name] == "macOS 27-arm64" })
-          .to include(testing_formulae: "covered")
-      end
-
-      it "allows the runner to check older bottles for unchanged test-only dependencies" do
-        dependency = setup_test_runner_formula("test-only-dependency")
-        dependency.formula.bottle_specification.sha256(arm64_tahoe: "a" * 64)
-        covered = setup_test_runner_formula("covered", [{ dependency.name => :test }])
-        allow_any_instance_of(BottleTransition).to receive(:required?).with(covered.formula).and_return(true)
-        runners = described_class.new([covered], [], all_supported: false, dependent_matrix: false)
-                                 .active_runner_specs_hash
-
-        expect(runners.find { |runner| runner[:name] == "macOS 27-arm64" })
-          .to include(testing_formulae: "covered")
-      end
-
-      test_each([nil, :tahoe, :arm64_linux]) do |bottle_tag|
-        it "skips a test-only dependency with bottle tag #{bottle_tag.inspect}" do
-          dependency = setup_test_runner_formula("test-only-dependency")
-          dependency.formula.bottle_specification.sha256(bottle_tag => "a" * 64) if bottle_tag
-          covered = setup_test_runner_formula("covered", [{ dependency.name => :test }])
-          allow_any_instance_of(BottleTransition).to receive(:required?).with(covered.formula).and_return(true)
-          runners = described_class.new([covered], [], all_supported: false, dependent_matrix: false)
-                                   .active_runner_specs_hash
-
-          expect(runners.map { |runner| runner[:name] }).to contain_exactly(
-            "Linux arm64", "Linux x86_64", "macOS 26-arm64", "macOS 15-arm64", "macOS 14-arm64"
-          )
-        end
-      end
-
-      it "checks dependencies of universal test-only bottles" do
-        setup_test_runner_formula("unbottled-tool")
-        dependency = setup_test_runner_formula("universal-dependency", ["unbottled-tool"])
-        dependency.formula.bottle_specification.sha256(all: "a" * 64)
-        covered = setup_test_runner_formula("covered", [{ dependency.name => :test }])
-        allow_any_instance_of(BottleTransition).to receive(:required?).with(covered.formula).and_return(true)
-        runners = described_class.new([covered], [], all_supported: false, dependent_matrix: false)
-                                 .active_runner_specs_hash
-
-        expect(runners.map { |runner| runner[:name] }).not_to include("macOS 27-arm64")
-      end
-
-      it "allows older bottles for dependencies of universal test-only bottles" do
-        tool = setup_test_runner_formula("older-tool")
-        tool.formula.bottle_specification.sha256(arm64_tahoe: "a" * 64)
-        dependency = setup_test_runner_formula("universal-dependency", [tool.name])
-        dependency.formula.bottle_specification.sha256(all: "a" * 64)
-        covered = setup_test_runner_formula("covered", [{ dependency.name => :test }])
-        allow_any_instance_of(BottleTransition).to receive(:required?).with(covered.formula).and_return(true)
-        runners = described_class.new([covered], [], all_supported: false, dependent_matrix: false)
-                                 .active_runner_specs_hash
-
-        expect(runners.find { |runner| runner[:name] == "macOS 27-arm64" })
-          .to include(testing_formulae: "covered")
-      end
-
-      it "requires current bottles for dependencies used at build, test and runtime" do
-        dependency = setup_test_runner_formula("shared-dependency")
-        dependency.formula.bottle_specification.sha256(arm64_tahoe: "a" * 64)
-        runtime = setup_test_runner_formula("runtime-dependency", [dependency.name])
-        runtime.formula.bottle_specification.sha256(arm64_golden_gate: "a" * 64)
-        covered = setup_test_runner_formula("covered", [{ dependency.name => [:build, :test] }, runtime.name])
-        allow_any_instance_of(BottleTransition).to receive(:required?).with(covered.formula).and_return(true)
-        runners = described_class.new([covered], [], all_supported: false, dependent_matrix: false)
-                                 .active_runner_specs_hash
-
-        expect(runners.map { |runner| runner[:name] }).not_to include("macOS 27-arm64")
-      end
-
-      it "checks build dependencies of universal bottles" do
-        setup_test_runner_formula("unbottled-tool")
-        dependency = setup_test_runner_formula("universal-dependency", [{ "unbottled-tool" => :build }])
-        dependency.formula.bottle_specification.sha256(all: "a" * 64)
-        covered = setup_test_runner_formula("covered", [dependency.name])
-        allow_any_instance_of(BottleTransition).to receive(:required?).with(covered.formula).and_return(true)
-        runners = described_class.new([covered], [], all_supported: false, dependent_matrix: false)
-                                 .active_runner_specs_hash
-
-        expect(runners.map { |runner| runner[:name] }).not_to include("macOS 27-arm64")
       end
     end
 
@@ -266,37 +98,190 @@ RSpec.describe GitHubRunnerMatrix, :no_api do
       ).to be(true)
     end
 
-    it "uses unprivileged Linux containers" do
-      linux_containers = described_class.new([], ["deleted"], all_supported: false, dependent_matrix: false)
-                                        .active_runner_specs_hash
-                                        .filter_map { |runner| runner[:container] }
+    context "for Linux" do
+      let(:linux_containers) do
+        described_class.new([], ["deleted"], all_supported: false, dependent_matrix: false)
+                       .active_runner_specs_hash
+                       .filter_map { |runner| runner[:container] }
+      end
 
-      expect(linux_containers).to eq(Array.new(2) do
-        {
-          image:   "ghcr.io/homebrew/brew:main",
-          options: "--init --user linuxbrew",
-        }
-      end)
+      it "uses unprivileged containers" do
+        expect(linux_containers).to eq(Array.new(2) do
+          {
+            image:   "ghcr.io/homebrew/brew:main",
+            options: "--init --user linuxbrew",
+          }
+        end)
+      end
     end
 
-    it "includes active macOS 11 Portable Ruby runners", :aggregate_failures do
-      runners = described_class.new([setup_test_runner_formula("portable-ruby")], [], all_supported:    false,
-                                                                                      dependent_matrix: false)
-                               .active_runner_specs_hash
-      intel_runner = runners.find { |runner| runner[:runner] == "macos-15-intel" }
-      arm_runner = runners.find { |runner| runner[:name] == "macOS 11-cross arm64" }
+    context "for macOS 11" do
+      let(:runners) do
+        described_class.new([setup_test_runner_formula("portable-ruby")], [], all_supported:    false,
+                                                                              dependent_matrix: false)
+                       .active_runner_specs_hash
+      end
 
-      expect(intel_runner).to include(
-        name:         "macOS 11-cross x86_64",
-        timeout:      360,
-        target_macos: "11.7.10",
+      it "includes active Portable Ruby runners", :aggregate_failures do
+        intel_runner = runners.find { |runner| runner[:runner] == "macos-15-intel" }
+        arm_runner = runners.find { |runner| runner[:name] == "macOS 11-cross arm64" }
+
+        expect(intel_runner).to include(name: "macOS 11-cross x86_64", timeout: 360, target_macos: "11.7.10")
+        expect(arm_runner).to include(
+          name:         "macOS 11-cross arm64",
+          timeout:      2160,
+          target_macos: nil,
+          runner:       start_with("11-arm64-cross-"),
+        )
+      end
+    end
+  end
+
+  describe "#active_runner_specs_hash when bootstrapping a macOS release" do
+    before do
+      stub_const("GitHubRunnerMatrix::NEWEST_HOMEBREW_CORE_MACOS_RUNNER", :tahoe)
+      stub_const("GitHubRunnerMatrix::OLDEST_HOMEBREW_CORE_MACOS_RUNNER", :sonoma)
+      stub_const("HOMEBREW_MACOS_NEWEST_SUPPORTED", "26")
+    end
+
+    def active_runners(formulae, dependent_matrix: false)
+      described_class.new(formulae, [], all_supported: false, dependent_matrix:).active_runner_specs_hash
+    end
+
+    def transition_runners(dependencies, changed: [])
+      covered = setup_test_runner_formula("covered", dependencies)
+      allow_any_instance_of(BottleTransition).to receive(:required?).with(covered.formula).and_return(true)
+      active_runners([*changed, covered])
+    end
+
+    def bottled_dependency(name, dependencies = [], tag:)
+      dependency = setup_test_runner_formula(name, dependencies)
+      dependency.formula.bottle_specification.sha256(tag => "a" * 64) if tag
+      dependency
+    end
+
+    it "assigns exactly the default runners to an unenrolled formula" do
+      runners = active_runners([testball])
+
+      expect(runners.map { |runner| runner[:name] }).to contain_exactly(
+        "Linux arm64", "Linux x86_64", "macOS 26-arm64", "macOS 15-arm64", "macOS 14-arm64"
       )
-      expect(arm_runner).to include(
-        name:         "macOS 11-cross arm64",
-        timeout:      2160,
-        target_macos: nil,
-        runner:       start_with("11-arm64-cross-"),
-      )
+    end
+
+    it "selects only already-bottled formulae for the transition runner" do
+      allow_any_instance_of(BottleTransition).to receive(:required?).with(testball.formula).and_return(true)
+      runners = active_runners([testball, testball_depender])
+
+      expect(runners.find { |runner| runner[:name] == "macOS 27-arm64" }).to include(testing_formulae: "testball")
+    end
+
+    it "does not add transition runners to dependent testing" do
+      allow_any_instance_of(BottleTransition).to receive(:required?).and_return(true)
+      allow(Formula).to receive(:all).and_return([testball, testball_depender].map(&:formula))
+      runners = active_runners([testball], dependent_matrix: true)
+
+      expect(runners.map { |runner| runner[:name] }).not_to include("macOS 27-arm64")
+    end
+
+    it "includes changed dependencies needed by an already-bottled formula" do
+      allow_any_instance_of(BottleTransition).to receive(:required?).with(testball_depender.formula).and_return(true)
+      runners = active_runners([testball, testball_depender])
+
+      expect(runners.find { |runner| runner[:name] == "macOS 27-arm64" })
+        .to include(testing_formulae: "testball,testball-depender")
+    end
+
+    test_each([{ maximum_macos: :tahoe }, { arch: :x86_64 }, :linux]) do |requirement|
+      it "skips a covered parent whose changed dependency requires #{requirement}" do
+        dependency = setup_test_runner_formula("incompatible-dependency", [requirement])
+        runners = transition_runners([dependency.name], changed: [dependency])
+
+        expect(runners.map { |runner| runner[:name] })
+          .to contain_exactly("Linux arm64", "Linux x86_64", "macOS 26-arm64", "macOS 15-arm64", "macOS 14-arm64")
+      end
+    end
+
+    it "does not reuse a bottle for an incompatible changed dependency" do
+      dependency = bottled_dependency("incompatible-dependency", [{ maximum_macos: :tahoe }],
+                                      tag: :arm64_golden_gate)
+      runners = transition_runners([dependency.name], changed: [dependency])
+
+      expect(runners.map { |runner| runner[:name] }).not_to include("macOS 27-arm64")
+    end
+
+    context "when transition prerequisites are missing" do
+      before do
+        testball
+        allow_any_instance_of(BottleTransition).to receive(:required?)
+          .with(testball_depender.formula)
+          .and_return(true)
+      end
+
+      it "keeps standard runners" do
+        runners = described_class.new([testball_depender], [], all_supported: false, dependent_matrix: false)
+                                 .active_runner_specs_hash
+
+        expect(runners.map { |runner| runner[:name] })
+          .to contain_exactly("Linux arm64", "Linux x86_64", "macOS 26-arm64", "macOS 15-arm64", "macOS 14-arm64")
+      end
+    end
+
+    it "does not require build dependencies of unchanged bottled dependencies" do
+      setup_test_runner_formula("unbottled-tool")
+      dependency = bottled_dependency("bottled-dependency", [{ "unbottled-tool" => :build }],
+                                      tag: :arm64_golden_gate)
+      runners = transition_runners([dependency.name])
+
+      expect(runners.find { |runner| runner[:name] == "macOS 27-arm64" }).to include(testing_formulae: "covered")
+    end
+
+    it "allows the runner to check older bottles for unchanged test-only dependencies" do
+      dependency = bottled_dependency("test-only-dependency", tag: :arm64_tahoe)
+      runners = transition_runners([{ dependency.name => :test }])
+
+      expect(runners.find { |runner| runner[:name] == "macOS 27-arm64" }).to include(testing_formulae: "covered")
+    end
+
+    test_each([nil, :tahoe, :arm64_linux]) do |bottle_tag|
+      it "skips a test-only dependency with bottle tag #{bottle_tag.inspect}" do
+        dependency = bottled_dependency("test-only-dependency", tag: bottle_tag)
+        runners = transition_runners([{ dependency.name => :test }])
+
+        expect(runners.map { |runner| runner[:name] })
+          .to contain_exactly("Linux arm64", "Linux x86_64", "macOS 26-arm64", "macOS 15-arm64", "macOS 14-arm64")
+      end
+    end
+
+    it "checks dependencies of universal test-only bottles" do
+      setup_test_runner_formula("unbottled-tool")
+      dependency = bottled_dependency("universal-dependency", ["unbottled-tool"], tag: :all)
+      runners = transition_runners([{ dependency.name => :test }])
+
+      expect(runners.map { |runner| runner[:name] }).not_to include("macOS 27-arm64")
+    end
+
+    it "allows older bottles for dependencies of universal test-only bottles" do
+      tool = bottled_dependency("older-tool", tag: :arm64_tahoe)
+      dependency = bottled_dependency("universal-dependency", [tool.name], tag: :all)
+      runners = transition_runners([{ dependency.name => :test }])
+
+      expect(runners.find { |runner| runner[:name] == "macOS 27-arm64" }).to include(testing_formulae: "covered")
+    end
+
+    it "requires current bottles for dependencies used at build, test and runtime" do
+      dependency = bottled_dependency("shared-dependency", tag: :arm64_tahoe)
+      runtime = bottled_dependency("runtime-dependency", [dependency.name], tag: :arm64_golden_gate)
+      runners = transition_runners([{ dependency.name => [:build, :test] }, runtime.name])
+
+      expect(runners.map { |runner| runner[:name] }).not_to include("macOS 27-arm64")
+    end
+
+    it "checks build dependencies of universal bottles" do
+      setup_test_runner_formula("unbottled-tool")
+      dependency = bottled_dependency("universal-dependency", [{ "unbottled-tool" => :build }], tag: :all)
+      runners = transition_runners([dependency.name])
+
+      expect(runners.map { |runner| runner[:name] }).not_to include("macOS 27-arm64")
     end
   end
 
@@ -417,36 +402,6 @@ RSpec.describe GitHubRunnerMatrix, :no_api do
           .to be(true)
       end
 
-      it "splits active runners into shards when dependents have no requirements", :aggregate_failures do
-        macos = GitHubRunnerMatrix::NEWEST_HOMEBREW_CORE_MACOS_RUNNER
-        macos_version = MacOSVersion.from_symbol(macos)
-        stub_const("GitHubRunnerMatrix::OLDEST_HOMEBREW_CORE_MACOS_RUNNER", macos)
-        stub_const("OS::LINUX_CI_ARM_RUNNER", "ubuntu-24.04-arm")
-
-        allow(ENV).to receive(:fetch).with("HOMEBREW_MACOS_LONG_TIMEOUT", "false").and_return("true")
-        allow(ENV).to receive(:key?).and_call_original
-        allow(ENV).to receive(:key?).with("GITHUB_ACTIONS").and_return(true)
-        allow(Formula).to receive(:all).and_return([testball, testball_depender].map(&:formula))
-
-        runners = described_class.new([testball], [],
-                                      all_supported:    false,
-                                      dependent_matrix: true,
-                                      dependent_shards: 2)
-                                 .active_runner_specs_hash
-
-        expect(runners).to all(include(:formulae_dependents_shard))
-        expect(runners.map { |runner| runner.fetch(:formulae_dependents_shard) }.uniq).to eq(["1/2", "2/2"])
-        expect(runners.map { |runner| runner.fetch(:name) }).to all(match(%r{ shard [12]/2\z}))
-        expect(runners.map { |runner| runner.fetch(:runner) }).to eq([
-          "ubuntu-24.04-arm",
-          "ubuntu-24.04-arm",
-          "ubuntu-latest",
-          "ubuntu-latest",
-          "#{macos_version}-arm64-12345-deps1-long",
-          "#{macos_version}-arm64-12345-deps2-long",
-        ])
-      end
-
       it "activates only Linux runners when dependents require Linux" do
         allow(Formula).to receive(:all).and_return([testball, testball_depender_linux].map(&:formula))
 
@@ -478,22 +433,70 @@ RSpec.describe GitHubRunnerMatrix, :no_api do
         expect([runner_matrix.runners.map(&:active).uniq, get_runner_names(runner_matrix)])
           .to match([contain_exactly(true, false), eq(get_runner_names(runner_matrix, :arm64?))])
       end
+    end
 
-      it "activates no runners when dependents are disabled" do
+    context "when it is a matrix for the `test_deps` job and dependents have no requirements" do
+      subject(:runners) do
+        described_class.new([testball], [],
+                            all_supported:    false,
+                            dependent_matrix: true,
+                            dependent_shards: 2)
+                       .active_runner_specs_hash
+      end
+
+      let(:macos) { GitHubRunnerMatrix::NEWEST_HOMEBREW_CORE_MACOS_RUNNER }
+
+      let!(:macos_version) { MacOSVersion.from_symbol(macos) }
+
+      before do
+        stub_const("GitHubRunnerMatrix::OLDEST_HOMEBREW_CORE_MACOS_RUNNER", macos)
+        stub_const("OS::LINUX_CI_ARM_RUNNER", "ubuntu-24.04-arm")
+
+        allow(ENV).to receive(:fetch).with("HOMEBREW_MACOS_LONG_TIMEOUT", "false").and_return("true")
+        allow(ENV).to receive(:key?).and_call_original
+        allow(ENV).to receive(:key?).with("GITHUB_ACTIONS").and_return(true)
+        allow(Formula).to receive(:all).and_return([testball, testball_depender].map(&:formula))
+      end
+
+      it "splits active runners into shards", :aggregate_failures do
+        expect(runners).to all(include(:formulae_dependents_shard))
+        expect(runners.map { |runner| runner.fetch(:formulae_dependents_shard) }.uniq).to eq(["1/2", "2/2"])
+        expect(runners.map { |runner| runner.fetch(:name) }).to all(match(%r{ shard [12]/2\z}))
+        expect(runners.map { |runner| runner.fetch(:runner) }).to eq([
+          "ubuntu-24.04-arm",
+          "ubuntu-24.04-arm",
+          "ubuntu-latest",
+          "ubuntu-latest",
+          "#{macos_version}-arm64-12345-deps1-long",
+          "#{macos_version}-arm64-12345-deps2-long",
+        ])
+      end
+    end
+
+    context "when it is a matrix for the `test_deps` job and dependents are disabled" do
+      let(:disabled_formula) do
         testball_depender_disabled = setup_test_runner_formula("testball-depender-disabled", ["testball"])
 
-        disabled_formula = testball_depender_disabled.formula
+        testball_depender_disabled.formula
+      end
+
+      it "activates no runners" do
         allow(disabled_formula).to receive(:disabled?).and_return(true)
         allow(Formula).to receive(:all).and_return([testball.formula, disabled_formula])
 
         runner_matrix = described_class.new([testball], [], all_supported: false, dependent_matrix: true)
         expect(runner_matrix.runners.any?(&:active)).to be(false)
       end
+    end
 
-      it "activates no runners when dependents are deprecated" do
+    context "when it is a matrix for the `test_deps` job and dependents are deprecated" do
+      let(:deprecated_formula) do
         testball_depender_deprecated = setup_test_runner_formula("testball-depender-deprecated", ["testball"])
 
-        deprecated_formula = testball_depender_deprecated.formula
+        testball_depender_deprecated.formula
+      end
+
+      it "activates no runners" do
         allow(deprecated_formula).to receive(:deprecated?).and_return(true)
         allow(Formula).to receive(:all).and_return([testball.formula, deprecated_formula])
 
@@ -512,39 +515,43 @@ RSpec.describe GitHubRunnerMatrix, :no_api do
           .to be(true)
       end
     end
+  end
 
-    context "when it is a matrix for the `test_deps` job" do
-      it "activates no runners when there are no testing formulae" do
-        expect(described_class.new([], ["deleted"], all_supported: false, dependent_matrix: true)
-                              .runners
-                              .any?(&:active))
-          .to be(false)
-      end
+  context "when there are deleted formulae and it is a matrix for the `test_deps` job" do
+    it "activates no runners when there are no testing formulae" do
+      expect(described_class.new([], ["deleted"], all_supported: false, dependent_matrix: true)
+                            .runners
+                            .any?(&:active))
+        .to be(false)
+    end
 
-      it "activates no runners when there are testing formulae with no dependents" do
-        testing_formulae = [testball]
-        runner_matrix = described_class.new(testing_formulae, ["deleted"],
-                                            all_supported:    false,
-                                            dependent_matrix: true)
+    it "activates no runners when there are testing formulae with no dependents" do
+      testing_formulae = [testball]
+      runner_matrix = described_class.new(testing_formulae, ["deleted"],
+                                          all_supported:    false,
+                                          dependent_matrix: true)
 
-        allow(Formula).to receive(:all).and_return(testing_formulae.map(&:formula))
+      allow(Formula).to receive(:all).and_return(testing_formulae.map(&:formula))
 
-        expect(runner_matrix.runners.none?(&:active)).to be(true)
-      end
+      expect(runner_matrix.runners.none?(&:active)).to be(true)
+    end
 
-      it "activates the applicable runners when dependent formulae have no requirements" do
-        allow(Formula).to receive(:all).and_return([testball, testball_depender].map(&:formula))
+    context "when dependent formulae have no requirements" do
+      before { allow(Formula).to receive(:all).and_return([testball, testball_depender].map(&:formula)) }
 
+      it "activates the applicable runners" do
         testing_formulae = [testball]
         expect(described_class.new(testing_formulae, ["deleted"], all_supported: false, dependent_matrix: true)
                               .runners
                               .all?(&:active))
           .to be(true)
       end
+    end
 
-      it "activates the applicable runners when dependent formulae require Linux", :aggregate_failures do
-        allow(Formula).to receive(:all).and_return([testball, testball_depender_linux].map(&:formula))
+    context "when dependent formulae require Linux" do
+      before { allow(Formula).to receive(:all).and_return([testball, testball_depender_linux].map(&:formula)) }
 
+      it "activates the applicable runners", :aggregate_failures do
         matrix = described_class.new([testball], ["deleted"], all_supported: false, dependent_matrix: true)
         expect(get_runner_names(matrix)).to eq(["Linux arm64", "Linux x86_64"])
 
@@ -552,13 +559,13 @@ RSpec.describe GitHubRunnerMatrix, :no_api do
         matrix = described_class.new([testball], ["deleted"], all_supported: false, dependent_matrix: true)
         expect(get_runner_names(matrix)).to eq(["Linux arm64", "Linux x86_64"])
       end
+    end
 
-      it "activates the applicable runners when dependent formulae require macOS" do
-        allow(Formula).to receive(:all).and_return([testball, testball_depender_macos].map(&:formula))
+    it "activates the applicable runners when dependent formulae require macOS" do
+      allow(Formula).to receive(:all).and_return([testball, testball_depender_macos].map(&:formula))
 
-        matrix = described_class.new([testball], ["deleted"], all_supported: false, dependent_matrix: true)
-        expect(get_runner_names(matrix)).to eq(get_runner_names(matrix, :macos?))
-      end
+      matrix = described_class.new([testball], ["deleted"], all_supported: false, dependent_matrix: true)
+      expect(get_runner_names(matrix)).to eq(get_runner_names(matrix, :macos?))
     end
   end
 

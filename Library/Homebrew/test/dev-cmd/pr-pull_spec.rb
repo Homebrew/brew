@@ -92,11 +92,8 @@ RSpec.describe Homebrew::DevCmd::PrPull do
         allow(Utils::Git).to receive(:setup_gpg!)
         allow(GitHub).to receive_messages(pull_request_labels: [], issues: [], get_workflow_run: [],
                                           get_artifact_urls: [])
-      end
 
-      it "reports an invalid changed formula in a third-party tap" do
         third_party_formula = write_test_file(third_party_tap.formula_dir/"foo.rb", formula)
-
         cd third_party_tap.path do
           SystemCommand.safe_system Utils::Git.git, "init"
           SystemCommand.safe_system Utils::Git.git, "add", third_party_formula
@@ -112,7 +109,11 @@ RSpec.describe Homebrew::DevCmd::PrPull do
           Formulary.clear_cache
 
           ENV["GITHUB_SHA"] = original_hash
+        end
+      end
 
+      it "reports an invalid changed formula in a third-party tap" do
+        cd third_party_tap.path do
           expect do
             described_class.new([
               "1", "--tap=#{third_party_tap.name}", "--head-sha=#{third_party_tap.git_head}",
@@ -182,25 +183,23 @@ RSpec.describe Homebrew::DevCmd::PrPull do
         allow(Utils::Git).to receive(:cherry_pick!).and_raise(
           ErrorDuringExecution.new(["git", "cherry-pick"], status: 1),
         )
+
+        allow(pr_pull).to receive(:system).and_call_original
       end
 
       it "aborts the cherry-pick when cherry_picked is true", :aggregate_failures do
         cd(tap.path) do
-          allow(pr_pull).to receive(:system).and_call_original
           expect(pr_pull).to receive(:system).with("git", "-C", tap.path.to_s, "cherry-pick", "--abort")
-          expect do
-            pr_pull.autosquash!(original_hash, tap:, cherry_picked: true)
-          end.to raise_error(ErrorDuringExecution)
+          expect { pr_pull.autosquash!(original_hash, tap:, cherry_picked: true) }
+            .to raise_error(ErrorDuringExecution)
         end
       end
 
       it "does not abort the cherry-pick when cherry_picked is false", :aggregate_failures do
         cd(tap.path) do
-          allow(pr_pull).to receive(:system).and_call_original
           expect(pr_pull).not_to receive(:system).with("git", "-C", tap.path.to_s, "cherry-pick", "--abort")
-          expect do
-            pr_pull.autosquash!(original_hash, tap:, cherry_picked: false)
-          end.to raise_error(ErrorDuringExecution)
+          expect { pr_pull.autosquash!(original_hash, tap:, cherry_picked: false) }
+            .to raise_error(ErrorDuringExecution)
         end
       end
     end
@@ -211,24 +210,27 @@ RSpec.describe Homebrew::DevCmd::PrPull do
       before do
         (tap.path/"Formula").mkpath
         formula_file.write(formula)
+
+        cd(tap.path) { SystemCommand.safe_system Utils::Git.git, "init" }
       end
 
-      it "signs off a formula or cask", :aggregate_failures do
+      def commit_and_sign(file, message)
         cd tap.path do
-          SystemCommand.safe_system Utils::Git.git, "init"
-          SystemCommand.safe_system Utils::Git.git, "add", formula_file
-          SystemCommand.safe_system Utils::Git.git, "commit", "-m", "foo 1.0 (new formula)"
+          SystemCommand.safe_system Utils::Git.git, "add", file
+          SystemCommand.safe_system Utils::Git.git, "commit", "-m", message
         end
         pr_pull.signoff!(tap.git_repository)
-        expect(tap.git_repository.commit_message).to include("Signed-off-by:")
+      end
 
+      it "signs off a formula" do
+        commit_and_sign(formula_file, "foo 1.0 (new formula)")
+        expect(tap.git_repository.commit_message).to include("Signed-off-by:")
+      end
+
+      it "signs off a cask" do
         (path/"Casks").mkpath
         cask_file.write(cask)
-        cd path do
-          SystemCommand.safe_system Utils::Git.git, "add", cask_file
-          SystemCommand.safe_system Utils::Git.git, "commit", "-m", "food 1.0 (new cask)"
-        end
-        pr_pull.signoff!(tap.git_repository)
+        commit_and_sign(cask_file, "food 1.0 (new cask)")
         expect(tap.git_repository.commit_message).to include("Signed-off-by:")
       end
     end

@@ -111,23 +111,24 @@ RSpec.describe Homebrew::EnvConfig do
         ENV.delete("HOMEBREW_TESTS")
         ENV.delete("HOMEBREW_DEVELOPER")
         ENV.delete("GITHUB_ACTIONS")
-      end
 
-      it "warns once per variable even when checked or read again" do
         Homebrew.raise_deprecation_exceptions = false
         allow(Homebrew).to receive(:auditing?).and_return(false)
         stub_const("Homebrew::EnvConfig::WARNED_DEPRECATED_ENVS", Set.new)
+      end
 
+      let(:warnings) do
+        "Warning: Calling HOMEBREW_FORCE_BREW_WRAPPER is deprecated! Use your wrapper directly instead.\n" \
+          "Warning: Calling HOMEBREW_NO_FORCE_BREW_WRAPPER is deprecated! " \
+          "Use an environment without $HOMEBREW_NO_FORCE_BREW_WRAPPER instead.\n"
+      end
+
+      it "warns once per variable even when checked or read again" do
         expect do
-          env_config.check_deprecated_bash_variables
-          env_config.check_deprecated_bash_variables
+          2.times { env_config.check_deprecated_bash_variables }
           env_config.force_brew_wrapper
           env_config.no_force_brew_wrapper?
-        end.to output(
-          "Warning: Calling HOMEBREW_FORCE_BREW_WRAPPER is deprecated! Use your wrapper directly instead.\n" \
-          "Warning: Calling HOMEBREW_NO_FORCE_BREW_WRAPPER is deprecated! " \
-          "Use an environment without $HOMEBREW_NO_FORCE_BREW_WRAPPER instead.\n",
-        ).to_stderr
+        end.to output(warnings).to_stderr
       end
     end
   end
@@ -232,19 +233,24 @@ RSpec.describe Homebrew::EnvConfig do
       expect(env_config.non_default_variable?(:HOMEBREW_SBOM)).to be(false)
     end
 
-    it "treats values matching computed defaults as default" do
-      ENV["HOMEBREW_PIP_INDEX_URL"] = "https://pypi.org/simple"
-      ENV["HOMEBREW_SSH_CONFIG_PATH"] = "#{Dir.home}/.ssh/config"
-      ENV["HOMEBREW_AUTO_UPDATE_SECS"] = "300"
-      ENV["HOMEBREW_NO_INSTALL_FROM_API"] = "1"
-      ENV.delete("HOMEBREW_AUTO_UPDATE_TAP")
-      ENV.delete("HOMEBREW_DEV_CMD_RUN")
+    context "with values matching computed defaults" do
+      before do
+        ENV["HOMEBREW_PIP_INDEX_URL"] = "https://pypi.org/simple"
+        ENV["HOMEBREW_SSH_CONFIG_PATH"] = "#{Dir.home}/.ssh/config"
+        ENV["HOMEBREW_AUTO_UPDATE_SECS"] = "300"
+        ENV["HOMEBREW_NO_INSTALL_FROM_API"] = "1"
+      end
 
-      expect([
-        env_config.non_default_variable?(:HOMEBREW_PIP_INDEX_URL),
-        env_config.non_default_variable?(:HOMEBREW_SSH_CONFIG_PATH),
-        env_config.non_default_variable?(:HOMEBREW_AUTO_UPDATE_SECS),
-      ]).to eq([false, false, false])
+      it "treats the values as defaults" do
+        ENV.delete("HOMEBREW_AUTO_UPDATE_TAP")
+        ENV.delete("HOMEBREW_DEV_CMD_RUN")
+
+        expect([
+          env_config.non_default_variable?(:HOMEBREW_PIP_INDEX_URL),
+          env_config.non_default_variable?(:HOMEBREW_SSH_CONFIG_PATH),
+          env_config.non_default_variable?(:HOMEBREW_AUTO_UPDATE_SECS),
+        ]).to eq([false, false, false])
+      end
     end
 
     it "compares boolean defaults computed at runtime" do
@@ -257,10 +263,13 @@ RSpec.describe Homebrew::EnvConfig do
   end
 
   describe ".user_set_variable?" do
-    it "only counts HOMEBREW_* variables recorded by bin/brew as user-set" do
+    before do
       ENV["HOMEBREW_USER_SET_VARS"] = "HOMEBREW_CURL_RETRIES HOMEBREW_BAT"
       ENV["HOMEBREW_CURL_RETRIES"] = "4"
       ENV["HOMEBREW_EDITOR"] = "vim"
+    end
+
+    it "only counts HOMEBREW_* variables recorded by bin/brew as user-set" do
       ENV["SUDO_ASKPASS"] = "/usr/bin/ssh-askpass"
       ENV.delete("HOMEBREW_BAT")
 
@@ -293,7 +302,7 @@ RSpec.describe Homebrew::EnvConfig do
   end
 
   describe ".non_default_variables" do
-    it "returns names of user-set variables with non-default values" do
+    before do
       Homebrew::EnvConfig::ENVS.each_key { |env| ENV.delete(env.to_s) }
       ENV["HOMEBREW_USER_SET_VARS"] = "HOMEBREW_CURL_RETRIES HOMEBREW_GITHUB_API_TOKEN " \
                                       "HOMEBREW_NO_AUTO_UPDATE HOMEBREW_BAT HOMEBREW_REQUIRE_TAP_TRUST"
@@ -303,10 +312,11 @@ RSpec.describe Homebrew::EnvConfig do
       ENV["HOMEBREW_BAT"] = "false"
       ENV["HOMEBREW_REQUIRE_TAP_TRUST"] = "1"
       ENV["HOMEBREW_EDITOR"] = "vim"
+    end
 
-      expect(env_config.non_default_variables).to eq(
-        %w[HOMEBREW_CURL_RETRIES HOMEBREW_GITHUB_API_TOKEN HOMEBREW_NO_AUTO_UPDATE],
-      )
+    it "returns names of user-set variables with non-default values" do
+      expect(env_config.non_default_variables)
+        .to eq(%w[HOMEBREW_CURL_RETRIES HOMEBREW_GITHUB_API_TOKEN HOMEBREW_NO_AUTO_UPDATE])
     end
   end
 

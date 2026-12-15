@@ -83,39 +83,42 @@ RSpec.describe Homebrew::Cmd::Trust, :trust_store do
     Homebrew::Trust.clear!(:tap)
   end
 
-  it "lists trusted entries with no arguments" do
-    allow(Homebrew::Trust).to receive(:trusted_entries).with(:tap).and_return(["thirdparty/foo"])
-    allow(Homebrew::Trust).to receive(:trusted_entries).with(:formula).and_return(["thirdparty/foo/bar"])
-    allow(Homebrew::Trust).to receive(:trusted_entries).with(:cask).and_return([])
-    allow(Homebrew::Trust).to receive(:trusted_entries).with(:command).and_return([])
+  context "with no arguments" do
+    before do
+      allow(Homebrew::Trust).to receive(:trusted_entries).with(:tap).and_return(["thirdparty/foo"])
+      allow(Homebrew::Trust).to receive(:trusted_entries).with(:formula).and_return(["thirdparty/foo/bar"])
+      allow(Homebrew::Trust).to receive(:trusted_entries).with(:cask).and_return([])
+      allow(Homebrew::Trust).to receive(:trusted_entries).with(:command).and_return([])
+    end
 
-    expect { described_class.new([]).run }
-      .to output(<<~EOS).to_stdout
-        All official taps and commands are trusted.
-        Trusted taps:
-          thirdparty/foo
-        Trusted formulae:
-          thirdparty/foo/bar
-      EOS
+    it "lists trusted entries" do
+      expect { described_class.new([]).run }
+        .to output(<<~EOS).to_stdout
+          All official taps and commands are trusted.
+          Trusted taps:
+            thirdparty/foo
+          Trusted formulae:
+            thirdparty/foo/bar
+        EOS
+    end
   end
 
-  it "lists trusted entries as json with no arguments" do
-    allow(Homebrew::Trust).to receive(:trusted_entries).with(:tap).and_return(["thirdparty/foo"])
-    allow(Homebrew::Trust).to receive(:trusted_entries).with(:formula).and_return(["thirdparty/foo/bar"])
-    allow(Homebrew::Trust).to receive(:trusted_entries).with(:cask).and_return([])
-    allow(Homebrew::Trust).to receive(:trusted_entries).with(:command).and_return([])
+  context "with trusted entries" do
+    before do
+      allow(Homebrew::Trust).to receive(:trusted_entries).with(:tap).and_return(["thirdparty/foo"])
+      allow(Homebrew::Trust).to receive(:trusted_entries).with(:formula).and_return(["thirdparty/foo/bar"])
+      allow(Homebrew::Trust).to receive(:trusted_entries).with(:cask).and_return([])
+      allow(Homebrew::Trust).to receive(:trusted_entries).with(:command).and_return([])
+    end
 
-    expect { described_class.new(["--json=v1"]).run }
-      .to output(
-        match_json(
-          {
-            "taps"     => ["thirdparty/foo"],
-            "formulae" => ["thirdparty/foo/bar"],
-            "casks"    => [],
-            "commands" => [],
-          },
-        ),
-      ).to_stdout
+    it "lists JSON without arguments" do
+      expect { described_class.new(["--json=v1"]).run }.to output(match_json({
+        "taps"     => ["thirdparty/foo"],
+        "formulae" => ["thirdparty/foo/bar"],
+        "casks"    => [],
+        "commands" => [],
+      })).to_stdout
+    end
   end
 
   it "lists trusted entries as a json array for a selected type" do

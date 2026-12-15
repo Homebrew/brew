@@ -31,34 +31,43 @@ RSpec.describe Test::Helper::IntegrationTest do
     expect(helper.setup_test_formula("testball")).to be_a_file
   end
 
-  it "disables Sorbet checking in Ruby integration commands" do
-    captured_env = {}
-    allow(Open3).to receive(:capture3) do |env, *_args|
-      captured_env.replace(env)
-      ["", "", status]
+  context "with Ruby integration commands" do
+    let(:captured_env) { {} }
+
+    before do
+      allow(Open3).to receive(:capture3) do |env, *_args|
+        captured_env.replace(env)
+        ["", "", status]
+      end
+
+      helper.brew "help"
     end
 
-    helper.brew "help"
-
-    expect(captured_env.slice("HOMEBREW_SORBET_RUNTIME", "HOMEBREW_SORBET_RECURSIVE")).to eq(
-      "HOMEBREW_SORBET_RUNTIME"   => nil,
-      "HOMEBREW_SORBET_RECURSIVE" => nil,
-    )
+    it "disables Sorbet checking" do
+      expect(captured_env.slice("HOMEBREW_SORBET_RUNTIME", "HOMEBREW_SORBET_RECURSIVE"))
+        .to eq("HOMEBREW_SORBET_RUNTIME" => nil, "HOMEBREW_SORBET_RECURSIVE" => nil)
+    end
   end
 
-  it "uses the lightweight integration coverage recorder" do
-    ENV["HOMEBREW_TESTS_COVERAGE"] = "1"
-    captured_command = []
-    allow(Open3).to receive(:capture3) do |_env, *command|
-      captured_command.replace(command.map(&:to_s))
-      ["", "", status]
+  context "with integration coverage" do
+    let(:captured_command) { [] }
+
+    before do
+      ENV["HOMEBREW_TESTS_COVERAGE"] = "1"
+
+      allow(Open3).to receive(:capture3) do |_env, *command|
+        captured_command.replace(command.map(&:to_s))
+        ["", "", status]
+      end
+
+      helper.brew "help"
     end
 
-    helper.brew "help"
-
-    expect([
-      captured_command.any? { |arg| arg.include?("integration_coverage") },
-      captured_command.any? { |arg| arg.include?("simplecov_start") },
-    ]).to eq([true, false])
+    it "uses the lightweight recorder" do
+      expect([
+        captured_command.any? { |arg| arg.include?("integration_coverage") },
+        captured_command.any? { |arg| arg.include?("simplecov_start") },
+      ]).to eq([true, false])
+    end
   end
 end

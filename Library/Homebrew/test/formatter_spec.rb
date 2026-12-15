@@ -20,32 +20,30 @@ RSpec.describe Formatter do
     it "doesn't output columns if $stdout is not a TTY." do
       allow($stdout).to receive(:tty?).and_return(false)
       allow(Tty).to receive(:width).and_return(10)
-
-      expect(columns).to eq(
-        "aa\n" \
-        "bbb\n" \
-        "ccc\n" \
-        "dd\n",
-      )
+      expect(columns).to eq("aa\nbbb\nccc\ndd\n")
     end
 
     describe "$stdout is a TTY" do
-      it "outputs columns" do
-        allow($stdout).to receive(:tty?).and_return(true)
-        allow(Tty).to receive(:width).and_return(10)
-
-        expect(columns).to eq(
-          "aa    ccc\n" \
-          "bbb   dd\n",
-        )
-      end
-
       it "outputs only one line if everything fits" do
         allow($stdout).to receive(:tty?).and_return(true)
         allow(Tty).to receive(:width).and_return(20)
 
         expect(columns).to eq(
           "aa   bbb  ccc  dd\n",
+        )
+      end
+    end
+
+    describe "$stdout is a TTY with column output" do
+      before do
+        allow($stdout).to receive(:tty?).and_return(true)
+        allow(Tty).to receive(:width).and_return(10)
+      end
+
+      it "outputs columns" do
+        expect(columns).to eq(
+          "aa    ccc\n" \
+          "bbb   dd\n",
         )
       end
     end

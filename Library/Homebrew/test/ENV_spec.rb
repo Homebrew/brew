@@ -52,6 +52,13 @@ RSpec.describe "ENV" do
     end
 
     describe "#with_build_environment" do
+      let(:failed_build) do
+        subject.with_build_environment do
+          subject["foo"] = "bar"
+          raise StandardError
+        end
+      end
+
       it "restores the environment" do
         before = subject.dup
 
@@ -64,14 +71,7 @@ RSpec.describe "ENV" do
 
       it "ensures the environment is restored", :aggregate_failures do
         before = subject.dup
-
-        expect do
-          subject.with_build_environment do
-            subject["foo"] = "bar"
-            raise StandardError
-          end
-        end.to raise_error(StandardError)
-
+        expect { failed_build }.to raise_error(StandardError)
         expect(subject["foo"]).to be_nil
         expect(subject).to eq(before)
       end
@@ -202,18 +202,24 @@ RSpec.describe "ENV" do
         subject.clear_sensitive_environment!
         expect(subject["FOO"]).to eq "bar"
       end
+    end
 
-      it "restores the environment after yielding", :aggregate_failures do
-        subject["SECRET_TOKEN"] = "password"
-        subject["FOO"] = "bar"
-
-        result = subject.clear_sensitive_environment! do
+    describe "#clear_sensitive_environment! with sensitive variables" do
+      let(:result) do
+        subject.clear_sensitive_environment! do
           subject["FOO"] = "baz"
           subject["OTHER_TOKEN"] = "secret"
 
           [subject["SECRET_TOKEN"], subject["FOO"]]
         end
+      end
 
+      before do
+        subject["SECRET_TOKEN"] = "password"
+        subject["FOO"] = "bar"
+      end
+
+      it "restores the environment after yielding", :aggregate_failures do
         expect(result).to eq([nil, "baz"])
         expect(subject["SECRET_TOKEN"]).to eq("password")
         expect(subject["FOO"]).to eq("bar")
@@ -256,14 +262,16 @@ RSpec.describe "ENV" do
     end
 
     describe "#expand_deferred_environment" do
+      let(:deferred) do
+        subject["HOMEBREW_PRIVATE_TOKEN"] = "glpat-secret"
+        subject.clear_sensitive_environment_for_eval! { subject["HOMEBREW_PRIVATE_TOKEN"] }
+      end
+
       it "leaves values without a deferred placeholder unchanged" do
         expect(subject.expand_deferred_environment("PRIVATE-TOKEN: plain")).to eq("PRIVATE-TOKEN: plain")
       end
 
       it "expands placeholders only during download strategy fetches" do
-        subject["HOMEBREW_PRIVATE_TOKEN"] = "glpat-secret"
-        deferred = subject.clear_sensitive_environment_for_eval! { subject["HOMEBREW_PRIVATE_TOKEN"] }
-
         with_context(deferred_environment_expansion: true) do
           expect(subject.expand_deferred_environment("PRIVATE-TOKEN: #{deferred}"))
             .to eq("PRIVATE-TOKEN: glpat-secret")

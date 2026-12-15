@@ -736,11 +736,13 @@ RSpec.describe Homebrew::Livecheck::SkipConditions do
     end
 
     context "when a formula has a `livecheck` block containing `skip`" do
-      it "prints skip information", :aggregate_failures do
+      it "prints the skip status" do
         expect { skip_conditions.print_skip_information(status_hashes[:formula][:skip]) }
           .to output("test_skip: skipped\n").to_stdout
           .and not_to_output.to_stderr
+      end
 
+      it "prints the skip message" do
         expect { skip_conditions.print_skip_information(status_hashes[:formula][:skip_with_message]) }
           .to output("test_skip_with_message: skipped - Not maintained\n").to_stdout
           .and not_to_output.to_stderr
@@ -748,16 +750,14 @@ RSpec.describe Homebrew::Livecheck::SkipConditions do
     end
 
     context "when a formula produces multiple messages" do
-      it "prints skip information", :aggregate_failures do
-        expect do
-          skip_conditions.print_skip_information(status_hashes[:formula][:skip_with_messages])
-        end.to output(
+      it "prints all skip messages" do
+        expect { skip_conditions.print_skip_information(status_hashes[:formula][:skip_with_messages]) }.to output(
           "test_skip_with_messages: skipped - First message; Second message\n",
         ).to_stdout.and not_to_output.to_stderr
+      end
 
-        expect do
-          skip_conditions.print_skip_information(status_hashes[:formula][:error_with_messages])
-        end.to output(
+      it "prints all errors" do
+        expect { skip_conditions.print_skip_information(status_hashes[:formula][:error_with_messages]) }.to output(
           "test_error_with_messages: First error; Second error\n",
         ).to_stdout.and not_to_output.to_stderr
       end
@@ -796,11 +796,13 @@ RSpec.describe Homebrew::Livecheck::SkipConditions do
     end
 
     context "when the cask has a `livecheck` block containing `skip`" do
-      it "prints skip information", :aggregate_failures do
+      it "prints the skip status" do
         expect { skip_conditions.print_skip_information(status_hashes[:cask][:skip]) }
           .to output("test_skip: skipped\n").to_stdout
           .and not_to_output.to_stderr
+      end
 
+      it "prints the skip message" do
         expect { skip_conditions.print_skip_information(status_hashes[:cask][:skip_with_message]) }
           .to output("test_skip_with_message: skipped - Not maintained\n").to_stdout
           .and not_to_output.to_stderr
@@ -808,16 +810,14 @@ RSpec.describe Homebrew::Livecheck::SkipConditions do
     end
 
     context "when a cask produces multiple messages" do
-      it "prints skip information", :aggregate_failures do
-        expect do
-          skip_conditions.print_skip_information(status_hashes[:cask][:skip_with_messages])
-        end.to output(
+      it "prints all skip messages" do
+        expect { skip_conditions.print_skip_information(status_hashes[:cask][:skip_with_messages]) }.to output(
           "test_skip_with_messages: skipped - First message; Second message\n",
         ).to_stdout.and not_to_output.to_stderr
+      end
 
-        expect do
-          skip_conditions.print_skip_information(status_hashes[:cask][:error_with_messages])
-        end.to output(
+      it "prints all errors" do
+        expect { skip_conditions.print_skip_information(status_hashes[:cask][:error_with_messages]) }.to output(
           "test_error_with_messages: First error; Second error\n",
         ).to_stdout.and not_to_output.to_stderr
       end

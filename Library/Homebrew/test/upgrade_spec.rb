@@ -10,22 +10,31 @@ require "pkg_version"
 require "test/support/fixtures/testball"
 
 RSpec.describe Homebrew::Upgrade do
-  describe "::upgrade_formula" do
-    it "shows the version transition for an unlinked dependency installed at an older version" do
-      python = formula("python@3.14", url: "https://brew.sh/python-3.14.6.tgz")
-      ["2.7.14_2", "3.6.1", "3.6.4_4", "3.7.1"].each do |version|
-        (python.rack/version).mkpath
-        tab = Tab.empty
-        tab.tabfile = python.rack/version/AbstractTab::FILENAME
-        tab.write
-      end
-      dependency = instance_double(Dependency, to_formula: python)
-      formula_installer = instance_double(
-        FormulaInstaller, formula: Testball.new, compute_dependencies: [dependency]
-      )
+  sig { returns(Formula) }
+  let(:dependant) { formula("dependant", url: "https://brew.sh/dependant-2.0") }
 
-      expect { described_class.upgrade_formula(formula_installer, dry_run: true) }
-        .to output(/Would upgrade.*python@3.14 3.7.1 -> 3.14.6/m).to_stdout
+  describe "::upgrade_formula" do
+    context "for an unlinked dependency installed at an older version" do
+      sig { returns(Formula) }
+      let(:python) { formula("python@3.14", url: "https://brew.sh/python-3.14.6.tgz") }
+
+      before do
+        ["2.7.14_2", "3.6.1", "3.6.4_4", "3.7.1"].each do |version|
+          (python.rack/version).mkpath
+          tab = Tab.empty
+          tab.tabfile = python.rack/version/AbstractTab::FILENAME
+          tab.write
+        end
+      end
+
+      it "shows the version transition" do
+        dependency = instance_double(Dependency, to_formula: python)
+        formula_installer = instance_double(FormulaInstaller, formula:              Testball.new,
+                                                              compute_dependencies: [dependency])
+
+        expect { described_class.upgrade_formula(formula_installer, dry_run: true) }
+          .to output(/Would upgrade.*python@3.14 3.7.1 -> 3.14.6/m).to_stdout
+      end
     end
 
     it "reports a failed upgrade instead of aborting the rest of the batch", :aggregate_failures do
@@ -39,20 +48,26 @@ RSpec.describe Homebrew::Upgrade do
   end
 
   describe "::upgrade_formulae" do
-    it "can defer cleanup until the batch has finished installing", :aggregate_failures do
-      formula_installer = instance_double(FormulaInstaller, formula: Testball.new)
+    context "with a batch installation" do
+      sig { returns(FormulaInstaller) }
+      let(:formula_installer) { instance_double(FormulaInstaller, formula: Testball.new) }
 
-      allow(described_class).to receive(:upgrade_formula).with(
-        formula_installer,
-        dry_run:            false,
-        verbose:            false,
-        skip_formula_names: [],
-        dependency_summary: nil,
-      ).and_return(true)
-      expect(Homebrew::Cleanup).not_to receive(:install_formula_clean!)
+      before do
+        allow(described_class).to receive(:upgrade_formula).with(
+          formula_installer,
+          dry_run:            false,
+          verbose:            false,
+          skip_formula_names: [],
+          dependency_summary: nil,
+        ).and_return(true)
+      end
 
-      expect(described_class.upgrade_formulae([formula_installer], fetch: false, cleanup: false))
-        .to eq([formula_installer])
+      it "can defer cleanup until the batch has finished", :aggregate_failures do
+        expect(Homebrew::Cleanup).not_to receive(:install_formula_clean!)
+
+        expect(described_class.upgrade_formulae([formula_installer], fetch: false, cleanup: false))
+          .to eq([formula_installer])
+      end
     end
 
     it "does not report formulae its caller prefetched" do
@@ -64,32 +79,38 @@ RSpec.describe Homebrew::Upgrade do
       described_class.upgrade_formulae([formula_installer], fetch: false, cleanup: false)
     end
 
-    it "groups dependencies across formula upgrades" do
-      fresh = formula("fresh-dependency", url: "https://brew.sh/fresh-dependency-2.0")
-      installed = formula("installed-dependency", url: "https://brew.sh/installed-dependency-2.0")
-      allow(fresh).to receive_messages(any_version_installed?: false, optlinked?: false, installed_kegs: [])
-      (installed.rack/"1.0").mkpath
-      tab = Tab.empty
-      tab.tabfile = installed.rack/"1.0"/AbstractTab::FILENAME
-      tab.write
-      Keg.new(installed.rack/"1.0").optlink
-      fresh_dependency = instance_double(Dependency, to_formula: fresh)
-      installed_dependency = instance_double(Dependency, to_formula: installed)
-      formula_installers = [
-        instance_double(FormulaInstaller, formula:              Testball.new,
-                                          compute_dependencies: [fresh_dependency, installed_dependency]),
-        instance_double(FormulaInstaller, formula: Testball.new, compute_dependencies: [installed_dependency]),
-      ]
-      allow(Homebrew::Cleanup).to receive(:install_cleanup_formulae).and_return([])
+    context "with multiple formula upgrades" do
+      sig { returns(T::Array[FormulaInstaller]) }
+      let(:formula_installers) do
+        fresh = formula("fresh-dependency", url: "https://brew.sh/fresh-dependency-2.0")
+        installed = formula("installed-dependency", url: "https://brew.sh/installed-dependency-2.0")
+        allow(fresh).to receive_messages(any_version_installed?: false, optlinked?: false, installed_kegs: [])
+        (installed.rack/"1.0").mkpath
+        tab = Tab.empty
+        tab.tabfile = installed.rack/"1.0"/AbstractTab::FILENAME
+        tab.write
+        Keg.new(installed.rack/"1.0").optlink
+        fresh_dependency = instance_double(Dependency, to_formula: fresh)
+        installed_dependency = instance_double(Dependency, to_formula: installed)
+        [
+          instance_double(FormulaInstaller, formula:              Testball.new,
+                                            compute_dependencies: [fresh_dependency, installed_dependency]),
+          instance_double(FormulaInstaller, formula: Testball.new, compute_dependencies: [installed_dependency]),
+        ]
+      end
 
-      expect do
-        described_class.upgrade_formulae(formula_installers, dry_run: true)
-      end.to output(<<~EOS).to_stdout
-        ==> Would install 1 dependency:
-        fresh-dependency 2.0
-        ==> Would upgrade 1 dependency:
-        installed-dependency 1.0 -> 2.0
-      EOS
+      it "groups dependencies across upgrades" do
+        allow(Homebrew::Cleanup).to receive(:install_cleanup_formulae).and_return([])
+
+        expect do
+          described_class.upgrade_formulae(formula_installers, dry_run: true)
+        end.to output(<<~EOS).to_stdout
+          ==> Would install 1 dependency:
+          fresh-dependency 2.0
+          ==> Would upgrade 1 dependency:
+          installed-dependency 1.0 -> 2.0
+        EOS
+      end
     end
   end
 
@@ -101,86 +122,99 @@ RSpec.describe Homebrew::Upgrade do
       allow(Homebrew::DownloadQueue).to receive(:new).and_return(download_queue)
     end
 
-    it "keeps an unlinked keg unlinked" do
-      formula = Testball.new
-      formula.prefix.mkpath
-      Keg.new(formula.prefix).optlink
-      allow(FormulaInstaller).to receive(:new).and_wrap_original do |original, *args, **kwargs|
-        original.call(*args, **kwargs).tap do |installer|
-          allow(installer).to receive_messages(fetch_bottle_tab: nil, determine_bottle_tab_attributes: nil)
+    context "with an unlinked keg" do
+      sig { returns(Testball) }
+      let(:test_formula) { Testball.new }
+
+      before do
+        test_formula.prefix.mkpath
+        Keg.new(test_formula.prefix).optlink
+        allow(FormulaInstaller).to receive(:new).and_wrap_original do |original, *args, **kwargs|
+          original.call(*args, **kwargs).tap do |installer|
+            allow(installer).to receive_messages(fetch_bottle_tab: nil, determine_bottle_tab_attributes: nil)
+          end
         end
       end
 
-      installers = described_class.formula_installers([formula], flags: [])
+      it "keeps the keg unlinked" do
+        installers = described_class.formula_installers([test_formula], flags: [])
 
-      expect(installers.map(&:link_keg)).to eq([false])
+        expect(installers.map(&:link_keg)).to eq([false])
+      end
     end
 
-    it "explains when installed dependencies satisfy the bottle metadata" do
-      dependent = formula("dependent", url: "https://brew.sh/dependent-2.0")
-      formula_installer = instance_double(
-        FormulaInstaller,
-        bottle_tab_runtime_dependencies: { "dependency" => { "version" => "2.0", "revision" => "0" } },
-        determine_bottle_tab_attributes: nil,
-        fetch_bottle_tab:                nil,
-        formula:                         dependent,
-      )
-      dependency = instance_double(Dependency)
-      allow(described_class).to receive(:create_formula_installer).and_return(formula_installer)
-      allow(Dependency).to receive(:new).with("dependency").and_return(dependency)
-      allow(dependency).to receive(:installed?).with(minimum_version: Version.new("2.0"), minimum_revision: 0)
-                                               .and_return(true)
+    context "when installed dependencies satisfy the bottle metadata" do
+      sig { returns(Formula) }
+      let(:dependent) { formula("dependent", url: "https://brew.sh/dependent-2.0") }
 
-      expect { described_class.formula_installers([dependent], flags: [], dependents: true) }.to output(
-        "==> Not upgrading dependent: installed runtime dependencies satisfy bottle metadata\n",
-      ).to_stdout
+      before do
+        formula_installer = instance_double(
+          FormulaInstaller,
+          bottle_tab_runtime_dependencies: { "dependency" => { "version" => "2.0", "revision" => "0" } },
+          determine_bottle_tab_attributes: nil,
+          fetch_bottle_tab:                nil,
+          formula:                         dependent,
+        )
+        dependency = instance_double(Dependency)
+        allow(described_class).to receive(:create_formula_installer).and_return(formula_installer)
+        allow(Dependency).to receive(:new).with("dependency").and_return(dependency)
+        allow(dependency).to receive(:installed?).with(minimum_version: Version.new("2.0"), minimum_revision: 0)
+                                                 .and_return(true)
+      end
+
+      it "explains the match" do
+        expect { described_class.formula_installers([dependent], flags: [], dependents: true) }.to output(
+          "==> Not upgrading dependent: installed runtime dependencies satisfy bottle metadata\n",
+        ).to_stdout
+      end
     end
 
-    it "keeps the requested order within keg-only and non-keg-only formulae" do
-      names = %w[a b c d e f g h i j]
-      formulae = names.map do |name|
-        formula(name) do
-          T.bind(self, T.class_of(Formula))
-          url "https://brew.sh/#{name}-1.0"
-          keg_only "to test keg only formulae ordered first without further order mutation" if %w[c h].include?(name)
+    context "with keg-only and non-keg-only formulae" do
+      sig { returns(T::Array[FormulaInstaller]) }
+      let(:installers) do
+        names = %w[a b c d e f g h i j]
+        formulae = names.map do |name|
+          formula(name) do
+            T.bind(self, T.class_of(Formula))
+            url "https://brew.sh/#{name}-1.0"
+            keg_only "to test keg only formulae ordered first without further order mutation" if %w[c
+                                                                                                    h].include?(name)
+          end
         end
-      end
-      allow(described_class).to receive(:create_formula_installer) do |formula|
-        instance_double(FormulaInstaller, determine_bottle_tab_attributes: nil, fetch_bottle_tab: nil, formula:)
+        allow(described_class).to receive(:create_formula_installer) do |formula|
+          instance_double(FormulaInstaller, determine_bottle_tab_attributes: nil, fetch_bottle_tab: nil, formula:)
+        end
+
+        described_class.formula_installers(formulae, flags: [])
       end
 
-      installers = described_class.formula_installers(formulae, flags: [])
-      expect(installers.map { |installer| installer.formula.name }).to eq(%w[c h a b d e f g i j])
+      it "keeps the requested order within each group" do
+        expect(installers.map { |installer| installer.formula.name }).to eq(%w[c h a b d e f g i j])
+      end
     end
   end
 
   describe "::dependent_formula_installers" do
+    sig { returns(FormulaInstaller) }
+    subject(:installer) { FormulaInstaller.new(dependant) }
+
+    sig { returns(Formula) }
+    let(:primary) { Testball.new }
+
     it "excludes primary formulae without a caveat mode option", :aggregate_failures do
-      primary = Testball.new
-      dependant = formula("dependant", url: "https://brew.sh/dependant-2.0")
-      formula_installer = FormulaInstaller.new(dependant)
-      dependants = Homebrew::Upgrade::Dependents.new(
-        upgradeable: [primary, dependant], pinned: [], skipped: [],
-      )
-
-      expect(described_class).to receive(:formula_installers) do |formulae, **options|
-        expect(formulae).to eq([dependant])
-        expect(options).to include(flags: [], dependents: true)
-        expect(options).not_to have_key(:defer_caveats)
-        [formula_installer]
-      end
-
-      expect(described_class.dependent_formula_installers(
-               dependants,
-               [primary],
-               flags: [],
-             )).to eq([formula_installer])
+      dependants = Homebrew::Upgrade::Dependents.new(upgradeable: [primary, dependant], pinned: [], skipped: [])
+      options = a_hash_including(flags: [], dependents: true).and(satisfy { |opts| !opts.key?(:defer_caveats) })
+      expect(described_class).to receive(:formula_installers).with([dependant], options).and_return([installer])
+      expect(described_class.dependent_formula_installers(dependants, [primary], flags: []))
+        .to eq([installer])
     end
   end
 
   describe "::upgrade_dependents" do
+    sig { returns(Formula) }
+    let!(:installed_dependent) { formula("installed-dependent", url: "https://brew.sh/installed-dependent-2.0") }
+
     it "returns installed dependents unless they are primary formulae" do
-      installed_dependent = formula("installed-dependent", url: "https://brew.sh/installed-dependent-2.0")
       primary_formula = formula("primary", url: "https://brew.sh/primary-2.0")
       FormulaInstaller.installed.merge([installed_dependent, primary_formula])
       dependants = Homebrew::Upgrade::Dependents.new(
@@ -190,46 +224,48 @@ RSpec.describe Homebrew::Upgrade do
       expect(described_class.upgrade_dependents(dependants, [primary_formula], flags: []))
         .to contain_exactly(installed_dependent)
     end
+  end
 
-    it "installs prefetched dependants without fetching again", :aggregate_failures do
-      dependant = formula("dependant", url: "https://brew.sh/dependant-2.0")
-      formula_installer = FormulaInstaller.new(dependant)
-      dependants = Homebrew::Upgrade::Dependents.new(upgradeable: [dependant], pinned: [], skipped: [])
+  describe "::upgrade_dependents with prefetched dependants" do
+    sig { returns(FormulaInstaller) }
+    subject(:formula_installer) { FormulaInstaller.new(dependant) }
 
-      allow(FormulaInstaller).to receive(:installed).and_return(Set.new)
-      expect(described_class).not_to receive(:formula_installers)
+    sig { returns(T::Hash[Symbol, T::Boolean]) }
+    let(:options) { { verbose: false, cleanup: false, fetch: false } }
+
+    before { allow(FormulaInstaller).to receive(:installed).and_return(Set.new) }
+
+    sig { params(installers: T::Array[FormulaInstaller]).void }
+    def expect_filtered_installers(installers)
       expect(described_class).to receive(:filter_dependent_formula_installers).with([formula_installer])
-                                                                              .and_return([formula_installer])
-      expect(described_class).to receive(:upgrade_formulae)
-        .with([formula_installer], verbose: false, cleanup: false, fetch: false)
-        .and_return([formula_installer])
-
-      expect(described_class.upgrade_dependents(
-               dependants,
-               [],
-               flags:                         [],
-               cleanup:                       false,
-               prefetched_formula_installers: [formula_installer],
-             )).to eq([dependant])
+                                                                              .and_return(installers)
     end
 
-    it "rechecks prefetched dependants after primary formulae are installed", :aggregate_failures do
-      dependant = Testball.new
-      formula_installer = FormulaInstaller.new(dependant)
+    sig { params(cleanup: T::Boolean).returns(T::Array[Formula]) }
+    def upgrade_dependents(cleanup: true)
       dependants = Homebrew::Upgrade::Dependents.new(upgradeable: [dependant], pinned: [], skipped: [])
+      described_class.upgrade_dependents(
+        dependants, [], flags: [], prefetched_formula_installers: [formula_installer], cleanup:
+      )
+    end
 
-      allow(FormulaInstaller).to receive(:installed).and_return(Set.new)
-      expect(described_class).to receive(:filter_dependent_formula_installers)
-        .with([formula_installer])
-        .and_return([])
-      expect(described_class).not_to receive(:upgrade_formulae)
+    it "installs them without fetching again", :aggregate_failures do
+      expect(described_class).not_to receive(:formula_installers)
+      expect_filtered_installers([formula_installer])
+      expect(described_class).to receive(:upgrade_formulae).with([formula_installer], **options)
+                                                           .and_return([formula_installer])
+      expect(upgrade_dependents(cleanup: false)).to eq([dependant])
+    end
 
-      expect(described_class.upgrade_dependents(
-               dependants,
-               [],
-               flags:                         [],
-               prefetched_formula_installers: [formula_installer],
-             )).to be_empty
+    context "when primary formulae are installed" do
+      sig { returns(Formula) }
+      let(:dependant) { Testball.new }
+
+      it "rechecks prefetched dependants", :aggregate_failures do
+        expect_filtered_installers([])
+        expect(described_class).not_to receive(:upgrade_formulae)
+        expect(upgrade_dependents).to be_empty
+      end
     end
   end
 end

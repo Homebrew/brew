@@ -44,16 +44,19 @@ RSpec.describe DescriptionCacheStore do
   end
 
   describe "#populate_if_empty!" do
-    it "takes core formula descriptions from the API and loads only tap formulae" do
-      database = CacheStoreDatabase.new(:descriptions)
+    let!(:test_database) { CacheStoreDatabase.new(:descriptions) }
+
+    before do
       allow(Homebrew::API::Internal).to receive(:formula_names).and_return(["core"])
       allow(Homebrew::API::Internal).to receive(:formula_hash).with("core").and_return("desc" => "Core desc")
       tap_formula = instance_double(Formula, full_name: "user/tap/f", desc: "Tap desc")
       allow(Formula).to receive(:all).with(core_names: []).and_return([tap_formula])
 
-      described_class.new(database).populate_if_empty!
+      described_class.new(test_database).populate_if_empty!
+    end
 
-      expect(database.select { true }).to eq("core" => "Core desc", "user/tap/f" => "Tap desc")
+    it "takes core formula descriptions from the API and loads only tap formulae" do
+      expect(test_database.select { true }).to eq("core" => "Core desc", "user/tap/f" => "Tap desc")
     end
   end
 
@@ -67,27 +70,31 @@ RSpec.describe DescriptionCacheStore do
       cache_store.update_from_report!(report)
     end
 
-    it "applies additions, updates, deletions and renames to a populated cache" do
-      database = CacheStoreDatabase.new(:descriptions)
-      %w[unchanged modified deleted old].each { |name| database.set(name, "Old #{name}") }
-      database.write_if_dirty!
-      allow(report).to receive(:select_formula_or_cask).with(:A).and_return(["added"])
-      allow(report).to receive(:select_formula_or_cask).with(:M).and_return(["modified"])
-      allow(report).to receive(:select_formula_or_cask).with(:D).and_return(["deleted"])
-      allow(report).to receive(:select_formula_or_cask).with(:R).and_return([["old", "renamed"]])
-      %w[added modified renamed].each do |name|
-        allow(Formulary).to receive(:factory).with(name).and_return(instance_double(Formula, desc: "New #{name}"))
+    context "with a populated cache" do
+      before do
+        database = CacheStoreDatabase.new(:descriptions)
+        %w[unchanged modified deleted old].each { |name| database.set(name, "Old #{name}") }
+        database.write_if_dirty!
+        allow(report).to receive(:select_formula_or_cask).with(:A).and_return(["added"])
+        allow(report).to receive(:select_formula_or_cask).with(:M).and_return(["modified"])
+        allow(report).to receive(:select_formula_or_cask).with(:D).and_return(["deleted"])
+        allow(report).to receive(:select_formula_or_cask).with(:R).and_return([["old", "renamed"]])
+        %w[added modified renamed].each do |name|
+          allow(Formulary).to receive(:factory).with(name).and_return(instance_double(Formula, desc: "New #{name}"))
+        end
+
+        described_class.new(database).update_from_report!(report)
+        database.write_if_dirty!
       end
 
-      described_class.new(database).update_from_report!(report)
-      database.write_if_dirty!
-
-      expect(CacheStoreDatabase.new(:descriptions).select { true }).to eq(
-        "unchanged" => "Old unchanged",
-        "added"     => "New added",
-        "modified"  => "New modified",
-        "renamed"   => "New renamed",
-      )
+      it "applies additions, updates, deletions and renames" do
+        expect(CacheStoreDatabase.new(:descriptions).select { true }).to eq(
+          "unchanged" => "Old unchanged",
+          "added"     => "New added",
+          "modified"  => "New modified",
+          "renamed"   => "New renamed",
+        )
+      end
     end
   end
 
@@ -99,16 +106,21 @@ RSpec.describe DescriptionCacheStore do
       cache_store.update_from_formula_names!([formula_name])
     end
 
-    it "sets the formulae descriptions", :aggregate_failures do
-      f = formula do
-        T.bind(self, T.class_of(Formula))
-        url "url-1"
-        desc "desc"
+    context "with formula descriptions" do
+      let(:f) do
+        formula do
+          T.bind(self, T.class_of(Formula))
+          url "url-1"
+          desc "desc"
+        end
       end
-      expect(Formulary).to receive(:factory).with(f.name).and_return(f)
-      expect(database).to receive(:empty?).and_return(false)
-      expect(database).to receive(:set).with(f.name, f.desc)
-      cache_store.update_from_formula_names!([f.name])
+
+      it "sets the descriptions", :aggregate_failures do
+        expect(Formulary).to receive(:factory).with(f.name).and_return(f)
+        expect(database).to receive(:empty?).and_return(false)
+        expect(database).to receive(:set).with(f.name, f.desc)
+        cache_store.update_from_formula_names!([f.name])
+      end
     end
 
     it "deletes untrusted formulae descriptions", :aggregate_failures do
@@ -138,8 +150,9 @@ RSpec.describe DescriptionCacheStore do
     end
 
     describe "#populate_if_empty!" do
-      it "takes core cask descriptions from the API and loads only localised and tap casks" do
-        database = CacheStoreDatabase.new(:cask_descriptions)
+      let!(:test_database) { CacheStoreDatabase.new(:cask_descriptions) }
+
+      before do
         allow(Homebrew::API::Internal).to receive(:cask_names).and_return(%w[core localised])
         allow(Homebrew::API::Internal).to receive(:cask_hash).with("core")
                                                              .and_return("names" => ["Core"], "desc" => "Core desc")
@@ -150,9 +163,11 @@ RSpec.describe DescriptionCacheStore do
           instance_double(Cask::Cask, full_name: "user/tap/c", name: ["Tap"], desc: "Tap desc"),
         ])
 
-        described_class.new(database).populate_if_empty!
+        described_class.new(test_database).populate_if_empty!
+      end
 
-        expect(database.select { true }).to eq(
+      it "takes core cask descriptions from the API and loads only localised and tap casks" do
+        expect(test_database.select { true }).to eq(
           "core"       => ["Core", "Core desc"],
           "localised"  => ["Localised", nil],
           "user/tap/c" => ["Tap", "Tap desc"],
@@ -160,8 +175,12 @@ RSpec.describe DescriptionCacheStore do
       end
     end
 
-    describe "#update_from_report!" do
+    shared_context "for #update_from_report!" do
       let(:report) { instance_double(ReporterHub, select_formula_or_cask: [], empty?: false) }
+    end
+
+    describe "#update_from_report!" do
+      include_context "for #update_from_report!"
 
       it "does not load all casks when the cache is empty" do
         allow(database).to receive(:empty?).and_return(true)
@@ -169,8 +188,12 @@ RSpec.describe DescriptionCacheStore do
 
         cache_store.update_from_report!(report)
       end
+    end
 
-      it "applies additions, updates, deletions and renames to a populated cache" do
+    describe "#update_from_report! with a populated cache" do
+      include_context "for #update_from_report!"
+
+      before do
         database = CacheStoreDatabase.new(:cask_descriptions)
         %w[unchanged modified deleted old].each { |token| database.set(token, ["Name", "Old #{token}"]) }
         database.write_if_dirty!
@@ -186,7 +209,9 @@ RSpec.describe DescriptionCacheStore do
 
         described_class.new(database).update_from_report!(report)
         database.write_if_dirty!
+      end
 
+      it "applies additions, updates, deletions and renames" do
         expect(CacheStoreDatabase.new(:cask_descriptions).select { true }).to eq(
           "unchanged" => ["Name", "Old unchanged"],
           "added"     => ["Name", "New added"],
@@ -204,19 +229,6 @@ RSpec.describe DescriptionCacheStore do
         cache_store.update_from_cask_tokens!(["test-cask"])
       end
 
-      it "sets the cask descriptions", :aggregate_failures do
-        c = Cask::Cask.new("cask-names-desc") do
-          url "url-1"
-          name "Name 1"
-          name "Name 2"
-          desc "description"
-        end
-        expect(Cask::CaskLoader).to receive(:load).with("cask-names-desc", any_args).and_return(c)
-        expect(database).to receive(:empty?).and_return(false)
-        expect(database).to receive(:set).with(c.full_name, [c.name.join(", "), c.desc.presence])
-        cache_store.update_from_cask_tokens!([c.token])
-      end
-
       it "deletes untrusted cask descriptions", :aggregate_failures do
         token = "thirdparty/tap/untrusted-cask"
         expect(Cask::CaskLoader).to receive(:load).with(token, any_args).and_raise(Homebrew::UntrustedTapError)
@@ -224,6 +236,24 @@ RSpec.describe DescriptionCacheStore do
         expect(database).to receive(:delete).with(token)
 
         cache_store.update_from_cask_tokens!([token])
+      end
+    end
+
+    describe "#update_from_cask_tokens! with cask descriptions" do
+      let(:c) do
+        Cask::Cask.new("cask-names-desc") do
+          url "url-1"
+          name "Name 1"
+          name "Name 2"
+          desc "description"
+        end
+      end
+
+      it "sets the descriptions", :aggregate_failures do
+        expect(Cask::CaskLoader).to receive(:load).with("cask-names-desc", any_args).and_return(c)
+        expect(database).to receive(:empty?).and_return(false)
+        expect(database).to receive(:set).with(c.full_name, [c.name.join(", "), c.desc.presence])
+        cache_store.update_from_cask_tokens!([c.token])
       end
     end
   end

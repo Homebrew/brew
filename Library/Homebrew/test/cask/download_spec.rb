@@ -72,17 +72,22 @@ RSpec.describe Cask::Download, :cask do
       expect { download.fetch }.to raise_error(Cask::CaskError, /--require-sha/)
     end
 
-    it "fails before downloading if a platform checksum is missing" do
-      Homebrew::SimulateSystem.with(os: :macos, arch: :intel) do
-        cask = Cask::Cask.new("missing-platform-checksum") do
+    context "with a missing platform checksum" do
+      let(:missing_checksum_cask) do
+        Cask::Cask.new("missing-platform-checksum") do
           version "1.2.3"
           sha256 arm: "0000000000000000000000000000000000000000000000000000000000000000"
           url "https://brew.sh/example.zip"
         end
-        download = described_class.new(cask)
-        allow(download).to receive(:downloader) { raise "download attempted" }
+      end
 
-        expect { download.fetch }.to raise_error(Cask::CaskError, /`depends_on`/)
+      it "fails before downloading" do
+        Homebrew::SimulateSystem.with(os: :macos, arch: :intel) do
+          download = described_class.new(missing_checksum_cask)
+          allow(download).to receive(:downloader) { raise "download attempted" }
+
+          expect { download.fetch }.to raise_error(Cask::CaskError, /`depends_on`/)
+        end
       end
     end
   end
@@ -113,15 +118,19 @@ RSpec.describe Cask::Download, :cask do
       archive
     end
 
-    it "stages a ZIP without moving the extracted installer individually" do
-      allow(FileUtils).to receive(:mv).and_call_original
-      allow(FileUtils).to receive(:mv).with(an_object_having_attributes(basename: Pathname("Installer.pkg")),
-                                            anything, any_args).and_raise(Errno::EPERM)
+    context "without moving the extracted installer individually" do
+      before do
+        allow(FileUtils).to receive(:mv).and_call_original
+        allow(FileUtils).to receive(:mv).with(an_object_having_attributes(basename: Pathname("Installer.pkg")),
+                                              anything, any_args).and_raise(Errno::EPERM)
+      end
 
-      download.stage_from_download_queue(installer_zip, pour: true)
+      it "stages a ZIP" do
+        download.stage_from_download_queue(installer_zip, pour: true)
 
-      staged = download.staged_path_from_download_queue
-      expect([(staged/"Installer.pkg").read, (staged/"settings.xml").read]).to eq(%w[package settings])
+        staged = download.staged_path_from_download_queue
+        expect([(staged/"Installer.pkg").read, (staged/"settings.xml").read]).to eq(%w[package settings])
+      end
     end
 
     it "unpacks a lone nested archive from a queued ZIP" do
@@ -141,13 +150,18 @@ RSpec.describe Cask::Download, :cask do
   end
 
   describe "#purge_staged_from_download_queue" do
-    it "removes stale markers with permission-aware removal", :aggregate_failures do
-      cask = Cask::CaskLoader.from_path(cask_path("local-caffeine"))
-      download = described_class.new(cask)
-      staged_marker = download.staged_path_from_download_queue_marker
+    let(:cask) { Cask::CaskLoader.from_path(cask_path("local-caffeine")) }
+
+    let(:download) { described_class.new(cask) }
+
+    let(:staged_marker) { download.staged_path_from_download_queue_marker }
+
+    before do
       staged_marker.dirname.mkpath
       FileUtils.ln_s(download.staged_path_from_download_queue, staged_marker)
+    end
 
+    it "removes stale markers with permission-aware removal", :aggregate_failures do
       expect(Cask::Utils).to receive(:gain_permissions_remove).with(staged_marker,
                                                                     command: SystemCommand).and_call_original
 
@@ -158,18 +172,25 @@ RSpec.describe Cask::Download, :cask do
   end
 
   describe "#downloaded_and_valid?" do
-    it "quarantines valid cached downloads", :aggregate_failures do
-      cached_download = HOMEBREW_CACHE/"downloads/cask.zip"
+    let(:cached_download) { HOMEBREW_CACHE/"downloads/cask.zip" }
+
+    let(:checksum) { Checksum.new(cached_download.sha256) }
+
+    let(:cask) { instance_double(Cask::Cask, sha256: checksum) }
+
+    let(:download) { described_class.new(cask) }
+
+    before do
       cached_download.dirname.mkpath
       cached_download.write("already downloaded")
-      checksum = Checksum.new(cached_download.sha256)
-      cask = instance_double(Cask::Cask, sha256: checksum)
-      download = described_class.new(cask)
 
       allow(download).to receive(:cached_download).and_return(cached_download)
       allow(download).to receive(:verify_download_integrity) do |filename|
         filename.verify_checksum(checksum)
       end
+    end
+
+    it "quarantines valid cached downloads", :aggregate_failures do
       allow(Cask::Quarantine).to receive(:available?).and_return(true)
 
       expect(Cask::Quarantine).to receive(:cask!).with(cask:, download_path: cached_download)

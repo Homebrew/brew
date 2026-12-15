@@ -6,10 +6,11 @@ require_relative "shared_examples"
 RSpec.describe UnpackStrategy::P7Zip do
   subject(:path) { TEST_FIXTURE_DIR/"cask/container.7z" }
 
+  let!(:archive) { mktmpdir/"archive?.7z" }
+
   include_examples "UnpackStrategy::detect"
 
   it "disables wildcard matching for archive names" do
-    archive = mktmpdir/"archive?.7z"
     unpack_dir = mktmpdir
     strategy = described_class.new(archive)
 

@@ -18,9 +18,7 @@ RSpec.describe Homebrew::DevCmd::UpdateMaintainers do
         Homebrew's [Lead Maintainers](https://docs.brew.sh/Homebrew-Governance#lead-maintainer) are Old lead.
         Homebrew's other Maintainers are Old maintainer.
       MARKDOWN
-    end
 
-    it "updates the security team without removing members from the maintainer lists" do
       command = described_class.new([])
       allow(Utils::GemSetup).to receive(:install_bundler_gems!)
       allow(GitHub).to receive(:members_by_team).with("Homebrew", "lead-maintainers")
@@ -29,17 +27,18 @@ RSpec.describe Homebrew::DevCmd::UpdateMaintainers do
                                                 .and_return({ "lead"       => "Lead Maintainer",
                                                               "maintainer" => "Maintainer",
                                                               "security"   => "Security Member" })
-      allow(GitHub).to receive(:members_by_team).with("Homebrew", "security")
-                                                .and_return({ "security" => "Security Member",
-                                                              "lead"     => "Lead Maintainer" })
-      allow(command).to receive(:system_command).and_return(
-        instance_double(SystemCommand::Result, status: instance_double(Process::Status, success?: false)),
-      )
+      allow(GitHub).to receive(:members_by_team)
+        .with("Homebrew", "security")
+        .and_return({ "security" => "Security Member", "lead" => "Lead Maintainer" })
+      allow(command).to receive(:system_command)
+        .and_return(instance_double(SystemCommand::Result, status: instance_double(Process::Status, success?: false)))
       allow(command).to receive(:puts)
       allow(Homebrew::Manpages).to receive(:regenerate_man_pages)
 
       command.run
+    end
 
+    it "updates the security team without removing members from the maintainer lists" do
       expect(readme.read).to eq(<<~MARKDOWN)
         Homebrew's [Security Team](https://docs.brew.sh/Homebrew-Governance#4-security--emergency-actions) members are [Lead Maintainer](https://github.com/lead) and [Security Member](https://github.com/security).
         Homebrew's [Lead Maintainers](https://docs.brew.sh/Homebrew-Governance#lead-maintainer) are [Lead Maintainer](https://github.com/lead).
@@ -48,19 +47,24 @@ RSpec.describe Homebrew::DevCmd::UpdateMaintainers do
     end
   end
 
-  it "reports an unchanged list of maintainers without an error" do
-    stub_const("HOMEBREW_REPOSITORY", mktmpdir)
-    (HOMEBREW_REPOSITORY/"README.md").write ""
-    command = described_class.new([])
-    allow(Utils::GemSetup).to receive(:install_bundler_gems!)
-    allow(GitHub).to receive(:members_by_team).and_return({})
-    allow(command).to receive(:system_command).and_return(
-      instance_double(SystemCommand::Result, status: instance_double(Process::Status, success?: true)),
-    )
+  context "without an error" do
+    sig { returns(Homebrew::DevCmd::UpdateMaintainers) }
+    let(:command) { described_class.new([]) }
 
-    expect { command.run }
-      .to output("No changes to list of maintainers.\n").to_stdout
-      .and not_to_output.to_stderr
-      .and change(Homebrew, :failed?).to(true)
+    before do
+      stub_const("HOMEBREW_REPOSITORY", mktmpdir)
+      (HOMEBREW_REPOSITORY/"README.md").write ""
+      command
+      allow(Utils::GemSetup).to receive(:install_bundler_gems!)
+      allow(GitHub).to receive(:members_by_team).and_return({})
+      allow(command).to receive(:system_command)
+        .and_return(instance_double(SystemCommand::Result, status: instance_double(Process::Status, success?: true)))
+    end
+
+    it "reports an unchanged list of maintainers" do
+      expect { command.run }
+        .to output("No changes to list of maintainers.\n").to_stdout
+        .and not_to_output.to_stderr.and change(Homebrew, :failed?).to(true)
+    end
   end
 end

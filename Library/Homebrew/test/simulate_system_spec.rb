@@ -107,11 +107,7 @@ RSpec.describe Homebrew::SimulateSystem do
 
     it "returns the simulated architecture" do
       described_class.clear
-      simulated_arch = if Hardware::CPU.arm?
-        :intel
-      else
-        :arm
-      end
+      simulated_arch = Hardware::CPU.arm? ? :intel : :arm
       described_class.arch = simulated_arch
       expect(described_class.current_arch).to eq simulated_arch
     end

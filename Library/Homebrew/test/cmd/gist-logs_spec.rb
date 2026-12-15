@@ -56,9 +56,7 @@ RSpec.describe Homebrew::Cmd::GistLogs do
         tab.write
         failed_formula.logs.mkpath
         failed_formula.build_options_log.write("testball --build-bottle --build-from-source HOMEBREW_DEVELOPER=1")
-      end
 
-      it "can open an issue for a developer's stable bottle build when a HEAD keg is installed", :no_api do
         ENV.delete("HOMEBREW_DEVELOPER")
         allow(Formulary).to receive(:resolve).and_call_original
         allow(SystemConfig).to receive(:dump_verbose_config)
@@ -66,7 +64,9 @@ RSpec.describe Homebrew::Cmd::GistLogs do
         allow(Utils).to receive(:popen_read).with("#{HOMEBREW_PREFIX}/bin/brew", "doctor", err: :out).and_return("")
         allow(GitHub::API).to receive(:credentials_type).and_return(:env_token)
         allow(GitHub).to receive(:create_gist).and_return("https://example.com/gist")
+      end
 
+      it "can open an issue for a developer's stable bottle build when a HEAD keg is installed", :no_api do
         expect(GitHub).to receive(:create_issue).with(CoreTap.instance.full_name, anything, "https://example.com/gist")
         command.run
       end

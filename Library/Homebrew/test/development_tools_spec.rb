@@ -32,21 +32,23 @@ RSpec.describe DevelopmentTools do
         .to raise_error(MethodDeprecatedError, /DevelopmentTools\.llvm_clang_build_version.*--version/)
     end
 
-    it "still returns the LLVM Clang version" do
-      llvm_prefix = mktmpdir
-      clang = llvm_prefix/"bin/clang"
-      clang.dirname.mkpath
-      clang.write "#!/bin/sh\n"
-      clang.chmod 0755
+    describe "compiler detection" do
+      before do
+        llvm_prefix = mktmpdir
+        clang = llvm_prefix/"bin/clang"
+        clang.dirname.mkpath
+        clang.write "#!/bin/sh\n"
+        clang.chmod 0755
 
-      allow(development_tools).to receive(:odeprecated)
-      allow(Formula).to receive(:[]).with("llvm")
-                                    .and_return(instance_double(Formula, opt_prefix: llvm_prefix))
-      allow(Utils).to receive(:popen_read_text)
-        .with(clang, "--version", err: :err)
-        .and_return("clang version 21.1.0\n")
+        allow(development_tools).to receive(:odeprecated)
+        allow(Formula).to receive(:[]).with("llvm").and_return(instance_double(Formula, opt_prefix: llvm_prefix))
+        allow(Utils).to receive(:popen_read_text).with(clang, "--version", err: :err)
+                                                 .and_return("clang version 21.1.0\n")
+      end
 
-      expect(development_tools.llvm_clang_build_version).to eq(Version.new("21.1.0"))
+      it "still returns the LLVM Clang version" do
+        expect(development_tools.llvm_clang_build_version).to eq(Version.new("21.1.0"))
+      end
     end
 
     it "still returns a null version when LLVM is unavailable" do

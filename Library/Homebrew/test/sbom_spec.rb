@@ -122,7 +122,7 @@ RSpec.describe SBOM do
       end
     end
 
-    context "with a maximal SBOM with punctuation in names and a revised dependency" do
+    shared_context "with a maximal SBOM with punctuation in names and a revised dependency" do
       include_context "with a maximal SBOM"
 
       before do
@@ -131,6 +131,10 @@ RSpec.describe SBOM do
           { "full_name" => "beanstalkd", "pkg_version" => "1.1_1" },
         ])
       end
+    end
+
+    context "with a maximal SBOM with punctuation in names and a revised dependency" do
+      include_context "with a maximal SBOM with punctuation in names and a revised dependency"
 
       it "generates a valid source-install SBOM" do
         expect(sbom.schema_validation_errors).to be_empty
@@ -142,11 +146,11 @@ RSpec.describe SBOM do
           hash_including(name: "beanstalkd", versionInfo: "1.1_1"),
         )
       end
+    end
 
-      it "merges a valid bottle supplement with resolvable relationships" do
-        spdxfile = mktmpdir/SBOM::FILENAME
-        spdxfile.write(JSON.pretty_generate(sbom.to_spdx_sbom(bottling: true)))
-        annotation = described_class.github_packages_sbom_supplement_annotation(
+    context "with a maximal SBOM with punctuation in names and a revised dependency and resolvable relationships" do
+      subject(:annotation) do
+        described_class.github_packages_sbom_supplement_annotation(
           sbom.to_spdx_supplement,
           formula_full_name: f.full_name,
           formula_name:      f.name,
@@ -156,24 +160,38 @@ RSpec.describe SBOM do
           license:           "MIT",
           created_date:      "2026-05-10T00:00:00Z",
         )
+      end
+
+      include_context "with a maximal SBOM with punctuation in names and a revised dependency"
+
+      let(:spdxfile) { mktmpdir/SBOM::FILENAME }
+
+      let(:spdx) do
         raise "missing annotation" if annotation.nil?
 
         described_class.update_pour_metadata(spdxfile, homebrew_version: "1.2.3", time: 1_720_189_863,
                                                       supplement: JSON.parse(annotation))
-        spdx = JSON.parse(spdxfile.read)
-        spdx_ids = Set.new([spdx.fetch("SPDXID")] +
-                           spdx.fetch("packages").map { |package| package.fetch("SPDXID") } +
-                           spdx.fetch("files").map { |file| file.fetch("SPDXID") })
+        JSON.parse(spdxfile.read)
+      end
 
-        expect(
-          validation_errors: JSONSchemer.schema(described_class.schema).validate(spdx).map do |error|
-            error.fetch("error")
-          end,
-          unresolved_ids:    spdx.fetch("relationships").flat_map do |relation|
-            [relation.fetch("spdxElementId"), relation.fetch("relatedSpdxElement")]
-            .reject { |spdx_id| spdx_ids.include?(spdx_id) }
-          end,
-        ).to eq(validation_errors: [], unresolved_ids: [])
+      let(:spdx_ids) do
+        Set.new([spdx.fetch("SPDXID")] + spdx.fetch("packages").map { |package| package.fetch("SPDXID") } +
+                           spdx.fetch("files").map { |file| file.fetch("SPDXID") })
+      end
+
+      before { spdxfile.write(JSON.pretty_generate(sbom.to_spdx_sbom(bottling: true))) }
+
+      it "merges a valid bottle supplement" do
+        expect(JSONSchemer.schema(described_class.schema).validate(spdx).map do |error|
+          error.fetch("error")
+        end).to be_empty
+      end
+
+      it "resolves every relationship in the merged document" do
+        related_ids = spdx.fetch("relationships").flat_map do |relation|
+          [relation.fetch("spdxElementId"), relation.fetch("relatedSpdxElement")]
+        end
+        expect(related_ids.reject { |id| spdx_ids.include?(id) }).to be_empty
       end
     end
 
@@ -217,18 +235,17 @@ RSpec.describe SBOM do
     context "with a maximal SBOM" do
       include_context "with a maximal SBOM"
 
-      it "returns true if valid" do
-        expect(sbom.schema_validation_errors).to be_empty
-      end
+      let(:spdx) { sbom.to_spdx_sbom(bottling: true) }
+
+      let(:package_ids) { spdx[:packages].map { |package| package[:SPDXID] } }
 
       it "only emits relationships with defined SPDX IDs" do
         spdx = sbom.to_spdx_sbom
         spdx_ids = Set.new(["SPDXRef-DOCUMENT"] + spdx[:packages].map { |package| package[:SPDXID] } +
                            spdx[:files].map { |file| file[:SPDXID] })
 
-        expect(spdx[:relationships].flat_map do |relation|
-          [relation[:spdxElementId], relation[:relatedSpdxElement]]
-        end).to all(satisfy { |spdx_id| spdx_ids.include?(spdx_id) })
+        expect(spdx[:relationships].flat_map { |relation| [relation[:spdxElementId], relation[:relatedSpdxElement]] })
+          .to all(satisfy { |spdx_id| spdx_ids.include?(spdx_id) })
       end
 
       it "emits external patches as packages" do
@@ -276,40 +293,46 @@ RSpec.describe SBOM do
         )
       end
 
-      it "omits host-specific packages when bottling", :aggregate_failures do
-        spdx = sbom.to_spdx_sbom(bottling: true)
-        package_ids = spdx[:packages].map { |package| package[:SPDXID] }
+      it "validates the SBOM and omits host-specific packages when bottling", :aggregate_failures do
+        expect(sbom.schema_validation_errors).to be_empty
+        expect(package_ids)
+          .to contain_exactly("SPDXRef-Archive-formula.5f.name-src", "SPDXRef-Patch-formula.5f.name-0")
+      end
 
-        expect(package_ids).to contain_exactly(
-          "SPDXRef-Archive-formula.5f.name-src",
-          "SPDXRef-Patch-formula.5f.name-0",
-        )
-        expect(spdx[:relationships].flat_map do |relation|
-          [relation[:spdxElementId], relation[:relatedSpdxElement]]
-        end).to all(
-          satisfy do |spdx_id|
-            package_ids.include?(spdx_id) || spdx_id == "SPDXRef-File-formula.5f.name"
-          end,
-        )
+      it "references only packaged IDs and the formula file" do
+        expect(spdx[:relationships].flat_map { |relation| [relation[:spdxElementId], relation[:relatedSpdxElement]] })
+          .to all(
+            satisfy { |spdx_id| package_ids.include?(spdx_id) || spdx_id == "SPDXRef-File-formula.5f.name" },
+          )
       end
 
       it "emits host-specific packages in a pour supplement", :aggregate_failures do
         package_ids = sbom.to_spdx_supplement.fetch("packages").map { |package| package.fetch(:SPDXID) }
-
-        expect(package_ids).to include(
+        expected = [
           "SPDXRef-Compiler",
           "SPDXRef-Stdlib",
           "SPDXRef-Package-SPDXRef-beanstalkd-1.2e.1",
           "SPDXRef-Package-SPDXRef-zlib-1.2e.1",
-        )
-        expect(package_ids).not_to include(
-          "SPDXRef-Archive-formula.5f.name-src",
-          "SPDXRef-Patch-formula.5f.name-0",
-        )
+        ]
+        expect(package_ids).to include(*expected)
+        expect(package_ids).not_to include("SPDXRef-Archive-formula.5f.name-src", "SPDXRef-Patch-formula.5f.name-0")
       end
 
-      it "builds a GitHub Packages manifest annotation supplement" do
-        annotation = described_class.github_packages_sbom_supplement_annotation(
+      it "skips malformed pour metadata SBOMs", :aggregate_failures do
+        spdxfile = mktmpdir/SBOM::FILENAME
+        spdxfile.write("{")
+
+        expect { described_class.update_pour_metadata(spdxfile, homebrew_version: "1.2.3", time: 1_720_189_863) }
+          .not_to raise_error
+        expect(spdxfile.read).to eq("{")
+      end
+    end
+
+    context "with a maximal SBOM and a GitHub Packages manifest" do
+      include_context "with a maximal SBOM"
+
+      let(:annotation) do
+        described_class.github_packages_sbom_supplement_annotation(
           {
             "documentDescribes" => ["SPDXRef-Compiler"],
             "packages"          => [{ "SPDXID" => "SPDXRef-Compiler" }],
@@ -323,74 +346,84 @@ RSpec.describe SBOM do
           license:           "MIT",
           created_date:      "2026-05-10T00:00:00Z",
         )
+      end
+
+      let(:bottle_package) do
         raise "missing annotation" if annotation.nil?
 
         supplement = JSON.parse(annotation)
-        bottle_package = supplement.fetch("packages").find do |package|
+        supplement.fetch("packages").find do |package|
           package.fetch("SPDXID") == "SPDXRef-Bottle-formula.5f.name"
         end
+      end
 
+      it "builds an annotation supplement" do
         expect(bottle_package).to include(
           "checksums"        => [{ "algorithm" => "SHA256", "checksumValue" => TEST_SHA256 }],
           "downloadLocation" => "https://ghcr.io/v2/homebrew/core/formula_name/blobs/sha256:#{TEST_SHA256}",
         )
       end
+    end
 
-      it "updates only pour-time creation metadata", :aggregate_failures do
-        spdxfile = mktmpdir/SBOM::FILENAME
+    context "with a maximal SBOM and pour-time creation metadata" do
+      include_context "with a maximal SBOM"
+
+      let(:spdxfile) { mktmpdir/SBOM::FILENAME }
+
+      let(:original_spdx) { JSON.parse(spdxfile.read) }
+
+      before do
         spdxfile.write(JSON.pretty_generate(sbom.to_spdx_sbom))
-        original_spdx = JSON.parse(spdxfile.read)
+        original_spdx
 
         described_class.update_pour_metadata(spdxfile, homebrew_version: "1.2.3", time: 1_720_189_863)
-
-        updated_spdx = JSON.parse(spdxfile.read)
-        expect(updated_spdx.fetch("creationInfo")).to eq(
-          "created"  => "2024-07-05T14:31:03Z",
-          "creators" => ["Tool: https://github.com/Homebrew/brew@1.2.3"],
-        )
-        expect(updated_spdx.except("creationInfo")).to eq(original_spdx.except("creationInfo"))
       end
 
-      it "merges pour supplements without validating full SBOMs", :aggregate_failures do
-        spdxfile = mktmpdir/SBOM::FILENAME
+      it "updates only the creation metadata", :aggregate_failures do
+        updated_spdx = JSON.parse(spdxfile.read)
+        expect(updated_spdx.fetch("creationInfo"))
+          .to eq("created" => "2024-07-05T14:31:03Z", "creators" => ["Tool: https://github.com/Homebrew/brew@1.2.3"])
+        expect(updated_spdx.except("creationInfo")).to eq(original_spdx.except("creationInfo"))
+      end
+    end
+
+    context "with a maximal SBOM without validating full SBOMs" do
+      include_context "with a maximal SBOM"
+
+      let(:spdxfile) { mktmpdir/SBOM::FILENAME }
+
+      before do
         spdxfile.write(JSON.pretty_generate(
                          "creationInfo"      => {},
                          "documentDescribes" => [],
                          "packages"          => [],
                          "relationships"     => [],
                        ))
+      end
+
+      it "merges pour supplements", :aggregate_failures do
         supplement = {
           "documentDescribes" => ["SPDXRef-Compiler"],
           "packages"          => [{ "SPDXID" => "SPDXRef-Compiler" }],
           "relationships"     => [{ "spdxElementId" => "SPDXRef-Compiler" }],
         }
-
-        described_class.update_pour_metadata(spdxfile, homebrew_version: "1.2.3", time: 1_720_189_863,
-                                                       supplement:)
-
+        described_class.update_pour_metadata(spdxfile, homebrew_version: "1.2.3", time: 1_720_189_863, supplement:)
         updated_spdx = JSON.parse(spdxfile.read)
-        expect(updated_spdx.fetch("documentDescribes")).to eq(supplement.fetch("documentDescribes"))
-        expect(updated_spdx.fetch("packages")).to eq(supplement.fetch("packages"))
-        expect(updated_spdx.fetch("relationships")).to eq(supplement.fetch("relationships"))
+        expect(updated_spdx).to include(supplement)
       end
+    end
 
-      it "skips malformed pour metadata SBOMs", :aggregate_failures do
-        spdxfile = mktmpdir/SBOM::FILENAME
-        spdxfile.write("{")
+    context "with a maximal SBOM without creation info objects" do
+      include_context "with a maximal SBOM"
 
-        expect { described_class.update_pour_metadata(spdxfile, homebrew_version: "1.2.3", time: 1_720_189_863) }
-          .not_to raise_error
-        expect(spdxfile.read).to eq("{")
-      end
+      let(:spdxfile) { mktmpdir/SBOM::FILENAME }
 
-      it "skips pour metadata SBOMs without creation info objects", :aggregate_failures do
-        spdxfile = mktmpdir/SBOM::FILENAME
+      it "skips pour metadata SBOMs", :aggregate_failures do
         spdxfile.write(JSON.pretty_generate("creationInfo" => []))
         original_spdx = spdxfile.read
 
-        expect do
-          described_class.update_pour_metadata(spdxfile, homebrew_version: "1.2.3", time: 1_720_189_863)
-        end.not_to raise_error
+        expect { described_class.update_pour_metadata(spdxfile, homebrew_version: "1.2.3", time: 1_720_189_863) }
+          .not_to raise_error
         expect(spdxfile.read).to eq(original_spdx)
       end
     end
@@ -407,52 +440,56 @@ RSpec.describe SBOM do
   end
 
   describe ".github_packages_sbom_supplement_annotation" do
-    test_each([false, true]) do |tagged|
-      context "with a supplement referring to bottle IDs" do
-        let(:bottle_ids) { %w[SPDXRef-Bottle-openssl@3 SPDXRef-Bottle-openssl.40.3] }
+    let(:bottle_ids) { %w[SPDXRef-Bottle-openssl@3 SPDXRef-Bottle-openssl.40.3] }
 
-        let(:supplements) do
-          bottle_ids.map do |bottle_id|
-            {
-              "documentDescribes" => ["SPDXRef-Stdlib"],
-              "packages"          => [{ "SPDXID" => "SPDXRef-Stdlib" }],
-              "relationships"     => [{
-                "spdxElementId"      => "SPDXRef-Stdlib",
-                "relationshipType"   => "DEPENDENCY_OF",
-                "relatedSpdxElement" => bottle_id,
-              }],
-            }
-          end
-        end
-
-        it "preserves the bottle IDs referenced by stored supplements (tagged: #{tagged})" do
-          supplement = if tagged
-            { "tags" => { "arm64_tahoe" => supplements.fetch(0), "sonoma" => supplements.fetch(1) } }
-          else
-            supplements.fetch(0)
-          end
-          annotation = described_class.github_packages_sbom_supplement_annotation(
-            supplement,
-            formula_full_name: "openssl@3",
-            formula_name:      "openssl@3",
-            version:           Version.new("3.5.0"),
-            tar_gz_sha256:     TEST_SHA256,
-            root_url:          "https://ghcr.io/v2/homebrew/core",
-            license:           "Apache-2.0",
-            created_date:      "2026-09-29T00:00:00Z",
-          )
-          raise "missing annotation" if annotation.nil?
-
-          parsed = JSON.parse(annotation)
-          results = tagged ? parsed.fetch("tags").values : [parsed]
-
-          expect(results.map do |result|
-            [result.fetch("packages").last.fetch("SPDXID"),
-             result.fetch("documentDescribes").last,
-             result.fetch("relationships").first.fetch("relatedSpdxElement")]
-          end).to eq(bottle_ids.first(tagged ? 2 : 1).map { |id| [id, id, id] })
-        end
+    let(:supplements) do
+      bottle_ids.map do |bottle_id|
+        {
+          "documentDescribes" => ["SPDXRef-Stdlib"],
+          "packages"          => [{ "SPDXID" => "SPDXRef-Stdlib" }],
+          "relationships"     => [{
+            "spdxElementId"      => "SPDXRef-Stdlib",
+            "relationshipType"   => "DEPENDENCY_OF",
+            "relatedSpdxElement" => bottle_id,
+          }],
+        }
       end
+    end
+
+    def referenced_ids(tagged:)
+      supplement = if tagged
+        { "tags" => { "arm64_tahoe" => supplements.fetch(0), "sonoma" => supplements.fetch(1) } }
+      else
+        supplements.fetch(0)
+      end
+      annotation = described_class.github_packages_sbom_supplement_annotation(
+        supplement,
+        formula_full_name: "openssl@3",
+        formula_name:      "openssl@3",
+        version:           Version.new("3.5.0"),
+        tar_gz_sha256:     TEST_SHA256,
+        root_url:          "https://ghcr.io/v2/homebrew/core",
+        license:           "Apache-2.0",
+        created_date:      "2026-09-29T00:00:00Z",
+      )
+      raise "missing annotation" if annotation.nil?
+
+      parsed = JSON.parse(annotation)
+      results = tagged ? parsed.fetch("tags").values : [parsed]
+
+      results.map do |result|
+        [result.fetch("packages").last.fetch("SPDXID"),
+         result.fetch("documentDescribes").last,
+         result.fetch("relationships").first.fetch("relatedSpdxElement")]
+      end
+    end
+
+    it "preserves the bottle ID referenced by a stored supplement" do
+      expect(referenced_ids(tagged: false)).to eq([Array.new(3, bottle_ids.first)])
+    end
+
+    it "preserves the bottle IDs referenced by stored supplements for each tag" do
+      expect(referenced_ids(tagged: true)).to eq(bottle_ids.map { |id| [id, id, id] })
     end
   end
 

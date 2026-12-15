@@ -14,36 +14,42 @@ RSpec.describe Homebrew::DevCmd::Benchmark do
     path
   end
 
-  it "benchmarks a Formula", :aggregate_failures, :integration_test do
-    formula_file = setup_test_formula "testball"
-    write_executable(HOMEBREW_PREFIX/"bin/brew", <<~SH)
-      #!/bin/sh
-      if [ "$1" = "--cache" ]; then
-        printf '/tmp/testball-cache\n'
-      fi
-    SH
-    bin = mktmpdir
-    write_executable(bin/"hyperfine", <<~SH)
-      #!/bin/sh
-      for argument in "$@"; do
-        if [ "${previous:-}" = "--export-json" ]; then
-          export_json=$argument
-        fi
-        previous=$argument
-      done
-      phase_output=$(printf '%s\n' "$export_json" | sed 's/hyperfine-/phases-/')
-      printf '{"results":[{"mean":0.1}]}' > "$export_json"
-      printf '{"events":[]}' > "$phase_output"
-    SH
+  context "with a stubbed hyperfine executable" do
+    sig { returns(Pathname) }
+    subject(:bin) { mktmpdir/"bin" }
 
-    mktmpdir do |directory|
+    sig { returns(Pathname) }
+    def directory = bin.parent
+
+    sig { returns(Pathname) }
+    let!(:formula_file) { setup_test_formula "testball" }
+
+    before do
+      bin.mkpath
+      write_executable(HOMEBREW_PREFIX/"bin/brew", <<~SH)
+        #!/bin/sh
+        if [ "$1" = "--cache" ]; then
+          printf '/tmp/testball-cache\n'
+        fi
+      SH
+      write_executable(bin/"hyperfine", <<~SH)
+        #!/bin/sh
+        for argument in "$@"; do
+          if [ "${previous:-}" = "--export-json" ]; then
+            export_json=$argument
+          fi
+          previous=$argument
+        done
+        phase_output=$(printf '%s\n' "$export_json" | sed 's/hyperfine-/phases-/')
+        printf '{"results":[{"mean":0.1}]}' > "$export_json"
+        printf '{"events":[]}' > "$phase_output"
+      SH
+    end
+
+    it "benchmarks a Formula", :aggregate_failures, :integration_test do
       directory.cd do
-        expect do
-          brew "benchmark", "--runs=1", formula_file,
-               "PATH" => "#{bin}:#{ENV.fetch("PATH")}"
-        end
-          .to output(/Benchmark results.*Full results written/m).to_stdout
-          .and be_a_success
+        expect { brew "benchmark", "--runs=1", formula_file, "PATH" => "#{bin}:#{ENV.fetch("PATH")}" }
+          .to output(/Benchmark results.*Full results written/m).to_stdout.and be_a_success
       end
       expect(directory/"benchmark/results.json").to be_a_file
     end

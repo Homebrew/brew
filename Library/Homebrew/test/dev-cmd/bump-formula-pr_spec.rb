@@ -21,21 +21,27 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
 
   it_behaves_like "parseable arguments"
 
-  it "updates a Formula without creating a pull request", :aggregate_failures, :integration_test do
-    formula_path = setup_test_formula "testball"
-    CoreTap.instance.path.cd do
-      system "git", "init"
-      system "git", "remote", "add", "origin", "https://github.com/Homebrew/homebrew-core"
-    end
-    tarball = TEST_FIXTURE_DIR/"tarballs/testball2-0.1.tbz"
+  context "with a local core repository" do
+    let!(:formula_path) { setup_test_formula "testball" }
 
-    expect do
-      brew "bump-formula-pr", "--write-only", "--no-audit", "--version=0.2",
-           "--url=file://#{tarball}", "--sha256=#{tarball.sha256}", "testball",
-           # Skip the autobump list check, which downloads the formula API.
-           "HOMEBREW_TEST_BOT_AUTOBUMP" => "1"
-    end.to be_a_success
-    expect(formula_path.read).to include("version \"0.2\"")
+    let(:tarball) { TEST_FIXTURE_DIR/"tarballs/testball2-0.1.tbz" }
+
+    let(:args) do
+      ["--write-only", "--no-audit", "--version=0.2", "--url=file://#{tarball}", "--sha256=#{tarball.sha256}"]
+    end
+
+    before do
+      CoreTap.instance.path.cd do
+        system "git", "init"
+        system "git", "remote", "add", "origin", "https://github.com/Homebrew/homebrew-core"
+      end
+    end
+
+    it "updates a Formula without creating a pull request", :aggregate_failures, :integration_test do
+      # Skip the autobump list check, which downloads the formula API.
+      expect { brew "bump-formula-pr", *args, "testball", "HOMEBREW_TEST_BOT_AUTOBUMP" => "1" }.to be_a_success
+      expect(formula_path.read).to include("version \"0.2\"")
+    end
   end
 
   describe "#resource_checkboxes" do
@@ -128,7 +134,8 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
     end
 
     let(:patch_inclusion) { instance_double(GitHub::PatchInclusion) }
-    let(:options) { ["--write-only"] }
+
+    def options = ["--write-only"]
 
     def source_url = "https://github.com/example/project/archive/v2.0.tar.gz"
 
@@ -181,19 +188,23 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
     end
 
     context "when writing a pull request proposal" do
+      subject(:proposal) { JSON.parse((directory/"patchball.json").read) }
+
       let(:directory) { mktmpdir }
+
       let(:options) { ["--write-pr-to=#{directory}"] }
 
+      let!(:original) { formula_path.read }
+
+      def prepared = proposal.fetch("formulae").fetch("patchball")
+
+      before { allow(CoreTap.instance).to receive(:git_head).and_return("a" * 40) }
+
       it "exports the audited change and restores the checkout without publishing", :aggregate_failures do
-        original = formula_path.read
         expect(Homebrew::Bump).not_to receive(:create_pr)
-        allow(CoreTap.instance).to receive(:git_head).and_return("a" * 40)
         command.run
-        proposal = JSON.parse((directory/"patchball.json").read)
-        prepared = proposal.fetch("formulae").fetch("patchball")
         expect(prepared).to include(source_url)
-        expect(Utils::AST::FormulaAST.valid_bump?(original, prepared,
-                                                  version: proposal.fetch("version"))).to be(true)
+        expect(Utils::AST::FormulaAST.valid_bump?(original, prepared, version: proposal.fetch("version"))).to be(true)
         expect(formula_path.read).to eq(original)
       end
     end
@@ -201,13 +212,17 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
     context "with a dry run" do
       let(:options) { ["--dry-run"] }
 
-      it "reports the removal without changing the formula", :aggregate_failures do
-        original = formula_path.read
-
-        expect(Homebrew::Bump).to receive(:create_pr).with(
+      let(:create_pr_call) do
+        receive(:create_pr).with(
           have_attributes(pr_message: include("Patch inclusion evidence.", "`patch` blocks have been checked.")),
           dry_run: true, no_fork: false, fork_org: nil, commit: false,
         )
+      end
+
+      it "reports the removal without changing the formula", :aggregate_failures do
+        original = formula_path.read
+
+        expect(Homebrew::Bump).to create_pr_call
 
         expect { command.run }.to output(/Would remove patch/).to_stdout
         expect(formula_path.read).to eq(original)
@@ -228,8 +243,18 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
   end
 
   describe "#run when bumping synced formulae", :trust_store do
-    let(:tap) { CoreTap.instance }
-    let(:options) { [] }
+    subject(:command) do
+      formula_names = formulae.map(&:full_name).join(",")
+      described_class.new([
+        *options, "--bump-synced=#{formula_names}",
+        "--url=https://brew.sh/updated-2.0.tar.gz", "--sha256=#{"b" * 64}", formulae.first.full_name
+      ])
+    end
+
+    def tap = CoreTap.instance
+
+    def options = []
+
     let(:formulae) do
       %w[first second third].map do |name|
         path = tap.new_formula_path(name)
@@ -242,13 +267,6 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
         RUBY
         Formulary.from_contents(name, path, path.read, tap:)
       end
-    end
-    let(:command) do
-      formula_names = formulae.map(&:full_name).join(",")
-      described_class.new([
-        *options, "--bump-synced=#{formula_names}",
-        "--url=https://brew.sh/updated-2.0.tar.gz", "--sha256=#{"b" * 64}", formulae.first.full_name
-      ])
     end
 
     before do
@@ -268,54 +286,89 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
       end
     end
 
+    def formula_contents
+      formulae.map { |formula| formula.path.read }
+    end
+
+    def alias_targets
+      tap.alias_dir.children.to_h { |path| [path, path.readlink] }
+    end
+
     test_each(%w[first second]) do |failed_formula|
-      it "restores completed alias moves and all formulae when #{failed_formula} fails audit" do
-        original_contents = formulae.map { |formula| formula.path.read }
-        allow(command).to receive(:system) do |*arguments|
-          failed = arguments.last == failed_formula
-          system(failed ? "/usr/bin/false" : "/usr/bin/true")
+      describe "when #{failed_formula} fails audit" do
+        before do
+          allow(command).to receive(:system) do |*arguments|
+            failed = arguments.last == failed_formula
+            system(failed ? "/usr/bin/false" : "/usr/bin/true")
+          end
         end
 
-        aggregate_failures do
+        it "reports the failed audit" do
           expect { command.run }.to raise_error(SystemExit)
             .and output("Error: `brew audit` failed for #{failed_formula}!\n").to_stderr
-          expect(formulae.map { |formula| formula.path.read }).to eq(original_contents)
-          expect(tap.alias_dir.children.to_h { |path| [path.basename.to_s, path.readlink] })
-            .to eq(formulae.to_h { |formula| ["#{formula.name}@1", formula.path] })
+        end
+
+        it "restores all formulae" do
+          aggregate_failures do
+            originals = formula_contents
+            expect { command.run }.to raise_error(SystemExit)
+            expect(formula_contents).to eq(originals)
+          end
+        end
+
+        it "restores completed alias moves" do
+          aggregate_failures do
+            expect { command.run }.to raise_error(SystemExit)
+            expect(alias_targets).to eq(formulae.to_h { |formula| [tap.alias_dir/"#{formula.name}@1", formula.path] })
+          end
         end
       end
     end
 
-    context "when exporting" do
+    shared_context "when exporting" do
       let(:options) { ["--no-audit", "--write-pr-to=#{mktmpdir}"] }
+    end
+
+    context "when exporting" do
+      include_context "when exporting"
 
       it "restores earlier and partially prepared formulae when release notes fail", :aggregate_failures do
-        originals = formulae.map { |formula| formula.path.read }
+        originals = formula_contents
         allow(command).to receive(:github_release_notes)
           .and_invoke(->(*_) { "" }, ->(*_) { raise IOError, "notes" })
 
         expect { command.run }.to raise_error(IOError, "notes")
-        expect(formulae.map { |formula| formula.path.read }).to eq(originals)
+        expect(formula_contents).to eq(originals)
       end
 
       it "preserves an occupied alias and undoes earlier moves", :aggregate_failures do
         destination = tap.alias_dir/"second@2"
         destination.make_symlink("missing")
-        aliases = tap.alias_dir.children.to_h { |path| [path, path.readlink] }
+        aliases = alias_targets
 
         expect { command.run }.to raise_error(SystemExit).and output(/Alias second@2 already exists/).to_stderr
-        expect(tap.alias_dir.children.to_h { |path| [path, path.readlink] }).to eq(aliases)
+        expect(alias_targets).to eq(aliases)
       end
+    end
 
-      it "restores the other files and aliases when a formula cannot be restored", :aggregate_failures do
-        other_paths = formulae.values_at(0, 2).map(&:path)
-        originals = other_paths.map(&:read)
-        aliases = tap.alias_dir.children.to_h { |path| [path, path.readlink] }
-        path = formulae.fetch(1).path
+    context "when exporting and a formula cannot be restored" do
+      subject(:other_paths) { formulae.values_at(0, 2).map(&:path) }
+
+      include_context "when exporting"
+
+      let!(:originals) { other_paths.map(&:read) }
+
+      let!(:aliases) { tap.alias_dir.children.to_h { |path| [path, path.readlink] } }
+
+      let(:path) { formulae.fetch(1).path }
+
+      before do
         allow(path).to receive(:atomic_write).and_call_original
         allow(path).to receive(:atomic_write).with(path.read).and_raise(Errno::EACCES)
         allow(tap).to receive(:git_head).and_return("a" * 40)
+      end
 
+      it "restores the other files and aliases", :aggregate_failures do
         expect { command.run }.to raise_error(Errno::EACCES)
         expect(other_paths.map(&:read)).to eq(originals)
         expect(tap.alias_dir.children.to_h { |entry| [entry, entry.readlink] }).to eq(aliases)
@@ -323,24 +376,32 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
     end
 
     context "with a third-party tap" do
-      let(:tap) { Tap.fetch("user", "repo") }
+      subject(:tap) { Tap.fetch("user", "repo") }
+
+      def core_contents = "class First < Formula\n  url \"https://brew.sh/core-1.0.tar.gz\"\nend\n"
+
+      let(:core_path) { write_test_file(CoreTap.instance.new_formula_path("first"), core_contents) }
+
+      let(:original_contents) { formulae.map { |formula| formula.path.read } }
+
+      let(:audited_formulae) { [] }
 
       after { FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"user" }
 
-      it "audits and restores the tapped formula without overwriting the same-named core formula",
-         :aggregate_failures do
-        core_contents = "class First < Formula\n  url \"https://brew.sh/core-1.0.tar.gz\"\nend\n"
-        core_path = write_test_file(CoreTap.instance.new_formula_path("first"), core_contents)
+      before do
         core_formula = Formulary.from_contents("first", core_path, core_contents, tap: CoreTap.instance)
         allow(Formula).to receive(:[]).with("first").and_return(core_formula)
         allow(Homebrew::Bump).to receive(:alias_update_pair).and_return(nil)
-        original_contents = formulae.map { |formula| formula.path.read }
-        audited_formulae = []
+        original_contents
+
         allow(command).to receive(:system) do |*arguments|
           audited_formulae << arguments.last
           system "/usr/bin/false"
         end
+      end
 
+      it "audits and restores the tapped formula without overwriting the same-named core formula",
+         :aggregate_failures do
         expect { command.run }.to raise_error(SystemExit)
         expect(audited_formulae).to eq(["user/repo/first"])
         expect(formulae.map { |formula| formula.path.read }).to eq(original_contents)
@@ -352,9 +413,9 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
       let(:options) { ["--write-only"] }
       let(:formulae) { super().first(1) }
 
-      it "keeps the bumped formula and renamed alias when audit fails", :aggregate_failures do
-        allow(command).to receive(:system) { system "/usr/bin/false" }
+      before { allow(command).to receive(:system) { system "/usr/bin/false" } }
 
+      it "keeps the bumped formula and renamed alias when audit fails", :aggregate_failures do
         expect { command.run }.to raise_error(SystemExit)
           .and output("Error: `brew audit` failed for first!\n").to_stderr
         expect(formulae.fetch(0).path.read).to include('url "https://brew.sh/updated-2.0.tar.gz"')
@@ -379,70 +440,80 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
   end
 
   describe "#run" do
-    it "updates a formula disabled only on the current arch" do
-      formula_path = CoreTap.instance.new_formula_path("test")
-      formula_path.dirname.mkpath
-      architecture = Hardware::CPU.arm? ? "arm" : "intel"
-      formula_path.write <<~RUBY
-        class Test < Formula
-          url "https://brew.sh/test-1.2.3.tgz"
-          sha256 "#{"a" * 64}"
+    context "with a formula disabled only on the current architecture" do
+      let(:formula_path) { CoreTap.instance.new_formula_path("test") }
 
-          on_#{architecture} do
-            disable! date: "2020-01-01", because: :unmaintained
+      before do
+        formula_path.dirname.mkpath
+        architecture = Hardware::CPU.arm? ? "arm" : "intel"
+        formula_path.write <<~RUBY
+          class Test < Formula
+            url "https://brew.sh/test-1.2.3.tgz"
+            sha256 "#{"a" * 64}"
+
+            on_#{architecture} do
+              disable! date: "2020-01-01", because: :unmaintained
+            end
           end
-        end
-      RUBY
-      formula = Formulary.from_path(formula_path)
-      command = described_class.new([
-        "--write-only", "--no-audit", "--url=https://brew.sh/test-1.2.4.tgz", "--sha256=#{"b" * 64}", "test"
-      ])
+        RUBY
+        formula = Formulary.from_path(formula_path)
+        command = described_class.new([
+          "--write-only", "--no-audit", "--url=https://brew.sh/test-1.2.4.tgz", "--sha256=#{"b" * 64}", "test"
+        ])
 
-      allow(Utils::GemSetup).to receive(:install_bundler_gems!)
-      allow(CoreTap.instance).to receive_messages(allow_bump?: true, git?: true,
-                                                  remote_repository: "Homebrew/homebrew-core", install: nil)
-      allow(command).to receive_messages(check_new_version: nil, run_audit: false,
-                                         update_matching_version_resources!: {})
-      allow(PyPI).to receive(:update_python_resources!)
-      allow(command.args.named).to receive(:to_formulae).and_return([formula])
-      allow(Formula).to receive(:[]).with("test").and_return(formula)
+        allow(Utils::GemSetup).to receive(:install_bundler_gems!)
+        allow(CoreTap.instance).to receive_messages(allow_bump?: true, git?: true,
+                                                    remote_repository: "Homebrew/homebrew-core", install: nil)
+        allow(command).to receive_messages(check_new_version: nil, run_audit: false,
+                                           update_matching_version_resources!: {})
+        allow(PyPI).to receive(:update_python_resources!)
+        allow(command.args.named).to receive(:to_formulae).and_return([formula])
+        allow(Formula).to receive(:[]).with("test").and_return(formula)
 
-      command.run
+        command.run
+      end
 
-      expect(formula_path.read).to include('url "https://brew.sh/test-1.2.4.tgz"')
+      it "updates the formula" do
+        expect(formula_path.read).to include('url "https://brew.sh/test-1.2.4.tgz"')
+      end
     end
 
-    it "updates a formula disabled only on the current OS" do
-      formula_path = CoreTap.instance.new_formula_path("test")
-      formula_path.dirname.mkpath
-      platform = OS.mac? ? "macos" : "linux"
-      formula_path.write <<~RUBY
-        class Test < Formula
-          url "https://brew.sh/test-1.2.3.tgz"
-          sha256 "#{"a" * 64}"
+    context "with a formula disabled only on the current OS" do
+      let(:formula_path) { CoreTap.instance.new_formula_path("test") }
 
-          on_#{platform} do
-            disable! date: "2020-01-01", because: :unmaintained
+      before do
+        formula_path.dirname.mkpath
+        platform = OS.mac? ? "macos" : "linux"
+        formula_path.write <<~RUBY
+          class Test < Formula
+            url "https://brew.sh/test-1.2.3.tgz"
+            sha256 "#{"a" * 64}"
+
+            on_#{platform} do
+              disable! date: "2020-01-01", because: :unmaintained
+            end
           end
-        end
-      RUBY
-      formula = Formulary.from_path(formula_path)
-      command = described_class.new([
-        "--write-only", "--no-audit", "--url=https://brew.sh/test-1.2.4.tgz", "--sha256=#{"b" * 64}", "test"
-      ])
+        RUBY
+        formula = Formulary.from_path(formula_path)
+        command = described_class.new([
+          "--write-only", "--no-audit", "--url=https://brew.sh/test-1.2.4.tgz", "--sha256=#{"b" * 64}", "test"
+        ])
 
-      allow(Utils::GemSetup).to receive(:install_bundler_gems!)
-      allow(CoreTap.instance).to receive_messages(allow_bump?: true, git?: true,
-                                                  remote_repository: "Homebrew/homebrew-core", install: nil)
-      allow(command).to receive_messages(check_new_version: nil, run_audit: false,
-                                         update_matching_version_resources!: {})
-      allow(PyPI).to receive(:update_python_resources!)
-      allow(command.args.named).to receive(:to_formulae).and_return([formula])
-      allow(Formula).to receive(:[]).with("test").and_return(formula)
+        allow(Utils::GemSetup).to receive(:install_bundler_gems!)
+        allow(CoreTap.instance).to receive_messages(allow_bump?: true, git?: true,
+                                                    remote_repository: "Homebrew/homebrew-core", install: nil)
+        allow(command).to receive_messages(check_new_version: nil, run_audit: false,
+                                           update_matching_version_resources!: {})
+        allow(PyPI).to receive(:update_python_resources!)
+        allow(command.args.named).to receive(:to_formulae).and_return([formula])
+        allow(Formula).to receive(:[]).with("test").and_return(formula)
 
-      command.run
+        command.run
+      end
 
-      expect(formula_path.read).to include('url "https://brew.sh/test-1.2.4.tgz"')
+      it "updates the formula" do
+        expect(formula_path.read).to include('url "https://brew.sh/test-1.2.4.tgz"')
+      end
     end
 
     def stub_resource_bump(command, formula, resource_path, forced:)
@@ -458,63 +529,81 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
       allow(Formula).to receive(:[]).with(formula.name).and_return(formula)
     end
 
-    it "adds updated mirrors as string literals", :aggregate_failures do
-      formula_path = write_test_file(CoreTap.instance.new_formula_path("couchdb"), <<~RUBY)
-        class Couchdb < Formula
-          url "https://www.apache.org/dyn/closer.lua?path=couchdb/source/3.5.1/apache-couchdb-3.5.1.tar.gz"
-          mirror "https://archive.apache.org/dist/couchdb/source/3.5.1/apache-couchdb-3.5.1.tar.gz"
-          sha256 "#{"a" * 64}"
-        end
-      RUBY
-      clear_formula_caches
-      formula = Formulary.from_contents("couchdb", formula_path, formula_path.read)
-
-      resource_path = write_test_file(mktmpdir/"apache-couchdb-3.5.2.tar.gz", "couchdb")
-      updated_mirror = "https://archive.apache.org/dist/couchdb/source/3.5.2/apache-couchdb-3.5.2.tar.gz"
-      command = described_class.new(["--write-only", "--no-audit", "--version=3.5.2", "couchdb"])
-
-      stub_resource_bump(command, formula, resource_path, forced: false)
-      expect_any_instance_of(Utils::AST::FormulaAST)
-        .to receive(:add_stable_stanzas_after) do |formula_ast, name, stanzas|
-        expect([name, stanzas]).to match([:url, include([:mirror, "mirror #{updated_mirror.inspect}"])])
-        formula_ast.add_stanzas_after(name, stanzas, parent: formula_ast.stanza(:stable, type: :block_call))
+    context "with an Apache mirror" do
+      let!(:formula_path) do
+        write_test_file(CoreTap.instance.new_formula_path("couchdb"), <<~RUBY)
+          class Couchdb < Formula
+            url "https://www.apache.org/dyn/closer.lua?path=couchdb/source/3.5.1/apache-couchdb-3.5.1.tar.gz"
+            mirror "https://archive.apache.org/dist/couchdb/source/3.5.1/apache-couchdb-3.5.1.tar.gz"
+            sha256 "#{"a" * 64}"
+          end
+        RUBY
       end
 
-      command.run
+      let(:resource_path) { write_test_file(mktmpdir/"apache-couchdb-3.5.2.tar.gz", "couchdb") }
 
-      expect(formula_path.read).to include "  mirror #{updated_mirror.inspect}\n  " \
-                                           "sha256 #{resource_path.sha256.inspect}\n"
+      let(:command) { described_class.new(["--write-only", "--no-audit", "--version=3.5.2", "couchdb"]) }
+
+      let(:expected_stanzas) { "  mirror #{updated_mirror.inspect}\n  sha256 #{resource_path.sha256.inspect}\n" }
+
+      def updated_mirror = "https://archive.apache.org/dist/couchdb/source/3.5.2/apache-couchdb-3.5.2.tar.gz"
+
+      before do
+        clear_formula_caches
+        formula = Formulary.from_contents("couchdb", formula_path, formula_path.read)
+        stub_resource_bump(command, formula, resource_path, forced: false)
+      end
+
+      it "passes the updated mirror as a string literal", :aggregate_failures do
+        expect_any_instance_of(Utils::AST::FormulaAST).to receive(:add_stable_stanzas_after) do |_, name, stanzas|
+          expect([name, stanzas]).to match([:url, include([:mirror, "mirror #{updated_mirror.inspect}"])])
+        end
+        command.run
+      end
+
+      it "writes the updated mirror before the checksum" do
+        allow_any_instance_of(Utils::AST::FormulaAST).to receive(:add_stable_stanzas_after) do |ast, name, stanzas|
+          ast.add_stanzas_after(name, stanzas, parent: ast.stanza(:stable, type: :block_call))
+        end
+        command.run
+        expect(formula_path.read).to include(expected_stanzas)
+      end
     end
 
-    it "adds a forced version as a string literal", :aggregate_failures do
-      # An upstream version string shaped like a `version` stanza would otherwise
-      # be spliced into the formula as Ruby source rather than as data. The
-      # interpolation is escaped, and inert if it were ever evaluated.
-      payload = "version \"1.0\#{RUBY_VERSION}\""
-      formula_path = write_test_file(CoreTap.instance.new_formula_path("versionball"), <<~RUBY)
-        class Versionball < Formula
-          url "https://brew.sh/versionball-1.0.tar.gz"
-          sha256 "#{"a" * 64}"
-        end
-      RUBY
-      clear_formula_caches
-      formula = Formulary.from_contents("versionball", formula_path, formula_path.read)
-
-      resource_path = mktmpdir/"versionball-2.0.tar.gz"
-      resource_path.write("versionball")
-      command = described_class.new(["--write-only", "--no-audit", "--version=#{payload}", "versionball"])
-
-      stub_resource_bump(command, formula, resource_path, forced: true)
-
-      expect_any_instance_of(Utils::AST::FormulaAST)
-        .to receive(:add_stable_stanzas_after) do |_formula_ast, name, stanzas|
-        expect(name).to eq(:url)
-        expect(stanzas).to include([:version, "version #{payload.inspect}"])
+    context "with a version shaped like a stanza" do
+      let(:payload) do
+        # An upstream version string shaped like a `version` stanza would otherwise
+        # be spliced into the formula as Ruby source rather than as data. The
+        # interpolation is escaped, and inert if it were ever evaluated.
+        "version \"1.0\#{RUBY_VERSION}\""
       end
 
-      # Substituting the version into the URL makes the formula invalid, so the
-      # run cannot finish; this example covers how the stanza value is rendered.
-      expect { command.run }.to raise_error(FormulaValidationError)
+      let(:command) { described_class.new(["--write-only", "--no-audit", "--version=#{payload}", "versionball"]) }
+
+      before do
+        formula_path = write_test_file(CoreTap.instance.new_formula_path("versionball"), <<~RUBY)
+          class Versionball < Formula
+            url "https://brew.sh/versionball-1.0.tar.gz"
+            sha256 "#{"a" * 64}"
+          end
+        RUBY
+        clear_formula_caches
+        formula = Formulary.from_contents("versionball", formula_path, formula_path.read)
+
+        resource_path = mktmpdir/"versionball-2.0.tar.gz"
+        resource_path.write("versionball")
+        stub_resource_bump(command, formula, resource_path, forced: true)
+      end
+
+      it "adds a forced version as a string literal", :aggregate_failures do
+        expect_any_instance_of(Utils::AST::FormulaAST)
+          .to receive(:add_stable_stanzas_after) do |_formula_ast, name, stanzas|
+          expect([name, stanzas]).to match([:url, include([:version, "version #{payload.inspect}"])])
+        end
+        # Substituting the version into the URL makes the formula invalid, so the
+        # run cannot finish; this example covers how the stanza value is rendered.
+        expect { command.run }.to raise_error(FormulaValidationError)
+      end
     end
   end
 
@@ -566,15 +655,18 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
       expect(valid_patch_bump?(base, base.sub("#{other_patch}\n", ""))).to be(false)
     end
 
-    it "uses the proposed Git tag and revision to check patch inclusion", :aggregate_failures do
-      git = "https://github.com/example/project.git"
-      sha = "f" * 40
-      base = formula_contents.sub("Formula\n", "Formula\nurl '#{git}', tag: 'v1', revision: '#{"0" * 40}'\n")
-      proposed = base.sub("'v1'", "'v2'").sub("0" * 40, sha).sub("#{patch}\n", "")
-      expect(inclusion).to receive(:removal_reason)
-        .with(patch_url, source_url: git, tag: "v2", revision: sha)
-        .and_return("Included")
-      expect(Utils::AST::FormulaAST.valid_bump?(base, proposed, version: "2")).to be(true)
+    context "with a proposed Git tag and revision" do
+      let(:git) { "https://github.com/example/project.git" }
+
+      let(:sha) { "f" * 40 }
+
+      it "uses both to check patch inclusion", :aggregate_failures do
+        base = formula_contents.sub("Formula\n", "Formula\nurl '#{git}', tag: 'v1', revision: '#{"0" * 40}'\n")
+        proposed = base.sub("'v1'", "'v2'").sub("0" * 40, sha).sub("#{patch}\n", "")
+        expect(inclusion).to receive(:removal_reason).with(patch_url, source_url: git, tag: "v2", revision: sha)
+                                                     .and_return("Included")
+        expect(Utils::AST::FormulaAST.valid_bump?(base, proposed, version: "2")).to be(true)
+      end
     end
 
     it "preserves a platform wrapper containing another release declaration" do
@@ -619,13 +711,13 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
       end
     end
 
-    it "retains patches in stable, HEAD, resources and Ruby conditionals" do
-      expect(["stable do", "head do", 'resource "foo" do', "if OS.linux?"].map do |opening|
+    test_each(["stable do", "head do", 'resource "foo" do', "if OS.linux?"]) do |opening|
+      it "retains patches inside #{opening}" do
         source = "class Foo < Formula\n#{opening}\n#{patch}\nend\nend\n"
         ast = Utils::AST::FormulaAST.new(source)
         node = ast.children.fetch(0).each_node(:block).find { |block| block.method_name == :patch }
-        ast.patches_for_removal(node) { true }
-      end).to all(be_empty)
+        expect(ast.patches_for_removal(node) { true }).to be_empty
+      end
     end
   end
 
@@ -788,9 +880,9 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
     end
 
     context "when patch version is not a multiple of throttle rate" do
-      it "throttles version" do
-        allow(f_throttle).to receive(:tap).and_return(tap)
+      before { allow(f_throttle).to receive(:tap).and_return(tap) }
 
+      it "throttles version" do
         expect do
           bump_formula_pr.check_throttle(f_throttle, "1.2.4")
         rescue SystemExit
@@ -804,22 +896,28 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
         allow(f_throttle_days).to receive(:tap).and_return(tap)
       end
 
-      it "throttles version when throttle interval has not elapsed" do
-        allow(Homebrew::Livecheck).to receive(:throttle_interval_elapsed?).and_return(false)
-
-        expect do
-          bump_formula_pr.check_throttle(f_throttle_days, "1.2.4")
-        rescue SystemExit
-          next
-        end.to output(throttle_days_error).to_stderr
-      end
-
       it "does not throttle when throttle interval has elapsed" do
         allow(Homebrew::Livecheck).to receive(:throttle_interval_elapsed?).and_return(true)
 
         expect do
           bump_formula_pr.check_throttle(f_throttle_days, "1.2.4")
         end.not_to output.to_stderr
+      end
+    end
+
+    context "when only throttle days is set and throttle interval has not elapsed" do
+      before do
+        allow(f_throttle_days).to receive(:tap).and_return(tap)
+
+        allow(Homebrew::Livecheck).to receive(:throttle_interval_elapsed?).and_return(false)
+      end
+
+      it "throttles version" do
+        expect do
+          bump_formula_pr.check_throttle(f_throttle_days, "1.2.4")
+        rescue SystemExit
+          next
+        end.to output(throttle_days_error).to_stderr
       end
     end
   end
@@ -877,111 +975,151 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
       expect(bump_formula_pr.update_resources!(f, resource_versions:)).to eq({ "foo" => :success })
     end
 
-    it "adds a forced resource version as a string literal" do
-      # As for the formula stanza, a resource version shaped like a `version`
-      # stanza would otherwise be spliced in as Ruby source.
-      payload = "version \"1.0\#{RUBY_VERSION}\""
-      formula_path = write_test_file(CoreTap.instance.new_formula_path("resourceball"), <<~RUBY)
-        class Resourceball < Formula
-          url "https://brew.sh/resourceball-1.0.tar.gz"
+    context "with a forced resource version" do
+      let!(:payload) do
+        # As for the formula stanza, a resource version shaped like a `version`
+        # stanza would otherwise be spliced in as Ruby source.
+        "version \"1.0\#{RUBY_VERSION}\""
+      end
 
-          resource "foo" do
-            url "https://brew.sh/foo-1.2.3.tar.gz"
-            sha256 "#{"b" * 64}"
+      let!(:formula_path) do
+        write_test_file(CoreTap.instance.new_formula_path("resourceball"), <<~RUBY)
+          class Resourceball < Formula
+            url "https://brew.sh/resourceball-1.0.tar.gz"
+
+            resource "foo" do
+              url "https://brew.sh/foo-1.2.3.tar.gz"
+              sha256 "#{"b" * 64}"
+            end
           end
-        end
-      RUBY
-      clear_formula_caches
-      formula = Formulary.from_contents("resourceball", formula_path, formula_path.read)
+        RUBY
+      end
 
-      resource_path = mktmpdir/"foo.tar.gz"
-      resource_path.write("foo")
-      allow(bump_formula_pr).to receive(:fetch_resource_and_forced_version).and_return([resource_path, true])
-      allow(Utils::Tar).to receive(:validate_file).with(resource_path)
+      before do
+        clear_formula_caches
+        formula = Formulary.from_contents("resourceball", formula_path, formula_path.read)
 
-      resource_versions = { "foo" => { current_version: "1.2.3", latest_version: payload } }
-      bump_formula_pr.update_resources!(formula, resource_versions:)
+        resource_path = mktmpdir/"foo.tar.gz"
+        resource_path.write("foo")
+        allow(bump_formula_pr).to receive(:fetch_resource_and_forced_version).and_return([resource_path, true])
+        allow(Utils::Tar).to receive(:validate_file).with(resource_path)
 
-      expect(formula_path.read).to include("version #{payload.inspect}")
+        resource_versions = { "foo" => { current_version: "1.2.3", latest_version: payload } }
+        bump_formula_pr.update_resources!(formula, resource_versions:)
+      end
+
+      it "adds the version as a string literal" do
+        expect(formula_path.read).to include("version #{payload.inspect}")
+      end
     end
 
-    it "updates tag and revision for a git resource", :aggregate_failures do
-      formula_path = write_test_file(CoreTap.instance.new_formula_path("gitresourceball"), <<~RUBY)
-        class Gitresourceball < Formula
-          url "https://brew.sh/gitresourceball-1.0.tar.gz"
+    context "for a git resource" do
+      let!(:formula_path) do
+        write_test_file(CoreTap.instance.new_formula_path("gitresourceball"), <<~RUBY)
+          class Gitresourceball < Formula
+            url "https://brew.sh/gitresourceball-1.0.tar.gz"
 
-          resource "foo" do
-            url "https://brew.sh/foo.git",
-                tag:      "v1.2.3",
-                revision: "#{"a" * 40}"
+            resource "foo" do
+              url "https://brew.sh/foo.git",
+                  tag:      "v1.2.3",
+                  revision: "#{"a" * 40}"
+            end
           end
-        end
-      RUBY
-      clear_formula_caches
-      formula = Formulary.from_contents("gitresourceball", formula_path, formula_path.read)
+        RUBY
+      end
 
-      allow(bump_formula_pr).to receive(:fetch_resource_and_forced_version).and_return([mktmpdir, false])
-      allow(Utils).to receive(:popen_read).and_return("#{"b" * 40}\n")
+      let(:test_formula) { Formulary.from_contents("gitresourceball", formula_path, formula_path.read) }
 
-      resource_versions = { "foo" => { current_version: "1.2.3", latest_version: "2.0.0" } }
+      before do
+        clear_formula_caches
+        test_formula
 
-      expect(bump_formula_pr.update_resources!(formula, resource_versions:)).to eq({ "foo" => :success })
-      expect(formula_path.read).to include('tag:      "v2.0.0"')
-      expect(formula_path.read).to include("revision: \"#{"b" * 40}\"")
+        allow(bump_formula_pr).to receive(:fetch_resource_and_forced_version).and_return([mktmpdir, false])
+        allow(Utils).to receive(:popen_read).and_return("#{"b" * 40}\n")
+      end
+
+      it "updates tag and revision", :aggregate_failures do
+        resource_versions = { "foo" => { current_version: "1.2.3", latest_version: "2.0.0" } }
+
+        expect(bump_formula_pr.update_resources!(test_formula, resource_versions:)).to eq({ "foo" => :success })
+        expect(formula_path.read).to include('tag:      "v2.0.0"')
+        expect(formula_path.read).to include("revision: \"#{"b" * 40}\"")
+      end
     end
 
-    it "updates revision for a git resource without a tag", :aggregate_failures do
-      old_revision = "b" * 40
-      new_revision = "a" * 40
-      formula_path = write_test_file(CoreTap.instance.new_formula_path("gitresourceball"), <<~RUBY)
-        class Gitresourceball < Formula
-          url "https://brew.sh/gitresourceball-1.0.tar.gz"
+    context "with an untagged git resource" do
+      subject(:test_formula) { Formulary.from_contents("gitresourceball", formula_path, formula_path.read) }
 
-          resource "foo" do
-            url "https://brew.sh/foo.git",
-                revision: "#{old_revision}"
-            version "#{old_revision}"
+      let!(:old_revision) { "b" * 40 }
+
+      let!(:new_revision) { "a" * 40 }
+
+      let!(:formula_path) do
+        write_test_file(CoreTap.instance.new_formula_path("gitresourceball"), <<~RUBY)
+          class Gitresourceball < Formula
+            url "https://brew.sh/gitresourceball-1.0.tar.gz"
+
+            resource "foo" do
+              url "https://brew.sh/foo.git",
+                  revision: "#{old_revision}"
+              version "#{old_revision}"
+            end
           end
-        end
-      RUBY
-      clear_formula_caches
-      formula = Formulary.from_contents("gitresourceball", formula_path, formula_path.read)
+        RUBY
+      end
 
-      resource = Resource.new("foo")
-      allow(Resource).to receive(:new).with("foo").and_return(resource)
-      allow(Resource).to receive(:new).with("gitresourceball").and_return(instance_double(Resource))
-      allow(resource).to receive(:fetch).and_return(mktmpdir)
+      before do
+        clear_formula_caches
+        test_formula
 
-      resource_versions = { "foo" => { current_version: old_revision, latest_version: new_revision } }
+        resource = Resource.new("foo")
+        allow(Resource).to receive(:new).with("foo").and_return(resource)
+        allow(Resource).to receive(:new).with("gitresourceball").and_return(instance_double(Resource))
+        allow(resource).to receive(:fetch).and_return(mktmpdir)
+      end
 
-      expect(bump_formula_pr.update_resources!(formula, resource_versions:)).to eq({ "foo" => :success })
-      expect(formula_path.read).to include("revision: \"#{new_revision}\"", "version \"#{new_revision}\"")
+      it "updates the revision", :aggregate_failures do
+        resource_versions = { "foo" => { current_version: old_revision, latest_version: new_revision } }
+
+        expect(bump_formula_pr.update_resources!(test_formula, resource_versions:)).to eq({ "foo" => :success })
+        expect(formula_path.read).to include("revision: \"#{new_revision}\"", "version \"#{new_revision}\"")
+      end
     end
 
-    it "updates the URL for a non-git resource carrying a tag", :aggregate_failures do
-      formula_path = write_test_file(CoreTap.instance.new_formula_path("tarballwithtag"), <<~RUBY)
-        class Tarballwithtag < Formula
-          url "https://brew.sh/tarballwithtag-1.0.tar.gz"
+    context "for a non-git resource carrying a tag" do
+      let!(:formula_path) do
+        write_test_file(CoreTap.instance.new_formula_path("tarballwithtag"), <<~RUBY)
+          class Tarballwithtag < Formula
+            url "https://brew.sh/tarballwithtag-1.0.tar.gz"
 
-          resource "foo" do
-            url "https://brew.sh/foo-1.2.3.tar.gz", tag: "v1.2.3"
-            sha256 "#{"a" * 64}"
+            resource "foo" do
+              url "https://brew.sh/foo-1.2.3.tar.gz", tag: "v1.2.3"
+              sha256 "#{"a" * 64}"
+            end
           end
-        end
-      RUBY
-      clear_formula_caches
-      formula = Formulary.from_contents("tarballwithtag", formula_path, formula_path.read)
+        RUBY
+      end
 
-      resource_path = mktmpdir/"foo-2.0.0.tar.gz"
-      resource_path.write "test"
-      allow(bump_formula_pr).to receive(:fetch_resource_and_forced_version).and_return([resource_path, false])
-      allow(Utils::Tar).to receive(:validate_file).with(resource_path)
+      let(:test_formula) { Formulary.from_contents("tarballwithtag", formula_path, formula_path.read) }
 
-      resource_versions = { "foo" => { current_version: "1.2.3", latest_version: "2.0.0" } }
+      let(:resource_path) { mktmpdir/"foo-2.0.0.tar.gz" }
 
-      expect(bump_formula_pr.update_resources!(formula, resource_versions:)).to eq({ "foo" => :success })
-      expect(formula_path.read).to include("https://brew.sh/foo-2.0.0.tar.gz")
-      expect(formula_path.read).to include(%Q(sha256 "#{resource_path.sha256}"))
+      before do
+        clear_formula_caches
+        test_formula
+
+        resource_path.write "test"
+        allow(bump_formula_pr).to receive(:fetch_resource_and_forced_version).and_return([resource_path, false])
+        allow(Utils::Tar).to receive(:validate_file).with(resource_path)
+      end
+
+      it "updates the URL", :aggregate_failures do
+        resource_versions = { "foo" => { current_version: "1.2.3", latest_version: "2.0.0" } }
+
+        expect(bump_formula_pr.update_resources!(test_formula, resource_versions:)).to eq({ "foo" => :success })
+        expect(formula_path.read).to include("https://brew.sh/foo-2.0.0.tar.gz")
+        expect(formula_path.read).to include(%Q(sha256 "#{resource_path.sha256}"))
+      end
     end
 
     it "reports git resources whose tag does not change" do
@@ -1004,29 +1142,39 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
       expect(bump_formula_pr.update_resources!(formula, resource_versions:)).to eq({ "foo" => :tag_unchanged })
     end
 
-    it "reports git resources where new revision cannot be detected from new version" do
-      formula_path = write_test_file(CoreTap.instance.new_formula_path("sametagball"), <<~RUBY)
-        class Sametagball < Formula
-          url "https://brew.sh/sametagball-1.0.tar.gz"
+    context "when the new version does not identify a revision" do
+      let!(:formula_path) do
+        write_test_file(CoreTap.instance.new_formula_path("sametagball"), <<~RUBY)
+          class Sametagball < Formula
+            url "https://brew.sh/sametagball-1.0.tar.gz"
 
-          resource "foo" do
-            url "https://brew.sh/foo.git",
-                revision: "#{"a" * 40}"
-            version "1.2.3"
+            resource "foo" do
+              url "https://brew.sh/foo.git",
+                  revision: "#{"a" * 40}"
+              version "1.2.3"
+            end
           end
-        end
-      RUBY
-      clear_formula_caches
-      formula = Formulary.from_contents("sametagball", formula_path, formula_path.read)
+        RUBY
+      end
 
-      resource = Resource.new("foo")
-      allow(Resource).to receive(:new).with("foo").and_return(resource)
-      allow(Resource).to receive(:new).with("sametagball").and_return(instance_double(Resource))
-      allow(resource).to receive(:fetch).and_return(mktmpdir)
+      let(:test_formula) { Formulary.from_contents("sametagball", formula_path, formula_path.read) }
 
-      resource_versions = { "foo" => { current_version: "1.2.3", latest_version: "2.0.0" } }
+      before do
+        clear_formula_caches
+        test_formula
 
-      expect(bump_formula_pr.update_resources!(formula, resource_versions:)).to eq({ "foo" => :revision_unresolved })
+        resource = Resource.new("foo")
+        allow(Resource).to receive(:new).with("foo").and_return(resource)
+        allow(Resource).to receive(:new).with("sametagball").and_return(instance_double(Resource))
+        allow(resource).to receive(:fetch).and_return(mktmpdir)
+      end
+
+      it "reports the affected git resources" do
+        resource_versions = { "foo" => { current_version: "1.2.3", latest_version: "2.0.0" } }
+
+        expect(bump_formula_pr.update_resources!(test_formula,
+                                                 resource_versions:)).to eq({ "foo" => :revision_unresolved })
+      end
     end
 
     it "downgrades to requested version", :aggregate_failures do

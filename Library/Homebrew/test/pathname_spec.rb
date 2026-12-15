@@ -283,17 +283,21 @@ RSpec.describe Pathname do
       expect([dst/"bin", dst/"libexec/a.txt", dst/"libexec/b.txt"]).to match([not_to_exist, exist, exist])
     end
 
-    it "can install directories as relative symlinks", :aggregate_failures do
-      bin = src/"bin"
-      bin.mkpath
-      mv Dir[src/"*.txt"], bin
-      dst.install_symlink bin
+    context "with directories" do
+      before do
+        bin = src/"bin"
+        bin.mkpath
+        mv Dir[src/"*.txt"], bin
+        dst.install_symlink bin
+      end
 
-      expect(dst/"bin").to be_a_symlink
-      expect(dst/"bin").to be_a_directory
-      expect(dst/"bin/a.txt").to exist
-      expect(dst/"bin/b.txt").to exist
-      expect((dst/"bin").readlink).to be_relative
+      it "installs directories as relative symlinks", :aggregate_failures do
+        expect(dst/"bin").to be_a_symlink
+        expect(dst/"bin").to be_a_directory
+        expect(dst/"bin/a.txt").to exist
+        expect(dst/"bin/b.txt").to exist
+        expect((dst/"bin").readlink).to be_relative
+      end
     end
 
     it "can install relative paths as symlinks" do
@@ -332,13 +336,18 @@ RSpec.describe Pathname do
       expect(File.read(dst/src.basename/file.basename)).to eq("a")
     end
 
-    it "recursively renames directories" do
-      (dst/dir.basename).mkpath
-      (dst/dir.basename/"another_file").write "a"
-      dir.mkpath
-      (dir/"another_file").write "b"
-      dst.install dir
-      expect(File.read(dst/dir.basename/"another_file.default")).to eq("b")
+    context "with nested directories" do
+      before do
+        (dst/dir.basename).mkpath
+        (dst/dir.basename/"another_file").write "a"
+        dir.mkpath
+      end
+
+      it "renames directories recursively" do
+        (dir/"another_file").write "b"
+        dst.install dir
+        expect(File.read(dst/dir.basename/"another_file.default")).to eq("b")
+      end
     end
   end
 

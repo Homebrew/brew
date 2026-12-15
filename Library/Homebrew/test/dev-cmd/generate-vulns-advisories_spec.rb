@@ -36,15 +36,21 @@ RSpec.describe Homebrew::DevCmd::GenerateVulnsAdvisories do
       allow(FormulaVersions).to receive(:new).and_return(fv)
     end
 
-    it "writes advisories for core formulae with security patch resolves", :aggregate_failures do
-      allow(Homebrew::Vulns::OSV).to receive(:vulnerability).and_return({})
-      out = mktmpdir/"advisories"
-      described_class.new([out.to_s]).run
+    context "for core formulae with security patch resolves" do
+      let(:out) { mktmpdir/"advisories" }
 
-      expect(Dir.children(out)).to eq ["BREW-nvi-CVE-2015-2305.json"]
-      affected = JSON.parse((out/"BREW-nvi-CVE-2015-2305.json").read).fetch("affected").first
-      expect(affected["package"]["ecosystem"]).to eq "Homebrew"
-      expect(affected["ranges"][0]["events"][1]).to eq({ "fixed" => "1.81.6_6" })
+      before do
+        allow(Homebrew::Vulns::OSV).to receive(:vulnerability).and_return({})
+
+        described_class.new([out.to_s]).run
+      end
+
+      it "writes advisories", :aggregate_failures do
+        expect(Dir.children(out)).to eq ["BREW-nvi-CVE-2015-2305.json"]
+        affected = JSON.parse((out/"BREW-nvi-CVE-2015-2305.json").read).fetch("affected").first
+        expect(affected["package"]["ecosystem"]).to eq "Homebrew"
+        expect(affected["ranges"][0]["events"][1]).to eq({ "fixed" => "1.81.6_6" })
+      end
     end
 
     it "writes nothing with --dry-run", :aggregate_failures do

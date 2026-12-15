@@ -177,21 +177,27 @@ RSpec.describe Homebrew::Livecheck::Strategy::Git do
   end
 
   describe "::ls_remote_tags" do
-    it "terminates options before the URL" do
-      expect(git).to receive(:system_command)
-        .with(
-          "git",
-          args:         ["ls-remote", "--tags", "--end-of-options", "-u:evil"],
-          env:          { "GIT_TERMINAL_PROMPT" => "0" },
-          print_stdout: false,
-          print_stderr: false,
-          debug:        false,
-          verbose:      false,
-          timeout:      20,
-        )
-        .and_return([nil, nil, nil])
+    context "with a remote URL" do
+      let(:command_call) do
+        receive(:system_command)
+          .with(
+            "git",
+            args:         ["ls-remote", "--tags", "--end-of-options", "-u:evil"],
+            env:          { "GIT_TERMINAL_PROMPT" => "0" },
+            print_stdout: false,
+            print_stderr: false,
+            debug:        false,
+            verbose:      false,
+            timeout:      20,
+          )
+          .and_return([nil, nil, nil])
+      end
 
-      git.ls_remote_tags("-u:evil")
+      it "terminates options before the URL" do
+        expect(git).to command_call
+
+        git.ls_remote_tags("-u:evil")
+      end
     end
 
     it "returns the Git tags for the provided remote URL", :needs_network do
@@ -254,24 +260,30 @@ RSpec.describe Homebrew::Livecheck::Strategy::Git do
       expect(git.versions_from_content(content[:normal], regexes[:brew])).to eq(matches[:brew_regex])
     end
 
-    it "returns an array of version strings when given content and a block", :aggregate_failures do
+    it "uses the first normal match returned by the block" do
       # Returning a string from block, default strategy regex
       expect(git.versions_from_content(content[:normal]) { matches[:default].first }).to eq([matches[:default].first])
+    end
 
+    it "normalises tags with the default regex" do
       # Returning an array of strings from block, default strategy regex
       expect(
         git.versions_from_content(content[:hyphens]) do |tags, regex|
           tags.map { |tag| tag[regex, 1]&.tr("-", ".") }
         end,
       ).to eq(matches[:default])
+    end
 
+    it "normalises tags with a custom regex" do
       # Returning an array of strings from block, explicit regex
       expect(
         git.versions_from_content(content[:hyphens], regexes[:hyphens]) do |tags, regex|
           tags.map { |tag| tag[regex, 1]&.tr("-", ".") }
         end,
       ).to eq(matches[:standard_regex])
+    end
 
+    it "wraps a single version string in an array" do
       expect(git.versions_from_content(content[:hyphens]) { "1.2.3" }).to eq(["1.2.3"])
     end
 

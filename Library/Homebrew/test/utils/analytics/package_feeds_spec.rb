@@ -6,10 +6,12 @@ require "dev-cmd/generate-formula-feeds"
 
 RSpec.describe Utils::Analytics::PackageFeeds do
   let(:root) { mktmpdir }
-  let(:repository) { root/"core" }
+
   let(:commit_dates) { (1..).lazy.map { |index| Time.utc(2026, 1, 1) + (60 * index) } }
+
   let(:feed_class) { Homebrew::DevCmd::GenerateFormulaFeeds::Feeds }
 
+  def repository = root/"core"
   before do
     repository.mkpath
     git("init", "--quiet", "--initial-branch=main")
@@ -71,19 +73,24 @@ RSpec.describe Utils::Analytics::PackageFeeds do
     feed_class.new(repository).generate
   end
 
-  it "reads the remote default branch instead of local commits" do
-    formula
-    commit
-    upstream = commit_formula(version: "2.0")
-    git("switch", "--quiet", "-c", "local")
-    commit_formula(version: "3.0")
-    git("update-ref", "refs/remotes/origin/main", upstream)
+  context "with local commits" do
+    before do
+      formula
+      commit
+    end
 
-    expect(feeds).to include(
-      "revision" => upstream,
-      "new"      => [include("versions" => ["1.0"])],
-      "updated"  => [include("versions" => ["2.0"])],
-    )
+    it "reads the remote default branch" do
+      upstream = commit_formula(version: "2.0")
+      git("switch", "--quiet", "-c", "local")
+      commit_formula(version: "3.0")
+      git("update-ref", "refs/remotes/origin/main", upstream)
+
+      expect(feeds).to include(
+        "revision" => upstream,
+        "new"      => [include("versions" => ["1.0"])],
+        "updated"  => [include("versions" => ["2.0"])],
+      )
+    end
   end
 
   def move_formula(path)
@@ -117,13 +124,18 @@ RSpec.describe Utils::Analytics::PackageFeeds do
       [added, released, revised]
     end
 
+    it "reports the revised versions and date", :aggregate_failures do
+      revisions
+      updated = feeds.fetch("updated")
+      expect(updated.map { |entry| entry.fetch("versions") }).to eq([["1.2_1"], ["1.2"]])
+      expect(updated.first.fetch("date")).to eq((Time.utc(2026, 1, 1) + (4 * 60)).iso8601)
+    end
+
     it "uses merged changes once and excludes bottles, resources, aliases and renames", :aggregate_failures do
       added, released, revised = revisions
       result = feeds
       expect(result.fetch("new").map { |entry| entry.fetch("commit") }).to eq([added])
       expect(result.fetch("updated").map { |entry| entry.fetch("commit") }).to eq([revised, released])
-      expect(result.fetch("updated").map { |entry| entry.fetch("versions") }).to eq([["1.2_1"], ["1.2"]])
-      expect(result.fetch("updated").first.fetch("date")).to eq((Time.utc(2026, 1, 1) + (4 * 60)).iso8601)
       expect(feeds).to eq(result)
     end
   end
@@ -161,16 +173,23 @@ RSpec.describe Utils::Analytics::PackageFeeds do
       .to match([[added], [include("commit" => moved, "versions" => ["2.0"])]])
   end
 
-  it "treats a formula reintroduced after a separate deletion as an addition" do
-    path = formula
-    added = commit
-    path.unlink
-    commit
-    reintroduced = commit_formula(version: "2.0")
+  context "with a formula reintroduced after a separate deletion" do
+    let(:added) { commit }
 
-    result = feeds
-    expect([result.fetch("new").map { |entry| entry.fetch("commit") }, result.fetch("updated")])
-      .to match([eq([reintroduced, added]), be_empty])
+    before do
+      path = formula
+      added
+      path.unlink
+      commit
+    end
+
+    it "counts the formula as an addition" do
+      reintroduced = commit_formula(version: "2.0")
+
+      result = feeds
+      expect([result.fetch("new").map { |entry| entry.fetch("commit") }, result.fetch("updated")])
+        .to match([eq([reintroduced, added]), be_empty])
+    end
   end
 
   it "validates each formula path even when source blobs are identical" do
@@ -180,16 +199,21 @@ RSpec.describe Utils::Analytics::PackageFeeds do
     expect { feeds }.to raise_error(%r{Cannot read formula metadata for Formula/zother.rb})
   end
 
-  it "continues through history pages containing no formula changes", :aggregate_failures do
-    stub_const("Utils::Analytics::PackageFeeds::BATCH_SIZE", 1)
-    formula
-    commit
-    (repository/"README").write("docs")
-    commit
-    commit_formula(version: "2.0")
-    result = feeds
-    expect(result.fetch("new").map { |entry| entry.fetch("versions") }).to eq([["1.0"]])
-    expect(result.fetch("updated").map { |entry| entry.fetch("versions") }).to eq([["2.0"]])
+  context "with history pages without formula changes" do
+    before do
+      stub_const("Utils::Analytics::PackageFeeds::BATCH_SIZE", 1)
+      formula
+      commit
+      (repository/"README").write("docs")
+      commit
+      commit_formula(version: "2.0")
+    end
+
+    it "continues reading subsequent pages", :aggregate_failures do
+      result = feeds
+      expect(result.fetch("new").map { |entry| entry.fetch("versions") }).to eq([["1.0"]])
+      expect(result.fetch("updated").map { |entry| entry.fetch("versions") }).to eq([["2.0"]])
+    end
   end
 
   context "with 501 additions followed by 501 updates" do
@@ -200,22 +224,30 @@ RSpec.describe Utils::Analytics::PackageFeeds do
       commit
     end
 
-    it "caps the feeds at 50 additions and 500 updates even within a single commit", :aggregate_failures do
-      result = feeds
+    let!(:result) { feeds }
+
+    let(:refreshed) do
+      formula("fresh")
+      commit_formula("package-0", version: "3.0")
+      feeds
+    end
+
+    it "caps a single commit at 50 additions and 500 distinct updates", :aggregate_failures do
       expect(result.fetch("new").length).to eq(50)
       expect(result.fetch("updated").length).to eq(500)
       expect(result.fetch("updated").map { |entry| entry.fetch("id") }.uniq.length).to eq(500)
+    end
 
-      formula("fresh")
-      commit_formula("package-0", version: "3.0")
-      refreshed = feeds
+    it "lists the latest change first", :aggregate_failures do
       expect(refreshed.fetch("new").first.fetch("name")).to eq("fresh")
       expect(refreshed.fetch("updated").first.fetch("versions")).to eq(["3.0"])
-      { "new" => 50, "updated" => 500 }.each do |type, limit|
-        expect(refreshed.fetch(type).length).to eq(limit)
+    end
+
+    test_each_hash({ "new" => 50, "updated" => 500 }) do |type, limit|
+      it "replaces one entry in the #{type} feed" do
         previous_ids = result.fetch(type).map { |entry| entry.fetch("id") }
         refreshed_ids = refreshed.fetch(type).map { |entry| entry.fetch("id") }
-        expect((previous_ids & refreshed_ids).length).to eq(limit - 1)
+        expect([refreshed_ids.length, (previous_ids & refreshed_ids).length]).to eq([limit, limit - 1])
       end
     end
   end
@@ -228,31 +260,39 @@ RSpec.describe Utils::Analytics::PackageFeeds do
     expect { feeds }.to raise_error(/Cannot read formula metadata/)
   end
 
-  it "rejects a shallow checkout instead of treating its boundary as additions" do
-    formula
-    commit
-    commit_formula(version: "2.0")
-    shallow = root/"shallow"
-    git("clone", "--quiet", "--depth=1", "file://#{repository}", shallow.to_s)
-    expect { feed_class.new(shallow).generate }.to raise_error(/unshallow/)
+  context "with a shallow checkout" do
+    before do
+      formula
+      commit
+      commit_formula(version: "2.0")
+    end
+
+    it "rejects the checkout without counting boundary commits as additions" do
+      shallow = root/"shallow"
+      git("clone", "--quiet", "--depth=1", "file://#{repository}", shallow.to_s)
+      expect { feed_class.new(shallow).generate }.to raise_error(/unshallow/)
+    end
   end
 
-  it "tracks updates from historical to nested formula directories" do
-    path = formula
-    historical = repository/"Library/Formula/example.rb"
-    historical.dirname.mkpath
-    FileUtils.mv(path, historical)
-    commit
-    path = formula(version: "2.0")
-    historical.unlink
-    nested = repository/"Formula/e/examples/example.rb"
-    nested.dirname.mkpath
-    FileUtils.mv(path, nested)
-    commit
+  context "with a move to nested formula directories" do
+    before do
+      path = formula
+      historical = repository/"Library/Formula/example.rb"
+      historical.dirname.mkpath
+      FileUtils.mv(path, historical)
+      commit
+      path = formula(version: "2.0")
+      historical.unlink
+      nested = repository/"Formula/e/examples/example.rb"
+      nested.dirname.mkpath
+      FileUtils.mv(path, nested)
+      commit
+    end
 
-    expect(feeds).to include(
-      "new" => [include("versions" => ["1.0"])], "updated" => [include("versions" => ["2.0"])],
-    )
+    it "tracks updates from the historical layout" do
+      expect(feeds).to include("new"     => [include("versions" => ["1.0"])],
+                               "updated" => [include("versions" => ["2.0"])])
+    end
   end
 
   context "with casks" do
@@ -275,23 +315,31 @@ RSpec.describe Utils::Analytics::PackageFeeds do
       path
     end
 
-    it "collects cask additions and updates while excluding checksum edits, moves and formulae" do
-      formula
-      path = cask
-      added = commit
-      cask(version: "2.0")
-      updated = commit
-      cask(version: "2.0", checksum: "b" * 64)
-      commit
-      moved = repository/"Casks/e/example.rb"
-      moved.dirname.mkpath
-      FileUtils.mv(path, moved)
-      commit
+    context "with cask additions and updates" do
+      let(:added) { commit }
 
-      expect(feeds).to include(
-        "new"     => [include("commit" => added, "name" => "example", "versions" => ["1.0"])],
-        "updated" => [include("commit" => updated, "versions" => ["2.0"])],
-      )
+      let(:updated) { commit }
+
+      before do
+        formula
+        path = cask
+        added
+        cask(version: "2.0")
+        updated
+        cask(version: "2.0", checksum: "b" * 64)
+        commit
+        moved = repository/"Casks/e/example.rb"
+        moved.dirname.mkpath
+        FileUtils.mv(path, moved)
+        commit
+      end
+
+      it "collects changes and excludes checksum edits, moves and formulae" do
+        expect(feeds).to include(
+          "new"     => [include("commit" => added, "name" => "example", "versions" => ["1.0"])],
+          "updated" => [include("commit" => updated, "versions" => ["2.0"])],
+        )
+      end
     end
 
     it "counts architecture-specific version changes once" do
@@ -370,19 +418,22 @@ RSpec.describe Utils::Analytics::PackageFeeds do
       expect(feeds).to include("new" => [include("versions" => ["latest"])], "updated" => [])
     end
 
-    it "tracks updates from historical to current cask directories" do
-      path = cask
-      historical = repository/"Cask/example.rb"
-      historical.dirname.mkpath
-      FileUtils.mv(path, historical)
-      commit
-      cask(version: "2.0")
-      historical.unlink
-      commit
+    context "with a change in cask directory layout" do
+      before do
+        path = cask
+        historical = repository/"Cask/example.rb"
+        historical.dirname.mkpath
+        FileUtils.mv(path, historical)
+        commit
+        cask(version: "2.0")
+        historical.unlink
+        commit
+      end
 
-      expect(feeds).to include(
-        "new" => [include("versions" => ["1.0"])], "updated" => [include("versions" => ["2.0"])],
-      )
+      it "tracks updates from historical to current directories" do
+        expect(feeds)
+          .to include("new" => [include("versions" => ["1.0"])], "updated" => [include("versions" => ["2.0"])])
+      end
     end
   end
 end

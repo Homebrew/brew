@@ -19,39 +19,48 @@ RSpec.describe Utils::Interrupts do
       expect(described_class.ignore { :done }).to be(:done)
     end
 
-    it "raises the deferred Interrupt once the block has finished", :aggregate_failures do
-      finished = T.let(false, T::Boolean)
-
-      expect do
-        expect do
-          described_class.ignore do
-            interrupt_inside_ignore
-            finished = true
-          end
-        end.to raise_error(Interrupt)
-      end.to output(/One sec, cleaning up/).to_stderr
-      expect(finished).to be(true)
-    end
-
-    it "raises the deferred Interrupt on the main thread when another thread ignored it", :aggregate_failures,
-       timeout: 5 do
-      start_worker = Queue.new
-      worker = Thread.new do
-        Thread.current.report_on_exception = false
-        start_worker.pop
-        described_class.ignore { interrupt_inside_ignore }
-        :finished
-      rescue Interrupt => e
-        e
+    context "with an interrupt on the main thread" do
+      subject(:ignore_interrupt) do
+        described_class.ignore do
+          interrupt_inside_ignore
+          events << :finished
+        end
       end
 
-      expect do
+      let(:events) { [] }
+
+      it "defers it until the block finishes", :aggregate_failures do
+        expect { ignore_interrupt }.to raise_error(Interrupt).and output(/One sec, cleaning up/).to_stderr
+        expect(events).to eq([:finished])
+      end
+    end
+
+    context "with an interrupt ignored by another thread" do
+      subject(:wait_for_worker) do
         # Only start once both expectations are in place.
         start_worker << true
         worker.join
         sleep 1
-      end.to raise_error(Interrupt).and output(/One sec, cleaning up/).to_stderr
-      expect(worker.value).to be(:finished)
+      end
+
+      let(:start_worker) { Queue.new }
+
+      let!(:worker) do
+        Thread.new do
+          Thread.current.report_on_exception = false
+          start_worker.pop
+          described_class.ignore { interrupt_inside_ignore }
+          :finished
+        rescue Interrupt => e
+          e
+        end
+      end
+
+      it "raises the deferred Interrupt on the main thread", :aggregate_failures,
+         timeout: 5 do
+        expect { wait_for_worker }.to raise_error(Interrupt).and output(/One sec, cleaning up/).to_stderr
+        expect(worker.value).to be(:finished)
+      end
     end
   end
 end

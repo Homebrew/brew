@@ -70,14 +70,18 @@ RSpec.describe Utils::Analytics::FormulaHistory do
     report.report(start_year: 2024)
   end
 
-  it "preserves version identity across a sharding rename" do
-    report.report(start_year: 2024)
-    (repository/"Formula/h").mkpath
-    path.rename(repository/"Formula/h/historical.rb")
-    commit("2025-04-02")
+  context "with a sharding rename" do
+    before do
+      report.report(start_year: 2024)
+      (repository/"Formula/h").mkpath
+      path.rename(repository/"Formula/h/historical.rb")
+      commit("2025-04-02")
+    end
 
-    expect(report.report(start_year: 2024).fetch("rows"))
-      .to include(include("period" => "current", "versions" => 2, "added" => 0, "removed" => 0))
+    it "preserves version identity" do
+      expect(report.report(start_year: 2024).fetch("rows"))
+        .to include(include("period" => "current", "versions" => 2, "added" => 0, "removed" => 0))
+    end
   end
 
   it "resumes an interrupted initial backfill without marking it complete" do

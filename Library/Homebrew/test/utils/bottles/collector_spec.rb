@@ -10,14 +10,19 @@ RSpec.describe Utils::Bottles::Collector do
   let(:sonoma) { Utils::Bottles::Tag.from_symbol(:sonoma) }
 
   describe "#specification_for" do
-    it "returns passed tags", :aggregate_failures do
-      collector.add(sonoma, checksum: Checksum.new("foo_checksum"), cellar: "foo_cellar")
-      collector.add(sequoia, checksum: Checksum.new("bar_checksum"), cellar: "bar_cellar")
-      spec = collector.specification_for(sequoia)
-      expect(spec).not_to be_nil
-      expect(spec.tag).to eq(sequoia)
-      expect(spec.checksum).to eq("bar_checksum")
-      expect(spec.cellar).to eq("bar_cellar")
+    context "with explicit tags" do
+      before do
+        collector.add(sonoma, checksum: Checksum.new("foo_checksum"), cellar: "foo_cellar")
+        collector.add(sequoia, checksum: Checksum.new("bar_checksum"), cellar: "bar_cellar")
+      end
+
+      it "returns the supplied tags", :aggregate_failures do
+        spec = collector.specification_for(sequoia)
+        expect(spec).not_to be_nil
+        expect(spec.tag).to eq(sequoia)
+        expect(spec.checksum).to eq("bar_checksum")
+        expect(spec.cellar).to eq("bar_cellar")
+      end
     end
 
     it "returns nil if empty" do

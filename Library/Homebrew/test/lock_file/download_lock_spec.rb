@@ -25,32 +25,40 @@ RSpec.describe DownloadLock do
       expect { download_lock_copy.lock_or_wait }.not_to raise_error
     end
 
-    it "retries until the other instance's lock is released" do
-      download_lock.lock
-      attempts = 0
-      allow(download_lock_copy).to receive(:sleep) do
-        attempts += 1
-        download_lock.unlock if attempts >= 3
+    context "with a lock held by another instance" do
+      let(:attempts) do
+        download_lock.lock
+        attempts = 0
+        allow(download_lock_copy).to receive(:sleep) do
+          attempts += 1
+          download_lock.unlock if attempts >= 3
+        end
+
+        download_lock_copy.lock_or_wait
+        attempts
       end
 
-      download_lock_copy.lock_or_wait
-
-      expect(attempts).to eq(3)
+      it "retries until the lock is released" do
+        expect(attempts).to eq(3)
+      end
     end
 
-    it "warns only once no matter how many attempts it takes" do
-      download_lock.lock
-      attempts = 0
-      allow(download_lock_copy).to receive(:sleep) do
-        attempts += 1
-        download_lock.unlock if attempts >= 3
+    context "with multiple attempts" do
+      before do
+        download_lock.lock
+        attempts = 0
+        allow(download_lock_copy).to receive(:sleep) do
+          attempts += 1
+          download_lock.unlock if attempts >= 3
+        end
       end
 
-      expect(download_lock_copy).to receive(:opoo).once.with(
-        /Waiting for another Homebrew process to finish downloading/,
-      ).and_call_original
+      it "warns only once" do
+        expect(download_lock_copy)
+          .to receive(:opoo).once.with(/Waiting for another Homebrew process to finish downloading/).and_call_original
 
-      download_lock_copy.lock_or_wait
+        download_lock_copy.lock_or_wait
+      end
     end
 
     it "stays silent while waiting when quiet" do

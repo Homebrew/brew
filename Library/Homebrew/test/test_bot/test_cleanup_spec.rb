@@ -4,17 +4,20 @@
 require "dev-cmd/test-bot"
 
 RSpec.describe Homebrew::TestBot do
-  it "cleans writable paths without sudo when sudo is disabled" do
-    ENV["HOMEBREW_NO_SUDO"] = "1"
-    ENV["HOMEBREW_GITHUB_ACTIONS"] = "1"
-    ENV["GITHUB_ACTIONS_HOMEBREW_SELF_HOSTED"] = "1"
-    cleanup = Class.new(Homebrew::TestBot::TestCleanup) do
-      public :delete_or_move
-    end.new
+  context "when sudo is disabled" do
+    before do
+      ENV["HOMEBREW_NO_SUDO"] = "1"
+      ENV["HOMEBREW_GITHUB_ACTIONS"] = "1"
+      ENV["GITHUB_ACTIONS_HOMEBREW_SELF_HOSTED"] = "1"
+    end
 
-    expect(cleanup).not_to receive(:test)
+    it "cleans writable paths without sudo" do
+      cleanup = Class.new(Homebrew::TestBot::TestCleanup) { public :delete_or_move }.new
 
-    cleanup.delete_or_move([mktmpdir], sudo: true)
+      expect(cleanup).not_to receive(:test)
+
+      cleanup.delete_or_move([mktmpdir], sudo: true)
+    end
   end
 
   describe Homebrew::TestBot::CleanupAfter do
@@ -22,16 +25,18 @@ RSpec.describe Homebrew::TestBot do
     # expect a String (repository path). Passing HOMEBREW_REPOSITORY (Pathname) would cause
     # "Parameter 'repository': Expected type String, got type Pathname" in strict typing.
     describe "#run!" do
-      it "passes a String to checkout_branch_if_needed, reset_if_needed, and clean_if_needed when tap is set",
-         :aggregate_failures do
-        cleanup = described_class.new(
+      sig { returns(Homebrew::TestBot::CleanupAfter) }
+      let!(:cleanup) do
+        described_class.new(
           tap:       CoreTap.instance,
           git:       "git",
           dry_run:   true,
           fail_fast: false,
           verbose:   false,
         )
+      end
 
+      before do
         # Stub to avoid actual filesystem and process operations.
         allow(FileUtils).to receive(:chmod_R)
         allow(cleanup).to receive_messages(info_header: nil, delete_or_move: nil, test: nil)
@@ -39,69 +44,84 @@ RSpec.describe Homebrew::TestBot do
         allow(SystemCommand).to receive(:quiet_system).and_return(false)
         allow(Keg).to receive(:must_be_writable_directories).and_return([])
         allow(Pathname).to receive(:glob).and_return([])
+      end
 
+      it "passes a String to checkout_branch_if_needed, reset_if_needed, and clean_if_needed when tap is set",
+         :aggregate_failures do
         expect(cleanup).to receive(:checkout_branch_if_needed).with(String)
         expect(cleanup).to receive(:reset_if_needed).with(String)
         expect(cleanup).to receive(:clean_if_needed).with(String)
 
         args = double(test_default_formula?: false, local?: false)
-        with_env("HOMEBREW_GITHUB_ACTIONS" => nil, "GITHUB_ACTIONS" => nil) do
-          cleanup.run!(args:)
-        end
+        with_env("HOMEBREW_GITHUB_ACTIONS" => nil, "GITHUB_ACTIONS" => nil) { cleanup.run!(args:) }
       end
     end
   end
 
   describe Homebrew::TestBot::CleanupBefore do
-    it "cleans all preinstalled cask records", :needs_macos do
-      stub_const("HOMEBREW_CASKROOM", Cask::Caskroom.path)
-      cleanup = described_class.new
-      (HOMEBREW_CASKROOM/"gcloud-cli").mkpath
-      (HOMEBREW_CASKROOM/"session-manager-plugin").mkpath
-      allow(cleanup).to receive(:delete_or_move)
+    context "with preinstalled cask records" do
+      sig { returns(Homebrew::TestBot::CleanupBefore) }
+      let(:cleanup) { described_class.new }
 
-      expect(cleanup).to receive(:delete_or_move).with([
-        HOMEBREW_CASKROOM/"gcloud-cli",
-        HOMEBREW_CASKROOM/"session-manager-plugin",
-      ])
+      before do
+        stub_const("HOMEBREW_CASKROOM", Cask::Caskroom.path)
+        cleanup
+        (HOMEBREW_CASKROOM/"gcloud-cli").mkpath
+        (HOMEBREW_CASKROOM/"session-manager-plugin").mkpath
+        allow(cleanup).to receive(:delete_or_move)
+      end
 
-      cleanup.cleanup_github_actions_hosted_runner
+      it "cleans all records", :needs_macos do
+        expect(cleanup).to receive(:delete_or_move).with([
+          HOMEBREW_CASKROOM/"gcloud-cli",
+          HOMEBREW_CASKROOM/"session-manager-plugin",
+        ])
+
+        cleanup.cleanup_github_actions_hosted_runner
+      end
     end
 
     describe "#run!" do
-      it "restores trust for the tap being tested after cleanup" do
-        tap = Tap.fetch("thirdparty", "foo")
-        tap.path.mkpath
-        cleanup = described_class.new(tap: tap, git: "git", dry_run: true, fail_fast: false, verbose: false)
+      sig { returns(Tap) }
+      def tap = Tap.fetch("thirdparty", "foo")
 
+      sig { returns(Homebrew::TestBot::CleanupBefore) }
+      subject(:cleanup) { described_class.new(tap: tap, git: "git", dry_run: true, fail_fast: false, verbose: false) }
+
+      before do
+        tap.path.mkpath
         allow(cleanup).to receive(:test_header)
         allow(cleanup).to receive(:cleanup_shared) { FileUtils.rm_f Homebrew::Trust.trust_file }
 
-        mktmpdir.cd do
-          with_env(HOMEBREW_USER_CONFIG_HOME: "#{Pathname.pwd}/.homebrew") do
-            Homebrew::Trust.trust!(:tap, tap)
-            cleanup.run!(args: double)
+        ENV["HOMEBREW_USER_CONFIG_HOME"] = "#{workdir}/.homebrew"
+      end
 
-            expect([Homebrew::Trust.trust_file, Homebrew::Trust.trusted_tap?(tap)]).to match([exist, be(true)])
-          end
-        end
-      ensure
+      after do
         Homebrew::Trust.clear!(:tap)
         FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
+      end
+
+      sig { returns(Pathname) }
+      let(:workdir) { mktmpdir }
+
+      it "restores trust for the tap being tested after cleanup" do
+        workdir.cd do
+          Homebrew::Trust.trust!(:tap, tap)
+          cleanup.run!(args: double)
+          expect([Homebrew::Trust.trust_file, Homebrew::Trust.trusted_tap?(tap)]).to match([exist, be(true)])
+        end
       end
     end
 
     describe "#untap_untrusted_taps" do
+      sig { returns(Tap) }
+      let!(:current_tap) do
+        instance_double(Tap, name: "current/tap", path: HOMEBREW_TAP_DIRECTORY/"current/homebrew-tap")
+      end
+
       it "does not untap the tap being tested" do
-        current_tap = instance_double(Tap, name: "current/tap", path: HOMEBREW_TAP_DIRECTORY/"current/homebrew-tap")
         other_tap = instance_double(Tap, name: "other/tap")
-        cleanup = described_class.new(
-          tap:       current_tap,
-          git:       "git",
-          dry_run:   true,
-          fail_fast: false,
-          verbose:   false,
-        )
+        cleanup = described_class.new(tap: current_tap, git: "git", dry_run: true, fail_fast: false, verbose: false)
         allow(Homebrew::Trust).to receive(:untrusted_taps).and_return([current_tap, other_tap])
 
         expect(cleanup).to receive(:test).with("brew", "untap", "--force", "other/tap")

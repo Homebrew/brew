@@ -75,17 +75,21 @@ RSpec.describe Homebrew::Livecheck::Strategy::HeaderMatch do
       expect(header_match.versions_from_content([headers[:no_version]])).to eq([])
     end
 
-    it "returns an array of version strings when given headers", :aggregate_failures do
+    it "uses the default regex for each header", :aggregate_failures do
       expect(header_match.versions_from_content([headers[:content_disposition]])).to eq(matches[:content_disposition])
       expect(header_match.versions_from_content([headers[:location]])).to eq(matches[:location])
       expect(header_match.versions_from_content([headers[:content_disposition_and_location]]))
         .to eq(matches[:content_disposition_and_location])
-      expect(header_match.versions_from_content([headers[:location_array]]))
-        .to eq(matches[:location])
+      expect(header_match.versions_from_content([headers[:location_array]])).to eq(matches[:location])
+    end
 
+    it "matches filenames with a custom regex", :aggregate_failures do
       expect(header_match.versions_from_content([headers[:content_disposition]], regexes[:archive]))
         .to eq(matches[:content_disposition])
       expect(header_match.versions_from_content([headers[:location]], regexes[:latest])).to eq(matches[:location])
+    end
+
+    it "matches locations in combined or repeated headers", :aggregate_failures do
       expect(header_match.versions_from_content([headers[:content_disposition_and_location]], regexes[:latest]))
         .to eq(matches[:location])
       expect(header_match.versions_from_content([headers[:location_array]], regexes[:latest]))
@@ -94,24 +98,28 @@ RSpec.describe Homebrew::Livecheck::Strategy::HeaderMatch do
 
     it "accepts a block returning a version string without a regex" do
       # Returning a string from block, no regex.
-      expect(
-        header_match.versions_from_content([headers[:location]]) do |headers|
-          v = Version.parse(headers["location"], detected_from_url: true)
-          v.null? ? nil : v.to_s
-        end,
-      ).to eq(matches[:location])
+      versions = header_match.versions_from_content([headers[:location]]) do |headers|
+        v = Version.parse(headers["location"], detected_from_url: true)
+        v.null? ? nil : v.to_s
+      end
+
+      expect(versions).to eq(matches[:location])
     end
 
-    it "accepts a block returning a version from all headers without a regex" do
-      expect(
+    context "without a regex" do
+      let(:versions) do
         header_match.versions_from_content([headers[:location]]) do |all_headers|
           location = all_headers[0]&.[]("location")
           next unless location
 
           v = Version.parse(location, detected_from_url: true)
           v.null? ? nil : v.to_s
-        end,
-      ).to eq(matches[:location])
+        end
+      end
+
+      it "accepts a block returning a version from all headers" do
+        expect(versions).to eq(matches[:location])
+      end
     end
 
     it "accepts a block returning a version string using a regex" do
@@ -124,31 +132,35 @@ RSpec.describe Homebrew::Livecheck::Strategy::HeaderMatch do
     end
 
     it "accepts a block returning a version from all headers using a regex" do
-      expect(
-        header_match.versions_from_content([headers[:location]], regexes[:latest]) do |all_headers, regex|
-          location = all_headers[0]&.[]("location")
-          location ? location[regex, 1] : nil
-        end,
-      ).to eq(matches[:location])
+      versions = header_match.versions_from_content([headers[:location]], regexes[:latest]) do |all_headers, regex|
+        location = all_headers[0]&.[]("location")
+        location ? location[regex, 1] : nil
+      end
+
+      expect(versions).to eq(matches[:location])
     end
 
-    it "accepts a block returning an array of version strings" do
-      # Returning an array of strings from block.
-      #
-      # NOTE: Strategies runs `#compact` on an array from a block, so nil values
-      #       are filtered out without needing to use `#compact` in the block.
-      expect(
+    context "with a block returning an array of version strings" do
+      let(:versions) do
+        # Returning an array of strings from block.
+        #
+        # NOTE: Strategies runs `#compact` on an array from a block, so nil values
+        #       are filtered out without needing to use `#compact` in the block.
         header_match.versions_from_content(
           [headers[:content_disposition_and_location]],
           regexes[:loose],
         ) do |headers, regex|
           headers.transform_values { |header| header[regex, 1] }.values
-        end,
-      ).to eq(matches[:content_disposition_and_location])
+        end
+      end
+
+      it "accepts the array" do
+        expect(versions).to eq(matches[:content_disposition_and_location])
+      end
     end
 
-    it "accepts a block returning an array of versions from all headers" do
-      expect(
+    context "with a block returning versions from all headers" do
+      let(:matched_versions) do
         header_match.versions_from_content(
           [headers[:content_disposition_and_location]],
           regexes[:loose],
@@ -156,8 +168,12 @@ RSpec.describe Homebrew::Livecheck::Strategy::HeaderMatch do
           all_headers.map do |headers|
             headers.transform_values { |header| header[regex, 1] }.values
           end.flatten
-        end,
-      ).to eq(matches[:content_disposition_and_location])
+        end
+      end
+
+      it "accepts the array" do
+        expect(matched_versions).to eq(matches[:content_disposition_and_location])
+      end
     end
 
     it "allows a nil return from a block" do
@@ -167,13 +183,17 @@ RSpec.describe Homebrew::Livecheck::Strategy::HeaderMatch do
       end).to eq([])
     end
 
-    it "errors on an invalid return type from a block" do
-      expect do
+    context "with an invalid block return type" do
+      let(:versions) do
         header_match.versions_from_content([headers[:location]]) do |headers|
           _ = headers # To appease `brew style` without modifying arg name
           123
         end
-      end.to raise_error(TypeError, Homebrew::Livecheck::Strategy::INVALID_BLOCK_RETURN_VALUE_MSG)
+      end
+
+      it "raises an error" do
+        expect { versions }.to raise_error(TypeError, Homebrew::Livecheck::Strategy::INVALID_BLOCK_RETURN_VALUE_MSG)
+      end
     end
 
     it "errors if the first block argument uses an unhandled name" do
@@ -186,10 +206,11 @@ RSpec.describe Homebrew::Livecheck::Strategy::HeaderMatch do
   end
 
   describe "::find_versions" do
-    let(:content) do
+    subject(:content) do
       require "json"
       JSON.generate([headers[:location]])
     end
+
     let(:match_data) do
       base = {
         matches: matches[:location].to_h { |v| [v, Version.new(v)] },
@@ -215,10 +236,10 @@ RSpec.describe Homebrew::Livecheck::Strategy::HeaderMatch do
         .to eq(match_data[:cached])
     end
 
-    it "finds versions in provided content with a strategy block" do
-      # This `strategy` block is unnecessary but it's intended to test using a
-      # regex in a `strategy` block.
-      expect(
+    context "with a strategy block" do
+      let(:matched_versions) do
+        # This `strategy` block is unnecessary but it's intended to test using a
+        # regex in a `strategy` block.
         header_match.find_versions(
           url:     http_url,
           regex:   regexes[:latest],
@@ -228,8 +249,12 @@ RSpec.describe Homebrew::Livecheck::Strategy::HeaderMatch do
           next if match.blank?
 
           match[1]
-        end,
-      ).to eq(match_data[:cached].merge({ regex: regexes[:latest] }))
+        end
+      end
+
+      it "finds versions in provided content" do
+        expect(matched_versions).to eq(match_data[:cached].merge({ regex: regexes[:latest] }))
+      end
     end
 
     it "returns default match_data when url is blank" do

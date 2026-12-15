@@ -11,10 +11,8 @@ RSpec.describe Homebrew::DevCmd::UpdatePythonResources do
     setup_test_formula "testball"
 
     expect do
-      brew "update-python-resources", "--print-only", "--version=0.2",
-           "--ignore-non-pypi-packages", "testball"
+      brew "update-python-resources", "--print-only", "--version=0.2", "--ignore-non-pypi-packages", "testball"
     end
-      .to not_to_output.to_stderr
-      .and be_a_success
+      .to not_to_output.to_stderr.and be_a_success
   end
 end

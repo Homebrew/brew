@@ -17,14 +17,10 @@ RSpec.describe Homebrew::Cmd::CompletionsCmd do
   end
 
   it "links completions", :aggregate_failures, :integration_test do
-    HOMEBREW_REPOSITORY.cd do
-      system "git", "init"
-    end
+    HOMEBREW_REPOSITORY.cd { system "git", "init" }
 
     expect { brew "completions", "link" }
-      .to output(/Completions are now linked/).to_stdout
-      .and not_to_output.to_stderr
-      .and be_a_success
+      .to output(/Completions are now linked/).to_stdout.and not_to_output.to_stderr.and be_a_success
 
     Homebrew::Settings.clear_cache
     expect(Homebrew::Completions.link_completions?).to be(true)

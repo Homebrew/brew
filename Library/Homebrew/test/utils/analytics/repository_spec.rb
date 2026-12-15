@@ -132,17 +132,25 @@ RSpec.describe Utils::Analytics::Repository do
     report.rows
   end
 
-  it "updates the checkpoint using only newly reachable commits" do
-    report = described_class.new(repository, "Homebrew/homebrew-core")
-    report.rows
-    previous = Utils.safe_popen_read(*git, "rev-parse", "HEAD").strip
-    (repository/"Formula/three.rb").write("three")
-    commit("2026-02-02T12:00:00Z")
-    allow(report).to receive(:git).and_call_original
-    expect(report).to receive(:git).with("log", "--no-merges", "--format=%ct%x09%aE", "#{previous}..HEAD")
-                                   .and_call_original
+  context "with newly reachable commits" do
+    let(:report) { described_class.new(repository, "Homebrew/homebrew-core") }
 
-    report.rows
+    let(:previous) { Utils.safe_popen_read(*git, "rev-parse", "HEAD").strip }
+
+    before do
+      report.rows
+      previous
+      (repository/"Formula/three.rb").write("three")
+      commit("2026-02-02T12:00:00Z")
+      allow(report).to receive(:git).and_call_original
+    end
+
+    it "updates the checkpoint using only those commits" do
+      expect(report).to receive(:git).with("log", "--no-merges", "--format=%ct%x09%aE", "#{previous}..HEAD")
+                                     .and_call_original
+
+      report.rows
+    end
   end
 
   it "includes casks in nested font directories" do
@@ -181,15 +189,19 @@ RSpec.describe Utils::Analytics::Repository do
     )
   end
 
-  it "counts applied PRs once across pull, merge and squash commits" do
-    Utils.safe_popen_read(*git, "commit", "--allow-empty", "--quiet", "-m",
-                          "Apply formula\n\nCloses #123.\nCloses Homebrew/homebrew-core#456.\n" \
-                          "Closes https://github.com/another/tap/pull/789.\nFixes #999.")
-    Utils.safe_popen_read(*git, "commit", "--allow-empty", "--quiet", "-m", "Merge pull request #123 from test/pr")
-    Utils.safe_popen_read(*git, "commit", "--allow-empty", "--quiet", "-m", "Update (#456)")
+  context "with pull, merge and squash commits" do
+    before do
+      Utils.safe_popen_read(*git, "commit", "--allow-empty", "--quiet", "-m",
+                            "Apply formula\n\nCloses #123.\nCloses Homebrew/homebrew-core#456.\n" \
+                            "Closes https://github.com/another/tap/pull/789.\nFixes #999.")
+      Utils.safe_popen_read(*git, "commit", "--allow-empty", "--quiet", "-m", "Merge pull request #123 from test/pr")
+      Utils.safe_popen_read(*git, "commit", "--allow-empty", "--quiet", "-m", "Update (#456)")
+    end
 
-    expect(described_class.new(repository, "Homebrew/homebrew-core").rows.first)
-      .to include("pull_requests_merged" => 2)
+    it "counts each applied PR once" do
+      expect(described_class.new(repository, "Homebrew/homebrew-core").rows.first)
+        .to include("pull_requests_merged" => 2)
+    end
   end
 
   it "excludes legacy issue closures before numbered pull requests existed" do
@@ -207,19 +219,23 @@ RSpec.describe Utils::Analytics::Repository do
                             include("period" => "2025", "contributors" => 1, "new_contributors" => 0))
   end
 
-  it "counts cask additions and removals without counting renames or aliases" do
-    (repository/"Casks").mkpath
-    (repository/"Casks/one.rb").write("one")
-    commit("2025-03-01T12:00:00Z")
-    (repository/"Casks/one.rb").rename(repository/"Casks/two.rb")
-    (repository/"Casks/alias.rb").make_symlink("two.rb")
-    commit("2025-04-01T12:00:00Z")
-    (repository/"Casks/two.rb").unlink
-    commit("2026-04-01T12:00:00Z")
+  context "without counting renames or aliases" do
+    before do
+      (repository/"Casks").mkpath
+      (repository/"Casks/one.rb").write("one")
+      commit("2025-03-01T12:00:00Z")
+      (repository/"Casks/one.rb").rename(repository/"Casks/two.rb")
+      (repository/"Casks/alias.rb").make_symlink("two.rb")
+      commit("2025-04-01T12:00:00Z")
+      (repository/"Casks/two.rb").unlink
+      commit("2026-04-01T12:00:00Z")
+    end
 
-    expect(described_class.new(repository, "Homebrew/homebrew-cask").rows)
-      .to include(include("period" => "2025", "casks" => 1, "added" => 1, "removed" => 0),
-                  include("period" => "2026", "casks" => 0, "added" => 0, "removed" => 1))
+    it "counts cask additions and removals" do
+      expect(described_class.new(repository, "Homebrew/homebrew-cask").rows)
+        .to include(include("period" => "2025", "casks" => 1, "added" => 1, "removed" => 0),
+                    include("period" => "2026", "casks" => 0, "added" => 0, "removed" => 1))
+    end
   end
 
   it "counts named current maintainers in the README without former maintainers or sponsors" do

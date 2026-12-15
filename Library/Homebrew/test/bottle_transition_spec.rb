@@ -122,7 +122,7 @@ RSpec.describe BottleTransition do
   end
 
   context "when a pull request targets a topic branch" do
-    it "checks coverage against that branch" do
+    before do
       ENV["GITHUB_BASE_REF"] = "topic"
       allow(Utils).to receive(:safe_popen_read)
         .with("git", "-C", CoreTap.instance.path, "rev-parse", "--verify", "origin/topic^{commit}")
@@ -130,7 +130,9 @@ RSpec.describe BottleTransition do
       allow(Utils).to receive(:safe_popen_read)
         .with("git", "-C", CoreTap.instance.path, "rev-parse", "--verify", "origin/HEAD^{commit}")
         .and_raise("Wrong base branch")
+    end
 
+    it "checks coverage against that branch" do
       expect(transition.required?(current)).to be true
     end
   end
@@ -183,16 +185,20 @@ RSpec.describe BottleTransition do
   end
 
   context "when running in the merge queue" do
-    it "uses the immutable merge-group base" do
-      event_path = mktmpdir/"event.json"
-      event_path.write(JSON.generate({ merge_group: { base_sha: base_revision } }))
-      ENV["GITHUB_EVENT_NAME"] = "merge_group"
-      ENV["GITHUB_EVENT_PATH"] = event_path.to_s
-      allow(Utils).to receive(:safe_popen_read)
-        .with("git", "-C", CoreTap.instance.path, "rev-parse", "--verify", "#{base_revision}^{commit}")
-        .and_return("#{base_revision}\n")
+    context "with a merge group" do
+      before do
+        event_path = mktmpdir/"event.json"
+        event_path.write(JSON.generate({ merge_group: { base_sha: base_revision } }))
+        ENV["GITHUB_EVENT_NAME"] = "merge_group"
+        ENV["GITHUB_EVENT_PATH"] = event_path.to_s
+        allow(Utils).to receive(:safe_popen_read)
+          .with("git", "-C", CoreTap.instance.path, "rev-parse", "--verify", "#{base_revision}^{commit}")
+          .and_return("#{base_revision}\n")
+      end
 
-      expect(transition.required?(current)).to be true
+      it "uses the immutable base" do
+        expect(transition.required?(current)).to be true
+      end
     end
 
     it "rejects a mutable or malformed merge-group base" do

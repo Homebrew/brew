@@ -7,9 +7,7 @@ RSpec.describe Cask::List, :cask do
   it "lists the installed Casks in a pretty fashion" do
     casks = %w[local-caffeine local-transmission].map { |c| Cask::CaskLoader.load(c) }
 
-    casks.each do |c|
-      InstallHelper.install_with_caskfile(c)
-    end
+    casks.each { |c| InstallHelper.install_with_caskfile(c) }
 
     expect do
       described_class.list_casks
@@ -19,8 +17,9 @@ RSpec.describe Cask::List, :cask do
     EOS
   end
 
-  it "lists oneline" do
-    with_env(HOMEBREW_USER_CONFIG_HOME: mktmpdir) do
+  describe ".list_casks" do
+    before do
+      ENV["HOMEBREW_USER_CONFIG_HOME"] = mktmpdir.to_s
       Homebrew::Trust.trust!(:tap, "third-party/tap")
       casks = %w[
         local-caffeine
@@ -28,10 +27,10 @@ RSpec.describe Cask::List, :cask do
         local-transmission
       ].map { |c| Cask::CaskLoader.load(c) }
 
-      casks.each do |c|
-        InstallHelper.install_with_caskfile(c)
-      end
+      casks.each { |c| InstallHelper.install_with_caskfile(c) }
+    end
 
+    it "lists oneline" do
       expect do
         described_class.list_casks(one: true)
       end.to output(<<~EOS).to_stdout
@@ -42,8 +41,9 @@ RSpec.describe Cask::List, :cask do
     end
   end
 
-  it "lists full names" do
-    with_env(HOMEBREW_USER_CONFIG_HOME: mktmpdir) do
+  context "with installed casks" do
+    before do
+      ENV["HOMEBREW_USER_CONFIG_HOME"] = mktmpdir.to_s
       Homebrew::Trust.trust!(:tap, "third-party/tap")
       casks = %w[
         local-caffeine
@@ -51,10 +51,10 @@ RSpec.describe Cask::List, :cask do
         local-transmission
       ].map { |c| Cask::CaskLoader.load(c) }
 
-      casks.each do |c|
-        InstallHelper.install_with_caskfile(c)
-      end
+      casks.each { |c| InstallHelper.install_with_caskfile(c) }
+    end
 
+    it "lists full names" do
       expect do
         described_class.list_casks(full_name: true)
       end.to output(<<~EOS).to_stdout
@@ -103,14 +103,17 @@ RSpec.describe Cask::List, :cask do
     let(:transmission) { Cask::CaskLoader.from_path(cask_path("local-transmission-zip")) }
     let(:casks) { [caffeine, transmission] }
 
-    it "lists the installed files for those Casks" do
+    let(:transmission_app) { Pathname(transmission.config.appdir).join("Transmission.app") }
+
+    before do
       casks.each { InstallHelper.install_without_artifacts_with_caskfile(it) }
 
       transmission.artifacts.grep(Cask::Artifact::App).each do |artifact|
         artifact.install_phase(command: NeverSudoSystemCommand, force: false)
       end
+    end
 
-      transmission_app = Pathname(transmission.config.appdir).join("Transmission.app")
+    it "lists the installed files for those Casks" do
       transmission_size = Pathname(transmission.config.appdir).join("Transmission.app").abv
       caffeine_app = Pathname(caffeine.config.appdir).join("Caffeine.app")
       expect do

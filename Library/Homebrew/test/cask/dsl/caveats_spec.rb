@@ -13,53 +13,67 @@ RSpec.describe Cask::DSL::Caveats, :cask do
   it_behaves_like Cask::DSL::Base
 
   describe "#to_s" do
-    it "includes caveat text for methods and strings" do
-      expected_caveats_str = <<~EOS
+    let!(:expected_caveats_str) do
+      <<~EOS
         Custom caveat text.
 
         You must log out and log back in for the installation of #{cask} to take effect.
       EOS
+    end
 
+    before do
       caveats.eval_caveats do
         T.bind(self, Cask::DSL::Caveats)
         logout
         "Custom caveat text."
       end
+    end
 
+    it "includes caveat text for methods and strings" do
       expect(caveats.to_s).to eq(expected_caveats_str)
     end
   end
 
   describe "#to_s_without_conditional" do
-    it "excludes requires_rosetta caveat text" do
-      expected_caveats_str = <<~EOS
-        #{cask} is built for Intel macOS and so requires Rosetta 2 to be installed.
-        You can install Rosetta 2 with:
-          softwareupdate --install-rosetta --agree-to-license
-        Note that it is very difficult to remove Rosetta 2 once it is installed.
-      EOS
-
-      allow(Homebrew::SimulateSystem).to receive(:current_arch).and_return(:arm)
-      allow(Hardware::CPU).to receive(:rosetta_installed?).and_return(false)
-      caveats.eval_caveats do
-        T.bind(self, Cask::DSL::Caveats)
-        requires_rosetta
+    context "with a conditional Rosetta caveat" do
+      let!(:expected_caveats_str) do
+        <<~EOS
+          #{cask} is built for Intel macOS and so requires Rosetta 2 to be installed.
+          You can install Rosetta 2 with:
+            softwareupdate --install-rosetta --agree-to-license
+          Note that it is very difficult to remove Rosetta 2 once it is installed.
+        EOS
       end
 
-      expect(caveats).to have_attributes(to_s: eq(expected_caveats_str), to_s_without_conditional: be_empty)
+      before do
+        allow(Homebrew::SimulateSystem).to receive(:current_arch).and_return(:arm)
+        allow(Hardware::CPU).to receive(:rosetta_installed?).and_return(false)
+        caveats.eval_caveats do
+          T.bind(self, Cask::DSL::Caveats)
+          requires_rosetta
+        end
+      end
+
+      it "excludes requires_rosetta caveat text" do
+        expect(caveats).to have_attributes(to_s: eq(expected_caveats_str), to_s_without_conditional: be_empty)
+      end
     end
 
-    it "keeps non-conditional built-in caveats" do
-      expected_caveats_str = <<~EOS
-        You must reboot for the installation of #{cask} to take effect.
-      EOS
-
-      caveats.eval_caveats do
-        T.bind(self, Cask::DSL::Caveats)
-        reboot
+    context "with non-conditional built-in caveats" do
+      let!(:expected_caveats_str) do
+        <<~EOS
+          You must reboot for the installation of #{cask} to take effect.
+        EOS
       end
 
-      expect(caveats.to_s_without_conditional).to eq(expected_caveats_str)
+      it "keeps the caveats" do
+        caveats.eval_caveats do
+          T.bind(self, Cask::DSL::Caveats)
+          reboot
+        end
+
+        expect(caveats.to_s_without_conditional).to eq(expected_caveats_str)
+      end
     end
 
     it "keeps custom caveats" do
@@ -70,24 +84,32 @@ RSpec.describe Cask::DSL::Caveats, :cask do
   end
 
   describe "#invoked?" do
-    it "returns true for invoked caveats" do
-      allow(Homebrew::SimulateSystem).to receive(:current_arch).and_return(:arm)
-      caveats.eval_caveats do
-        T.bind(self, Cask::DSL::Caveats)
-        requires_rosetta
+    context "for invoked caveats" do
+      before do
+        allow(Homebrew::SimulateSystem).to receive(:current_arch).and_return(:arm)
+        caveats.eval_caveats do
+          T.bind(self, Cask::DSL::Caveats)
+          requires_rosetta
+        end
       end
 
-      expect(caveats.invoked?(:requires_rosetta)).to be true
+      it "returns true" do
+        expect(caveats.invoked?(:requires_rosetta)).to be true
+      end
     end
 
-    it "returns true even when caveat condition is false" do
-      allow(Homebrew::SimulateSystem).to receive(:current_arch).and_return(:intel)
-      caveats.eval_caveats do
-        T.bind(self, Cask::DSL::Caveats)
-        requires_rosetta
+    context "when caveat condition is false" do
+      before do
+        allow(Homebrew::SimulateSystem).to receive(:current_arch).and_return(:intel)
+        caveats.eval_caveats do
+          T.bind(self, Cask::DSL::Caveats)
+          requires_rosetta
+        end
       end
 
-      expect([caveats.invoked?(:requires_rosetta), caveats.to_s]).to match([be(true), be_empty])
+      it "returns true even" do
+        expect([caveats.invoked?(:requires_rosetta), caveats.to_s]).to match([be(true), be_empty])
+      end
     end
 
     it "returns false for non-invoked caveats" do
@@ -106,51 +128,66 @@ RSpec.describe Cask::DSL::Caveats, :cask do
   end
 
   describe "#kext" do
-    it "returns System Settings on macOS Sonoma or later" do
-      Homebrew::SimulateSystem.os = :sonoma
-      expected_caveats_str = <<~EOS
-        #{cask} requires a kernel extension to work.
-        If the installation fails, retry after you enable it in:
-          System Settings → Privacy & Security
+    context "for macOS Sonoma or later" do
+      let(:expected_caveats_str) do
+        <<~EOS
+          #{cask} requires a kernel extension to work.
+          If the installation fails, retry after you enable it in:
+            System Settings → Privacy & Security
 
-        For more information, refer to vendor documentation or this Apple Technical Note:
-          https://developer.apple.com/library/content/technotes/tn2459/_index.html
-      EOS
-
-      caveats.eval_caveats do
-        T.bind(self, Cask::DSL::Caveats)
-        kext
+          For more information, refer to vendor documentation or this Apple Technical Note:
+            https://developer.apple.com/library/content/technotes/tn2459/_index.html
+        EOS
       end
 
-      expect(caveats.to_s).to eq(expected_caveats_str)
-    end
+      before do
+        Homebrew::SimulateSystem.os = :sonoma
+        expected_caveats_str
 
-    it "does not return kext caveat text on Linux" do
-      Homebrew::SimulateSystem.with(os: :linux) do
         caveats.eval_caveats do
           T.bind(self, Cask::DSL::Caveats)
           kext
         end
       end
 
-      expect(caveats.to_s).to be_empty
+      it "returns System Settings" do
+        expect(caveats.to_s).to eq(expected_caveats_str)
+      end
     end
 
-    it "does not return kext caveat text on macOS Ventura and earlier" do
-      Homebrew::SimulateSystem.os = :ventura
-      caveats.eval_caveats do
-        T.bind(self, Cask::DSL::Caveats)
-        kext
+    context "for Linux" do
+      before do
+        Homebrew::SimulateSystem.with(os: :linux) do
+          caveats.eval_caveats do
+            T.bind(self, Cask::DSL::Caveats)
+            kext
+          end
+        end
       end
 
-      expect(caveats.to_s).to be_empty
+      it "omits the kext caveat" do
+        expect(caveats.to_s).to be_empty
+      end
+    end
+
+    context "for macOS Ventura and earlier" do
+      before do
+        Homebrew::SimulateSystem.os = :ventura
+        caveats.eval_caveats do
+          T.bind(self, Cask::DSL::Caveats)
+          kext
+        end
+      end
+
+      it "omits the kext caveat" do
+        expect(caveats.to_s).to be_empty
+      end
     end
   end
 
   describe "#unsigned_accessibility" do
-    it "returns System Settings text on macOS Ventura or later" do
-      Homebrew::SimulateSystem.os = :ventura
-      expected_caveats_str = <<~EOS
+    let(:expected_caveats_str) do
+      <<~EOS
         #{cask} is not signed and requires Accessibility access,
         so you will need to re-grant Accessibility access every time the app is updated.
 
@@ -158,74 +195,90 @@ RSpec.describe Cask::DSL::Caveats, :cask do
           System Settings → Privacy & Security → Accessibility
         To re-enable, untick and retick #{cask}.app.
       EOS
-
-      caveats.eval_caveats do
-        T.bind(self, Cask::DSL::Caveats)
-        unsigned_accessibility
-      end
-
-      expect(caveats.to_s).to eq(expected_caveats_str)
     end
 
-    it "returns System Preferences text on macOS Monterey and earlier" do
-      Homebrew::SimulateSystem.os = :monterey
-      expected_caveats_str = <<~EOS
-        #{cask} is not signed and requires Accessibility access,
-        so you will need to re-grant Accessibility access every time the app is updated.
-
-        Enable or re-enable it in:
-          System Preferences → Security & Privacy → Privacy → Accessibility
-        To re-enable, untick and retick #{cask}.app.
-      EOS
-
-      caveats.eval_caveats do
-        T.bind(self, Cask::DSL::Caveats)
-        unsigned_accessibility
-      end
-
-      expect(caveats.to_s).to eq(expected_caveats_str)
-    end
-
-    it "returns text using default `access` value when the argument is `nil`" do
-      expected_caveats_str = <<~EOS
-        #{cask} is not signed and requires Accessibility access,
-        so you will need to re-grant Accessibility access every time the app is updated.
-
-        Enable or re-enable it in:
-          System Settings → Privacy & Security → Accessibility
-        To re-enable, untick and retick #{cask}.app.
-      EOS
-
-      Homebrew::SimulateSystem.with(os: :ventura) do
-        caveats.eval_caveats do
-          T.bind(self, Cask::DSL::Caveats)
-          unsigned_accessibility nil
-        end
-      end
-
-      expect(caveats.to_s).to eq(expected_caveats_str)
-    end
-
-    it "does not return unsigned_accessibility caveat text on Linux" do
-      Homebrew::SimulateSystem.with(os: :linux) do
+    context "for macOS Ventura or later" do
+      before do
+        Homebrew::SimulateSystem.os = :ventura
         caveats.eval_caveats do
           T.bind(self, Cask::DSL::Caveats)
           unsigned_accessibility
         end
       end
 
-      expect(caveats.to_s).to be_empty
+      it "returns System Settings text" do
+        expect(caveats.to_s).to eq(expected_caveats_str)
+      end
+    end
+
+    context "for macOS Monterey and earlier" do
+      let(:test_expected_caveats_str) do
+        <<~EOS
+          #{cask} is not signed and requires Accessibility access,
+          so you will need to re-grant Accessibility access every time the app is updated.
+
+          Enable or re-enable it in:
+            System Preferences → Security & Privacy → Privacy → Accessibility
+          To re-enable, untick and retick #{cask}.app.
+        EOS
+      end
+
+      before do
+        Homebrew::SimulateSystem.os = :monterey
+        test_expected_caveats_str
+
+        caveats.eval_caveats do
+          T.bind(self, Cask::DSL::Caveats)
+          unsigned_accessibility
+        end
+      end
+
+      it "returns System Preferences text" do
+        expect(caveats.to_s).to eq(test_expected_caveats_str)
+      end
+    end
+
+    context "when the argument is `nil`" do
+      before do
+        Homebrew::SimulateSystem.with(os: :ventura) do
+          caveats.eval_caveats do
+            T.bind(self, Cask::DSL::Caveats)
+            unsigned_accessibility nil
+          end
+        end
+      end
+
+      it "returns text using default `access` value" do
+        expect(caveats.to_s).to eq(expected_caveats_str)
+      end
+    end
+
+    context "for Linux" do
+      before do
+        Homebrew::SimulateSystem.with(os: :linux) do
+          caveats.eval_caveats do
+            T.bind(self, Cask::DSL::Caveats)
+            unsigned_accessibility
+          end
+        end
+      end
+
+      it "omits the unsigned_accessibility caveat" do
+        expect(caveats.to_s).to be_empty
+      end
     end
   end
 
   describe "#path_environment_variable" do
-    it "returns PATH environment variable caveat text" do
-      expected_caveats_str = <<~EOS
+    let!(:expected_caveats_str) do
+      <<~EOS
         To use #{cask}, you may need to add the /example/path directory
         to your PATH environment variable, e.g. (for Bash shell):
           export PATH=/example/path:"$PATH"
       EOS
+    end
 
+    it "returns PATH environment variable caveat text" do
       caveats.eval_caveats do
         T.bind(self, Cask::DSL::Caveats)
         path_environment_variable "/example/path"
@@ -236,14 +289,16 @@ RSpec.describe Cask::DSL::Caveats, :cask do
   end
 
   describe "#zsh_path_helper" do
-    it "returns Zsh PATH helper caveat text" do
-      expected_caveats_str = <<~EOS
+    let!(:expected_caveats_str) do
+      <<~EOS
         To use #{cask}, zsh users may need to add the following line to their
         ~/.zprofile. (Among other effects, /example/path will be added to the
         PATH environment variable):
           eval `/usr/libexec/path_helper -s`
       EOS
+    end
 
+    it "returns Zsh PATH helper caveat text" do
       caveats.eval_caveats do
         T.bind(self, Cask::DSL::Caveats)
         zsh_path_helper "/example/path"
@@ -254,40 +309,61 @@ RSpec.describe Cask::DSL::Caveats, :cask do
   end
 
   describe "#files_in_usr_local" do
-    it "returns files in /usr/local caveat text when HOMEBREW_PREFIX starts with /usr/local" do
-      stub_const("HOMEBREW_PREFIX", "/usr/local")
-      expected_caveats_str = <<~EOS
-        Cask #{cask} installs files under /usr/local. The presence of such
-        files can cause warnings when running `brew doctor`, which is considered
-        to be a bug in Homebrew's cask handling.
-      EOS
-
-      caveats.eval_caveats do
-        T.bind(self, Cask::DSL::Caveats)
-        files_in_usr_local
+    context "when HOMEBREW_PREFIX starts with /usr/local" do
+      let(:expected_caveats_str) do
+        <<~EOS
+          Cask #{cask} installs files under /usr/local. The presence of such
+          files can cause warnings when running `brew doctor`, which is considered
+          to be a bug in Homebrew's cask handling.
+        EOS
       end
 
-      expect(caveats.to_s).to eq(expected_caveats_str)
+      before do
+        stub_const("HOMEBREW_PREFIX", "/usr/local")
+        expected_caveats_str
+
+        caveats.eval_caveats do
+          T.bind(self, Cask::DSL::Caveats)
+          files_in_usr_local
+        end
+      end
+
+      it "returns files in /usr/local caveat text" do
+        expect(caveats.to_s).to eq(expected_caveats_str)
+      end
     end
 
-    it "does not return caveat text when HOMEBREW_PREFIX does not start /usr/local" do
-      stub_const("HOMEBREW_PREFIX", "/opt/homebrew")
-      caveats.eval_caveats do
-        T.bind(self, Cask::DSL::Caveats)
-        files_in_usr_local
+    context "when HOMEBREW_PREFIX does not start /usr/local" do
+      before do
+        stub_const("HOMEBREW_PREFIX", "/opt/homebrew")
+        caveats.eval_caveats do
+          T.bind(self, Cask::DSL::Caveats)
+          files_in_usr_local
+        end
       end
 
-      expect(caveats.to_s).to be_empty
+      it "does not return caveat text" do
+        expect(caveats.to_s).to be_empty
+      end
     end
   end
 
   describe "#depends_on_java" do
-    it "returns generic required Java caveat text without an argument" do
-      expected_caveats_str = <<~EOS
+    let(:expected_caveats_str) do
+      <<~EOS
         #{cask} requires Java. You can install the latest version with:
           brew install --cask temurin
       EOS
+    end
 
+    let!(:test_expected_caveats_str) do
+      <<~EOS
+        #{cask} requires Java 11+. You can install the latest version with:
+          brew install --cask temurin
+      EOS
+    end
+
+    it "returns generic required Java caveat text without an argument" do
       caveats.eval_caveats do
         T.bind(self, Cask::DSL::Caveats)
         depends_on_java
@@ -297,11 +373,6 @@ RSpec.describe Cask::DSL::Caveats, :cask do
     end
 
     it "returns generic required Java caveat text for `:any` value" do
-      expected_caveats_str = <<~EOS
-        #{cask} requires Java. You can install the latest version with:
-          brew install --cask temurin
-      EOS
-
       caveats.eval_caveats do
         T.bind(self, Cask::DSL::Caveats)
         depends_on_java :any
@@ -311,94 +382,115 @@ RSpec.describe Cask::DSL::Caveats, :cask do
     end
 
     it "returns required Java caveat text with latest temurin for a version string including a plus sign" do
-      expected_caveats_str = <<~EOS
-        #{cask} requires Java 11+. You can install the latest version with:
-          brew install --cask temurin
-      EOS
-
       caveats.eval_caveats do
         T.bind(self, Cask::DSL::Caveats)
         depends_on_java "11+"
       end
 
-      expect(caveats.to_s).to eq(expected_caveats_str)
+      expect(caveats.to_s).to eq(test_expected_caveats_str)
     end
 
-    it "returns required Java caveat text with versioned temurin for a version string not including a plus sign" do
-      expected_caveats_str = <<~EOS
-        #{cask} requires Java 11. You can install it with:
-          brew install --cask temurin@11
-      EOS
-
-      caveats.eval_caveats do
-        T.bind(self, Cask::DSL::Caveats)
-        depends_on_java "11"
+    context "with versioned temurin for a version string not including a plus sign" do
+      let!(:test_expected_caveats_str) do
+        <<~EOS
+          #{cask} requires Java 11. You can install it with:
+            brew install --cask temurin@11
+        EOS
       end
 
-      expect(caveats.to_s).to eq(expected_caveats_str)
+      it "returns required Java caveat text" do
+        caveats.eval_caveats do
+          T.bind(self, Cask::DSL::Caveats)
+          depends_on_java "11"
+        end
+
+        expect(caveats.to_s).to eq(test_expected_caveats_str)
+      end
     end
   end
 
   describe "#requires_rosetta" do
-    it "returns Rosetta caveat text if the current arch is :arm and Rosetta 2 is not installed" do
-      allow(Homebrew::SimulateSystem).to receive(:current_arch).and_return(:arm)
-      allow(Hardware::CPU).to receive(:rosetta_installed?).and_return(false)
-      expected_caveats_str = <<~EOS
-        #{cask} is built for Intel macOS and so requires Rosetta 2 to be installed.
-        You can install Rosetta 2 with:
-          softwareupdate --install-rosetta --agree-to-license
-        Note that it is very difficult to remove Rosetta 2 once it is installed.
-      EOS
-
-      caveats.eval_caveats do
-        T.bind(self, Cask::DSL::Caveats)
-        requires_rosetta
+    context "if the current arch is :arm and Rosetta 2 is not installed" do
+      let(:expected_caveats_str) do
+        <<~EOS
+          #{cask} is built for Intel macOS and so requires Rosetta 2 to be installed.
+          You can install Rosetta 2 with:
+            softwareupdate --install-rosetta --agree-to-license
+          Note that it is very difficult to remove Rosetta 2 once it is installed.
+        EOS
       end
 
-      expect(caveats.to_s).to eq(expected_caveats_str)
-    end
+      before do
+        allow(Homebrew::SimulateSystem).to receive(:current_arch).and_return(:arm)
+        allow(Hardware::CPU).to receive(:rosetta_installed?).and_return(false)
+        expected_caveats_str
 
-    it "does not return a caveat string if the current arch is :arm but Rosetta 2 is already installed" do
-      allow(Homebrew::SimulateSystem).to receive(:current_arch).and_return(:arm)
-      allow(Hardware::CPU).to receive(:rosetta_installed?).and_return(true)
-      caveats.eval_caveats do
-        T.bind(self, Cask::DSL::Caveats)
-        requires_rosetta
-      end
-
-      expect(caveats.to_s).to be_empty
-    end
-
-    it "does not return a caveat string if the current arch is not :arm" do
-      allow(Homebrew::SimulateSystem).to receive(:current_arch).and_return(:intel)
-      caveats.eval_caveats do
-        T.bind(self, Cask::DSL::Caveats)
-        requires_rosetta
-      end
-
-      expect(caveats.to_s).to be_empty
-    end
-
-    it "does not return a caveat string on Linux" do
-      allow(Hardware::CPU).to receive(:rosetta_installed?).and_return(false)
-
-      Homebrew::SimulateSystem.with(os: :linux, arch: :arm) do
         caveats.eval_caveats do
           T.bind(self, Cask::DSL::Caveats)
           requires_rosetta
         end
       end
 
-      expect(caveats.to_s).to be_empty
+      it "returns Rosetta caveat text" do
+        expect(caveats.to_s).to eq(expected_caveats_str)
+      end
+    end
+
+    context "if the current arch is :arm but Rosetta 2 is already installed" do
+      before do
+        allow(Homebrew::SimulateSystem).to receive(:current_arch).and_return(:arm)
+        allow(Hardware::CPU).to receive(:rosetta_installed?).and_return(true)
+        caveats.eval_caveats do
+          T.bind(self, Cask::DSL::Caveats)
+          requires_rosetta
+        end
+      end
+
+      it "does not return a caveat string" do
+        expect(caveats.to_s).to be_empty
+      end
+    end
+
+    context "if the current arch is not :arm" do
+      before do
+        allow(Homebrew::SimulateSystem).to receive(:current_arch).and_return(:intel)
+        caveats.eval_caveats do
+          T.bind(self, Cask::DSL::Caveats)
+          requires_rosetta
+        end
+      end
+
+      it "does not return a caveat string" do
+        expect(caveats.to_s).to be_empty
+      end
+    end
+
+    context "for Linux" do
+      before do
+        allow(Hardware::CPU).to receive(:rosetta_installed?).and_return(false)
+
+        Homebrew::SimulateSystem.with(os: :linux, arch: :arm) do
+          caveats.eval_caveats do
+            T.bind(self, Cask::DSL::Caveats)
+            requires_rosetta
+          end
+        end
+      end
+
+      it "does not return a caveat string" do
+        expect(caveats.to_s).to be_empty
+      end
     end
   end
 
   describe "#logout" do
-    it "returns log out caveat text" do
-      expected_caveats_str = <<~EOS
+    let!(:expected_caveats_str) do
+      <<~EOS
         You must log out and log back in for the installation of #{cask} to take effect.
       EOS
+    end
 
+    it "returns log out caveat text" do
       caveats.eval_caveats do
         T.bind(self, Cask::DSL::Caveats)
         logout
@@ -409,11 +501,13 @@ RSpec.describe Cask::DSL::Caveats, :cask do
   end
 
   describe "#reboot" do
-    it "returns reboot caveat text" do
-      expected_caveats_str = <<~EOS
+    let!(:expected_caveats_str) do
+      <<~EOS
         You must reboot for the installation of #{cask} to take effect.
       EOS
+    end
 
+    it "returns reboot caveat text" do
       caveats.eval_caveats do
         T.bind(self, Cask::DSL::Caveats)
         reboot
@@ -424,12 +518,14 @@ RSpec.describe Cask::DSL::Caveats, :cask do
   end
 
   describe "#license" do
-    it "returns license caveat text" do
-      expected_caveats_str = <<~EOS
+    let!(:expected_caveats_str) do
+      <<~EOS
         Installing #{cask} means you have AGREED to the license at:
           https://brew.sh/test-license/
       EOS
+    end
 
+    it "returns license caveat text" do
       caveats.eval_caveats do
         T.bind(self, Cask::DSL::Caveats)
         license "https://brew.sh/test-license/"
@@ -440,12 +536,14 @@ RSpec.describe Cask::DSL::Caveats, :cask do
   end
 
   describe "#free_license" do
-    it "returns license caveat text" do
-      expected_caveats_str = <<~EOS
+    let!(:expected_caveats_str) do
+      <<~EOS
         The vendor offers a free license for #{cask} at:
           https://brew.sh/test-free-license/
       EOS
+    end
 
+    it "returns license caveat text" do
       caveats.eval_caveats do
         T.bind(self, Cask::DSL::Caveats)
         free_license "https://brew.sh/test-free-license/"

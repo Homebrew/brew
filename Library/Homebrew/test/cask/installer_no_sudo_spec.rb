@@ -12,20 +12,27 @@ RSpec.describe Cask::Installer, :cask do
       .to raise_error(Cask::CaskError, /pkg artifact requires sudo/)
   end
 
-  it "reports an unmet macOS requirement before missing sudo" do
-    ENV["HOMEBREW_NO_SUDO"] = "1"
-    cask = Cask::Cask.new("macos-only-pkg") do
-      version "1.0"
-      sha256 :no_check
-      url "https://brew.sh/x.zip"
-      depends_on macos: :big_sur
-      pkg "Example.pkg"
+  context "with an unmet macOS requirement" do
+    sig { returns(Cask::Cask) }
+    let(:cask) do
+      Cask::Cask.new("macos-only-pkg") do
+        version "1.0"
+        sha256 :no_check
+        url "https://brew.sh/x.zip"
+        depends_on macos: :big_sur
+        pkg "Example.pkg"
+      end
     end
-    macos_requirement = cask.depends_on.macos
-    allow(macos_requirement).to receive(:satisfied?).and_return(false)
 
-    expect { described_class.new(cask).check_requirements }
-      .to raise_error(Cask::CaskError, "macos-only-pkg: #{macos_requirement.message(type: :cask)}")
+    before { ENV["HOMEBREW_NO_SUDO"] = "1" }
+
+    it "reports it before missing sudo" do
+      macos_requirement = cask.depends_on.macos
+      allow(macos_requirement).to receive(:satisfied?).and_return(false)
+
+      expect { described_class.new(cask).check_requirements }
+        .to raise_error(Cask::CaskError, "macos-only-pkg: #{macos_requirement.message(type: :cask)}")
+    end
   end
 
   it "preserves pkg casks when sudo is enabled" do
@@ -69,9 +76,7 @@ RSpec.describe Cask::Installer, :cask do
 
     test_each([Cask::Artifact::PreflightSteps, Cask::Artifact::PostflightSteps]) do |artifact_class|
       it "rejects privileged #{artifact_class.dsl_key} during requirements checks" do
-        steps = Homebrew::InstallSteps::DSL.build do
-          run "/usr/bin/true", sudo: true
-        end
+        steps = Homebrew::InstallSteps::DSL.build { run "/usr/bin/true", sudo: true }
         allow(cask).to receive(:artifacts).and_return(Set[artifact_class.new(cask, steps)])
 
         expect { described_class.new(cask).check_requirements }
@@ -80,25 +85,27 @@ RSpec.describe Cask::Installer, :cask do
     end
 
     it "rejects steps with implicit sudo requirements" do
-      steps = Homebrew::InstallSteps::DSL.build do
-        delete_keychain_certificates "Example"
-      end
+      steps = Homebrew::InstallSteps::DSL.build { delete_keychain_certificates "Example" }
       allow(cask).to receive(:artifacts).and_return(Set[Cask::Artifact::PostflightSteps.new(cask, steps)])
 
       expect { described_class.new(cask).check_requirements }
         .to raise_error(Cask::CaskError, /postflight_steps artifact requires sudo/)
     end
 
-    it "allows install steps that can run without elevation" do
-      steps = Homebrew::InstallSteps::DSL.build do
-        run "/usr/bin/true"
-        set_ownership "/Applications/Example.app"
-        remove "/Applications/Example.app", sudo: :if_needed
-        symlink "/Applications/Example.app", "/tmp/example", sudo: :if_needed
+    context "without elevation" do
+      before do
+        steps = Homebrew::InstallSteps::DSL.build do
+          run "/usr/bin/true"
+          set_ownership "/Applications/Example.app"
+          remove "/Applications/Example.app", sudo: :if_needed
+          symlink "/Applications/Example.app", "/tmp/example", sudo: :if_needed
+        end
+        allow(cask).to receive(:artifacts).and_return(Set[Cask::Artifact::PostflightSteps.new(cask, steps)])
       end
-      allow(cask).to receive(:artifacts).and_return(Set[Cask::Artifact::PostflightSteps.new(cask, steps)])
 
-      expect { described_class.new(cask).check_requirements }.not_to raise_error
+      it "allows install steps that can run" do
+        expect { described_class.new(cask).check_requirements }.not_to raise_error
+      end
     end
 
     test_each([Cask::Artifact::UninstallPreflightSteps, Cask::Artifact::UninstallPostflightSteps]) do |artifact_class|

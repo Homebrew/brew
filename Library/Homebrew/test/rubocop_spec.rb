@@ -23,28 +23,33 @@ RSpec.describe "RuboCop" do
       ENV["XDG_CACHE_HOME"] = (HOMEBREW_CACHE.realpath/"style").to_s
     end
 
-    it "loads Rubydex from the installed platform gem" do
-      script = <<~RUBY
-        require ARGV.shift
-        $LOAD_PATH.reject! { |path| path.include?("/rubydex-") }
-        load ARGV.shift
-      RUBY
-      stdout, stderr, status = Bundler.with_unbundled_env do
-        ENV.delete_if do |key, _|
-          key.start_with?("HOMEBREW_") && homebrew_env_allowlist.exclude?(key)
-        end
-        ENV["XDG_CACHE_HOME"] = (HOMEBREW_CACHE.realpath/"style").to_s
+    context "with an installed platform gem" do
+      sig { returns([String, String, Process::Status]) }
+      let(:command_result) do
+        script = <<~RUBY
+          require ARGV.shift
+          $LOAD_PATH.reject! { |path| path.include?("/rubydex-") }
+          load ARGV.shift
+        RUBY
 
-        Open3.capture3(
-          RUBY_PATH.to_s, "-W0", "-e", script,
-          HOMEBREW_LIBRARY_PATH/"standalone.rb",
-          HOMEBREW_LIBRARY_PATH/"utils/rubocop.rb",
-          "-V",
-          chdir: HOMEBREW_LIBRARY_PATH
-        )
+        Bundler.with_unbundled_env do
+          ENV.delete_if { |key, _| key.start_with?("HOMEBREW_") && homebrew_env_allowlist.exclude?(key) }
+          ENV["XDG_CACHE_HOME"] = (HOMEBREW_CACHE.realpath/"style").to_s
+
+          Open3.capture3(
+            RUBY_PATH.to_s, "-W0", "-e", script,
+            HOMEBREW_LIBRARY_PATH/"standalone.rb",
+            HOMEBREW_LIBRARY_PATH/"utils/rubocop.rb",
+            "-V",
+            chdir: HOMEBREW_LIBRARY_PATH
+          )
+        end
       end
 
-      expect([stderr, status, stdout]).to match([be_empty, be_a_success, include("+Rubydex")])
+      it "loads Rubydex from the gem" do
+        stdout, stderr, status = command_result
+        expect([stderr, status, stdout]).to match([be_empty, be_a_success, include("+Rubydex")])
+      end
     end
 
     it "loads all Formula cops without errors" do

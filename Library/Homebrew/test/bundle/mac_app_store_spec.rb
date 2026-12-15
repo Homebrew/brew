@@ -312,10 +312,9 @@ RSpec.describe Homebrew::Bundle::MacAppStore do
       end
 
       it "falls back to `mas get` when `mas install` fails", :aggregate_failures do
-        expect(Homebrew::Bundle).to receive(:system).with(Pathname("mas"), "install", "123", verbose: false)
-                                                    .and_return(false)
-        expect(Homebrew::Bundle).to receive(:system).with(Pathname("mas"), "get", "123", verbose: false)
-                                                    .and_return(true)
+        mas = Pathname("mas")
+        expect(Homebrew::Bundle).to receive(:system).with(mas, "install", "123", verbose: false).and_return(false)
+        expect(Homebrew::Bundle).to receive(:system).with(mas, "get", "123", verbose: false).and_return(true)
         expect(described_class.preinstall!("foo", 123)).to be(true)
         expect(described_class.install!("foo", 123)).to be(true)
       end
@@ -359,23 +358,28 @@ RSpec.describe Homebrew::Bundle::MacAppStore do
       expect { described_class.cleanup!(items) }.to output("Uninstalled 1 app\n").to_stdout
     end
 
-    it "reports failed removals by readable app name without changing PATH", :aggregate_failures do
-      Homebrew.failed = false
-      ENV["PATH"] = "/usr/bin:/bin"
-      items = described_class.cleanup_items([Homebrew::Bundle::Dsl::Entry.new(:mas, "foo", id: 123)])
-      allow(Homebrew::Bundle).to receive(:system).with(Pathname("mas"), "uninstall", "456", verbose: false) do
-        expect(ENV.fetch("PATH")).to eq("/usr/bin:/bin")
-        false
+    context "with a failed removal" do
+      let(:items) { described_class.cleanup_items([Homebrew::Bundle::Dsl::Entry.new(:mas, "foo", id: 123)]) }
+      let(:failed_removal) do
+        message = a_string_including("Failed to uninstall Mac App Store dependencies: bar (456)")
+        change(Homebrew, :failed?).from(false)
+                                  .to(true)
+                                  .and(output(message).to_stderr)
+                                  .and(output("Uninstalled 0 apps\n").to_stdout)
       end
 
-      expect do
-        described_class.cleanup!(items)
-      end.to(
-        change(Homebrew, :failed?).from(false)
-          .to(true)
-          .and(output(a_string_including("Failed to uninstall Mac App Store dependencies: bar (456)")).to_stderr)
-          .and(output("Uninstalled 0 apps\n").to_stdout),
-      )
+      before do
+        Homebrew.failed = false
+        ENV["PATH"] = "/usr/bin:/bin"
+      end
+
+      it "reports the app name without changing PATH", :aggregate_failures do
+        expect(Homebrew::Bundle).to receive(:system).with(Pathname("mas"), "uninstall", "456", verbose: false) do
+          expect(ENV.fetch("PATH")).to eq("/usr/bin:/bin")
+          false
+        end
+        expect { described_class.cleanup!(items) }.to failed_removal
+      end
     end
   end
 end

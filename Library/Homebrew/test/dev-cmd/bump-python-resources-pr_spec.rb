@@ -48,41 +48,58 @@ RSpec.describe Homebrew::DevCmd::BumpPythonResourcesPr do
       allow(Utils::GemSetup).to receive(:install_bundler_gems!)
     end
 
-    context "when the resource can be updated" do
-      before do
-        allow(PyPI).to receive(:update_python_resources!) do
-          formula_path.write(formula_path.read.sub(old_url, new_url))
-        end
-        allow(Formulary).to receive(:clear_cache)
-        allow(Formulary).to receive(:from_path).with(formula_path).and_return(resource_formula(new_url))
-        allow(GitHub).to receive(:check_for_duplicate_pull_requests)
+    sig { void }
+    def stub_resource_update
+      allow(PyPI).to receive(:update_python_resources!) do
+        formula_path.write(formula_path.read.sub(old_url, new_url))
       end
+      allow(Formulary).to receive(:clear_cache)
+      allow(Formulary).to receive(:from_path).with(formula_path).and_return(resource_formula(new_url))
+      allow(GitHub).to receive(:check_for_duplicate_pull_requests)
+    end
 
-      it "updates vulnerable resources, prepares a PR, and restores a dry run", :aggregate_failures do
-        command = described_class.new([
+    context "with a dry run" do
+      sig { returns(Homebrew::DevCmd::BumpPythonResourcesPr) }
+      let(:command) do
+        described_class.new([
           "--packages=vulnerable", "--dry-run", "--no-fork", "--output=#{output_path}", "test"
         ])
+      end
+
+      before do
+        stub_resource_update
         allow(command.args.named).to receive(:to_formulae).and_return([resource_formula(old_url)])
-        expect(Homebrew::Bump).to receive(:create_pr) do |info, dry_run:, no_fork:|
-          expect([dry_run, no_fork]).to eq([true, true])
-          expect(info.pr_title).to eq("test: bump python resources")
-          expect(info.pr_message).to include(old_url)
-          expect(info.commits.fetch(0).sourcefile_path).to eq(formula_path)
+        allow(Homebrew::Bump).to receive(:create_pr)
+      end
+
+      it "prepares a pull request without forking" do
+        expect(Homebrew::Bump).to receive(:create_pr).with(
+          have_attributes({ pr_title: "test: bump python resources", pr_message: include(old_url),
+                            commits: have_attributes(first: have_attributes(sourcefile_path: formula_path)) }),
+          dry_run: true, no_fork: true,
+        )
+        command.run
+      end
+
+      it "updates the resource and revision before creating the PR", :aggregate_failures do
+        expect(Homebrew::Bump).to receive(:create_pr) do
           expect(formula_path.read).to include("revision 1", new_url)
           nil
         end
-
         command.run
-
-        expect(JSON.parse(output_path.read)).to include(
-          "attempted" => true,
-          "updated"   => false,
-          "reason"    => "Dry run",
-        )
-        expect(formula_path.read).to eq(original_contents)
       end
 
-      it "reports and preserves a successful non-dry-run update", :aggregate_failures do
+      it "reports the dry run and restores the formula", :aggregate_failures do
+        command.run
+        expect(JSON.parse(output_path.read))
+          .to include("attempted" => true, "updated" => false, "reason" => "Dry run")
+        expect(formula_path.read).to eq(original_contents)
+      end
+    end
+
+    context "with a successful non-dry-run update" do
+      before do
+        stub_resource_update
         command = described_class.new(["--packages=vulnerable", "--no-fork", "--output=#{output_path}", "test"])
         allow(command.args.named).to receive(:to_formulae).and_return([resource_formula(old_url)])
         allow(Homebrew::Bump).to receive(:create_pr)
@@ -90,7 +107,9 @@ RSpec.describe Homebrew::DevCmd::BumpPythonResourcesPr do
           .and_return("https://github.com/Homebrew/homebrew-core/pull/123")
 
         command.run
+      end
 
+      it "reports and preserves the update", :aggregate_failures do
         expect(JSON.parse(output_path.read)).to include(
           "attempted" => true,
           "updated"   => true,
@@ -100,23 +119,30 @@ RSpec.describe Homebrew::DevCmd::BumpPythonResourcesPr do
       end
     end
 
-    it "restores the formula when resource updating raises an error", :aggregate_failures do
-      command = described_class.new(["--packages=vulnerable", "--output=#{output_path}", "test"])
-      allow(command.args.named).to receive(:to_formulae).and_return([resource_formula(old_url)])
-      allow(PyPI).to receive(:update_python_resources!) do
-        formula_path.write("partially updated")
-        raise ArgumentError, "cannot resolve metadata"
+    context "when resource updating raises an error" do
+      sig { returns(Homebrew::DevCmd::BumpPythonResourcesPr) }
+      let(:command) { described_class.new(["--packages=vulnerable", "--output=#{output_path}", "test"]) }
+
+      before do
+        allow(command.args.named).to receive(:to_formulae).and_return([resource_formula(old_url)])
+        allow(PyPI).to receive(:update_python_resources!) do
+          formula_path.write("partially updated")
+          raise ArgumentError, "cannot resolve metadata"
+        end
       end
-      expect(Homebrew::Bump).not_to receive(:create_pr)
 
-      command.run
+      it "restores the formula", :aggregate_failures do
+        expect(Homebrew::Bump).not_to receive(:create_pr)
 
-      expect(JSON.parse(output_path.read)).to include(
-        "attempted" => false,
-        "updated"   => false,
-        "reason"    => "`update_python_resources!` raised `ArgumentError`: cannot resolve metadata",
-      )
-      expect(formula_path.read).to eq(original_contents)
+        command.run
+
+        expect(JSON.parse(output_path.read)).to include(
+          "attempted" => false,
+          "updated"   => false,
+          "reason"    => "`update_python_resources!` raised `ArgumentError`: cannot resolve metadata",
+        )
+        expect(formula_path.read).to eq(original_contents)
+      end
     end
   end
 end

@@ -16,12 +16,15 @@ RSpec.describe Option do
     expect(option).to have_attributes(to_s: "--foo", description: be_empty, inspect: '#<Option: "--foo">')
   end
 
-  specify "equality", :aggregate_failures do
-    foo = described_class.new("foo")
-    bar = described_class.new("bar")
-    expect(option).to eq(foo)
-    expect(option).not_to eq(bar)
-    expect(option).to eql(foo)
-    expect(option).not_to eql(bar)
+  describe "comparison" do
+    let!(:foo) { described_class.new("foo") }
+
+    specify "equality", :aggregate_failures do
+      bar = described_class.new("bar")
+      expect(option).to eq(foo)
+      expect(option).not_to eq(bar)
+      expect(option).to eql(foo)
+      expect(option).not_to eql(bar)
+    end
   end
 end

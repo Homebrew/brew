@@ -43,12 +43,9 @@ RSpec.describe Formulary, :no_api do
 
     test_each([[], ["--only-dependencies"], ["--formula"]]) do |flags|
       it "parses bottle formula options with #{flags.inspect}" do
-        expect(Homebrew::Cmd::InstallCmd.new([bottle_path.to_s, "--with-feature", *flags])
-          .args
-          .named
-          .to_formulae_and_casks(method: :bottle)
-          .first)
-          .to have_attributes(local_bottle_path: bottle_path.realpath)
+        command = Homebrew::Cmd::InstallCmd.new([bottle_path.to_s, "--with-feature", *flags])
+        formula = command.args.named.to_formulae_and_casks(method: :bottle).first
+        expect(formula).to have_attributes(local_bottle_path: bottle_path.realpath)
       end
     end
   end

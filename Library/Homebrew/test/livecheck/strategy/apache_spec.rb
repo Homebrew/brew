@@ -169,18 +169,18 @@ RSpec.describe Homebrew::Livecheck::Strategy::Apache do
       }
     end
 
-    it "finds versions in provided content", :aggregate_failures do
+    it "finds versions in cached directories" do
       expect(apache.find_versions(url: apache_urls[:version_dir], content: content[:directories]))
         .to eq(match_data[:cached_dirs])
+    end
 
-      expect(
-        apache.find_versions(
-          url:     apache_urls[:name_dir_bin],
-          regex:   generated[:name_dir_bin][:regex],
-          content: content[:files],
-        ),
-      ).to eq(match_data[:cached_files])
+    it "uses a custom regex for cached files" do
+      result = apache.find_versions(url: apache_urls[:name_dir_bin], regex: generated[:name_dir_bin][:regex],
+                                    content: content[:files])
+      expect(result).to eq(match_data[:cached_files])
+    end
 
+    it "scans cached directories with a block" do
       # This `strategy` block is unnecessary but it's intended to test using a
       # generated regex in a `strategy` block.
       expect(apache.find_versions(url: apache_urls[:version_dir], content: content[:directories]) do |page, regex|

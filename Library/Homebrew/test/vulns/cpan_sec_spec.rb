@@ -4,17 +4,16 @@
 require "vulns/cpan_sec"
 
 RSpec.describe Homebrew::Vulns::CPANSec do
-  let(:fixture) { TEST_FIXTURE_DIR/"vulns/cpansa.json" }
+  def fixture = TEST_FIXTURE_DIR/"vulns/cpansa.json"
   let(:cpansa) { described_class.from_file(fixture) }
 
   describe ".from_file" do
     it "raises Error on unparseable JSON" do
-      Dir.mktmpdir do |dir|
-        bad = Pathname(dir)/"cpansa.json"
-        bad.write "not json"
-        expect { described_class.from_file(bad) }
-          .to raise_error(Homebrew::Vulns::CachedFeed::Error, /Failed to parse cpansa\.json/)
-      end
+      dir = mktmpdir.to_s
+      bad = Pathname(dir)/"cpansa.json"
+      bad.write "not json"
+      expect { described_class.from_file(bad) }
+        .to raise_error(Homebrew::Vulns::CachedFeed::Error, /Failed to parse cpansa\.json/)
     end
   end
 
@@ -138,71 +137,76 @@ RSpec.describe Homebrew::Vulns::CPANSec do
   end
 
   describe ".load" do
+    let(:tmpdir) { mktmpdir.to_s }
+
     it "reads a fresh cache file without downloading", :aggregate_failures do
-      Dir.mktmpdir do |dir|
-        cache = Pathname(dir)
-        FileUtils.cp fixture, cache/"cpansa.json"
-        expect(Utils::Curl).not_to receive(:curl_download)
-        loaded = described_class.load(cache:)
-        expect(loaded.distributions).to include "DBI"
-      end
+      cache = Pathname(tmpdir)
+      FileUtils.cp fixture, cache/"cpansa.json"
+      expect(Utils::Curl).not_to receive(:curl_download)
+      loaded = described_class.load(cache:)
+      expect(loaded.distributions).to include "DBI"
     end
 
-    it "downloads to a temp file and atomically replaces a stale cache", :aggregate_failures do
-      Dir.mktmpdir do |dir|
-        cache = Pathname(dir)
-        stale = cache/"cpansa.json"
+    context "with stale cached distributions" do
+      let(:cache) { Pathname(tmpdir) }
+
+      let(:stale) { cache/"cpansa.json" }
+
+      let(:download_paths) { [] }
+
+      before do
         stale.write '{"dists": {}}'
         FileUtils.touch stale, mtime: Time.now - 100_000
-        expect(Utils::Curl).to receive(:curl_download) do |*_args, to:|
-          expect(to).not_to eq stale
+
+        allow(Utils::Curl).to receive(:curl_download) do |*_args, to:|
+          download_paths << to
           FileUtils.cp fixture, to
         end
+      end
+
+      it "downloads to a temp file and atomically replaces the cache", :aggregate_failures do
         expect(described_class.load(cache:).distributions).to include "DBI"
+        expect(download_paths).to contain_exactly(satisfy { |path| path != stale })
         expect(stale.read).to eq fixture.read
         expect(cache.children.map { |c| c.basename.to_s }).to eq ["cpansa.json"]
       end
     end
 
     it "downloads when the cache file is absent", :aggregate_failures do
-      Dir.mktmpdir do |dir|
-        cache = Pathname(dir)
-        expect(Utils::Curl).to receive(:curl_download) do |*_args, to:|
-          FileUtils.cp fixture, to
-        end
-        expect(described_class.load(cache:).advisories_for("Image-ExifTool").length).to eq 1
+      cache = Pathname(tmpdir)
+      expect(Utils::Curl).to receive(:curl_download) do |*_args, to:|
+        FileUtils.cp fixture, to
       end
+      expect(described_class.load(cache:).advisories_for("Image-ExifTool").length).to eq 1
     end
 
-    it "falls back to a stale cache when the download fails, leaving it intact", :aggregate_failures do
-      Dir.mktmpdir do |dir|
-        cache = Pathname(dir)
-        stale = cache/"cpansa.json"
+    context "with a failed cache refresh" do
+      def cache = Pathname(tmpdir)
+
+      let(:stale) { cache/"cpansa.json" }
+
+      let(:original) { stale.read }
+
+      let(:loaded) { described_class.load(cache:) }
+
+      before do
         FileUtils.cp fixture, stale
         FileUtils.touch stale, mtime: Time.now - 100_000
-        original = stale.read
-        expect(Utils::Curl).to receive(:curl_download)
-          .and_raise(ErrorDuringExecution.new(["curl"], status: 22))
-        loaded = T.let(nil, T.nilable(Homebrew::Vulns::CPANSec))
-        expect { loaded = described_class.load(cache:) }
-          .to output(/Failed to refresh cpansa\.json/).to_stderr
-        expect(loaded&.distributions).to include "DBI"
+
+        original
+      end
+
+      it "falls back to a stale cache when the download fails, leaving it intact", :aggregate_failures do
+        expect(Utils::Curl).to receive(:curl_download).and_raise(ErrorDuringExecution.new(["curl"], status: 22))
+        expect { loaded }.to output(/Failed to refresh cpansa\.json/).to_stderr
+        expect(loaded.distributions).to include "DBI"
         expect(stale.read).to eq original
       end
-    end
 
-    it "falls back to a stale cache when the fetched file is invalid, leaving it intact", :aggregate_failures do
-      Dir.mktmpdir do |dir|
-        cache = Pathname(dir)
-        stale = cache/"cpansa.json"
-        FileUtils.cp fixture, stale
-        FileUtils.touch stale, mtime: Time.now - 100_000
-        original = stale.read
+      it "falls back to a stale cache when the fetched file is invalid, leaving it intact", :aggregate_failures do
         expect(Utils::Curl).to receive(:curl_download) { |*_args, to:| to.write "not json" }
-        loaded = T.let(nil, T.nilable(Homebrew::Vulns::CPANSec))
-        expect { loaded = described_class.load(cache:) }
-          .to output(/Failed to refresh cpansa\.json/).to_stderr
-        expect(loaded&.distributions).to include "DBI"
+        expect { loaded }.to output(/Failed to refresh cpansa\.json/).to_stderr
+        expect(loaded.distributions).to include "DBI"
         expect(stale.read).to eq original
         expect(cache.children).to eq [stale]
       end

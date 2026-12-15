@@ -22,44 +22,57 @@ RSpec.describe Homebrew::Vulns::OSV, :needs_utils_curl do
       ]
     end
 
-    it "returns an array of vuln arrays aligned with the input", :aggregate_failures do
-      body = {
-        results: [
-          { vulns: [{ id: "CVE-2024-1111" }] },
-          { vulns: [] },
-          { vulns: [{ id: "CVE-2024-2222" }, { id: "CVE-2024-3333" }] },
-        ],
-      }
-      stub_curl curl_result(stdout: body.to_json)
-
-      results = described_class.query_batch(packages)
-
-      expect(results.size).to eq 3
-      expect(results.fetch(0).map { |v| v["id"] }).to eq ["CVE-2024-1111"]
-      expect(results.fetch(1)).to eq []
-      expect(results.fetch(2).map { |v| v["id"] }).to eq ["CVE-2024-2222", "CVE-2024-3333"]
-    end
-
-    it "posts each package under its given ecosystem, omitting version when nil", :aggregate_failures do
-      mixed = [
-        { ecosystem: "GIT", name: "https://github.com/a/a", version: "v1" },
-        { ecosystem: "PyPI", name: "requests", version: "2.31.0" },
-        { ecosystem: "Debian", name: "curl", version: nil },
-      ]
-      posted = T.let({}, T::Hash[String, T.untyped])
-      expect(Utils::Curl).to receive(:curl_output) do |*args, **_options|
-        expect(args.last).to eq "https://api.osv.dev/v1/querybatch"
-        posted = JSON.parse(args[args.index("--json") + 1])
-        curl_result(stdout: { results: [{}, {}, {}] }.to_json)
+    context "with the input" do
+      before do
+        body = {
+          results: [
+            { vulns: [{ id: "CVE-2024-1111" }] },
+            { vulns: [] },
+            { vulns: [{ id: "CVE-2024-2222" }, { id: "CVE-2024-3333" }] },
+          ],
+        }
+        stub_curl curl_result(stdout: body.to_json)
       end
 
-      described_class.query_batch(mixed)
+      it "returns an array of vuln arrays aligned", :aggregate_failures do
+        results = described_class.query_batch(packages)
 
-      expect(posted["queries"]).to eq [
-        { "package" => { "name" => "https://github.com/a/a", "ecosystem" => "GIT" }, "version" => "v1" },
-        { "package" => { "name" => "requests", "ecosystem" => "PyPI" }, "version" => "2.31.0" },
-        { "package" => { "name" => "curl", "ecosystem" => "Debian" } },
-      ]
+        expect(results.size).to eq 3
+        expect(results.fetch(0).map { |v| v["id"] }).to eq ["CVE-2024-1111"]
+        expect(results.fetch(1)).to eq []
+        expect(results.fetch(2).map { |v| v["id"] }).to eq ["CVE-2024-2222", "CVE-2024-3333"]
+      end
+    end
+
+    context "with mixed ecosystems" do
+      let(:mixed) do
+        [
+          { ecosystem: "GIT", name: "https://github.com/a/a", version: "v1" },
+          { ecosystem: "PyPI", name: "requests", version: "2.31.0" },
+          { ecosystem: "Debian", name: "curl", version: nil },
+        ]
+      end
+
+      let(:posted) { {} }
+
+      let(:batch_request) do
+        receive(:curl_output) do |*args, **_options|
+          posted["url"] = args.last
+          posted.merge!(JSON.parse(args[args.index("--json") + 1]))
+          curl_result(stdout: { results: [{}, {}, {}] }.to_json)
+        end
+      end
+
+      it "posts each package under its given ecosystem, omitting version when nil", :aggregate_failures do
+        expect(Utils::Curl).to batch_request
+        described_class.query_batch(mixed)
+        expect(posted.fetch("url")).to eq("https://api.osv.dev/v1/querybatch")
+        expect(posted["queries"]).to eq [
+          { "package" => { "name" => "https://github.com/a/a", "ecosystem" => "GIT" }, "version" => "v1" },
+          { "package" => { "name" => "requests", "ecosystem" => "PyPI" }, "version" => "2.31.0" },
+          { "package" => { "name" => "curl", "ecosystem" => "Debian" } },
+        ]
+      end
     end
 
     it "does not classify a missing query endpoint as a missing vulnerability" do
@@ -74,16 +87,22 @@ RSpec.describe Homebrew::Vulns::OSV, :needs_utils_curl do
       expect(described_class.query_batch([])).to eq []
     end
 
-    it "splits requests larger than BATCH_SIZE and reassembles results in order", :aggregate_failures do
-      stub_const("#{described_class}::BATCH_SIZE", 2)
-      expect(Utils::Curl).to receive(:curl_output).twice.and_return(
-        curl_result(stdout: { results: [{ vulns: [{ id: "A" }] }, { vulns: [{ id: "B" }] }] }.to_json),
-        curl_result(stdout: { results: [{ vulns: [{ id: "C" }] }] }.to_json),
-      )
+    context "with requests larger than BATCH_SIZE" do
+      let(:curl_request) do
+        receive(:curl_output).twice.and_return(
+          curl_result(stdout: { results: [{ vulns: [{ id: "A" }] }, { vulns: [{ id: "B" }] }] }.to_json),
+          curl_result(stdout: { results: [{ vulns: [{ id: "C" }] }] }.to_json),
+        )
+      end
 
-      results = described_class.query_batch(packages)
+      it "splits requests and reassembles results in order", :aggregate_failures do
+        stub_const("#{described_class}::BATCH_SIZE", 2)
+        expect(Utils::Curl).to curl_request
 
-      expect(results.map { |r| r.fetch(0)["id"] }).to eq %w[A B C]
+        results = described_class.query_batch(packages)
+
+        expect(results.map { |r| r.fetch(0)["id"] }).to eq %w[A B C]
+      end
     end
 
     it "raises ApiError when the results key is missing" do
@@ -113,31 +132,39 @@ RSpec.describe Homebrew::Vulns::OSV, :needs_utils_curl do
         .to raise_error(Homebrew::Vulns::OSV::ApiError, /expected 2 results, got 1/)
     end
 
-    it "follows per-result next_page_token, resubmitting only paged queries", :aggregate_failures do
-      page1 = {
-        results: [
-          { vulns: [{ id: "A1" }] },
-          { vulns: [{ id: "B1" }], next_page_token: "tok-b" },
-          { vulns: [{ id: "C1" }] },
-        ],
-      }
-      page2 = { results: [{ vulns: [{ id: "B2" }, { id: "B3" }] }] }
-      posted = T.let([], T::Array[T::Hash[String, T.untyped]])
-      expect(Utils::Curl).to receive(:curl_output).twice do |*args, **_options|
-        posted << JSON.parse(args[args.index("--json") + 1])
-        curl_result(stdout: (posted.one? ? page1 : page2).to_json)
+    context "with one paginated result" do
+      let(:posted) { [] }
+
+      let(:pages) do
+        [
+          {
+            results: [
+              { vulns: [{ id: "A1" }] },
+              { vulns: [{ id: "B1" }], next_page_token: "tok-b" },
+              { vulns: [{ id: "C1" }] },
+            ],
+          },
+          { results: [{ vulns: [{ id: "B2" }, { id: "B3" }] }] },
+        ]
       end
 
-      results = described_class.query_batch(packages)
+      let(:responses) do
+        receive(:curl_output).twice do |*args, **_options|
+          posted << JSON.parse(args[args.index("--json") + 1])
+          curl_result(stdout: pages.fetch(posted.length - 1).to_json)
+        end
+      end
 
-      expect(results.fetch(0).map { |v| v["id"] }).to eq %w[A1]
-      expect(results.fetch(1).map { |v| v["id"] }).to eq %w[B1 B2 B3]
-      expect(results.fetch(2).map { |v| v["id"] }).to eq %w[C1]
-      expect(posted.fetch(1)["queries"]).to eq [
-        { "package"    => { "name" => "https://github.com/b/b", "ecosystem" => "GIT" },
-          "version"    => "v2",
-          "page_token" => "tok-b" },
-      ]
+      it "follows per-result next_page_token, resubmitting only paged queries", :aggregate_failures do
+        expect(Utils::Curl).to responses
+        results = described_class.query_batch(packages)
+        expect(results.map { |hits| hits.map { |v| v["id"] } }).to eq([["A1"], %w[B1 B2 B3], ["C1"]])
+        expect(posted.fetch(1)["queries"]).to eq [
+          { "package"    => { "name" => "https://github.com/b/b", "ecosystem" => "GIT" },
+            "version"    => "v2",
+            "page_token" => "tok-b" },
+        ]
+      end
     end
 
     it "raises after MAX_PAGES continuation requests" do
@@ -162,16 +189,21 @@ RSpec.describe Homebrew::Vulns::OSV, :needs_utils_curl do
     end
   end
 
-  it "bounds requests while retaining the curl wrapper's retry policy" do
-    options = T.let({}, T::Hash[Symbol, Integer])
-    allow(Utils::Curl).to receive(:curl_output) do |*_args, **kwargs|
-      options = kwargs
-      curl_result(stdout: '{"id":"CVE-2024-1234"}')
+  context "with the curl wrapper" do
+    let(:options) do
+      options = T.let({}, T::Hash[Symbol, Integer])
+      allow(Utils::Curl).to receive(:curl_output) do |*_args, **kwargs|
+        options = kwargs
+        curl_result(stdout: '{"id":"CVE-2024-1234"}')
+      end
+
+      described_class.vulnerability("CVE-2024-1234")
+      options
     end
 
-    described_class.vulnerability("CVE-2024-1234")
-
-    expect(options).to eq(connect_timeout: 15, max_time: 60, retry_max_time: 120)
+    it "bounds requests and retains its retry policy" do
+      expect(options).to eq(connect_timeout: 15, max_time: 60, retry_max_time: 120)
+    end
   end
 
   describe ".vulnerability" do
@@ -215,15 +247,11 @@ RSpec.describe Homebrew::Vulns::OSV, :needs_utils_curl do
     end
 
     it "URL-encodes the id in the request path", :aggregate_failures do
-      requested = T.let("", String)
-      expect(Utils::Curl).to receive(:curl_output) do |*args, **_options|
-        requested = args.fetch(-1)
+      expect(Utils::Curl).to receive(:curl_output) do |*args, **|
+        expect(args.fetch(-1)).to eq "https://api.osv.dev/v1/vulns/GO-2024-1%2F2"
         curl_result(stdout: { id: "GO-2024-1/2" }.to_json)
       end
-
       described_class.vulnerability("GO-2024-1/2")
-
-      expect(requested).to eq "https://api.osv.dev/v1/vulns/GO-2024-1%2F2"
     end
 
     it "raises ApiError when curl reports failure" do
