@@ -314,30 +314,7 @@ RSpec.configure do |config| # rubocop:disable Metrics/BlockLength
     ensure_test_dependency!(which("unzip"), "Unzip is not installed.")
   end
 
-  config.around do |example|
-    Homebrew.raise_deprecation_exceptions = true
-    Homebrew.auditing = false
-
-    Tap.installed.each(&:clear_cache)
-    Cacheable::Registry.clear_all_caches
-    FormulaInstaller.attempted.clear
-    FormulaInstaller.installed.clear
-    FormulaInstaller.fetched.clear
-    Utils::Curl.clear_path_cache
-
-    TEST_DIRECTORIES.each(&:mkpath)
-
-    @__homebrew_failed = Homebrew.failed?
-
-    initial_dirs = Keg.prefix_subdirectories
-    @__files_before_test = Test::Helper::Files.find_files
-
-    @__env = ENV.to_hash # dup doesn't work on ENV
-
-    @__stdout = $stdout.clone
-    @__stderr = $stderr.clone
-    @__stdin = $stdin.clone
-
+  link_api_cache = lambda do
     # Link original API cache files to test cache directory.
     source_api_cache = Pathname("#{ENV.fetch("HOMEBREW_CACHE")}/api")
 
@@ -389,6 +366,50 @@ RSpec.configure do |config| # rubocop:disable Metrics/BlockLength
         FileUtils.ln package_path, target unless target.exist?
       end
     end
+  end
+
+  api_cache = HOMEBREW_CACHE/"api"
+  # Writes, `touch`, `chmod` and replacements all change one of these.
+  api_cache_state = lambda do
+    next [] unless api_cache.exist?
+
+    Find.find(api_cache).map do |path|
+      stat = File.lstat(path)
+      [path, stat.ino, stat.mode, stat.size, stat.mtime]
+    end
+  end
+  pristine_api_cache = nil
+
+  config.around do |example|
+    Homebrew.raise_deprecation_exceptions = true
+    Homebrew.auditing = false
+
+    Tap.installed.each(&:clear_cache)
+    Cacheable::Registry.clear_all_caches
+    FormulaInstaller.attempted.clear
+    FormulaInstaller.installed.clear
+    FormulaInstaller.fetched.clear
+    Utils::Curl.clear_path_cache
+
+    TEST_DIRECTORIES.each(&:mkpath)
+
+    @__homebrew_failed = Homebrew.failed?
+
+    initial_dirs = Keg.prefix_subdirectories
+    @__files_before_test = Test::Helper::Files.find_files
+
+    @__env = ENV.to_hash # dup doesn't work on ENV
+
+    @__stdout = $stdout.clone
+    @__stderr = $stderr.clone
+    @__stdin = $stdin.clone
+
+    # Every example starts with the same private API cache. Rebuilding it costs
+    # more than most examples, so keep it until an example changes it.
+    if pristine_api_cache.nil?
+      link_api_cache.call
+      pristine_api_cache = api_cache_state.call
+    end
 
     begin
       if example.metadata.keys.exclude?(:focus) && !ENV.key?("HOMEBREW_VERBOSE_TESTS")
@@ -428,8 +449,14 @@ RSpec.configure do |config| # rubocop:disable Metrics/BlockLength
         raise "HOMEBREW_USER_CONFIG_HOME (#{user_config_home}) is not sandboxed under HOME (#{Dir.home})"
       end
 
+      pristine_api_cache = nil if pristine_api_cache != api_cache_state.call
+      test_directories = if pristine_api_cache.present?
+        TEST_DIRECTORIES - [HOMEBREW_CACHE, api_cache] + (HOMEBREW_CACHE.children - [api_cache])
+      else
+        TEST_DIRECTORIES
+      end
       FileUtils.rm_rf [
-        *TEST_DIRECTORIES,
+        *test_directories,
         *Keg.must_exist_subdirectories,
         HOMEBREW_LINKED_KEGS,
         HOMEBREW_PINNED_KEGS,
