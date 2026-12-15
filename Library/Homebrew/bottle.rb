@@ -3,7 +3,7 @@
 
 require "utils/interrupts"
 
-require "unpack_strategy"
+autoload :UnpackStrategy, "unpack_strategy"
 
 class Bottle
   include Downloadable

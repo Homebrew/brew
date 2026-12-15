@@ -149,6 +149,9 @@ module Homebrew
   end
 end
 
+# `Sandbox` is loaded on demand, but formulae may use its `PTY` dependency without requiring it.
+autoload :PTY, "pty"
+
 require "PATH"
 ENV["HOMEBREW_PATH"] ||= ENV.fetch("PATH")
 original_paths = PATH.new(ENV.fetch("HOMEBREW_PATH")).filter_map do |p|

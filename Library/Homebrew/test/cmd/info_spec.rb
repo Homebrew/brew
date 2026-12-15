@@ -100,13 +100,16 @@ RSpec.describe Homebrew::Cmd::Info do
         "-I", $LOAD_PATH.join(File::PATH_SEPARATOR),
         "-rglobal", "-rcmd/info",
         "-e", <<~RUBY
-          deferred = %w[cask/cask.rb missing_formula.rb].map { |path| HOMEBREW_LIBRARY_PATH/path }
+          deferred = %w[
+            cask/cask.rb extend/ENV/super.rb missing_formula.rb os/third_party_homebrew.rb unpack_strategy.rb
+          ].map { |path| HOMEBREW_LIBRARY_PATH/path }
+          require "formula"
           puts $LOADED_FEATURES & deferred.map(&:to_s)
         RUBY
       )
     end
 
-    it "defers the cask implementation and missing formula lookup" do
+    it "defers code that is only needed to install, build or handle casks and missing formulae" do
       stdout, stderr, status = command_result
       expect([stdout, stderr, status.success?]).to eq(["", "", true])
     end
