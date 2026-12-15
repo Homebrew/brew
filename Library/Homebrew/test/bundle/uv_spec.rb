@@ -437,6 +437,19 @@ RSpec.describe Homebrew::Bundle::Uv do
           .to eq([["example-dependency>=0.27, <0.29"], 'uv "other-tool", with: ["example-dependency>=0.27, <0.29"]'])
       end
 
+      it "turns the URL, Git and file with requirements uv lists into direct references" do
+        stub_tool_list(<<~OUTPUT)
+          example-tool v1.0 [with: wheel https://example.com/wheel.whl, repo git+https://example.com/repo@main, localfile:///tmp/local.whl]
+          - example-tool
+        OUTPUT
+
+        expect(dumper.packages.first&.dig(:with)).to eq([
+          "local @ file:///tmp/local.whl",
+          "repo @ git+https://example.com/repo@main",
+          "wheel @ https://example.com/wheel.whl",
+        ])
+      end
+
       it "preserves extras for the main tool requirement" do
         stub_tool_list(<<~OUTPUT)
           example-tool v0.129.0 [extras: all, standard]
