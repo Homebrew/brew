@@ -49,18 +49,8 @@ RSpec.shared_context "Homebrew Cask" do # rubocop:disable RSpec/ContextWording
     begin
       Cask::Config::DEFAULT_DIRS_PATHNAMES.each_value(&:mkpath)
 
-      CoreCaskTap.instance.tap do |tap|
-        fixture_cask_dir = TEST_FIXTURE_DIR/"cask/Casks"
-        fixture_cask_dir.glob("**/*.rb").group_by(&:dirname).each do |dir, paths|
-          # These are only used manually in tests since they
-          # would otherwise conflict with other casks.
-          next if dir.basename.to_s == "outdated"
-
-          FileUtils.ln_sf paths, (tap.cask_dir/dir.relative_path_from(fixture_cask_dir)).tap(&:mkpath)
-        end
-
-        tap.clear_cache
-      end
+      # `spec_helper.rb` links the fixture casks.
+      CoreCaskTap.instance.clear_cache
 
       third_party_tap.tap do |tap|
         tap.path.parent.mkpath
@@ -73,7 +63,6 @@ RSpec.shared_context "Homebrew Cask" do # rubocop:disable RSpec/ContextWording
     ensure
       FileUtils.rm_rf Cask::Config::DEFAULT_DIRS_PATHNAMES.values
       FileUtils.rm_rf [Cask::Config.new.binarydir, Cask::Caskroom.path, Cask::Cache.path]
-      FileUtils.rm_rf CoreCaskTap.instance.path
       FileUtils.rm_rf third_party_tap.path
       FileUtils.rm_rf third_party_tap.path.parent
     end

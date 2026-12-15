@@ -73,6 +73,10 @@ TEST_DIRECTORIES = [
   HOMEBREW_ALIASES,
 ].freeze
 
+# Rebuilding these costs more than most examples, so they are kept between
+# examples until one changes them.
+REUSABLE_TEST_DIRECTORIES = [HOMEBREW_CACHE/"api", CoreCaskTap.instance.path].freeze
+
 module Test
   module Helper
     module Dependencies
@@ -368,17 +372,29 @@ RSpec.configure do |config| # rubocop:disable Metrics/BlockLength
     end
   end
 
-  api_cache = HOMEBREW_CACHE/"api"
-  # Writes, `touch`, `chmod` and replacements all change one of these.
-  api_cache_state = lambda do
-    next [] unless api_cache.exist?
+  link_fixture_casks = lambda do
+    fixture_cask_dir = TEST_FIXTURE_DIR/"cask/Casks"
+    fixture_cask_dir.glob("**/*.rb").group_by(&:dirname).each do |dir, paths|
+      # These are only used manually in tests since they
+      # would otherwise conflict with other casks.
+      next if dir.basename.to_s == "outdated"
 
-    Find.find(api_cache).map do |path|
+      FileUtils.ln_sf paths, (CoreCaskTap.instance.cask_dir/dir.relative_path_from(fixture_cask_dir)).tap(&:mkpath)
+    end
+  end
+
+  api_cache, cask_tap = REUSABLE_TEST_DIRECTORIES
+  # Writes, `touch`, `chmod` and replacements all change one of these.
+  directory_state = lambda do |directory|
+    next [] unless directory.exist?
+
+    Find.find(directory).map do |path|
       stat = File.lstat(path)
       [path, stat.ino, stat.mode, stat.size, stat.mtime]
     end
   end
   pristine_api_cache = nil
+  pristine_cask_tap = nil
 
   config.around do |example|
     Homebrew.raise_deprecation_exceptions = true
@@ -404,11 +420,18 @@ RSpec.configure do |config| # rubocop:disable Metrics/BlockLength
     @__stderr = $stderr.clone
     @__stdin = $stdin.clone
 
-    # Every example starts with the same private API cache. Rebuilding it costs
-    # more than most examples, so keep it until an example changes it.
     if pristine_api_cache.nil?
       link_api_cache.call
-      pristine_api_cache = api_cache_state.call
+      pristine_api_cache = directory_state.call(api_cache)
+    end
+
+    # Only `:cask` examples see the fixture casks.
+    if !example.metadata[:cask]
+      FileUtils.rm_rf cask_tap
+      pristine_cask_tap = nil
+    elsif pristine_cask_tap.nil?
+      link_fixture_casks.call
+      pristine_cask_tap = directory_state.call(cask_tap)
     end
 
     begin
@@ -449,7 +472,8 @@ RSpec.configure do |config| # rubocop:disable Metrics/BlockLength
         raise "HOMEBREW_USER_CONFIG_HOME (#{user_config_home}) is not sandboxed under HOME (#{Dir.home})"
       end
 
-      pristine_api_cache = nil if pristine_api_cache != api_cache_state.call
+      pristine_api_cache = nil if pristine_api_cache != directory_state.call(api_cache)
+      pristine_cask_tap = nil if pristine_cask_tap != directory_state.call(cask_tap)
       test_directories = if pristine_api_cache.present?
         TEST_DIRECTORIES - [HOMEBREW_CACHE, api_cache] + (HOMEBREW_CACHE.children - [api_cache])
       else
@@ -465,7 +489,7 @@ RSpec.configure do |config| # rubocop:disable Metrics/BlockLength
         HOMEBREW_PREFIX/"Caskroom",
         HOMEBREW_PREFIX/"var/homebrew/sandbox",
         HOMEBREW_PREFIX/"Frameworks",
-        HOMEBREW_LIBRARY/"Taps/homebrew/homebrew-cask",
+        *(cask_tap unless pristine_cask_tap),
         HOMEBREW_LIBRARY/"Taps/homebrew/homebrew-bar",
         HOMEBREW_LIBRARY/"Taps/homebrew/homebrew-foo",
         HOMEBREW_LIBRARY/"Taps/homebrew/homebrew-test-bot",
