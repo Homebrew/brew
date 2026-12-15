@@ -540,6 +540,119 @@ RSpec.describe Homebrew::DownloadQueue do
     interrupter.kill if interrupter && !interrupter.join(1)
   end
 
+  it "cancels downloads that were never fetched when shut down", :aggregate_failures, timeout: 5 do
+    download_started = Queue.new
+    download_interrupted = Queue.new
+    release_download = Queue.new
+    allow(retryable_download).to receive(:fetch) do
+      download_started << true
+      release_download.pop
+      cached_download
+    rescue Interrupt
+      download_interrupted << true
+      raise
+    end
+
+    download_queue.enqueue(downloadable)
+    expect(download_started.pop(timeout: 1)).to be(true)
+    # e.g. `Interrupt` reached the caller's `ensure` before `fetch` was called.
+    download_queue.shutdown
+
+    expect(download_interrupted.pop(timeout: 1)).to be(true)
+  ensure
+    release_download&.push(true)
+  end
+
+  it "cancels a download whose enqueue was interrupted when shut down", :aggregate_failures, timeout: 5 do
+    download_started = Queue.new
+    download_interrupted = Queue.new
+    release_download = Queue.new
+    allow(retryable_download).to receive(:fetch) do
+      download_started << true
+      release_download.pop
+      cached_download
+    rescue Interrupt
+      download_interrupted << true
+      raise
+    end
+    # e.g. `Interrupt` arrived right after the download was scheduled, before `enqueue` recorded it.
+    allow(Concurrent::Promises).to receive(:future_on).and_wrap_original do |original, *args, &block|
+      original.call(*args, &block)
+      download_started.pop(timeout: 1)
+      raise Interrupt
+    end
+
+    expect { download_queue.enqueue(downloadable) }.to raise_error(Interrupt)
+    expect(download_queue.downloads).to be_empty
+    download_queue.shutdown
+
+    expect(download_interrupted.pop(timeout: 1)).to be(true)
+  ensure
+    release_download&.push(true)
+  end
+
+  context "when shut down after an interrupted fetch" do
+    # A bottle manifest whose download waits for the interrupt, so `fetch(only:)` has something to interrupt.
+    def blocked_manifest(started)
+      manifest = instance_double(
+        Resource::BottleManifest,
+        cached_download:       HOMEBREW_CACHE/"downloads/testball_manifest.json",
+        download_key:          HOMEBREW_CACHE/"downloads/testball_manifest.json",
+        checksum:              nil,
+        downloaded_and_valid?: false,
+        downloader:            nil,
+        download_queue_name:   "testball",
+        download_queue_type:   "Bottle Manifest",
+      )
+      allow(manifest).to receive(:is_a?) { |klass| klass == Resource::BottleManifest }
+      allow(manifest).to receive(:download_queue_message) do
+        started.count_down
+        # Wait here for the interrupt, so a TTY run never reaches the progress rendering.
+        sleep
+      end
+      manifest_download = instance_double(Homebrew::RetryableDownload)
+      allow(manifest_download).to receive(:fetch) { sleep }
+      allow(Homebrew::RetryableDownload).to receive(:new) do |queued, **|
+        queued.equal?(manifest) ? manifest_download : retryable_download
+      end
+      manifest
+    end
+
+    it "lets interrupted workers finish cleaning up", :aggregate_failures, timeout: 5 do
+      started = Concurrent::CountDownLatch.new(2)
+      release_cleanup = Queue.new
+      download_cleaned_up = Queue.new
+      allow(retryable_download).to receive(:fetch) do
+        started.count_down
+        sleep
+      rescue Interrupt
+        # Like `SystemCommand` stopping curl before it raises again.
+        release_cleanup.pop
+        download_cleaned_up << true
+        raise
+      end
+
+      download_queue.enqueue(blocked_manifest(started))
+      download_queue.enqueue(downloadable)
+      fetch_thread = Thread.current
+      interrupter = Thread.new { fetch_thread.raise(Interrupt) if started.wait(1) }
+
+      # The bottle download is left queued, so `shutdown` still finds it unresolved.
+      expect { download_queue.fetch(only: Resource::BottleManifest) }.to raise_error(Interrupt)
+
+      shutdown_thread = Thread.new { download_queue.shutdown }
+      # `shutdown` waits for the cleanup instead of interrupting the worker again.
+      expect(shutdown_thread.join(0.5)).to be_nil
+      release_cleanup << true
+      shutdown_thread.join
+      expect(download_cleaned_up.pop(timeout: 1)).to be(true)
+    ensure
+      release_cleanup&.push(true)
+      interrupter.kill if interrupter && !interrupter.join(1)
+      shutdown_thread&.join(1)
+    end
+  end
+
   it "promotes an in-flight download to queued staging", :aggregate_failures do
     expect(retryable_download).to receive(:fetch).once.and_return(cached_download)
     expect(downloadable).to receive(:stage_from_download_queue?).with(cached_download, pour: false).and_return(true)

@@ -410,6 +410,12 @@ module Homebrew
 
     sig { void }
     def shutdown
+      # `fetch` is what waits for downloads. Callers get here from `ensure`, so an
+      # exception raised between `enqueue` and `fetch` (e.g. `Interrupt`) arrives with
+      # downloads still running: stop them rather than letting the pool finish them first.
+      # Ask the pool rather than `downloads`: an interrupted `enqueue` may have scheduled
+      # a download without recording it anywhere yet.
+      cancel if pool.completed_task_count < pool.scheduled_task_count
       pool.shutdown
       pool.wait_for_termination
     end
@@ -471,7 +477,10 @@ module Homebrew
       # Signal cooperative cancellation and interrupt any active worker threads.
       # Raising Interrupt on the thread triggers the existing rescue Interrupt in
       # system_command.rb which sends SIGINT to the curl subprocess directly.
-      @cancelled.make_true
+      # Only do this once: `shutdown` can follow a cancelled `fetch`, and a second
+      # `Interrupt` would cut short the workers' cleanup (e.g. stopping curl).
+      return unless @cancelled.make_true
+
       @active_threads.each { |thread| thread.raise(Interrupt) }
     end
 
