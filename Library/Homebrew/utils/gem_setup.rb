@@ -114,6 +114,24 @@ module Utils
       ENV["GEM_SPEC_CACHE"] = gem_cache if gem_cache
     end
 
+    # `vendor/bundle/bundler/setup.rb` adds every gem in `Gemfile.lock` to the
+    # front of `$LOAD_PATH`, including development gems that are only installed
+    # on demand. Ruby searches every load path for each statically linked
+    # extension it requires, so leave out the gems that are not installed.
+    def self.remove_missing_bundler_load_paths!(count)
+      @bundler_load_paths = $LOAD_PATH.shift(count)
+      $LOAD_PATH.unshift(*@bundler_load_paths.select { File.directory?(it) })
+    end
+
+    def self.add_installed_bundler_load_paths!
+      bundler_load_paths = @bundler_load_paths
+      return if bundler_load_paths.nil?
+
+      index = $LOAD_PATH.index { bundler_load_paths.include?(it) } || 0
+      $LOAD_PATH.reject! { bundler_load_paths.include?(it) }
+      $LOAD_PATH.insert(index, *bundler_load_paths.select { File.directory?(it) })
+    end
+
     def self.install_gem!(name, version: nil, setup_gem_environment: true)
       setup_gem_environment! if setup_gem_environment
 
@@ -299,6 +317,7 @@ module Utils
       end
 
       if bundle_installed
+        add_installed_bundler_load_paths!
         # `bundle clean` can remove load paths just as `bundle install` can add them.
         Homebrew::Bootsnap.reset! if defined?(Homebrew::Bootsnap) # Gem setup can run before Bootsnap loads
         write_user_gem_groups(groups)
