@@ -139,7 +139,10 @@ module Hardware
 
       sig { params(key: String).returns(Integer) }
       def sysctl_int(key)
-        sysctl_n(key).to_i & 0xffffffff
+        (@integer_properties ||= T.let({}, T.nilable(T::Hash[String, Integer]))).fetch(key) do
+          require "os/mac/ffi/sysctl"
+          @integer_properties[key] = OS::Mac::FFI::Sysctl.integer(key) & 0xffffffff
+        end
       end
 
       sig { params(keys: String).returns(String) }
