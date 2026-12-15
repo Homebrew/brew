@@ -236,6 +236,25 @@ RSpec.describe Utils::Analytics do
     end
   end
 
+  describe "::write_influx" do
+    it "sends to the dev host when HOMEBREW_INFLUXDB_DEV_HOST is set" do
+      ENV["HOMEBREW_INFLUXDB_DEV_HOST"] = "1"
+      expect(described_class).to receive(:deferred_curl)
+        .with("https://dev.analytics.brew.sh/api/v2/write?bucket=analytics&precision=s", anything)
+
+      described_class.write_influx("body")
+    end
+  end
+
+  describe "::debug_reporting?" do
+    it "is true when HOMEBREW_INFLUXDB_DEV_HOST is set" do
+      ENV.delete("HOMEBREW_ANALYTICS_DEBUG")
+      ENV["HOMEBREW_INFLUXDB_DEV_HOST"] = "1"
+
+      expect(described_class.debug_reporting?).to be(true)
+    end
+  end
+
   describe "::deferred_curl" do
     it "forwards args and silences subprocess output outside debug mode", :aggregate_failures do
       ENV.delete("HOMEBREW_ANALYTICS_DEBUG")

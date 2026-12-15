@@ -378,6 +378,20 @@ passed: true))
       }]
     end
 
+    it "queries the dev host when HOMEBREW_INFLUXDB_DEV_HOST is set" do
+      ENV["HOMEBREW_INFLUXDB_DEV_HOST"] = "1"
+      command = described_class.new
+      bridge = mktmpdir/"fake-python"
+      bridge.write "#!/bin/sh\ncat\n"
+      bridge.chmod 0755
+      allow(command).to receive(:venv_python).and_return(bridge)
+      records = []
+
+      command.each_influx_record("SELECT 1") { |record| records << record }
+
+      expect(records).to contain_exactly(a_hash_including("host" => "dev.analytics.brew.sh"))
+    end
+
     it "reports unauthenticated bridge errors as a token problem" do
       command = described_class.new
       bridge = mktmpdir/"fake-python"
