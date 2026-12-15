@@ -389,10 +389,6 @@ check-git-version
 
 setup_ca_certificates
 
-# Redetermine curl and git paths as we may have forced some options above.
-setup_curl
-setup_git
-
 # A bug in the auto-update process prior to 3.1.2 means $HOMEBREW_BOTTLE_DOMAIN
 # could be passed down with the default domain.
 # This is problematic as this is will be the old bottle domain.
@@ -450,9 +446,9 @@ export HOMEBREW_BOTTLE_DEFAULT_DOMAIN
 export HOMEBREW_CURL_SPEED_LIMIT
 export HOMEBREW_CURL_SPEED_TIME
 
+# XCODE_SELECT_PATH set by setup_git
 if [[ -n "${HOMEBREW_MACOS}" && -x "/usr/bin/xcode-select" ]]
 then
-  XCODE_SELECT_PATH="$('/usr/bin/xcode-select' --print-path 2>/dev/null)"
   if [[ "${XCODE_SELECT_PATH}" == "/" ]]
   then
     odie <<EOS
