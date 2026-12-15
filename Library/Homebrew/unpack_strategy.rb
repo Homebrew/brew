@@ -2,7 +2,7 @@
 # frozen_string_literal: true
 
 require "mktemp"
-require "sandbox"
+autoload :Sandbox, "sandbox"
 require "system_command"
 require "unpack_strategy/path"
 require "utils/output"

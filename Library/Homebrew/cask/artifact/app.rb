@@ -2,6 +2,7 @@
 # frozen_string_literal: true
 
 require "cask/artifact/moved"
+require "cask/macos"
 require "cask/caskroom"
 
 module Cask
