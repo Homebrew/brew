@@ -195,11 +195,12 @@ module OS
             <<~EOS
               platform (as-of September 2026, announced August 2025).
 
-              Apple have dropped Intel x86_64 support in macOS Golden Gate (27).
+              Apple have stopped selling Intel Macs and dropped Intel x86_64 support
+              in macOS Golden Gate (27).
               GitHub Actions are dropping macOS Intel x86_64 runners in 2027.
               Homebrew is a non-profit project run entirely by volunteers, not employees.
-              If the biggest companies in the world cannot support macOS Intel x86_64
-              any longer, sadly neither can we.
+              As macOS and CI support for Intel x86_64 goes away, we cannot keep
+              building or testing for it.
             EOS
           elsif OS::Mac.version.prerelease?
             "pre-release version."
