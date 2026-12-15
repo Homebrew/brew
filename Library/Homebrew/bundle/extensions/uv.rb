@@ -20,6 +20,10 @@ module Homebrew
       # tool installed from one is dumped without a `source:` rather than with
       # one that would then fail to parse.
       LOCAL_SOURCE_REGEX = %r{\A(?:git\+)?(?:file://|\.{0,2}/)}
+      # `uv tool list` shows an additional requirement installed from a URL as
+      # `name URL`, or as `namefile://path` for a local file, where
+      # `uv tool install` only accepts `name @ URL`.
+      WITH_DIRECT_REFERENCE_REGEX = %r{\A(\S+?)(?: (?=\S+://)|(?=file://))}
 
       class << self
         sig { override.returns(Symbol) }
@@ -240,7 +244,7 @@ module Homebrew
               last_requirement = entries.pop
               entries << "#{last_requirement}, #{normalize_constraint(requirement)}" if last_requirement
             else
-              entries << requirement
+              entries << requirement.sub(WITH_DIRECT_REFERENCE_REGEX, "\\1 @ ")
             end
           end
 
