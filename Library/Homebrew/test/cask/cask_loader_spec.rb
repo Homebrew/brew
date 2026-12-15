@@ -218,6 +218,32 @@ RSpec.describe Cask::CaskLoader, :cask do
     end
   end
 
+  describe "::find_cask_in_tap" do
+    let(:tap) { CoreCaskTap.instance }
+
+    context "when using the API" do
+      before do
+        tokens = %w[local-caffeine font-foo]
+        allow(Homebrew::API).to receive(:cask_tokens).and_return(tokens)
+        allow(Homebrew::API).to receive(:cask_token?) { |token| tokens.include?(token) }
+        tap.clear_cache
+      end
+
+      after { tap.clear_cache }
+
+      it "returns the same paths as the tap's cask files", :aggregate_failures do
+        expect(described_class.find_cask_in_tap("local-caffeine", tap)).to eq tap.cask_dir/"l/local-caffeine.rb"
+        tap.cask_files_by_name.each do |token, path|
+          expect(described_class.find_cask_in_tap(token, tap)).to eq path
+        end
+      end
+
+      it "returns an unsharded path for an unknown cask" do
+        expect(described_class.find_cask_in_tap("missing", tap)).to eq tap.cask_dir/"missing.rb"
+      end
+    end
+  end
+
   describe "::load_from_installed_caskfile" do
     let(:caskfile) do
       (Cask::Caskroom.path/"stubbed/.metadata/1.0/20250101000000.000/Casks").tap(&:mkpath)/"stubbed.json"
