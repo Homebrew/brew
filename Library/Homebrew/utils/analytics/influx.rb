@@ -106,7 +106,7 @@ module Utils
         require "utils/popen"
 
         request = {
-          host:     URI.parse(Utils::Analytics::INFLUX_HOST).host,
+          host:     URI.parse(Utils::Analytics.influx_host).host,
           org:      Utils::Analytics::INFLUX_ORG,
           database: Utils::Analytics::INFLUX_BUCKET,
           query:,

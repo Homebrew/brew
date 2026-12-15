@@ -87,8 +87,21 @@ module Utils
           "--data-binary", body
         ]
 
-        url = "#{INFLUX_HOST}/api/v2/write?bucket=#{INFLUX_BUCKET}&precision=s"
+        url = "#{influx_host}/api/v2/write?bucket=#{INFLUX_BUCKET}&precision=s"
         deferred_curl(url, args)
+      end
+
+      sig { returns(String) }
+      def influx_host
+        return INFLUX_HOST if ENV["HOMEBREW_INFLUXDB_DEV_HOST"].blank?
+
+        INFLUX_HOST.sub("://", "://dev.")
+      end
+
+      # Always debug requests sent to the dev host so its responses are visible.
+      sig { returns(T::Boolean) }
+      def debug_reporting?
+        ENV["HOMEBREW_ANALYTICS_DEBUG"].present? || ENV["HOMEBREW_INFLUXDB_DEV_HOST"].present?
       end
 
       sig { params(url: String, args: T::Array[String]).void }
@@ -96,7 +109,7 @@ module Utils
         require "utils/curl"
 
         curl = Utils::Curl.curl_executable
-        if ENV["HOMEBREW_ANALYTICS_DEBUG"]
+        if debug_reporting?
           # Keep the response and curl's error message so a failure shows why.
           failure_args = if Utils::Curl.curl_supports_fail_with_body?
             Utils::Curl.curl_fail_with_body_args
@@ -114,7 +127,7 @@ module Utils
           Process.detach(pid)
         end
       rescue => e
-        odebug "Failed to send analytics: #{e}", always_display: ENV["HOMEBREW_ANALYTICS_DEBUG"].present?
+        odebug "Failed to send analytics: #{e}", always_display: debug_reporting?
       end
 
       sig {
