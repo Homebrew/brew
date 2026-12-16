@@ -411,6 +411,7 @@ RSpec.describe Homebrew::Cmd::Bundle::CheckSubcommand, :no_api do
 
     it "stops checking after the first VSCode extension", :aggregate_failures do
       allow_any_instance_of(Pathname).to receive(:read).and_return("vscode 'abc'\nvscode 'def'")
+      allow(Homebrew::Bundle::VscodeExtension).to receive(:installed_extensions).and_return([])
 
       expect_any_instance_of(Homebrew::Bundle::VscodeExtension).to \
         receive(:exit_early_check).once.and_call_original
