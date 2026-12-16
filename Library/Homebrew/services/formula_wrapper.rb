@@ -429,6 +429,9 @@ module Homebrew
         service = Formulary.from_path(keg_formula_path).service
         service.name(macos: service_name, linux: service_name)
         service
+      rescue FormulaUnreadableError, FormulaClassUnavailableError
+        # An old formula may use DSL that has since been removed.
+        formula.service
       end
 
       sig { returns(T::Array[String]) }
