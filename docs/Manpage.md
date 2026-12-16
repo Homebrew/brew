@@ -4308,12 +4308,14 @@ Install and commit Homebrew's vendored gems.
 
 : Do not generate a new commit upon completion.
 
-### `verify` \[*`options`*\] *`formula`* \[...\]
+### `verify` \[*`options`*\] \[*`formula`* ...\]
 
 Verify the build provenance of `homebrew/core` bottles against the Sigstore
 attestations published with them. This fetches each bottle's manifest, which
 holds its attestation, and verifies it for the bottle's checksum in the formula.
 It does not download the bottles: `brew fetch` checks one against that checksum.
+A bottle that has no attestation is only warned about if it is for a system that
+Homebrew no longer builds bottles for.
 
 `--os`
 
@@ -4329,6 +4331,13 @@ It does not download the bottles: `brew fetch` checks one against that checksum.
 
 : Verify the bottle for the given tag.
 
+`--tap`
+
+: Verify every bottle of every formula in *`tap`* that is not disabled and
+  report how many have a valid attestation. For `homebrew/core`, also check that
+  the JSON API names the bottle and the manifest of each that the tap and the
+  registry do, which needs the tap at the revision the API was generated from.
+
 `--deps`
 
 : Also verify the bottles of dependencies of any listed *`formula`*.
@@ -4339,7 +4348,8 @@ It does not download the bottles: `brew fetch` checks one against that checksum.
 
 `-j`, `--json`
 
-: Return JSON for the attestation data for each bottle.
+: Return JSON for the attestation data for each bottle or, with `--tap`, for the
+  report.
 
 ### `which-update` \[*`options`*\] *`database`*
 

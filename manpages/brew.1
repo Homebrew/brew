@@ -2722,8 +2722,8 @@ Update the specified list of vendored gems to the latest version\.
 .TP
 \fB\-\-no\-commit\fP
 Do not generate a new commit upon completion\.
-.SS "\fBverify\fP \fR[\fIoptions\fP] \fIformula\fP \fR[\.\.\.]"
-Verify the build provenance of \fBhomebrew/core\fP bottles against the Sigstore attestations published with them\. This fetches each bottle\[u2019]s manifest, which holds its attestation, and verifies it for the bottle\[u2019]s checksum in the formula\. It does not download the bottles: \fBbrew fetch\fP checks one against that checksum\.
+.SS "\fBverify\fP \fR[\fIoptions\fP] \fR[\fIformula\fP \.\.\.]"
+Verify the build provenance of \fBhomebrew/core\fP bottles against the Sigstore attestations published with them\. This fetches each bottle\[u2019]s manifest, which holds its attestation, and verifies it for the bottle\[u2019]s checksum in the formula\. It does not download the bottles: \fBbrew fetch\fP checks one against that checksum\. A bottle that has no attestation is only warned about if it is for a system that Homebrew no longer builds bottles for\.
 .TP
 \fB\-\-os\fP
 Verify bottles for the given operating system\. (Pass \fBall\fP to verify for all operating systems\.)
@@ -2734,6 +2734,9 @@ Verify bottles for the given CPU architecture\. (Pass \fBall\fP to verify for al
 \fB\-\-bottle\-tag\fP
 Verify the bottle for the given tag\.
 .TP
+\fB\-\-tap\fP
+Verify every bottle of every formula in \fItap\fP that is not disabled and report how many have a valid attestation\. For \fBhomebrew/core\fP, also check that the JSON API names the bottle and the manifest of each that the tap and the registry do, which needs the tap at the revision the API was generated from\.
+.TP
 \fB\-\-deps\fP
 Also verify the bottles of dependencies of any listed \fIformula\fP\&\.
 .TP
@@ -2741,7 +2744,7 @@ Also verify the bottles of dependencies of any listed \fIformula\fP\&\.
 Remove previously cached manifests and re\-fetch them\.
 .TP
 \fB\-j\fP, \fB\-\-json\fP
-Return JSON for the attestation data for each bottle\.
+Return JSON for the attestation data for each bottle or, with \fB\-\-tap\fP, for the report\.
 .SS "\fBwhich\-update\fP \fR[\fIoptions\fP] \fIdatabase\fP"
 Database update for \fBbrew which\-formula\fP\&\.
 .TP

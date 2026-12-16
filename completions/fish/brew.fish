@@ -2408,9 +2408,10 @@ __fish_brew_complete_arg 'verify' -l debug -d 'Display any debugging information
 __fish_brew_complete_arg 'verify' -l deps -d 'Also verify the bottles of dependencies of any listed formula'
 __fish_brew_complete_arg 'verify' -l force -d 'Remove previously cached manifests and re-fetch them'
 __fish_brew_complete_arg 'verify' -l help -d 'Show this message'
-__fish_brew_complete_arg 'verify' -l json -d 'Return JSON for the attestation data for each bottle'
+__fish_brew_complete_arg 'verify' -l json -d 'Return JSON for the attestation data for each bottle or, with `--tap`, for the report'
 __fish_brew_complete_arg 'verify' -l os -d 'Verify bottles for the given operating system. (Pass `all` to verify for all operating systems.)'
 __fish_brew_complete_arg 'verify' -l quiet -d 'Make some output more quiet'
+__fish_brew_complete_arg 'verify' -l tap -d 'Verify every bottle of every formula in tap that is not disabled and report how many have a valid attestation. For `homebrew/core`, also check that the JSON API names the bottle and the manifest of each that the tap and the registry do, which needs the tap at the revision the API was generated from'
 __fish_brew_complete_arg 'verify' -l verbose -d 'Make some output more verbose'
 __fish_brew_complete_arg 'verify' -a '(__fish_brew_suggest_formulae_all)'
 

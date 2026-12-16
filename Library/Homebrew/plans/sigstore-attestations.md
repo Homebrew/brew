@@ -68,7 +68,9 @@ Pull requests must always fill in the repository's pull request template
   Homebrew/core opt in.
 - `dev-cmd/verify.rb`: `brew verify` fetches the manifest holding a
   bottle's bundle and verifies it as an install does, for the checksum in
-  the formula. It does not download the bottle.
+  the formula. It does not download the bottle. `brew verify --tap`
+  sweeps every bottle of a tap, which Homebrew/core's
+  `attestation-sweep.yml` does daily.
 - `Bottle#github_packages_manifest_resource` (`Resource::BottleManifest`)
   fetches a manifest anonymously: by the digest the API or the bottle
   block gives, which it is checked against, or else the OCI image index
@@ -766,7 +768,7 @@ runner and one residential connection.
 | Stage | Gate to enter it |
 |---|---|
 | Opt-in (week 10) | PRs 2 to 17 in a stable tag; every tamper and outage test passes; targets above met |
-| Developers (week 11) | Catalogue sweep: 100% of current bottles have manifest digests in the formula and the API and, if any system needs an attestation to install them (decision 14), a retrievable, valid bundle on two consecutive days; no false rejection in Homebrew/brew or Homebrew/core CI for seven days |
+| Developers (week 11) | Catalogue sweep: 100% of current bottles of formulae that are not disabled have manifest digests in the formula and the API and, if any system needs an attestation to install them (decision 14), a retrievable, valid bundle on two consecutive days; no false rejection in Homebrew/brew or Homebrew/core CI for seven days |
 | Unstable (week 12) | Same, plus no unresolved developer report and first-attempt bundle retrieval at least as reliable as bottle retrieval |
 | Stable (week 13) | Same over the unstable stage, plus offline reinstall from cache verified, trusted root canary green and mirrors documented |
 
@@ -790,7 +792,7 @@ runner and one residential connection.
 | 14 | brew | 8 | Done: a cached bottle is verified offline from its cached manifests, which `brew cleanup` removes with it |
 | 15 | brew | 7 to 8 | Done: a daily workflow authenticates the trusted root over TUF and verifies the newest bottles with `main` and the latest stable tag; rotation policy documented |
 | 16 | brew | 9 | Done: failure injection specs, `brew verify` from manifests alone, failure messages that say what to do and docs |
-| 17 | brew, homebrew-core | 9 | Catalogue sweep |
+| 17 | brew, homebrew-core | 9 | Done: `brew verify --tap` sweeps every bottle of a tap and checks the API's digests; a daily Homebrew/core workflow runs it |
 | 18 | brew | 11 | Default for Homebrew developers |
 | 19 | brew | 12 | Default for unstable users |
 | 20 | brew | 13 | Default for stable users |
@@ -1374,13 +1376,93 @@ nothing else depends on them.
     it now is, including `HOMEBREW_NO_INSTALL_FROM_API` for environments
     that do not want to trust the API. `docs/Bottles.md` has the
     distribution contract for mirror operators.
-17. **Catalogue sweep.** A daily Homebrew/core workflow retrieves and
-    verifies the bundle for every current bottle anonymously through the
-    client path on macOS and Linux runners, and reports coverage, failures
-    and retrieval latency. It also derives every per-platform manifest
-    digest again from the tap and the registry and compares it with the
-    published API. It measures the rollout gates and stays as the monitor
-    afterwards, in place of the weekly dry run of PR 11.
+17. **Catalogue sweep.** Done. `brew verify --tap=<tap>` verifies every
+    bottle of every formula in a tap as `brew install` does, without
+    downloading a bottle. Only Homebrew/core's bottles can be verified
+    until PR 22, so every bottle of another tap is reported as a
+    failure. It fetches the manifests through the download
+    queue, indexes first and then the manifests they list, so a manifest
+    that cannot be fetched fails its bottle and not the run. It reports
+    how many bottles have a valid attestation, how many have none and
+    are for systems that need none (decision 14), each failure and how
+    many manifests it fetched in how long, as text or as JSON. `brew
+    verify` applies the same rule to named formulae, so an unattested
+    bottle for such a system is now a warning and not a failure. The
+    rule follows the bottle's tag here and not the system that runs the
+    sweep, so the bottles decision 14 notes that supported systems pour
+    from an older macOS are counted with those that need none. The
+    sweep would so pass if one of them lost its attestation, where an
+    install on a supported macOS would fail. That is accepted for the
+    gates: they are the bottles of five formulae, they verify and
+    nothing builds them again, and no bottle joins them unattested, as
+    one for a macOS that ages out was required while it was built for.
+
+    The sweep reads formulae from the tap's files whatever
+    `HOMEBREW_NO_INSTALL_FROM_API` says and refuses a tap that is not
+    installed: the JSON API has only one system's bottle of each formula
+    and none of the indices the tap pins, and an absent tap has no
+    formulae, so either passed with little or nothing checked. A bottle
+    whose index could not be fetched fails like one whose manifest could
+    not be, where it was counted as having no attestation.
+
+    For Homebrew/core it then reads the JSON API of each of the 16
+    platforms and fails where the API names another bottle or manifest
+    than the tap and its pinned index do, or has none for a bottle. It
+    left out bottles that the API did not have yet, as the API lags the
+    tap by up to 15 minutes, which review found on 15 December 2026 to
+    pass bottles unreported. The decision that day: only disabled
+    formulae are left out, which nothing installs or rebottles, they are
+    counted and listed in the report and everything else fails. So the
+    sweep first reads every platform's API and stops unless each was
+    generated from the revision of the tap that is checked out
+    (`formula_tap_git_head`), which the workflow checks out. A statement
+    and a platform's API are dropped once used: keeping every statement
+    cost 1.3 GB for 3,885 bottles.
+
+    Homebrew/core's `attestation-sweep.yml` runs it daily on a macOS and
+    a Linux runner from the checkout, with no token, writes the report
+    to the job summary and comments on the reporting issue when a
+    scheduled run fails. `docs/Common-Issues-for-Maintainers.md` says
+    what to do then. It measures the rollout gates and stays as the
+    monitor afterwards. `scheduled.yml` still verifies 250 formulae a
+    day with `brew verify --os=all --arch=all`, which the sweep makes
+    redundant.
+
+    Run on 14 December 2026 against all 8,784 formulae of Homebrew/core
+    5cc3739, from an empty cache on macOS with eight downloads at a time
+    as on a four-core runner: 52,493 of 52,630 bottles had a valid
+    attestation, 134 had none and were for systems that need none, and
+    the API agreed for all 16 platforms. Three failed, each an
+    `x86_64_linux` bottle published with no attestation (`ekg2`, `tcc`
+    and `yamcha`). All three formulae are disabled, so the sweep has
+    left them out since and the developers gate waits only for two
+    daily sweeps to pass. It fetched
+    61,425 manifests in 3,773 seconds and took 64 minutes in all, on a
+    machine that also ran specs for part of that. Fetching is nearly
+    all of it, at about 16 manifests a second: verifying 18,024 bottles
+    and comparing them with the API took 28 seconds in an earlier run.
+    That run fetched with 36 downloads at a time and got 17,500
+    manifests in its first 90 seconds, after which GitHub Packages made
+    `curl` wait for minutes, so more downloads at a time are faster only
+    up to a limit that is not measured.
+
+    Run again on 15 December 2026 as the workflow does, with disabled
+    formulae left out, the tap at the API's revision 064bac9 and 16
+    downloads at a time, it passed: 51,349 of 51,459 bottles had a valid
+    attestation, 110 had none and needed none, 167 disabled formulae
+    were left out and the API of all 16 platforms named every bottle
+    and manifest that the tap and the registry do. It fetched 60,093
+    manifests in 3,389 seconds and took 58 minutes, so about 18
+    manifests a second where eight downloads at a time got 16.
+
+    The same run showed that a sweep cannot leave its manifests in the
+    cache: every lookup of a download lists the cache's `downloads`
+    directory, which took 46 ms with 23,700 manifests in it, and the
+    sweep was down to six manifests a second and on course for hours.
+    It now fetches and verifies 2,000 bottles at a time and removes the
+    manifests it fetched for them, which kept the directory near 2,000
+    files. Their symlinks stay until `brew cleanup`. The workflow has
+    not run: that happens when it is merged.
 
 ### Rollout (weeks 10 to 13)
 

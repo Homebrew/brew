@@ -3062,15 +3062,16 @@ _brew_vendor_install() {
 # brew verify
 _brew_verify() {
   _arguments \
-    '(--bottle-tag)--arch[Verify bottles for the given CPU architecture. (Pass `all` to verify for all architectures.)]' \
-    '(--os --arch)--bottle-tag[Verify the bottle for the given tag]' \
+    '(--bottle-tag --tap)--arch[Verify bottles for the given CPU architecture. (Pass `all` to verify for all architectures.)]' \
+    '(--os --arch --tap)--bottle-tag[Verify the bottle for the given tag]' \
     '--debug[Display any debugging information]' \
-    '--deps[Also verify the bottles of dependencies of any listed formula]' \
+    '(--tap)--deps[Also verify the bottles of dependencies of any listed formula]' \
     '--force[Remove previously cached manifests and re-fetch them]' \
     '--help[Show this message]' \
-    '--json[Return JSON for the attestation data for each bottle]' \
-    '(--bottle-tag)--os[Verify bottles for the given operating system. (Pass `all` to verify for all operating systems.)]' \
+    '--json[Return JSON for the attestation data for each bottle or, with `--tap`, for the report]' \
+    '(--bottle-tag --tap)--os[Verify bottles for the given operating system. (Pass `all` to verify for all operating systems.)]' \
     '--quiet[Make some output more quiet]' \
+    '(--os --arch --bottle-tag --deps)--tap[Verify every bottle of every formula in tap that is not disabled and report how many have a valid attestation. For `homebrew/core`, also check that the JSON API names the bottle and the manifest of each that the tap and the registry do, which needs the tap at the revision the API was generated from]' \
     '--verbose[Make some output more verbose]' \
     - formula \
     '*:formula:__brew_formulae'
