@@ -20,8 +20,8 @@ RSpec.describe Homebrew::Cmd::Bundle::ExecSubcommand do
     let(:brewfile_contents) { "brew 'openssl'" }
 
     before do
-      allow_any_instance_of(Pathname).to receive(:read)
-        .and_return(brewfile_contents)
+      allow(Homebrew::Bundle::Brewfile).to receive(:read)
+        .and_return(Homebrew::Bundle::Dsl.new(StringIO.new(brewfile_contents)))
 
       # don't try to load gcc/glibc
       allow(DevelopmentTools).to receive_messages(needs_libc_formula?: false, needs_compiler_formula?: false)
@@ -43,11 +43,27 @@ RSpec.describe Homebrew::Cmd::Bundle::ExecSubcommand do
     include_context "when a Brewfile is found"
 
     context "with env command" do
+      subject(:run_env) { described_class.run_external_command("env", subcommand: "env") }
+
       it "outputs the environment variables" do
         allow(OS).to receive(:linux?).and_return(true)
 
-        expect { described_class.run_external_command("env", subcommand: "env") }.to \
-          output(/export PATH=".+:\${PATH:-}"/).to_stdout
+        expect { run_env }.to output(/export PATH=".+:\${PATH:-}"/).to_stdout
+      end
+
+      it "does not export defaults for formula builds" do
+        allow(ENV).to receive(:setup_build_environment).and_call_original
+        allow(ENV).to receive(:homebrew_extra_paths).and_return([])
+
+        defaults = %w[
+          BUNDLE_FORCE_RUBY_PLATFORM BUNDLE_VERSION BUNDLE_WITHOUT GOTOOLCHAIN RUSTC_WRAPPER
+          OPENSSL_NO_VENDOR MATURIN_NO_INSTALL_RUST HIDAPI_SYSTEM_HIDAPI PYZMQ_NO_BUNDLE SODIUM_INSTALL
+          OPAMNODEPEXTS OPAMYES VERSIONER_PERL_VERSION ZERO_AR_DATE am_cv_func_iconv_works
+          CGO_ENABLED JEMALLOC_SYS_WITH_LG_PAGE
+        ]
+        defaults.each { ENV.delete(it) }
+
+        expect { run_env }.to output(exclude(*defaults)).to_stdout
       end
     end
 

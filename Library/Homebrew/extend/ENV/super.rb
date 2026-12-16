@@ -96,8 +96,6 @@ module Superenv
 
     self["HOMEBREW_ENV"] = "super"
     self["MAKEFLAGS"] ||= "-j#{determine_make_jobs}"
-    self["RUSTC_WRAPPER"] = "#{HOMEBREW_SHIMS_PATH}/shared/rustc_wrapper"
-    self["HOMEBREW_RUSTFLAGS"] = Hardware.rustflags_target_cpu(effective_arch)
     path = PATH.new(Superenv.bin)
     # Formula dependencies can override standard tools.
     path.append(deps.map(&:opt_bin))
@@ -118,6 +116,7 @@ module Superenv
     ).existing&.to_s
     self["PKG_CONFIG_LIBDIR"] = (determine_pkg_config_libdir || "").to_s
     self["HOMEBREW_CCCFG"] = determine_cccfg
+    set_debug_symbols if debug_symbols
     self["HOMEBREW_OPTIMIZATION_LEVEL"] = compiler.match?(GNU_GCC_REGEXP) ? "O2" : "Os"
     self["HOMEBREW_BREW_FILE"] = HOMEBREW_BREW_FILE.to_s
     self["HOMEBREW_PREFIX"] = HOMEBREW_PREFIX.to_s
@@ -172,7 +171,9 @@ module Superenv
     library_paths += homebrew_extra_library_paths
     self["HOMEBREW_LIBRARY_PATHS"] = PATH.new(library_paths).existing&.to_s
     self["HOMEBREW_DEPENDENCIES"] = deps.map(&:name).join(",")
-    self["HOMEBREW_FORMULA_PREFIX"] = formula.prefix.to_s if formula
+    return unless formula
+
+    self["HOMEBREW_FORMULA_PREFIX"] = formula.prefix.to_s
     # Prevent the OpenSSL rust crate from building a vendored OpenSSL.
     # https://github.com/sfackler/rust-openssl/blob/994e5ff8c63557ab2aa85c85cc6956b0b0216ca7/openssl/src/lib.rs#L65
     self["OPENSSL_NO_VENDOR"] = "1"
@@ -193,8 +194,6 @@ module Superenv
     # Set defaults for opam
     self["OPAMNODEPEXTS"] = "1"
     self["OPAMYES"] = "1"
-
-    set_debug_symbols if debug_symbols
 
     # The HOMEBREW_CCCFG ENV variable is used by the ENV/cc tool to control
     # compiler flag stripping. It consists of a string of characters which act
