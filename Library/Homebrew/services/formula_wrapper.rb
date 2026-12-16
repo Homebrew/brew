@@ -400,7 +400,7 @@ module Homebrew
       sig { returns(String) }
       def timer_contents
         if service_file_generated?
-          load_service.to_systemd_timer
+          load_service.to_systemd_timer.sub(/^Unit=.*$/, "Unit=#{service_name}.service")
         else
           service_pattern = Regexp.union(service_names.map { |name| "#{name}.service" })
           timer_file.read.sub(

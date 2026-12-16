@@ -212,6 +212,14 @@ RSpec.describe Homebrew::Services::FormulaWrapper do
       expect(service.timer_contents).to eq("timer contents")
     end
 
+    it "points a generated timer at the destination label if the installed version used another name" do
+      allow(service).to receive_messages(service?: true, service_name: "sh.brew.mysql")
+      allow(service_object).to receive_messages(command?:         true,
+                                                to_systemd_timer: "[Timer]\nUnit=custom.mysql.service\n")
+
+      expect(service.timer_contents).to eq("[Timer]\nUnit=sh.brew.mysql.service\n")
+    end
+
     it "reads a package-provided timer file" do
       timer_file = mktmpdir/"homebrew.mysql.timer"
       timer_file.write("package timer")
