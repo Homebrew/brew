@@ -400,7 +400,7 @@ module Homebrew
       sig { returns(String) }
       def timer_contents
         if service_file_generated?
-          load_service.to_systemd_timer.sub(/^Unit=.*$/, "Unit=#{service_name}.service")
+          load_service.to_systemd_timer
         else
           service_pattern = Regexp.union(service_names.map { |name| "#{name}.service" })
           timer_file.read.sub(
@@ -420,19 +420,15 @@ module Homebrew
       def load_service
         require "formula"
 
-        installed_formula.service
-      end
+        return formula.service if formula.any_installed_version == formula.pkg_version
 
-      # The formula stored in the keg if the installed version differs from the
-      # selected formula, as its service may not work with the installed version.
-      sig { returns(Formula) }
-      def installed_formula
-        return formula if formula.any_installed_version == formula.pkg_version
-
+        # The selected formula's service may not work with the installed version.
         keg_formula_path = formula.opt_prefix/".brew/#{formula.name}.rb"
-        return formula unless keg_formula_path.file?
+        return formula.service unless keg_formula_path.file?
 
-        Formulary.from_path(keg_formula_path)
+        service = Formulary.from_path(keg_formula_path).service
+        service.name(macos: service_name, linux: service_name)
+        service
       end
 
       sig { returns(T::Array[String]) }

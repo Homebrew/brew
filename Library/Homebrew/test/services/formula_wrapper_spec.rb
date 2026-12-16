@@ -169,6 +169,7 @@ RSpec.describe Homebrew::Services::FormulaWrapper do
 
               service do
                 run [opt_bin/"testball", "--datadir=#{version}"]
+                name macos: "testball.v#{version}", linux: "testball.v#{version}"
               end
             end
           RUBY
@@ -178,6 +179,10 @@ RSpec.describe Homebrew::Services::FormulaWrapper do
 
       it "generates the service file from the installed version's formula" do
         expect(service.service_contents).to include("--datadir=0.1")
+      end
+
+      it "keeps the selected formula's service name" do
+        expect([service.service_contents, service.timer_contents]).to all(include("testball.v0.2"))
       end
 
       it "uses the linked version's formula when the newest version is installed but not linked" do
@@ -217,14 +222,6 @@ RSpec.describe Homebrew::Services::FormulaWrapper do
       allow(service_object).to receive_messages(command?: true, to_systemd_timer: "timer contents")
 
       expect(service.timer_contents).to eq("timer contents")
-    end
-
-    it "points a generated timer at the destination label if the installed version used another name" do
-      allow(service).to receive_messages(service?: true, service_name: "sh.brew.mysql")
-      allow(service_object).to receive_messages(command?:         true,
-                                                to_systemd_timer: "[Timer]\nUnit=custom.mysql.service\n")
-
-      expect(service.timer_contents).to eq("[Timer]\nUnit=sh.brew.mysql.service\n")
     end
 
     it "reads a package-provided timer file" do
