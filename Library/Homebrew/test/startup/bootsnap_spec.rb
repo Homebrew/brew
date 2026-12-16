@@ -50,7 +50,7 @@ RSpec.describe Homebrew::Bootsnap do
       end
     end
 
-    context "with stale gem load paths" do
+    context "with cached gem load paths" do
       sig { returns(Pathname) }
       subject(:cache) { mktmpdir }
 
@@ -86,6 +86,21 @@ RSpec.describe Homebrew::Bootsnap do
         expect([removed, load_path_cache.read, gem_directories.read, compile_cache.exist?])
           .to eq([true, "current", "new-gem-1.0", true])
       end
+
+      it "leaves stale caches untouched in read-only mode" do
+        ENV["HOMEBREW_BOOTSNAP_READONLY"] = "1"
+        described_class.load!
+
+        expect([load_path_cache.read, gem_directories.read]).to eq(["stale", "old-gem-1.0"])
+      end
+
+      it "uses a current cache in read-only mode" do
+        ENV["HOMEBREW_BOOTSNAP_READONLY"] = "1"
+        gem_directories.write("new-gem-1.0")
+        expect(Bootsnap).to receive(:setup).with(hash_including(readonly: true))
+
+        described_class.load!
+      end
     end
   end
 
@@ -111,6 +126,13 @@ RSpec.describe Homebrew::Bootsnap do
     it "removes the load path cache and keeps the compile cache" do
       described_class.reset!
       expect([load_path_cache.exist?, compile_cache.exist?]).to eq([false, true])
+    end
+
+    it "preserves the load path cache in read-only mode" do
+      ENV["HOMEBREW_BOOTSNAP_READONLY"] = "1"
+      described_class.reset!
+
+      expect(load_path_cache).to be_a_file
     end
   end
 

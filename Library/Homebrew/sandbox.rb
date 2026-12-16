@@ -206,7 +206,7 @@ class Sandbox
       command.fetch(0),
       args:                command.drop(1),
       input:               payload,
-      env:                 { "HOMEBREW_NO_BOOTSNAP" => "1" },
+      env:                 { "HOMEBREW_BOOTSNAP_READONLY" => "1" },
       temporary_directory:,
     ).stdout
   end

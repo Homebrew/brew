@@ -179,30 +179,69 @@ RSpec.describe Sandbox do
     expect { strategy.ref? }.to raise_error(/VCS download path is a symlink/)
   end
 
-  it "isolates bottle relocation" do
-    path = HOMEBREW_CELLAR/"sandbox-test/1"
-    path.mkpath
-    (path/"file").write("@@HOMEBREW_PREFIX@@/bin\n")
-    expect(sandbox).to receive(:capture).and_call_original
-
-    Keg.new(path).replace_placeholders_with_locations([Pathname("file")], skip_linkage: true)
-  end
-
-  context "with an absolute symlink in the installed formula" do
+  context "with an installed formula" do
     let(:test_formula) { formula("sandbox-test", url: "foo-1.0") }
 
+    def link = test_formula.bin/"link"
+
     before do
-      test_formula.prefix.mkpath
-      (test_formula.prefix/"target").write("")
+      test_formula.bin.mkpath
+      (test_formula.prefix/"target").write("@@HOMEBREW_PREFIX@@/bin\n")
+      link.make_symlink(test_formula.prefix/"target")
+    end
+
+    it "isolates bottle relocation with read-only Bootsnap" do
+      expect(sandbox).to receive(:capture)
+        .with(anything, hash_including(env: { "HOMEBREW_BOOTSNAP_READONLY" => "1" }))
+        .and_call_original
+
+      Keg.new(test_formula.prefix).replace_placeholders_with_locations([Pathname("target")], skip_linkage: true)
     end
 
     it "repairs install linkage in the sandbox without failing the installation" do
-      link = test_formula.prefix/"link"
-      link.make_symlink(test_formula.prefix/"target")
-
       FormulaInstaller.new(test_formula).fix_dynamic_linkage(Keg.new(test_formula.prefix))
 
-      expect([link.readlink.to_s, Homebrew.failed?]).to eq(["target", false])
+      expect([link.readlink.to_s, Homebrew.failed?]).to eq(["../target", false])
+    end
+
+    context "when pouring a bottle" do
+      let(:installer) { FormulaInstaller.new(test_formula, ignore_deps: true, quiet: true) }
+
+      before do
+        downloader = instance_double(AbstractDownloadStrategy, basename: "sandbox-test", stage: nil)
+        allow(installer).to receive_messages(downloadable: instance_double(Resource, downloader:), pour_bottle?: true)
+        allow(test_formula.bottle_specification).to receive(:tag_to_cellar).and_return(HOMEBREW_CELLAR.to_s)
+      end
+
+      def write_bottle_tab(built_prefix: HOMEBREW_PREFIX.to_s)
+        Tab.new(tabfile: test_formula.prefix/AbstractTab::FILENAME, source: { "versions" => {} },
+                built_prefix:, changed_files: ["target"]).write
+      end
+
+      it "relocates the bottle and repairs its linkage in one worker", :aggregate_failures do
+        write_bottle_tab
+        expect(sandbox).to receive(:capture).once.and_call_original
+        installer.install
+        installer.finish
+
+        expect([link.readlink.to_s, link.read]).to eq(["../target", "#{HOMEBREW_PREFIX}/bin\n"])
+      end
+
+      it "reports a linkage failure without a backtrace or aborting the pour" do
+        write_bottle_tab
+        test_formula.bin.chmod(0555)
+        expect { installer.pour }.to output(/Failed.*linkage/).to_stderr.and not_to_output(/\.rb:\d+/).to_stdout
+      ensure
+        test_formula.bin.chmod(0755)
+      end
+
+      it "defers linkage repair until after prefix relocation", :aggregate_failures do
+        write_bottle_tab(built_prefix: "#{HOMEBREW_PREFIX}-longer")
+        installer.install
+        expect(link.readlink).to eq(test_formula.prefix/"target")
+        installer.finish
+        expect(link.readlink.to_s).to eq("../target")
+      end
     end
   end
 end

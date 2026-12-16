@@ -43,7 +43,13 @@ when "relocate", "relocate_prefix", "fix_linkage"
     keg.replace_placeholders_with_locations(files,
                                             skip_linkage:  payload.fetch("skip_linkage"),
                                             linkage_files: payload["linkage_files"]&.map { |file| Pathname(file) })
-    keg.require_relocation?
+    begin
+      keg.fix_dynamic_linkage if payload["fix_linkage"]
+    # Match FormulaInstaller: only relocation failures should abort the pour.
+    rescue Exception => e # rubocop:disable Lint/RescueException
+      linkage_error = e.message
+    end
+    { require_relocation: keg.require_relocation?, linkage_error: }
   when "fix_linkage"
     keg.fix_dynamic_linkage
     keg.require_relocation?

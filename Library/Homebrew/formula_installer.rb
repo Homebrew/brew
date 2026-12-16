@@ -151,6 +151,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
     @options = options
     @requirement_messages = T.let([], T::Array[String])
     @poured_bottle = T.let(false, T::Boolean)
+    @fix_linkage_on_finish = T.let(true, T::Boolean)
     @start_time = T.let(nil, T.nilable(Time))
     @bottle_tab_runtime_dependencies = T.let({}.freeze, T::Hash[String, T::Hash[String, String]])
     @bottle_built_os_version = T.let(nil, T.nilable(String))
@@ -1110,7 +1111,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
 
     install_service
 
-    fix_dynamic_linkage(keg) if !@poured_bottle || !formula.bottle_specification.skip_relocation?(tab: keg.tab)
+    fix_dynamic_linkage(keg) if @fix_linkage_on_finish
 
     require "install"
     Homebrew::Install.global_post_install
@@ -1523,15 +1524,10 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
     end
   # Rescue all possible exceptions when fixing linkage.
   rescue Exception => e # rubocop:disable Lint/RescueException
-    ofail "Failed to fix install linkage"
-    puts e
-    puts "The formula built, but you may encounter issues using it or linking other"
-    puts "formulae against it."
+    report_linkage_failure(e.message)
 
     require "utils/backtrace"
     odebug "Backtrace", Utils::Backtrace.clean(e)
-
-    @show_summary_heading = true
   end
 
   sig { void }
@@ -1822,7 +1818,9 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
     tab.write
 
     keg = Keg.new(formula.prefix)
-    skip_linkage = formula.bottle_specification.skip_relocation?(tab:)
+    bottle_specification = T.let(formula.bottle_specification, BottleSpecification)
+    skip_linkage = bottle_specification.skip_relocation?(tab:)
+    needs_linkage_fix = !skip_linkage
     if Homebrew::EnvConfig.bottle_domain_custom? && tab.changed_files.nil?
       opoo_once <<~EOS
         No bottle relocation metadata was found for this `HOMEBREW_BOTTLE_DOMAIN`.
@@ -1832,24 +1830,31 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
       EOS
       skip_linkage = false
     end
-    keg.replace_placeholders_with_locations(tab.changed_files, skip_linkage:, linkage_files: tab.linkage_files)
 
-    # Older bottles may still contain absolute symlinks into their build prefix.
     build_cellar = if tab.built_prefix
       "#{tab.built_prefix}/Cellar"
     else
       Utils::Bottles.tag.default_cellar
     end
     build_prefix = Pathname(build_cellar).parent.to_s
+    cellar = bottle_specification.tag_to_cellar
+    relocatable = BottleSpecification::RELOCATABLE_CELLARS.include?(cellar)
+
+    # Share the worker only when no build-prefix rewrites need to run before linkage repair.
+    fix_linkage = needs_linkage_fix && build_prefix == HOMEBREW_PREFIX.to_s &&
+                  (relocatable || cellar == HOMEBREW_CELLAR.to_s) && Sandbox.isolate_operation?
+    @fix_linkage_on_finish = needs_linkage_fix && !fix_linkage
+    linkage_error = keg.replace_placeholders_with_locations(tab.changed_files, skip_linkage:,
+                                                           linkage_files: tab.linkage_files, fix_linkage:)
+    report_linkage_failure(linkage_error) if linkage_error
+
+    # Older bottles may still contain absolute symlinks into their build prefix.
     if build_prefix != HOMEBREW_PREFIX.to_s
       keg.relativize_prefix_symlinks!(prefix: build_prefix,
                                       cellar: build_cellar)
     end
 
-    bottle_specification = formula.bottle_specification
-    tag = Utils::Bottles.tag
-    cellar = bottle_specification.tag_to_cellar(tag)
-    return if BottleSpecification::RELOCATABLE_CELLARS.include?(cellar)
+    return if relocatable
 
     prefix = tab.built_prefix || Pathname(cellar.to_s).parent.to_s
     build_cellar = tab.built_prefix ? "#{prefix}/Cellar" : cellar.to_s
@@ -2041,6 +2046,16 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
   end
 
   private
+
+  sig { params(message: String).void }
+  def report_linkage_failure(message)
+    ofail "Failed to fix install linkage"
+    puts message
+    puts "The formula built, but you may encounter issues using it or linking other"
+    puts "formulae against it."
+
+    @show_summary_heading = true
+  end
 
   sig { params(other: Formula).returns(T::Boolean) }
   def same_formula?(other)
