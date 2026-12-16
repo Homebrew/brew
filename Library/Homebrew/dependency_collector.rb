@@ -252,7 +252,7 @@ class DependencyCollector
     when ".lha", ".lzh" then Dependency.new("lha", [*tags, :implicit])
     when ".lz"          then Dependency.new("lzip", [*tags, :implicit])
     when ".rar"         then Dependency.new("libarchive", [*tags, :implicit])
-    when ".7z"          then Dependency.new("p7zip", [*tags, :implicit])
+    when ".7z"          then Dependency.new("sevenzip", [*tags, :implicit])
     end
   end
 end
