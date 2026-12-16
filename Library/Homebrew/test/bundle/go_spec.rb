@@ -12,6 +12,14 @@ RSpec.describe Homebrew::Bundle::Go do
 
   def inventory_records = ["example.com/tool"]
 
+  # Code outside an example, such as Bootsnap rescanning the load path, can call these
+  # with other paths. Keep the real methods for any path that an example does not stub.
+  before do
+    allow(Dir).to receive(:children).and_call_original
+    allow(File).to receive(:executable?).and_call_original
+    allow(File).to receive(:directory?).and_call_original
+  end
+
   describe ".package_outdated?" do
     before do
       described_class.reset!
