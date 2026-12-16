@@ -403,11 +403,15 @@ module Cask
         header:     T.nilable(T.any(String, T::Array[String])),
         user_agent: T.nilable(T.any(Symbol, String)),
         data:       T.nilable(T::Hash[String, String]),
+        json:       T.nilable(T::Hash[T.any(String, Symbol), T.anything]),
+        sign_url:   T.nilable(String),
+        sign_path:  T.nilable(String),
         only_path:  T.nilable(String),
       ).returns(T.nilable(URL))
     }
     def url(uri = nil, verified: nil, using: nil, tag: nil, branch: nil, revisions: nil, revision: nil,
-            trust_cert: nil, cookies: nil, referer: nil, header: nil, user_agent: nil, data: nil, only_path: nil)
+            trust_cert: nil, cookies: nil, referer: nil, header: nil, user_agent: nil, data: nil, json: nil,
+            sign_url: nil, sign_path: nil, only_path: nil)
       caller_location = caller_locations.fetch(0)
       return @url unless uri
 
@@ -417,7 +421,7 @@ module Cask
 
       set_unique_stanza(:url, false) do
         URL.new(uri, using:, tag:, branch:, revisions:, revision:, trust_cert:, cookies:, referer:, header:,
-                user_agent:, data:, only_path:, caller_location:)
+                user_agent:, data:, json:, sign_url:, sign_path:, only_path:, caller_location:)
       end
     end
 
