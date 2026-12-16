@@ -155,7 +155,7 @@ GEM
       spoom (>= 1.7.16)
       thor (>= 1.2.0)
       tsort
-    test-prof (1.7.0)
+    test-prof (1.6.4)
       logger
     thor (1.5.0)
     tsort (0.2.0)
@@ -208,7 +208,7 @@ DEPENDENCIES
   spoom
   stackprof
   tapioca
-  test-prof
+  test-prof (< 1.7.0)
   vernier
   yard
   yard-sorbet
@@ -284,7 +284,7 @@ CHECKSUMS
   spoom (1.8.14) sha256=7527a38ec7ea908f1bf98ec261130084d68e17c086775ddd17976f44db2d0953
   stackprof (0.2.28) sha256=4ec2ace02f386012b40ca20ef80c030ad711831f59511da12e83b34efb0f9a04
   tapioca (0.20.0) sha256=b375ed7bf51d2c86c09543eafedd0de85513634187c0f7a062615af8bb9347a0
-  test-prof (1.7.0) sha256=0aa15bf5e841489a3ca04620b4f599c1aabd5dfdd1b1668e686ca7ad55c5b90a
+  test-prof (1.6.4) sha256=95dd0cab62fde10ce61c41778b925a0def41bd6f58252fab2576b4cfcc25fb1d
   thor (1.5.0) sha256=e3a9e55fe857e44859ce104a84675ab6e8cd59c650a49106a05f55f136425e73
   tsort (0.2.0) sha256=9650a793f6859a43b6641671278f79cfead60ac714148aabe4e3f0060480089f
   unicode-display_width (3.3.0) sha256=4b7aa66a4b11db50f6f7e98411215cd0dd10eaecb665d36eec5bcacb3fa0b613

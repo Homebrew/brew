@@ -63,8 +63,7 @@ class Minitest::TestProf::FactoryDoctorReporter < ::Minitest::TestProf::BaseRepo
 
   private
 
-  def printer; end
-  def results; end
+  def pluralize_records(count); end
 end
 
 Minitest::TestProf::FactoryDoctorReporter::SUCCESS_MESSAGE = T.let(T.unsafe(nil), String)
@@ -238,13 +237,12 @@ module TestProf
 
   class << self
     def activate(env_var, val = T.unsafe(nil)); end
-    def artifact_path(filename, timestamps: T.unsafe(nil)); end
+    def artifact_path(filename); end
     def asset_path(filename); end
     def config; end
     def configure; end
     def create_artifact_dir; end
     def dry_run?; end
-    def json_format?; end
     def minitest?; end
     def now; end
     def require(gem_name, msg = T.unsafe(nil)); end
@@ -328,7 +326,7 @@ module TestProf::EventProf::Instrumentations; end
 
 module TestProf::EventProf::Instrumentations::ActiveSupport
   class << self
-    def instrument(event, payload = T.unsafe(nil)); end
+    def instrument(event); end
     def subscribe(event, &block); end
   end
 end
@@ -337,15 +335,15 @@ class TestProf::EventProf::Instrumentations::ActiveSupport::Subscriber
   def initialize(block); end
 
   def block; end
-  def finish(_name, _id, payload = T.unsafe(nil)); end
-  def publish(_name, started_at, finished_at, _id = T.unsafe(nil), payload = T.unsafe(nil)); end
+  def finish(*); end
+  def publish(_name, started_at, finished_at, *); end
   def start(*); end
   def started_at; end
 end
 
 module TestProf::EventProf::Monitor
   class << self
-    def call(mod, event, *mids, guard: T.unsafe(nil), top_level: T.unsafe(nil), payload: T.unsafe(nil)); end
+    def call(mod, event, *mids, guard: T.unsafe(nil), top_level: T.unsafe(nil)); end
   end
 end
 
@@ -353,14 +351,14 @@ class TestProf::EventProf::Monitor::BaseTracker
   def initialize(event); end
 
   def event; end
-  def track(payload = T.unsafe(nil)); end
+  def track; end
 end
 
 class TestProf::EventProf::Monitor::TopLevelTracker < ::TestProf::EventProf::Monitor::BaseTracker
   def initialize(event); end
 
   def id; end
-  def track(payload = T.unsafe(nil)); end
+  def track; end
 end
 
 module TestProf::EventProf::Printers; end
@@ -379,14 +377,12 @@ end
 module TestProf::EventProf::Printers::Json
   extend ::TestProf::Logging
   extend ::TestProf::EventProf::Printers::Base
-  extend ::TestProf::Printers::Json
 
   class << self
     def dump(profilers); end
 
     private
 
-    def convert_breakdown(breakdown); end
     def convert_example(example); end
     def convert_group(group); end
     def convert_results(profiler); end
@@ -403,7 +399,6 @@ module TestProf::EventProf::Printers::Simple
     private
 
     def dump_profiler(profiler); end
-    def format_breakdown(breakdown, indent: T.unsafe(nil)); end
   end
 end
 
@@ -428,14 +423,12 @@ class TestProf::EventProf::Profiler
   def top_count; end
   def total_count; end
   def total_time; end
-  def track(time, payload = T.unsafe(nil)); end
+  def track(time); end
 
   private
 
   def reset_example!; end
   def reset_group!; end
-  def snapshot_breakdown(store); end
-  def track_breakdown(store, time, label); end
 end
 
 class TestProf::EventProf::ProfilersGroup
@@ -448,13 +441,6 @@ class TestProf::EventProf::ProfilersGroup
   def group_finished(id); end
   def group_started(id); end
   def profilers; end
-end
-
-module TestProf::Ext; end
-module TestProf::Ext::ActiveSupportCallTemplate; end
-
-module TestProf::Ext::ActiveSupportCallTemplate::BuildOverride
-  def build(filter, callback); end
 end
 
 module TestProf::FactoryAllStub
@@ -519,29 +505,6 @@ module TestProf::FactoryDoctor::FactoryBotPatch
 end
 
 TestProf::FactoryDoctor::IGNORED_QUERIES_PATTERN = T.let(T.unsafe(nil), Regexp)
-module TestProf::FactoryDoctor::Printers; end
-
-module TestProf::FactoryDoctor::Printers::Json
-  extend ::TestProf::Logging
-  extend ::TestProf::Printers::Json
-
-  class << self
-    def dump(results); end
-  end
-end
-
-module TestProf::FactoryDoctor::Printers::Simple
-  extend ::TestProf::Logging
-
-  class << self
-    def dump(results); end
-
-    private
-
-    def group_header(group); end
-    def pluralize_records(count); end
-  end
-end
 
 class TestProf::FactoryDoctor::Result
   def initialize(count, time, queries_count); end
@@ -573,9 +536,8 @@ module TestProf::FactoryProf
     def hash_template(name); end
     def reset!; end
     def running?; end
-    def sync(&block); end
-    def track_count(factory, depth); end
-    def track_time(factory, t1, t2, depth); end
+    def track_count(factory); end
+    def track_time(factory, t1, t2); end
     def variation_name(variation); end
   end
 end
@@ -641,7 +603,6 @@ TestProf::FactoryProf::Printers::Flamegraph::TEMPLATE = T.let(T.unsafe(nil), Str
 
 module TestProf::FactoryProf::Printers::Json
   extend ::TestProf::Logging
-  extend ::TestProf::Printers::Json
 
   class << self
     def convert_stats(result, start_time); end
@@ -681,29 +642,6 @@ class TestProf::FactoryProf::Result
   def total_time; end
 end
 
-module TestProf::Filters; end
-
-class TestProf::Filters::CallbackInvocation
-  def initialize(original, kind, name, filter); end
-
-  def call(target, value, &block); end
-  def filter; end
-  def filter_label; end
-  def kind; end
-  def name; end
-  def original; end
-  def to_proc; end
-
-  private
-
-  def build_filter_label; end
-
-  class << self
-    def short_path(path); end
-  end
-end
-
-TestProf::Filters::CallbackInvocation::GEM_PATH = T.let(T.unsafe(nil), Regexp)
 module TestProf::FloatDuration; end
 
 module TestProf::Logging
@@ -765,21 +703,6 @@ end
 class TestProf::MemoryProf::GCTracker < ::TestProf::MemoryProf::Tracker
   def supported?; end
   def track; end
-end
-
-class TestProf::MemoryProf::JsonPrinter
-  include ::TestProf::Logging
-  include ::TestProf::Printers::Json
-
-  def initialize(tracker); end
-
-  def print; end
-  def tracker; end
-
-  private
-
-  def convert(item); end
-  def data; end
 end
 
 class TestProf::MemoryProf::Printer
@@ -900,17 +823,6 @@ class TestProf::MemoryProf::Tracker::RssTool::ProcFS
 end
 
 TestProf::MemoryProf::Tracker::RssTool::TOOLS = T.let(T.unsafe(nil), Hash)
-module TestProf::Printers; end
-
-module TestProf::Printers::Json
-  include ::TestProf::Logging
-
-  private
-
-  def dump_json(profiler, data, filename:); end
-end
-
-TestProf::Printers::Json::SCHEMA_VERSION = T.let(T.unsafe(nil), Integer)
 
 module TestProf::RSpecStamp
   extend ::TestProf::Logging
@@ -1163,30 +1075,13 @@ end
 
 module TestProf::TPSProf::Reporter; end
 
-class TestProf::TPSProf::Reporter::Json
-  include ::TestProf::Logging
-  include ::TestProf::Printers::Json
-
-  def print(profiler); end
-
-  private
-
-  def convert(group); end
-  def total_tps(profiler); end
-end
-
 class TestProf::TPSProf::Reporter::Text
   include ::TestProf::Logging
 
   def print(profiler); end
 end
 
-module TestProf::TagProf
-  class << self
-    def printer; end
-  end
-end
-
+module TestProf::TagProf; end
 module TestProf::TagProf::Printers; end
 
 module TestProf::TagProf::Printers::HTML
@@ -1199,15 +1094,6 @@ end
 
 TestProf::TagProf::Printers::HTML::OUTPUT_NAME = T.let(T.unsafe(nil), String)
 TestProf::TagProf::Printers::HTML::TEMPLATE = T.let(T.unsafe(nil), String)
-
-module TestProf::TagProf::Printers::Json
-  extend ::TestProf::Logging
-  extend ::TestProf::Printers::Json
-
-  class << self
-    def dump(result); end
-  end
-end
 
 module TestProf::TagProf::Printers::Simple
   extend ::TestProf::Logging
@@ -1273,9 +1159,8 @@ module TestProf::Vernier
 
     private
 
-    def build_path(name, gzip: T.unsafe(nil)); end
+    def build_path(name); end
     def check_vernier_version; end
-    def gzip?; end
     def init_vernier; end
     def locked?; end
   end
@@ -1285,8 +1170,6 @@ class TestProf::Vernier::Configuration
   def initialize; end
 
   def boot?; end
-  def gzip; end
-  def gzip=(_arg0); end
   def hooks; end
   def hooks=(_arg0); end
   def interval; end
