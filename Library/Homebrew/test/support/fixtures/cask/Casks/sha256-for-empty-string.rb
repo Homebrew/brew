@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "sha256-for-empty-string" do
   version "1.2.3"

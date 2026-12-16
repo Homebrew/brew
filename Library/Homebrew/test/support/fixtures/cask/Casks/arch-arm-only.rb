@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "arch-arm-only" do
   arch arm: "-arm"

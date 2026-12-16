@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "container-gzip" do
   version "1.2.3"

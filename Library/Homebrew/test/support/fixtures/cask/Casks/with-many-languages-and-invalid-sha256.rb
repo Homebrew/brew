@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "with-many-languages-and-invalid-sha256" do
   version "1.2.3"

@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "livecheck-throttle-reference" do
   version "1.2.5"

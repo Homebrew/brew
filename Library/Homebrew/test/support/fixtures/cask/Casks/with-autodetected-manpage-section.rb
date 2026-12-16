@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "with-autodetected-manpage-section" do
   version "1.2.3"

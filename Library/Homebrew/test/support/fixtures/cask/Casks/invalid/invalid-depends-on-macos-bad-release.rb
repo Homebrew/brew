@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "invalid-depends-on-macos-bad-release" do
   version "1.2.3"

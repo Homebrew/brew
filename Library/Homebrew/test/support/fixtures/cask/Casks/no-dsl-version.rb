@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "no-dsl-version" do
   version "1.2.3"

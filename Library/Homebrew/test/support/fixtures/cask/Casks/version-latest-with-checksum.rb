@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "version-latest-with-checksum" do
   version :latest

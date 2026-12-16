@@ -1,3 +1,5 @@
+# typed: strict
+
 # Used to test cask hash generation.
 cask "everything" do
   version "1.2.3"
@@ -37,7 +39,7 @@ cask "everything" do
 
   uninstall launchctl: "com.every.thing.agent",
             signal:    [
-              ["TERM", "com.every.thing.controller#{version.major}"],
+              ["TERM", "com.every.thing.controller#{version&.major}"],
               ["TERM", "com.every.thing.bin"],
             ],
             kext:      "com.every.thing.driver",

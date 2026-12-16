@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "basic-cask" do
   version "1.2.3"

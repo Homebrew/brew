@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "test-opera" do
   version "19.0.1326.47"

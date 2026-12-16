@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "invalid-stage-only-conflict" do
   version "2.61"

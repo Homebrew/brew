@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "invalid-header-token-mismatch-this-text-does-not-belong" do
   version "1.2.3"

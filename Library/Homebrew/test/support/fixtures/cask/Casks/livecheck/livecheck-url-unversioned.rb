@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "livecheck-url-unversioned" do
   version "1.2.3"

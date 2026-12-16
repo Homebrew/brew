@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "local-caffeine-clone" do
   version "1.2.3"

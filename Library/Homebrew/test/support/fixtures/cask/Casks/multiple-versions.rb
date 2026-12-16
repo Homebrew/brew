@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "multiple-versions" do
   arch arm: "arm", intel: "intel"

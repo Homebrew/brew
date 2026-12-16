@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "missing-version" do
   url "https://brew.sh/TestCask.dmg"

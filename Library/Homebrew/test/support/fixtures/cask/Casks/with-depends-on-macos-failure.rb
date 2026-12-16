@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "with-depends-on-macos-failure" do
   # guarantee a mismatched release

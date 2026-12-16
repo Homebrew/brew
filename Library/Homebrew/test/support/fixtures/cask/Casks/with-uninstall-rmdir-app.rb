@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "with-uninstall-rmdir-app" do
   version "1.2.3"

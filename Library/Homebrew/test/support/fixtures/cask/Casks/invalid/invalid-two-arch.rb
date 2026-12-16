@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "invalid-two-arch" do
   arch arm: "arm", intel: "intel"

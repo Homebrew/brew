@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "with-auto-updates" do
   version "1.0"

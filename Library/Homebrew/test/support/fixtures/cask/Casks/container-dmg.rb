@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "container-dmg" do
   version "1.2.3"

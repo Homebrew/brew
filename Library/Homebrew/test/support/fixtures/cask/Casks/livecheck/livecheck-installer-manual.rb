@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "livecheck-installer-manual" do
   version "1.2.3"

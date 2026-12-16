@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "invalid-depends-on-macos-and-linux" do
   version "1.2.3"

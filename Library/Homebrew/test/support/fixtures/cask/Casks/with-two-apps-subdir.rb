@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "with-two-apps-subdir" do
   version "1.2.3"

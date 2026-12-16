@@ -7,7 +7,7 @@
 --ignore=/vendor/portable-ruby
 --ignore=/test/.gem
 --ignore=/spec/stub
---ignore=Formula
---ignore=Casks
+--ignore=/Formula
+--ignore=/Casks
 --parser=prism
 --suppress-error-code=7019

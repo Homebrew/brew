@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "livecheck-extract-plist-with-url" do
   version "1.2.3"

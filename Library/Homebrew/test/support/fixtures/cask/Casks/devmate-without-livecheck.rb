@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "devmate-without-livecheck" do
   version "1.0"

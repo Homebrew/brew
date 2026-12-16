@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "invalid-sha256-newline" do
   version "1.2.3"

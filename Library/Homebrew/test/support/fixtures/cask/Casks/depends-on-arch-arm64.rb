@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "depends-on-arch-arm64" do
   arch arm: "arm", intel: "intel"

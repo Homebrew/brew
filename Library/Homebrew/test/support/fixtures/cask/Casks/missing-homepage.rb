@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "missing-homepage" do
   version "1.2.3"

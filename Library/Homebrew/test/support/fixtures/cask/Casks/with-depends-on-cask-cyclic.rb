@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "with-depends-on-cask-cyclic" do
   version "1.2.3"

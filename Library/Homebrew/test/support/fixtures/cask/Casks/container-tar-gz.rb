@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "container-tar-gz" do
   version "1.2.3"

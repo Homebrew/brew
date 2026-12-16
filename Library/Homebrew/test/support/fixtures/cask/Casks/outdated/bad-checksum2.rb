@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "bad-checksum2" do
   version "1.2.2"
