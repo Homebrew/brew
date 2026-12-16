@@ -250,6 +250,36 @@ module Cask
              command:, force:, successor:, upgrade:)
       end
 
+      class << self
+        sig { params(ancestor_bundle_ids: T.nilable(T::Array[String])).returns(T.nilable(T::Array[String])) }
+        attr_writer :ancestor_bundle_ids
+      end
+
+      # Bundle IDs of the applications this `brew` process is running inside.
+      # The ancestry of the `brew` process cannot change while it runs, so the
+      # lookup is shared by every artifact of every cask in the same invocation.
+      sig { returns(T::Array[String]) }
+      def self.ancestor_bundle_ids
+        @ancestor_bundle_ids ||= begin
+          pids = [Process.pid]
+          # `launchd` (PID 1) reports a parent of `0` rather than failing.
+          while (ppid = parent_pid(pids.last)) && ppid > 1 && pids.exclude?(ppid)
+            pids << ppid
+          end
+
+          pids.filter_map { |pid| bundle_identifier_for_pid(pid) }
+        end
+      end
+
+      sig { params(_pid: Integer).returns(T.nilable(Integer)) }
+      def self.parent_pid(_pid) = nil
+
+      sig { params(_pid: Integer).returns(T.nilable(String)) }
+      def self.bundle_identifier_for_pid(_pid) = nil
+
+      sig { params(_pid: Integer).returns(T.nilable(Integer)) }
+      def self.owner_uid(_pid) = nil
+
       private
 
       sig { returns(Symbol) }
@@ -445,36 +475,6 @@ module Cask
       sig { params(bundle_id: String).returns(T::Boolean) }
       def hosting_brew?(bundle_id)
         AbstractUninstall.ancestor_bundle_ids.any? { |id| id.casecmp?(bundle_id) }
-      end
-
-      class << self
-        # Bundle IDs of the applications this `brew` process is running inside.
-        # The ancestry of the `brew` process cannot change while it runs, so the
-        # lookup is shared by every artifact of every cask in the same invocation.
-        sig { returns(T::Array[String]) }
-        def ancestor_bundle_ids
-          @ancestor_bundle_ids ||= begin
-            pids = [Process.pid]
-            # `launchd` (PID 1) reports a parent of `0` rather than failing.
-            while (ppid = parent_pid(pids.last)) && ppid > 1 && pids.exclude?(ppid)
-              pids << ppid
-            end
-
-            pids.filter_map { |pid| bundle_identifier_for_pid(pid) }
-          end
-        end
-
-        sig { params(ancestor_bundle_ids: T.nilable(T::Array[String])).returns(T.nilable(T::Array[String])) }
-        attr_writer :ancestor_bundle_ids
-
-        sig { params(_pid: Integer).returns(T.nilable(Integer)) }
-        def parent_pid(_pid) = nil
-
-        sig { params(_pid: Integer).returns(T.nilable(String)) }
-        def bundle_identifier_for_pid(_pid) = nil
-
-        sig { params(_pid: Integer).returns(T.nilable(Integer)) }
-        def owner_uid(_pid) = nil
       end
 
       sig { returns(T::Array[String]) }

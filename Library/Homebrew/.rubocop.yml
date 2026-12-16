@@ -160,6 +160,12 @@ Sorbet/HasSigil:
 Sorbet/SingleLineRbiClassModuleDefinitions:
   Enabled: true
 
+Style/ClassMethodsDefinitions:
+  Enabled: true
+  Exclude:
+    # Fixtures model Tapioca-generated RBI files, which use `class << self`.
+    - "test/support/fixtures/**/*"
+
 # Only enforce documentation for public APIs.
 # Include list checked by Homebrew/PublicApiDocumentation.
 Style/Documentation:

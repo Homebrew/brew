@@ -92,10 +92,10 @@ module Debrew
   class << self
     sig { returns(T::Set[Exception]) }
     attr_reader :debugged_exceptions
-
-    sig { returns(T::Boolean) }
-    def active? = !@mutex.nil?
   end
+
+  sig { returns(T::Boolean) }
+  def self.active? = !@mutex.nil?
 
   sig {
     type_parameters(:U)

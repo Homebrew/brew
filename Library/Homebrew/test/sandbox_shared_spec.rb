@@ -718,13 +718,13 @@ RSpec.describe Sandbox do
     let(:sandbox_class) do
       Class.new(Sandbox) do
         class << self
-          attr_accessor :test_executable_name, :unsuitable_executables
+          attr_writer :test_executable_name, :unsuitable_executables
+        end
 
-          def executable_name = test_executable_name
+        def self.executable_name = @test_executable_name
 
-          def executable_usable?(candidate)
-            unsuitable_executables.exclude?(candidate)
-          end
+        def self.executable_usable?(candidate)
+          @unsuitable_executables.exclude?(candidate)
         end
       end
     end

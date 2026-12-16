@@ -5,62 +5,61 @@ require "context"
 
 module ObserverPathnameExtension
   extend T::Helpers
+  extend Context
 
   requires_ancestor { Pathname }
 
   class << self
-    include Context
-
-    sig { returns(Integer) }
-    def n
-      @n ||= 0
-    end
-
     sig { params(n: Integer).void }
     attr_writer :n
 
-    sig { returns(Integer) }
-    def d
-      @d ||= 0
-    end
-
     sig { params(d: Integer).void }
     attr_writer :d
+  end
 
-    sig { void }
-    def reset_counts!
-      @n = T.let(0, T.nilable(Integer))
-      @d = T.let(0, T.nilable(Integer))
-      @put_verbose_trimmed_warning = T.let(false, T.nilable(T::Boolean))
-    end
+  sig { returns(Integer) }
+  def self.n
+    @n ||= 0
+  end
 
-    sig { returns(Integer) }
-    def total
-      n + d
-    end
+  sig { returns(Integer) }
+  def self.d
+    @d ||= 0
+  end
 
-    sig { returns([Integer, Integer]) }
-    def counts
-      [n, d]
-    end
+  sig { void }
+  def self.reset_counts!
+    @n = T.let(0, T.nilable(Integer))
+    @d = T.let(0, T.nilable(Integer))
+    @put_verbose_trimmed_warning = T.let(false, T.nilable(T::Boolean))
+  end
 
-    MAXIMUM_VERBOSE_OUTPUT = 100
-    private_constant :MAXIMUM_VERBOSE_OUTPUT
+  sig { returns(Integer) }
+  def self.total
+    n + d
+  end
 
-    sig { returns(T::Boolean) }
-    def verbose?
-      return super unless ENV["CI"]
-      return false unless super
+  sig { returns([Integer, Integer]) }
+  def self.counts
+    [n, d]
+  end
 
-      if total < MAXIMUM_VERBOSE_OUTPUT
-        true
-      else
-        unless @put_verbose_trimmed_warning
-          puts "Only the first #{MAXIMUM_VERBOSE_OUTPUT} operations were output."
-          @put_verbose_trimmed_warning = true
-        end
-        false
+  MAXIMUM_VERBOSE_OUTPUT = 100
+  private_constant :MAXIMUM_VERBOSE_OUTPUT
+
+  sig { returns(T::Boolean) }
+  def self.verbose?
+    return super unless ENV["CI"]
+    return false unless super
+
+    if total < MAXIMUM_VERBOSE_OUTPUT
+      true
+    else
+      unless @put_verbose_trimmed_warning
+        puts "Only the first #{MAXIMUM_VERBOSE_OUTPUT} operations were output."
+        @put_verbose_trimmed_warning = true
       end
+      false
     end
   end
 

@@ -5,10 +5,8 @@ require "fileutils"
 
 class Sandbox
   class LinuxBackend
-    class << self
-      sig { returns(T::Boolean) }
-      def full_write_isolation? = true
-    end
+    sig { returns(T::Boolean) }
+    def self.full_write_isolation? = true
 
     sig { params(profile: SandboxProfile).void }
     def initialize(profile)
