@@ -1,4 +1,4 @@
-# typed: false
+# typed: true
 # frozen_string_literal: true
 
 require "cask/audit"
@@ -16,49 +16,36 @@ RSpec.describe Cask::Audit, :cask do
     Cask::CaskLoader.from_path(path)
   end
 
+  def cask_token = raise("each context must define `cask_token`")
   let(:cask) { Cask::CaskLoader.load(cask_token) }
 
   let(:audit_options) { {} }
   let(:audit) { described_class.new(cask, **audit_options) }
 
-  def include_msg?(problems, msg)
-    if msg.is_a?(Regexp)
-      Array(problems).any? { |problem| msg.match?(problem[:message]) }
-    else
-      Array(problems).any? { |problem| problem[:message] == msg }
-    end
-  end
-
-  def passed?(audit)
-    !audit.errors?
-  end
-
-  def outcome(audit)
-    if passed?(audit)
-      "passed"
-    else
-      messages = audit.errors.map { |e| e.fetch(:message).inspect }.join(",")
-      "errored with #{messages}"
-    end
-  end
-
   matcher :pass do
     match do |audit|
-      passed?(audit)
+      !audit.errors?
     end
 
     failure_message do |audit|
-      "expected to pass, but #{outcome(audit)}"
+      messages = audit.errors.map { |e| e.fetch(:message).inspect }.join(",")
+      "expected to pass, but errored with #{messages}"
     end
   end
 
   matcher :error_with do |message|
     match do |audit|
-      include_msg?(audit.errors, message)
+      if message.is_a?(Regexp)
+        Array(audit.errors).any? { |problem| message.match?(problem[:message]) }
+      else
+        Array(audit.errors).any? { |problem| problem[:message] == message }
+      end
     end
 
     failure_message do |audit|
-      "expected to error with message #{message.inspect} but #{outcome(audit)}"
+      messages = audit.errors.map { |e| e.fetch(:message).inspect }.join(",")
+      outcome = audit.errors? ? "errored with #{messages}" : "passed"
+      "expected to error with message #{message.inspect} but #{outcome}"
     end
   end
 
@@ -450,7 +437,7 @@ RSpec.describe Cask::Audit, :cask do
           url "https://brew.sh/foo"
           name "AppImage Major Version Target"
           homepage "https://brew.sh/"
-          app_image "foo.AppImage", target: "Foo#{version.major}.AppImage"
+          app_image "foo.AppImage", target: "Foo#{version&.major}.AppImage"
         end
       end
 
@@ -582,6 +569,7 @@ RSpec.describe Cask::Audit, :cask do
   end
 
   shared_context "with token word checks" do
+    let(:cask_token) { super() }
     let(:audit_options) { { new_cask: true, only: ["token_bad_words", "reverse_migration"], online: false } }
     let(:cask) do
       tmp_cask cask_token.to_s, <<~RUBY
@@ -596,6 +584,9 @@ RSpec.describe Cask::Audit, :cask do
         end
       RUBY
     end
+
+    # Sorbet can't see the enclosing group's helper from a shared context.
+    def tmp_cask(name, text) = super # rubocop:disable Lint/UselessMethodDefinition
   end
 
   describe "#run! token bad words" do
@@ -626,7 +617,8 @@ RSpec.describe Cask::Audit, :cask do
   describe "#run! for a token listed in tap_migrations.json" do
     include_context "with token word checks"
 
-    def cask_token = "token-migrated"
+    let(:cask_token) { "token-migrated" }
+
     def tap = CoreCaskTap.instance
 
     before do
@@ -701,6 +693,7 @@ RSpec.describe Cask::Audit, :cask do
   end
 
   shared_context "with signing checks" do
+    let(:audit) { super() }
     let(:audit_options) { { only: ["signing"] } }
     def tap = CoreCaskTap.instance
     let(:download_double) { instance_double(Cask::Download) }
@@ -725,10 +718,12 @@ RSpec.describe Cask::Audit, :cask do
           RUBY
         end
 
-        it "does not fail", :aggregate_failures do
-          expect(download_double).not_to receive(:fetch)
-          expect(UnpackStrategy).not_to receive(:detect)
-          expect(run).not_to error_with(/Audit\.app/)
+        it "does not fail" do
+          aggregate_failures do
+            expect(download_double).not_to receive(:fetch)
+            expect(UnpackStrategy).not_to receive(:detect)
+            expect(run).not_to error_with(/Audit\.app/)
+          end
         end
       end
     end
@@ -1739,13 +1734,23 @@ RSpec.describe Cask::Audit, :cask do
     end
 
     context "when the cask is deprecated" do
-      let(:stanzas) { proc { deprecate! date: "2021-01-01", because: :discontinued } }
+      let(:stanzas) do
+        proc do
+          T.bind(self, Cask::DSL)
+          deprecate! date: "2021-01-01", because: :discontinued
+        end
+      end
 
       it { is_expected.not_to error_with(message) }
     end
 
     context "when the cask is disabled" do
-      let(:stanzas) { proc { disable! date: "2021-01-01", because: :discontinued } }
+      let(:stanzas) do
+        proc do
+          T.bind(self, Cask::DSL)
+          disable! date: "2021-01-01", because: :discontinued
+        end
+      end
 
       it { is_expected.not_to error_with(message) }
     end
@@ -1757,7 +1762,12 @@ RSpec.describe Cask::Audit, :cask do
     end
 
     context "when the cask has `zap :not_required`" do
-      let(:stanzas) { proc { zap :not_required } }
+      let(:stanzas) do
+        proc do
+          T.bind(self, Cask::DSL)
+          zap :not_required
+        end
+      end
 
       it { is_expected.not_to error_with(message) }
     end
@@ -1765,6 +1775,7 @@ RSpec.describe Cask::Audit, :cask do
     shared_context "when the cask only has a zap stanza on macOS" do
       let(:stanzas) do
         proc do
+          T.bind(self, Cask::DSL)
           on_macos do
             zap trash: "~/Library/Preferences/sh.brew.zap-required.plist"
           end
@@ -1855,6 +1866,7 @@ RSpec.describe Cask::Audit, :cask do
     end
 
     shared_context "when an app executable is a script outside Contents/MacOS" do
+      let(:audit) { super() }
       let(:tmpdir) { mktmpdir }
 
       let(:cask) do
@@ -2077,6 +2089,7 @@ RSpec.describe Cask::Audit, :cask do
   end
 
   shared_context "with minimum OS checks" do |fix: false|
+    let(:audit) { super() }
     let(:audit_options) { { online: true, only: ["min_os"], fix: } }
     let(:cask) do
       Cask::Cask.new("arch-min-os") do
@@ -2485,7 +2498,7 @@ RSpec.describe Cask::Audit, :cask do
 
     test_each(%w[font-audit audit]) do |token|
       context "with homebrew/cask/#{token}" do
-        let(:cask) { Cask::Cask.new(token, tap: CoreCaskTap.instance) { name "Audit" } }
+        let(:cask) { Cask::Cask.new(T.cast(token, String), tap: CoreCaskTap.instance) { name "Audit" } }
 
         it "requires a description" do
           expect(run).to error_with(/should have a description/)

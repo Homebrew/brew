@@ -1,4 +1,4 @@
-# typed: false
+# typed: true
 # frozen_string_literal: true
 
 require "pty"
@@ -272,6 +272,9 @@ RSpec.describe SystemCommand do
     end
 
     shared_examples "it returns '1 2 3 4 5 6'" do
+      let(:command) { super() }
+      let(:options) { super() }
+
       describe "its result" do
         subject(:result) { described_class.run(command, **options) }
 
@@ -446,7 +449,7 @@ RSpec.describe SystemCommand do
         "-c",
         'printf "\r%s" "###################                                                       27.6%" 1>&2',
       ]
-      expect { Class.new.extend(SystemCommand::Mixin).system_command "bash", args: }.to output(
+      expect { Class.new { include SystemCommand::Mixin }.new.system_command "bash", args: }.to output(
         "\r###################                                                       27.6%",
       ).to_stderr
     end
@@ -464,7 +467,7 @@ RSpec.describe SystemCommand do
       end
 
       it "does not interpret the executable as a shell line" do
-        expect(Class.new.extend(SystemCommand::Mixin).system_command(executable)).to be_a_success
+        expect(Class.new { include SystemCommand::Mixin }.new.system_command(executable)).to be_a_success
       end
     end
 

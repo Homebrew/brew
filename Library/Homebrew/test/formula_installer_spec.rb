@@ -1,4 +1,4 @@
-# typed: false
+# typed: true
 # frozen_string_literal: true
 
 require "formula"
@@ -538,6 +538,9 @@ RSpec.describe FormulaInstaller do
         allow(bottle).to receive(:downloader).and_return(downloader)
         bottle
       end
+
+      let(:downloader) { super() }
+      let(:keg) { super() }
 
       before { allow(keg).to receive(:optlinked?).and_return(false) }
     end
@@ -1462,6 +1465,9 @@ RSpec.describe FormulaInstaller do
   end
 
   shared_context "with a compatible dependency only reached through one that is upgraded" do
+    let(:build_dep) { super() }
+    let(:f) { super() }
+    let(:runtime_dep_formula) { super() }
     let(:nested_dep) { Dependency.new("homebrew-nested-compatible-dependency") }
     let(:nested_dep_runtime_dependencies) { [] }
 
@@ -1947,6 +1953,8 @@ RSpec.describe FormulaInstaller do
     end
 
     shared_context "with a linked sibling" do
+      let(:versioned_formula) { super() }
+      let(:other_version) { super() }
       let(:keg) { Keg.new(versioned_formula.prefix) }
 
       before do
@@ -1989,7 +1997,7 @@ RSpec.describe FormulaInstaller do
       end
 
       around do |example|
-        FormulaLock.new(other_version.name).with_lock { example.run }
+        FormulaLock.new("homebrew-versioned-formula").with_lock { example.run }
       end
 
       it "releases the partial lock after a failed install", :aggregate_failures do
@@ -2650,20 +2658,20 @@ RSpec.describe FormulaInstaller do
       end
 
       let(:formula_struct) do
-        Homebrew::API::FormulaStruct.new(
-          bottle_checksums:     [
+        Homebrew::API::FormulaStruct.from_hash(
+          "bottle_checksums"     => [
             {
               cellar:                  :any_skip_relocation,
               Utils::Bottles.tag.to_sym => "d7b9f4e8bf83608b71fe958a99f19f2e5e68bb2582965d32e41759c24f1aef97",
             },
           ],
-          bottle_present:       true,
-          desc:                 "deno",
-          homepage:             "https://brew.sh",
-          license:              "MIT",
-          ruby_source_checksum: "abc123",
-          stable_present:       true,
-          stable_version:       "2.7.11",
+          "bottle_present"       => true,
+          "desc"                 => "deno",
+          "homepage"             => "https://brew.sh",
+          "license"              => "MIT",
+          "ruby_source_checksum" => "abc123",
+          "stable_present"       => true,
+          "stable_version"       => "2.7.11",
         )
       end
 
@@ -2861,7 +2869,7 @@ RSpec.describe FormulaInstaller do
     end
   end
 
-  describe "#install_service" do
+  describe "#install_service", :aggregate_failures do
     test_each([["without", false], ["with", true]]) do |condition, timed|
       context "with service files in the opt prefix" do
         let(:formula) { Testball.new }
@@ -2888,7 +2896,7 @@ RSpec.describe FormulaInstaller do
                                              to_systemd_unit: "unit", to_systemd_timer: "timer")
         end
 
-        it "checks the service settings #{condition} a timer", :aggregate_failures do
+        it "checks the service settings #{condition} a timer" do
           expect(formula).to receive(:service?).and_return(true)
           expect(formula).to receive(:service).at_least(:once).and_return(service)
           expect(service).to receive(:timed?).and_return(timed)
@@ -2896,14 +2904,14 @@ RSpec.describe FormulaInstaller do
           described_class.new(formula).install_service
         end
 
-        it "renders the service definitions #{condition} a timer", :aggregate_failures do
+        it "renders the service definitions #{condition} a timer" do
           expect(service).to receive(:to_plist).and_return("plist")
           expect(service).to receive(:to_systemd_unit).and_return("unit")
           expect(service).to receive(:to_systemd_timer).and_return("timer") if timed
           described_class.new(formula).install_service
         end
 
-        it "installs service files #{condition} a timer", :aggregate_failures do
+        it "installs service files #{condition} a timer" do
           paths.each_key { |method| expect(formula).to receive(method).and_call_original }
           expect { described_class.new(formula).install_service }
             .not_to output(/Error: Failed to install service files/).to_stderr
