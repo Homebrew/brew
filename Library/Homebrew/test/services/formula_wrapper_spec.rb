@@ -28,6 +28,7 @@ RSpec.describe Homebrew::Services::FormulaWrapper do
                                              Pathname.new("/usr/local/opt/mysql/homebrew.mysql.timer")],
                     opt_prefix:             Pathname.new("/usr/local/opt/mysql"),
                     any_version_installed?: true,
+                    any_installed_keg:      nil,
                     service?:               false)
   end
   let(:service_object) do
@@ -152,6 +153,43 @@ RSpec.describe Homebrew::Services::FormulaWrapper do
       allow(service_object).to receive_messages(command?: true, to_systemd_unit: "unit contents")
 
       expect(service.service_contents).to eq("unit contents")
+    end
+
+    context "when the installed version is older than the formula" do
+      let(:formula) do
+        Class.new(Formula) do
+          url "https://brew.sh/testball-0.2.tar.gz"
+
+          service do
+            run [opt_bin/"testball", "--datadir=new"]
+          end
+        end.new("testball", Formulary.core_path("testball"), :stable)
+      end
+      let(:keg_formula_path) { HOMEBREW_CELLAR/"testball/0.1/.brew/testball.rb" }
+
+      before do
+        allow(formula).to receive(:service).and_call_original
+        keg_formula_path.dirname.mkpath
+        keg_formula_path.write <<~RUBY
+          class Testball < Formula
+            url "https://brew.sh/testball-0.1.tar.gz"
+
+            service do
+              run [opt_bin/"testball", "--datadir=old"]
+            end
+          end
+        RUBY
+      end
+
+      it "generates the service file from the installed version's formula" do
+        expect(service.service_contents).to include("--datadir=old")
+      end
+
+      it "uses the selected formula when the keg has no formula" do
+        keg_formula_path.unlink
+
+        expect(service.service_contents).to include("--datadir=new")
+      end
     end
 
     it "reads the package-provided service file when the service block has no command" do

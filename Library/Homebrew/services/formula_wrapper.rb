@@ -420,7 +420,20 @@ module Homebrew
       def load_service
         require "formula"
 
-        formula.service
+        installed_formula.service
+      end
+
+      # The formula stored in the keg if the installed version differs from the
+      # selected formula, as its service may not work with the installed version.
+      sig { returns(Formula) }
+      def installed_formula
+        keg = formula.any_installed_keg
+        return formula if keg.nil? || keg.version == formula.pkg_version
+
+        keg_formula_path = keg/".brew/#{formula.name}.rb"
+        return formula unless keg_formula_path.file?
+
+        Formulary.from_path(keg_formula_path)
       end
 
       sig { returns(T::Array[String]) }
