@@ -28,7 +28,6 @@ RSpec.describe Homebrew::Services::FormulaWrapper do
                                              Pathname.new("/usr/local/opt/mysql/homebrew.mysql.timer")],
                     opt_prefix:             Pathname.new("/usr/local/opt/mysql"),
                     any_version_installed?: true,
-                    any_installed_keg:      nil,
                     service?:               false)
   end
   let(:service_object) do
@@ -47,7 +46,7 @@ RSpec.describe Homebrew::Services::FormulaWrapper do
   end
 
   before do
-    allow(formula).to receive(:service).and_return(service_object)
+    allow(formula).to receive_messages(service: service_object, latest_version_installed?: true)
     allow(Homebrew::Services::System).to receive_messages(launchctl?: true, systemctl?: false,
                                                           launchctl_find_service: ["", false, :launchctl_list])
     ENV["HOME"] = "/tmp_home"
@@ -156,39 +155,34 @@ RSpec.describe Homebrew::Services::FormulaWrapper do
     end
 
     context "when the installed version is older than the formula" do
-      let(:formula) do
-        Class.new(Formula) do
-          url "https://brew.sh/testball-0.2.tar.gz"
+      subject(:service) { described_class.new(Formulary.factory("testball")) }
 
-          service do
-            run [opt_bin/"testball", "--datadir=new"]
-          end
-        end.new("testball", Formulary.core_path("testball"), :stable)
-      end
       let(:keg_formula_path) { HOMEBREW_CELLAR/"testball/0.1/.brew/testball.rb" }
 
       before do
-        allow(formula).to receive(:service).and_call_original
-        keg_formula_path.dirname.mkpath
-        keg_formula_path.write <<~RUBY
-          class Testball < Formula
-            url "https://brew.sh/testball-0.1.tar.gz"
+        { CoreTap.instance.new_formula_path("testball") => "0.2", keg_formula_path => "0.1" }.each do |path, version|
+          path.dirname.mkpath
+          path.write <<~RUBY
+            class Testball < Formula
+              url "https://brew.sh/testball-#{version}.tar.gz"
 
-            service do
-              run [opt_bin/"testball", "--datadir=old"]
+              service do
+                run [opt_bin/"testball", "--datadir=#{version}"]
+              end
             end
-          end
-        RUBY
+          RUBY
+        end
+        Keg.new(HOMEBREW_CELLAR/"testball/0.1").optlink
       end
 
       it "generates the service file from the installed version's formula" do
-        expect(service.service_contents).to include("--datadir=old")
+        expect(service.service_contents).to include("--datadir=0.1")
       end
 
       it "uses the selected formula when the keg has no formula" do
         keg_formula_path.unlink
 
-        expect(service.service_contents).to include("--datadir=new")
+        expect(service.service_contents).to include("--datadir=0.2")
       end
     end
 

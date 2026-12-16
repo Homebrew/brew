@@ -427,10 +427,9 @@ module Homebrew
       # selected formula, as its service may not work with the installed version.
       sig { returns(Formula) }
       def installed_formula
-        keg = formula.any_installed_keg
-        return formula if keg.nil? || keg.version == formula.pkg_version
+        return formula if formula.latest_version_installed?
 
-        keg_formula_path = keg/".brew/#{formula.name}.rb"
+        keg_formula_path = formula.opt_prefix/".brew/#{formula.name}.rb"
         return formula unless keg_formula_path.file?
 
         Formulary.from_path(keg_formula_path)
