@@ -46,7 +46,8 @@ RSpec.describe Homebrew::Services::FormulaWrapper do
   end
 
   before do
-    allow(formula).to receive_messages(service: service_object, latest_version_installed?: true)
+    allow(formula).to receive_messages(service: service_object, any_installed_version: PkgVersion.parse("9.0"),
+                                       pkg_version: PkgVersion.parse("9.0"))
     allow(Homebrew::Services::System).to receive_messages(launchctl?: true, systemctl?: false,
                                                           launchctl_find_service: ["", false, :launchctl_list])
     ENV["HOME"] = "/tmp_home"
@@ -176,6 +177,12 @@ RSpec.describe Homebrew::Services::FormulaWrapper do
       end
 
       it "generates the service file from the installed version's formula" do
+        expect(service.service_contents).to include("--datadir=0.1")
+      end
+
+      it "uses the linked version's formula when the newest version is installed but not linked" do
+        (HOMEBREW_CELLAR/"testball/0.2/bin").mkpath
+
         expect(service.service_contents).to include("--datadir=0.1")
       end
 
