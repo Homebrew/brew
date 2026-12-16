@@ -125,6 +125,11 @@ module OS
 
         super
 
+        # The tools in /usr/bin proxy to the active developer directory.
+        # This means we can use them for any combination of CLT and Xcode.
+        self["HOMEBREW_PREFER_CLT_PROXIES"] = "1"
+        return unless formula
+
         # On macOS Sonoma and later, iconv() is generally present and working,
         # but has a minor regression that defeats the test implemented in gettext's
         # configure script (and used by many gettext dependents).
@@ -132,11 +137,7 @@ module OS
         # were revealed since then (and unfortunately very rarely actually reported to Apple).
         # Using brewed libiconv is a disruptive option that requires rebuilding most dependents,
         # so is never accepted apart from a select few leaf formulae that are worse impacted.
-        ENV["am_cv_func_iconv_works"] = "yes" if MacOS.version >= "14"
-
-        # The tools in /usr/bin proxy to the active developer directory.
-        # This means we can use them for any combination of CLT and Xcode.
-        self["HOMEBREW_PREFER_CLT_PROXIES"] = "1"
+        self["am_cv_func_iconv_works"] = "yes" if MacOS.version >= "14"
 
         # Deterministic timestamping.
         self["ZERO_AR_DATE"] = "1"

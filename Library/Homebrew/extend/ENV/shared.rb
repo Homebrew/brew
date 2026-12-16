@@ -64,6 +64,10 @@ module SharedEnvExtension
     state.debug_symbols = debug_symbols
     state.testing_formula = testing_formula
     reset
+    return unless formula
+
+    self["RUSTC_WRAPPER"] = "#{HOMEBREW_SHIMS_PATH}/shared/rustc_wrapper"
+    self["HOMEBREW_RUSTFLAGS"] = Hardware.rustflags_target_cpu(effective_arch)
   end
 
   sig { returns(T::Boolean) }

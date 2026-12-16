@@ -23,7 +23,7 @@ module OS
         super
 
         # Normalise the system Perl version used, where multiple may be available
-        self["VERSIONER_PERL_VERSION"] = MacOS.preferred_perl_version
+        self["VERSIONER_PERL_VERSION"] = MacOS.preferred_perl_version if formula
       end
 
       private
