@@ -46,7 +46,8 @@ RSpec.describe Homebrew::Services::FormulaWrapper do
   end
 
   before do
-    allow(formula).to receive(:service).and_return(service_object)
+    allow(formula).to receive_messages(service: service_object, any_installed_version: PkgVersion.parse("9.0"),
+                                       pkg_version: PkgVersion.parse("9.0"))
     allow(Homebrew::Services::System).to receive_messages(launchctl?: true, systemctl?: false,
                                                           launchctl_find_service: ["", false, :launchctl_list])
     ENV["HOME"] = "/tmp_home"
@@ -152,6 +153,49 @@ RSpec.describe Homebrew::Services::FormulaWrapper do
       allow(service_object).to receive_messages(command?: true, to_systemd_unit: "unit contents")
 
       expect(service.service_contents).to eq("unit contents")
+    end
+
+    context "when the installed version is older than the formula" do
+      subject(:service) { described_class.new(Formulary.factory("testball")) }
+
+      let(:keg_formula_path) { HOMEBREW_CELLAR/"testball/0.1/.brew/testball.rb" }
+
+      before do
+        { CoreTap.instance.new_formula_path("testball") => "0.2", keg_formula_path => "0.1" }.each do |path, version|
+          path.dirname.mkpath
+          path.write <<~RUBY
+            class Testball < Formula
+              url "https://brew.sh/testball-#{version}.tar.gz"
+
+              service do
+                run [opt_bin/"testball", "--datadir=#{version}"]
+                name macos: "testball.v#{version}", linux: "testball.v#{version}"
+              end
+            end
+          RUBY
+        end
+        Keg.new(HOMEBREW_CELLAR/"testball/0.1").optlink
+      end
+
+      it "generates the service file from the installed version's formula" do
+        expect(service.service_contents).to include("--datadir=0.1")
+      end
+
+      it "keeps the selected formula's service name" do
+        expect([service.service_contents, service.timer_contents]).to all(include("testball.v0.2"))
+      end
+
+      it "uses the linked version's formula when the newest version is installed but not linked" do
+        (HOMEBREW_CELLAR/"testball/0.2/bin").mkpath
+
+        expect(service.service_contents).to include("--datadir=0.1")
+      end
+
+      it "uses the selected formula when the keg has no formula" do
+        keg_formula_path.unlink
+
+        expect(service.service_contents).to include("--datadir=0.2")
+      end
     end
 
     it "reads the package-provided service file when the service block has no command" do
