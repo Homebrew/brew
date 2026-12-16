@@ -1,4 +1,4 @@
-# typed: false
+# typed: true
 # frozen_string_literal: true
 
 if ENV["HOMEBREW_TESTS_COVERAGE"]
@@ -78,6 +78,7 @@ module Test
     module Dependencies
       extend T::Helpers
 
+      requires_ancestor { Kernel }
       requires_ancestor { RSpec::Core::Pending }
 
       # Missing prerequisites skip locally and fail on CI. `brew test-bot`'s
@@ -138,6 +139,8 @@ RSpec.configure do |config| # rubocop:disable Metrics/BlockLength
     # Resolve line selectors after all declarations have loaded and before RSpec
     # clears its example groups if every example on this worker is filtered out.
     def config.load_spec_files
+      T.bind(self, RSpec::Core::Configuration)
+
       super.tap do
         selected = RSpec.world.all_examples
         if (locations = inclusion_filter[:locations])
@@ -256,10 +259,10 @@ RSpec.configure do |config| # rubocop:disable Metrics/BlockLength
     ENV["HOMEBREW_NO_INSTALL_FROM_API"] = "1"
   end
 
-  svn_path_dirs = nil
-  svn_skip_reason = nil
-  svn_client_path_dirs = nil
-  svn_client_skip_reason = nil
+  svn_path_dirs = T.let(nil, T.nilable(T::Array[Pathname]))
+  svn_skip_reason = T.let(nil, T.nilable(String))
+  svn_client_path_dirs = T.let(nil, T.nilable(T::Array[Pathname]))
+  svn_client_skip_reason = T.let(nil, T.nilable(String))
 
   config.define_derived_metadata(:needs_svnadmin) do |metadata|
     metadata[:needs_svn] = true
@@ -268,7 +271,7 @@ RSpec.configure do |config| # rubocop:disable Metrics/BlockLength
   config.before(:each, :needs_svn) do
     ensure_test_dependency!(false, svn_client_skip_reason) if svn_client_skip_reason
     if svn_client_path_dirs
-      ENV["PATH"] = PATH.new(ENV.fetch("PATH")).append(svn_client_path_dirs)
+      ENV["PATH"] = PATH.new(ENV.fetch("PATH")).append(svn_client_path_dirs).to_s
       next
     end
 
@@ -280,34 +283,32 @@ RSpec.configure do |config| # rubocop:disable Metrics/BlockLength
       ensure_test_dependency!(false, svn_client_skip_reason)
     end
 
-    svn_shim_path = Pathname(Utils.popen_read(svn_shim, "--homebrew=print-path").chomp.presence)
-    svn_paths.prepend(svn_shim_path.dirname)
+    svn_shim_path = Utils.popen_read(svn_shim, "--homebrew=print-path").chomp.presence
+    svn_paths.prepend(Pathname(svn_shim_path).dirname) if svn_shim_path
 
-    svn = which("svn", svn_paths)
-    unless svn
+    if (svn = which("svn", svn_paths))
+      svn_client_path_dirs = [svn.dirname]
+      ENV["PATH"] = PATH.new(ENV.fetch("PATH")).append(svn_client_path_dirs).to_s
+    else
       svn_client_skip_reason = "svn is not installed."
       ensure_test_dependency!(false, svn_client_skip_reason)
     end
-
-    svn_client_path_dirs = [svn.dirname]
-    ENV["PATH"] = PATH.new(ENV.fetch("PATH")).append(svn_client_path_dirs)
   end
 
   config.before(:each, :needs_svnadmin) do
     ensure_test_dependency!(false, svn_skip_reason) if svn_skip_reason
     if svn_path_dirs
-      ENV["PATH"] = PATH.new(ENV.fetch("PATH")).append(svn_path_dirs)
+      ENV["PATH"] = PATH.new(ENV.fetch("PATH")).append(svn_path_dirs).to_s
       next
     end
 
-    svnadmin = which("svnadmin")
-    unless svnadmin
+    if (svnadmin = which("svnadmin"))
+      svn_path_dirs = [svnadmin.dirname]
+      ENV["PATH"] = PATH.new(ENV.fetch("PATH")).append(svn_path_dirs).to_s
+    else
       svn_skip_reason = "svnadmin is not installed."
       ensure_test_dependency!(false, svn_skip_reason)
     end
-
-    svn_path_dirs = [svnadmin.dirname]
-    ENV["PATH"] = PATH.new(ENV.fetch("PATH")).append(svn_path_dirs)
   end
 
   config.before(:each, :needs_unzip) do
