@@ -420,18 +420,13 @@ module Homebrew
       def load_service
         require "formula"
 
-        return formula.service if formula.any_installed_version == formula.pkg_version
+        keg = formula.any_installed_keg
+        return formula.service if keg.nil? || keg.version == formula.pkg_version
 
         # The selected formula's service may not work with the installed version.
-        keg_formula_path = formula.opt_prefix/".brew/#{formula.name}.rb"
-        return formula.service unless keg_formula_path.file?
-
-        service = Formulary.from_path(keg_formula_path).service
+        service = Formulary.from_keg(keg).service
         service.name(macos: service_name, linux: service_name)
         service
-      rescue FormulaUnreadableError, FormulaClassUnavailableError
-        # An old formula may use DSL that has since been removed.
-        formula.service
       end
 
       sig { returns(T::Array[String]) }

@@ -46,8 +46,7 @@ RSpec.describe Homebrew::Services::FormulaWrapper do
   end
 
   before do
-    allow(formula).to receive_messages(service: service_object, any_installed_version: PkgVersion.parse("9.0"),
-                                       pkg_version: PkgVersion.parse("9.0"))
+    allow(formula).to receive_messages(service: service_object, any_installed_keg: nil)
     allow(Homebrew::Services::System).to receive_messages(launchctl?: true, systemctl?: false,
                                                           launchctl_find_service: ["", false, :launchctl_list])
     ENV["HOME"] = "/tmp_home"

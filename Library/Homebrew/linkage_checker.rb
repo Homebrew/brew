@@ -396,7 +396,7 @@ class LinkageChecker
 
   sig { params(keg: Keg).returns(T.nilable(Formula)) }
   def resolve_formula(keg)
-    Formulary.from_keg(keg)
+    Formulary.current_from_keg(keg)
   rescue FormulaUnavailableError
     opoo "Formula unavailable: #{keg.name}"
     nil

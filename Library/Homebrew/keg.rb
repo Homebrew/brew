@@ -495,7 +495,7 @@ class Keg
 
   sig { returns(Formula) }
   def to_formula
-    Formulary.from_keg(self)
+    Formulary.current_from_keg(self)
   end
 
   # Whether neither the API nor any tap provides this keg's formula any more,
