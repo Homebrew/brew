@@ -1,4 +1,4 @@
-# typed: false
+# typed: true
 # frozen_string_literal: true
 
 require "missing_formula"
@@ -31,6 +31,7 @@ RSpec.describe Homebrew::MissingFormula do
   describe "::tap_migration_reason" do
     subject(:reason) { described_class.tap_migration_reason(formula) }
 
+    let(:formula) { raise "each context must define `formula`" }
     let(:migration_target) { "homebrew/bar" }
 
     before do
@@ -113,6 +114,9 @@ RSpec.describe Homebrew::MissingFormula do
     end
 
     shared_examples "a metadata target" do
+      let(:tap) { super() }
+      let(:tap_path) { super() }
+
       it "reports the deleted target" do
         expect(described_class.deleted_reason(formula, silent: true))
           .to include("#{formula} was deleted from #{tap}", "delete formula 'deleted-formula'",
@@ -166,6 +170,9 @@ RSpec.describe Homebrew::MissingFormula do
   describe "::cask_reason", :cask do
     subject(:reason) { described_class.cask_reason(formula, show_info:) }
 
+    let(:formula) { raise "each context must define `formula`" }
+    let(:show_info) { raise "each context must define `show_info`" }
+
     context "with a formula name that is a cask and show_info: false" do
       let(:formula) { "local-caffeine" }
       let(:show_info) { false }
@@ -196,6 +203,9 @@ RSpec.describe Homebrew::MissingFormula do
 
   describe "::suggest_command", :cask do
     subject(:reason) { described_class.suggest_command(name, command) }
+
+    let(:name) { raise "each context must define `name`" }
+    let(:command) { raise "each context must define `command`" }
 
     test_each([[:linux, "with-depends-on-macos-bare"], [:macos, "with-depends-on-linux-bare"]]) do |os, cask|
       it "does not suggest installing #{cask} on #{os}" do
