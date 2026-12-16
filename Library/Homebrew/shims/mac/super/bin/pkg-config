@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# HOMEBREW_OPT and HOMEBREW_SDKROOT are set by extend/ENV/super.rb
+# HOMEBREW_OPT is set by extend/ENV/super/setup.rb and HOMEBREW_SDKROOT by extend/os/mac/extend/ENV/super.rb
 # shellcheck disable=SC2154
 pkg_config="${HOMEBREW_OPT}/pkg-config/bin/pkg-config"
 

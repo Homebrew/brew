@@ -1,0 +1,138 @@
+# typed: strict
+# frozen_string_literal: true
+
+module RuboCop
+  module Cop
+    module InstallStepsHelper
+      sig { params(block_node: T.nilable(RuboCop::AST::BlockNode)).returns(T.nilable(RuboCop::AST::Node)) }
+      def brew_ruby_step_node(block_node)
+        return if block_node.nil?
+
+        block_node.each_descendant(:send).each do |node|
+          send_node = T.cast(node, RuboCop::AST::SendNode)
+          next if send_node.receiver.present? || send_node.method_name != :run
+
+          command = send_node.first_argument
+          next unless command&.str_type?
+          next if command.str_content != "{{HOMEBREW_BREW_FILE}}"
+
+          options = send_node.arguments.last
+          next unless options&.hash_type?
+
+          args = T.cast(options, RuboCop::AST::HashNode).pairs.find do |pair|
+            pair.key.sym_type? && pair.key.value == :args
+          end&.value
+          next unless args&.array_type?
+
+          first_arg = args.child_nodes.first
+          return command if first_arg&.str_type? && first_arg.str_content == "ruby"
+        end
+
+        nil
+      end
+
+      sig {
+        params(
+          body_node:           T.nilable(RuboCop::AST::Node),
+          default_base:        Symbol,
+          default_source_base: Symbol,
+          default_target_base: Symbol,
+          rebuild_actions:     T::Boolean,
+          permission_actions:  T::Boolean,
+        ).returns(T.nilable(T::Array[String]))
+      }
+      def simple_install_step_lines(body_node, default_base:, default_source_base:, default_target_base:,
+                                    rebuild_actions: true, permission_actions: false)
+        return if body_node.nil?
+
+        direct_nodes = body_node.begin_type? ? body_node.child_nodes : [body_node]
+        step_lines = direct_nodes.map do |node|
+          simple_install_step_line(node, default_base:, default_source_base:, default_target_base:, rebuild_actions:,
+                                   permission_actions:)
+        end
+        return if step_lines.any?(&:nil?)
+
+        T.cast(step_lines, T::Array[String])
+      end
+
+      private
+
+      sig {
+        params(
+          node:                RuboCop::AST::Node,
+          default_base:        Symbol,
+          default_source_base: Symbol,
+          default_target_base: Symbol,
+          rebuild_actions:     T::Boolean,
+          permission_actions:  T::Boolean,
+        ).returns(T.nilable(String))
+      }
+      def simple_install_step_line(node, default_base:, default_source_base:, default_target_base:, rebuild_actions:,
+                                   permission_actions:)
+        return unless node.send_type?
+
+        send_node = T.cast(node, RuboCop::AST::SendNode)
+        if rebuild_actions && send_node.receiver.nil? && send_node.method_name == :system
+          return REBUILD_ACTION_STEP_LINES[send_node.source.gsub(/\s+/, " ")]
+        end
+
+        if send_node.method_name == :mkpath && send_node.arguments.empty? && send_node.receiver
+          path = install_step_path(send_node.receiver)
+          return mkdir_step_line(path, default_base)
+        end
+
+        if [:write, :atomic_write].include?(send_node.method_name)
+          if send_node.receiver&.const_type? && send_node.receiver&.const_name == "File"
+            return if send_node.method_name != :write || send_node.arguments.length != 2
+
+            return write_step_line(
+              install_step_path(send_node.arguments.fetch(0)),
+              send_node.arguments.fetch(1),
+              default_base,
+            )
+          end
+
+          return if send_node.receiver.nil? || send_node.arguments.length != 1
+
+          return write_step_line(install_step_path(send_node.receiver), send_node.arguments.fetch(0), default_base)
+        end
+
+        if permission_actions && send_node.receiver.nil?
+          case send_node.method_name
+          when :set_permissions
+            return set_permissions_step_line(send_node, default_base)
+          when :set_ownership
+            return set_ownership_step_line(send_node, default_base)
+          end
+        end
+
+        receiver = send_node.receiver
+        return if receiver && (!receiver.const_type? || receiver.const_name != "FileUtils")
+
+        case send_node.method_name
+        when :mkdir, :mkdir_p
+          return if send_node.arguments.length != 1
+
+          mkdir_step_line(install_step_path(send_node.arguments.first), default_base)
+        when :touch
+          return if send_node.arguments.length != 1
+
+          touch_step_line(install_step_path(send_node.arguments.first), default_base)
+        when :mv
+          return if send_node.arguments.length != 2
+
+          move_step_line(install_step_path(send_node.arguments.fetch(0)),
+                         install_step_path(send_node.arguments.fetch(1)),
+                         default_source_base, default_target_base)
+        when :ln_s, :ln_sf
+          return if send_node.arguments.length != 2
+
+          symlink_step_line(send_node.method_name == :ln_sf,
+                            install_step_path(send_node.arguments.fetch(0)),
+                            install_step_path(send_node.arguments.fetch(1)),
+                            default_source_base, default_target_base)
+        end
+      end
+    end
+  end
+end

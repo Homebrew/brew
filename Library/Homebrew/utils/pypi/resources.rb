@@ -1,0 +1,233 @@
+# typed: strict
+# frozen_string_literal: true
+
+module PyPI
+  # Keep unchanged, test and livechecked resources intact while rebuilding the resource list.
+  class ResourceSection
+    include Utils::Output::Mixin
+
+    sig { returns(T::Set[String]) }
+    attr_reader :non_pypi_resource_names
+
+    sig { returns(String) }
+    attr_reader :errors
+
+    sig { params(formula: Formula).void }
+    def initialize(formula)
+      @formula_name = T.let(formula.name, String)
+      resources = formula.resources
+      tests, packages = resources.reject(&:livecheck_defined?).partition(&:test?)
+      non_pypi = packages.reject do |resource|
+        resource.url.start_with?(PYTHONHOSTED_URL_PREFIX)
+      end
+      @non_pypi_resource_names = T.let(non_pypi.to_set(&:name), T::Set[String])
+      @tests = T.let(tests.to_set(&:name), T::Set[String])
+      by_name = resources.to_h { |resource| [resource.name, resource] }
+      @resources = T.let(by_name, T::Hash[String, Resource])
+      @blocks = T.let(PyPI.resource_blocks_from_formula(formula.path.read), T::Hash[String, String])
+      @stanzas = T.let(+"", String)
+      @errors = T.let(+"", String)
+    end
+
+    sig { params(package: Package, show_info: T::Boolean, ignore_errors: T::Boolean).void }
+    def add(package, show_info:, ignore_errors:)
+      package_name = package.name
+      existing_resource = @resources[package_name] if package_name
+      return if existing_resource&.livecheck_defined?
+
+      ohai "Getting PyPI info for \"#{package}\"" if show_info
+      name, url, checksum, version, package_error = package.pypi_info(ignore_errors:, existing_resource:)
+      if package_error.blank?
+        # Fail if unable to find name, url or checksum for any resource
+        if name.blank?
+          if ignore_errors
+            package_error = "unknown failure"
+          else
+            odie "Unable to resolve some dependencies. Please update the resources for \"#{@formula_name}\" manually."
+          end
+        elsif url.blank? || checksum.blank?
+          if ignore_errors
+            package_error = "unable to find URL and/or sha256"
+          else
+            odie <<~EOS
+              Unable to find the URL and/or sha256 for the "#{name}" resource.
+              Please update the resources for "#{@formula_name}" manually.
+            EOS
+          end
+        else
+          existing_is_non_pypi = !@non_pypi_resource_names.delete?(name).nil?
+
+          if (existing_resource = @resources[name]) &&
+             (existing_block = @blocks[name]) &&
+             ((existing_resource.url == url && existing_resource.checksum&.hexdigest == checksum) ||
+              (existing_is_non_pypi && existing_resource.version.to_s == version))
+            @stanzas << "  #{existing_block}\n\n"
+            return
+          end
+          # Append indented resource block
+          @stanzas << <<-EOS
+  resource "#{name}" do
+    url "#{url}"
+    sha256 "#{checksum}"
+  end
+
+          EOS
+        end
+      end
+
+      return unless package_error.present?
+
+      # Leave a placeholder for formula author to investigate
+      @errors << "  # RESOURCE-ERROR: Unable to resolve \"#{package}\" (#{package_error})\n"
+    end
+
+    sig { returns(String) }
+    def to_s
+      tests = @tests.sort.map { |name| "  #{@blocks[name]}\n\n" }.join
+      [errors.presence, @stanzas + tests].compact.join("\n")
+    end
+  end
+  private_constant :ResourceSection
+
+  # Return true if resources were checked (even if no change).
+  sig {
+    params(
+      formula:                      Formula,
+      version:                      T.nilable(String),
+      package_name:                 T.nilable(String),
+      extra_packages:               T.nilable(T::Array[String]),
+      exclude_packages:             T.nilable(T::Array[String]),
+      dependencies:                 T.nilable(T::Array[String]),
+      install_dependencies:         T::Boolean,
+      print_only:                   T::Boolean,
+      quiet:                        T::Boolean,
+      verbose:                      T::Boolean,
+      ignore_errors:                T::Boolean,
+      ignore_non_pypi_packages:     T::Boolean,
+      ignore_main_package_cooldown: T::Boolean,
+    ).returns(T::Boolean)
+  }
+  def self.update_python_resources!(formula, version: nil, package_name: nil, extra_packages: nil,
+                                    exclude_packages: nil, dependencies: nil, install_dependencies: false,
+                                    print_only: false, quiet: false, verbose: false,
+                                    ignore_errors: false, ignore_non_pypi_packages: false,
+                                    ignore_main_package_cooldown: false)
+    formula_name = formula.name
+    formula_path = formula.path
+    pypi_packages_info = formula.pypi_packages_info
+    if pypi_packages_info && [package_name, extra_packages, exclude_packages, dependencies].all?(&:blank?)
+      package_name = pypi_packages_info.package_name
+      extra_packages = pypi_packages_info.extra_packages
+      exclude_packages = pypi_packages_info.exclude_packages
+      dependencies = pypi_packages_info.dependencies
+    end
+
+    missing_dependencies = Array(dependencies).reject do |dependency|
+      Formula[dependency].any_version_installed?
+    rescue FormulaUnavailableError
+      odie "Formula \"#{dependency}\" not found but it is a dependency to update \"#{formula_name}\" resources."
+    end
+    if missing_dependencies.present?
+      missing_msg = "formulae required to update \"#{formula_name}\" resources: #{missing_dependencies.join(", ")}"
+      odie "Missing #{missing_msg}" unless install_dependencies
+      ohai "Installing #{missing_msg}"
+      require "formula"
+      missing_dependencies.each { |dep| Formula[dep].ensure_installed! }
+    end
+
+    main_package = self.main_package(formula, package_name:, version:)
+
+    if main_package.nil?
+      odie "The main package was skipped but no PyPI `extra_packages` were provided." if extra_packages.blank?
+    elsif version.present?
+      if main_package.valid_pypi_package?
+        main_package.version = version
+      elsif pypi_packages_info.nil? || formula.version.to_s != version
+        return false if ignore_non_pypi_packages
+
+        odie "The main package is not a PyPI package, meaning that version-only updates cannot be \
+          performed. Please update its URL manually."
+      end
+    end
+
+    python_deps = formula.deps
+                         .select { |d| d.name.match?(/^python(@.+)?$/) }
+                         .map(&:to_formula)
+                         .sort_by(&:version)
+                         .reverse
+    python_name = (python_deps.find(&:any_version_installed?) || python_deps.first)&.name || "python"
+    main_package.python_name = python_name if main_package
+
+    extra_packages = Array(extra_packages).map { |p| Package.new p }
+    exclude_packages = Array(exclude_packages).map { |p| Package.new p }
+    exclude_packages += %w[argparse pip wsgiref].map { |p| Package.new p }
+    if (newest_python = python_deps.first) && newest_python.version < Version.new("3.12")
+      exclude_packages.append(Package.new("setuptools"))
+    end
+    # remove packages from the exclude list if we've explicitly requested them as an extra package
+    exclude_packages.delete_if { |package| extra_packages.include?(package) }
+
+    input_packages = self.input_packages(main_package, extra_packages, ignore_non_pypi_packages:)
+
+    section = ResourceSection.new(formula)
+
+    require "formula"
+    Formula[python_name].ensure_installed!
+
+    # Resolve the dependency tree of all input packages
+    show_info = !print_only && !quiet
+    ohai "Retrieving PyPI dependencies for \"#{input_packages.join(" ")}\"..." if show_info
+
+    print_stderr = verbose && show_info
+
+    found_packages = pip_report(input_packages, python_name:, print_stderr:,
+                                ignore_cooldown_package: ignore_main_package_cooldown ? main_package : nil)
+    # Resolve the dependency tree of excluded packages to prune the above
+    exclude_packages.delete_if { |package| found_packages.exclude? package }
+    if exclude_packages.present?
+      ohai "Retrieving PyPI dependencies for excluded \"#{exclude_packages.join(" ")}\"..." if show_info
+      exclude_packages = pip_report(exclude_packages, python_name:, print_stderr:)
+    end
+    # Keep extra_packages even if they are dependencies of exclude_packages
+    exclude_packages.delete_if { |package| extra_packages.include? package }
+    main_package&.name&.then { |name| exclude_packages << Package.new(name) }
+
+    found_packages.sort.each do |package|
+      if exclude_packages.include? package
+        ohai "Excluding \"#{package}\"" if show_info
+        exclude_packages.delete package
+        next
+      end
+      section.add(package, show_info:, ignore_errors:)
+    end
+
+    odie "Excluded superfluous packages: #{exclude_packages.join(", ")}" if exclude_packages.any?
+
+    if print_only
+      puts section.to_s.chomp
+      return true
+    end
+
+    non_pypi_resource_names = section.non_pypi_resource_names
+    odie <<~EOS unless non_pypi_resource_names.empty?
+      "#{formula_name}" contains non-PyPI resources: #{non_pypi_resource_names.sort.join(", ")}
+      Please update the resources manually.
+    EOS
+
+    ohai "Updating resource blocks" unless quiet
+    formula_ast = Utils::AST::FormulaAST.new(formula_path.read)
+    if formula_ast.replace_resource_stanzas(
+      section.to_s,
+      replace_existing:   formula.resources.any? { |resource| !resource.name.start_with?("homebrew-") },
+      preserve_livecheck: true,
+    ) == :multiple_groups
+      odie "Unable to update resource blocks for \"#{formula_name}\" automatically. Please update them manually."
+    end
+    formula_path.atomic_write(formula_ast.process)
+
+    ofail "Unable to resolve some dependencies. Please check #{formula_path} for RESOURCE-ERROR comments." if
+      section.errors.present?
+
+    true
+  end
+end

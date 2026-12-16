@@ -88,7 +88,6 @@ Metrics/MethodLength:
   CountAsOne: [array, hash, heredoc]
 
 Metrics/ModuleLength:
-  Max: 500
   CountAsOne: [array, hash, heredoc]
 
 Metrics/ParameterLists:
@@ -228,14 +227,16 @@ Style/Documentation:
     - livecheck/strategy/xorg.rb
     - livecheck/strategy/yaml.rb
     - os.rb
-    - os/mac.rb
+    - os/mac/sdks.rb
     - resource.rb
     - service.rb
     - startup/config.rb
     - utils/gzip.rb
     - utils/inreplace.rb
     - utils/output.rb
+    - utils/output/errors.rb
     - utils/path.rb
+    - utils/path/packages.rb
     - utils/shebang.rb
     - utils/string_inreplace_extension.rb
     - version.rb

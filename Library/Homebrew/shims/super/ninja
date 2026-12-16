@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # HOMEBREW_LIBRARY is set by bin/brew
-# HOMEBREW_CCCFG and HOMEBREW_OPT are set by extend/ENV/super.rb
+# HOMEBREW_CCCFG and HOMEBREW_OPT are set by extend/ENV/super/setup.rb
 # shellcheck disable=SC2154
 if [[ -z "${HOMEBREW_LIBRARY}" ]]
 then

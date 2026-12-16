@@ -5,6 +5,8 @@ require "system_command"
 
 require "utils"
 require "utils/output"
+require "utils/path/packages"
+require "utils/path/relative"
 
 module Utils
   # Helpers for Homebrew path handling and package path validation.
@@ -110,33 +112,7 @@ module Utils
         path.chmod saved_perms if saved_perms
       end
 
-      # `Pathname#relative_path_from` without its `cleanpath` calls for clean absolute paths.
-      sig { params(path: Pathname, base: Pathname).returns(Pathname) }
-      def relative_path_from(path, base)
-        path_string = path.to_s
-        base_string = base.to_s
-        if File::FNM_SYSCASE.zero? && clean_absolute_path?(path_string) && clean_absolute_path?(base_string)
-          base_prefix = "#{base_string}/"
-          return Pathname(path_string.delete_prefix(base_prefix)) if path_string.start_with?(base_prefix)
-
-          path_names = path_string.split("/").drop(1)
-          base_names = base_string.split("/").drop(1)
-          common = 0
-          common += 1 while common < path_names.length && path_names[common] == base_names[common]
-          names = Array.new(base_names.length - common, "..") + path_names.drop(common)
-          return Pathname(names.empty? ? "." : File.join(names))
-        end
-
-        path.relative_path_from(base)
-      end
-
       private
-
-      sig { params(path: String).returns(T::Boolean) }
-      def clean_absolute_path?(path)
-        path.start_with?("/") && path.exclude?("//") && path.exclude?("/./") && path.exclude?("/../") &&
-          !path.end_with?("/.", "/..") && (path == "/" || !path.end_with?("/"))
-      end
 
       # `child_of?` is lexical, so resolve the deepest existing component first.
       # Stop at a symlink too: `exist?` follows one, hiding a dangling link.
@@ -267,83 +243,5 @@ module Utils
 
     include FormulaHelpers
     extend FormulaHelpers
-
-    # The installed prefix directories for one or more formula names.
-    #
-    # @api public
-    sig { params(formula_names: T.any(String, T::Array[String])).returns(T::Array[Pathname]) }
-    def self.formula_installed_prefixes(formula_names)
-      Array(formula_names).map { |formula_name| HOMEBREW_CELLAR/Utils.name_from_full_name(formula_name) }
-                          .select(&:directory?)
-                          .uniq(&:realpath)
-                          .flat_map(&:subdirs)
-                          .sort_by(&:basename)
-    end
-
-    # The current `PATH` with a formula's stable `bin` directory prepended.
-    #
-    # @api public
-    sig { params(formula_name: String, paths: PATH::Elements).returns(PATH) }
-    def self.formula_opt_bin_path(formula_name, *paths)
-      PATH.new(formula_opt_bin(formula_name), *paths, ENV.fetch("PATH"))
-    end
-
-    # An environment hash with `PATH` prepended by a formula's stable `bin` directory.
-    #
-    # @api public
-    sig { params(formula_name: String, paths: PATH::Elements).returns(T::Hash[String, String]) }
-    def self.formula_opt_bin_env(formula_name, *paths)
-      { "PATH" => formula_opt_bin_path(formula_name, *paths).to_s }
-    end
-
-    T::Sig::WithoutRuntime.sig { params(_path: Pathname, _package_type: Symbol).returns(T::Boolean) }
-    def self.loadable_package_path?(_path, _package_type)
-      odeprecated "Utils::Path.loadable_package_path?", "explicit internal Formulary/CaskLoader.from_path calls"
-      false
-    end
-
-    # Accept bare package names or user/tap/name references, never filesystem paths.
-    T::Sig::WithoutRuntime.sig { params(name: T.anything).returns(T::Boolean) }
-    def self.valid_package_name?(name)
-      case name
-      when String
-        name.match?(HOMEBREW_PACKAGE_REFERENCE_REGEX) &&
-          !name.split("/").intersect?(Utils::INVALID_PATH_COMPONENTS)
-      else
-        false
-      end
-    end
-
-    # Resolve an audited source path to its registered tap file, including symlinked checkouts.
-    # @api private
-    sig { params(path: Pathname, package_type: Symbol).returns(T.nilable(Pathname)) }
-    def self.tap_package_path(path, package_type)
-      return unless path.file?
-
-      require "api/env"
-
-      path = path.expand_path
-      tap = Tap.from_path(path)
-      unless tap
-        path = path.realpath
-        tap = Tap.installed.find do |installed_tap|
-          installed_tap.path.directory? && path.to_s.start_with?("#{installed_tap.path.realpath}/")
-        end
-        return unless tap
-      end
-
-      files = Homebrew::API.with_no_api_env do
-        if package_type == :formula
-          tap.formula_files
-        else
-          tap.cask_files
-        end
-      end
-      # Tap caches file lists sorted by full path.
-      return path if files.bsearch { |file| file.to_s >= path.to_s } == path
-
-      candidate = tap.path/path.realpath.relative_path_from(tap.path.realpath)
-      candidate if files.bsearch { |file| file.to_s >= candidate.to_s } == candidate
-    end
   end
 end

@@ -7,7 +7,7 @@
 # SHIM_FILE is set by shims/utils.sh
 # HOMEBREW_GIT is set by brew.sh
 # HOMEBREW_SVN is from the user environment
-# HOMEBREW_PREFIX is set by extend/ENV/super.rb
+# HOMEBREW_PREFIX is set by extend/ENV/super/setup.rb
 # shellcheck disable=SC2154
 if [[ -z "${HOMEBREW_LIBRARY}" ]]
 then

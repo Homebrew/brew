@@ -441,7 +441,7 @@ fetch_api_file()
   local cache_path="${api_cache}/${filename}"
   mkdir -p "$(dirname "${cache_path}")"
 
-  # Match DownloadLock in Homebrew::API.fetch_json_api_file (api.rb).
+  # Match DownloadLock in Homebrew::API.fetch_json_api_file (api/fetch.rb).
   local lock_path="${HOMEBREW_PREFIX}/var/homebrew/locks/${cache_path##*/}.download.lock"
   if ! { mkdir -p "${lock_path%/*}" && exec 201>"${lock_path}"; } || ! _create_lock 201 "API download ${filename}"
   then
@@ -467,7 +467,7 @@ fetch_api_file()
   local -a etag_args conditional_args
   while read -r json_url
   do
-    # Keep conditional requests in sync with Homebrew::API.fetch_json_api_file in api.rb.
+    # Keep conditional requests in sync with Homebrew::API.download_json_api_file in api/download.rb.
     compare_etag_path=""
     etag_args=()
     if [[ "${HOMEBREW_CURL_SUPPORTS_ETAGS}" == "1" && -z "${last_json_url}" ]]

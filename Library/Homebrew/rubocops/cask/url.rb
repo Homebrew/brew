@@ -31,7 +31,8 @@ module RuboCop
             return
           end
 
-          audit_url(:cask, [stanza_node], [], livecheck_urls: [])
+          audit_url(:cask, [stanza_node], [])
+          audit_archive_urls([stanza_node])
 
           if cask_tap == "homebrew-cask" && !url_stanza.type?(:str, :dstr)
             add_offense(url_stanza.source_range, message: "Casks in homebrew/cask should use string literal URLs.")

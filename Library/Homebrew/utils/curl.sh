@@ -16,7 +16,7 @@ export HOMEBREW_GITHUB_PACKAGES_ANONYMOUS_BEARER="Bearer QQ=="
 HOMEBREW_CURL_SPEED_LIMIT=100
 HOMEBREW_CURL_SPEED_TIME=5
 
-# Keep header input in sync with Utils::Curl.curl_with_workarounds in utils/curl.rb.
+# Keep header input in sync with Utils::Curl.curl_with_workarounds in utils/curl/download.rb.
 setup_curl_header()
 {
   CURL_HEADER_ARGS=()
@@ -34,7 +34,7 @@ setup_curl_header()
 }
 
 # Set CURL_DISABLE_CURLRC_ARGS with all shared curl options.
-# Keep environment options in sync with Utils::Curl.curl_args in utils/curl.rb.
+# Keep environment options in sync with Utils::Curl.curl_args in utils/curl/args.rb.
 setup_curl_args()
 {
   # Personal curl defaults can change downloads or the output Homebrew parses.
@@ -63,7 +63,7 @@ setup_curl_args()
     CURL_DISABLE_CURLRC_ARGS+=(--verbose)
   fi
 
-  # Keep redirect policy in sync with Utils::Curl.no_insecure_redirect_curl_args in utils/curl.rb.
+  # Keep redirect policy in sync with Utils::Curl.no_insecure_redirect_curl_args in utils/curl/args.rb.
   if [[ ! "${HOMEBREW_NO_INSECURE_REDIRECT}" =~ ${falsy_values} ]]
   then
     CURL_DISABLE_CURLRC_ARGS+=(--proto-redir "=https")

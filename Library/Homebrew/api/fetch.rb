@@ -1,0 +1,141 @@
+# typed: strict
+# frozen_string_literal: true
+
+require "api/download"
+
+module Homebrew
+  module API
+    sig {
+      params(
+        endpoint:       String,
+        target:         Pathname,
+        stale_seconds:  T.nilable(Integer),
+        download_queue: DownloadQueueType,
+        enqueue:        T::Boolean,
+      ).returns([T.any(T::Array[T.untyped], T::Hash[String, T.untyped]), T::Boolean])
+    }
+    def self.fetch_json_api_file(endpoint, target: HOMEBREW_CACHE_API/endpoint,
+                                 stale_seconds: nil, download_queue: nil,
+                                 enqueue: false)
+      # Lazy-load dependency.
+      require "development_tools"
+
+      retry_count = 0
+      url = "#{Homebrew::EnvConfig.api_domain}/#{endpoint}"
+      default_url = "#{HOMEBREW_API_DEFAULT_DOMAIN}/#{endpoint}"
+      primary_url = url
+
+      read_only_cache = Homebrew.running_as_root_but_not_owned_by_root?
+      if read_only_cache && (!target.exist? || target.empty?)
+        require "shellwords"
+
+        brew = HOMEBREW_BREW_FILE.to_s.shellescape
+        odie <<~EOS
+          Root cannot download the missing API cache file #{target.to_s.dump}.
+          For system services, populate the Homebrew owner's private cache and retry.
+            #{brew} as-brew-user info
+            sudo HOMEBREW_CACHE="$(#{brew} as-brew-user --cache)" #{brew} services ...
+        EOS
+      end
+
+      insecure_download = DevelopmentTools.ca_file_substitution_required? ||
+                          DevelopmentTools.curl_substitution_required?
+      skip_download = skip_download?(target:, stale_seconds:)
+      if enqueue
+        unless skip_download
+          require "download_queue"
+          require "api/json_download"
+          download_queue ||= Homebrew::DownloadQueue.default
+          download = Homebrew::API::JSONDownload.new(endpoint, target:, stale_seconds:)
+          download_queue.enqueue(download)
+        end
+        return [{}, false]
+      end
+
+      json_data, from_payload_cache = begin
+        unless skip_download
+          require "lock_file"
+          # cmd/update.sh takes the same lock before replacing the body and validators.
+          download_lock ||= DownloadLock.new(target)
+          download_lock.lock_or_wait(quiet: Context.current.quiet?)
+          skip_download = skip_download?(target:, stale_seconds:)
+        end
+        download_succeeded = T.let(false, T::Boolean)
+        begin
+          download_succeeded = download_json_api_file(url, target, endpoint:, primary_url:, insecure_download:,
+                                                     skip_download:)
+        rescue ErrorDuringExecution
+          if url == default_url
+            raise unless target.exist?
+            raise if target.empty?
+          elsif retry_count.zero? || !target.exist? || target.empty?
+            # Fall back to the default API domain and try again
+            # This block will be executed only once, because we set `url` to `default_url`
+            url = default_url
+            target.unlink if target.exist? && target.empty?
+            skip_download = false
+
+            retry
+          end
+
+          opoo "#{target.basename}: update failed, falling back to cached version."
+        end
+
+        # Only refresh the cache mtime after a successful curl revalidation/download.
+        # Touching after a failed download would mark a stale cache as fresh and
+        # cause `skip_download?` to short-circuit subsequent retries until cleanup.
+        if download_succeeded
+          mtime = if insecure_download
+            Time.new(1970, 1, 1)
+          else
+            Time.now
+          end
+          FileUtils.touch(target, mtime:)
+        end
+
+        payload_data = cached_jws_payload(target) if endpoint.end_with?(".jws.json") && !download_succeeded
+        if payload_data
+          [payload_data, true]
+        else
+          # Stat before reading: fingerprinting a concurrently-replaced file
+          # against these bytes would poison the payload cache.
+          source_stat = target.stat
+          # Can use `target.read` again when/if https://github.com/sorbet/sorbet/pull/8999 is merged/released.
+          [JSON.parse(File.read(target, encoding: Encoding::UTF_8), freeze: true), false]
+        end
+      rescue JSON::ParserError
+        odie "Cannot refresh invalid API cache file #{target.to_s.dump} as root." if read_only_cache
+
+        target.unlink
+        retry_count += 1
+        skip_download = false
+        odie "Cannot download non-corrupt #{url}!" if retry_count > Homebrew::EnvConfig.curl_retries.to_i
+
+        retry
+      end
+
+      if endpoint.end_with?(".jws.json") && !from_payload_cache
+        success, data = verify_and_parse_jws(json_data)
+        unless success
+          target.unlink unless read_only_cache
+          odie <<~EOS
+            Failed to verify integrity (#{data}) of:
+              #{url}
+            Potential MITM attempt detected. Please run `brew update` and try again.
+          EOS
+        end
+        # Skip on insecure downloads: their pinned 1970 mtime would make the
+        # source fingerprint ambiguous (and they always re-download anyway).
+        if source_stat && !insecure_download
+          write_jws_payload_cache(target, json_data, source_stat:)
+          write_jws_payload_index_cache(target, json_data, parsed: data, source_stat:)
+        end
+        [data, !skip_download]
+      else
+        [json_data, !skip_download]
+      end
+    ensure
+      download_lock&.unlock
+    end
+  end
+end

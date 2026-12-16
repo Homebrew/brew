@@ -124,7 +124,7 @@ homebrew-trusted-items()
     '
   )"
 
-  # Keep in sync with the `HOMEBREW_COMPLETION` check in `Homebrew::Trust.trusted_files` in `trust.rb`.
+  # Keep in sync with the `HOMEBREW_COMPLETION` check in `Homebrew::Trust.trusted_files` in `trust/packages.rb`.
   if [[ -z "${HOMEBREW_COMPLETION:-}" ]]
   then
     local tap

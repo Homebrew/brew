@@ -33,6 +33,7 @@ module RuboCop
           end
 
           audit_url(:formula, urls, mirrors, livecheck_urls:)
+          audit_archive_urls(urls + mirrors, livecheck_urls:)
 
           return if formula_tap != "homebrew-core"
 

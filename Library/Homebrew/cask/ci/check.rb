@@ -95,28 +95,6 @@ module Cask
       CHECKS = T.let(checks.freeze, T::Hash[Symbol, T.proc.returns(T::Array[String])])
       private_constant :CHECKS
 
-      # Represents additions and removals between two snapshots.
-      class Diff
-        sig { returns(T::Array[String]) }
-        attr_reader :removed, :added
-
-        sig { params(before: T::Array[String], after: T::Array[String]).void }
-        def initialize(before, after)
-          @before = T.let(before.sort.uniq, T::Array[String])
-          @after = T.let(after.sort.uniq, T::Array[String])
-          removed = @before - @after
-          @removed = T.let(removed, T::Array[String])
-          added = @after - @before
-          @added = T.let(added, T::Array[String])
-        end
-
-        sig { returns(T::Boolean) }
-        def changed?
-          removed.any? || added.any?
-        end
-      end
-      private_constant :Diff
-
       sig { returns(Snapshot) }
       def self.all
         CHECKS.transform_values(&:call)
@@ -131,89 +109,47 @@ module Cask
           {}
         end
 
-        diff = T.let({}, T::Hash[Symbol, Diff])
-        CHECKS.each_key do |name|
-          diff[name] = Diff.new(before.fetch(name), after.fetch(name))
-        end
+        added = CHECKS.keys.to_h { |name| [name, (after.fetch(name) - before.fetch(name)).sort.uniq] }
+        pkg_files = added.fetch(:installed_pkgs).flat_map { |id| ::Cask::Pkg.new(id).pkgutil_bom_all.map(&:to_s) }
 
-        errors = T.let([], T::Array[String])
-
-        pkg_files = diff.fetch(:installed_pkgs)
-                        .added
-                        .flat_map { |id| ::Cask::Pkg.new(id).pkgutil_bom_all.map(&:to_s) }
-        installed_apps = diff.fetch(:installed_apps).added - pkg_files
-        if installed_apps.any?
-          message = "Some applications are still installed, add them to " \
-                    "#{Formatter.identifier("uninstall delete:")}\n"
-          message += installed_apps.join("\n")
-          errors << message
-        end
-
-        installed_kexts = diff.fetch(:installed_kexts)
-                              .added
-                              .grep_v(/^com\.(softraid\.driver\.SoftRAID|highpoint-tech\.kext\.*)/)
-        if installed_kexts.any?
-          message = "Some kernel extensions are still installed, add them to " \
-                    "#{Formatter.identifier("uninstall kext:")}\n"
-          message += installed_kexts.join("\n")
-          errors << message
-        end
-
-        installed_packages = diff.fetch(:installed_pkgs)
-                                 .added
-                                 .grep_v(/^com\.logi\.installer\.pluginservice\.package/i)
-        if installed_packages.any?
-          message = "Some packages are still installed, add them to #{Formatter.identifier("uninstall pkgutil:")}\n"
-          message += installed_packages.join("\n")
-          errors << message
-        end
-
-        installed_launchjobs = diff.fetch(:installed_launchjobs).added
-        if installed_launchjobs.any?
-          message = "Some launch jobs are still installed, add them to " \
-                    "#{Formatter.identifier("uninstall launchctl:")}\n"
-          message += installed_launchjobs.join("\n")
-          errors << message
-        end
-
-        running_apps = diff.fetch(:loaded_launchjobs)
-                           .added
-                           .grep(/\.\d+\z/)
-                           .grep_v(APPLE_LAUNCHJOBS_REGEX)
-                           .grep_v(GOOGLE_LAUNCHJOBS_REGEX)
-                           .map { |id| id.sub(/\A(?:application\.)?(.*?)(?:\.\d+){0,2}\z/, '\\1') }
-
-        loaded_launchjobs = diff.fetch(:loaded_launchjobs)
-                                .added
-                                .grep_v(/\.\d+\z/)
-
+        running_apps = added.fetch(:loaded_launchjobs)
+                            .grep(/\.\d+\z/)
+                            .grep_v(APPLE_LAUNCHJOBS_REGEX)
+                            .grep_v(GOOGLE_LAUNCHJOBS_REGEX)
+                            .map { |id| id.sub(/\A(?:application\.)?(.*?)(?:\.\d+){0,2}\z/, '\1') }
         missing_running_apps = reject_matching(running_apps, uninstall_directives[:quit])
 
         # Some applications may launch a browser session after install.
         # Skip Firefox, unless the cask is a Firefox cask.
         missing_running_apps.delete("org.mozilla.firefox") unless cask.token.include?("firefox")
 
-        if missing_running_apps.any?
-          message = "Some applications are still running, add them to #{Formatter.identifier("uninstall quit:")}\n"
-          message += missing_running_apps.join("\n")
-          errors << message
-        end
-
-        missing_loaded_launchjobs = reject_matching(
-          loaded_launchjobs,
-          uninstall_directives[:launchctl],
-          anchored:    false,
-          ignore_case: false,
-        )
-        if missing_loaded_launchjobs.any?
-          message = "Some launch jobs were not unloaded, add them to " \
-                    "#{Formatter.identifier("uninstall launchctl:")}\n"
-          message += missing_loaded_launchjobs.join("\n")
-          errors << message
-        end
-
-        errors
+        [
+          uninstall_error(added.fetch(:installed_apps) - pkg_files, "applications are still installed", :delete),
+          uninstall_error(
+            added.fetch(:installed_kexts).grep_v(/^com\.(softraid\.driver\.SoftRAID|highpoint-tech\.kext\.*)/),
+            "kernel extensions are still installed", :kext
+          ),
+          uninstall_error(
+            added.fetch(:installed_pkgs).grep_v(/^com\.logi\.installer\.pluginservice\.package/i),
+            "packages are still installed", :pkgutil
+          ),
+          uninstall_error(added.fetch(:installed_launchjobs), "launch jobs are still installed", :launchctl),
+          uninstall_error(missing_running_apps, "applications are still running", :quit),
+          uninstall_error(
+            reject_matching(added.fetch(:loaded_launchjobs).grep_v(/\.\d+\z/), uninstall_directives[:launchctl],
+                            anchored: false, ignore_case: false),
+            "launch jobs were not unloaded", :launchctl
+          ),
+        ].compact
       end
+
+      sig { params(items: T::Array[String], message: String, directive: Symbol).returns(T.nilable(String)) }
+      def self.uninstall_error(items, message, directive)
+        return if items.empty?
+
+        "Some #{message}, add them to #{Formatter.identifier("uninstall #{directive}:")}\n#{items.join("\n")}"
+      end
+      private_class_method :uninstall_error
 
       # Match `*` wildcards as `Cask::Artifact::AbstractUninstall` resolves them:
       # `quit:` anchors and ignores case, `launchctl:` does neither.

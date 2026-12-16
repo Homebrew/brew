@@ -28,17 +28,9 @@ module Homebrew
 
         return super env, cmd, *args if verbose
 
-        logs = []
-        success = T.let(false, T::Boolean)
-        IO.popen(env, [cmd, *args], err: [:child, :out]) do |pipe|
-          while (buf = pipe.gets)
-            logs << buf
-          end
-          Process.wait(pipe.pid)
-          success = $CHILD_STATUS.success?
-          pipe.close
-        end
-        puts logs.join unless success
+        logs = IO.popen(env, [cmd, *args], err: [:child, :out], &:read)
+        success = $CHILD_STATUS.success?
+        puts logs unless success
         success
       end
 

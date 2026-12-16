@@ -287,7 +287,7 @@ RSpec.describe GitHub do
     end
   end
 
-  describe "::pull_request_commits", :needs_network do
+  describe "::pull_request_commits" do
     let(:hashes) do
       %w[
         188606a4a9587365d930b02c98ad6857b1d00150
@@ -295,11 +295,19 @@ RSpec.describe GitHub do
       ]
     end
 
-    it "gets commit hashes for a pull request" do
+    it "rejects a partial commit list when pagination ends early" do
+      allow(GitHub::API).to receive(:open_rest)
+        .and_return({ "commits_url" => "https://example.com/commits", "commits" => 2 }, [{ "sha" => "abc" }], [])
+
+      expect { described_class.pull_request_commits("Homebrew", "brew", 1, per_page: 1) }
+        .to raise_error(GitHub::API::Error, "Expected 2 commits but actually got 1!")
+    end
+
+    it "gets commit hashes for a pull request", :needs_network do
       expect(described_class.pull_request_commits("Homebrew", "legacy-homebrew", 50678)).to eq(hashes)
     end
 
-    it "gets commit hashes for a paginated pull request API response" do
+    it "gets commit hashes for a paginated pull request API response", :needs_network do
       expect(described_class.pull_request_commits("Homebrew", "legacy-homebrew", 50678, per_page: 1)).to eq(hashes)
     end
   end

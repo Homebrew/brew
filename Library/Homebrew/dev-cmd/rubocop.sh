@@ -2,7 +2,7 @@
 
 # HOMEBREW_LIBRARY is from the user environment.
 # HOMEBREW_RUBY_PATH is set by utils/ruby.sh
-# HOMEBREW_BREW_FILE is set by extend/ENV/super.rb
+# HOMEBREW_BREW_FILE is set by extend/ENV/super/setup.rb
 # shellcheck disable=SC2154
 homebrew-rubocop()
 {

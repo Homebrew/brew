@@ -330,11 +330,13 @@ RSpec.describe StaleLeadMaintainerPrApproval do
     expect(approvals).to be_empty
   end
 
-  it "preserves the existing exclusion for the GitHub helper" do
-    files << { "filename" => "Library/Homebrew/utils/github.rb" }
-    approval.run
+  test_each(%w[github.rb github/organisation.rb github/api/rest.rb]) do |path|
+    it "rejects changes to utils/#{path}" do
+      files << { "filename" => "Library/Homebrew/utils/#{path}" }
+      approval.run
 
-    expect(approvals).to be_empty
+      expect(approvals).to be_empty
+    end
   end
 
   it "rejects a failing non-required check" do

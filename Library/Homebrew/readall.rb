@@ -5,6 +5,8 @@ require "formula"
 require "cask/cask_loader"
 require "tempfile"
 require "utils/output"
+require "readall/casks"
+require "readall/parallel"
 
 # Helper module for validating syntax in taps.
 module Readall
@@ -40,18 +42,6 @@ module Readall
   class << self
     sig { returns(T.nilable(T::Array[String])) }
     attr_accessor :warning_buffer
-  end
-
-  sig { params(ruby_files: T::Array[Pathname]).returns(T::Boolean) }
-  def self.valid_ruby_syntax?(ruby_files)
-    parallel_slices_valid?(ruby_files) do |files|
-      failed = T.let(false, T::Boolean)
-      files.each do |ruby_file|
-        # As a side effect, print syntax errors/warnings to `$stderr`.
-        failed = true if syntax_errors_or_warnings?(ruby_file)
-      end
-      !failed
-    end
   end
 
   sig { params(alias_dir: Pathname, formula_dir: Pathname).returns(T::Boolean) }
@@ -113,91 +103,6 @@ module Readall
     success
   end
 
-  # Load a cask file once per process, then re-evaluate it for the simulated
-  # system rather than re-reading it for every OS and architecture.
-  sig { params(file: Pathname).returns(Cask::Cask) }
-  def self.load_cask(file)
-    casks = cache[:casks] ||= {}
-    if (cask = casks[file])
-      ENV.clear_sensitive_environment_for_eval! { cask.refresh }
-      cask
-    else
-      casks[file] = Cask::CaskLoader.from_tap_path(file)
-    end
-  end
-
-  sig {
-    params(
-      tap: Tap, os_name: T.nilable(Symbol), arch: T.nilable(Symbol), files: T.nilable(T::Array[Pathname]),
-    ).returns(T::Boolean)
-  }
-  def self.valid_casks?(tap, os_name: nil, arch: nil, files: nil)
-    validating_linux = if os_name.nil?
-      Homebrew::SimulateSystem.current_os == :linux
-    else
-      os_name == :linux
-    end
-    return true unless validating_linux
-
-    os_and_arch = "Linux"
-    if arch
-      architecture = if arch == :intel
-        "Intel x86_64"
-      else
-        "ARM64"
-      end
-      os_and_arch += " on #{architecture}"
-    end
-
-    success = T.let(true, T::Boolean)
-    (files || tap.cask_files).each do |file|
-      cask = if arch
-        Homebrew::SimulateSystem.with(os: :macos, arch:) do
-          loaded_cask = load_cask(file)
-          loaded_cask if loaded_cask.supports_linux?
-        end
-      else
-        Homebrew::SimulateSystem.with(os: :macos) do
-          loaded_cask = load_cask(file)
-          loaded_cask if loaded_cask.supports_linux?
-        end
-      end
-      next unless cask
-
-      check_linux_sha256 = lambda do
-        cask.refresh
-        arch_types = cask.depends_on.arch&.map { |cask_arch| cask_arch[:type] }
-        # `depends_on arch:` excludes this architecture, so no Linux
-        # checksum is expected for it.
-        next true if arch_types&.exclude?(Homebrew::SimulateSystem.current_arch)
-
-        !cask.sha256.nil?
-      end
-      linux_sha256_valid = if arch
-        Homebrew::SimulateSystem.with(os: :linux, arch:, &check_linux_sha256)
-      else
-        Homebrew::SimulateSystem.with(os: :linux, &check_linux_sha256)
-      end
-      # No `sha256` matched Linux, so the cask cannot be downloaded there
-      # despite not being marked macOS-only.
-      next if linux_sha256_valid
-
-      onoe "Invalid cask (#{os_and_arch}): #{file}"
-      $stderr.puts "Missing Linux stanzas can leave Linux `sha256` as nil. " \
-                   "Add `depends_on :macos` if this cask is macOS-only or " \
-                   "`depends_on arch:` if it does not support this architecture."
-      success = false
-    rescue Interrupt
-      raise
-    # Handle all possible exceptions reading casks.
-    rescue Exception => e # rubocop:disable Lint/RescueException
-      onoe "Invalid cask (#{os_and_arch}): #{file}"
-      $stderr.puts e
-      success = false
-    end
-    success
-  end
-
   sig {
     params(
       tap:                  Tap,
@@ -241,102 +146,6 @@ module Readall
     end
     success = false unless all_files_valid
 
-    success
-  end
-
-  sig { params(filename: Pathname).returns(T::Boolean) }
-  private_class_method def self.syntax_errors_or_warnings?(filename)
-    # Compile in-process (much faster than spawning `ruby -c -w` per file),
-    # buffering compile warnings so they can be filtered.
-    error = T.let(nil, T.nilable(String))
-    warnings = self.warning_buffer = []
-    old_verbose = $VERBOSE
-    $VERBOSE = true
-    begin
-      RubyVM::InstructionSequence.compile_file(filename.to_s)
-    rescue ScriptError, ArgumentError => e
-      error = "#{e.message.chomp}\n"
-    ensure
-      $VERBOSE = old_verbose
-      self.warning_buffer = nil
-    end
-
-    # Ignore unnecessary warning about named capture conflicts.
-    # See https://bugs.ruby-lang.org/issues/12359.
-    messages = warnings.grep_v(/named capture conflicts a local variable/).join
-    messages += error if error
-
-    $stderr.print messages
-
-    # Both syntax errors and syntax warnings count as failures.
-    !messages.chomp.empty?
-  end
-
-  sig {
-    type_parameters(:U).params(
-      items:  T::Array[T.type_parameter(:U)],
-      _block: T.proc.params(arg0: T::Array[T.type_parameter(:U)]).returns(T::Boolean),
-    ).returns(T::Boolean)
-  }
-  private_class_method def self.parallel_slices_valid?(items, &_block)
-    require "hardware"
-
-    worker_count = [Hardware::CPU.cores, items.length / MIN_FILES_PER_WORKER].min
-    return yield(items) if worker_count <= 1
-
-    workers = items.each_slice((items.length.to_f / worker_count).ceil).map do |slice|
-      reader, writer = IO.pipe
-      stdout_file = Tempfile.new("readall-stdout")
-      stderr_file = Tempfile.new("readall-stderr")
-      pid = Process.fork do
-        reader.close
-        success = begin
-          # Capture output so parallel workers cannot interleave lines.
-          $stdout = stdout_file.to_io
-          $stderr = stderr_file.to_io
-          yield(slice)
-        rescue Interrupt
-          false
-        # Report any worker exception as a validation failure.
-        rescue Exception => e # rubocop:disable Lint/RescueException
-          $stderr.puts e.full_message
-          false
-        ensure
-          $stdout.flush
-          $stderr.flush
-        end
-        writer.write(Marshal.dump(success))
-        writer.close
-        exit!(true)
-      end
-      writer.close
-      [pid, reader, stdout_file, stderr_file]
-    end
-
-    success = T.let(true, T::Boolean)
-    workers.each do |pid, reader, stdout_file, stderr_file|
-      worker_success = begin
-        # The data being loaded was written by our own forked child process.
-        Marshal.load(reader) # rubocop:disable Security/MarshalLoad
-      rescue EOFError
-        nil
-      end
-      reader.close
-      Process.wait(pid)
-
-      [stdout_file, stderr_file].each(&:rewind)
-      $stdout.print stdout_file.read
-      $stderr.print stderr_file.read
-      [stdout_file, stderr_file].each(&:close!)
-
-      case worker_success
-      when nil
-        onoe "readall worker exited unexpectedly!"
-        success = false
-      when false
-        success = false
-      end
-    end
     success
   end
 end

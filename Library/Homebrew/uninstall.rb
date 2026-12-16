@@ -6,6 +6,7 @@ require "utils/text"
 require "dependents_message"
 require "installed_dependents"
 require "utils/output"
+require "uninstall/dependents"
 
 module Homebrew
   # Helper module for uninstalling kegs.
@@ -25,32 +26,18 @@ module Homebrew
     def self.uninstall_kegs(kegs_by_rack, casks: [], force: false, ignore_dependencies: false, named_args: [],
                             dry_run: false)
       kegs_to_uninstall = []
-      handle_unsatisfied_dependents(kegs_by_rack,
-                                    casks:,
-                                    ignore_dependencies:,
-                                    named_args:,
-                                    dry_run:)
+      handle_unsatisfied_dependents(kegs_by_rack, casks:, ignore_dependencies:, named_args:, dry_run:)
       return if Homebrew.failed?
 
       kegs_by_rack.each do |rack, kegs|
         if force
-          name = rack.basename
-
           if rack.directory?
-            if dry_run
-              kegs.each do |keg|
-                puts "Would uninstall #{keg.name} #{keg.version}"
-                kegs_to_uninstall << keg
-                keg.unlink(dry_run: true)
-                keg.uninstall(dry_run: true)
-              end
-            else
-              puts "Uninstalling #{name}... (#{rack.abv})"
-              kegs.each do |keg|
-                kegs_to_uninstall << keg
-                keg.unlink
-                keg.uninstall
-              end
+            puts "Uninstalling #{rack.basename}... (#{rack.abv})" unless dry_run
+            kegs.each do |keg|
+              puts "Would uninstall #{keg.name} #{keg.version}" if dry_run
+              kegs_to_uninstall << keg
+              keg.unlink(dry_run:)
+              keg.uninstall(dry_run:)
             end
           end
 
@@ -71,16 +58,14 @@ module Homebrew
             keg.lock do
               if dry_run
                 puts "Would uninstall #{keg.name} #{keg.version}"
-                kegs_to_uninstall << keg
-                keg.unlink(dry_run: true)
-                keg.uninstall(dry_run: true)
-                next
+              else
+                puts "Uninstalling #{keg}... (#{keg.abv})"
               end
-
-              puts "Uninstalling #{keg}... (#{keg.abv})"
               kegs_to_uninstall << keg
-              keg.unlink
-              keg.uninstall
+              keg.unlink(dry_run:)
+              keg.uninstall(dry_run:)
+              next if dry_run
+
               rack = keg.rack
               rm_pin rack
 
@@ -114,15 +99,10 @@ module Homebrew
               else
                 Homebrew::API.formula_names
               end.to_set
-              maybe_paths = maybe_paths.reject do |path|
+              maybe_paths.reject! do |path|
                 # Remove extension only if a file
                 # (e.g. directory with name "openssl@1.1" will be trimmed to "openssl@1")
-                basename = if File.directory?(path)
-                  File.basename(path)
-                else
-                  File.basename(path, ".*")
-                end
-                excluded_names.include?(basename)
+                excluded_names.include?(File.directory?(path) ? File.basename(path) : File.basename(path, ".*"))
               end
               maybe_paths -= paths if paths.present?
               if maybe_paths.present?
@@ -150,45 +130,6 @@ module Homebrew
           rack.unlink if rack.symlink? && !Utils::Path.resolved_path_exists?(rack)
         end
       end
-    end
-
-    sig {
-      params(
-        kegs_by_rack:        T::Hash[Pathname, T::Array[Keg]],
-        casks:               T::Array[Cask::Cask],
-        ignore_dependencies: T::Boolean,
-        named_args:          T::Array[String],
-        dry_run:             T::Boolean,
-      ).void
-    }
-    def self.handle_unsatisfied_dependents(kegs_by_rack, casks: [], ignore_dependencies: false, named_args: [],
-                                           dry_run: false)
-      return if ignore_dependencies
-
-      all_kegs = kegs_by_rack.values.flatten(1)
-      # A formula that is uninstalled too does not keep the dependencies it declares.
-      keg_names = all_kegs.map(&:name)
-      remaining_formulae = Formula.installed.reject { |f| keg_names.intersect?(f.possible_names) }
-      InstalledDependents.prune_stale_dependencies(remaining_formulae, dry_run:, removed_names: keg_names)
-      check_for_dependents!(all_kegs, casks:, named_args:)
-    rescue MethodDeprecatedError
-      # Silently ignore deprecations when uninstalling.
-      nil
-    end
-
-    sig { params(kegs: T::Array[Keg], casks: T::Array[Cask::Cask], named_args: T::Array[String]).returns(T::Boolean) }
-    def self.check_for_dependents!(kegs, casks: [], named_args: [])
-      if (result = InstalledDependents.find_some_installed_dependents(kegs, casks:))
-        required_kegs, dependents = result
-        keg_names = required_kegs.to_h { |keg| [keg.name, keg.name] }
-        commands = InstalledDependents.commands_to_drop_dependencies(keg_names, required_by: dependents)
-        DependentsMessage.new(required_kegs, dependents, named_args:, commands:).output
-      elsif (result = InstalledDependents.find_installed_build_dependents(kegs))
-        DependentsMessage.new(*result, named_args:, build: true).output
-      else
-        return false
-      end
-      true
     end
 
     sig { params(rack: Pathname).void }
