@@ -310,6 +310,12 @@ export HOMEBREW_COMMAND_DEPTH="$((${HOMEBREW_COMMAND_DEPTH:-0} + 1))"
 source "${HOMEBREW_LIBRARY}/Homebrew/utils/curl.sh"
 source "${HOMEBREW_LIBRARY}/Homebrew/utils/git.sh"
 
+# Read once here for both `setup_git` and the Xcode checks below.
+if [[ -n "${HOMEBREW_MACOS}" && -x "/usr/bin/xcode-select" ]]
+then
+  XCODE_SELECT_PATH="$('/usr/bin/xcode-select' --print-path 2>/dev/null)"
+fi
+
 setup_git
 read-homebrew-git-config
 set-homebrew-version-from-git
@@ -446,7 +452,6 @@ export HOMEBREW_BOTTLE_DEFAULT_DOMAIN
 export HOMEBREW_CURL_SPEED_LIMIT
 export HOMEBREW_CURL_SPEED_TIME
 
-# XCODE_SELECT_PATH set by setup_git
 if [[ -n "${HOMEBREW_MACOS}" && -x "/usr/bin/xcode-select" ]]
 then
   if [[ "${XCODE_SELECT_PATH}" == "/" ]]
