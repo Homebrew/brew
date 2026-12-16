@@ -72,9 +72,12 @@ module Homebrew
         return
       end
 
+      readonly = ENV.key?("HOMEBREW_BOOTSNAP_READONLY")
       installed_gem_directories = gem_directories.join(",")
       gem_directories_cache = File.join(cache_dir, "bootsnap/gem-directories")
       if !File.exist?(gem_directories_cache) || File.read(gem_directories_cache) != installed_gem_directories
+        return if readonly
+
         # Bootsnap treats gem load paths as immutable, so invalidate their index
         # when the installed gems change.
         require "fileutils"
@@ -86,6 +89,7 @@ module Homebrew
       ::Bootsnap.setup(
         cache_dir:,
         ignore_directories:,
+        readonly:,
         # In development environments the bootsnap compilation cache is
         # generated on the fly when source files are loaded.
         # https://github.com/Shopify/bootsnap?tab=readme-ov-file#precompilation
@@ -104,7 +108,7 @@ module Homebrew
       # Gem changes invalidate resolution, but compiled files validate themselves
       # against their source contents, so only discard the persisted load path.
       require "fileutils"
-      FileUtils.rm_f load_path_cache
+      FileUtils.rm_f load_path_cache unless ENV.key?("HOMEBREW_BOOTSNAP_READONLY")
       @key = nil
 
       load!(compile_cache: false)

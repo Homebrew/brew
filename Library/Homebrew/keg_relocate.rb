@@ -220,24 +220,26 @@ class Keg
     relocation
   end
 
+  # Return any non-fatal linkage error from the relocation worker.
   sig {
     params(files: T.nilable(T::Array[Pathname]), skip_linkage: T::Boolean,
-           linkage_files: T.nilable(T::Array[Pathname])).void
+           linkage_files: T.nilable(T::Array[Pathname]), fix_linkage: T::Boolean).returns(T.nilable(String))
   }
-  def replace_placeholders_with_locations(files, skip_linkage: false, linkage_files: nil)
+  def replace_placeholders_with_locations(files, skip_linkage: false, linkage_files: nil, fix_linkage: false)
     if Sandbox.isolate_operation?
-      require_relocation! if JSON.parse(Sandbox.operation(
-                                          "relocate", JSON.generate(path: path.to_s, files: files&.map(&:to_s),
-                                                                    skip_linkage:,
-                                                                    linkage_files: linkage_files&.map(&:to_s)),
-                                          write_paths: [path]
-                                        ))
-      return
+      result = JSON.parse(Sandbox.operation(
+                            "relocate", JSON.generate(path: path.to_s, files: files&.map(&:to_s), skip_linkage:,
+                                                      linkage_files: linkage_files&.map(&:to_s), fix_linkage:),
+                            write_paths: [path]
+                          ))
+      require_relocation! if result.fetch("require_relocation")
+      return result["linkage_error"]
     end
 
     relocation = prepare_relocation_to_locations.freeze
     relocate_dynamic_linkage(relocation, files: linkage_files) unless skip_linkage
     replace_text_in_files(relocation, files:)
+    nil
   end
 
   sig { returns(T.nilable(String)) }

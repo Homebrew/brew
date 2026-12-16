@@ -590,7 +590,8 @@ RSpec.describe FormulaInstaller do
     end
 
     it "preserves the skip-linkage decision for the default bottle domain" do
-      expect(keg).to receive(:replace_placeholders_with_locations).with(nil, skip_linkage: true, linkage_files: nil)
+      expect(keg).to receive(:replace_placeholders_with_locations)
+        .with(nil, skip_linkage: true, linkage_files: nil, fix_linkage: false)
 
       installer.pour
     end
@@ -598,7 +599,8 @@ RSpec.describe FormulaInstaller do
     it "relocates dynamic linkage without metadata from a bottle mirror" do
       ENV["HOMEBREW_BOTTLE_DOMAIN"] = "https://mirror.example.com"
 
-      expect(keg).to receive(:replace_placeholders_with_locations).with(nil, skip_linkage: false, linkage_files: nil)
+      expect(keg).to receive(:replace_placeholders_with_locations)
+        .with(nil, skip_linkage: false, linkage_files: nil, fix_linkage: false)
 
       installer.pour
     end
