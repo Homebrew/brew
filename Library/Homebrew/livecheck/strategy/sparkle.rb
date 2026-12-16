@@ -92,22 +92,20 @@ module Homebrew
           require "rexml/document"
           xml = Xml.parse_xml(content)
 
-          # Remove prefixes, so we can reliably identify elements and attributes
-          xml.root&.each_recursive do |node|
-            node.prefix = ""
-            node.attributes.each_attribute do |attribute|
-              attribute.prefix = ""
-            end
-          end
+          # Remove prefixes, so we can reliably identify elements
+          xml.root&.each_recursive { |node| node.prefix = "" }
 
           xml.get_elements("//rss//channel//item").filter_map do |item|
             enclosure = item.elements["enclosure"]
 
             if enclosure
-              url = enclosure["url"].presence
-              short_version = enclosure["shortVersionString"].presence
-              version = enclosure["version"].presence
-              os = enclosure["os"].presence
+              # REXML keys attributes by their prefixed name, so look them up by
+              # their local name instead
+              attributes = enclosure.attributes.each_attribute.to_h { |attribute| [attribute.name, attribute.value] }
+              url = attributes["url"].presence
+              short_version = attributes["shortVersionString"].presence
+              version = attributes["version"].presence
+              os = attributes["os"].presence
             end
 
             title = Xml.element_text(item, "title")

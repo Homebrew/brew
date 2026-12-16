@@ -105,7 +105,7 @@ class DRb::DRbObject
   def _dump(lv); end
   def eql?(other); end
   def hash; end
-  def method_missing(msg_id, *a, **_arg2, &b); end
+  def method_missing(msg_id, *a, **, &b); end
   def pretty_print(q); end
   def pretty_print_cycle(q); end
   def respond_to?(msg_id, priv = T.unsafe(nil)); end
