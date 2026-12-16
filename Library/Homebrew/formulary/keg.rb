@@ -3,15 +3,9 @@
 
 module Formulary
   # Return the {Formula} instance stored in the given keg when it was installed.
-  # Falls back to the current formula if it is missing or uses DSL that has since been removed.
   sig { params(keg: Keg).returns(Formula) }
   def self.from_keg(keg)
-    path = keg/".brew/#{keg.name}.rb"
-    return current_from_keg(keg) unless path.file?
-
-    with_keg_options(from_path(path, keg.tab.spec), keg)
-  rescue FormulaUnreadableError, FormulaClassUnavailableError
-    current_from_keg(keg)
+    with_keg_options(from_path(keg/".brew/#{keg.name}.rb", keg.tab.spec), keg)
   end
 
   sig { params(formula: Formula, keg: Keg).returns(Formula) }

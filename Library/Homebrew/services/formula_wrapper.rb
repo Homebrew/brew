@@ -427,6 +427,9 @@ module Homebrew
         service = Formulary.from_keg(keg).service
         service.name(macos: service_name, linux: service_name)
         service
+      rescue FormulaUnavailableError
+        # The keg's formula may be missing or use DSL that has since been removed.
+        formula.service
       end
 
       sig { returns(T::Array[String]) }

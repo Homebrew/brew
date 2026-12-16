@@ -648,7 +648,7 @@ RSpec.describe Formulary do
         installer.install
 
         keg = Keg.new(installed_formula.prefix)
-        f = described_class.from_keg(keg)
+        f = described_class.current_from_keg(keg)
         expect(f).to be_a(Formula)
       end
     end
@@ -665,13 +665,6 @@ RSpec.describe Formulary do
         versions = [described_class.from_keg(keg), described_class.from_rack(keg.rack)].map { |f| f.version.to_s }
 
         expect(versions).to eq(["0.1", "0.2"])
-      end
-
-      it "returns the newer version for a Keg whose formula cannot be loaded" do
-        unloadable_content = formula_content.sub("def install", "removed_method\n  def install")
-        (keg/".brew/#{formula_name}.rb").atomic_write(unloadable_content)
-
-        expect(described_class.from_keg(keg).version.to_s).to eq("0.2")
       end
     end
 
