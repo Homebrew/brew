@@ -16,6 +16,42 @@ class RSpec::Core::ExampleGroup
   include Test::Helper::IntegrationTest
   include Test::Helper::MkTmpDir
   include Test::Helper::Subcommand
+  include Test::Helper::Dependencies
+end
+
+module RSpec
+  sig { params(block: T.proc.params(config: RSpec::Core::Configuration).void).void }
+  def self.configure(&block); end
+end
+
+# `:context` hooks receive the example group instance as `example`, not an `Example`.
+class RSpec::Core::Configuration
+  sig {
+    params(
+      scope: T.nilable(Symbol),
+      meta:  Symbol,
+      block: T.proc.bind(RSpec::Core::ExampleGroup).params(example: RSpec::Core::Example).void,
+    ).void
+  }
+  def before(scope = nil, *meta, &block); end
+
+  sig {
+    params(
+      scope: T.nilable(Symbol),
+      meta:  Symbol,
+      block: T.proc.bind(RSpec::Core::ExampleGroup).params(example: RSpec::Core::Example).void,
+    ).void
+  }
+  def after(scope = nil, *meta, &block); end
+
+  sig {
+    params(
+      scope: T.nilable(Symbol),
+      meta:  Symbol,
+      block: T.proc.bind(RSpec::Core::ExampleGroup).params(example: RSpec::Core::Example::Procsy).void,
+    ).void
+  }
+  def around(scope = nil, *meta, &block); end
 end
 
 # The rspec-mocks RBI defines `ExpectHost#expect(target)` with a required
