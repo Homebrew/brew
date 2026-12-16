@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "test-opera-mail" do
   version "1.0"

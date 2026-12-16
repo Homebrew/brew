@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "with-appimage" do
   version "1.2.3"

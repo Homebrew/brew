@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "with-conflicts-with-multiple" do
   version "1.2.3"

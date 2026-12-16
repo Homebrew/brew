@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "invalid-generic-artifact-no-target" do
   version "1.2.3"

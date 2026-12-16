@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "on-linux-asymmetric" do
   arch arm: "arm", intel: "intel"

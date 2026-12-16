@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "nested-app" do
   version "1.2.3"

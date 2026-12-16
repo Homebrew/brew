@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "adobe-air" do
   version "1.2.3"

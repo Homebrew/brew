@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "sha256-arch" do
   arch arm: "arm", intel: "intel"

@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "auto-updates" do
   version "2.57"

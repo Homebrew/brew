@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "livecheck-version-latest-reference" do
   version :latest

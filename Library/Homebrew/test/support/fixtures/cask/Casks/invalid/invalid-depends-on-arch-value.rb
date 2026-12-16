@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "invalid-depends-on-arch-value" do
   version "1.2.3"

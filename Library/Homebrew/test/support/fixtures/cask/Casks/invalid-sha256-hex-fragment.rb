@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "invalid-sha256-hex-fragment" do
   version "1.2.3"

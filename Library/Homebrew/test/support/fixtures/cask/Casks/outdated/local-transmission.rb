@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "local-transmission" do
   version "2.60"

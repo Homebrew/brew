@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "with-uninstall-quit-only-on-upgrade" do
   version "1.2.3"

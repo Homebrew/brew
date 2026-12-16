@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "invalid-depends-on-macos-bare-and-version" do
   version "1.2.3"

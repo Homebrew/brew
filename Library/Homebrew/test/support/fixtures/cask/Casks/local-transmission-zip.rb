@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "local-transmission-zip" do
   version "2.61"

@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "stage-only" do
   version "2.61"

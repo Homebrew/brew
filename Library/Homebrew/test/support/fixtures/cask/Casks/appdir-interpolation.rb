@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "appdir-interpolation" do
   version "2.61"

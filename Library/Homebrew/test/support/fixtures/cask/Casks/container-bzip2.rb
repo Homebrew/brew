@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "container-bzip2" do
   version "1.2.3"

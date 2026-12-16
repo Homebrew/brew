@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "container-7z" do
   version "1.2.3"

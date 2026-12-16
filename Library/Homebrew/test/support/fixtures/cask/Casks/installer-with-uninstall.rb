@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "installer-with-uninstall" do
   version "1.2.3"

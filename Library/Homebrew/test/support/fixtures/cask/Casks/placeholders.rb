@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "placeholders" do
   version "2.61"

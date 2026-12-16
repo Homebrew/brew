@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "livecheck-deprecated-reference" do
   version "1.2.3"

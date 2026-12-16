@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "with-caveats-everything" do
   version "1.2.3"

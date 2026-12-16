@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "missing-name" do
   version "1.2.3"

@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "renamed-app" do
   version "2.0.0"

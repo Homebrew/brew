@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "local-caffeine" do
   version "1.2.2"

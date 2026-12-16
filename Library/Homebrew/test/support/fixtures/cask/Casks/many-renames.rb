@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "many-renames" do
   version "1.2.3"

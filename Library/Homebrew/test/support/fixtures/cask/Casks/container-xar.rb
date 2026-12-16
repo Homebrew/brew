@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "container-xar" do
   version "1.2.3"

@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "third-party-cask" do
   version "1.2.3"

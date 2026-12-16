@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "latest-with-auto-updates" do
   version :latest

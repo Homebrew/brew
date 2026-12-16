@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "will-fail-if-upgraded" do
   version "1.2.3"

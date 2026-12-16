@@ -1,4 +1,4 @@
-# typed: false
+# typed: strict
 
 cask "on-linux-blocks" do
   version "1.2.3"
