@@ -13,27 +13,7 @@ RSpec.describe Homebrew::Cmd::WhichFormula do
   describe "which_formula" do
     let(:shell_cellar) { HOMEBREW_CELLAR }
 
-    before do
-      # Write the database where `brew which-formula` (a Bash command) reads it:
-      # the same path `Homebrew::API.write_executables_file!` writes to.
-      db = Homebrew::API::HOMEBREW_CACHE_API/"internal/executables.txt"
-      db.dirname.mkpath
-      db.write(<<~EOS)
-        foo(1.0.0):foo2 foo3
-        bar(1.2.3):
-        baz(10.4):baz
-        qux(4.5.6):QUX
-        quux:quux
-      EOS
-
-      (shell_cellar/"foo/1.0.0").mkpath
-    end
-
-    after do
-      FileUtils.rm_rf shell_cellar/"foo"
-    end
-
-    it "finds formulae using the Bash command path" do
+    let(:command_result) do
       env = {
         "HOMEBREW_BREW_FILE" => HOMEBREW_BREW_FILE.to_s,
         "HOMEBREW_CACHE"     => HOMEBREW_CACHE.to_s,
@@ -41,7 +21,8 @@ RSpec.describe Homebrew::Cmd::WhichFormula do
         "HOMEBREW_LIBRARY"   => HOMEBREW_LIBRARY_PATH.parent.to_s,
       }
       env["HOMEBREW_MACOS"] = "1" if OS.mac?
-      stdout, stderr, status = Open3.capture3(
+
+      Open3.capture3(
         env,
         "/bin/bash", "-c", <<~SH,
           source "$1"
@@ -112,7 +93,30 @@ RSpec.describe Homebrew::Cmd::WhichFormula do
         SH
         "bash", (HOMEBREW_LIBRARY_PATH/"cmd/which-formula.sh").to_s
       )
+    end
 
+    before do
+      # Write the database where `brew which-formula` (a Bash command) reads it:
+      # the same path `Homebrew::API.write_executables_file!` writes to.
+      db = Homebrew::API::HOMEBREW_CACHE_API/"internal/executables.txt"
+      db.dirname.mkpath
+      db.write(<<~EOS)
+        foo(1.0.0):foo2 foo3
+        bar(1.2.3):
+        baz(10.4):baz
+        qux(4.5.6):QUX
+        quux:quux
+      EOS
+
+      (shell_cellar/"foo/1.0.0").mkpath
+    end
+
+    after do
+      FileUtils.rm_rf shell_cellar/"foo"
+    end
+
+    it "finds formulae using the Bash command path" do
+      stdout, stderr, status = command_result
       expect([status, stdout, stderr]).to match([be_success, be_empty, be_empty])
     end
   end

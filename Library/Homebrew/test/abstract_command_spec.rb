@@ -46,12 +46,17 @@ RSpec.describe Homebrew::AbstractCommand do
         require "dev-cmd/formula"
         expect(Homebrew::DevCmd::FormulaCmd.command_name).to eq("formula")
       end
+    end
 
-      it "looks up an overridden command name" do
-        tac = Class.new(Homebrew::AbstractCommand) do
+    describe "command names with an overridden command name" do
+      let(:tac) do
+        Class.new(Homebrew::AbstractCommand) do
           def self.command_name = "t-a-c"
           def run; end
         end
+      end
+
+      it "finds the command" do
         stub_const("Tac", tac)
 
         expect(described_class.command("t-a-c")).to be(Tac)
@@ -60,16 +65,12 @@ RSpec.describe Homebrew::AbstractCommand do
   end
 
   describe "command paths" do
-    it "match command name", :aggregate_failures do
-      ["cmd", "dev-cmd"].each do |dir|
-        Dir[File.join(__dir__, "../#{dir}", "*.rb")].each do |file|
-          filename = File.basename(file, ".rb")
-          require(file)
-          command = described_class.command(filename)
-          expect(command).not_to be_nil, "No command found for #{filename}"
-
-          expect(Pathname(File.join(__dir__, "../#{dir}/#{command&.command_name}.rb"))).to exist
-        end
+    test_each(Dir[File.join(__dir__, "../{cmd,dev-cmd}/*.rb")]) do |file|
+      it "matches the command name for #{File.basename(file)}" do
+        filename = File.basename(file, ".rb")
+        require(file)
+        command = described_class.command(filename) || raise("No command found for #{filename}")
+        expect(Pathname(file).dirname/"#{command.command_name}.rb").to exist
       end
     end
   end

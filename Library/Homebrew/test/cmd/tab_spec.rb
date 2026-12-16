@@ -20,31 +20,35 @@ RSpec.describe Homebrew::Cmd::TabCmd do
 
   it_behaves_like "parseable arguments"
 
-  it "marks a Formula and Cask as installed on request", :aggregate_failures, :cask, :integration_test do
-    setup_test_formula "foo",
-                       tab_attributes: { "installed_on_request" => false }
-    foo = Formula["foo"]
+  context "with a formula and cask without a receipt" do
+    let(:cask) { Cask::CaskLoader.from_path(cask_path("local-caffeine")) }
 
-    cask = Cask::CaskLoader.from_path(cask_path("local-caffeine"))
-    InstallHelper.install_with_caskfile(cask)
-    tab_path = cask.metadata_main_container_path/AbstractTab::FILENAME
+    let(:tab_path) { cask.metadata_main_container_path/AbstractTab::FILENAME }
 
-    expect(tab_path).not_to exist
+    let(:message) do
+      /foo is now marked as installed on request.*local-caffeine is now marked as installed on request/m
+    end
 
-    expect { brew "tab", "--installed-on-request", "foo", cask.token }
-      .to output(/foo is now marked as installed on request.*local-caffeine is now marked as installed on request/m)
-      .to_stdout
-      .and not_to_output.to_stderr
-      .and be_a_success
-    expect(installed_on_request?(foo)).to be true
-    expect(tab_path).to exist
-    expect(cask_installed_on_request?(cask)).to be true
+    before do
+      setup_test_formula "foo", tab_attributes: { "installed_on_request" => false }
+      InstallHelper.install_with_caskfile(cask)
+    end
+
+    it "marks both as installed on request", :aggregate_failures, :cask, :integration_test do
+      expect(tab_path).not_to exist
+      expect { brew "tab", "--installed-on-request", "foo", cask.token }
+        .to output(message).to_stdout.and not_to_output.to_stderr.and be_a_success
+      expect(tab_path).to exist
+      expect([installed_on_request?(Formula["foo"]), cask_installed_on_request?(cask)]).to eq([true, true])
+    end
   end
 
   context "with an installed cask without a receipt" do
     let(:cask) { Cask::CaskLoader.from_path(cask_path("local-caffeine")) }
 
     let(:tab_path) { cask.metadata_main_container_path/AbstractTab::FILENAME }
+
+    let(:unmarked) { /local-caffeine is already marked as not installed on request/ }
 
     before do
       InstallHelper.install_with_caskfile(cask)
@@ -56,23 +60,18 @@ RSpec.describe Homebrew::Cmd::TabCmd do
       cmd.run
     end
 
+    def expect_cask_mark(flag, message, expected)
+      expect { mark_cask(cask, flag) }.to output(message).to_stdout.and not_to_output.to_stderr
+      expect(tab_path).to exist
+      expect(cask_installed_on_request?(cask)).to be(expected)
+    end
+
     it "marks or unmarks a Cask as installed on request with a missing tab", :aggregate_failures, :cask do
       expect(tab_path).not_to exist
-
-      expect { mark_cask(cask, "--installed-on-request") }
-        .to output(/local-caffeine is now marked as installed on request/).to_stdout
-        .and not_to_output.to_stderr
-      expect(tab_path).to exist
-      expect(cask_installed_on_request?(cask)).to be true
-
+      expect_cask_mark("--installed-on-request", /local-caffeine is now marked as installed on request/, true)
       tab_path.delete
       Cask::Tab.clear_cache
-
-      expect { mark_cask(cask, "--no-installed-on-request") }
-        .to output(/local-caffeine is already marked as not installed on request/).to_stdout
-        .and not_to_output.to_stderr
-      expect(tab_path).to exist
-      expect(cask_installed_on_request?(cask)).to be false
+      expect_cask_mark("--no-installed-on-request", unmarked, false)
     end
   end
 end

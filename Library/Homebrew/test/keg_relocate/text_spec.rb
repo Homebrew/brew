@@ -55,30 +55,38 @@ RSpec.describe Keg do
     expect(described_class.text_matches_in_file(file, dir.to_s, [], [], nil).count).to eq 1
   end
 
-  specify "::text_matches_in_file finds a path containing non-ASCII characters" do
-    ENV["LC_ALL"] = "en_US.UTF-8"
-    (dir/"José").mkpath
-    file.binwrite("\0#{dir}/José\0".b)
-    if ENV["HOMEBREW_TEST_GENERIC_OS"] && OS.kernel_name == "Linux"
-      # Generic mode does not load the Linux encoding flags for GNU strings.
-      allow(described_class).to receive(:strings_encoding_args).and_return(["-e", "S"])
+  describe ".text_matches_in_file" do
+    before do
+      ENV["LC_ALL"] = "en_US.UTF-8"
+      (dir/"José").mkpath
+      file.binwrite("\0#{dir}/José\0".b)
+      if ENV["HOMEBREW_TEST_GENERIC_OS"] && OS.kernel_name == "Linux"
+        # Generic mode does not load the Linux encoding flags for GNU strings.
+        allow(described_class).to receive(:strings_encoding_args).and_return(["-e", "S"])
+      end
     end
 
-    expect(described_class.text_matches_in_file(file, dir.to_s, [], [], nil).count).to eq 1
+    specify "::text_matches_in_file finds a path containing non-ASCII characters" do
+      expect(described_class.text_matches_in_file(file, dir.to_s, [], [], nil).count).to eq 1
+    end
   end
 
-  specify "::each_candidate_string still yields runs that are not valid UTF-8" do
-    setup_file
+  describe ".each_candidate_string" do
+    before do
+      setup_file
 
-    # `strings -` uses locale-dependent `isprint()`, so a run can include invalid
-    # UTF-8. Detection must not drop it, or the build prefix could go undetected.
-    fake_output = "2a53 \xFF\xFE#{dir}/bad\n1000 #{dir}/file.txt\n".b
-    allow(Utils).to receive(:popen_read).and_yield(StringIO.new(fake_output))
+      # `strings -` uses locale-dependent `isprint()`, so a run can include invalid
+      # UTF-8. Detection must not drop it, or the build prefix could go undetected.
+      fake_output = "2a53 \xFF\xFE#{dir}/bad\n1000 #{dir}/file.txt\n".b
+      allow(Utils).to receive(:popen_read).and_yield(StringIO.new(fake_output))
+    end
 
-    candidates = []
-    described_class.each_candidate_string(file, dir.to_s) { |candidate| candidates << candidate }
+    specify "::each_candidate_string still yields runs that are not valid UTF-8" do
+      candidates = []
+      described_class.each_candidate_string(file, dir.to_s) { |candidate| candidates << candidate }
 
-    expect(candidates).to eq [["2a53", "\xFF\xFE#{dir}/bad".b], ["1000", "#{dir}/file.txt"]]
+      expect(candidates).to eq [["2a53", "\xFF\xFE#{dir}/bad".b], ["1000", "#{dir}/file.txt"]]
+    end
   end
 
   describe "#replace_text_in_files" do
@@ -124,17 +132,24 @@ RSpec.describe Keg do
       expect([outside.read, changed]).to match(["#{placeholder}/file.txt\n", be_empty])
     end
 
-    specify "ignores recorded paths that escape the keg through a symlinked parent" do
-      outside = dir.parent/"outside"
-      outside.mkpath
-      victim = outside/"victim.txt"
-      victim.atomic_write "#{placeholder}/file.txt\n"
-      FileUtils.ln_s outside, dir/"linked"
+    context "with a symlinked parent" do
+      let(:outside) { dir.parent/"outside" }
 
-      changed = keg.replace_text_in_files(setup_relocation(placeholders: true),
-                                          files: [Pathname("linked/victim.txt")])
+      let(:victim) { outside/"victim.txt" }
 
-      expect([victim.read, changed]).to match(["#{placeholder}/file.txt\n", be_empty])
+      before do
+        outside.mkpath
+
+        victim.atomic_write "#{placeholder}/file.txt\n"
+        FileUtils.ln_s outside, dir/"linked"
+      end
+
+      specify "ignores recorded paths that escape the keg" do
+        changed = keg.replace_text_in_files(setup_relocation(placeholders: true),
+                                            files: [Pathname("linked/victim.txt")])
+
+        expect([victim.read, changed]).to match(["#{placeholder}/file.txt\n", be_empty])
+      end
     end
 
     specify "ignores recorded paths that do not exist" do

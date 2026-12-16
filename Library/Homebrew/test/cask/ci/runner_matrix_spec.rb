@@ -99,8 +99,9 @@ RSpec.describe Cask::CI::RunnerMatrix do
     context "with a macOS variant and labels skipping install, livecheck and homepage audits" do
       let(:labels) { %w[ci-skip-install ci-skip-homepage ci-skip-livecheck] }
 
+      def homepage = "homepage_https_availability,homepage_domain_age"
+
       it "merges the label's exceptions on every runner", :aggregate_failures do
-        homepage = "homepage_https_availability,homepage_domain_age"
         exceptions = "#{homepage},#{Cask::CI::RunnerMatrix::LIVECHECK_AUDITS.join(",")}"
         expect(audit_args_by_runner).to eq(
           "macos-15" => ["--online", "--except", "#{exceptions},signing"],
@@ -108,21 +109,24 @@ RSpec.describe Cask::CI::RunnerMatrix do
           "xcode-27" => ["--online", "--except", exceptions],
         )
         sequoia = jobs.find { |row| row.fetch(:runner) == "macos-15" } || raise("missing macos-15 runner")
-        expect(sequoia.fetch(:test_bot_args)).to contain_exactly(
-          "--only-casks", "--skip-install", "--skip-livecheck", "--except=#{homepage},signing"
-        )
+        expect(sequoia.fetch(:test_bot_args))
+          .to contain_exactly("--only-casks", "--skip-install", "--skip-livecheck", "--except=#{homepage},signing")
       end
     end
 
-    it "scopes bare added tokens to the default tap", :aggregate_failures do
-      jobs = described_class.generate(CoreCaskTap.instance, %w[test other/tap/test another/tap/test],
-                                      added_casks: %w[test another/tap/test], labels: [], skip_install: false,
-                                      new_cask: false)
+    context "with bare added tokens" do
+      subject(:test_jobs) do
+        described_class.generate(CoreCaskTap.instance, %w[test other/tap/test another/tap/test],
+                                 added_casks: %w[test another/tap/test], labels: [], skip_install: false,
+                                 new_cask: false)
+      end
 
-      expect(jobs.to_h { |job| [job.fetch(:tap), Array(job.fetch(:audit_args)).include?("--new")] })
-        .to eq("homebrew/cask" => true, "other/tap" => false, "another/tap" => true)
-      expect(jobs.map { |job| job.values_at(:testing_casks, :added_casks) }.uniq)
-        .to eq([%w[test test], ["other/tap/test", ""], %w[another/tap/test another/tap/test]])
+      it "scopes them to the default tap", :aggregate_failures do
+        expect(test_jobs.to_h { |job| [job.fetch(:tap), Array(job.fetch(:audit_args)).include?("--new")] })
+          .to eq("homebrew/cask" => true, "other/tap" => false, "another/tap" => true)
+        expect(test_jobs.map { |job| job.values_at(:testing_casks, :added_casks) }.uniq)
+          .to eq([%w[test test], ["other/tap/test", ""], %w[another/tap/test another/tap/test]])
+      end
     end
 
     it "passes added casks to test-bot so it audits them as new" do
@@ -176,8 +180,8 @@ RSpec.describe Cask::CI::RunnerMatrix do
     let(:arm_linux_runner) { OS::LINUX_CI_ARM_RUNNER }
 
     context "when cask does not have on_system blocks/calls or `depends_on arch`" do
-      it "returns an array including everything", :aggregate_failures do
-        c_app_only_macos = Cask::Cask.new("test-on-macos-guarded-stanza") do
+      let!(:c_app_only_macos) do
+        Cask::Cask.new("test-on-macos-guarded-stanza") do
           os macos: "darwin", linux: "linux"
           version "0.0.1,2"
 
@@ -186,10 +190,11 @@ RSpec.describe Cask::CI::RunnerMatrix do
           desc "Test cask"
           homepage "https://brew.sh"
 
-          on_macos do
-            app "Test.app"
-          end
+          on_macos { app "Test.app" }
         end
+      end
+
+      it "returns an array including everything", :aggregate_failures do
         expect(described_class.filter_runners(c))
           .to eq({
             { arch: :arm, name: "macos-15", symbol: :sequoia }      => 0.0,
@@ -211,8 +216,8 @@ RSpec.describe Cask::CI::RunnerMatrix do
     end
 
     context "when cask is disabled" do
-      it "excludes the runners the cask is disabled on" do
-        c_disabled_on_macos = Cask::Cask.new("test-disabled-on-macos") do
+      let(:c_disabled_on_macos) do
+        Cask::Cask.new("test-disabled-on-macos") do
           os macos: "darwin", linux: "linux"
           version "0.0.1,2"
 
@@ -221,19 +226,12 @@ RSpec.describe Cask::CI::RunnerMatrix do
           desc "Test cask"
           homepage "https://brew.sh"
 
-          on_macos do
-            disable! date: "2020-01-01", because: :fails_gatekeeper_check
-          end
+          on_macos { disable! date: "2020-01-01", because: :fails_gatekeeper_check }
         end
-        expect(described_class.filter_runners(c_disabled_on_macos))
-          .to eq({
-            { arch: :arm, name: arm_linux_runner, symbol: :linux }  => 1.0,
-            { arch: :intel, name: "ubuntu-latest", symbol: :linux } => 1.0,
-          })
       end
 
-      it "excludes every runner for a cask disabled everywhere" do
-        c_disabled = Cask::Cask.new("test-disabled") do
+      let(:c_disabled) do
+        Cask::Cask.new("test-disabled") do
           version "0.0.1,2"
 
           url "https://brew.sh/test-0.0.1.dmg"
@@ -243,6 +241,17 @@ RSpec.describe Cask::CI::RunnerMatrix do
 
           disable! date: "2020-01-01", because: :discontinued
         end
+      end
+
+      it "excludes the runners the cask is disabled on" do
+        expect(described_class.filter_runners(c_disabled_on_macos))
+          .to eq({
+            { arch: :arm, name: arm_linux_runner, symbol: :linux }  => 1.0,
+            { arch: :intel, name: "ubuntu-latest", symbol: :linux } => 1.0,
+          })
+      end
+
+      it "excludes every runner for a cask disabled everywhere" do
         expect(described_class.filter_runners(c_disabled)).to eq({})
       end
     end
@@ -274,34 +283,39 @@ RSpec.describe Cask::CI::RunnerMatrix do
     end
 
     context "when cask has a macOS version requirement" do
-      it "filters macOS runners by the minimum and maximum macOS requirements", :aggregate_failures do
+      it "filters by the minimum macOS version" do
         c_minimum_macos = macos_cask("test-minimum-macos", minimum: :tahoe)
-        c_minimum_and_maximum_macos = macos_cask("test-minimum-and-maximum-macos", minimum: :sequoia, maximum: :tahoe)
-        c_maximum_macos_below_all_runners = macos_cask("test-maximum-macos-below-all-runners", maximum: :ventura)
-
         expect(described_class.filter_runners(c_minimum_macos))
           .to eq({
             { arch: :arm, name: "macos-26", symbol: :tahoe }       => 0.0,
             { arch: :arm, name: "xcode-27", symbol: :golden_gate } => 1.0,
           })
+      end
 
+      it "filters by the maximum macOS version" do
         expect(described_class.filter_runners(c_maximum_macos))
           .to eq({ { arch: :arm, name: "macos-15", symbol: :sequoia } => 0.0 })
+      end
 
+      it "filters by both macOS version bounds" do
+        c_minimum_and_maximum_macos = macos_cask("test-minimum-and-maximum-macos", minimum: :sequoia, maximum: :tahoe)
         expect(described_class.filter_runners(c_minimum_and_maximum_macos))
           .to eq({
             { arch: :arm, name: "macos-15", symbol: :sequoia } => 0.0,
             { arch: :arm, name: "macos-26", symbol: :tahoe }   => 0.0,
           })
+      end
 
+      it "returns no runners below the supported macOS versions" do
+        c_maximum_macos_below_all_runners = macos_cask("test-maximum-macos-below-all-runners", maximum: :ventura)
         # A requirement excluding all runners must skip macOS, not test them all.
         expect(described_class.filter_runners(c_maximum_macos_below_all_runners)).to eq({})
       end
     end
 
     context "when cask only supports Linux" do
-      it "returns an array including all Linux" do
-        c_linux = Cask::Cask.new("test-linux") do
+      let(:c_linux) do
+        Cask::Cask.new("test-linux") do
           version "0.0.1,2"
 
           url "https://brew.sh/test-0.0.1.tar.gz"
@@ -313,6 +327,9 @@ RSpec.describe Cask::CI::RunnerMatrix do
 
           binary "test"
         end
+      end
+
+      it "returns an array including all Linux" do
         expect(described_class.filter_runners(c_linux))
           .to eq({
             { arch: :arm, name: arm_linux_runner, symbol: :linux }  => 1.0,
@@ -369,7 +386,7 @@ RSpec.describe Cask::CI::RunnerMatrix do
       end
     end
 
-    context "when cask has on_system blocks/calls and `depends_on arch`" do
+    shared_context "when cask has on_system blocks/calls and `depends_on arch`" do
       let(:c_on_system_depends_on_mixed) do
         Cask::Cask.new("test-on-system-depends-on-mixed") do
           os macos: "darwin", linux: "linux"
@@ -390,9 +407,30 @@ RSpec.describe Cask::CI::RunnerMatrix do
           end
         end
       end
+    end
 
-      it "runs an Intel-only cask on Intel Linux" do
-        cask = Cask::Cask.new("test-on-system-depends-on-intel") do
+    context "when cask has on_system blocks/calls and `depends_on arch`" do
+      include_context "when cask has on_system blocks/calls and `depends_on arch`"
+
+      it "skips macOS runners for an Intel dependency on macOS" do
+        expect(described_class.filter_runners(c_on_macos_depends_on_intel))
+          .to eq({
+            { arch: :intel, name: "ubuntu-latest", symbol: :linux } => 1.0,
+            { arch: :arm, name: arm_linux_runner, symbol: :linux }  => 1.0,
+          })
+      end
+
+      it "runs on ARM Linux when macOS requires Intel and Linux requires ARM" do
+        expect(described_class.filter_runners(c_on_system_depends_on_mixed))
+          .to eq({ { arch: :arm, name: arm_linux_runner, symbol: :linux } => 1.0 })
+      end
+    end
+
+    context "when cask has on_system blocks/calls and `depends_on arch` with an Intel-only cask" do
+      include_context "when cask has on_system blocks/calls and `depends_on arch`"
+
+      let(:cask) do
+        Cask::Cask.new("test-on-system-depends-on-intel") do
           os macos: "darwin", linux: "linux"
 
           version "0.0.1,2"
@@ -404,13 +442,19 @@ RSpec.describe Cask::CI::RunnerMatrix do
 
           depends_on arch: :x86_64
         end
+      end
 
+      it "runs the cask on Intel Linux" do
         expect(described_class.filter_runners(cask))
           .to eq({ { arch: :intel, name: "ubuntu-latest", symbol: :linux } => 1.0 })
       end
+    end
 
-      it "restricts only Linux runners for an Intel dependency on Linux" do
-        cask = Cask::Cask.new("test-on-linux-depends-on-intel") do
+    context "when cask has on_system blocks/calls and `depends_on arch` with an Intel dependency on Linux" do
+      include_context "when cask has on_system blocks/calls and `depends_on arch`"
+
+      let(:cask) do
+        Cask::Cask.new("test-on-linux-depends-on-intel") do
           os macos: "darwin", linux: "linux"
 
           version "0.0.1,2"
@@ -420,11 +464,11 @@ RSpec.describe Cask::CI::RunnerMatrix do
           desc "Test cask"
           homepage "https://brew.sh"
 
-          on_linux do
-            depends_on arch: :x86_64
-          end
+          on_linux { depends_on arch: :x86_64 }
         end
+      end
 
+      it "restricts only Linux runners" do
         expect(described_class.filter_runners(cask))
           .to eq({
             { arch: :arm, name: "macos-15", symbol: :sequoia }      => 0.0,
@@ -433,17 +477,13 @@ RSpec.describe Cask::CI::RunnerMatrix do
             { arch: :intel, name: "ubuntu-latest", symbol: :linux } => 1.0,
           })
       end
+    end
 
-      it "skips macOS runners for an Intel dependency on macOS" do
-        expect(described_class.filter_runners(c_on_macos_depends_on_intel))
-          .to eq({
-            { arch: :intel, name: "ubuntu-latest", symbol: :linux } => 1.0,
-            { arch: :arm, name: arm_linux_runner, symbol: :linux }  => 1.0,
-          })
-      end
+    context "when cask has on_system blocks/calls and `depends_on arch` with an ARM dependency on macOS" do
+      include_context "when cask has on_system blocks/calls and `depends_on arch`"
 
-      it "keeps all runners for an ARM dependency on macOS" do
-        cask = Cask::Cask.new("test-on-macos-depends-on-arm") do
+      let(:cask) do
+        Cask::Cask.new("test-on-macos-depends-on-arm") do
           os macos: "darwin", linux: "linux"
 
           version "0.0.1,2"
@@ -453,11 +493,11 @@ RSpec.describe Cask::CI::RunnerMatrix do
           desc "Test cask"
           homepage "https://brew.sh"
 
-          on_macos do
-            depends_on arch: :arm64
-          end
+          on_macos { depends_on arch: :arm64 }
         end
+      end
 
+      it "keeps all runners" do
         expect(described_class.filter_runners(cask))
           .to eq({
             { arch: :arm, name: "macos-15", symbol: :sequoia }      => 0.0,
@@ -466,11 +506,6 @@ RSpec.describe Cask::CI::RunnerMatrix do
             { arch: :arm, name: arm_linux_runner, symbol: :linux }  => 1.0,
             { arch: :intel, name: "ubuntu-latest", symbol: :linux } => 1.0,
           })
-      end
-
-      it "runs on ARM Linux when macOS requires Intel and Linux requires ARM" do
-        expect(described_class.filter_runners(c_on_system_depends_on_mixed))
-          .to eq({ { arch: :arm, name: arm_linux_runner, symbol: :linux } => 1.0 })
       end
     end
   end

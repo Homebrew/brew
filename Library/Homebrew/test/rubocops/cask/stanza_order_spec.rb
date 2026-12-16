@@ -12,7 +12,7 @@ RSpec.describe RuboCop::Cop::Cask::StanzaOrder, :config do
   end
 
   it "registers every new top-level cask DSL" do
-    expect(RuboCop::Cask::Constants::STANZA_ORDER).to include(
+    stanzas = [
       :on_macos,
       :on_linux,
       :on_system_conditional,
@@ -24,7 +24,8 @@ RSpec.describe RuboCop::Cop::Cask::StanzaOrder, :config do
       :postflight_steps,
       :uninstall_preflight_steps,
       :uninstall_postflight_steps,
-    )
+    ]
+    expect(RuboCop::Cask::Constants::STANZA_ORDER).to include(*stanzas)
   end
 
   it "orders system conditionals before version and URL stanzas" do

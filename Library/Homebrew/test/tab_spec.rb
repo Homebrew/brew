@@ -129,24 +129,33 @@ RSpec.describe Tab do
     expect(described_class.new(installed_on_request: false)).to be_installed_on_request_present
   end
 
-  specify "#parsed_homebrew_version", :aggregate_failures do
-    tab = described_class.new
-    expect(tab.parsed_homebrew_version).to be Version::NULL
+  describe "#parsed_homebrew_version" do
+    it "returns the null version by default" do
+      tab = described_class.new
+      expect(tab.parsed_homebrew_version).to be Version::NULL
+    end
 
-    tab = described_class.new(homebrew_version: "1.2.3")
-    expect(tab.parsed_homebrew_version).to eq("1.2.3")
-    expect(tab.parsed_homebrew_version).to be < "1.2.3-1-g12789abdf"
-    expect(tab.parsed_homebrew_version).to be_a(Version)
+    it "parses a release", :aggregate_failures do
+      tab = described_class.new(homebrew_version: "1.2.3")
+      expect(tab.parsed_homebrew_version).to eq("1.2.3")
+      expect(tab.parsed_homebrew_version).to be < "1.2.3-1-g12789abdf"
+      expect(tab.parsed_homebrew_version).to be_a(Version)
+    end
 
-    tab.homebrew_version = "1.2.4-567-g12789abdf"
-    expect(tab.parsed_homebrew_version).to be > "1.2.4"
-    expect(tab.parsed_homebrew_version).to be > "1.2.4-566-g21789abdf"
-    expect(tab.parsed_homebrew_version).to be < "1.2.4-568-g01789abdf"
+    it "compares commit counts after the version changes", :aggregate_failures do
+      tab = described_class.new(homebrew_version: "1.2.3")
+      tab.homebrew_version = "1.2.4-567-g12789abdf"
+      expect(tab.parsed_homebrew_version).to be > "1.2.4"
+      expect(tab.parsed_homebrew_version).to be > "1.2.4-566-g21789abdf"
+      expect(tab.parsed_homebrew_version).to be < "1.2.4-568-g01789abdf"
+    end
 
-    tab = described_class.new(homebrew_version: "2.0.0-134-gabcdefabc-dirty")
-    expect(tab.parsed_homebrew_version).to be > "2.0.0"
-    expect(tab.parsed_homebrew_version).to be > "2.0.0-133-g21789abdf"
-    expect(tab.parsed_homebrew_version).to be < "2.0.0-135-g01789abdf"
+    it "compares dirty builds by their commit count", :aggregate_failures do
+      tab = described_class.new(homebrew_version: "2.0.0-134-gabcdefabc-dirty")
+      expect(tab.parsed_homebrew_version).to be > "2.0.0"
+      expect(tab.parsed_homebrew_version).to be > "2.0.0-133-g21789abdf"
+      expect(tab.parsed_homebrew_version).to be < "2.0.0-135-g01789abdf"
+    end
   end
 
   describe "#spec" do
@@ -156,116 +165,151 @@ RSpec.describe Tab do
     end
   end
 
-  specify "#runtime_dependencies", :aggregate_failures do
-    tab = described_class.new
-    expect(tab.runtime_dependencies).to be_nil
+  describe "#runtime_dependencies" do
+    let(:tab) { described_class.new }
 
-    tab.homebrew_version = "1.1.6"
-    expect(tab.runtime_dependencies).to be_nil
+    it "returns nil for missing dependencies" do
+      expect(tab.runtime_dependencies).to be_nil
+    end
 
-    tab.runtime_dependencies = []
-    expect(tab.runtime_dependencies).not_to be_nil
+    it "returns an empty list after recording it on 1.1.6", :aggregate_failures do
+      tab.homebrew_version = "1.1.6"
+      expect(tab.runtime_dependencies).to be_nil
+      tab.runtime_dependencies = []
+      expect(tab.runtime_dependencies).to eq([])
+    end
 
-    tab.homebrew_version = "1.1.5"
-    expect(tab.runtime_dependencies).to be_nil
+    it "ignores dependencies recorded before 1.1.6", :aggregate_failures do
+      tab.homebrew_version = "1.1.6"
+      tab.runtime_dependencies = []
+      expect(tab.runtime_dependencies).not_to be_nil
 
-    tab.homebrew_version = "1.1.7"
-    expect(tab.runtime_dependencies).not_to be_nil
+      tab.homebrew_version = "1.1.5"
+      expect(tab.runtime_dependencies).to be_nil
+    end
 
-    tab.homebrew_version = "1.1.10"
-    expect(tab.runtime_dependencies).not_to be_nil
+    it "keeps empty dependency lists after 1.1.6", :aggregate_failures do
+      tab.runtime_dependencies = []
+      tab.homebrew_version = "1.1.7"
+      expect(tab.runtime_dependencies).not_to be_nil
 
-    tab.runtime_dependencies = [{ "full_name" => "foo", "version" => "1.0" }]
-    expect(tab.runtime_dependencies).not_to be_nil
+      tab.homebrew_version = "1.1.10"
+      expect(tab.runtime_dependencies).not_to be_nil
+    end
+
+    it "returns recorded dependencies" do
+      tab.homebrew_version = "1.1.10"
+      tab.runtime_dependencies = [{ "full_name" => "foo", "version" => "1.0" }]
+      expect(tab.runtime_dependencies).not_to be_nil
+    end
   end
 
   describe "::runtime_deps_hash" do
-    it "handles older Homebrew versions correctly" do
-      runtime_deps = [Dependency.new("foo")]
-      foo = formula("foo", url: "foo-1.0")
-      stub_formula_loader foo
-      runtime_deps_hash = described_class.runtime_deps_hash(foo, runtime_deps)
-      tab = described_class.new
-      tab.homebrew_version = "1.1.6"
-      tab.runtime_dependencies = runtime_deps_hash
-      expect(tab.runtime_dependencies).to eql(
-        [{ "full_name" => "foo", "version" => "1.0", "revision" => 0, "pkg_version" => "1.0",
-        "declared_directly" => false }],
-      )
-    end
+    context "with older Homebrew versions" do
+      let(:test_tab) { described_class.new }
 
-    it "include declared dependencies" do
-      foo = formula("foo", url: "foo-1.0")
-      stub_formula_loader foo
+      before do
+        runtime_deps = [Dependency.new("foo")]
+        foo = formula("foo", url: "foo-1.0")
+        stub_formula_loader foo
+        runtime_deps_hash = described_class.runtime_deps_hash(foo, runtime_deps)
 
-      runtime_deps = [Dependency.new("foo")]
-      formula = instance_double(Formula, deps: runtime_deps)
-
-      expected_output = [
-        {
-          "full_name"         => "foo",
-          "version"           => "1.0",
-          "revision"          => 0,
-          "pkg_version"       => "1.0",
-          "declared_directly" => true,
-        },
-      ]
-      expect(described_class.runtime_deps_hash(formula, runtime_deps)).to eq(expected_output)
-    end
-
-    it "includes recursive dependencies" do
-      foo = formula("foo", url: "foo-1.0")
-      bar = formula("bar", url: "bar-2.0")
-      stub_formula_loader foo
-      stub_formula_loader bar
-
-      # Simulating dependencies formula => foo => bar
-      formula_declared_deps = [Dependency.new("foo")]
-      formula_recursive_deps = [Dependency.new("foo"), Dependency.new("bar")]
-      formula = instance_double(Formula, deps: formula_declared_deps)
-
-      expected_output = [
-        {
-          "full_name"         => "foo",
-          "version"           => "1.0",
-          "revision"          => 0,
-          "pkg_version"       => "1.0",
-          "declared_directly" => true,
-        },
-        {
-          "full_name"         => "bar",
-          "version"           => "2.0",
-          "revision"          => 0,
-          "pkg_version"       => "2.0",
-          "declared_directly" => false,
-        },
-      ]
-      expect(described_class.runtime_deps_hash(formula, formula_recursive_deps)).to eq(expected_output)
-    end
-
-    it "includes compatibility_version when set" do
-      foo = formula("foo") do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-        compatibility_version 1
+        test_tab.homebrew_version = "1.1.6"
+        test_tab.runtime_dependencies = runtime_deps_hash
       end
-      stub_formula_loader foo
 
-      formula_declared_deps = [Dependency.new("foo")]
-      formula_recursive_deps = [Dependency.new("foo")]
-      formula = instance_double(Formula, deps: formula_declared_deps)
+      it "handles older Homebrew versions correctly" do
+        expect(test_tab.runtime_dependencies).to eql(
+          [{ "full_name" => "foo", "version" => "1.0", "revision" => 0, "pkg_version" => "1.0",
+          "declared_directly" => false }],
+        )
+      end
+    end
 
-      expected_output = [
-        {
-          "full_name"             => "foo",
-          "version"               => "1.0",
-          "revision"              => 0,
-          "pkg_version"           => "1.0",
-          "declared_directly"     => true,
-          "compatibility_version" => 1,
-        },
-      ]
-      expect(described_class.runtime_deps_hash(formula, formula_recursive_deps)).to eq(expected_output)
+    context "with declared dependencies" do
+      before do
+        foo = formula("foo", url: "foo-1.0")
+        stub_formula_loader foo
+      end
+
+      it "includes declared dependencies" do
+        runtime_deps = [Dependency.new("foo")]
+        formula = instance_double(Formula, deps: runtime_deps)
+
+        expected_output = [
+          {
+            "full_name"         => "foo",
+            "version"           => "1.0",
+            "revision"          => 0,
+            "pkg_version"       => "1.0",
+            "declared_directly" => true,
+          },
+        ]
+        expect(described_class.runtime_deps_hash(formula, runtime_deps)).to eq(expected_output)
+      end
+    end
+
+    context "with recursive dependencies" do
+      before do
+        foo = formula("foo", url: "foo-1.0")
+        bar = formula("bar", url: "bar-2.0")
+        stub_formula_loader foo
+        stub_formula_loader bar
+      end
+
+      it "includes recursive dependencies" do
+        # Simulating dependencies formula => foo => bar
+        formula_declared_deps = [Dependency.new("foo")]
+        formula_recursive_deps = [Dependency.new("foo"), Dependency.new("bar")]
+        formula = instance_double(Formula, deps: formula_declared_deps)
+
+        expected_output = [
+          {
+            "full_name"         => "foo",
+            "version"           => "1.0",
+            "revision"          => 0,
+            "pkg_version"       => "1.0",
+            "declared_directly" => true,
+          },
+          {
+            "full_name"         => "bar",
+            "version"           => "2.0",
+            "revision"          => 0,
+            "pkg_version"       => "2.0",
+            "declared_directly" => false,
+          },
+        ]
+        expect(described_class.runtime_deps_hash(formula, formula_recursive_deps)).to eq(expected_output)
+      end
+    end
+
+    context "when set" do
+      before do
+        foo = formula("foo") do
+          T.bind(self, T.class_of(Formula))
+          url "foo-1.0"
+          compatibility_version 1
+        end
+        stub_formula_loader foo
+      end
+
+      it "includes compatibility_version" do
+        formula_declared_deps = [Dependency.new("foo")]
+        formula_recursive_deps = [Dependency.new("foo")]
+        formula = instance_double(Formula, deps: formula_declared_deps)
+
+        expected_output = [
+          {
+            "full_name"             => "foo",
+            "version"               => "1.0",
+            "revision"              => 0,
+            "pkg_version"           => "1.0",
+            "declared_directly"     => true,
+            "compatibility_version" => 1,
+          },
+        ]
+        expect(described_class.runtime_deps_hash(formula, formula_recursive_deps)).to eq(expected_output)
+      end
     end
   end
 
@@ -287,23 +331,27 @@ RSpec.describe Tab do
   end
 
   test_each([:from_file, :from_file_content]) do |loader|
-    it "parses a formula receipt with ::#{loader}" do
-      path = TEST_FIXTURE_DIR/"receipt.json"
-      receipt = if loader == :from_file
-        described_class.from_file(path)
-      else
-        described_class.from_file_content(path.read, path)
+    describe ":#{loader}" do
+      let(:receipt) do
+        path = TEST_FIXTURE_DIR/"receipt.json"
+        if loader == :from_file
+          described_class.from_file(path)
+        else
+          described_class.from_file_content(path.read, path)
+        end
       end
 
-      expect(receipt).to have_attributes(
-        **receipt_attributes,
-        changed_files:        [Pathname("INSTALL_RECEIPT.json"), Pathname("bin/foo")],
-        installed_on_request: true,
-        runtime_dependencies: [{ "full_name" => "foo", "version" => "1.0" }],
-        stable_version:       have_attributes(to_s: "2.14"),
-        head_version:         have_attributes(to_s: "HEAD-0000000"),
-        source:               include("path" => "/usr/local/Library/Taps/homebrew/homebrew-core/Formula/foo.rb"),
-      )
+      it "parses a formula receipt" do
+        expect(receipt).to have_attributes(
+          **receipt_attributes,
+          changed_files:        [Pathname("INSTALL_RECEIPT.json"), Pathname("bin/foo")],
+          installed_on_request: true,
+          runtime_dependencies: [{ "full_name" => "foo", "version" => "1.0" }],
+          stable_version:       have_attributes(to_s: "2.14"),
+          head_version:         have_attributes(to_s: "HEAD-0000000"),
+          source:               include("path" => "/usr/local/Library/Taps/homebrew/homebrew-core/Formula/foo.rb"),
+        )
+      end
     end
   end
 
@@ -345,10 +393,9 @@ RSpec.describe Tab do
 
         # don't try to load gcc/glibc
         allow(DevelopmentTools).to receive_messages(needs_libc_formula?: false, needs_compiler_formula?: false)
-      end
 
-      it "creates a formula Tab", :aggregate_failures do
-        f = formula_with_bar_dependency(include_tap: true)
+        test_f
+
         tap = Tap.fetch("user", "repo")
         from_tap = formula("from_tap", path: tap.path/"Formula/from_tap.rb") do
           T.bind(self, T.class_of(Formula))
@@ -359,8 +406,12 @@ RSpec.describe Tab do
 
         stub_formula_loader(formula("bar", url: "bar-2.0"))
         stub_formula_loader(formula("baz", url: "baz-3.0"))
+      end
 
-        tab = described_class.create(f, DevelopmentTools.default_compiler, :libcxx)
+      let(:test_f) { formula_with_bar_dependency(include_tap: true) }
+
+      it "creates a formula Tab", :aggregate_failures do
+        tab = described_class.create(test_f, DevelopmentTools.default_compiler, :libcxx)
 
         runtime_dependencies = [
           { "full_name" => "bar", "version" => "2.0", "revision" => 0, "pkg_version" => "2.0",
@@ -370,30 +421,38 @@ RSpec.describe Tab do
         ]
         expect(tab.runtime_dependencies).to eq(runtime_dependencies)
 
-        expect(tab.source["path"]).to eq(f.path.to_s)
+        expect(tab.source["path"]).to eq(test_f.path.to_s)
         expect(tab.source["scm_revision"]).to be_nil
       end
     end
 
     context "with a bottle tag for the dependency" do
+      subject(:bottle) { bar.bottle_for_tag(tag) }
+
       before do
         # don't try to load gcc/glibc
         allow(DevelopmentTools).to receive_messages(needs_libc_formula?: false, needs_compiler_formula?: false)
+
+        stub_formula_loader bar
+
+        allow(bar).to receive(:bottle_for_tag).with(tag).and_return(bottle)
       end
 
-      it "records a dependency's bottle rebuild without checking its bottle locations", :aggregate_failures do
-        tag = Utils::Bottles.tag
-        bar = formula("bar", url: "bar-2.0") do
+      def tag = Utils::Bottles.tag
+
+      let(:bar) do
+        bottle_tag = tag.to_sym
+        formula("bar", url: "bar-2.0") do
           T.bind(self, T.class_of(Formula))
 
           bottle do
             rebuild 1
-            sha256 tag.to_sym => "deadbeef" * 8
+            sha256 bottle_tag => "deadbeef" * 8
           end
         end
-        stub_formula_loader bar
-        bottle = bar.bottle_for_tag(tag)
-        allow(bar).to receive(:bottle_for_tag).with(tag).and_return(bottle)
+      end
+
+      it "records a dependency's bottle rebuild without checking its bottle locations", :aggregate_failures do
         expect(bottle).not_to receive(:compatible_locations?)
 
         f = formula_with_bar_dependency
@@ -428,21 +487,31 @@ RSpec.describe Tab do
       expect(tab.source["path"]).to eq(f.alias_path.to_s)
     end
 
-    it "records the upstream source revision for VCS formulae" do
-      setup_git_repo(git_repo)
+    context "with a VCS formula" do
+      subject(:commit) { git_repo.cd { Utils.popen_read("git", "rev-parse", "HEAD").chomp } }
 
-      commit = git_repo.cd { Utils.popen_read("git", "rev-parse", "HEAD").chomp }
-      repo = git_repo
-      f = formula("tab-spec-git") do
-        T.bind(self, T.class_of(Formula))
-        url "file://#{repo}", using: :git, branch: "master"
-        version "1.0"
+      let(:test_f) do
+        repo = git_repo
+        formula("tab-spec-git") do
+          T.bind(self, T.class_of(Formula))
+          url "file://#{repo}", using: :git, branch: "master"
+          version "1.0"
+        end
       end
-      f.active_spec.fetch
 
-      tab = described_class.create(f, DevelopmentTools.default_compiler, :libcxx)
+      before do
+        setup_git_repo(git_repo)
 
-      expect(tab.source["scm_revision"]).to eq(commit)
+        commit
+      end
+
+      it "records the upstream source revision" do
+        test_f.active_spec.fetch
+
+        tab = described_class.create(test_f, DevelopmentTools.default_compiler, :libcxx)
+
+        expect(tab.source["scm_revision"]).to eq(commit)
+      end
     end
   end
 
@@ -485,14 +554,18 @@ RSpec.describe Tab do
       expect(tab.tabfile).to eq(f_tab_path)
     end
 
-    it "uses the opt prefix's Tab without listing installed Kegs" do
-      f.prefix.mkpath
-      f_tab_path.write f_tab_content
-      f.opt_prefix.parent.mkpath
-      FileUtils.ln_s f.prefix, f.opt_prefix
+    context "without listing installed Kegs" do
+      before do
+        f.prefix.mkpath
+        f_tab_path.write f_tab_content
+        f.opt_prefix.parent.mkpath
+        FileUtils.ln_s f.prefix, f.opt_prefix
+      end
 
-      expect(f).not_to receive(:installed_prefixes)
-      described_class.for_formula(f)
+      it "uses the opt prefix's Tab" do
+        expect(f).not_to receive(:installed_prefixes)
+        described_class.for_formula(f)
+      end
     end
 
     it "can create a Tab for a non-existent Formula" do
@@ -502,31 +575,40 @@ RSpec.describe Tab do
       expect(tab.tabfile).to be_nil
     end
 
-    it "can create a Tab for a Formula with multiple Kegs", :aggregate_failures do
-      f.prefix.mkpath
-      f_tab_path.write f_tab_content
+    context "for a Formula with multiple Kegs" do
+      let(:f2) { formula(url: "foo-2.0") }
 
-      f2 = formula(url: "foo-2.0")
-      f2.prefix.mkpath
+      before do
+        f.prefix.mkpath
+        f_tab_path.write f_tab_content
 
-      expect(f2.rack).to eq(f.rack)
-      expect(f.installed_prefixes.length).to eq(2)
+        f2.prefix.mkpath
+      end
 
-      tab = described_class.for_formula(f)
-      expect(tab.tabfile).to eq(f_tab_path)
+      it "can create a Tab", :aggregate_failures do
+        expect(f2.rack).to eq(f.rack)
+        expect(f.installed_prefixes.length).to eq(2)
+
+        tab = described_class.for_formula(f)
+        expect(tab.tabfile).to eq(f_tab_path)
+      end
     end
 
-    it "can create a Tab for a Formula with an outdated Kegs", :aggregate_failures do
-      f.prefix.mkpath
-      f_tab_path.write f_tab_content
+    context "for a Formula with an outdated Kegs" do
+      before do
+        f.prefix.mkpath
+        f_tab_path.write f_tab_content
+      end
 
-      f2 = formula(url: "foo-2.0")
+      it "can create a Tab", :aggregate_failures do
+        f2 = formula(url: "foo-2.0")
 
-      expect(f2.rack).to eq(f.rack)
-      expect(f.installed_prefixes.length).to eq(1)
+        expect(f2.rack).to eq(f.rack)
+        expect(f.installed_prefixes.length).to eq(1)
 
-      tab = described_class.for_formula(f)
-      expect(tab.tabfile).to eq(f_tab_path)
+        tab = described_class.for_formula(f)
+        expect(tab.tabfile).to eq(f_tab_path)
+      end
     end
   end
 
@@ -546,27 +628,32 @@ RSpec.describe Tab do
     }
   end
 
-  specify "#to_json" do
-    tab.built_prefix = "/custom/prefix"
-    tab.padded_prefix = true
-    tab.relocated_build_prefix = "/custom/prefix"
-    tab.relocated_files = [Pathname("bin/foo")]
-    json_tab = described_class.new(**JSON.parse(tab.to_json).transform_keys(&:to_sym))
-    expect(json_tab).to have_attributes(
-      **bottle_attributes,
-      relocated_build_prefix: tab.relocated_build_prefix,
-      relocated_files:        tab.relocated_files,
-      used_options:           match_array(tab.used_options),
-      unused_options:         match_array(tab.unused_options),
-      built_as_bottle:        tab.built_as_bottle,
-      poured_from_bottle:     tab.poured_from_bottle,
-      tap:                    tab.tap,
-      spec:                   tab.spec,
-      time:                   tab.time,
-      stable_version:         tab.stable_version,
-      head_version:           tab.head_version,
-      source:                 include(tab.source.slice("path", "scm_revision")),
-    )
+  describe "JSON serialisation" do
+    before do
+      tab.built_prefix = "/custom/prefix"
+      tab.padded_prefix = true
+      tab.relocated_build_prefix = "/custom/prefix"
+      tab.relocated_files = [Pathname("bin/foo")]
+    end
+
+    specify "#to_json" do
+      json_tab = described_class.new(**JSON.parse(tab.to_json).transform_keys(&:to_sym))
+      expect(json_tab).to have_attributes(
+        **bottle_attributes,
+        relocated_build_prefix: tab.relocated_build_prefix,
+        relocated_files:        tab.relocated_files,
+        used_options:           match_array(tab.used_options),
+        unused_options:         match_array(tab.unused_options),
+        built_as_bottle:        tab.built_as_bottle,
+        poured_from_bottle:     tab.poured_from_bottle,
+        tap:                    tab.tap,
+        spec:                   tab.spec,
+        time:                   tab.time,
+        stable_version:         tab.stable_version,
+        head_version:           tab.head_version,
+        source:                 include(tab.source.slice("path", "scm_revision")),
+      )
+    end
   end
 
   specify "#to_bottle_hash" do

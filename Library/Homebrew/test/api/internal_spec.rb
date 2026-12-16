@@ -184,9 +184,7 @@ RSpec.describe Homebrew::API::Internal do
       struct = Homebrew::API::CaskStruct.new(**hash.transform_keys(&:to_sym))
       [name, struct]
     end
-    cask_structs.each do |name, struct|
-      expect(described_class.cask_struct(name)).to eq struct
-    end
+    cask_structs.each { |name, struct| expect(described_class.cask_struct(name)).to eq struct }
   end
 
   it "returns the expected formula hashes" do
@@ -279,22 +277,32 @@ RSpec.describe Homebrew::API::Internal do
       allow(Utils::Curl).to receive(:curl_download).and_raise("sidecar-served loads must not download")
     end
 
-    it "builds an index on first load and serves formula structs from it afterwards", :aggregate_failures do
+    it "builds an index on first load", :aggregate_failures do
       expect(described_class.formula_struct("foo")).to eq formula_structs.fetch("foo")
       index_path = Homebrew::API::PackagesIndex.path_for(described_class.cached_packages_json_file_path)
       expect(index_path).to exist
+    end
 
-      described_class.clear_cache
-      loaded_index = T.let(nil, T.untyped)
-      expect(Homebrew::API::PackagesIndex).to receive(:load).and_wrap_original do |original, *args, **kwargs|
-        loaded_index = original.call(*args, **kwargs)
+    context "when an index has already been built" do
+      before do
+        described_class.formula_struct("foo")
+        described_class.clear_cache
       end
 
-      expect(described_class.formula_struct("foo")).to eq formula_structs.fetch("foo")
-      expect(loaded_index).not_to be_nil
-      expect(described_class.formula_tap_git_head).to eq formula_tap_git_head
-      expect(described_class.formula_name?("bar")).to be true
-      expect(described_class.formula_name?("missing")).to be false
+      it "loads the index and serves formula structs", :aggregate_failures do
+        expect(Homebrew::API::PackagesIndex).to receive(:load).and_wrap_original do |original, *args, **kwargs|
+          original.call(*args, **kwargs).tap { |index| expect(index).not_to be_nil }
+        end
+
+        expect(described_class.formula_struct("foo")).to eq formula_structs.fetch("foo")
+      end
+
+      it "serves the tap revision and formula names", :aggregate_failures do
+        described_class.formula_struct("foo")
+        expect(described_class.formula_tap_git_head).to eq formula_tap_git_head
+        expect(described_class.formula_name?("bar")).to be true
+        expect(described_class.formula_name?("missing")).to be false
+      end
     end
 
     it "materialises full hashes from an index-served payload" do
@@ -305,21 +313,33 @@ RSpec.describe Homebrew::API::Internal do
     end
   end
 
-  it "uses separate caches and endpoints when SimulateSystem tags change", :aggregate_failures do
-    allow(Utils::Curl).to receive(:curl_download) do |*_args, **kwargs|
-      data = JSON.parse(packages_json)
-      data["formulae"]["foo"]["stable_version"] = "2.0.0" if kwargs[:to].basename.to_s.include?("arm64_sequoia")
-      kwargs[:to].write(JSON.generate(data))
+  context "with different simulated system tags" do
+    before do
+      allow(Utils::Curl).to receive(:curl_download) do |*_args, **kwargs|
+        data = JSON.parse(packages_json)
+        data["formulae"]["foo"]["stable_version"] = "2.0.0" if kwargs[:to].basename.to_s.include?("arm64_sequoia")
+        kwargs[:to].write(JSON.generate(data))
+      end
+      described_class.fetch_packages_api!
     end
 
-    described_class.fetch_packages_api!
+    def each_platform
+      [
+        [:linux, :intel, "x86_64_linux", "1.0.0"],
+        [:sequoia, :arm, "arm64_sequoia", "2.0.0"],
+      ].each do |os, arch, tag, version|
+        Homebrew::SimulateSystem.with(os:, arch:) { yield tag, version }
+      end
+    end
 
-    [
-      [:linux, :intel, "x86_64_linux", "1.0.0"],
-      [:sequoia, :arm, "arm64_sequoia", "2.0.0"],
-    ].each do |os, arch, tag, version|
-      Homebrew::SimulateSystem.with(os:, arch:) do
+    it "uses separate cache files" do
+      each_platform do |tag, _|
         expect(described_class.cached_packages_json_file_path).to eq(cache_dir/"internal/packages.#{tag}.jws.json")
+      end
+    end
+
+    it "loads the version for each platform" do
+      each_platform do |_, version|
         expect(described_class.formula_struct("foo").stable_version).to eq version
       end
     end

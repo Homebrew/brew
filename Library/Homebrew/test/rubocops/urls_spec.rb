@@ -6,8 +6,8 @@ require "rubocops/urls"
 RSpec.describe RuboCop::Cop::FormulaAudit::Urls do
   subject(:cop) { described_class.new }
 
-  let(:offense_list) do
-    [{
+  context "when auditing URLs" do
+    offense_list = [{
       "url" => "https://ftp.gnu.org/gnu/lightning/lightning-2.1.0.tar.gz",
       "msg" => "https://ftp.gnu.org/gnu/lightning/lightning-2.1.0.tar.gz should be: " \
                "https://ftpmirror.gnu.org/lightning/lightning-2.1.0.tar.gz",
@@ -186,11 +186,9 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Urls do
       "msg" => "Please use the ASCII (Punycode-encoded host, URL-encoded path and query) version of https://ßreｗ.sh/foo/bar.",
       "col" => 2,
     }]
-  end
 
-  context "when auditing URLs" do
-    it "reports all offenses in `offense_list`", :aggregate_failures do
-      offense_list.each do |offense_info|
+    test_each(offense_list) do |offense_info|
+      it "reports an offence for #{offense_info.fetch("url")}" do
         allow_any_instance_of(RuboCop::Cop::FormulaCop).to receive(:formula_tap)
                                                        .and_return(offense_info["formula_tap"])
         source = <<~RUBY
@@ -199,21 +197,10 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Urls do
             url "#{offense_info["url"]}"
           end
         RUBY
-        expected_offenses = [{ message:  "FormulaAudit/Urls: #{offense_info["msg"]}",
-                               severity: :convention,
-                               line:     3,
-                               column:   offense_info["col"],
-                               source: }]
-
-        offenses = inspect_source(source)
-
-        expected_offenses.zip(offenses.reverse).each do |expected, actual|
-          expect(actual).not_to be_nil
-          expect(actual.message).to eq(expected[:message])
-          expect(actual.severity).to eq(expected[:severity])
-          expect(actual.line).to eq(expected[:line])
-          expect(actual.column).to eq(expected[:column])
-        end
+        expect(inspect_source(source).last).to have_attributes({
+          message: "FormulaAudit/Urls: #{offense_info.fetch("msg")}",
+          severity: eq(:convention), line: 3, column: offense_info.fetch("col")
+        })
       end
     end
 

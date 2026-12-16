@@ -42,35 +42,51 @@ RSpec.describe Homebrew::DevCmd::VendorGems do
     expect { command.run }.not_to raise_error
   end
 
-  it "allows Bundler to securely remove native extensions on GitHub Actions" do
-    command = vendor_gems_command
-    ENV["GITHUB_ACTIONS"] = "true"
-    extension = Pathname(Gem::Specification.new.extensions_dir)/"racc"
-    (extension/"lib").mkpath
-    extension.parent.chmod(0777)
-    allow(command).to receive(:run_bundle).with("pristine") { FileUtils.remove_entry_secure(extension) }
+  context "with GitHub Actions" do
+    sig { returns(Pathname) }
+    subject(:extension) { Pathname(Gem::Specification.new.extensions_dir)/"racc" }
 
-    expect { command.run }.to change(extension, :exist?).from(true).to(false)
+    sig { returns(Homebrew::DevCmd::VendorGems) }
+    let!(:command) { vendor_gems_command }
+
+    before do
+      ENV["GITHUB_ACTIONS"] = "true"
+      (extension/"lib").mkpath
+      extension.parent.chmod(0777)
+      allow(command).to receive(:run_bundle).with("pristine") { FileUtils.remove_entry_secure(extension) }
+    end
+
+    it "allows Bundler to securely remove native extensions" do
+      expect { command.run }.to change(extension, :exist?).from(true).to(false)
+    end
   end
 
-  it "uses the runtime platform for native extension load paths" do
-    vendor_gems_command.run
-    platform = OS.linux? ? "arm64-darwin-20" : "x86_64-linux"
+  context "with a different runtime platform" do
+    sig { returns(String) }
+    subject(:platform) { OS.linux? ? "arm64-darwin-20" : "x86_64-linux" }
 
-    stdout, stderr, status = Open3.capture3(
-      *HOMEBREW_RUBY_EXEC_ARGS, "-rrubygems", "-e", <<~RUBY,
-        RbConfig::CONFIG["arch"] = ARGV.fetch(1)
-        Gem::Platform.local(refresh: true)
-        load ARGV.fetch(0)
-        puts $LOAD_PATH.first
-      RUBY
-      HOMEBREW_LIBRARY_PATH/"vendor/bundle/bundler/setup.rb", platform
-    )
-    raise stderr unless status.success?
+    sig { returns(String) }
+    let(:load_path) do
+      vendor_gems_command.run
+      stdout, stderr, status = Open3.capture3(
+        *HOMEBREW_RUBY_EXEC_ARGS, "-rrubygems", "-e", <<~RUBY,
+          RbConfig::CONFIG["arch"] = ARGV.fetch(1)
+          Gem::Platform.local(refresh: true)
+          load ARGV.fetch(0)
+          puts $LOAD_PATH.first
+        RUBY
+        HOMEBREW_LIBRARY_PATH/"vendor/bundle/bundler/setup.rb", platform
+      )
+      raise stderr unless status.success?
 
-    expect(stdout.chomp).to eq(
-      "#{HOMEBREW_LIBRARY_PATH}/vendor/bundle/#{RUBY_ENGINE}/#{Gem.ruby_api_version}/" \
-      "extensions/#{platform}/#{Gem.extension_api_version}/json-3.0.2",
-    )
+      stdout.chomp
+    end
+
+    it "uses the runtime platform for native extension load paths" do
+      expect(load_path).to eq(
+        "#{HOMEBREW_LIBRARY_PATH}/vendor/bundle/#{RUBY_ENGINE}/#{Gem.ruby_api_version}/" \
+        "extensions/#{platform}/#{Gem.extension_api_version}/json-3.0.2",
+      )
+    end
   end
 end

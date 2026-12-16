@@ -53,20 +53,28 @@ RSpec.describe Utils::Path do
       expect { described_class.ensure_child_of!("/foo", "/bar/baz", message: "outside") }.to raise_error("outside")
     end
 
-    it "raises for an existing path that reaches outside the parent through a symlink" do
-      mktmpdir do |dir|
+    context "with an existing path that escapes its parent through a symlink" do
+      sig { returns(Pathname) }
+      let(:dir) { mktmpdir }
+
+      before do
         (dir/"outside").mkpath
         (dir/"outside/target").write("secret\n")
         (dir/"parent").mkpath
         FileUtils.ln_s(dir/"outside", dir/"parent/link")
+      end
 
+      it "raises an error" do
         expect { described_class.ensure_child_of!(dir/"parent", dir/"parent/link/target", message: "outside") }
           .to raise_error("outside")
       end
     end
 
-    it "raises for a path that does not exist yet under a symlinked directory" do
-      mktmpdir do |dir|
+    context "with a missing path under a symlinked directory" do
+      sig { returns(Pathname) }
+      let(:dir) { mktmpdir }
+
+      it "raises an error" do
         (dir/"outside").mkpath
         (dir/"parent").mkpath
         FileUtils.ln_s(dir/"outside", dir/"parent/link")
@@ -96,26 +104,34 @@ RSpec.describe Utils::Path do
   end
 
   describe "::cp_path_sub" do
-    it "copies a file and replaces the given pattern" do
-      src = mktmpdir
-      dst = mktmpdir
-      file = src/"file"
-      file.write("content")
+    context "with a file to copy" do
+      sig { returns(Pathname) }
+      let!(:src) { mktmpdir }
 
-      described_class.cp_path_sub(file, src, dst)
+      it "copies the file and replaces the given pattern" do
+        dst = mktmpdir
+        file = src/"file"
+        file.write("content")
 
-      expect((dst/file.basename).read).to eq("content")
+        described_class.cp_path_sub(file, src, dst)
+
+        expect((dst/file.basename).read).to eq("content")
+      end
     end
 
-    it "creates a directory with the substituted path" do
-      src = mktmpdir
-      dst = mktmpdir
-      dir = src/"dir"
-      dir.mkpath
+    context "with the substituted path" do
+      sig { returns(Pathname) }
+      let!(:src) { mktmpdir }
 
-      described_class.cp_path_sub(dir, src, dst)
+      it "creates a directory" do
+        dst = mktmpdir
+        dir = src/"dir"
+        dir.mkpath
 
-      expect(dst/dir.basename).to be_a_directory
+        described_class.cp_path_sub(dir, src, dst)
+
+        expect(dst/dir.basename).to be_a_directory
+      end
     end
   end
 
@@ -189,8 +205,10 @@ RSpec.describe Utils::Path do
   end
 
   describe "::resolved_path" do
+    sig { returns(Pathname) }
+    let(:dir) { mktmpdir }
+
     it "returns a symlink target" do
-      dir = mktmpdir
       target = dir/"target"
       target.write("")
       link = dir/"link"
@@ -201,9 +219,13 @@ RSpec.describe Utils::Path do
   end
 
   describe "::resolved_path_exists?" do
+    sig { returns(Pathname) }
+    subject(:dir) { mktmpdir }
+
+    sig { returns(Pathname) }
+    let(:target) { dir/"target" }
+
     it "returns whether a symlink target exists", :aggregate_failures do
-      dir = mktmpdir
-      target = dir/"target"
       link = dir/"link"
       FileUtils.ln_s(target.basename, link)
 
@@ -214,12 +236,17 @@ RSpec.describe Utils::Path do
   end
 
   describe "::find_with_lstat" do
-    it "yields each path with its `lstat` in `Find.find` order" do
-      dir = mktmpdir
+    sig { returns(Pathname) }
+    let(:dir) { mktmpdir }
+
+    before do
       (dir/"b/c").mkpath
       FileUtils.touch [dir/"a", dir/"b/c/d"]
       FileUtils.ln_s "b", dir/"link"
       FileUtils.ln_s "missing", dir/"broken"
+    end
+
+    it "yields each path with its `lstat` in `Find.find` order" do
       found = []
 
       described_class.find_with_lstat(dir) { |path, stat| found << [path, stat.ftype] }
@@ -228,13 +255,16 @@ RSpec.describe Utils::Path do
   end
 
   describe "::ensure_writable" do
-    it "makes a file writable and restores its permissions", :aggregate_failures do
-      skip "User is root so everything is writable." if Process.euid.zero?
+    sig { returns(Pathname) }
+    let(:file) { mktmpdir/"file" }
 
-      file = mktmpdir/"file"
+    before do
+      skip "User is root so everything is writable." if Process.euid.zero?
       file.write("")
       file.chmod(0555)
+    end
 
+    it "makes a file writable and restores its permissions", :aggregate_failures do
       described_class.ensure_writable(file) { expect(file).to be_writable }
       expect(file).not_to be_writable
     end
@@ -306,14 +336,18 @@ RSpec.describe Utils::Path do
   end
 
   describe "::formula_installed_prefixes" do
-    it "returns installed prefixes for formula names" do
-      tmpdir = mktmpdir
-      stub_const("HOMEBREW_CELLAR", tmpdir)
-      (tmpdir/"old-foo/1.0").mkpath
-      (tmpdir/"foo/2.0").mkpath
+    context "for formula names" do
+      sig { returns(Pathname) }
+      let(:tmpdir) { mktmpdir }
 
-      expect(described_class.formula_installed_prefixes(["foo", "old-foo"]))
-        .to eq([tmpdir/"old-foo/1.0", tmpdir/"foo/2.0"])
+      it "returns installed prefixes" do
+        stub_const("HOMEBREW_CELLAR", tmpdir)
+        (tmpdir/"old-foo/1.0").mkpath
+        (tmpdir/"foo/2.0").mkpath
+
+        expect(described_class.formula_installed_prefixes(["foo", "old-foo"]))
+          .to eq([tmpdir/"old-foo/1.0", tmpdir/"foo/2.0"])
+      end
     end
 
     it "does not list kegs twice when a name is a symlink to another rack" do
@@ -327,25 +361,28 @@ RSpec.describe Utils::Path do
   end
 
   describe "::formula_any_version_installed?" do
-    it "checks whether any formula keg has an install receipt without loading a Formula object",
-       :aggregate_failures do
-      tmpdir = mktmpdir
-      stub_const("HOMEBREW_CELLAR", tmpdir)
-      expect(described_class.formula_any_version_installed?("foo")).to be(false)
+    context "without loading a Formula object" do
+      sig { returns(Pathname) }
+      let(:tmpdir) { mktmpdir }
 
-      (tmpdir/"foo/1.0").mkpath
-      expect(described_class.formula_any_version_installed?("foo")).to be(false)
+      before { stub_const("HOMEBREW_CELLAR", tmpdir) }
 
-      (tmpdir/"foo/1.0/INSTALL_RECEIPT.json").write("{}")
-      expect(described_class.formula_any_version_installed?("foo")).to be(true)
+      it "checks whether any formula keg has an install receipt",
+         :aggregate_failures do
+        expect(described_class.formula_any_version_installed?("foo")).to be(false)
+
+        (tmpdir/"foo/1.0").mkpath
+        expect(described_class.formula_any_version_installed?("foo")).to be(false)
+
+        (tmpdir/"foo/1.0/INSTALL_RECEIPT.json").write("{}")
+        expect(described_class.formula_any_version_installed?("foo")).to be(true)
+      end
     end
 
     it "checks fully qualified formula names" do
       tmpdir = mktmpdir
       stub_const("HOMEBREW_CELLAR", tmpdir)
-      (tmpdir/"foo/1.0/INSTALL_RECEIPT.json").tap do |receipt|
-        write_test_file(receipt, "{}")
-      end
+      (tmpdir/"foo/1.0/INSTALL_RECEIPT.json").tap { |receipt| write_test_file(receipt, "{}") }
 
       expect(described_class.formula_any_version_installed?("homebrew/core/foo")).to be(true)
     end
@@ -353,9 +390,7 @@ RSpec.describe Utils::Path do
     it "checks multiple possible formula names" do
       tmpdir = mktmpdir
       stub_const("HOMEBREW_CELLAR", tmpdir)
-      (tmpdir/"old-foo/1.0/INSTALL_RECEIPT.json").tap do |receipt|
-        write_test_file(receipt, "{}")
-      end
+      (tmpdir/"old-foo/1.0/INSTALL_RECEIPT.json").tap { |receipt| write_test_file(receipt, "{}") }
 
       expect(described_class.formula_any_version_installed?(["foo", "old-foo"])).to be(true)
     end

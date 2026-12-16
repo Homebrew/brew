@@ -8,7 +8,8 @@ RSpec.describe Sandbox, :needs_macos do
   subject(:sandbox) { described_class.new }
 
   let(:dir) { mktmpdir }
-  let(:file) { dir/"foo" }
+
+  def file = dir/"foo"
 
   define_negated_matcher :not_matching, :matching
 
@@ -27,26 +28,36 @@ RSpec.describe Sandbox, :needs_macos do
       end.new
     end
 
-    it "keeps the per-user system temporary directories writable without the download cache" do
-      sandbox.allow_write_system_temp
-      expect(sandbox.profile
-        .rules
-        .select { |rule| rule.allow && rule.operation == "file-write*" }
-        .map { |rule| [rule.filter&.path, rule.filter&.type] }).to contain_exactly(
-          ["/private/tmp", :subpath],
-          ["/private/var/tmp", :subpath],
-          ["^/private/var/folders/[^/]+/[^/]+/[C,T]/", :regex],
-          [HOMEBREW_TEMP.to_s, :subpath],
-        )
+    context "with a writable temporary directory" do
+      before { sandbox.allow_write_system_temp }
+
+      let(:writable_paths) do
+        sandbox.profile
+               .rules
+               .select { |rule| rule.allow && rule.operation == "file-write*" }
+               .map { |rule| [rule.filter&.path, rule.filter&.type] }
+      end
+
+      it "keeps the per-user system temporary directories writable without the download cache" do
+        expect(writable_paths).to contain_exactly(["/private/tmp", :subpath], ["/private/var/tmp", :subpath],
+                                                  ["^/private/var/folders/[^/]+/[^/]+/[C,T]/", :regex],
+                                                  [HOMEBREW_TEMP.to_s, :subpath])
+      end
     end
 
-    it "restricts macOS services even when network access is allowed" do
-      expect(sandbox.seatbelt_profile).to include(
-        "(deny mach-lookup)", "(deny lsopen)", "(deny appleevent-send)",
-        "(deny network-outbound (to unix-socket))",
-        '(allow network-outbound (to unix-socket (path-literal "/private/var/run/mDNSResponder")))',
-        '(global-name "com.apple.TrustEvaluationAgent")', '(global-name "com.apple.trustd")'
-      )
+    context "with network access enabled" do
+      let(:restrictions) do
+        [
+          "(deny mach-lookup)", "(deny lsopen)", "(deny appleevent-send)",
+          "(deny network-outbound (to unix-socket))",
+          '(allow network-outbound (to unix-socket (path-literal "/private/var/run/mDNSResponder")))',
+          '(global-name "com.apple.TrustEvaluationAgent")', '(global-name "com.apple.trustd")'
+        ]
+      end
+
+      it "restricts macOS services even when network access is allowed" do
+        expect(sandbox.seatbelt_profile).to include(*restrictions)
+      end
     end
 
     it "does not allow Keychain or system trust evaluation when network access is denied" do
@@ -226,18 +237,23 @@ RSpec.describe Sandbox, :needs_macos do
     expect(file).to exist
   end
 
-  it "writes to a path containing the seatbelt string delimiters \\ and \"" do
-    delimiter_dir = dir/"I:\\ and \"quote\""
-    delimiter_dir.mkpath
-    target = delimiter_dir/"foo"
-    sandbox.allow_write path: target
-    sandbox.run "touch", target
+  context "with seatbelt string delimiters in the path" do
+    let(:target) do
+      delimiter_dir = dir/"I:\\ and \"quote\""
+      delimiter_dir.mkpath
+      delimiter_dir/"foo"
+    end
 
-    expect(target).to exist
+    it "writes to a path containing the seatbelt string delimiters \\ and \"" do
+      sandbox.allow_write path: target
+      sandbox.run "touch", target
+
+      expect(target).to exist
+    end
   end
 
   describe "#run" do
-    let(:gpgme_test_home) { Pathname("gpgme-20260911-52880-n7d0ah/gpgme-2.2.0/tests/gpg") }
+    def gpgme_test_home = Pathname("gpgme-20260911-52880-n7d0ah/gpgme-2.2.0/tests/gpg")
 
     let(:handlers_for_scheme) do
       lambda do |scheme|
@@ -250,39 +266,53 @@ RSpec.describe Sandbox, :needs_macos do
       end
     end
 
+    def connect_to_socket(path)
+      sandbox.run RbConfig.ruby, "-rsocket", "-e", "UNIXSocket.open(ARGV.fetch(0), &:close)", path
+    end
+
+    def expect_socket_link_denied
+      (dir/"sockets").mkpath
+      UNIXServer.open(file) do
+        link = dir/"sockets/test.sock"
+        yield link
+        UNIXSocket.open(link, &:close)
+        sandbox.allow_network path: dir/"sockets", type: :subpath
+        expect { connect_to_socket(link) }.to raise_error(ErrorDuringExecution)
+      end
+    end
+
     it "denies connections to Unix sockets in writable directories" do
       UNIXServer.open(file) do
         UNIXSocket.open(file, &:close)
         sandbox.allow_write_path(dir)
-
-        expect do
-          sandbox.run RbConfig.ruby, "-rsocket", "-e", "UNIXSocket.open(ARGV.fetch(0), &:close)", file
-        end.to raise_error(ErrorDuringExecution)
+        expect { connect_to_socket(file) }.to raise_error(ErrorDuringExecution)
       end
     end
 
-    it "denies datagrams to Unix sockets in writable directories" do
-      server = Socket.new(Socket::AF_UNIX, Socket::SOCK_DGRAM)
-      server.bind(Socket.sockaddr_un(file.to_s))
-      sandbox.allow_write_path(dir)
+    context "with Unix sockets in writable directories" do
+      let(:server) { Socket.new(Socket::AF_UNIX, Socket::SOCK_DGRAM) }
 
-      expect do
-        sandbox.run RbConfig.ruby, "-rsocket", "-e", <<~RUBY, file
-          Socket.open(:UNIX, :DGRAM) { |socket| socket.send("test", 0, Socket.sockaddr_un(ARGV.fetch(0))) }
-        RUBY
-      end.to raise_error(ErrorDuringExecution)
-    ensure
-      server&.close
+      before do
+        server.bind(Socket.sockaddr_un(file.to_s))
+        sandbox.allow_write_path(dir)
+      end
+
+      after { server&.close }
+
+      it "denies datagrams to the sockets" do
+        expect do
+          sandbox.run RbConfig.ruby, "-rsocket", "-e", <<~RUBY, file
+            Socket.open(:UNIX, :DGRAM) { |socket| socket.send("test", 0, Socket.sockaddr_un(ARGV.fetch(0))) }
+          RUBY
+        end.to raise_error(ErrorDuringExecution)
+      end
     end
 
     it "allows explicitly permitted Unix sockets when network access is denied" do
       UNIXServer.open(file) do
         sandbox.deny_all_network
         sandbox.allow_network path: file
-
-        expect do
-          sandbox.run RbConfig.ruby, "-rsocket", "-e", "UNIXSocket.open(ARGV.fetch(0), &:close)", file
-        end.not_to raise_error
+        expect { connect_to_socket(file) }.not_to raise_error
       end
     end
 
@@ -296,23 +326,25 @@ RSpec.describe Sandbox, :needs_macos do
       end.not_to raise_error
     end
 
-    it "allows Unix sockets in a permitted directory when network access is denied" do
-      (dir/"sockets").mkpath
-      UNIXServer.open(dir/"sockets/test.sock") do
+    context "with a permitted directory and no network access" do
+      before do
+        (dir/"sockets").mkpath
         sandbox.deny_all_network
         sandbox.allow_network path: dir, type: :subpath
+      end
 
-        expect do
-          sandbox.run RbConfig.ruby, "-rsocket", "-e", "UNIXSocket.open(ARGV.fetch(0), &:close)",
-                      dir/"sockets/test.sock"
-        end.not_to raise_error
+      it "allows Unix sockets in the directory" do
+        socket = dir/"sockets/test.sock"
+        UNIXServer.open(socket) do
+          expect { connect_to_socket(socket) }.not_to raise_error
+        end
       end
     end
 
-    it "runs a private Unix socket task host online and offline" do
-      expect do
-        [true, false].each do |network_access_allowed|
-          sandbox.deny_all_network unless network_access_allowed
+    test_each([true, false]) do |network_access_allowed|
+      it "runs a private Unix socket task host with network access #{network_access_allowed}" do
+        sandbox.deny_all_network unless network_access_allowed
+        expect do
           sandbox.run RbConfig.ruby, "-rsocket", "-rtimeout", "-e", <<~'RUBY'
             Dir.chdir(ENV.fetch("TMPDIR"))
             Dir.mkdir("sockets")
@@ -339,31 +371,36 @@ RSpec.describe Sandbox, :needs_macos do
             File.unlink("sockets/CoreFxPipe_task")
             Dir.rmdir("sockets")
           RUBY
-        end
-      end.not_to raise_error
+        end.not_to raise_error
+      end
     end
 
-    it "connects to a private GnuPG agent at the gpgme build path when network access is denied" do
-      gpgconf = which("gpgconf", ENV.fetch("HOMEBREW_PATH"))
-      gpg_connect_agent = which("gpg-connect-agent", ENV.fetch("HOMEBREW_PATH"))
-      skip "GnuPG not installed." if !gpgconf || !gpg_connect_agent
+    context "with a private GnuPG agent" do
+      let(:gpgconf) { which("gpgconf", ENV.fetch("HOMEBREW_PATH")) }
 
-      # libassuan limits absolute Unix socket paths to 102 bytes on macOS.
-      stub_const("HOMEBREW_TEMP", Pathname("/private/tmp"))
-      sandbox.deny_all_network
+      let(:gpg_connect_agent) { which("gpg-connect-agent", ENV.fetch("HOMEBREW_PATH")) }
 
-      expect do
-        sandbox.run RbConfig.ruby, "-rfileutils", "-e", <<~RUBY, gpgconf, gpg_connect_agent, gpgme_test_home
-          home = File.join(ENV.fetch("TMPDIR"), ARGV.fetch(2))
-          FileUtils.mkdir_p(home, mode: 0700)
-          ENV["GNUPGHOME"] = home
-          begin
-            abort "Agent connection failed" unless system(ARGV.fetch(1), "GETINFO pid", "/bye")
-          ensure
-            system(ARGV.fetch(0), "--kill", "all")
-          end
-        RUBY
-      end.not_to raise_error
+      before do
+        skip "GnuPG not installed." if !gpgconf || !gpg_connect_agent
+        # libassuan limits absolute Unix socket paths to 102 bytes on macOS.
+        stub_const("HOMEBREW_TEMP", Pathname("/private/tmp"))
+        sandbox.deny_all_network
+      end
+
+      it "connects to a private GnuPG agent at the gpgme build path when network access is denied" do
+        expect do
+          sandbox.run RbConfig.ruby, "-rfileutils", "-e", <<~RUBY, gpgconf, gpg_connect_agent, gpgme_test_home
+            home = File.join(ENV.fetch("TMPDIR"), ARGV.fetch(2))
+            FileUtils.mkdir_p(home, mode: 0700)
+            ENV["GNUPGHOME"] = home
+            begin
+              abort "Agent connection failed" unless system(ARGV.fetch(1), "GETINFO pid", "/bye")
+            ensure
+              system(ARGV.fetch(0), "--kill", "all")
+            end
+          RUBY
+        end.not_to raise_error
+      end
     end
 
     it "keeps gpgme's private Unix socket paths within libassuan's macOS limit" do
@@ -380,104 +417,89 @@ RSpec.describe Sandbox, :needs_macos do
       end.not_to raise_error
     end
 
-    it "allows a private datagram service when network access is denied" do
-      sandbox.allow_write_path(dir)
-      sandbox.deny_all_network
-      sandbox.allow_network path: dir, type: :subpath
+    context "when network access is denied" do
+      before do
+        sandbox.allow_write_path(dir)
+        sandbox.deny_all_network
+        sandbox.allow_network path: dir, type: :subpath
+      end
 
-      expect do
-        sandbox.run RbConfig.ruby, "-rsocket", "-rtimeout", "-e", <<~RUBY, file
-          Socket.open(:UNIX, :DGRAM) do |server|
-            server.bind(Socket.sockaddr_un(ARGV.fetch(0)))
-            Socket.open(:UNIX, :DGRAM) do |client|
-              client.connect(Socket.sockaddr_un(ARGV.fetch(0)))
-              client.send("message", 0)
-              Timeout.timeout(5) { abort "Unexpected datagram" unless server.recv(64) == "message" }
-            end
-          end
-          File.unlink(ARGV.fetch(0))
-        RUBY
-      end.not_to raise_error
-    end
-
-    it "allows HTTP over a private Unix socket when network access is denied" do
-      sandbox.allow_write_path(dir)
-      sandbox.deny_all_network
-      sandbox.allow_network path: dir, type: :subpath
-
-      expect do
-        sandbox.run RbConfig.ruby, "-rsocket", "-rtimeout", "-e", <<~'RUBY', file
-          UNIXServer.open(ARGV.fetch(0)) do |server|
-            pid = fork do
-              Timeout.timeout(10) do
-                client = server.accept
-                loop { break if client.gets == "\r\n" }
-                client.write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK")
-                client.close
+      it "allows a private datagram service" do
+        expect do
+          sandbox.run RbConfig.ruby, "-rsocket", "-rtimeout", "-e", <<~RUBY, file
+            Socket.open(:UNIX, :DGRAM) do |server|
+              server.bind(Socket.sockaddr_un(ARGV.fetch(0)))
+              Socket.open(:UNIX, :DGRAM) do |client|
+                client.connect(Socket.sockaddr_un(ARGV.fetch(0)))
+                client.send("message", 0)
+                Timeout.timeout(5) { abort "Unexpected datagram" unless server.recv(64) == "message" }
               end
             end
-            begin
-              response = IO.popen(["/usr/bin/curl", "--fail", "--silent", "--show-error", "--max-time", "5",
-                                   "--noproxy", "*", "--unix-socket", ARGV.fetch(0), "http://localhost/"], &:read)
-              abort "Unexpected HTTP response" unless $?.success? && response == "OK"
-            ensure
-              Process.wait(pid)
+            File.unlink(ARGV.fetch(0))
+          RUBY
+        end.not_to raise_error
+      end
+
+      it "allows HTTP over a private Unix socket" do
+        expect do
+          sandbox.run RbConfig.ruby, "-rsocket", "-rtimeout", "-e", <<~'RUBY', file
+            UNIXServer.open(ARGV.fetch(0)) do |server|
+              pid = fork do
+                Timeout.timeout(10) do
+                  client = server.accept
+                  loop { break if client.gets == "\r\n" }
+                  client.write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK")
+                  client.close
+                end
+              end
+              begin
+                response = IO.popen(["/usr/bin/curl", "--fail", "--silent", "--show-error", "--max-time", "5",
+                                     "--noproxy", "*", "--unix-socket", ARGV.fetch(0), "http://localhost/"], &:read)
+                abort "Unexpected HTTP response" unless $?.success? && response == "OK"
+              ensure
+                Process.wait(pid)
+              end
+              abort "HTTP service failed" unless $?.success?
             end
-            abort "HTTP service failed" unless $?.success?
-          end
-          File.unlink(ARGV.fetch(0))
-        RUBY
-      end.not_to raise_error
+            File.unlink(ARGV.fetch(0))
+          RUBY
+        end.not_to raise_error
+      end
     end
 
-    it "denies Unix sockets outside a permitted directory" do
-      (dir/"sockets").mkpath
-      UNIXServer.open(file) do
-        sandbox.allow_network path: dir/"sockets", type: :subpath
+    context "with Unix sockets outside a permitted directory" do
+      before { (dir/"sockets").mkpath }
 
-        expect do
-          sandbox.run RbConfig.ruby, "-rsocket", "-e", "UNIXSocket.open(ARGV.fetch(0), &:close)", file
-        end.to raise_error(ErrorDuringExecution)
+      it "denies socket access" do
+        UNIXServer.open(file) do
+          sandbox.allow_network path: dir/"sockets", type: :subpath
+
+          expect { sandbox.run RbConfig.ruby, "-rsocket", "-e", "UNIXSocket.open(ARGV.fetch(0), &:close)", file }
+            .to raise_error(ErrorDuringExecution)
+        end
       end
     end
 
     it "denies symlinks to Unix sockets outside a permitted directory" do
-      (dir/"sockets").mkpath
-      UNIXServer.open(file) do
-        (dir/"sockets/test.sock").make_symlink(file)
-        UNIXSocket.open(dir/"sockets/test.sock", &:close)
-        sandbox.allow_network path: dir/"sockets", type: :subpath
-
-        expect do
-          sandbox.run RbConfig.ruby, "-rsocket", "-e", "UNIXSocket.open(ARGV.fetch(0), &:close)",
-                      dir/"sockets/test.sock"
-        end.to raise_error(ErrorDuringExecution)
-      end
+      expect_socket_link_denied { |link| link.make_symlink(file) }
     end
 
     it "denies hard links to Unix sockets outside a permitted directory" do
-      (dir/"sockets").mkpath
-      UNIXServer.open(file) do
-        File.link(file, dir/"sockets/test.sock")
-        UNIXSocket.open(dir/"sockets/test.sock", &:close)
-        sandbox.allow_network path: dir/"sockets", type: :subpath
-
-        expect do
-          sandbox.run RbConfig.ruby, "-rsocket", "-e", "UNIXSocket.open(ARGV.fetch(0), &:close)",
-                      dir/"sockets/test.sock"
-        end.to raise_error(ErrorDuringExecution)
-      end
+      expect_socket_link_denied { |link| File.link(file, link) }
     end
 
-    it "allows TCP connections when network access is allowed" do
-      server = TCPServer.new("127.0.0.1", 0)
-      expect do
-        sandbox.run RbConfig.ruby, "-rsocket", "-e", <<~RUBY, server.addr[1].to_s
-          TCPSocket.open("127.0.0.1", ARGV.fetch(0).to_i, &:close)
-        RUBY
-      end.not_to raise_error
-    ensure
-      server&.close
+    context "when network access is allowed" do
+      let(:server) { TCPServer.new("127.0.0.1", 0) }
+
+      it "allows TCP connections" do
+        expect do
+          sandbox.run RbConfig.ruby, "-rsocket", "-e", <<~RUBY, server.addr[1].to_s
+            TCPSocket.open("127.0.0.1", ARGV.fetch(0).to_i, &:close)
+          RUBY
+        end.not_to raise_error
+      ensure
+        server&.close
+      end
     end
 
     it "allows DNS resolution when network access is allowed", :needs_network do
@@ -507,35 +529,42 @@ RSpec.describe Sandbox, :needs_macos do
       end.not_to raise_error
     end
 
-    it "discovers the installed Metal compiler without using the xcrun cache" do
-      unless SystemCommand.run("/usr/bin/xcrun",
-                               args: ["--no-cache", "--sdk", "macosx", "metal", "--version"]).success?
-        skip "Metal Toolchain not installed."
+    context "with the Metal compiler installed" do
+      before do
+        unless SystemCommand.run("/usr/bin/xcrun",
+                                 args: ["--no-cache", "--sdk", "macosx", "metal", "--version"]).success?
+          skip "Metal Toolchain not installed."
+        end
+
+        sandbox.allow_write_temp_and_cache
+        sandbox.allow_write_xcode
+        sandbox.deny_read_home
+        sandbox.deny_all_network
       end
 
-      sandbox.allow_write_temp_and_cache
-      sandbox.allow_write_xcode
-      sandbox.deny_read_home
-      sandbox.deny_all_network
-
-      expect do
-        sandbox.run "/usr/bin/xcrun", "--no-cache", "--sdk", "macosx", "metal", "--version"
-      end.not_to raise_error
+      it "discovers the installed Metal compiler without using the xcrun cache" do
+        expect { sandbox.run "/usr/bin/xcrun", "--no-cache", "--sdk", "macosx", "metal", "--version" }
+          .not_to raise_error
+      end
     end
 
-    it "compiles a fresh Metal kernel when network access is denied" do
-      SystemCommand.run!("/usr/bin/clang", args: [
-        "-fobjc-arc", "-framework", "Foundation", "-framework", "Metal", fixture("metal.m"), "-o", file
-      ])
-      control = SystemCommand.run(file)
-      skip "Metal device not available." if control.exit_status == 77
+    context "with a Metal device" do
+      before do
+        SystemCommand.run!("/usr/bin/clang", args: [
+          "-fobjc-arc", "-framework", "Foundation", "-framework", "Metal", fixture("metal.m"), "-o", file
+        ])
+        control = SystemCommand.run(file)
+        skip "Metal device not available." if control.exit_status == 77
 
-      control.assert_success!
-      sandbox.allow_write_temp_and_cache
-      sandbox.deny_read_home
-      sandbox.deny_all_network
+        control.assert_success!
+        sandbox.allow_write_temp_and_cache
+        sandbox.deny_read_home
+        sandbox.deny_all_network
+      end
 
-      expect { sandbox.run file }.not_to raise_error
+      it "compiles a fresh Metal kernel when network access is denied" do
+        expect { sandbox.run file }.not_to raise_error
+      end
     end
 
     it "allows pgrep to find a child process when network access is denied" do
@@ -591,32 +620,40 @@ RSpec.describe Sandbox, :needs_macos do
           "LaunchServices.framework/Support/lsregister"
       end
 
-      it "prevents LaunchServices from registering a URL handler", :aggregate_failures do
-        identifier = "org.homebrew.sandbox-#{SecureRandom.uuid}"
+      let(:identifier) { "org.homebrew.sandbox-#{SecureRandom.uuid}" }
 
+      let(:cache) do
         # LaunchServices does not register applications under /private/tmp.
-        Dir.mktmpdir("homebrew-sandbox", "#{Dir.home(ENV.fetch("USER"))}/Library/Caches") do |cache|
-          app = Pathname(cache)/"SandboxTest.app"
-          SystemCommand.run!("/usr/bin/osacompile", args: ["-o", app, "-e", "return"])
-          SystemCommand.run!("/usr/bin/plutil", args: [
-            "-replace", "CFBundleIdentifier", "-string", identifier, app/"Contents/Info.plist"
-          ])
-          SystemCommand.run!("/usr/bin/plutil", args: [
-            "-insert", "CFBundleURLTypes", "-json", [{ CFBundleURLSchemes: [identifier] }].to_json,
-            app/"Contents/Info.plist"
-          ])
-          sandbox.allow_write_temp_and_cache
-          sandbox.allow_write_path(cache)
+        Dir.mktmpdir("homebrew-sandbox", "#{Dir.home(ENV.fetch("USER"))}/Library/Caches")
+      end
 
-          # lsregister's exit status does not indicate whether registration succeeded.
-          sandbox.run "/bin/sh", "-c", '"$@"; exit 0', "--", lsregister, "-f", app
-          expect(handlers_for_scheme.call(identifier)).to eq("[]\n")
+      def app = Pathname(cache)/"SandboxTest.app"
 
-          SystemCommand.run!(lsregister, args: ["-f", app])
-          expect(handlers_for_scheme.call(identifier)).to include(identifier)
-        ensure
-          SystemCommand.run(lsregister, args: ["-u", app]) if app
-        end
+      before do
+        SystemCommand.run!("/usr/bin/osacompile", args: ["-o", app, "-e", "return"])
+        SystemCommand.run!("/usr/bin/plutil", args: [
+          "-replace", "CFBundleIdentifier", "-string", identifier, app/"Contents/Info.plist"
+        ])
+        SystemCommand.run!("/usr/bin/plutil", args: [
+          "-insert", "CFBundleURLTypes", "-json", [{ CFBundleURLSchemes: [identifier] }].to_json,
+          app/"Contents/Info.plist"
+        ])
+        sandbox.allow_write_temp_and_cache
+        sandbox.allow_write_path(cache)
+      end
+
+      after do
+        SystemCommand.run(lsregister, args: ["-u", app]) if app
+        FileUtils.rm_r(cache)
+      end
+
+      it "prevents LaunchServices from registering a URL handler", :aggregate_failures do
+        # lsregister's exit status does not indicate whether registration succeeded.
+        sandbox.run "/bin/sh", "-c", '"$@"; exit 0', "--", lsregister, "-f", app
+        expect(handlers_for_scheme.call(identifier)).to eq("[]\n")
+
+        SystemCommand.run!(lsregister, args: ["-f", app])
+        expect(handlers_for_scheme.call(identifier)).to include(identifier)
       end
     end
 
@@ -646,20 +683,24 @@ RSpec.describe Sandbox, :needs_macos do
       end
     end
 
-    it "ignores bogus Python error" do
-      ENV["HOMEBREW_VERBOSE"] = "1"
+    context "with a spurious Python error" do
+      before do
+        ENV["HOMEBREW_VERBOSE"] = "1"
 
-      with_bogus_error = <<~EOS
-        foo
-        Mar 17 02:55:06 sandboxd[342]: Python(49765) deny file-write-unlink /System/Library/Frameworks/Python.framework/Versions/2.7/lib/python2.7/distutils/errors.pyc
-        bar
-      EOS
-      allow(Utils).to receive(:popen_read).and_call_original
-      allow(Utils).to receive(:popen_read).with("syslog", any_args).and_return(with_bogus_error)
+        with_bogus_error = <<~EOS
+          foo
+          Mar 17 02:55:06 sandboxd[342]: Python(49765) deny file-write-unlink /System/Library/Frameworks/Python.framework/Versions/2.7/lib/python2.7/distutils/errors.pyc
+          bar
+        EOS
+        allow(Utils).to receive(:popen_read).and_call_original
+        allow(Utils).to receive(:popen_read).with("syslog", any_args).and_return(with_bogus_error)
+      end
 
-      expect { sandbox.run "false" }
-        .to raise_error(ErrorDuringExecution)
-        .and output(a_string_matching(/foo/).and(matching(/bar/).and(not_matching(/Python/)))).to_stdout
+      it "ignores the error" do
+        expect { sandbox.run "false" }
+          .to raise_error(ErrorDuringExecution)
+          .and output(a_string_matching(/foo/).and(matching(/bar/).and(not_matching(/Python/)))).to_stdout
+      end
     end
   end
 
@@ -694,17 +735,23 @@ RSpec.describe Sandbox, :needs_macos do
   describe "#allow_write_xcode" do
     let(:home) { mktmpdir }
 
+    let(:developer) { (home/"Library/Developer").mkpath }
+
+    let(:swiftpm) { (home/"Library/Caches/org.swift.swiftpm").mkpath }
+
+    let(:allow_rules) { sandbox.profile.rules.select { |rule| rule.operation == "file-write*" } }
+
     before do
       allow(Dir).to receive(:home).with(ENV.fetch("USER")).and_return(home)
+
+      developer
+
+      swiftpm
+
+      sandbox.allow_write_xcode
     end
 
     it "allows writing to directories used by Xcode", :aggregate_failures do
-      developer = (home/"Library/Developer").mkpath
-      swiftpm = (home/"Library/Caches/org.swift.swiftpm").mkpath
-
-      sandbox.allow_write_xcode
-
-      allow_rules = sandbox.profile.rules.select { |rule| rule.operation == "file-write*" }
       allow_paths = allow_rules.map { |rule| rule.filter&.path }
       expect(allow_paths).to eq [
         developer.to_s,

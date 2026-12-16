@@ -25,7 +25,7 @@ RSpec.describe Homebrew::Bundle::Tap do
       end
     end
 
-    context "with taps" do
+    shared_context "with taps" do
       before do
         described_class.reset!
 
@@ -52,6 +52,10 @@ RSpec.describe Homebrew::Bundle::Tap do
         ENV["HOMEBREW_GITHUB_API_TOKEN"] = ENV.fetch("HOMEBREW_GITHUB_API_TOKEN_BEFORE", nil)
         ENV.delete("HOMEBREW_GITHUB_API_TOKEN_BEFORE")
       end
+    end
+
+    context "with taps" do
+      include_context "with taps"
 
       it "returns list of information" do
         expect(dumper.tap_names).not_to be_empty
@@ -66,18 +70,28 @@ RSpec.describe Homebrew::Bundle::Tap do
         RUBY
         expect(dumper.dump).to eql(expected_output.chomp)
       end
+    end
 
-      it "dumps trusted taps with trusted true" do
+    context "with taps and trusted true" do
+      include_context "with taps"
+
+      before do
         allow(Homebrew::Trust).to receive(:trusted_entries).and_return([])
         allow(Homebrew::Trust).to receive(:trusted_entries).with(:tap)
                                                            .and_return(["https://bitbucket.org/bitbucket/bar.git"])
+      end
 
+      it "dumps trusted taps" do
         expect(dumper.dump).to include(
           "tap \"bitbucket/bar\", \"https://bitbucket.org/bitbucket/bar.git\", trusted: true",
         )
       end
+    end
 
-      it "dumps GitHub clone targets matching a tap's default repository" do
+    context "with taps and a default GitHub repository" do
+      include_context "with taps"
+
+      before do
         described_class.reset!
         tap = instance_double(Tap, name: "alternatert/tap", custom_remote?: false,
           remote: "git@github.com:AlternateRT/homebrew-tap.git",
@@ -85,13 +99,19 @@ RSpec.describe Homebrew::Bundle::Tap do
 
         allow(tap).to receive(:matches_reference?) { |reference| reference == tap.remote }
         allow(Tap).to receive(:select).and_return [tap]
+      end
 
+      it "dumps the clone target" do
         expect(dumper.dump).to eql(
           "tap \"alternatert/tap\", \"git@github.com:AlternateRT/homebrew-tap.git\"",
         )
       end
+    end
 
-      it "dumps partially trusted tap entries with trusted hash values" do
+    context "with taps and trusted hash values" do
+      include_context "with taps"
+
+      before do
         allow(Homebrew::Trust).to receive(:trusted_entries).with(:tap).and_return([])
         allow(Homebrew::Trust).to receive(:trusted_entries).with(:formula)
                                                            .and_return(["https://bitbucket.org/bitbucket/bar.git/foo"])
@@ -99,7 +119,9 @@ RSpec.describe Homebrew::Bundle::Tap do
                                                            .and_return(["https://bitbucket.org/bitbucket/bar.git/baz"])
         allow(Homebrew::Trust).to receive(:trusted_entries).with(:command)
                                                            .and_return(["https://bitbucket.org/bitbucket/bar.git/qux"])
+      end
 
+      it "dumps partially trusted tap entries" do
         expect(dumper.dump).to include(
           "tap \"bitbucket/bar\", \"https://bitbucket.org/bitbucket/bar.git\", " \
           "trusted: { formulae: [\"foo\"], casks: [\"baz\"], commands: [\"qux\"] }",
@@ -130,9 +152,36 @@ RSpec.describe Homebrew::Bundle::Tap do
       end
     end
 
-    context "when tap is not installed" do
+    context "with a new tap using the repository root" do
       let(:root_tap) { Tap.fetch("bundle-test/rootformula") }
+      let(:tap_command) do
+        receive(:system).with(HOMEBREW_BREW_FILE, "tap", root_tap.name, verbose: false) do
+          write_test_file(root_tap.path/"foo.rb", "")
+          true
+        end
+      end
 
+      before do
+        allow(described_class).to receive(:installed_taps).and_return([])
+        FileUtils.rm_rf(root_tap.path)
+        root_tap.clear_cache
+      end
+
+      after do
+        FileUtils.rm_rf(root_tap.path)
+        Utils::Path.rmdir_if_possible(root_tap.path.parent)
+      end
+
+      it "clears cached tap contents after tapping", :aggregate_failures do
+        expect(root_tap.formula_dir).to eq(root_tap.path/"Formula")
+        expect(Homebrew::Bundle).to tap_command
+        expect(described_class.install!(root_tap.name)).to be(true)
+        expect(root_tap.formula_dir).to eq(root_tap.path)
+        expect(root_tap.formula_files_by_name).to include("foo" => root_tap.path/"foo.rb")
+      end
+    end
+
+    context "when tap is not installed" do
       before do
         allow(described_class).to receive(:installed_taps).and_return([])
       end
@@ -142,26 +191,6 @@ RSpec.describe Homebrew::Bundle::Tap do
                                                           verbose: false).and_return(true)
         expect(described_class.preinstall!("homebrew/cask")).to be(true)
         expect(described_class.install!("homebrew/cask")).to be(true)
-      end
-
-      it "clears cached tap contents after tapping", :aggregate_failures do
-        FileUtils.rm_rf(root_tap.path)
-        root_tap.clear_cache
-
-        expect(root_tap.formula_dir).to eq(root_tap.path/"Formula")
-
-        expect(Homebrew::Bundle).to receive(:system).with(HOMEBREW_BREW_FILE, "tap", root_tap.name,
-                                                          verbose: false) do
-          write_test_file(root_tap.path/"foo.rb", "")
-          true
-        end
-
-        expect(described_class.install!(root_tap.name)).to be(true)
-        expect(root_tap.formula_dir).to eq(root_tap.path)
-        expect(root_tap.formula_files_by_name).to include("foo" => root_tap.path/"foo.rb")
-      ensure
-        FileUtils.rm_rf(root_tap.path)
-        Utils::Path.rmdir_if_possible(root_tap.path.parent)
       end
 
       it "taps with clone target", :aggregate_failures do

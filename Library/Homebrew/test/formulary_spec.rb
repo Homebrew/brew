@@ -73,23 +73,20 @@ RSpec.describe Formulary do
       RUBY
     end
 
-    it "reads formula source only once across simulated platforms" do
-      expect(formula_path).to receive(:open).once.and_call_original
-
-      [:arm, :intel].each do |arch|
-        Homebrew::SimulateSystem.with(os: :linux, arch:) do
-          described_class.load_formula_from_path(formula_name, formula_path, flags: [], ignore_errors: false)
-        end
-      end
-    end
-
-    it "evaluates a separate formula class for each platform" do
-      urls = [:arm, :intel].map do |arch|
+    let(:urls) do
+      [:arm, :intel].map do |arch|
         Homebrew::SimulateSystem.with(os: :linux, arch:) do
           described_class.load_formula_from_path(formula_name, formula_path, flags: [], ignore_errors: false).url
         end
       end
+    end
 
+    it "reads formula source only once across simulated platforms" do
+      expect(formula_path).to receive(:open).once.and_call_original
+      urls
+    end
+
+    it "evaluates a separate formula class for each platform" do
       expect(urls).to eq(%w[https://example.com/arm-1.0.tar.gz https://example.com/intel-1.0.tar.gz])
     end
 
@@ -102,57 +99,71 @@ RSpec.describe Formulary do
       expect(described_class.formula_contents(formula_path)).to eq(updated_source)
     end
 
-    it "preserves source checksums with a non-UTF-8 default internal encoding" do
-      original_internal_encoding = Encoding.default_internal
-      formula_path.write "#{formula_path.read}\n# café\n"
-      Encoding.default_internal = Encoding::ISO_8859_1
+    context "with a non-UTF-8 default internal encoding" do
+      around do |example|
+        original_internal_encoding = Encoding.default_internal
+        example.run
+      ensure
+        Encoding.default_internal = original_internal_encoding
+      end
 
-      expect(described_class.from_path(formula_path).ruby_source_checksum.hexdigest)
-        .to eq(Digest::SHA256.file(formula_path).hexdigest)
-    ensure
-      Encoding.default_internal = original_internal_encoding
+      it "preserves source checksums" do
+        formula_path.write "#{formula_path.read}\n# café\n"
+        Encoding.default_internal = Encoding::ISO_8859_1
+
+        expect(described_class.from_path(formula_path).ruby_source_checksum.hexdigest)
+          .to eq(Digest::SHA256.file(formula_path).hexdigest)
+      end
     end
   end
 
   describe "::load_formula" do
-    it "continues evaluation after ignorable errors with ignore_errors" do
-      formula_class = described_class.load_formula(
-        "ignorable-error",
-        mktmpdir/"ignorable-error.rb",
-        <<~RUBY,
-          class IgnorableError < Formula
-            raise ArgumentError, "should be ignored"
-            url "https://brew.sh/ignorable-error-1.0.tar.gz"
-          end
-        RUBY
-        "IgnorableErrorNamespace",
-        flags:         [],
-        ignore_errors: true,
-      )
+    context "with ignore_errors and an ArgumentError" do
+      let(:formula_class) do
+        described_class.load_formula(
+          "ignorable-error",
+          mktmpdir/"ignorable-error.rb",
+          <<~RUBY,
+            class IgnorableError < Formula
+              raise ArgumentError, "should be ignored"
+              url "https://brew.sh/ignorable-error-1.0.tar.gz"
+            end
+          RUBY
+          "IgnorableErrorNamespace",
+          flags:         [],
+          ignore_errors: true,
+        )
+      end
 
-      expect(formula_class.stable.url).to eq("https://brew.sh/ignorable-error-1.0.tar.gz")
+      it "continues evaluation after ignorable errors" do
+        expect(formula_class.stable.url).to eq("https://brew.sh/ignorable-error-1.0.tar.gz")
+      end
     end
 
-    it "continues evaluation after shared DSL validation errors with ignore_errors" do
-      formula_class = described_class.load_formula(
-        "invalid-autobump-reason",
-        mktmpdir/"invalid-autobump-reason.rb",
-        <<~RUBY,
-          class InvalidAutobumpReason < Formula
-            no_autobump! because: :removed_reason
-            url "https://brew.sh/invalid-autobump-reason-1.0.tar.gz"
-          end
-        RUBY
-        "InvalidAutobumpReasonNamespace",
-        flags:         [],
-        ignore_errors: true,
-      )
+    context "with ignore_errors and an invalid autobump reason" do
+      let(:formula_class) do
+        described_class.load_formula(
+          "invalid-autobump-reason",
+          mktmpdir/"invalid-autobump-reason.rb",
+          <<~RUBY,
+            class InvalidAutobumpReason < Formula
+              no_autobump! because: :removed_reason
+              url "https://brew.sh/invalid-autobump-reason-1.0.tar.gz"
+            end
+          RUBY
+          "InvalidAutobumpReasonNamespace",
+          flags:         [],
+          ignore_errors: true,
+        )
+      end
 
-      expect(formula_class.stable.url).to eq("https://brew.sh/invalid-autobump-reason-1.0.tar.gz")
+      it "continues evaluation after shared DSL validation errors" do
+        expect(formula_class.stable.url).to eq("https://brew.sh/invalid-autobump-reason-1.0.tar.gz")
+      end
     end
 
-    it "raises FormulaUnreadableError for errors it cannot resume despite ignore_errors" do
-      expect do
+    context "with an unrecoverable error and ignore_errors" do
+      let(:loaded_formula) do
         described_class.load_formula(
           "unreadable-error",
           mktmpdir/"unreadable-error.rb",
@@ -166,12 +177,16 @@ RSpec.describe Formulary do
           flags:         [],
           ignore_errors: true,
         )
-      end.to raise_error(FormulaUnreadableError)
+      end
+
+      it "raises FormulaUnreadableError" do
+        expect { loaded_formula }.to raise_error(FormulaUnreadableError)
+      end
     end
 
-    it "masks sensitive environment variables while evaluating formulae", :aggregate_failures do
-      with_env(HOMEBREW_SECRET_TOKEN: "password") do
-        formula_class = described_class.load_formula(
+    context "with sensitive environment variables" do
+      let(:formula_class) do
+        described_class.load_formula(
           "sensitive-env",
           mktmpdir/"sensitive-env.rb",
           <<~RUBY,
@@ -184,15 +199,19 @@ RSpec.describe Formulary do
           flags:         [],
           ignore_errors: false,
         )
+      end
 
+      before { ENV["HOMEBREW_SECRET_TOKEN"] = "password" }
+
+      it "masks them while evaluating formulae", :aggregate_failures do
         expect(formula_class::SECRET_TOKEN_VALUE).not_to eq("password")
         expect(ENV.fetch("HOMEBREW_SECRET_TOKEN", nil)).to eq("password")
       end
     end
 
-    it "allows the GitHub API token while evaluating formulae" do
-      with_env(HOMEBREW_GITHUB_API_TOKEN: "github-token") do
-        formula_class = described_class.load_formula(
+    context "with a GitHub API token" do
+      let(:formula_class) do
+        described_class.load_formula(
           "github-token-env",
           mktmpdir/"github-token-env.rb",
           <<~RUBY,
@@ -205,18 +224,22 @@ RSpec.describe Formulary do
           flags:         [],
           ignore_errors: false,
         )
+      end
 
+      before { ENV["HOMEBREW_GITHUB_API_TOKEN"] = "github-token" }
+
+      it "allows the token while evaluating formulae" do
         expect(formula_class::GITHUB_TOKEN_PRESENT).to be(true)
       end
     end
 
-    it "points to the tap's issues when a formula prints on a Tier 1 installation" do
-      require "diagnostic"
-      allow(Homebrew::Diagnostic).to receive(:support_tier).and_return(1)
-      allow(OS).to receive(:third_party_homebrew).and_return(nil)
-      stub_const("OS::ISSUES_URL", "https://docs.brew.sh/Troubleshooting")
+    context "when a formula prints on a Tier 1 installation" do
+      let(:loaded_formula) do
+        require "diagnostic"
+        allow(Homebrew::Diagnostic).to receive(:support_tier).and_return(1)
+        allow(OS).to receive(:third_party_homebrew).and_return(nil)
+        stub_const("OS::ISSUES_URL", "https://docs.brew.sh/Troubleshooting")
 
-      expect do
         described_class.load_formula(
           "printing-formula",
           CoreTap.instance.new_formula_path("printing-formula"),
@@ -230,28 +253,37 @@ RSpec.describe Formulary do
           flags:         [],
           ignore_errors: false,
         )
-      end.to output(%r{github\.com/Homebrew/homebrew-core/issues}).to_stderr
+      end
+
+      it "points to the tap's issues" do
+        expect { loaded_formula }.to output(%r{github\.com/Homebrew/homebrew-core/issues}).to_stderr
+      end
     end
 
-    it "refuses untrusted third-party tap formulae when trust is enabled", :aggregate_failures do
-      tap = Tap.fetch("formularytrust", "foo")
-      formula_path = write_test_file(tap.formula_dir/"sensitive-env.rb", <<~RUBY)
-        class SensitiveEnv < Formula
-          url "https://brew.sh/sensitive-env-1.0.tar.gz"
-        end
-      RUBY
-      full_name = "#{tap.name}/sensitive-env"
+    context "with an untrusted formula from a third-party tap" do
+      let(:tap) { Tap.fetch("formularytrust", "foo") }
 
-      with_env(HOMEBREW_USER_CONFIG_HOME: mktmpdir) do
-        expect { described_class.from_path(formula_path) }
-          .to raise_error(Homebrew::UntrustedTapError, /#{tap.name}/)
+      let(:formula_path) do
+        write_test_file(tap.formula_dir/"sensitive-env.rb", <<~RUBY)
+          class SensitiveEnv < Formula
+            url "https://brew.sh/sensitive-env-1.0.tar.gz"
+          end
+        RUBY
+      end
+
+      let(:full_name) { "#{tap.name}/sensitive-env" }
+
+      before { ENV["HOMEBREW_USER_CONFIG_HOME"] = mktmpdir.to_s }
+
+      after { FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"formularytrust" }
+
+      it "refuses untrusted third-party tap formulae when trust is enabled", :aggregate_failures do
+        expect { described_class.from_path(formula_path) }.to raise_error(Homebrew::UntrustedTapError, /#{tap.name}/)
 
         Homebrew::Trust.trust!(:formula, full_name)
 
         expect(described_class.from_path(formula_path).full_name).to eq(full_name)
       end
-    ensure
-      FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"formularytrust"
     end
   end
 
@@ -319,19 +351,26 @@ RSpec.describe Formulary do
                                                     flags: [], internal_api: true)
         end
 
-        test_each([:stable, :head].product([:public, :internal])) do |spec, format|
-          it "preserves #{spec} declarations through the #{format} API", :aggregate_failures do
+        def expect_matching_dependencies(source, restored)
+          expect(restored.declared_deps.map { |dep| [dep.name, dep.tags] })
+            .to eq(source.declared_deps.map { |dep| [dep.name, dep.tags] })
+          expect(restored.to_hash.slice(*source.dependencies_hash.keys)).to eq(source.dependencies_hash)
+        end
+
+        test_each([:stable, :head]) do |spec|
+          it "preserves #{spec} declarations through the public API", :aggregate_failures do
             Homebrew::SimulateSystem.with_tag(tag) do
               source = described_class.from_path(formula_path, spec)
-              restored = if format == :public
-                described_class::FormulaJSONContentsLoader.new(formula_name, payload).get_formula(spec)
-              else
-                internal_formula_class.new(formula_name, formula_path, spec)
-              end
+              restored = described_class::FormulaJSONContentsLoader.new(formula_name, payload).get_formula(spec)
+              expect_matching_dependencies(source, restored)
+            end
+          end
 
-              expect(restored.declared_deps.map { |dep| [dep.name, dep.tags] })
-                .to eq(source.declared_deps.map { |dep| [dep.name, dep.tags] })
-              expect(restored.to_hash.slice(*source.dependencies_hash.keys)).to eq(source.dependencies_hash)
+          it "preserves #{spec} declarations through the internal API", :aggregate_failures do
+            Homebrew::SimulateSystem.with_tag(tag) do
+              source = described_class.from_path(formula_path, spec)
+              restored = internal_formula_class.new(formula_name, formula_path, spec)
+              expect_matching_dependencies(source, restored)
             end
           end
         end
@@ -425,15 +464,21 @@ RSpec.describe Formulary do
       expect(described_class.from_path(formula_path)).to be_a(Formula)
     end
 
-    it "errors when given a path but paths are disabled" do
-      ENV["HOMEBREW_FORBID_PACKAGES_FROM_PATHS"] = "1"
-      FileUtils.cp formula_path, HOMEBREW_TEMP
-      temp_formula_path = HOMEBREW_TEMP/formula_path.basename
-      expect do
-        described_class.factory(temp_formula_path.to_s)
-      ensure
-        temp_formula_path.unlink
-      end.to raise_error(FormulaUnavailableError)
+    describe ".factory" do
+      let(:temp_formula_path) { HOMEBREW_TEMP/formula_path.basename }
+
+      before do
+        ENV["HOMEBREW_FORBID_PACKAGES_FROM_PATHS"] = "1"
+        FileUtils.cp formula_path, HOMEBREW_TEMP
+      end
+
+      it "errors when given a path but paths are disabled" do
+        expect do
+          described_class.factory(temp_formula_path.to_s)
+        ensure
+          temp_formula_path.unlink
+        end.to raise_error(FormulaUnavailableError)
+      end
     end
 
     it "rejects file URLs" do
@@ -477,7 +522,7 @@ RSpec.describe Formulary do
       end
     end
 
-    context "with a disabled no_autobump! reason" do
+    shared_context "with a disabled no_autobump! reason" do
       before do
         stub_const("HOMEBREW_CACHE_FORMULA", HOMEBREW_CACHE/"Formula")
       end
@@ -485,6 +530,10 @@ RSpec.describe Formulary do
       let(:formula_content) do
         super().sub("\n", "\n  no_autobump! because: :requires_manual_review\n")
       end
+    end
+
+    context "with a disabled no_autobump! reason" do
+      include_context "with a disabled no_autobump! reason"
 
       it "rejects the reason in a current formula" do
         expect { described_class.factory(formula_name) }
@@ -534,15 +583,21 @@ RSpec.describe Formulary do
         expect { described_class.from_path(current_formula) }
           .to raise_error(FormulaUnreadableError, /'because' argument/)
       end
+    end
 
-      it "loads the reason from an installed keg after the formula is removed" do
-        keg_path = HOMEBREW_CELLAR/formula_name/"0.1"
-        (keg_path/".brew/#{formula_name}.rb").tap do |keg_formula|
-          write_test_file(keg_formula, formula_content)
-        end
+    context "with a disabled no_autobump! reason and a removed formula" do
+      include_context "with a disabled no_autobump! reason"
+
+      let(:keg_path) { HOMEBREW_CELLAR/formula_name/"0.1" }
+
+      before do
+        (keg_path/".brew/#{formula_name}.rb").tap { |keg_formula| write_test_file(keg_formula, formula_content) }
         tab = Tab.empty
         tab.tabfile = keg_path/AbstractTab::FILENAME
         tab.write
+      end
+
+      it "loads the reason from an installed keg" do
         (HOMEBREW_PREFIX/"opt/#{formula_name}").make_relative_symlink(keg_path)
         formula_path.unlink
 
@@ -566,14 +621,19 @@ RSpec.describe Formulary do
       end
     end
 
-    context "with installed Formula" do
+    shared_context "with installed Formula" do
       before do
         # don't try to load/fetch gcc/glibc
         allow(DevelopmentTools).to receive_messages(needs_libc_formula?: false, needs_compiler_formula?: false)
       end
 
       let(:installed_formula) { described_class.from_path(formula_path) }
+
       let(:installer) { FormulaInstaller.new(installed_formula) }
+    end
+
+    context "with installed Formula" do
+      include_context "with installed Formula"
 
       it "returns a Formula when given a rack" do
         installer.fetch
@@ -591,16 +651,21 @@ RSpec.describe Formulary do
         f = described_class.from_keg(keg)
         expect(f).to be_a(Formula)
       end
+    end
 
-      it "does not load a Formula using a removed alias" do
+    context "with installed Formula and a removed alias" do
+      include_context "with installed Formula"
+
+      before do
         keg_path = HOMEBREW_CELLAR/formula_name/"0.1"
-        (keg_path/".brew/#{formula_name}.rb").tap do |keg_formula|
-          write_test_file(keg_formula, formula_content)
-        end
+        (keg_path/".brew/#{formula_name}.rb").tap { |keg_formula| write_test_file(keg_formula, formula_content) }
         tab = Tab.empty
         tab.tabfile = keg_path/AbstractTab::FILENAME
         tab.write
         (HOMEBREW_PREFIX/"opt/removed-alias").make_relative_symlink(keg_path)
+      end
+
+      it "does not load a Formula" do
         described_class.clear_cache
 
         expect { described_class.factory("removed-alias") }.to raise_error(FormulaUnavailableError)
@@ -797,7 +862,7 @@ RSpec.describe Formulary do
       end
     end
 
-    context "with the API" do
+    shared_context "with the API" do
       include_context "with formula API metadata"
 
       let(:future_date) { Date.today + 365 }
@@ -816,6 +881,10 @@ RSpec.describe Formulary do
         allow(Homebrew::API::Formula).to receive(:all_formulae).and_return formula_json_contents
         described_class.factory(formula_name)
       end
+    end
+
+    context "with the API" do
+      include_context "with the API"
 
       it "returns a Formula loaded from the internal API" do
         expect(api_formula).to be_a(Formula).and have_attributes(
@@ -830,9 +899,8 @@ RSpec.describe Formulary do
         formula = api_formula
         expect(formula.declared_deps.count).to eq(6)
         expect(formula.deps.count).to eq(OS.mac? ? 5 : 6)
-        expect(formula.requirements).to contain_exactly(
-          an_instance_of(XcodeRequirement).and(have_attributes(version: "1.0", tags: [:build])),
-        )
+        expect(formula.requirements)
+          .to contain_exactly(an_instance_of(XcodeRequirement).and(have_attributes(version: "1.0", tags: [:build])))
       end
 
       it "loads conflicts and linking instructions", :aggregate_failures do
@@ -905,19 +973,6 @@ RSpec.describe Formulary do
         expect(formula.deps.find { |dep| dep.name == "dep" }).to be_no_linkage
       end
 
-      it "runs post-install steps loaded from the internal API without source Ruby", :aggregate_failures do
-        step = { "type" => "warn", "message" => "loaded from internal API" }
-        allow(Homebrew::API::Formula).to receive(:all_formulae)
-          .and_return formula_json_contents("post_install_steps" => [step])
-        expect(Homebrew::API::Formula).not_to receive(:source_download_formula)
-
-        formula = described_class.factory(formula_name)
-        runner = Homebrew::InstallSteps::Runner.new(context: formula)
-        expect(runner).to receive(:opoo).with("loaded from internal API")
-
-        runner.run(formula.post_install_steps)
-      end
-
       it "loads patches from API JSON" do
         allow(Homebrew::API::Formula).to receive(:all_formulae).and_return formula_json_contents(
           "patches" => [
@@ -939,76 +994,6 @@ RSpec.describe Formulary do
           "CVE-2024-1234",
           "https://github.com/foo/bar/issues/1",
         ])
-      end
-
-      it "returns a deprecated Formula when given a name", :aggregate_failures do
-        deprecate_json = {
-          "deprecated"                      => true,
-          "deprecation_date"                => "2022-06-15",
-          "deprecation_reason"              => "repo_archived",
-          "deprecation_replacement_formula" => nil,
-          "deprecation_replacement_cask"    => nil,
-          "deprecate_args"                  => { date: "2022-06-15", because: :repo_archived },
-        }
-        allow(Homebrew::API::Formula).to receive(:all_formulae).and_return formula_json_contents(deprecate_json)
-
-        formula = described_class.factory(formula_name)
-        expect(formula).to be_a(Formula)
-        expect(formula.deprecated?).to be true
-        expect(formula.deprecation_date).to eq(Date.parse("2022-06-15"))
-        expect(formula.deprecation_reason).to eq :repo_archived
-        expect do
-          formula.install
-        end.to raise_error("Cannot build from source from abstract formula.")
-      end
-
-      it "returns a disabled Formula when given a name", :aggregate_failures do
-        disable_json = {
-          "disabled"                    => true,
-          "disable_date"                => "2022-06-15",
-          "disable_reason"              => "requires something else",
-          "disable_replacement_formula" => nil,
-          "disable_replacement_cask"    => nil,
-          "disable_args"                => { date: "2022-06-15", because: "requires something else" },
-        }
-        allow(Homebrew::API::Formula).to receive(:all_formulae).and_return formula_json_contents(disable_json)
-
-        formula = described_class.factory(formula_name)
-        expect(formula).to be_a(Formula)
-        expect(formula.disabled?).to be true
-        expect(formula.disable_date).to eq(Date.parse("2022-06-15"))
-        expect(formula.disable_reason).to eq("requires something else")
-        expect do
-          formula.install
-        end.to raise_error("Cannot build from source from abstract formula.")
-      end
-
-      it "returns a future-deprecated Formula when given a name", :aggregate_failures do
-        deprecate_future_json = {
-          "deprecated"                      => true,
-          "deprecation_date"                => future_date.to_s,
-          "deprecation_reason"              => nil,
-          "deprecation_replacement_formula" => nil,
-          "deprecation_replacement_cask"    => nil,
-          "deprecate_args"                  => {
-            date:             future_date.to_s,
-            because:          :repo_archived,
-            replacement_cask: "bar",
-          },
-        }
-        contents = formula_json_contents(deprecate_future_json)
-        allow(Homebrew::API::Formula).to receive(:all_formulae).and_return contents
-
-        formula = described_class.factory(formula_name)
-        expect(formula).to be_a(Formula)
-        expect(formula.deprecated?).to be false
-        expect(formula.deprecation_date).to eq(future_date)
-        expect(formula.deprecation_reason).to be_nil
-        expect(formula.deprecation_replacement_formula).to be_nil
-        expect(formula.deprecation_replacement_cask).to be_nil
-        expect do
-          formula.install
-        end.to raise_error("Cannot build from source from abstract formula.")
       end
 
       it "returns a future-disabled Formula when given a name", :aggregate_failures do
@@ -1047,8 +1032,121 @@ RSpec.describe Formulary do
         )
         expect { formula.install }.to raise_error("Cannot build from source from abstract formula.")
       end
+    end
 
-      it "returns a Formula with variations when given a name", :aggregate_failures, :needs_macos do
+    context "with the API without source Ruby" do
+      include_context "with the API"
+
+      before do
+        step = { "type" => "warn", "message" => "loaded from internal API" }
+        allow(Homebrew::API::Formula).to receive(:all_formulae)
+          .and_return formula_json_contents("post_install_steps" => [step])
+      end
+
+      it "runs post-install steps loaded from the internal API", :aggregate_failures do
+        expect(Homebrew::API::Formula).not_to receive(:source_download_formula)
+
+        formula = described_class.factory(formula_name)
+        runner = Homebrew::InstallSteps::Runner.new(context: formula)
+        expect(runner).to receive(:opoo).with("loaded from internal API")
+
+        runner.run(formula.post_install_steps)
+      end
+    end
+
+    context "with the API when given a name" do
+      include_context "with the API"
+
+      let(:test_formula) { described_class.factory(formula_name) }
+
+      before do
+        deprecate_json = {
+          "deprecated"                      => true,
+          "deprecation_date"                => "2022-06-15",
+          "deprecation_reason"              => "repo_archived",
+          "deprecation_replacement_formula" => nil,
+          "deprecation_replacement_cask"    => nil,
+          "deprecate_args"                  => { date: "2022-06-15", because: :repo_archived },
+        }
+        allow(Homebrew::API::Formula).to receive(:all_formulae).and_return formula_json_contents(deprecate_json)
+      end
+
+      it "returns a deprecated Formula", :aggregate_failures do
+        expect(test_formula).to be_a(Formula)
+        expect(test_formula.deprecated?).to be true
+        expect(test_formula.deprecation_date).to eq(Date.parse("2022-06-15"))
+        expect(test_formula.deprecation_reason).to eq :repo_archived
+        expect { test_formula.install }.to raise_error("Cannot build from source from abstract formula.")
+      end
+    end
+
+    context "with the API and the name of a disabled formula" do
+      include_context "with the API"
+
+      let(:test_formula) { described_class.factory(formula_name) }
+
+      before do
+        disable_json = {
+          "disabled"                    => true,
+          "disable_date"                => "2022-06-15",
+          "disable_reason"              => "requires something else",
+          "disable_replacement_formula" => nil,
+          "disable_replacement_cask"    => nil,
+          "disable_args"                => { date: "2022-06-15", because: "requires something else" },
+        }
+        allow(Homebrew::API::Formula).to receive(:all_formulae).and_return formula_json_contents(disable_json)
+      end
+
+      it "returns a disabled Formula", :aggregate_failures do
+        expect(test_formula).to be_a(Formula)
+        expect(test_formula.disabled?).to be true
+        expect(test_formula.disable_date).to eq(Date.parse("2022-06-15"))
+        expect(test_formula.disable_reason).to eq("requires something else")
+        expect { test_formula.install }.to raise_error("Cannot build from source from abstract formula.")
+      end
+    end
+
+    context "with the API and a future deprecation date" do
+      include_context "with the API"
+
+      let(:loaded_formula) do
+        deprecate_future_json = {
+          "deprecated"                      => true,
+          "deprecation_date"                => future_date.to_s,
+          "deprecation_reason"              => nil,
+          "deprecation_replacement_formula" => nil,
+          "deprecation_replacement_cask"    => nil,
+          "deprecate_args"                  => {
+            date:             future_date.to_s,
+            because:          :repo_archived,
+            replacement_cask: "bar",
+          },
+        }
+        contents = formula_json_contents(deprecate_future_json)
+        allow(Homebrew::API::Formula).to receive(:all_formulae).and_return contents
+
+        described_class.factory(formula_name)
+      end
+
+      it "returns a formula that is not deprecated yet", :aggregate_failures do
+        expect(loaded_formula).to be_a(Formula)
+        expect(loaded_formula).to have_attributes({
+          deprecated?:                     false,
+          deprecation_date:                future_date,
+          deprecation_reason:              nil,
+          deprecation_replacement_formula: nil,
+          deprecation_replacement_cask:    nil,
+        })
+        expect { loaded_formula.install }.to raise_error("Cannot build from source from abstract formula.")
+      end
+    end
+
+    context "with the API and the name of a formula with variations" do
+      include_context "with the API"
+
+      let(:test_formula) { described_class.factory(formula_name) }
+
+      before do
         variations_json = {
           "variations" => {
             Utils::Bottles.tag.to_s => {
@@ -1057,28 +1155,39 @@ RSpec.describe Formulary do
           },
         }
         allow(Homebrew::API::Formula).to receive(:all_formulae).and_return formula_json_contents(variations_json)
-
-        formula = described_class.factory(formula_name)
-        expect(formula).to be_a(Formula)
-        expect(formula.declared_deps.count).to eq 7
-        expect(formula.deps.count).to eq 6
-        expect(formula.deps.map(&:name).include?("variations_dep")).to be true
-        expect(formula.deps.map(&:name).include?("uses_from_macos_dep")).to be false
       end
 
-      it "returns a Formula without duplicated deps and uses_from_macos with variations on Linux",
-         :aggregate_failures, :needs_linux do
+      it "returns the Formula with variations", :aggregate_failures, :needs_macos do
+        expect(test_formula).to be_a(Formula)
+        expect(test_formula.declared_deps.count).to eq 7
+        expect(test_formula.deps.count).to eq 6
+        expect(test_formula.deps.map(&:name).include?("variations_dep")).to be true
+        expect(test_formula.deps.map(&:name).include?("uses_from_macos_dep")).to be false
+      end
+    end
+
+    context "with the API without duplicated deps and uses_from_macos with variations on Linux" do
+      include_context "with the API"
+
+      before do
         allow(Homebrew::API::Formula)
           .to receive(:all_formulae).and_return formula_json_contents(linux_variations_json)
+      end
 
+      it "returns a Formula",
+         :aggregate_failures, :needs_linux do
         formula = described_class.factory(formula_name)
         expect(formula).to be_a(Formula)
         expect(formula.declared_deps.count).to eq 6
         expect(formula.deps.count).to eq 6
         expect(formula.deps.map(&:name).include?("uses_from_macos_dep")).to be true
       end
+    end
 
-      it "returns a Formula with the correct uses_from_macos dep on older macOS", :aggregate_failures, :needs_macos do
+    context "with the API and the correct uses_from_macos dep on older macOS" do
+      include_context "with the API"
+
+      before do
         older_macos_variations_json = {
           "variations" => {
             Utils::Bottles.tag.to_s => {
@@ -1088,7 +1197,9 @@ RSpec.describe Formulary do
         }
         allow(Homebrew::API::Formula)
           .to receive(:all_formulae).and_return formula_json_contents(older_macos_variations_json)
+      end
 
+      it "returns a Formula", :aggregate_failures, :needs_macos do
         formula = described_class.factory(formula_name)
         expect(formula).to be_a(Formula)
         expect(formula.declared_deps.count).to eq 6
@@ -1286,25 +1397,30 @@ RSpec.describe Formulary do
       end.to raise_error(TapFormulaUnavailableError)
     end
 
-    it "locates an installed Rack from an untrusted tap without evaluating its formula" do
-      tap = Tap.fetch("untrustedrack", "foo")
-      formula_path = tap.formula_dir/"#{formula_name}.rb"
-      formula_path.dirname.mkpath
-      eval_marker = mktmpdir/"evaluated"
-      formula_path.write <<~RUBY
-        class #{described_class.class_s(formula_name)} < Formula
-          url "https://brew.sh/#{formula_name}-1.0.tar.gz"
-          File.write("#{eval_marker}", "evaluated")
-        end
-      RUBY
-      rack_path.mkpath
+    context "with an installed rack from an untrusted tap" do
+      let(:tap) { Tap.fetch("untrustedrack", "foo") }
 
-      with_env(HOMEBREW_USER_CONFIG_HOME: mktmpdir) do
+      let(:eval_marker) { mktmpdir/"evaluated" }
+
+      before do
+        formula_path = tap.formula_dir/"#{formula_name}.rb"
+        formula_path.dirname.mkpath
+        formula_path.write <<~RUBY
+          class #{described_class.class_s(formula_name)} < Formula
+            url "https://brew.sh/#{formula_name}-1.0.tar.gz"
+            File.write("#{eval_marker}", "evaluated")
+          end
+        RUBY
+        rack_path.mkpath
+        ENV["HOMEBREW_USER_CONFIG_HOME"] = mktmpdir.to_s
+      end
+
+      after { FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"untrustedrack" }
+
+      it "locates an installed Rack from an untrusted tap without evaluating its formula" do
         expect([described_class.to_rack("#{tap.name}/#{formula_name}"), eval_marker])
           .to match([eq(rack_path), not_to_exist])
       end
-    ensure
-      FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"untrustedrack"
     end
   end
 
@@ -1315,13 +1431,16 @@ RSpec.describe Formulary do
         .to eq(Pathname.new("#{HOMEBREW_LIBRARY}/Taps/homebrew/homebrew-core/Formula/#{name}.rb"))
     end
 
-    it "returns the sharded path directly for API-known formulae" do
-      ENV.delete("HOMEBREW_NO_INSTALL_FROM_API")
-      name = "foo-bar"
-      allow(Homebrew::API::Internal).to receive(:formula_hashes_cached?).and_return(true)
-      allow(Homebrew::API).to receive(:formula_name?).with(name).and_return(true)
-      expect(described_class.core_path(name))
-        .to eq(Pathname.new("#{HOMEBREW_LIBRARY}/Taps/homebrew/homebrew-core/Formula/f/#{name}.rb"))
+    context "for API-known formulae" do
+      before { ENV.delete("HOMEBREW_NO_INSTALL_FROM_API") }
+
+      it "returns the sharded path directly" do
+        name = "foo-bar"
+        allow(Homebrew::API::Internal).to receive(:formula_hashes_cached?).and_return(true)
+        allow(Homebrew::API).to receive(:formula_name?).with(name).and_return(true)
+        expect(described_class.core_path(name))
+          .to eq(Pathname.new("#{HOMEBREW_LIBRARY}/Taps/homebrew/homebrew-core/Formula/f/#{name}.rb"))
+      end
     end
   end
 

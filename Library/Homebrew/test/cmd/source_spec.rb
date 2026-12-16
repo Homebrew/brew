@@ -7,19 +7,18 @@ require "cmd/shared_examples/args_parse"
 RSpec.describe Homebrew::Cmd::Source do
   it_behaves_like "parseable arguments"
 
+  sig { params(pattern: Regexp, name: T.nilable(String)).void }
+  def expect_source(pattern, name = nil)
+    expect { brew "source", *Array(name), "HOMEBREW_BROWSER" => "echo" }
+      .to output(pattern).to_stdout.and not_to_output.to_stderr.and be_a_success
+  end
+
   it "opens Homebrew and Formula source repositories", :aggregate_failures, :integration_test do
     setup_test_formula "testball", <<~RUBY
       url "https://github.com/Homebrew/testball/archive/refs/tags/v0.1.tar.gz"
     RUBY
-
-    expect { brew "source", "HOMEBREW_BROWSER" => "echo" }
-      .to output(%r{https://github\.com/Homebrew/brew}).to_stdout
-      .and not_to_output.to_stderr
-      .and be_a_success
-    expect { brew "source", "testball", "HOMEBREW_BROWSER" => "echo" }
-      .to output(%r{Opening repository for testball.*https://github\.com/Homebrew/testball}m).to_stdout
-      .and not_to_output.to_stderr
-      .and be_a_success
+    expect_source(%r{https://github\.com/Homebrew/brew})
+    expect_source(%r{Opening repository for testball.*https://github\.com/Homebrew/testball}m, "testball")
   end
 
   describe "#github_repo_url" do
@@ -107,51 +106,38 @@ RSpec.describe Homebrew::Cmd::Source do
     end
   end
 
+  sig { params(url: String, json: String).void }
+  def expect_registry_request(url, json)
+    expect(Utils::Curl).to receive(:curl_output)
+      .with(*Utils::Curl.curl_args(show_error: false, retries: 2), url)
+      .and_return([json, "", instance_double(Process::Status, success?: true)])
+  end
+
   describe "#pypi_repo_url" do
     it "finds repository for PyPI URL", :aggregate_failures do
-      expect(Utils::Curl).to receive(:curl_output)
-        .with(*Utils::Curl.curl_args(show_error: false, retries: 2), "https://pypi.org/pypi/numpy/json")
-        .and_return([
-          <<~JSON,
-            {
-              "info": {
-                "project_urls": {
-                  "Repository": "https://github.com/numpy/numpy"
-                }
-              }
+      expect_registry_request("https://pypi.org/pypi/numpy/json", <<~JSON)
+        {
+          "info": {
+            "project_urls": {
+              "Repository": "https://github.com/numpy/numpy"
             }
-          JSON
-          "",
-          instance_double(Process::Status, success?: true),
-        ])
-
-      expect(described_class.new([])
-        .pypi_repo_url(
-          "https://files.pythonhosted.org/packages/24/62/ae72ff66c0f1fd959925b4c11f8c2dea61f47f6acaea75a08512cdfe3fed/numpy-2.4.1.tar.gz",
-        ))
-        .to eq("https://github.com/numpy/numpy")
+          }
+        }
+      JSON
+      url = "https://files.pythonhosted.org/packages/24/62/ae72ff66c0f1fd959925b4c11f8c2dea61f47f6acaea75a08512cdfe3fed/numpy-2.4.1.tar.gz"
+      expect(described_class.new([]).pypi_repo_url(url)).to eq("https://github.com/numpy/numpy")
     end
 
     it "returns nil for PyPI package without project information", :aggregate_failures do
-      expect(Utils::Curl).to receive(:curl_output)
-        .with(*Utils::Curl.curl_args(show_error: false, retries: 2), "https://pypi.org/pypi/foobar/json")
-        .and_return([
-          <<~JSON,
-            {
-              "info": {
-                "project_urls": {}
-              }
-            }
-          JSON
-          "",
-          instance_double(Process::Status, success?: true),
-        ])
-
-      expect(described_class.new([])
-        .pypi_repo_url(
-          "https://files.pythonhosted.org/packages/00/00/000000000000000000000000000000000000000000000000000000000000/foobar-0.0.1.tar.gz",
-        ))
-        .to be_nil
+      expect_registry_request("https://pypi.org/pypi/foobar/json", <<~JSON)
+        {
+          "info": {
+            "project_urls": {}
+          }
+        }
+      JSON
+      url = "https://files.pythonhosted.org/packages/00/00/000000000000000000000000000000000000000000000000000000000000/foobar-0.0.1.tar.gz"
+      expect(described_class.new([]).pypi_repo_url(url)).to be_nil
     end
 
     it "returns nil for non-PyPI URLs" do
@@ -161,23 +147,16 @@ RSpec.describe Homebrew::Cmd::Source do
   end
 
   describe "#npm_repo_url" do
-    it "finds repository for npm URL", :aggregate_failures do
-      ["vite", "@org/vite"].each do |package|
+    test_each(["vite", "@org/vite"]) do |package|
+      it "finds the repository for npm package #{package}" do
         encoded_package = URI.encode_uri_component(package)
-        expect(Utils::Curl).to receive(:curl_output)
-          .with(*Utils::Curl.curl_args(show_error: false, retries: 2), "https://registry.npmjs.org/#{encoded_package}/latest")
-          .and_return([
-            <<~JSON,
-              {
-                "repository": {
-                  "url": "git+https://github.com/vitejs/vite.git"
-                }
-              }
-            JSON
-            "",
-            instance_double(Process::Status, success?: true),
-          ])
-
+        expect_registry_request("https://registry.npmjs.org/#{encoded_package}/latest", <<~JSON)
+          {
+            "repository": {
+              "url": "git+https://github.com/vitejs/vite.git"
+            }
+          }
+        JSON
         expect(described_class.new([]).npm_repo_url("https://registry.npmjs.org/#{package}/-/vite-1.2.3.tgz"))
           .to eq("https://github.com/vitejs/vite.git")
       end
@@ -192,9 +171,7 @@ RSpec.describe Homebrew::Cmd::Source do
           instance_double(Process::Status, success?: true),
         ])
 
-      expect(described_class.new([])
-        .npm_repo_url("https://registry.npmjs.org/vite/-/vite-1.2.3.tgz"))
-        .to be_nil
+      expect(described_class.new([]).npm_repo_url("https://registry.npmjs.org/vite/-/vite-1.2.3.tgz")).to be_nil
     end
 
     it "returns nil for non-npm URLs" do

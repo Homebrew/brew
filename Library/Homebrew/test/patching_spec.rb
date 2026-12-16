@@ -91,18 +91,22 @@ RSpec.describe "patching", type: :system do
     end
   end
 
-  specify "single_patch_dsl" do
-    patch_url, patch_sha256 = noop_patch
+  describe "single patch dsl" do
+    let(:patched_formula) do
+      patch_url, patch_sha256 = noop_patch
 
-    expect(
       formula do
         T.bind(self, T.class_of(Formula))
         patch do
           url patch_url
           sha256 patch_sha256
         end
-      end,
-    ).to be_patched
+      end
+    end
+
+    it "applies the patch" do
+      expect(patched_formula).to be_patched
+    end
   end
 
   context "with an invalid checksum for a cached patch" do
@@ -118,11 +122,14 @@ RSpec.describe "patching", type: :system do
       end
     end
 
-    specify "external_patch_dsl_rejects_unverified_cached_download", :aggregate_failures do
-      external_patch = f.stable.patches.last
+    let(:external_patch) { f.stable.patches.last }
+
+    before do
       external_patch.cached_download.dirname.mkpath
       FileUtils.cp patch_fixture("noop-a"), external_patch.cached_download
+    end
 
+    specify "external_patch_dsl_rejects_unverified_cached_download", :aggregate_failures do
       expect { f.brew(fetch: false) { |formula, _| formula.patch } }.to raise_error(ChecksumMismatchError)
       expect(external_patch.cached_download).not_to exist
     ensure
@@ -131,128 +138,141 @@ RSpec.describe "patching", type: :system do
   end
 
   specify "local_patch_dsl_resolves_path_loaded_formulae_from_formula_directory" do
-    expect(
-      formula(path: fixture("testball.rb")) do
-        T.bind(self, T.class_of(Formula))
-        patch do
-          file "patches/noop-a.diff"
-        end
-      end,
-    ).to be_patched
+    patched_formula = formula(path: fixture("testball.rb")) do
+      T.bind(self, T.class_of(Formula))
+      patch { file "patches/noop-a.diff" }
+    end
+
+    expect(patched_formula).to be_patched
   end
 
-  specify "local_patch_dsl_with_directory" do
-    expect(
+  describe "local patch dsl with directory" do
+    let(:patched_formula) do
       formula(path: fixture("testball.rb")) do
         T.bind(self, T.class_of(Formula))
         patch do
           file "patches/noop-b.diff"
           directory "libexec"
         end
-      end,
-    ).to be_patched
+      end
+    end
+
+    it "applies the patch" do
+      expect(patched_formula).to be_patched
+    end
   end
 
-  specify "local_patch_dsl_with_strip" do
-    expect(
+  describe "local patch dsl with strip" do
+    let(:patched_formula) do
       formula(path: fixture("testball.rb")) do
         T.bind(self, T.class_of(Formula))
         patch :p0 do
           file "patches/noop-b.diff"
         end
-      end,
-    ).to be_patched
-  end
-
-  specify "local_patch_dsl_with_homebrew_prefix" do
-    expect(
-      formula(path: fixture("testball.rb")) do
-        T.bind(self, T.class_of(Formula))
-        patch do
-          file "patches/noop-d.diff"
-        end
-      end,
-    ).to be_patched_with_homebrew_prefix
-  end
-
-  specify "local_patch_dsl_resolves_tapped_formulae_from_tap_root" do
-    (local_patch_tap.path/"Formula").mkpath
-    (local_patch_tap.path/"patches").mkpath
-    FileUtils.cp patch_fixture("noop-a"), local_patch_tap.path/"patches/noop-a.diff"
-
-    expect(local_patch_formula).to be_patched
-  ensure
-    FileUtils.rm_rf local_patch_tap.path
-  end
-
-  specify "local_patch_dsl_missing_file_fail" do
-    f = formula(path: fixture("testball.rb")) do
-      T.bind(self, T.class_of(Formula))
-      patch do
-        file "patches/missing.diff"
       end
     end
 
-    expect { f.stable.patches.last.contents }
-      .to raise_error(ArgumentError, "Patch file does not exist: patches/missing.diff")
+    it "applies the patch" do
+      expect(patched_formula).to be_patched
+    end
+  end
+
+  specify "local_patch_dsl_with_homebrew_prefix" do
+    patched_formula = formula(path: fixture("testball.rb")) do
+      T.bind(self, T.class_of(Formula))
+      patch { file "patches/noop-d.diff" }
+    end
+
+    expect(patched_formula).to be_patched_with_homebrew_prefix
+  end
+
+  context "with a tapped formula" do
+    before do
+      (local_patch_tap.path/"Formula").mkpath
+      (local_patch_tap.path/"patches").mkpath
+      FileUtils.cp patch_fixture("noop-a"), local_patch_tap.path/"patches/noop-a.diff"
+    end
+
+    after { FileUtils.rm_rf local_patch_tap.path }
+
+    specify "resolves a local patch from the tap root" do
+      expect(local_patch_formula).to be_patched
+    end
+  end
+
+  context "with a missing local patch" do
+    let(:f) do
+      formula(path: fixture("testball.rb")) do
+        T.bind(self, T.class_of(Formula))
+        patch { file "patches/missing.diff" }
+      end
+    end
+
+    specify "fails to load the patch" do
+      expect { f.stable.patches.last.contents }
+        .to raise_error(ArgumentError, "Patch file does not exist: patches/missing.diff")
+    end
   end
 
   specify "local_patch_dsl_directory_fail" do
     f = formula(path: fixture("testball.rb")) do
       T.bind(self, T.class_of(Formula))
-      patch do
-        file "patches"
-      end
+      patch { file "patches" }
     end
 
-    expect { f.stable.patches.last.contents }
-      .to raise_error(ArgumentError, "Patch file must be a file: patches")
+    expect { f.stable.patches.last.contents }.to raise_error(ArgumentError, "Patch file must be a file: patches")
   end
 
-  specify "local_patch_dsl_rejects_symlink_escape" do
-    mktmpdir do |tmpdir|
+  context "with a symlink outside the tap" do
+    let(:f) do
+      tmpdir = mktmpdir
       repository = tmpdir/"repository"
       repository.mkpath
       FileUtils.cp patch_fixture("noop-a"), tmpdir/"outside.diff"
       FileUtils.ln_s tmpdir/"outside.diff", repository/"escape.diff"
 
-      f = formula(path: repository/"testball.rb") do
+      formula(path: repository/"testball.rb") do
         T.bind(self, T.class_of(Formula))
-        patch do
-          file "escape.diff"
-        end
+        patch { file "escape.diff" }
       end
+    end
 
+    specify "rejects the local patch" do
       expect { f.stable.patches.last.contents }
         .to raise_error(ArgumentError, "Patch file must be within the formula repository.")
     end
   end
 
-  specify "single_patch_dsl_for_resource" do
-    resource_url = "file://#{tarball_fixture("testball-0.1.tbz")}"
-    resource_sha256 = tarball_fixture_sha256("testball-0.1.tbz")
-    patch_url, patch_sha256 = noop_patch
+  context "with a resource" do
+    let(:f) do
+      resource_url = "file://#{tarball_fixture("testball-0.1.tbz")}"
+      resource_sha256 = tarball_fixture_sha256("testball-0.1.tbz")
+      patch_url, patch_sha256 = noop_patch
 
-    f = formula do
-      T.bind(self, T.class_of(Formula))
-      resource "some_resource" do
-        url resource_url
-        sha256 resource_sha256
+      formula do
+        T.bind(self, T.class_of(Formula))
+        resource "some_resource" do
+          url resource_url
+          sha256 resource_sha256
 
-        patch do
-          url patch_url
-          sha256 patch_sha256
+          patch do
+            url patch_url
+            sha256 patch_sha256
+          end
         end
       end
     end
-    expect(f).to have_its_resource_patched
+
+    specify "applies a single patch" do
+      expect(f).to have_its_resource_patched
+    end
   end
 
-  specify "single_patch_dsl_with_apply" do
-    patch_url = "file://#{tarball_fixture("testball-0.1-patches.tgz")}"
-    patch_sha256 = tarball_fixture_sha256("testball-0.1-patches.tgz")
+  describe "single patch dsl with apply" do
+    let(:patched_formula) do
+      patch_url = "file://#{tarball_fixture("testball-0.1-patches.tgz")}"
+      patch_sha256 = tarball_fixture_sha256("testball-0.1-patches.tgz")
 
-    expect(
       formula do
         T.bind(self, T.class_of(Formula))
         patch do
@@ -260,15 +280,19 @@ RSpec.describe "patching", type: :system do
           sha256 patch_sha256
           apply "noop-a.diff"
         end
-      end,
-    ).to be_patched
+      end
+    end
+
+    it "applies the patch" do
+      expect(patched_formula).to be_patched
+    end
   end
 
-  specify "single_patch_dsl_with_sequential_apply" do
-    patch_url = "file://#{tarball_fixture("testball-0.1-patches.tgz")}"
-    patch_sha256 = tarball_fixture_sha256("testball-0.1-patches.tgz")
+  describe "single patch dsl with sequential apply" do
+    let(:patched_formula) do
+      patch_url = "file://#{tarball_fixture("testball-0.1-patches.tgz")}"
+      patch_sha256 = tarball_fixture_sha256("testball-0.1-patches.tgz")
 
-    expect(
       formula do
         T.bind(self, T.class_of(Formula))
         patch do
@@ -276,66 +300,80 @@ RSpec.describe "patching", type: :system do
           sha256 patch_sha256
           apply "noop-a.diff", "noop-c.diff"
         end
-      end,
-    ).to be_sequentially_patched
+      end
+    end
+
+    it "applies the patch" do
+      expect(patched_formula).to be_sequentially_patched
+    end
   end
 
-  specify "single_patch_dsl_with_strip" do
-    patch_url, patch_sha256 = noop_patch
+  describe "single patch dsl with strip" do
+    let(:patched_formula) do
+      patch_url, patch_sha256 = noop_patch
 
-    expect(
       formula do
         T.bind(self, T.class_of(Formula))
         patch :p1 do
           url patch_url
           sha256 patch_sha256
         end
-      end,
-    ).to be_patched
-  end
-
-  specify "single_patch_dsl_with_strip_with_apply", :aggregate_failures do
-    patch_url = "file://#{tarball_fixture("testball-0.1-patches.tgz")}"
-    patch_sha256 = tarball_fixture_sha256("testball-0.1-patches.tgz")
-
-    external_patch = formula do
-      T.bind(self, T.class_of(Formula))
-      patch :p1 do
-        url patch_url
-        sha256 patch_sha256
-        apply "noop-a.diff"
       end
-    end.stable.patches.last
+    end
 
-    expect(external_patch).to have_attributes(strip: :p1, patch_files: ["noop-a.diff"])
-    external_patch.fetch
-    external_patch.resource.unpack do
-      expect(Pathname.pwd/external_patch.patch_files.fetch(0)).to be_a_file
+    it "applies the patch" do
+      expect(patched_formula).to be_patched
     end
   end
 
-  specify "single_patch_dsl_with_incorrect_strip" do
-    patch_url, patch_sha256 = noop_patch
+  context "with strip and apply options" do
+    let(:external_patch) do
+      patch_url = "file://#{tarball_fixture("testball-0.1-patches.tgz")}"
+      patch_sha256 = tarball_fixture_sha256("testball-0.1-patches.tgz")
 
-    expect do
-      f = formula do
+      formula do
+        T.bind(self, T.class_of(Formula))
+        patch :p1 do
+          url patch_url
+          sha256 patch_sha256
+          apply "noop-a.diff"
+        end
+      end.stable.patches.last
+    end
+
+    specify "applies a single patch", :aggregate_failures do
+      expect(external_patch).to have_attributes(strip: :p1, patch_files: ["noop-a.diff"])
+      external_patch.fetch
+      external_patch.resource.unpack { expect(Pathname.pwd/external_patch.patch_files.fetch(0)).to be_a_file }
+    end
+  end
+
+  describe "single patch dsl with incorrect strip" do
+    let(:test_formula) do
+      patch_url, patch_sha256 = noop_patch
+
+      formula do
         T.bind(self, T.class_of(Formula))
         patch :p0 do
           url patch_url
           sha256 patch_sha256
         end
       end
+    end
 
-      f.brew { |formula, _staging| formula.patch }
-    end.to raise_error(BuildError)
+    it "rejects the patch" do
+      expect do
+        test_formula.brew { |formula, _staging| formula.patch }
+      end.to raise_error(BuildError)
+    end
   end
 
-  specify "single_patch_dsl_with_incorrect_strip_with_apply" do
-    patch_url = "file://#{tarball_fixture("testball-0.1-patches.tgz")}"
-    patch_sha256 = tarball_fixture_sha256("testball-0.1-patches.tgz")
+  describe "single patch dsl with incorrect strip with apply" do
+    let(:test_formula) do
+      patch_url = "file://#{tarball_fixture("testball-0.1-patches.tgz")}"
+      patch_sha256 = tarball_fixture_sha256("testball-0.1-patches.tgz")
 
-    expect do
-      f = formula do
+      formula do
         T.bind(self, T.class_of(Formula))
         patch :p0 do
           url patch_url
@@ -343,31 +381,39 @@ RSpec.describe "patching", type: :system do
           apply "noop-a.diff"
         end
       end
+    end
 
-      f.brew { |formula, _staging| formula.patch }
-    end.to raise_error(BuildError)
+    it "rejects the patch" do
+      expect do
+        test_formula.brew { |formula, _staging| formula.patch }
+      end.to raise_error(BuildError)
+    end
   end
 
-  specify "patch_p0_dsl" do
-    patch_url = "file://#{patch_fixture("noop-b")}"
-    patch_sha256 = patch_fixture_sha256("noop-b")
+  describe "patch p0 dsl" do
+    let(:patched_formula) do
+      patch_url = "file://#{patch_fixture("noop-b")}"
+      patch_sha256 = patch_fixture_sha256("noop-b")
 
-    expect(
       formula do
         T.bind(self, T.class_of(Formula))
         patch :p0 do
           url patch_url
           sha256 patch_sha256
         end
-      end,
-    ).to be_patched
+      end
+    end
+
+    it "applies the patch" do
+      expect(patched_formula).to be_patched
+    end
   end
 
-  specify "patch_p0_dsl_with_apply" do
-    patch_url = "file://#{tarball_fixture("testball-0.1-patches.tgz")}"
-    patch_sha256 = tarball_fixture_sha256("testball-0.1-patches.tgz")
+  describe "patch p0 dsl with apply" do
+    let(:patched_formula) do
+      patch_url = "file://#{tarball_fixture("testball-0.1-patches.tgz")}"
+      patch_sha256 = tarball_fixture_sha256("testball-0.1-patches.tgz")
 
-    expect(
       formula do
         T.bind(self, T.class_of(Formula))
         patch :p0 do
@@ -375,53 +421,69 @@ RSpec.describe "patching", type: :system do
           sha256 patch_sha256
           apply "noop-b.diff"
         end
-      end,
-    ).to be_patched
+      end
+    end
+
+    it "applies the patch" do
+      expect(patched_formula).to be_patched
+    end
   end
 
-  specify "patch_string" do
-    patch_contents = File.read(patch_fixture("noop-a"))
+  describe "patch string" do
+    let(:patched_formula) do
+      patch_contents = File.read(patch_fixture("noop-a"))
 
-    expect(
       formula do
         T.bind(self, T.class_of(Formula))
         patch patch_contents
-      end,
-    ).to be_patched
+      end
+    end
+
+    it "applies the patch" do
+      expect(patched_formula).to be_patched
+    end
   end
 
-  specify "patch_string_with_strip" do
-    patch_contents = File.read(patch_fixture("noop-b"))
+  describe "patch string with strip" do
+    let(:patched_formula) do
+      patch_contents = File.read(patch_fixture("noop-b"))
 
-    expect(
       formula do
         T.bind(self, T.class_of(Formula))
         patch :p0, patch_contents
-      end,
-    ).to be_patched
+      end
+    end
+
+    it "applies the patch" do
+      expect(patched_formula).to be_patched
+    end
   end
 
-  specify "single_patch_dsl_missing_apply_fail" do
-    patch_url = "file://#{tarball_fixture("testball-0.1-patches.tgz")}"
-    patch_sha256 = tarball_fixture_sha256("testball-0.1-patches.tgz")
+  describe "single patch dsl missing apply fail" do
+    let(:patched_formula) do
+      patch_url = "file://#{tarball_fixture("testball-0.1-patches.tgz")}"
+      patch_sha256 = tarball_fixture_sha256("testball-0.1-patches.tgz")
 
-    expect(
       formula do
         T.bind(self, T.class_of(Formula))
         patch do
           url patch_url
           sha256 patch_sha256
         end
-      end,
-    ).to miss_apply
+      end
+    end
+
+    it "requires an explicit file" do
+      expect(patched_formula).to miss_apply
+    end
   end
 
-  specify "single_patch_dsl_with_apply_enoent_fail" do
-    patch_url = "file://#{tarball_fixture("testball-0.1-patches.tgz")}"
-    patch_sha256 = tarball_fixture_sha256("testball-0.1-patches.tgz")
+  describe "single patch dsl with apply enoent fail" do
+    let(:test_formula) do
+      patch_url = "file://#{tarball_fixture("testball-0.1-patches.tgz")}"
+      patch_sha256 = tarball_fixture_sha256("testball-0.1-patches.tgz")
 
-    expect do
-      f = formula do
+      formula do
         T.bind(self, T.class_of(Formula))
         patch do
           url patch_url
@@ -429,23 +491,31 @@ RSpec.describe "patching", type: :system do
           apply "patches/noop-a.diff"
         end
       end
+    end
 
-      f.brew { |formula, _staging| formula.patch }
-    end.to raise_error(Errno::ENOENT)
+    it "rejects the patch" do
+      expect do
+        test_formula.brew { |formula, _staging| formula.patch }
+      end.to raise_error(Errno::ENOENT)
+    end
   end
 
-  specify "patch_dsl_with_homebrew_prefix" do
-    patch_url = "file://#{patch_fixture("noop-d")}"
-    patch_sha256 = patch_fixture_sha256("noop-d")
+  describe "patch dsl with homebrew prefix" do
+    let(:patched_formula) do
+      patch_url = "file://#{patch_fixture("noop-d")}"
+      patch_sha256 = patch_fixture_sha256("noop-d")
 
-    expect(
       formula do
         T.bind(self, T.class_of(Formula))
         patch do
           url patch_url
           sha256 patch_sha256
         end
-      end,
-    ).to be_patched_with_homebrew_prefix
+      end
+    end
+
+    it "applies the patch" do
+      expect(patched_formula).to be_patched_with_homebrew_prefix
+    end
   end
 end

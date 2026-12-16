@@ -261,17 +261,21 @@ RSpec.describe SharedAudits do
     before { described_class.pull_request_commit_email_domains = nil }
     after { described_class.pull_request_commit_email_domains = nil }
 
-    it "returns the email domains of the pull request's commit authors" do
-      event_path = mktmpdir/"event.json"
-      event_path.write(JSON.generate({ pull_request: { commits_url: } }))
-      ENV["GITHUB_EVENT_PATH"] = event_path.to_s
-      first_page = [{ "commit" => { "author" => { "email" => "Jo@Acme.io" } } }]
-      second_page = [{ "commit" => { "author" => { "email" => "x@brew.sh" } } }]
-      allow(GitHub::API).to receive(:paginate_rest).with(commits_url)
-                                                   .and_yield(first_page, 1)
-                                                   .and_yield(second_page, 2)
+    context "with a pull request" do
+      before do
+        event_path = mktmpdir/"event.json"
+        event_path.write(JSON.generate({ pull_request: { commits_url: } }))
+        ENV["GITHUB_EVENT_PATH"] = event_path.to_s
+        first_page = [{ "commit" => { "author" => { "email" => "Jo@Acme.io" } } }]
+        second_page = [{ "commit" => { "author" => { "email" => "x@brew.sh" } } }]
+        allow(GitHub::API).to receive(:paginate_rest).with(commits_url)
+                                                     .and_yield(first_page, 1)
+                                                     .and_yield(second_page, 2)
+      end
 
-      expect(described_class.pull_request_commit_email_domains).to eq(["acme.io", "brew.sh"])
+      it "returns the commit authors' email domains" do
+        expect(described_class.pull_request_commit_email_domains).to eq(["acme.io", "brew.sh"])
+      end
     end
 
     it "returns no domains outside a pull request" do
@@ -338,22 +342,25 @@ RSpec.describe SharedAudits do
     it "reports a `livecheck` block that uses `skip`" do
       cask = Cask::Cask.new("livecheck-skip") do
         url "https://github.com/acme/app/releases/download/1.0/app.dmg"
-        livecheck do
-          skip "No version information available"
-        end
+        livecheck { skip "No version information available" }
       end
 
       expect(described_class.livecheck_required_problem(cask)).to include("uses `skip` in its `livecheck` block")
     end
 
-    it "reports URLs without a default `livecheck` strategy" do
-      f = formula do
-        T.bind(self, T.class_of(Formula))
-        homepage "https://brew.sh"
-        url "https://brew.sh/foo-1.0.tar.gz"
+    context "without a default `livecheck` strategy" do
+      let(:f) do
+        formula do
+          T.bind(self, T.class_of(Formula))
+          homepage "https://brew.sh"
+          url "https://brew.sh/foo-1.0.tar.gz"
+        end
       end
 
-      expect(described_class.livecheck_required_problem(f)).to include("New formulae must have a working `livecheck`")
+      it "reports URLs" do
+        expect(described_class.livecheck_required_problem(f))
+          .to include("New formulae must have a working `livecheck`")
+      end
     end
 
     it "accepts URLs with a default `livecheck` strategy" do
@@ -365,19 +372,23 @@ RSpec.describe SharedAudits do
       expect(described_class.livecheck_required_problem(cask)).to be_nil
     end
 
-    it "accepts a `livecheck` block that does not use `skip`" do
-      f = formula do
-        T.bind(self, T.class_of(Formula))
-        homepage "https://brew.sh"
-        url "https://brew.sh/foo-1.0.tar.gz"
+    context "with a `livecheck` block that does not use `skip`" do
+      let(:f) do
+        formula do
+          T.bind(self, T.class_of(Formula))
+          homepage "https://brew.sh"
+          url "https://brew.sh/foo-1.0.tar.gz"
 
-        livecheck do
-          url :homepage
-          regex(/foo[._-]v?(\d+(?:\.\d+)+)\.t/i)
+          livecheck do
+            url :homepage
+            regex(/foo[._-]v?(\d+(?:\.\d+)+)\.t/i)
+          end
         end
       end
 
-      expect(described_class.livecheck_required_problem(f)).to be_nil
+      it "accepts the block" do
+        expect(described_class.livecheck_required_problem(f)).to be_nil
+      end
     end
   end
 

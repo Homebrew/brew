@@ -60,28 +60,36 @@ RSpec.describe Cask::Appcast do
       expect(described_class.find(app)).to be_nil
     end
 
-    it "finds an Electron Builder appcast from a generic provider" do
-      write_app_update_yml <<~YAML
-        url: https://update.example.com
-      YAML
-      allow(described_class).to receive(:url_exist?).and_return(false)
-      allow(described_class).to receive(:url_exist?)
-        .with("https://update.example.com/latest-mac.yml")
-        .and_return(true)
-      expect(described_class.find(app))
-        .to have_attributes(url: "https://update.example.com/latest-mac.yml", strategy: :electron_builder)
+    context "with a generic provider" do
+      before do
+        write_app_update_yml <<~YAML
+          url: https://update.example.com
+        YAML
+        allow(described_class).to receive(:url_exist?).and_return(false)
+        allow(described_class).to receive(:url_exist?).with("https://update.example.com/latest-mac.yml")
+                                                      .and_return(true)
+      end
+
+      it "finds an Electron Builder appcast" do
+        expect(described_class.find(app))
+          .to have_attributes(url: "https://update.example.com/latest-mac.yml", strategy: :electron_builder)
+      end
     end
 
-    it "joins Electron Builder URLs without doubling slashes" do
-      write_app_update_yml <<~YAML
-        url: https://update.example.com/packages/
-      YAML
-      allow(described_class).to receive(:url_exist?).and_return(false)
-      allow(described_class).to receive(:url_exist?)
-        .with("https://update.example.com/packages/latest-mac.yml")
-        .and_return(true)
-      expect(described_class.find(app))
-        .to have_attributes(url: "https://update.example.com/packages/latest-mac.yml", strategy: :electron_builder)
+    context "without doubling slashes" do
+      before do
+        write_app_update_yml <<~YAML
+          url: https://update.example.com/packages/
+        YAML
+        allow(described_class).to receive(:url_exist?).and_return(false)
+        allow(described_class).to receive(:url_exist?).with("https://update.example.com/packages/latest-mac.yml")
+                                                      .and_return(true)
+      end
+
+      it "joins Electron Builder URLs" do
+        expect(described_class.find(app))
+          .to have_attributes(url: "https://update.example.com/packages/latest-mac.yml", strategy: :electron_builder)
+      end
     end
 
     it "returns nil when app-update.yml is empty" do
@@ -110,23 +118,30 @@ RSpec.describe Cask::Appcast do
       expect(described_class.find(app)).to be_nil
     end
 
-    it "probes each absolute candidate URL once" do
-      write_app_update_yml <<~YAML
-        provider: s3
-        bucket: example-bucket
-        region: us-east-1
-      YAML
-      probed = []
-      allow(described_class).to receive(:url_exist?) do |url|
-        probed << url
-        false
+    context "with duplicate candidate URLs" do
+      let(:probed) { [] }
+
+      before do
+        write_app_update_yml <<~YAML
+          provider: s3
+          bucket: example-bucket
+          region: us-east-1
+        YAML
+
+        allow(described_class).to receive(:url_exist?) do |url|
+          probed << url
+          false
+        end
+        described_class.find(app)
       end
-      described_class.find(app)
-      expect(probed).to contain_exactly(
-        "https://example-bucket.s3.amazonaws.com/latest-mac.yml",
-        "https://s3-us-east-1.amazonaws.com/example-bucket/latest-mac.yml",
-        "https://s3.amazonaws.com/example-bucket/latest-mac.yml",
-      )
+
+      it "probes each absolute URL once" do
+        expect(probed).to contain_exactly(
+          "https://example-bucket.s3.amazonaws.com/latest-mac.yml",
+          "https://s3-us-east-1.amazonaws.com/example-bucket/latest-mac.yml",
+          "https://s3.amazonaws.com/example-bucket/latest-mac.yml",
+        )
+      end
     end
 
     it "names the manifest after the update channel" do
@@ -136,9 +151,7 @@ RSpec.describe Cask::Appcast do
         channel: beta
       YAML
       allow(described_class).to receive(:url_exist?).and_return(false)
-      allow(described_class).to receive(:url_exist?)
-        .with("https://update.example.com/beta-mac.yml")
-        .and_return(true)
+      allow(described_class).to receive(:url_exist?).with("https://update.example.com/beta-mac.yml").and_return(true)
       expect(described_class.find(app))
         .to have_attributes(url: "https://update.example.com/beta-mac.yml", strategy: :electron_builder)
     end

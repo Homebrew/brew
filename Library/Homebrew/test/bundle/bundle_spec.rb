@@ -127,28 +127,32 @@ RSpec.describe Homebrew::Bundle do
       FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"testuser"
     end
 
-    %w[deno deno-alias deno-old homebrew/core/deno testuser/testtap/deno].each do |name|
-      it "marks the installed receipt for #{name}" do
-        T.bind(self, RSpec::Core::ExampleGroup)
-        tap = name.start_with?("testuser/") ? Tap.fetch("testuser/testtap") : CoreTap.instance
-        formula_path = write_test_file(tap.new_formula_path("deno"), <<~RUBY)
-          class Deno < Formula
-            url "https://brew.sh/deno-1.0.tar.gz"
-          end
-        RUBY
-        (tap.path/"Aliases").mkpath
-        (tap.path/"Aliases/deno-alias").make_symlink(formula_path)
-        (tap.path/"formula_renames.json").write JSON.generate("deno-old" => "deno")
-        tap.clear_cache
-        receipt = HOMEBREW_CELLAR/"deno/1.0"/AbstractTab::FILENAME
-        receipt.dirname.mkpath
-        tab = Tab.empty
-        tab.tabfile = receipt
-        tab.write
+    let(:receipt) { HOMEBREW_CELLAR/"deno/1.0"/AbstractTab::FILENAME }
 
-        described_class.mark_as_installed_on_request!([Homebrew::Bundle::Dsl::Entry.new(:brew, name)])
+    test_each(%w[deno deno-alias deno-old homebrew/core/deno testuser/testtap/deno]) do |name|
+      context "with #{name}" do
+        before do
+          tap = name.start_with?("testuser/") ? Tap.fetch("testuser/testtap") : CoreTap.instance
+          formula_path = write_test_file(tap.new_formula_path("deno"), <<~RUBY)
+            class Deno < Formula
+              url "https://brew.sh/deno-1.0.tar.gz"
+            end
+          RUBY
+          (tap.path/"Aliases").mkpath
+          (tap.path/"Aliases/deno-alias").make_symlink(formula_path)
+          (tap.path/"formula_renames.json").write JSON.generate("deno-old" => "deno")
+          tap.clear_cache
+          receipt.dirname.mkpath
+          tab = Tab.empty
+          tab.tabfile = receipt
+          tab.write
+        end
 
-        expect(JSON.parse(receipt.read).fetch("installed_on_request")).to be(true)
+        it "marks the installed receipt" do
+          described_class.mark_as_installed_on_request!([Homebrew::Bundle::Dsl::Entry.new(:brew, name)])
+
+          expect(JSON.parse(receipt.read).fetch("installed_on_request")).to be(true)
+        end
       end
     end
   end

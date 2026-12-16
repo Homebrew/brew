@@ -187,10 +187,7 @@ RSpec.describe Homebrew::Livecheck::Strategy::Xml do
     it "extracts versions from element attributes" do
       expect(xml.versions_from_content(content_version_attr, regex) do |xml, regex|
         xml.get_elements("/items/item").map do |item|
-          version = item["version"]
-          next if version.blank?
-
-          version[regex, 1]
+          item["version"].presence&.[](regex, 1)
         end
       end).to eq(matches[:content])
     end

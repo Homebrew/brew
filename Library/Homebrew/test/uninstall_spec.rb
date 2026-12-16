@@ -81,22 +81,28 @@ RSpec.describe Homebrew::Uninstall do
       expect(Homebrew).to have_failed
     end
 
-    specify "when a formula built from source needs the keg to build" do
-      build_dependency = formula("build_dependency", url: "f-1")
-      build_dependent = formula("build_dependent") do
-        T.bind(self, T.class_of(Formula))
-        url "f-1"
-        depends_on "build_dependency" => :build
-      end
-      [build_dependency, build_dependent].each do |f|
-        f.latest_installed_prefix.mkpath
-        Keg.new(f.latest_installed_prefix).optlink
-        stub_formula_loader f
-      end
-      kegs_by_rack = { build_dependency.rack => [Keg.new(build_dependency.latest_installed_prefix)] }
+    context "with a source build that needs the keg" do
+      let!(:build_dependency) { formula("build_dependency", url: "f-1") }
 
-      expect { described_class.handle_unsatisfied_dependents(kegs_by_rack) }
-        .to output(/required to build build_dependent, which is currently installed/).to_stderr
+      before do
+        build_dependent = formula("build_dependent") do
+          T.bind(self, T.class_of(Formula))
+          url "f-1"
+          depends_on "build_dependency" => :build
+        end
+        [build_dependency, build_dependent].each do |f|
+          f.latest_installed_prefix.mkpath
+          Keg.new(f.latest_installed_prefix).optlink
+          stub_formula_loader f
+        end
+      end
+
+      specify "keeps the build dependency" do
+        kegs_by_rack = { build_dependency.rack => [Keg.new(build_dependency.latest_installed_prefix)] }
+
+        expect { described_class.handle_unsatisfied_dependents(kegs_by_rack) }
+          .to output(/required to build build_dependent, which is currently installed/).to_stderr
+      end
     end
 
     def install_formula(name, receipt_dependency: nil, outdated: false)
@@ -118,45 +124,59 @@ RSpec.describe Homebrew::Uninstall do
       f
     end
 
-    specify "when upgrading outdated dependents stops them requiring the keg" do
-      former_dependency = install_formula("former_dependency")
-      install_formula("outdated_dependent", receipt_dependency: "former_dependency", outdated: true)
-      install_formula("pinned_dependent", receipt_dependency: "former_dependency", outdated: true).pin
-      kegs_by_rack = { former_dependency.rack => [Keg.new(former_dependency.latest_installed_prefix)] }
+    context "when upgrading outdated dependents" do
+      let(:test_kegs_by_rack) do
+        former_dependency = install_formula("former_dependency")
+        install_formula("outdated_dependent", receipt_dependency: "former_dependency", outdated: true)
+        install_formula("pinned_dependent", receipt_dependency: "former_dependency", outdated: true).pin
+        { former_dependency.rack => [Keg.new(former_dependency.latest_installed_prefix)] }
+      end
 
-      expect { described_class.handle_unsatisfied_dependents(kegs_by_rack, named_args: ["former_dependency"]) }
-        .to output(<<~EOS).to_stderr
-          Error: Refusing to uninstall #{HOMEBREW_CELLAR}/former_dependency/1
-          because it is required by outdated_dependent and pinned_dependent, which are currently installed.
-          To stop the dependents below from requiring it, run:
-            brew unpin pinned_dependent
-            brew upgrade outdated_dependent pinned_dependent
-          You can override this and force removal with:
-            brew uninstall --ignore-dependencies former_dependency
-        EOS
+      specify "when upgrading outdated dependents stops them requiring the keg" do
+        expect { described_class.handle_unsatisfied_dependents(test_kegs_by_rack, named_args: ["former_dependency"]) }
+          .to output(<<~EOS).to_stderr
+            Error: Refusing to uninstall #{HOMEBREW_CELLAR}/former_dependency/1
+            because it is required by outdated_dependent and pinned_dependent, which are currently installed.
+            To stop the dependents below from requiring it, run:
+              brew unpin pinned_dependent
+              brew upgrade outdated_dependent pinned_dependent
+            You can override this and force removal with:
+              brew uninstall --ignore-dependencies former_dependency
+          EOS
+      end
     end
 
-    specify "when a cask requires the keg as well" do
-      former_dependency = install_formula("former_dependency")
-      install_formula("outdated_dependent", receipt_dependency: "former_dependency", outdated: true)
-      keg = Keg.new(former_dependency.latest_installed_prefix)
-      allow(InstalledDependents).to receive(:find_some_installed_dependents)
-        .and_return([[keg], ["dependent_cask", "outdated_dependent"]])
+    context "when a cask also requires the keg" do
+      let!(:former_dependency) { install_formula("former_dependency") }
 
-      expect { described_class.handle_unsatisfied_dependents({ former_dependency.rack => [keg] }) }
-        .not_to output(/brew upgrade/).to_stderr
+      before { install_formula("outdated_dependent", receipt_dependency: "former_dependency", outdated: true) }
+
+      specify "when a cask requires the keg as well" do
+        keg = Keg.new(former_dependency.latest_installed_prefix)
+        allow(InstalledDependents).to receive(:find_some_installed_dependents)
+          .and_return([[keg], ["dependent_cask", "outdated_dependent"]])
+
+        expect { described_class.handle_unsatisfied_dependents({ former_dependency.rack => [keg] }) }
+          .not_to output(/brew upgrade/).to_stderr
+      end
     end
 
-    specify "when a dependent requires the keg under another name" do
-      former_dependency = install_formula("former_dependency")
-      install_formula("outdated_dependent", receipt_dependency: "former_dependency", outdated: true)
-      install_formula("other_dependent", receipt_dependency: "former_dependency_alias")
-      keg = Keg.new(former_dependency.latest_installed_prefix)
-      allow(InstalledDependents).to receive(:find_some_installed_dependents)
-        .and_return([[keg], ["other_dependent", "outdated_dependent"]])
+    context "when a dependent requires the keg under another name" do
+      let!(:former_dependency) { install_formula("former_dependency") }
 
-      expect { described_class.handle_unsatisfied_dependents({ former_dependency.rack => [keg] }) }
-        .not_to output(/brew upgrade/).to_stderr
+      before do
+        install_formula("outdated_dependent", receipt_dependency: "former_dependency", outdated: true)
+        install_formula("other_dependent", receipt_dependency: "former_dependency_alias")
+      end
+
+      specify "when a dependent requires the keg under another name" do
+        keg = Keg.new(former_dependency.latest_installed_prefix)
+        allow(InstalledDependents).to receive(:find_some_installed_dependents)
+          .and_return([[keg], ["other_dependent", "outdated_dependent"]])
+
+        expect { described_class.handle_unsatisfied_dependents({ former_dependency.rack => [keg] }) }
+          .not_to output(/brew upgrade/).to_stderr
+      end
     end
 
     specify "when a stale install receipt lists the keg that another formula still declares" do

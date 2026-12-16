@@ -104,12 +104,15 @@ RSpec.describe Cask::Artifact::AppImage, :cask do
     end
 
     describe "when a self-updater replaces the target in place" do
-      it "keeps the Caskroom back-link valid and pointing at the new contents", :aggregate_failures do
+      def replacement = "#!/bin/sh\necho \"AppImage v2\"\n"
+
+      before do
         install_phase
 
-        replacement = "#!/bin/sh\necho \"AppImage v2\"\n"
         File.write(target_path, replacement)
+      end
 
+      it "keeps the Caskroom back-link valid and pointing at the new contents", :aggregate_failures do
         expect(source_path).to be_a_symlink
         expect(source_path.readlink).to exist
         expect(File.read(source_path)).to eq(replacement)
@@ -256,20 +259,22 @@ RSpec.describe Cask::Artifact::AppImage, :cask do
       expect(source_path).not_to exist
     end
 
-    it "removes the dangling target without raising when a self-updater already deleted the versioned source",
-       :aggregate_failures do
-      # The exact breakage this stanza fixes: `source` is gone and the
-      # `target` symlink is left dangling.
-      source_path.delete
+    context "when a self-updater already deleted the versioned source" do
+      before do
+        # The exact breakage this stanza fixes: `source` is gone and the
+        # `target` symlink is left dangling.
+        source_path.delete
+      end
 
-      expect(target_path).to be_a_symlink
-      expect(target_path).not_to exist
-      expect(source_path).not_to exist
+      it "removes the dangling target without raising",
+         :aggregate_failures do
+        expect(target_path).to be_a_symlink
+        expect([target_path, source_path]).to all(satisfy { |path| !path.exist? })
+        expect { uninstall_phase }.not_to raise_error
 
-      expect { uninstall_phase }.not_to raise_error
-
-      expect(target_path).not_to be_a_symlink
-      expect(target_path).not_to exist
+        expect(target_path).not_to be_a_symlink
+        expect(target_path).not_to exist
+      end
     end
 
     describe "during an upgrade" do

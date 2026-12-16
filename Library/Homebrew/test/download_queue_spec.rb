@@ -64,33 +64,42 @@ RSpec.describe Homebrew::DownloadQueue do
     expect(download_queue.downloaded_and_verified?(downloadable)).to be(true)
   end
 
-  it "defers multi-line failure details on a TTY until the in-place redraw has finished", :aggregate_failures do
-    stub_colour_terminal
-    allow(downloadable).to receive(:fetched_size).and_return(nil)
-    failure_message = "line one\nline two"
-    allow(retryable_download).to receive(:fetch)
-      .and_raise(DownloadError.new(downloadable, RuntimeError.new(failure_message)))
+  context "with a TTY and multiple download failures" do
+    let(:failure_message) { "line one\nline two" }
 
-    download_queue.enqueue(downloadable)
+    let(:combined_output) do
+      # Stub the write methods (rather than reassigning $stdout/$stderr) so both
+      # streams append to one buffer in call order, the same way they'd interleave
+      # on a real terminal.
+      +""
+    end
 
-    # Stub the write methods (rather than reassigning $stdout/$stderr) so both
-    # streams append to one buffer in call order, the same way they'd interleave
-    # on a real terminal.
-    combined_output = +""
-    allow($stdout).to receive(:print) { |message| combined_output << message }
-    allow($stdout).to receive(:flush)
-    allow($stderr).to receive(:puts) { |message| combined_output << "#{message}\n" }
+    before do
+      stub_colour_terminal
+      allow(downloadable).to receive(:fetched_size).and_return(nil)
 
-    download_queue.fetch
+      allow(retryable_download).to receive(:fetch)
+        .and_raise(DownloadError.new(downloadable, RuntimeError.new(failure_message)))
 
-    show_cursor_index = combined_output.index(Tty.show_cursor)
-    failure_index = combined_output.index(failure_message)
+      download_queue.enqueue(downloadable)
 
-    expect([show_cursor_index, failure_index]).not_to include(nil)
-    # The redraw loop assumes every line it prints in-place occupies exactly one
-    # terminal row, so a multi-line failure must be held back until the cursor is
-    # restored to normal scrolling, not printed while the redraw is still live.
-    expect(failure_index).to be > show_cursor_index
+      allow($stdout).to receive(:print) { |message| combined_output << message }
+      allow($stdout).to receive(:flush)
+      allow($stderr).to receive(:puts) { |message| combined_output << "#{message}\n" }
+
+      download_queue.fetch
+    end
+
+    it "defers multi-line failure details until the in-place redraw has finished", :aggregate_failures do
+      show_cursor_index = combined_output.index(Tty.show_cursor)
+      failure_index = combined_output.index(failure_message)
+
+      expect([show_cursor_index, failure_index]).not_to include(nil)
+      # The redraw loop assumes every line it prints in-place occupies exactly one
+      # terminal row, so a multi-line failure must be held back until the cursor is
+      # restored to normal scrolling, not printed while the redraw is still live.
+      expect(failure_index).to be > show_cursor_index
+    end
   end
 
   def bottle_manifest(downloaded:)
@@ -109,15 +118,19 @@ RSpec.describe Homebrew::DownloadQueue do
     manifest
   end
 
-  it "fetches only downloads of the given class and keeps others queued unreported", :aggregate_failures do
-    manifest = bottle_manifest(downloaded: true)
-    download_queue.enqueue(manifest)
-    download_queue.enqueue(downloadable)
+  context "with multiple download classes" do
+    before do
+      manifest = bottle_manifest(downloaded: true)
+      download_queue.enqueue(manifest)
+      download_queue.enqueue(downloadable)
+    end
 
-    expect do
-      download_queue.fetch(only: Resource::BottleManifest)
-    end.to output(/Bottle Manifest testball/).to_stderr
-    expect(download_queue.downloads.keys).to eq [downloadable]
+    it "fetches only the requested class and leaves the rest queued and unreported", :aggregate_failures do
+      expect do
+        download_queue.fetch(only: Resource::BottleManifest)
+      end.to output(/Bottle Manifest testball/).to_stderr
+      expect(download_queue.downloads.keys).to eq [downloadable]
+    end
   end
 
   it "raises and clears queue state on a bottle manifest failure in parallel mode", :aggregate_failures do
@@ -149,112 +162,133 @@ RSpec.describe Homebrew::DownloadQueue do
     expect(Homebrew).not_to have_failed
   end
 
-  it "removes known-bad cached files for checksum mismatch failures", :aggregate_failures do
-    write_test_file(cached_download, "corrupt")
-    allow(retryable_download).to receive(:fetch)
-      .and_raise(ChecksumMismatchError.new(cached_download, Checksum.new("aa" * 32), Checksum.new("bb" * 32)))
+  context "with a corrupt cached download" do
+    before do
+      write_test_file(cached_download, "corrupt")
+      allow(retryable_download).to receive(:fetch).and_raise(checksum_mismatch)
+    end
 
-    download_queue.enqueue(downloadable)
+    def expect_checksum_failure
+      download_queue.enqueue(downloadable)
 
-    # The reported checksum comes from the failed verification rather than
-    # rehashing the file, which the report itself has already removed.
-    expect { download_queue.fetch }
-      .to output(/Bottle testball reports different checksum: +#{"aa" * 32}/).to_stderr
-      .and output(/checksum of downloaded file: +#{"bb" * 32}/).to_stdout
-    expect(download_queue.failed_downloads).to eq([downloadable])
-    expect(cached_download).not_to exist
-    expect(Homebrew).to have_failed
+      # The reported checksum comes from the failed verification rather than
+      # rehashing the file, which the report itself has already removed.
+      expect { download_queue.fetch }
+        .to output(/Bottle testball reports different checksum: +#{"aa" * 32}/).to_stderr
+        .and output(/checksum of downloaded file: +#{"bb" * 32}/).to_stdout
+      expect(download_queue.failed_downloads).to eq([downloadable])
+      expect(cached_download).not_to exist
+      expect(Homebrew).to have_failed
+    end
+
+    it "removes known-bad cached files for checksum mismatch failures", :aggregate_failures do
+      expect_checksum_failure
+    end
+
+    it "removes known-bad cached files for checksum mismatch failures in serial mode", :aggregate_failures do
+      allow(Homebrew::EnvConfig).to receive(:download_concurrency).and_return(1)
+      expect_checksum_failure
+    end
   end
 
-  it "removes known-bad cached files for checksum mismatch failures in serial mode", :aggregate_failures do
-    allow(Homebrew::EnvConfig).to receive(:download_concurrency).and_return(1)
-    write_test_file(cached_download, "corrupt")
-    allow(retryable_download).to receive(:fetch)
-      .and_raise(ChecksumMismatchError.new(cached_download, Checksum.new("aa" * 32), Checksum.new("bb" * 32)))
+  context "for tolerated checksum mismatches" do
+    before do
+      write_test_file(cached_download, "corrupt")
+      allow(retryable_download).to receive(:fetch)
+        .and_raise(ChecksumMismatchError.new(cached_download, Checksum.new("aa" * 32), Checksum.new("bb" * 32)))
 
-    download_queue.enqueue(downloadable)
+      download_queue.enqueue(downloadable)
+    end
 
-    expect { download_queue.fetch }
-      .to output(/Bottle testball reports different checksum: +#{"aa" * 32}/).to_stderr
-      .and output(/checksum of downloaded file: +#{"bb" * 32}/).to_stdout
-    expect(download_queue.failed_downloads).to eq([downloadable])
-    expect(cached_download).not_to exist
-    expect(Homebrew).to have_failed
+    it "removes known-bad cached files", :aggregate_failures do
+      expect { download_queue.fetch(allow_failures: true) }.to output(/✘/).to_stderr
+      expect(cached_download).not_to exist
+      expect(Homebrew).not_to have_failed
+    end
   end
 
-  it "removes known-bad cached files for tolerated checksum mismatches", :aggregate_failures do
-    write_test_file(cached_download, "corrupt")
-    allow(retryable_download).to receive(:fetch)
-      .and_raise(ChecksumMismatchError.new(cached_download, Checksum.new("aa" * 32), Checksum.new("bb" * 32)))
+  context "for tolerated checksum mismatches in serial mode" do
+    before do
+      allow(Homebrew::EnvConfig).to receive(:download_concurrency).and_return(1)
+      write_test_file(cached_download, "corrupt")
+      allow(retryable_download).to receive(:fetch)
+        .and_raise(ChecksumMismatchError.new(cached_download, Checksum.new("aa" * 32), Checksum.new("bb" * 32)))
 
-    download_queue.enqueue(downloadable)
+      download_queue.enqueue(downloadable)
+    end
 
-    expect { download_queue.fetch(allow_failures: true) }.to output(/✘/).to_stderr
-    expect(cached_download).not_to exist
-    expect(Homebrew).not_to have_failed
+    it "removes known-bad cached files", :aggregate_failures do
+      expect { download_queue.fetch(allow_failures: true) }.to output(/✘/).to_stderr
+      expect(cached_download).not_to exist
+      expect(Homebrew).not_to have_failed
+    end
   end
 
-  it "removes known-bad cached files for tolerated checksum mismatches in serial mode", :aggregate_failures do
-    allow(Homebrew::EnvConfig).to receive(:download_concurrency).and_return(1)
-    write_test_file(cached_download, "corrupt")
-    allow(retryable_download).to receive(:fetch)
-      .and_raise(ChecksumMismatchError.new(cached_download, Checksum.new("aa" * 32), Checksum.new("bb" * 32)))
+  context "for fatal checksum mismatches" do
+    before do
+      write_test_file(cached_download, "corrupt")
+      allow(retryable_download).to receive(:fetch)
+        .and_raise(ChecksumMismatchError.new(cached_download, Checksum.new("aa" * 32), Checksum.new("bb" * 32)))
 
-    download_queue.enqueue(downloadable)
+      download_queue.enqueue(downloadable)
+    end
 
-    expect { download_queue.fetch(allow_failures: true) }.to output(/✘/).to_stderr
-    expect(cached_download).not_to exist
-    expect(Homebrew).not_to have_failed
+    it "removes known-bad cached files", :aggregate_failures do
+      expect { download_queue.fetch }.to output(/different checksum/).to_stderr
+      expect(cached_download).not_to exist
+      expect(download_queue.failed_downloads).to eq([downloadable])
+    end
   end
 
-  it "removes known-bad cached files for fatal checksum mismatches", :aggregate_failures do
-    write_test_file(cached_download, "corrupt")
-    allow(retryable_download).to receive(:fetch)
-      .and_raise(ChecksumMismatchError.new(cached_download, Checksum.new("aa" * 32), Checksum.new("bb" * 32)))
+  context "when downloads share a cached file" do
+    let(:shared_downloadable) do
+      instance_double(
+        Downloadable,
+        cached_download:,
+        download_key: cached_download,
+        checksum:                        nil,
+        downloaded_and_valid?:           false,
+        downloader:                      nil,
+        download_queue_message:          "API Source testball",
+        download_queue_name:             "testball",
+        download_queue_type:             "API Source",
+        staged_path_from_download_queue: nil,
+      )
+    end
 
-    download_queue.enqueue(downloadable)
+    before do
+      write_test_file(cached_download, "corrupt")
+      shared_downloadable
 
-    expect { download_queue.fetch }.to output(/different checksum/).to_stderr
-    expect(cached_download).not_to exist
-    expect(download_queue.failed_downloads).to eq([downloadable])
+      allow(retryable_download).to receive(:fetch)
+        .and_raise(ChecksumMismatchError.new(cached_download, Checksum.new("aa" * 32), Checksum.new("bb" * 32)))
+
+      download_queue.enqueue(downloadable)
+      download_queue.enqueue(shared_downloadable)
+    end
+
+    it "reports every fatal checksum mismatch", :aggregate_failures do
+      expect { download_queue.fetch }.to output(/different checksum.*different checksum/m).to_stderr
+      expect(cached_download).not_to exist
+      expect(download_queue.failed_downloads).to contain_exactly(downloadable, shared_downloadable)
+    end
   end
 
-  it "reports every fatal checksum mismatch when downloads share a cached file", :aggregate_failures do
-    write_test_file(cached_download, "corrupt")
-    shared_downloadable = instance_double(
-      Downloadable,
-      cached_download:,
-      download_key: cached_download,
-      checksum:                        nil,
-      downloaded_and_valid?:           false,
-      downloader:                      nil,
-      download_queue_message:          "API Source testball",
-      download_queue_name:             "testball",
-      download_queue_type:             "API Source",
-      staged_path_from_download_queue: nil,
-    )
-    allow(retryable_download).to receive(:fetch)
-      .and_raise(ChecksumMismatchError.new(cached_download, Checksum.new("aa" * 32), Checksum.new("bb" * 32)))
+  context "for fatal checksum mismatches in serial mode" do
+    before do
+      allow(Homebrew::EnvConfig).to receive(:download_concurrency).and_return(1)
+      write_test_file(cached_download, "corrupt")
+      allow(retryable_download).to receive(:fetch)
+        .and_raise(ChecksumMismatchError.new(cached_download, Checksum.new("aa" * 32), Checksum.new("bb" * 32)))
 
-    download_queue.enqueue(downloadable)
-    download_queue.enqueue(shared_downloadable)
+      download_queue.enqueue(downloadable)
+    end
 
-    expect { download_queue.fetch }.to output(/different checksum.*different checksum/m).to_stderr
-    expect(cached_download).not_to exist
-    expect(download_queue.failed_downloads).to contain_exactly(downloadable, shared_downloadable)
-  end
-
-  it "removes known-bad cached files for fatal checksum mismatches in serial mode", :aggregate_failures do
-    allow(Homebrew::EnvConfig).to receive(:download_concurrency).and_return(1)
-    write_test_file(cached_download, "corrupt")
-    allow(retryable_download).to receive(:fetch)
-      .and_raise(ChecksumMismatchError.new(cached_download, Checksum.new("aa" * 32), Checksum.new("bb" * 32)))
-
-    download_queue.enqueue(downloadable)
-
-    expect { download_queue.fetch }.to output(/different checksum/).to_stderr
-    expect(cached_download).not_to exist
-    expect(download_queue.failed_downloads).to eq([downloadable])
+    it "removes known-bad cached files", :aggregate_failures do
+      expect { download_queue.fetch }.to output(/different checksum/).to_stderr
+      expect(cached_download).not_to exist
+      expect(download_queue.failed_downloads).to eq([downloadable])
+    end
   end
 
   it "cancels remaining downloads and raises on a bottle manifest failure in serial mode", :aggregate_failures do
@@ -267,16 +301,18 @@ RSpec.describe Homebrew::DownloadQueue do
     expect { download_queue.fetch }.to raise_error(Resource::BottleManifest::Error, /manifest missing/)
   end
 
-  it "brackets TTY redraw frames in a DEC 2026 synchronized update" do
-    stub_colour_terminal
-    allow(downloadable).to receive(:fetched_size).and_return(nil)
-    allow(retryable_download).to receive(:fetch).and_return(cached_download)
+  context "with a colour terminal" do
+    before do
+      stub_colour_terminal
+      allow(downloadable).to receive(:fetched_size).and_return(nil)
+      allow(retryable_download).to receive(:fetch).and_return(cached_download)
 
-    # Build the queue while stdout is a TTY so it captures the TTY render path,
-    # before the output matcher swaps $stdout to capture the redraw frames.
-    download_queue.enqueue(downloadable)
+      # Build the queue while stdout is a TTY so it captures the TTY render path,
+      # before the output matcher swaps $stdout to capture the redraw frames.
+      download_queue.enqueue(downloadable)
+    end
 
-    expect { download_queue.fetch }.to output(
+    let(:redraw) do
       include("\e[?2026h").and(
         satisfy("closes every synchronized update it opens") do |out|
           last_open = out.rindex("\e[?2026h")
@@ -284,8 +320,12 @@ RSpec.describe Homebrew::DownloadQueue do
           out.scan("\e[?2026h").length <= out.scan("\e[?2026l").length &&
             !last_open.nil? && !last_close.nil? && last_close > last_open
         end,
-      ),
-    ).to_stdout
+      )
+    end
+
+    it "brackets TTY redraw frames in a DEC 2026 synchronized update" do
+      expect { download_queue.fetch }.to output(redraw).to_stdout
+    end
   end
 
   it "does not clear below the frame while the terminal width is unchanged" do
@@ -302,94 +342,116 @@ RSpec.describe Homebrew::DownloadQueue do
     before { Tty.size_stale! }
     after { Tty.size_stale! }
 
-    it "re-reads the terminal width" do
-      stub_colour_terminal
-      allow($stdin).to receive(:tty?).and_return(true)
-      allow($stdin).to receive(:winsize).and_return([24, 80], [24, 40])
-      # Resize while rendering progress rather than in the download thread,
-      # which starts as soon as the download is enqueued.
-      allow(downloadable).to receive(:fetched_size) do
-        Process.kill(:WINCH, Process.pid)
-        nil
+    describe "terminal width" do
+      before do
+        stub_colour_terminal
+        allow($stdin).to receive(:tty?).and_return(true)
+        allow($stdin).to receive(:winsize).and_return([24, 80], [24, 40])
+        # Resize while rendering progress rather than in the download thread,
+        # which starts as soon as the download is enqueued.
+        allow(downloadable).to receive(:fetched_size) do
+          Process.kill(:WINCH, Process.pid)
+          nil
+        end
+        allow(retryable_download).to receive(:fetch).and_return(cached_download)
       end
+
+      it "re-reads the terminal width" do
+        allow(download_queue).to receive(:stdout_print_and_flush)
+
+        download_queue.enqueue(downloadable)
+
+        expect { download_queue.fetch }.to change(Tty, :width).from(80).to(40)
+      end
+    end
+
+    describe "frame redraws" do
+      before do
+        stub_colour_terminal
+        allow($stdin).to receive(:tty?).and_return(true)
+        allow($stdin).to receive(:winsize).and_return([24, 80], [24, 40])
+        resized = Queue.new
+        allow(downloadable).to receive(:fetched_size) do
+          Process.kill(:WINCH, Process.pid)
+          resized << true
+          nil
+        end
+        # Keep the download pending until the resize so another frame is drawn.
+        allow(retryable_download).to receive(:fetch) do
+          resized.pop(timeout: 5)
+          cached_download
+        end
+
+        download_queue.enqueue(downloadable)
+      end
+
+      it "clears below the frame on the next redraw" do
+        expect { download_queue.fetch }.to output(include("\e[J")).to_stdout
+      end
+    end
+  end
+
+  context "when rendering progress" do
+    let(:rendered_lines) { [] }
+
+    before do
+      stub_colour_terminal(width: 80)
+      allow(downloadable).to receive_messages(fetched_size: 559_300_000, total_size: 559_300_000, phase: :downloading)
       allow(retryable_download).to receive(:fetch).and_return(cached_download)
-      allow(download_queue).to receive(:stdout_print_and_flush)
 
       download_queue.enqueue(downloadable)
 
-      expect { download_queue.fetch }.to change(Tty, :width).from(80).to(40)
+      allow(download_queue).to receive(:stdout_print_and_flush) do |message|
+        rendered_lines << message if message.include?("559.3MB")
+      end
+      download_queue.fetch
     end
 
-    it "clears below the frame on the next redraw" do
-      stub_colour_terminal
-      allow($stdin).to receive(:tty?).and_return(true)
-      allow($stdin).to receive(:winsize).and_return([24, 80], [24, 40])
-      resized = Queue.new
+    it "leaves the final terminal column empty" do
+      expect(Tty.strip_ansi(rendered_lines.fetch(0)).chomp.each_grapheme_cluster.count).to eq(Tty.width - 1)
+    end
+  end
+
+  context "with characters echoed before a download progress row" do
+    before do
+      stub_colour_terminal(width: 80)
+      allow(downloadable).to receive_messages(total_size: 1024, phase: :downloading)
       allow(downloadable).to receive(:fetched_size) do
-        Process.kill(:WINCH, Process.pid)
-        resized << true
-        nil
-      end
-      # Keep the download pending until the resize so another frame is drawn.
-      allow(retryable_download).to receive(:fetch) do
-        resized.pop(timeout: 5)
-        cached_download
-      end
-
-      download_queue.enqueue(downloadable)
-
-      expect { download_queue.fetch }.to output(include("\e[J")).to_stdout
-    end
-  end
-
-  it "leaves the final terminal column empty when rendering progress" do
-    stub_colour_terminal(width: 80)
-    allow(downloadable).to receive_messages(fetched_size: 559_300_000, total_size: 559_300_000, phase: :downloading)
-    allow(retryable_download).to receive(:fetch).and_return(cached_download)
-
-    download_queue.enqueue(downloadable)
-
-    rendered_lines = []
-    allow(download_queue).to receive(:stdout_print_and_flush) do |message|
-      rendered_lines << message if message.include?("559.3MB")
-    end
-    download_queue.fetch
-
-    expect(Tty.strip_ansi(rendered_lines.fetch(0)).chomp.each_grapheme_cluster.count).to eq(Tty.width - 1)
-  end
-
-  it "overwrites characters echoed before a download progress row" do
-    stub_colour_terminal(width: 80)
-    allow(downloadable).to receive_messages(total_size: 1024, phase: :downloading)
-    allow(downloadable).to receive(:fetched_size) do
-      $stdout.print "ab"
-      1024
-    end
-    download_queue.downloads[downloadable] = Concurrent::Promises.fulfilled_future(cached_download)
-
-    expect { download_queue.fetch }.to output(satisfy do |output|
-      Tty.strip_ansi(Tty.collapse_carriage_returns(output)).start_with?("✔︎ Bottle testball")
-    end).to_stdout
-  end
-
-  it "keeps echoed characters from wrapping a pending row before the cursor resets" do
-    stub_colour_terminal(width: 80)
-    allow(downloadable).to receive_messages(fetched_size: 512, total_size: 1024, phase: :downloading)
-    future = Concurrent::Promises.resolvable_future
-    download_queue.downloads[downloadable] = future
-
-    allow(download_queue).to receive(:stdout_print_and_flush).and_wrap_original do |write, message|
-      write.call(message)
-      if message.include?("Bottle testball") && !future.resolved?
         $stdout.print "ab"
-        future.fulfill(cached_download)
+        1024
+      end
+      download_queue.downloads[downloadable] = Concurrent::Promises.fulfilled_future(cached_download)
+    end
+
+    it "overwrites the echoed characters" do
+      expect { download_queue.fetch }.to output(satisfy do |output|
+        Tty.strip_ansi(Tty.collapse_carriage_returns(output)).start_with?("✔︎ Bottle testball")
+      end).to_stdout
+    end
+  end
+
+  context "with a pending row" do
+    before do
+      stub_colour_terminal(width: 80)
+      allow(downloadable).to receive_messages(fetched_size: 512, total_size: 1024, phase: :downloading)
+      future = Concurrent::Promises.resolvable_future
+      download_queue.downloads[downloadable] = future
+
+      allow(download_queue).to receive(:stdout_print_and_flush).and_wrap_original do |write, message|
+        write.call(message)
+        if message.include?("Bottle testball") && !future.resolved?
+          $stdout.print "ab"
+          future.fulfill(cached_download)
+        end
       end
     end
 
-    expect { download_queue.fetch }.to output(satisfy do |output|
-      before_input, _, after_input = output.partition("ab")
-      before_input.scan(/\e\[\?7[hl]/).last == "\e[?7l" && after_input.include?("\e[?7h")
-    end).to_stdout
+    it "prevents echoed characters from wrapping before the cursor resets" do
+      expect { download_queue.fetch }.to output(satisfy do |output|
+        before_input, _, after_input = output.partition("ab")
+        before_input.scan(/\e\[\?7[hl]/).last == "\e[?7l" && after_input.include?("\e[?7h")
+      end).to_stdout
+    end
   end
 
   it "emits no synchronized update sequences when stdout is not a TTY" do
@@ -419,55 +481,69 @@ RSpec.describe Homebrew::DownloadQueue do
       .not_to output(/Downloading Homebrew API data/).to_stdout
   end
 
-  it "prints the heading to stdout on a TTY" do
-    stub_colour_terminal
-    allow(downloadable).to receive(:fetched_size).and_return(nil)
-    allow(retryable_download).to receive(:fetch).and_return(cached_download)
+  context "when stdout is a TTY" do
+    before do
+      stub_colour_terminal
+      allow(downloadable).to receive(:fetched_size).and_return(nil)
+      allow(retryable_download).to receive(:fetch).and_return(cached_download)
 
-    # Build the queue while stdout is a TTY so it captures the TTY render path,
-    # before the output matcher swaps $stdout to capture the heading.
-    download_queue.enqueue(downloadable)
-
-    expect { download_queue.fetch(heading: "Downloading Homebrew API data") }
-      .to output(/==>.*Downloading Homebrew API data/).to_stdout
-  end
-
-  it "wakes when downloads complete instead of polling with sleep", :aggregate_failures do
-    allow($stdout).to receive(:tty?).and_return(false)
-    allow(retryable_download).to receive(:fetch) do
-      sleep 0.1
-      cached_download
+      # Build the queue while stdout is a TTY so it captures the TTY render path,
+      # before the output matcher swaps $stdout to capture the heading.
+      download_queue.enqueue(downloadable)
     end
 
-    expect(download_queue).not_to receive(:sleep)
-
-    expect do
-      download_queue.enqueue(downloadable)
-      download_queue.fetch
-    end.to output(/✔︎ Bottle testball/).to_stderr
+    it "prints the heading to stdout" do
+      expect { download_queue.fetch(heading: "Downloading Homebrew API data") }
+        .to output(/==>.*Downloading Homebrew API data/).to_stdout
+    end
   end
 
-  it "skips fetching already downloaded files with a valid checksum", :aggregate_failures do
-    cached_download.dirname.mkpath
-    cached_download.write("already downloaded")
+  describe "download completion" do
+    before do
+      allow($stdout).to receive(:tty?).and_return(false)
+      allow(retryable_download).to receive(:fetch) do
+        sleep 0.1
+        cached_download
+      end
+    end
 
-    allow(downloadable).to receive(:downloaded_and_valid?).and_return(true)
+    it "wakes without polling with sleep", :aggregate_failures do
+      expect(download_queue).not_to receive(:sleep)
 
-    expect(retryable_download).not_to receive(:fetch)
-    expect(downloadable).to receive(:downloader).and_return(nil)
+      expect do
+        download_queue.enqueue(downloadable)
+        download_queue.fetch
+      end.to output(/✔︎ Bottle testball/).to_stderr
+    end
+  end
 
-    download_queue.enqueue(downloadable)
-    download_queue.fetch
+  context "with a valid checksum" do
+    before do
+      cached_download.dirname.mkpath
+      cached_download.write("already downloaded")
+
+      allow(downloadable).to receive(:downloaded_and_valid?).and_return(true)
+    end
+
+    it "skips fetching already downloaded files", :aggregate_failures do
+      expect(retryable_download).not_to receive(:fetch)
+      expect(downloadable).to receive(:downloader).and_return(nil)
+
+      download_queue.enqueue(downloadable)
+      download_queue.fetch
+    end
+  end
+
+  def expect_staging(path)
+    expect(downloadable).to receive(:stage_from_download_queue?).with(path, pour: false).and_return(true)
+    expect(downloadable).to receive(:extracting!).ordered
+    expect(downloadable).to receive(:stage_from_download_queue).with(path, pour: false).ordered
+    expect(downloadable).to receive(:downloaded!).ordered
   end
 
   it "runs queued staging before completing the fetch", :aggregate_failures do
     allow(retryable_download).to receive(:fetch).and_return(cached_download)
-
-    expect(downloadable).to receive(:stage_from_download_queue?).with(cached_download, pour: false).and_return(true)
-    expect(downloadable).to receive(:extracting!).ordered
-    expect(downloadable).to receive(:stage_from_download_queue).with(cached_download, pour: false).ordered
-    expect(downloadable).to receive(:downloaded!).ordered
-
+    expect_staging(cached_download)
     download_queue.enqueue(downloadable, stage: true)
     download_queue.fetch
   end
@@ -494,29 +570,37 @@ RSpec.describe Homebrew::DownloadQueue do
   it "uses the fetched path for queued staging when it changes during fetch", :aggregate_failures do
     fetched_download = HOMEBREW_CACHE/"downloads/fetched-testball--0.1.tar.gz"
     allow(retryable_download).to receive(:fetch).and_return(fetched_download)
-
-    expect(downloadable).to receive(:stage_from_download_queue?).with(fetched_download, pour: false).and_return(true)
-    expect(downloadable).to receive(:extracting!).ordered
-    expect(downloadable).to receive(:stage_from_download_queue).with(fetched_download, pour: false).ordered
-    expect(downloadable).to receive(:downloaded!).ordered
-
+    expect_staging(fetched_download)
     download_queue.enqueue(downloadable, stage: true)
     download_queue.fetch
   end
 
-  it "reports the final location of a successful download once" do
-    fetched_download = HOMEBREW_CACHE/"downloads/fetched-testball--0.1.tar.gz"
-    future = Concurrent::Promises.fulfilled_future(fetched_download)
-    download_queue.downloads[downloadable] = future
-    download_queue.downloads[instance_double(Bottle, download_queue_message: "Bottle alias")] = future
+  context "with a successful download" do
+    let(:fetched_download) { HOMEBREW_CACHE/"downloads/fetched-testball--0.1.tar.gz" }
 
-    expect { download_queue.fetch(verbose: true) }.to output("==> Download locations\n#{fetched_download}\n")
-      .to_stdout
+    it "reports its final location once" do
+      future = Concurrent::Promises.fulfilled_future(fetched_download)
+      download_queue.downloads[downloadable] = future
+      download_queue.downloads[instance_double(Bottle, download_queue_message: "Bottle alias")] = future
+
+      expect { download_queue.fetch(verbose: true) }.to output("==> Download locations\n#{fetched_download}\n")
+        .to_stdout
+    end
+  end
+
+  def interrupt_fetch(started, **options)
+    fetch_thread = Thread.current
+    interrupter = Thread.new { fetch_thread.raise(Interrupt) if started.wait(1) }
+    download_queue.fetch(**options)
+  ensure
+    interrupter.kill if interrupter && !interrupter.join(1)
   end
 
   context "when staging waits for the download queue" do
     let(:release) { Queue.new }
     let(:started) { Concurrent::CountDownLatch.new(2) }
+
+    let(:staging_interrupted) { Queue.new }
 
     def wait_for_release
       started.count_down
@@ -530,10 +614,6 @@ RSpec.describe Homebrew::DownloadQueue do
         wait_for_release
         "Bottle testball"
       end
-    end
-
-    it "interrupts queued staging when the fetch is interrupted", :aggregate_failures, timeout: 5 do
-      staging_interrupted = Queue.new
       allow(downloadable).to receive(:stage_from_download_queue) do
         wait_for_release
       rescue Interrupt
@@ -541,14 +621,13 @@ RSpec.describe Homebrew::DownloadQueue do
         raise
       end
       download_queue.enqueue(downloadable, stage: true)
-      fetch_thread = Thread.current
-      interrupter = Thread.new { fetch_thread.raise(Interrupt) if started.wait(1) }
+    end
 
-      expect { download_queue.fetch }.to raise_error(Interrupt)
+    it "interrupts queued staging when the fetch is interrupted", :aggregate_failures, timeout: 5 do
+      expect { interrupt_fetch(started) }.to raise_error(Interrupt)
       expect(staging_interrupted.pop(timeout: 1)).to be(true)
     ensure
       release.close
-      interrupter.kill if interrupter && !interrupter.join(1)
     end
   end
 
@@ -579,26 +658,34 @@ RSpec.describe Homebrew::DownloadQueue do
       expect(download_interrupted.pop(timeout: 1)).to be(true)
     end
 
-    it "cancels a download whose enqueue was interrupted" do
-      # e.g. `Interrupt` arrived right after the download was scheduled, before `enqueue` recorded it.
-      allow(Concurrent::Promises).to receive(:future_on).and_wrap_original do |original, *args, &block|
-        original.call(*args, &block)
-        download_started.pop(timeout: 1)
-        raise Interrupt
+    context "with an interrupted enqueue" do
+      before do
+        # e.g. `Interrupt` arrived right after the download was scheduled, before `enqueue` recorded it.
+        allow(Concurrent::Promises).to receive(:future_on).and_wrap_original do |original, *args, &block|
+          original.call(*args, &block)
+          download_started.pop(timeout: 1)
+          raise Interrupt
+        end
       end
 
-      expect { download_queue.enqueue(downloadable) }.to raise_error(Interrupt)
-      expect(download_queue.downloads).to be_empty
-      download_queue.shutdown
+      it "cancels the download" do
+        expect { download_queue.enqueue(downloadable) }.to raise_error(Interrupt)
+        expect(download_queue.downloads).to be_empty
+        download_queue.shutdown
 
-      expect(download_interrupted.pop(timeout: 1)).to be(true)
+        expect(download_interrupted.pop(timeout: 1)).to be(true)
+      end
     end
   end
 
   context "when shut down after an interrupted fetch" do
+    subject(:release_cleanup) { Queue.new }
+
     let(:started) { Concurrent::CountDownLatch.new(2) }
-    let(:release_cleanup) { Queue.new }
+
     let(:download_cleaned_up) { Queue.new }
+
+    let(:shutdown_thread) { Thread.new { download_queue.shutdown } }
 
     before do
       # A bottle manifest whose download waits for the interrupt, so `fetch(only:)` has something to interrupt.
@@ -625,69 +712,70 @@ RSpec.describe Homebrew::DownloadQueue do
       end
 
       download_queue.enqueue(manifest)
+      download_queue.enqueue(downloadable)
+    end
+
+    after do
+      release_cleanup << true
+      shutdown_thread.join(1)
     end
 
     it "lets interrupted workers finish cleaning up", :aggregate_failures, timeout: 5 do
-      download_queue.enqueue(downloadable)
-      fetch_thread = Thread.current
-      interrupter = Thread.new { fetch_thread.raise(Interrupt) if started.wait(1) }
-
       # The bottle download is left queued, so `shutdown` still finds it unresolved.
-      expect { download_queue.fetch(only: Resource::BottleManifest) }.to raise_error(Interrupt)
+      expect { interrupt_fetch(started, only: Resource::BottleManifest) }.to raise_error(Interrupt)
 
-      shutdown_thread = Thread.new { download_queue.shutdown }
       # `shutdown` waits for the cleanup instead of interrupting the worker again.
       expect(shutdown_thread.join(0.5)).to be_nil
       release_cleanup << true
       shutdown_thread.join
       expect(download_cleaned_up.pop(timeout: 1)).to be(true)
-    ensure
-      release_cleanup << true
-      interrupter.kill if interrupter && !interrupter.join(1)
-      shutdown_thread&.join(1)
     end
   end
 
   it "promotes an in-flight download to queued staging", :aggregate_failures do
     expect(retryable_download).to receive(:fetch).once.and_return(cached_download)
-    expect(downloadable).to receive(:stage_from_download_queue?).with(cached_download, pour: false).and_return(true)
-    expect(downloadable).to receive(:extracting!).ordered
-    expect(downloadable).to receive(:stage_from_download_queue).with(cached_download, pour: false).ordered
-    expect(downloadable).to receive(:downloaded!).ordered
-
+    expect_staging(cached_download)
     download_queue.enqueue(downloadable)
     download_queue.enqueue(downloadable, stage: true)
     download_queue.fetch
   end
 
-  it "stages duplicate downloads with the same destination once", :aggregate_failures do
-    staged_path = HOMEBREW_TEMP_CELLAR/"testball/0.1"
-    bottles = Array.new(2) do
-      instance_double(
-        Bottle,
-        cached_download:,
-        download_key: cached_download,
-        downloaded_and_valid?:           false,
-        downloader:                      nil,
-        download_queue_message:          "Bottle testball",
-        download_queue_name:             "testball",
-        download_queue_type:             "Bottle",
-        staged_path_from_download_queue: staged_path,
-      )
+  context "with the same destination once" do
+    let(:bottles) do
+      staged_path = HOMEBREW_TEMP_CELLAR/"testball/0.1"
+      Array.new(2) do
+        instance_double(
+          Bottle,
+          cached_download:,
+          download_key: cached_download,
+          downloaded_and_valid?:           false,
+          downloader:                      nil,
+          download_queue_message:          "Bottle testball",
+          download_queue_name:             "testball",
+          download_queue_type:             "Bottle",
+          staged_path_from_download_queue: staged_path,
+        )
+      end
     end
-    bottles.each do |bottle|
-      allow(bottle).to receive_messages(
-        downloaded!:                nil,
-        extracting!:                nil,
-        stage_from_download_queue?: true,
-      )
-    end
-    expect(retryable_download).to receive(:fetch).once.and_return(cached_download)
-    expect(bottles.first).to receive(:stage_from_download_queue).once
-    expect(bottles.second).not_to receive(:stage_from_download_queue)
 
-    bottles.each { |bottle| download_queue.enqueue(bottle, stage: true) }
-    download_queue.fetch
+    before do
+      bottles.each do |bottle|
+        allow(bottle).to receive_messages(
+          downloaded!:                nil,
+          extracting!:                nil,
+          stage_from_download_queue?: true,
+        )
+      end
+    end
+
+    it "stages duplicate downloads", :aggregate_failures do
+      expect(retryable_download).to receive(:fetch).once.and_return(cached_download)
+      expect(bottles.first).to receive(:stage_from_download_queue).once
+      expect(bottles.second).not_to receive(:stage_from_download_queue)
+
+      bottles.each { |bottle| download_queue.enqueue(bottle, stage: true) }
+      download_queue.fetch
+    end
   end
 
   context "when checking a bottle's attestation" do
@@ -778,7 +866,7 @@ RSpec.describe Homebrew::DownloadQueue do
     end
 
     # `retryable_download` fails every download, as a machine with no network does.
-    context "with the bottle and its manifests in the cache and no network" do
+    shared_context "with the bottle and its manifests in the cache and no network" do
       # The bottle that the real `publish-commit-bottles.yml` bundle attests.
       def bottle_sha256 = "6647e78fa0031ae48458496a4c46dee645fa8f8dda44d35f3a095627590e77b1"
 
@@ -819,6 +907,10 @@ RSpec.describe Homebrew::DownloadQueue do
         end
         bottle
       end
+    end
+
+    context "with the bottle and its manifests in the cache and no network" do
+      include_context "with the bottle and its manifests in the cache and no network"
 
       test_each_hash({ "the JSON API names"                  => true,
                        "the index of its bottle block lists" => false }) do |named, from_api|
@@ -854,33 +946,6 @@ RSpec.describe Homebrew::DownloadQueue do
         end
       end
 
-      test_each_hash({ "manifest that the JSON API names"  => true,
-                       "index that its bottle block names" => false }) do |cached, from_api|
-        it "deletes a cached #{cached} that does not match its digest and fails without another" do
-          bottle = cached_attested_bottle(from_api:)
-          cached_manifest = bottle.github_packages_manifest_resource&.cached_download
-          cached_manifest&.write("modified")
-
-          download_queue.enqueue(bottle, check_attestation: true)
-
-          aggregate_failures do
-            expect { download_queue.fetch }.to raise_error(DownloadError, /network blew up/)
-            expect(cached_manifest&.exist?).to be(false)
-          end
-        end
-      end
-
-      it "deletes a cached manifest that its index lists and that does not match its digest", :aggregate_failures do
-        bottle = cached_attested_bottle(from_api: false)
-        cached_manifest = bottle.github_packages_platform_manifest_resource&.cached_download
-        cached_manifest&.write("modified")
-
-        download_queue.enqueue(bottle, check_attestation: true)
-
-        expect { download_queue.fetch }.to output(/network blew up/).to_stderr
-        expect(cached_manifest&.exist?).to be(false)
-      end
-
       it "does not verify a cached bottle whose bytes do not match its checksum", :aggregate_failures do
         bottle = cached_attested_bottle(from_api: true)
         allow(bottle).to receive(:downloaded_and_valid?).and_return(false)
@@ -890,25 +955,55 @@ RSpec.describe Homebrew::DownloadQueue do
 
         expect { download_queue.fetch }.to output(/network blew up/).to_stderr
       end
+    end
+
+    context "with a cached manifest that does not match its digest", :aggregate_failures do
+      include_context "with the bottle and its manifests in the cache and no network"
+
+      def enqueue_with_modified_manifest(bottle, resource)
+        manifest = resource&.cached_download
+        manifest&.write("modified")
+        download_queue.enqueue(bottle, check_attestation: true)
+        manifest
+      end
+
+      test_each_hash({ "manifest that the JSON API names"  => true,
+                       "index that its bottle block names" => false }) do |cached, from_api|
+        it "deletes the #{cached} and fails without another" do
+          bottle = cached_attested_bottle(from_api:)
+          manifest = enqueue_with_modified_manifest(bottle, bottle.github_packages_manifest_resource)
+          expect { download_queue.fetch }.to raise_error(DownloadError, /network blew up/)
+          expect(manifest&.exist?).to be(false)
+        end
+      end
+
+      it "deletes a cached manifest that its index lists" do
+        bottle = cached_attested_bottle(from_api: false)
+        manifest = enqueue_with_modified_manifest(bottle, bottle.github_packages_platform_manifest_resource)
+        expect { download_queue.fetch }.to output(/network blew up/).to_stderr
+        expect(manifest&.exist?).to be(false)
+      end
+    end
+
+    context "with a missing manifest and an unavailable registry", :aggregate_failures do
+      include_context "with the bottle and its manifests in the cache and no network"
+
+      let(:bottle) { cached_attested_bottle(from_api: true) }
+
+      before { bottle.github_packages_manifest_resource&.clear_cache }
 
       # The registry failing is no reason to pour: each of these ends as a failed download.
       test_each_hash({
         "is down"             => "curl: (22) The requested URL returned error: 503",
         "times out"           => "curl: (28) Operation timed out after 5001 milliseconds",
         "limits request rate" => "curl: (22) The requested URL returned error: 429",
-      }) do |outage, curl_error|
+      }) do |outage, error|
         it "neither verifies nor stages a bottle when the registry #{outage} for its manifest" do
-          bottle = cached_attested_bottle(from_api: true)
-          bottle.github_packages_manifest_resource&.clear_cache
-          allow(retryable_download).to receive(:fetch).and_raise(DownloadError.new(bottle,
-                                                                                   RuntimeError.new(curl_error)))
-
-          aggregate_failures do
-            expect(Utils::Attestation).not_to receive(:check_attestation)
-            expect(bottle).not_to receive(:stage_from_download_queue)
-            download_queue.enqueue(bottle, check_attestation: true, stage: true)
-            expect { download_queue.fetch }.to raise_error(DownloadError, /#{Regexp.escape(curl_error)}/)
-          end
+          allow(retryable_download).to receive(:fetch).and_raise(DownloadError.new(bottle, RuntimeError.new(error)))
+          expect(Utils::Attestation).not_to receive(:check_attestation)
+          expect(bottle).not_to receive(:stage_from_download_queue)
+          download_queue.enqueue(bottle, check_attestation: true, stage: true)
+          expect { download_queue.fetch }.to raise_error(DownloadError, /#{Regexp.escape(error)}/)
         end
       end
     end

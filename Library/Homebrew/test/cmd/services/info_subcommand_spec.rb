@@ -29,27 +29,31 @@ RSpec.describe Homebrew::Cmd::Services::InfoSubcommand do
         schedulable: false,
       })
       expect do
-        described_class.new(Homebrew::Cmd::Services.new(%w[info testball]).args,
-                            targets: [formula_wrapper]).run
+        described_class.new(Homebrew::Cmd::Services.new(%w[info testball]).args, targets: [formula_wrapper]).run
       end.to output(out).to_stdout
     end
 
-    it "succeeds with items - JSON" do
-      formula = {
-        name:        "service",
-        user:        "user",
-        status:      :started,
-        file:        "/dev/null",
-        running:     true,
-        loaded:      true,
-        schedulable: false,
-      }
-      out = "#{JSON.pretty_generate([formula])}\n"
-      formula_wrapper = instance_double(Homebrew::Services::FormulaWrapper, to_hash: formula)
-      expect do
-        described_class.new(Homebrew::Cmd::Services.new(%w[info testball --json]).args,
-                            targets: [formula_wrapper]).run
-      end.to output(out).to_stdout
+    context "with items and JSON output" do
+      sig { returns(T::Hash[Symbol, T.any(String, Symbol, T::Boolean)]) }
+      let(:test_formula) do
+        {
+          name:        "service",
+          user:        "user",
+          status:      :started,
+          file:        "/dev/null",
+          running:     true,
+          loaded:      true,
+          schedulable: false,
+        }
+      end
+
+      it "succeeds" do
+        formula_wrapper = instance_double(Homebrew::Services::FormulaWrapper, to_hash: test_formula)
+        expect do
+          described_class.new(Homebrew::Cmd::Services.new(%w[info testball --json]).args,
+                              targets: [formula_wrapper]).run
+        end.to output("#{JSON.pretty_generate([test_formula])}\n").to_stdout
+      end
     end
   end
 
@@ -87,11 +91,23 @@ RSpec.describe Homebrew::Cmd::Services::InfoSubcommand do
     end
 
     it "returns verbose output" do
-      out = "service ()\nRunning: true\n"
-      out += "Loaded: true\nSchedulable: false\n"
-      out += "User: user\nPID: 42\nFile: /dev/null true\nRegistered at login: true\nCommand: /bin/command\n"
-      out += "Working directory: /working/dir\nRoot directory: /root/dir\nLog: /log/dir\nError log: /log/dir/error\n"
-      out += "Interval: 3600s\nCron: 5 * * * *\n"
+      out = <<~EOS
+        service ()
+        Running: true
+        Loaded: true
+        Schedulable: false
+        User: user
+        PID: 42
+        File: /dev/null true
+        Registered at login: true
+        Command: /bin/command
+        Working directory: /working/dir
+        Root directory: /root/dir
+        Log: /log/dir
+        Error log: /log/dir/error
+        Interval: 3600s
+        Cron: 5 * * * *
+      EOS
       formula = {
         name:           "service",
         user:           "user",

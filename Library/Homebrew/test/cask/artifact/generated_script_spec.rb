@@ -32,9 +32,9 @@ RSpec.describe Cask::Artifact::GeneratedScript, :cask do
     ])
   end
 
-  it "rejects paths outside the staged cask", :aggregate_failures do
-    ["/tmp/installer.sh", "../installer.sh"].each do |script_path|
-      expect do
+  test_each(["/tmp/installer.sh", "../installer.sh"]) do |script_path|
+    context "with a script at #{script_path}" do
+      let(:invalid_cask) do
         Cask::Cask.new("with-outside-generated-script") do
           version "1.2.3"
           sha256 :no_check
@@ -42,7 +42,11 @@ RSpec.describe Cask::Artifact::GeneratedScript, :cask do
 
           generated_script script_path, content: "#!/bin/sh\n"
         end
-      end.to raise_error(Cask::CaskInvalidError, /within the staged cask/)
+      end
+
+      it "rejects paths outside the staged cask" do
+        expect { invalid_cask }.to raise_error(Cask::CaskInvalidError, /within the staged cask/)
+      end
     end
   end
 

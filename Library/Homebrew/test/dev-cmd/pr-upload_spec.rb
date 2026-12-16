@@ -107,16 +107,20 @@ RSpec.describe Homebrew::DevCmd::PrUpload do
       end.to raise_error(UsageError, /before publishing or merging/)
     end
 
-    it "reloads retained coverage from disk when keeping old bottles" do
-      bottles.fetch(current.name).fetch("bottle")["tags"] = { "arm64_tahoe" => { "sha256" => "a" * 64 } }
-      formula_path.atomic_write(formula_source.sub("arm64_golden_gate", "arm64_tahoe"))
-      Formulary.clear_cache
-      Formulary.from_path(formula_path)
-      formula_path.atomic_write(formula_source.sub("bottle do", "bottle do\n    sha256 arm64_tahoe: \"#{"a" * 64}\""))
+    context "when keeping old bottles" do
+      before do
+        bottles.fetch(current.name).fetch("bottle")["tags"] = { "arm64_tahoe" => { "sha256" => "a" * 64 } }
+        formula_path.atomic_write(formula_source.sub("arm64_golden_gate", "arm64_tahoe"))
+        Formulary.clear_cache
+      end
 
-      expect do
-        PrUploadForTesting.new(["--keep-old"]).validate_transition_bottles!(bottles)
-      end.not_to raise_error
+      it "reloads retained coverage from disk" do
+        Formulary.from_path(formula_path)
+        formula_path.atomic_write(formula_source.sub("bottle do",
+                                                     "bottle do\n    sha256 arm64_tahoe: \"#{"a" * 64}\""))
+
+        expect { PrUploadForTesting.new(["--keep-old"]).validate_transition_bottles!(bottles) }.not_to raise_error
+      end
     end
 
     it "identifies missing upload artifacts separately from committed coverage" do
@@ -141,13 +145,16 @@ RSpec.describe Homebrew::DevCmd::PrUpload do
     end
 
     context "when the formula belongs to another tap" do
-      it "does not apply the core transition policy" do
+      before do
         stub_const("HOMEBREW_MACOS_NEWEST_SUPPORTED", "26")
         allow(current).to receive(:tap).and_return(Tap.fetch("user/test"))
         allow(Formulary).to receive(:from_path).and_call_original
         allow(Formulary).to receive(:from_path)
           .with(HOMEBREW_REPOSITORY/bottles.fetch(current.name).fetch("formula").fetch("path"))
           .and_return(current)
+      end
+
+      it "does not apply the core transition policy" do
         allow_any_instance_of(BottleTransition).to receive(:required?).and_call_original
         bottles.fetch(current.name).fetch("bottle")["tags"] = {}
 
@@ -278,26 +285,33 @@ RSpec.describe Homebrew::DevCmd::PrUpload do
     end
   end
 
-  it "rejects an absolute artifact path before evaluating Ruby" do
-    metadata = bottles
-    path = mktmpdir/"untrusted.rb"
-    path.write('raise "Untrusted formula evaluated"')
-    metadata.fetch("transition-test").fetch("formula")["path"] = path.to_s
+  context "with an absolute artifact path" do
+    before do
+      path = mktmpdir/"untrusted.rb"
+      path.write('raise "Untrusted formula evaluated"')
+      bottles.fetch("transition-test").fetch("formula")["path"] = path.to_s
+    end
 
-    expect { PrUploadForTesting.new([]).validate_bottled_formulae!(metadata) }
-      .to raise_error(UsageError, /installed tap formula/)
+    it "rejects the path before evaluating Ruby" do
+      expect { PrUploadForTesting.new([]).validate_bottled_formulae!(bottles) }
+        .to raise_error(UsageError, /installed tap formula/)
+    end
   end
 
-  it "rejects a formula symlink escaping its tap before evaluating Ruby" do
-    metadata = bottles
-    path = mktmpdir/"transition-test.rb"
-    path.write('raise "Untrusted formula evaluated"')
-    formula_path.unlink
-    formula_path.make_symlink(path)
-    Formulary.clear_cache
+  context "with a symlink escaping the tap" do
+    before do
+      bottles
+      path = mktmpdir/"transition-test.rb"
+      path.write('raise "Untrusted formula evaluated"')
+      formula_path.unlink
+      formula_path.make_symlink(path)
+      Formulary.clear_cache
+    end
 
-    expect { PrUploadForTesting.new([]).validate_bottled_formulae!(metadata) }
-      .to raise_error(UsageError, /installed tap formula/)
+    it "rejects the path before evaluating Ruby" do
+      expect { PrUploadForTesting.new([]).validate_bottled_formulae!(bottles) }
+        .to raise_error(UsageError, /installed tap formula/)
+    end
   end
 
   describe "#run" do
@@ -377,32 +391,46 @@ RSpec.describe Homebrew::DevCmd::PrUpload do
   end
 
   describe "#bottles_hash_from_json_files" do
-    it "accepts equivalent registry URLs across platform records" do
-      directory = mktmpdir
-      first_json = directory/"first.bottle.json"
-      second_json = directory/"second.bottle.json"
-      first_json.write(JSON.generate(bottles))
-      bottles.fetch(current.name).fetch("bottle")["root_url"] = "https://ghcr.io/v2/Homebrew/homebrew-core"
-      second_json.write(JSON.generate(bottles))
-      command = PrUploadForTesting.new([])
+    sig { returns(PrUploadForTesting) }
+    let(:command) { PrUploadForTesting.new([]) }
 
-      expect do
-        command.merge_bottle_metadata([first_json.to_s, second_json.to_s])
-      end.not_to raise_error
+    context "with equivalent registry URLs across platform records" do
+      sig { returns(Pathname) }
+      let(:directory) { mktmpdir }
+
+      sig { returns(Pathname) }
+      def first_json = directory/"first.bottle.json"
+
+      it "accepts the URLs" do
+        second_json = directory/"second.bottle.json"
+        first_json.write(JSON.generate(bottles))
+        bottles.fetch(current.name).fetch("bottle")["root_url"] = "https://ghcr.io/v2/Homebrew/homebrew-core"
+        second_json.write(JSON.generate(bottles))
+
+        expect { command.merge_bottle_metadata([first_json.to_s, second_json.to_s]) }.not_to raise_error
+      end
     end
 
-    it "rejects mixed package versions before their tag sets can be merged" do
-      directory = mktmpdir
-      old_json = directory/"old.bottle.json"
-      new_json = directory/"new.bottle.json"
-      new_json.write(JSON.generate(bottles))
-      bottles.fetch(current.name).fetch("formula")["pkg_version"] = "1.0"
-      old_json.write(JSON.generate(bottles))
-      command = PrUploadForTesting.new([])
+    context "with mixed package versions" do
+      sig { returns(Pathname) }
+      subject(:new_json) { directory/"new.bottle.json" }
 
-      expect do
-        command.merge_bottle_metadata([old_json.to_s, new_json.to_s])
-      end.to raise_error(UsageError, /Inconsistent bottle metadata/)
+      sig { returns(Pathname) }
+      let(:directory) { mktmpdir }
+
+      sig { returns(Pathname) }
+      def old_json = directory/"old.bottle.json"
+
+      before do
+        new_json.write(JSON.generate(bottles))
+        bottles.fetch(current.name).fetch("formula")["pkg_version"] = "1.0"
+        old_json.write(JSON.generate(bottles))
+      end
+
+      it "rejects the metadata before merging" do
+        expect { command.merge_bottle_metadata([old_json.to_s, new_json.to_s]) }
+          .to raise_error(UsageError, /Inconsistent bottle metadata/)
+      end
     end
   end
 end

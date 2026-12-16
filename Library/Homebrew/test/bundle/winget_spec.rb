@@ -133,17 +133,21 @@ RSpec.describe Homebrew::Bundle::Winget do
     end
 
     test_each_hash({ "missing" => Errno::ENOENT, "malformed" => RuntimeError }) do |export, error|
-      it "retries after a successful command produces a #{export} export" do
-        if export == "missing"
-          powershell.write "#!/bin/sh\nrm -f \"$EXAMPLE_WINGET_EXPORT\"\n"
-        else
-          write_inventory(output: "not json")
+      context "with a #{export} export from a successful command" do
+        before do
+          if export == "missing"
+            powershell.write "#!/bin/sh\nrm -f \"$EXAMPLE_WINGET_EXPORT\"\n"
+          else
+            write_inventory(output: "not json")
+          end
         end
 
-        aggregate_failures do
-          expect { described_class.apps }.to raise_error(error)
-          write_inventory(output: inventory_output)
-          expect(described_class.apps.map(&:id)).to eq(inventory_records)
+        it "retries the export" do
+          aggregate_failures do
+            expect { described_class.apps }.to raise_error(error)
+            write_inventory(output: inventory_output)
+            expect(described_class.apps.map(&:id)).to eq(inventory_records)
+          end
         end
       end
     end
@@ -167,14 +171,19 @@ RSpec.describe Homebrew::Bundle::Winget do
       expect(described_class.apps).to eq([])
     end
 
-    it "does not cache a partially completed pair of sources", :aggregate_failures do
-      allow(described_class).to receive(:listed_app_names).and_return({})
-      allow(described_class).to receive(:exported_apps).and_call_original
-      allow(described_class).to receive(:exported_apps).with(anything, source: "msstore")
-                                                       .and_raise("second source unavailable")
-      expect { described_class.apps }.to raise_error(/second source unavailable/)
-      allow(described_class).to receive(:exported_apps).with(anything, source: "msstore").and_return([])
-      expect(described_class.apps.map(&:id)).to eq(["Example.App"])
+    describe ".apps" do
+      before do
+        allow(described_class).to receive(:listed_app_names).and_return({})
+        allow(described_class).to receive(:exported_apps).and_call_original
+        allow(described_class).to receive(:exported_apps).with(anything, source: "msstore")
+                                                         .and_raise("second source unavailable")
+      end
+
+      it "does not cache a partially completed pair of sources", :aggregate_failures do
+        expect { described_class.apps }.to raise_error(/second source unavailable/)
+        allow(described_class).to receive(:exported_apps).with(anything, source: "msstore").and_return([])
+        expect(described_class.apps.map(&:id)).to eq(["Example.App"])
+      end
     end
 
     it "uses checked PowerShell execution and preserves quoted literal arguments" do
@@ -191,15 +200,18 @@ RSpec.describe Homebrew::Bundle::Winget do
   describe "strict inventory path conversion" do
     test_each_hash({ "exit 2"               => /exited with 2/,
                      "printf relative/path" => /Invalid Windows path/ }) do |command, error|
-      it "rejects unsuccessful or nonabsolute conversion: #{command}" do
-        converter = mktmpdir/"wslpath"
-        converter.write "#!/bin/sh\n#{command}\n"
-        converter.chmod 0755
-        allow(described_class).to receive(:which).with("wslpath", ORIGINAL_PATHS).and_return(converter)
+      context "with a path conversion using #{command}" do
+        before do
+          converter = mktmpdir/"wslpath"
+          converter.write "#!/bin/sh\n#{command}\n"
+          converter.chmod 0755
+          allow(described_class).to receive(:which).with("wslpath", ORIGINAL_PATHS).and_return(converter)
+        end
 
-        expect do
-          described_class.exported_apps(Pathname("C:/WinGet/winget.exe"), source: "winget")
-        end.to raise_error(error)
+        it "rejects failed or nonabsolute conversions" do
+          expect { described_class.exported_apps(Pathname("C:/WinGet/winget.exe"), source: "winget") }
+            .to raise_error(error)
+        end
       end
     end
 
@@ -214,10 +226,8 @@ RSpec.describe Homebrew::Bundle::Winget do
     it "rejects an empty converted path" do
       allow(described_class).to receive(:which).with("wslpath", ORIGINAL_PATHS).and_return(Pathname("wslpath"))
       allow(described_class).to receive(:command_output).and_return("")
-      expect do
-        described_class.exported_apps(Pathname("C:/WinGet/winget.exe"),
-                                      source: "winget")
-      end.to raise_error(/Invalid Windows path/)
+      expect { described_class.exported_apps(Pathname("C:/WinGet/winget.exe"), source: "winget") }
+        .to raise_error(/Invalid Windows path/)
     end
   end
 
@@ -267,7 +277,7 @@ RSpec.describe Homebrew::Bundle::Winget do
       end
     end
 
-    context "when winget is available" do
+    shared_context "when winget is available" do
       before do
         described_class.reset!
         allow(described_class).to receive(:package_manager_executable).and_return(Pathname.new("winget.exe"))
@@ -308,6 +318,10 @@ RSpec.describe Homebrew::Bundle::Winget do
             ],
           )
       end
+    end
+
+    context "when winget is available" do
+      include_context "when winget is available"
 
       it "returns app details and dumps Brewfile entries", :aggregate_failures do
         expect(dumper.apps.map { |app| [app.id, app.name, app.source] }).to eql([
@@ -326,29 +340,6 @@ RSpec.describe Homebrew::Bundle::Winget do
           winget "Another Store App", id: "XP123456789ABC", source: "msstore"
           winget "Other Store App", id: "9N0123456789", source: "msstore"
         BREWFILE
-      end
-
-      it "resolves exported IDs through their source before dumping" do
-        winget = Pathname.new("winget.exe")
-        allow(described_class).to receive(:export_apps).and_call_original
-        allow(described_class).to receive(:exported_apps).with(winget, source: "winget").and_return([
-          Homebrew::Bundle::Winget::App.new(id: "Example.App", name: "Example.App", source: "winget"),
-          Homebrew::Bundle::Winget::App.new(id: "Unknown.Package", name: "Unknown.Package", source: "winget"),
-        ])
-        allow(described_class).to receive(:prepare_inventory_command)
-          .with(winget, args: ["list", "--source", "winget", "--accept-source-agreements", "--disable-interactivity",
-                               "--nowarn"])
-          .and_return([Pathname("powershell.exe"), "list script"])
-        allow(described_class).to receive(:run_inventory_script)
-          .with(Pathname("powershell.exe"), "list script")
-          .and_return(<<~EOS)
-            Name                                       Id                                          Version
-            -----------------------------------------------------------------------------------------------
-            Example App                                Example.App                                 2.10.91.91
-          EOS
-
-        expect(described_class.export_apps(winget, source: "winget").map { |app| [app.id, app.name] })
-          .to eql([["Example.App", "Example App"], ["Unknown.Package", "Unknown.Package"]])
       end
 
       it "parses human-readable names from winget list output" do
@@ -377,10 +368,43 @@ RSpec.describe Homebrew::Bundle::Winget do
       end
     end
 
-    context "when winget is not in PATH" do
-      it "finds winget in the default Windows app location", :aggregate_failures do
+    context "when winget is available with exported IDs" do
+      include_context "when winget is available"
+
+      let!(:winget) { Pathname.new("winget.exe") }
+
+      before do
+        allow(described_class).to receive(:export_apps).and_call_original
+        allow(described_class).to receive(:exported_apps).with(winget, source: "winget").and_return([
+          Homebrew::Bundle::Winget::App.new(id: "Example.App", name: "Example.App", source: "winget"),
+          Homebrew::Bundle::Winget::App.new(id: "Unknown.Package", name: "Unknown.Package", source: "winget"),
+        ])
+        allow(described_class).to receive(:prepare_inventory_command)
+          .with(winget, args: ["list", "--source", "winget", "--accept-source-agreements", "--disable-interactivity",
+                               "--nowarn"])
+          .and_return([Pathname("powershell.exe"), "list script"])
+      end
+
+      it "resolves their source before dumping" do
+        allow(described_class).to receive(:run_inventory_script).with(Pathname("powershell.exe"), "list script")
+                                                                .and_return(<<~EOS)
+                                                                  Name                                       Id                                          Version
+                                                                  -----------------------------------------------------------------------------------------------
+                                                                  Example App                                Example.App                                 2.10.91.91
+                                                                EOS
+
+        expect(described_class.export_apps(winget, source: "winget").map { |app| [app.id, app.name] })
+          .to eql([["Example.App", "Example App"], ["Unknown.Package", "Unknown.Package"]])
+      end
+    end
+
+    context "when winget is not in PATH with the default Windows app location" do
+      before do
         allow(OS).to receive(:wsl?).and_return(true)
         allow(described_class).to receive(:which).with("winget.exe", ORIGINAL_PATHS).and_return(nil)
+      end
+
+      it "finds winget", :aggregate_failures do
         winget = Pathname.new("/mnt/c/Users/BrewTest/AppData/Local/Microsoft/WindowsApps/winget.exe")
         expect(winget).to receive(:executable?).and_return(true)
         allow(described_class).to receive(:windows_apps_executables).and_return([winget])
@@ -388,11 +412,16 @@ RSpec.describe Homebrew::Bundle::Winget do
         expect(described_class.package_manager_executable)
           .to eq(Pathname.new("/mnt/c/Users/BrewTest/AppData/Local/Microsoft/WindowsApps/winget.exe"))
       end
+    end
 
-      it "converts default Windows app paths to WSL paths" do
+    context "when winget is not in PATH with default Windows app paths" do
+      before do
         allow(described_class).to receive(:windows_local_appdata).and_return(nil)
         allow(ENV).to receive(:fetch).and_call_original
         allow(ENV).to receive(:fetch).with("LOCALAPPDATA", nil).and_return("C:\\Users\\BrewTest\\AppData\\Local")
+      end
+
+      it "converts the paths for WSL" do
         allow(ENV).to receive(:fetch).with("USERPROFILE", nil).and_return(nil)
 
         expect(described_class.windows_apps_executables)
@@ -408,6 +437,14 @@ RSpec.describe Homebrew::Bundle::Winget do
                                                  package_manager_executable: Pathname.new("winget.exe"))
     end
 
+    def expect_install(id, source: "winget", elevated: false, result: [true, ""])
+      args = ["install", "--id", id, "--exact", "--source", source, "--accept-source-agreements",
+              "--accept-package-agreements", "--disable-interactivity"]
+      expect(described_class).to receive(:run_install_command)
+        .with(Pathname("winget.exe"), args, verbose: false, elevated:)
+        .and_return(result)
+    end
+
     context "when app is installed" do
       before do
         allow(described_class).to receive(:installed_app_records).and_return([["XP123456789ABC", "msstore"]])
@@ -420,70 +457,54 @@ RSpec.describe Homebrew::Bundle::Winget do
       end
     end
 
-    context "when app is not installed" do
+    context "with a filtered package cache" do
       before do
         allow(described_class).to receive_messages(installed_app_records: [], export_apps: [])
+        allow(described_class).to receive(:export_apps).with(Pathname("winget.exe"), source: "winget").and_return([
+          Homebrew::Bundle::Winget::App.new(
+            id:     "Example.App",
+            name:   "Example App",
+            source: "winget",
+          ),
+        ])
+        allow(described_class).to receive(:export_apps).with(Pathname("winget.exe"), source: "msstore")
+                              .and_return([])
       end
 
-      it "installs app using its source and ID", :aggregate_failures do
-        expect(described_class).to receive(:run_install_command)
-          .with(Pathname("winget.exe"),
-                ["install", "--id", "XP123456789ABC", "--exact", "--source", "msstore",
-                 "--accept-source-agreements", "--accept-package-agreements", "--disable-interactivity"],
-                verbose: false, elevated: false)
-          .and_return([true, ""])
-
-        expect(described_class.preinstall!("Another Store App", id: "XP123456789ABC", source: "msstore")).to be(true)
-        expect(described_class.install!("Another Store App", id: "XP123456789ABC", source: "msstore")).to be(true)
+      def expect_app_install(name, id, **options)
+        expect_install(id, **options)
+        expect(described_class.install!(name, id:, **options)).to be(true)
       end
 
-      it "keeps the package dump cache filtered and sorted after installation", :aggregate_failures do
-        allow(described_class).to receive(:export_apps).with(Pathname("winget.exe"),
-                                                             source: "winget").and_return([
-                                                               Homebrew::Bundle::Winget::App.new(
-                                                                 id:     "Example.App",
-                                                                 name:   "Example App",
-                                                                 source: "winget",
-                                                               ),
-                                                             ])
-        allow(described_class).to receive(:export_apps).with(Pathname("winget.exe"),
-                                                             source: "msstore").and_return([])
-
+      it "keeps the dump filtered and sorted after installation", :aggregate_failures do
         expect(described_class.packages.map(&:name)).to eql(["Example App"])
-
-        [
-          ["Another App", "Example.AnotherApp", "winget"],
-          ["Microsoft VCLibs", "Microsoft.VCLibs.140.00.UWPDesktop", "msstore"],
-        ].each do |name, id, source|
-          args = ["install", "--id", id, "--exact", "--source", source,
-                  "--accept-source-agreements", "--accept-package-agreements", "--disable-interactivity"]
-          expect(described_class).to receive(:run_install_command)
-            .with(Pathname("winget.exe"), args, verbose: false, elevated: false)
-            .and_return([true, ""])
-          default_source = source == "winget"
-          options = default_source ? {} : { source: }
-          expect(described_class.install!(name, id:, **options)).to be(true)
-        end
+        expect_app_install("Another App", "Example.AnotherApp")
+        expect_app_install("Microsoft VCLibs", "Microsoft.VCLibs.140.00.UWPDesktop", source: "msstore")
         expect(described_class.packages.map { |app| [app.name, app.id, app.source] }).to eql([
           ["Another App", "Example.AnotherApp", "winget"],
           ["Example App", "Example.App", "winget"],
         ])
       end
+    end
+
+    context "when app is not installed" do
+      before do
+        allow(described_class).to receive_messages(installed_app_records: [], export_apps: [])
+      end
+
+      def expect_elevation_retry(success:)
+        expect_install("Example.InteractiveApp", result: [false, "Installer failed with exit code: 1603\n"])
+        expect_install("Example.InteractiveApp", elevated: true, result: [success, ""])
+      end
+
+      it "installs app using its source and ID", :aggregate_failures do
+        expect_install("XP123456789ABC", source: "msstore")
+        expect(described_class.preinstall!("Another Store App", id: "XP123456789ABC", source: "msstore")).to be(true)
+        expect(described_class.install!("Another Store App", id: "XP123456789ABC", source: "msstore")).to be(true)
+      end
 
       it "retries elevated when winget reports an elevation-like installer failure", :aggregate_failures do
-        expect(described_class).to receive(:run_install_command)
-          .with(Pathname("winget.exe"),
-                ["install", "--id", "Example.InteractiveApp", "--exact", "--source", "winget",
-                 "--accept-source-agreements", "--accept-package-agreements", "--disable-interactivity"],
-                verbose: false, elevated: false)
-          .and_return([false, "Installer failed with exit code: 1603\n"])
-        expect(described_class).to receive(:run_install_command)
-          .with(Pathname("winget.exe"),
-                ["install", "--id", "Example.InteractiveApp", "--exact", "--source", "winget",
-                 "--accept-source-agreements", "--accept-package-agreements", "--disable-interactivity"],
-                verbose: false, elevated: true)
-          .and_return([true, ""])
-
+        expect_elevation_retry(success: true)
         expect do
           expect(described_class.install!("Interactive App", id: "Example.InteractiveApp")).to be(true)
         end.to output("WinGet install for Interactive App may require Windows UAC/elevation; retrying elevated.\n")
@@ -491,19 +512,7 @@ RSpec.describe Homebrew::Bundle::Winget do
       end
 
       it "suggests an elevated Windows install when the elevated retry fails", :aggregate_failures do
-        expect(described_class).to receive(:run_install_command)
-          .with(Pathname("winget.exe"),
-                ["install", "--id", "Example.InteractiveApp", "--exact", "--source", "winget",
-                 "--accept-source-agreements", "--accept-package-agreements", "--disable-interactivity"],
-                verbose: false, elevated: false)
-          .and_return([false, "Installer failed with exit code: 1603\n"])
-        expect(described_class).to receive(:run_install_command)
-          .with(Pathname("winget.exe"),
-                ["install", "--id", "Example.InteractiveApp", "--exact", "--source", "winget",
-                 "--accept-source-agreements", "--accept-package-agreements", "--disable-interactivity"],
-                verbose: false, elevated: true)
-          .and_return([false, ""])
-
+        expect_elevation_retry(success: false)
         expect do
           expect(described_class.install!("Interactive App", id: "Example.InteractiveApp")).to be(false)
         end.to output(<<~EOS).to_stdout
@@ -516,13 +525,7 @@ RSpec.describe Homebrew::Bundle::Winget do
       end
 
       it "suggests manual installation for installers that need UI", :aggregate_failures do
-        expect(described_class).to receive(:run_install_command)
-          .with(Pathname("winget.exe"),
-                ["install", "--id", "Example.InteractiveApp", "--exact", "--source", "winget",
-                 "--accept-source-agreements", "--accept-package-agreements", "--disable-interactivity"],
-                verbose: false, elevated: false)
-          .and_return([false, "Installer requires interactive user input\n"])
-
+        expect_install("Example.InteractiveApp", result: [false, "Installer requires interactive user input\n"])
         expect do
           expect(described_class.install!("Interactive App", id: "Example.InteractiveApp")).to be(false)
         end.to output(<<~EOS).to_stdout
@@ -563,6 +566,11 @@ RSpec.describe Homebrew::Bundle::Winget do
       ])
     end
 
+    let!(:items) do
+      described_class.cleanup_items([Homebrew::Bundle::Dsl::Entry.new(:winget, "Example App",
+                                                                      id: "Example.App")])
+    end
+
     it "returns packages not in Brewfile entries by source and ID" do
       entries = [Homebrew::Bundle::Dsl::Entry.new(:winget, "Example App", id: "Example.App", source: "winget")]
       items = described_class.cleanup_items(entries)
@@ -586,8 +594,6 @@ RSpec.describe Homebrew::Bundle::Winget do
     end
 
     it "uninstalls packages by exact ID and source", :aggregate_failures do
-      items = described_class.cleanup_items([Homebrew::Bundle::Dsl::Entry.new(:winget, "Example App",
-                                                                              id: "Example.App")])
       expect(Homebrew::Bundle).to receive(:system)
         .with(Pathname("winget.exe"), "uninstall", "--id", "XP987654321ABC", "--exact", "--source", "msstore",
               "--accept-source-agreements", "--disable-interactivity", verbose: false)
@@ -596,25 +602,36 @@ RSpec.describe Homebrew::Bundle::Winget do
       expect { described_class.cleanup!(items) }.to output("Uninstalled 1 winget package\n").to_stdout
     end
 
-    it "reports failed removals by app name and source without changing PATH", :aggregate_failures do
-      Homebrew.failed = false
-      ENV["PATH"] = "/usr/bin:/bin"
-      items = described_class.cleanup_items([
-        Homebrew::Bundle::Dsl::Entry.new(:winget, "Example App", id: "Example.App"),
-      ])
-      args = ["uninstall", "--id", "XP987654321ABC", "--exact", "--source", "msstore",
-              "--accept-source-agreements", "--disable-interactivity"]
-      allow(Homebrew::Bundle).to receive(:system).with(Pathname("winget.exe"), *args, verbose: false) do
-        expect(ENV.fetch("PATH")).to eq("/usr/bin:/bin")
-        false
+    context "with a failed removal" do
+      let(:items) do
+        described_class.cleanup_items([
+          Homebrew::Bundle::Dsl::Entry.new(:winget, "Example App", id: "Example.App"),
+        ])
       end
 
-      expect { described_class.cleanup!(items) }.to(
+      let(:args) do
+        ["uninstall", "--id", "XP987654321ABC", "--exact", "--source", "msstore",
+         "--accept-source-agreements", "--disable-interactivity"]
+      end
+      let(:failed_removal) do
         change(Homebrew, :failed?).from(false)
-          .to(true)
-          .and(output(a_string_including("Other App (XP987654321ABC, msstore)")).to_stderr)
-          .and(output("Uninstalled 0 winget packages\n").to_stdout),
-      )
+                                  .to(true)
+                                  .and(output(a_string_including("Other App (XP987654321ABC, msstore)")).to_stderr)
+                                  .and(output("Uninstalled 0 winget packages\n").to_stdout)
+      end
+
+      before do
+        Homebrew.failed = false
+        ENV["PATH"] = "/usr/bin:/bin"
+      end
+
+      it "reports the app name and source without changing PATH", :aggregate_failures do
+        expect(Homebrew::Bundle).to receive(:system).with(Pathname("winget.exe"), *args, verbose: false) do
+          expect(ENV.fetch("PATH")).to eq("/usr/bin:/bin")
+          false
+        end
+        expect { described_class.cleanup!(items) }.to failed_removal
+      end
     end
   end
 end

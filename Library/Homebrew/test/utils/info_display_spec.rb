@@ -102,19 +102,29 @@ RSpec.describe Utils::InfoDisplay do
       expect(described_class.requirements_section([])).to be_nil
     end
 
-    it "groups requirements in order and optionally removes the Linux alternative" do
-      allow($stdout).to receive(:tty?).and_return(false)
-      required = MacOSRequirement.new
-      build = ArchRequirement.new([:arm64])
-      optional = ArchRequirement.new([:x86_64])
-      allow(required).to receive_messages(display_s: "macOS (or Linux)", satisfied?: true)
-      allow(build).to receive_messages(display_s: "build architecture", build?: true, required?: false,
-                                       satisfied?: true)
-      allow(optional).to receive_messages(display_s: "optional architecture", optional?: true, required?: false,
-                                          satisfied?: false)
+    describe "requirement groups" do
+      let(:required) { MacOSRequirement.new }
 
-      expect(described_class.requirements_section([optional, required, build], omit_macos_linux: true))
-        .to eq("==> Requirements\nBuild: build architecture\nRequired: macOS\nOptional: optional architecture")
+      let(:test_build) { ArchRequirement.new([:arm64]) }
+
+      let(:optional) { ArchRequirement.new([:x86_64]) }
+
+      before do
+        allow($stdout).to receive(:tty?).and_return(false)
+        required
+        test_build
+        optional
+        allow(required).to receive_messages(display_s: "macOS (or Linux)", satisfied?: true)
+        allow(test_build).to receive_messages(display_s: "build architecture", build?: true, required?: false,
+                                              satisfied?: true)
+        allow(optional).to receive_messages(display_s: "optional architecture", optional?: true, required?: false,
+                                            satisfied?: false)
+      end
+
+      it "preserves order and optionally removes the Linux alternative" do
+        expect(described_class.requirements_section([optional, required, test_build], omit_macos_linux: true))
+          .to eq("==> Requirements\nBuild: build architecture\nRequired: macOS\nOptional: optional architecture")
+      end
     end
 
     it "retains the Linux alternative by default" do

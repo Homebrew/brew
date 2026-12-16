@@ -7,8 +7,17 @@ RSpec.describe Cask::Auditor, :cask do
   subject(:auditor) { described_class }
 
   describe "audit" do
+    let(:basic_cask) { Cask::CaskLoader.from_path(cask_path("basic-cask")) }
+
+    let!(:error_hash) do
+      {
+        message:   "sha256 string must be of 64 hexadecimal characters",
+        location:  nil,
+        corrected: false,
+      }
+    end
+
     it "returns an empty Set if there are no audit errors", :aggregate_failures do
-      basic_cask = Cask::CaskLoader.from_path(cask_path("basic-cask"))
       expect(auditor.audit(basic_cask)).to eq(Set.new)
 
       with_languages_cask = Cask::CaskLoader.from_path(cask_path("with-languages"))
@@ -19,12 +28,6 @@ RSpec.describe Cask::Auditor, :cask do
     end
 
     it "returns a Set of Audit::Error hashes if there are audit errors", :aggregate_failures do
-      error_hash = {
-        message:   "sha256 string must be of 64 hexadecimal characters",
-        location:  nil,
-        corrected: false,
-      }
-
       invalid_sha256_cask = Cask::CaskLoader.from_path(cask_path("invalid-sha256"))
       expect(auditor.audit(invalid_sha256_cask)).to eq(Set[error_hash])
 

@@ -5,17 +5,17 @@ require "utils/pypi"
 require "formulary"
 
 RSpec.describe PyPI do
-  let(:pypi_package_url) do
+  subject(:pypi_package_url) do
     "https://files.pythonhosted.org/packages/b0/3f/2e1dad67eb172b6443b5eb37eb885a054a55cfd733393071499514140282/" \
       "snakemake-5.29.0.tar.gz"
   end
+
   let(:old_pypi_package_url) do
     "https://files.pythonhosted.org/packages/6f/c4/da52bfdd6168ea46a0fe2b7c983b6c34c377a8733ec177cc00b197a96a9f/" \
       "snakemake-5.28.0.tar.gz"
   end
-  let(:non_pypi_package_url) do
-    "https://github.com/pypa/pip-audit/releases/download/v2.5.6/v2.5.6.tar.gz"
-  end
+
+  def non_pypi_package_url = "https://github.com/pypa/pip-audit/releases/download/v2.5.6/v2.5.6.tar.gz"
 
   def package_checksum = "47417307d08ecb0707b3b29effc933bd63d8c8e3ab15509c62b685b7614c6568"
   def old_package_checksum = "2367ce91baf7f8fa7738d33aff9670ffdf5410bbac49aeb209f73b45a3425046"
@@ -256,126 +256,6 @@ RSpec.describe PyPI do
   end
 
   describe ".pip_report" do
-    context "when running sandboxed metadata commands" do
-      before do
-        if !Sandbox.available? || Sandbox.nested_sandbox?
-          allow(Sandbox).to receive_messages(available?: true, avoid_nested_sandboxing?: false)
-          sandbox = Sandbox.new
-          allow(Sandbox).to receive(:new).and_return(sandbox)
-          allow(sandbox).to receive(:sandbox_command) { |args, _tmpdir| args }
-          allow(sandbox).to receive(:apply_before_exec?).and_return(false)
-        end
-      end
-
-      let(:source) do
-        source = mktmpdir
-        source.cd do
-          system "git", "init", "--quiet"
-          (source/"pyproject.toml").write("[project]\nname = 'tool'\n")
-          system "git", "add", "pyproject.toml"
-          system "git", "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "Initial commit"
-          system "git", "tag", "v0.20.1"
-          (source/"pyproject.toml").write("[project]\nname = 'newer-tool'\n")
-          system "git", "-c", "commit.gpgsign=false", "commit", "--quiet", "-am", "Newer commit"
-        end
-        source
-      end
-
-      it "captures metadata with a minimal sandbox environment" do
-        ENV["HOMEBREW_METADATA_TEST"] = "parent value"
-        expect(described_class.pip_output(["/bin/sh", "-c", 'printf %s "${HOMEBREW_METADATA_TEST:-clean}"']))
-          .to eq("clean")
-      end
-
-      it "passes proxy settings into the sandbox" do
-        ENV["HTTPS_PROXY"] = "http://proxy.example:3128"
-        expect(described_class.pip_output(["/bin/sh", "-c", 'printf %s "${HTTPS_PROXY:-clean}"']))
-          .to eq("http://proxy.example:3128")
-      end
-
-      it "warns when the available sandbox cannot isolate metadata changes" do
-        allow(Sandbox).to receive(:full_write_isolation?).and_return(false)
-        expect { described_class.pip_output(["/bin/echo", "metadata"]) }
-          .to output(/cannot restrict file permissions or ownership/).to_stderr
-      end
-
-      it "runs metadata inspection without a terminal" do
-        expect(described_class.pip_output(["/bin/sh", "-c",
-                                           "if [ -t 0 ]; then printf terminal; else printf pipe; fi"]))
-          .to eq("pipe")
-      end
-
-      it "redacts proxy authentication from command diagnostics" do
-        allow(Context).to receive(:current).and_return(Context::ContextStruct.new(debug: true, verbose: true))
-
-        %w[http_proxy HTTPS_PROXY all_proxy].each do |proxy|
-          ENV[proxy] = "http://user:#{proxy}p$a=ss@proxy.example:3128"
-          expect { described_class.pip_output(["/usr/bin/false"]) }
-            .to raise_error(ErrorDuringExecution, /#{proxy}=\*{6} /)
-            .and output(/#{proxy}=\*{6} /).to_stderr
-        end
-      end
-
-      it "redacts authenticated proxies from printed output" do
-        allow(Sandbox).to receive(:full_write_isolation?).and_return(true)
-        ENV["HTTPS_PROXY"] = "http://user:p$a=ss@proxy.example:3128"
-        ENV["http_proxy"] = ""
-
-        expect { described_class.pip_output(["/bin/sh", "-c", 'printf %s "$HTTPS_PROXY" >&2'], print_stderr: true) }
-          .to output("******").to_stderr
-      end
-
-      it "preserves authenticated and empty proxy settings in the command environment" do
-        ENV["HTTPS_PROXY"] = "http://user:p$a=ss@proxy.example:3128"
-        ENV["http_proxy"] = ""
-
-        expect(described_class.pip_output(["/bin/sh", "-c", 'printf "%s|%s" "$HTTPS_PROXY" "${http_proxy-unset}"']))
-          .to eq("http://user:p$a=ss@proxy.example:3128|")
-      end
-
-      it "redacts authenticated proxies from failure output and serialised errors", :aggregate_failures do
-        ENV["HTTPS_PROXY"] = "http://user:p$a=ss@proxy.example:3128"
-
-        expect do
-          described_class.pip_output(["/bin/sh", "-c", 'printf %s "$HTTPS_PROXY"; exit 1'])
-        end.to raise_error(ErrorDuringExecution) { |error|
-          expect([error.message, error.output.to_s, Utils.child_error_hash(error).to_s].join)
-            .not_to include(ENV.fetch("HTTPS_PROXY"))
-        }
-      end
-
-      it "runs the Git shim with the configured Git executable" do
-        git = mktmpdir/"custom-git"
-        git.write <<~SH
-          #!/bin/sh
-          printf 'git version 2.50.1'
-        SH
-        git.chmod 0755
-        ENV["HOMEBREW_GIT"] = git.to_s
-
-        expect(described_class.pip_output([HOMEBREW_SHIMS_PATH/"shared/git", "--version"]))
-          .to eq("git version 2.50.1")
-      end
-
-      it "fetches SSH resources with their download settings before inspecting local metadata" do
-        ssh = mktmpdir/"ssh"
-        ssh.write <<~SH
-          #!/bin/sh
-          exec git-upload-pack #{source.to_s.shellescape}
-        SH
-        ssh.chmod 0755
-        ENV["GIT_SSH_COMMAND"] = ssh.to_s.shellescape
-        ENV["GIT_SSH_VARIANT"] = "ssh"
-        resource = Resource.new("tool")
-        resource.url "ssh://user@gitlab.example/tool", using: :git, tag: "v0.20.1",
-                     revision: Utils.popen_read("git", "-C", source, "rev-parse", "v0.20.1").chomp
-
-        expect(described_class.pip_output(["/bin/sh", "-c", 'cat "$1/pyproject.toml"', "brew-pypi",
-                                           resource]))
-          .to eq("[project]\nname = 'tool'\n")
-      end
-    end
-
     it "refuses metadata inspection when the sandbox is unavailable" do
       allow(Sandbox).to receive(:available?).and_return(false)
       expect { described_class.pip_output(["/bin/echo", "metadata"]) }.to raise_error(RuntimeError, /sandbox/)
@@ -400,241 +280,439 @@ RSpec.describe PyPI do
       expect(described_class.pip_report([PyPI::Package.new("snakemake")])).to eq([])
     end
 
-    it "queries PyPI when pip reports a different checksum for the existing archive" do
-      resource = Resource.new("snakemake")
-      resource.url(pypi_package_url)
-      resource.sha256(package_checksum)
-      report = { install: [{
-        metadata: { name: "snakemake", version: "5.29.0" }, is_direct: false, is_yanked: false,
-        download_info: { url: pypi_package_url, archive_info: { hashes: { sha256: "f" * 64 } } }
-      }] }
-      allow(described_class).to receive(:pip_output).and_return(JSON.generate(report))
-      stub_pypi_release("5.29.0", pypi_package_url, old_package_checksum)
-      package = described_class.pip_report([PyPI::Package.new("snakemake")]).fetch(0)
+    context "when pip reports a different checksum for the existing archive" do
+      let(:resource) { Resource.new("snakemake") }
 
-      expect(package.pypi_info(existing_resource: resource))
-        .to eq(["snakemake", pypi_package_url, old_package_checksum, "5.29.0"])
+      before do
+        resource.url(pypi_package_url)
+        resource.sha256(package_checksum)
+        report = { install: [{
+          metadata: { name: "snakemake", version: "5.29.0" }, is_direct: false, is_yanked: false,
+          download_info: { url: pypi_package_url, archive_info: { hashes: { sha256: "f" * 64 } } }
+        }] }
+        allow(described_class).to receive(:pip_output).and_return(JSON.generate(report))
+        stub_pypi_release("5.29.0", pypi_package_url, old_package_checksum)
+      end
+
+      it "queries PyPI" do
+        package = described_class.pip_report([PyPI::Package.new("snakemake")]).fetch(0)
+
+        expect(package.pypi_info(existing_resource: resource))
+          .to eq(["snakemake", pypi_package_url, old_package_checksum, "5.29.0"])
+      end
     end
 
-    it "passes the ignored-cooldown package to pip by its direct URL", :aggregate_failures do
-      system "true"
+    context "with a package exempt from cooldown" do
+      let(:main) { PyPI::Package.new("snakemake==5.29.0") }
 
-      main = PyPI::Package.new("snakemake==5.29.0")
-      dependency = PyPI::Package.new("pyyaml==6.0")
-      sdist_url = "https://files.pythonhosted.org/packages/snakemake-5.29.0.tar.gz"
-      allow(main).to receive(:pypi_info).and_return(["snakemake", sdist_url, "a" * 64, "5.29.0"])
+      let(:dependency) { PyPI::Package.new("pyyaml==6.0") }
 
-      allow(Utils).to receive(:popen_read).and_raise("unsandboxed metadata")
-      expect(described_class).to receive(:pip_output).with([
-        Utils::Path.formula_opt_libexec("python")/"bin/python", "-m", "pip", "install", "-q",
-        "--disable-pip-version-check", "--dry-run", "--ignore-installed",
-        "--uploaded-prior-to=P1D", "--report=/dev/stdout",
-        sdist_url, "pyyaml==6.0"
-      ], print_stderr: false).and_return('{"install":[]}')
+      before do
+        system "true"
 
-      expect(described_class.pip_report([main, dependency], ignore_cooldown_package: main)).to eq([])
+        main
+        dependency
+      end
+
+      it "passes its direct URL to pip", :aggregate_failures do
+        sdist_url = "https://files.pythonhosted.org/packages/snakemake-5.29.0.tar.gz"
+        allow(main).to receive(:pypi_info).and_return(["snakemake", sdist_url, "a" * 64, "5.29.0"])
+
+        allow(Utils).to receive(:popen_read).and_raise("unsandboxed metadata")
+        expect(described_class).to receive(:pip_output).with([
+          Utils::Path.formula_opt_libexec("python")/"bin/python", "-m", "pip", "install", "-q",
+          "--disable-pip-version-check", "--dry-run", "--ignore-installed",
+          "--uploaded-prior-to=P1D", "--report=/dev/stdout",
+          sdist_url, "pyyaml==6.0"
+        ], print_stderr: false).and_return('{"install":[]}')
+
+        expect(described_class.pip_report([main, dependency], ignore_cooldown_package: main)).to eq([])
+      end
     end
 
-    it "preserves extras on the ignored-cooldown package's direct URL", :aggregate_failures do
-      system "true"
+    context "with extras on a package exempt from cooldown" do
+      let(:main) { PyPI::Package.new("snakemake[foo]==5.29.0") }
 
-      main = PyPI::Package.new("snakemake[foo]==5.29.0")
-      sdist_url = "https://files.pythonhosted.org/packages/snakemake-5.29.0.tar.gz"
-      allow(main).to receive(:pypi_info).and_return(["snakemake", sdist_url, "a" * 64, "5.29.0"])
+      before do
+        system "true"
 
-      allow(Utils).to receive(:popen_read).and_raise("unsandboxed metadata")
-      expect(described_class).to receive(:pip_output).with([
-        Utils::Path.formula_opt_libexec("python")/"bin/python", "-m", "pip", "install", "-q",
-        "--disable-pip-version-check", "--dry-run", "--ignore-installed",
-        "--uploaded-prior-to=P1D", "--report=/dev/stdout",
-        "snakemake[foo] @ #{sdist_url}"
-      ], print_stderr: false).and_return('{"install":[]}')
+        main
+      end
 
-      expect(described_class.pip_report([main], ignore_cooldown_package: main)).to eq([])
+      it "preserves the extras on the direct URL", :aggregate_failures do
+        sdist_url = "https://files.pythonhosted.org/packages/snakemake-5.29.0.tar.gz"
+        allow(main).to receive(:pypi_info).and_return(["snakemake", sdist_url, "a" * 64, "5.29.0"])
+
+        allow(Utils).to receive(:popen_read).and_raise("unsandboxed metadata")
+        expect(described_class).to receive(:pip_output).with([
+          Utils::Path.formula_opt_libexec("python")/"bin/python", "-m", "pip", "install", "-q",
+          "--disable-pip-version-check", "--dry-run", "--ignore-installed",
+          "--uploaded-prior-to=P1D", "--report=/dev/stdout",
+          "snakemake[foo] @ #{sdist_url}"
+        ], print_stderr: false).and_return('{"install":[]}')
+
+        expect(described_class.pip_report([main], ignore_cooldown_package: main)).to eq([])
+      end
     end
 
-    it "keeps the ignored-cooldown package cooled when its sdist URL is unavailable", :aggregate_failures do
-      system "true"
+    context "when its sdist URL is unavailable" do
+      before { system "true" }
 
-      main = PyPI::Package.new("snakemake==5.29.0")
-      allow(main).to receive(:pypi_info).and_return(nil)
+      it "keeps the ignored-cooldown package cooled", :aggregate_failures do
+        main = PyPI::Package.new("snakemake==5.29.0")
+        allow(main).to receive(:pypi_info).and_return(nil)
 
-      allow(Utils).to receive(:popen_read).and_raise("unsandboxed metadata")
-      expect(described_class).to receive(:pip_output).with([
-        Utils::Path.formula_opt_libexec("python")/"bin/python", "-m", "pip", "install", "-q",
-        "--disable-pip-version-check", "--dry-run", "--ignore-installed",
-        "--uploaded-prior-to=P1D", "--report=/dev/stdout",
-        "snakemake==5.29.0"
-      ], print_stderr: false).and_return('{"install":[]}')
+        allow(Utils).to receive(:popen_read).and_raise("unsandboxed metadata")
+        expect(described_class).to receive(:pip_output).with([
+          Utils::Path.formula_opt_libexec("python")/"bin/python", "-m", "pip", "install", "-q",
+          "--disable-pip-version-check", "--dry-run", "--ignore-installed",
+          "--uploaded-prior-to=P1D", "--report=/dev/stdout",
+          "snakemake==5.29.0"
+        ], print_stderr: false).and_return('{"install":[]}')
 
-      expect(described_class.pip_report([main], ignore_cooldown_package: main)).to eq([])
+        expect(described_class.pip_report([main], ignore_cooldown_package: main)).to eq([])
+      end
+    end
+  end
+
+  describe ".pip_report when running sandboxed metadata commands" do
+    before do
+      if !Sandbox.available? || Sandbox.nested_sandbox?
+        allow(Sandbox).to receive_messages(available?: true, avoid_nested_sandboxing?: false)
+        sandbox = Sandbox.new
+        allow(Sandbox).to receive(:new).and_return(sandbox)
+        allow(sandbox).to receive(:sandbox_command) { |args, _tmpdir| args }
+        allow(sandbox).to receive(:apply_before_exec?).and_return(false)
+      end
+    end
+
+    let(:source) do
+      source = mktmpdir
+      source.cd do
+        system "git", "init", "--quiet"
+        (source/"pyproject.toml").write("[project]\nname = 'tool'\n")
+        system "git", "add", "pyproject.toml"
+        system "git", "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "Initial commit"
+        system "git", "tag", "v0.20.1"
+        (source/"pyproject.toml").write("[project]\nname = 'newer-tool'\n")
+        system "git", "-c", "commit.gpgsign=false", "commit", "--quiet", "-am", "Newer commit"
+      end
+      source
+    end
+
+    it "captures metadata with a minimal sandbox environment" do
+      ENV["HOMEBREW_METADATA_TEST"] = "parent value"
+      expect(described_class.pip_output(["/bin/sh", "-c", 'printf %s "${HOMEBREW_METADATA_TEST:-clean}"']))
+        .to eq("clean")
+    end
+
+    it "passes proxy settings into the sandbox" do
+      ENV["HTTPS_PROXY"] = "http://proxy.example:3128"
+      expect(described_class.pip_output(["/bin/sh", "-c", 'printf %s "${HTTPS_PROXY:-clean}"']))
+        .to eq("http://proxy.example:3128")
+    end
+
+    it "warns when the available sandbox cannot isolate metadata changes" do
+      allow(Sandbox).to receive(:full_write_isolation?).and_return(false)
+      expect { described_class.pip_output(["/bin/echo", "metadata"]) }
+        .to output(/cannot restrict file permissions or ownership/).to_stderr
+    end
+
+    it "runs metadata inspection without a terminal" do
+      expect(described_class.pip_output(["/bin/sh", "-c",
+                                         "if [ -t 0 ]; then printf terminal; else printf pipe; fi"]))
+        .to eq("pipe")
+    end
+
+    test_each(%w[http_proxy HTTPS_PROXY all_proxy]) do |proxy|
+      it "redacts proxy credentials from #{proxy} diagnostics" do
+        allow(Context).to receive(:current).and_return(Context::ContextStruct.new(debug: true, verbose: true))
+        ENV[proxy] = "http://user:#{proxy}p$a=ss@proxy.example:3128"
+        expect { described_class.pip_output(["/usr/bin/false"]) }
+          .to raise_error(ErrorDuringExecution, /#{proxy}=\*{6} /)
+          .and output(/#{proxy}=\*{6} /).to_stderr
+      end
+    end
+
+    it "redacts authenticated proxies from printed output" do
+      allow(Sandbox).to receive(:full_write_isolation?).and_return(true)
+      ENV["HTTPS_PROXY"] = "http://user:p$a=ss@proxy.example:3128"
+      ENV["http_proxy"] = ""
+
+      expect { described_class.pip_output(["/bin/sh", "-c", 'printf %s "$HTTPS_PROXY" >&2'], print_stderr: true) }
+        .to output("******").to_stderr
+    end
+
+    it "preserves authenticated and empty proxy settings in the command environment" do
+      ENV["HTTPS_PROXY"] = "http://user:p$a=ss@proxy.example:3128"
+      ENV["http_proxy"] = ""
+
+      expect(described_class.pip_output(["/bin/sh", "-c", 'printf "%s|%s" "$HTTPS_PROXY" "${http_proxy-unset}"']))
+        .to eq("http://user:p$a=ss@proxy.example:3128|")
+    end
+
+    context "with authenticated proxies" do
+      before { ENV["HTTPS_PROXY"] = "http://user:p$a=ss@proxy.example:3128" }
+
+      it "redacts credentials from failure output and serialised errors", :aggregate_failures do
+        expect { described_class.pip_output(["/bin/sh", "-c", 'printf %s "$HTTPS_PROXY"; exit 1']) }
+          .to raise_error(ErrorDuringExecution) { |error|
+                expect([error.message, error.output.to_s, Utils.child_error_hash(error).to_s].join)
+                  .not_to include(ENV.fetch("HTTPS_PROXY"))
+              }
+      end
+    end
+
+    context "with the configured Git executable" do
+      before do
+        git = mktmpdir/"custom-git"
+        git.write <<~SH
+          #!/bin/sh
+          printf 'git version 2.50.1'
+        SH
+        git.chmod 0755
+        ENV["HOMEBREW_GIT"] = git.to_s
+      end
+
+      it "runs the Git shim" do
+        expect(described_class.pip_output([HOMEBREW_SHIMS_PATH/"shared/git", "--version"]))
+          .to eq("git version 2.50.1")
+      end
+    end
+
+    context "with SSH resources" do
+      before do
+        ssh = mktmpdir/"ssh"
+        ssh.write <<~SH
+          #!/bin/sh
+          exec git-upload-pack #{source.to_s.shellescape}
+        SH
+        ssh.chmod 0755
+        ENV["GIT_SSH_COMMAND"] = ssh.to_s.shellescape
+        ENV["GIT_SSH_VARIANT"] = "ssh"
+      end
+
+      it "fetches with their download settings before inspecting local metadata" do
+        resource = Resource.new("tool")
+        resource.url "ssh://user@gitlab.example/tool", using: :git, tag: "v0.20.1",
+                     revision: Utils.popen_read("git", "-C", source, "rev-parse", "v0.20.1").chomp
+
+        expect(described_class.pip_output(["/bin/sh", "-c", 'cat "$1/pyproject.toml"', "brew-pypi", resource]))
+          .to eq("[project]\nname = 'tool'\n")
+      end
     end
   end
 
   describe ".update_python_resources!" do
+    subject(:non_pypi_formula) do
+      path.write <<~RUBY
+        class Foo < Formula
+          url "#{url}"
+          sha256 "#{"a" * 64}"
+
+          def install
+            bin.install "foo"
+          end
+        end
+      RUBY
+      Formulary.from_contents("foo", path, path.read)
+    end
+
     let(:path) { mktmpdir/"foo.rb" }
 
     before do
       allow(Formula).to receive(:[]).with("python").and_return(instance_double(Formula, ensure_installed!: true))
     end
 
-    it "uses the stable resource and selected Python for dependency and package metadata resolution" do
-      path.write <<~RUBY
-        class Foo < Formula
-          url "ssh://git@gitlab.example/foo.git", tag: "v1.0"
-          depends_on "python@3.14"
+    context "for dependency and package metadata resolution" do
+      let(:test_formula) { Formulary.from_contents("foo", path, path.read) }
 
-          def install
-            bin.install "foo"
-          end
-        end
-      RUBY
-      formula = Formulary.from_contents("foo", path, path.read)
-      python = instance_double(Formula, name: "python@3.14", version: Version.new("3.14"),
-                                        any_version_installed?: true, ensure_installed!: true)
-      allow(formula.deps.fetch(0)).to receive(:to_formula).and_return(python)
-      allow(Formula).to receive(:[]).with("python@3.14").and_return(python)
-      allow(described_class).to receive(:pip_output)
-        .with(array_including(Utils::Path.formula_opt_libexec("python@3.14")/"bin/python",
-                              formula.resource), any_args)
-        .and_return('{"install":[{"metadata":{"name":"foo","version":"1.0"}}]}')
-
-      expect(described_class.update_python_resources!(formula, quiet: true)).to be true
-    end
-
-    it "keeps an existing PyPI source archive confirmed by pip without querying the release API",
-       :aggregate_failures do
-      contents = <<~RUBY
-        class Foo < Formula
-          url "https://files.pythonhosted.org/packages/foo-1.0.tar.gz"
-
-          resource "snakemake" do
-            url "#{pypi_package_url}"
-            sha256 "#{package_checksum}"
-          end
-
-          def install
-            bin.install "foo"
-          end
-        end
-      RUBY
-      path.write(contents)
-      report = { install: [{ metadata: { name: "foo", version: "1.0" } }, {
-        metadata: { name: "snakemake", version: "5.29.0" }, is_direct: false, is_yanked: false,
-        download_info: { url: pypi_package_url, archive_info: { hashes: { sha256: package_checksum } } }
-      }] }
-      allow(described_class).to receive(:pip_output).and_return(JSON.generate(report))
-      expect(Utils::Curl).not_to receive(:curl_output)
-
-      described_class.update_python_resources!(Formulary.from_contents("foo", path, contents),
-                                               package_name: "foo", quiet: true)
-      expect(path.read).to eq(contents)
-    end
-
-    it "works on a formula with non-PyPI stable URL and pypi_packages defined", :aggregate_failures do
-      url = "https://github.com/example/foo/archive/refs/tags/v1.0.tar.gz"
-      path.write <<~RUBY
-        class Foo < Formula
-          url "#{url}"
-          sha256 "#{"a" * 64}"
-
-          pypi_packages
-
-          def install
-            bin.install "foo"
-          end
-        end
-      RUBY
-      formula = Formulary.from_contents("foo", path, path.read)
-      bar_url = "https://files.pythonhosted.org/packages/bar-1.0.tar.gz"
-      bar_sha = "b" * 64
-      bar_package = PyPI::Package.new("bar==1.0")
-
-      allow(bar_package).to receive(:pypi_info).and_return(["bar", bar_url, bar_sha, "1.0", nil])
-      allow(described_class).to receive(:pip_report).and_return([PyPI::Package.new("foo==1.0"), bar_package])
-      allow(described_class).to receive(:pip_output)
-        .with(array_including("--no-deps", url), any_args)
-        .and_return('{"install":[{"metadata":{"name":"foo","version":"1.0"}}]}')
-
-      expect(described_class.update_python_resources!(formula, version: "1.0")).to be true
-      expect(path.read).to eq <<~RUBY
-        class Foo < Formula
-          url "#{url}"
-          sha256 "#{"a" * 64}"
-
-          pypi_packages
-
-          resource "bar" do
-            url "#{bar_url}"
-            sha256 "#{bar_sha}"
-          end
-
-          def install
-            bin.install "foo"
-          end
-        end
-      RUBY
-    end
-
-    it "skips non-PyPI formulae with unavailable optional Python dependencies", :no_api do
-      formula = formula("vim-custom") do
-        T.bind(self, T.class_of(Formula))
-        url "https://github.com/vim/vim/archive/refs/tags/v9.2.1350.tar.gz"
-        depends_on "python@3.14" => :optional
-      end
-
-      expect(described_class.update_python_resources!(formula,
-                                                      version:                  "9.2.1350",
-                                                      ignore_non_pypi_packages: true)).to be false
-    end
-
-    context "with a non-PyPI stable URL and no pypi_packages defined" do
-      def url = "https://github.com/example/foo/archive/refs/tags/v1.0.tar.gz"
-      let(:formula) do
+      before do
         path.write <<~RUBY
           class Foo < Formula
-            url "#{url}"
-            sha256 "#{"a" * 64}"
+            url "ssh://git@gitlab.example/foo.git", tag: "v1.0"
+            depends_on "python@3.14"
 
             def install
               bin.install "foo"
             end
           end
         RUBY
-        Formulary.from_contents("foo", path, path.read)
+        test_formula
+        python = instance_double(Formula, name: "python@3.14", version: Version.new("3.14"),
+                                          any_version_installed?: true, ensure_installed!: true)
+        allow(test_formula.deps.fetch(0)).to receive(:to_formula).and_return(python)
+        allow(Formula).to receive(:[]).with("python@3.14").and_return(python)
+        allow(described_class).to receive(:pip_output)
+          .with(array_including(Utils::Path.formula_opt_libexec("python@3.14")/"bin/python",
+                                test_formula.resource), any_args)
+          .and_return('{"install":[{"metadata":{"name":"foo","version":"1.0"}}]}')
       end
 
+      it "uses the stable resource and selected Python" do
+        expect(described_class.update_python_resources!(test_formula, quiet: true)).to be true
+      end
+    end
+
+    context "without querying the release API" do
+      let(:contents) do
+        <<~RUBY
+          class Foo < Formula
+            url "https://files.pythonhosted.org/packages/foo-1.0.tar.gz"
+
+            resource "snakemake" do
+              url "#{pypi_package_url}"
+              sha256 "#{package_checksum}"
+            end
+
+            def install
+              bin.install "foo"
+            end
+          end
+        RUBY
+      end
+
+      before do
+        path.write(contents)
+        report = { install: [{ metadata: { name: "foo", version: "1.0" } }, {
+          metadata: { name: "snakemake", version: "5.29.0" }, is_direct: false, is_yanked: false,
+          download_info: { url: pypi_package_url, archive_info: { hashes: { sha256: package_checksum } } }
+        }] }
+        allow(described_class).to receive(:pip_output).and_return(JSON.generate(report))
+      end
+
+      it "keeps an existing PyPI source archive confirmed by pip",
+         :aggregate_failures do
+        expect(Utils::Curl).not_to receive(:curl_output)
+
+        described_class.update_python_resources!(Formulary.from_contents("foo", path, contents),
+                                                 package_name: "foo", quiet: true)
+        expect(path.read).to eq(contents)
+      end
+    end
+
+    context "with non-PyPI stable URL and pypi_packages defined" do
+      def url = "https://github.com/example/foo/archive/refs/tags/v1.0.tar.gz"
+
+      let(:test_formula) { Formulary.from_contents("foo", path, path.read) }
+
+      let(:bar_sha) { "b" * 64 }
+
+      def bar_url = "https://files.pythonhosted.org/packages/bar-1.0.tar.gz"
+
+      before do
+        path.write <<~RUBY
+          class Foo < Formula
+            url "#{url}"
+            sha256 "#{"a" * 64}"
+
+            pypi_packages
+
+            def install
+              bin.install "foo"
+            end
+          end
+        RUBY
+        test_formula
+
+        bar_sha
+        bar_package = PyPI::Package.new("bar==1.0")
+
+        allow(bar_package).to receive(:pypi_info).and_return(["bar", bar_url, bar_sha, "1.0", nil])
+        allow(described_class).to receive(:pip_report).and_return([PyPI::Package.new("foo==1.0"), bar_package])
+      end
+
+      it "works on a formula", :aggregate_failures do
+        allow(described_class).to receive(:pip_output)
+          .with(array_including("--no-deps", url), any_args)
+          .and_return('{"install":[{"metadata":{"name":"foo","version":"1.0"}}]}')
+
+        expect(described_class.update_python_resources!(test_formula, version: "1.0")).to be true
+        expect(path.read).to eq <<~RUBY
+          class Foo < Formula
+            url "#{url}"
+            sha256 "#{"a" * 64}"
+
+            pypi_packages
+
+            resource "bar" do
+              url "#{bar_url}"
+              sha256 "#{bar_sha}"
+            end
+
+            def install
+              bin.install "foo"
+            end
+          end
+        RUBY
+      end
+    end
+
+    context "with unavailable optional Python dependencies" do
+      let(:test_formula) do
+        formula("vim-custom") do
+          T.bind(self, T.class_of(Formula))
+          url "https://github.com/vim/vim/archive/refs/tags/v9.2.1350.tar.gz"
+          depends_on "python@3.14" => :optional
+        end
+      end
+
+      it "skips non-PyPI formulae", :no_api do
+        expect(described_class.update_python_resources!(test_formula, version:                  "9.2.1350",
+                                                                      ignore_non_pypi_packages: true))
+          .to be false
+      end
+    end
+
+    def url = "https://github.com/example/foo/archive/refs/tags/v1.0.tar.gz"
+
+    shared_context "with a non-PyPI stable URL and no pypi_packages defined" do
       def report = '{"install":[{"metadata":{"name":"foo","version":"1.0"}}]}'
 
       before do
         allow(described_class).to receive(:pip_output).and_return(report)
       end
+    end
+
+    context "with a non-PyPI stable URL and no pypi_packages defined" do
+      include_context "with a non-PyPI stable URL and no pypi_packages defined"
 
       it "raises an error by default when provided a version" do
-        expect { described_class.update_python_resources!(formula, version: "1.0", quiet: true) }
+        expect { described_class.update_python_resources!(non_pypi_formula, version: "1.0", quiet: true) }
           .to output(/main package is not a PyPI package/).to_stderr
           .and raise_error(SystemExit)
       end
 
       it "returns false if ignore_non_pypi_packages is set when provided a version" do
-        expect(described_class.update_python_resources!(formula,
+        expect(described_class.update_python_resources!(non_pypi_formula,
                                                         version:                  "1.0",
                                                         quiet:                    true,
                                                         ignore_non_pypi_packages: true)).to be false
       end
+    end
 
-      it "resolves the named package's extras against the stable URL when PyPI lacks the formula version" do
+    context "with a non-PyPI stable URL and no pypi_packages defined when PyPI lacks the formula version" do
+      include_context "with a non-PyPI stable URL and no pypi_packages defined"
+
+      before do
         allow(Utils::Curl).to receive(:curl_output)
           .and_return(instance_double(SystemCommand::Result,
                                       status: instance_double(Process::Status, success?: false)))
+      end
+
+      it "resolves the named package's extras against the stable URL" do
         expect(described_class).to receive(:pip_output)
           .with(array_including("--report=/dev/stdout", "foo[bar] @ #{url}"), any_args)
           .and_return(report)
 
-        described_class.update_python_resources!(formula, package_name: "foo[bar]", quiet: true)
+        described_class.update_python_resources!(non_pypi_formula, package_name: "foo[bar]", quiet: true)
       end
+    end
 
-      it "resolves the named package from PyPI when it has the formula version" do
+    context "with a non-PyPI stable URL and no pypi_packages defined when it has the formula version" do
+      include_context "with a non-PyPI stable URL and no pypi_packages defined"
+
+      before do
         pypi_json = {
           info: { name: "foo", version: "1.0" },
           urls: [{ packagetype: "sdist", url: "https://files.pythonhosted.org/packages/foo-1.0.tar.gz",
@@ -643,162 +721,185 @@ RSpec.describe PyPI do
         allow(Utils::Curl).to receive(:curl_output)
           .and_return(instance_double(SystemCommand::Result,
                                       status: instance_double(Process::Status, success?: true), stdout: pypi_json))
+      end
+
+      it "resolves the named package from PyPI" do
         expect(described_class).to receive(:pip_output)
           .with(array_including("--report=/dev/stdout", "foo[bar]==1.0"), any_args)
           .and_return(report)
 
-        described_class.update_python_resources!(formula, package_name: "foo[bar]", quiet: true)
+        described_class.update_python_resources!(non_pypi_formula, package_name: "foo[bar]", quiet: true)
       end
     end
 
-    it "keeps resources with livecheck blocks", :aggregate_failures do
-      livecheck_resource = <<~RUBY
-        resource "aws-lambda-rie" do
-          url "https://github.com/aws/aws-lambda-runtime-interface-emulator/archive/refs/tags/v1.0.tar.gz"
-          sha256 "#{"c" * 64}"
+    context "with livecheck blocks" do
+      let(:livecheck_resource) do
+        <<~RUBY
+          resource "aws-lambda-rie" do
+            url "https://github.com/aws/aws-lambda-runtime-interface-emulator/archive/refs/tags/v1.0.tar.gz"
+            sha256 "#{"c" * 64}"
 
-          livecheck do
-            url "https://github.com/aws/aws-lambda-runtime-interface-emulator/releases"
-            regex(/^v?(\\d+(?:\\.\\d+)+)$/i)
+            livecheck do
+              url "https://github.com/aws/aws-lambda-runtime-interface-emulator/releases"
+              regex(/^v?(\\d+(?:\\.\\d+)+)$/i)
+            end
           end
-        end
-      RUBY
-      contents = <<~RUBY
-        class Foo < Formula
-          url "https://files.pythonhosted.org/packages/foo-1.0.tar.gz"
-          sha256 "#{"a" * 64}"
-
-          resource "bar" do
-            url "https://files.pythonhosted.org/packages/bar-0.9.tar.gz"
-            sha256 "#{"b" * 64}"
-          end
-
-        #{livecheck_resource}
-
-          def install
-            bin.install "foo"
-          end
-        end
-      RUBY
-      path.write(contents)
-      package = PyPI::Package.new("bar==1.0")
-      livecheck_package = PyPI::Package.new("aws-lambda-rie==1.0")
-
-      allow(described_class).to receive(:pip_report)
-        .and_return([PyPI::Package.new("foo==1.0"), package, livecheck_package])
-      allow(package).to receive(:pypi_info).and_return(
-        ["bar", "https://files.pythonhosted.org/packages/bar-1.0.tar.gz", "d" * 64, "1.0", nil],
-      )
-      expect(livecheck_package).not_to receive(:pypi_info)
-
-      described_class.update_python_resources!(Formulary.from_contents("foo", path, contents),
-                                               package_name: "foo", quiet: true)
-
-      expect(path.read).to eq <<~RUBY
-        class Foo < Formula
-          url "https://files.pythonhosted.org/packages/foo-1.0.tar.gz"
-          sha256 "#{"a" * 64}"
-
-          resource "bar" do
-            url "https://files.pythonhosted.org/packages/bar-1.0.tar.gz"
-            sha256 "#{"d" * 64}"
-          end
-
-        #{livecheck_resource}
-
-          def install
-            bin.install "foo"
-          end
-        end
-      RUBY
-    end
-
-    it "keeps test resources with livecheck blocks" do
-      test_resource = <<~RUBY
-        resource "homebrew-test-resource", :test do
-          url "https://example.com/v1.0.tar.gz"
-          sha256 "#{"c" * 64}"
-        end
-      RUBY
-      contents = <<~RUBY
-        class Foo < Formula
-          url "https://files.pythonhosted.org/packages/foo-1.0.tar.gz"
-          sha256 "#{"a" * 64}"
-
-          resource "bar" do
-            url "https://files.pythonhosted.org/packages/bar-0.9.tar.gz"
-            sha256 "#{"b" * 64}"
-          end
-
-          #{test_resource}
-          def install
-            bin.install "foo"
-          end
-        end
-      RUBY
-      path.write(contents)
-      package = PyPI::Package.new("bar==1.0")
-
-      allow(described_class).to receive(:pip_report)
-        .and_return([PyPI::Package.new("foo==1.0"), package])
-      allow(package).to receive(:pypi_info).and_return(
-        ["bar", "https://files.pythonhosted.org/packages/bar-1.0.tar.gz", "d" * 64, "1.0", nil],
-      )
-
-      described_class.update_python_resources!(Formulary.from_contents("foo", path, contents),
-                                               package_name: "foo", quiet: true)
-
-      expect(path.read).to eq <<~RUBY
-        class Foo < Formula
-          url "https://files.pythonhosted.org/packages/foo-1.0.tar.gz"
-          sha256 "#{"a" * 64}"
-
-          resource "bar" do
-            url "https://files.pythonhosted.org/packages/bar-1.0.tar.gz"
-            sha256 "#{"d" * 64}"
-          end
-
-          #{test_resource}
-          def install
-            bin.install "foo"
-          end
-        end
-      RUBY
-    end
-
-    it "exempts the main package from the cooldown when requested" do
-      contents = <<~RUBY
-        class Foo < Formula
-          url "https://files.pythonhosted.org/packages/foo-1.0.tar.gz"
-          sha256 "#{"a" * 64}"
-
-          resource "bar" do
-            url "https://files.pythonhosted.org/packages/bar-0.9.tar.gz"
-            sha256 "#{"b" * 64}"
-          end
-
-          def install
-            bin.install "foo"
-          end
-        end
-      RUBY
-      path.write(contents)
-      bar = PyPI::Package.new("bar==1.0")
-
-      allow(bar).to receive(:pypi_info).and_return(
-        ["bar", "https://files.pythonhosted.org/packages/bar-1.0.tar.gz", "d" * 64, "1.0", nil],
-      )
-      exempted = T.let(nil, T.nilable(PyPI::Package))
-      allow(described_class).to receive(:pip_report) do |_packages, **kwargs|
-        exempted = kwargs[:ignore_cooldown_package] if kwargs.key?(:ignore_cooldown_package)
-        [PyPI::Package.new("foo==1.0"), bar]
+        RUBY
       end
 
-      described_class.update_python_resources!(Formulary.from_contents("foo", path, contents),
-                                               package_name: "foo", quiet: true,
-                                               ignore_main_package_cooldown: true)
+      let(:contents) do
+        <<~RUBY
+          class Foo < Formula
+            url "https://files.pythonhosted.org/packages/foo-1.0.tar.gz"
+            sha256 "#{"a" * 64}"
 
-      expect(exempted&.name).to eq "foo"
+            resource "bar" do
+              url "https://files.pythonhosted.org/packages/bar-0.9.tar.gz"
+              sha256 "#{"b" * 64}"
+            end
+
+          #{livecheck_resource}
+
+            def install
+              bin.install "foo"
+            end
+          end
+        RUBY
+      end
+
+      let(:livecheck_package) { PyPI::Package.new("aws-lambda-rie==1.0") }
+
+      before do
+        path.write(contents)
+        package = PyPI::Package.new("bar==1.0")
+
+        allow(described_class).to receive(:pip_report)
+          .and_return([PyPI::Package.new("foo==1.0"), package, livecheck_package])
+        allow(package).to receive(:pypi_info)
+          .and_return(["bar", "https://files.pythonhosted.org/packages/bar-1.0.tar.gz", "d" * 64, "1.0", nil])
+      end
+
+      it "keeps resources", :aggregate_failures do
+        expect(livecheck_package).not_to receive(:pypi_info)
+
+        described_class.update_python_resources!(Formulary.from_contents("foo", path, contents),
+                                                 package_name: "foo", quiet: true)
+
+        expect(path.read).to eq <<~RUBY
+          class Foo < Formula
+            url "https://files.pythonhosted.org/packages/foo-1.0.tar.gz"
+            sha256 "#{"a" * 64}"
+
+            resource "bar" do
+              url "https://files.pythonhosted.org/packages/bar-1.0.tar.gz"
+              sha256 "#{"d" * 64}"
+            end
+
+          #{livecheck_resource}
+
+            def install
+              bin.install "foo"
+            end
+          end
+        RUBY
+      end
+    end
+
+    context "with test resources with livecheck blocks" do
+      let(:test_resource) do
+        <<~RUBY
+          resource "homebrew-test-resource", :test do
+            url "https://example.com/v1.0.tar.gz"
+            sha256 "#{"c" * 64}"
+          end
+        RUBY
+      end
+
+      before do
+        contents = <<~RUBY
+          class Foo < Formula
+            url "https://files.pythonhosted.org/packages/foo-1.0.tar.gz"
+            sha256 "#{"a" * 64}"
+
+            resource "bar" do
+              url "https://files.pythonhosted.org/packages/bar-0.9.tar.gz"
+              sha256 "#{"b" * 64}"
+            end
+
+            #{test_resource}
+            def install
+              bin.install "foo"
+            end
+          end
+        RUBY
+        path.write(contents)
+        package = PyPI::Package.new("bar==1.0")
+
+        allow(described_class).to receive(:pip_report).and_return([PyPI::Package.new("foo==1.0"), package])
+        allow(package).to receive(:pypi_info)
+          .and_return(["bar", "https://files.pythonhosted.org/packages/bar-1.0.tar.gz", "d" * 64, "1.0", nil])
+
+        described_class.update_python_resources!(Formulary.from_contents("foo", path, contents),
+                                                 package_name: "foo", quiet: true)
+      end
+
+      it "keeps those resources" do
+        expect(path.read).to eq <<~RUBY
+          class Foo < Formula
+            url "https://files.pythonhosted.org/packages/foo-1.0.tar.gz"
+            sha256 "#{"a" * 64}"
+
+            resource "bar" do
+              url "https://files.pythonhosted.org/packages/bar-1.0.tar.gz"
+              sha256 "#{"d" * 64}"
+            end
+
+            #{test_resource}
+            def install
+              bin.install "foo"
+            end
+          end
+        RUBY
+      end
+    end
+
+    context "when requested" do
+      let(:exempted) do
+        contents = <<~RUBY
+          class Foo < Formula
+            url "https://files.pythonhosted.org/packages/foo-1.0.tar.gz"
+            sha256 "#{"a" * 64}"
+
+            resource "bar" do
+              url "https://files.pythonhosted.org/packages/bar-0.9.tar.gz"
+              sha256 "#{"b" * 64}"
+            end
+
+            def install
+              bin.install "foo"
+            end
+          end
+        RUBY
+        path.write(contents)
+        bar = PyPI::Package.new("bar==1.0")
+
+        allow(bar).to receive(:pypi_info)
+          .and_return(["bar", "https://files.pythonhosted.org/packages/bar-1.0.tar.gz", "d" * 64, "1.0", nil])
+        exempted = T.let(nil, T.nilable(PyPI::Package))
+        allow(described_class).to receive(:pip_report) do |_packages, **kwargs|
+          exempted = kwargs[:ignore_cooldown_package] if kwargs.key?(:ignore_cooldown_package)
+          [PyPI::Package.new("foo==1.0"), bar]
+        end
+
+        described_class.update_python_resources!(Formulary.from_contents("foo", path, contents),
+                                                 package_name: "foo", quiet: true,
+                                                 ignore_main_package_cooldown: true)
+        exempted
+      end
+
+      it "exempts the main package from the cooldown" do
+        expect(exempted&.name).to eq "foo"
+      end
     end
   end
 

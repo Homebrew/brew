@@ -5,33 +5,41 @@ require "language/python"
 
 RSpec.describe Language::Python do
   describe ".direct_dependency_paths" do
-    it "returns unique stable paths for tap-qualified direct Python dependencies" do
-      f = formula "foo" do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/foo-1.0.tgz"
+    context "for tap-qualified direct Python dependencies" do
+      sig { returns(Formula) }
+      let(:f) do
+        formula "foo" do
+          T.bind(self, T.class_of(Formula))
+          url "https://brew.sh/foo-1.0.tgz"
 
-        depends_on "homebrew/core/python@3.14" => :build
-        depends_on "homebrew/core/python@3.14" => :test
-        depends_on "python-setuptools"
+          depends_on "homebrew/core/python@3.14" => :build
+          depends_on "homebrew/core/python@3.14" => :test
+          depends_on "python-setuptools"
+        end
       end
 
-      expect(described_class.direct_dependency_paths(f)).to eq(
-        "python@3.14" => HOMEBREW_PREFIX/"opt/python@3.14/bin/python3.14",
-      )
+      it "returns unique stable paths" do
+        expect(described_class.direct_dependency_paths(f))
+          .to eq("python@3.14" => HOMEBREW_PREFIX/"opt/python@3.14/bin/python3.14")
+      end
     end
 
-    it "can limit paths to required Python dependencies" do
-      f = formula "foo" do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/foo-1.0.tgz"
+    context "with required Python dependencies" do
+      sig { returns(Formula) }
+      let(:f) do
+        formula "foo" do
+          T.bind(self, T.class_of(Formula))
+          url "https://brew.sh/foo-1.0.tgz"
 
-        depends_on "python@3.13"
-        depends_on "python@3.14" => :build
+          depends_on "python@3.13"
+          depends_on "python@3.14" => :build
+        end
       end
 
-      expect(described_class.direct_dependency_paths(f, required: true)).to eq(
-        "python@3.13" => HOMEBREW_PREFIX/"opt/python@3.13/bin/python3.13",
-      )
+      it "can limit paths to required dependencies" do
+        expect(described_class.direct_dependency_paths(f, required: true))
+          .to eq("python@3.13" => HOMEBREW_PREFIX/"opt/python@3.13/bin/python3.13")
+      end
     end
   end
 

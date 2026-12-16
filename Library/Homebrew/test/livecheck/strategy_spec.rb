@@ -100,13 +100,19 @@ RSpec.describe Homebrew::Livecheck::Strategy do
     end
 
     context "when a `strategy` block is required and one is provided" do
-      it "returns an array of usable strategies including the specified strategy", :aggregate_failures do
+      it "prefers JSON to page matching" do
         # The strategies array is naturally in alphabetic order when all
         # applicable strategies have the same priority
         expect(strategy.from_url(url, livecheck_strategy: :json, block_provided: true))
           .to eq([Homebrew::Livecheck::Strategy::Json, Homebrew::Livecheck::Strategy::PageMatch])
+      end
+
+      it "prefers page matching to XML" do
         expect(strategy.from_url(url, livecheck_strategy: :xml, block_provided: true))
           .to eq([Homebrew::Livecheck::Strategy::PageMatch, Homebrew::Livecheck::Strategy::Xml])
+      end
+
+      it "prefers page matching to YAML" do
         expect(strategy.from_url(url, livecheck_strategy: :yaml, block_provided: true))
           .to eq([Homebrew::Livecheck::Strategy::PageMatch, Homebrew::Livecheck::Strategy::Yaml])
       end
@@ -168,118 +174,106 @@ RSpec.describe Homebrew::Livecheck::Strategy do
       expect(strategy.page_headers(url)).to eq([responses.first[:headers]])
     end
 
-    it "allows a slow HEAD request and GET fallback within their individual timeouts" do
-      start_time = Time.at(1_700_000_000)
-      allow(Time).to receive(:now).and_return(start_time)
-      allow(strategy).to receive(:curl_version).and_return(Version.new("8.10"))
-      allow(strategy).to receive(:curl_output) do |*args, **options|
-        raise Timeout::Error if options.fetch(:timeout) < 12
+    context "with a slow HEAD request and GET fallback" do
+      before do
+        start_time = Time.at(1_700_000_000)
+        allow(Time).to receive(:now).and_return(start_time)
+        allow(strategy).to receive(:curl_version).and_return(Version.new("8.10"))
+        allow(strategy).to receive(:curl_output) do |*args, **options|
+          raise Timeout::Error if options.fetch(:timeout) < 12
 
-        allow(Time).to receive(:now).and_return(Time.now + 12)
-        headers = "HTTP/1.1 200 OK\r\n"
-        headers += "Content-Disposition: attachment; filename=example-1.2.3.zip\r\n" if args.include?("GET")
-        instance_double(SystemCommand::Result, success?: true, stdout: "#{headers}\r\n")
+          allow(Time).to receive(:now).and_return(Time.now + 12)
+          headers = "HTTP/1.1 200 OK\r\n"
+          headers += "Content-Disposition: attachment; filename=example-1.2.3.zip\r\n" if args.include?("GET")
+          instance_double(SystemCommand::Result, success?: true, stdout: "#{headers}\r\n")
+        end
       end
 
-      expect(strategy.page_headers(url)).to eq([
-        { "content-disposition" => "attachment; filename=example-1.2.3.zip" },
-      ])
+      it "allows each request its own timeout" do
+        expect(strategy.page_headers(url)).to eq([
+          { "content-disposition" => "attachment; filename=example-1.2.3.zip" },
+        ])
+      end
     end
 
-    it "only allows HTTPS redirects", :aggregate_failures do
-      expect(strategy).to receive(:curl_headers).with(
-        "--max-redirs",
-        "5",
-        "--proto-redir",
-        "=https",
-        url,
-        wanted_headers:    ["location", "content-disposition"],
-        use_homebrew_curl: false,
-        cookies:           nil,
-        header:            nil,
-        referer:           nil,
-        user_agent:        :default,
-        **Homebrew::Livecheck::Strategy::DEFAULT_CURL_OPTIONS,
-      ).and_return({ responses:, body: })
+    context "with a redirect" do
+      let(:headers_request) do
+        receive(:curl_headers).with(
+          "--max-redirs",
+          "5",
+          "--proto-redir",
+          "=https",
+          url,
+          wanted_headers:    ["location", "content-disposition"],
+          use_homebrew_curl: false,
+          cookies:           nil,
+          header:            nil,
+          referer:           nil,
+          user_agent:        :default,
+          **Homebrew::Livecheck::Strategy::DEFAULT_CURL_OPTIONS,
+        ).and_return({ responses:, body: })
+      end
 
-      expect(strategy.page_headers(url)).to eq([responses.first[:headers]])
+      it "only allows HTTPS redirects", :aggregate_failures do
+        expect(strategy).to headers_request
+
+        expect(strategy.page_headers(url)).to eq([responses.first[:headers]])
+      end
     end
 
-    it "handles `cookies` `url` options" do
-      allow(strategy).to receive(:curl_headers).and_return({ responses:, body: })
+    context "with cookies in the URL options" do
+      let(:versions) do
+        allow(strategy).to receive(:curl_headers).and_return({ responses:, body: })
 
-      expect(
         strategy.page_headers(
           url,
-          options: Homebrew::Livecheck::Options.new(
-            cookies: { "cookie_key" => "cookie_value" },
-          ),
-        ),
-      ).to eq([responses.first[:headers]])
+          options: Homebrew::Livecheck::Options.new(cookies: { "cookie_key" => "cookie_value" }),
+        )
+      end
+
+      it "handles the cookies" do
+        expect(versions).to eq([responses.first[:headers]])
+      end
     end
 
-    it "handles `header` `url` options", :aggregate_failures do
-      allow(strategy).to receive(:curl_headers).and_return({ responses:, body: })
+    context "with custom URL headers" do
+      before { allow(strategy).to receive(:curl_headers).and_return({ responses:, body: }) }
 
-      expect(
-        strategy.page_headers(
-          url,
-          options: Homebrew::Livecheck::Options.new(header: "Accept: */*"),
-        ),
-      ).to eq([responses.first[:headers]])
+      let(:options) { Homebrew::Livecheck::Options.new(header: ["Accept: */*", "X-Requested-With: XMLHttpRequest"]) }
 
-      expect(
-        strategy.page_headers(
-          url,
-          options: Homebrew::Livecheck::Options.new(
-            header: ["Accept: */*", "X-Requested-With: XMLHttpRequest"],
-          ),
-        ),
-      ).to eq([responses.first[:headers]])
+      it "handles `header` `url` options", :aggregate_failures do
+        expect(strategy.page_headers(url, options: Homebrew::Livecheck::Options.new(header: "Accept: */*")))
+          .to eq([responses.first[:headers]])
+        expect(strategy.page_headers(url, options:)).to eq([responses.first[:headers]])
+      end
     end
 
     it "handles `post_form` `url` options" do
       allow(strategy).to receive(:curl_headers).and_return({ responses:, body: })
 
-      expect(
-        strategy.page_headers(
-          url,
-          options: Homebrew::Livecheck::Options.new(post_form: post_hash),
-        ),
-      ).to eq([responses.first[:headers]])
+      expect(strategy.page_headers(url, options: Homebrew::Livecheck::Options.new(post_form: post_hash)))
+        .to eq([responses.first[:headers]])
     end
 
     it "handles `post_json` `url` options" do
       allow(strategy).to receive(:curl_headers).and_return({ responses:, body: })
 
-      expect(
-        strategy.page_headers(
-          url,
-          options: Homebrew::Livecheck::Options.new(post_json: post_hash),
-        ),
-      ).to eq([responses.first[:headers]])
+      expect(strategy.page_headers(url, options: Homebrew::Livecheck::Options.new(post_json: post_hash)))
+        .to eq([responses.first[:headers]])
     end
 
     it "handles `referer` `url` option" do
       allow(strategy).to receive(:curl_headers).and_return({ responses:, body: })
 
-      expect(
-        strategy.page_headers(
-          url,
-          options: Homebrew::Livecheck::Options.new(referer: "https://brew.sh/"),
-        ),
-      ).to eq([responses.first[:headers]])
+      expect(strategy.page_headers(url, options: Homebrew::Livecheck::Options.new(referer: "https://brew.sh/")))
+        .to eq([responses.first[:headers]])
     end
 
     it "handles `user_agent` `url` option" do
       allow(strategy).to receive(:curl_headers).and_return({ responses:, body: })
 
-      expect(
-        strategy.page_headers(
-          url,
-          options: Homebrew::Livecheck::Options.new(user_agent: :browser),
-        ),
-      ).to eq([responses.first[:headers]])
+      expect(strategy.page_headers(url, options: Homebrew::Livecheck::Options.new(user_agent: :browser)))
+        .to eq([responses.first[:headers]])
     end
 
     it "returns an empty array if `curl_headers` only raises an `ErrorDuringExecution` error", :aggregate_failures do
@@ -327,23 +321,27 @@ RSpec.describe Homebrew::Livecheck::Strategy do
     end
 
     # TODO: Remove this block when removing the user agent fallback logic
-    it "deprecates the user agent fallback if `:default` doesn't return headers but `:browser` succeeds" do
-      allow(strategy).to receive(:curl_headers) do |*_args, user_agent:, **|
-        next { responses: [], body: } if user_agent == :default
+    context "if `:default` doesn't return headers but `:browser` succeeds" do
+      before do
+        allow(strategy).to receive(:curl_headers) do |*_args, user_agent:, **|
+          next { responses: [], body: } if user_agent == :default
 
-        { responses:, body: }
+          { responses:, body: }
+        end
       end
 
-      expect(Utils::Output).to receive(:odeprecated).with(
-        "the user agent fallback in `page_headers`",
-        "the `user_agent:` option in a `livecheck` block",
-      )
+      it "deprecates the user agent fallback" do
+        expect(Utils::Output).to receive(:odeprecated)
+          .with("the user agent fallback in `page_headers`", "the `user_agent:` option in a `livecheck` block")
 
-      strategy.page_headers(url)
+        strategy.page_headers(url)
+      end
     end
   end
 
   describe "::page_content" do
+    subject(:success_status) { instance_double(Process::Status, success?: true, exitstatus: 0) }
+
     let(:response_text) do
       response_text = {}
 
@@ -369,7 +367,7 @@ RSpec.describe Homebrew::Livecheck::Strategy do
 
       response_text
     end
-    let(:success_status) { instance_double(Process::Status, success?: true, exitstatus: 0) }
+
     let(:failure_status) { instance_double(Process::Status, success?: false, exitstatus: 1) }
 
     def curl_version = Version.new("8.7.1")
@@ -386,8 +384,8 @@ RSpec.describe Homebrew::Livecheck::Strategy do
         allow_any_instance_of(Utils::Curl).to receive(:curl_version).and_return(curl_version)
       end
 
-      it "only allows HTTPS redirects", :aggregate_failures do
-        expect(strategy).to receive(:curl_output).with(
+      let(:curl_request) do
+        receive(:curl_output).with(
           "--no-fail",
           "--fail-with-body",
           "--include",
@@ -406,6 +404,10 @@ RSpec.describe Homebrew::Livecheck::Strategy do
           referer:           nil,
           user_agent:        :default,
         ).and_return([response_text[:ok], nil, success_status])
+      end
+
+      it "only allows HTTPS redirects", :aggregate_failures do
+        expect(strategy).to curl_request
 
         expect(strategy.page_content(url)).to eq({ content: body })
       end
@@ -419,8 +421,8 @@ RSpec.describe Homebrew::Livecheck::Strategy do
         )
       end
 
-      it "handles `compressed` `url` option", :aggregate_failures do
-        expect_any_instance_of(Utils::Curl).to receive(:curl_output).with(
+      let(:curl_request) do
+        receive(:curl_output).with(
           "--no-fail",
           "--fail-with-body",
           *Homebrew::Livecheck::Strategy::PAGE_CONTENT_CURL_ARGS,
@@ -432,96 +434,76 @@ RSpec.describe Homebrew::Livecheck::Strategy do
           referer:           nil,
           user_agent:        :default,
         )
-        expect(
-          strategy.page_content(
-            url,
-            options: Homebrew::Livecheck::Options.new(compressed: false),
-          ),
-        ).to eq({ content: body })
+      end
+
+      it "handles `compressed` `url` option", :aggregate_failures do
+        expect_any_instance_of(Utils::Curl).to curl_request
+        expect(strategy.page_content(url, options: Homebrew::Livecheck::Options.new(compressed: false)))
+          .to eq({ content: body })
       end
     end
 
-    it "handles `cookies` `url` option" do
-      allow_any_instance_of(Utils::Curl).to receive(:curl_version).and_return(curl_version)
-      allow(strategy).to receive(:curl_output).and_return([response_text[:ok], nil, success_status])
+    context "with cookies in the URL options" do
+      let(:versions) do
+        allow_any_instance_of(Utils::Curl).to receive(:curl_version).and_return(curl_version)
+        allow(strategy).to receive(:curl_output).and_return([response_text[:ok], nil, success_status])
 
-      expect(
         strategy.page_content(
           url,
-          options: Homebrew::Livecheck::Options.new(
-            cookies: { "cookie_key" => "cookie_value" },
-          ),
-        ),
-      ).to eq({ content: body })
+          options: Homebrew::Livecheck::Options.new(cookies: { "cookie_key" => "cookie_value" }),
+        )
+      end
+
+      it "handles the cookies" do
+        expect(versions).to eq({ content: body })
+      end
     end
 
-    it "handles `header` `url` option", :aggregate_failures do
-      allow_any_instance_of(Utils::Curl).to receive(:curl_version).and_return(curl_version)
-      allow(strategy).to receive(:curl_output).and_return([response_text[:ok], nil, success_status])
+    context "with custom URL headers" do
+      before do
+        allow_any_instance_of(Utils::Curl).to receive(:curl_version).and_return(curl_version)
+        allow(strategy).to receive(:curl_output).and_return([response_text[:ok], nil, success_status])
+      end
 
-      expect(
-        strategy.page_content(
-          url,
-          options: Homebrew::Livecheck::Options.new(header: "Accept: */*"),
-        ),
-      ).to eq({ content: body })
+      let(:options) { Homebrew::Livecheck::Options.new(header: ["Accept: */*", "X-Requested-With: XMLHttpRequest"]) }
 
-      expect(
-        strategy.page_content(
-          url,
-          options: Homebrew::Livecheck::Options.new(
-            header: ["Accept: */*", "X-Requested-With: XMLHttpRequest"],
-          ),
-        ),
-      ).to eq({ content: body })
+      it "handles `header` `url` option", :aggregate_failures do
+        expect(strategy.page_content(url, options: Homebrew::Livecheck::Options.new(header: "Accept: */*")))
+          .to eq({ content: body })
+        expect(strategy.page_content(url, options:)).to eq({ content: body })
+      end
     end
 
     it "handles `post_form` `url` option" do
       allow_any_instance_of(Utils::Curl).to receive(:curl_version).and_return(curl_version)
       allow(strategy).to receive(:curl_output).and_return([response_text[:ok], nil, success_status])
 
-      expect(
-        strategy.page_content(
-          url,
-          options: Homebrew::Livecheck::Options.new(post_form: post_hash),
-        ),
-      ).to eq({ content: body })
+      expect(strategy.page_content(url, options: Homebrew::Livecheck::Options.new(post_form: post_hash)))
+        .to eq({ content: body })
     end
 
     it "handles `post_json` `url` option" do
       allow_any_instance_of(Utils::Curl).to receive(:curl_version).and_return(curl_version)
       allow(strategy).to receive(:curl_output).and_return([response_text[:ok], nil, success_status])
 
-      expect(
-        strategy.page_content(
-          url,
-          options: Homebrew::Livecheck::Options.new(post_json: post_hash),
-        ),
-      ).to eq({ content: body })
+      expect(strategy.page_content(url, options: Homebrew::Livecheck::Options.new(post_json: post_hash)))
+        .to eq({ content: body })
     end
 
     it "handles `referer` `url` option" do
       allow_any_instance_of(Utils::Curl).to receive(:curl_version).and_return(curl_version)
       allow(strategy).to receive(:curl_output).and_return([response_text[:ok], nil, success_status])
 
-      expect(
-        strategy.page_content(
-          url,
-          options: Homebrew::Livecheck::Options.new(referer: "https://brew.sh/"),
-        ),
-      ).to eq({ content: body })
+      expect(strategy.page_content(url, options: Homebrew::Livecheck::Options.new(referer: "https://brew.sh/")))
+        .to eq({ content: body })
     end
 
     it "handles `user_agent` `url` option" do
       allow_any_instance_of(Utils::Curl).to receive(:curl_version).and_return(curl_version)
       allow(strategy).to receive(:curl_output).and_return([response_text[:ok], nil, success_status])
 
-      expect(
-        strategy.page_content(
-          url,
-          options: Homebrew::Livecheck::Options.new(user_agent: :browser),
-        ),
-      ).to eq({ content: body })
+      expect(strategy.page_content(url, options: Homebrew::Livecheck::Options.new(user_agent: :browser)))
+        .to eq({ content: body })
     end
 
     it "returns error `messages` from `stderr` in the return hash on failure when `stderr` is not `nil`" do

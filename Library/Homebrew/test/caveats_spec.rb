@@ -22,172 +22,25 @@ RSpec.describe Caveats do
       expect(caveats).to be_empty
     end
 
-    it "returns false if the Formula has caveats" do
-      f = formula do
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
+    context "if the Formula has caveats" do
+      let(:test_f) do
+        formula do
+          T.bind(self, T.class_of(Formula))
+          url "foo-1.0"
 
-        def caveats
-          "something"
+          def caveats
+            "something"
+          end
         end
       end
 
-      expect(described_class.new(f)).not_to be_empty
+      it "returns false" do
+        expect(described_class.new(test_f)).not_to be_empty
+      end
     end
   end
 
   describe "#caveats" do
-    context "when service block is defined" do
-      before do
-        allow(Utils::Service).to receive_messages(launchctl?: true, systemctl?: true)
-      end
-
-      it "gives information about service", :aggregate_failures do
-        f = formula do
-          T.bind(self, T.class_of(Formula))
-          url "foo-1.0"
-          service do
-            T.bind(self, Homebrew::Service)
-            run [bin/"php", "test"]
-          end
-        end
-        caveats = described_class.new(f).caveats
-
-        expect(f.service?).to be(true)
-        expect(caveats).to include("#{f.bin}/php test")
-        expect(caveats).to include("background service")
-      end
-
-      it "prints warning when no service daemon is found", :aggregate_failures do
-        f = formula do
-          T.bind(self, T.class_of(Formula))
-          url "foo-1.0"
-          service do
-            T.bind(self, Homebrew::Service)
-            run [bin/"cmd"]
-          end
-        end
-        expect(Utils::Service).to receive(:launchctl?).and_return(false)
-        expect(Utils::Service).to receive(:systemctl?).and_return(false)
-        expect(described_class.new(f).caveats).to include("service which can only be used on macOS or systemd!")
-      end
-
-      it "prints service startup information when service.require_root is true", :aggregate_failures do
-        f = formula do
-          T.bind(self, T.class_of(Formula))
-          url "foo-1.0"
-          service do
-            T.bind(self, Homebrew::Service)
-            run [bin/"cmd"]
-            require_root true
-          end
-        end
-        expect(Utils::Service).to receive(:running?).with(f).once.and_return(false)
-        expect(described_class.new(f).caveats).to include("startup")
-      end
-
-      it "prints service login information", :aggregate_failures do
-        f = formula do
-          T.bind(self, T.class_of(Formula))
-          url "foo-1.0"
-          service do
-            T.bind(self, Homebrew::Service)
-            run [bin/"cmd"]
-          end
-        end
-        expect(Utils::Service).to receive(:running?).with(f).once.and_return(false)
-        expect(described_class.new(f).caveats).to include("restart at login")
-      end
-
-      it "gives information about require_root restarting services after upgrade", :aggregate_failures do
-        f = formula do
-          T.bind(self, T.class_of(Formula))
-          url "foo-1.0"
-          service do
-            T.bind(self, Homebrew::Service)
-            run [bin/"cmd"]
-            require_root true
-          end
-        end
-        f_obj = described_class.new(f)
-        expect(Utils::Service).to receive(:running?).with(f).once.and_return(true)
-        expect(f_obj.caveats).to include("  sudo brew services restart #{f.full_name}")
-      end
-
-      it "gives information about user restarting services after upgrade", :aggregate_failures do
-        f = formula do
-          T.bind(self, T.class_of(Formula))
-          url "foo-1.0"
-          service do
-            T.bind(self, Homebrew::Service)
-            run [bin/"cmd"]
-          end
-        end
-        f_obj = described_class.new(f)
-        expect(Utils::Service).to receive(:running?).with(f).once.and_return(true)
-        expect(f_obj.caveats).to include("  brew services restart #{f.full_name}")
-      end
-
-      it "gives information about require_root starting services after upgrade", :aggregate_failures do
-        f = formula do
-          T.bind(self, T.class_of(Formula))
-          url "foo-1.0"
-          service do
-            T.bind(self, Homebrew::Service)
-            run [bin/"cmd"]
-            require_root true
-          end
-        end
-        f_obj = described_class.new(f)
-        expect(Utils::Service).to receive(:running?).with(f).once.and_return(false)
-        expect(f_obj.caveats).to include("  sudo brew services start #{f.full_name}")
-      end
-
-      it "gives information about user starting services after upgrade", :aggregate_failures do
-        f = formula do
-          T.bind(self, T.class_of(Formula))
-          url "foo-1.0"
-          service do
-            T.bind(self, Homebrew::Service)
-            run [bin/"cmd"]
-          end
-        end
-        f_obj = described_class.new(f)
-        expect(Utils::Service).to receive(:running?).with(f).once.and_return(false)
-        expect(f_obj.caveats).to include("  brew services start #{f.full_name}")
-      end
-
-      it "gives information about service manual command" do
-        f = formula do
-          T.bind(self, T.class_of(Formula))
-          url "foo-1.0"
-          service do
-            T.bind(self, Homebrew::Service)
-            run [bin/"cmd", "start"]
-            environment_variables VAR: "foo"
-          end
-        end
-        cmd = "#{HOMEBREW_CELLAR}/formula_name/1.0/bin/cmd"
-        caveats = described_class.new(f).caveats
-
-        expect(caveats).to include("if you don't want/need a background service", "VAR=\"foo\" #{cmd} start")
-      end
-
-      it "prints info when there are custom service files", :aggregate_failures do
-        f = formula do
-          T.bind(self, T.class_of(Formula))
-          url "foo-1.0"
-          service do
-            T.bind(self, Homebrew::Service)
-            name macos: "custom.mxcl.foo", linux: "custom.foo"
-          end
-        end
-        expect(Utils::Service).to receive(:installed?).with(f).once.and_return(true)
-        expect(Utils::Service).to receive(:running?).with(f).once.and_return(false)
-        expect(described_class.new(f).caveats).to include("restart at login")
-      end
-    end
-
     context "when f.keg_only is not nil" do
       let(:f) do
         formula do
@@ -267,224 +120,6 @@ RSpec.describe Caveats do
       end
     end
 
-    describe "PATH shadowing" do
-      let(:f) do
-        formula(url: "foo-1.0")
-      end
-
-      before do
-        Pathname.new(f.opt_bin).mkpath
-        FileUtils.touch(f.opt_bin/"foo")
-        FileUtils.chmod(0755, f.opt_bin/"foo")
-        allow(f).to receive(:any_version_installed?).and_return(true)
-        allow_any_instance_of(Object).to receive(:which).and_call_original
-      end
-
-      it "groups shadowed executables on PATH by directory in alphabetical order" do
-        %w[bar baz].each do |name|
-          FileUtils.touch(f.opt_bin/name)
-          FileUtils.chmod(0755, f.opt_bin/name)
-        end
-
-        { "foo" => "/usr/local/bin", "bar" => "/usr/local/bin", "baz" => "/opt/local/bin" }.each do |name, dir|
-          shadower = Pathname.new("#{dir}/#{name}")
-          allow_any_instance_of(Object).to receive(:which).with(name, ORIGINAL_PATHS).and_return(shadower)
-          allow(shadower).to receive(:realpath).and_return(shadower)
-        end
-        allow(f.opt_bin).to receive(:children).and_return([f.opt_bin/"foo", f.opt_bin/"baz", f.opt_bin/"bar"])
-
-        expect(described_class.new(f).shadowed_path_text)
-          .to include("commands in /usr/local/bin:\nbar\nfoo\n" \
-                      "The following #{f.name} executables are shadowed by commands in /opt/local/bin:\nbaz\n" \
-                      "Running these by name will not invoke the version provided by Homebrew\n" \
-                      "because the shadowing commands come earlier in your PATH.\n")
-      end
-
-      it "lays out shadowed executables in compact columns in a terminal" do
-        FileUtils.touch(f.opt_bin/"bar")
-        FileUtils.chmod(0755, f.opt_bin/"bar")
-        %w[foo bar].each do |name|
-          shadower = Pathname.new("/usr/local/bin/#{name}")
-          allow_any_instance_of(Object).to receive(:which).with(name, ORIGINAL_PATHS).and_return(shadower)
-          allow(shadower).to receive(:realpath).and_return(shadower)
-        end
-        allow($stdout).to receive(:tty?).and_return(true)
-        allow(Tty).to receive(:width).and_return(80)
-
-        expect(described_class.new(f).shadowed_path_text).to include("commands in /usr/local/bin:\nbar  foo\n")
-      end
-
-      it "does not warn when PATH resolves to the formula's own executable" do
-        own = f.opt_bin/"foo"
-        allow_any_instance_of(Object).to receive(:which).with("foo", ORIGINAL_PATHS).and_return(own)
-
-        expect(described_class.new(f).shadowed_path_text).to be_nil
-      end
-
-      it "does not warn for keg-only formulae" do
-        keg_only_f = formula do
-          T.bind(self, T.class_of(Formula))
-          url "foo-1.0"
-          keg_only "some reason"
-        end
-        Pathname.new(keg_only_f.opt_bin).mkpath
-        FileUtils.touch(keg_only_f.opt_bin/"foo")
-        FileUtils.chmod(0755, keg_only_f.opt_bin/"foo")
-        allow_any_instance_of(Object).to receive(:which)
-          .with("foo", ORIGINAL_PATHS)
-          .and_return(Pathname.new("/usr/local/bin/foo"))
-
-        expect(described_class.new(keg_only_f).shadowed_path_text).to be_nil
-      end
-
-      it "does not warn when the queried formula itself is not installed" do
-        uninstalled_f = formula("foo@old", url: "foo-1.0") do
-          T.bind(self, T.class_of(Formula))
-          keg_only :versioned_formula
-        end
-        write_test_file(uninstalled_f.opt_bin/"foo", "").chmod(0755)
-
-        sibling_shadower = write_test_file(HOMEBREW_CELLAR/"foo@2.0/2.0/bin/foo", "#!/bin/sh\n")
-        sibling_shadower.chmod(0755)
-
-        allow(uninstalled_f).to receive_messages(versioned_formulae_names: ["foo@2.0"],
-                                                 unversioned_formula_name: "foo",
-                                                 any_version_installed?:   false)
-        allow_any_instance_of(Object).to receive(:which).with("foo", ORIGINAL_PATHS).and_return(sibling_shadower)
-
-        expect(described_class.new(uninstalled_f).shadowed_path_text).to be_nil
-      end
-
-      it "warns for a keg-only formula when a sibling keg is linked over it" do
-        keg_only_f = formula("foo@1.0", url: "foo-1.0") do
-          T.bind(self, T.class_of(Formula))
-          keg_only :versioned_formula
-        end
-        write_test_file(keg_only_f.opt_bin/"foo", "").chmod(0755)
-
-        sibling_shadower = write_test_file(HOMEBREW_CELLAR/"foo@2.0/2.0/bin/foo", "#!/bin/sh\n")
-        sibling_shadower.chmod(0755)
-
-        allow(keg_only_f).to receive_messages(versioned_formulae_names: ["foo@2.0"],
-                                              unversioned_formula_name: "foo",
-                                              any_version_installed?:   true)
-        allow_any_instance_of(Object).to receive(:which).with("foo", ORIGINAL_PATHS).and_return(sibling_shadower)
-
-        text = described_class.new(keg_only_f).shadowed_path_text
-        expect(text).to include(
-          "linked foo@2.0 commands in #{sibling_shadower.dirname}:\nfoo\n",
-          "Run `brew link foo@1.0`",
-        )
-      end
-
-      it "warns when a keg-only formula has been linked" do
-        keg_only_f = formula do
-          T.bind(self, T.class_of(Formula))
-          url "foo-1.0"
-          keg_only "some reason"
-        end
-        Pathname.new(keg_only_f.opt_bin).mkpath
-        FileUtils.touch(keg_only_f.opt_bin/"foo")
-        FileUtils.chmod(0755, keg_only_f.opt_bin/"foo")
-        allow(keg_only_f).to receive_messages(linked?: true, any_version_installed?: true)
-        shadower = Pathname.new("/usr/local/bin/foo")
-        allow_any_instance_of(Object).to receive(:which).with("foo", ORIGINAL_PATHS).and_return(shadower)
-        allow(shadower).to receive(:realpath).and_return(shadower)
-
-        expect(described_class.new(keg_only_f).shadowed_path_text)
-          .to include("commands in #{shadower.dirname}:\nfoo\n")
-      end
-
-      it "does not warn when HOMEBREW_NO_PATH_SHADOW_CHECK is set" do
-        shadower = Pathname.new("/usr/local/bin/foo")
-        allow_any_instance_of(Object).to receive(:which).with("foo", ORIGINAL_PATHS).and_return(shadower)
-        allow(Homebrew::EnvConfig).to receive(:no_path_shadow_check?).and_return(true)
-
-        expect(described_class.new(f).shadowed_path_text).to be_nil
-      end
-
-      it "looks up each executable on PATH only once" do
-        shadower = Pathname.new("/usr/local/bin/foo")
-        allow(shadower).to receive(:realpath).and_return(shadower)
-        caveats = described_class.new(f)
-        expect(caveats).to receive(:which).with("foo", ORIGINAL_PATHS).once.and_return(shadower)
-
-        caveats.shadowed_path_executables
-        caveats.shadowed_path_text
-      end
-
-      it "is included in the caveats by default" do
-        shadower = Pathname.new("/usr/local/bin/foo")
-        allow_any_instance_of(Object).to receive(:which).with("foo", ORIGINAL_PATHS).and_return(shadower)
-        allow(shadower).to receive(:realpath).and_return(shadower)
-
-        expect(described_class.new(f).caveats).to include("shadowed by commands in /usr/local/bin:\nfoo\n")
-      end
-
-      it "is not included in the caveats when `shadowed_path` is false" do
-        shadower = Pathname.new("/usr/local/bin/foo")
-        allow_any_instance_of(Object).to receive(:which).with("foo", ORIGINAL_PATHS).and_return(shadower)
-        allow(shadower).to receive(:realpath).and_return(shadower)
-
-        expect(described_class.new(f, shadowed_path: false).caveats).not_to include("shadowed")
-      end
-
-      it "shows the opt-out hint by default" do
-        shadower = Pathname.new("/usr/local/bin/foo")
-        allow_any_instance_of(Object).to receive(:which).with("foo", ORIGINAL_PATHS).and_return(shadower)
-        allow(shadower).to receive(:realpath).and_return(shadower)
-
-        expect(described_class.new(f).shadowed_path_text).to include("HOMEBREW_NO_PATH_SHADOW_CHECK=1")
-      end
-
-      it "hides the opt-out hint when HOMEBREW_NO_ENV_HINTS is set" do
-        shadower = Pathname.new("/usr/local/bin/foo")
-        allow_any_instance_of(Object).to receive(:which).with("foo", ORIGINAL_PATHS).and_return(shadower)
-        allow(shadower).to receive(:realpath).and_return(shadower)
-        allow(Homebrew::EnvConfig).to receive(:no_env_hints?).and_return(true)
-
-        expect(described_class.new(f).shadowed_path_text).not_to include("HOMEBREW_NO_PATH_SHADOW_CHECK")
-      end
-
-      it "annotates sibling-keg shadowers with the keg name and adds a `brew link` hint" do
-        sibling_keg_bin = HOMEBREW_CELLAR/"#{f.name}@1.0/1.0/bin"
-        sibling_keg_bin.mkpath
-        sibling_shadower = sibling_keg_bin/"foo"
-        sibling_shadower.write("#!/bin/sh\n")
-        sibling_shadower.chmod(0755)
-
-        allow(f).to receive_messages(versioned_formulae_names: ["#{f.name}@1.0"], unversioned_formula_name: nil)
-        allow_any_instance_of(Object).to receive(:which).with("foo", ORIGINAL_PATHS).and_return(sibling_shadower)
-
-        text = described_class.new(f).shadowed_path_text
-        expect(text)
-          .to include("linked #{f.name}@1.0 commands in #{sibling_shadower.dirname}:\nfoo\n")
-          .and include("Run `brew link #{f.name}`")
-          .and exclude("shadowed by commands")
-      end
-
-      it "annotates only the sibling line when shadowers are mixed" do
-        write_test_file(f.opt_bin/"bar", "").chmod(0755)
-
-        sibling_shadower = write_test_file(HOMEBREW_CELLAR/"#{f.name}@1.0/1.0/bin/foo", "#!/bin/sh\n")
-        sibling_shadower.chmod(0755)
-
-        bar_shadower = Pathname.new("/usr/local/bin/bar")
-        allow(bar_shadower).to receive(:realpath).and_return(bar_shadower)
-
-        allow(f).to receive_messages(versioned_formulae_names: ["#{f.name}@1.0"], unversioned_formula_name: nil)
-        allow_any_instance_of(Object).to receive(:which).with("foo", ORIGINAL_PATHS).and_return(sibling_shadower)
-        allow_any_instance_of(Object).to receive(:which).with("bar", ORIGINAL_PATHS).and_return(bar_shadower)
-
-        text = described_class.new(f).shadowed_path_text
-        expect(text).to include(
-          "linked #{f.name}@1.0 commands in #{sibling_shadower.dirname}:\nfoo\n",
-          "shadowed by commands in #{bar_shadower.dirname}:\nbar\n",
-          "Run `brew link #{f.name}`",
-        )
-      end
-    end
-
     describe "shell completions" do
       let(:f) do
         formula(url: "foo-1.0")
@@ -527,6 +162,484 @@ RSpec.describe Caveats do
         pwsh_completion_dir.mkpath
         FileUtils.touch pwsh_completion_dir/f.name
         expect(caveats.completions_and_elisp.join).to include(HOMEBREW_PREFIX/"share/pwsh/completions")
+      end
+    end
+  end
+
+  describe "#caveats when service block is defined" do
+    before do
+      allow(Utils::Service).to receive_messages(launchctl?: true, systemctl?: true)
+    end
+
+    context "with a service" do
+      let(:test_f) do
+        formula do
+          T.bind(self, T.class_of(Formula))
+          url "foo-1.0"
+          service do
+            T.bind(self, Homebrew::Service)
+            run [bin/"php", "test"]
+          end
+        end
+      end
+
+      it "gives service information", :aggregate_failures do
+        caveats = described_class.new(test_f).caveats
+
+        expect(test_f.service?).to be(true)
+        expect(caveats).to include("#{test_f.bin}/php test")
+        expect(caveats).to include("background service")
+      end
+    end
+
+    context "when no service daemon is found" do
+      let!(:test_f) do
+        formula do
+          T.bind(self, T.class_of(Formula))
+          url "foo-1.0"
+          service do
+            T.bind(self, Homebrew::Service)
+            run [bin/"cmd"]
+          end
+        end
+      end
+
+      it "prints warning", :aggregate_failures do
+        expect(Utils::Service).to receive(:launchctl?).and_return(false)
+        expect(Utils::Service).to receive(:systemctl?).and_return(false)
+        expect(described_class.new(test_f).caveats).to include("service which can only be used on macOS or systemd!")
+      end
+    end
+
+    context "when service.require_root is true" do
+      let(:test_f) do
+        formula do
+          T.bind(self, T.class_of(Formula))
+          url "foo-1.0"
+          service do
+            T.bind(self, Homebrew::Service)
+            run [bin/"cmd"]
+            require_root true
+          end
+        end
+      end
+
+      it "prints service startup information", :aggregate_failures do
+        expect(Utils::Service).to receive(:running?).with(test_f).once.and_return(false)
+        expect(described_class.new(test_f).caveats).to include("startup")
+      end
+    end
+
+    context "with login information" do
+      let(:test_f) do
+        formula do
+          T.bind(self, T.class_of(Formula))
+          url "foo-1.0"
+          service do
+            T.bind(self, Homebrew::Service)
+            run [bin/"cmd"]
+          end
+        end
+      end
+
+      it "prints the service login information", :aggregate_failures do
+        expect(Utils::Service).to receive(:running?).with(test_f).once.and_return(false)
+        expect(described_class.new(test_f).caveats).to include("restart at login")
+      end
+    end
+
+    context "with a running root service" do
+      let(:test_f) do
+        formula do
+          T.bind(self, T.class_of(Formula))
+          url "foo-1.0"
+          service do
+            T.bind(self, Homebrew::Service)
+            run [bin/"cmd"]
+            require_root true
+          end
+        end
+      end
+
+      it "explains how to restart it after upgrade", :aggregate_failures do
+        f_obj = described_class.new(test_f)
+        expect(Utils::Service).to receive(:running?).with(test_f).once.and_return(true)
+        expect(f_obj.caveats).to include("  sudo brew services restart #{test_f.full_name}")
+      end
+    end
+
+    context "with a running user service" do
+      let(:test_f) do
+        formula do
+          T.bind(self, T.class_of(Formula))
+          url "foo-1.0"
+          service do
+            T.bind(self, Homebrew::Service)
+            run [bin/"cmd"]
+          end
+        end
+      end
+
+      it "explains how to restart it after upgrade", :aggregate_failures do
+        f_obj = described_class.new(test_f)
+        expect(Utils::Service).to receive(:running?).with(test_f).once.and_return(true)
+        expect(f_obj.caveats).to include("  brew services restart #{test_f.full_name}")
+      end
+    end
+
+    context "with a stopped root service" do
+      let(:test_f) do
+        formula do
+          T.bind(self, T.class_of(Formula))
+          url "foo-1.0"
+          service do
+            T.bind(self, Homebrew::Service)
+            run [bin/"cmd"]
+            require_root true
+          end
+        end
+      end
+
+      it "explains how to start it after upgrade", :aggregate_failures do
+        f_obj = described_class.new(test_f)
+        expect(Utils::Service).to receive(:running?).with(test_f).once.and_return(false)
+        expect(f_obj.caveats).to include("  sudo brew services start #{test_f.full_name}")
+      end
+    end
+
+    context "with a stopped user service" do
+      let(:test_f) do
+        formula do
+          T.bind(self, T.class_of(Formula))
+          url "foo-1.0"
+          service do
+            T.bind(self, Homebrew::Service)
+            run [bin/"cmd"]
+          end
+        end
+      end
+
+      it "explains how to start it after upgrade", :aggregate_failures do
+        f_obj = described_class.new(test_f)
+        expect(Utils::Service).to receive(:running?).with(test_f).once.and_return(false)
+        expect(f_obj.caveats).to include("  brew services start #{test_f.full_name}")
+      end
+    end
+
+    context "with a manual service command" do
+      let!(:test_f) do
+        formula do
+          T.bind(self, T.class_of(Formula))
+          url "foo-1.0"
+          service do
+            T.bind(self, Homebrew::Service)
+            run [bin/"cmd", "start"]
+            environment_variables VAR: "foo"
+          end
+        end
+      end
+
+      it "includes the command" do
+        cmd = "#{HOMEBREW_CELLAR}/formula_name/1.0/bin/cmd"
+        caveats = described_class.new(test_f).caveats
+
+        expect(caveats).to include("if you don't want/need a background service", "VAR=\"foo\" #{cmd} start")
+      end
+    end
+
+    context "when there are custom service files" do
+      let(:test_f) do
+        formula do
+          T.bind(self, T.class_of(Formula))
+          url "foo-1.0"
+          service do
+            T.bind(self, Homebrew::Service)
+            name macos: "custom.mxcl.foo", linux: "custom.foo"
+          end
+        end
+      end
+
+      it "prints info", :aggregate_failures do
+        expect(Utils::Service).to receive(:installed?).with(test_f).once.and_return(true)
+        expect(Utils::Service).to receive(:running?).with(test_f).once.and_return(false)
+        expect(described_class.new(test_f).caveats).to include("restart at login")
+      end
+    end
+  end
+
+  describe "#caveats PATH shadowing" do
+    let(:f) do
+      formula(url: "foo-1.0")
+    end
+
+    before do
+      Pathname.new(f.opt_bin).mkpath
+      FileUtils.touch(f.opt_bin/"foo")
+      FileUtils.chmod(0755, f.opt_bin/"foo")
+      allow(f).to receive(:any_version_installed?).and_return(true)
+      allow_any_instance_of(Object).to receive(:which).and_call_original
+    end
+
+    context "with executables shadowed on PATH" do
+      before do
+        %w[bar baz].each do |name|
+          FileUtils.touch(f.opt_bin/name)
+          FileUtils.chmod(0755, f.opt_bin/name)
+        end
+
+        { "foo" => "/usr/local/bin", "bar" => "/usr/local/bin", "baz" => "/opt/local/bin" }.each do |name, dir|
+          shadower = Pathname.new("#{dir}/#{name}")
+          allow_any_instance_of(Object).to receive(:which).with(name, ORIGINAL_PATHS).and_return(shadower)
+          allow(shadower).to receive(:realpath).and_return(shadower)
+        end
+        allow(f.opt_bin).to receive(:children).and_return([f.opt_bin/"foo", f.opt_bin/"baz", f.opt_bin/"bar"])
+      end
+
+      it "groups them by directory in alphabetical order" do
+        expect(described_class.new(f).shadowed_path_text)
+          .to include("commands in /usr/local/bin:\nbar\nfoo\n" \
+                      "The following #{f.name} executables are shadowed by commands in /opt/local/bin:\nbaz\n" \
+                      "Running these by name will not invoke the version provided by Homebrew\n" \
+                      "because the shadowing commands come earlier in your PATH.\n")
+      end
+    end
+
+    context "with a terminal" do
+      before do
+        FileUtils.touch(f.opt_bin/"bar")
+        FileUtils.chmod(0755, f.opt_bin/"bar")
+        %w[foo bar].each do |name|
+          shadower = Pathname.new("/usr/local/bin/#{name}")
+          allow_any_instance_of(Object).to receive(:which).with(name, ORIGINAL_PATHS).and_return(shadower)
+          allow(shadower).to receive(:realpath).and_return(shadower)
+        end
+      end
+
+      it "lays out shadowed executables in compact columns" do
+        allow($stdout).to receive(:tty?).and_return(true)
+        allow(Tty).to receive(:width).and_return(80)
+
+        expect(described_class.new(f).shadowed_path_text).to include("commands in /usr/local/bin:\nbar  foo\n")
+      end
+    end
+
+    it "does not warn when PATH resolves to the formula's own executable" do
+      own = f.opt_bin/"foo"
+      allow_any_instance_of(Object).to receive(:which).with("foo", ORIGINAL_PATHS).and_return(own)
+
+      expect(described_class.new(f).shadowed_path_text).to be_nil
+    end
+
+    context "with a keg-only formula" do
+      let(:keg_only_f) do
+        formula do
+          T.bind(self, T.class_of(Formula))
+          url "foo-1.0"
+          keg_only "some reason"
+        end
+      end
+
+      before do
+        Pathname.new(keg_only_f.opt_bin).mkpath
+        FileUtils.touch(keg_only_f.opt_bin/"foo")
+        FileUtils.chmod(0755, keg_only_f.opt_bin/"foo")
+      end
+
+      it "does not warn" do
+        allow_any_instance_of(Object).to receive(:which).with("foo", ORIGINAL_PATHS)
+                                                        .and_return(Pathname.new("/usr/local/bin/foo"))
+
+        expect(described_class.new(keg_only_f).shadowed_path_text).to be_nil
+      end
+    end
+
+    context "when the queried formula itself is not installed" do
+      let(:uninstalled_f) do
+        formula("foo@old", url: "foo-1.0") do
+          T.bind(self, T.class_of(Formula))
+          keg_only :versioned_formula
+        end
+      end
+
+      before do
+        write_test_file(uninstalled_f.opt_bin/"foo", "").chmod(0755)
+
+        sibling_shadower = write_test_file(HOMEBREW_CELLAR/"foo@2.0/2.0/bin/foo", "#!/bin/sh\n")
+        sibling_shadower.chmod(0755)
+
+        allow(uninstalled_f).to receive_messages(versioned_formulae_names: ["foo@2.0"],
+                                                 unversioned_formula_name: "foo",
+                                                 any_version_installed?:   false)
+        allow_any_instance_of(Object).to receive(:which).with("foo", ORIGINAL_PATHS).and_return(sibling_shadower)
+      end
+
+      it "does not warn" do
+        expect(described_class.new(uninstalled_f).shadowed_path_text).to be_nil
+      end
+    end
+
+    context "when a sibling keg is linked over it" do
+      let(:keg_only_f) do
+        formula("foo@1.0", url: "foo-1.0") do
+          T.bind(self, T.class_of(Formula))
+          keg_only :versioned_formula
+        end
+      end
+
+      let(:sibling_shadower) do
+        write_test_file(HOMEBREW_CELLAR/"foo@2.0/2.0/bin/foo", "#!/bin/sh\n")
+      end
+
+      before do
+        write_test_file(keg_only_f.opt_bin/"foo", "").chmod(0755)
+
+        sibling_shadower.chmod(0755)
+
+        allow(keg_only_f).to receive_messages(versioned_formulae_names: ["foo@2.0"],
+                                              unversioned_formula_name: "foo",
+                                              any_version_installed?:   true)
+        allow_any_instance_of(Object).to receive(:which).with("foo", ORIGINAL_PATHS).and_return(sibling_shadower)
+      end
+
+      it "warns for a keg-only formula" do
+        text = described_class.new(keg_only_f).shadowed_path_text
+        expect(text).to include(
+          "linked foo@2.0 commands in #{sibling_shadower.dirname}:\nfoo\n",
+          "Run `brew link foo@1.0`",
+        )
+      end
+    end
+
+    context "with a linked keg-only formula" do
+      let(:keg_only_f) do
+        formula do
+          T.bind(self, T.class_of(Formula))
+          url "foo-1.0"
+          keg_only "some reason"
+        end
+      end
+
+      before do
+        Pathname.new(keg_only_f.opt_bin).mkpath
+        FileUtils.touch(keg_only_f.opt_bin/"foo")
+        FileUtils.chmod(0755, keg_only_f.opt_bin/"foo")
+        allow(keg_only_f).to receive_messages(linked?: true, any_version_installed?: true)
+      end
+
+      it "warns about the link" do
+        shadower = Pathname.new("/usr/local/bin/foo")
+        allow_any_instance_of(Object).to receive(:which).with("foo", ORIGINAL_PATHS).and_return(shadower)
+        allow(shadower).to receive(:realpath).and_return(shadower)
+
+        expect(described_class.new(keg_only_f).shadowed_path_text)
+          .to include("commands in #{shadower.dirname}:\nfoo\n")
+      end
+    end
+
+    it "does not warn when HOMEBREW_NO_PATH_SHADOW_CHECK is set" do
+      shadower = Pathname.new("/usr/local/bin/foo")
+      allow_any_instance_of(Object).to receive(:which).with("foo", ORIGINAL_PATHS).and_return(shadower)
+      allow(Homebrew::EnvConfig).to receive(:no_path_shadow_check?).and_return(true)
+
+      expect(described_class.new(f).shadowed_path_text).to be_nil
+    end
+
+    context "with multiple executables" do
+      let(:shadower) { Pathname.new("/usr/local/bin/foo") }
+
+      it "looks up each executable on PATH only once" do
+        allow(shadower).to receive(:realpath).and_return(shadower)
+        caveats = described_class.new(f)
+        expect(caveats).to receive(:which).with("foo", ORIGINAL_PATHS).once.and_return(shadower)
+
+        caveats.shadowed_path_executables
+        caveats.shadowed_path_text
+      end
+    end
+
+    it "is included in the caveats by default" do
+      shadower = Pathname.new("/usr/local/bin/foo")
+      allow_any_instance_of(Object).to receive(:which).with("foo", ORIGINAL_PATHS).and_return(shadower)
+      allow(shadower).to receive(:realpath).and_return(shadower)
+
+      expect(described_class.new(f).caveats).to include("shadowed by commands in /usr/local/bin:\nfoo\n")
+    end
+
+    it "is not included in the caveats when `shadowed_path` is false" do
+      shadower = Pathname.new("/usr/local/bin/foo")
+      allow_any_instance_of(Object).to receive(:which).with("foo", ORIGINAL_PATHS).and_return(shadower)
+      allow(shadower).to receive(:realpath).and_return(shadower)
+
+      expect(described_class.new(f, shadowed_path: false).caveats).not_to include("shadowed")
+    end
+
+    it "shows the opt-out hint by default" do
+      shadower = Pathname.new("/usr/local/bin/foo")
+      allow_any_instance_of(Object).to receive(:which).with("foo", ORIGINAL_PATHS).and_return(shadower)
+      allow(shadower).to receive(:realpath).and_return(shadower)
+
+      expect(described_class.new(f).shadowed_path_text).to include("HOMEBREW_NO_PATH_SHADOW_CHECK=1")
+    end
+
+    it "hides the opt-out hint when HOMEBREW_NO_ENV_HINTS is set" do
+      shadower = Pathname.new("/usr/local/bin/foo")
+      allow_any_instance_of(Object).to receive(:which).with("foo", ORIGINAL_PATHS).and_return(shadower)
+      allow(shadower).to receive(:realpath).and_return(shadower)
+      allow(Homebrew::EnvConfig).to receive(:no_env_hints?).and_return(true)
+
+      expect(described_class.new(f).shadowed_path_text).not_to include("HOMEBREW_NO_PATH_SHADOW_CHECK")
+    end
+
+    context "with the keg name and adds a `brew link` hint" do
+      let(:sibling_keg_bin) { HOMEBREW_CELLAR/"#{f.name}@1.0/1.0/bin" }
+
+      let(:sibling_shadower) { sibling_keg_bin/"foo" }
+
+      before do
+        sibling_keg_bin.mkpath
+
+        sibling_shadower.write("#!/bin/sh\n")
+        sibling_shadower.chmod(0755)
+
+        allow(f).to receive_messages(versioned_formulae_names: ["#{f.name}@1.0"], unversioned_formula_name: nil)
+        allow_any_instance_of(Object).to receive(:which).with("foo", ORIGINAL_PATHS).and_return(sibling_shadower)
+      end
+
+      it "annotates sibling-keg shadowers" do
+        text = described_class.new(f).shadowed_path_text
+        expect(text)
+          .to include("linked #{f.name}@1.0 commands in #{sibling_shadower.dirname}:\nfoo\n")
+          .and include("Run `brew link #{f.name}`").and exclude("shadowed by commands")
+      end
+    end
+
+    context "when shadowers are mixed" do
+      let(:sibling_shadower) do
+        write_test_file(HOMEBREW_CELLAR/"#{f.name}@1.0/1.0/bin/foo", "#!/bin/sh\n")
+      end
+
+      let(:bar_shadower) { Pathname.new("/usr/local/bin/bar") }
+
+      let(:text) { described_class.new(f).shadowed_path_text }
+
+      before do
+        write_test_file(f.opt_bin/"bar", "").chmod(0755)
+
+        sibling_shadower.chmod(0755)
+
+        allow(bar_shadower).to receive(:realpath).and_return(bar_shadower)
+
+        allow(f).to receive_messages(versioned_formulae_names: ["#{f.name}@1.0"], unversioned_formula_name: nil)
+        allow_any_instance_of(Object).to receive(:which).with("foo", ORIGINAL_PATHS).and_return(sibling_shadower)
+        allow_any_instance_of(Object).to receive(:which).with("bar", ORIGINAL_PATHS).and_return(bar_shadower)
+      end
+
+      it "annotates only the sibling line" do
+        expect(text).to include(
+          "linked #{f.name}@1.0 commands in #{sibling_shadower.dirname}:\nfoo\n",
+          "shadowed by commands in #{bar_shadower.dirname}:\nbar\n",
+          "Run `brew link #{f.name}`",
+        )
       end
     end
   end

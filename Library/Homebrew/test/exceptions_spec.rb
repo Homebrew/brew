@@ -167,16 +167,20 @@ RSpec.describe "Exception" do
     context "with a third-party tap that has an issues URL" do
       let(:tap) { Tap.fetch("example", "tools") }
 
+      let(:stable) do
+        instance_double(Formula, name: "stable", head?: false, deprecated?: false, disabled?: false, tap:)
+      end
+
+      let(:stable_error) { described_class.new(stable, "make", [], {}) }
+
       before do
         require "diagnostic"
         allow(tap).to receive(:issues_url).and_return("https://example.com/issues")
-      end
 
-      it "reports each failed formula separately and keeps the worst tier for the exit summary",
-         :aggregate_failures do
-        stable = instance_double(Formula, name: "stable", head?: false, deprecated?: false, disabled?: false, tap:)
+        stable
+
         allow(formula).to receive(:head?).and_return(true)
-        stable_error = described_class.new(stable, "make", [], {})
+
         stable_error.build_flags = %w[--build-bottle --build-from-source HOMEBREW_DEVELOPER=1]
         allow(stable_error).to receive(:issues).and_return([{ "title"    => "Build fix",
                                                               "html_url" => "https://example.com/1" }])
@@ -185,7 +189,10 @@ RSpec.describe "Exception" do
           .and_return(instance_double(Homebrew::Diagnostic::Checks, build_error_checks: []))
         allow(OS).to receive(:third_party_homebrew).and_return(nil)
         stub_const("OS::ISSUES_URL", "https://docs.brew.sh/Troubleshooting")
+      end
 
+      it "reports each failed formula separately and keeps the worst tier for the exit summary",
+         :aggregate_failures do
         expect { error.dump }.to output(/Homebrew Discussions/).to_stdout
         expect { stable_error.dump }.to output(%r{https://example.com/issues.*Build fix}m).to_stdout
         expect(Utils::Output.issue_reporting_message(formula: stable)).to be_nil
@@ -256,24 +263,22 @@ RSpec.describe "Exception" do
     it(:to_s) { expect(error.to_s).to include("SHA-256 mismatch") }
     it(:actual) { expect(error.actual).to eq(actual_checksum) }
 
-    it "does not add an HTML hint for non-HTML downloads" do
+    def checksum_error(contents)
       Tempfile.create("brew-checksum-test") do |file|
         file.binmode
-        file.write("PK\x03\x04binary-content")
+        file.write(contents)
         file.flush
-        message = described_class.new(Pathname(file.path), expected_checksum, actual_checksum).to_s
-        expect(message).not_to include("HTML/XML")
+        described_class.new(Pathname(file.path), expected_checksum, actual_checksum).to_s
       end
     end
 
+    it "does not add an HTML hint for non-HTML downloads" do
+      expect(checksum_error("PK\x03\x04binary-content")).not_to include("HTML/XML")
+    end
+
     it "adds an HTML hint when the download is an HTML page" do
-      Tempfile.create("brew-checksum-test") do |file|
-        file.binmode
-        file.write('<!doctype html><html lang="en"><head><title>Oh noes!</title>')
-        file.flush
-        message = described_class.new(Pathname(file.path), expected_checksum, actual_checksum).to_s
-        expect(message).to include("HTML/XML, not a binary")
-      end
+      expect(checksum_error('<!doctype html><html lang="en"><head><title>Oh noes!</title>'))
+        .to include("HTML/XML, not a binary")
     end
   end
 

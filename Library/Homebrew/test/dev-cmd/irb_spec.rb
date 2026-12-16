@@ -15,20 +15,23 @@ RSpec.describe Homebrew::DevCmd::Irb do
   describe "integration test" do
     let(:history_file) { Pathname("#{Dir.home}/.brew_irb_history") }
 
+    let(:irb_test) { HOMEBREW_TEMP/"irb-test.rb" }
+
     after do
       history_file.delete if history_file.exist?
     end
 
-    it "starts an interactive Homebrew shell session", :integration_test do
+    before do
       setup_test_formula "testball"
 
-      irb_test = HOMEBREW_TEMP/"irb-test.rb"
       irb_test.write <<~RUBY
         "testball".f
         :testball.f
         exit
       RUBY
+    end
 
+    it "starts an interactive Homebrew shell session", :integration_test do
       # Coverage integration tests can load `io-console` before `irb`; Linux
       # may warn when `irb` loads the native extension again.
       expect { brew "irb", irb_test }

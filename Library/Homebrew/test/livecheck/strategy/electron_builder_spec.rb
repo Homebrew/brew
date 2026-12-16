@@ -58,18 +58,22 @@ RSpec.describe Homebrew::Livecheck::Strategy::ElectronBuilder do
       }
     end
 
-    it "finds versions in content using a block", :aggregate_failures do
-      expect(electron_builder.find_versions(url: http_url, content:))
-        .to eq(match_data[:cached])
+    it "finds versions in cached YAML" do
+      expect(electron_builder.find_versions(url: http_url, content:)).to eq(match_data[:cached])
+    end
 
-      expect(electron_builder.find_versions(url: http_url, regex:, content:) do |yaml, regex|
-        yaml["path"][regex, 1]
-      end).to eq(match_data[:cached_regex])
+    it "uses a block with a regex" do
+      expect(electron_builder.find_versions(url: http_url, regex:, content:) { |yaml, regex| yaml["path"][regex, 1] })
+        .to eq(match_data[:cached_regex])
+    end
 
+    it "uses a regex when YAML includes a timestamp" do
       expect(electron_builder.find_versions(url: http_url, regex:, content: content_timestamp) do |yaml, regex|
         yaml["path"][regex, 1]
       end).to eq(match_data[:cached_regex])
+    end
 
+    it "extracts the version from a YAML key" do
       # NOTE: A regex should be provided using the `#regex` method in a
       #       `livecheck` block but we're using a regex literal in the
       #       `strategy` block here simply to ensure this method works as

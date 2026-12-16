@@ -138,7 +138,7 @@ RSpec.describe Cask::CaskLoader::FromAPILoader, :cask do
         .and have_attributes(token: internal_api_token)
     end
 
-    context "with core tap migration renames" do
+    shared_context "with core tap migration renames" do
       let(:foo_tap) { Tap.fetch("homebrew", "foo") }
 
       before do
@@ -148,26 +148,40 @@ RSpec.describe Cask::CaskLoader::FromAPILoader, :cask do
       after do
         FileUtils.rm_rf foo_tap.path
       end
+    end
 
-      it "returns the tap migration rename by old token", :aggregate_failures do
+    context "with core tap migration renames and the old token" do
+      include_context "with core tap migration renames"
+
+      let(:loader) do
         old_token = "#{internal_api_token}-old"
         (foo_tap.path/"tap_migrations.json").write <<~JSON
           { "#{old_token}": "homebrew/cask/#{internal_api_token}" }
         JSON
 
-        loader = Cask::CaskLoader::FromNameLoader.try_new(old_token)
+        Cask::CaskLoader::FromNameLoader.try_new(old_token)
+      end
+
+      it "returns the tap migration rename", :aggregate_failures do
         expect(loader).to be_a(described_class)
         expect(loader&.token).to eq internal_api_token
         expect(loader&.path).not_to exist
       end
+    end
 
-      it "returns the tap migration rename by old full name", :aggregate_failures do
+    context "with core tap migration renames and the old full name" do
+      include_context "with core tap migration renames"
+
+      let(:loader) do
         old_token = "#{internal_api_token}-old"
         (foo_tap.path/"tap_migrations.json").write <<~JSON
           { "#{old_token}": "homebrew/cask/#{internal_api_token}" }
         JSON
 
-        loader = Cask::CaskLoader::FromTapLoader.try_new("#{foo_tap}/#{old_token}")
+        Cask::CaskLoader::FromTapLoader.try_new("#{foo_tap}/#{old_token}")
+      end
+
+      it "returns the tap migration rename", :aggregate_failures do
         expect(loader).to be_a(described_class)
         expect(loader&.token).to eq internal_api_token
         expect(loader&.path).not_to exist
@@ -177,7 +191,7 @@ RSpec.describe Cask::CaskLoader::FromAPILoader, :cask do
 
   describe "#load" do
     shared_examples "package reasons" do |autobump_reason, lifecycle_reason|
-      it "preserves the reasons through both API formats" do
+      def package_json(autobump_reason, lifecycle_reason)
         cask = Cask::Cask.new("test-cask") do
           version "1.0"
           url "https://brew.sh/test-cask.zip"
@@ -185,22 +199,30 @@ RSpec.describe Cask::CaskLoader::FromAPILoader, :cask do
           deprecate! date: "2020-01-01", because: lifecycle_reason
           disable! date: "2021-01-01", because: lifecycle_reason
         end
-        json = JSON.parse(JSON.generate(cask.to_h))
+        JSON.parse(JSON.generate(cask.to_h))
+      end
+
+      def expect_reasons(loader, autobump_reason, lifecycle_reason)
+        expect(loader.load(config: nil)).to have_attributes({
+          autobump?:           false,
+          no_autobump_message: autobump_reason,
+          deprecation_reason:  lifecycle_reason,
+          disable_reason:      lifecycle_reason,
+        })
+      end
+
+      it "preserves the reasons through the public API" do
+        json = package_json(autobump_reason, lifecycle_reason)
+        loader = described_class.new("test-cask", from_json: json)
+        expect_reasons(loader, autobump_reason, lifecycle_reason)
+      end
+
+      it "preserves the reasons through the internal API" do
+        json = package_json(autobump_reason, lifecycle_reason)
         struct = Homebrew::API::Cask::CaskStructGenerator.generate_cask_struct_hash(json)
         internal_json = JSON.parse(JSON.generate(struct.serialize))
-        loaders = [
-          described_class.new(cask.token, from_json: json),
-          described_class.new(cask.token, from_json: internal_json, from_internal_json: true),
-        ]
-
-        expect(loaders.map { |loader| loader.load(config: nil) }).to all(
-          have_attributes(
-            autobump?:           false,
-            no_autobump_message: autobump_reason,
-            deprecation_reason:  lifecycle_reason,
-            disable_reason:      lifecycle_reason,
-          ),
-        )
+        loader = described_class.new("test-cask", from_json: internal_json, from_internal_json: true)
+        expect_reasons(loader, autobump_reason, lifecycle_reason)
       end
     end
 
@@ -250,104 +272,129 @@ RSpec.describe Cask::CaskLoader::FromAPILoader, :cask do
         url_args:      ["https://example.invalid/unknown-raw-artifact.zip"],
         raw_artifacts: [[:instance_eval, ["FileUtils.touch(#{marker.to_s.dump})"], {}, nil]],
       )
-      loader = described_class.new(
-        "unknown-raw-artifact",
-        from_json:          cask_struct.serialize,
-        from_internal_json: true,
-      )
+      loader = described_class.new("unknown-raw-artifact", from_json: cask_struct.serialize, from_internal_json: true)
 
       expect { loader.load(config: nil) }.not_to change(marker, :exist?).from(false)
     end
 
-    it "preserves supported stage-only, package, and uninstall artifacts" do
-      base_source = {
-        "token"   => "supported-artifacts",
-        "version" => "1.0",
-        "sha256"  => "0" * 64,
-        "url"     => "https://example.invalid/supported-artifacts.zip",
-      }
-      stage_only_cask = described_class.new(
-        "supported-stage-only",
-        from_json:               base_source.merge("artifacts" => [{ "stage_only" => [true] }]),
-        path:                    Pathname("/tmp/supported-stage-only.json"),
-        from_installed_caskfile: true,
-      ).load(config: nil)
-      pkg_cask = described_class.new(
-        "supported-pkg",
-        from_json:               base_source.merge(
-          "artifacts" => [
-            { "pkg" => ["Test.pkg"] },
-            { "uninstall" => [{ "pkgutil" => "com.example.test" }] },
-          ],
-        ),
-        path:                    Pathname("/tmp/supported-pkg.json"),
-        from_installed_caskfile: true,
-      ).load(config: nil)
-
-      expect([stage_only_cask.artifacts_list, pkg_cask.artifacts_list]).to eq([
-        [{ stage_only: [true] }],
-        [{ uninstall: [{ pkgutil: "com.example.test" }] }, { pkg: ["Test.pkg"] }],
-      ])
-    end
-
-    it "handles greedy outdated checks for installed metadata without a URL" do
-      token = "url-less-installed-cask"
-      caskroom = mktmpdir
-      allow(Cask::Caskroom).to receive(:path).and_return(caskroom)
-      allow(described_class).to receive(:try_new).and_call_original
-      allow(described_class).to receive(:try_new).with(token).and_return(
-        instance_double(described_class, load: Cask::Cask.new(token)),
-      )
-      path = caskroom/token/".metadata/latest/20260713000000.000/Casks/#{token}.json"
-      cask = described_class.new(token, from_json: {}, path:, from_installed_caskfile: true).load(config: nil)
-      allow(cask).to receive(:installed_version).and_return("latest")
-      cask.download_sha_path.dirname.mkpath
-      cask.download_sha_path.write("old-download-sha")
-
-      expect(cask.outdated?(greedy: true)).to be(true)
-    end
-
-    it "uses current API artifacts for installed metadata without receipt artifacts" do
-      token = "receipt-less-installed-cask"
-      caskroom = mktmpdir
-      allow(Cask::Caskroom).to receive(:path).and_return(caskroom)
-      api_cask = Cask::Cask.new(token) do
-        app "Receipt-less.app"
-        uninstall quit: "com.example.receipt-less"
-        zap trash: "~/Library/Preferences/com.example.receipt-less.plist"
+    context "with stage-only, package and uninstall artifacts" do
+      let(:base_source) do
+        {
+          "token"   => "supported-artifacts",
+          "version" => "1.0",
+          "sha256"  => "0" * 64,
+          "url"     => "https://example.invalid/supported-artifacts.zip",
+        }
       end
-      allow(described_class).to receive(:try_new).and_call_original
-      allow(described_class).to receive(:try_new).with(token)
-                                                 .and_return(instance_double(described_class, load: api_cask))
-      path = caskroom/token/".metadata/1.0/20260713000000.000/Casks/#{token}.json"
 
-      cask = described_class.new(token, from_json: {}, path:, from_installed_caskfile: true).load(config: nil)
+      let!(:stage_only_cask) do
+        described_class.new(
+          "supported-stage-only",
+          from_json:               base_source.merge("artifacts" => [{ "stage_only" => [true] }]),
+          path:                    Pathname("/tmp/supported-stage-only.json"),
+          from_installed_caskfile: true,
+        ).load(config: nil)
+      end
 
-      expect(cask.artifacts_list(uninstall_only: true)).to eq([
-        { uninstall: [{ quit: "com.example.receipt-less" }] },
-        { app: ["Receipt-less.app"] },
-        { zap: [{ trash: "~/Library/Preferences/com.example.receipt-less.plist" }] },
-      ])
+      it "preserves supported artifacts" do
+        pkg_cask = described_class.new(
+          "supported-pkg",
+          from_json:               base_source.merge(
+            "artifacts" => [
+              { "pkg" => ["Test.pkg"] },
+              { "uninstall" => [{ "pkgutil" => "com.example.test" }] },
+            ],
+          ),
+          path:                    Pathname("/tmp/supported-pkg.json"),
+          from_installed_caskfile: true,
+        ).load(config: nil)
+
+        expect([stage_only_cask.artifacts_list, pkg_cask.artifacts_list]).to eq([
+          [{ stage_only: [true] }],
+          [{ uninstall: [{ pkgutil: "com.example.test" }] }, { pkg: ["Test.pkg"] }],
+        ])
+      end
     end
 
-    it "does not read a malformed receipt when installed metadata is self-contained" do
-      token = "self-contained-installed-cask"
-      caskroom = mktmpdir
-      allow(Cask::Caskroom).to receive(:path).and_return(caskroom)
-      write_test_file(caskroom/token/".metadata/INSTALL_RECEIPT.json", "{")
-      path = caskroom/token/".metadata/1.0/20260713000000.000/Casks/#{token}.json"
+    context "with installed metadata missing a URL" do
+      let(:token) { "url-less-installed-cask" }
 
-      cask = described_class.new(
-        token,
-        from_json:               {
-          "version"   => "1.0",
-          "artifacts" => [{ "app" => ["Self-contained.app"] }],
-        },
-        path:,
-        from_installed_caskfile: true,
-      ).load(config: nil)
+      let(:caskroom) { mktmpdir }
 
-      expect(cask.artifacts_list(uninstall_only: true)).to eq([{ app: ["Self-contained.app"] }])
+      let(:path) { caskroom/token/".metadata/latest/20260713000000.000/Casks/#{token}.json" }
+
+      before do
+        allow(Cask::Caskroom).to receive(:path).and_return(caskroom)
+        allow(described_class).to receive(:try_new).and_call_original
+        allow(described_class)
+          .to receive(:try_new).with(token).and_return(instance_double(described_class, load: Cask::Cask.new(token)))
+      end
+
+      it "handles greedy outdated checks" do
+        cask = described_class.new(token, from_json: {}, path:, from_installed_caskfile: true).load(config: nil)
+        allow(cask).to receive(:installed_version).and_return("latest")
+        cask.download_sha_path.dirname.mkpath
+        cask.download_sha_path.write("old-download-sha")
+
+        expect(cask.outdated?(greedy: true)).to be(true)
+      end
+    end
+
+    context "for installed metadata without receipt artifacts" do
+      let(:token) { "receipt-less-installed-cask" }
+
+      let(:caskroom) { mktmpdir }
+
+      before do
+        allow(Cask::Caskroom).to receive(:path).and_return(caskroom)
+        api_cask = Cask::Cask.new(token) do
+          app "Receipt-less.app"
+          uninstall quit: "com.example.receipt-less"
+          zap trash: "~/Library/Preferences/com.example.receipt-less.plist"
+        end
+        allow(described_class).to receive(:try_new).and_call_original
+        allow(described_class).to receive(:try_new).with(token)
+                                                   .and_return(instance_double(described_class, load: api_cask))
+      end
+
+      it "uses current API artifacts" do
+        path = caskroom/token/".metadata/1.0/20260713000000.000/Casks/#{token}.json"
+
+        cask = described_class.new(token, from_json: {}, path:, from_installed_caskfile: true).load(config: nil)
+
+        expect(cask.artifacts_list(uninstall_only: true)).to eq([
+          { uninstall: [{ quit: "com.example.receipt-less" }] },
+          { app: ["Receipt-less.app"] },
+          { zap: [{ trash: "~/Library/Preferences/com.example.receipt-less.plist" }] },
+        ])
+      end
+    end
+
+    context "when installed metadata is self-contained" do
+      let(:token) { "self-contained-installed-cask" }
+
+      let(:caskroom) { mktmpdir }
+
+      let(:path) { caskroom/token/".metadata/1.0/20260713000000.000/Casks/#{token}.json" }
+
+      before do
+        allow(Cask::Caskroom).to receive(:path).and_return(caskroom)
+        write_test_file(caskroom/token/".metadata/INSTALL_RECEIPT.json", "{")
+      end
+
+      it "does not read a malformed receipt" do
+        cask = described_class.new(
+          token,
+          from_json:               {
+            "version"   => "1.0",
+            "artifacts" => [{ "app" => ["Self-contained.app"] }],
+          },
+          path:,
+          from_installed_caskfile: true,
+        ).load(config: nil)
+
+        expect(cask.artifacts_list(uninstall_only: true)).to eq([{ app: ["Self-contained.app"] }])
+      end
     end
 
     shared_examples "loads from API" do |cask_token|
@@ -411,8 +458,9 @@ RSpec.describe Cask::CaskLoader::FromAPILoader, :cask do
     context "with install step stanzas when running install steps loaded from internal JSON API" do
       include_context "with internal API setup", "with-install-steps"
 
-      it "runs the loaded steps", :aggregate_failures do
-        cask = internal_api_loader.load(config: nil)
+      let(:cask) { internal_api_loader.load(config: nil) }
+
+      before do
         cask.staged_path.mkpath
         cask.config_path.dirname.mkpath
         (cask.staged_path/"container").write "app"
@@ -420,7 +468,9 @@ RSpec.describe Cask::CaskLoader::FromAPILoader, :cask do
         allow(Sandbox).to receive(:use_for?).and_return(false)
 
         Cask::Installer.new(cask, command: NeverSudoSystemCommand).install_artifacts
+      end
 
+      it "runs the loaded steps", :aggregate_failures do
         expect(cask.staged_path/"Prepared").to be_a_directory
         expect(cask.staged_path/"Prepared/touched").to exist
         expect(cask.staged_path/"Prepared/moved").to exist

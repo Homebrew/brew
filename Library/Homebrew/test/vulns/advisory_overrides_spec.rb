@@ -4,18 +4,11 @@
 require "vulns/advisory_overrides"
 
 RSpec.describe Homebrew::Vulns::AdvisoryOverrides do
-  it "rejects empty, non-string and self alias exclusions" do
-    invalid = [[], nil, "CVE-2", [nil], [""], ["CVE-1"]]
-
-    expect(invalid).to all(satisfy do |excluded|
+  test_each([[], nil, "CVE-2", [nil], [""], ["CVE-1"]]) do |excluded|
+    it "rejects invalid alias exclusions #{excluded.inspect}" do
       data = { "example" => { "advisories" => { "CVE-1" => { "excluded_aliases" => excluded } } } }
-      begin
-        described_class.new(data)
-        false
-      rescue Homebrew::Vulns::AdvisoryOverrides::Error
-        true
-      end
-    end)
+      expect { described_class.new(data) }.to raise_error(Homebrew::Vulns::AdvisoryOverrides::Error)
+    end
   end
 
   it "protects a Homebrew range independently of upstream range corrections" do
@@ -162,28 +155,22 @@ RSpec.describe Homebrew::Vulns::AdvisoryOverrides do
       .to raise_error(Homebrew::Vulns::AdvisoryOverrides::Error, /unknown key.*range_status/)
   end
 
-  it "rejects a non-mapping root instead of disabling every override" do
-    ["false\n", "", "---\n"].each do |yaml|
-      Tempfile.create(["advisory-overrides", ".yml"]) do |file|
-        file.write(yaml)
-        file.flush
-        expect { described_class.from_file(Pathname(file.path)) }
-          .to raise_error(Homebrew::Vulns::AdvisoryOverrides::Error, /top level must be a mapping/)
-      end
+  test_each(["false\n", "", "---\n"]) do |yaml|
+    it "rejects non-mapping root #{yaml.inspect}" do
+      path = write_test_file(mktmpdir/"advisory-overrides.yml", yaml)
+      expect { described_class.from_file(path) }
+        .to raise_error(Homebrew::Vulns::AdvisoryOverrides::Error, /top level must be a mapping/)
     end
   end
 
-  it "rejects YAML aliases and tagged objects" do
-    [
-      "shared: &shared\n  skip: true\ncopy: *shared\n",
-      "--- !ruby/object:Object {}\n",
-    ].each do |yaml|
-      Tempfile.create(["advisory-overrides", ".yml"]) do |file|
-        file.write(yaml)
-        file.flush
-        expect { described_class.from_file(Pathname(file.path)) }
-          .to raise_error(Homebrew::Vulns::AdvisoryOverrides::Error)
-      end
+  test_each([
+    "shared: &shared\n  skip: true\ncopy: *shared\n",
+    "--- !ruby/object:Object {}\n",
+  ]) do |yaml|
+    it "rejects unsafe YAML #{yaml.inspect}" do
+      path = write_test_file(mktmpdir/"advisory-overrides.yml", yaml)
+      expect { described_class.from_file(path) }
+        .to raise_error(Homebrew::Vulns::AdvisoryOverrides::Error)
     end
   end
 end

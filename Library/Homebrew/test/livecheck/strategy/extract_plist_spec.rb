@@ -51,25 +51,21 @@ RSpec.describe Homebrew::Livecheck::Strategy::ExtractPlist do
       expect(extract_plist.versions_from_content(items)).to eq(versions)
     end
 
-    it "returns an array of version strings when given Items and a block", :aggregate_failures do
+    it "uses a single bundle version returned by the block" do
       # Returning a string from block
-      expect(
-        extract_plist.versions_from_content(items) do |items|
-          items["first"].version
-        end,
-      ).to eq(["1.2"])
+      expect(extract_plist.versions_from_content(items) { |items| items["first"].version }).to eq(["1.2"])
+    end
 
+    it "uses an array of bundle versions returned by the block" do
       # Returning an array of strings from block
       expect(
         extract_plist.versions_from_content(items) do |items|
-          items.map do |_key, item|
-            item.bundle_version.nice_version
-          end
+          items.map { |_key, item| item.bundle_version.nice_version }
         end,
       ).to eq(versions)
     end
 
-    context "with multipart bundle versions" do
+    shared_context "with multipart bundle versions" do
       let(:multipart_items) do
         {
           "first"  => Homebrew::Livecheck::Strategy::ExtractPlist::Item.new(
@@ -80,29 +76,41 @@ RSpec.describe Homebrew::Livecheck::Strategy::ExtractPlist do
           ),
         }
       end
+    end
 
-      it "wraps a single version returned by the block in an array" do
-        expect(
-          extract_plist.versions_from_content(multipart_items, multipart_regex) do |items, regex|
-            match = items["first"].version.match(regex)
+    context "with multipart bundle versions and a block returning a single version" do
+      include_context "with multipart bundle versions"
+
+      let(:versions) do
+        extract_plist.versions_from_content(multipart_items, multipart_regex) do |items, regex|
+          match = items["first"].version.match(regex)
+          next if match.blank?
+
+          match[1..].compact.join(",")
+        end
+      end
+
+      it "wraps the version in an array" do
+        expect(versions).to eq(["1.2.3,45"])
+      end
+    end
+
+    context "with multipart bundle versions when the block returns an array" do
+      include_context "with multipart bundle versions"
+
+      let(:matched_versions) do
+        extract_plist.versions_from_content(multipart_items, multipart_regex) do |items, regex|
+          items.map do |_key, item|
+            match = item.version.match(regex)
             next if match.blank?
 
             match[1..].compact.join(",")
-          end,
-        ).to eq(["1.2.3,45"])
+          end
+        end
       end
 
-      it "returns all versions when the block returns an array" do
-        expect(
-          extract_plist.versions_from_content(multipart_items, multipart_regex) do |items, regex|
-            items.map do |_key, item|
-              match = item.version.match(regex)
-              next if match.blank?
-
-              match[1..].compact.join(",")
-            end
-          end,
-        ).to eq(["1.2.3,45", "1.2.3,45,abcdef"])
+      it "returns all versions" do
+        expect(matched_versions).to eq(["1.2.3,45", "1.2.3,45,abcdef"])
       end
     end
 
@@ -124,48 +132,58 @@ RSpec.describe Homebrew::Livecheck::Strategy::ExtractPlist do
       extract_plist.cask_with_url(cask, cask.livecheck.url, cask.livecheck.options.url_options)
     end
 
-    it "returns a cask using the url and supported options from the `livecheck` block", :aggregate_failures do
-      cask = Cask::CaskLoader.from_path(cask_path("livecheck/livecheck-extract-plist-with-url"))
-      cask.livecheck.url(
-        cask.livecheck.url,
-        cookies:    { "key" => "value" },
-        header:     "Origin: https://example.com",
-        referer:    "https://example.com/referer",
-        user_agent: :browser,
-      )
-      livecheck_url = cask.livecheck.url
-      url_options = cask.livecheck.options.url_options
+    context "with a `livecheck` block" do
+      subject(:cask) { Cask::CaskLoader.from_path(cask_path("livecheck/livecheck-extract-plist-with-url")) }
 
-      returned_cask = extract_plist.cask_with_url(cask, livecheck_url, url_options)
-      returned_cask_url = returned_cask.url
+      let(:livecheck_url) { cask.livecheck.url }
 
-      expect(returned_cask_url.to_s).to eq(livecheck_url)
-      # NOTE: `Cask::URL` converts symbol keys to strings
-      expect(returned_cask_url.cookies).to eq(url_options[:cookies].transform_keys(&:to_s))
-      # NOTE: `Cask::URL` creates an array from a header string argument
-      expect(returned_cask_url.header).to eq([url_options[:header]])
-      expect(returned_cask_url.referer).to eq(url_options[:referer])
-      expect(returned_cask_url.user_agent).to eq(url_options[:user_agent])
+      let(:url_options) { cask.livecheck.options.url_options }
+
+      let(:returned_cask_url) { extract_plist.cask_with_url(cask, livecheck_url, url_options).url }
+
+      before do
+        cask.livecheck.url(
+          cask.livecheck.url,
+          cookies:    { "key" => "value" },
+          header:     "Origin: https://example.com",
+          referer:    "https://example.com/referer",
+          user_agent: :browser,
+        )
+        livecheck_url
+      end
+
+      it "returns a cask using its URL and supported options", :aggregate_failures do
+        expect(returned_cask_url.to_s).to eq(livecheck_url)
+        # NOTE: `Cask::URL` converts symbol keys to strings
+        expect(returned_cask_url.cookies).to eq(url_options[:cookies].transform_keys(&:to_s))
+        # NOTE: `Cask::URL` creates an array from a header string argument
+        expect(returned_cask_url.header).to eq([url_options[:header]])
+        expect(returned_cask_url.referer).to eq(url_options[:referer])
+        expect(returned_cask_url.user_agent).to eq(url_options[:user_agent])
+      end
     end
 
-    it "errors if the `livecheck` block uses options not supported by `Cask::URL`", :aggregate_failures do
-      cask = Cask::CaskLoader.from_path(cask_path("livecheck/livecheck-extract-plist-with-url"))
-      livecheck_url = cask.livecheck.url
-      cask.livecheck.url(
-        livecheck_url,
-        post_form:  { key: "value" },
-        user_agent: :browser,
-      )
-      options = cask.livecheck.options
+    context "with unsupported livecheck URL options" do
+      let(:cask) { Cask::CaskLoader.from_path(cask_path("livecheck/livecheck-extract-plist-with-url")) }
 
-      expect { extract_plist.cask_with_url(cask, livecheck_url, options.url_options) }
-        .to raise_error(ArgumentError, "Cask `url` does not support `post_form` option from `livecheck` block")
+      let(:livecheck_url) { cask.livecheck.url }
 
-      options.homebrew_curl = true
-      expect { extract_plist.cask_with_url(cask, livecheck_url, options.url_options) }.to raise_error(
-        ArgumentError,
-        "Cask `url` does not support `homebrew_curl`, `post_form` options from `livecheck` block",
-      )
+      let(:options) { cask.livecheck.options }
+
+      before { cask.livecheck.url(livecheck_url, post_form: { key: "value" }, user_agent: :browser) }
+
+      it "rejects a POST form" do
+        expect { extract_plist.cask_with_url(cask, livecheck_url, options.url_options) }
+          .to raise_error(ArgumentError, "Cask `url` does not support `post_form` option from `livecheck` block")
+      end
+
+      it "lists both unsupported options" do
+        options.homebrew_curl = true
+        expect { extract_plist.cask_with_url(cask, livecheck_url, options.url_options) }.to raise_error(
+          ArgumentError,
+          "Cask `url` does not support `homebrew_curl`, `post_form` options from `livecheck` block",
+        )
+      end
     end
   end
 

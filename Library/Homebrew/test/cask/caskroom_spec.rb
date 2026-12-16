@@ -9,6 +9,12 @@ RSpec.describe Cask::Caskroom do
   after { described_class.expected_caskroom_group = nil }
 
   describe ".ensure_caskroom_exists" do
+    sig { returns(Pathname) }
+    subject(:path) { mktmpdir/"Caskroom" }
+
+    sig { returns(String) }
+    let(:tmpdir) { mktmpdir.to_s }
+
     test_each([
       [true, "staff", false, 0],
       [true, "staff", true, 0],
@@ -17,76 +23,85 @@ RSpec.describe Cask::Caskroom do
       [true, "12345", false, 0],
       [false, "staff", false, 0020],
     ]) do |(macos, group, admin, group_write)|
-      it "sets group write permissions for #{[macos, group, admin]}" do
-        path = mktmpdir/"Caskroom"
-        allow(described_class).to receive_messages(path:, expected_caskroom_group: group,
-                                                   shared_caskroom_group: macos ? "staff" : nil,
-                                                   caskroom_group_correct?: true)
-        allow(Etc).to receive(:getgrnam).with("admin").and_return(instance_double(Etc::Group, gid: 80))
-        allow(Process).to receive(:groups).and_return(admin ? [80] : [])
+      context "with macOS, group and admin values #{[macos, group, admin]}" do
+        before do
+          allow(described_class).to receive_messages(path:, expected_caskroom_group: group,
+                                                     shared_caskroom_group: macos ? "staff" : nil,
+                                                     caskroom_group_correct?: true)
+          allow(Etc).to receive(:getgrnam).with("admin").and_return(instance_double(Etc::Group, gid: 80))
+        end
 
-        described_class.ensure_caskroom_exists
+        it "sets group write permissions" do
+          allow(Process).to receive(:groups).and_return(admin ? [80] : [])
 
-        expect(path.stat.mode & 0022).to eq(group_write)
+          described_class.ensure_caskroom_exists
+
+          expect(path.stat.mode & 0022).to eq(group_write)
+        end
       end
     end
 
     it "changes the group when sudo is unnecessary and the group is wrong" do
-      Dir.mktmpdir do |dir|
-        path = Pathname(dir)/"Caskroom"
-        allow(described_class).to receive(:path).and_return(path)
-        allow(described_class).to receive(:caskroom_group_correct?).with(path).and_return(false)
-        expect(described_class).to receive(:chgrp_path).with(path, nil)
+      path = Pathname(tmpdir)/"Caskroom"
+      allow(described_class).to receive(:path).and_return(path)
+      allow(described_class).to receive(:caskroom_group_correct?).with(path).and_return(false)
+      expect(described_class).to receive(:chgrp_path).with(path, nil)
 
-        described_class.ensure_caskroom_exists
-      end
+      described_class.ensure_caskroom_exists
     end
 
     it "skips changing the group when it is already correct" do
-      Dir.mktmpdir do |dir|
-        path = Pathname(dir)/"Caskroom"
-        allow(described_class).to receive(:path).and_return(path)
-        allow(described_class).to receive(:caskroom_group_correct?).with(path).and_return(true)
-        expect(described_class).not_to receive(:chgrp_path)
+      path = Pathname(tmpdir)/"Caskroom"
+      allow(described_class).to receive(:path).and_return(path)
+      allow(described_class).to receive(:caskroom_group_correct?).with(path).and_return(true)
+      expect(described_class).not_to receive(:chgrp_path)
 
-        described_class.ensure_caskroom_exists
-      end
+      described_class.ensure_caskroom_exists
     end
 
-    it "changes the group with sudo when the parent is not writable and the group is wrong" do
-      Dir.mktmpdir do |dir|
-        path = Pathname(dir)/"sub"/"Caskroom"
+    context "when the parent is not writable and the group is wrong" do
+      sig { returns(Pathname) }
+      subject(:path) { Pathname(tmpdir)/"sub"/"Caskroom" }
+
+      before do
         parent = path.parent
         allow(described_class).to receive_messages(path:, caskroom_group_correct?: false)
         allow(path).to receive(:parent).and_return(parent)
         allow(parent).to receive(:writable?).and_return(false)
         allow(SystemCommand).to receive(:run)
+      end
 
+      it "changes the group with sudo" do
         expect(described_class).to receive(:chgrp_path).with(path, nil)
 
         described_class.ensure_caskroom_exists
       end
     end
 
-    it "skips changing the group when it is already correct and the parent is not writable" do
-      Dir.mktmpdir do |dir|
-        path = Pathname(dir)/"sub"/"Caskroom"
+    context "when it is already correct and the parent is not writable" do
+      before do
+        path = Pathname(tmpdir)/"sub"/"Caskroom"
         parent = path.parent
         allow(described_class).to receive_messages(path:, caskroom_group_correct?: true)
         allow(path).to receive(:parent).and_return(parent)
         allow(parent).to receive(:writable?).and_return(false)
         allow(SystemCommand).to receive(:run)
+      end
 
+      it "skips changing the group" do
         expect(described_class).not_to receive(:chgrp_path)
 
         described_class.ensure_caskroom_exists
       end
     end
 
-    it "skips sudo on Linux when the parent is user-writable", :aggregate_failures, :needs_linux do
-      Dir.mktmpdir do |dir|
-        path = Pathname(dir)/"Caskroom"
-        allow(described_class).to receive(:path).and_return(path)
+    context "when the parent is user-writable" do
+      sig { returns(Pathname) }
+      subject(:path) { Pathname(tmpdir)/"Caskroom" }
+
+      before { allow(described_class).to receive(:path).and_return(path) }
+
+      it "skips sudo on Linux", :aggregate_failures, :needs_linux do
         expect(SystemCommand).not_to receive(:run).with(anything, hash_including(sudo: true))
         allow(SystemCommand).to receive(:run).and_call_original
 
@@ -134,24 +149,33 @@ RSpec.describe Cask::Caskroom do
       end
     end
 
-    it "checks the admin group on macOS", :needs_macos do
-      ENV.delete("HOMEBREW_NO_SUDO")
-      allow(Process).to receive(:groups).and_return([1])
-      path = Pathname("/tmp/Caskroom")
-      allow(path).to receive(:stat).and_return(instance_double(File::Stat, gid: 1))
-      allow(Etc).to receive(:getgrnam).with("admin").and_return(instance_double(Etc::Group, gid: 1))
+    context "for macOS" do
+      before do
+        ENV.delete("HOMEBREW_NO_SUDO")
+        allow(Process).to receive(:groups).and_return([1])
+      end
 
-      expect(described_class.caskroom_group_correct?(path)).to be true
+      it "checks the admin group", :needs_macos do
+        path = Pathname("/tmp/Caskroom")
+        allow(path).to receive(:stat).and_return(instance_double(File::Stat, gid: 1))
+        allow(Etc).to receive(:getgrnam).with("admin").and_return(instance_double(Etc::Group, gid: 1))
+
+        expect(described_class.caskroom_group_correct?(path)).to be true
+      end
     end
 
-    it "checks the current user's primary group on Linux", :needs_linux do
-      group_name = "primary-group"
-      path = Pathname("/tmp/Caskroom")
-      allow(path).to receive(:stat).and_return(instance_double(File::Stat, gid: 1))
-      allow(Etc).to receive(:getgrgid).with(Process.egid).and_return(instance_double(Etc::Group, name: group_name))
-      allow(Etc).to receive(:getgrnam).with(group_name).and_return(instance_double(Etc::Group, gid: 1))
+    context "for Linux" do
+      sig { returns(String) }
+      let(:group_name) { "primary-group" }
 
-      expect(described_class.caskroom_group_correct?(path)).to be true
+      it "checks the current user's primary group", :needs_linux do
+        path = Pathname("/tmp/Caskroom")
+        allow(path).to receive(:stat).and_return(instance_double(File::Stat, gid: 1))
+        allow(Etc).to receive(:getgrgid).with(Process.egid).and_return(instance_double(Etc::Group, name: group_name))
+        allow(Etc).to receive(:getgrnam).with(group_name).and_return(instance_double(Etc::Group, gid: 1))
+
+        expect(described_class.caskroom_group_correct?(path)).to be true
+      end
     end
 
     it "returns false when the expected group is unavailable" do
@@ -162,32 +186,44 @@ RSpec.describe Cask::Caskroom do
     end
   end
 
-  describe ".cask_installed?" do
-    it "checks cask metadata without loading a Cask object", :aggregate_failures do
-      Dir.mktmpdir do |dir|
-        allow(described_class).to receive(:path).and_return(Pathname(dir))
-        expect(described_class.cask_installed?("foo")).to be(false)
+  describe ".cask_installed? with a temporary caskroom" do
+    sig { returns(Pathname) }
+    let(:dir) { mktmpdir }
 
-        casks_dir = Pathname(dir)/"foo/.metadata/1.0/20250101000000.000/Casks"
+    before { allow(described_class).to receive(:path).and_return(dir) }
+
+    it "reports a missing cask" do
+      expect(described_class.cask_installed?("foo")).to be(false)
+    end
+
+    context "with an installed cask" do
+      before do
+        casks_dir = dir/"foo/.metadata/1.0/20250101000000.000/Casks"
         casks_dir.mkpath
         (casks_dir/"foo.rb").write("cask \"foo\"\n")
+      end
 
+      it "checks cask metadata without loading a Cask object", :aggregate_failures do
         expect(described_class.cask_installed?("foo")).to be(true)
         expect(described_class.cask_installed?("homebrew/cask/foo")).to be(true)
         expect(described_class.cask_installed_version("foo")).to eq("1.0")
       end
     end
+  end
+
+  describe ".cask_installed_caskfile" do
+    sig { returns(String) }
+    let(:dir) { mktmpdir.to_s }
+
+    before { allow(described_class).to receive(:path).and_return(Pathname(dir)) }
 
     it "checks old-token metadata" do
-      Dir.mktmpdir do |dir|
-        allow(described_class).to receive(:path).and_return(Pathname(dir))
-        casks_dir = Pathname(dir)/"old-foo/.metadata/1.0/20250101000000.000/Casks"
-        casks_dir.mkpath
-        caskfile = casks_dir/"old-foo.rb"
-        caskfile.write("cask \"old-foo\"\n")
+      casks_dir = Pathname(dir)/"old-foo/.metadata/1.0/20250101000000.000/Casks"
+      casks_dir.mkpath
+      caskfile = casks_dir/"old-foo.rb"
+      caskfile.write("cask \"old-foo\"\n")
 
-        expect(described_class.cask_installed_caskfile("foo", old_tokens: ["old-foo"])).to eq(caskfile)
-      end
+      expect(described_class.cask_installed_caskfile("foo", old_tokens: ["old-foo"])).to eq(caskfile)
     end
   end
 
@@ -211,6 +247,12 @@ RSpec.describe Cask::Caskroom do
       })
     end
 
+    sig { returns(Tap) }
+    subject(:test_tap) { Tap.fetch("thirdparty", "foo") }
+
+    sig { returns(String) }
+    let(:token) { "untrusted-cask" }
+
     it "does not load the cask loader when no casks are installed" do
       Dir.mktmpdir do |dir|
         allow(described_class).to receive(:path).and_return(Pathname(dir))
@@ -220,11 +262,15 @@ RSpec.describe Cask::Caskroom do
       end
     end
 
-    it "loads only the requested installed tokens", :aggregate_failures do
-      Dir.mktmpdir do |dir|
+    context "with a subset of installed tokens" do
+      before do
+        dir = mktmpdir.to_s
         allow(described_class).to receive(:path).and_return(Pathname(dir))
         setup_cask_metadata(Pathname(dir), "selected-cask")
         setup_cask_metadata(Pathname(dir), "unrelated-cask")
+      end
+
+      it "loads only the requested tokens", :aggregate_failures do
         expect(Cask::CaskLoader).to receive(:load_prefer_installed).with("selected-cask", config: nil, warn: false)
                                                                    .and_call_original
 
@@ -233,47 +279,52 @@ RSpec.describe Cask::Caskroom do
     end
 
     test_each(%w[rb json].product([true, false])) do |(extension, tap_source_exists)|
-      it "lists untrusted installed #{extension} casks with tap source present: #{tap_source_exists}" do
-        ENV["HOMEBREW_REQUIRE_TAP_TRUST"] = "1"
-        token = "untrusted-cask"
-        tap = Tap.fetch("thirdparty", "foo")
-        write_test_file(tap.cask_dir/"#{token}.rb", 'raise "untrusted cask evaluated"') if tap_source_exists
+      context "with a #{extension} cask and tap_source_exists set to #{tap_source_exists}" do
+        before do
+          ENV["HOMEBREW_REQUIRE_TAP_TRUST"] = "1"
 
-        dir = mktmpdir
-        allow(described_class).to receive(:path).and_return(dir)
-        setup_cask_metadata(dir, token, tap:, version: "1.0")
-        casks_dir = dir/token/".metadata/1.0/20250101000000.000/Casks"
-        (casks_dir/"#{token}.rb").write 'raise "untrusted installed cask evaluated"'
-        (casks_dir/"#{token}.json").write("{}") if extension == "json"
+          write_test_file(test_tap.cask_dir/"#{token}.rb", 'raise "untrusted cask evaluated"') if tap_source_exists
 
-        expect(described_class.casks(tokens: [token]))
-          .to contain_exactly(have_attributes(token:, installed_version: "1.0", tap:))
-      ensure
-        FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
+          dir = mktmpdir
+          allow(described_class).to receive(:path).and_return(dir)
+          setup_cask_metadata(dir, token, tap: test_tap, version: "1.0")
+          casks_dir = dir/token/".metadata/1.0/20250101000000.000/Casks"
+          (casks_dir/"#{token}.rb").write 'raise "untrusted installed cask evaluated"'
+          (casks_dir/"#{token}.json").write("{}") if extension == "json"
+        end
+
+        after { FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty" }
+
+        it "lists untrusted installed casks" do
+          expect(described_class.casks(tokens: [token]))
+            .to contain_exactly(have_attributes(token:, installed_version: "1.0", tap: test_tap))
+        end
       end
     end
 
-    it "does not list a cask twice when it is also installed under an old token" do
-      tap = Tap.fetch("thirdparty", "foo")
-      write_test_file(tap.cask_dir/"new-cask.rb", <<~RUBY)
-        cask "new-cask" do
-          version "2.0"
-        end
-      RUBY
-      (tap.path/"cask_renames.json").write JSON.generate("old-cask" => "new-cask")
-      tap.clear_cache
-      Homebrew::Trust.trust!(:tap, tap.name)
+    context "with a cask also installed under an old token" do
+      before do
+        tap = Tap.fetch("thirdparty", "foo")
+        write_test_file(tap.cask_dir/"new-cask.rb", <<~RUBY)
+          cask "new-cask" do
+            version "2.0"
+          end
+        RUBY
+        (tap.path/"cask_renames.json").write JSON.generate("old-cask" => "new-cask")
+        tap.clear_cache
+        Homebrew::Trust.trust!(:tap, tap.name)
+        dir = mktmpdir
+        allow(described_class).to receive(:path).and_return(dir)
 
-      Dir.mktmpdir do |dir|
-        allow(described_class).to receive(:path).and_return(Pathname(dir))
+        setup_cask_metadata(dir, "new-cask", tap:, version: "2.0")
+        setup_cask_metadata(dir, "old-cask", tap:, version: "1.0")
+      end
 
-        setup_cask_metadata(Pathname(dir), "new-cask", tap:, version: "2.0")
-        setup_cask_metadata(Pathname(dir), "old-cask", tap:, version: "1.0")
+      after { FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty" }
 
+      it "does not list the cask twice" do
         expect(described_class.casks.map(&:token)).to eq(["new-cask"])
       end
-    ensure
-      FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
     end
 
     context "with a trusted tap that renamed a cask" do
@@ -290,46 +341,51 @@ RSpec.describe Cask::Caskroom do
         tap.clear_cache
         Homebrew::Trust.trust!(:tap, tap.name)
         allow(Tap).to receive(:to_a).and_return([tap])
+
+        dir = mktmpdir
+        allow(described_class).to receive(:path).and_return(dir)
+        setup_cask_metadata(dir, "old-cask", tap:, version: "1.0")
+        setup_cask_metadata(dir, "unrelated-cask", tap:, version: "1.0")
+        allow(Cask::CaskLoader).to receive(:load_prefer_installed).and_call_original
       end
 
-      it "finds a renamed installed sibling without loading unrelated casks", :aggregate_failures do
-        Dir.mktmpdir do |dir|
-          allow(described_class).to receive(:path).and_return(Pathname(dir))
-          setup_cask_metadata(Pathname(dir), "old-cask", tap:, version: "1.0")
-          setup_cask_metadata(Pathname(dir), "unrelated-cask", tap:, version: "1.0")
-          allow(Cask::CaskLoader).to receive(:load_prefer_installed).and_call_original
-          expect(Cask::CaskLoader).not_to receive(:load_prefer_installed).with("unrelated-cask", anything)
+      after { FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty" }
 
-          cask = Cask::Cask.new("example") { version "1.0" }
-          expect(Cask::Info.installed_section_rows(cask).map(&:name)).to eq(["thirdparty/foo/example@dev"])
-        end
-      ensure
-        FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
+      it "finds a renamed installed sibling without loading unrelated casks", :aggregate_failures do
+        expect(Cask::CaskLoader).not_to receive(:load_prefer_installed).with("unrelated-cask", anything)
+
+        cask = Cask::Cask.new("example") { version "1.0" }
+        expect(Cask::Info.installed_section_rows(cask).map(&:name)).to eq(["thirdparty/foo/example@dev"])
       end
     end
 
-    it "does not error for ambiguous installed casks when an ambiguous tap is untrusted" do
-      token = "ambiguous-untrusted-cask"
-      taps = [Tap.fetch("thirdparty", "foo"), Tap.fetch("thirdparty", "bar")]
-      taps.each do |tap|
-        cask_path = tap.cask_dir/"#{token}.rb"
-        cask_path.dirname.mkpath
-        cask_path.write <<~RUBY
-          cask "#{token}" do
-            version "2.0"
-          end
-        RUBY
+    context "with an untrusted tap and an ambiguous cask" do
+      sig { returns(String) }
+      let(:token) { "ambiguous-untrusted-cask" }
+
+      before do
+        taps = [Tap.fetch("thirdparty", "foo"), Tap.fetch("thirdparty", "bar")]
+        taps.each do |tap|
+          cask_path = tap.cask_dir/"#{token}.rb"
+          cask_path.dirname.mkpath
+          cask_path.write <<~RUBY
+            cask "#{token}" do
+              version "2.0"
+            end
+          RUBY
+        end
+        dir = mktmpdir
+        allow(described_class).to receive(:path).and_return(dir)
+
+        setup_cask_metadata(dir, token, version: "1.0")
       end
-      Dir.mktmpdir do |dir|
-        allow(described_class).to receive(:path).and_return(Pathname(dir))
 
-        setup_cask_metadata(Pathname(dir), token, version: "1.0")
+      after { FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty" }
 
+      it "loads the installed version" do
         casks = described_class.casks
         expect([casks.map(&:token), casks.first&.installed_version]).to eq([[token], "1.0"])
       end
-    ensure
-      FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
     end
   end
 
@@ -355,145 +411,190 @@ RSpec.describe Cask::Caskroom do
       })
     end
 
-    it "uses receipt metadata when a Ruby caskfile is unreadable" do
-      token = "unreadable"
-      caskfile = write_installed_caskfile(token, "this is not Ruby")
-      write_receipt(token, [{ "app" => ["Unreadable.app"] }])
+    context "when a Ruby caskfile is unreadable" do
+      sig { returns(String) }
+      def token = "unreadable"
 
-      described_class.migrate_caskfile_to_json(caskfile)
+      sig { returns(Pathname) }
+      let!(:caskfile) { write_installed_caskfile(token, "this is not Ruby") }
 
-      json_caskfile = caskfile.sub_ext(".json")
-      migrated_cask = Cask::CaskLoader.load_from_installed_caskfile(json_caskfile)
-      expect([
-        caskfile.exist?,
-        JSON.parse(json_caskfile.read),
-        migrated_cask.version.to_s,
-        migrated_cask.artifacts_list(uninstall_only: true),
-      ]).to eq([
-        false,
-        {},
-        "1.0",
-        [{ app: ["Unreadable.app"] }],
-      ])
+      it "uses receipt metadata" do
+        write_receipt(token, [{ "app" => ["Unreadable.app"] }])
+
+        described_class.migrate_caskfile_to_json(caskfile)
+
+        json_caskfile = caskfile.sub_ext(".json")
+        migrated_cask = Cask::CaskLoader.load_from_installed_caskfile(json_caskfile)
+        expect([
+          caskfile.exist?,
+          JSON.parse(json_caskfile.read),
+          migrated_cask.version.to_s,
+          migrated_cask.artifacts_list(uninstall_only: true),
+        ]).to eq([
+          false,
+          {},
+          "1.0",
+          [{ app: ["Unreadable.app"] }],
+        ])
+      end
     end
 
-    it "treats reordered receipt artifacts as equivalent" do
-      token = "reordered-artifacts"
-      caskfile = write_installed_caskfile(token, <<~RUBY)
-        cask "#{token}" do
-          version "1.0"
-          font "Font0.ttf"
-          font "Font1.ttf"
-          font "Font2.ttf"
-          font "Font3.ttf"
-          font "Font4.ttf"
-          font "Font5.ttf"
-          font "Font6.ttf"
-          font "Font7.ttf"
-        end
-      RUBY
-      artifacts = Array.new(8) { |i| { "font" => ["Font#{i}.ttf"] } }
-      write_receipt(token, artifacts)
+    context "with reordered receipt artifacts" do
+      sig { returns(String) }
+      def token = "reordered-artifacts"
 
-      described_class.migrate_caskfile_to_json(caskfile)
+      sig { returns(Pathname) }
+      let!(:caskfile) do
+        write_installed_caskfile(token, <<~RUBY)
+          cask "#{token}" do
+            version "1.0"
+            font "Font0.ttf"
+            font "Font1.ttf"
+            font "Font2.ttf"
+            font "Font3.ttf"
+            font "Font4.ttf"
+            font "Font5.ttf"
+            font "Font6.ttf"
+            font "Font7.ttf"
+          end
+        RUBY
+      end
 
-      json_caskfile = caskfile.sub_ext(".json")
-      expect([caskfile.exist?, JSON.parse(json_caskfile.read)]).to eq([false, {}])
+      it "treats the artifacts as equivalent" do
+        artifacts = Array.new(8) { |i| { "font" => ["Font#{i}.ttf"] } }
+        write_receipt(token, artifacts)
+
+        described_class.migrate_caskfile_to_json(caskfile)
+
+        json_caskfile = caskfile.sub_ext(".json")
+        expect([caskfile.exist?, JSON.parse(json_caskfile.read)]).to eq([false, {}])
+      end
     end
 
-    it "restores original metadata when migrated artifact multiplicity differs", :aggregate_failures do
-      caskfile = write_installed_caskfile("changed-artifacts", <<~RUBY)
-        cask "changed-artifacts" do
-          version "1.0"
-          font "Duplicate.ttf"
-          font "Duplicate.ttf"
-        end
-      RUBY
-      original_contents = caskfile.read
-      json_caskfile = caskfile.sub_ext(".json")
-      migrated_cask = instance_double(
-        Cask::Cask,
-        version:        "1.0",
-        artifacts_list: [{ font: ["Duplicate.ttf"] }],
-      )
-      allow(Cask::CaskLoader).to receive(:load_from_installed_caskfile)
-        .with(json_caskfile, api_fallback: false)
-        .and_return(migrated_cask)
+    context "when the migrated artifacts differ" do
+      sig { returns(Pathname) }
+      subject(:caskfile) do
+        write_installed_caskfile("changed-artifacts", <<~RUBY)
+          cask "changed-artifacts" do
+            version "1.0"
+            font "Duplicate.ttf"
+            font "Duplicate.ttf"
+          end
+        RUBY
+      end
 
-      expect { described_class.migrate_caskfile_to_json(caskfile) }.to raise_error(
-        RuntimeError, "migrated Cask metadata differs from the original after preserving version and artifacts"
-      )
-      expect(caskfile.read).to eq(original_contents)
-      expect(json_caskfile).not_to exist
+      sig { returns(String) }
+      let!(:original_contents) { caskfile.read }
+
+      sig { returns(Pathname) }
+      def json_caskfile = caskfile.sub_ext(".json")
+
+      before do
+        migrated_cask = instance_double(Cask::Cask, version: "1.0", artifacts_list: [{ font: ["Duplicate.ttf"] }])
+        allow(Cask::CaskLoader).to receive(:load_from_installed_caskfile).with(json_caskfile, api_fallback: false)
+                                                                         .and_return(migrated_cask)
+      end
+
+      it "restores the original metadata", :aggregate_failures do
+        expect { described_class.migrate_caskfile_to_json(caskfile) }.to raise_error(
+          RuntimeError, "migrated Cask metadata differs from the original after preserving version and artifacts"
+        )
+        expect(caskfile.read).to eq(original_contents)
+        expect(json_caskfile).not_to exist
+      end
     end
 
-    it "uses API metadata when a Ruby caskfile contains a removed method" do
-      token = "removed-method"
-      caskfile = write_installed_caskfile(token, <<~RUBY)
-        cask "#{token}" do
-          version "1.0"
-          appcast "https://example.com/appcast.xml"
-          app "Old.app"
-        end
-      RUBY
-      allow(Cask::CaskLoader::FromAPILoader).to receive(:try_new).and_call_original
-      allow(Cask::CaskLoader::FromAPILoader).to receive(:try_new).with(token).and_return(
-        instance_double(Cask::CaskLoader::FromAPILoader, load: Cask::Cask.new(token) { app "Current.app" }),
-      )
+    context "when a Ruby caskfile contains a removed method" do
+      sig { returns(String) }
+      def token = "removed-method"
 
-      described_class.migrate_caskfile_to_json(caskfile)
+      sig { returns(Pathname) }
+      let!(:caskfile) do
+        write_installed_caskfile(token, <<~RUBY)
+          cask "#{token}" do
+            version "1.0"
+            appcast "https://example.com/appcast.xml"
+            app "Old.app"
+          end
+        RUBY
+      end
 
-      expect(JSON.parse(caskfile.sub_ext(".json").read)).to eq({
-        "artifacts" => [{ "app" => ["Current.app"] }],
-      })
+      before do
+        allow(Cask::CaskLoader::FromAPILoader).to receive(:try_new).and_call_original
+        allow(Cask::CaskLoader::FromAPILoader).to receive(:try_new).with(token).and_return(
+          instance_double(Cask::CaskLoader::FromAPILoader, load: Cask::Cask.new(token) { app "Current.app" }),
+        )
+      end
+
+      it "uses API metadata" do
+        described_class.migrate_caskfile_to_json(caskfile)
+
+        expect(JSON.parse(caskfile.sub_ext(".json").read)).to eq({ "artifacts" => [{ "app" => ["Current.app"] }] })
+      end
     end
 
-    it "uses API metadata when a Ruby caskfile contains a deprecated method" do
-      token = "deprecated-method"
-      caskfile = write_installed_caskfile(token, <<~RUBY)
-        cask "#{token}" do
-          version "1.0"
-          app "Old.app"
-        end
-      RUBY
-      allow(Cask::CaskLoader).to receive(:from_path)
-        .with(caskfile)
-        .and_raise(MethodDeprecatedError.new)
-      allow(Cask::CaskLoader::FromAPILoader).to receive(:try_new).and_call_original
-      allow(Cask::CaskLoader::FromAPILoader).to receive(:try_new).with(token).and_return(
-        instance_double(Cask::CaskLoader::FromAPILoader, load: Cask::Cask.new(token) { app "Current.app" }),
-      )
+    context "when a Ruby caskfile contains a deprecated method" do
+      sig { returns(String) }
+      def token = "deprecated-method"
 
-      described_class.migrate_caskfile_to_json(caskfile)
+      sig { returns(Pathname) }
+      let(:caskfile) do
+        write_installed_caskfile(token, <<~RUBY)
+          cask "#{token}" do
+            version "1.0"
+            app "Old.app"
+          end
+        RUBY
+      end
 
-      expect(JSON.parse(caskfile.sub_ext(".json").read)).to eq({
-        "artifacts" => [{ "app" => ["Current.app"] }],
-      })
+      before do
+        allow(Cask::CaskLoader).to receive(:from_path)
+          .with(caskfile)
+          .and_raise(MethodDeprecatedError.new)
+        allow(Cask::CaskLoader::FromAPILoader).to receive(:try_new).and_call_original
+        allow(Cask::CaskLoader::FromAPILoader).to receive(:try_new).with(token).and_return(
+          instance_double(Cask::CaskLoader::FromAPILoader, load: Cask::Cask.new(token) { app "Current.app" }),
+        )
+      end
+
+      it "uses API metadata" do
+        described_class.migrate_caskfile_to_json(caskfile)
+
+        expect(JSON.parse(caskfile.sub_ext(".json").read)).to eq({ "artifacts" => [{ "app" => ["Current.app"] }] })
+      end
     end
 
-    it "uses tap metadata instead of the API for a receipt-less third-party cask", :trust_store do
-      token = "third-party"
-      tap = Tap.fetch("thirdparty", "foo")
-      caskfile = write_installed_caskfile(token, "{}", extension: "json")
-      cask_path = tap.cask_dir/"#{token}.rb"
-      cask_path.dirname.mkpath
-      cask_path.write <<~RUBY
-        cask "#{token}" do
-          version "2.0"
-          app "Third Party.app"
-        end
-      RUBY
-      Homebrew::Trust.trust!(:tap, tap.name)
-      allow(Homebrew::EnvConfig).to receive(:no_install_from_api?).and_return(false)
-      allow(Homebrew::API).to receive_messages(cask_token?: false, cask_renames: {})
+    context "with a receipt-less third-party cask" do
+      sig { returns(String) }
+      def token = "third-party"
 
-      described_class.migrate_caskfile_to_json(caskfile)
+      sig { returns(Pathname) }
+      let(:caskfile) { write_installed_caskfile(token, "{}", extension: "json") }
 
-      expect(JSON.parse(caskfile.read)).to eq({
-        "artifacts" => [{ "app" => ["Third Party.app"] }],
-      })
-    ensure
-      FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
+      before do
+        tap = Tap.fetch("thirdparty", "foo")
+        caskfile
+        cask_path = tap.cask_dir/"#{token}.rb"
+        cask_path.dirname.mkpath
+        cask_path.write <<~RUBY
+          cask "#{token}" do
+            version "2.0"
+            app "Third Party.app"
+          end
+        RUBY
+        Homebrew::Trust.trust!(:tap, tap.name)
+        allow(Homebrew::EnvConfig).to receive(:no_install_from_api?).and_return(false)
+      end
+
+      after { FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty" }
+
+      it "uses tap metadata instead of the API", :trust_store do
+        allow(Homebrew::API).to receive_messages(cask_token?: false, cask_renames: {})
+
+        described_class.migrate_caskfile_to_json(caskfile)
+
+        expect(JSON.parse(caskfile.read)).to eq({ "artifacts" => [{ "app" => ["Third Party.app"] }] })
+      end
     end
 
     it "preserves artifacts when the install receipt is empty" do
@@ -513,34 +614,48 @@ RSpec.describe Cask::Caskroom do
       })
     end
 
-    it "replaces malformed installed JSON using API metadata" do
-      token = "malformed-json"
-      caskfile = write_installed_caskfile(token, "{", extension: "json")
-      allow(Cask::CaskLoader::FromAPILoader).to receive(:try_new).and_call_original
-      allow(Cask::CaskLoader::FromAPILoader).to receive(:try_new).with(token).and_return(
-        instance_double(Cask::CaskLoader::FromAPILoader, load: Cask::Cask.new(token) { app "Current.app" }),
-      )
+    context "with malformed installed JSON" do
+      sig { returns(String) }
+      def token = "malformed-json"
 
-      described_class.migrate_caskfile_to_json(caskfile)
+      sig { returns(Pathname) }
+      let!(:caskfile) { write_installed_caskfile(token, "{", extension: "json") }
 
-      expect(JSON.parse(caskfile.read)).to eq({
-        "artifacts" => [{ "app" => ["Current.app"] }],
-      })
+      before do
+        allow(Cask::CaskLoader::FromAPILoader).to receive(:try_new).and_call_original
+        allow(Cask::CaskLoader::FromAPILoader).to receive(:try_new).with(token).and_return(
+          instance_double(Cask::CaskLoader::FromAPILoader, load: Cask::Cask.new(token) { app "Current.app" }),
+        )
+      end
+
+      it "replaces the file using API metadata" do
+        described_class.migrate_caskfile_to_json(caskfile)
+
+        expect(JSON.parse(caskfile.read)).to eq({ "artifacts" => [{ "app" => ["Current.app"] }] })
+      end
     end
 
-    it "replaces invalid artifact data in installed JSON using API metadata" do
-      token = "invalid-artifacts"
-      caskfile = write_installed_caskfile(token, JSON.generate({ "artifacts" => ["invalid"] }), extension: "json")
-      allow(Cask::CaskLoader::FromAPILoader).to receive(:try_new).and_call_original
-      allow(Cask::CaskLoader::FromAPILoader).to receive(:try_new).with(token).and_return(
-        instance_double(Cask::CaskLoader::FromAPILoader, load: Cask::Cask.new(token) { app "Current.app" }),
-      )
+    context "with invalid installed artifact data" do
+      sig { returns(String) }
+      def token = "invalid-artifacts"
 
-      described_class.migrate_caskfile_to_json(caskfile)
+      sig { returns(Pathname) }
+      let!(:caskfile) do
+        write_installed_caskfile(token, JSON.generate({ "artifacts" => ["invalid"] }), extension: "json")
+      end
 
-      expect(JSON.parse(caskfile.read)).to eq({
-        "artifacts" => [{ "app" => ["Current.app"] }],
-      })
+      before do
+        allow(Cask::CaskLoader::FromAPILoader).to receive(:try_new).and_call_original
+        allow(Cask::CaskLoader::FromAPILoader).to receive(:try_new).with(token).and_return(
+          instance_double(Cask::CaskLoader::FromAPILoader, load: Cask::Cask.new(token) { app "Current.app" }),
+        )
+      end
+
+      it "replaces the file using API metadata" do
+        described_class.migrate_caskfile_to_json(caskfile)
+
+        expect(JSON.parse(caskfile.read)).to eq({ "artifacts" => [{ "app" => ["Current.app"] }] })
+      end
     end
 
     it "keeps intentional empty artifacts in installed JSON", :aggregate_failures do
@@ -564,25 +679,31 @@ RSpec.describe Cask::Caskroom do
   end
 
   describe ".corrupt_cask_dirs" do
-    it "returns tokens for directories without valid caskfiles" do
-      Dir.mktmpdir do |dir|
+    context "for directories without valid caskfiles" do
+      before do
+        dir = mktmpdir.to_s
         allow(described_class).to receive(:path).and_return(Pathname(dir))
         (Pathname(dir)/"corrupt-cask"/"1.0").mkpath
         casks_dir = (Pathname(dir)/"installed-cask"/".metadata"/"1.0"/"0"/"Casks")
         casks_dir.mkpath
         FileUtils.touch casks_dir/"installed-cask.rb"
+      end
 
+      it "returns tokens" do
         expect(described_class.corrupt_cask_dirs).to eq(["corrupt-cask"])
       end
     end
 
-    it "returns empty array when all directories have valid caskfiles" do
-      Dir.mktmpdir do |dir|
+    context "when all directories have valid caskfiles" do
+      before do
+        dir = mktmpdir.to_s
         allow(described_class).to receive(:path).and_return(Pathname(dir))
         casks_dir = (Pathname(dir)/"installed-cask"/".metadata"/"1.0"/"0"/"Casks")
         casks_dir.mkpath
         FileUtils.touch casks_dir/"installed-cask.rb"
+      end
 
+      it "returns empty array" do
         expect(described_class.corrupt_cask_dirs).to be_empty
       end
     end

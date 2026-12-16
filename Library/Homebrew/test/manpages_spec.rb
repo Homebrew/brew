@@ -6,6 +6,18 @@ require "manpages"
 RSpec.describe Homebrew::Manpages do
   before { stub_const("Cmd", Class.new(Homebrew::AbstractCommand)) }
 
+  let(:missing_commands) do
+    {
+      "cmd"     => Commands.internal_commands,
+      "dev-cmd" => Commands.internal_developer_commands,
+    }.flat_map do |directory, commands|
+      commands.reject do |command|
+        spec = HOMEBREW_LIBRARY_PATH/"test/#{directory}/#{command}_spec.rb"
+        spec.exist? && spec.read.match?(/:integration_test|a documented command/)
+      end
+    end
+  end
+
   it "includes security team members from the README in the authors" do
     stub_const("HOMEBREW_REPOSITORY", mktmpdir)
     (HOMEBREW_REPOSITORY/"README.md").write <<~MARKDOWN
@@ -51,20 +63,33 @@ RSpec.describe Homebrew::Manpages do
     end
   end
 
-  it "lists options under the root command and matching subcommands", :aggregate_failures do
-    root_section, install_and_info_sections = described_class
-                                              .cmd_parser_manpage_lines(subcommand_parser)
-                                              .join
-                                              .split("`test install`:")
-    install_section, info_section = install_and_info_sections.to_s.split("`test info` <service>:")
+  context "with a command with subcommands" do
+    let(:sections) do
+      root_section, install_and_info_sections = described_class.cmd_parser_manpage_lines(subcommand_parser)
+                                                               .join
+                                                               .split("`test install`:")
+      install_section, info_section = install_and_info_sections.to_s.split("`test info` <service>:")
+      [root_section, install_section, info_section]
+    end
 
-    expect(root_section).to include("`--global`")
-    expect(root_section).not_to include("`--force`")
-    expect(root_section).not_to include("`--json`")
-    expect(install_section).to include("`--force`")
-    expect(install_section).not_to include("`--json`")
-    expect(info_section).to include("`--json`")
-    expect(info_section).not_to include("`--force`")
+    it "lists global options only at the root", :aggregate_failures do
+      root_section = sections.fetch(0)
+      expect(root_section).to include("`--global`")
+      expect(root_section).not_to include("`--force`")
+      expect(root_section).not_to include("`--json`")
+    end
+
+    it "lists only install options in the install section", :aggregate_failures do
+      install_section = sections.fetch(1)
+      expect(install_section).to include("`--force`")
+      expect(install_section).not_to include("`--json`")
+    end
+
+    it "lists only info options in the info section", :aggregate_failures do
+      info_section = sections.fetch(2)
+      expect(info_section).to include("`--json`")
+      expect(info_section).not_to include("`--force`")
+    end
   end
 
   context "with a command that has subcommands" do
@@ -126,16 +151,6 @@ RSpec.describe Homebrew::Manpages do
   end
 
   it "has integration test coverage for every documented command" do
-    missing_commands = {
-      "cmd"     => Commands.internal_commands,
-      "dev-cmd" => Commands.internal_developer_commands,
-    }.flat_map do |directory, commands|
-      commands.reject do |command|
-        spec = HOMEBREW_LIBRARY_PATH/"test/#{directory}/#{command}_spec.rb"
-        spec.exist? && spec.read.match?(/:integration_test|a documented command/)
-      end
-    end
-
     expect(missing_commands).to be_empty
   end
 end

@@ -5,7 +5,7 @@ require "utils/github"
 
 RSpec.describe GitHub do
   describe "::sponsorship_tiers" do
-    it "returns published tiers with one-time prices spread over twelve months" do
+    before do
       allow(GitHub::API).to receive(:open_graphql).with(
         a_string_including("tiers(first: 100, includeUnpublished: false)", "description",
                            "monthlyPriceInDollars", "isOneTime"),
@@ -21,7 +21,9 @@ RSpec.describe GitHub do
           },
         },
       })
+    end
 
+    it "returns published tiers with one-time prices spread over twelve months" do
       expect(described_class.sponsorship_tiers("Homebrew"))
         .to eq([{ description: "Logo in our README", monthly_amount: 1500 },
                 { description: "Logo for twelve months", monthly_amount: 1000 }])
@@ -30,56 +32,56 @@ RSpec.describe GitHub do
 
   describe "::sponsorships" do
     test_each([nil, 0, 1750].product(%w[User Organization], [false, true])) do |monthly_amount, type, one_time|
-      it "handles $#{monthly_amount.inspect} #{type} sponsorships with one-time payments #{one_time}" do
-        allow(GitHub::API).to receive(:paginate_graphql).with(
-          a_string_including("monthlyPriceInDollars", "description", "__typename",
-                             "isOneTimePayment", "tierSelectedAt"),
-          variables: { user: "Homebrew" }, scopes: ["user"], raise_errors: false,
-        ).and_yield("data" => {
-          "organization" => {
-            "sponsorshipsAsMaintainer" => {
-              "nodes"    => [{
-                "isOneTimePayment" => one_time,
-                "tierSelectedAt"   => "2026-10-01T00:00:00Z",
-                "sponsorEntity"    => { "__typename" => type, "login" => "sponsor", "name" => nil },
-                "tier"             => monthly_amount && {
-                  "monthlyPriceInDollars" => monthly_amount,
-                  "description"           => "Name and logo in our README",
-                },
-              }],
-              "pageInfo" => { "hasNextPage" => false },
+      context "with $#{monthly_amount.inspect} #{type} sponsorships and one_time=#{one_time}" do
+        before do
+          allow(GitHub::API).to receive(:paginate_graphql).with(
+            a_string_including("monthlyPriceInDollars", "description", "__typename",
+                               "isOneTimePayment", "tierSelectedAt"),
+            variables: { user: "Homebrew" }, scopes: ["user"], raise_errors: false,
+          ).and_yield("data" => {
+            "organization" => {
+              "sponsorshipsAsMaintainer" => {
+                "nodes"    => [{
+                  "isOneTimePayment" => one_time,
+                  "tierSelectedAt"   => "2026-10-01T00:00:00Z",
+                  "sponsorEntity"    => { "__typename" => type, "login" => "sponsor", "name" => nil },
+                  "tier"             => monthly_amount && {
+                    "monthlyPriceInDollars" => monthly_amount,
+                    "description"           => "Name and logo in our README",
+                  },
+                }],
+                "pageInfo" => { "hasNextPage" => false },
+              },
             },
-          },
-        })
+          })
+        end
 
-        sponsor = {
-          type:,
-          login:            "sponsor",
-          name:             "sponsor",
-          monthly_amount:   monthly_amount || 0,
-          tier_description: (monthly_amount && "Name and logo in our README").to_s,
-          started_at:       "2026-10-01T00:00:00Z",
-        }
-        expect(described_class.sponsorships("Homebrew")).to eq(one_time ? [] : [sponsor])
+        it "handles the payments" do
+          sponsor = {
+            type:,
+            login:            "sponsor",
+            name:             "sponsor",
+            monthly_amount:   monthly_amount || 0,
+            tier_description: (monthly_amount && "Name and logo in our README").to_s,
+            started_at:       "2026-10-01T00:00:00Z",
+          }
+          expect(described_class.sponsorships("Homebrew")).to eq(one_time ? [] : [sponsor])
+        end
       end
     end
   end
 
   describe "::members_by_team" do
-    it "reports an inaccessible team without assuming the token scope is missing" do
-      allow(GitHub::API).to receive(:open_graphql).and_return({
-        "organization" => {
-          "teams" => { "nodes" => [] },
-          "team"  => nil,
-        },
-      })
+    before do
+      allow(GitHub::API).to receive(:open_graphql)
+        .and_return({ "organization" => { "teams" => { "nodes" => [] }, "team" => nil } })
+    end
 
+    it "reports an inaccessible team without assuming the token scope is missing" do
+      message = "Could not access the team Homebrew/maintainers. Please check that your GitHub account has access " \
+                "to the team and that your token has the required permissions."
       expect { described_class.members_by_team("Homebrew", "maintainers") }
-        .to raise_error(
-          GitHub::API::Error,
-          "Could not access the team Homebrew/maintainers. Please check that your GitHub account has access to the " \
-          "team and that your token has the required permissions.",
-        )
+        .to raise_error(GitHub::API::Error, message)
     end
   end
 
@@ -87,23 +89,24 @@ RSpec.describe GitHub do
     it "fetches the main branch commit by default", :aggregate_failures do
       commit = { "sha" => "abc123" }
 
-      expect(GitHub::API).to receive(:open_rest).with(
-        "https://api.github.com/repos/Homebrew/brew/commits/main",
-        request_method: :GET,
-      ).and_return(commit)
+      expect(GitHub::API).to receive(:open_rest)
+        .with("https://api.github.com/repos/Homebrew/brew/commits/main", request_method: :GET)
+        .and_return(commit)
 
       expect(GitHub::API.commit("Homebrew", "brew")).to eq(commit)
     end
 
-    it "fetches a commit for a branch ref with path separators", :aggregate_failures do
-      commit = { "sha" => "def456" }
+    context "for a branch ref with path separators" do
+      let(:commit) { { "sha" => "def456" } }
 
-      expect(GitHub::API).to receive(:open_rest).with(
-        "https://api.github.com/repos/Homebrew/brew/commits/feature%2Ffoo",
-        request_method: :GET,
-      ).and_return(commit)
+      it "fetches a commit", :aggregate_failures do
+        expect(GitHub::API).to receive(:open_rest).with(
+          "https://api.github.com/repos/Homebrew/brew/commits/feature%2Ffoo",
+          request_method: :GET,
+        ).and_return(commit)
 
-      expect(GitHub::API.commit("Homebrew", "brew", branch: "feature/foo")).to eq(commit)
+        expect(GitHub::API.commit("Homebrew", "brew", branch: "feature/foo")).to eq(commit)
+      end
     end
   end
 
@@ -125,28 +128,29 @@ RSpec.describe GitHub do
   end
 
   describe "::search_issues" do
+    let(:issue) { { "title" => "Shall we move more things to taps?" } }
+
+    let(:url) do
+      "https://api.github.com/search/issues?" \
+        "q=brew+search+repo%3AHomebrew%2Flegacy-homebrew+" \
+        "author%3AMikeMcQuaid+type%3Aissue+no%3Amilestone&per_page=100"
+    end
+
     it "queries GitHub issues with the passed parameters", :aggregate_failures do
-      issue = { "title" => "Shall we move more things to taps?" }
-
-      expect(GitHub::API).to receive(:open_rest) do |uri|
-        expect(uri.to_s).to eq("https://api.github.com/search/issues?" \
-                               "q=brew+search+repo%3AHomebrew%2Flegacy-homebrew+" \
-                               "author%3AMikeMcQuaid+type%3Aissue+no%3Amilestone&per_page=100")
-        { "items" => [issue] }
-      end
-
-      expect(described_class.search_issues("brew search",
-                                           repo:   "Homebrew/legacy-homebrew",
-                                           author: "MikeMcQuaid",
-                                           type:   "issue",
-                                           no:     "milestone")).to eq([issue])
+      expect(GitHub::API).to receive(:open_rest).with(satisfy { |uri|
+        uri.to_s == url
+      }).and_return("items" => [issue])
+      options = { repo: "Homebrew/legacy-homebrew", author: "MikeMcQuaid", type: "issue", no: "milestone" }
+      expect(described_class.search_issues("brew search", **options)).to eq([issue])
     end
   end
 
   describe "::create_issue_comment" do
-    it "posts a GitHub issue comment", :aggregate_failures do
-      response = { "html_url" => "https://github.com/Homebrew/homebrew-core/issues/123#issuecomment-1" }
+    let(:response) do
+      { "html_url" => "https://github.com/Homebrew/homebrew-core/issues/123#issuecomment-1" }
+    end
 
+    it "posts a GitHub issue comment", :aggregate_failures do
       expect(GitHub::API).to receive(:open_rest).with(
         "https://api.github.com/repos/Homebrew/homebrew-core/issues/123/comments",
         data:   { body: "Comment body" },
@@ -159,19 +163,23 @@ RSpec.describe GitHub do
 
   describe "::repository_approved_reviews" do
     test_each(["alice@example.org", nil]) do |email|
-      it "uses the reviewer's public profile when the email is #{email.inspect}" do
-        allow(GitHub::API).to receive(:open_graphql).with(
-          a_string_including("... on User { databaseId }", "... on Organization { databaseId }"),
-        ).and_return("repository" => { "pullRequest" => { "reviews" => { "nodes" => [
-          { "author" => { "databaseId" => 123 }, "authorAssociation" => "MEMBER" },
-        ] } } })
-        allow(GitHub::API).to receive(:open_rest).with(
-          described_class.url_to("user", 123),
-        ).and_return("login" => "alice", "name" => "Alice", "email" => email)
+      context "when the email is #{email.inspect}" do
+        before do
+          allow(GitHub::API).to receive(:open_graphql).with(
+            a_string_including("... on User { databaseId }", "... on Organization { databaseId }"),
+          ).and_return("repository" => { "pullRequest" => { "reviews" => { "nodes" => [
+            { "author" => { "databaseId" => 123 }, "authorAssociation" => "MEMBER" },
+          ] } } })
+          allow(GitHub::API).to receive(:open_rest).with(
+            described_class.url_to("user", 123),
+          ).and_return("login" => "alice", "name" => "Alice", "email" => email)
+        end
 
-        expect(described_class.repository_approved_reviews("Homebrew", "homebrew-core", 1)).to eq([
-          { "login" => "alice", "name" => "Alice", "email" => email || "123+alice@users.noreply.github.com" },
-        ])
+        it "uses the reviewer's public profile" do
+          expect(described_class.repository_approved_reviews("Homebrew", "homebrew-core", 1)).to eq([
+            { "login" => "alice", "name" => "Alice", "email" => email || "123+alice@users.noreply.github.com" },
+          ])
+        end
       end
     end
 

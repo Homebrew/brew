@@ -147,22 +147,16 @@ RSpec.describe Homebrew::Bundle::Brew::Services do
       )
     end
 
-    shared_examples "returns the versioned service file" do |name, extension|
-      it "returns the versioned service file" do
-        aggregate_failures do
-          expect(Formula).to receive(:[]).with(subject.name).and_return(subject)
-          expect(Homebrew::Bundle).to receive(:formula_versions_from_env)
-            .with(subject.name)
-            .and_return(subject.version)
+    def expect_versioned_service(filename, replacing: nil)
+      expect(Formula).to receive(:[]).with(foo.name).and_return(foo)
+      expect(Homebrew::Bundle).to receive(:formula_versions_from_env).with(foo.name).and_return(foo.version)
 
-          prefix = subject.rack/"1.0"
-          prefix.mkpath
-          service_file = prefix/"#{subject.public_send(name)}.#{extension}"
-          service_file.write("service")
-
-          expect(described_class.versioned_service_file(subject.name)).to eq(service_file)
-        end
-      end
+      prefix = foo.rack/foo.version
+      prefix.mkpath
+      (prefix/replacing).unlink if replacing && (prefix/replacing).exist?
+      service_file = prefix/filename
+      service_file.write("service")
+      expect(described_class.versioned_service_file(foo.name)).to eq(service_file)
     end
 
     context "with launchctl" do
@@ -170,19 +164,12 @@ RSpec.describe Homebrew::Bundle::Brew::Services do
         allow(Homebrew::Services::System).to receive(:launchctl?).and_return(true)
       end
 
-      include_examples "returns the versioned service file", :plist_name, "plist"
+      it "returns the versioned service file", :aggregate_failures do
+        expect_versioned_service("#{foo.plist_name}.plist")
+      end
 
       it "returns the compatible versioned service file", :aggregate_failures do
-        expect(Formula).to receive(:[]).with(foo.name).and_return(foo)
-        expect(Homebrew::Bundle).to receive(:formula_versions_from_env).with(foo.name).and_return(foo.version)
-
-        prefix = foo.rack/foo.version
-        prefix.mkpath
-        service_file = prefix/"homebrew.mxcl.fooformula.plist"
-        (prefix/"sh.brew.fooformula.plist").unlink if (prefix/"sh.brew.fooformula.plist").exist?
-        service_file.write("service")
-
-        expect(described_class.versioned_service_file(foo.name)).to eq(service_file)
+        expect_versioned_service("homebrew.mxcl.fooformula.plist", replacing: "sh.brew.fooformula.plist")
       end
     end
 
@@ -191,18 +178,12 @@ RSpec.describe Homebrew::Bundle::Brew::Services do
         allow(Homebrew::Services::System).to receive(:launchctl?).and_return(false)
       end
 
-      include_examples "returns the versioned service file", :service_name, "service"
+      it "returns the versioned service file", :aggregate_failures do
+        expect_versioned_service("#{foo.service_name}.service")
+      end
 
       it "returns the compatible versioned service file", :aggregate_failures do
-        expect(Formula).to receive(:[]).with(foo.name).and_return(foo)
-        expect(Homebrew::Bundle).to receive(:formula_versions_from_env).with(foo.name).and_return(foo.version)
-
-        prefix = foo.rack/foo.version
-        prefix.mkpath
-        service_file = prefix/"homebrew.fooformula.service"
-        service_file.write("service")
-
-        expect(described_class.versioned_service_file(foo.name)).to eq(service_file)
+        expect_versioned_service("homebrew.fooformula.service")
       end
     end
   end

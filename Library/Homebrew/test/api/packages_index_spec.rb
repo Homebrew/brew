@@ -30,20 +30,32 @@ RSpec.describe Homebrew::API::PackagesIndex do
     described_class.load(target, payload:, source_stat: target.stat)
   end
 
-  it "serves entries and top-level values from a written index", :aggregate_failures do
-    write_index!
-    index = load_index
+  context "with a written index" do
+    before { write_index! }
 
-    expect(index).not_to be_nil
-    expect(index.formula_hash("foo")).to eq parsed.dig("formulae", "foo")
-    expect(index.formula_hash("bar")).to eq parsed.dig("formulae", "bar")
-    expect(index.cask_hash("foo")).to eq parsed.dig("casks", "foo")
-    expect(index.formula_hash("missing")).to be_nil
-    expect(index.formula_names).to eq %w[foo bar]
-    expect(index.cask_name?("foo")).to be true
-    expect(index.top_level_value("formula_aliases")).to eq parsed["formula_aliases"]
-    expect(index.top_level_value("formula_tap_git_head")).to eq parsed["formula_tap_git_head"]
-    expect(index.top_level_value("formulae")).to be_nil
+    let(:index) { load_index }
+
+    it "loads the index" do
+      expect(index).not_to be_nil
+    end
+
+    it "serves package hashes", :aggregate_failures do
+      expect(index.formula_hash("foo")).to eq parsed.dig("formulae", "foo")
+      expect(index.formula_hash("bar")).to eq parsed.dig("formulae", "bar")
+      expect(index.cask_hash("foo")).to eq parsed.dig("casks", "foo")
+      expect(index.formula_hash("missing")).to be_nil
+    end
+
+    it "lists formulae and recognises cask names", :aggregate_failures do
+      expect(index.formula_names).to eq %w[foo bar]
+      expect(index.cask_name?("foo")).to be true
+    end
+
+    it "serves top-level metadata separately from the formulae", :aggregate_failures do
+      expect(index.top_level_value("formula_aliases")).to eq parsed["formula_aliases"]
+      expect(index.top_level_value("formula_tap_git_head")).to eq parsed["formula_tap_git_head"]
+      expect(index.top_level_value("formulae")).to be_nil
+    end
   end
 
   it "does not load an index whose source envelope changed" do
@@ -65,63 +77,87 @@ RSpec.describe Homebrew::API::PackagesIndex do
     expect(load_index.names_including("formulae", ["0.4.0\"", "missing"])).to eq %w[bar]
   end
 
-  it "does not name entries when a recorded offset does not match the payload" do
-    write_index!
-    index_path = described_class.path_for(target)
-    data = JSON.parse(index_path.read)
-    data["formulae"]["foo"] = data["formulae"]["bar"]
-    index_path.write(JSON.generate(data))
+  context "when a recorded offset does not match the payload" do
+    before do
+      write_index!
+      index_path = described_class.path_for(target)
+      data = JSON.parse(index_path.read)
+      data["formulae"]["foo"] = data["formulae"]["bar"]
+      index_path.write(JSON.generate(data))
+    end
 
-    expect(load_index.names_including("formulae", ["Foo"])).to be_nil
+    it "does not name entries" do
+      expect(load_index.names_including("formulae", ["Foo"])).to be_nil
+    end
   end
 
-  it "does not name entries when a recorded offset is not a number" do
-    write_index!
-    index_path = described_class.path_for(target)
-    data = JSON.parse(index_path.read)
-    data["formulae"]["foo"][0] = nil
-    index_path.write(JSON.generate(data))
+  context "when a recorded offset is not a number" do
+    before do
+      write_index!
+      index_path = described_class.path_for(target)
+      data = JSON.parse(index_path.read)
+      data["formulae"]["foo"][0] = nil
+      index_path.write(JSON.generate(data))
+    end
 
-    expect(load_index.names_including("formulae", ["Foo"])).to be_nil
+    it "does not name entries" do
+      expect(load_index.names_including("formulae", ["Foo"])).to be_nil
+    end
   end
 
-  it "does not name entries when a recorded entry is cut short" do
-    write_index!
-    index_path = described_class.path_for(target)
-    data = JSON.parse(index_path.read)
-    data["formulae"]["bar"][1] = 0
-    index_path.write(JSON.generate(data))
+  context "when a recorded entry is cut short" do
+    before do
+      write_index!
+      index_path = described_class.path_for(target)
+      data = JSON.parse(index_path.read)
+      data["formulae"]["bar"][1] = 0
+      index_path.write(JSON.generate(data))
+    end
 
-    expect(load_index.names_including("formulae", ["0.4.0\""])).to be_nil
+    it "does not name entries" do
+      expect(load_index.names_including("formulae", ["0.4.0\""])).to be_nil
+    end
   end
 
-  it "raises on lookups whose recorded offsets do not match the payload" do
-    write_index!
-    index_path = described_class.path_for(target)
-    data = JSON.parse(index_path.read)
-    data["formulae"]["foo"] = data["formulae"]["bar"]
-    index_path.write(JSON.generate(data))
+  context "when recorded offsets do not match the payload" do
+    before do
+      write_index!
+      index_path = described_class.path_for(target)
+      data = JSON.parse(index_path.read)
+      data["formulae"]["foo"] = data["formulae"]["bar"]
+      index_path.write(JSON.generate(data))
+    end
 
-    expect { load_index.formula_hash("foo") }.to raise_error(Homebrew::API::PackagesIndex::Invalid)
+    it "raises on lookup" do
+      expect { load_index.formula_hash("foo") }.to raise_error(Homebrew::API::PackagesIndex::Invalid)
+    end
   end
 
-  it "raises on lookups remapped to a matching key in another section" do
-    write_index!
-    index_path = described_class.path_for(target)
-    data = JSON.parse(index_path.read)
-    data["formulae"]["foo"] = data["casks"]["foo"]
-    index_path.write(JSON.generate(data))
+  context "with a matching key in another section" do
+    before do
+      write_index!
+      index_path = described_class.path_for(target)
+      data = JSON.parse(index_path.read)
+      data["formulae"]["foo"] = data["casks"]["foo"]
+      index_path.write(JSON.generate(data))
+    end
 
-    expect { load_index.formula_hash("foo") }.to raise_error(Homebrew::API::PackagesIndex::Invalid)
+    it "raises on a remapped lookup" do
+      expect { load_index.formula_hash("foo") }.to raise_error(Homebrew::API::PackagesIndex::Invalid)
+    end
   end
 
-  it "does not load an index whose top-level spans do not tile the payload" do
-    write_index!
-    index_path = described_class.path_for(target)
-    data = JSON.parse(index_path.read)
-    data["top_level"]["formulae"][1] = data["payload_bytesize"] - data["top_level"]["formulae"][0] - 1
-    index_path.write(JSON.generate(data))
+  context "when top-level spans do not tile the payload" do
+    before do
+      write_index!
+      index_path = described_class.path_for(target)
+      data = JSON.parse(index_path.read)
+      data["top_level"]["formulae"][1] = data["payload_bytesize"] - data["top_level"]["formulae"][0] - 1
+      index_path.write(JSON.generate(data))
+    end
 
-    expect(load_index).to be_nil
+    it "does not load the index" do
+      expect(load_index).to be_nil
+    end
   end
 end

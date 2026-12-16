@@ -73,9 +73,7 @@ RSpec.describe GitHubPackages do
             github_packages_user:  "brewtest",
             github_packages_token: "ghp_test",
           )
-        end
 
-        it "reports the expected progress when uploading #{formula_names.length} bottles" do
           allow(github_packages).to receive(:load_schemas!)
           allow(Utils::Executable).to receive(:ensure!).and_return(Pathname("skopeo"))
           allow(github_packages).to receive(:build_image) do |_, _, _, formula_full_name|
@@ -83,11 +81,11 @@ RSpec.describe GitHubPackages do
                                       index_sha256: "")
           end
           allow(github_packages).to receive(:preupload_check).and_return(["foo", nil])
-          allow(github_packages).to receive(:upload_image) { |_, _, _, image|
-            events << "Uploaded #{image.uri}"
-          }
+          allow(github_packages).to receive(:upload_image) { |_, _, _, image| events << "Uploaded #{image.uri}" }
           allow(github_packages).to receive(:ohai) { |message| events << message }
+        end
 
+        it "reports the expected progress when uploading #{formula_names.length} bottles" do
           github_packages.upload_bottles(formula_names.to_h { |name| [name, {}] },
                                          keep_old: false, dry_run: false, warn_on_error: false)
 
@@ -96,66 +94,78 @@ RSpec.describe GitHubPackages do
       end
     end
 
-    it "gives each image index digest to the block before uploading anything" do
-      github_packages = described_class.new
-      events = []
+    context "with image index digests" do
+      let(:events) { [] }
 
-      allow(Homebrew::EnvConfig).to receive_messages(
-        github_packages_user:  "brewtest",
-        github_packages_token: "ghp_test",
-      )
-      allow(github_packages).to receive(:load_schemas!)
-      allow(Utils::Executable).to receive(:ensure!).and_return(Pathname("skopeo"))
-      allow(github_packages).to receive_messages(
-        build_image:     GitHubPackages::Image.new(root: Pathname("foo"), uri: "foo", package_url: "",
-                                                   index_sha256: "index-sha256"),
-        preupload_check: ["foo", nil],
-      )
-      allow(github_packages).to receive(:upload_image) { events << "Uploaded" }
+      before do
+        github_packages = described_class.new
 
-      github_packages.upload_bottles({ "foo" => {} }, keep_old: false, dry_run: false,
-                                     warn_on_error: false) { |manifest_sha256s| events << manifest_sha256s }
+        allow(Homebrew::EnvConfig)
+          .to receive_messages(github_packages_user: "brewtest", github_packages_token: "ghp_test")
+        allow(github_packages).to receive(:load_schemas!)
+        allow(Utils::Executable).to receive(:ensure!).and_return(Pathname("skopeo"))
+        allow(github_packages).to receive_messages(
+          build_image:     GitHubPackages::Image.new(root: Pathname("foo"), uri: "foo", package_url: "",
+                                                     index_sha256: "index-sha256"),
+          preupload_check: ["foo", nil],
+        )
+        allow(github_packages).to receive(:upload_image) { events << "Uploaded" }
 
-      expect(events).to eq([{ "foo" => "index-sha256" }, "Uploaded"])
+        github_packages.upload_bottles({ "foo" => {} }, keep_old: false, dry_run: false,
+                                       warn_on_error: false) { |manifest_sha256s| events << manifest_sha256s }
+      end
+
+      it "yields each digest before uploading anything" do
+        expect(events).to eq([{ "foo" => "index-sha256" }, "Uploaded"])
+      end
     end
 
-    it "does not replace an image index that changed after `--keep-old` built on it", :aggregate_failures do
-      github_packages = described_class.new
+    context "when an image index changes after --keep-old builds on it" do
+      let!(:github_packages) { described_class.new }
 
-      allow(Homebrew::EnvConfig).to receive_messages(
-        github_packages_user:  "brewtest",
-        github_packages_token: "ghp_test",
-      )
-      allow(github_packages).to receive(:load_schemas!)
-      allow(Utils::Executable).to receive(:ensure!).and_return(Pathname("skopeo"))
-      allow(github_packages).to receive_messages(
-        build_image:     GitHubPackages::Image.new(root: Pathname("foo"), uri: "foo", package_url: "",
-                                                   index_sha256: "", base_index_sha256: "built-on"),
-        preupload_check: ["foo", "changed"],
-      )
-      expect(github_packages).not_to receive(:upload_image)
+      before do
+        allow(Homebrew::EnvConfig)
+          .to receive_messages(github_packages_user: "brewtest", github_packages_token: "ghp_test")
+        allow(github_packages).to receive(:load_schemas!)
+        allow(Utils::Executable).to receive(:ensure!).and_return(Pathname("skopeo"))
+        allow(github_packages).to receive_messages(
+          build_image:     GitHubPackages::Image.new(root: Pathname("foo"), uri: "foo", package_url: "",
+                                                     index_sha256: "", base_index_sha256: "built-on"),
+          preupload_check: ["foo", "changed"],
+        )
+      end
 
-      expect { github_packages.upload_bottles({ "foo" => {} }, keep_old: true, dry_run: false, warn_on_error: false) }
-        .to raise_error(SystemExit).and output(/foo changed/).to_stderr
+      it "does not replace the index", :aggregate_failures do
+        expect(github_packages).not_to receive(:upload_image)
+
+        expect do
+          github_packages.upload_bottles({ "foo" => {} }, keep_old: true, dry_run: false, warn_on_error: false)
+        end
+          .to raise_error(SystemExit).and output(/foo changed/).to_stderr
+      end
     end
 
-    it "fails instead of skipping an image it cannot upload once the block pinning it is committed" do
-      github_packages = described_class.new
+    context "when an upload fails after committing the block that pins the image" do
+      let!(:github_packages) { described_class.new }
 
-      allow(Homebrew::EnvConfig).to receive_messages(github_packages_user:  "brewtest",
-                                                     github_packages_token: "ghp_test")
-      allow(Utils::Executable).to receive(:ensure!).and_return(Pathname("skopeo"))
-      allow(github_packages).to receive_messages(
-        load_schemas!: nil,
-        upload_image:  nil,
-        build_image:   GitHubPackages::Image.new(root: Pathname("foo"), uri: "foo", package_url: "",
-                                                 index_sha256: ""),
-      )
-      expect(github_packages).to receive(:preupload_check)
-        .with(any_args, hash_including(warn_on_error: false))
-        .and_return(["foo", nil])
+      before do
+        allow(Homebrew::EnvConfig).to receive_messages(github_packages_user:  "brewtest",
+                                                       github_packages_token: "ghp_test")
+        allow(Utils::Executable).to receive(:ensure!).and_return(Pathname("skopeo"))
+        allow(github_packages).to receive_messages(
+          load_schemas!: nil,
+          upload_image:  nil,
+          build_image:   GitHubPackages::Image.new(root: Pathname("foo"), uri: "foo", package_url: "",
+                                                   index_sha256: ""),
+        )
+      end
 
-      github_packages.upload_bottles({ "foo" => {} }, keep_old: false, dry_run: false, warn_on_error: true)
+      it "fails instead of skipping the image" do
+        expect(github_packages).to receive(:preupload_check).with(any_args, hash_including(warn_on_error: false))
+                                                            .and_return(["foo", nil])
+
+        github_packages.upload_bottles({ "foo" => {} }, keep_old: false, dry_run: false, warn_on_error: true)
+      end
     end
 
     context "when an image is already uploaded, so its upload is skipped" do
@@ -196,29 +206,34 @@ RSpec.describe GitHubPackages do
       end
     end
 
-    it "includes skipped bottles in progress" do
-      github_packages = described_class.new
-      bottles_hash = {
-        "foo" => {},
-        "bar" => {},
-        "baz" => {},
-      }
+    context "with skipped bottles" do
+      let!(:github_packages) { described_class.new }
 
-      allow(Homebrew::EnvConfig).to receive_messages(
-        github_packages_user:  "brewtest",
-        github_packages_token: "ghp_test",
-      )
-      allow(Utils::Executable).to receive(:ensure!).and_return(Pathname("skopeo"))
-      allow(github_packages).to receive(:load_schemas!)
-      allow(github_packages).to receive(:preupload_check)
+      let!(:bottles_hash) do
+        {
+          "foo" => {},
+          "bar" => {},
+          "baz" => {},
+        }
+      end
 
-      expect do
-        github_packages.upload_bottles(bottles_hash, keep_old: false, dry_run: false, warn_on_error: true)
-      end.to output(<<~EOS).to_stdout
-        ==> Upload progress: 1 formula(e) uploaded, 2 remaining
-        ==> Upload progress: 2 formula(e) uploaded, 1 remaining
-        ==> Upload progress: 3 formula(e) uploaded, 0 remaining
-      EOS
+      before do
+        allow(Homebrew::EnvConfig)
+          .to receive_messages(github_packages_user: "brewtest", github_packages_token: "ghp_test")
+        allow(Utils::Executable).to receive(:ensure!).and_return(Pathname("skopeo"))
+        allow(github_packages).to receive(:load_schemas!)
+        allow(github_packages).to receive(:preupload_check)
+      end
+
+      it "includes the bottles in progress" do
+        expect do
+          github_packages.upload_bottles(bottles_hash, keep_old: false, dry_run: false, warn_on_error: true)
+        end.to output(<<~EOS).to_stdout
+          ==> Upload progress: 1 formula(e) uploaded, 2 remaining
+          ==> Upload progress: 2 formula(e) uploaded, 1 remaining
+          ==> Upload progress: 3 formula(e) uploaded, 0 remaining
+        EOS
+      end
     end
   end
 
@@ -323,25 +338,28 @@ RSpec.describe GitHubPackages do
       end
     end
 
-    it "omits platform metadata from image index descriptors for all bottles", :aggregate_failures do
-      manifest = build_testball_manifests.fetch("1.0.all")
-      expect(manifest).not_to have_key("platform")
-      all_annotations = manifest.fetch("annotations")
-      expect(JSON.parse(all_annotations.fetch("sh.brew.tab"))).not_to include("arch", "built_on")
-      all_supplement = JSON.parse(all_annotations.fetch("sh.brew.sbom.supplement"))
-      expect(all_supplement).to include(
-        "documentDescribes" => include("SPDXRef-Bottle-testball"),
-        "packages"          => include(
-          include("SPDXID" => "SPDXRef-Compiler"),
-          include(
-            "SPDXID"    => "SPDXRef-Bottle-testball",
-            "checksums" => [{
-              "algorithm"     => "SHA256",
-              "checksumValue" => all_annotations.fetch("sh.brew.bottle.digest"),
-            }],
+    context "for all bottles" do
+      let(:manifest) { build_testball_manifests.fetch("1.0.all") }
+
+      it "omits platform metadata from image index descriptors", :aggregate_failures do
+        expect(manifest).not_to have_key("platform")
+        all_annotations = manifest.fetch("annotations")
+        expect(JSON.parse(all_annotations.fetch("sh.brew.tab"))).not_to include("arch", "built_on")
+        all_supplement = JSON.parse(all_annotations.fetch("sh.brew.sbom.supplement"))
+        expect(all_supplement).to include(
+          "documentDescribes" => include("SPDXRef-Bottle-testball"),
+          "packages"          => include(
+            include("SPDXID" => "SPDXRef-Compiler"),
+            include(
+              "SPDXID"    => "SPDXRef-Bottle-testball",
+              "checksums" => [{
+                "algorithm"     => "SHA256",
+                "checksumValue" => all_annotations.fetch("sh.brew.bottle.digest"),
+              }],
+            ),
           ),
-        ),
-      )
+        )
+      end
     end
 
     it "retains the platform and tab metadata for platform-specific bottles", :aggregate_failures do
@@ -358,12 +376,16 @@ RSpec.describe GitHubPackages do
         )
     end
 
-    context "with attestation bundles" do
+    shared_context "with attestation bundles" do
       # A real bundle from `publish-commit-bottles.yml` and a bottle it attests.
       let(:bundle) { (TEST_FIXTURE_DIR/"attestation/publish-commit-bottles.json").read.chomp }
+
       let(:bottle_sha256) { "6647e78fa0031ae48458496a4c46dee645fa8f8dda44d35f3a095627590e77b1" }
+
       let(:other_bundle) { (TEST_FIXTURE_DIR/"attestation/dispatch-build-bottle.json").read.chomp }
+
       let(:directory) { mktmpdir }
+
       let(:github_packages) do
         Class.new(GitHubPackages) do
           public :load_schemas!
@@ -410,6 +432,10 @@ RSpec.describe GitHubPackages do
           end.to_h]
         end
       end
+    end
+
+    context "with attestation bundles" do
+      include_context "with attestation bundles"
 
       it "publishes the bundle that attests a bottle in that bottle's own manifest" do
         _, manifests = build_image([other_bundle, bundle])
@@ -468,19 +494,25 @@ RSpec.describe GitHubPackages do
 
         expect { build_image([bundle]) }.to raise_error(RuntimeError, "Image manifest too large!")
       end
+    end
 
-      it "retains the published descriptor without copying the old image into the local layout" do
-        index, = build_image(nil, tag: "arm64_tahoe")
+    context "with attestation bundles and a published image" do
+      include_context "with attestation bundles"
+
+      let(:index) { build_image(nil, tag: "arm64_tahoe").first }
+
+      before do
         allow(github_packages).to receive(:system_command).and_return(
           instance_double(SystemCommand::Result, stdout: JSON.pretty_generate(index), stderr: "",
                           status: instance_double(Process::Status, success?: true)),
         )
-        kept_index, kept_manifests = build_image([bundle], keep_old: true)
+      end
 
+      it "retains the descriptor without copying the old image" do
+        kept_index, kept_manifests = build_image([bundle], keep_old: true)
         expect([kept_index.fetch("manifests").first, kept_manifests.transform_values do |manifest|
           manifest.fetch("annotations").key?("sh.brew.attestation")
-        end]).to eq([index.fetch("manifests").fetch(0),
-                     { "6.3.0.arm64_linux.1" => true }])
+        end]).to eq([index.fetch("manifests").fetch(0), { "6.3.0.arm64_linux.1" => true }])
       end
     end
   end

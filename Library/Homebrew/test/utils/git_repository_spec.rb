@@ -53,6 +53,9 @@ RSpec.describe Utils do
     it "returns the revision at HEAD", :aggregate_failures do
       expect(described_class.git_head(HOMEBREW_CACHE)).to eq(head_revision)
       expect(described_class.git_head(HOMEBREW_CACHE, length: 5)).to eq(head_revision[0...5])
+    end
+
+    it "uses the current directory when no path is provided", :aggregate_failures do
       HOMEBREW_CACHE.cd do
         expect(described_class.git_head).to eq(head_revision)
         expect(described_class.git_head(length: 5)).to eq(head_revision[0...5])
@@ -66,6 +69,9 @@ RSpec.describe Utils do
     it "returns the short revision at HEAD", :aggregate_failures do
       expect(described_class.git_short_head(HOMEBREW_CACHE)).to eq(short_head_revision)
       expect(described_class.git_short_head(HOMEBREW_CACHE, length: 5)).to eq(head_revision[0...5])
+    end
+
+    it "uses the current directory when no path is provided", :aggregate_failures do
       HOMEBREW_CACHE.cd do
         expect(described_class.git_short_head).to eq(short_head_revision)
         expect(described_class.git_short_head(length: 5)).to eq(head_revision[0...5])

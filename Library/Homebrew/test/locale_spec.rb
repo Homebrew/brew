@@ -21,16 +21,10 @@ RSpec.describe Locale do
         expect { described_class.parse("") }.to raise_error(Locale::ParserError)
       end
 
-      it "a string in a wrong format", :aggregate_failures do
-        expect { described_class.parse("zh-CN-Hans") }.to raise_error(Locale::ParserError)
-        expect { described_class.parse("zh_CN_Hans") }.to raise_error(Locale::ParserError)
-        expect { described_class.parse("zhCNHans") }.to raise_error(Locale::ParserError)
-        expect { described_class.parse("zh-CN_Hans") }.to raise_error(Locale::ParserError)
-        expect { described_class.parse("zhCN") }.to raise_error(Locale::ParserError)
-        expect { described_class.parse("zh_Hans") }.to raise_error(Locale::ParserError)
-        expect { described_class.parse("zh-") }.to raise_error(Locale::ParserError)
-        expect { described_class.parse("ZH-CN") }.to raise_error(Locale::ParserError)
-        expect { described_class.parse("zh-cn") }.to raise_error(Locale::ParserError)
+      test_each(%w[zh-CN-Hans zh_CN_Hans zhCNHans zh-CN_Hans zhCN zh_Hans zh- ZH-CN zh-cn]) do |locale|
+        it "rejects invalid locale #{locale}" do
+          expect { described_class.parse(locale) }.to raise_error(Locale::ParserError)
+        end
       end
     end
   end
@@ -50,13 +44,8 @@ RSpec.describe Locale do
   describe "#include?" do
     subject(:locale) { described_class.new("zh", "Hans", "CN") }
 
-    specify(:aggregate_failures) do
-      expect(locale).to include("zh")
-      expect(locale).to include("zh-CN")
-      expect(locale).to include("CN")
-      expect(locale).to include("Hans-CN")
-      expect(locale).to include("Hans")
-      expect(locale).to include("zh-Hans-CN")
+    it "includes the language, script, region and their combinations" do
+      expect(locale).to include("zh", "zh-CN", "CN", "Hans-CN", "Hans", "zh-Hans-CN")
     end
   end
 

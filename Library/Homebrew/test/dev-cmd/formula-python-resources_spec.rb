@@ -27,8 +27,10 @@ RSpec.describe Homebrew::DevCmd::FormulaPythonResources do
       allow(Formula).to receive(:all).and_return([formula])
     end
 
+    sig { returns(Homebrew::DevCmd::FormulaPythonResources) }
+    let!(:command) { described_class.new(["--all", "--tap=homebrew/core"]) }
+
     it "outputs Python resources for formulae in the requested tap" do
-      command = described_class.new(["--all", "--tap=homebrew/core"])
       stdout = StringIO.new
       allow(command).to receive(:puts) { |value| stdout.puts(value) }
 

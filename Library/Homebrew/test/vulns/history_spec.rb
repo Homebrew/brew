@@ -39,21 +39,27 @@ RSpec.describe Homebrew::Vulns::History do
     expect(history.walk(requests) { nil }).to eq :history_unavailable
   end
 
-  it "deduplicates failed loads while retaining each platform and the original error" do
-    allow(formula_versions).to receive(:rev_list).and_yield("r0", "Formula/r/requests.rb")
-    allow(formula_versions).to receive_messages(formula_at_revision: nil,
-                                                load_error:          NoMethodError.new("missing DSL\nsource excerpt"))
-    2.times do
-      [:arm, :intel].each do |arch|
-        Homebrew::SimulateSystem.with(os: :linux, arch:) { history.walk(requests) { nil } }
+  context "with repeated load failures" do
+    before do
+      allow(formula_versions).to receive(:rev_list).and_yield("r0", "Formula/r/requests.rb")
+      allow(formula_versions).to receive_messages(
+        formula_at_revision: nil,
+        load_error:          NoMethodError.new("missing DSL\nsource excerpt"),
+      )
+      2.times do
+        [:arm, :intel].each do |arch|
+          Homebrew::SimulateSystem.with(os: :linux, arch:) { history.walk(requests) { nil } }
+        end
       end
     end
 
-    expect(history.load_failures.map do |failure|
-      [failure.formula, failure.revision, failure.path, failure.platform, failure.error_class, failure.message]
-    end).to eq [:arm, :intel].map { |arch|
-      ["requests", "r0", "Formula/r/requests.rb", "linux/#{arch}", "NoMethodError", "missing DSL"]
-    }
+    it "deduplicates failures and retains each platform and the original error" do
+      expect(history.load_failures.map do |failure|
+        [failure.formula, failure.revision, failure.path, failure.platform, failure.error_class, failure.message]
+      end).to eq [:arm, :intel].map { |arch|
+        ["requests", "r0", "Formula/r/requests.rb", "linux/#{arch}", "NoMethodError", "missing DSL"]
+      }
+    end
   end
 
   it "does not report a proven absent path as a failed load" do
@@ -65,32 +71,36 @@ RSpec.describe Homebrew::Vulns::History do
     expect(history.load_failures).to be_empty
   end
 
-  it "reports failed Git absence checks as load failures" do
-    allow(formula_versions).to receive(:rev_list).and_yield("r0", "Formula/r/requests.rb")
-    allow(Utils).to receive(:popen_read).and_return("Formula/r/requests.rb\n")
-    allow(formula_versions).to receive(:formula_at_revision).and_return(nil)
-    allow(formula_versions).to receive(:path_absent_at_revision?)
-      .and_raise(ErrorDuringExecution.new(["git"], status: 128))
-    result = history.walk(requests, complete: true) { nil }
-
-    expect([result, history.load_failures.map(&:error_class)])
-      .to eq [:history_unavailable, ["ErrorDuringExecution"]]
-  end
-
-  it "stops at the first result the block returns" do
-    allow(formula_versions).to receive(:rev_list)
-      .and_yield("r0", "Formula/r/requests.rb")
-      .and_yield("r1", "Formula/r/requests.rb")
-      .and_yield("r2", "Formula/r/requests.rb")
-    allow(formula_versions).to receive(:formula_at_revision).and_yield(requests)
-    visited = T.let(0, Integer)
-
-    result = history.walk(requests) do |_old|
-      visited += 1
-      "2.31.0" if visited == 2
+  context "with a failed Git absence check" do
+    before do
+      allow(formula_versions).to receive(:rev_list).and_yield("r0", "Formula/r/requests.rb")
+      allow(Utils).to receive(:popen_read).and_return("Formula/r/requests.rb\n")
+      allow(formula_versions).to receive(:formula_at_revision).and_return(nil)
     end
 
-    expect([result, visited]).to eq ["2.31.0", 2]
+    it "reports a load failure" do
+      allow(formula_versions).to receive(:path_absent_at_revision?)
+        .and_raise(ErrorDuringExecution.new(["git"], status: 128))
+      result = history.walk(requests, complete: true) { nil }
+
+      expect([result,
+              history.load_failures.map(&:error_class)]).to eq [:history_unavailable, ["ErrorDuringExecution"]]
+    end
+  end
+
+  context "with three revisions" do
+    before do
+      allow(formula_versions).to receive(:rev_list).and_yield("r0", "Formula/r/requests.rb")
+                                                   .and_yield("r1", "Formula/r/requests.rb")
+                                                   .and_yield("r2", "Formula/r/requests.rb")
+      allow(formula_versions).to receive(:formula_at_revision).and_yield(requests)
+    end
+
+    it "stops at the first result the block returns" do
+      visited = []
+      result = history.walk(requests) { |old| "2.31.0" if (visited << old).size == 2 }
+      expect([result, visited.size]).to eq ["2.31.0", 2]
+    end
   end
 
   it "returns nil after visiting every revision" do
@@ -118,30 +128,46 @@ RSpec.describe Homebrew::Vulns::History do
     end
   end
 
-  it "shares successful completeness checks across platform views" do
-    allow(formula_versions).to receive(:rev_list).and_yield("r0", "Formula/r/requests.rb")
-    allow(formula_versions).to receive(:formula_at_revision).and_yield(requests)
-    expect(Utils).to receive(:popen_read).once.with(
-      "git", "-C", requests.tap!.path.to_s, "diff-tree", "--root", "--no-commit-id",
-      "--name-only", "--find-renames", "--diff-filter=AR", "-r", "r0", safe: true
-    ).and_return("Formula/r/requests.rb\n")
+  context "with complete history" do
+    let(:command_output) do
+      receive(:popen_read).once.with(
+        "git", "-C", requests.tap!.path.to_s, "diff-tree", "--root", "--no-commit-id",
+        "--name-only", "--find-renames", "--diff-filter=AR", "-r", "r0", safe: true
+      ).and_return("Formula/r/requests.rb\n")
+    end
 
-    [[:sequoia, :arm], [:sequoia, :intel], [:linux, :arm], [:linux, :intel]].each do |os, arch|
-      Homebrew::SimulateSystem.with(os:, arch:) { history.walk(requests, complete: true) { nil } }
+    before do
+      allow(formula_versions).to receive(:rev_list).and_yield("r0", "Formula/r/requests.rb")
+      allow(formula_versions).to receive(:formula_at_revision).and_yield(requests)
+    end
+
+    it "shares successful completeness checks across platform views" do
+      expect(Utils).to command_output
+
+      [[:sequoia, :arm], [:sequoia, :intel], [:linux, :arm], [:linux, :intel]].each do |os, arch|
+        Homebrew::SimulateSystem.with(os:, arch:) { history.walk(requests, complete: true) { nil } }
+      end
     end
   end
 
-  it "keeps cached incomplete history unavailable on another platform", :aggregate_failures do
-    allow(formula_versions).to receive(:rev_list).and_yield("r0", "Formula/r/requests.rb")
-    expect(Utils).to receive(:popen_read).once.with(
-      "git", "-C", requests.tap!.path.to_s, "diff-tree", "--root", "--no-commit-id",
-      "--name-only", "--find-renames", "--diff-filter=AR", "-r", "r0", safe: true
-    ).and_return("")
-    results = [:arm, :intel].map do |arch|
-      Homebrew::SimulateSystem.with(os: :linux, arch:) { history.walk(requests, complete: true) { :stop } }
+  context "with incomplete history" do
+    let(:command_output) do
+      receive(:popen_read).once.with(
+        "git", "-C", requests.tap!.path.to_s, "diff-tree", "--root", "--no-commit-id",
+        "--name-only", "--find-renames", "--diff-filter=AR", "-r", "r0", safe: true
+      ).and_return("")
     end
 
-    expect(results).to eq [:history_unavailable, :history_unavailable]
+    before { allow(formula_versions).to receive(:rev_list).and_yield("r0", "Formula/r/requests.rb") }
+
+    it "keeps cached history unavailable on another platform", :aggregate_failures do
+      expect(Utils).to command_output
+      results = [:arm, :intel].map do |arch|
+        Homebrew::SimulateSystem.with(os: :linux, arch:) { history.walk(requests, complete: true) { :stop } }
+      end
+
+      expect(results).to eq [:history_unavailable, :history_unavailable]
+    end
   end
 
   it "checks a full tap only once across formulae" do
@@ -160,14 +186,19 @@ RSpec.describe Homebrew::Vulns::History do
     expect(results).to eq [:history_unavailable, :history_unavailable]
   end
 
-  it "does not share shallow status between taps" do
-    allow(requests.tap!).to receive(:shallow?).and_return(false)
-    allow(other).to receive(:tap).and_return(instance_double(Tap, path: Pathname("/other-tap"), shallow?: true))
-    allow(formula_versions).to receive(:rev_list).and_yield("r0", "Formula/r/requests.rb")
-    allow(formula_versions).to receive(:formula_at_revision).and_yield(requests)
-    history.walk(requests) { nil }
+  context "with multiple taps" do
+    before do
+      allow(requests.tap!).to receive(:shallow?).and_return(false)
+      allow(other).to receive(:tap).and_return(instance_double(Tap, path: Pathname("/other-tap"), shallow?: true))
+      allow(formula_versions).to receive(:rev_list).and_yield("r0", "Formula/r/requests.rb")
+    end
 
-    expect(history.walk(other) { :stop }).to eq :history_unavailable
+    it "keeps shallow status separate for each tap" do
+      allow(formula_versions).to receive(:formula_at_revision).and_yield(requests)
+      history.walk(requests) { nil }
+
+      expect(history.walk(other) { :stop }).to eq :history_unavailable
+    end
   end
 
   it "rechecks shallow status in a new history instance" do
@@ -179,37 +210,51 @@ RSpec.describe Homebrew::Vulns::History do
     expect(described_class.new.walk(requests) { :stop }).to eq :history_unavailable
   end
 
-  it "keeps revision lists separate for formulae in the same tap" do
-    other_versions = instance_double(FormulaVersions)
-    allow(FormulaVersions).to receive(:new).with(other, simulated_target: true).and_return(other_versions)
-    allow(formula_versions).to receive(:rev_list).and_yield("r0", "Formula/r/requests.rb")
-    allow(formula_versions).to receive(:formula_at_revision).and_yield(requests)
-    expect(other_versions).to receive(:rev_list).once.and_yield("r1", "Formula/o/other.rb")
-    allow(other_versions).to receive(:formula_at_revision).and_yield(other)
+  context "for formulae in the same tap" do
+    let(:other_versions) { instance_double(FormulaVersions) }
 
-    [requests, other].each { |formula| history.walk(formula) { nil } }
+    before do
+      allow(FormulaVersions).to receive(:new).with(other, simulated_target: true).and_return(other_versions)
+      allow(formula_versions).to receive(:rev_list).and_yield("r0", "Formula/r/requests.rb")
+      allow(formula_versions).to receive(:formula_at_revision).and_yield(requests)
+    end
+
+    it "keeps revision lists separate" do
+      expect(other_versions).to receive(:rev_list).once.and_yield("r1", "Formula/o/other.rb")
+      allow(other_versions).to receive(:formula_at_revision).and_yield(other)
+
+      [requests, other].each { |formula| history.walk(formula) { nil } }
+    end
   end
 
-  it "rejects history without an addition or rename into the formula name" do
-    allow(formula_versions).to receive(:rev_list).and_yield("r0", "Formula/r/requests.rb")
-    allow(formula_versions).to receive(:formula_at_revision).and_yield(requests)
-    allow(Utils).to receive(:popen_read).with(
-      "git", "-C", requests.tap!.path.to_s, "diff-tree", "--root", "--no-commit-id",
-      "--name-only", "--find-renames", "--diff-filter=AR", "-r", "r0", safe: true
-    ).and_return("")
+  context "without an addition or rename into the formula name" do
+    before do
+      allow(formula_versions).to receive(:rev_list).and_yield("r0", "Formula/r/requests.rb")
+      allow(formula_versions).to receive(:formula_at_revision).and_yield(requests)
+      allow(Utils).to receive(:popen_read).with(
+        "git", "-C", requests.tap!.path.to_s, "diff-tree", "--root", "--no-commit-id",
+        "--name-only", "--find-renames", "--diff-filter=AR", "-r", "r0", safe: true
+      ).and_return("")
+    end
 
-    expect(history.walk(requests, complete: true) { nil }).to eq :history_unavailable
+    it "rejects history" do
+      expect(history.walk(requests, complete: true) { nil }).to eq :history_unavailable
+    end
   end
 
-  it "accepts complete history ending at the formula's creation" do
-    allow(formula_versions).to receive(:rev_list).and_yield("r0", "Formula/r/requests.rb")
-    allow(formula_versions).to receive(:formula_at_revision).and_yield(requests)
-    allow(Utils).to receive(:popen_read).with(
-      "git", "-C", requests.tap!.path.to_s, "diff-tree", "--root", "--no-commit-id",
-      "--name-only", "--find-renames", "--diff-filter=AR", "-r", "r0", safe: true
-    ).and_return("Formula/r/requests.rb\n")
+  context "with complete history ending at formula creation" do
+    before do
+      allow(formula_versions).to receive(:rev_list).and_yield("r0", "Formula/r/requests.rb")
+      allow(formula_versions).to receive(:formula_at_revision).and_yield(requests)
+      allow(Utils).to receive(:popen_read).with(
+        "git", "-C", requests.tap!.path.to_s, "diff-tree", "--root", "--no-commit-id",
+        "--name-only", "--find-renames", "--diff-filter=AR", "-r", "r0", safe: true
+      ).and_return("Formula/r/requests.rb\n")
+    end
 
-    expect(history.walk(requests, complete: true) { nil }).to be_nil
+    it "accepts the history" do
+      expect(history.walk(requests, complete: true) { nil }).to be_nil
+    end
   end
 
   it "does not reuse historical formula loads across platforms" do
@@ -228,15 +273,20 @@ RSpec.describe Homebrew::Vulns::History do
     expect(history.walk(requests, complete: true) { nil }).to eq :history_unavailable
   end
 
-  it "does not reuse a partial revision list for a complete walk" do
-    allow(formula_versions).to receive(:formula_at_revision).and_yield(requests)
-    allow(Utils).to receive(:popen_read).and_return("Formula/r/requests.rb\n")
-    allow(formula_versions).to receive(:rev_list).and_yield("r0", "Formula/r/requests.rb")
-    history.walk(requests) { nil }
-    expect(formula_versions).to receive(:rev_list).with("HEAD", all_history: true)
-                                                  .and_yield("r0", "Formula/r/requests.rb")
+  context "for a complete walk" do
+    before do
+      allow(formula_versions).to receive(:formula_at_revision).and_yield(requests)
+      allow(Utils).to receive(:popen_read).and_return("Formula/r/requests.rb\n")
+      allow(formula_versions).to receive(:rev_list).and_yield("r0", "Formula/r/requests.rb")
+      history.walk(requests) { nil }
+    end
 
-    history.walk(requests, complete: true) { nil }
+    it "does not reuse a partial revision list" do
+      expect(formula_versions).to receive(:rev_list).with("HEAD", all_history: true)
+                                                    .and_yield("r0", "Formula/r/requests.rb")
+
+      history.walk(requests, complete: true) { nil }
+    end
   end
 
   def with_requests_repository
@@ -265,54 +315,67 @@ RSpec.describe Homebrew::Vulns::History do
     [result, visited]
   end
 
-  it "starts the named lifetime at a rename without walking the old formula name", :aggregate_failures do
-    with_requests_repository do |path, git|
-      old_path = write_test_file(path.dirname.parent/"o/old-requests.rb", <<~RUBY)
-        class OldRequests < Formula
-          desc "A historical formula with an earlier name"
-          homepage "https://example.test/requests"
-          url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-2.27.0.tar.gz"
-          license "MIT"
+  context "with a renamed formula" do
+    let(:result) do
+      with_requests_repository do |path, git|
+        old_path = write_test_file(path.dirname.parent/"o/old-requests.rb", <<~RUBY)
+          class OldRequests < Formula
+            desc "A historical formula with an earlier name"
+            homepage "https://example.test/requests"
+            url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-2.27.0.tar.gz"
+            license "MIT"
 
-          def install
-            prefix.install "README"
+            def install
+              prefix.install "README"
+            end
           end
-        end
-      RUBY
-      Utils.safe_popen_read(*git, "add", ".")
-      Utils.safe_popen_read(*git, "commit", "--quiet", "-m", "Add old formula")
-      path.write(old_path.read.sub("OldRequests", "Requests").sub("2.27.0", "2.28.0"))
-      old_path.unlink
-      Utils.safe_popen_read(*git, "add", ".")
-      Utils.safe_popen_read(*git, "commit", "--quiet", "-m", "Rename formula")
-      rename = Utils.safe_popen_read(*git, "diff-tree", "--no-commit-id", "--name-status",
-                                     "--find-renames", "-r", "HEAD")
-      path.atomic_write(path.read.sub("2.28.0", "2.31.0"))
-      Utils.safe_popen_read(*git, "commit", "--quiet", "-am", "Update formula")
+        RUBY
+        Utils.safe_popen_read(*git, "add", ".")
+        Utils.safe_popen_read(*git, "commit", "--quiet", "-m", "Add old formula")
+        path.write(old_path.read.sub("OldRequests", "Requests").sub("2.27.0", "2.28.0"))
+        old_path.unlink
+        Utils.safe_popen_read(*git, "add", ".")
+        Utils.safe_popen_read(*git, "commit", "--quiet", "-m", "Rename formula")
+        rename = Utils.safe_popen_read(*git, "diff-tree", "--no-commit-id", "--name-status",
+                                       "--find-renames", "-r", "HEAD")
+        path.atomic_write(path.read.sub("2.28.0", "2.31.0"))
+        Utils.safe_popen_read(*git, "commit", "--quiet", "-am", "Update formula")
+        [rename, walk_versions]
+      end
+    end
+
+    it "starts the named lifetime at a rename without walking the old formula name", :aggregate_failures do
+      rename, versions = result
       expect(rename).to match(%r{\AR\d+\tFormula/o/old-requests.rb\tFormula/r/requests.rb})
-      expect(walk_versions).to eq [nil, ["2.31.0", "2.28.0"]]
+      expect(versions).to eq [nil, ["2.31.0", "2.28.0"]]
     end
   end
 
-  it "walks both lifetimes across deletion and re-addition" do
-    with_requests_repository do |path, git|
-      path.write(<<~RUBY)
-        class Requests < Formula
-          url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-2.27.0.tar.gz"
-        end
-      RUBY
-      Utils.safe_popen_read(*git, "add", ".")
-      Utils.safe_popen_read(*git, "commit", "--quiet", "-m", "Add formula")
-      path.unlink
-      Utils.safe_popen_read(*git, "commit", "--quiet", "-am", "Remove formula")
-      path.write(<<~RUBY)
-        class Requests < Formula
-          url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-2.31.0.tar.gz"
-        end
-      RUBY
-      Utils.safe_popen_read(*git, "add", ".")
-      Utils.safe_popen_read(*git, "commit", "--quiet", "-m", "Restore formula")
-      expect(walk_versions).to eq [nil, ["2.31.0", "2.27.0"]]
+  context "with a deleted and restored formula" do
+    let(:versions) do
+      with_requests_repository do |path, git|
+        path.write(<<~RUBY)
+          class Requests < Formula
+            url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-2.27.0.tar.gz"
+          end
+        RUBY
+        Utils.safe_popen_read(*git, "add", ".")
+        Utils.safe_popen_read(*git, "commit", "--quiet", "-m", "Add formula")
+        path.unlink
+        Utils.safe_popen_read(*git, "commit", "--quiet", "-am", "Remove formula")
+        path.write(<<~RUBY)
+          class Requests < Formula
+            url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-2.31.0.tar.gz"
+          end
+        RUBY
+        Utils.safe_popen_read(*git, "add", ".")
+        Utils.safe_popen_read(*git, "commit", "--quiet", "-m", "Restore formula")
+        walk_versions
+      end
+    end
+
+    it "walks both lifetimes across deletion and re-addition" do
+      expect(versions).to eq [nil, ["2.31.0", "2.27.0"]]
     end
   end
 
@@ -324,37 +387,46 @@ RSpec.describe Homebrew::Vulns::History do
     expect(history.walk(requests, complete: true) { nil }).to eq :history_unavailable
   end
 
-  it "does not treat a failed tree lookup as an absent path" do
-    allow(formula_versions).to receive(:rev_list).and_yield("r0", "Formula/r/requests.rb")
-    allow(Utils).to receive(:popen_read).and_return("Formula/r/requests.rb\n")
-    allow(formula_versions).to receive(:formula_at_revision).and_return(nil)
-    allow(formula_versions).to receive(:path_absent_at_revision?)
-      .and_raise(ErrorDuringExecution.new(["git"], status: 128))
+  context "with a failed tree lookup" do
+    before do
+      allow(formula_versions).to receive(:rev_list).and_yield("r0", "Formula/r/requests.rb")
+      allow(Utils).to receive(:popen_read).and_return("Formula/r/requests.rb\n")
+      allow(formula_versions).to receive(:formula_at_revision).and_return(nil)
+    end
 
-    expect(history.walk(requests, complete: true) { nil }).to eq :history_unavailable
-  end
-
-  it "leaves history unavailable when Git cannot enumerate the complete revision list" do
-    allow(FormulaVersions).to receive(:new).and_call_original
-
-    Dir.mktmpdir do |dir|
-      repository = Pathname(dir)
-      allow(requests).to receive(:tap_path).and_return(repository/"Formula/requests.rb")
-      allow(requests.tap!).to receive_messages(path: repository, shallow?: false)
-      Utils.safe_popen_read("git", "-C", dir, "init", "--quiet")
+    it "does not treat the path as absent" do
+      allow(formula_versions).to receive(:path_absent_at_revision?)
+        .and_raise(ErrorDuringExecution.new(["git"], status: 128))
 
       expect(history.walk(requests, complete: true) { nil }).to eq :history_unavailable
     end
   end
 
+  context "when Git cannot enumerate the complete revision list" do
+    before do
+      allow(FormulaVersions).to receive(:new).and_call_original
+
+      dir = mktmpdir.to_s
+      repository = Pathname(dir)
+      allow(requests).to receive(:tap_path).and_return(repository/"Formula/requests.rb")
+      allow(requests.tap!).to receive_messages(path: repository, shallow?: false)
+      Utils.safe_popen_read("git", "-C", dir, "init", "--quiet")
+    end
+
+    it "leaves history unavailable" do
+      expect(history.walk(requests, complete: true) { nil }).to eq :history_unavailable
+    end
+  end
+
   context "with platform reuse" do
-    let(:current_source) do
+    subject(:current_source) do
       <<~RUBY
         class Requests < Formula
           url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-3.0.tar.gz"
         end
       RUBY
     end
+
     let(:old_source) { current_source.sub("requests-3.0", "requests-1.0") }
 
     def platforms = [[:tahoe, :arm], [:tahoe, :intel], [:linux, :arm], [:linux, :intel]]
@@ -415,18 +487,23 @@ RSpec.describe Homebrew::Vulns::History do
       [combined.state, combined.events, combined.reasons]
     end
 
-    it "reuses independent revisions with identical observations and fewer formula loads" do
-      loads = 0
-      allow(Formulary).to receive(:from_contents).and_wrap_original do |original, *args, **kwargs|
-        loads += 1
-        original.call(*args, **kwargs)
-      end
-      full = walk_platforms(reuse: false)
-      full_loads = loads
-      loads = 0
-      reused = walk_platforms(reuse: true)
+    context "with reusable revisions" do
+      subject(:loads) { [] }
 
-      expect([reused, full_loads, loads]).to eq [full, 8, 2]
+      before do
+        allow(Formulary).to receive(:from_contents).and_wrap_original do |original, *args, **kwargs|
+          loads << args
+          original.call(*args, **kwargs)
+        end
+      end
+
+      it "reuses independent revisions with identical observations and fewer formula loads" do
+        full = walk_platforms(reuse: false)
+        full_loads = loads.size
+        loads.clear
+        reused = walk_platforms(reuse: true)
+        expect([reused, full_loads, loads.size]).to eq [full, 8, 2]
+      end
     end
 
     context "when a removed resource was Linux-only" do
@@ -447,9 +524,7 @@ RSpec.describe Homebrew::Vulns::History do
         expect(Formulary).to receive(:from_contents).exactly(6).times.and_call_original
         reused = reconciled_platforms(reuse: true)
 
-        expect([full, reused]).to eq Array.new(2) {
-          [:range, [{ introduced: "1.0" }, { fixed: "3.0" }], []]
-        }
+        expect([full, reused]).to eq Array.new(2) { [:range, [{ introduced: "1.0" }, { fixed: "3.0" }], []] }
       end
 
       it "reloads the dependent old revision without rereading its source", :aggregate_failures do
@@ -480,9 +555,7 @@ RSpec.describe Homebrew::Vulns::History do
         expect(Formulary).to receive(:from_contents).exactly(6).times.and_call_original
         reused = reconciled_platforms(reuse: true)
 
-        expect([full, reused]).to eq Array.new(2) {
-          [:range, [{ introduced: "1.0" }, { fixed: "3.0" }], []]
-        }
+        expect([full, reused]).to eq Array.new(2) { [:range, [{ introduced: "1.0" }, { fixed: "3.0" }], []] }
       end
 
       it "retains the old macOS resource while reusing only the independent revision", :aggregate_failures do
@@ -494,16 +567,18 @@ RSpec.describe Homebrew::Vulns::History do
       end
     end
 
-    context "when every revision has literal metadata" do
-      let(:old_source) do
-        current_source.sub("requests-3.0", "requests-1.0").sub("\nend", <<~RUBY)
+    def historical_source
+      current_source.sub("requests-3.0", "requests-1.0").sub("\nend", <<~RUBY)
 
-            resource "certifi" do
-              url "https://files.pythonhosted.org/packages/aa/bb/cc/certifi-1.0.tar.gz"
-            end
+          resource "certifi" do
+            url "https://files.pythonhosted.org/packages/aa/bb/cc/certifi-1.0.tar.gz"
           end
-        RUBY
-      end
+        end
+      RUBY
+    end
+
+    context "when every revision has literal metadata" do
+      let(:old_source) { historical_source }
 
       it "loads the classified source without reading the same Git blob again", :aggregate_failures do
         expect(Utils).not_to receive(:popen_read).with("git", "cat-file", "blob", anything)
@@ -512,32 +587,47 @@ RSpec.describe Homebrew::Vulns::History do
           [nil, [["3.0", []], ["1.0", ["certifi"]]]]
         }
       end
+    end
 
-      it "does not transfer the independence proof to an equal formula object" do
-        proof = []
+    context "when every revision has literal metadata with a duplicated formula" do
+      subject(:old_source) { historical_source }
+
+      let(:proof) { [] }
+
+      before do
         history.walk(requests, reuse_platforms: true) do |old|
-          proof = [history.platform_independent?(old), history.platform_independent?(old.dup)]
+          proof.replace([history.platform_independent?(old), history.platform_independent?(old.dup)])
           :stop
         end
+      end
 
+      it "does not transfer the independence proof to an equal formula object" do
         expect(proof).to eq [true, false]
+      end
+    end
+
+    context "when every revision has literal metadata with reusable platform observations" do
+      subject(:old_source) { historical_source }
+
+      let(:observations) { [] }
+
+      def interval = [:range, [{ introduced: "1.0" }, { fixed: "3.0" }], []]
+
+      before do
+        allow_any_instance_of(Homebrew::Vulns::Match).to receive(:reconciliation_observation)
+          .and_wrap_original do |original, *args|
+            observations << args
+            original.call(*args)
+          end
       end
 
       it "preserves the complete reconciled interval while loading each revision once", :aggregate_failures do
-        observations = 0
-        allow_any_instance_of(Homebrew::Vulns::Match).to receive(:reconciliation_observation)
-          .and_wrap_original do |original, *args|
-            observations += 1
-            original.call(*args)
-          end
         full = reconciled_platforms(reuse: false)
-        full_observations = observations
-        observations = 0
+        full_observations = observations.size
         expect(Formulary).to receive(:from_contents).exactly(3).times.and_call_original
         reused = reconciled_platforms(reuse: true)
-
-        interval = [:range, [{ introduced: "1.0" }, { fixed: "3.0" }], []]
-        expect([full, reused, full_observations, observations]).to eq [interval, interval, 12, 6]
+        expect([full, reused, full_observations,
+                observations.size - full_observations]).to eq [interval, interval, 12, 6]
       end
     end
   end

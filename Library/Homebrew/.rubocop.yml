@@ -49,8 +49,8 @@ Lint/HeredocMethodCallPosition:
 Lint/UnusedPrivateMethod:
   Enabled: true
 
-# TODO: Reduce the remaining elevated Metrics limits and RSpec/ExampleLength
-# to their upstream defaults as the code is refactored.
+# TODO: Reduce the remaining elevated Metrics limits to their upstream
+# defaults as the code is refactored.
 Metrics:
   Enabled: true
   Exclude:
@@ -129,7 +129,6 @@ Performance/OpenStruct:
 
 RSpec/ExampleLength:
   Enabled: true
-  Max: 15
   CountAsOne: [array, hash, heredoc]
 
 RSpec/MultipleExpectations:

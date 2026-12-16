@@ -82,17 +82,22 @@ RSpec.describe FormulaInstaller do
   end
   # rubocop:enable RSpec/NoExpectationExample
 
-  specify "basic bottle install with cellar information on sha256 line" do
-    allow(DevelopmentTools).to receive(:installed?).and_return(false)
-    Homebrew::Cmd::InstallCmd.new(["testball_bottle_cellar"])
-    temporarily_install_bottle(TestballBottleCellar.new) do |f|
-      test_basic_formula_setup(f)
+  context "with cellar information on sha256 line" do
+    before do
+      allow(DevelopmentTools).to receive(:installed?).and_return(false)
+      Homebrew::Cmd::InstallCmd.new(["testball_bottle_cellar"])
+    end
 
-      # skip_relocation is always false on Linux but can be true on macOS.
-      # see: extend/os/linux/software_spec.rb
-      skip_relocation = !OS.linux?
+    specify "basic bottle install" do
+      temporarily_install_bottle(TestballBottleCellar.new) do |f|
+        test_basic_formula_setup(f)
 
-      expect(f.bottle_specification.skip_relocation?).to eq(skip_relocation)
+        # skip_relocation is always false on Linux but can be true on macOS.
+        # see: extend/os/linux/software_spec.rb
+        skip_relocation = !OS.linux?
+
+        expect(f.bottle_specification.skip_relocation?).to eq(skip_relocation)
+      end
     end
   end
 
@@ -100,6 +105,8 @@ RSpec.describe FormulaInstaller do
     let(:test_formula) { TestballBottle.new }
 
     let(:bottle) { test_formula.bottle || raise("Expected TestballBottle to have a bottle") }
+
+    let(:formula_installer) { described_class.new(test_formula) }
 
     before do
       allow(DevelopmentTools).to receive(:installed?).and_return(false)
@@ -109,36 +116,35 @@ RSpec.describe FormulaInstaller do
       bottle.cached_download.write("corrupt" * 1000)
     end
 
-    specify "bottle install with a corrupt cached download", :aggregate_failures do
-      formula_installer = described_class.new(test_formula)
-      begin
-        formula_installer.fetch
-        expect(bottle.cached_download.binread).not_to start_with("corrupt")
+    after do
+      Keg.new(test_formula.prefix).uninstall if test_formula.prefix.directory?
+      test_formula.clear_cache
+      bottle.clear_cache
+    end
 
-        formula_installer.install
-        expect(test_formula).to be_latest_version_installed
-        expect(Homebrew).not_to have_failed
-      ensure
-        Keg.new(test_formula.prefix).uninstall if test_formula.prefix.directory?
-        test_formula.clear_cache
-        bottle.clear_cache
-      end
+    specify "bottle install with a corrupt cached download", :aggregate_failures do
+      formula_installer.fetch
+      expect(bottle.cached_download.binread).not_to start_with("corrupt")
+
+      formula_installer.install
+      expect(test_formula).to be_latest_version_installed
+      expect(Homebrew).not_to have_failed
     end
   end
 
-  specify "build tools error", :aggregate_failures do
-    allow(DevelopmentTools).to receive(:installed?).and_return(false)
+  describe "build tools" do
+    before { allow(DevelopmentTools).to receive(:installed?).and_return(false) }
 
-    # Testball doesn't have a bottle block, so use it to test this behavior
-    formula = Testball.new
+    specify "build tools error", :aggregate_failures do
+      # Testball doesn't have a bottle block, so use it to test this behavior
+      formula = Testball.new
 
-    expect(formula).not_to be_latest_version_installed
-    expect(formula).not_to be_bottled
+      expect(formula).not_to be_latest_version_installed
+      expect(formula).not_to be_bottled
 
-    expect do
-      described_class.new(formula).install
-    end.to raise_error(SystemExit)
+      expect { described_class.new(formula).install }.to raise_error(SystemExit)
 
-    expect(formula).not_to be_latest_version_installed
+      expect(formula).not_to be_latest_version_installed
+    end
   end
 end

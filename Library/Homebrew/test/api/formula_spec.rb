@@ -81,48 +81,55 @@ RSpec.describe Homebrew::API::Formula do
       expect((cache_dir/"internal/executables.txt").read).to eq("foo:foo-bin food\n")
     end
 
-    it "removes the executables database if formula JSON has no executable entries", :aggregate_failures do
-      allow(Utils::Curl).to receive(:curl_download) do |*args, **kwargs|
-        raise "unexpected download URL: #{args.last}" unless args.last.end_with?("formula.jws.json")
+    context "with formula JSON without executable entries" do
+      before do
+        allow(Utils::Curl).to receive(:curl_download) do |*args, **kwargs|
+          raise "unexpected download URL: #{args.last}" unless args.last.end_with?("formula.jws.json")
 
-        kwargs[:to].write <<~JSON
-          [{
-            "name": "foo",
-            "url": "https://brew.sh/foo",
-            "aliases": []
-          }]
-        JSON
+          kwargs[:to].write <<~JSON
+            [{
+              "name": "foo",
+              "url": "https://brew.sh/foo",
+              "aliases": []
+            }]
+          JSON
+        end
+        allow(Homebrew::API).to receive(:verify_and_parse_jws) do |json_data|
+          [true, json_data]
+        end
+        (cache_dir/"internal").mkpath
+        (cache_dir/"internal/executables.txt").write "foo:foo-bin\n"
       end
-      expect(Homebrew::API).not_to receive(:download_executables_file_from_github_packages!)
-      allow(Homebrew::API).to receive(:verify_and_parse_jws) do |json_data|
-        [true, json_data]
+
+      it "removes the executables database", :aggregate_failures do
+        expect(Homebrew::API).not_to receive(:download_executables_file_from_github_packages!)
+        described_class.write_names_and_aliases
+        expect(cache_dir/"internal/executables.txt").not_to exist
       end
-      (cache_dir/"internal").mkpath
-      (cache_dir/"internal/executables.txt").write "foo:foo-bin\n"
-
-      described_class.write_names_and_aliases
-
-      expect(cache_dir/"internal/executables.txt").not_to exist
     end
 
-    it "does not download the executables database while reading formula JSON", :aggregate_failures do
-      allow(Utils::Curl).to receive(:curl_download) do |*args, **kwargs|
-        raise "unexpected download URL: #{args.last}" unless args.last.end_with?("formula.jws.json")
+    describe "reading formula JSON" do
+      before do
+        allow(Utils::Curl).to receive(:curl_download) do |*args, **kwargs|
+          raise "unexpected download URL: #{args.last}" unless args.last.end_with?("formula.jws.json")
 
-        kwargs[:to].write <<~JSON
-          [{
-            "name": "foo",
-            "url": "https://brew.sh/foo",
-            "aliases": []
-          }]
-        JSON
-      end
-      allow(Homebrew::API).to receive(:verify_and_parse_jws) do |json_data|
-        [true, json_data]
+          kwargs[:to].write <<~JSON
+            [{
+              "name": "foo",
+              "url": "https://brew.sh/foo",
+              "aliases": []
+            }]
+          JSON
+        end
+        allow(Homebrew::API).to receive(:verify_and_parse_jws) do |json_data|
+          [true, json_data]
+        end
       end
 
-      expect(described_class.all_formulae).to eq("foo" => { "url" => "https://brew.sh/foo", "aliases" => [] })
-      expect(cache_dir/"internal/executables.txt").not_to exist
+      it "does not download the executables database", :aggregate_failures do
+        expect(described_class.all_formulae).to eq("foo" => { "url" => "https://brew.sh/foo", "aliases" => [] })
+        expect(cache_dir/"internal/executables.txt").not_to exist
+      end
     end
   end
 
@@ -146,54 +153,76 @@ RSpec.describe Homebrew::API::Formula do
       described_class.source_download(f)
     end
 
-    it "skips download when symlink_location is a valid symlink" do
-      target = mktmpdir/"testball_target.rb"
-      target.write("content")
-      symlink = mktmpdir/"testball.rb"
-      FileUtils.ln_s(target, symlink)
+    context "when symlink_location is a valid symlink" do
+      before do
+        target = mktmpdir/"testball_target.rb"
+        target.write("content")
+        symlink = mktmpdir/"testball.rb"
+        FileUtils.ln_s(target, symlink)
 
-      allow_any_instance_of(Homebrew::API::SourceDownload).to receive(:symlink_location).and_return(symlink)
-      expect_any_instance_of(Homebrew::API::SourceDownload).not_to receive(:fetch)
+        allow_any_instance_of(Homebrew::API::SourceDownload).to receive(:symlink_location).and_return(symlink)
+      end
 
-      described_class.source_download(f)
+      it "skips download" do
+        expect_any_instance_of(Homebrew::API::SourceDownload).not_to receive(:fetch)
+
+        described_class.source_download(f)
+      end
     end
 
-    it "verifies a cached source file before trusting its symlink", :aggregate_failures do
-      target = mktmpdir/"testball_target.rb"
-      target.write("mismatched")
-      symlink = mktmpdir/"testball.rb"
-      FileUtils.ln_s(target, symlink)
-      allow(f).to receive(:ruby_source_checksum)
-        .and_return(Checksum.new(Digest::SHA256.hexdigest("valid")))
-      allow_any_instance_of(Homebrew::API::SourceDownload).to receive(:symlink_location).and_return(symlink)
+    context "with a cached source file" do
+      let(:symlink) { mktmpdir/"testball.rb" }
 
-      expect { described_class.source_download(f) }.to raise_error(ChecksumMismatchError)
-      expect(symlink).not_to exist
+      before do
+        target = mktmpdir/"testball_target.rb"
+        target.write("mismatched")
+
+        FileUtils.ln_s(target, symlink)
+        allow(f).to receive(:ruby_source_checksum).and_return(Checksum.new(Digest::SHA256.hexdigest("valid")))
+        allow_any_instance_of(Homebrew::API::SourceDownload).to receive(:symlink_location).and_return(symlink)
+      end
+
+      it "verifies the file before trusting its symlink", :aggregate_failures do
+        expect { described_class.source_download(f) }.to raise_error(ChecksumMismatchError)
+        expect(symlink).not_to exist
+      end
     end
 
-    it "removes a freshly downloaded source file that fails verification", :aggregate_failures do
-      missing = mktmpdir/"testball.rb"
-      checksum = Checksum.new(Digest::SHA256.hexdigest("valid"))
-      allow(f).to receive(:ruby_source_checksum).and_return(checksum)
-      allow_any_instance_of(Homebrew::API::SourceDownload).to receive(:symlink_location).and_return(missing)
-      allow_any_instance_of(Homebrew::API::SourceDownload).to receive(:fetch)
-        .and_raise(ChecksumMismatchError.new(missing, checksum, Checksum.new(Digest::SHA256.hexdigest("bad"))))
-      expect_any_instance_of(Homebrew::API::SourceDownload).to receive(:clear_cache)
+    context "when a freshly downloaded file fails verification" do
+      before do
+        missing = mktmpdir/"testball.rb"
+        checksum = Checksum.new(Digest::SHA256.hexdigest("valid"))
+        allow(f).to receive(:ruby_source_checksum).and_return(checksum)
+        allow_any_instance_of(Homebrew::API::SourceDownload).to receive(:symlink_location).and_return(missing)
+        allow_any_instance_of(Homebrew::API::SourceDownload).to receive(:fetch)
+          .and_raise(ChecksumMismatchError.new(missing, checksum, Checksum.new(Digest::SHA256.hexdigest("bad"))))
+      end
 
-      expect { described_class.source_download(f) }.to raise_error(ChecksumMismatchError)
+      it "removes the source file", :aggregate_failures do
+        expect_any_instance_of(Homebrew::API::SourceDownload).to receive(:clear_cache)
+
+        expect { described_class.source_download(f) }.to raise_error(ChecksumMismatchError)
+      end
     end
 
-    it "reuses a cached source file that matches its checksum", :aggregate_failures do
-      content = "valid"
-      target = mktmpdir/"testball_target.rb"
-      target.write(content)
-      symlink = mktmpdir/"testball.rb"
-      FileUtils.ln_s(target, symlink)
-      allow(f).to receive(:ruby_source_checksum).and_return(Checksum.new(Digest::SHA256.hexdigest(content)))
-      allow_any_instance_of(Homebrew::API::SourceDownload).to receive(:symlink_location).and_return(symlink)
-      expect_any_instance_of(Homebrew::API::SourceDownload).not_to receive(:fetch)
+    context "with a cached source file that matches its checksum" do
+      let(:symlink) { mktmpdir/"testball.rb" }
 
-      expect(described_class.source_download(f).symlink_location).to eq(symlink)
+      before do
+        content = "valid"
+        target = mktmpdir/"testball_target.rb"
+        target.write(content)
+
+        FileUtils.ln_s(target, symlink)
+        allow(f).to receive(:ruby_source_checksum).and_return(Checksum.new(Digest::SHA256.hexdigest(content)))
+        allow_any_instance_of(Homebrew::API::SourceDownload).to receive(:symlink_location).and_return(symlink)
+      end
+
+      it "reuses the file", :aggregate_failures do
+        expect_any_instance_of(Homebrew::API::SourceDownload).not_to receive(:fetch)
+
+        expect(described_class.source_download(f).symlink_location).to eq(symlink)
+      end
     end
   end
 
@@ -209,28 +238,30 @@ RSpec.describe Homebrew::API::Formula do
 
     it "raises CannotInstallFormulaError when source file is missing" do
       allow_any_instance_of(Homebrew::API::SourceDownload).to receive(:fetch)
-      allow_any_instance_of(Homebrew::API::SourceDownload).to receive(:symlink_location).and_return(
-        Pathname("/nonexistent/path/testball.rb"),
-      )
+      allow_any_instance_of(Homebrew::API::SourceDownload)
+        .to receive(:symlink_location).and_return(Pathname("/nonexistent/path/testball.rb"))
 
-      expect do
-        described_class.source_download_formula(f)
-      end.to raise_error(CannotInstallFormulaError, /source code not found/)
+      expect { described_class.source_download_formula(f) }
+        .to raise_error(CannotInstallFormulaError, /source code not found/)
     end
 
-    it "loads formula from symlink_location when source file exists" do
-      source_path = (mktmpdir/"testball.rb")
-      source_path.write <<~RUBY
-        class Testball < Formula
-          url "https://brew.sh/testball-0.1.tar.gz"
-        end
-      RUBY
+    context "when source file exists" do
+      before do
+        source_path = (mktmpdir/"testball.rb")
+        source_path.write <<~RUBY
+          class Testball < Formula
+            url "https://brew.sh/testball-0.1.tar.gz"
+          end
+        RUBY
 
-      allow_any_instance_of(Homebrew::API::SourceDownload).to receive(:fetch)
-      allow_any_instance_of(Homebrew::API::SourceDownload).to receive(:symlink_location).and_return(source_path)
+        allow_any_instance_of(Homebrew::API::SourceDownload).to receive(:fetch)
+        allow_any_instance_of(Homebrew::API::SourceDownload).to receive(:symlink_location).and_return(source_path)
+      end
 
-      result = described_class.source_download_formula(f)
-      expect(result).to be_a(Formula).and have_attributes(name: "testball")
+      it "loads formula from symlink_location" do
+        result = described_class.source_download_formula(f)
+        expect(result).to be_a(Formula).and have_attributes(name: "testball")
+      end
     end
 
     context "with local patch files" do

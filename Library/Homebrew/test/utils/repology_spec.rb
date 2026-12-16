@@ -23,8 +23,7 @@ RSpec.describe Repology do
         expect(args).to include("--fail", "#{Repology::API_BASE}/project/gtk%2B3")
         stub_curl(success: true, stdout: "[]")
       end
-      expect(described_class.single_package_query("gtk+3", repository: Repology::HOMEBREW_CORE))
-        .to eq({ "gtk+3" => [] })
+      expect(described_class.single_package_query("gtk+3", repository: Repology::HOMEBREW_CORE)).to eq("gtk+3" => [])
     end
 
     it "returns nil (rather than raising) on HTTP failure" do
@@ -43,10 +42,15 @@ RSpec.describe Repology do
   end
 
   describe ".query_api" do
+    sig { returns(String) }
+    let(:url) do
+      "#{Repology::API_BASE}/projects/gtk%2B3/" \
+        "?inrepo=#{Repology::HOMEBREW_CORE}&outdated=1"
+    end
+
     it "URL-encodes the pagination cursor", :aggregate_failures do
       expect(Utils::Curl).to receive(:curl_output) do |*args, **|
-        expect(args.last).to eq "#{Repology::API_BASE}/projects/gtk%2B3/" \
-                                "?inrepo=#{Repology::HOMEBREW_CORE}&outdated=1"
+        expect(args.last).to eq(url)
         instance_double(SystemCommand::Result, stdout: "{}")
       end
       described_class.query_api("gtk+3", repository: Repology::HOMEBREW_CORE)

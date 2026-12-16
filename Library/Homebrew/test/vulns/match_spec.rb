@@ -4,6 +4,8 @@
 require "vulns/match"
 
 RSpec.describe Homebrew::Vulns::Match do
+  subject(:matcher) { described_class.new(repology:, cpan_sec:) }
+
   let(:repology) do
     Homebrew::Vulns::Repology.new({ "meta" => {}, "formulae" => {
       "requests" => { "Debian" => ["requests"], "Alpine" => ["py3-requests"] },
@@ -17,7 +19,6 @@ RSpec.describe Homebrew::Vulns::Match do
       ] },
     } })
   end
-  let(:matcher) { described_class.new(repology:, cpan_sec:) }
 
   def stub_repology_lookup(result = {})
     allow(Homebrew::Vulns::Repology).to receive(:lookup).and_return(result)
@@ -66,14 +67,17 @@ RSpec.describe Homebrew::Vulns::Match do
         .to raise_error(Homebrew::Vulns::AdvisoryOverrides::Error, /conflicts with its source URL/)
     end
 
-    it "keeps the source-derived package when the formula has no stable version" do
-      overridden = described_class.new(repology:, cpan_sec:, overrides: pnpm_overrides)
-      pnpm = formula("pnpm", url: "https://registry.npmjs.org/pnpm/-/pnpm-12.3.4.tgz")
-      stable = pnpm.stable
-      allow(stable).to receive(:version).and_return(nil)
-      allow(pnpm).to receive(:stable).and_return(stable)
+    context "when the formula has no stable version" do
+      let!(:overridden) { described_class.new(repology:, cpan_sec:, overrides: pnpm_overrides) }
 
-      expect(overridden.identify(pnpm).primary_package&.name).to eq "pnpm"
+      it "keeps the source-derived package" do
+        pnpm = formula("pnpm", url: "https://registry.npmjs.org/pnpm/-/pnpm-12.3.4.tgz")
+        stable = pnpm.stable
+        allow(stable).to receive(:version).and_return(nil)
+        allow(pnpm).to receive(:stable).and_return(stable)
+
+        expect(overridden.identify(pnpm).primary_package&.name).to eq "pnpm"
+      end
     end
 
     context "with both Python and vendored resources" do
@@ -95,13 +99,17 @@ RSpec.describe Homebrew::Vulns::Match do
       let(:identity) { matcher.identify(f) }
 
       it "derives git repo/tag, primary registry package, resources and distro packages", :aggregate_failures do
-        expect(identity.git_repo).to eq "https://github.com/psf/requests"
-        expect(identity.git_tag).to eq "2.31.0"
-        expect(identity.primary_package).to have_attributes(ecosystem: "PyPI", name: "requests")
+        expect(identity).to have_attributes({
+          git_repo:        "https://github.com/psf/requests",
+          git_tag:         "2.31.0",
+          primary_package: have_attributes(ecosystem: "PyPI", name: "requests"),
+        })
         expect(identity.resource_packages.keys).to eq ["certifi"]
         expect(identity.resource_packages["certifi"].purl).to eq "pkg:pypi/certifi@2024.2.2"
-        expect(identity.distro_packages).to eq("Debian" => ["requests"], "Alpine" => ["py3-requests"])
-        expect(identity.identifiable?).to be true
+        expect(identity).to have_attributes({
+          distro_packages: { "Debian" => ["requests"], "Alpine" => ["py3-requests"] },
+          identifiable?:   true,
+        })
       end
     end
 
@@ -195,48 +203,62 @@ RSpec.describe Homebrew::Vulns::Match do
       expect(matcher.range_status(hit)).to be_nil
     end
 
-    it "uses resolved resource evidence for a fixed override of an unknown aggregate" do
-      overrides = Homebrew::Vulns::AdvisoryOverrides.new({
-        "requests" => { "advisories" => {
-          "CVE-1" => { "range_state" => "fixed" },
-        } },
-      })
-      overridden = described_class.new(repology:, cpan_sec:, overrides:)
-      v = vuln("id" => "CVE-1", "affected" => [
-        { "package" => { "ecosystem" => "GIT", "name" => "https://github.com/psf/requests" },
-          "ranges"  => [{ "type" => "GIT", "events" => [{ "fixed" => "e47e56d" }] }] },
-        { "package" => { "ecosystem" => "PyPI", "name" => "certifi" },
-          "ranges"  => [{ "type"   => "ECOSYSTEM",
-                          "events" => [{ "introduced" => "0" }, { "fixed" => "2024.1.0" }] }] },
-      ])
-      hit = make_hit(v,
-                     ev(:git, ecosystem: "GIT", name: "https://github.com/psf/requests",
-                              subject_version: "2.31.0", key: "https://github.com/psf/requests"),
-                     ev(:registry, ecosystem: "PyPI", name: "certifi", subject_version: "2024.2.2",
-                                   key: "pkg:pypi/certifi@2024.2.2", resource: "certifi"))
+    context "with a fixed override of an unknown aggregate" do
+      subject(:overrides) do
+        Homebrew::Vulns::AdvisoryOverrides.new({
+          "requests" => { "advisories" => {
+            "CVE-1" => { "range_state" => "fixed" },
+          } },
+        })
+      end
 
-      status, evidence = overridden.range_status(hit, formula_name: "requests") ||
-                         raise("expected the reviewed override to resolve the range")
-      expect([status.state, status.fixed_in, evidence.resource, evidence.key])
-        .to eq [:fixed, "2024.1.0", "certifi", "pkg:pypi/certifi@2024.2.2"]
+      let!(:overridden) { described_class.new(repology:, cpan_sec:, overrides:) }
+
+      let(:v) do
+        vuln("id" => "CVE-1", "affected" => [
+          { "package" => { "ecosystem" => "GIT", "name" => "https://github.com/psf/requests" },
+            "ranges"  => [{ "type" => "GIT", "events" => [{ "fixed" => "e47e56d" }] }] },
+          { "package" => { "ecosystem" => "PyPI", "name" => "certifi" },
+            "ranges"  => [{ "type"   => "ECOSYSTEM",
+                            "events" => [{ "introduced" => "0" }, { "fixed" => "2024.1.0" }] }] },
+        ])
+      end
+
+      let(:hit) do
+        make_hit(v,
+                 ev(:git, ecosystem: "GIT", name: "https://github.com/psf/requests",
+                          subject_version: "2.31.0", key: "https://github.com/psf/requests"),
+                 ev(:registry, ecosystem: "PyPI", name: "certifi", subject_version: "2024.2.2",
+                               key: "pkg:pypi/certifi@2024.2.2", resource: "certifi"))
+      end
+
+      it "uses resolved resource evidence" do
+        status, evidence = overridden.range_status(hit, formula_name: "requests") ||
+                           raise("expected the reviewed override to resolve the range")
+        expect([status.state, status.fixed_in, evidence.resource, evidence.key])
+          .to eq [:fixed, "2024.1.0", "certifi", "pkg:pypi/certifi@2024.2.2"]
+      end
     end
 
-    it "returns the registry-entry status when GIT ranges are uncomparable" do
-      v = vuln("id" => "CVE-1", "affected" => [
-        { "package" => { "ecosystem" => "GIT", "name" => "https://github.com/jqlang/jq" },
-          "ranges"  => [{ "type" => "GIT", "events" => [{ "fixed" => "e47e56d" }] }] },
-        { "package" => { "ecosystem" => "PyPI", "name" => "requests" },
-          "ranges"  => [{ "type"   => "ECOSYSTEM",
-                          "events" => [{ "introduced" => "0" }, { "fixed" => "2.28.1" }] }] },
-      ])
-      hit = make_hit(v,
-                     ev(:git, ecosystem: "GIT", name: "https://github.com/jqlang/jq",
-                              subject_version: "1.8.1"),
-                     ev(:registry, ecosystem: "PyPI", name: "requests", subject_version: "2.31.0"))
+    context "when GIT ranges are uncomparable" do
+      let(:hit) do
+        v = vuln("id" => "CVE-1", "affected" => [
+          { "package" => { "ecosystem" => "GIT", "name" => "https://github.com/jqlang/jq" },
+            "ranges"  => [{ "type" => "GIT", "events" => [{ "fixed" => "e47e56d" }] }] },
+          { "package" => { "ecosystem" => "PyPI", "name" => "requests" },
+            "ranges"  => [{ "type"   => "ECOSYSTEM",
+                            "events" => [{ "introduced" => "0" }, { "fixed" => "2.28.1" }] }] },
+        ])
+        make_hit(v,
+                 ev(:git, ecosystem: "GIT", name: "https://github.com/jqlang/jq", subject_version: "1.8.1"),
+                 ev(:registry, ecosystem: "PyPI", name: "requests", subject_version: "2.31.0"))
+      end
 
-      status, evidence = matcher.range_status(hit)
-      expect([status,
-              evidence.strategy]).to match([have_attributes({ state: :fixed, fixed_in: "2.28.1" }), :registry])
+      it "returns the registry-entry status" do
+        status, evidence = matcher.range_status(hit)
+        expect([status,
+                evidence.strategy]).to match([have_attributes({ state: :fixed, fixed_in: "2.28.1" }), :registry])
+      end
     end
 
     it "returns nil when the only matching entry has GIT-type ranges" do
@@ -280,47 +302,55 @@ RSpec.describe Homebrew::Vulns::Match do
       expect(matcher.range_status(hit)).to be_nil
     end
 
-    it "checks each evidence against its own source record after dedup merges hits", :aggregate_failures do
-      # CVE record from GIT query: no PyPI affected entry.
-      cve = vuln("id" => "CVE-2024-47081", "affected" => [
-        { "package" => { "ecosystem" => "GIT", "name" => "https://github.com/psf/requests" },
-          "ranges"  => [{ "type" => "GIT", "events" => [{ "fixed" => "abc123" }] }] },
-      ])
-      # GHSA record from PyPI query: carries the PyPI range.
-      ghsa = vuln("id" => "GHSA-9hjg-9r4m-mvj7", "aliases" => ["CVE-2024-47081"], "affected" => [
-        { "package" => { "ecosystem" => "PyPI", "name" => "requests" },
-          "ranges"  => [{ "type"   => "ECOSYSTEM",
-                          "events" => [{ "introduced" => "0" }, { "fixed" => "2.32.4" }] }] },
-      ])
-      merged = matcher.dedup_by_aliases([
-        make_hit(cve, ev(:git, ecosystem: "GIT", name: "https://github.com/psf/requests",
-                               subject_version: "2.31.0")),
-        make_hit(ghsa, ev(:registry, ecosystem: "PyPI", name: "requests", subject_version: "2.31.0")),
-      ])
+    context "with merged hits" do
+      let(:merged) do
+        # CVE record from GIT query: no PyPI affected entry.
+        cve = vuln("id" => "CVE-2024-47081", "affected" => [
+          { "package" => { "ecosystem" => "GIT", "name" => "https://github.com/psf/requests" },
+            "ranges"  => [{ "type" => "GIT", "events" => [{ "fixed" => "abc123" }] }] },
+        ])
+        # GHSA record from PyPI query: carries the PyPI range.
+        ghsa = vuln("id" => "GHSA-9hjg-9r4m-mvj7", "aliases" => ["CVE-2024-47081"], "affected" => [
+          { "package" => { "ecosystem" => "PyPI", "name" => "requests" },
+            "ranges"  => [{ "type"   => "ECOSYSTEM",
+                            "events" => [{ "introduced" => "0" }, { "fixed" => "2.32.4" }] }] },
+        ])
+        matcher.dedup_by_aliases([
+          make_hit(cve,
+                   ev(:git, ecosystem: "GIT", name: "https://github.com/psf/requests", subject_version: "2.31.0")),
+          make_hit(ghsa, ev(:registry, ecosystem: "PyPI", name: "requests", subject_version: "2.31.0")),
+        ])
+      end
 
-      expect(merged.length).to eq 1
-      status, evidence = matcher.range_status(merged.first)
-      expect(status).to have_attributes(state: :affected, fixed_in: "2.32.4")
-      expect(evidence.source_record.id).to eq "GHSA-9hjg-9r4m-mvj7"
+      it "checks each piece of evidence against its source record", :aggregate_failures do
+        expect(merged.length).to eq 1
+        status, evidence = matcher.range_status(merged.first)
+        expect(status).to have_attributes(state: :affected, fixed_in: "2.32.4")
+        expect(evidence.source_record.id).to eq "GHSA-9hjg-9r4m-mvj7"
+      end
     end
 
-    it "reports :affected when a resource subject is affected even if the primary is :not_applicable" do
-      v = vuln("id" => "CVE-1", "affected" => [
-        { "package" => { "ecosystem" => "PyPI", "name" => "requests" },
-          "ranges"  => [{ "type"   => "ECOSYSTEM",
-                          "events" => [{ "introduced" => "3.0.0" }, { "fixed" => "3.0.4" }] }] },
-        { "package" => { "ecosystem" => "PyPI", "name" => "certifi" },
-          "ranges"  => [{ "type"   => "ECOSYSTEM",
-                          "events" => [{ "introduced" => "0" }, { "fixed" => "2025.1.1" }] }] },
-      ])
-      hit = make_hit(v,
-                     ev(:registry, ecosystem: "PyPI", name: "requests", subject_version: "2.31.0"),
-                     ev(:registry, ecosystem: "PyPI", name: "certifi", subject_version: "2024.2.2",
-                                   resource: "certifi"))
+    context "when a resource subject is affected even if the primary is :not_applicable" do
+      let(:hit) do
+        v = vuln("id" => "CVE-1", "affected" => [
+          { "package" => { "ecosystem" => "PyPI", "name" => "requests" },
+            "ranges"  => [{ "type"   => "ECOSYSTEM",
+                            "events" => [{ "introduced" => "3.0.0" }, { "fixed" => "3.0.4" }] }] },
+          { "package" => { "ecosystem" => "PyPI", "name" => "certifi" },
+            "ranges"  => [{ "type"   => "ECOSYSTEM",
+                            "events" => [{ "introduced" => "0" }, { "fixed" => "2025.1.1" }] }] },
+        ])
+        make_hit(v,
+                 ev(:registry, ecosystem: "PyPI", name: "requests", subject_version: "2.31.0"),
+                 ev(:registry, ecosystem: "PyPI", name: "certifi", subject_version: "2024.2.2",
+                               resource: "certifi"))
+      end
 
-      status, evidence = matcher.range_status(hit)
-      expect([status, evidence.resource])
-        .to match([have_attributes({ state: :affected, fixed_in: "2025.1.1" }), "certifi"])
+      it "reports :affected" do
+        status, evidence = matcher.range_status(hit)
+        expect([status, evidence.resource])
+          .to match([have_attributes({ state: :affected, fixed_in: "2025.1.1" }), "certifi"])
+      end
     end
 
     it "reports :affected when a resource is affected even if the primary is :fixed" do
@@ -365,12 +395,23 @@ RSpec.describe Homebrew::Vulns::Match do
       } })
     end
 
-    context "with reviewed false aliases" do
+    context "with reviewed false aliases and excluded advisory aliases" do
+      subject(:corrected) do
+        advisories = original.to_h { |id| [id, { "excluded_aliases" => [bypass] }] }
+                             .merge(bypass => { "excluded_aliases" => original })
+        overrides = Homebrew::Vulns::AdvisoryOverrides.new({ "slither-analyzer" => { "advisories" => advisories } })
+        described_class.new(repology:, cpan_sec:, overrides:)
+      end
+
       let(:original) { %w[CVE-2026-40072 GHSA-5hr4-253g-cpx2 PYSEC-2026-3414] }
-      let(:bypass) { "CVE-2026-111171" }
+      let(:identity) { Homebrew::Vulns::Match::Identity.new(resource_packages: [], distro_packages: {}) }
+      let(:evidence) { identifiers.to_h { |id| [id, [ev(:registry, ecosystem: "PyPI", name: "web3")]] } }
+
+      def identifiers = [*original, bypass]
+
+      def bypass = "CVE-2026-111171"
 
       before do
-        identifiers = [*original, bypass]
         identifiers.each do |id|
           allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with(id).and_return(
             { "id" => id, "aliases" => identifiers - [id] },
@@ -379,16 +420,8 @@ RSpec.describe Homebrew::Vulns::Match do
       end
 
       it "separates aliases without contaminating cached records for other formulae" do
-        identifiers = [*original, bypass]
-        advisories = original.to_h { |id| [id, { "excluded_aliases" => [bypass] }] }
-                             .merge(bypass => { "excluded_aliases" => original })
-        overrides = Homebrew::Vulns::AdvisoryOverrides.new({ "slither-analyzer" => { "advisories" => advisories } })
-        corrected = described_class.new(repology:, cpan_sec:, overrides:)
-        identity = Homebrew::Vulns::Match::Identity.new(resource_packages: [], distro_packages: {})
-        evidence = identifiers.to_h { |id| [id, [ev(:registry, ecosystem: "PyPI", name: "web3")]] }
         split = corrected.hits_from(evidence, identity, formula_name: "slither-analyzer")
         unaffected = corrected.hits_from(evidence, identity, formula_name: "other")
-
         expect([split.map { |hit| hit.identifiers.sort }.sort,
                 split.flat_map(&:evidence).map { |row| row.source_record.identifiers.sort }.uniq.sort,
                 unaffected.fetch(0).identifiers.sort])
@@ -396,7 +429,7 @@ RSpec.describe Homebrew::Vulns::Match do
       end
     end
 
-    context "with strict CPANSA fetching" do
+    shared_context "with strict CPANSA fetching" do
       let(:cpan_sec) do
         Homebrew::Vulns::CPANSec.new({ "meta" => {}, "dists" => {
           "Multi" => { "advisories" => [
@@ -405,7 +438,7 @@ RSpec.describe Homebrew::Vulns::Match do
           ] },
         } })
       end
-      let(:matcher) { described_class.new(repology:, cpan_sec:, strict_upstream: true) }
+
       let(:identity) do
         Homebrew::Vulns::Match::Identity.new(
           git_repo: nil, git_tag: nil,
@@ -415,25 +448,12 @@ RSpec.describe Homebrew::Vulns::Match do
           resource_packages: {}, distro_packages: {}
         )
       end
+    end
 
-      it "reuses CPANSA evidence for each CVE after a cached supplemental 404" do
-        fetched = []
-        allow(Homebrew::Vulns::OSV).to receive(:vulnerability) do |id|
-          fetched << id
-          raise Homebrew::Vulns::OSV::NotFoundError, "404"
-        end
+    context "with strict CPANSA fetching" do
+      subject(:matcher) { described_class.new(repology:, cpan_sec:, strict_upstream: true) }
 
-        results = Array.new(2) do
-          matcher.hits_from({}, identity).map do |hit|
-            [hit.canonical_id, matcher.range_status(hit)&.first&.state]
-          end
-        end
-
-        expect([results, fetched]).to eq [
-          Array.new(2) { [["CVE-2022-4988", :affected], ["CVE-2022-4989", :affected]] },
-          ["CVE-2022-4988", "CVE-2022-4989"],
-        ]
-      end
+      include_context "with strict CPANSA fetching"
 
       it "keeps a cached CPANSA supplemental 404 strict for direct query results" do
         allow(Homebrew::Vulns::OSV).to receive(:vulnerability)
@@ -452,64 +472,123 @@ RSpec.describe Homebrew::Vulns::Match do
       end
     end
 
-    it "scopes a synthesised fallback to the CVE being handled when OSV lacks it" do
-      cpan_sec = Homebrew::Vulns::CPANSec.new({ "meta" => {}, "dists" => {
-        "Multi" => { "advisories" => [
-          { "id" => "CPANSA-Multi-1", "cves" => ["CVE-2022-4988", "CVE-2022-4989"],
-            "affected_versions" => ["<1.0"], "fixed_versions" => [">=1.0"] },
-        ] },
-      } })
-      m = described_class.new(repology:, cpan_sec:)
-      identity = Homebrew::Vulns::Match::Identity.new(
-        git_repo: nil, git_tag: nil,
-        primary_package: Homebrew::Vulns::Identify::RegistryPackage.new(
-          ecosystem: "CPAN", name: "Multi", version: "0.9", purl: "pkg:cpan/X/Multi@0.9",
-        ),
-        resource_packages: {}, distro_packages: {}
-      )
-      allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("CVE-2022-4988")
-                                                            .and_raise(Homebrew::Vulns::OSV::ApiError, "404")
-      allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("CVE-2022-4989")
-                                                            .and_return({ "id" => "CVE-2022-4989" })
+    context "with strict CPANSA fetching and a cached supplemental 404" do
+      subject(:matcher) { described_class.new(repology:, cpan_sec:, strict_upstream: true) }
 
-      hits = m.hits_from({}, identity)
+      include_context "with strict CPANSA fetching"
 
-      expect(hits.map(&:canonical_id).sort).to eq ["CVE-2022-4988", "CVE-2022-4989"]
+      let(:fetched) { [] }
+
+      before do
+        allow(Homebrew::Vulns::OSV).to receive(:vulnerability) do |id|
+          fetched << id
+          raise Homebrew::Vulns::OSV::NotFoundError, "404"
+        end
+      end
+
+      it "reuses CPANSA evidence for each CVE" do
+        results = Array.new(2) do
+          matcher.hits_from({}, identity).map { |hit| [hit.canonical_id, matcher.range_status(hit)&.first&.state] }
+        end
+
+        expect([results, fetched]).to eq [
+          Array.new(2) { [["CVE-2022-4988", :affected], ["CVE-2022-4989", :affected]] },
+          ["CVE-2022-4988", "CVE-2022-4989"],
+        ]
+      end
     end
 
-    it "builds a hit directly from a CPANSA advisory that has no CVE alias", :aggregate_failures do
-      identity = Homebrew::Vulns::Match::Identity.new(
-        git_repo: nil, git_tag: nil,
-        primary_package: Homebrew::Vulns::Identify::RegistryPackage.new(
-          ecosystem: "CPAN", name: "No-CVE-Dist", version: "0.9", purl: "pkg:cpan/X/No-CVE-Dist@0.9",
-        ),
-        resource_packages: {}, distro_packages: {}
-      )
-      expect(Homebrew::Vulns::OSV).not_to receive(:vulnerability)
+    context "when OSV lacks it" do
+      subject(:test_cpan_sec) do
+        Homebrew::Vulns::CPANSec.new({ "meta" => {}, "dists" => {
+          "Multi" => { "advisories" => [
+            { "id" => "CPANSA-Multi-1", "cves" => ["CVE-2022-4988", "CVE-2022-4989"],
+              "affected_versions" => ["<1.0"], "fixed_versions" => [">=1.0"] },
+          ] },
+        } })
+      end
 
-      hits = matcher.hits_from({}, identity)
+      let!(:m) { described_class.new(repology:, cpan_sec: test_cpan_sec) }
 
-      expect(hits.length).to eq 1
-      expect(hits.first.vulnerability.id).to eq "CPANSA-No-CVE-Dist-2020-01"
-      expect(hits.first.vulnerability.references).to eq [{ "type" => "WEB", "url" => "https://x" }]
-      expect(matcher.range_status(hits.first)&.first)
-        .to have_attributes(state: :affected, fixed_in: "1.0")
+      let!(:identity) do
+        Homebrew::Vulns::Match::Identity.new(
+          git_repo: nil, git_tag: nil,
+          primary_package: Homebrew::Vulns::Identify::RegistryPackage.new(
+            ecosystem: "CPAN", name: "Multi", version: "0.9", purl: "pkg:cpan/X/Multi@0.9",
+          ),
+          resource_packages: {}, distro_packages: {}
+        )
+      end
+
+      before do
+        allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("CVE-2022-4988")
+                                                              .and_raise(Homebrew::Vulns::OSV::ApiError, "404")
+        allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("CVE-2022-4989")
+                                                              .and_return({ "id" => "CVE-2022-4989" })
+      end
+
+      it "scopes a synthesised fallback to the CVE being handled" do
+        hits = m.hits_from({}, identity)
+        expect(hits.map(&:canonical_id).sort).to eq ["CVE-2022-4988", "CVE-2022-4989"]
+      end
+    end
+
+    context "with a CPANSA advisory without a CVE alias" do
+      let!(:identity) do
+        Homebrew::Vulns::Match::Identity.new(
+          git_repo: nil, git_tag: nil,
+          primary_package: Homebrew::Vulns::Identify::RegistryPackage.new(
+            ecosystem: "CPAN", name: "No-CVE-Dist", version: "0.9", purl: "pkg:cpan/X/No-CVE-Dist@0.9",
+          ),
+          resource_packages: {}, distro_packages: {}
+        )
+      end
+
+      it "builds a hit directly from the advisory", :aggregate_failures do
+        expect(Homebrew::Vulns::OSV).not_to receive(:vulnerability)
+        hits = matcher.hits_from({}, identity)
+        expect(hits.length).to eq 1
+        expect(hits.first.vulnerability).to have_attributes({
+          id:         "CPANSA-No-CVE-Dist-2020-01",
+          references: [{ "type" => "WEB", "url" => "https://x" }],
+        })
+        expect(matcher.range_status(hits.first)&.first).to have_attributes(state: :affected, fixed_in: "1.0")
+      end
     end
   end
 
   describe "#dedup_by_aliases" do
-    it "coalesces mutually aliased records without a CVE deterministically" do
-      ghsa = make_hit(vuln("id" => "GHSA-9ppg-jx86-fqw7", "aliases" => ["MAL-2026-1380"]),
-                      ev(:registry, key: "ghsa"))
+    let(:results) do
+      ghsa = make_hit(vuln("id" => "GHSA-9ppg-jx86-fqw7", "aliases" => ["MAL-2026-1380"]), ev(:registry, key: "ghsa"))
       malware = make_hit(vuln("id" => "MAL-2026-1380", "aliases" => ["GHSA-9ppg-jx86-fqw7"]),
                          ev(:registry, key: "malware"))
 
-      results = [[ghsa, malware], [malware, ghsa]].map do |hits|
+      [[ghsa, malware], [malware, ghsa]].map do |hits|
         merged = matcher.dedup_by_aliases(hits)
         hit = merged.fetch(0)
         [merged.length, hit.canonical_id, hit.identifiers.sort, hit.evidence.map(&:key).sort]
       end
+    end
 
+    let(:selected) do
+      ghsa = make_hit(vuln("id"       => "GHSA-5v8v-66v8-mwm7",
+                           "aliases"  => ["CVE-2020-36846", "CVE-2020-8927"],
+                           "summary"  => "brotli buffer overflow",
+                           "severity" => [{ "type" => "CVSS_V3", "score" => "..." }]),
+                      ev(:registry, key: "ghsa"))
+      pysec = make_hit(vuln("id"      => "PYSEC-2020-29",
+                            "aliases" => ["CVE-2020-36846", "CVE-2020-8927"],
+                            "summary" => "brotli integer overflow"),
+                       ev(:registry, key: "pysec"))
+
+      [[ghsa, pysec], [pysec, ghsa]].map do |hits|
+        hit = matcher.dedup_by_aliases(hits).fetch(0)
+        [hit.canonical_id, hit.vulnerability.id, hit.vulnerability.summary,
+         hit.vulnerability.severity_entries, hit.evidence.map(&:key)]
+      end
+    end
+
+    it "coalesces mutually aliased records without a CVE deterministically" do
       expect(results).to eq Array.new(2, [
         1,
         "GHSA-9ppg-jx86-fqw7",
@@ -532,29 +611,14 @@ RSpec.describe Homebrew::Vulns::Match do
     end
 
     it "picks the same record in either order when a group ties on strategy and canonical id" do
-      ghsa = make_hit(vuln("id"       => "GHSA-5v8v-66v8-mwm7",
-                           "aliases"  => ["CVE-2020-36846", "CVE-2020-8927"],
-                           "summary"  => "brotli buffer overflow",
-                           "severity" => [{ "type" => "CVSS_V3", "score" => "..." }]),
-                      ev(:registry, key: "ghsa"))
-      pysec = make_hit(vuln("id"      => "PYSEC-2020-29",
-                            "aliases" => ["CVE-2020-36846", "CVE-2020-8927"],
-                            "summary" => "brotli integer overflow"),
-                       ev(:registry, key: "pysec"))
-
-      selected = [[ghsa, pysec], [pysec, ghsa]].map do |hits|
-        hit = matcher.dedup_by_aliases(hits).fetch(0)
-        [hit.canonical_id, hit.vulnerability.id, hit.vulnerability.summary,
-         hit.vulnerability.severity_entries, hit.evidence.map(&:key)]
-      end
-
-      expect(selected).to eq Array.new(2, [
+      expected = [
         "CVE-2020-36846",
         "GHSA-5v8v-66v8-mwm7",
         "brotli buffer overflow",
         [{ "type" => "CVSS_V3", "score" => "..." }],
         %w[ghsa pysec],
-      ])
+      ]
+      expect(selected).to eq(Array.new(2, expected))
     end
 
     it "keeps distinct vulnerabilities reached through the same upstream record" do
@@ -571,53 +635,71 @@ RSpec.describe Homebrew::Vulns::Match do
   end
 
   describe "#resolve_upstream" do
-    let(:identity) do
+    subject(:identity) do
       Homebrew::Vulns::Match::Identity.new(
         git_repo: "https://github.com/jqlang/jq", git_tag: "1.8.1",
         primary_package: nil, resource_packages: {}, distro_packages: {}
       )
     end
 
-    it "splits a multi-CVE distro advisory into one hit per upstream CVE with own-identity evidence" do
-      allow(matcher).to receive(:fetch_vulnerability).with("RHSA-2026:1").and_return(
-        vuln("id" => "RHSA-2026:1", "upstream" => ["CVE-2026-0001", "CVE-2026-0002"]),
-      )
-      allow(matcher).to receive(:fetch_vulnerability).with("CVE-2026-0001")
-                                                     .and_return(vuln("id" => "CVE-2026-0001"))
-      allow(matcher).to receive(:fetch_vulnerability).with("CVE-2026-0002")
-                                                     .and_return(vuln("id" => "CVE-2026-0002"))
+    context "with own-identity evidence" do
+      before do
+        allow(matcher).to receive(:fetch_vulnerability)
+          .with("RHSA-2026:1")
+          .and_return(vuln("id"       => "RHSA-2026:1",
+                           "upstream" => ["CVE-2026-0001", "CVE-2026-0002"]))
+        allow(matcher).to receive(:fetch_vulnerability)
+          .with("CVE-2026-0001")
+          .and_return(vuln("id" => "CVE-2026-0001"))
+        allow(matcher).to receive(:fetch_vulnerability)
+          .with("CVE-2026-0002")
+          .and_return(vuln("id" => "CVE-2026-0002"))
+      end
 
-      hits = matcher.resolve_upstream(
-        { "RHSA-2026:1" => [ev(:distro, ecosystem: "Red Hat", name: "jq")] }, identity
-      )
+      it "splits a multi-CVE distro advisory into one hit per upstream CVE" do
+        hits = matcher.resolve_upstream({ "RHSA-2026:1" => [ev(:distro, ecosystem: "Red Hat", name: "jq")] },
+                                        identity)
 
-      expect([hits.map { |h| h.vulnerability.id }.sort, hits.first.evidence.map(&:ecosystem)])
-        .to match([eq(["CVE-2026-0001", "CVE-2026-0002"]), include("Red Hat", "GIT")])
+        expect([hits.map { |h| h.vulnerability.id }.sort, hits.first.evidence.map(&:ecosystem)])
+          .to match([eq(["CVE-2026-0001", "CVE-2026-0002"]), include("Red Hat", "GIT")])
+      end
     end
 
-    it "follows upstream transitively (USN -> UBUNTU-CVE-* -> CVE-*) with cycle protection" do
-      allow(matcher).to receive(:fetch_vulnerability).with("USN-8202-1").and_return(
-        vuln("id" => "USN-8202-1", "upstream" => ["UBUNTU-CVE-2024-0001"]),
-      )
-      allow(matcher).to receive(:fetch_vulnerability).with("UBUNTU-CVE-2024-0001").and_return(
-        vuln("id" => "UBUNTU-CVE-2024-0001", "upstream" => ["CVE-2024-0001", "USN-8202-1"]),
-      )
-      allow(matcher).to receive(:fetch_vulnerability).with("CVE-2024-0001")
-                                                     .and_return(vuln("id" => "CVE-2024-0001"))
+    context "with cycle protection" do
+      before do
+        allow(matcher).to receive(:fetch_vulnerability)
+          .with("USN-8202-1")
+          .and_return(vuln("id" => "USN-8202-1", "upstream" => ["UBUNTU-CVE-2024-0001"]))
+        allow(matcher).to receive(:fetch_vulnerability).with("UBUNTU-CVE-2024-0001").and_return(
+          vuln("id" => "UBUNTU-CVE-2024-0001", "upstream" => ["CVE-2024-0001", "USN-8202-1"]),
+        )
+      end
 
-      hits = matcher.resolve_upstream({ "USN-8202-1" => [ev(:distro)] }, identity)
-      expect(hits.map { |h| h.vulnerability.id }).to eq ["CVE-2024-0001"]
+      it "follows upstream transitively (USN -> UBUNTU-CVE-* -> CVE-*)" do
+        allow(matcher).to receive(:fetch_vulnerability)
+          .with("CVE-2024-0001")
+          .and_return(vuln("id" => "CVE-2024-0001"))
+
+        hits = matcher.resolve_upstream({ "USN-8202-1" => [ev(:distro)] }, identity)
+        expect(hits.map { |h| h.vulnerability.id }).to eq ["CVE-2024-0001"]
+      end
     end
 
-    it "consults related for bare CVE ids only for ALSA-* records with no upstream" do
-      allow(matcher).to receive(:fetch_vulnerability).with("ALSA-1").and_return(
-        vuln("id" => "ALSA-1", "related" => ["CVE-2024-0001", "RHSA-2024:1"]),
-      )
-      allow(matcher).to receive(:fetch_vulnerability).with("CVE-2024-0001")
-                                                     .and_return(vuln("id" => "CVE-2024-0001"))
+    context "with a bare CVE id" do
+      before do
+        allow(matcher).to receive(:fetch_vulnerability)
+          .with("ALSA-1")
+          .and_return(vuln("id" => "ALSA-1", "related" => ["CVE-2024-0001", "RHSA-2024:1"]))
+      end
 
-      hits = matcher.resolve_upstream({ "ALSA-1" => [ev(:distro)] }, identity)
-      expect(hits.map { |h| h.vulnerability.id }).to eq ["CVE-2024-0001"]
+      it "consults related only for ALSA-* records with no upstream" do
+        allow(matcher).to receive(:fetch_vulnerability)
+          .with("CVE-2024-0001")
+          .and_return(vuln("id" => "CVE-2024-0001"))
+
+        hits = matcher.resolve_upstream({ "ALSA-1" => [ev(:distro)] }, identity)
+        expect(hits.map { |h| h.vulnerability.id }).to eq ["CVE-2024-0001"]
+      end
     end
 
     it "does not consult related for a non-ALSA record with no upstream" do
@@ -628,15 +710,21 @@ RSpec.describe Homebrew::Vulns::Match do
       expect(hits.map { |h| h.vulnerability.id }).to eq ["MGASA-1"]
     end
 
-    it "ignores related when upstream is present" do
-      allow(matcher).to receive(:fetch_vulnerability).with("DSA-1").and_return(
-        vuln("id" => "DSA-1", "upstream" => ["CVE-2024-0001"], "related" => ["CVE-9999-9999"]),
-      )
-      allow(matcher).to receive(:fetch_vulnerability).with("CVE-2024-0001")
-                                                     .and_return(vuln("id" => "CVE-2024-0001"))
+    context "when upstream is present" do
+      before do
+        allow(matcher).to receive(:fetch_vulnerability).with("DSA-1").and_return(
+          vuln("id" => "DSA-1", "upstream" => ["CVE-2024-0001"], "related" => ["CVE-9999-9999"]),
+        )
+      end
 
-      hits = matcher.resolve_upstream({ "DSA-1" => [ev(:distro)] }, identity)
-      expect(hits.map { |h| h.vulnerability.id }).to eq ["CVE-2024-0001"]
+      it "ignores related" do
+        allow(matcher).to receive(:fetch_vulnerability)
+          .with("CVE-2024-0001")
+          .and_return(vuln("id" => "CVE-2024-0001"))
+
+        hits = matcher.resolve_upstream({ "DSA-1" => [ev(:distro)] }, identity)
+        expect(hits.map { |h| h.vulnerability.id }).to eq ["CVE-2024-0001"]
+      end
     end
 
     it "keeps a record whose id/aliases already include a CVE as-is" do
@@ -655,54 +743,73 @@ RSpec.describe Homebrew::Vulns::Match do
       expect(hits.map { |h| h.vulnerability.id }).to eq ["ALBA-2022:1788"]
     end
 
-    it "caches a missing upstream target while retaining the unresolved distro record", :aggregate_failures do
-      strict = described_class.new(repology:, cpan_sec:, strict_upstream: true)
-      allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("DSA-1")
-                                                            .and_return({ "id"       => "DSA-1",
-                                                                          "upstream" => ["CVE-2024-0404"] })
-      expect(Homebrew::Vulns::OSV).to receive(:vulnerability).with("CVE-2024-0404")
-                                                             .once
-                                                             .and_raise(Homebrew::Vulns::OSV::NotFoundError, "404")
-      hits = Array.new(2) { strict.resolve_upstream({ "DSA-1" => [ev(:distro)] }, identity) }
+    context "with a missing upstream CVE in strict mode" do
+      subject(:strict) { described_class.new(repology:, cpan_sec:, strict_upstream: true) }
 
-      expect(hits.map { |rows| rows.map { |hit| [hit.vulnerability.id, hit.evidence.map(&:strategy)] } })
-        .to eq [[["DSA-1", [:distro]]], [["DSA-1", [:distro]]]]
-      expect { strict.resolve_upstream({ "CVE-2024-0404" => [ev(:git)] }, identity) }
-        .to raise_error(Homebrew::Vulns::OSV::NotFoundError)
+      let(:missing_record) do
+        receive(:vulnerability).with("CVE-2024-0404")
+                               .once
+                               .and_raise(Homebrew::Vulns::OSV::NotFoundError, "404")
+      end
+
+      let(:hits) { Array.new(2) { strict.resolve_upstream({ "DSA-1" => [ev(:distro)] }, identity) } }
+
+      before do
+        allow(Homebrew::Vulns::OSV).to receive(:vulnerability)
+          .with("DSA-1")
+          .and_return({ "id" => "DSA-1", "upstream" => ["CVE-2024-0404"] })
+      end
+
+      it "caches a missing upstream target while retaining the unresolved distro record", :aggregate_failures do
+        expect(Homebrew::Vulns::OSV).to missing_record
+        expect(hits.map { |rows| rows.map { |hit| [hit.vulnerability.id, hit.evidence.map(&:strategy)] } })
+          .to eq [[["DSA-1", [:distro]]], [["DSA-1", [:distro]]]]
+        expect { strict.resolve_upstream({ "CVE-2024-0404" => [ev(:git)] }, identity) }
+          .to raise_error(Homebrew::Vulns::OSV::NotFoundError)
+      end
     end
 
-    it "continues resolving other upstream targets after a missing link" do
-      strict = described_class.new(repology:, cpan_sec:, strict_upstream: true)
-      allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("DSA-1")
-                                                            .and_return({ "id"       => "DSA-1",
-                                                                          "upstream" => ["CVE-2024-0404",
-                                                                                         "CVE-2024-0001"] })
-      allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("CVE-2024-0404")
-                                                            .and_raise(Homebrew::Vulns::OSV::NotFoundError, "404")
-      allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("CVE-2024-0001")
-                                                            .and_return({ "id" => "CVE-2024-0001" })
+    context "with a missing link" do
+      let!(:strict) { described_class.new(repology:, cpan_sec:, strict_upstream: true) }
 
-      hits = strict.resolve_upstream({ "DSA-1" => [ev(:distro)] }, identity)
+      before do
+        allow(Homebrew::Vulns::OSV).to receive(:vulnerability)
+          .with("DSA-1")
+          .and_return({ "id" => "DSA-1", "upstream" => ["CVE-2024-0404", "CVE-2024-0001"] })
+        allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("CVE-2024-0404")
+                                                              .and_raise(Homebrew::Vulns::OSV::NotFoundError, "404")
+      end
 
-      expect(hits.map { |hit| hit.vulnerability.id }).to eq ["CVE-2024-0001"]
+      it "continues resolving other upstream targets" do
+        allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("CVE-2024-0001")
+                                                              .and_return({ "id" => "CVE-2024-0001" })
+
+        hits = strict.resolve_upstream({ "DSA-1" => [ev(:distro)] }, identity)
+
+        expect(hits.map { |hit| hit.vulnerability.id }).to eq ["CVE-2024-0001"]
+      end
     end
 
-    it "keeps a record as-is when its upstream CVE cannot be fetched" do
-      allow(matcher).to receive(:fetch_vulnerability).with("DSA-1").and_return(
-        vuln("id" => "DSA-1", "upstream" => ["CVE-2024-0404"]),
-      )
-      allow(matcher).to receive(:fetch_vulnerability).with("CVE-2024-0404").and_return(nil)
-      hits = matcher.resolve_upstream({ "DSA-1" => [ev(:distro)] }, identity)
-      expect(hits.map { |h| h.vulnerability.id }).to eq ["DSA-1"]
+    context "when its upstream CVE cannot be fetched" do
+      before do
+        allow(matcher).to receive(:fetch_vulnerability)
+          .with("DSA-1")
+          .and_return(vuln("id" => "DSA-1", "upstream" => ["CVE-2024-0404"]))
+      end
+
+      it "keeps a record as-is" do
+        allow(matcher).to receive(:fetch_vulnerability).with("CVE-2024-0404").and_return(nil)
+        hits = matcher.resolve_upstream({ "DSA-1" => [ev(:distro)] }, identity)
+        expect(hits.map { |h| h.vulnerability.id }).to eq ["DSA-1"]
+      end
     end
   end
 
   describe "#each_advisory_batch" do
-    context "when isolating upstream failures" do
+    shared_context "when isolating upstream failures" do
       let(:requests) do
         formula("requests", url: "https://github.com/psf/requests/archive/refs/tags/v2.31.0.tar.gz")
       end
-      let(:bulk) { described_class.new(repology:, cpan_sec:, bulk: true, strict_upstream: true) }
 
       def other
         formula("other", url: "https://github.com/owner/other/archive/refs/tags/v1.0.tar.gz")
@@ -718,32 +825,50 @@ RSpec.describe Homebrew::Vulns::Match do
         allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("CVE-2024-0002")
                                                               .and_return({ "id" => "CVE-2024-0002" })
       end
+    end
 
-      it "holds only dependent formulae when a prefetched record fails", :aggregate_failures do
-        expect(Homebrew::Vulns::OSV).to receive(:vulnerability).with("DSA-1")
-                                                               .once
-                                                               .and_raise(Homebrew::Vulns::OSV::NotFoundError, "404")
-        held = []
+    context "when isolating upstream failures with a failed prefetched record" do
+      subject(:bulk) { described_class.new(repology:, cpan_sec:, bulk: true, strict_upstream: true) }
+
+      include_context "when isolating upstream failures"
+
+      let(:missing_record) do
+        receive(:vulnerability).with("DSA-1")
+                               .once
+                               .and_raise(Homebrew::Vulns::OSV::NotFoundError, "404")
+      end
+
+      let(:held) { [] }
+
+      let(:formulae) { [requests, other, requests] }
+
+      it "holds only dependent formulae", :aggregate_failures do
+        on_error = ->(f, e) { held << [f.name, e.message] }
         yielded = []
-        bulk.each_advisory_batch([requests, other, requests], on_error: lambda { |f, e|
-          held << [f.name, e.message]
-        }) do |f, hits|
-          yielded << [f.name, hits.map(&:canonical_id)]
-        end
-
+        expect(Homebrew::Vulns::OSV).to missing_record
+        bulk.each_advisory_batch(formulae, on_error:) { |f, hits| yielded << [f.name, hits.map(&:canonical_id)] }
         expect([held, yielded]).to eq [
           [["requests", "404"], ["requests", "404"]], [["other", ["CVE-2024-0002"]]]
         ]
       end
+    end
 
-      it "holds a formula when an upstream link fails after other hits were resolved" do
-        allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("DSA-1")
-                                                              .and_return({ "id"       => "DSA-1",
-                                                                            "upstream" => ["CVE-2024-0002",
-                                                                                           "CVE-2024-0003"] })
+    context "when isolating upstream failures and an upstream link fails after other hits were resolved" do
+      include_context "when isolating upstream failures"
+
+      let(:bulk) { described_class.new(repology:, cpan_sec:, bulk: true, strict_upstream: true) }
+
+      let(:held) { [] }
+
+      before do
+        allow(Homebrew::Vulns::OSV).to receive(:vulnerability)
+          .with("DSA-1")
+          .and_return({ "id" => "DSA-1", "upstream" => ["CVE-2024-0002", "CVE-2024-0003"] })
         allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("CVE-2024-0003")
                                                               .and_raise(Homebrew::Vulns::OSV::ApiError, "503")
-        held = []
+      end
+
+      it "holds a formula" do
         yielded = []
         bulk.each_advisory_batch([requests, other], on_error: ->(f, _e) { held << f.name }) do |f, hits|
           yielded << [f.name, hits.map(&:canonical_id)]
@@ -751,15 +876,25 @@ RSpec.describe Homebrew::Vulns::Match do
 
         expect([held, yielded]).to eq [["requests"], [["other", ["CVE-2024-0002"]]]]
       end
+    end
 
-      it "holds a failed query chunk and continues the next chunk" do
+    context "when isolating upstream failures with a failed query chunk" do
+      include_context "when isolating upstream failures"
+
+      let(:bulk) { described_class.new(repology:, cpan_sec:, bulk: true, strict_upstream: true) }
+
+      let(:held) { [] }
+
+      before do
         stub_const("Homebrew::Vulns::Match::BULK_CHUNK", 1)
         allow(Homebrew::Vulns::OSV).to receive(:query_batch) do |queries|
           raise Homebrew::Vulns::OSV::ApiError, "503" unless queries.fetch(0)[:name].include?("other")
 
           [[{ "id" => "CVE-2024-0002" }]]
         end
-        held = []
+      end
+
+      it "holds that chunk and continues the next" do
         yielded = []
         bulk.each_advisory_batch([requests, other], on_error: ->(f, _e) { held << f.name }) do |f, hits|
           yielded << [f.name, hits.map(&:canonical_id)]
@@ -769,42 +904,57 @@ RSpec.describe Homebrew::Vulns::Match do
       end
     end
 
-    it "sends every formula's queries through one OSV.query_batch and yields per-formula hits", :aggregate_failures do
-      a = formula("aa", url: "https://github.com/owner/aa/archive/refs/tags/v1.0.tar.gz")
-      b = formula("bb", url: "https://github.com/owner/bb/archive/refs/tags/v2.0.tar.gz")
-      bulk = described_class.new(repology:, cpan_sec:, bulk: true)
+    context "with two formulae" do
+      subject(:bulk) { described_class.new(repology:, cpan_sec:, bulk: true) }
 
-      expect(Homebrew::Vulns::OSV).to receive(:query_batch).once.with(
-        [
-          { ecosystem: "GIT", name: "https://github.com/owner/aa", version: nil },
-          { ecosystem: "GIT", name: "https://github.com/owner/bb", version: nil },
-        ],
-      ).and_return([[{ "id" => "CVE-2024-0001" }], []])
-      allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("CVE-2024-0001")
-                                                            .and_return({ "id" => "CVE-2024-0001" })
+      let(:a) { formula("aa", url: "https://github.com/owner/aa/archive/refs/tags/v1.0.tar.gz") }
 
-      yielded = T.let([], T::Array[[String, T::Array[String]]])
-      bulk.each_advisory_batch([a, b]) { |f, hits| yielded << [f.name, hits.map(&:canonical_id)] }
+      let(:b) { formula("bb", url: "https://github.com/owner/bb/archive/refs/tags/v2.0.tar.gz") }
 
-      expect(yielded).to eq [["aa", ["CVE-2024-0001"]], ["bb", []]]
+      let(:query) do
+        receive(:query_batch).once.with(
+          [
+            { ecosystem: "GIT", name: "https://github.com/owner/aa", version: nil },
+            { ecosystem: "GIT", name: "https://github.com/owner/bb", version: nil },
+          ],
+        ).and_return([[{ "id" => "CVE-2024-0001" }], []])
+      end
+
+      before do
+        allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with("CVE-2024-0001")
+                                                              .and_return({ "id" => "CVE-2024-0001" })
+      end
+
+      it "sends every formula's queries through one OSV.query_batch and yields per-formula hits",
+         :aggregate_failures do
+        expect(Homebrew::Vulns::OSV).to query
+        yielded = T.let([], T::Array[[String, T::Array[String]]])
+        bulk.each_advisory_batch([a, b]) { |f, hits| yielded << [f.name, hits.map(&:canonical_id)] }
+        expect(yielded).to eq [["aa", ["CVE-2024-0001"]], ["bb", []]]
+      end
     end
 
-    it "does not identify or query a formula skipped by reviewed overrides", :aggregate_failures do
-      skipped = formula("aa", url: "https://github.com/owner/aa/archive/refs/tags/v1.0.tar.gz")
-      overrides = Homebrew::Vulns::AdvisoryOverrides.new({ "aa" => { "skip" => true } })
-      bulk = described_class.new(repology:, cpan_sec:, overrides:, bulk: true)
-      expect(bulk).not_to receive(:identify)
-      expect(Homebrew::Vulns::OSV).not_to receive(:query_batch)
+    context "with a formula skipped by reviewed overrides" do
+      subject(:bulk) { described_class.new(repology:, cpan_sec:, overrides:, bulk: true) }
 
-      yielded = []
-      bulk.each_advisory_batch([skipped]) { |formula, hits| yielded << [formula.name, hits] }
+      let!(:skipped) { formula("aa", url: "https://github.com/owner/aa/archive/refs/tags/v1.0.tar.gz") }
 
-      expect(yielded).to eq [["aa", []]]
+      let(:overrides) { Homebrew::Vulns::AdvisoryOverrides.new({ "aa" => { "skip" => true } }) }
+
+      it "neither identifies nor queries the formula", :aggregate_failures do
+        expect(bulk).not_to receive(:identify)
+        expect(Homebrew::Vulns::OSV).not_to receive(:query_batch)
+
+        yielded = []
+        bulk.each_advisory_batch([skipped]) { |formula, hits| yielded << [formula.name, hits] }
+
+        expect(yielded).to eq [["aa", []]]
+      end
     end
   end
 
   describe "#advisories_for" do
-    let(:exiftool) do
+    subject(:exiftool) do
       formula("exiftool") do
         T.bind(self, T.class_of(Formula))
         url "https://cpan.metacpan.org/authors/id/E/EX/EXIFTOOL/Image-ExifTool-13.55.tar.gz"
@@ -814,35 +964,43 @@ RSpec.describe Homebrew::Vulns::Match do
 
     before { stub_repology_lookup({ "Debian" => ["libimage-exiftool-perl"] }) }
 
-    it "queries versionlessly, resolves distro upstream to CVEs, and dedups by CVE alias", :aggregate_failures do
-      expect(Homebrew::Vulns::OSV).to receive(:query_batch).with(
-        [
-          { ecosystem: "GIT", name: "https://github.com/exiftool/exiftool", version: nil },
-          { ecosystem: "Debian", name: "libimage-exiftool-perl", version: nil },
-        ],
-      ).and_return(
-        [
-          [{ "id" => "CVE-2021-22204" }],
-          [{ "id" => "DEBIAN-CVE-2021-22204" }, { "id" => "DSA-4910-1" }],
-        ],
-      )
-      [
-        { "id" => "CVE-2021-22204", "aliases" => ["GHSA-xxxx"] },
-        { "id" => "DEBIAN-CVE-2021-22204", "upstream" => ["CVE-2021-22204"] },
-        { "id" => "DSA-4910-1", "upstream" => ["CVE-2021-22204", "CVE-2021-99999"] },
-        { "id" => "CVE-2021-99999" },
-      ].each do |record|
-        allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with(record.fetch("id")).and_return(record)
+    context "with matching distro, Git and CPAN advisories" do
+      subject(:hits) { matcher.advisories_for(exiftool) }
+
+      let(:query) do
+        receive(:query_batch).with(
+          [
+            { ecosystem: "GIT", name: "https://github.com/exiftool/exiftool", version: nil },
+            { ecosystem: "Debian", name: "libimage-exiftool-perl", version: nil },
+          ],
+        ).and_return(
+          [
+            [{ "id" => "CVE-2021-22204" }],
+            [{ "id" => "DEBIAN-CVE-2021-22204" }, { "id" => "DSA-4910-1" }],
+          ],
+        )
       end
 
-      hits = matcher.advisories_for(exiftool)
+      let(:merged) { hits.to_h { |h| [h.canonical_id, h] }.fetch("CVE-2021-22204") }
 
-      expect(hits.map(&:canonical_id).sort).to eq ["CVE-2021-22204", "CVE-2021-99999"]
-      merged = hits.to_h { |h| [h.canonical_id, h] }.fetch("CVE-2021-22204")
-      expect(merged.strategy).to eq :git
-      expect(merged.identifiers).to include("CVE-2021-22204", "GHSA-xxxx")
-      expect(merged.evidence.map(&:strategy).uniq.sort).to eq [:cpansa, :distro, :git]
-      expect(merged.evidence.find { |e| e.strategy == :cpansa }&.advisory).not_to be_nil
+      before do
+        [
+          { "id" => "CVE-2021-22204", "aliases" => ["GHSA-xxxx"] },
+          { "id" => "DEBIAN-CVE-2021-22204", "upstream" => ["CVE-2021-22204"] },
+          { "id" => "DSA-4910-1", "upstream" => ["CVE-2021-22204", "CVE-2021-99999"] },
+          { "id" => "CVE-2021-99999" },
+        ].each do |record|
+          allow(Homebrew::Vulns::OSV).to receive(:vulnerability).with(record.fetch("id")).and_return(record)
+        end
+      end
+
+      it "queries versionlessly, resolves distro upstream to CVEs, and dedups by CVE alias", :aggregate_failures do
+        expect(Homebrew::Vulns::OSV).to query
+        expect(hits.map(&:canonical_id).sort).to eq ["CVE-2021-22204", "CVE-2021-99999"]
+        expect(merged).to have_attributes(strategy: :git, identifiers: include("CVE-2021-22204", "GHSA-xxxx"))
+        expect(merged.evidence.map(&:strategy).uniq.sort).to eq [:cpansa, :distro, :git]
+        expect(merged.evidence.find { |e| e.strategy == :cpansa }&.advisory).not_to be_nil
+      end
     end
 
     it "returns [] without hitting OSV when nothing is identifiable", :aggregate_failures do
@@ -872,7 +1030,8 @@ RSpec.describe Homebrew::Vulns::Match do
         end
       end
     end
-    let(:now) { Time.utc(2026, 7, 27, 12, 0, 0) }
+
+    def report_time = Time.utc(2026, 7, 27, 12, 0, 0)
 
     def registry_hit(affected_events:, subject_version: "2.31.0", resource: nil, name: "requests")
       make_hit(
@@ -886,27 +1045,29 @@ RSpec.describe Homebrew::Vulns::Match do
       )
     end
 
-    it "emits fixed=pkg_version and fix: bump when the range says the shipped version is not affected",
-       :aggregate_failures do
-      hit = registry_hit(affected_events: [{ "introduced" => "0" }, { "fixed" => "2.28.1" }])
+    context "when the range says the shipped version is not affected" do
+      let(:hit) { registry_hit(affected_events: [{ "introduced" => "0" }, { "fixed" => "2.28.1" }]) }
 
-      record = matcher.to_brew_record(requests, hit, now:)
+      it "emits fixed=pkg_version and fix: bump",
+         :aggregate_failures do
+        record = matcher.to_brew_record(requests, hit, now: report_time)
 
-      expect(record).to include(
-        id:                "BREW-requests-CVE-2024-1234",
-        upstream:          ["CVE-2024-1234", "GHSA-abcd"],
-        severity:          [{ "type" => "CVSS_V3", "score" => "..." }],
-        references:        [{ "type" => "ADVISORY", "url" => "https://x" }],
-        database_specific: include(source: "matched", strategy: "registry", confidence: "high"),
-      )
-      expect(matcher.record_id(requests, hit))
-        .to eq Homebrew::Vulns::OsvExport.record_for(requests, "CVE-2024-1234", now:)[:id]
-      expect(record[:affected].first).to include(
-        package:            { ecosystem: "Homebrew", name: "requests", purl: "pkg:brew/requests" },
-        ranges:             [{ type:   "ECOSYSTEM",
-                               events: [{ introduced: "0" }, { fixed: requests.pkg_version.to_s }] }],
-        ecosystem_specific: { fix: "bump", range_state: "fixed", upstream_fixed_in: "2.28.1" },
-      )
+        expect(record).to include(
+          id:                "BREW-requests-CVE-2024-1234",
+          upstream:          ["CVE-2024-1234", "GHSA-abcd"],
+          severity:          [{ "type" => "CVSS_V3", "score" => "..." }],
+          references:        [{ "type" => "ADVISORY", "url" => "https://x" }],
+          database_specific: include(source: "matched", strategy: "registry", confidence: "high"),
+        )
+        expect(matcher.record_id(requests, hit))
+          .to eq Homebrew::Vulns::OsvExport.record_for(requests, "CVE-2024-1234", now: report_time)[:id]
+        expect(record[:affected].first).to include(
+          package:            { ecosystem: "Homebrew", name: "requests", purl: "pkg:brew/requests" },
+          ranges:             [{ type:   "ECOSYSTEM",
+                                 events: [{ introduced: "0" }, { fixed: requests.pkg_version.to_s }] }],
+          ecosystem_specific: { fix: "bump", range_state: "fixed", upstream_fixed_in: "2.28.1" },
+        )
+      end
     end
 
     it "does not mark a shared current label fixed when its complete history is open" do
@@ -915,57 +1076,65 @@ RSpec.describe Homebrew::Vulns::Match do
         state: :range, reasons: [], intervals: [Homebrew::Vulns::Match::Interval.new(introduced: "2.31.0")],
       )
 
-      expect(matcher.to_brew_record(requests, hit, history:, now:).dig(:affected, 0, :ecosystem_specific))
+      expect(matcher.to_brew_record(requests, hit, history:, now: report_time).dig(:affected, 0, :ecosystem_specific))
         .to eq(fix: nil, range_state: "affected", upstream_fixed_in: "2.28.1")
     end
 
-    it "deduplicates exported evidence after removing internal provenance" do
-      records = ["CVE-2024-1234", "GHSA-abcd"].map do |id|
-        cve = id == "CVE-2024-1234"
-        vulnerability = vuln(
-          "id"       => id,
-          "aliases"  => [cve ? "GHSA-abcd" : "CVE-2024-1234"],
-          "affected" => [{
-            "package" => { "ecosystem" => "PyPI", "name" => "requests" },
-            "ranges"  => [{ "type" => "ECOSYSTEM", "events" => [
-              { "introduced" => "0" }, { "fixed" => "2.28.1" }
-            ] }],
-          }],
-        )
-        make_hit(vulnerability, ev(:registry, ecosystem: "PyPI", name: "requests",
-                                              subject_version: "2.31.0", key: "pkg:pypi/requests@2.31.0"))
+    context "with internal provenance" do
+      let(:records) do
+        ["CVE-2024-1234", "GHSA-abcd"].map do |id|
+          cve = id == "CVE-2024-1234"
+          vulnerability = vuln(
+            "id"       => id,
+            "aliases"  => [cve ? "GHSA-abcd" : "CVE-2024-1234"],
+            "affected" => [{
+              "package" => { "ecosystem" => "PyPI", "name" => "requests" },
+              "ranges"  => [{ "type" => "ECOSYSTEM", "events" => [
+                { "introduced" => "0" }, { "fixed" => "2.28.1" }
+              ] }],
+            }],
+          )
+          make_hit(vulnerability, ev(:registry, ecosystem: "PyPI", name: "requests",
+                                                subject_version: "2.31.0", key: "pkg:pypi/requests@2.31.0"))
+        end
       end
-      hit = matcher.dedup_by_aliases(records).fetch(0)
 
-      evidence = matcher.to_brew_record(requests, hit, now:)
-                        .dig(:database_specific, :upstream_evidence)
-      expect(evidence).to eq [{
-        strategy:        :registry,
-        ecosystem:       "PyPI",
-        name:            "requests",
-        subject_version: "2.31.0",
-        key:             "pkg:pypi/requests@2.31.0",
-      }]
+      it "deduplicates exported evidence after removing provenance" do
+        hit = matcher.dedup_by_aliases(records).fetch(0)
+
+        evidence = matcher.to_brew_record(requests, hit, now: report_time).dig(:database_specific, :upstream_evidence)
+        expect(evidence).to eq [{
+          strategy:        :registry,
+          ecosystem:       "PyPI",
+          name:            "requests",
+          subject_version: "2.31.0",
+          key:             "pkg:pypi/requests@2.31.0",
+        }]
+      end
     end
 
-    it "keeps exported evidence for separate resources of the same package" do
-      vulnerability = vuln("id" => "CVE-2024-1234")
-      evidence = ["first", "second"].map do |resource|
-        ev(:registry, ecosystem: "PyPI", name: "requests", subject_version: "2.31.0",
-                      key: "pkg:pypi/requests@2.31.0", resource:)
+    context "for separate resources of the same package" do
+      let(:hit) do
+        vulnerability = vuln("id" => "CVE-2024-1234")
+        evidence = ["first", "second"].map do |resource|
+          ev(:registry, ecosystem: "PyPI", name: "requests", subject_version: "2.31.0",
+                        key: "pkg:pypi/requests@2.31.0", resource:)
+        end
+        make_hit(vulnerability, *evidence)
       end
-      hit = make_hit(vulnerability, *evidence)
 
-      expect(matcher.to_brew_record(requests, hit, now:)
-                    .dig(:database_specific, :upstream_evidence)
-                    .map { |row| row[:resource] })
-        .to eq ["first", "second"]
+      it "keeps exported evidence" do
+        expect(matcher.to_brew_record(requests, hit, now: report_time)
+                      .dig(:database_specific, :upstream_evidence)
+                      .map { |row| row[:resource] })
+          .to eq ["first", "second"]
+      end
     end
 
     it "emits no fixed event and fix: nil when the range says the shipped version is still affected" do
       hit = registry_hit(affected_events: [{ "introduced" => "0" }, { "fixed" => "2.32.0" }])
 
-      record = matcher.to_brew_record(requests, hit, now:)
+      record = matcher.to_brew_record(requests, hit, now: report_time)
 
       aff = record[:affected].first
       expect(aff).to include(
@@ -977,63 +1146,76 @@ RSpec.describe Homebrew::Vulns::Match do
     it "does not report last_affected as an upstream fix version" do
       hit = registry_hit(affected_events: [{ "introduced" => "0" }, { "last_affected" => "2.0" }])
 
-      record = matcher.to_brew_record(requests, hit, now:)
+      record = matcher.to_brew_record(requests, hit, now: report_time)
 
       expect([record.dig(:affected, 0, :ranges, 0, :events), record.dig(:affected, 0, :ecosystem_specific)])
         .to eq([[{ introduced: "0" }, { fixed: requests.pkg_version.to_s }], { fix: "bump", range_state: "fixed" }])
     end
 
-    it "applies a reviewed advisory override before emitting the range state and upstream fix" do
-      overrides = Homebrew::Vulns::AdvisoryOverrides.new({
-        "requests" => { "advisories" => {
-          "CVE-2024-1234" => { "range_state" => "affected", "upstream_fixed_in" => nil },
-        } },
-      })
-      overridden = described_class.new(repology:, cpan_sec:, overrides:)
-      hit = registry_hit(affected_events: [{ "introduced" => "0" }, { "fixed" => "2.31.0" }])
+    context "with a reviewed advisory override" do
+      let(:record) do
+        overrides = Homebrew::Vulns::AdvisoryOverrides.new({
+          "requests" => { "advisories" => {
+            "CVE-2024-1234" => { "range_state" => "affected", "upstream_fixed_in" => nil },
+          } },
+        })
+        overridden = described_class.new(repology:, cpan_sec:, overrides:)
+        hit = registry_hit(affected_events: [{ "introduced" => "0" }, { "fixed" => "2.31.0" }])
 
-      record = overridden.to_brew_record(requests, hit, now:)
+        overridden.to_brew_record(requests, hit, now: report_time)
+      end
 
-      expect([record.dig(:affected, 0, :ranges, 0, :events), record.dig(:affected, 0, :ecosystem_specific)])
-        .to eq([[{ introduced: "0" }], { fix: nil, range_state: "affected" }])
+      it "applies the override before emitting range state and upstream fix" do
+        expect([record.dig(:affected, 0, :ranges, 0, :events), record.dig(:affected, 0, :ecosystem_specific)])
+          .to eq([[{ introduced: "0" }], { fix: nil, range_state: "affected" }])
+      end
     end
 
-    it "can supply a reviewed upstream fix after a last_affected boundary", :aggregate_failures do
-      overrides = Homebrew::Vulns::AdvisoryOverrides.new({
-        "requests" => { "advisories" => {
-          "CVE-2024-1234" => { "upstream_fixed_in" => "2.1" },
-        } },
-      })
-      overridden = described_class.new(repology:, cpan_sec:, overrides:)
-      hit = registry_hit(affected_events: [{ "introduced" => "0" }, { "last_affected" => "2.0" }])
+    context "with a last_affected boundary" do
+      let!(:overridden) do
+        overrides = Homebrew::Vulns::AdvisoryOverrides.new({
+          "requests" => { "advisories" => {
+            "CVE-2024-1234" => { "upstream_fixed_in" => "2.1" },
+          } },
+        })
+        described_class.new(repology:, cpan_sec:, overrides:)
+      end
 
-      record = overridden.to_brew_record(requests, hit, now:)
+      it "can supply a reviewed upstream fix", :aggregate_failures do
+        hit = registry_hit(affected_events: [{ "introduced" => "0" }, { "last_affected" => "2.0" }])
 
-      expect(record.dig(:affected, 0, :ecosystem_specific, :upstream_fixed_in)).to eq "2.1"
-      expect(overridden.range_status(hit, formula_name: "other")&.first)
-        .to have_attributes(state: :fixed, fixed_in: nil)
+        record = overridden.to_brew_record(requests, hit, now: report_time)
+
+        expect(record.dig(:affected, 0, :ecosystem_specific, :upstream_fixed_in)).to eq "2.1"
+        expect(overridden.range_status(hit, formula_name: "other")&.first)
+          .to have_attributes(state: :fixed, fixed_in: nil)
+      end
     end
 
-    it "emits fix: nil and demotes confidence when no comparable range exists (GIT-only)", :aggregate_failures do
-      hit = make_hit(
-        vuln("id" => "CVE-2026-32316", "affected" => [
-          { "package" => { "ecosystem" => "GIT", "name" => "https://github.com/jqlang/jq" },
-            "ranges"  => [{ "type" => "GIT", "events" => [{ "fixed" => "e47e56d" }] }] },
-        ]),
-        ev(:git, ecosystem: "GIT", name: "https://github.com/jqlang/jq", subject_version: "1.8.1"),
-      )
+    context "when no comparable range exists (GIT-only)" do
+      let(:record) do
+        hit = make_hit(
+          vuln("id" => "CVE-2026-32316", "affected" => [
+            { "package" => { "ecosystem" => "GIT", "name" => "https://github.com/jqlang/jq" },
+              "ranges"  => [{ "type" => "GIT", "events" => [{ "fixed" => "e47e56d" }] }] },
+          ]),
+          ev(:git, ecosystem: "GIT", name: "https://github.com/jqlang/jq", subject_version: "1.8.1"),
+        )
 
-      record = matcher.to_brew_record(requests, hit, now:)
+        matcher.to_brew_record(requests, hit, now: report_time)
+      end
 
-      expect(record.dig(:affected, 0, :ranges, 0, :events)).to eq [{ introduced: "0" }]
-      expect(record.dig(:affected, 0, :ecosystem_specific)).to eq(fix: nil)
-      expect(record.dig(:database_specific, :confidence)).to eq "medium"
+      it "emits fix: nil and demotes confidence", :aggregate_failures do
+        expect(record.dig(:affected, 0, :ranges, 0, :events)).to eq [{ introduced: "0" }]
+        expect(record.dig(:affected, 0, :ecosystem_specific)).to eq(fix: nil)
+        expect(record.dig(:database_specific, :confidence)).to eq "medium"
+      end
     end
 
     it "records not_applicable and does not emit fixed for a version below every introduced" do
       hit = registry_hit(affected_events: [{ "introduced" => "3.0.0" }, { "fixed" => "3.0.4" }])
 
-      record = matcher.to_brew_record(requests, hit, now:)
+      record = matcher.to_brew_record(requests, hit, now: report_time)
 
       expect([record.dig(:affected, 0, :ranges, 0, :events), record.dig(:affected, 0, :ecosystem_specific)])
         .to eq([[{ introduced: "0" }], { fix: nil, range_state: "not_applicable" }])
@@ -1042,7 +1224,7 @@ RSpec.describe Homebrew::Vulns::Match do
     it "prefers an explicit first_fixed over the derived value" do
       hit = registry_hit(affected_events: [{ "introduced" => "0" }, { "fixed" => "2.28.1" }])
 
-      record = matcher.to_brew_record(requests, hit, first_fixed: "2.28.1_1", now:)
+      record = matcher.to_brew_record(requests, hit, first_fixed: "2.28.1_1", now: report_time)
 
       expect(record.dig(:affected, 0, :ranges, 0, :events)).to eq [{ introduced: "0" }, { fixed: "2.28.1_1" }]
     end
@@ -1051,7 +1233,7 @@ RSpec.describe Homebrew::Vulns::Match do
       hit = registry_hit(affected_events: [{ "introduced" => "0" }, { "fixed" => "2024.2.2" }],
                          subject_version: "2024.2.2", resource: "certifi", name: "certifi")
 
-      record = matcher.to_brew_record(requests, hit, now:)
+      record = matcher.to_brew_record(requests, hit, now: report_time)
 
       expect(record.dig(:affected, 0, :ecosystem_specific))
         .to eq(fix: "bump", range_state: "fixed", upstream_fixed_in: "2024.2.2",
@@ -1061,12 +1243,13 @@ RSpec.describe Homebrew::Vulns::Match do
   end
 
   describe "CPANSA prerelease subjects" do
-    let(:matcher) do
+    subject(:matcher) do
       overrides = Homebrew::Vulns::AdvisoryOverrides.new({
         "cpan-example" => { "registry_package" => { "ecosystem" => "CPAN", "name" => "Example" } },
       })
       described_class.new(repology:, cpan_sec:, overrides:)
     end
+
     let(:cpan_formula) do
       formula("cpan-example") do
         T.bind(self, T.class_of(Formula))
@@ -1214,18 +1397,23 @@ RSpec.describe Homebrew::Vulns::Match do
         .to eq :affected
     end
 
-    it "does not declare never affected when a rebuild suffix crosses the introduction" do
-      current = prerelease_formula("2026.2.23")
-      older = [prerelease_formula("2026.2.22-2"), prerelease_formula("2026.2.21-2")]
-      history = instance_double(Homebrew::Vulns::History)
-      allow(Homebrew::Vulns::History).to receive(:new).and_return(history)
-      allow(history).to receive(:walk).with(current, complete: true, reuse_platforms: false) do |&block|
-        older.each { |old| block.call(old) }
-        nil
+    context "when a rebuild suffix crosses the introduction" do
+      let!(:current) { prerelease_formula("2026.2.23") }
+
+      before do
+        older = [prerelease_formula("2026.2.22-2"), prerelease_formula("2026.2.21-2")]
+        history = instance_double(Homebrew::Vulns::History)
+        allow(Homebrew::Vulns::History).to receive(:new).and_return(history)
+        allow(history).to receive(:walk).with(current, complete: true, reuse_platforms: false) do |&block|
+          older.each { |old| block.call(old) }
+          nil
+        end
       end
 
-      expect(matcher.reconcile_history(current, prerelease_hit))
-        .to have_attributes(state: :unresolved, introduced: nil, fixed: nil, reasons: [:prerelease_boundary])
+      it "does not declare never affected" do
+        expect(matcher.reconcile_history(current, prerelease_hit))
+          .to have_attributes(state: :unresolved, introduced: nil, fixed: nil, reasons: [:prerelease_boundary])
+      end
     end
 
     it "holds daily fixed-history walks at an ambiguous introduction" do
@@ -1237,25 +1425,33 @@ RSpec.describe Homebrew::Vulns::Match do
       expect(matcher.first_fixed_version(current, prerelease_hit)).to eq :history_unavailable
     end
 
-    it "holds daily reintroduction history at an ambiguous introduction" do
-      current = prerelease_formula("2026.2.22")
-      history = instance_double(Homebrew::Vulns::History)
-      allow(Homebrew::Vulns::History).to receive(:new).and_return(history)
-      allow(history).to receive(:walk).with(current).and_yield(prerelease_formula("2026.2.22-2"))
+    context "with an ambiguous introduction" do
+      let!(:current) { prerelease_formula("2026.2.22") }
 
-      expect(matcher.first_reintroduced_version(current, prerelease_hit(subject_version: "2026.2.22")))
-        .to eq :history_unavailable
+      it "holds daily reintroduction history" do
+        history = instance_double(Homebrew::Vulns::History)
+        allow(Homebrew::Vulns::History).to receive(:new).and_return(history)
+        allow(history).to receive(:walk).with(current).and_yield(prerelease_formula("2026.2.22-2"))
+
+        expect(matcher.first_reintroduced_version(current, prerelease_hit(subject_version: "2026.2.22")))
+          .to eq :history_unavailable
+      end
     end
 
-    it "holds daily resource history at an ambiguous fix" do
-      current = prerelease_formula("2026.2.23")
-      history = instance_double(Homebrew::Vulns::History)
-      allow(Homebrew::Vulns::History).to receive(:new).and_return(history)
-      allow(history).to receive(:walk).with(current).and_yield(prerelease_formula("2026.2.22-2"))
+    context "with an ambiguous fix" do
+      let!(:current) { prerelease_formula("2026.2.23") }
 
-      expect(matcher.first_fixed_version(current, prerelease_hit(introduced: "0", fixed: "2026.2.22",
-                                                                 resource: "dependency")))
-        .to eq :history_unavailable
+      before do
+        history = instance_double(Homebrew::Vulns::History)
+        allow(Homebrew::Vulns::History).to receive(:new).and_return(history)
+        allow(history).to receive(:walk).with(current).and_yield(prerelease_formula("2026.2.22-2"))
+      end
+
+      it "holds daily resource history" do
+        expect(matcher.first_fixed_version(current, prerelease_hit(introduced: "0", fixed: "2026.2.22",
+                                                                   resource: "dependency")))
+          .to eq :history_unavailable
+      end
     end
 
     it "holds ambiguous current subjects even when another subject is affected" do
@@ -1359,25 +1555,29 @@ RSpec.describe Homebrew::Vulns::Match do
       hit_with_range({ "introduced" => "0" }, { "fixed" => fixed })
     end
 
-    describe "#reconcile_history" do
+    def resource_hit
+      make_hit(
+        vuln("id" => "CVE-1", "affected" => [
+          { "package" => { "ecosystem" => "PyPI", "name" => "certifi" },
+            "ranges"  => [{ "type" => "ECOSYSTEM", "events" => [
+              { "introduced" => "0" }, { "fixed" => "1.2" }
+            ] }] },
+        ]),
+        ev(:registry, ecosystem: "PyPI", name: "certifi", subject_version: "1.2", resource: "certifi"),
+      )
+    end
+
+    shared_context "for #reconcile_history" do
       before do
         allow(Utils).to receive(:popen_read).with(
           "git", "-C", anything, "diff-tree", "--root", "--no-commit-id", "--name-only",
           "--find-renames", "--diff-filter=AR", "-r", anything, safe: true
         ).and_return("Formula/r/requests.rb\n")
       end
+    end
 
-      def resource_hit
-        make_hit(
-          vuln("id" => "CVE-1", "affected" => [
-            { "package" => { "ecosystem" => "PyPI", "name" => "certifi" },
-              "ranges"  => [{ "type" => "ECOSYSTEM", "events" => [
-                { "introduced" => "0" }, { "fixed" => "1.2" }
-              ] }] },
-          ]),
-          ev(:registry, ecosystem: "PyPI", name: "certifi", subject_version: "1.2", resource: "certifi"),
-        )
-      end
+    describe "#reconcile_history" do
+      include_context "for #reconcile_history"
 
       it "finds both boundaries independently of the ingestion version" do
         stub_history(["2.31.0", "2.30.0", "2.28.1", "2.28.0", "2.27.0"])
@@ -1406,25 +1606,6 @@ RSpec.describe Homebrew::Vulns::Match do
 
         expect(matcher.reconcile_history(requests, hit_fixed_at("2.28.1")))
           .to have_attributes(state: :unresolved, introduced: nil, fixed: nil, reasons: [:history_unavailable])
-      end
-
-      it "holds unreadable history at every position, including a possible reintroduction or never-affected result" do
-        histories = {
-          "before the first affected build"        => ["2.31.0", "2.28.1", "2.28.0", nil, "2.20.0"],
-          "inside the affected span"               => ["2.31.0", "2.28.1", "2.28.0", nil, "2.27.0"],
-          "between the affected and fixed builds"  => ["2.31.0", "2.28.1", nil, "2.28.0", "2.27.0"],
-          "after an apparent fix"                  => ["2.31.0", nil, "2.28.1", "2.28.0", "2.27.0"],
-          "possibly hiding a later reintroduction" => [nil, "2.31.0", "2.28.1", "2.28.0", "2.27.0"],
-          "in apparently never-affected history"   => ["2.31.0", "2.30.0", nil, "2.29.0"],
-        }
-        hit = hit_with_range({ "introduced" => "2.25.0" }, { "fixed" => "2.28.1" })
-        results = histories.transform_values do |versions|
-          stub_history(versions)
-          result = described_class.new(repology:, cpan_sec:).reconcile_history(requests, hit)
-          [result.state, result.introduced, result.fixed, result.reasons.include?(:history_unavailable)]
-        end
-
-        expect(results).to eq histories.transform_values { [:unresolved, nil, nil, true] }
       end
 
       it "reconstructs every closed affected interval" do
@@ -1478,39 +1659,12 @@ RSpec.describe Homebrew::Vulns::Match do
         ]
       end
 
-      it "holds unknown observations around every boundary of split history" do
-        known = [["2.32.0", "1.2"], ["2.31.0", "1.0"], ["2.30.0", "1.2"], ["2.29.0", "1.0"]]
-        results = (0..known.length).map do |position|
-          stub_history([*known.take(position), nil, *known.drop(position)])
-          described_class.new(repology:, cpan_sec:).reconcile_history(requests, resource_hit)
-        end
-
-        expect(results).to all(have_attributes(state: :unresolved, intervals: [], reasons: [:history_unavailable]))
-      end
-
       it "holds a rollback below an unclosed later affected interval" do
         current = stub_history([["2.31.0", "1.2"], ["3.0.0", "1.0"],
                                 ["2.30.0", "1.2"], ["2.29.0", "1.0"]]).fetch(0)
 
         expect(matcher.reconcile_history(current, resource_hit))
           .to have_attributes(state: :unresolved, intervals: [], reasons: [:unrepresentable_interval])
-      end
-
-      it "holds an upstream alias conflict in the second affected interval" do
-        stub_history([["2.32.0", "1.2"], ["2.31.0", "1.1"], ["2.30.0", "1.2"], ["2.29.0", "1.0"]])
-        first = resource_hit
-        other = vuln("id" => "GHSA-1", "aliases" => ["CVE-1"], "affected" => [
-          { "package" => { "ecosystem" => "PyPI", "name" => "certifi" },
-            "ranges"  => [{ "type" => "ECOSYSTEM", "events" => [
-              { "introduced" => "0" }, { "fixed" => "1.1" }
-            ] }] },
-        ])
-        hit = make_hit(first.vulnerability, *first.evidence,
-                       ev(:registry, ecosystem: "PyPI", name: "certifi", subject_version: "1.2", resource: "certifi")
-                         .with_source(other))
-
-        expect(matcher.reconcile_history(requests, hit))
-          .to have_attributes(state: :unresolved, intervals: [], reasons: [:conflicting_upstream])
       end
 
       it "holds split history when an upstream override needs review" do
@@ -1523,34 +1677,6 @@ RSpec.describe Homebrew::Vulns::Match do
           .to have_attributes(state: :unresolved, intervals: [], reasons: [:upstream_override_requires_review])
       end
 
-      it "does not hide disagreement between upstream aliases" do
-        stub_history(["2.31.0", "2.29.0", "2.27.0"])
-        first = hit_fixed_at("2.28.1")
-        other = vuln("id" => "GHSA-1", "aliases" => ["CVE-1"], "affected" => [
-          { "package" => { "ecosystem" => "PyPI", "name" => "requests" },
-            "ranges"  => [{ "type" => "ECOSYSTEM", "events" => [
-              { "introduced" => "0" }, { "fixed" => "2.30.0" }
-            ] }] },
-        ])
-        hit = make_hit(
-          first.vulnerability, *first.evidence,
-          ev(:registry, ecosystem: "PyPI", name: "requests", subject_version: "2.31.0").with_source(other)
-        )
-
-        expect(matcher.reconcile_history(requests, hit))
-          .to have_attributes(state: :unresolved, reasons: [:conflicting_upstream])
-      end
-
-      it "does not let an affected subject hide an uncomparable subject" do
-        stub_history(["2.31.0", "2.30.0"])
-        first = hit_fixed_at("2.32.0")
-        hit = make_hit(first.vulnerability, *first.evidence,
-                       ev(:git, ecosystem: "GIT", name: "https://example.com/unknown", subject_version: nil))
-
-        expect(matcher.reconcile_history(requests, hit))
-          .to have_attributes(state: :unresolved, reasons: [:uncomparable_source])
-      end
-
       it "requires review for an advisory-specific patch at the fix boundary" do
         formulae = stub_history(["2.31.0", "2.28.1", "2.28.0"])
         allow(formulae.fetch(1)).to receive(:serialized_patches)
@@ -1558,19 +1684,6 @@ RSpec.describe Homebrew::Vulns::Match do
 
         expect(matcher.reconcile_history(requests, hit_fixed_at("2.28.1")))
           .to have_attributes(state: :unresolved, reasons: [:advisory_patch_requires_review])
-      end
-
-      it "holds split history for an advisory patch at either fix boundary" do
-        results = [0, 2].map do |boundary|
-          formulae = stub_history([["2.31.0", "1.2"], ["2.30.0", "1.0"],
-                                   ["2.29.0", "1.2"], ["2.28.0", "1.0"]])
-          allow(formulae.fetch(boundary)).to receive(:serialized_patches)
-            .and_return([{ "resolves" => [{ "type" => "security", "id" => "CVE-1" }] }])
-
-          described_class.new(repology:, cpan_sec:).reconcile_history(requests, resource_hit)
-        end
-
-        expect(results).to all(have_attributes(state: :unresolved, reasons: [:advisory_patch_requires_review]))
       end
 
       it "does not block on patches after the affected interval and fix boundary" do
@@ -1647,88 +1760,11 @@ RSpec.describe Homebrew::Vulns::Match do
           .to have_attributes(state: :unresolved, reasons: [:unrepresentable_interval])
       end
 
-      it "recognises a resource patch referencing an advisory alias through its URL" do
-        patched = formula("requests") do
-          T.bind(self, T.class_of(Formula))
-          url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-2.31.0.tar.gz"
-          resource "certifi" do
-            url "https://files.pythonhosted.org/packages/11/22/33/certifi-1.0.tar.gz"
-            patch do
-              url "https://example.com/CVE-2026-12345.patch"
-              sha256 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-            end
-          end
-        end
-        first = resource_hit
-        alias_record = vuln("id" => "CVE-2026-12345", "aliases" => ["CVE-1"])
-        hit = make_hit(alias_record, *first.evidence)
-
-        expect(matcher.reconciliation_observation(patched, hit)).to have_attributes(patched: true)
-      end
-
-      it "does not require review merely because a formula uses inreplace" do
-        rewritten = formula("requests") do
-          T.bind(self, T.class_of(Formula))
-          url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-2.31.0.tar.gz"
-          def install
-            T.bind(self, Formula)
-            inreplace "script.py", "/usr/bin/python3", "python3"
-          end
-        end
-        stub_history(["2.31.0", "2.28.1", "2.28.0"])
-
-        expect(matcher.reconcile_history(rewritten, hit_fixed_at("2.28.1")))
-          .to have_attributes(state: :range, fixed: "2.28.1", reasons: [])
-      end
-
-      it "leaves a renamed primary package unresolved" do
-        formulae = stub_history(["2.31.0", "2.30.0"])
-        stable = formulae.fetch(1).stable
-        raise "Expected a stable formula" unless stable
-
-        allow(stable).to receive(:url)
-          .and_return("https://files.pythonhosted.org/packages/aa/bb/cc/old-requests-2.30.0.tar.gz")
-
-        expect(matcher.reconcile_history(requests, hit_fixed_at("2.28.1")))
-          .to have_attributes(state: :unresolved, introduced: nil, fixed: nil, reasons: [:subject_changed])
-      end
-
-      it "leaves a changed primary ecosystem unresolved" do
-        formulae = stub_history(["2.31.0", "2.30.0"])
-        stable = formulae.fetch(1).stable
-        raise "Expected a stable formula" unless stable
-
-        allow(stable).to receive(:url).and_return("https://registry.npmjs.org/requests/-/requests-2.30.0.tgz")
-
-        expect(matcher.reconcile_history(requests, hit_fixed_at("2.28.1")))
-          .to have_attributes(state: :unresolved, introduced: nil, fixed: nil, reasons: [:subject_changed])
-      end
-
-      it "requires every recovered resource identity to occur in history" do
-        stub_history([["2.31.0", "1.3"], ["2.30.0", "1.2"]])
-        hit = resource_hit
-        missing = ev(:registry, ecosystem: "PyPI", name: "missing", subject_version: "1.2", resource: "missing")
-        combined = make_hit(hit.vulnerability, *hit.evidence, missing)
-
-        expect(matcher.reconcile_history(requests, combined, require_resource_presence: true))
-          .to have_attributes(state: :unresolved, reasons: [:resource_not_found])
-      end
-
       it "witnesses a renamed resource by its source package rather than its label" do
         stub_history([["2.30.0", "1.2", "renamed"]])
 
         expect(matcher.reconcile_history(requests, resource_hit, require_resource_presence: true))
           .to have_attributes(state: :never_affected, reasons: [])
-      end
-
-      it "does not use a stale stored subject version as a historical verdict" do
-        stub_history([["2.30.0", "1.0"], ["2.29.0", "0.9"]])
-        hit = resource_hit
-        evidence = hit.evidence.fetch(0).to_h.merge(subject_version: "99.0")
-        stale = make_hit(hit.vulnerability, Homebrew::Vulns::Match::Evidence.new(**evidence))
-
-        expect(matcher.reconcile_history(requests, stale, require_resource_presence: true))
-          .to have_attributes(state: :range, introduced: "2.29.0", fixed: "2.31.0", reasons: [])
       end
 
       it "holds unreadable history even after witnessing a recovered resource" do
@@ -1753,6 +1789,260 @@ RSpec.describe Homebrew::Vulns::Match do
           .and_return([{ "resolves" => [{ "type" => "security", "id" => "CVE-1" }] }])
 
         expect(matcher.reconcile_history(requests, resource_hit).reasons).to eq []
+      end
+    end
+
+    describe "#reconcile_history with unreadable history" do
+      subject(:results) do
+        histories.transform_values do |versions|
+          stub_history(versions)
+          result = described_class.new(repology:, cpan_sec:).reconcile_history(requests, hit)
+          [result.state, result.introduced, result.fixed, result.reasons.include?(:history_unavailable)]
+        end
+      end
+
+      include_context "for #reconcile_history"
+
+      let!(:histories) do
+        {
+          "before the first affected build"        => ["2.31.0", "2.28.1", "2.28.0", nil, "2.20.0"],
+          "inside the affected span"               => ["2.31.0", "2.28.1", "2.28.0", nil, "2.27.0"],
+          "between the affected and fixed builds"  => ["2.31.0", "2.28.1", nil, "2.28.0", "2.27.0"],
+          "after an apparent fix"                  => ["2.31.0", nil, "2.28.1", "2.28.0", "2.27.0"],
+          "possibly hiding a later reintroduction" => [nil, "2.31.0", "2.28.1", "2.28.0", "2.27.0"],
+          "in apparently never-affected history"   => ["2.31.0", "2.30.0", nil, "2.29.0"],
+        }
+      end
+
+      let(:hit) { hit_with_range({ "introduced" => "2.25.0" }, { "fixed" => "2.28.1" }) }
+
+      it "holds every position including possible reintroduction and never-affected results" do
+        expect(results).to eq histories.transform_values { [:unresolved, nil, nil, true] }
+      end
+    end
+
+    describe "#reconcile_history with unknown observations around split history boundaries" do
+      include_context "for #reconcile_history"
+
+      let(:known) { [["2.32.0", "1.2"], ["2.31.0", "1.0"], ["2.30.0", "1.2"], ["2.29.0", "1.0"]] }
+
+      it "holds each observation" do
+        results = (0..known.length).map do |position|
+          stub_history([*known.take(position), nil, *known.drop(position)])
+          described_class.new(repology:, cpan_sec:).reconcile_history(requests, resource_hit)
+        end
+
+        expect(results).to all(have_attributes(state: :unresolved, intervals: [], reasons: [:history_unavailable]))
+      end
+    end
+
+    describe "#reconcile_history with an upstream alias conflict in the second affected interval" do
+      subject(:first) { resource_hit }
+
+      include_context "for #reconcile_history"
+
+      let(:other) do
+        vuln("id" => "GHSA-1", "aliases" => ["CVE-1"], "affected" => [
+          { "package" => { "ecosystem" => "PyPI", "name" => "certifi" },
+            "ranges"  => [{ "type" => "ECOSYSTEM", "events" => [
+              { "introduced" => "0" }, { "fixed" => "1.1" }
+            ] }] },
+        ])
+      end
+
+      before do
+        stub_history([["2.32.0", "1.2"], ["2.31.0", "1.1"], ["2.30.0", "1.2"], ["2.29.0", "1.0"]])
+        first
+      end
+
+      it "holds the conflict" do
+        hit = make_hit(first.vulnerability, *first.evidence,
+                       ev(:registry, ecosystem: "PyPI", name: "certifi", subject_version: "1.2", resource: "certifi")
+                         .with_source(other))
+
+        expect(matcher.reconcile_history(requests, hit))
+          .to have_attributes(state: :unresolved, intervals: [], reasons: [:conflicting_upstream])
+      end
+    end
+
+    describe "#reconcile_history with disagreement between upstream aliases" do
+      subject(:first) { hit_fixed_at("2.28.1") }
+
+      include_context "for #reconcile_history"
+
+      let(:other) do
+        vuln("id" => "GHSA-1", "aliases" => ["CVE-1"], "affected" => [
+          { "package" => { "ecosystem" => "PyPI", "name" => "requests" },
+            "ranges"  => [{ "type" => "ECOSYSTEM", "events" => [
+              { "introduced" => "0" }, { "fixed" => "2.30.0" }
+            ] }] },
+        ])
+      end
+
+      let(:hit) do
+        make_hit(
+          first.vulnerability, *first.evidence,
+          ev(:registry, ecosystem: "PyPI", name: "requests", subject_version: "2.31.0").with_source(other)
+        )
+      end
+
+      before do
+        stub_history(["2.31.0", "2.29.0", "2.27.0"])
+        first
+      end
+
+      it "does not hide the disagreement" do
+        expect(matcher.reconcile_history(requests, hit))
+          .to have_attributes(state: :unresolved, reasons: [:conflicting_upstream])
+      end
+    end
+
+    describe "#reconcile_history with an affected subject" do
+      include_context "for #reconcile_history"
+
+      before { stub_history(["2.31.0", "2.30.0"]) }
+
+      it "does not hide an uncomparable subject" do
+        first = hit_fixed_at("2.32.0")
+        hit = make_hit(first.vulnerability, *first.evidence,
+                       ev(:git, ecosystem: "GIT", name: "https://example.com/unknown", subject_version: nil))
+
+        expect(matcher.reconcile_history(requests, hit))
+          .to have_attributes(state: :unresolved, reasons: [:uncomparable_source])
+      end
+    end
+
+    describe "#reconcile_history with an advisory patch at either fix boundary" do
+      include_context "for #reconcile_history"
+
+      let(:results) do
+        [0, 2].map do |boundary|
+          formulae = stub_history([["2.31.0", "1.2"], ["2.30.0", "1.0"],
+                                   ["2.29.0", "1.2"], ["2.28.0", "1.0"]])
+          allow(formulae.fetch(boundary)).to receive(:serialized_patches)
+            .and_return([{ "resolves" => [{ "type" => "security", "id" => "CVE-1" }] }])
+
+          described_class.new(repology:, cpan_sec:).reconcile_history(requests, resource_hit)
+        end
+      end
+
+      it "holds split history" do
+        expect(results).to all(have_attributes(state: :unresolved, reasons: [:advisory_patch_requires_review]))
+      end
+    end
+
+    describe "#reconcile_history with a resource patch referencing an advisory alias through its URL" do
+      include_context "for #reconcile_history"
+
+      let!(:patched) do
+        formula("requests") do
+          T.bind(self, T.class_of(Formula))
+          url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-2.31.0.tar.gz"
+          resource "certifi" do
+            url "https://files.pythonhosted.org/packages/11/22/33/certifi-1.0.tar.gz"
+            patch do
+              url "https://example.com/CVE-2026-12345.patch"
+              sha256 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+            end
+          end
+        end
+      end
+
+      it "recognises the patch" do
+        first = resource_hit
+        alias_record = vuln("id" => "CVE-2026-12345", "aliases" => ["CVE-1"])
+        hit = make_hit(alias_record, *first.evidence)
+
+        expect(matcher.reconciliation_observation(patched, hit)).to have_attributes(patched: true)
+      end
+    end
+
+    describe "#reconcile_history with a formula using inreplace" do
+      include_context "for #reconcile_history"
+
+      let!(:rewritten) do
+        formula("requests") do
+          T.bind(self, T.class_of(Formula))
+          url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-2.31.0.tar.gz"
+          def install
+            T.bind(self, Formula)
+            inreplace "script.py", "/usr/bin/python3", "python3"
+          end
+        end
+      end
+
+      it "does not require review for that alone" do
+        stub_history(["2.31.0", "2.28.1", "2.28.0"])
+
+        expect(matcher.reconcile_history(rewritten, hit_fixed_at("2.28.1")))
+          .to have_attributes(state: :range, fixed: "2.28.1", reasons: [])
+      end
+    end
+
+    describe "#reconcile_history with a renamed primary package" do
+      include_context "for #reconcile_history"
+
+      let(:stable) do
+        formulae = stub_history(["2.31.0", "2.30.0"])
+        formulae.fetch(1).stable
+      end
+
+      it "leaves the package unresolved" do
+        raise "Expected a stable formula" unless stable
+
+        allow(stable).to receive(:url)
+          .and_return("https://files.pythonhosted.org/packages/aa/bb/cc/old-requests-2.30.0.tar.gz")
+
+        expect(matcher.reconcile_history(requests, hit_fixed_at("2.28.1")))
+          .to have_attributes(state: :unresolved, introduced: nil, fixed: nil, reasons: [:subject_changed])
+      end
+    end
+
+    describe "#reconcile_history with a changed primary ecosystem" do
+      include_context "for #reconcile_history"
+
+      let(:stable) do
+        formulae = stub_history(["2.31.0", "2.30.0"])
+        formulae.fetch(1).stable
+      end
+
+      it "leaves the ecosystem unresolved" do
+        raise "Expected a stable formula" unless stable
+
+        allow(stable).to receive(:url).and_return("https://registry.npmjs.org/requests/-/requests-2.30.0.tgz")
+
+        expect(matcher.reconcile_history(requests, hit_fixed_at("2.28.1")))
+          .to have_attributes(state: :unresolved, introduced: nil, fixed: nil, reasons: [:subject_changed])
+      end
+    end
+
+    describe "#reconcile_history with recovered resource identities" do
+      include_context "for #reconcile_history"
+
+      before { stub_history([["2.31.0", "1.3"], ["2.30.0", "1.2"]]) }
+
+      it "requires each identity to occur in history" do
+        hit = resource_hit
+        missing = ev(:registry, ecosystem: "PyPI", name: "missing", subject_version: "1.2", resource: "missing")
+        combined = make_hit(hit.vulnerability, *hit.evidence, missing)
+
+        expect(matcher.reconcile_history(requests, combined, require_resource_presence: true))
+          .to have_attributes(state: :unresolved, reasons: [:resource_not_found])
+      end
+    end
+
+    describe "#reconcile_history with a stale stored subject version" do
+      include_context "for #reconcile_history"
+
+      before { stub_history([["2.30.0", "1.0"], ["2.29.0", "0.9"]]) }
+
+      it "does not use it as a historical verdict" do
+        hit = resource_hit
+        evidence = hit.evidence.fetch(0).to_h.merge(subject_version: "99.0")
+        stale = make_hit(hit.vulnerability, Homebrew::Vulns::Match::Evidence.new(**evidence))
+
+        expect(matcher.reconcile_history(requests, stale, require_resource_presence: true))
+          .to have_attributes(state: :range, introduced: "2.29.0", fixed: "2.31.0", reasons: [])
       end
     end
 
@@ -1819,24 +2109,6 @@ RSpec.describe Homebrew::Vulns::Match do
           .to eq :history_unavailable
       end
 
-      it "excludes revisions before the affected resource was added" do
-        current = formula("requests") do
-          T.bind(self, T.class_of(Formula))
-          url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-3.0.tar.gz"
-          resource("certifi") { url "https://files.pythonhosted.org/packages/11/22/33/certifi-1.0.tar.gz" }
-        end
-        stub_history([["3.0", "1.0"], ["2.0", "1.0"], ["1.0"]])
-        hit = make_hit(
-          vuln("id" => "CVE-1", "affected" => [
-            { "package" => { "ecosystem" => "PyPI", "name" => "certifi" },
-              "ranges"  => [{ "type" => "ECOSYSTEM", "events" => [{ "introduced" => "0" }] }] },
-          ]),
-          ev(:registry, ecosystem: "PyPI", name: "certifi", subject_version: "1.0", resource: "certifi"),
-        )
-
-        expect(matcher.first_introduced_version(current, hit)).to eq "2.0"
-      end
-
       it "includes affected and non-affected builds sharing a pkg_version" do
         stub_history(["2.31.0", "2.30.0", "2.30.0"])
         allow(matcher).to receive(:aggregate_state_at).and_return(:affected, :affected, :affected, :not_applicable)
@@ -1854,6 +2126,30 @@ RSpec.describe Homebrew::Vulns::Match do
 
         expect(overridden.first_introduced_version(requests, hit_fixed_at("2.30.0")))
           .to eq :history_unavailable
+      end
+    end
+
+    describe "#first_introduced_version with an affected resource" do
+      let!(:current) do
+        formula("requests") do
+          T.bind(self, T.class_of(Formula))
+          url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-3.0.tar.gz"
+          resource("certifi") { url "https://files.pythonhosted.org/packages/11/22/33/certifi-1.0.tar.gz" }
+        end
+      end
+
+      before { stub_history([["3.0", "1.0"], ["2.0", "1.0"], ["1.0"]]) }
+
+      it "excludes revisions before the resource was added" do
+        hit = make_hit(
+          vuln("id" => "CVE-1", "affected" => [
+            { "package" => { "ecosystem" => "PyPI", "name" => "certifi" },
+              "ranges"  => [{ "type" => "ECOSYSTEM", "events" => [{ "introduced" => "0" }] }] },
+          ]),
+          ev(:registry, ecosystem: "PyPI", name: "certifi", subject_version: "1.0", resource: "certifi"),
+        )
+
+        expect(matcher.first_introduced_version(current, hit)).to eq "2.0"
       end
     end
 
@@ -2014,21 +2310,30 @@ RSpec.describe Homebrew::Vulns::Match do
       expect(matcher.first_fixed_version(requests, hit)).to eq "2.1"
     end
 
-    it "returns :never_affected when Homebrew jumped from below introduced straight past fixed" do
-      # Advisory {introduced: 2.0, fixed: 3.0}; Homebrew went 1.0 -> 4.0 and
-      # never shipped a 2.x, so no BREW record should be emitted.
-      stub_history(["4.0", "1.0"])
-      current = formula("requests", url: "https://files.pythonhosted.org/packages/aa/bb/cc/requests-4.0.tar.gz")
-      hit = make_hit(
-        vuln("id" => "CVE-1", "affected" => [
-          { "package" => { "ecosystem" => "PyPI", "name" => "requests" },
-            "ranges"  => [{ "type"   => "ECOSYSTEM",
-                            "events" => [{ "introduced" => "2.0" }, { "fixed" => "3.0" }] }] },
-        ]),
-        ev(:registry, ecosystem: "PyPI", name: "requests", subject_version: "4.0"),
-      )
+    context "when Homebrew jumped from below introduced straight past fixed" do
+      let(:current) do
+        formula("requests", url: "https://files.pythonhosted.org/packages/aa/bb/cc/requests-4.0.tar.gz")
+      end
 
-      expect(matcher.first_fixed_version(current, hit)).to eq :never_affected
+      before do
+        # Advisory {introduced: 2.0, fixed: 3.0}; Homebrew went 1.0 -> 4.0 and
+        # never shipped a 2.x, so no BREW record should be emitted.
+        stub_history(["4.0", "1.0"])
+        current
+      end
+
+      it "returns :never_affected" do
+        hit = make_hit(
+          vuln("id" => "CVE-1", "affected" => [
+            { "package" => { "ecosystem" => "PyPI", "name" => "requests" },
+              "ranges"  => [{ "type"   => "ECOSYSTEM",
+                              "events" => [{ "introduced" => "2.0" }, { "fixed" => "3.0" }] }] },
+          ]),
+          ev(:registry, ecosystem: "PyPI", name: "requests", subject_version: "4.0"),
+        )
+
+        expect(matcher.first_fixed_version(current, hit)).to eq :never_affected
+      end
     end
 
     it "returns :never_affected when the formula was already past fixed at its first revision" do
@@ -2057,92 +2362,120 @@ RSpec.describe Homebrew::Vulns::Match do
       expect(matcher.first_fixed_version(requests, hit_fixed_at("2.28.1"))).to eq :history_unavailable
     end
 
-    it "keeps Git history uncheckable across repository URL changes" do
-      current = formula("requests", url: "https://github.com/neworg/requests/archive/refs/tags/2.0.tar.gz")
-      historical = [
-        formula("requests", url: "https://github.com/oldorg/requests/archive/refs/tags/1.1.tar.gz"),
-        formula("requests", url: "https://github.com/oldorg/requests/archive/refs/tags/1.0.tar.gz"),
-      ]
-      stub_formula_history("Formula/r/requests.rb", *historical)
+    context "with a repository URL change" do
+      subject(:git_hit) do
+        lambda do |fixed|
+          make_hit(
+            vuln("id" => "CVE-1", "affected" => [
+              { "package" => { "ecosystem" => "GIT", "name" => "https://github.com/neworg/requests" },
+                "ranges"  => [{ "type"   => "ECOSYSTEM",
+                                "events" => [{ "introduced" => "0" }, { "fixed" => fixed }] }] },
+            ]),
+            ev(:git, ecosystem: "GIT", name: "https://github.com/neworg/requests", subject_version: "2.0"),
+          )
+        end
+      end
 
-      git_hit = lambda do |fixed|
-        make_hit(
+      let!(:current) { formula("requests", url: "https://github.com/neworg/requests/archive/refs/tags/2.0.tar.gz") }
+
+      before do
+        historical = [
+          formula("requests", url: "https://github.com/oldorg/requests/archive/refs/tags/1.1.tar.gz"),
+          formula("requests", url: "https://github.com/oldorg/requests/archive/refs/tags/1.0.tar.gz"),
+        ]
+        stub_formula_history("Formula/r/requests.rb", *historical)
+      end
+
+      it "keeps Git history uncheckable" do
+        expect([
+          matcher.first_fixed_version(current, git_hit.call("1.1")),
+          matcher.first_reintroduced_version(current, git_hit.call("3.0")),
+        ]).to eq [:history_unavailable, :history_unavailable]
+      end
+    end
+
+    context "when a fixed resource was absent from earlier formula revisions" do
+      let(:current) do
+        formula("requests") do
+          T.bind(self, T.class_of(Formula))
+          url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-2.18.0.tar.gz"
+          resource("certifi") { url "https://files.pythonhosted.org/packages/11/22/33/certifi-1.2.0.tar.gz" }
+        end
+      end
+
+      before do
+        stub_history([["2.18.0", "1.2.0"], ["2.17.0", nil]])
+        current
+      end
+
+      it "returns :never_affected" do
+        hit = make_hit(
           vuln("id" => "CVE-1", "affected" => [
-            { "package" => { "ecosystem" => "GIT", "name" => "https://github.com/neworg/requests" },
+            { "package" => { "ecosystem" => "PyPI", "name" => "certifi" },
               "ranges"  => [{ "type"   => "ECOSYSTEM",
-                              "events" => [{ "introduced" => "0" }, { "fixed" => fixed }] }] },
+                              "events" => [{ "introduced" => "0" }, { "fixed" => "1.0.8" }] }] },
           ]),
-          ev(:git, ecosystem: "GIT", name: "https://github.com/neworg/requests", subject_version: "2.0"),
+          ev(:registry, ecosystem: "PyPI", name: "certifi", subject_version: "1.2.0", resource: "certifi"),
         )
-      end
 
-      expect([
-        matcher.first_fixed_version(current, git_hit.call("1.1")),
-        matcher.first_reintroduced_version(current, git_hit.call("3.0")),
-      ]).to eq [:history_unavailable, :history_unavailable]
+        expect(matcher.first_fixed_version(current, hit)).to eq :never_affected
+      end
     end
 
-    it "returns :never_affected when a fixed resource was absent from earlier formula revisions" do
-      stub_history([["2.18.0", "1.2.0"], ["2.17.0", nil]])
-      current = formula("requests") do
-        T.bind(self, T.class_of(Formula))
-        url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-2.18.0.tar.gz"
-        resource("certifi") do
-          url "https://files.pythonhosted.org/packages/11/22/33/certifi-1.2.0.tar.gz"
+    context "with a gap in resource presence" do
+      let(:current) do
+        formula("requests") do
+          T.bind(self, T.class_of(Formula))
+          url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-3.0.tar.gz"
+          resource("certifi") { url "https://files.pythonhosted.org/packages/11/22/33/certifi-1.2.0.tar.gz" }
         end
       end
-      hit = make_hit(
-        vuln("id" => "CVE-1", "affected" => [
-          { "package" => { "ecosystem" => "PyPI", "name" => "certifi" },
-            "ranges"  => [{ "type"   => "ECOSYSTEM",
-                            "events" => [{ "introduced" => "0" }, { "fixed" => "1.0.8" }] }] },
-        ]),
-        ev(:registry, ecosystem: "PyPI", name: "certifi", subject_version: "1.2.0", resource: "certifi"),
-      )
 
-      expect(matcher.first_fixed_version(current, hit)).to eq :never_affected
+      before do
+        stub_history([["3.0", "1.2.0"], ["2.0", nil], ["1.0", "1.0.7"]])
+        current
+      end
+
+      it "continues to an older affected revision" do
+        hit = make_hit(
+          vuln("id" => "CVE-1", "affected" => [
+            { "package" => { "ecosystem" => "PyPI", "name" => "certifi" },
+              "ranges"  => [{ "type"   => "ECOSYSTEM",
+                              "events" => [{ "introduced" => "0" }, { "fixed" => "1.0.8" }] }] },
+          ]),
+          ev(:registry, ecosystem: "PyPI", name: "certifi", subject_version: "1.2.0", resource: "certifi"),
+        )
+
+        expect(matcher.first_fixed_version(current, hit)).to eq "2.0"
+      end
     end
 
-    it "continues past a resource-absence gap to find an older affected revision" do
-      stub_history([["3.0", "1.2.0"], ["2.0", nil], ["1.0", "1.0.7"]])
-      current = formula("requests") do
-        T.bind(self, T.class_of(Formula))
-        url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-3.0.tar.gz"
-        resource("certifi") do
-          url "https://files.pythonhosted.org/packages/11/22/33/certifi-1.2.0.tar.gz"
+    context "when an older revision after a resource-absence gap cannot be loaded" do
+      let(:current) do
+        formula("requests") do
+          T.bind(self, T.class_of(Formula))
+          url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-3.0.tar.gz"
+          resource("certifi") { url "https://files.pythonhosted.org/packages/11/22/33/certifi-1.2.0.tar.gz" }
         end
       end
-      hit = make_hit(
-        vuln("id" => "CVE-1", "affected" => [
-          { "package" => { "ecosystem" => "PyPI", "name" => "certifi" },
-            "ranges"  => [{ "type"   => "ECOSYSTEM",
-                            "events" => [{ "introduced" => "0" }, { "fixed" => "1.0.8" }] }] },
-        ]),
-        ev(:registry, ecosystem: "PyPI", name: "certifi", subject_version: "1.2.0", resource: "certifi"),
-      )
 
-      expect(matcher.first_fixed_version(current, hit)).to eq "2.0"
-    end
-
-    it "returns :history_unavailable when an older revision after a resource-absence gap cannot be loaded" do
-      stub_history([["3.0", "1.2.0"], ["2.0", nil], nil])
-      current = formula("requests") do
-        T.bind(self, T.class_of(Formula))
-        url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-3.0.tar.gz"
-        resource("certifi") do
-          url "https://files.pythonhosted.org/packages/11/22/33/certifi-1.2.0.tar.gz"
-        end
+      before do
+        stub_history([["3.0", "1.2.0"], ["2.0", nil], nil])
+        current
       end
-      hit = make_hit(
-        vuln("id" => "CVE-1", "affected" => [
-          { "package" => { "ecosystem" => "PyPI", "name" => "certifi" },
-            "ranges"  => [{ "type"   => "ECOSYSTEM",
-                            "events" => [{ "introduced" => "0" }, { "fixed" => "1.0.8" }] }] },
-        ]),
-        ev(:registry, ecosystem: "PyPI", name: "certifi", subject_version: "1.2.0", resource: "certifi"),
-      )
 
-      expect(matcher.first_fixed_version(current, hit)).to eq :history_unavailable
+      it "returns :history_unavailable" do
+        hit = make_hit(
+          vuln("id" => "CVE-1", "affected" => [
+            { "package" => { "ecosystem" => "PyPI", "name" => "certifi" },
+              "ranges"  => [{ "type"   => "ECOSYSTEM",
+                              "events" => [{ "introduced" => "0" }, { "fixed" => "1.0.8" }] }] },
+          ]),
+          ev(:registry, ecosystem: "PyPI", name: "certifi", subject_version: "1.2.0", resource: "certifi"),
+        )
+
+        expect(matcher.first_fixed_version(current, hit)).to eq :history_unavailable
+      end
     end
 
     it "returns a verified boundary before reaching an older unloadable revision" do
@@ -2150,26 +2483,33 @@ RSpec.describe Homebrew::Vulns::Match do
       expect(matcher.first_fixed_version(requests, hit_fixed_at("2.28.1"))).to eq "2.28.1"
     end
 
-    it "follows a resource package across historical resource-label changes" do
-      stub_history([["3.0", "101.0", "certifi"], ["2.0", "100.0", "certifi-python"],
-                    ["1.0", "99.0", "certifi-python"]])
-      current = formula("requests") do
-        T.bind(self, T.class_of(Formula))
-        url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-3.0.tar.gz"
-        resource("certifi") do
-          url "https://files.pythonhosted.org/packages/11/22/33/certifi-101.0.tar.gz"
+    context "with historical resource-label changes" do
+      let(:current) do
+        formula("requests") do
+          T.bind(self, T.class_of(Formula))
+          url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-3.0.tar.gz"
+          resource("certifi") { url "https://files.pythonhosted.org/packages/11/22/33/certifi-101.0.tar.gz" }
         end
       end
-      hit = make_hit(
-        vuln("id" => "CVE-1", "affected" => [
-          { "package" => { "ecosystem" => "PyPI", "name" => "certifi" },
-            "ranges"  => [{ "type"   => "ECOSYSTEM",
-                            "events" => [{ "introduced" => "0" }, { "fixed" => "100.0" }] }] },
-        ]),
-        ev(:registry, ecosystem: "PyPI", name: "certifi", subject_version: "101.0", resource: "certifi"),
-      )
 
-      expect(matcher.first_fixed_version(current, hit)).to eq "2.0"
+      before do
+        stub_history([["3.0", "101.0", "certifi"], ["2.0", "100.0", "certifi-python"],
+                      ["1.0", "99.0", "certifi-python"]])
+        current
+      end
+
+      it "follows the resource package" do
+        hit = make_hit(
+          vuln("id" => "CVE-1", "affected" => [
+            { "package" => { "ecosystem" => "PyPI", "name" => "certifi" },
+              "ranges"  => [{ "type"   => "ECOSYSTEM",
+                              "events" => [{ "introduced" => "0" }, { "fixed" => "100.0" }] }] },
+          ]),
+          ev(:registry, ecosystem: "PyPI", name: "certifi", subject_version: "101.0", resource: "certifi"),
+        )
+
+        expect(matcher.first_fixed_version(current, hit)).to eq "2.0"
+      end
     end
 
     def requests_with_certifi(release, certifi_url)
@@ -2185,23 +2525,31 @@ RSpec.describe Homebrew::Vulns::Match do
         "https://files.pythonhosted.org/packages/11/22/33/certifi-.tar.gz",
       "package identity from a matching resource label" => "https://example.com/certifi-1.0.tar.gz",
     }) do |description, historical_url|
-      it "does not inherit #{description}" do
-        current = requests_with_certifi("3.0", "https://files.pythonhosted.org/packages/11/22/33/certifi-2.0.tar.gz")
-        historical = requests_with_certifi("2.0", historical_url)
-        fv = instance_double(FormulaVersions, load_error: nil)
-        allow(fv).to receive(:rev_list).and_yield("r0", "Formula/r/requests.rb")
-        allow(fv).to receive(:formula_at_revision).with("r0", anything).and_yield(historical)
-        allow(FormulaVersions).to receive(:new).and_return(fv)
-        hit = make_hit(
-          vuln("id" => "CVE-1", "affected" => [
-            { "package" => { "ecosystem" => "PyPI", "name" => "certifi" },
-              "ranges"  => [{ "type"   => "ECOSYSTEM",
-                              "events" => [{ "introduced" => "0" }, { "fixed" => "1.5" }] }] },
-          ]),
-          ev(:registry, ecosystem: "PyPI", name: "certifi", subject_version: "2.0", resource: "certifi"),
-        )
+      context "with #{description}" do
+        let!(:current) do
+          requests_with_certifi("3.0", "https://files.pythonhosted.org/packages/11/22/33/certifi-2.0.tar.gz")
+        end
 
-        expect(matcher.first_fixed_version(current, hit)).to eq :history_unavailable
+        before do
+          historical = requests_with_certifi("2.0", historical_url)
+          fv = instance_double(FormulaVersions, load_error: nil)
+          allow(fv).to receive(:rev_list).and_yield("r0", "Formula/r/requests.rb")
+          allow(fv).to receive(:formula_at_revision).with("r0", anything).and_yield(historical)
+          allow(FormulaVersions).to receive(:new).and_return(fv)
+        end
+
+        it "does not inherit the setting" do
+          hit = make_hit(
+            vuln("id" => "CVE-1", "affected" => [
+              { "package" => { "ecosystem" => "PyPI", "name" => "certifi" },
+                "ranges"  => [{ "type"   => "ECOSYSTEM",
+                                "events" => [{ "introduced" => "0" }, { "fixed" => "1.5" }] }] },
+            ]),
+            ev(:registry, ecosystem: "PyPI", name: "certifi", subject_version: "2.0", resource: "certifi"),
+          )
+
+          expect(matcher.first_fixed_version(current, hit)).to eq :history_unavailable
+        end
       end
     end
 
@@ -2229,29 +2577,43 @@ RSpec.describe Homebrew::Vulns::Match do
       expect(matcher.first_fixed_version(requests, hit)).to eq "2.28.1"
     end
 
-    it "aggregates every subject per revision so a fixed primary does not mask a later-fixed resource" do
-      # Primary requests fixed upstream in 2.0; resource certifi fixed upstream in 100.0.
-      # History (formula pkg_version => [primary, certifi]): the resource crossed its
-      # threshold at formula 3.0; the primary crossed at 2.0. Aggregate is only :fixed
-      # from 3.0 onward.
-      stub_history([["4.0", "101.0"], ["3.0", "100.0"], ["2.5", "99.0"], ["2.0", "98.0"], ["1.0", "97.0"]])
-      v = vuln("id" => "CVE-1", "affected" => [
-        { "package" => { "ecosystem" => "PyPI", "name" => "requests" },
-          "ranges"  => [{ "type" => "ECOSYSTEM", "events" => [{ "introduced" => "0" }, { "fixed" => "2.0" }] }] },
-        { "package" => { "ecosystem" => "PyPI", "name" => "certifi" },
-          "ranges"  => [{ "type" => "ECOSYSTEM", "events" => [{ "introduced" => "0" }, { "fixed" => "100.0" }] }] },
-      ])
-      current = formula("requests") do
-        T.bind(self, T.class_of(Formula))
-        url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-4.0.tar.gz"
-        resource("certifi") { url "https://files.pythonhosted.org/packages/11/22/33/certifi-101.0.tar.gz" }
+    context "with a resource fixed later than the primary" do
+      let(:v) do
+        vuln("id" => "CVE-1", "affected" => [
+          { "package" => { "ecosystem" => "PyPI", "name" => "requests" },
+            "ranges"  => [{ "type" => "ECOSYSTEM", "events" => [{ "introduced" => "0" }, { "fixed" => "2.0" }] }] },
+          { "package" => { "ecosystem" => "PyPI", "name" => "certifi" },
+            "ranges"  => [{ "type" => "ECOSYSTEM", "events" => [{ "introduced" => "0" }, { "fixed" => "100.0" }] }] },
+        ])
       end
-      hit = make_hit(v,
-                     ev(:registry, ecosystem: "PyPI", name: "requests", subject_version: "4.0"),
-                     ev(:registry, ecosystem: "PyPI", name: "certifi", subject_version: "101.0",
-                                   resource: "certifi"))
 
-      expect(matcher.first_fixed_version(current, hit)).to eq "3.0"
+      let(:current) do
+        formula("requests") do
+          T.bind(self, T.class_of(Formula))
+          url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-4.0.tar.gz"
+          resource("certifi") { url "https://files.pythonhosted.org/packages/11/22/33/certifi-101.0.tar.gz" }
+        end
+      end
+
+      before do
+        # Primary requests fixed upstream in 2.0; resource certifi fixed upstream in 100.0.
+        # History (formula pkg_version => [primary, certifi]): the resource crossed its
+        # threshold at formula 3.0; the primary crossed at 2.0. Aggregate is only :fixed
+        # from 3.0 onward.
+        stub_history([["4.0", "101.0"], ["3.0", "100.0"], ["2.5", "99.0"], ["2.0", "98.0"], ["1.0", "97.0"]])
+        v
+
+        current
+      end
+
+      it "aggregates every subject per revision" do
+        hit = make_hit(v,
+                       ev(:registry, ecosystem: "PyPI", name: "requests", subject_version: "4.0"),
+                       ev(:registry, ecosystem: "PyPI", name: "certifi", subject_version: "101.0",
+                                     resource: "certifi"))
+
+        expect(matcher.first_fixed_version(current, hit)).to eq "3.0"
+      end
     end
 
     it "returns :history_unavailable when a revision cannot be loaded" do
@@ -2274,124 +2636,162 @@ RSpec.describe Homebrew::Vulns::Match do
       expect(matcher.first_reintroduced_version(requests, hit_fixed_at("2.32.0"))).to eq :not_reintroduced
     end
 
-    it "uses the lowest representable version when the affected history moves backwards" do
-      stub_history([["3.0", "1.0"], ["4.0", "1.0"], ["2.0", "2.0"]])
-      current = formula("requests") do
-        T.bind(self, T.class_of(Formula))
-        url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-3.0.tar.gz"
-        resource("certifi") do
-          url "https://files.pythonhosted.org/packages/11/22/33/certifi-1.0.tar.gz"
+    context "when the affected history moves backwards" do
+      let(:current) do
+        formula("requests") do
+          T.bind(self, T.class_of(Formula))
+          url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-3.0.tar.gz"
+          resource("certifi") { url "https://files.pythonhosted.org/packages/11/22/33/certifi-1.0.tar.gz" }
         end
       end
-      hit = make_hit(
-        vuln("id" => "CVE-1", "affected" => [
-          { "package" => { "ecosystem" => "PyPI", "name" => "certifi" },
-            "ranges"  => [{ "type"   => "ECOSYSTEM",
-                            "events" => [{ "introduced" => "0" }, { "fixed" => "1.5" }] }] },
-        ]),
-        ev(:registry, ecosystem: "PyPI", name: "certifi", subject_version: "1.0", resource: "certifi"),
-      )
 
-      expect(matcher.first_reintroduced_version(current, hit)).to eq "3.0"
+      before do
+        stub_history([["3.0", "1.0"], ["4.0", "1.0"], ["2.0", "2.0"]])
+        current
+      end
+
+      it "uses the lowest representable version" do
+        hit = make_hit(
+          vuln("id" => "CVE-1", "affected" => [
+            { "package" => { "ecosystem" => "PyPI", "name" => "certifi" },
+              "ranges"  => [{ "type"   => "ECOSYSTEM",
+                              "events" => [{ "introduced" => "0" }, { "fixed" => "1.5" }] }] },
+          ]),
+          ev(:registry, ecosystem: "PyPI", name: "certifi", subject_version: "1.0", resource: "certifi"),
+        )
+
+        expect(matcher.first_reintroduced_version(current, hit)).to eq "3.0"
+      end
     end
 
-    it "finds the formula boundary when a bundled resource becomes affected again" do
-      stub_history([["4.0", "1.0"], ["3.0", "1.0"], ["2.0", "1.2"], ["1.0", "0.9"]])
-      current = formula("requests") do
-        T.bind(self, T.class_of(Formula))
-        url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-4.0.tar.gz"
-        resource("certifi") do
-          url "https://files.pythonhosted.org/packages/11/22/33/certifi-1.0.tar.gz"
+    context "when a bundled resource becomes affected again" do
+      let(:current) do
+        formula("requests") do
+          T.bind(self, T.class_of(Formula))
+          url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-4.0.tar.gz"
+          resource("certifi") { url "https://files.pythonhosted.org/packages/11/22/33/certifi-1.0.tar.gz" }
         end
       end
-      hit = make_hit(
-        vuln("id" => "CVE-1", "affected" => [
-          { "package" => { "ecosystem" => "PyPI", "name" => "certifi" },
-            "ranges"  => [{ "type"   => "ECOSYSTEM",
-                            "events" => [{ "introduced" => "0" }, { "fixed" => "1.1" }] }] },
-        ]),
-        ev(:registry, ecosystem: "PyPI", name: "certifi", subject_version: "1.0", resource: "certifi"),
-      )
 
-      expect(matcher.first_reintroduced_version(current, hit)).to eq "3.0"
-    end
-
-    it "treats a historical primary-package identity change as absence" do
-      current = formula("requests") do
-        T.bind(self, T.class_of(Formula))
-        url "https://files.pythonhosted.org/packages/aa/bb/cc/newpkg-1.0.tar.gz"
-        revision 1
+      before do
+        stub_history([["4.0", "1.0"], ["3.0", "1.0"], ["2.0", "1.2"], ["1.0", "0.9"]])
+        current
       end
-      previous = formula("requests", url: "https://files.pythonhosted.org/packages/aa/bb/cc/oldpkg-1.0.tar.gz")
-      fv = instance_double(FormulaVersions, load_error: nil)
-      allow(fv).to receive(:rev_list) { |_, &b| b.call("r0", "Formula/r/requests.rb") }
-      allow(fv).to receive(:formula_at_revision).with("r0", anything).and_yield(previous)
-      allow(FormulaVersions).to receive(:new).and_return(fv)
-      hit = make_hit(
-        vuln("id" => "CVE-1", "affected" => [
-          { "package" => { "ecosystem" => "PyPI", "name" => "newpkg" },
-            "ranges"  => [{ "type"   => "ECOSYSTEM",
-                            "events" => [{ "introduced" => "0" }, { "fixed" => "2.0" }] }] },
-        ]),
-        ev(:registry, ecosystem: "PyPI", name: "newpkg", subject_version: "1.0"),
-      )
 
-      expect(matcher.first_reintroduced_version(current, hit)).to eq "1.0_1"
+      it "finds the formula boundary" do
+        hit = make_hit(
+          vuln("id" => "CVE-1", "affected" => [
+            { "package" => { "ecosystem" => "PyPI", "name" => "certifi" },
+              "ranges"  => [{ "type"   => "ECOSYSTEM",
+                              "events" => [{ "introduced" => "0" }, { "fixed" => "1.1" }] }] },
+          ]),
+          ev(:registry, ecosystem: "PyPI", name: "certifi", subject_version: "1.0", resource: "certifi"),
+        )
+
+        expect(matcher.first_reintroduced_version(current, hit)).to eq "3.0"
+      end
     end
 
-    it "keeps an unidentifiable historical primary package uncheckable" do
-      previous = formula("requests", url: "https://example.test/downloads/requests-2.30.0.tar.gz")
-      fv = instance_double(FormulaVersions, load_error: nil)
-      allow(fv).to receive(:rev_list).and_yield("r0", "Formula/r/requests.rb")
-      allow(fv).to receive(:formula_at_revision).with("r0", anything).and_yield(previous)
-      allow(FormulaVersions).to receive(:new).and_return(fv)
-
-      expect([
-        matcher.first_reintroduced_version(requests, hit_fixed_at("2.32.0")),
-        matcher.first_fixed_version(requests, hit_fixed_at("2.28.1")),
-      ]).to all(eq(:history_unavailable))
-    end
-
-    it "ignores an uncomparable source when another source compares the same subject" do
-      stub_history(["2.31.0", "2.30.0", "2.28.1", "2.28.0"])
-      hit = make_hit(
-        vuln("id" => "CVE-1", "affected" => [
-          { "package" => { "ecosystem" => "PyPI", "name" => "requests" },
-            "ranges"  => [{ "type"   => "ECOSYSTEM",
-                            "events" => [{ "introduced" => "0" }, { "fixed" => "2.28.1" }] }] },
-          { "package" => { "ecosystem" => "GIT", "name" => "https://github.com/psf/requests" },
-            "ranges"  => [{ "type"   => "GIT",
-                            "events" => [{ "introduced" => "0" }, { "fixed" => "f" * 40 }] }] },
-        ]),
-        ev(:registry, ecosystem: "PyPI", name: "requests", subject_version: "2.31.0"),
-        ev(:git, ecosystem: "GIT", name: "https://github.com/psf/requests", subject_version: "e" * 40),
-      )
-
-      expect(matcher.first_fixed_version(requests, hit)).to eq "2.28.1"
-    end
-
-    it "does not let fixed evidence mask another uncheckable historical subject" do
-      previous = formula("requests") do
-        T.bind(self, T.class_of(Formula))
-        url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-2.30.0.tar.gz"
-        resource "certifi" do
-          url "https://example.test/downloads/certifi-2024.2.2.tar.gz"
+    context "with a change in historical primary-package identity" do
+      let!(:current) do
+        formula("requests") do
+          T.bind(self, T.class_of(Formula))
+          url "https://files.pythonhosted.org/packages/aa/bb/cc/newpkg-1.0.tar.gz"
+          revision 1
         end
       end
-      hit = make_hit(
-        vuln("id" => "CVE-1", "affected" => [
-          { "package" => { "ecosystem" => "PyPI", "name" => "requests" },
-            "ranges"  => [{ "type"   => "ECOSYSTEM",
-                            "events" => [{ "introduced" => "0" }, { "fixed" => "2.28.1" }] }] },
-          { "package" => { "ecosystem" => "PyPI", "name" => "certifi" },
-            "ranges"  => [{ "type"   => "ECOSYSTEM",
-                            "events" => [{ "introduced" => "0" }, { "fixed" => "2024.1.0" }] }] },
-        ]),
-        ev(:registry, ecosystem: "PyPI", name: "requests", subject_version: "2.31.0"),
-        ev(:registry, ecosystem: "PyPI", name: "certifi", subject_version: "2024.2.2", resource: "certifi"),
-      )
 
-      expect(matcher.aggregate_state_at(previous, hit)).to be_nil
+      before do
+        previous = formula("requests", url: "https://files.pythonhosted.org/packages/aa/bb/cc/oldpkg-1.0.tar.gz")
+        fv = instance_double(FormulaVersions, load_error: nil)
+        allow(fv).to receive(:rev_list) { |_, &b| b.call("r0", "Formula/r/requests.rb") }
+        allow(fv).to receive(:formula_at_revision).with("r0", anything).and_yield(previous)
+        allow(FormulaVersions).to receive(:new).and_return(fv)
+      end
+
+      it "treats the change as absence" do
+        hit = make_hit(
+          vuln("id" => "CVE-1", "affected" => [
+            { "package" => { "ecosystem" => "PyPI", "name" => "newpkg" },
+              "ranges"  => [{ "type"   => "ECOSYSTEM",
+                              "events" => [{ "introduced" => "0" }, { "fixed" => "2.0" }] }] },
+          ]),
+          ev(:registry, ecosystem: "PyPI", name: "newpkg", subject_version: "1.0"),
+        )
+
+        expect(matcher.first_reintroduced_version(current, hit)).to eq "1.0_1"
+      end
+    end
+
+    context "with an unidentifiable historical primary package" do
+      before do
+        previous = formula("requests", url: "https://example.test/downloads/requests-2.30.0.tar.gz")
+        fv = instance_double(FormulaVersions, load_error: nil)
+        allow(fv).to receive(:rev_list).and_yield("r0", "Formula/r/requests.rb")
+        allow(fv).to receive(:formula_at_revision).with("r0", anything).and_yield(previous)
+        allow(FormulaVersions).to receive(:new).and_return(fv)
+      end
+
+      it "keeps the package uncheckable" do
+        expect([
+          matcher.first_reintroduced_version(requests, hit_fixed_at("2.32.0")),
+          matcher.first_fixed_version(requests, hit_fixed_at("2.28.1")),
+        ]).to all(eq(:history_unavailable))
+      end
+    end
+
+    context "when another source compares the same subject" do
+      let(:hit) do
+        make_hit(
+          vuln("id" => "CVE-1", "affected" => [
+            { "package" => { "ecosystem" => "PyPI", "name" => "requests" },
+              "ranges"  => [{ "type"   => "ECOSYSTEM",
+                              "events" => [{ "introduced" => "0" }, { "fixed" => "2.28.1" }] }] },
+            { "package" => { "ecosystem" => "GIT", "name" => "https://github.com/psf/requests" },
+              "ranges"  => [{ "type"   => "GIT",
+                              "events" => [{ "introduced" => "0" }, { "fixed" => "f" * 40 }] }] },
+          ]),
+          ev(:registry, ecosystem: "PyPI", name: "requests", subject_version: "2.31.0"),
+          ev(:git, ecosystem: "GIT", name: "https://github.com/psf/requests", subject_version: "e" * 40),
+        )
+      end
+
+      before { stub_history(["2.31.0", "2.30.0", "2.28.1", "2.28.0"]) }
+
+      it "ignores an uncomparable source" do
+        expect(matcher.first_fixed_version(requests, hit)).to eq "2.28.1"
+      end
+    end
+
+    context "with an uncheckable historical subject" do
+      let!(:previous) do
+        formula("requests") do
+          T.bind(self, T.class_of(Formula))
+          url "https://files.pythonhosted.org/packages/aa/bb/cc/requests-2.30.0.tar.gz"
+          resource "certifi" do
+            url "https://example.test/downloads/certifi-2024.2.2.tar.gz"
+          end
+        end
+      end
+
+      let(:hit) do
+        make_hit(
+          vuln("id" => "CVE-1", "affected" => [
+            { "package" => { "ecosystem" => "PyPI", "name" => "requests" },
+              "ranges"  => [{ "type"   => "ECOSYSTEM",
+                              "events" => [{ "introduced" => "0" }, { "fixed" => "2.28.1" }] }] },
+            { "package" => { "ecosystem" => "PyPI", "name" => "certifi" },
+              "ranges"  => [{ "type"   => "ECOSYSTEM",
+                              "events" => [{ "introduced" => "0" }, { "fixed" => "2024.1.0" }] }] },
+          ]),
+          ev(:registry, ecosystem: "PyPI", name: "requests", subject_version: "2.31.0"),
+          ev(:registry, ecosystem: "PyPI", name: "certifi", subject_version: "2024.2.2", resource: "certifi"),
+        )
+      end
+
+      it "does not let fixed evidence mask the subject" do
+        expect(matcher.aggregate_state_at(previous, hit)).to be_nil
+      end
     end
 
     it "does not invent a boundary when a historical revision cannot be loaded" do
@@ -2435,9 +2835,10 @@ RSpec.describe Homebrew::Vulns::Match do
   end
 
   context "with shared historical observations" do
-    let(:current) do
+    subject(:current) do
       formula("requests", url: "https://files.pythonhosted.org/packages/aa/bb/cc/requests-3.0.tar.gz")
     end
+
     let(:old) do
       formula("requests", url: "https://files.pythonhosted.org/packages/aa/bb/cc/requests-1.0.tar.gz")
     end
@@ -2467,16 +2868,22 @@ RSpec.describe Homebrew::Vulns::Match do
       expect([first.state, changed.state]).to eq [:range, :never_affected]
     end
 
-    it "rechecks patch annotations when the upstream alias family changes" do
-      allow(old).to receive(:serialized_patches)
-        .and_return([{ "resolves" => [{ "type" => "security", "id" => "CVE-2024-5678" }] }])
-      original = cached_hit
-      expanded = make_hit(cached_hit(aliases: ["CVE-2024-5678"]).vulnerability, *original.evidence)
-      first = matcher.reconcile_history(current, original, reuse_platforms: true)
-      changed = matcher.reconcile_history(current, expanded, reuse_platforms: true)
+    context "when the upstream alias family changes" do
+      let(:original) { cached_hit }
 
-      expect([first.state, changed.state, changed.reasons])
-        .to eq [:range, :unresolved, [:advisory_patch_requires_review]]
+      before do
+        allow(old).to receive(:serialized_patches)
+          .and_return([{ "resolves" => [{ "type" => "security", "id" => "CVE-2024-5678" }] }])
+      end
+
+      it "rechecks patch annotations" do
+        expanded = make_hit(cached_hit(aliases: ["CVE-2024-5678"]).vulnerability, *original.evidence)
+        first = matcher.reconcile_history(current, original, reuse_platforms: true)
+        changed = matcher.reconcile_history(current, expanded, reuse_platforms: true)
+
+        expect([first.state, changed.state, changed.reasons])
+          .to eq [:range, :unresolved, [:advisory_patch_requires_review]]
+      end
     end
   end
 end

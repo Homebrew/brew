@@ -14,14 +14,20 @@ RSpec.describe Cask::DSL::Preflight, :cask do
 
   it_behaves_like Cask::Staged
 
-  it "changes ownership without sudo when sudo is disabled" do
-    ENV["HOMEBREW_NO_SUDO"] = "1"
-    path = mktmpdir/"owned"
-    path.write ""
+  context "when sudo is disabled" do
+    let(:path) { mktmpdir/"owned" }
 
-    expect(fake_system_command).to receive(:run!)
-      .with("chown", args: ["-R", "--", "#{User.current}:staff", path], sudo: nil)
+    before do
+      ENV["HOMEBREW_NO_SUDO"] = "1"
 
-    dsl.set_ownership(path.to_s)
+      path.write ""
+    end
+
+    it "changes ownership without sudo" do
+      expect(fake_system_command).to receive(:run!)
+        .with("chown", args: ["-R", "--", "#{User.current}:staff", path], sudo: nil)
+
+      dsl.set_ownership(path.to_s)
+    end
   end
 end

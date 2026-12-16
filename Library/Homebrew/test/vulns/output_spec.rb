@@ -83,22 +83,20 @@ RSpec.describe Homebrew::Vulns::Output do
       expect(out).not_to match(/CVE-2024-1234 \(UNKNOWN\) - $/)
     end
 
-    it "strips terminal escape sequences from OSV-sourced fields", :aggregate_failures do
-      summary = "safe \e[2J\e[31mred\e[0m \e]0;pwned\a c1 \u{009b}2Jblue\u{009d}0;owned\a \rhidden\b text"
-      f = finding(name: "vim", version: "9.1",
-                  open: [vuln("CVE-2024-1234\e[2J", summary:, fixed: ["1.2.3\e[31m"])])
-      out = +""
-      described_class.text(results([f]), io: StringIO.new(out), max_summary: 0)
-      expect(out).to include "safe red  c1 blue hidden text"
-      expect(out).to include "CVE-2024-1234 ("
-      expect(out).to include "Fixed in: 1.2.3"
-      expect(out).not_to include "\e[2J"
-      expect(out).not_to include "\u{009b}"
-      expect(out).not_to include "\u{009d}"
-      expect(out).not_to include "\r"
-      expect(out).not_to include "\b"
-      expect(out).not_to include "pwned"
-      expect(out).not_to include "owned"
+    context "with escape sequences in OSV fields" do
+      let(:out) do
+        summary = "safe \e[2J\e[31mred\e[0m \e]0;pwned\a c1 \u{009b}2Jblue\u{009d}0;owned\a \rhidden\b text"
+        f = finding(name: "vim", version: "9.1",
+                    open: [vuln("CVE-2024-1234\e[2J", summary:, fixed: ["1.2.3\e[31m"])])
+        out = +""
+        described_class.text(results([f]), io: StringIO.new(out), max_summary: 0)
+        out
+      end
+
+      it "strips terminal escape sequences", :aggregate_failures do
+        expect(out).to include("safe red  c1 blue hidden text", "CVE-2024-1234 (", "Fixed in: 1.2.3")
+        expect(out).not_to include("\e[2J", "\u{009b}", "\u{009d}", "\r", "\b", "pwned", "owned")
+      end
     end
 
     it "prints a patched summary section" do
@@ -108,8 +106,7 @@ RSpec.describe Homebrew::Vulns::Output do
       out = render(results([f]))
       expect(out)
         .to include("Found 1 vulnerability in 1 package")
-        .and include("2 resolved by formula patches")
-        .and include("libquicktime: CVE-2016-2399, GHSA-aaaa-bbbb-cccc")
+        .and include("2 resolved by formula patches").and include("libquicktime: CVE-2016-2399, GHSA-aaaa-bbbb-cccc")
     end
 
     it "sorts formulae by highest severity first, and vulns within each formula the same" do

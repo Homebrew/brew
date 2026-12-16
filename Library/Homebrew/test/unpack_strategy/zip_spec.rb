@@ -16,15 +16,18 @@ RSpec.describe UnpackStrategy::Zip do
 
   context "when ZIP tools are available", :needs_unzip do
     test_each ["x[!?]incomplete", "x?incomplete", "x*incomplete"] do |name|
-      it "extracts only the archive named #{name}" do
-        directory = mktmpdir
-        unpack_dir = mktmpdir
-        FileUtils.cp TEST_FIXTURE_DIR/"cask/caffeine.zip", directory/"x.incomplete"
-        FileUtils.cp path, directory/name
+      context "with the archive named #{name}" do
+        let!(:directory) { mktmpdir }
 
-        described_class.new(directory/name, merge_xattrs: true).extract(to: unpack_dir)
+        it "extracts only that archive" do
+          unpack_dir = mktmpdir
+          FileUtils.cp TEST_FIXTURE_DIR/"cask/caffeine.zip", directory/"x.incomplete"
+          FileUtils.cp path, directory/name
 
-        expect(unpack_dir.children(false).map(&:to_s)).to eq(["MyFancyApp"])
+          described_class.new(directory/name, merge_xattrs: true).extract(to: unpack_dir)
+
+          expect(unpack_dir.children(false).map(&:to_s)).to eq(["MyFancyApp"])
+        end
       end
     end
 
@@ -60,17 +63,22 @@ RSpec.describe UnpackStrategy::Zip do
       .to raise_error(ExtractionDiskSpaceError, /#{Regexp.escape(path.to_s)}/)
   end
 
-  it "recovers a missing end signature from the original archive", :needs_macos, :needs_unzip do
-    directory = mktmpdir
-    archive = directory/"x[!?]incomplete"
-    end_of_central_directory_record_size = 22
-    archive.binwrite path.binread(path.size - end_of_central_directory_record_size)
-    FileUtils.cp TEST_FIXTURE_DIR/"cask/caffeine.zip", directory/"x.incomplete"
-    unpack_dir = mktmpdir
+  context "with a missing end signature" do
+    let(:unpack_dir) { mktmpdir }
 
-    described_class.new(archive).extract(to: unpack_dir)
+    before do
+      directory = mktmpdir
+      archive = directory/"x[!?]incomplete"
+      end_of_central_directory_record_size = 22
+      archive.binwrite path.binread(path.size - end_of_central_directory_record_size)
+      FileUtils.cp TEST_FIXTURE_DIR/"cask/caffeine.zip", directory/"x.incomplete"
 
-    expect(unpack_dir.children(false).map(&:to_s)).to eq(["MyFancyApp"])
+      described_class.new(archive).extract(to: unpack_dir)
+    end
+
+    it "recovers the signature from the original archive", :needs_macos, :needs_unzip do
+      expect(unpack_dir.children(false).map(&:to_s)).to eq(["MyFancyApp"])
+    end
   end
 
   context "when the archive contains a volume label", :needs_macos, :needs_unzip do
@@ -98,30 +106,39 @@ RSpec.describe UnpackStrategy::Zip do
                      central.bytesize, local.bytesize, 0].pack("a4v4V2v"))
     end
 
-    it "does not move the label member through a planted symlink of the same name" do
-      outside = (root/"outside").tap(&:mkpath)
-      name = "A" * 24
-      write_zip(zip_path, [[name, "label\n", 0, 0x08]])
-      (unpack_dir/name).make_symlink(outside)
+    context "with a planted symlink with the label member's name" do
+      let!(:outside) { (root/"outside").tap(&:mkpath) }
 
-      described_class.new(zip_path).extract(to: unpack_dir)
+      it "does not move the member through the symlink" do
+        name = "A" * 24
+        write_zip(zip_path, [[name, "label\n", 0, 0x08]])
+        (unpack_dir/name).make_symlink(outside)
 
-      expect(outside.children).to be_empty
+        described_class.new(zip_path).extract(to: unpack_dir)
+
+        expect(outside.children).to be_empty
+      end
     end
 
     # `unpack_dir` can be on another filesystem, as `brew unpack --destdir` allows, and
     # `FileUtils.mv` then copies rather than renames, opening the destination path.
-    it "does not write through a planted symlink when moving across filesystems" do
-      victim = root/"victim"
-      victim.write "original\n"
-      name = "A" * 24
-      write_zip(zip_path, [[name, "label\n", 0, 0x08]])
-      (unpack_dir/name).make_symlink(victim)
-      allow(File).to receive(:rename).and_raise(Errno::EXDEV)
+    context "when moving across filesystems" do
+      let(:victim) { root/"victim" }
 
-      described_class.new(zip_path).extract(to: unpack_dir)
+      before do
+        victim.write "original\n"
+        name = "A" * 24
+        write_zip(zip_path, [[name, "label\n", 0, 0x08]])
+        (unpack_dir/name).make_symlink(victim)
+      end
 
-      expect(victim.read).to eq("original\n")
+      it "does not write through a planted symlink" do
+        allow(File).to receive(:rename).and_raise(Errno::EXDEV)
+
+        described_class.new(zip_path).extract(to: unpack_dir)
+
+        expect(victim.read).to eq("original\n")
+      end
     end
 
     it "confines a label member whose name traverses upwards" do

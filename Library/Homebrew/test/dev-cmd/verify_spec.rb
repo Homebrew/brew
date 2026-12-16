@@ -100,18 +100,31 @@ RSpec.describe Homebrew::DevCmd::Verify do
         .to output(/Warning: .* has no attestation, which bottles for big_sur do not need\./).to_stderr
     end
 
-    it "fetches the index and then the manifest it lists before verifying the bottle", :aggregate_failures do
-      index = instance_double(Resource::BottleManifest, downloaded_and_valid?: false, :manifest_annotations= => nil,
-                                                        cached_download:       HOMEBREW_CACHE/"index")
-      allow(bottle).to receive(:github_packages_manifest_resource).and_return(index)
-      allow(manifest).to receive(:downloaded_and_valid?).and_return(false, true)
-      download_queue = stub_download_queue
-      expect(download_queue).to receive(:enqueue).with(index).ordered
-      expect(download_queue).to receive(:enqueue).with(manifest).ordered
-      expect(Homebrew::Attestation).to receive(:check_formula_attestation).ordered.and_return({})
+    context "with a bottle manifest listed in an index" do
+      let(:index) do
+        instance_double(Resource::BottleManifest, downloaded_and_valid?: false, :manifest_annotations= => nil,
+                                                  cached_download:       HOMEBREW_CACHE/"index")
+      end
 
-      expect { command.run }
-        .to output(/has a valid attestation/).to_stdout
+      before do
+        allow(bottle).to receive(:github_packages_manifest_resource).and_return(index)
+        allow(manifest).to receive(:downloaded_and_valid?).and_return(false, true)
+      end
+
+      it "fetches the index and then the manifest before verifying the bottle", :aggregate_failures do
+        download_queue = stub_download_queue
+        expect(download_queue).to receive(:enqueue).with(index).ordered
+        expect(download_queue).to receive(:enqueue).with(manifest).ordered
+        expect(Homebrew::Attestation).to receive(:check_formula_attestation).ordered.and_return({})
+        expect { command.run }.to output(/has a valid attestation/).to_stdout
+      end
+
+      it "reports a bottle whose index cannot be fetched and carries on" do
+        allow(bottle).to receive(:github_packages_platform_manifest_resource).and_return(nil)
+
+        expect { command.run }
+          .to output(/Failed to verify .*The manifest that holds its attestation could not be fetched\./m).to_stderr
+      end
     end
 
     it "verifies for the bottle's checksum in the formula without downloading the bottle", :aggregate_failures do
@@ -127,22 +140,11 @@ RSpec.describe Homebrew::DevCmd::Verify do
       expect(Homebrew::DownloadQueue).to receive(:new).with(force: true).and_return(download_queue)
       expect(download_queue).to receive(:enqueue).with(manifest).twice
 
-      expect { command.run }
-        .to output(/has a valid attestation/).to_stdout
+      expect { command.run }.to output(/has a valid attestation/).to_stdout
     end
 
     it "reports a bottle whose manifest cannot be fetched and carries on" do
       allow(manifest).to receive(:downloaded_and_valid?).and_return(false)
-
-      expect { command.run }
-        .to output(/Failed to verify .*The manifest that holds its attestation could not be fetched\./m).to_stderr
-    end
-
-    it "reports a bottle whose index cannot be fetched and carries on" do
-      index = instance_double(Resource::BottleManifest, downloaded_and_valid?: false, :manifest_annotations= => nil,
-                                                        cached_download:       HOMEBREW_CACHE/"index")
-      allow(bottle).to receive_messages(github_packages_manifest_resource:          index,
-                                        github_packages_platform_manifest_resource: nil)
 
       expect { command.run }
         .to output(/Failed to verify .*The manifest that holds its attestation could not be fetched\./m).to_stderr

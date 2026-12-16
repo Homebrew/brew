@@ -6,8 +6,11 @@ require "os"
 RSpec.describe OS::ThirdPartyHomebrew do
   before { allow(Process).to receive(:ppid).and_return(1) }
 
-  it "detects a platform-specific marker only on the matching platform" do
-    mktmpdir do |dir|
+  describe ".detect" do
+    sig { returns(Pathname) }
+    let(:dir) { mktmpdir }
+
+    it "detects a platform-specific marker only on the matching platform" do
       marker = dir/"wrapper"
       marker.write("")
       wrapper = described_class.new(issues_url: "https://example.com/issues", files: { macos: marker.to_s })
@@ -17,15 +20,20 @@ RSpec.describe OS::ThirdPartyHomebrew do
     end
   end
 
-  it "detects a management tool by the owner of this repository" do
-    require "etc"
-    allow(Etc).to receive(:getpwuid).with(HOMEBREW_REPOSITORY.stat.uid)
-                                    .and_return(instance_double(Etc::Passwd, name: "example-manager"))
-    inventory = described_class.new(repository_owner: "other-manager", presence_file: __FILE__)
-    manager = described_class.new(repository_owner: "example-manager")
-    stub_const("OS::ThirdPartyHomebrew::CONFIGURATIONS", { inventory:, manager: })
+  context "with a managed repository" do
+    before do
+      require "etc"
+      allow(Etc).to receive(:getpwuid).with(HOMEBREW_REPOSITORY.stat.uid)
+                                      .and_return(instance_double(Etc::Passwd, name: "example-manager"))
+    end
 
-    expect(described_class.detect(macos: true)).to eq(manager)
+    it "detects the management tool from the repository owner" do
+      inventory = described_class.new(repository_owner: "other-manager", presence_file: __FILE__)
+      manager = described_class.new(repository_owner: "example-manager")
+      stub_const("OS::ThirdPartyHomebrew::CONFIGURATIONS", { inventory:, manager: })
+
+      expect(described_class.detect(macos: true)).to eq(manager)
+    end
   end
 
   it "keeps an unresolvable repository owner from identifying a managed installation" do
@@ -37,16 +45,23 @@ RSpec.describe OS::ThirdPartyHomebrew do
     expect(described_class.detect(macos: false)).to be_nil
   end
 
-  it "recognises a provisioner running through an interpreter in an ancestor process" do
-    provisioner = described_class.new(command: /\Aexample-provisioner\z/)
-    stub_const("OS::ThirdPartyHomebrew::CONFIGURATIONS", { provisioner: })
-    allow(Process).to receive(:ppid).and_return(123)
-    allow(Utils).to receive(:popen_read_text).with("/bin/ps", "-ww", "-p", "123", "-o", "ppid=,args=", err: :close)
-                                             .and_return("  456 /bin/sh -c brew install foo")
-    allow(Utils).to receive(:popen_read_text).with("/bin/ps", "-ww", "-p", "456", "-o", "ppid=,args=", err: :close)
-                                             .and_return("    1 /usr/bin/ruby /opt/bin/example-provisioner apply")
+  context "with a provisioner running through an interpreter" do
+    sig { returns(OS::ThirdPartyHomebrew) }
+    let(:provisioner) { described_class.new(command: /\Aexample-provisioner\z/) }
 
-    expect(described_class.detect(macos: false)).to eq(provisioner)
+    before do
+      stub_const("OS::ThirdPartyHomebrew::CONFIGURATIONS", { provisioner: })
+      allow(Process).to receive(:ppid).and_return(123)
+      allow(Utils).to receive(:popen_read_text).with("/bin/ps", "-ww", "-p", "123", "-o", "ppid=,args=", err: :close)
+                                               .and_return("  456 /bin/sh -c brew install foo")
+    end
+
+    it "recognises the ancestor process" do
+      allow(Utils).to receive(:popen_read_text).with("/bin/ps", "-ww", "-p", "456", "-o", "ppid=,args=", err: :close)
+                                               .and_return("    1 /usr/bin/ruby /opt/bin/example-provisioner apply")
+
+      expect(described_class.detect(macos: false)).to eq(provisioner)
+    end
   end
 
   it "recognises the provisioner's script after Python options" do
@@ -81,15 +96,22 @@ RSpec.describe OS::ThirdPartyHomebrew do
     expect(described_class.detect(macos: false)).to be_nil
   end
 
-  it "matches only the managed prefix on the configured platform" do
-    managed = described_class.new(prefixes: { macos: "/managed/brew" })
-    stub_const("OS::ThirdPartyHomebrew::CONFIGURATIONS", { managed: })
+  context "with a configured platform" do
+    sig { returns(OS::ThirdPartyHomebrew) }
+    let(:managed) { described_class.new(prefixes: { macos: "/managed/brew" }) }
 
-    stub_const("HOMEBREW_PREFIX", Pathname("/other/brew"))
-    other_prefix = described_class.detect(macos: true)
-    stub_const("HOMEBREW_PREFIX", Pathname("/managed/brew"))
+    before do
+      stub_const("OS::ThirdPartyHomebrew::CONFIGURATIONS", { managed: })
 
-    expect([other_prefix, described_class.detect(macos: false), described_class.detect(macos: true)])
-      .to eq([nil, nil, managed])
+      stub_const("HOMEBREW_PREFIX", Pathname("/other/brew"))
+    end
+
+    it "matches only the managed prefix" do
+      other_prefix = described_class.detect(macos: true)
+      stub_const("HOMEBREW_PREFIX", Pathname("/managed/brew"))
+
+      expect([other_prefix, described_class.detect(macos: false), described_class.detect(macos: true)])
+        .to eq([nil, nil, managed])
+    end
   end
 end

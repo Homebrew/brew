@@ -8,24 +8,33 @@ RSpec.describe Homebrew::TestBot::Junit do
   # environments that don't load REXML elsewhere (e.g. Linux CI) raise
   # "uninitialized constant Homebrew::TestBot::Junit::REXML".
   describe "#initialize and #build and #write" do
-    it "loads REXML and produces valid JUnit XML without NameError", :aggregate_failures do
-      start_time = Time.utc(2024, 1, 15, 12, 0, 0)
-      step = instance_double(
-        Homebrew::TestBot::Step,
-        command_short: "audit",
-        status:        :passed,
-        time:          1.5,
-        start_time:    start_time,
-        passed?:       true,
-        command:       ["brew", "audit", "foo"],
-      )
-      test = instance_double(Homebrew::TestBot::Test, steps: [step])
+    context "without NameError" do
+      sig { returns(Homebrew::TestBot::Junit) }
+      subject(:junit) do
+        start_time = Time.utc(2024, 1, 15, 12, 0, 0)
+        step = instance_double(
+          Homebrew::TestBot::Step,
+          command_short: "audit",
+          status:        :passed,
+          time:          1.5,
+          start_time:    start_time,
+          passed?:       true,
+          command:       ["brew", "audit", "foo"],
+        )
+        test = instance_double(Homebrew::TestBot::Test, steps: [step])
 
-      junit = described_class.new([test])
-      junit.build(filters: ["audit"])
+        described_class.new([test])
+      end
 
-      Dir.mktmpdir do |tmpdir|
-        path = "#{tmpdir}/junit.xml"
+      sig { returns(String) }
+      let(:path) do
+        junit.build(filters: ["audit"])
+
+        tmpdir = mktmpdir.to_s
+        "#{tmpdir}/junit.xml"
+      end
+
+      it "loads REXML and produces valid JUnit XML", :aggregate_failures do
         junit.write(path)
 
         expect(File).to exist(path)
@@ -33,19 +42,28 @@ RSpec.describe Homebrew::TestBot::Junit do
       end
     end
 
-    it "reports failed steps as failures and ignored steps as skipped" do
-      start_time = Time.utc(2024, 1, 15, 12, 0, 0)
-      steps = [:failed, :ignored].map do |status|
-        instance_double(Homebrew::TestBot::Step, command_short: "test", status:, time: 2.0, start_time:,
-                        passed?: false, ignored?: status == :ignored, command: %w[brew test foo])
+    context "with failed and ignored steps" do
+      sig { returns(Homebrew::TestBot::Junit) }
+      subject(:junit) do
+        start_time = Time.utc(2024, 1, 15, 12, 0, 0)
+        steps = [:failed, :ignored].map do |status|
+          instance_double(Homebrew::TestBot::Step, command_short: "test", status:, time: 2.0, start_time:,
+                          passed?: false, ignored?: status == :ignored, command: %w[brew test foo])
+        end
+        test = instance_double(Homebrew::TestBot::Test, steps:)
+
+        described_class.new([test])
       end
-      test = instance_double(Homebrew::TestBot::Test, steps:)
 
-      junit = described_class.new([test])
-      junit.build(filters: ["test"])
+      sig { returns(String) }
+      let(:path) do
+        junit.build(filters: ["test"])
 
-      Dir.mktmpdir do |tmpdir|
-        path = "#{tmpdir}/junit.xml"
+        tmpdir = mktmpdir.to_s
+        "#{tmpdir}/junit.xml"
+      end
+
+      it "reports failures and skips respectively" do
         junit.write(path)
 
         expect(REXML::XPath.match(REXML::Document.new(File.read(path)), "//testcase/*").map(&:name))

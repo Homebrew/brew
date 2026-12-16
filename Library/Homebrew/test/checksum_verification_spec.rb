@@ -13,30 +13,38 @@ RSpec.describe Formula do
   end
 
   describe "#brew" do
-    it "does not raise an error when the checksum matches" do
-      expect do
-        f = formula do
+    context "when the checksum matches" do
+      let(:test_formula) do
+        formula do
           T.bind(self, T.class_of(Formula))
           sha256 TESTBALL_SHA256
         end
+      end
 
-        f.brew do
-          # do nothing
-        end
-      end.not_to raise_error
+      it "does not raise an error" do
+        expect do
+          test_formula.brew do
+            # do nothing
+          end
+        end.not_to raise_error
+      end
     end
 
-    it "raises an error when the checksum doesn't match" do
-      expect do
-        f = formula do
+    context "when the checksum doesn't match" do
+      let(:test_formula) do
+        formula do
           T.bind(self, T.class_of(Formula))
           sha256 "dcbf5f44743b74add648c7e35e414076632fa3b24463d68d1f6afc5be77024f8"
         end
+      end
 
-        f.brew do
-          # do nothing
-        end
-      end.to raise_error(ChecksumMismatchError)
+      it "raises an error" do
+        expect do
+          test_formula.brew do
+            # do nothing
+          end
+        end.to raise_error(ChecksumMismatchError)
+      end
     end
   end
 end

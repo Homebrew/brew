@@ -21,68 +21,89 @@ RSpec.describe Formulary, :no_api do
     expect { Cask::CaskLoader.from_tap_path(path) }.to raise_error(Cask::CaskUnavailableError)
   end
 
-  it "loads registered formula files for tap audits" do
-    path = CoreTap.instance.new_formula_path("path-loading")
-    path.dirname.mkpath
-    path.write <<~RUBY
-      class PathLoading < Formula
-        url "https://example.com/path-loading-1.0.tar.gz"
-      end
-    RUBY
+  context "with a tap audit for formulae" do
+    sig { returns(Pathname) }
+    let(:path) { CoreTap.instance.new_formula_path("path-loading") }
 
-    (path.dirname/"path-loading").mkpath
-    (path.dirname/"path-loading/nested.rb").write 'raise "Unselected formula evaluated"'
-    allow(CoreTap.instance.formula_files).to receive(:include?).and_raise("Linear formula search")
-    allow(CoreTap.instance.formula_files).to receive(:sort_by).and_raise("Repeated formula sort")
+    before do
+      path.dirname.mkpath
+      path.write <<~RUBY
+        class PathLoading < Formula
+          url "https://example.com/path-loading-1.0.tar.gz"
+        end
+      RUBY
 
-    expect(described_class.from_tap_path(path).name).to eq("path-loading")
+      (path.dirname/"path-loading").mkpath
+      (path.dirname/"path-loading/nested.rb").write 'raise "Unselected formula evaluated"'
+    end
+
+    it "loads registered formula files" do
+      allow(CoreTap.instance.formula_files).to receive(:include?).and_raise("Linear formula search")
+      allow(CoreTap.instance.formula_files).to receive(:sort_by).and_raise("Repeated formula sort")
+
+      expect(described_class.from_tap_path(path).name).to eq("path-loading")
+    end
   end
 
-  it "loads registered cask files for tap audits" do
-    path = CoreCaskTap.instance.new_cask_path("path-loading")
-    path.dirname.mkpath
-    path.write <<~RUBY
-      cask "path-loading" do
-        version "1.0"
-        sha256 :no_check
-        url "https://example.com/path-loading-1.0.zip"
-      end
-    RUBY
+  context "with a tap audit for casks" do
+    sig { returns(Pathname) }
+    let(:path) { CoreCaskTap.instance.new_cask_path("path-loading") }
 
-    (path.dirname/"path-loading").mkpath
-    (path.dirname/"path-loading/nested.rb").write 'raise "Unselected cask evaluated"'
-    allow(CoreCaskTap.instance.cask_files).to receive(:include?).and_raise("Linear cask search")
-    allow(CoreCaskTap.instance.cask_files).to receive(:sort_by).and_raise("Repeated cask sort")
+    before do
+      path.dirname.mkpath
+      path.write <<~RUBY
+        cask "path-loading" do
+          version "1.0"
+          sha256 :no_check
+          url "https://example.com/path-loading-1.0.zip"
+        end
+      RUBY
 
-    expect(Cask::CaskLoader.from_tap_path(path).token).to eq("path-loading")
+      (path.dirname/"path-loading").mkpath
+      (path.dirname/"path-loading/nested.rb").write 'raise "Unselected cask evaluated"'
+    end
+
+    it "loads registered cask files" do
+      allow(CoreCaskTap.instance.cask_files).to receive(:include?).and_raise("Linear cask search")
+      allow(CoreCaskTap.instance.cask_files).to receive(:sort_by).and_raise("Repeated cask sort")
+
+      expect(Cask::CaskLoader.from_tap_path(path).token).to eq("path-loading")
+    end
   end
 
-  it "loads registered formula and cask files from symlinked CI checkouts" do
-    tap = Tap.fetch("homebrew", "path-loading")
-    tap.path.parent.mkpath
-    tap.path.make_symlink(mktmpdir)
-    formula_path = write_test_file(tap.path.realpath/"Formula/path-loading.rb", <<~RUBY)
-      class PathLoading < Formula
-        url "https://example.com/path-loading-1.0.tar.gz"
-      end
-    RUBY
-    cask_path = write_test_file(tap.path.realpath/"Casks/path-loading.rb", <<~RUBY)
-      cask "path-loading" do
-        version "1.0"
-        sha256 :no_check
-        url "https://example.com/path-loading-1.0.zip"
-      end
-    RUBY
+  context "with a symlinked CI checkout" do
+    sig { returns(Tap) }
+    let(:test_tap) { Tap.fetch("homebrew", "path-loading") }
 
-    allow(CoreTap.instance).to receive(:formula_files).and_raise("Scanned an unrelated tap")
-    allow(CoreCaskTap.instance).to receive(:cask_files).and_raise("Scanned an unrelated tap")
+    before do
+      test_tap.path.parent.mkpath
+      test_tap.path.make_symlink(mktmpdir)
+    end
 
-    expect([
-      described_class.from_tap_path(formula_path).full_name,
-      Cask::CaskLoader.from_tap_path(cask_path).full_name,
-    ]).to eq(["#{tap}/path-loading", "#{tap}/path-loading"])
-  ensure
-    tap&.path&.unlink
+    after { test_tap.path.unlink }
+
+    it "loads registered formula and cask files" do
+      formula_path = write_test_file(test_tap.path.realpath/"Formula/path-loading.rb", <<~RUBY)
+        class PathLoading < Formula
+          url "https://example.com/path-loading-1.0.tar.gz"
+        end
+      RUBY
+      cask_path = write_test_file(test_tap.path.realpath/"Casks/path-loading.rb", <<~RUBY)
+        cask "path-loading" do
+          version "1.0"
+          sha256 :no_check
+          url "https://example.com/path-loading-1.0.zip"
+        end
+      RUBY
+
+      allow(CoreTap.instance).to receive(:formula_files).and_raise("Scanned an unrelated tap")
+      allow(CoreCaskTap.instance).to receive(:cask_files).and_raise("Scanned an unrelated tap")
+
+      expect([
+        described_class.from_tap_path(formula_path).full_name,
+        Cask::CaskLoader.from_tap_path(cask_path).full_name,
+      ]).to eq(["#{test_tap}/path-loading", "#{test_tap}/path-loading"])
+    end
   end
 
   it "loads an explicitly selected formula despite the implicit path policy" do

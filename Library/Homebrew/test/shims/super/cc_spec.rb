@@ -80,18 +80,24 @@ RSpec.describe CcShim::Cmd do
     described_class.new("gcc", argv).args
   end
 
-  it "keeps build paths outside the sandbox temporary directory" do
-    setup_env(real_prefix)
-    buildpath = "#{root}/temp/build"
-    ENV["HOMEBREW_FORMULA_BUILDPATH"] = buildpath
-    ENV["HOMEBREW_TEMP"] = "#{root}/temp/sandbox"
-    FileUtils.mkdir_p(["#{buildpath}/include", "#{buildpath}/lib", "#{root}/temp/sandbox"])
+  context "with a sandbox temporary directory" do
+    let(:buildpath) { "#{root}/temp/build" }
 
-    Dir.chdir(buildpath) do
-      command = described_class.new("gcc", ["-Iinclude", "-Llib", "test.c"])
-      allow(command).to receive(:mac?).and_return(false)
+    before do
+      setup_env(real_prefix)
 
-      expect(command.args).to include("-Iinclude", "-Llib")
+      ENV["HOMEBREW_FORMULA_BUILDPATH"] = buildpath
+      ENV["HOMEBREW_TEMP"] = "#{root}/temp/sandbox"
+      FileUtils.mkdir_p(["#{buildpath}/include", "#{buildpath}/lib", "#{root}/temp/sandbox"])
+    end
+
+    it "keeps build paths outside that directory" do
+      Dir.chdir(buildpath) do
+        command = described_class.new("gcc", ["-Iinclude", "-Llib", "test.c"])
+        allow(command).to receive(:mac?).and_return(false)
+
+        expect(command.args).to include("-Iinclude", "-Llib")
+      end
     end
   end
 
@@ -121,18 +127,21 @@ RSpec.describe CcShim::Cmd do
     expect(args.count("-L#{real_prefix}/lib")).to eq(1)
   end
 
-  it "targets x86_64 with Apple Clang under Rosetta 2" do
-    setup_env(real_prefix)
-    ENV["HOMEBREW_CC"] = "clang"
-    ENV["HOMEBREW_OPTFLAGS"] = "-march=westmere"
-    ENV["HOMEBREW_PROCESSOR"] = "Intel"
-    ENV["HOMEBREW_PHYSICAL_PROCESSOR"] = "arm64"
+  context "with Apple Clang under Rosetta 2" do
+    before do
+      setup_env(real_prefix)
+      ENV["HOMEBREW_CC"] = "clang"
+      ENV["HOMEBREW_OPTFLAGS"] = "-march=westmere"
+      ENV["HOMEBREW_PROCESSOR"] = "Intel"
+      ENV["HOMEBREW_PHYSICAL_PROCESSOR"] = "arm64"
+    end
 
-    command = described_class.new("clang", ["-c", "test.c"])
-    allow(command).to receive(:mac?).and_return(true)
+    it "targets x86_64" do
+      command = described_class.new("clang", ["-c", "test.c"])
+      allow(command).to receive(:mac?).and_return(true)
 
-    expect(command.args)
-      .to include("-arch", "x86_64", "-march=westmere")
+      expect(command.args).to include("-arch", "x86_64", "-march=westmere")
+    end
   end
 
   it "raises deployment targets below the minimum macOS version" do
@@ -189,14 +198,18 @@ RSpec.describe CcShim::Cmd do
     end
   end
 
+  def expect_include_flags(prefix)
+    expect(include_flags(prefix)).to include(
+      "-I#{prefix}/lib/ocaml",
+      "-I#{prefix}/#{opt}/ocaml/lib/ocaml",
+      "-I#{prefix}/#{cellar}/testball/1.0/include",
+      "-I#{root}/temp/build",
+    )
+  end
+
   context "when no path component of the prefix is a symlink" do
     it "keeps the prefix, declared dependencies and references to self" do
-      expect(include_flags(real_prefix)).to include(
-        "-I#{real_prefix}/lib/ocaml",
-        "-I#{real_prefix}/#{opt}/ocaml/lib/ocaml",
-        "-I#{real_prefix}/#{cellar}/testball/1.0/include",
-        "-I#{root}/temp/build",
-      )
+      expect_include_flags(real_prefix)
     end
 
     it "keeps directories that do not exist yet, however they are spelled" do
@@ -222,12 +235,7 @@ RSpec.describe CcShim::Cmd do
     let(:linked_prefix) { "#{root}/link/brew" }
 
     it "keeps the prefix, declared dependencies and references to self" do
-      expect(include_flags(linked_prefix)).to include(
-        "-I#{linked_prefix}/lib/ocaml",
-        "-I#{linked_prefix}/#{opt}/ocaml/lib/ocaml",
-        "-I#{linked_prefix}/#{cellar}/testball/1.0/include",
-        "-I#{root}/temp/build",
-      )
+      expect_include_flags(linked_prefix)
     end
 
     it "keeps directories that do not exist yet, however they are spelled" do

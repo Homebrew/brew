@@ -10,12 +10,7 @@ RSpec.describe MacOS::FFI::ObjectiveC, :needs_macos do
 
     expect(described_class.selector("defaultManager").null?).to be(false)
 
-    file_manager = described_class.message_send(
-      file_manager_class,
-      "defaultManager",
-      [],
-      Fiddle::TYPE_VOIDP,
-    )
+    file_manager = described_class.message_send(file_manager_class, "defaultManager", [], Fiddle::TYPE_VOIDP)
     expect(file_manager.null?).to be(false)
   end
 end

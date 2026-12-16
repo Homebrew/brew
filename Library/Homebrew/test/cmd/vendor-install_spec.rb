@@ -5,7 +5,7 @@ require "system_command"
 require "cmd/vendor-install"
 
 RSpec.describe Homebrew::Cmd::VendorInstall do
-  it "uses the configured curl options when downloading portable Ruby" do
+  before do
     ENV["HOMEBREW_CURL"] = "curl"
     ENV["HOMEBREW_CURL_VERSION"] = "7.55.0"
     ENV["HOMEBREW_GITHUB_PACKAGES_AUTH"] = "Basic test-token"
@@ -14,7 +14,9 @@ RSpec.describe Homebrew::Cmd::VendorInstall do
     ENV["HOMEBREW_CURL_VERBOSE"] = "1"
     ENV["HOMEBREW_NO_INSECURE_REDIRECT"] = "1"
     ENV["HOMEBREW_QUIET"] = "1"
+  end
 
+  it "uses the configured curl options when downloading portable Ruby" do
     args = SystemCommand.run!("/bin/bash", args: [
       "-c", <<~SH
         source "#{HOMEBREW_LIBRARY_PATH}/utils.sh"

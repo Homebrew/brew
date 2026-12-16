@@ -17,14 +17,10 @@ RSpec.describe Homebrew::Cmd::Analytics do
   end
 
   it "disables analytics when HOMEBREW_NO_ANALYTICS is unset", :aggregate_failures, :integration_test do
-    HOMEBREW_REPOSITORY.cd do
-      system "git", "init"
-    end
+    HOMEBREW_REPOSITORY.cd { system "git", "init" }
 
     expect { brew "analytics", "off", "HOMEBREW_NO_ANALYTICS" => nil }
-      .to not_to_output.to_stdout
-      .and not_to_output.to_stderr
-      .and be_a_success
+      .to not_to_output.to_stdout.and not_to_output.to_stderr.and be_a_success
 
     Homebrew::Settings.clear_cache
     expect(Homebrew::Settings.read(:analyticsdisabled)).to eq("true")

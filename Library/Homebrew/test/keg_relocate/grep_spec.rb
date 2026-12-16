@@ -35,9 +35,7 @@ RSpec.describe Keg do
       setup_text_file
 
       string_matches = Set.new
-      keg.each_unique_file_matching(dir) do |file|
-        string_matches << file
-      end
+      keg.each_unique_file_matching(dir) { |file| string_matches << file }
 
       expect(string_matches.size).to eq 1
     end

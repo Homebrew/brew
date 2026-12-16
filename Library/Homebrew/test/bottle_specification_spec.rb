@@ -7,36 +7,36 @@ RSpec.describe BottleSpecification do
   subject(:bottle_spec) { described_class.new }
 
   describe "#sha256" do
-    it "works without cellar" do
-      checksums = {
-        arm64_tahoe: "deadbeef" * 8,
-        tahoe:       "faceb00c" * 8,
-        sequoia:     "baadf00d" * 8,
-        sonoma:      "8badf00d" * 8,
-      }
+    context "without a cellar" do
+      let(:checksums) do
+        {
+          arm64_tahoe: "deadbeef" * 8,
+          tahoe:       "faceb00c" * 8,
+          sequoia:     "baadf00d" * 8,
+          sonoma:      "8badf00d" * 8,
+        }
+      end
 
-      checksums.each_pair do |cat, digest|
-        bottle_spec.sha256(cat => digest)
-        tag_spec = bottle_spec.tag_specification_for(Utils::Bottles::Tag.from_symbol(cat))
-        expect(Checksum.new(digest)).to eq(tag_spec.checksum)
+      it "accepts the specification" do
+        checksums.each_pair do |cat, digest|
+          bottle_spec.sha256(cat => digest)
+          tag_spec = bottle_spec.tag_specification_for(Utils::Bottles::Tag.from_symbol(cat))
+          expect(Checksum.new(digest)).to eq(tag_spec.checksum)
+        end
       end
     end
 
-    it "works with cellar", :aggregate_failures do
-      checksums = [
-        { cellar: :any_skip_relocation, tag: :arm64_tahoe, digest: "deadbeef" * 8 },
-        { cellar: :any, tag: :tahoe, digest: "faceb00c" * 8 },
-        { cellar: "/usr/local/Cellar", tag: :sequoia, digest: "baadf00d" * 8 },
-        { cellar: Homebrew::DEFAULT_CELLAR, tag: :sonoma, digest: "8badf00d" * 8 },
-      ]
-
-      checksums.each do |checksum|
+    test_each([
+      { cellar: :any_skip_relocation, tag: :arm64_tahoe, digest: "deadbeef" * 8 },
+      { cellar: :any, tag: :tahoe, digest: "faceb00c" * 8 },
+      { cellar: "/usr/local/Cellar", tag: :sequoia, digest: "baadf00d" * 8 },
+      { cellar: Homebrew::DEFAULT_CELLAR, tag: :sonoma, digest: "8badf00d" * 8 },
+    ]) do |checksum|
+      it "uses the specified cellar for #{checksum[:tag]}" do
         bottle_spec.sha256(cellar: checksum[:cellar], checksum[:tag] => checksum[:digest])
         tag_spec = bottle_spec.tag_specification_for(Utils::Bottles::Tag.from_symbol(checksum[:tag]))
-        expect(Checksum.new(checksum[:digest])).to eq(tag_spec.checksum)
-        expect(checksum[:tag]).to eq(tag_spec.tag.to_sym)
-        checksum[:cellar] ||= Homebrew::DEFAULT_CELLAR
-        expect(checksum[:cellar]).to eq(tag_spec.cellar)
+        expect([tag_spec.checksum, tag_spec.tag.to_sym, tag_spec.cellar])
+          .to eq([Checksum.new(checksum[:digest]), checksum[:tag], checksum[:cellar] || Homebrew::DEFAULT_CELLAR])
       end
     end
 

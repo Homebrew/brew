@@ -96,17 +96,21 @@ RSpec.describe Homebrew::Cmd::Doctor do
     [[1, 2, 3, 2], 3],
     [[3, :unsupported, 2], :unsupported],
   ].each do |tiers, expected_tier|
-    specify "reports one support tier for #{tiers.inspect}" do
-      T.bind(self, RSpec::Core::ExampleGroup)
+    context "with support tiers #{tiers.inspect}" do
+      before do
+        T.bind(self, RSpec::Core::ExampleGroup)
 
-      checks = Homebrew::Diagnostic::Checks.new
-      allow(Homebrew::Diagnostic::Checks).to receive(:new).and_return(checks)
-      allow(checks).to receive(:check_access_directories).and_return(
-        tiers.map { |tier| Homebrew::Diagnostic::Finding.new("Configuration warning", tier:) },
-      )
+        checks = Homebrew::Diagnostic::Checks.new
+        allow(Homebrew::Diagnostic::Checks).to receive(:new).and_return(checks)
+        allow(checks).to receive(:check_access_directories)
+          .and_return(tiers.map { |tier| Homebrew::Diagnostic::Finding.new("Configuration warning", tier:) })
+      end
 
-      expect { described_class.new(["check_access_directories", "--json"]).run }
-        .to output(/"tier": #{expected_tier.to_json}/).to_stdout
+      specify "reports one support tier" do
+        T.bind(self, RSpec::Core::ExampleGroup)
+        expect { described_class.new(["check_access_directories", "--json"]).run }
+          .to output(/"tier": #{expected_tier.to_json}/).to_stdout
+      end
     end
   end
 
@@ -118,67 +122,87 @@ RSpec.describe Homebrew::Cmd::Doctor do
     Homebrew::Diagnostic::Checks.new.check_cask_deprecated_disabled
   end
 
-  specify "check_missing_deps reports formula and cask dependencies", :cask do
-    formula = instance_double(Formula, full_name:            "needs-foo",
-                                       missing_dependencies: [instance_double(Dependency, to_s: "foo")])
-    cask = instance_double(Cask::Cask, full_name: "with-depends-on-everything")
-    tab = instance_double(Cask::Tab, runtime_dependencies: {
-      "cask"    => [{ "full_name" => "local-caffeine" }],
-      "formula" => [{ "full_name" => "unar" }],
-    })
-    HOMEBREW_CELLAR.mkpath
-    allow(Formula).to receive(:installed).and_return([formula])
-    allow(Cask::Caskroom).to receive(:casks).and_return([cask])
-    allow(Cask::Tab).to receive(:for_cask).with(cask).and_return(tab)
+  describe "#check_missing_deps" do
+    before do
+      formula = instance_double(Formula, full_name:            "needs-foo",
+                                         missing_dependencies: [instance_double(Dependency, to_s: "foo")])
+      cask = instance_double(Cask::Cask, full_name: "with-depends-on-everything")
+      tab = instance_double(Cask::Tab, runtime_dependencies: {
+        "cask"    => [{ "full_name" => "local-caffeine" }],
+        "formula" => [{ "full_name" => "unar" }],
+      })
+      HOMEBREW_CELLAR.mkpath
+      allow(Formula).to receive(:installed).and_return([formula])
+      allow(Cask::Caskroom).to receive(:casks).and_return([cask])
+      allow(Cask::Tab).to receive(:for_cask).with(cask).and_return(tab)
+    end
 
-    expect(Homebrew::Diagnostic::Checks.new.check_missing_deps&.to_s)
-      .to eq <<~EOS.rstrip
-        Some installed formulae or casks are missing dependencies:
-          needs-foo: foo
-          with-depends-on-everything: local-caffeine unar
+    specify "reports formula and cask dependencies", :cask do
+      expect(Homebrew::Diagnostic::Checks.new.check_missing_deps&.to_s)
+        .to eq <<~EOS.rstrip
+          Some installed formulae or casks are missing dependencies:
+            needs-foo: foo
+            with-depends-on-everything: local-caffeine unar
 
-        You should `brew install` the missing dependencies:
-          brew install --as-dependency foo local-caffeine unar
-      EOS
+          You should `brew install` the missing dependencies:
+            brew install --as-dependency foo local-caffeine unar
+        EOS
+    end
   end
 
-  specify "check_for_unreadable_installed_formula skips untrusted installed formulae" do
-    rack = HOMEBREW_CELLAR/"php@7.2"
-    rack.mkpath
-    (rack/"1.0").mkpath
-    allow(Formulary).to receive(:from_rack)
-      .with(rack)
-      .and_raise(
-        Homebrew::UntrustedTapError,
-        "Refusing to load formula shivammathur/php/php@7.2.",
-      )
+  describe "#check_for_unreadable_installed_formula" do
+    before do
+      rack = HOMEBREW_CELLAR/"php@7.2"
+      rack.mkpath
+      (rack/"1.0").mkpath
+      allow(Formulary).to receive(:from_rack)
+        .with(rack)
+        .and_raise(Homebrew::UntrustedTapError, "Refusing to load formula shivammathur/php/php@7.2.")
+    end
 
-    expect(Homebrew::Diagnostic::Checks.new.check_for_unreadable_installed_formula).to be_nil
+    specify "skips untrusted installed formulae" do
+      expect(Homebrew::Diagnostic::Checks.new.check_for_unreadable_installed_formula).to be_nil
+    end
   end
 
-  specify "does not print removed caveats method errors for installed casks", :aggregate_failures, :cask do
-    cask = Cask::CaskLoader.from_path(cask_path("local-caffeine"))
-    installer = InstallHelper.install_with_caskfile(cask)
-    installed_caskfile = installer.metadata_subdir/"#{cask.token}.json"
-    expect(installed_caskfile).to exist
+  context "with removed caveats in an installed caskfile", :cask do
+    sig { returns(Cask::Installer) }
+    let(:installer) do
+      cask = Cask::CaskLoader.from_path(cask_path("local-caffeine"))
+      InstallHelper.install_with_caskfile(cask)
+    end
 
-    (installer.metadata_subdir/"#{cask.token}.rb").write(
-      cask_path("local-caffeine").read.sub(
-        /\nend\n\z/,
-        <<~RUBY,
-            caveats do
-              discontinued
-            end
-          end
-        RUBY
-      ),
-    )
-    installed_caskfile.unlink
+    sig { returns(Pathname) }
+    def installed_caskfile = installer.metadata_subdir/"local-caffeine.json"
 
-    (CoreCaskTap.instance.cask_dir/"local-caffeine.rb").unlink
-    CoreCaskTap.instance.clear_cache
+    it "has an installed receipt" do
+      expect(installed_caskfile).to exist
+    end
 
-    expect { described_class.new(["check_cask_deprecated_disabled"]).run }
-      .to not_to_output(/Unexpected method 'discontinued' called during caveats on Cask local-caffeine\./).to_stderr
+    context "with the legacy Ruby definition only" do
+      before do
+        (installer.metadata_subdir/"local-caffeine.rb").write(
+          cask_path("local-caffeine").read.sub(
+            /\nend\n\z/,
+            <<~RUBY,
+                caveats do
+                  discontinued
+                end
+              end
+            RUBY
+          ),
+        )
+        installed_caskfile.unlink
+
+        (CoreCaskTap.instance.cask_dir/"local-caffeine.rb").unlink
+        CoreCaskTap.instance.clear_cache
+      end
+
+      specify "does not print removed caveats method errors for installed casks" do
+        warning = /Unexpected method 'discontinued' called during caveats on Cask local-caffeine\./
+        expect { described_class.new(["check_cask_deprecated_disabled"]).run }
+          .to not_to_output(warning).to_stderr
+      end
+    end
   end
 end

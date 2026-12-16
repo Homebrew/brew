@@ -66,9 +66,7 @@ RSpec.describe Homebrew::API::CaskStruct do
     end
 
     it "returns true when the corresponding _present field is set" do
-      present_fields = Homebrew::API::CaskStruct::PREDICATES.to_h do |predicate|
-        [:"#{predicate}_present", true]
-      end
+      present_fields = Homebrew::API::CaskStruct::PREDICATES.to_h { |predicate| [:"#{predicate}_present", true] }
 
       struct = described_class.new(
         sha256:               "abc123",
@@ -78,8 +76,7 @@ RSpec.describe Homebrew::API::CaskStruct do
       )
 
       Homebrew::API::CaskStruct::PREDICATES.each do |predicate|
-        expect(struct.public_send(:"#{predicate}?")).to be(true),
-                                                        "expected #{predicate}? to be true"
+        expect(struct.public_send(:"#{predicate}?")).to be(true), "expected #{predicate}? to be true"
       end
     end
   end
@@ -221,27 +218,43 @@ RSpec.describe Homebrew::API::CaskStruct do
       ])
   end
 
-  specify "::deserialize_artifact_args", :aggregate_failures do
-    expect(described_class.deserialize_artifact_args([:foo])).to eq([:foo, [], {}, nil])
+  describe "::deserialize_artifact_args" do
+    it "supplies defaults for omitted arguments" do
+      expect(described_class.deserialize_artifact_args([:foo])).to eq([:foo, [], {}, nil])
+    end
 
-    expect(described_class.deserialize_artifact_args([:foo, ["abc", "def"]])).to eq([:foo, ["abc", "def"], {}, nil])
+    it "preserves positional arguments" do
+      expect(described_class.deserialize_artifact_args([:foo, ["abc", "def"]])).to eq([:foo, ["abc", "def"], {}, nil])
+    end
 
-    expect(described_class.deserialize_artifact_args([:foo, { ghi: "jkl" }])).to eq([:foo, [], { ghi: "jkl" }, nil])
+    it "preserves keyword arguments" do
+      expect(described_class.deserialize_artifact_args([:foo, { ghi: "jkl" }])).to eq([:foo, [], { ghi: "jkl" }, nil])
+    end
 
-    expect(described_class.deserialize_artifact_args([:foo, :empty_block]))
-      .to eq([:foo, [], {}, Homebrew::API::CaskStruct::EMPTY_BLOCK])
+    it "restores an empty block" do
+      expect(described_class.deserialize_artifact_args([:foo, :empty_block]))
+        .to eq([:foo, [], {}, Homebrew::API::CaskStruct::EMPTY_BLOCK])
+    end
 
-    expect(described_class.deserialize_artifact_args([:foo, ["abc", "def"], { ghi: "jkl" }]))
-      .to eq([:foo, ["abc", "def"], { ghi: "jkl" }, nil])
+    it "preserves positional and keyword arguments" do
+      expect(described_class.deserialize_artifact_args([:foo, ["abc", "def"], { ghi: "jkl" }]))
+        .to eq([:foo, ["abc", "def"], { ghi: "jkl" }, nil])
+    end
 
-    expect(described_class.deserialize_artifact_args([:foo, ["abc", "def"], :empty_block]))
-      .to eq([:foo, ["abc", "def"], {}, Homebrew::API::CaskStruct::EMPTY_BLOCK])
+    it "restores a block with positional arguments" do
+      expect(described_class.deserialize_artifact_args([:foo, ["abc", "def"], :empty_block]))
+        .to eq([:foo, ["abc", "def"], {}, Homebrew::API::CaskStruct::EMPTY_BLOCK])
+    end
 
-    expect(described_class.deserialize_artifact_args([:foo, { ghi: "jkl" }, :empty_block]))
-      .to eq([:foo, [], { ghi: "jkl" }, Homebrew::API::CaskStruct::EMPTY_BLOCK])
+    it "restores a block with keyword arguments" do
+      expect(described_class.deserialize_artifact_args([:foo, { ghi: "jkl" }, :empty_block]))
+        .to eq([:foo, [], { ghi: "jkl" }, Homebrew::API::CaskStruct::EMPTY_BLOCK])
+    end
 
-    expect(described_class.deserialize_artifact_args([:foo, ["abc", "def"], { ghi: "jkl" }, :empty_block]))
-      .to eq([:foo, ["abc", "def"], { ghi: "jkl" }, Homebrew::API::CaskStruct::EMPTY_BLOCK])
+    it "restores a block with both kinds of arguments" do
+      expect(described_class.deserialize_artifact_args([:foo, ["abc", "def"], { ghi: "jkl" }, :empty_block]))
+        .to eq([:foo, ["abc", "def"], { ghi: "jkl" }, Homebrew::API::CaskStruct::EMPTY_BLOCK])
+    end
   end
 
   describe "::deserialize" do

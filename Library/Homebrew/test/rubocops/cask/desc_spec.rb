@@ -69,7 +69,7 @@ RSpec.describe RuboCop::Cop::Cask::Desc, :config do
     RUBY
   end
 
-  it "does not contain the platform" do
+  it "rejects descriptions naming the platform" do
     expect_offense <<~RUBY, "/homebrew-cask/Casks/foo.rb"
       cask 'foo-bar' do
         desc 'macOS status bar monitor'
@@ -97,27 +97,32 @@ RSpec.describe RuboCop::Cop::Cask::Desc, :config do
                                 ^^^^^^^^ Description shouldn't contain the platform.
       end
     RUBY
+  end
 
+  it "allows macOS as a subject but not as a platform suffix" do
     expect_no_offenses <<~RUBY
       cask 'foo' do
         desc 'Application for managing macOS virtual machines'
       end
     RUBY
-
     expect_offense <<~RUBY
       cask 'foo' do
         desc 'Application for managing macOS virtual machines on macOS'
                                                                  ^^^^^ Description shouldn't contain the platform.
       end
     RUBY
+  end
 
+  it "rejects emoji" do
     expect_offense <<~RUBY
       cask 'foo' do
         desc 'Description with a 🍺 symbol'
                                  ^ Description shouldn't contain Unicode emojis or symbols.
       end
     RUBY
+  end
 
+  it "allows MAC addresses" do
     expect_no_offenses <<~RUBY
       cask 'foo' do
         desc 'MAC address changer'

@@ -64,8 +64,8 @@ RSpec.describe Homebrew::Cmd::Bundle::ListSubcommand do
     end
 
     describe "limiting when certain options are passed" do
-      it "shows only the requested type(s) for all combinations" do
-        COMBINATIONS.each do |options_list|
+      test_each(COMBINATIONS) do |options_list|
+        it "shows only #{options_list.join(", ")}" do
           types = TYPES_AND_DEPS.keys.to_h { |type| [:"#{type}?", options_list.include?(type)] }
           context = bundle_subcommand_context(:list, no_type_args: types.values.none?)
           args_object = args_for_subcommand(:list, **types, flatpak?: false, all?: false)

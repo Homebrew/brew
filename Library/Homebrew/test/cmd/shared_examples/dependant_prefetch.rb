@@ -2,6 +2,9 @@
 # frozen_string_literal: true
 
 RSpec.shared_context "with dependant prefetch" do
+  sig { returns(FormulaInstaller) }
+  let(:dependant_installer) { FormulaInstaller.new(prefetch_formula("dependant")) }
+
   sig { params(name: String).returns(Formula) }
   def prefetch_formula(name)
     formula(name, url: "https://brew.sh/#{name}-0.1.tar.gz")

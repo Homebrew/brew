@@ -47,22 +47,26 @@ RSpec.describe OS::Mac::Xcode, :needs_macos do
       expect(described_class.detect_version).to be_nil
     end
 
-    it "loads Plist when version.plist exists" do
-      contents = mktmpdir/"Contents"
-      contents.mkpath
-      (contents/"version.plist").write <<~XML
-        <?xml version="1.0" encoding="UTF-8"?>
-        <plist version="1.0">
-          <dict>
-            <key>CFBundleShortVersionString</key>
-            <string>26.3</string>
-          </dict>
-        </plist>
-      XML
-      allow(described_class).to receive_messages(installed?: true, prefix: contents/"Developer")
-      allow(OS::Mac::CLT).to receive(:installed?).and_return(false)
+    context "when version.plist exists" do
+      before do
+        contents = mktmpdir/"Contents"
+        contents.mkpath
+        (contents/"version.plist").write <<~XML
+          <?xml version="1.0" encoding="UTF-8"?>
+          <plist version="1.0">
+            <dict>
+              <key>CFBundleShortVersionString</key>
+              <string>26.3</string>
+            </dict>
+          </plist>
+        XML
+        allow(described_class).to receive_messages(installed?: true, prefix: contents/"Developer")
+        allow(OS::Mac::CLT).to receive(:installed?).and_return(false)
+      end
 
-      expect(described_class.detect_version).to eq("26.3")
+      it "loads Plist" do
+        expect(described_class.detect_version).to eq("26.3")
+      end
     end
   end
 

@@ -59,8 +59,9 @@ RSpec.describe Cask::CaskLoader, :cask do
     end
 
     context "when using the API" do
+      let(:token) { "foo" }
+
       it "does not load from the API when there is an infinite tap migration loop" do
-        token = "foo"
         core_tap = CoreTap.instance
         allow(Homebrew::API).to receive(:cask_token?).and_return(true)
         allow(tap).to receive_messages(cask_renames: {}, tap_migrations: { token => core_tap.name })
@@ -224,14 +225,18 @@ RSpec.describe Cask::CaskLoader, :cask do
 
     before { caskfile.write("{}") }
 
-    it "falls back to the API for missing artifacts by default" do
-      allow(Cask::CaskLoader::FromAPILoader).to receive(:try_new).and_call_original
-      allow(Cask::CaskLoader::FromAPILoader).to receive(:try_new).with("stubbed").and_return(
-        instance_double(Cask::CaskLoader::FromAPILoader, load: Cask::Cask.new("stubbed") { app "Stubbed.app" }),
-      )
+    context "for missing artifacts by default" do
+      before do
+        allow(Cask::CaskLoader::FromAPILoader).to receive(:try_new).and_call_original
+        allow(Cask::CaskLoader::FromAPILoader).to receive(:try_new).with("stubbed").and_return(
+          instance_double(Cask::CaskLoader::FromAPILoader, load: Cask::Cask.new("stubbed") { app "Stubbed.app" }),
+        )
+      end
 
-      expect(described_class.load_from_installed_caskfile(caskfile).artifacts_list(uninstall_only: true))
-        .to eq([{ app: ["Stubbed.app"] }])
+      it "falls back to the API" do
+        expect(described_class.load_from_installed_caskfile(caskfile).artifacts_list(uninstall_only: true))
+          .to eq([{ app: ["Stubbed.app"] }])
+      end
     end
 
     it "does not consult the API when api_fallback is disabled", :aggregate_failures do
@@ -250,14 +255,18 @@ RSpec.describe Cask::CaskLoader, :cask do
         .to eq(["foo"])
     end
 
-    it "depends on the formulae recorded in a receipt written by the same process" do
-      tab = Cask::Tab.empty
-      tab.tabfile = Cask::Caskroom.path/"stubbed/.metadata/INSTALL_RECEIPT.json"
-      tab.runtime_dependencies = { formula: [{ "full_name" => "foo", "declared_directly" => true }] }
-      tab.write
+    context "with a receipt written by the same process" do
+      before do
+        tab = Cask::Tab.empty
+        tab.tabfile = Cask::Caskroom.path/"stubbed/.metadata/INSTALL_RECEIPT.json"
+        tab.runtime_dependencies = { formula: [{ "full_name" => "foo", "declared_directly" => true }] }
+        tab.write
+      end
 
-      expect(described_class.load_from_installed_caskfile(caskfile, api_fallback: false).depends_on.formula)
-        .to eq(["foo"])
+      it "depends on the recorded formulae" do
+        expect(described_class.load_from_installed_caskfile(caskfile, api_fallback: false).depends_on.formula)
+          .to eq(["foo"])
+      end
     end
   end
 
@@ -332,31 +341,23 @@ RSpec.describe Cask::CaskLoader, :cask do
         .to raise_error(Cask::CaskUnavailableError)
     end
 
-    context "with installed metadata" do
-      def caskfile = Cask::Caskroom.path/"test-cask/.metadata/1.0/20250101000000.000/Casks/test-cask.rb"
+    def caskfile = Cask::Caskroom.path/"test-cask/.metadata/1.0/20250101000000.000/Casks/test-cask.rb"
 
-      before do
-        caskfile.dirname.mkpath
-        caskfile.write 'cask "test-cask" do version "1.0" end'
-        allow_any_instance_of(Cask::Cask).to receive(:tab).and_return(installed_tab)
-        allow(described_class).to receive(:load).with("user/bar/test-cask", load_args)
-                                                .and_raise(Cask::CaskUnavailableError.new("test-cask", bar_tap))
-      end
+    def setup_installed_cask
+      caskfile.dirname.mkpath
+      caskfile.write 'cask "test-cask" do version "1.0" end'
+      allow_any_instance_of(Cask::Cask).to receive(:tab).and_return(installed_tab)
+      allow(described_class).to receive(:load).with("user/bar/test-cask", load_args)
+                                              .and_raise(Cask::CaskUnavailableError.new("test-cask", bar_tap))
+    end
+
+    context "with installed metadata" do
+      before { setup_installed_cask }
 
       it "uses matching installed metadata when the recorded tap is unavailable", :trust_store do
         Homebrew::Trust.trust!(:cask, "user/bar/test-cask")
 
         expect(described_class.load_prefer_installed("test-cask").sourcefile_path).to eq(caskfile)
-      end
-
-      it "does not use another tap's installed metadata" do
-        allow(described_class).to receive(:load).with("test-cask", load_args)
-                                                .and_raise(Cask::CaskUnavailableError.new("test-cask"))
-        allow(described_class).to receive(:load).with("user/foo/test-cask", load_args)
-                                                .and_raise(Cask::CaskUnavailableError.new("test-cask", foo_tap))
-
-        expect { described_class.load_prefer_installed("user/foo/test-cask") }
-          .to raise_error(Cask::CaskUnavailableError)
       end
 
       it "propagates unreadable definitions instead of using installed metadata" do
@@ -367,102 +368,140 @@ RSpec.describe Cask::CaskLoader, :cask do
           .to raise_error(Cask::CaskUnreadableError)
       end
     end
+
+    context "with installed metadata and another tap's installed metadata" do
+      before do
+        setup_installed_cask
+
+        allow(described_class).to receive(:load).with("test-cask", load_args)
+                                                .and_raise(Cask::CaskUnavailableError.new("test-cask"))
+      end
+
+      it "ignores that metadata" do
+        allow(described_class).to receive(:load).with("user/foo/test-cask", load_args)
+                                                .and_raise(Cask::CaskUnavailableError.new("test-cask", foo_tap))
+
+        expect { described_class.load_prefer_installed("user/foo/test-cask") }
+          .to raise_error(Cask::CaskUnavailableError)
+      end
+    end
   end
 
   describe "FromPathLoader" do
-    it "masks sensitive environment variables while evaluating casks" do
-      cask_token = "sensitive-env"
-      cask_file = mktmpdir/"#{cask_token}.rb"
-      cask_file.write <<~RUBY
-        cask "#{cask_token}" do
-          version "1.0.0"
-          sha256 "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"
+    context "with sensitive environment variables" do
+      let(:cask_token) { "sensitive-env" }
 
-          url "https://example.com/app.dmg"
-          name "Sensitive Env"
-          desc ENV.fetch("HOMEBREW_SECRET_TOKEN", "") == "password" ? "Secret leaked" : "Secret masked"
-          homepage "https://example.com"
+      it "masks them while evaluating casks" do
+        cask_file = mktmpdir/"#{cask_token}.rb"
+        cask_file.write <<~RUBY
+          cask "#{cask_token}" do
+            version "1.0.0"
+            sha256 "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"
 
-          app "App.app"
-        end
-      RUBY
+            url "https://example.com/app.dmg"
+            name "Sensitive Env"
+            desc ENV.fetch("HOMEBREW_SECRET_TOKEN", "") == "password" ? "Secret leaked" : "Secret masked"
+            homepage "https://example.com"
 
-      with_env(HOMEBREW_SECRET_TOKEN: "password") do
+            app "App.app"
+          end
+        RUBY
+
+        ENV["HOMEBREW_SECRET_TOKEN"] = "password"
         cask = Cask::CaskLoader::FromPathLoader.new(cask_file).load(config: nil)
 
         expect([cask.desc, ENV.fetch("HOMEBREW_SECRET_TOKEN", nil)]).to eq(["Secret masked", "password"])
       end
     end
 
-    it "allows the GitHub API token while evaluating casks" do
-      cask_token = "github-token-env"
-      cask_file = mktmpdir/"#{cask_token}.rb"
-      cask_file.write <<~RUBY
-        cask "#{cask_token}" do
-          version "1.0.0"
-          sha256 "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"
+    context "with a GitHub API token" do
+      let(:cask_token) { "github-token-env" }
 
-          url "https://example.com/app.dmg"
-          name "GitHub Token Env"
-          desc ENV.key?("HOMEBREW_GITHUB_API_TOKEN") ? "Token present" : "Token absent"
-          homepage "https://example.com"
+      it "allows the token while evaluating casks" do
+        cask_file = mktmpdir/"#{cask_token}.rb"
+        cask_file.write <<~RUBY
+          cask "#{cask_token}" do
+            version "1.0.0"
+            sha256 "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"
 
-          app "App.app"
-        end
-      RUBY
+            url "https://example.com/app.dmg"
+            name "GitHub Token Env"
+            desc ENV.key?("HOMEBREW_GITHUB_API_TOKEN") ? "Token present" : "Token absent"
+            homepage "https://example.com"
 
-      with_env(HOMEBREW_GITHUB_API_TOKEN: "github-token") do
+            app "App.app"
+          end
+        RUBY
+
+        ENV["HOMEBREW_GITHUB_API_TOKEN"] = "github-token"
         cask = Cask::CaskLoader::FromPathLoader.new(cask_file).load(config: nil)
 
         expect(cask.desc).to eq("Token present")
       end
     end
 
-    it "rejects a trusted tap's symlink to an untrusted cask before evaluation", :trust_store do
-      ENV["HOMEBREW_REQUIRE_TAP_TRUST"] = "1"
-      trusted_tap = Tap.fetch("thirdparty", "trusted-links")
-      untrusted_tap = Tap.fetch("thirdparty", "untrusted-targets")
-      target_path = write_test_file(untrusted_tap.cask_dir/"linked-cask.rb", 'raise "untrusted cask evaluated"')
-      linked_path = trusted_tap.cask_dir/"linked-cask.rb"
-      linked_path.dirname.mkpath
-      linked_path.make_relative_symlink(target_path)
-      Homebrew::Trust.trust!(:tap, trusted_tap)
+    describe ".from_path" do
+      let(:trusted_tap) { Tap.fetch("thirdparty", "trusted-links") }
 
-      expect { described_class.from_path(linked_path) }
-        .to raise_error(Homebrew::UntrustedTapError, %r{thirdparty/untrusted-targets})
-    ensure
-      FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
+      let(:linked_path) { trusted_tap.cask_dir/"linked-cask.rb" }
+
+      before do
+        ENV["HOMEBREW_REQUIRE_TAP_TRUST"] = "1"
+        trusted_tap
+        untrusted_tap = Tap.fetch("thirdparty", "untrusted-targets")
+        target_path = write_test_file(untrusted_tap.cask_dir/"linked-cask.rb", 'raise "untrusted cask evaluated"')
+
+        linked_path.dirname.mkpath
+        linked_path.make_relative_symlink(target_path)
+        Homebrew::Trust.trust!(:tap, trusted_tap)
+      end
+
+      after { FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty" }
+
+      it "rejects a trusted tap's symlink to an untrusted cask before evaluation", :trust_store do
+        expect { described_class.from_path(linked_path) }
+          .to raise_error(Homebrew::UntrustedTapError, %r{thirdparty/untrusted-targets})
+      end
     end
 
-    it "refuses untrusted third-party tap casks when trust is enabled", :aggregate_failures, :trust_store do
-      tap = Tap.fetch("thirdparty", "foo")
-      cask_token = "sensitive-env"
-      cask_file = tap.cask_dir/"#{cask_token}.rb"
-      cask_file.dirname.mkpath
-      cask_file.write <<~RUBY
-        cask "#{cask_token}" do
-          version "1.0.0"
-          sha256 "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"
+    context "when trust is enabled" do
+      let!(:test_tap) { Tap.fetch("thirdparty", "foo") }
 
-          url "https://example.com/app.dmg"
-          name "Sensitive Env"
-          desc "Sensitive Env"
-          homepage "https://example.com"
+      let(:cask_token) { "sensitive-env" }
 
-          app "App.app"
-        end
-      RUBY
+      let(:cask_file) { test_tap.cask_dir/"#{cask_token}.rb" }
 
-      expect { Cask::CaskLoader::FromPathLoader.new(cask_file).load(config: nil) }
-        .to raise_error(Homebrew::UntrustedTapError, %r{thirdparty/foo})
+      before do
+        cask_file.dirname.mkpath
+        cask_file.write <<~RUBY
+          cask "#{cask_token}" do
+            version "1.0.0"
+            sha256 "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"
 
-      Homebrew::Trust.trust!(:cask, "thirdparty/foo/sensitive-env")
+            url "https://example.com/app.dmg"
+            name "Sensitive Env"
+            desc "Sensitive Env"
+            homepage "https://example.com"
 
-      expect(Cask::CaskLoader::FromPathLoader.new(cask_file).load(config: nil).full_name)
-        .to eq("thirdparty/foo/sensitive-env")
-    ensure
-      Homebrew::Trust.clear!(:cask)
-      FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
+            app "App.app"
+          end
+        RUBY
+      end
+
+      after do
+        Homebrew::Trust.clear!(:cask)
+        FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty"
+      end
+
+      it "refuses untrusted third-party tap casks", :aggregate_failures, :trust_store do
+        expect { Cask::CaskLoader::FromPathLoader.new(cask_file).load(config: nil) }
+          .to raise_error(Homebrew::UntrustedTapError, %r{thirdparty/foo})
+
+        Homebrew::Trust.trust!(:cask, "thirdparty/foo/sensitive-env")
+
+        expect(Cask::CaskLoader::FromPathLoader.new(cask_file).load(config: nil).full_name)
+          .to eq("thirdparty/foo/sensitive-env")
+      end
     end
 
     describe "loading a cask with a removed DSL method" do
@@ -676,14 +715,20 @@ RSpec.describe Cask::CaskLoader, :cask do
       expect(described_class.resolve_installed_artifacts(token, nil, tap:)).to eq(api_artifacts)
     end
 
-    it "recovers from the local core tap when the API is opted out of", :no_api do
-      token = "opted-out-cask"
-      allow(Cask::CaskLoader::FromNameLoader).to receive(:try_new).with(token, warn: false).and_return(
-        instance_double(Cask::CaskLoader::FromAPILoader, load: api_cask),
-      )
-      allow(Homebrew::API).to receive(:cask_token?).and_raise(ErrorDuringExecution.new(["curl"], status: 22))
+    context "when the API is opted out of" do
+      let(:token) { "opted-out-cask" }
 
-      expect(described_class.resolve_installed_artifacts(token, nil, tap: CoreCaskTap.instance)).to eq(api_artifacts)
+      before do
+        allow(Cask::CaskLoader::FromNameLoader).to receive(:try_new)
+          .with(token, warn: false)
+          .and_return(instance_double(Cask::CaskLoader::FromAPILoader, load: api_cask))
+        allow(Homebrew::API).to receive(:cask_token?).and_raise(ErrorDuringExecution.new(["curl"], status: 22))
+      end
+
+      it "recovers from the local core tap", :no_api do
+        expect(described_class.resolve_installed_artifacts(token, nil,
+                                                           tap: CoreCaskTap.instance)).to eq(api_artifacts)
+      end
     end
 
     it "returns empty artifacts for a removed cask" do
@@ -728,9 +773,8 @@ RSpec.describe Cask::CaskLoader, :cask do
     it "returns empty artifacts when tap lookup is ambiguous" do
       token = "ambiguous"
       allow(Homebrew::API).to receive_messages(cask_token?: false, cask_renames: {})
-      allow(Cask::CaskLoader::FromNameLoader).to receive(:try_new).with(token, warn: false)
-                                                                  .and_raise(Cask::TapCaskAmbiguityError.new(token,
-                                                                                                             []))
+      allow(Cask::CaskLoader::FromNameLoader)
+        .to receive(:try_new).with(token, warn: false).and_raise(Cask::TapCaskAmbiguityError.new(token, []))
 
       expect(described_class.resolve_installed_artifacts(token, nil)).to eq([])
     end
@@ -750,57 +794,75 @@ RSpec.describe Cask::CaskLoader, :cask do
 
     before { allow(Cask::Caskroom).to receive(:path).and_return(caskroom) }
 
-    it "reconstructs the installed version and artifacts from its receipt", :aggregate_failures do
-      token = "recoverable"
-      caskfile = caskroom/token/".metadata/1.0/20250101000000.000/Casks/#{token}.rb"
-      caskfile.dirname.mkpath
-      caskfile.write("unreadable")
-      (caskroom/token/".metadata/INSTALL_RECEIPT.json").write JSON.generate({
-        "source"                  => { "version" => "1.0" },
-        "uninstall_flight_blocks" => false,
-        "uninstall_artifacts"     => [{ "app" => ["Recoverable.app"] }],
-      })
-      expect(Homebrew::API).not_to receive(:cask_token?)
+    context "with an installation receipt" do
+      let(:token) { "recoverable" }
 
-      recovered_cask = described_class.recover_from_installed_caskfile(caskfile)
+      let(:caskfile) { caskroom/token/".metadata/1.0/20250101000000.000/Casks/#{token}.rb" }
 
-      expect([
-        recovered_cask&.version&.to_s,
-        recovered_cask&.artifacts_list(uninstall_only: true),
-      ]).to eq([
-        "1.0",
-        [{ app: ["Recoverable.app"] }],
-      ])
+      before do
+        caskfile.dirname.mkpath
+        caskfile.write("unreadable")
+        (caskroom/token/".metadata/INSTALL_RECEIPT.json").write JSON.generate({
+          "source"                  => { "version" => "1.0" },
+          "uninstall_flight_blocks" => false,
+          "uninstall_artifacts"     => [{ "app" => ["Recoverable.app"] }],
+        })
+      end
+
+      it "reconstructs the installed version and artifacts", :aggregate_failures do
+        expect(Homebrew::API).not_to receive(:cask_token?)
+
+        recovered_cask = described_class.recover_from_installed_caskfile(caskfile)
+
+        expect([
+          recovered_cask&.version&.to_s,
+          recovered_cask&.artifacts_list(uninstall_only: true),
+        ]).to eq([
+          "1.0",
+          [{ app: ["Recoverable.app"] }],
+        ])
+      end
     end
 
-    it "does not reconstruct missing uninstall flight blocks", :aggregate_failures do
-      token = "flight-block"
-      caskfile = caskroom/token/".metadata/1.0/20250101000000.000/Casks/#{token}.rb"
-      caskfile.dirname.mkpath
-      caskfile.write("unreadable")
-      (caskroom/token/".metadata/INSTALL_RECEIPT.json").write JSON.generate({
-        "source"                  => { "version" => "1.0" },
-        "uninstall_flight_blocks" => true,
-        "uninstall_artifacts"     => [{ "uninstall_preflight" => nil }],
-      })
-      expect(Homebrew::API).not_to receive(:cask_token?)
+    context "with missing uninstall flight blocks" do
+      let(:token) { "flight-block" }
 
-      expect(described_class.recover_from_installed_caskfile(caskfile)).to be_nil
+      let(:caskfile) { caskroom/token/".metadata/1.0/20250101000000.000/Casks/#{token}.rb" }
+
+      it "does not reconstruct them", :aggregate_failures do
+        caskfile.dirname.mkpath
+        caskfile.write("unreadable")
+        (caskroom/token/".metadata/INSTALL_RECEIPT.json").write JSON.generate({
+          "source"                  => { "version" => "1.0" },
+          "uninstall_flight_blocks" => true,
+          "uninstall_artifacts"     => [{ "uninstall_preflight" => nil }],
+        })
+        expect(Homebrew::API).not_to receive(:cask_token?)
+
+        expect(described_class.recover_from_installed_caskfile(caskfile)).to be_nil
+      end
     end
 
-    it "returns nil when the reconstructed metadata remains invalid" do
-      token = "still-invalid"
-      caskfile = caskroom/token/".metadata/1.0/20250101000000.000/Casks/#{token}.rb"
-      caskfile.dirname.mkpath
-      caskfile.write("unreadable")
-      (caskroom/token/".metadata/INSTALL_RECEIPT.json").write JSON.generate({
-        "source"              => { "version" => "1.0" },
-        "uninstall_artifacts" => [{ "app" => ["Still Invalid.app"] }],
-      })
-      allow(Cask::CaskLoader::FromAPILoader).to receive(:new)
-        .and_raise(Cask::CaskInvalidError.new(token, "invalid recovered metadata"))
+    context "when the reconstructed metadata remains invalid" do
+      let(:token) { "still-invalid" }
 
-      expect(described_class.recover_from_installed_caskfile(caskfile)).to be_nil
+      let(:caskfile) { caskroom/token/".metadata/1.0/20250101000000.000/Casks/#{token}.rb" }
+
+      before do
+        caskfile.dirname.mkpath
+        caskfile.write("unreadable")
+        (caskroom/token/".metadata/INSTALL_RECEIPT.json").write JSON.generate({
+          "source"              => { "version" => "1.0" },
+          "uninstall_artifacts" => [{ "app" => ["Still Invalid.app"] }],
+        })
+      end
+
+      it "returns nil" do
+        allow(Cask::CaskLoader::FromAPILoader).to receive(:new)
+          .and_raise(Cask::CaskInvalidError.new(token, "invalid recovered metadata"))
+
+        expect(described_class.recover_from_installed_caskfile(caskfile)).to be_nil
+      end
     end
   end
 end

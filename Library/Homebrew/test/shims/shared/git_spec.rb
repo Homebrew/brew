@@ -16,18 +16,23 @@ RSpec.describe "shims/shared/git", type: :system do
     expect(SystemCommand.run(shims_dir/tool, timeout: 10).stderr).to eq("You must: brew install #{tool}\n")
   end
 
-  it "does not exec the same shim from another Homebrew checkout" do
-    shims_dirs = %w[a b].map do |checkout|
-      shims_dir = mktmpdir/checkout/"Library/Homebrew/shims/shared"
-      shims_dir.mkpath
-      FileUtils.cp HOMEBREW_SHIMS_PATH/"shared/git", shims_dir
-      FileUtils.ln_s "git", shims_dir/tool
-      shims_dir
+  context "with another Homebrew checkout" do
+    let(:shims_dirs) do
+      %w[a b].map do |checkout|
+        shims_dir = mktmpdir/checkout/"Library/Homebrew/shims/shared"
+        shims_dir.mkpath
+        FileUtils.cp HOMEBREW_SHIMS_PATH/"shared/git", shims_dir
+        FileUtils.ln_s "git", shims_dir/tool
+        shims_dir
+      end
     end
-    ENV["PATH"] = PATH.new(ENV.fetch("PATH")).prepend(shims_dirs).to_s
 
-    expect(SystemCommand.run(shims_dirs.fetch(0)/tool, timeout: 10).stderr)
-      .to eq("You must: brew install #{tool}\n")
+    it "does not exec the same shim" do
+      ENV["PATH"] = PATH.new(ENV.fetch("PATH")).prepend(shims_dirs).to_s
+
+      expect(SystemCommand.run(shims_dirs.fetch(0)/tool, timeout: 10).stderr)
+        .to eq("You must: brew install #{tool}\n")
+    end
   end
 
   context "when selecting Subversion" do

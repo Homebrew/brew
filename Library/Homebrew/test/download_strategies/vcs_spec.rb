@@ -65,15 +65,20 @@ RSpec.describe VCSDownloadStrategy do
     expect(bazaar_strategy.env).not_to have_key("BZR_HOME")
   end
 
-  it "grants CVS pserver access only to its password file" do
-    strategy = CVSDownloadStrategy.new("cvs://:pserver:anonymous@example.com/repo", "baz", nil)
-    allow(Sandbox).to receive(:isolate_operation?).and_return(true)
-    allow(strategy).to receive(:fetching?).and_return(true)
-    ENV["CVS_PASSFILE"] = (mktmpdir/"passwords").to_s
+  context "with CVS pserver" do
+    let!(:strategy) { CVSDownloadStrategy.new("cvs://:pserver:anonymous@example.com/repo", "baz", nil) }
 
-    expect(strategy.command_sandbox&.profile&.rules)
-      .to include(have_attributes(allow: true, operation: "file-write*",
-                                  filter: have_attributes(path: ENV.fetch("CVS_PASSFILE"), type: :literal)))
+    before do
+      allow(Sandbox).to receive(:isolate_operation?).and_return(true)
+      allow(strategy).to receive(:fetching?).and_return(true)
+      ENV["CVS_PASSFILE"] = (mktmpdir/"passwords").to_s
+    end
+
+    it "grants access only to its password file" do
+      expect(strategy.command_sandbox&.profile&.rules)
+        .to include(have_attributes(allow: true, operation: "file-write*",
+                                    filter: have_attributes(path: ENV.fetch("CVS_PASSFILE"), type: :literal)))
+    end
   end
 
   it "uses the CVS password file without requiring USER" do

@@ -5,7 +5,8 @@ require "cask/upgrade"
 
 RSpec.describe Cask::Upgrade, :cask do
   def auto_updates_path = Pathname(auto_updates.config.appdir).join("MyFancyApp.app")
-  let(:auto_updates) { Cask::CaskLoader.load("auto-updates") }
+  subject(:auto_updates) { Cask::CaskLoader.load("auto-updates") }
+
   let(:local_transmission) { Cask::CaskLoader.load("local-transmission-zip") }
   let(:local_caffeine) { Cask::CaskLoader.load("local-caffeine") }
   let(:args) do
@@ -29,14 +30,13 @@ RSpec.describe Cask::Upgrade, :cask do
       end
     end
 
-    it "reopens apps without inheriting Homebrew's temporary directory" do
+    let(:environment) { mktmpdir/"reopened-app-environment" }
+
+    before do
       ENV["TMPDIR"] = ENV["HOMEBREW_TEMP"] = "/private/tmp"
-      environment = mktmpdir/"reopened-app-environment"
+      environment
       old_cask = Cask::CaskLoader.from_path(cask_path("with-uninstall-quit"))
-      old_cask.artifacts
-              .grep(Cask::Artifact::Uninstall)
-              .fetch(0)
-              .bundle_ids_to_reopen << "my.fancy.package.app"
+      old_cask.artifacts.grep(Cask::Artifact::Uninstall).fetch(0).bundle_ids_to_reopen << "my.fancy.package.app"
 
       allow(upgrade).to receive(:system).with("open", "-b", "my.fancy.package.app", any_args)
                                         .and_wrap_original do |system, *_, **options|
@@ -45,27 +45,32 @@ RSpec.describe Cask::Upgrade, :cask do
       end
 
       upgrade.reopen_apps_after_upgrade(old_cask, local_caffeine)
+    end
 
+    it "reopens apps without inheriting Homebrew's temporary directory" do
       expect(environment.read).to be_empty
     end
   end
 
-  it "warns and excludes casks with no version for the current platform", :aggregate_failures do
-    cask = Homebrew::SimulateSystem.with(os: :linux) do
-      Cask::Cask.new("macos-only") do
-        on_macos do
-          version "1.2.3"
+  context "with no version for the current platform" do
+    let(:cask) do
+      Homebrew::SimulateSystem.with(os: :linux) do
+        Cask::Cask.new("macos-only") do
+          on_macos { version "1.2.3" }
         end
       end
     end
 
-    expect do
-      expect(described_class.outdated_casks([cask], args:, force: true, quiet: false)).to be_empty
-    end.to output(/Not upgrading macos-only, no version is available for the current platform/).to_stderr
+    it "warns and excludes casks", :aggregate_failures do
+      expect do
+        expect(described_class.outdated_casks([cask], args:, force: true, quiet: false))
+          .to be_empty
+      end.to output(/Not upgrading macos-only, no version is available for the current platform/).to_stderr
+    end
   end
 
   context "when the app has updated itself" do
-    let(:old_cask) { Cask::CaskLoader.from_path(cask_path("outdated/auto-updates")) }
+    subject(:old_cask) { Cask::CaskLoader.from_path(cask_path("outdated/auto-updates")) }
 
     before do
       [old_cask, auto_updates].each do |cask|
@@ -81,23 +86,35 @@ RSpec.describe Cask::Upgrade, :cask do
       allow(Cask::Caskroom).to receive(:casks).and_return([auto_updates])
     end
 
-    it "updates the installed definition, receipt and Caskroom paths without reinstalling", :aggregate_failures do
-      install_time = old_cask.install_time
-      receipt = JSON.parse(old_cask.tab.tabfile.read)
-      described_class.upgrade_casks!(args:)
+    context "with an updated definition" do
+      let!(:install_time) { old_cask.install_time }
 
-      installed = Cask::CaskLoader.load_from_installed_caskfile(auto_updates.installed_caskfile, api_fallback: false)
-      expect(installed.artifacts.grep(Cask::Artifact::Zap).map(&:to_args))
-        .to eq([[{ trash: "~/Library/Caches/fancy" }]])
-      receipt.fetch("source").merge!("version" => "2.61", "path" => auto_updates.sourcefile_path.to_s,
-                                     "tap" => auto_updates.tap&.name, "tap_git_head" => auto_updates.tap_git_head)
-      receipt["uninstall_artifacts"] = JSON.parse(auto_updates.artifacts_list(uninstall_only: true).to_json)
-      expect(JSON.parse(auto_updates.tab.tabfile.read)).to eq(receipt)
-      expect(auto_updates.install_time).to eq(install_time)
-      expect(auto_updates.installed_version).to eq("2.61")
-      expect(old_cask.metadata_versioned_path).not_to exist
-      expect(old_cask.staged_path).not_to exist
-      expect((auto_updates.config.binarydir/"fancy").realpath).to eq((auto_updates.staged_path/"bin/fancy").realpath)
+      let!(:receipt) { JSON.parse(old_cask.tab.tabfile.read) }
+
+      before { described_class.upgrade_casks!(args:) }
+
+      it "updates the installed artifacts" do
+        installed = Cask::CaskLoader.load_from_installed_caskfile(auto_updates.installed_caskfile,
+                                                                  api_fallback: false)
+        expect(installed.artifacts.grep(Cask::Artifact::Zap).map(&:to_args))
+          .to eq([[{ trash: "~/Library/Caches/fancy" }]])
+      end
+
+      it "updates the receipt without reinstalling", :aggregate_failures do
+        receipt.fetch("source").merge!("version" => "2.61", "path" => auto_updates.sourcefile_path.to_s,
+                                       "tap" => auto_updates.tap&.name, "tap_git_head" => auto_updates.tap_git_head)
+        receipt["uninstall_artifacts"] = JSON.parse(auto_updates.artifacts_list(uninstall_only: true).to_json)
+        expect(JSON.parse(auto_updates.tab.tabfile.read)).to eq(receipt)
+        expect(auto_updates.install_time).to eq(install_time)
+        expect(auto_updates.installed_version).to eq("2.61")
+      end
+
+      it "updates Caskroom paths", :aggregate_failures do
+        expect(old_cask.metadata_versioned_path).not_to exist
+        expect(old_cask.staged_path).not_to exist
+        expect((auto_updates.config.binarydir/"fancy").realpath)
+          .to eq((auto_updates.staged_path/"bin/fancy").realpath)
+      end
     end
 
     it "updates the installed definition when HOMEBREW_NO_UPGRADE_AUTO_UPDATES_CASKS is set" do
@@ -193,8 +210,6 @@ RSpec.describe Cask::Upgrade, :cask do
       expect(auto_updates.installed_version).to eq("2.57")
       expect(auto_updates.tab.version).to eq("2.57")
       expect((auto_updates.config.binarydir/"fancy").realpath).to eq((old_cask.staged_path/"bin/fancy").realpath)
-    ensure
-      Homebrew.failed = false
     end
   end
 
@@ -202,7 +217,7 @@ RSpec.describe Cask::Upgrade, :cask do
     # Use stub installation for dry-run tests since they mock upgrade_cask
     # and only need to verify installation state, not perform real upgrades.
     # This avoids downloading and extracting archives, significantly speeding up tests.
-    let(:renamed_app) { Cask::CaskLoader.load("renamed-app") }
+    subject(:renamed_app) { Cask::CaskLoader.load("renamed-app") }
 
     def renamed_app_new_path = Pathname(renamed_app.config.appdir).join("NewApp.app")
 
@@ -232,21 +247,31 @@ RSpec.describe Cask::Upgrade, :cask do
       expect(renamed_app_new_path).not_to be_a_directory
     end
 
-    describe "without --greedy" do
-      it 'includes "auto_updates true" casks when the installed bundle version is older than the tap version',
-         :aggregate_failures do
+    shared_context "without --greedy" do
+      def expect_dry_run(exclude:)
         expect(described_class).not_to receive(:upgrade_cask)
         expect(described_class).to receive(:show_upgrade_summary) do |cask_upgrades, dry_run:|
           expect(dry_run).to be(true)
-          expect(cask_upgrades).to include(
-            version_change("local-caffeine", "1.2.2", "1.2.3"),
-            version_change("local-transmission-zip", "2.60", "2.61"),
-            version_change("auto-updates", "2.57", "2.61"),
-            version_change("renamed-app", "1.0.0", "2.0.0"),
-          )
-          expect(cask_upgrades.grep(/version-latest/)).to be_empty
+          expected = {
+            "local-caffeine"         => version_change("local-caffeine", "1.2.2", "1.2.3"),
+            "local-transmission-zip" => version_change("local-transmission-zip", "2.60", "2.61"),
+            "auto-updates"           => version_change("auto-updates", "2.57", "2.61"),
+            "renamed-app"            => version_change("renamed-app", "1.0.0", "2.0.0"),
+          }
+          expect(cask_upgrades).to include(*expected.except(exclude).values)
+          expect(cask_upgrades.grep(/#{exclude}/)).to be_empty
         end
+      end
 
+      let(:pinned_warning) { /Not upgrading 1 pinned package:.*local-caffeine 1\.2\.2 -> 1\.2\.3/m }
+    end
+
+    describe "without --greedy" do
+      include_context "without --greedy"
+
+      it 'includes "auto_updates true" casks when the installed bundle version is older than the tap version',
+         :aggregate_failures do
+        expect_dry_run(exclude: "version-latest")
         expect_original_apps
 
         described_class.upgrade_casks!(dry_run: true, args:)
@@ -257,21 +282,8 @@ RSpec.describe Cask::Upgrade, :cask do
       it 'excludes "auto_updates true" casks when HOMEBREW_NO_UPGRADE_AUTO_UPDATES_CASKS is set',
          :aggregate_failures do
         allow(Homebrew::EnvConfig).to receive(:upgrade_auto_updates_casks?).and_call_original
-
-        expect(described_class).not_to receive(:upgrade_cask)
-        expect(described_class).to receive(:show_upgrade_summary) do |cask_upgrades, dry_run:|
-          expect(dry_run).to be(true)
-          expect(cask_upgrades).to include(
-            version_change("local-caffeine", "1.2.2", "1.2.3"),
-            version_change("local-transmission-zip", "2.60", "2.61"),
-            version_change("renamed-app", "1.0.0", "2.0.0"),
-          )
-          expect(cask_upgrades.grep(/auto-updates/)).to be_empty
-        end
-
-        with_env(HOMEBREW_NO_UPGRADE_AUTO_UPDATES_CASKS: "1") do
-          described_class.upgrade_casks!(dry_run: true, args:)
-        end
+        expect_dry_run(exclude: "auto-updates")
+        with_env(HOMEBREW_NO_UPGRADE_AUTO_UPDATES_CASKS: "1") { described_class.upgrade_casks!(dry_run: true, args:) }
       end
 
       it "lets HOMEBREW_NO_UPGRADE_AUTO_UPDATES_CASKS override HOMEBREW_UPGRADE_AUTO_UPDATES_CASKS" do
@@ -302,24 +314,98 @@ RSpec.describe Cask::Upgrade, :cask do
       it 'excludes "auto_updates true" casks when the installed bundle matches the tap version',
          :aggregate_failures do
         stub_cask_bundle_version(auto_updates_path, short_version: "2.61", bundle_version: "2061")
-
-        expect(described_class).not_to receive(:upgrade_cask)
-        expect(described_class).to receive(:show_upgrade_summary) do |cask_upgrades, dry_run:|
-          expect(dry_run).to be(true)
-          expect(cask_upgrades).to include(
-            version_change("local-caffeine", "1.2.2", "1.2.3"),
-            version_change("local-transmission-zip", "2.60", "2.61"),
-            version_change("renamed-app", "1.0.0", "2.0.0"),
-          )
-          expect(cask_upgrades.grep(/auto-updates/)).to be_empty
-        end
-
+        expect_dry_run(exclude: "auto-updates")
         described_class.upgrade_casks!(dry_run: true, args:)
       end
 
-      it "records final cask upgrade summary details" do
-        summary_upgrades = []
-        summary_deprecated = []
+      it "passes the quit option to cask upgrades", :aggregate_failures do
+        expect(described_class).to receive(:upgrade_cask).with(anything, anything, hash_including(quit: false))
+        described_class.upgrade_casks!(local_caffeine, quit: false, skip_prefetch: true, show_upgrade_summary: false,
+                                       args:)
+      end
+
+      it "records upgraded casks without a caveat mode option", :aggregate_failures do
+        upgraded_casks = []
+        expect(described_class).to receive(:upgrade_cask).with(anything, anything, hash_not_including(:defer_caveats))
+        described_class.upgrade_casks!(local_caffeine, upgraded_casks:, skip_prefetch: true,
+                                       show_upgrade_summary: false, args:)
+        expect(upgraded_casks).to eq([local_caffeine])
+      end
+    end
+
+    describe "without --greedy with a pinned Cask" do
+      include_context "without --greedy"
+
+      before { local_caffeine.pin }
+
+      after do
+        local_caffeine.unpin
+        Homebrew.failed = false
+      end
+
+      it "excludes it from upgrades" do
+        summary_pinned = []
+        expect_dry_run(exclude: "local-caffeine")
+        described_class.upgrade_casks!(dry_run: true, quiet: true, summary_pinned:, args:)
+        expect(summary_pinned).to include(version_change("local-caffeine", "1.2.2", "1.2.3"))
+      end
+
+      it "fails and skips an explicitly named pinned Cask", :aggregate_failures do
+        expect(described_class).not_to receive(:upgrade_cask)
+        expect { described_class.upgrade_casks!(local_caffeine, dry_run: true, args:) }
+          .to not_to_output.to_stdout.and output(pinned_warning).to_stderr
+        expect(Homebrew).to be_failed
+      end
+    end
+
+    describe "without --greedy with specific casks on the command line" do
+      include_context "without --greedy"
+
+      let(:upgrade_summary) do
+        receive(:show_upgrade_summary)
+          .with([version_change("local-caffeine", "1.2.2", "1.2.3")], dry_run: true)
+      end
+
+      it "would update only those casks", :aggregate_failures do
+        expect(described_class).not_to receive(:upgrade_cask)
+        expect(described_class).to upgrade_summary
+
+        expect_original_apps
+
+        described_class.upgrade_casks!(local_caffeine, dry_run: true, args:)
+
+        expect_original_apps
+      end
+    end
+
+    describe "without --greedy with explicit auto-updating and latest tokens" do
+      include_context "without --greedy"
+
+      let(:upgrade_summary) do
+        receive(:show_upgrade_summary)
+          .with([version_change("local-caffeine", "1.2.2", "1.2.3"),
+                 version_change("auto-updates", "2.57", "2.61")], dry_run: true)
+      end
+
+      it "would update both casks",
+         :aggregate_failures do
+        expect(described_class).not_to receive(:upgrade_cask)
+        expect(described_class).to upgrade_summary
+
+        expect_original_apps
+
+        described_class.upgrade_casks!(local_caffeine, auto_updates, dry_run: true, args:)
+
+        expect_original_apps
+      end
+    end
+
+    describe "without --greedy with a completed upgrade" do
+      subject(:summary_upgrades) { [] }
+
+      let(:summary_deprecated) { [] }
+
+      before do
         allow(local_caffeine).to receive(:deprecated?).and_return(true)
 
         described_class.upgrade_casks!(
@@ -330,166 +416,93 @@ RSpec.describe Cask::Upgrade, :cask do
           summary_deprecated:,
           args:,
         )
+      end
 
+      it "records final cask summary details" do
         expect([summary_upgrades, summary_deprecated])
           .to match([include(version_change("local-caffeine", "1.2.2", "1.2.3")), include("local-caffeine")])
       end
+    end
 
-      it "passes the quit option to cask upgrades", :aggregate_failures do
-        expect(described_class).to receive(:upgrade_cask) do |_, _, **options|
-          expect(options[:quit]).to be(false)
-        end
+    shared_context "with --greedy it checks additional Casks" do
+      subject(:version_latest) { Cask::CaskLoader.load("version-latest") }
 
-        described_class.upgrade_casks!(
-          local_caffeine,
-          quit:                 false,
-          skip_prefetch:        true,
-          show_upgrade_summary: false,
-          args:,
-        )
+      def mark_latest_outdated
+        expect(version_latest).to be_installed
+        # Change the download SHA so that the :latest cask decides to update itself.
+        version_latest.download_sha_path.write("fake download sha")
+        expect(version_latest.outdated_download_sha?).to be(true)
       end
 
-      it "records upgraded casks without a caveat mode option", :aggregate_failures do
-        upgraded_casks = []
-
-        expect(described_class).to receive(:upgrade_cask) do |_, _, **options|
-          expect(options).not_to have_key(:defer_caveats)
-        end
-
-        described_class.upgrade_casks!(
-          local_caffeine,
-          upgraded_casks:,
-          skip_prefetch:        true,
-          show_upgrade_summary: false,
-          args:,
-        )
-
-        expect(upgraded_casks).to eq([local_caffeine])
+      def expect_latest_installed
+        expect(version_latest).to be_installed
+        expect(version_latest.outdated_download_sha?).to be(true)
       end
 
-      it "excludes pinned Casks", :aggregate_failures do
-        local_caffeine.pin
-        summary_pinned = []
-
-        expect(described_class).not_to receive(:upgrade_cask)
-        expect(described_class).to receive(:show_upgrade_summary) do |cask_upgrades, dry_run:|
-          expect(dry_run).to be(true)
-          expected = [
-            version_change("local-transmission-zip", "2.60", "2.61"),
-            version_change("auto-updates", "2.57", "2.61"),
-            version_change("renamed-app", "1.0.0", "2.0.0"),
-          ]
-          expect(cask_upgrades).to include(*expected)
-          expect(cask_upgrades.grep(/local-caffeine/)).to be_empty
-        end
-
-        described_class.upgrade_casks!(dry_run: true, quiet: true, summary_pinned:, args:)
-        expect(summary_pinned).to include(version_change("local-caffeine", "1.2.2", "1.2.3"))
-      ensure
-        local_caffeine.unpin
+      let(:latest_summary) do
+        receive(:show_upgrade_summary).with([version_change("version-latest", "latest", "latest")], dry_run: true)
       end
 
-      it "fails and skips explicitly named pinned Casks", :aggregate_failures do
-        local_caffeine.pin
-
-        begin
-          expect(described_class).not_to receive(:upgrade_cask)
-
-          expect do
-            described_class.upgrade_casks!(local_caffeine, dry_run: true, args:)
-          end.to not_to_output.to_stdout
-             .and output(/Not upgrading 1 pinned package:.*local-caffeine 1\.2\.2 -> 1\.2\.3/m).to_stderr
-          expect(Homebrew).to be_failed
-        ensure
-          local_caffeine.unpin
-          Homebrew.failed = false
-        end
-      end
-
-      it "would update only the Casks specified in the command line", :aggregate_failures do
-        expect(described_class).not_to receive(:upgrade_cask)
-        expect(described_class).to receive(:show_upgrade_summary)
-          .with([version_change("local-caffeine", "1.2.2", "1.2.3")], dry_run: true)
-
-        expect_original_apps
-
-        described_class.upgrade_casks!(local_caffeine, dry_run: true, args:)
-
-        expect_original_apps
-      end
-
-      it 'would update "auto_updates" and "latest" Casks when their tokens are provided in the command line',
-         :aggregate_failures do
-        expect(described_class).not_to receive(:upgrade_cask)
-        expect(described_class).to receive(:show_upgrade_summary)
-          .with([version_change("local-caffeine", "1.2.2", "1.2.3"),
-                 version_change("auto-updates", "2.57", "2.61")], dry_run: true)
-
-        expect_original_apps
-
-        described_class.upgrade_casks!(local_caffeine, auto_updates, dry_run: true, args:)
-
-        expect_original_apps
+      def expect_latest_paths
+        version_latest_paths = [
+          Pathname(version_latest.config.appdir).join("Caffeine Mini.app"),
+          Pathname(version_latest.config.appdir).join("Caffeine Pro.app"),
+        ]
+        expect(version_latest_paths).to all be_a_directory
+        expect(version_latest.installed_version).to eq "latest"
       end
     end
 
     describe "with --greedy it checks additional Casks" do
-      it 'would include the Casks with "auto_updates true" or "version latest"', :aggregate_failures do
-        version_latest = Cask::CaskLoader.load("version-latest")
+      include_context "with --greedy it checks additional Casks"
 
+      it "leaves all installed apps unchanged during a greedy dry run" do
         expect(described_class).not_to receive(:upgrade_cask)
-
         expect_original_apps
-
-        expect(version_latest).to be_installed
-        # Change download sha so that :latest cask decides to update itself
-        version_latest.download_sha_path.write("fake download sha")
-        expect(version_latest.outdated_download_sha?).to be(true)
-
+        mark_latest_outdated
         described_class.upgrade_casks!(greedy: true, dry_run: true, args:)
-
         expect_original_apps
-
-        expect(version_latest).to be_installed
-        expect(version_latest.outdated_download_sha?).to be(true)
       end
 
-      it 'would update outdated Casks with "auto_updates true"', :aggregate_failures do
+      it "leaves the latest version outdated after a greedy dry run" do
+        mark_latest_outdated
+        described_class.upgrade_casks!(greedy: true, dry_run: true, args:)
+        expect_latest_installed
+      end
+
+      it "reports an outdated latest version in the dry run summary", :aggregate_failures do
         expect(described_class).not_to receive(:upgrade_cask)
-        expect(described_class).to receive(:show_upgrade_summary)
+        expect(described_class).to latest_summary
+        mark_latest_outdated
+        described_class.upgrade_casks!(version_latest, dry_run: true, greedy: true, args:)
+        expect_latest_installed
+      end
+
+      it "keeps the latest version and app directories in place" do
+        expect_latest_paths
+        mark_latest_outdated
+        described_class.upgrade_casks!(version_latest, dry_run: true, greedy: true, args:)
+        expect_latest_paths
+      end
+    end
+
+    describe "with --greedy it checks additional Casks with outdated auto-updating casks" do
+      include_context "with --greedy it checks additional Casks"
+
+      let(:upgrade_summary) do
+        receive(:show_upgrade_summary)
           .with([version_change("auto-updates", "2.57", "2.61")], dry_run: true)
+      end
+
+      it "would update them", :aggregate_failures do
+        expect(described_class).not_to receive(:upgrade_cask)
+        expect(described_class).to upgrade_summary
 
         expect_original_apps
 
         described_class.upgrade_casks!(auto_updates, dry_run: true, greedy: true, args:)
 
         expect_original_apps
-      end
-
-      it 'would update outdated Casks with "version latest"', :aggregate_failures do
-        version_latest = Cask::CaskLoader.load("version-latest")
-
-        version_latest_paths = [
-          Pathname(version_latest.config.appdir).join("Caffeine Mini.app"),
-          Pathname(version_latest.config.appdir).join("Caffeine Pro.app"),
-        ]
-        expect(described_class).not_to receive(:upgrade_cask)
-        expect(described_class).to receive(:show_upgrade_summary)
-          .with([version_change("version-latest", "latest", "latest")], dry_run: true)
-
-        expect(version_latest).to be_installed
-        expect(version_latest_paths).to all be_a_directory
-        expect(version_latest.installed_version).to eq "latest"
-        # Change download sha so that :latest cask decides to update itself
-        version_latest.download_sha_path.write("fake download sha")
-        expect(version_latest.outdated_download_sha?).to be(true)
-
-        described_class.upgrade_casks!(version_latest, dry_run: true, greedy: true, args:)
-
-        expect(version_latest).to be_installed
-        expect(version_latest_paths).to all be_a_directory
-        expect(version_latest.installed_version).to eq "latest"
-        expect(version_latest.outdated_download_sha?).to be(true)
       end
     end
   end
@@ -508,75 +521,88 @@ RSpec.describe Cask::Upgrade, :cask do
     end
 
     test_each([["2.60", "2.61"], ["2.61", "2.57"], ["2.62", "2.57"]]) do |app_version, recorded_version|
-      it "compares bundle version #{app_version} after recovering the installed definition" do
-        stub_cask_bundle_version(auto_updates_path, short_version: app_version)
-        allow(Cask::CaskLoader).to receive(:load_from_installed_caskfile)
-          .with(auto_updates.installed_caskfile, any_args)
-          .and_raise(Cask::CaskInvalidError.new(auto_updates.token, "broken DSL"))
-        aggregate_failures do
-          expect(Cask::CaskLoader).to receive(:recover_from_installed_caskfile).at_least(:once).and_call_original
+      context "with bundle version #{app_version}" do
+        before do
+          stub_cask_bundle_version(auto_updates_path, short_version: app_version)
+          allow(Cask::CaskLoader).to receive(:load_from_installed_caskfile)
+            .with(auto_updates.installed_caskfile, any_args)
+            .and_raise(Cask::CaskInvalidError.new(auto_updates.token, "broken DSL"))
+        end
 
-          described_class.upgrade_casks!(auto_updates, args:)
-          expect(auto_updates.installed_version).to eq(recorded_version)
+        it "compares versions after recovering the installed definition" do
+          aggregate_failures do
+            expect(Cask::CaskLoader).to receive(:recover_from_installed_caskfile).at_least(:once).and_call_original
+
+            described_class.upgrade_casks!(auto_updates, args:)
+            expect(auto_updates.installed_version).to eq(recorded_version)
+          end
         end
       end
     end
 
-    it "warns and skips when the installed caskfile raises CaskUnreadableError", :aggregate_failures do
-      allow(Cask::CaskLoader).to receive(:load_from_installed_caskfile).and_call_original
-      allow(Cask::CaskLoader)
-        .to receive(:load_from_installed_caskfile)
-        .with(auto_updates.installed_caskfile)
-        .and_raise(Cask::CaskUnreadableError.new(auto_updates.token, "syntax error"))
-
-      expect do
-        described_class.upgrade_casks!(dry_run: true, args:)
-      end.to output(/The cask 'auto-updates' cannot be upgraded as-is/).to_stderr
-      expect(Homebrew).not_to be_failed
-    end
-
-    it "warns and skips when the installed caskfile raises MethodDeprecatedError" do
-      allow(Cask::CaskLoader).to receive(:load_from_installed_caskfile).and_call_original
-      allow(Cask::CaskLoader)
-        .to receive(:load_from_installed_caskfile)
-        .with(auto_updates.installed_caskfile)
-        .and_raise(MethodDeprecatedError.new)
-
-      expect do
-        described_class.upgrade_casks!(dry_run: true, args:)
-      end.to output(/The cask 'auto-updates' cannot be upgraded as-is/).to_stderr
-    end
-
-    it "fails and skips an explicitly named cask that is not fully installed", :aggregate_failures do
-      # Stub installed? to return false after outdated detection
-      # to simulate a cask with a broken metadata directory
-      installed_calls = 0
-      allow(auto_updates).to receive(:installed?) do
-        installed_calls += 1
-        installed_calls <= 1
-      end
-      args.freeze_named_args!([auto_updates.token], cask_options: true, without_api: false)
-
-      expect do
-        described_class.upgrade_casks!(auto_updates, dry_run: true, args:)
-      end.to output(/Error: The cask 'auto-updates' cannot be upgraded as-is/).to_stderr
-      expect(Homebrew).to be_failed
-    ensure
-      Homebrew.failed = false
-    end
-
-    it "warns and skips a cask passed to an upgrade without named casks", :aggregate_failures do
-      # `brew upgrade` passes its prefetched outdated casks without naming them
-      installed_calls = 0
-      allow(auto_updates).to receive(:installed?) do
-        installed_calls += 1
-        installed_calls <= 1
+    context "when the installed caskfile raises CaskUnreadableError" do
+      before do
+        allow(Cask::CaskLoader).to receive(:load_from_installed_caskfile).and_call_original
+        allow(Cask::CaskLoader)
+          .to receive(:load_from_installed_caskfile).with(auto_updates.installed_caskfile)
+          .and_raise(Cask::CaskUnreadableError.new(auto_updates.token, "syntax error"))
       end
 
-      expect do
-        described_class.upgrade_casks!(auto_updates, dry_run: true, args:)
-      end.to output(/Warning: The cask 'auto-updates' cannot be upgraded as-is/).to_stderr
-      expect(Homebrew).not_to be_failed
+      it "warns and skips", :aggregate_failures do
+        expect { described_class.upgrade_casks!(dry_run: true, args:) }
+          .to output(/The cask 'auto-updates' cannot be upgraded as-is/).to_stderr
+        expect(Homebrew).not_to be_failed
+      end
+    end
+
+    context "when the installed caskfile raises MethodDeprecatedError" do
+      before do
+        allow(Cask::CaskLoader).to receive(:load_from_installed_caskfile).and_call_original
+        allow(Cask::CaskLoader).to receive(:load_from_installed_caskfile)
+          .with(auto_updates.installed_caskfile)
+          .and_raise(MethodDeprecatedError.new)
+      end
+
+      it "warns and skips" do
+        expect { described_class.upgrade_casks!(dry_run: true, args:) }
+          .to output(/The cask 'auto-updates' cannot be upgraded as-is/).to_stderr
+      end
+    end
+
+    describe ".upgrade_casks!" do
+      before do
+        # Stub installed? to return false after outdated detection
+        # to simulate a cask with a broken metadata directory
+        installed_calls = 0
+        allow(auto_updates).to receive(:installed?) do
+          installed_calls += 1
+          installed_calls <= 1
+        end
+        args.freeze_named_args!([auto_updates.token], cask_options: true, without_api: false)
+      end
+
+      it "fails and skips an explicitly named cask that is not fully installed", :aggregate_failures do
+        expect { described_class.upgrade_casks!(auto_updates, dry_run: true, args:) }
+          .to output(/Error: The cask 'auto-updates' cannot be upgraded as-is/).to_stderr
+        expect(Homebrew).to be_failed
+      end
+    end
+
+    context "without named casks" do
+      before do
+        # `brew upgrade` passes its prefetched outdated casks without naming them
+        installed_calls = 0
+        allow(auto_updates).to receive(:installed?) do
+          installed_calls += 1
+          installed_calls <= 1
+        end
+      end
+
+      it "warns and skips a cask passed to an upgrade", :aggregate_failures do
+        expect { described_class.upgrade_casks!(auto_updates, dry_run: true, args:) }
+          .to output(/Warning: The cask 'auto-updates' cannot be upgraded as-is/).to_stderr
+        expect(Homebrew).not_to be_failed
+      end
     end
   end
 
@@ -602,158 +628,211 @@ RSpec.describe Cask::Upgrade, :cask do
       stub_cask_bundle_version(auto_updates_path, short_version: "2.57")
     end
 
-    it 'prefetches "auto_updates true" casks with quarantine until signed identity is checked', :aggregate_failures do
-      installer = instance_double(Cask::Installer, cask: auto_updates, check_requirements: nil,
-                                                   enqueue_downloads: nil, enqueue_dependency_downloads: nil)
-
-      expect(Cask::Installer).to receive(:new) do |cask, **|
-        expect(cask).to eq(auto_updates)
-        installer
-      end
-      expect(described_class).to receive(:upgrade_cask) do |_, _, new_cask_installer:, **|
-        expect(new_cask_installer).to equal(installer)
+    context "with an auto-updating Cask" do
+      subject(:installer) do
+        instance_double(Cask::Installer, cask: auto_updates, check_requirements: nil,
+                                                     enqueue_downloads: nil, enqueue_dependency_downloads: nil)
       end
 
-      described_class.upgrade_casks!(auto_updates, show_upgrade_summary: false, args:)
+      it "prefetches its installer", :aggregate_failures do
+        expect(Cask::Installer).to receive(:new).with(auto_updates, anything).and_return(installer)
+        expect(described_class).to receive(:upgrade_cask)
+          .with(anything, anything, hash_including(new_cask_installer: equal(installer)))
+        described_class.upgrade_casks!(auto_updates, show_upgrade_summary: false, args:)
+      end
     end
 
-    it "retains installers in a caller-supplied prefetch collection" do
-      installer = Cask::Installer.allocate
-      prefetched_cask_installers = []
-      download_queue = instance_double(Homebrew::DownloadQueue, fetch: nil, failed_downloads: [])
+    context "with a caller-supplied prefetch collection" do
+      subject(:prefetched_cask_installers) { [] }
 
-      allow(installer).to receive_messages(cask: auto_updates, check_requirements: nil)
-      allow(Cask::Installer).to receive(:new).and_return(installer)
-      allow(Homebrew::Install).to receive(:enqueue_cask_installers).and_return([installer])
-      allow(described_class).to receive(:upgrade_cask)
+      let!(:installer) { Cask::Installer.allocate }
 
-      described_class.upgrade_casks!(
-        auto_updates,
-        download_queue:,
-        prefetched_cask_installers:,
-        show_upgrade_summary:       false,
-        args:,
-      )
+      before do
+        download_queue = instance_double(Homebrew::DownloadQueue, fetch: nil, failed_downloads: [])
 
-      expect(prefetched_cask_installers).to eq([installer])
+        allow(installer).to receive_messages(cask: auto_updates, check_requirements: nil)
+        allow(Cask::Installer).to receive(:new).and_return(installer)
+        allow(Homebrew::Install).to receive(:enqueue_cask_installers).and_return([installer])
+        allow(described_class).to receive(:upgrade_cask)
+
+        described_class.upgrade_casks!(
+          auto_updates,
+          download_queue:,
+          prefetched_cask_installers:,
+          show_upgrade_summary:       false,
+          args:,
+        )
+      end
+
+      it "retains installers in the collection" do
+        expect(prefetched_cask_installers).to eq([installer])
+      end
     end
 
-    it "releases quarantine when Gatekeeper was already approved and identity matches" do
-      allow(Cask::Quarantine).to receive(:signing_identity_match)
-        .with(auto_updates_path, auto_updates_identity)
-        .and_return(true)
+    context "when Gatekeeper was already approved and identity matches" do
+      subject(:decision) do
+        allow(Cask::Quarantine).to receive(:signing_identity_match).with(auto_updates_path, auto_updates_identity)
+                                                                   .and_return(true)
 
-      expect(described_class.quarantine_release_decision(
-               outdated_auto_updates,
-               auto_updates,
-               { auto_updates_path.to_s => auto_updates_identity },
-               { auto_updates_path.to_s => true },
-               { auto_updates_path.to_s => false },
-             )).to eq(:release)
+        described_class.quarantine_release_decision(
+          outdated_auto_updates,
+          auto_updates,
+          { auto_updates_path.to_s => auto_updates_identity },
+          { auto_updates_path.to_s => true },
+          { auto_updates_path.to_s => false },
+        )
+      end
+
+      it "releases quarantine" do
+        expect(decision).to eq(:release)
+      end
     end
 
-    it "reports a changed signer when the new app does not satisfy the old designated requirement" do
-      allow(Cask::Quarantine).to receive(:signing_identity_match)
-        .with(auto_updates_path, auto_updates_identity)
-        .and_return(false)
+    context "when the new app does not satisfy the old designated requirement" do
+      subject(:decision) do
+        allow(Cask::Quarantine).to receive(:signing_identity_match).with(auto_updates_path, auto_updates_identity)
+                                                                   .and_return(false)
 
-      expect(described_class.quarantine_release_decision(
-               outdated_auto_updates,
-               auto_updates,
-               { auto_updates_path.to_s => auto_updates_identity },
-               { auto_updates_path.to_s => true },
-               { auto_updates_path.to_s => false },
-             )).to eq(:signer_changed)
+        described_class.quarantine_release_decision(
+          outdated_auto_updates,
+          auto_updates,
+          { auto_updates_path.to_s => auto_updates_identity },
+          { auto_updates_path.to_s => true },
+          { auto_updates_path.to_s => false },
+        )
+      end
+
+      it "reports a changed signer" do
+        expect(decision).to eq(:signer_changed)
+      end
     end
 
-    it "reports an unverified signer when the old signing identity is missing" do
-      expect(described_class.quarantine_release_decision(
-               outdated_auto_updates,
-               auto_updates,
-               { auto_updates_path.to_s => nil },
-               { auto_updates_path.to_s => true },
-               { auto_updates_path.to_s => false },
-             )).to eq(:signer_unverified)
+    context "when the old signing identity is missing" do
+      subject(:decision) do
+        described_class.quarantine_release_decision(
+          outdated_auto_updates,
+          auto_updates,
+          { auto_updates_path.to_s => nil },
+          { auto_updates_path.to_s => true },
+          { auto_updates_path.to_s => false },
+        )
+      end
+
+      it "reports an unverified signer" do
+        expect(decision).to eq(:signer_unverified)
+      end
     end
 
-    it "reports an unverified signer when the new signing identity is missing" do
-      allow(Cask::Quarantine).to receive(:signing_identity_match)
-        .with(auto_updates_path, auto_updates_identity)
-        .and_return(nil)
+    context "when the new signing identity is missing" do
+      subject(:decision) do
+        allow(Cask::Quarantine).to receive(:signing_identity_match).with(auto_updates_path, auto_updates_identity)
+                                                                   .and_return(nil)
 
-      expect(described_class.quarantine_release_decision(
-               outdated_auto_updates,
-               auto_updates,
-               { auto_updates_path.to_s => auto_updates_identity },
-               { auto_updates_path.to_s => true },
-               { auto_updates_path.to_s => false },
-             )).to eq(:signer_unverified)
+        described_class.quarantine_release_decision(
+          outdated_auto_updates,
+          auto_updates,
+          { auto_updates_path.to_s => auto_updates_identity },
+          { auto_updates_path.to_s => true },
+          { auto_updates_path.to_s => false },
+        )
+      end
+
+      it "reports an unverified signer" do
+        expect(decision).to eq(:signer_unverified)
+      end
     end
 
-    it "reports missing approval when Gatekeeper was not approved" do
-      expect(described_class.quarantine_release_decision(
-               outdated_auto_updates,
-               auto_updates,
-               { auto_updates_path.to_s => auto_updates_identity },
-               { auto_updates_path.to_s => false },
-               { auto_updates_path.to_s => false },
-             )).to eq(:unapproved)
+    context "when Gatekeeper was not approved" do
+      subject(:decision) do
+        described_class.quarantine_release_decision(
+          outdated_auto_updates,
+          auto_updates,
+          { auto_updates_path.to_s => auto_updates_identity },
+          { auto_updates_path.to_s => false },
+          { auto_updates_path.to_s => false },
+        )
+      end
+
+      it "reports missing approval" do
+        expect(decision).to eq(:unapproved)
+      end
     end
 
-    it "releases quarantine for casks without auto_updates when Gatekeeper was already approved " \
-       "and identity matches" do
-      local_caffeine_identity = signing_identity("local-caffeine")
-      allow(Cask::Quarantine).to receive(:signing_identity_match)
-        .with(local_caffeine_path, local_caffeine_identity)
-        .and_return(true)
+    context "with a cask without auto_updates and matching identity" do
+      subject(:decision) do
+        local_caffeine_identity = signing_identity("local-caffeine")
+        allow(Cask::Quarantine).to receive(:signing_identity_match).with(local_caffeine_path, local_caffeine_identity)
+                                                                   .and_return(true)
 
-      expect(described_class.quarantine_release_decision(
-               outdated_local_caffeine,
-               local_caffeine,
-               { local_caffeine_path.to_s => local_caffeine_identity },
-               { local_caffeine_path.to_s => true },
-               { local_caffeine_path.to_s => false },
-             )).to eq(:release)
+        described_class.quarantine_release_decision(
+          outdated_local_caffeine,
+          local_caffeine,
+          { local_caffeine_path.to_s => local_caffeine_identity },
+          { local_caffeine_path.to_s => true },
+          { local_caffeine_path.to_s => false },
+        )
+      end
+
+      it "releases quarantine for casks without auto_updates when Gatekeeper was already approved " \
+         "and identity matches" do
+        expect(decision).to eq(:release)
+      end
     end
 
-    it "releases quarantine when the old app carried no quarantine attribute at all" do
-      allow(Cask::Quarantine).to receive(:signing_identity_match)
-        .with(auto_updates_path, auto_updates_identity)
-        .and_return(true)
+    context "when the old app carried no quarantine attribute at all" do
+      subject(:decision) do
+        allow(Cask::Quarantine).to receive(:signing_identity_match).with(auto_updates_path, auto_updates_identity)
+                                                                   .and_return(true)
 
-      expect(described_class.quarantine_release_decision(
-               outdated_auto_updates,
-               auto_updates,
-               { auto_updates_path.to_s => auto_updates_identity },
-               { auto_updates_path.to_s => false },
-               { auto_updates_path.to_s => true },
-             )).to eq(:release)
+        described_class.quarantine_release_decision(
+          outdated_auto_updates,
+          auto_updates,
+          { auto_updates_path.to_s => auto_updates_identity },
+          { auto_updates_path.to_s => false },
+          { auto_updates_path.to_s => true },
+        )
+      end
+
+      it "releases quarantine" do
+        expect(decision).to eq(:release)
+      end
     end
 
-    it "reports a changed signer for an unquarantined old app whose identity no longer matches" do
-      allow(Cask::Quarantine).to receive(:signing_identity_match)
-        .with(auto_updates_path, auto_updates_identity)
-        .and_return(false)
+    context "with an unquarantined old app with a mismatched identity" do
+      subject(:decision) do
+        allow(Cask::Quarantine).to receive(:signing_identity_match).with(auto_updates_path, auto_updates_identity)
+                                                                   .and_return(false)
 
-      expect(described_class.quarantine_release_decision(
-               outdated_auto_updates,
-               auto_updates,
-               { auto_updates_path.to_s => auto_updates_identity },
-               { auto_updates_path.to_s => false },
-               { auto_updates_path.to_s => true },
-             )).to eq(:signer_changed)
+        described_class.quarantine_release_decision(
+          outdated_auto_updates,
+          auto_updates,
+          { auto_updates_path.to_s => auto_updates_identity },
+          { auto_updates_path.to_s => false },
+          { auto_updates_path.to_s => true },
+        )
+      end
+
+      it "reports a changed signer" do
+        expect(decision).to eq(:signer_changed)
+      end
     end
 
-    it "reports missing approval for casks without auto_updates when Gatekeeper was not approved" do
-      local_caffeine_identity = signing_identity("local-caffeine")
+    context "with a cask without auto_updates or Gatekeeper approval" do
+      subject(:decision) do
+        local_caffeine_identity = signing_identity("local-caffeine")
 
-      expect(described_class.quarantine_release_decision(
-               outdated_local_caffeine,
-               local_caffeine,
-               { local_caffeine_path.to_s => local_caffeine_identity },
-               { local_caffeine_path.to_s => false },
-               { local_caffeine_path.to_s => false },
-             )).to eq(:unapproved)
+        described_class.quarantine_release_decision(
+          outdated_local_caffeine,
+          local_caffeine,
+          { local_caffeine_path.to_s => local_caffeine_identity },
+          { local_caffeine_path.to_s => false },
+          { local_caffeine_path.to_s => false },
+        )
+      end
+
+      it "reports missing approval" do
+        expect(decision).to eq(:unapproved)
+      end
     end
   end
 
@@ -777,19 +856,19 @@ RSpec.describe Cask::Upgrade, :cask do
       described_class.upgrade_casks!(local_caffeine, args:)
     end
 
-    it "continues the upgrade when quarantine approval cannot be inherited" do
-      identity = Cask::Quarantine::SigningIdentity.new(requirement: 'identifier "sh.brew.local-caffeine"')
-      allow(Cask::Quarantine).to receive_messages(
-        user_approved?:         true,
-        signing_identity:       identity,
-        signing_identity_match: true,
-      )
-      allow(Cask::Quarantine).to receive(:inherit_user_approval!)
-        .and_raise(Cask::CaskQuarantineReleaseError.new(local_caffeine_path, "Operation not permitted"))
+    context "when quarantine approval cannot be inherited" do
+      before do
+        identity = Cask::Quarantine::SigningIdentity.new(requirement: 'identifier "sh.brew.local-caffeine"')
+        allow(Cask::Quarantine)
+          .to receive_messages(user_approved?: true, signing_identity: identity, signing_identity_match: true)
+        allow(Cask::Quarantine).to receive(:inherit_user_approval!)
+          .and_raise(Cask::CaskQuarantineReleaseError.new(local_caffeine_path, "Operation not permitted"))
+      end
 
-      expect do
-        described_class.upgrade_casks!(local_caffeine, args:)
-      end.to output(/couldn't inherit local-caffeine's quarantine approval so macOS may prompt/).to_stderr
+      it "continues the upgrade" do
+        expect { described_class.upgrade_casks!(local_caffeine, args:) }
+          .to output(/couldn't inherit local-caffeine's quarantine approval so macOS may prompt/).to_stderr
+      end
     end
 
     it "reports the skipped quarantine release under --verbose when approval is missing" do
@@ -829,18 +908,23 @@ RSpec.describe Cask::Upgrade, :cask do
     end
   end
 
-  it "warns and skips disabled casks", :aggregate_failures do
-    cask = Cask::CaskLoader.from_path(cask_path("livecheck/livecheck-disabled"))
-    InstallHelper.stub_cask_installation(cask)
-    allow(cask).to receive(:outdated?).with(greedy: true).and_return(true)
-    summary_disabled = []
+  describe ".upgrade_casks!" do
+    let(:cask) { Cask::CaskLoader.from_path(cask_path("livecheck/livecheck-disabled")) }
 
-    expect(described_class).not_to receive(:upgrade_cask)
+    before do
+      InstallHelper.stub_cask_installation(cask)
+      allow(cask).to receive(:outdated?).with(greedy: true).and_return(true)
+    end
 
-    expect do
-      described_class.upgrade_casks!(cask, dry_run: true, summary_disabled:, args:)
-    end.to output(/Not upgrading livecheck-disabled, it is disabled/).to_stderr
-    expect(summary_disabled).to eq(["livecheck-disabled"])
+    it "warns and skips disabled casks", :aggregate_failures do
+      summary_disabled = []
+
+      expect(described_class).not_to receive(:upgrade_cask)
+
+      expect { described_class.upgrade_casks!(cask, dry_run: true, summary_disabled:, args:) }
+        .to output(/Not upgrading livecheck-disabled, it is disabled/).to_stderr
+      expect(summary_disabled).to eq(["livecheck-disabled"])
+    end
   end
 
   context "when upgrading the same cask twice" do
@@ -902,32 +986,39 @@ RSpec.describe Cask::Upgrade, :cask do
       described_class.upgrade_casks!(local_caffeine, args:)
     end
 
-    it "reports a cask whose fallback download only succeeds on retry" do
-      download_attempts = 0
-      allow_any_instance_of(Cask::Installer).to receive(:download).and_wrap_original do |original, *args, **kwargs|
-        download_attempts += 1
-        raise Cask::CaskError, "download failed" if download_attempts == 1
+    describe ".upgrade_casks!" do
+      before do
+        download_attempts = 0
+        allow_any_instance_of(Cask::Installer).to receive(:download).and_wrap_original do |original, *args, **kwargs|
+          download_attempts += 1
+          raise Cask::CaskError, "download failed" if download_attempts == 1
 
-        original.call(*args, **kwargs)
+          original.call(*args, **kwargs)
+        end
       end
 
-      expect(Utils::Analytics).to receive(:deferred_curl)
-        .with(anything, array_including(a_string_including("cask_install,", 'package="local-caffeine"')))
-        .once
+      it "reports a cask whose fallback download only succeeds on retry" do
+        expect(Utils::Analytics).to receive(:deferred_curl)
+          .with(anything, array_including(a_string_including("cask_install,", 'package="local-caffeine"')))
+          .once
 
-      described_class.upgrade_casks!(local_caffeine, args:, skip_prefetch: true)
+        described_class.upgrade_casks!(local_caffeine, args:, skip_prefetch: true)
+      end
     end
   end
 
-  it "rechecks conflicts right before each upgrade after downloading the casks" do
-    Cask::Installer.new(Cask::CaskLoader.from_path(cask_path("outdated/local-caffeine"))).install
-    calls = []
-    allow_any_instance_of(Cask::Installer).to receive(:check_conflicts) { calls << :check_conflicts }
-    allow(described_class).to receive(:upgrade_cask) { calls << :upgrade_cask }
+  context "when upgrading downloaded casks" do
+    before { Cask::Installer.new(Cask::CaskLoader.from_path(cask_path("outdated/local-caffeine"))).install }
 
-    described_class.upgrade_casks!(local_caffeine, args:, skip_prefetch: true)
+    it "rechecks conflicts right before each upgrade" do
+      calls = []
+      allow_any_instance_of(Cask::Installer).to receive(:check_conflicts) { calls << :check_conflicts }
+      allow(described_class).to receive(:upgrade_cask) { calls << :upgrade_cask }
 
-    expect(calls).to eq([:check_conflicts, :check_conflicts, :upgrade_cask])
+      described_class.upgrade_casks!(local_caffeine, args:, skip_prefetch: true)
+
+      expect(calls).to eq([:check_conflicts, :check_conflicts, :upgrade_cask])
+    end
   end
 
   context "when quarantine support is unavailable" do
@@ -962,18 +1053,22 @@ RSpec.describe Cask::Upgrade, :cask do
         )
       end
 
-      it "uses the forced upgrade metadata for the next upgrade", :aggregate_failures do
-        expect(receipt_path).not_to exist
+      def expect_installed_app
         expect(Cask::CaskLoader.load_from_installed_caskfile(local_caffeine.installed_caskfile).artifacts)
           .to include(an_instance_of(Cask::Artifact::App))
+      end
 
+      it "writes a receipt for a forced upgrade", :aggregate_failures do
+        expect(receipt_path).not_to exist
+        expect_installed_app
         described_class.upgrade_casks!(local_caffeine, force: true, args:)
-
         expect(receipt_path).to exist
         expect(local_caffeine.tab.installed_on_request).to be(true)
-        expect(Cask::CaskLoader.load_from_installed_caskfile(local_caffeine.installed_caskfile).artifacts)
-          .to include(an_instance_of(Cask::Artifact::App))
+      end
 
+      it "uses the forced upgrade metadata for a later upgrade" do
+        described_class.upgrade_casks!(local_caffeine, force: true, args:)
+        expect_installed_app
         newer_cask = Cask::CaskLoader::FromContentLoader.new(<<~RUBY).load(config: nil)
           cask "local-caffeine" do
             version "1.2.4"
@@ -985,45 +1080,46 @@ RSpec.describe Cask::Upgrade, :cask do
             app "Caffeine.app"
           end
         RUBY
-
-        expect do
-          described_class.upgrade_casks!(newer_cask, args:)
-        end.to change(newer_cask, :installed_version).from("1.2.3").to("1.2.4")
+        expect { described_class.upgrade_casks!(newer_cask, args:) }
+          .to change(newer_cask, :installed_version).from("1.2.3").to("1.2.4")
       end
     end
   end
 
-  it "keeps the installed version of a :latest cask when the upgrade stops before staging", :aggregate_failures do
-    version_latest = Cask::CaskLoader.load("version-latest")
+  context "when the upgrade stops before staging" do
+    subject(:version_latest) { Cask::CaskLoader.load("version-latest") }
 
-    Cask::Installer.new(version_latest).install
-    version_latest.download_sha_path.write("changed")
-    installed_caskfile = version_latest.installed_caskfile
-    allow_any_instance_of(Cask::Installer).to receive(:start_upgrade).and_raise("App Management access denied")
+    let(:installed_caskfile) { version_latest.installed_caskfile }
 
-    expect { described_class.upgrade_casks!(version_latest, args:) }
-      .to output(/App Management access denied/).to_stderr
-    expect(installed_caskfile).to exist
-    expect(version_latest.staged_path/"Caffeine Mini.app").to be_a_symlink
+    before do
+      Cask::Installer.new(version_latest).install
+      version_latest.download_sha_path.write("changed")
+      installed_caskfile
+      allow_any_instance_of(Cask::Installer).to receive(:start_upgrade).and_raise("App Management access denied")
+    end
+
+    it "keeps the installed version of a :latest cask", :aggregate_failures do
+      expect { described_class.upgrade_casks!(version_latest, args:) }
+        .to output(/App Management access denied/).to_stderr
+      expect(installed_caskfile).to exist
+      expect(version_latest.staged_path/"Caffeine Mini.app").to be_a_symlink
+    end
   end
 
   context "when an upgrade fails after installing artifacts" do
     before do
       Cask::Installer.new(Cask::CaskLoader.from_path(cask_path("outdated/local-caffeine"))).install
-    end
-
-    it "keeps the old cask receipt", :aggregate_failures do
-      receipt_path = local_caffeine.metadata_main_container_path/AbstractTab::FILENAME
-
-      expect(JSON.parse(receipt_path.read).dig("source", "version")).to eq("1.2.2")
 
       allow_any_instance_of(Cask::Installer).to receive(:finalize_upgrade)
         .and_raise(Cask::CaskError, "finalize failed")
+    end
 
-      expect do
-        described_class.upgrade_casks!(local_caffeine, args:)
-      end.to output(/local-caffeine: finalize failed/).to_stderr
+    let(:receipt_path) { local_caffeine.metadata_main_container_path/AbstractTab::FILENAME }
 
+    it "keeps the old cask receipt", :aggregate_failures do
+      expect(JSON.parse(receipt_path.read).dig("source", "version")).to eq("1.2.2")
+      expect { described_class.upgrade_casks!(local_caffeine, args:) }
+        .to output(/local-caffeine: finalize failed/).to_stderr
       expect(JSON.parse(receipt_path.read).dig("source", "version")).to eq("1.2.2")
     end
   end
@@ -1046,64 +1142,65 @@ RSpec.describe Cask::Upgrade, :cask do
       EOS
     end
 
-    it "restores the old Cask if the upgrade failed", :aggregate_failures do
-      will_fail_if_upgraded = Cask::CaskLoader.load("will-fail-if-upgraded")
-      will_fail_if_upgraded_path = Pathname(will_fail_if_upgraded.config.appdir).join("container")
-
-      expect(will_fail_if_upgraded).to be_installed
-      expect(will_fail_if_upgraded_path).to be_a_file
-      expect(will_fail_if_upgraded.installed_version).to eq "1.2.2"
-
-      expect do
-        described_class.upgrade_casks!(will_fail_if_upgraded, args:)
-      end.to output(output_reverted).to_stderr
-
-      expect(will_fail_if_upgraded).to be_installed
-      expect(will_fail_if_upgraded_path).to be_a_file
-      expect(will_fail_if_upgraded.installed_version).to eq "1.2.2"
-      expect(will_fail_if_upgraded.staged_path).not_to exist
+    def expect_installed_cask(cask, path, matcher)
+      expect(cask).to be_installed
+      expect(path).to matcher
+      expect(cask.installed_version).to eq "1.2.2"
     end
 
-    it "does not restore the old Cask if the upgrade failed pre-install", :aggregate_failures do
-      bad_checksum = Cask::CaskLoader.load("bad-checksum")
-      bad_checksum_path = Pathname(bad_checksum.config.appdir).join("Caffeine.app")
+    let!(:will_fail_if_upgraded) { Cask::CaskLoader.load("will-fail-if-upgraded") }
 
-      expect(bad_checksum).to be_installed
-      expect(bad_checksum_path).to be_a_directory
-      expect(bad_checksum.installed_version).to eq "1.2.2"
+    context "when the upgrade fails" do
+      let(:will_fail_if_upgraded) { Cask::CaskLoader.load("will-fail-if-upgraded") }
 
-      expect do
-        described_class.upgrade_casks!(bad_checksum, args:)
-      end.to output(/bad-checksum: Download failed/).to_stderr.and(not_to_output(output_reverted).to_stderr)
+      def will_fail_if_upgraded_path = Pathname(will_fail_if_upgraded.config.appdir).join("container")
 
-      expect(bad_checksum).to be_installed
-      expect(bad_checksum_path).to be_a_directory
-      expect(bad_checksum.installed_version).to eq "1.2.2"
-      expect(bad_checksum.staged_path).not_to exist
+      it "restores the old cask", :aggregate_failures do
+        expect_installed_cask(will_fail_if_upgraded, will_fail_if_upgraded_path, be_a_file)
+        expect { described_class.upgrade_casks!(will_fail_if_upgraded, args:) }.to output(output_reverted).to_stderr
+        expect_installed_cask(will_fail_if_upgraded, will_fail_if_upgraded_path, be_a_file)
+        expect(will_fail_if_upgraded.staged_path).not_to exist
+      end
+    end
+
+    context "when the upgrade fails before installation" do
+      subject(:bad_checksum) { Cask::CaskLoader.load("bad-checksum") }
+
+      def bad_checksum_path = Pathname(bad_checksum.config.appdir).join("Caffeine.app")
+
+      it "does not restore the old cask", :aggregate_failures do
+        expect_installed_cask(bad_checksum, bad_checksum_path, be_a_directory)
+        expect { described_class.upgrade_casks!(bad_checksum, args:) }
+          .to output(/bad-checksum: Download failed/).to_stderr.and(not_to_output(output_reverted).to_stderr)
+        expect_installed_cask(bad_checksum, bad_checksum_path, be_a_directory)
+        expect(bad_checksum.staged_path).not_to exist
+      end
     end
 
     it "removes the pre-staged download if the upgrade failed before staging", :aggregate_failures do
-      will_fail_if_upgraded = Cask::CaskLoader.load("will-fail-if-upgraded")
       allow_any_instance_of(Cask::Installer).to receive(:start_upgrade).and_raise("quit failed")
 
-      expect do
-        described_class.upgrade_casks!(will_fail_if_upgraded, args:)
-      end.to output(/Error: will-fail-if-upgraded: quit failed/).to_stderr
+      expect { described_class.upgrade_casks!(will_fail_if_upgraded, args:) }
+        .to output(/Error: will-fail-if-upgraded: quit failed/).to_stderr
 
       expect(will_fail_if_upgraded.installed_version).to eq "1.2.2"
       expect(HOMEBREW_TEMP_CASKROOM/"will-fail-if-upgraded").not_to exist
     end
 
-    it "removes the pre-staged download if rolling back the upgrade also failed", :aggregate_failures do
-      will_fail_if_upgraded = Cask::CaskLoader.load("will-fail-if-upgraded")
-      allow_any_instance_of(Cask::Installer).to receive(:start_upgrade).and_raise("quit failed")
-      allow_any_instance_of(Cask::Installer).to receive(:purge_versioned_files).and_raise("rollback failed")
+    context "if rolling back the upgrade also failed" do
+      let!(:will_fail_if_upgraded) { Cask::CaskLoader.load("will-fail-if-upgraded") }
 
-      expect do
-        described_class.upgrade_casks!(will_fail_if_upgraded, args:)
-      end.to output(/rollback failed.*Error: will-fail-if-upgraded: quit failed/m).to_stderr
+      before do
+        allow_any_instance_of(Cask::Installer).to receive(:start_upgrade).and_raise("quit failed")
+        allow_any_instance_of(Cask::Installer).to receive(:purge_versioned_files).and_raise("rollback failed")
+      end
 
-      expect(HOMEBREW_TEMP_CASKROOM/"will-fail-if-upgraded").not_to exist
+      it "removes the pre-staged download", :aggregate_failures do
+        expect { described_class.upgrade_casks!(will_fail_if_upgraded, args:) }
+          .to output(/rollback failed.*Error: will-fail-if-upgraded: quit failed/m).to_stderr
+
+        expect(HOMEBREW_TEMP_CASKROOM/"will-fail-if-upgraded").not_to exist
+      end
     end
 
     it "reports the original upgrade error, not a failure that occurs while rolling back" do
@@ -1115,24 +1212,32 @@ RSpec.describe Cask::Upgrade, :cask do
       end.to output(/Error: will-fail-if-upgraded: /).to_stderr
     end
 
-    it "keeps the old Cask if reinstalling its artifacts while rolling back failed", :aggregate_failures do
-      will_fail_if_upgraded = Cask::CaskLoader.load("will-fail-if-upgraded")
-      will_fail_if_upgraded_path = Pathname(will_fail_if_upgraded.config.appdir).join("container")
-      allow_any_instance_of(Cask::Installer).to receive(:start_upgrade).and_wrap_original do |original, **kwargs|
-        original.call(**kwargs)
-        will_fail_if_upgraded_path.write("replaced during the upgrade")
+    context "if reinstalling its artifacts while rolling back failed" do
+      let(:will_fail_if_upgraded) { Cask::CaskLoader.load("will-fail-if-upgraded") }
+
+      before do
+        will_fail_if_upgraded_path = Pathname(will_fail_if_upgraded.config.appdir).join("container")
+        allow_any_instance_of(Cask::Installer).to receive(:start_upgrade).and_wrap_original do |original, **kwargs|
+          original.call(**kwargs)
+          will_fail_if_upgraded_path.write("replaced during the upgrade")
+        end
       end
 
-      expect do
-        described_class.upgrade_casks!(will_fail_if_upgraded, args:)
-      end.to output(/also failed: Cask::CaskError: It seems there is already an App/).to_stderr
+      it "keeps the old Cask", :aggregate_failures do
+        expect { described_class.upgrade_casks!(will_fail_if_upgraded, args:) }
+          .to output(/also failed: Cask::CaskError: It seems there is already an App/).to_stderr
 
-      expect(will_fail_if_upgraded.installed_version).to eq "1.2.2"
+        expect(will_fail_if_upgraded.installed_version).to eq "1.2.2"
+      end
     end
   end
 
   context "when there were multiple failures" do
+    subject(:summary_upgrades) { [] }
+
     let(:bad_checksum_casks) { %w[bad-checksum bad-checksum2].map { |token| Cask::CaskLoader.load(token) } }
+
+    let(:upgraded_tokens) { [] }
 
     # This test exercises upgrade error handling, so it needs installed Casks.
     before do
@@ -1147,6 +1252,13 @@ RSpec.describe Cask::Upgrade, :cask do
       bad_checksum_2_path = bad_checksum_casks.fetch(1).config.appdir/"container"
       FileUtils.rm_rf(bad_checksum_2_path)
       FileUtils.touch(bad_checksum_2_path)
+
+      allow(described_class).to receive(:upgrade_cask) do |_, new_cask, **|
+        upgraded_tokens << new_cask.token
+        raise Cask::CaskError, "failed" if new_cask.token.start_with?("bad-checksum")
+
+        InstallHelper.stub_cask_installation(new_cask)
+      end
     end
 
     def expect_installed_casks(transmission_version)
@@ -1159,30 +1271,37 @@ RSpec.describe Cask::Upgrade, :cask do
     end
 
     it "does not end the upgrade process", :aggregate_failures do
-      summary_upgrades = []
-      upgraded_tokens = []
       expect_installed_casks("2.60")
-
-      allow(described_class).to receive(:upgrade_cask) do |_, new_cask, **|
-        upgraded_tokens << new_cask.token
-        raise Cask::CaskError, "failed" if new_cask.token.start_with?("bad-checksum")
-
-        InstallHelper.stub_cask_installation(new_cask)
-      end
-
-      expect do
-        described_class.upgrade_casks!(args:, skip_prefetch: true, summary_upgrades:)
-      end.to output(/bad-checksum: failed.*bad-checksum2: failed/m).to_stderr
-
-      expect(upgraded_tokens).to contain_exactly("bad-checksum", "bad-checksum2", "local-transmission-zip")
-      expect(summary_upgrades).to contain_exactly(version_change("local-transmission-zip", "2.60", "2.61"))
-
+      expect { described_class.upgrade_casks!(args:, skip_prefetch: true, summary_upgrades:) }
+        .to output(/bad-checksum: failed.*bad-checksum2: failed/m).to_stderr
+      expect([upgraded_tokens, summary_upgrades, bad_checksum_casks.map(&:staged_path)]).to match([
+        contain_exactly("bad-checksum", "bad-checksum2", "local-transmission-zip"),
+        contain_exactly(version_change("local-transmission-zip", "2.60", "2.61")),
+        all(have_attributes(exist?: false)),
+      ])
       expect_installed_casks("2.61")
-      bad_checksum_casks.each { |cask| expect(cask.staged_path).not_to exist }
     end
   end
 
   context "when an outdated cask is incompatible" do
+    subject(:cask_error) do
+      Cask::CaskError.new("local-caffeine: This cask does not run on macOS versions older than Tahoe.")
+    end
+
+    let(:summary_upgrades) { [] }
+
+    let(:upgraded_tokens) { [] }
+
+    def upgrade_options
+      {
+        skip_prefetch:        true,
+        show_upgrade_summary: false,
+        summary_upgrades:,
+        prefetched_errors:    [cask_error],
+        args:,
+      }
+    end
+
     before do
       [
         "outdated/local-caffeine",
@@ -1190,9 +1309,22 @@ RSpec.describe Cask::Upgrade, :cask do
       ].each do |cask|
         InstallHelper.stub_cask_installation(Cask::CaskLoader.from_path(cask_path(cask)))
       end
+
+      allow(described_class).to receive(:upgrade_cask) { |_, new_cask, **| upgraded_tokens << new_cask.token }
+    end
+
+    def expect_transmission_upgrade
+      expect(upgraded_tokens).to eq(["local-transmission-zip"])
+      expect(summary_upgrades).to eq([version_change("local-transmission-zip", "2.60", "2.61")])
     end
 
     context "with one incompatible cask" do
+      subject(:upgrade_options) do
+        {
+          show_upgrade_summary: false, summary_upgrades:, args:
+        }
+      end
+
       before do
         incompatible_installer = instance_double(Cask::Installer)
         compatible_installer = instance_double(
@@ -1206,46 +1338,16 @@ RSpec.describe Cask::Upgrade, :cask do
       end
 
       it "continues upgrading compatible casks", :aggregate_failures do
-        summary_upgrades = []
-        upgraded_tokens = []
-        allow(described_class).to receive(:upgrade_cask) { |_, new_cask, **| upgraded_tokens << new_cask.token }
-
-        expect do
-          described_class.upgrade_casks!(
-            local_caffeine, local_transmission,
-            show_upgrade_summary: false,
-            summary_upgrades:,
-            args:
-          )
-        end.to output(/local-caffeine: This cask does not run on macOS versions older than Tahoe\./).to_stderr
-
-        expect(upgraded_tokens).to eq(["local-transmission-zip"])
-        expect(summary_upgrades).to eq([version_change("local-transmission-zip", "2.60", "2.61")])
+        expect { described_class.upgrade_casks!(local_caffeine, local_transmission, **upgrade_options) }
+          .to output(/local-caffeine: This cask does not run on macOS versions older than Tahoe\./).to_stderr
+        expect_transmission_upgrade
       end
     end
 
     it "reports prefetched requirement errors alongside compatible casks", :aggregate_failures do
-      summary_upgrades = []
-      upgraded_tokens = []
-      cask_error = Cask::CaskError.new(
-        "local-caffeine: This cask does not run on macOS versions older than Tahoe.",
-      )
-
-      allow(described_class).to receive(:upgrade_cask) { |_, new_cask, **| upgraded_tokens << new_cask.token }
-
-      expect do
-        described_class.upgrade_casks!(
-          local_transmission,
-          skip_prefetch:        true,
-          show_upgrade_summary: false,
-          summary_upgrades:,
-          prefetched_errors:    [cask_error],
-          args:,
-        )
-      end.to output(/#{Regexp.escape(cask_error.message)}/).to_stderr
-
-      expect(upgraded_tokens).to eq(["local-transmission-zip"])
-      expect(summary_upgrades).to eq([version_change("local-transmission-zip", "2.60", "2.61")])
+      expect { described_class.upgrade_casks!(local_transmission, **upgrade_options) }
+        .to output(/#{Regexp.escape(cask_error.message)}/).to_stderr
+      expect_transmission_upgrade
     end
   end
 end

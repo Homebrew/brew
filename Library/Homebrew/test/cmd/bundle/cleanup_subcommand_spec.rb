@@ -138,13 +138,18 @@ RSpec.describe Homebrew::Cmd::Bundle::CleanupSubcommand do
       expect(described_class.casks_to_uninstall).to eql(%w[456])
     end
 
-    it "keeps casks that Brewfile casks depend on" do
-      cask_123 = instance_double(Cask::Cask, to_s: "123", old_tokens: [], depends_on: { cask: ["dependency"] })
-      dependency = instance_double(Cask::Cask, to_s: "dependency", old_tokens: [], depends_on: { cask: ["nested"] })
-      nested = instance_double(Cask::Cask, to_s: "nested", old_tokens: [], depends_on: {})
-      cask_456 = instance_double(Cask::Cask, to_s: "456", old_tokens: [])
-      allow(Homebrew::Bundle::Cask).to receive(:casks).and_return([cask_123, dependency, nested, cask_456])
-      expect(described_class.casks_to_uninstall).to eql(%w[456])
+    describe ".casks_to_uninstall" do
+      before do
+        cask_123 = instance_double(Cask::Cask, to_s: "123", old_tokens: [], depends_on: { cask: ["dependency"] })
+        dependency = instance_double(Cask::Cask, to_s: "dependency", old_tokens: [], depends_on: { cask: ["nested"] })
+        nested = instance_double(Cask::Cask, to_s: "nested", old_tokens: [], depends_on: {})
+        cask_456 = instance_double(Cask::Cask, to_s: "456", old_tokens: [])
+        allow(Homebrew::Bundle::Cask).to receive(:casks).and_return([cask_123, dependency, nested, cask_456])
+      end
+
+      it "keeps casks that Brewfile casks depend on" do
+        expect(described_class.casks_to_uninstall).to eql(%w[456])
+      end
     end
 
     context "with installed formulae from multiple taps and a cask dependency" do
@@ -212,100 +217,116 @@ RSpec.describe Homebrew::Cmd::Bundle::CleanupSubcommand do
       expect(described_class.taps_to_untap).to eql(%w[z])
     end
 
-    it "keeps taps referenced by fully qualified formulae" do
-      allow_any_instance_of(Pathname).to receive(:read).and_return <<~RUBY
-        brew "homebrew/tap/foo"
-      RUBY
-      described_class.read_dsl_from_brewfile!
+    describe ".taps_to_untap" do
+      before do
+        allow_any_instance_of(Pathname).to receive(:read).and_return <<~RUBY
+          brew "homebrew/tap/foo"
+        RUBY
+        described_class.read_dsl_from_brewfile!
 
-      allow(Homebrew::Bundle::Brew).to receive(:formulae).and_return([
-        { name: "foo", full_name: "homebrew/tap/foo", dependencies: [] },
-      ])
-      stub_formula_loader formula("foo", tap: Tap.fetch("homebrew/tap")) {
-        T.bind(self, T.class_of(Formula))
-        url "foo-1.0"
-      }, "homebrew/tap/foo"
-      allow(Homebrew::Bundle::Tap).to \
-        receive(:tap_names).and_return(%w[homebrew/core homebrew/tap])
-
-      expect([described_class.formulae_to_uninstall, described_class.taps_to_untap]).to all(be_empty)
-    end
-
-    it "keeps taps referenced by fully qualified casks" do
-      allow_any_instance_of(Pathname).to receive(:read).and_return <<~RUBY
-        cask "homebrew/tap/foo"
-      RUBY
-      described_class.read_dsl_from_brewfile!
-
-      allow(Homebrew::Bundle::Cask).to receive(:casks).and_return([
-        instance_double(Cask::Cask, to_s: "foo", old_tokens: [], depends_on: {}),
-      ])
-      allow(Homebrew::Bundle::Brew).to receive(:formulae).and_return([])
-      allow(Homebrew::Bundle::Tap).to \
-        receive(:tap_names).and_return(%w[homebrew/core homebrew/tap])
-
-      expect([described_class.casks_to_uninstall, described_class.taps_to_untap]).to all(be_empty)
-    end
-
-    it "ignores unavailable formulae when computing which taps to keep" do
-      allow_any_instance_of(Pathname).to receive(:read).and_return <<~RUBY
-        brew "foo"
-      RUBY
-      described_class.read_dsl_from_brewfile!
-
-      allow(Formulary).to \
-        receive(:factory).and_raise(TapFormulaUnavailableError.new(Tap.fetch("homebrew/tap"), "foo"))
-      allow(Homebrew::Bundle::Tap).to \
-        receive(:tap_names).and_return(%w[z homebrew/core homebrew/tap])
-      expect(described_class.taps_to_untap).to eql(%w[z homebrew/tap])
-    end
-
-    it "ignores formulae deleted from homebrew/core when computing which taps to keep" do
-      allow_any_instance_of(Pathname).to receive(:read).and_return <<~RUBY
-        brew "foo"
-      RUBY
-      described_class.read_dsl_from_brewfile!
-
-      allow(Formulary).to receive(:factory).and_raise(FormulaUnavailableError.new("foo"))
-      allow(Homebrew::Bundle::Tap).to \
-        receive(:tap_names).and_return(%w[z homebrew/core homebrew/tap])
-      expect(described_class.taps_to_untap).to eql(%w[z homebrew/tap])
-    end
-
-    it "ignores formulae with .keepme references when computing which formulae to uninstall" do
-      name = full_name ="c"
-      allow(Homebrew::Bundle::Brew).to receive(:formulae).and_return([{ name:, full_name: }])
-      f = formula(name) do
-        T.bind(self, T.class_of(Formula))
-        url "#{name}-1.0"
+        allow(Homebrew::Bundle::Brew).to receive(:formulae).and_return([
+          { name: "foo", full_name: "homebrew/tap/foo", dependencies: [] },
+        ])
+        stub_formula_loader formula("foo", tap: Tap.fetch("homebrew/tap")) {
+          T.bind(self, T.class_of(Formula))
+          url "foo-1.0"
+        }, "homebrew/tap/foo"
       end
-      stub_formula_loader f, name
-      f.rack.mkpath
 
-      keg = instance_double(Keg)
-      allow(keg).to receive(:keepme_refs).and_return(["/some/file"])
-      allow(f).to receive(:installed_kegs).and_return([keg])
+      it "keeps taps referenced by fully qualified formulae" do
+        allow(Homebrew::Bundle::Tap).to \
+          receive(:tap_names).and_return(%w[homebrew/core homebrew/tap])
 
-      expect(described_class.formulae_to_uninstall).to be_empty
+        expect([described_class.formulae_to_uninstall, described_class.taps_to_untap]).to all(be_empty)
+      end
     end
 
-    it "keeps the dependencies of formulae with .keepme references" do
-      formulae = %w[c dependency].map do |name|
+    context "with fully qualified casks" do
+      before do
+        allow_any_instance_of(Pathname).to receive(:read).and_return <<~RUBY
+          cask "homebrew/tap/foo"
+        RUBY
+        described_class.read_dsl_from_brewfile!
+
+        allow(Homebrew::Bundle::Cask).to receive(:casks).and_return([
+          instance_double(Cask::Cask, to_s: "foo", old_tokens: [], depends_on: {}),
+        ])
+        allow(Homebrew::Bundle::Brew).to receive(:formulae).and_return([])
+      end
+
+      it "keeps their taps" do
+        allow(Homebrew::Bundle::Tap).to \
+          receive(:tap_names).and_return(%w[homebrew/core homebrew/tap])
+
+        expect([described_class.casks_to_uninstall, described_class.taps_to_untap]).to all(be_empty)
+      end
+    end
+
+    context "when computing which taps to keep" do
+      before do
+        allow_any_instance_of(Pathname).to receive(:read).and_return <<~RUBY
+          brew "foo"
+        RUBY
+        described_class.read_dsl_from_brewfile!
+
+        allow(Homebrew::Bundle::Tap).to \
+          receive(:tap_names).and_return(%w[z homebrew/core homebrew/tap])
+      end
+
+      it "ignores unavailable formulae" do
+        allow(Formulary).to \
+          receive(:factory).and_raise(TapFormulaUnavailableError.new(Tap.fetch("homebrew/tap"), "foo"))
+        expect(described_class.taps_to_untap).to eql(%w[z homebrew/tap])
+      end
+
+      it "ignores formulae deleted from homebrew/core" do
+        allow(Formulary).to receive(:factory).and_raise(FormulaUnavailableError.new("foo"))
+        expect(described_class.taps_to_untap).to eql(%w[z homebrew/tap])
+      end
+    end
+
+    context "when computing which formulae to uninstall" do
+      before do
+        name = full_name ="c"
+        allow(Homebrew::Bundle::Brew).to receive(:formulae).and_return([{ name:, full_name: }])
         f = formula(name) do
           T.bind(self, T.class_of(Formula))
           url "#{name}-1.0"
         end
         stub_formula_loader f, name
-        f
-      end
-      allow(Homebrew::Bundle::Brew).to receive(:formulae)
-        .and_return(formulae.map { |f| { name: f.name, full_name: f.full_name } })
-      keg = instance_double(Keg, keepme_refs: ["/some/file"])
-      formulae.fetch(0).rack.mkpath
-      allow(formulae.fetch(0)).to receive_messages(installed_kegs:                     [keg],
-                                                   installed_runtime_dependency_names: ["dependency"])
+        f.rack.mkpath
 
-      expect(described_class.formulae_to_uninstall).to be_empty
+        keg = instance_double(Keg)
+        allow(keg).to receive(:keepme_refs).and_return(["/some/file"])
+        allow(f).to receive(:installed_kegs).and_return([keg])
+      end
+
+      it "ignores formulae with .keepme references" do
+        expect(described_class.formulae_to_uninstall).to be_empty
+      end
+    end
+
+    context "with .keepme references" do
+      before do
+        formulae = %w[c dependency].map do |name|
+          f = formula(name) do
+            T.bind(self, T.class_of(Formula))
+            url "#{name}-1.0"
+          end
+          stub_formula_loader f, name
+          f
+        end
+        allow(Homebrew::Bundle::Brew).to receive(:formulae)
+          .and_return(formulae.map { |f| { name: f.name, full_name: f.full_name } })
+        keg = instance_double(Keg, keepme_refs: ["/some/file"])
+        formulae.fetch(0).rack.mkpath
+        allow(formulae.fetch(0)).to receive_messages(installed_kegs:                     [keg],
+                                                     installed_runtime_dependency_names: ["dependency"])
+      end
+
+      it "keeps the dependencies of formulae" do
+        expect(described_class.formulae_to_uninstall).to be_empty
+      end
     end
 
     context "with a formula installed from HEAD" do
@@ -338,23 +359,27 @@ RSpec.describe Homebrew::Cmd::Bundle::CleanupSubcommand do
       end
     end
 
-    it "uninstalls a formula that was deleted from its tap" do
-      allow(Homebrew::Bundle::Brew).to receive(:formulae)
-        .and_return([{ name: "deleted", full_name: "homebrew/tap/deleted" }])
-      allow(Formulary).to receive(:loader_for).with(/deleted/, any_args).and_call_original
-      keg_path = HOMEBREW_CELLAR/"deleted/1.0"
-      (keg_path/".brew").mkpath
-      (keg_path/".brew/deleted.rb").write <<~RUBY
-        class Deleted < Formula
-          url "deleted-1.0"
-        end
-      RUBY
-      tab = Tab.empty
-      tab.tabfile = keg_path/AbstractTab::FILENAME
-      tab.source["tap"] = "homebrew/tap"
-      tab.write
+    describe ".formulae_to_uninstall" do
+      before do
+        allow(Homebrew::Bundle::Brew).to receive(:formulae)
+          .and_return([{ name: "deleted", full_name: "homebrew/tap/deleted" }])
+        allow(Formulary).to receive(:loader_for).with(/deleted/, any_args).and_call_original
+        keg_path = HOMEBREW_CELLAR/"deleted/1.0"
+        (keg_path/".brew").mkpath
+        (keg_path/".brew/deleted.rb").write <<~RUBY
+          class Deleted < Formula
+            url "deleted-1.0"
+          end
+        RUBY
+        tab = Tab.empty
+        tab.tabfile = keg_path/AbstractTab::FILENAME
+        tab.source["tap"] = "homebrew/tap"
+        tab.write
+      end
 
-      expect(described_class.formulae_to_uninstall).to eql(%w[homebrew/tap/deleted])
+      it "uninstalls a formula that was deleted from its tap" do
+        expect(described_class.formulae_to_uninstall).to eql(%w[homebrew/tap/deleted])
+      end
     end
 
     it "computes which VSCode extensions to uninstall" do
@@ -646,35 +671,37 @@ RSpec.describe Homebrew::Cmd::Bundle::CleanupSubcommand do
       allow(Homebrew::Bundle::Flatpak).to receive(:cleanup_items).and_return(%w[a b])
     end
 
-    it "lists casks, formulae and taps", :aggregate_failures do
-      expect(Formatter).to receive(:columns).with(%w[a b]).exactly(5).times.and_return("a b")
-      expect(Kernel).not_to receive(:system)
-      expect(Homebrew::Cleanup).to receive(:dry_run_output).with(quiet: true).and_return("")
-      output_pattern = Regexp.new(
+    let(:output_pattern) do
+      Regexp.new(
         "Would uninstall casks:.*Would uninstall formulae:.*Would untap:.*" \
         "Would uninstall VSCode extensions:.*Would uninstall flatpaks:",
         Regexp::MULTILINE,
       )
-      expect do
-        described_class.cleanup
-      end.to raise_error(SystemExit)
-        .and output(output_pattern).to_stdout
     end
 
-    it "cleans up without suggesting --force when it prompts", :aggregate_failures do
-      allow(Homebrew::Ask).to receive(:confirm?).with(action: "cleanup").and_return(true)
-      allow(Homebrew::Bundle).to receive(:mark_as_installed_on_request!)
-      allow(Kernel).to receive(:system).and_return(true)
-      allow(described_class).to receive(:system_output_no_stderr).and_return("")
-      allow(Formatter).to receive(:columns).with(%w[a b]).and_return("a b")
-      expect(Kernel).to receive(:system).with(HOMEBREW_BREW_FILE, "uninstall", "--cask", "--force", "a",
-                                              "b").and_return(true)
-      expect(Kernel).to receive(:system).with(HOMEBREW_BREW_FILE, "uninstall", "--formula", "--force", "a",
-                                              "b").and_return(true)
-      expect(Kernel).to receive(:system).with(HOMEBREW_BREW_FILE, "untap", "a", "b").and_return(true)
+    it "lists casks, formulae and taps", :aggregate_failures do
+      expect(Formatter).to receive(:columns).with(%w[a b]).exactly(5).times.and_return("a b")
+      expect(Kernel).not_to receive(:system)
       expect(Homebrew::Cleanup).to receive(:dry_run_output).with(quiet: true).and_return("")
+      expect { described_class.cleanup }.to raise_error(SystemExit).and output(output_pattern).to_stdout
+    end
 
-      expect { described_class.cleanup(ask: true) }.not_to output(/Run .brew bundle cleanup --force/).to_stdout
+    context "with confirmation enabled" do
+      before do
+        allow(Homebrew::Ask).to receive(:confirm?).with(action: "cleanup").and_return(true)
+        allow(Homebrew::Bundle).to receive(:mark_as_installed_on_request!)
+        allow(Kernel).to receive(:system).and_return(true)
+        allow(described_class).to receive(:system_output_no_stderr).and_return("")
+        allow(Formatter).to receive(:columns).with(%w[a b]).and_return("a b")
+      end
+
+      it "cleans up without suggesting --force", :aggregate_failures do
+        [["uninstall", "--cask", "--force"], ["uninstall", "--formula", "--force"], ["untap"]].each do |args|
+          expect(Kernel).to receive(:system).with(HOMEBREW_BREW_FILE, *args, "a", "b").and_return(true)
+        end
+        expect(Homebrew::Cleanup).to receive(:dry_run_output).with(quiet: true).and_return("")
+        expect { described_class.cleanup(ask: true) }.not_to output(/Run .brew bundle cleanup --force/).to_stdout
+      end
     end
   end
 
@@ -732,42 +759,60 @@ RSpec.describe Homebrew::Cmd::Bundle::CleanupSubcommand do
 
     let(:dsl) { Homebrew::Bundle::Dsl.new(StringIO.new("")) }
 
+    let(:uninstall_args) { %w[uninstall --formula --force first second] }
+
+    def expect_final_cleanup
+      expect(described_class).to receive(:system_output_no_stderr).with(HOMEBREW_BREW_FILE,
+                                                                        "cleanup").ordered.and_return("")
+    end
+
+    def expect_cleanup_failure(message, **options)
+      expect { described_class.cleanup(force: true, dsl:, **options) }.to(
+        change(Homebrew, :failed?).from(false).to(true).and(output(message).to_stderr),
+      )
+    end
+
     test_each([
       [["uninstall", "--cask", "--force", "first", "second"], "Failed to uninstall casks"],
       [["uninstall", "--cask", "--zap", "--force", "first", "second"], "Failed to uninstall casks"],
       [["uninstall", "--formula", "--force", "first", "second"], "Failed to uninstall formulae"],
       [["untap", "first/tap", "second/tap"], "Failed to untap"],
     ].product([false, nil])) do |(arguments, failure_message), result|
-      it "retains failure when #{arguments.join(" ")} returns #{result.inspect}" do
-        allow(Kernel).to receive(:system).with(HOMEBREW_BREW_FILE, *arguments).and_return(result)
-        aggregate_failures do
-          expect(Kernel).to receive(:system)
-            .with(HOMEBREW_BREW_FILE, "uninstall", "--formula", "--force", "first", "second")
-          expect(Kernel).to receive(:system).with(HOMEBREW_BREW_FILE, "untap", "first/tap", "second/tap")
+      context "with #{arguments.join(" ")} returning #{result.inspect}" do
+        before do
+          allow(Kernel).to receive(:system).with(HOMEBREW_BREW_FILE, *arguments).and_return(result)
           allow(described_class).to receive(:puts)
-          expect(Homebrew::Bundle::Npm).to receive(:cleanup!).with(["remaining"])
-          expect(described_class).to receive(:system_output_no_stderr).with(HOMEBREW_BREW_FILE,
-                                                                            "cleanup").and_return("")
+        end
 
-          expect { described_class.cleanup(force: true, zap: arguments.include?("--zap"), dsl:) }.to(
-            change(Homebrew, :failed?).from(false)
-              .to(true)
-              .and(output(a_string_including(failure_message, "may have been removed")).to_stderr),
-          )
+        it "continues with the remaining cleanup steps" do
+          aggregate_failures do
+            expect(Kernel).to receive(:system).with(HOMEBREW_BREW_FILE, *uninstall_args)
+            expect(Homebrew::Bundle::Npm).to receive(:cleanup!).with(["remaining"])
+            described_class.cleanup(force: true, zap: arguments.include?("--zap"), dsl:)
+          end
+        end
+
+        it "retains the failure after successful cleanup" do
+          expect(Kernel).to receive(:system).with(HOMEBREW_BREW_FILE, "untap", "first/tap", "second/tap")
+          expect_final_cleanup
+          message = a_string_including(failure_message, "may have been removed")
+          expect_cleanup_failure(message, zap: arguments.include?("--zap"))
         end
       end
     end
 
-    it "does not report successful removals when cask and formula commands fail" do
-      %w[cask formula].each do |type|
-        allow(Kernel).to receive(:system)
-          .with(HOMEBREW_BREW_FILE, "uninstall", "--#{type}", "--force", "first", "second")
-          .and_return(false)
+    context "when cask and formula commands fail" do
+      before do
+        %w[cask formula].each do |type|
+          allow(Kernel).to receive(:system)
+            .with(HOMEBREW_BREW_FILE, "uninstall", "--#{type}", "--force", "first", "second")
+            .and_return(false)
+        end
       end
 
-      expect do
-        described_class.cleanup(force: true, dsl:, taps: false)
-      end.not_to output(/Uninstalled/).to_stdout
+      it "does not report successful removals" do
+        expect { described_class.cleanup(force: true, dsl:, taps: false) }.not_to output(/Uninstalled/).to_stdout
+      end
     end
 
     it "preserves failure set before cleanup" do
@@ -779,37 +824,29 @@ RSpec.describe Homebrew::Cmd::Bundle::CleanupSubcommand do
       end.not_to change(Homebrew, :failed?)
     end
 
-    it "retains an extension failure after successful cache cleanup", :aggregate_failures do
-      expect(Homebrew::Bundle::Npm).to receive(:cleanup!).ordered.and_call_original
-      allow(Homebrew::Bundle::Npm).to receive(:package_manager_executable)
-        .and_return(Pathname("/usr/bin/false"))
-      allow(described_class).to receive(:puts)
-      expect(described_class).to receive(:system_output_no_stderr)
-        .with(HOMEBREW_BREW_FILE, "cleanup")
-        .ordered
-        .and_return("")
+    context "with a failing extension" do
+      before do
+        allow(Homebrew::Bundle::Npm).to receive(:package_manager_executable).and_return(Pathname("/usr/bin/false"))
+        allow(described_class).to receive(:puts)
+      end
 
-      expect do
-        described_class.cleanup(force: true, dsl:, casks: false, formulae: false, taps: false)
-      end.to(
-        change(Homebrew, :failed?).from(false)
-          .to(true)
-          .and(output(/Failed to uninstall npm packages: remaining/).to_stderr),
-      )
+      it "retains the failure after successful cleanup", :aggregate_failures do
+        expect(Homebrew::Bundle::Npm).to receive(:cleanup!).ordered.and_call_original
+        expect_final_cleanup
+        expect_cleanup_failure(/Failed to uninstall npm packages: remaining/, casks: false,
+                                                                              formulae: false, taps: false)
+      end
     end
   end
 
   describe "#system_output_no_stderr" do
+    let(:script) { '$stderr.puts "warning"; $stdout.puts "cleaned"' }
+
     it "discards stderr without closing it", :aggregate_failures do
       stdout = T.let(nil, T.nilable(String))
       expect do
-        stdout = described_class.system_output_no_stderr(
-          RUBY_PATH,
-          "-e",
-          '$stderr.puts "warning"; $stdout.puts "cleaned"',
-        )
+        stdout = described_class.system_output_no_stderr(RUBY_PATH, "-e", script)
       end.not_to output.to_stderr_from_any_process
-
       expect(stdout).to eq("cleaned\n")
     end
 

@@ -40,7 +40,8 @@ RSpec.describe "Executable selection", type: :system do
     SH
   end
 
-  let(:tool) { RSpec.current_example.metadata.fetch(:tool) }
+  subject(:tool) { RSpec.current_example.metadata.fetch(:tool) }
+
   let(:test_root) { mktmpdir }
   let(:brewed_tool) { test_root/"opt"/tool/"bin"/tool }
   let(:custom_tool) { test_root/"custom tools"/tool }
@@ -153,16 +154,21 @@ RSpec.describe "Executable selection", type: :system do
         expect(select_tool(tool).stdout).to eq(brewed_tool.to_s)
       end
 
-      it "rechecks after explicit invalidation" do
-        require "utils/tool"
+      context "when explicitly invalidated" do
+        before do
+          require "utils/tool"
 
-        select_tool(tool)
-        stub_const("HOMEBREW_CACHE", test_root/"cache")
-        Utils::Tool.invalidate_cache(tool.to_sym)
-        (test_root/"probes").unlink
-        select_tool(tool)
+          select_tool(tool)
+          stub_const("HOMEBREW_CACHE", test_root/"cache")
+          Utils::Tool.invalidate_cache(tool.to_sym)
+        end
 
-        expect((test_root/"probes").read.lines.length).to eq(2)
+        it "rechecks the result" do
+          (test_root/"probes").unlink
+          select_tool(tool)
+
+          expect((test_root/"probes").read.lines.length).to eq(2)
+        end
       end
 
       it "works when the cache cannot be created" do
@@ -200,41 +206,6 @@ RSpec.describe "Executable selection", type: :system do
 
     test_each(%w[git curl]) do |tool|
       context "with #{tool}", tool: do
-        it "installs a suitable tool before reporting an error" do
-          version_prefix = if tool == "git"
-            "git version"
-          else
-            "curl"
-          end
-          result = check_tool(tool, install: <<~SH)
-            [[ "${HOMEBREW_INSTALLING_TOOL}" == 1 && "${HOMEBREW_NO_AUTO_UPDATE}" == 1 ]] || return 1
-            printf '#!/bin/bash\necho "#{version_prefix} 10.0.0"\n' > "#{brewed_tool}"
-          SH
-
-          expect([result.stdout, result.stderr, (test_root/"installs").read])
-            .to eq([brewed_tool.to_s, "", "install #{tool}\n"])
-        end
-
-        it "reports the minimum, versions and paths only after installation fails" do
-          result = check_tool(tool)
-          label = if tool == "git"
-            "Git"
-          else
-            "curl"
-          end
-
-          expect([result.status.exitstatus, result.stderr, (test_root/"installs").read]).to eq([
-            1,
-            "Error: Unable to automatically install a working #{label}.\n" \
-            "Minimum required version: #{minimum}\n" +
-            [brewed_tool, system_tool, custom_tool].map { |path|
-              "#{"Your #{label} version".rjust(24)}: 1.0.0\n" \
-                "#{"Your #{label} executable".rjust(24)}: #{path}\n"
-            }.join,
-            "install #{tool}\n",
-          ])
-        end
-
         it "reports an unavailable version for a broken executable" do
           write_tool(system_tool, tool, "99.0.0", status: 1)
 
@@ -244,30 +215,6 @@ RSpec.describe "Executable selection", type: :system do
 
         it "rechecks the executable even when installation reports success" do
           expect(check_tool(tool, install: "return 0").status.exitstatus).to eq(1)
-        end
-
-        it "discards the cached probe after attempting installation" do
-          version_prefix = if tool == "git"
-            "git version"
-          else
-            "curl"
-          end
-          brewed_tool.write <<~SH
-            #!/bin/bash
-            [[ -f "#{test_root}/broken" ]] && exit 1
-            echo '#{version_prefix} 10.0.0'
-          SH
-          system_tool.unlink
-          custom_tool.unlink
-          result = select_tool(tool, script: <<~SH)
-            brew() { touch "#{test_root}/broken"; }
-            setup_#{tool}() {
-              select_tool #{tool} #{minimum} "#{brewed_tool}" "#{system_tool}" "#{custom_tool}" ""
-            }
-            install_tool #{tool} #{minimum}
-          SH
-
-          expect(result.status.exitstatus).to eq(1)
         end
 
         it "does not recursively install tools in the bootstrap subprocess" do
@@ -284,6 +231,80 @@ RSpec.describe "Executable selection", type: :system do
           expect([result.stdout, result.stderr, (test_root/"installs").read]).to eq([system_tool.to_s, "", ""])
         end
       end
+
+      context "with #{tool} and a missing tool", tool: do
+        let(:version_prefix) do
+          if tool == "git"
+            "git version"
+          else
+            "curl"
+          end
+        end
+
+        it "installs a suitable tool before reporting an error" do
+          result = check_tool(tool, install: <<~SH)
+            [[ "${HOMEBREW_INSTALLING_TOOL}" == 1 && "${HOMEBREW_NO_AUTO_UPDATE}" == 1 ]] || return 1
+            printf '#!/bin/bash\necho "#{version_prefix} 10.0.0"\n' > "#{brewed_tool}"
+          SH
+
+          expect([result.stdout, result.stderr, (test_root/"installs").read])
+            .to eq([brewed_tool.to_s, "", "install #{tool}\n"])
+        end
+      end
+
+      context "with #{tool} and a failed installation", tool: do
+        subject(:label) do
+          if tool == "git"
+            "Git"
+          else
+            "curl"
+          end
+        end
+
+        let!(:result) { check_tool(tool) }
+
+        it "reports the minimum, versions and paths only after the failure" do
+          expect([result.status.exitstatus, result.stderr, (test_root/"installs").read]).to eq([
+            1,
+            "Error: Unable to automatically install a working #{label}.\n" \
+            "Minimum required version: #{minimum}\n" +
+            [brewed_tool, system_tool, custom_tool].map { |path|
+              "#{"Your #{label} version".rjust(24)}: 1.0.0\n" \
+                "#{"Your #{label} executable".rjust(24)}: #{path}\n"
+            }.join,
+            "install #{tool}\n",
+          ])
+        end
+      end
+
+      context "with #{tool} and an installation attempt", tool: do
+        before do
+          version_prefix = if tool == "git"
+            "git version"
+          else
+            "curl"
+          end
+          brewed_tool.write <<~SH
+            #!/bin/bash
+            [[ -f "#{test_root}/broken" ]] && exit 1
+            echo '#{version_prefix} 10.0.0'
+          SH
+          system_tool.unlink
+        end
+
+        it "discards the cached probe" do
+          custom_tool.unlink
+          result = select_tool(tool, script: <<~SH)
+            brew() { touch "#{test_root}/broken"; }
+            setup_#{tool}() {
+              select_tool #{tool} #{minimum} "#{brewed_tool}" "#{system_tool}" "#{custom_tool}" ""
+            }
+            install_tool #{tool} #{minimum}
+          SH
+
+          expect(result.status.exitstatus).to eq(1)
+        end
+      end
     end
 
     it "reports Git's error for a malformed configuration", tool: "git" do
@@ -296,26 +317,32 @@ RSpec.describe "Executable selection", type: :system do
       expect(check_tool(tool).stderr).to include("fatal: bad config line 1 in file /example/.gitconfig")
     end
 
-    context "with system curl", tool: "curl" do
-      it "records system curl suitability across cache hits with and without FORCE" do
-        write_tool(brewed_tool, tool, "9.0.0")
-        results = ["7.40.0", "7.41.0"].product([nil, "1"]).map do |version, force|
+    context "with system curl and and without FORCE", tool: "curl" do
+      let(:results) do
+        ["7.40.0", "7.41.0"].product([nil, "1"]).map do |version, force|
           write_tool(system_tool, tool, version)
           ENV["HOMEBREW_FORCE_BREWED_CURL"] = force
           ENV.delete("HOMEBREW_SYSTEM_CURL_TOO_OLD")
-          Array.new(2) do
-            check_tool(tool, script: 'printf "%s " "${HOMEBREW_SYSTEM_CURL_TOO_OLD-unset}"').stdout
-          end
+          Array.new(2) { check_tool(tool, script: 'printf "%s " "${HOMEBREW_SYSTEM_CURL_TOO_OLD-unset}"').stdout }
         end
+      end
 
+      before { write_tool(brewed_tool, tool, "9.0.0") }
+
+      it "records system curl suitability across cache hits" do
         expect([results, (test_root/"probes").read.lines.length, (test_root/"installs").read])
           .to eq([%w[1 1 unset unset].map { |flag| ["#{flag} #{brewed_tool}"] * 2 }, 8, ""])
       end
+    end
 
-      it "clears the old-system flag after upgrading system curl" do
+    context "with system curl and an upgraded system curl", tool: "curl" do
+      before do
         write_tool(brewed_tool, tool, "9.0.0")
         check_tool(tool)
         ENV["HOMEBREW_SYSTEM_CURL_TOO_OLD"] = "1"
+      end
+
+      it "clears the old-system flag" do
         write_tool(system_tool, tool, minimum)
 
         expect(check_tool(tool, script: 'printf "%s " "${HOMEBREW_SYSTEM_CURL_TOO_OLD-unset}"').stdout)

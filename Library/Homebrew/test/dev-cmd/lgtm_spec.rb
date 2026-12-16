@@ -26,15 +26,37 @@ RSpec.describe Homebrew::DevCmd::Lgtm do
                                           .and_return("")
     end
 
+    def expect_core_checks
+      expect_brew "typecheck", "homebrew/core"
+      expect_brew "style", "--changed", "--fix"
+    end
+
     def expect_brew(*args)
       expect(SystemCommand).to receive(:safe_system).with(HOMEBREW_BREW_FILE, args:).ordered
     end
 
-    context "when run inside homebrew/core" do
+    def expect_offline_checks(tap)
+      expect_brew "typecheck", tap
+      expect_brew "style", "--changed", "--fix"
+      expect(lgtm).to receive(:opoo)
+        .with("New formulae or casks were detected. Run `brew lgtm --online` to include `brew audit --new` checks.")
+        .ordered
+    end
+
+    def expect_installed_formula_tests
+      expect(lgtm).to receive(:opoo)
+        .with("Skipping `brew test homebrew/core/newball`; the latest version is not installed.")
+        .ordered
+      expect_brew "test", "homebrew/core/testball"
+    end
+
+    shared_context "when run inside homebrew/core" do
       let(:tap) do
         instance_double(Tap, name: "homebrew/core", core_tap?: true, git_repository: nil)
       end
+
       let(:changed_formula) { instance_double(Formula, latest_version_installed?: true) }
+
       let(:new_formula) { instance_double(Formula, latest_version_installed?: false) }
 
       before do
@@ -50,38 +72,48 @@ RSpec.describe Homebrew::DevCmd::Lgtm do
         allow(Formulary).to receive(:factory).with("homebrew/core/testball").and_return(changed_formula)
         allow(Formulary).to receive(:factory).with("homebrew/core/newball").and_return(new_formula)
       end
+    end
+
+    context "when run inside homebrew/core" do
+      include_context "when run inside homebrew/core"
 
       it "audits formulae without online checks by default and skips tests for uninstalled formulae",
          :aggregate_failures do
-        expect_brew "typecheck", "homebrew/core"
-        expect_brew "style", "--changed", "--fix"
-        expect(lgtm).to receive(:opoo)
-          .with("New formulae or casks were detected. Run `brew lgtm --online` to include `brew audit --new` checks.")
-          .ordered
+        expect_offline_checks("homebrew/core")
         expect_brew "audit", "--strict", "--skip-style", "--formula", "homebrew/core/testball"
         expect_brew "audit", "--strict", "--skip-style", "--formula", "homebrew/core/newball"
-        expect(lgtm).to receive(:opoo)
-          .with("Skipping `brew test homebrew/core/newball`; the latest version is not installed.")
-          .ordered
-        expect_brew "test", "homebrew/core/testball"
-
+        expect_installed_formula_tests
         lgtm.run
       end
+    end
 
-      it "warns about a non-standard git origin" do
+    context "when run inside homebrew/core with a non-standard git origin" do
+      include_context "when run inside homebrew/core"
+
+      before do
         allow(diagnostic_checks).to receive(:examine_git_origin)
           .and_return(Homebrew::Diagnostic::Finding.new("The current git origin is wrong."))
         allow(SystemCommand).to receive(:safe_system)
+      end
+
+      it "warns about the origin" do
         allow(lgtm).to receive(:opoo)
         expect(lgtm).to receive(:opoo).with("The current git origin is wrong.")
 
         lgtm.run
       end
+    end
 
-      it "checks the git origin against `$HOMEBREW_CORE_GIT_REMOTE`" do
+    context "when run inside homebrew/core with a configured core Git remote" do
+      include_context "when run inside homebrew/core"
+
+      before do
         ENV["HOMEBREW_CORE_GIT_REMOTE"] = "https://mirror.example/homebrew-core.git"
         allow(SystemCommand).to receive(:safe_system)
         allow(lgtm).to receive(:opoo)
+      end
+
+      it "checks the git origin against `$HOMEBREW_CORE_GIT_REMOTE`" do
         expect(diagnostic_checks).to receive(:examine_git_origin)
           .with(nil, "https://mirror.example/homebrew-core.git")
 
@@ -90,37 +122,15 @@ RSpec.describe Homebrew::DevCmd::Lgtm do
     end
 
     context "when run inside homebrew/core with --online" do
-      let(:args) { ["--online"] }
-      let(:tap) do
-        instance_double(Tap, name: "homebrew/core", core_tap?: true, git_repository: nil)
-      end
-      let(:changed_formula) { instance_double(Formula, latest_version_installed?: true) }
-      let(:new_formula) { instance_double(Formula, latest_version_installed?: false) }
+      include_context "when run inside homebrew/core"
 
-      before do
-        allow(Tap).to receive(:from_path).and_return(tap)
-        allow(tap).to receive(:formula_file?) { |file| file.start_with?("Formula/") }
-        allow(tap).to receive(:cask_file?).and_return(false)
-        allow(Utils).to receive(:popen_read).with("git", "diff", "--name-only", "--no-relative",
-                                                  "--diff-filter=AMR", "main")
-                                            .and_return("Formula/testball.rb\nFormula/newball.rb\n")
-        allow(Utils).to receive(:popen_read).with("git", "diff", "--name-only", "--no-relative",
-                                                  "--diff-filter=A", "main")
-                                            .and_return("Formula/newball.rb\n")
-        allow(Formulary).to receive(:factory).with("homebrew/core/testball").and_return(changed_formula)
-        allow(Formulary).to receive(:factory).with("homebrew/core/newball").and_return(new_formula)
-      end
+      let(:args) { ["--online"] }
 
       it "audits changed formulae with --online and new formulae with --new", :aggregate_failures do
-        expect_brew "typecheck", "homebrew/core"
-        expect_brew "style", "--changed", "--fix"
+        expect_core_checks
         expect_brew "audit", "--strict", "--online", "--skip-style", "--formula", "homebrew/core/testball"
         expect_brew "audit", "--new", "--skip-style", "--formula", "homebrew/core/newball"
-        expect(lgtm).to receive(:opoo)
-          .with("Skipping `brew test homebrew/core/newball`; the latest version is not installed.")
-          .ordered
-        expect_brew "test", "homebrew/core/testball"
-
+        expect_installed_formula_tests
         lgtm.run
       end
     end
@@ -144,11 +154,7 @@ default_remote: nil)
       end
 
       it "audits casks without online checks by default", :aggregate_failures do
-        expect_brew "typecheck", "homebrew/cask"
-        expect_brew "style", "--changed", "--fix"
-        expect(lgtm).to receive(:opoo)
-          .with("New formulae or casks were detected. Run `brew lgtm --online` to include `brew audit --new` checks.")
-          .ordered
+        expect_offline_checks("homebrew/cask")
         expect_brew "audit", "--strict", "--skip-style", "--cask", "homebrew/cask/test-cask"
         expect_brew "audit", "--strict", "--skip-style", "--cask", "homebrew/cask/new-cask"
 
@@ -190,6 +196,12 @@ default_remote: nil)
         instance_double(Tap, name: "homebrew/core", core_tap?: true, git_repository: nil)
       end
 
+      let(:warning) do
+        receive(:opoo)
+          .with("Untracked formula or cask files are not checked by `brew lgtm`; stage or commit them first.")
+          .ordered
+      end
+
       before do
         allow(Tap).to receive(:from_path).and_return(tap)
         allow(tap).to receive(:formula_file?) { |file| file.start_with?("Formula/") }
@@ -205,12 +217,8 @@ default_remote: nil)
       end
 
       it "warns that untracked formulae and casks are skipped", :aggregate_failures do
-        expect_brew "typecheck", "homebrew/core"
-        expect_brew "style", "--changed", "--fix"
-        expect(lgtm).to receive(:opoo)
-          .with("Untracked formula or cask files are not checked by `brew lgtm`; stage or commit them first.")
-          .ordered
-
+        expect_core_checks
+        expect(lgtm).to warning
         lgtm.run
       end
     end
@@ -234,10 +242,18 @@ default_remote: nil)
       (HOMEBREW_LIBRARY_PATH.parent.parent/"tmp").mkpath
       Pathname(Dir.mktmpdir("brew-lgtm-cache-fallback-", HOMEBREW_LIBRARY_PATH.parent.parent/"tmp"))
     end
-    let(:isolated_brew) { test_root/"prefix/bin/brew" }
+
     let(:read_only_cache) { test_root/"readonly-cache" }
+
     let(:fallback_cache) { test_root/"prefix/tmp/cache" }
+
     let(:cache_file) { read_only_cache/"api/cask_names.txt" }
+
+    let(:warning) do
+      %r{HOMEBREW_CACHE is not writable at .+; using .+/tmp/cache for Homebrew cache files instead\.}
+    end
+
+    def isolated_brew = test_root/"prefix/bin/brew"
 
     before do
       isolated_brew.dirname.mkpath
@@ -254,22 +270,25 @@ default_remote: nil)
       FileUtils.rm_rf test_root
     end
 
-    it "uses a repository-local cache when HOMEBREW_CACHE is not writable", :aggregate_failures do
-      stdout, stderr, status = help_output
-
+    it "shows the help text with a read-only cache", :aggregate_failures do
+      stdout, _stderr, status = help_output
       expect(status.success?).to be true
-      expect(Tty.strip_ansi(stdout).gsub(/\s+/, " ")).to include(
-        "Run brew typecheck, brew style --changed and the relevant brew tests, " \
-        "brew audit and brew test checks in one go.",
-      )
-      if stderr.include?("HOMEBREW_CACHE is not writable")
-        expect(stderr).to match(
-          %r{HOMEBREW_CACHE is not writable at .+; using .+/tmp/cache for Homebrew cache files instead\.},
-        )
+      help = Tty.strip_ansi(stdout).gsub(/\s+/, " ")
+      expect(help).to include("Run brew typecheck, brew style --changed and the relevant brew tests, " \
+                              "brew audit and brew test checks in one go.")
+    end
+
+    it "reports a fallback if the cache is not writable" do
+      stderr = help_output.fetch(1)
+      fallback = stderr.include?("HOMEBREW_CACHE is not writable")
+      normal_output = be_empty.or(include("developer command"))
+      expect(stderr).to(fallback ? match(warning) : normal_output)
+    end
+
+    it "preserves the copied cache contents", :aggregate_failures do
+      if help_output.fetch(1).include?("HOMEBREW_CACHE is not writable")
         expect(fallback_cache/"api/cask_names.txt").to be_a_file
         expect((fallback_cache/"api/cask_names.txt").read).to eq("copied-from-cache\n")
-      elsif stderr.present?
-        expect(stderr).to include("developer command")
       end
     end
   end

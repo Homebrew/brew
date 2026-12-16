@@ -5,6 +5,8 @@ require "cmd/shared_examples/args_parse"
 require "dev-cmd/generate-advisories-api"
 
 RSpec.describe Homebrew::DevCmd::GenerateAdvisoriesApi do
+  let(:database) { mktmpdir }
+
   it_behaves_like "parseable arguments"
 
   def record(id, formula, source: nil, range_state: nil, schema_version: "1.7.3")
@@ -23,8 +25,8 @@ RSpec.describe Homebrew::DevCmd::GenerateAdvisoriesApi do
     end
   end
 
-  it "writes grouped, filtered, byte-stable advisory data" do
-    mktmpdir do |database|
+  context "with both matched and generated records" do
+    before do
       write_records(database, {
         "z.json" => record("BREW-foo-CVE-2", "foo", source: "matched", range_state: "fixed"),
         "y.json" => record("BREW-foo-CVE-1", "foo", source: "generated"),
@@ -32,30 +34,34 @@ RSpec.describe Homebrew::DevCmd::GenerateAdvisoriesApi do
         "w.json" => record("BREW-bar-CVE-1", "bar", source: "matched", range_state: "affected"),
         "v.json" => record("BREW-baz-CVE-1", "baz", source: "matched"),
       })
+    end
 
-      mktmpdir do |output|
-        output.cd { described_class.new([database.to_s]).run }
-        first_output = (output/"api/advisories.json").read
-        output.cd { described_class.new([database.to_s]).run }
-        second_output = (output/"api/advisories.json").read
+    let(:output) { mktmpdir }
 
-        expected = {
-          "meta"       => {
-            "count"                => 3,
-            "skipped_uncomparable" => 2,
-            "schema_version"       => "1.7.3",
-          },
-          "advisories" => {
-            "bar" => [record("BREW-bar-CVE-1", "bar", source: "matched", range_state: "affected")],
-            "foo" => [
-              record("BREW-foo-CVE-1", "foo", source: "generated"),
-              record("BREW-foo-CVE-2", "foo", source: "matched", range_state: "fixed"),
-            ],
-          },
-        }
-        expected_output = "#{JSON.generate(expected)}\n"
-        expect([first_output, second_output]).to eq([expected_output, expected_output])
+    let(:expected_output) do
+      expected = {
+        "meta"       => {
+          "count"                => 3,
+          "skipped_uncomparable" => 2,
+          "schema_version"       => "1.7.3",
+        },
+        "advisories" => {
+          "bar" => [record("BREW-bar-CVE-1", "bar", source: "matched", range_state: "affected")],
+          "foo" => [
+            record("BREW-foo-CVE-1", "foo", source: "generated"),
+            record("BREW-foo-CVE-2", "foo", source: "matched", range_state: "fixed"),
+          ],
+        },
+      }
+      "#{JSON.generate(expected)}\n"
+    end
+
+    it "writes grouped, filtered, byte-stable advisory data" do
+      outputs = Array.new(2) do
+        output.cd { described_class.new([database.to_s]).run }
+        (output/"api/advisories.json").read
       end
+      expect(outputs).to eq([expected_output, expected_output])
     end
   end
 
@@ -67,10 +73,10 @@ RSpec.describe Homebrew::DevCmd::GenerateAdvisoriesApi do
     end
   end
 
-  it "fails on an empty advisories directory rather than writing an empty index" do
-    mktmpdir do |database|
-      (database/"advisories").mkpath
+  context "with an empty advisories directory" do
+    before { (database/"advisories").mkpath }
 
+    it "fails without writing an empty index" do
       mktmpdir do |output|
         expect do
           output.cd { described_class.new([database.to_s]).run }
@@ -79,11 +85,13 @@ RSpec.describe Homebrew::DevCmd::GenerateAdvisoriesApi do
     end
   end
 
-  it "prefixes parse errors with the failing record path" do
-    mktmpdir do |database|
+  context "with the failing record path" do
+    before do
       write_records(database, { "good.json" => record("BREW-foo-CVE-1", "foo") })
       (database/"advisories/bad.json").write("{")
+    end
 
+    it "prefixes parse errors" do
       mktmpdir do |output|
         expect do
           output.cd { described_class.new([database.to_s]).run }
@@ -92,13 +100,15 @@ RSpec.describe Homebrew::DevCmd::GenerateAdvisoriesApi do
     end
   end
 
-  it "fails on mixed schema versions" do
-    mktmpdir do |database|
+  context "with mixed schema versions" do
+    before do
       write_records(database, {
         "a.json" => record("a", "foo", schema_version: "1.7.3"),
         "b.json" => record("b", "foo", schema_version: "1.8.0"),
       })
+    end
 
+    it "rejects the input" do
       mktmpdir do |output|
         expect do
           output.cd { described_class.new([database.to_s]).run }

@@ -108,21 +108,27 @@ RSpec.describe Homebrew::Semver do
     end
 
     # SemVer 2.0 spec section 11: full precedence chain example
-    it "matches the spec's precedence example chain" do
-      chain = %w[
-        1.0.0-alpha
-        1.0.0-alpha.1
-        1.0.0-alpha.beta
-        1.0.0-beta
-        1.0.0-beta.2
-        1.0.0-beta.11
-        1.0.0-rc.1
-        1.0.0
-      ]
-      chain.each_cons(2) do |pair|
-        a = pair.fetch(0)
-        b = pair.fetch(1)
-        expect([described_class.compare(a, b), described_class.compare(b, a)]).to eq([-1, 1]), "expected #{a} < #{b}"
+    describe "version precedence" do
+      sig { returns(T::Array[String]) }
+      let(:chain) do
+        %w[
+          1.0.0-alpha
+          1.0.0-alpha.1
+          1.0.0-alpha.beta
+          1.0.0-beta
+          1.0.0-beta.2
+          1.0.0-beta.11
+          1.0.0-rc.1
+          1.0.0
+        ]
+      end
+
+      it "matches the specification's example chain" do
+        chain.each_cons(2) do |pair|
+          a = pair.fetch(0)
+          b = pair.fetch(1)
+          expect([described_class.compare(a, b), described_class.compare(b, a)]).to eq([-1, 1]), pair.inspect
+        end
       end
     end
 

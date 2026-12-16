@@ -17,45 +17,56 @@ RSpec.describe Homebrew::DevCmd::BumpCompatibilityVersion do
   end
 
   describe "#run" do
+    sig { returns(Homebrew::DevCmd::BumpCompatibilityVersion) }
+    let(:command) { described_class.new(["--write-only", "foo"]) }
+
     before do
       allow(Utils::GemSetup).to receive(:install_bundler_gems!)
     end
 
-    it "adds compatibility_version 1 with --write-only" do
-      formula_path = mktmpdir/"foo.rb"
-      formula_path.write <<~RUBY
-        class Foo < Formula
-          url "https://brew.sh/foo-1.0"
-        end
-      RUBY
-      formula = formula("foo", path: formula_path, url: "https://brew.sh/foo-1.0")
-      command = described_class.new(["--write-only", "foo"])
-      allow(command.args.named).to receive(:to_formulae).and_return([formula])
+    context "with --write-only" do
+      sig { returns(Pathname) }
+      let(:formula_path) { mktmpdir/"foo.rb" }
 
-      command.run
+      it "adds compatibility_version 1" do
+        formula_path.write <<~RUBY
+          class Foo < Formula
+            url "https://brew.sh/foo-1.0"
+          end
+        RUBY
+        formula = formula("foo", path: formula_path, url: "https://brew.sh/foo-1.0")
+        allow(command.args.named).to receive(:to_formulae).and_return([formula])
 
-      expect(formula_path.read).to include "  compatibility_version 1\n"
+        command.run
+
+        expect(formula_path.read).to include "  compatibility_version 1\n"
+      end
     end
 
-    it "increments compatibility_version with --write-only" do
-      formula_path = mktmpdir/"foo.rb"
-      formula_path.write <<~RUBY
-        class Foo < Formula
+    context "with --write-only and an existing compatibility version" do
+      sig { returns(Pathname) }
+      let(:formula_path) { mktmpdir/"foo.rb" }
+
+      before do
+        formula_path.write <<~RUBY
+          class Foo < Formula
+            url "https://brew.sh/foo-1.0"
+            compatibility_version 2
+          end
+        RUBY
+        formula = formula("foo", path: formula_path) do
+          T.bind(self, T.class_of(Formula))
           url "https://brew.sh/foo-1.0"
           compatibility_version 2
         end
-      RUBY
-      formula = formula("foo", path: formula_path) do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/foo-1.0"
-        compatibility_version 2
+        allow(command.args.named).to receive(:to_formulae).and_return([formula])
+
+        command.run
       end
-      command = described_class.new(["--write-only", "foo"])
-      allow(command.args.named).to receive(:to_formulae).and_return([formula])
 
-      command.run
-
-      expect(formula_path.read).to include "  compatibility_version 3\n"
+      it "increments compatibility_version" do
+        expect(formula_path.read).to include "  compatibility_version 3\n"
+      end
     end
   end
 end

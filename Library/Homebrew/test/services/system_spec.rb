@@ -12,68 +12,65 @@ RSpec.describe Homebrew::Services::System do
   before { reset_services_memoization! }
 
   describe "#launchctl" do
-    it "returns the launchctl command location when available and nil when unavailable", :aggregate_failures do
-      launchctl = bindir/"launchctl"
+    let(:launchctl) { bindir/"launchctl" }
+
+    before do
       launchctl.write <<~SH
         #!/bin/sh
         exit 0
       SH
       launchctl.chmod 0755
+    end
 
-      with_env(PATH: bindir.to_s) do
-        expect(described_class.launchctl).to eq(launchctl)
-      end
+    it "returns the launchctl command location when available and nil when unavailable", :aggregate_failures do
+      with_env(PATH: bindir.to_s) { expect(described_class.launchctl).to eq(launchctl) }
 
       reset_services_memoization!
       launchctl.unlink
 
-      with_env(PATH: bindir.to_s) do
-        expect(described_class.launchctl).to be_nil
-      end
+      with_env(PATH: bindir.to_s) { expect(described_class.launchctl).to be_nil }
     end
   end
 
   describe "#launchctl?" do
-    it "returns true when launchctl is available and false when unavailable", :aggregate_failures do
-      launchctl = bindir/"launchctl"
+    let(:launchctl) { bindir/"launchctl" }
+
+    before do
       launchctl.write <<~SH
         #!/bin/sh
         exit 0
       SH
       launchctl.chmod 0755
+    end
 
-      with_env(PATH: bindir.to_s) do
-        expect(described_class.launchctl?).to be(true)
-      end
+    it "returns true when launchctl is available and false when unavailable", :aggregate_failures do
+      with_env(PATH: bindir.to_s) { expect(described_class.launchctl?).to be(true) }
 
       reset_services_memoization!
       launchctl.unlink
 
-      with_env(PATH: bindir.to_s) do
-        expect(described_class.launchctl?).to be(false)
-      end
+      with_env(PATH: bindir.to_s) { expect(described_class.launchctl?).to be(false) }
     end
   end
 
   describe "#systemctl?" do
-    it "returns true when systemctl is available and false when unavailable", :aggregate_failures do
-      systemctl = bindir/"systemctl"
+    let(:systemctl) { bindir/"systemctl" }
+
+    before do
       systemctl.write <<~SH
         #!/bin/sh
         exit 0
       SH
       systemctl.chmod 0755
+    end
 
-      with_env(PATH: bindir.to_s) do
-        expect(described_class.systemctl?).to be(true)
-      end
+    it "returns true when systemctl is available and false when unavailable", :aggregate_failures do
+      with_env(PATH: bindir.to_s) { expect(described_class.systemctl?).to be(true) }
 
       reset_services_memoization!
       systemctl.unlink
 
-      with_env(PATH: bindir.to_s) do
-        expect(described_class.systemctl?).to be(false)
-      end
+      with_env(PATH: bindir.to_s) { expect(described_class.systemctl?).to be(false) }
     end
   end
 
@@ -158,10 +155,9 @@ RSpec.describe Homebrew::Services::System do
     it "Unknown - raises an error" do
       ENV["HOME"] = "/tmp_home"
       allow(described_class).to receive_messages(launchctl?: false, systemctl?: false)
-      expect do
-        described_class.user_path.to_s
-      end.to raise_error(UsageError,
-                         "Invalid usage: `brew services` is supported only on macOS or Linux (with systemd)!")
+      expect { described_class.user_path.to_s }
+        .to raise_error(UsageError,
+                        "Invalid usage: `brew services` is supported only on macOS or Linux (with systemd)!")
     end
   end
 

@@ -22,7 +22,10 @@ RSpec.describe Homebrew::Bump do
 
   context "with a third-party tap" do
     sig { returns(Tap) }
-    let(:tap) { Tap.fetch("user", "repo") }
+    subject(:tap) { Tap.fetch("user", "repo") }
+
+    sig { returns(Pathname) }
+    let(:bumps) { mktmpdir/"bumps.json" }
 
     before do
       (tap.path/"Formula").mkpath
@@ -37,6 +40,14 @@ RSpec.describe Homebrew::Bump do
     after { FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"user" }
 
     describe "::create_pr" do
+      sig { returns(T::Array[Object]) }
+      subject(:shallow_fetch) do
+        (tap.path/".git/shallow").write ""
+        SystemCommand.run!("git", args:  ["remote", "set-url", "--push", "origin", "git@github.com:fork/repo"],
+                                  chdir: tap.path)
+        ["git", any_args, "fetch", "--unshallow", "origin"]
+      end
+
       sig { returns(Homebrew::Bump::BumpInfo) }
       let(:info) do
         Homebrew::Bump::BumpInfo.new(package_tap: tap, branch_name: "bump-foo", pr_title: "foo",
@@ -45,6 +56,7 @@ RSpec.describe Homebrew::Bump do
 
       before do
         ENV["HOMEBREW_GITHUB_API_TOKEN"] = "test-bump-token"
+        allow(described_class).to receive(:system_command!)
         SystemCommand.run!("git", args: ["init", "-q", tap.path])
         SystemCommand.run!("git", args: ["remote", "add", "origin", tap.default_remote], chdir: tap.path)
         allow(tap.git_repository).to receive(:origin_branch_name).and_return("main")
@@ -57,26 +69,42 @@ RSpec.describe Homebrew::Bump do
         )
       end
 
+      sig { params(args: T::Array[String], url: String, action: String).returns(String) }
+      def credentials(args, url, action)
+        options = args.take_while { |arg| arg != action }
+        options.unshift("-c", "credential.helper=") if action == "fetch"
+        SystemCommand.run(
+          "git", args: [*options, "credential", "fill"], input: "url=#{url}\n\n",
+          env: { "GIT_TERMINAL_PROMPT" => "0" }, print_stderr: false, must_succeed: action == "push"
+        ).stdout
+      end
+
+      sig { params(no_fork: T::Boolean).returns(T::Array[String]) }
+      def push_args(no_fork:)
+        args = T.let([], T::Array[String])
+        allow(described_class).to receive(:system_command!) { |_, **options| args.concat(options.fetch(:args)) }
+        described_class.create_pr(info, no_fork:)
+        args
+      end
+
       test_each(%w[origin fork]) do |remote|
+        it "pushes to the #{remote} without exposing the environment token" do
+          no_fork = remote == "origin"
+          url = no_fork ? tap.default_remote : "https://github.com/fork/homebrew-repo"
+          args = push_args(no_fork:)
+          expect([args.last(4), args.join(" ").include?("test-bump-token")])
+            .to eq([["push", "--set-upstream", url, "bump-foo:bump-foo"], false])
+        end
+
         it "uses the environment token to push to the #{remote} over HTTPS" do
           no_fork = remote == "origin"
           url = no_fork ? tap.default_remote : "https://github.com/fork/homebrew-repo"
-          aggregate_failures do
-            expect(described_class).to receive(:system_command!) do |_, args:, **|
-              expect(args.last(4)).to eq(["push", "--set-upstream", url, "bump-foo:bump-foo"])
-              expect(args.join(" ")).not_to include("test-bump-token")
-              expect(SystemCommand.run!(
-                "git", args: [*args.take_while { |arg| arg != "push" }, "credential", "fill"],
-                input: "url=#{url}\n\n", env: { "GIT_TERMINAL_PROMPT" => "0" }
-              ).stdout.lines(chomp: true)).to include("username=x-access-token", "password=test-bump-token")
-            end
-            described_class.create_pr(info, no_fork:)
-          end
+          expect(credentials(push_args(no_fork:), url, "push").lines(chomp: true))
+            .to include("username=x-access-token", "password=test-bump-token")
         end
       end
 
-      it "rejects a configured push URL containing the API token before checkout", :aggregate_failures do
-        allow(described_class).to receive(:system_command!)
+      it "rejects a push URL containing the API token before checkout", :aggregate_failures do
         allow(Utils).to receive(:popen_read).and_call_original
         allow(Utils).to receive(:popen_read).with("git", "remote", "get-url", "--push", "origin")
                                             .and_return("https://user:test-bump-token@github.com/user/homebrew-repo")
@@ -84,19 +112,10 @@ RSpec.describe Homebrew::Bump do
         expect { described_class.create_pr(info, no_fork: true) }.to raise_error(ArgumentError, /push URL/)
       end
 
-      it "uses the origin's credentials for a shallow fetch when the push URL uses SSH", :aggregate_failures do
-        (tap.path/".git/shallow").write ""
-        SystemCommand.run!("git", args:  ["remote", "set-url", "--push", "origin", "git@github.com:fork/repo"],
-                                  chdir: tap.path)
-        allow(described_class).to receive(:system_command!)
-        expect(SystemCommand).to receive(:safe_system)
-          .with("git", any_args, "fetch", "--unshallow", "origin") do |_, *args|
-          expect([tap.default_remote, "https://github.com/other/repo"].map do |url|
-            SystemCommand.run(
-              "git", args: ["-c", "credential.helper=", *args.take_while { it != "fetch" }, "credential", "fill"],
-              input: "url=#{url}\n\n", env: { "GIT_TERMINAL_PROMPT" => "0" }, print_stderr: false
-            ).stdout[/^password=(.*)$/, 1]
-          end).to eq(["test-bump-token", nil])
+      it "uses the origin credentials for a shallow fetch with an SSH push URL", :aggregate_failures do
+        expect(SystemCommand).to receive(:safe_system).with(*shallow_fetch) do |_, *args|
+          expect(credentials(args, tap.default_remote, "fetch")).to include("password=test-bump-token")
+          expect(credentials(args, "https://github.com/other/repo", "fetch")).not_to include("password=")
         end
         described_class.create_pr(info, no_fork: true)
       end
@@ -111,39 +130,45 @@ RSpec.describe Homebrew::Bump do
     end
 
     it "accepts a prepared bump for any formula in the tap" do
-      bumps = mktmpdir/"bumps.json"
       bumps.write JSON.generate(foo: { base: "deadbeef", version: "1.1", formulae: { foo: "" } })
       allow(tap).to receive(:git_head).and_return("deadbeef")
-      expect(GitHub::API).to receive(:open_rest)
-        .with(having_attributes(query: "head=user%3Abump-foo-1.1&state=all"))
-        .and_return([{}])
+      expect(GitHub::API).to receive(:open_rest).with(having_attributes(query: "head=user%3Abump-foo-1.1&state=all"))
+                                                .and_return([{}])
       described_class.commit_prepared_pr(bumps.to_s, "foo", tap)
     end
 
-    it "accepts a requested alias in the tap and renames it for the new version" do
-      formula = tap.path/"Formula/foo.rb"
-      tap.alias_dir.mkpath
-      FileUtils.ln_s formula, tap.alias_dir/"foo@1"
-      File.write ENV.fetch("GITHUB_EVENT_PATH"), JSON.generate(inputs: { formulae: "user/repo/foo@1" })
-      bumps = mktmpdir/"bumps.json"
-      bumps.write JSON.generate(foo: { base: "deadbeef", version: "2.0",
-                                       formulae: { foo: formula.read.sub("1.0", "2.0") } })
-      allow(tap).to receive(:git_head).and_return("deadbeef")
-      allow(GitHub::API).to receive(:open_rest).and_return([])
-      allow(SystemCommand).to receive(:safe_system)
-      described_class.commit_prepared_pr(bumps.to_s, "foo", tap)
-      expect(tap.alias_dir.children.map { it.basename.to_s }).to eq(["foo@2"])
+    context "for the new version" do
+      before do
+        formula = tap.path/"Formula/foo.rb"
+        tap.alias_dir.mkpath
+        FileUtils.ln_s formula, tap.alias_dir/"foo@1"
+        File.write ENV.fetch("GITHUB_EVENT_PATH"), JSON.generate(inputs: { formulae: "user/repo/foo@1" })
+        bumps.write JSON.generate(foo: { base: "deadbeef", version: "2.0",
+                                         formulae: { foo: formula.read.sub("1.0", "2.0") } })
+        allow(tap).to receive(:git_head).and_return("deadbeef")
+        allow(GitHub::API).to receive(:open_rest).and_return([])
+      end
+
+      it "accepts a requested alias in the tap and renames it" do
+        allow(SystemCommand).to receive(:safe_system)
+        described_class.commit_prepared_pr(bumps.to_s, "foo", tap)
+        expect(tap.alias_dir.children.map { it.basename.to_s }).to eq(["foo@2"])
+      end
     end
 
-    it "accepts a requested cask named like a formula alias in the tap" do
-      tap.alias_dir.mkpath
-      FileUtils.ln_s tap.path/"Formula/foo.rb", tap.alias_dir/"bar"
-      File.write ENV.fetch("GITHUB_EVENT_PATH"), JSON.generate(inputs: { casks: "bar" })
-      bumps = mktmpdir/"bumps.json"
-      bumps.write JSON.generate(bar: { base: "deadbeef", version: "1.1", title: "bar 1.1", casks: { bar: "" } })
-      allow(tap).to receive(:git_head).and_return("deadbeef")
-      expect(GitHub::API).to receive(:open_rest).and_return([{}])
-      described_class.commit_prepared_pr(bumps.to_s, "bar", tap, casks: true)
+    describe ".commit_prepared_pr" do
+      before do
+        tap.alias_dir.mkpath
+        FileUtils.ln_s tap.path/"Formula/foo.rb", tap.alias_dir/"bar"
+        File.write ENV.fetch("GITHUB_EVENT_PATH"), JSON.generate(inputs: { casks: "bar" })
+        bumps.write JSON.generate(bar: { base: "deadbeef", version: "1.1", title: "bar 1.1", casks: { bar: "" } })
+        allow(tap).to receive(:git_head).and_return("deadbeef")
+      end
+
+      it "accepts a requested cask named like a formula alias in the tap" do
+        expect(GitHub::API).to receive(:open_rest).and_return([{}])
+        described_class.commit_prepared_pr(bumps.to_s, "bar", tap, casks: true)
+      end
     end
 
     it "rejects a prepared bump for a formula outside the tap" do

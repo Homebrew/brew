@@ -33,22 +33,26 @@ RSpec.describe "sudo detection" do # rubocop:disable RSpec/DescribeClass
     sudo.chmod(0755)
   end
 
-  it "does not probe sudo during startup" do
-    sudo_setup = (HOMEBREW_LIBRARY_PATH/"brew.sh").read
-                 .split("# Use this configuration file")
-                 .fetch(1)
-                 .split("# Remove internal variables")
-                 .fetch(0)
-                 .lines
-                 .drop(1)
-                 .join
-    Open3.capture3("/bin/bash", "-c", <<~SH)
-      /usr/bin/sudo() { "#{sudo}" "$@"; }
-      command() { echo "#{sudo}"; }
-      #{sudo_setup}
-    SH
+  describe "startup" do
+    before do
+      sudo_setup = (HOMEBREW_LIBRARY_PATH/"brew.sh").read
+                   .split("# Use this configuration file")
+                   .fetch(1)
+                   .split("# Remove internal variables")
+                   .fetch(0)
+                   .lines
+                   .drop(1)
+                   .join
+      Open3.capture3("/bin/bash", "-c", <<~SH)
+        /usr/bin/sudo() { "#{sudo}" "$@"; }
+        command() { echo "#{sudo}"; }
+        #{sudo_setup}
+      SH
+    end
 
-    expect(sudo_log).not_to exist
+    it "does not probe sudo" do
+      expect(sudo_log).not_to exist
+    end
   end
 
   it "honours the explicit setting without probing sudo" do

@@ -186,12 +186,10 @@ RSpec.describe Homebrew::CLI::Parser do
 
     it "lets --no-ask, --yes and -y override default ask mode", :aggregate_failures do
       expect(parser.parse(["--no-ask"]).no_ask?).to be(true)
-      expect(described_class.new(Cmd) do
-        switch "--no-ask", "--yes", "-y", env: :no_ask
-      end.parse(["--yes"])).to have_attributes(no_ask?: true)
-      expect(described_class.new(Cmd) do
-        switch "--no-ask", "--yes", "-y", env: :no_ask
-      end.parse(["-y"])).to have_attributes(no_ask?: true)
+      expect(described_class.new(Cmd) { switch "--no-ask", "--yes", "-y", env: :no_ask }.parse(["--yes"]))
+        .to have_attributes(no_ask?: true)
+      expect(described_class.new(Cmd) { switch "--no-ask", "--yes", "-y", env: :no_ask }.parse(["-y"]))
+        .to have_attributes(no_ask?: true)
     end
   end
 
@@ -453,30 +451,41 @@ RSpec.describe Homebrew::CLI::Parser do
       parser.parse(["--cas", "thirdparty/foo/bar"])
     end
 
-    it "reads API cache files once for multiple formulae", :aggregate_failures do
-      (api_cache/"formula_names.txt").write("foo\n")
-      (api_cache/"formula_aliases.txt").write("bar|foo\n")
-      reads = Hash.new(0)
-      allow_any_instance_of(Pathname).to receive(:read).and_wrap_original do |method|
-        reads[method.receiver.basename.to_s] += 1
-        method.call
+    context "for multiple formulae" do
+      let(:reads) { Hash.new(0) }
+
+      before do
+        (api_cache/"formula_names.txt").write("foo\n")
+        (api_cache/"formula_aliases.txt").write("bar|foo\n")
+
+        allow_any_instance_of(Pathname).to receive(:read).and_wrap_original do |method|
+          reads[method.receiver.basename.to_s] += 1
+          method.call
+        end
       end
 
-      expect(Formulary).not_to receive(:factory)
-      parser.parse(%w[foo bar])
-      expect(reads).to eq("formula_names.txt" => 1, "formula_aliases.txt" => 1)
+      it "reads API cache files once", :aggregate_failures do
+        expect(Formulary).not_to receive(:factory)
+        parser.parse(%w[foo bar])
+        expect(reads).to eq("formula_names.txt" => 1, "formula_aliases.txt" => 1)
+      end
     end
 
-    it "inflates API-backed formulae when commands access them", :aggregate_failures do
-      (api_cache/"formula_names.txt").write("foo\n")
-      full_formula = formula "foo", path: api_cache/"foo.rb", tap: Tap.fetch("user/repo") do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/foo-1.0.tar.gz"
-        version "1.0"
+    context "when commands access them" do
+      let(:full_formula) do
+        formula "foo", path: api_cache/"foo.rb", tap: Tap.fetch("user/repo") do
+          T.bind(self, T.class_of(Formula))
+          url "https://brew.sh/foo-1.0.tar.gz"
+          version "1.0"
+        end
       end
 
-      expect(Formulary).to receive(:factory).once.and_return(full_formula)
-      expect(parser.parse(["foo"]).named.to_formulae).to eq([full_formula])
+      before { (api_cache/"formula_names.txt").write("foo\n") }
+
+      it "inflates API-backed formulae", :aggregate_failures do
+        expect(Formulary).to receive(:factory).once.and_return(full_formula)
+        expect(parser.parse(["foo"]).named.to_formulae).to eq([full_formula])
+      end
     end
 
     it "does not inflate API-backed formula aliases or renames" do
@@ -522,13 +531,18 @@ RSpec.describe Homebrew::CLI::Parser do
   end
 
   describe "usage banner generation" do
-    it "includes `[options]` if more than two non-global options are available" do
-      parser = described_class.new(Cmd) do
-        switch "--foo"
-        switch "--baz"
-        switch "--bar"
+    context "if more than two non-global options are available" do
+      let(:parser) do
+        described_class.new(Cmd) do
+          switch "--foo"
+          switch "--baz"
+          switch "--bar"
+        end
       end
-      expect(parser.generate_help_text).to include("[options]")
+
+      it "includes `[options]`" do
+        expect(parser.generate_help_text).to include("[options]")
+      end
     end
 
     it "includes individual options if less than two non-global options are available" do
@@ -685,54 +699,39 @@ RSpec.describe Homebrew::CLI::Parser do
     end
 
     it "displays the correct error message with no arg types and min" do
-      parser = described_class.new(Cmd) do
-        named_args min: 2
-      end
-      expect { parser.parse([]) }.to raise_error(
-        Homebrew::CLI::MinNamedArgumentsError, /This command requires at least 2 named arguments/
-      )
+      parser = described_class.new(Cmd) { named_args min: 2 }
+      expect { parser.parse([]) }
+        .to raise_error(Homebrew::CLI::MinNamedArgumentsError, /This command requires at least 2 named arguments/)
     end
 
     it "displays the correct error message with no arg types and number" do
-      parser = described_class.new(Cmd) do
-        named_args number: 2
-      end
-      expect { parser.parse([]) }.to raise_error(
-        Homebrew::CLI::NumberOfNamedArgumentsError, /This command requires exactly 2 named arguments/
-      )
+      parser = described_class.new(Cmd) { named_args number: 2 }
+      expect { parser.parse([]) }
+        .to raise_error(Homebrew::CLI::NumberOfNamedArgumentsError, /This command requires exactly 2 named arguments/)
     end
 
     it "displays the correct error message with no arg types and max" do
-      parser = described_class.new(Cmd) do
-        named_args max: 1
-      end
+      parser = described_class.new(Cmd) { named_args max: 1 }
       expect { parser.parse(%w[foo bar]) }.to raise_error(
         Homebrew::CLI::MaxNamedArgumentsError, /This command does not take more than 1 named argument/
       )
     end
 
     it "displays the correct error message with an array of strings" do
-      parser = described_class.new(Cmd) do
-        named_args %w[on off], number: 1
-      end
-      expect { parser.parse([]) }.to raise_error(
-        Homebrew::CLI::NumberOfNamedArgumentsError, /This command requires exactly 1 subcommand/
-      )
+      parser = described_class.new(Cmd) { named_args %w[on off], number: 1 }
+      expect { parser.parse([]) }
+        .to raise_error(Homebrew::CLI::NumberOfNamedArgumentsError, /This command requires exactly 1 subcommand/)
     end
 
     it "displays the correct error message with an array of symbols" do
-      parser = described_class.new(Cmd) do
-        named_args [:formula, :cask], min: 1
-      end
+      parser = described_class.new(Cmd) { named_args [:formula, :cask], min: 1 }
       expect { parser.parse([]) }.to raise_error(
         Homebrew::CLI::MinNamedArgumentsError, /This command requires at least 1 formula or cask argument/
       )
     end
 
     it "displays the correct error message with an array of symbols and max" do
-      parser = described_class.new(Cmd) do
-        named_args [:formula, :cask], max: 1
-      end
+      parser = described_class.new(Cmd) { named_args [:formula, :cask], max: 1 }
       expect { parser.parse(%w[foo bar]) }.to raise_error(
         Homebrew::CLI::MaxNamedArgumentsError, /This command does not take more than 1 formula or cask argument/
       )
@@ -780,14 +779,16 @@ RSpec.describe Homebrew::CLI::Parser do
       end
     end
 
-    it "exposes subcommand metadata as named args", :aggregate_failures do
-      parser = subcommand_parser
+    context "with subcommands" do
+      let(:parser) { subcommand_parser }
 
-      expect(parser.named_args_type).to eq(%w[install info])
-      expect(parser.subcommands.map(&:name)).to eq(%w[install info])
-      expect(parser.subcommands.last.aliases).to eq(["i"])
-      expect(parser.subcommands.last.description).to eq("Show service information.")
-      expect(parser.subcommands.last.usage_banner).to include("`test info` <service>:")
+      it "exposes their metadata as named arguments", :aggregate_failures do
+        expect(parser.named_args_type).to eq(%w[install info])
+        expect(parser.subcommands.map(&:name)).to eq(%w[install info])
+        expect(parser.subcommands.last.aliases).to eq(["i"])
+        expect(parser.subcommands.last.description).to eq("Show service information.")
+        expect(parser.subcommands.last.usage_banner).to include("`test info` <service>:")
+      end
     end
 
     context "with a hidden subcommand" do
@@ -828,27 +829,15 @@ RSpec.describe Homebrew::CLI::Parser do
 
     it "generates usage-error help for the matched subcommand", :aggregate_failures do
       help_text = subcommand_parser.generate_help_text(remaining_args: %w[info foo --force])
-
-      expect(help_text).to include("Usage: brew test info service:")
-      expect(help_text).to include("Show service information.")
-      expect(help_text).to include("--json")
-      expect(help_text).to include("--global")
-      expect(help_text).not_to include("--force")
-      expect(help_text).not_to include("Usage: brew test install")
+      expect(help_text).to include("Usage: brew test info service:", "Show service information.", "--json",
+                                   "--global")
+      expect(help_text).not_to include("--force", "Usage: brew test install")
     end
 
     it "generates usage-error help for the root command when no subcommand matches", :aggregate_failures do
       help_text = subcommand_parser.generate_help_text(remaining_args: ["unknown"])
-
-      expect(help_text).to include("Usage: brew test [subcommand]")
-      expect(help_text).to include("Subcommands:")
-      expect(help_text).to include("install")
-      expect(help_text).to include("info")
-      expect(help_text).to include("--global")
-      expect(help_text).not_to include("--force")
-      expect(help_text).not_to include("--json")
-      expect(help_text).not_to include("Usage: brew test install")
-      expect(help_text).not_to include("Usage: brew test info")
+      expect(help_text).to include("Usage: brew test [subcommand]", "Subcommands:", "install", "info", "--global")
+      expect(help_text).not_to include("--force", "--json", "Usage: brew test install", "Usage: brew test info")
     end
 
     it "prints root command help for the help switch" do
@@ -896,23 +885,27 @@ RSpec.describe Homebrew::CLI::Parser do
         .to raise_error(UsageError, /`info` subcommand does not accept the `--force` switch/)
     end
 
-    it "accepts global options re-declared inside a subcommand on every subcommand", :aggregate_failures do
-      parser = lambda do
-        described_class.new(Cmd) do
-          subcommand "install", default: true do
-            switch "-v", "--verbose", description: "Print output from commands as they are run."
-            named_args :none
-          end
+    context "with a global option redeclared in a subcommand" do
+      let(:parser) do
+        lambda do
+          described_class.new(Cmd) do
+            subcommand "install", default: true do
+              switch "-v", "--verbose", description: "Print output from commands as they are run."
+              named_args :none
+            end
 
-          subcommand "cleanup" do
-            named_args :none
+            subcommand "cleanup" do
+              named_args :none
+            end
           end
         end
       end
 
-      expect(parser.call.parse(%w[install --verbose]).verbose?).to be(true)
-      expect(parser.call.parse(%w[cleanup --verbose]).verbose?).to be(true)
-      expect(parser.call.parse(%w[cleanup -v]).verbose?).to be(true)
+      it "accepts the option on every subcommand", :aggregate_failures do
+        expect(parser.call.parse(%w[install --verbose]).verbose?).to be(true)
+        expect(parser.call.parse(%w[cleanup --verbose]).verbose?).to be(true)
+        expect(parser.call.parse(%w[cleanup -v]).verbose?).to be(true)
+      end
     end
 
     context "with subcommand option constraints" do
@@ -947,69 +940,89 @@ RSpec.describe Homebrew::CLI::Parser do
       expect(args).to have_attributes(subcommand: "info", global?: be(true))
     end
 
-    it "applies implied options from subcommand aliases", :aggregate_failures do
-      parser = described_class.new(Cmd) do
-        subcommand "install", alias_options: { "upgrade" => "--upgrade" } do
-          switch "--upgrade"
-          switch "--force"
-          named_args :none
+    context "with subcommand aliases" do
+      let(:parser) do
+        described_class.new(Cmd) do
+          subcommand "install", alias_options: { "upgrade" => "--upgrade" } do
+            switch "--upgrade"
+            switch "--force"
+            named_args :none
+          end
         end
       end
 
-      args = parser.parse(%w[upgrade --force])
+      it "applies the implied options", :aggregate_failures do
+        args = parser.parse(%w[upgrade --force])
 
-      expect(parser.subcommands.fetch(0).aliases).to eq(["upgrade"])
-      expect(args).to have_attributes(subcommand: "install")
-      expect(args).to have_attributes(upgrade?: true)
-      expect(args).to have_attributes(force?: true)
+        expect(parser.subcommands.fetch(0).aliases).to eq(["upgrade"])
+        expect(args).to have_attributes(subcommand: "install")
+        expect(args).to have_attributes(upgrade?: true)
+        expect(args).to have_attributes(force?: true)
+      end
     end
 
-    it "deprecates subcommands" do
-      parser = described_class.new(Cmd) do
-        subcommand "install", odeprecated: true do
-          named_args :none
+    context "with a deprecated subcommand" do
+      let(:parser) do
+        described_class.new(Cmd) do
+          subcommand "install", odeprecated: true do
+            named_args :none
+          end
         end
       end
 
-      expect { parser.parse(["install"]) }
-        .to raise_error(MethodDeprecatedError, /the `install` subcommand.*deprecated/)
+      it "reports the deprecation" do
+        expect { parser.parse(["install"]) }
+          .to raise_error(MethodDeprecatedError, /the `install` subcommand.*deprecated/)
+      end
     end
 
-    it "disables subcommands" do
-      parser = described_class.new(Cmd) do
-        subcommand "install", odisabled: true do
-          named_args :none
+    context "with a disabled subcommand" do
+      let(:parser) do
+        described_class.new(Cmd) do
+          subcommand "install", odisabled: true do
+            named_args :none
+          end
         end
       end
 
-      expect { parser.parse(["install"]) }
-        .to raise_error(MethodDeprecatedError, /the `install` subcommand.*disabled/)
+      it "disables the subcommand" do
+        expect do
+          parser.parse(["install"])
+        end.to raise_error(MethodDeprecatedError, /the `install` subcommand.*disabled/)
+      end
     end
 
-    it "hides deprecated subcommands from root help" do
-      parser = described_class.new(Cmd) do
-        usage_banner "`test` [<subcommand>]"
-        subcommand "install", odeprecated: true do
-          named_args :none
-        end
-        subcommand "info" do
-          named_args :none
+    context "for root help" do
+      let(:parser) do
+        described_class.new(Cmd) do
+          usage_banner "`test` [<subcommand>]"
+          subcommand "install", odeprecated: true do
+            named_args :none
+          end
+          subcommand "info" do
+            named_args :none
+          end
         end
       end
 
-      expect(parser.generate_help_text).to include("info").and exclude("install")
+      it "hides deprecated subcommands" do
+        expect(parser.generate_help_text).to include("info").and exclude("install")
+      end
     end
 
-    it "returns options for a specific subcommand", :aggregate_failures do
-      parser = subcommand_parser
+    context "for a specific subcommand" do
+      let(:parser) { subcommand_parser }
 
-      install_options = parser.processed_options_for_subcommand("install").map { |_, long| long }
-      info_options = parser.processed_options_for_subcommand("info").map { |_, long| long }
+      let!(:install_options) { parser.processed_options_for_subcommand("install").map { |_, long| long } }
 
-      expect(install_options).to include("--force")
-      expect(install_options).not_to include("--json")
-      expect(info_options).to include("--json")
-      expect(info_options).not_to include("--force")
+      it "returns options", :aggregate_failures do
+        info_options = parser.processed_options_for_subcommand("info").map { |_, long| long }
+
+        expect(install_options).to include("--force")
+        expect(install_options).not_to include("--json")
+        expect(info_options).to include("--json")
+        expect(info_options).not_to include("--force")
+      end
     end
   end
 

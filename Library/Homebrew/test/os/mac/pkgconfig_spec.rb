@@ -62,15 +62,19 @@ RSpec.describe "pkg-config", :needs_ci, type: :system do
     expect(pc_version("libcurl")).to eq(version)
   end
 
-  it "returns the correct version for libexslt" do
-    version = File.foreach("#{sdk}/usr/include/libexslt/exsltconfig.h")
-                  .lazy
-                  .grep(/^#define LIBEXSLT_VERSION (\d+)$/) { Regexp.last_match(1) }
-                  .first
-                  .rjust(6, "0")
-    version = "#{version[-6..-5].to_i}.#{version[-4..-3].to_i}.#{version[-2..].to_i}"
+  context "with libexslt" do
+    let(:sdk_version) do
+      version = File.foreach("#{sdk}/usr/include/libexslt/exsltconfig.h")
+                    .lazy
+                    .grep(/^#define LIBEXSLT_VERSION (\d+)$/) { Regexp.last_match(1) }
+                    .first
+                    .rjust(6, "0")
+      "#{version[-6..-5].to_i}.#{version[-4..-3].to_i}.#{version[-2..].to_i}"
+    end
 
-    expect(pc_version("libexslt")).to eq(version)
+    it "returns the SDK version" do
+      expect(pc_version("libexslt")).to eq(sdk_version)
+    end
   end
 
   it "returns the correct version for libffi" do
@@ -100,16 +104,20 @@ RSpec.describe "pkg-config", :needs_ci, type: :system do
     expect(pc_version("libxslt")).to eq(version)
   end
 
-  it "returns the correct version for ncurses" do
-    version = File.foreach("#{sdk}/usr/include/ncurses.h")
-                  .lazy
-                  .grep(/^#define NCURSES_VERSION_(MAJOR|MINOR|PATCH) (\d+)$/) do
-                    { Regexp.last_match(1).to_s.downcase => Regexp.last_match(2) }
-                  end
-                  .reduce(:merge!)
-    version = "#{version["major"]}.#{version["minor"]}.#{version["patch"]}"
+  context "with ncurses" do
+    let(:sdk_version) do
+      version = File.foreach("#{sdk}/usr/include/ncurses.h")
+                    .lazy
+                    .grep(/^#define NCURSES_VERSION_(MAJOR|MINOR|PATCH) (\d+)$/) do
+                      { Regexp.last_match(1).to_s.downcase => Regexp.last_match(2) }
+                    end
+                    .reduce(:merge!)
+      "#{version["major"]}.#{version["minor"]}.#{version["patch"]}"
+    end
 
-    expect([pc_version("ncurses"), pc_version("ncursesw")]).to all(eq(version))
+    it "returns the SDK version" do
+      expect([pc_version("ncurses"), pc_version("ncursesw")]).to all(eq(sdk_version))
+    end
   end
 
   it "returns the correct version for sqlite3" do

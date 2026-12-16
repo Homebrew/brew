@@ -156,83 +156,119 @@ RSpec.describe Homebrew::Vulns::Repology do
       expect(described_class.lookup("wget")).to eq("Debian" => ["wget", "wget2"])
     end
 
-    it "still rejects a candidate whose Homebrew entries do not include the requested formula at all" do
-      allow(described_class).to receive(:fetch_project).with("libfoo").and_return(
-        project(homebrew: ["libfoo-utils"], distros: [["debian_12", "wrong"]]),
-      )
-      allow(described_class).to receive(:fetch_project).with("foo").and_return(
-        project(homebrew: ["libfoo"], distros: [["debian_12", "foo"]]),
-      )
-      expect(described_class.lookup("libfoo")).to eq("Debian" => ["foo"])
+    context "with a candidate missing the requested formula" do
+      before do
+        allow(described_class).to receive(:fetch_project)
+          .with("libfoo")
+          .and_return(project(homebrew: ["libfoo-utils"], distros: [["debian_12", "wrong"]]))
+      end
+
+      it "rejects the candidate" do
+        allow(described_class).to receive(:fetch_project)
+          .with("foo")
+          .and_return(project(homebrew: ["libfoo"], distros: [["debian_12", "foo"]]))
+        expect(described_class.lookup("libfoo")).to eq("Debian" => ["foo"])
+      end
     end
 
-    it "continues past a candidate with no mapped OSV distros" do
-      allow(described_class).to receive(:fetch_project).with("libfoo").and_return(
-        project(homebrew: ["libfoo"], distros: [["scoop", "foo"]]),
-      )
-      allow(described_class).to receive(:fetch_project).with("foo").and_return(
-        project(homebrew: ["libfoo"], distros: [["alpine_3_22", "foo"]]),
-      )
-      expect(described_class.lookup("libfoo")).to eq("Alpine" => ["foo"])
+    context "with no mapped OSV distros" do
+      before do
+        allow(described_class).to receive(:fetch_project)
+          .with("libfoo")
+          .and_return(project(homebrew: ["libfoo"], distros: [["scoop", "foo"]]))
+      end
+
+      it "continues past a candidate" do
+        allow(described_class).to receive(:fetch_project)
+          .with("foo")
+          .and_return(project(homebrew: ["libfoo"], distros: [["alpine_3_22", "foo"]]))
+        expect(described_class.lookup("libfoo")).to eq("Alpine" => ["foo"])
+      end
     end
 
-    it "resolves two matching candidates by preferred Homebrew status" do
-      allow(described_class).to receive(:fetch_project).with("libfoo").and_return(
-        project(homebrew: ["libfoo"], distros: [["debian_12", "libfoo4"]], status: "rolling"),
-      )
-      allow(described_class).to receive(:fetch_project).with("foo").and_return(
-        project(homebrew: ["libfoo"], distros: [["debian_12", "libfoo5"]], status: "newest"),
-      )
-      expect(described_class.lookup("libfoo")).to eq("Debian" => ["libfoo5"])
+    context "with two matching candidates" do
+      before do
+        allow(described_class).to receive(:fetch_project).with("libfoo").and_return(
+          project(homebrew: ["libfoo"], distros: [["debian_12", "libfoo4"]], status: "rolling"),
+        )
+      end
+
+      it "uses preferred Homebrew status to resolve the match" do
+        allow(described_class).to receive(:fetch_project)
+          .with("foo")
+          .and_return(project(homebrew: ["libfoo"], distros: [["debian_12", "libfoo5"]],
+                              status: "newest"))
+        expect(described_class.lookup("libfoo")).to eq("Debian" => ["libfoo5"])
+      end
     end
 
-    it "prefers a sole exact-name contribution over a preferred base-name contribution" do
-      allow(described_class).to receive(:fetch_project).with("libfoo@1").and_return(
-        [{ "repo" => "homebrew", "srcname" => "libfoo@1", "status" => "rolling" },
-         { "repo" => "homebrew", "srcname" => "libfoo", "status" => "newest" },
-         { "repo" => "debian_12", "srcname" => "exact" }],
-      )
-      allow(described_class).to receive(:fetch_project).with("libfoo").and_return(
-        project(homebrew: ["libfoo"], distros: [["debian_12", "base"]]),
-      )
-      allow(described_class).to receive(:fetch_project).with("foo").and_return([])
-      expect(described_class.lookup("libfoo@1")).to eq("Debian" => ["exact"])
+    context "with a sole exact-name contribution" do
+      before do
+        allow(described_class).to receive(:fetch_project).with("libfoo@1").and_return(
+          [{ "repo" => "homebrew", "srcname" => "libfoo@1", "status" => "rolling" },
+           { "repo" => "homebrew", "srcname" => "libfoo", "status" => "newest" },
+           { "repo" => "debian_12", "srcname" => "exact" }],
+        )
+        allow(described_class).to receive(:fetch_project)
+          .with("libfoo")
+          .and_return(project(homebrew: ["libfoo"], distros: [["debian_12", "base"]]))
+        allow(described_class).to receive(:fetch_project).with("foo").and_return([])
+      end
+
+      it "prefers it over a preferred base-name contribution" do
+        expect(described_class.lookup("libfoo@1")).to eq("Debian" => ["exact"])
+      end
     end
 
-    it "falls back to a resolved base pool when the exact pool is an unresolvable collision" do
-      allow(described_class).to receive(:fetch_project).with("libfoo@1").and_return(
-        project(homebrew: ["libfoo@1"], distros: [["debian_12", "a"]]),
-      )
-      allow(described_class).to receive(:fetch_project).with("libfoo").and_return(
-        project(homebrew: ["libfoo@1"], distros: [["debian_12", "b"]]),
-      )
-      allow(described_class).to receive(:fetch_project).with("foo").and_return(
-        project(homebrew: ["libfoo"], distros: [["debian_12", "base"]]),
-      )
-      expect(described_class.lookup("libfoo@1")).to eq("Debian" => ["base"])
+    context "when the exact pool is an unresolvable collision" do
+      before do
+        allow(described_class).to receive(:fetch_project)
+          .with("libfoo@1")
+          .and_return(project(homebrew: ["libfoo@1"], distros: [["debian_12", "a"]]))
+        allow(described_class).to receive(:fetch_project)
+          .with("libfoo")
+          .and_return(project(homebrew: ["libfoo@1"], distros: [["debian_12", "b"]]))
+      end
+
+      it "falls back to a resolved base pool" do
+        allow(described_class).to receive(:fetch_project)
+          .with("foo")
+          .and_return(project(homebrew: ["libfoo"], distros: [["debian_12", "base"]]))
+        expect(described_class.lookup("libfoo@1")).to eq("Debian" => ["base"])
+      end
     end
 
-    it "contributes a project listing both exact and base names to both pools" do
-      allow(described_class).to receive(:fetch_project).with("libfoo@1").and_return(
-        project(homebrew: ["libfoo@1", "libfoo"], distros: [["debian_12", "a"]]),
-      )
-      allow(described_class).to receive(:fetch_project).with("libfoo").and_return(
-        project(homebrew: ["libfoo@1"], distros: [["debian_12", "b"]]),
-      )
-      allow(described_class).to receive(:fetch_project).with("foo").and_return([])
-      # Exact pool: [a/true, b/true] collides. Base pool: [a/true] (from the
-      # first project, which also lists `libfoo`) resolves.
-      expect(described_class.lookup("libfoo@1")).to eq("Debian" => ["a"])
+    context "with a project listing both exact and base names" do
+      before do
+        allow(described_class).to receive(:fetch_project)
+          .with("libfoo@1")
+          .and_return(project(homebrew: ["libfoo@1", "libfoo"], distros: [["debian_12", "a"]]))
+        allow(described_class).to receive(:fetch_project)
+          .with("libfoo")
+          .and_return(project(homebrew: ["libfoo@1"], distros: [["debian_12", "b"]]))
+        allow(described_class).to receive(:fetch_project).with("foo").and_return([])
+      end
+
+      it "contributes to both pools" do
+        # Exact pool: [a/true, b/true] collides. Base pool: [a/true] (from the
+        # first project, which also lists `libfoo`) resolves.
+        expect(described_class.lookup("libfoo@1")).to eq("Debian" => ["a"])
+      end
     end
 
-    it "returns {} when two matching candidates both have preferred status (unresolvable)" do
-      allow(described_class).to receive(:fetch_project).with("libfoo").and_return(
-        project(homebrew: ["libfoo"], distros: [["debian_12", "a"]]),
-      )
-      allow(described_class).to receive(:fetch_project).with("foo").and_return(
-        project(homebrew: ["libfoo"], distros: [["debian_12", "b"]]),
-      )
-      expect(described_class.lookup("libfoo")).to eq({})
+    context "when two matching candidates both have preferred status (unresolvable)" do
+      before do
+        allow(described_class).to receive(:fetch_project)
+          .with("libfoo")
+          .and_return(project(homebrew: ["libfoo"], distros: [["debian_12", "a"]]))
+      end
+
+      it "returns {}" do
+        allow(described_class).to receive(:fetch_project)
+          .with("foo")
+          .and_return(project(homebrew: ["libfoo"], distros: [["debian_12", "b"]]))
+        expect(described_class.lookup("libfoo")).to eq({})
+      end
     end
 
     it "returns an empty hash when no candidate resolves" do
@@ -276,26 +312,29 @@ RSpec.describe Homebrew::Vulns::Repology do
 
   describe ".load" do
     it "reads a fresh cache file without downloading", :aggregate_failures do
-      Dir.mktmpdir do |dir|
-        cache = Pathname(dir)
-        FileUtils.cp fixture, cache/"repology.json"
-        expect(Utils::Curl).not_to receive(:curl_download)
-        expect(described_class.load(cache:).formulae).to include "curl"
-      end
+      dir = mktmpdir.to_s
+      cache = Pathname(dir)
+      FileUtils.cp fixture, cache/"repology.json"
+      expect(Utils::Curl).not_to receive(:curl_download)
+      expect(described_class.load(cache:).formulae).to include "curl"
     end
 
-    it "falls back to a stale cache when the download fails", :aggregate_failures do
-      Dir.mktmpdir do |dir|
-        cache = Pathname(dir)
+    context "when the download fails" do
+      let(:dir) { mktmpdir.to_s }
+
+      let(:cache) { Pathname(dir) }
+
+      before do
         stale = cache/"repology.json"
         FileUtils.cp fixture, stale
         FileUtils.touch stale, mtime: Time.now - (described_class.default_max_age + 1)
-        expect(Utils::Curl).to receive(:curl_download)
-          .and_raise(ErrorDuringExecution.new(["curl"], status: 22))
-        loaded = T.let(nil, T.nilable(Homebrew::Vulns::Repology))
-        expect { loaded = described_class.load(cache:) }
-          .to output(/Failed to refresh repology\.json/).to_stderr
-        expect(loaded&.formulae).to include "curl"
+      end
+
+      it "falls back to a stale cache", :aggregate_failures do
+        expect(Utils::Curl).to receive(:curl_download).and_raise(ErrorDuringExecution.new(["curl"], status: 22))
+        expect do
+          expect(described_class.load(cache:).formulae).to include "curl"
+        end.to output(/Failed to refresh repology\.json/).to_stderr
       end
     end
   end

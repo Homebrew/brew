@@ -5,21 +5,25 @@ require "cmd/shared_examples/args_parse"
 require "dev-cmd/which-update"
 
 RSpec.describe Homebrew::DevCmd::WhichUpdate do
+  sig { returns(Pathname) }
+  let(:path) { mktmpdir }
+
   it_behaves_like "parseable arguments"
 
   it "requires --pull-request when --repository is passed" do
-    mktmpdir do |path|
-      database = path/"executables.txt"
+    mktmpdir do |dir|
+      database = dir/"executables.txt"
 
       expect { described_class.new(["--repository=Homebrew/homebrew-core", database.to_s]).run }
         .to raise_error(Homebrew::CLI::OptionConstraintError)
     end
   end
 
-  it "rejects repositories with extra path segments", :aggregate_failures do
-    mktmpdir do |path|
-      database = path/"executables.txt"
+  context "with an invalid repository argument" do
+    sig { returns(Pathname) }
+    let(:database) { mktmpdir/"executables.txt" }
 
+    it "rejects repositories with extra path segments", :aggregate_failures do
       expect(GitHub::API).not_to receive(:paginate_rest)
       expect do
         described_class.new([
@@ -31,20 +35,26 @@ RSpec.describe Homebrew::DevCmd::WhichUpdate do
     end
   end
 
-  it "removes formulae from pull request files", :aggregate_failures do
-    mktmpdir do |path|
-      database = path/"executables.txt"
-      database.write ""
+  context "with a pull request that removes and renames formulae" do
+    sig { returns(Homebrew::DevCmd::WhichUpdate) }
+    subject(:command) do
+      described_class.new([
+        "--pull-request=123",
+        "--repository=Homebrew/homebrew-core",
+        database.to_s,
+      ])
+    end
 
-      db = instance_double(Homebrew::ExecutablesDB, save!: nil)
+    sig { returns(Homebrew::ExecutablesDB) }
+    let(:db) { instance_double(Homebrew::ExecutablesDB, save!: nil) }
+
+    sig { returns(Pathname) }
+    def database = path/"executables.txt"
+
+    before do
+      write_test_file(database, "")
       allow(Homebrew::ExecutablesDB).to receive(:new).with(database.to_s).and_return(db)
-      expect(db).to receive(:update!).with(
-        bottle_json_dir:  nil,
-        removed_formulae: ["old-formula", "renamed-old"],
-      )
-
-      expect(GitHub::API).to receive(:paginate_rest) do |url, &block|
-        expect(url.to_s).to end_with("/repos/Homebrew/homebrew-core/pulls/123/files")
+      allow(GitHub::API).to receive(:paginate_rest) do |_url, &block|
         block.call [
           { "filename" => "Formula/new-formula.rb", "status" => "added" },
           { "filename" => "Formula/old-formula.rb", "status" => "removed" },
@@ -56,58 +66,68 @@ RSpec.describe Homebrew::DevCmd::WhichUpdate do
           { "filename" => ".github/workflows/tests.yml", "status" => "modified" },
         ]
       end
+    end
 
-      described_class.new([
-        "--pull-request=123",
-        "--repository=Homebrew/homebrew-core",
-        database.to_s,
-      ]).run
+    it "removes formulae from pull request files", :aggregate_failures do
+      expect(db).to receive(:update!).with(bottle_json_dir: nil, removed_formulae: ["old-formula", "renamed-old"])
+      expect(GitHub::API).to receive(:paginate_rest)
+        .with(have_attributes(to_s: end_with("/repos/Homebrew/homebrew-core/pulls/123/files")))
+      command.run
     end
   end
 
-  it "updates versionless formula entries from bottle JSON", :aggregate_failures, :integration_test do
-    path = mktmpdir
-    database = write_test_file(path/"executables.txt", <<~EOS)
-      bar(2.0.0):oldbar
-      foo(1.0.0):foo oldfoo
-      remove-me(3.0.0):remove-me
-      untouched(4.0.0):untouched
-    EOS
+  context "with bottle JSON" do
+    sig { returns(Pathname) }
+    subject(:database) do
+      write_test_file(path/"executables.txt", <<~EOS)
+        bar(2.0.0):oldbar
+        foo(1.0.0):foo oldfoo
+        remove-me(3.0.0):remove-me
+        untouched(4.0.0):untouched
+      EOS
+    end
 
-    removed_formulae = write_test_file(path/"removed-formulae.txt", "remove-me\n")
+    sig { returns(T::Array[String]) }
+    let(:args) do
+      removed_formulae = write_test_file(path/"removed-formulae.txt", "remove-me\n")
+      ["--bottle-json-dir=#{bottle_json_dir}", "--removed-formulae-file=#{removed_formulae}", database.to_s]
+    end
 
-    bottle_json_dir = path/"bottle-json"
-    write_test_file(bottle_json_dir/"invalid.bottle.json", "{")
-    (bottle_json_dir/"foo.bottle.json").write <<~JSON
-      {
-        "foo": {
-          "formula": {
-            "name": "foo"
-          },
-          "bottle": {
-            "tags": {
-              "arm64_sonoma": {
-                "path_exec_files": ["bin/foo", "sbin/food"]
+    sig { returns(Pathname) }
+    def bottle_json_dir = path/"bottle-json"
+
+    sig { returns(Pathname) }
+    def github_output = path/"github-output.txt"
+
+    before do
+      write_test_file(bottle_json_dir/"invalid.bottle.json", "{")
+      (bottle_json_dir/"foo.bottle.json").write <<~JSON
+        {
+          "foo": {
+            "formula": {
+              "name": "foo"
+            },
+            "bottle": {
+              "tags": {
+                "arm64_sonoma": {
+                  "path_exec_files": ["bin/foo", "sbin/food"]
+                }
               }
             }
           }
         }
-      }
-    JSON
+      JSON
+    end
 
-    github_output = path/"github-output.txt"
-    expect do
-      brew "which-update", "--bottle-json-dir=#{bottle_json_dir}",
-           "--removed-formulae-file=#{removed_formulae}",
-           database.to_s,
-           "GITHUB_OUTPUT" => github_output.to_s
-    end.to be_a_success.and output("Removed remove-me\n").to_stdout
-
-    expect(database.read).to eq <<~EOS
-      bar:oldbar
-      foo:foo food
-      untouched:untouched
-    EOS
-    expect(github_output.read).to eq "updated=true\n"
+    it "updates versionless formula entries from bottle JSON", :aggregate_failures, :integration_test do
+      expect { brew "which-update", *args, "GITHUB_OUTPUT" => github_output.to_s }
+        .to be_a_success.and output("Removed remove-me\n").to_stdout
+      expect(database.read).to eq <<~EOS
+        bar:oldbar
+        foo:foo food
+        untouched:untouched
+      EOS
+      expect(github_output.read).to eq "updated=true\n"
+    end
   end
 end

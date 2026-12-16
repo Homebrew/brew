@@ -63,31 +63,36 @@ RSpec.describe LockFile do
     end
 
     test_each([false, true]) do |replaced|
-      it "unlocks when its file disappears (replaced: #{replaced})" do
-        lock_file.lock
-        lock_file.path.unlink
-        lock_file_copy.lock if replaced
+      context "with a missing lock file and replaced=#{replaced}" do
+        before do
+          lock_file.lock
+          lock_file.path.unlink
+          lock_file_copy.lock if replaced
 
-        lock_file.unlock(unlink: true)
+          lock_file.unlock(unlink: true)
+        end
 
-        expect(lock_file.path.exist?).to eq(replaced)
-      ensure
-        lock_file.unlock
-        lock_file_copy.unlock
+        after do
+          lock_file.unlock
+          lock_file_copy.unlock
+        end
+
+        it "unlocks the lock" do
+          expect(lock_file.path.exist?).to eq(replaced)
+        end
       end
     end
 
-    it "allows deleting a lock file only by the instance that locked it", :aggregate_failures do
-      lock_file.lock
-      expect(lock_file.path).to exist
+    context "with a lock held by the original instance" do
+      before { lock_file.lock }
 
-      expect(lock_file_copy.path).to exist
-      lock_file_copy.unlock(unlink: true)
-      expect(lock_file_copy.path).to exist
-      expect(lock_file.path).to exist
-
-      lock_file.unlock(unlink: true)
-      expect(lock_file.path).not_to exist
+      it "allows deleting a lock file only by the instance that locked it", :aggregate_failures do
+        expect([lock_file.path, lock_file_copy.path]).to all(exist)
+        lock_file_copy.unlock(unlink: true)
+        expect([lock_file.path, lock_file_copy.path]).to all(exist)
+        lock_file.unlock(unlink: true)
+        expect(lock_file.path).not_to exist
+      end
     end
   end
 end

@@ -43,22 +43,11 @@ RSpec::Matchers.define_negated_matcher :be_a_failure, :be_a_success
 RSpec.shared_examples "a documented command" do |command, shell: false|
   T.bind(self, T.class_of(RSpec::Core::ExampleGroup))
 
-  it "shows its help", :integration_test,
-     documented_command: T.cast(command, String), documented_command_shell: T.cast(shell, T::Boolean) do
+  it "shows its help", :integration_test do
     T.bind(self, T.all(RSpec::Core::ExampleGroup, Test::Helper::IntegrationTest))
-    example = RSpec.current_example
-    raise "Current RSpec example is unavailable" if example.nil?
-
-    documented_command = T.cast(example.metadata.fetch(:documented_command), String)
-    documented_command_shell = T.cast(example.metadata.fetch(:documented_command_shell), T::Boolean)
-
-    expect do
-      if documented_command_shell
-        brew_sh("help", documented_command)
-      else
-        brew("help", documented_command)
-      end
-    end.to be_a_success
+    name = T.cast(command, String)
+    shell_command = T.cast(shell, T::Boolean)
+    expect { shell_command ? brew_sh("help", name) : brew("help", name) }.to be_a_success
   end
 end
 

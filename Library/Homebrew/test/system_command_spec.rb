@@ -145,14 +145,7 @@ RSpec.describe SystemCommand do
       it("run!.stdout") { expect(command.run!.stdout).to eq("123") }
 
       it "passes the variables through the command environment" do
-        expect(command)
-          .to receive(:exec3)
-          .with(
-            env, "/usr/bin/env",
-            "env", *env_args,
-            pgroup: true
-          )
-          .and_call_original
+        expect(command).to receive(:exec3).with(env, "/usr/bin/env", "env", *env_args, pgroup: true).and_call_original
 
         command.run!
       end
@@ -184,9 +177,8 @@ RSpec.describe SystemCommand do
       let(:sudo) { true }
       let(:sudo_as_root) { false }
 
-      it "passes the environment variables as command-line arguments" do
-        expect(command)
-          .to receive(:exec3)
+      let(:exec3_call) do
+        receive(:exec3)
           .with(
             an_instance_of(Hash), "/usr/bin/sudo", "-E",
             "A=1", "B=2", "C=3", "--", "env", *env_args, pgroup: nil
@@ -194,6 +186,10 @@ RSpec.describe SystemCommand do
           .and_wrap_original do |original_exec3, *_, &block|
             original_exec3.call({}, "true", &block)
           end
+      end
+
+      it "passes the environment variables as command-line arguments" do
+        expect(command).to exec3_call
 
         command.run!
       end
@@ -203,9 +199,8 @@ RSpec.describe SystemCommand do
       let(:sudo) { true }
       let(:sudo_as_root) { true }
 
-      it "passes the environment variables as command-line arguments" do
-        expect(command)
-          .to receive(:exec3)
+      let(:exec3_call) do
+        receive(:exec3)
           .with(
             an_instance_of(Hash), "/usr/bin/sudo", "-u", "root",
             "-E", "A=1", "B=2", "C=3", "--", "env", *env_args, pgroup: nil
@@ -213,6 +208,10 @@ RSpec.describe SystemCommand do
           .and_wrap_original do |original_exec3, *_, &block|
             original_exec3.call({}, "true", &block)
           end
+      end
+
+      it "passes the environment variables as command-line arguments" do
+        expect(command).to exec3_call
 
         command.run!
       end
@@ -389,19 +388,22 @@ RSpec.describe SystemCommand do
   end
 
   context "when the timeout expires" do
-    it "kills the whole process group, including descendants ignoring TERM", :aggregate_failures do
-      pid_file = mktmpdir/"pid"
-      script = "(trap '' TERM; exec sleep 30) & echo $! > #{pid_file}; wait"
-      expect { described_class.run("/bin/sh", args: ["-c", script], timeout: 0.5) }.to raise_error(Timeout::Error)
-
+    subject(:poll_grandchild) do
       grandchild_pid = pid_file.read.to_i
+      10.times do
+        Process.kill(0, grandchild_pid)
+        sleep(0.1)
+      end
+    end
+
+    let(:pid_file) { mktmpdir/"pid" }
+
+    let(:script) { "(trap '' TERM; exec sleep 30) & echo $! > #{pid_file}; wait" }
+
+    it "kills the whole process group, including descendants ignoring TERM", :aggregate_failures do
+      expect { described_class.run("/bin/sh", args: ["-c", script], timeout: 0.5) }.to raise_error(Timeout::Error)
       # The orphaned grandchild is reaped by `init`/`launchd` asynchronously.
-      expect do
-        10.times do
-          Process.kill(0, grandchild_pid)
-          sleep(0.1)
-        end
-      end.to raise_error(Errno::ESRCH)
+      expect { poll_grandchild }.to raise_error(Errno::ESRCH)
     end
   end
 
@@ -440,14 +442,11 @@ RSpec.describe SystemCommand do
     end
 
     it 'does not format `stderr` when it starts with \r' do
-      expect do
-        Class.new.extend(SystemCommand::Mixin).system_command \
-          "bash",
-          args: [
-            "-c",
-            'printf "\r%s" "###################                                                       27.6%" 1>&2',
-          ]
-      end.to output(
+      args = [
+        "-c",
+        'printf "\r%s" "###################                                                       27.6%" 1>&2',
+      ]
+      expect { Class.new.extend(SystemCommand::Mixin).system_command "bash", args: }.to output(
         "\r###################                                                       27.6%",
       ).to_stderr
     end
@@ -485,10 +484,7 @@ RSpec.describe SystemCommand do
         redacted_msg = /#{Regexp.escape("username:******")}/
         expect do
           ENV["PASSWORD"] = "hunter2"
-          described_class.run! "curl",
-                               args:    %w[--user username:hunter2],
-                               debug:   true,
-                               verbose: true
+          described_class.run! "curl", args: %w[--user username:hunter2], debug: true, verbose: true
         end.to raise_error(ErrorDuringExecution, redacted_msg).and output(redacted_msg).to_stderr
       end
     end
@@ -509,18 +505,15 @@ RSpec.describe SystemCommand do
         redacted_msg = /#{Regexp.escape("username:******")}/
         expect do
           ENV["PASSWORD"] = "hunter2"
-          described_class.run! "echo",
-                               args:         %w[username:hunter2],
-                               print_stdout: true,
-                               verbose:      true
+          described_class.run! "echo", args: %w[username:hunter2], print_stdout: true, verbose: true
         end.to output(redacted_msg).to_stdout
       end
     end
 
     context "when a `SIGINT` handler is set in the parent process" do
-      it "is not interrupted" do
-        start_time = Time.now
+      let!(:start_time) { Time.now }
 
+      before do
         pid = fork do
           trap("INT") do
             # Ignore SIGINT.
@@ -535,7 +528,9 @@ RSpec.describe SystemCommand do
         Process.kill("INT", pid)
 
         Process.waitpid(pid)
+      end
 
+      it "is not interrupted" do
         expect(Time.now - start_time).to be >= 1
       end
     end

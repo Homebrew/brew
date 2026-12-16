@@ -50,16 +50,19 @@ RSpec.describe OS::Mac::CLTSDKLocator do
     let(:big_sur_sdk_prefix) { TEST_FIXTURE_DIR/"sdks/big_sur" }
     let(:malformed_sdk_prefix) { TEST_FIXTURE_DIR/"sdks/malformed" }
 
-    it "reads the SDKSettings.json version of unversioned SDKs folders", :aggregate_failures do
-      allow(locator).to receive(:sdk_prefix).and_return(big_sur_sdk_prefix.to_s)
+    context "with unversioned SDK directories" do
+      let(:sdks) { locator.all_sdks }
 
-      sdks = locator.all_sdks
-      expect(sdks.count).to eq(1)
+      before { allow(locator).to receive(:sdk_prefix).and_return(big_sur_sdk_prefix.to_s) }
 
-      sdk = sdks.first
-      expect(sdk.path).to eq(big_sur_sdk_prefix/"MacOSX.sdk")
-      expect(sdk.version).to eq(MacOSVersion.new("11"))
-      expect(sdk.source).to eq(:clt)
+      it "reads the version from SDKSettings.json", :aggregate_failures do
+        expect(sdks.count).to eq(1)
+
+        sdk = sdks.first
+        expect(sdk.path).to eq(big_sur_sdk_prefix/"MacOSX.sdk")
+        expect(sdk.version).to eq(MacOSVersion.new("11"))
+        expect(sdk.source).to eq(:clt)
+      end
     end
 
     it "rejects malformed sdks" do

@@ -92,22 +92,30 @@ RSpec.describe Patch do
       end.to raise_error(ArgumentError, "Patch file must be a relative path within the repository.")
     end
 
-    it "rejects local file patches with URLs" do
-      expect do
+    context "with URLs" do
+      let(:invalid_patch) do
         described_class.create(:p1, nil) do
           file "Patches/foo.diff"
           url "https://brew.sh/foo.diff"
         end
-      end.to raise_error(ArgumentError, "Patch cannot have both `file` and `url`.")
+      end
+
+      it "rejects local file patches" do
+        expect { invalid_patch }.to raise_error(ArgumentError, "Patch cannot have both `file` and `url`.")
+      end
     end
 
-    it "rejects local file patches with sha256" do
-      expect do
+    context "with sha256" do
+      let(:invalid_patch) do
         described_class.create(:p1, nil) do
           file "Patches/foo.diff"
           sha256 "63376b8fdd6613a91976106d9376069274191860cd58f039b29ff16de1925621"
         end
-      end.to raise_error(ArgumentError, "Patch cannot use `sha256` with `file`.")
+      end
+
+      it "rejects local file patches" do
+        expect { invalid_patch }.to raise_error(ArgumentError, "Patch cannot use `sha256` with `file`.")
+      end
     end
 
     it "accepts local file patches with directory" do
@@ -119,25 +127,34 @@ RSpec.describe Patch do
       expect(patch).to be_a(LocalPatch).and have_attributes(directory: "subdir")
     end
 
-    it "rejects local file patches with apply" do
-      expect do
+    context "with apply" do
+      let(:invalid_patch) do
         described_class.create(:p1, nil) do
           file "Patches/foo.diff"
           apply "foo.diff"
         end
-      end.to raise_error(ArgumentError, "Patch cannot use `apply` with `file`.")
+      end
+
+      it "rejects local file patches" do
+        expect { invalid_patch }.to raise_error(ArgumentError, "Patch cannot use `apply` with `file`.")
+      end
     end
   end
 
   describe ".extract_cves" do
-    it "extracts and normalises CVE identifiers from strings" do
-      result = described_class.extract_cves(
-        "patches/any/CVE-2024-2961.patch",
-        "patches/28-cve-2022-0529-and-cve-2022-0530.patch",
-        "patches/any/CVE-2024-33601_33602.patch",
-        "https://example.com/fix.diff",
-      )
-      expect(result).to eq(%w[CVE-2024-2961 CVE-2022-0529 CVE-2022-0530 CVE-2024-33601])
+    context "with strings containing CVE identifiers" do
+      let(:result) do
+        described_class.extract_cves(
+          "patches/any/CVE-2024-2961.patch",
+          "patches/28-cve-2022-0529-and-cve-2022-0530.patch",
+          "patches/any/CVE-2024-33601_33602.patch",
+          "https://example.com/fix.diff",
+        )
+      end
+
+      it "extracts and normalises the identifiers" do
+        expect(result).to eq(%w[CVE-2024-2961 CVE-2022-0529 CVE-2022-0530 CVE-2024-33601])
+      end
     end
 
     it "returns an empty array when nothing matches" do
@@ -209,32 +226,34 @@ RSpec.describe Patch do
     it "rejects an Index header that escapes via `..`", :needs_macos do
       skip "Requires BSD `patch`." if MacOS.version < :ventura
 
-      mktmpdir do |base|
-        patch = <<~EOS
-          Index: a/../escape.txt
-          ===================================================================
-          @@ -0,0 +1 @@
-          +owned
-        EOS
-
-        expect { described_class.ensure_targets_within!(patch, strip: :p1, base:) }
-          .to raise_error(/escapes the staged source tree/)
-      end
-    end
-
-    it "rejects an ed-format diff, whose targets `patch` never reports" do
       base = mktmpdir
-      (base/"src").mkpath
-      (base/"src/foo.c").write("old\n")
       patch = <<~EOS
-        Index: a/src/foo.c
-        1c
-        owned
-        .
+        Index: a/../escape.txt
+        ===================================================================
+        @@ -0,0 +1 @@
+        +owned
       EOS
 
       expect { described_class.ensure_targets_within!(patch, strip: :p1, base:) }
-        .to raise_error(/no target paths to verify/)
+        .to raise_error(/escapes the staged source tree/)
+    end
+
+    context "with an ed-format diff" do
+      let(:base) { mktmpdir }
+
+      it "rejects the diff because `patch` does not report its targets" do
+        (base/"src").mkpath
+        (base/"src/foo.c").write("old\n")
+        patch = <<~EOS
+          Index: a/src/foo.c
+          1c
+          owned
+          .
+        EOS
+
+        expect { described_class.ensure_targets_within!(patch, strip: :p1, base:) }
+          .to raise_error(/no target paths to verify/)
+      end
     end
 
     it "allows a normal-format diff, whose hunk headers resemble ed commands" do
@@ -292,13 +311,17 @@ RSpec.describe Patch do
         .to raise_error(/escapes the staged source tree/)
     end
 
-    it "rejects an escaping source named in a GNU patch copy diagnostic" do
-      mktmpdir do |base|
+    context "with a GNU patch copy diagnostic" do
+      let!(:base) { mktmpdir }
+
+      before do
         allow(Sandbox).to receive(:capture).and_return(
           instance_double(SystemCommand::Result,
                           merged_output: "checking file src/bar.c (copied from ../escape.txt)\n"),
         )
+      end
 
+      it "rejects a source outside the tree" do
         expect { described_class.ensure_targets_within!("--- a/src/bar.c\n", strip: :p1, base:) }
           .to raise_error(/escapes the staged source tree/)
       end
@@ -307,38 +330,42 @@ RSpec.describe Patch do
     it "rejects an escaping target that `patch` only names as a reject file", :needs_macos do
       skip "Requires BSD `patch`." if MacOS.version < :ventura
 
-      mktmpdir do |base|
-        patch = <<~EOS
-          --- a/../escape.txt
-          +++ b/../escape.txt
-          @@ -1 +1 @@
-          -old
-          +owned
-        EOS
+      base = mktmpdir
+      patch = <<~EOS
+        --- a/../escape.txt
+        +++ b/../escape.txt
+        @@ -1 +1 @@
+        -old
+        +owned
+      EOS
 
-        expect { described_class.ensure_targets_within!(patch, strip: :p1, base:) }
-          .to raise_error(/escapes the staged source tree/)
-      end
+      expect { described_class.ensure_targets_within!(patch, strip: :p1, base:) }
+        .to raise_error(/escapes the staged source tree/)
     end
 
-    it "rejects a target reaching outside through a symlinked directory", :needs_macos do
-      skip "Requires BSD `patch`." if MacOS.version < :ventura
+    context "with a symlinked directory" do
+      let(:base) { mktmpdir }
 
-      mktmpdir do |base|
-        (base/"src").mkpath
-        outside = base.parent/"outside"
-        outside.mkpath
-        (outside/"victim.txt").write("old\n")
-        FileUtils.ln_s(outside.to_s, (base/"src/lnk").to_s)
-
-        patch = <<~EOS
+      let(:patch) do
+        <<~EOS
           --- a/src/lnk/../victim.txt
           +++ b/src/lnk/../victim.txt
           @@ -1 +1 @@
           -old
           +owned
         EOS
+      end
 
+      before do
+        skip "Requires BSD `patch`." if MacOS.version < :ventura
+        (base/"src").mkpath
+        outside = base.parent/"outside"
+        outside.mkpath
+        (outside/"victim.txt").write("old\n")
+        FileUtils.ln_s(outside.to_s, (base/"src/lnk").to_s)
+      end
+
+      it "rejects a target reaching outside through a symlinked directory", :needs_macos do
         expect { described_class.ensure_targets_within!(patch, strip: :p1, base:) }
           .to raise_error(/escapes the staged source tree/)
       end
@@ -386,52 +413,76 @@ RSpec.describe Patch do
   end
 
   describe "#resolves" do
-    it "merges explicit resolves with CVEs inferred from url and apply paths" do
-      patch = described_class.create(:p1, nil) do
-        url "https://example.com/CVE-2024-1111.patch"
-        apply "patches/cve-2024-2222.patch"
-        resolves "CVE-2024-3333"
+    context "with CVEs inferred from url and apply paths" do
+      let(:typed_patch) do
+        patch = described_class.create(:p1, nil) do
+          url "https://example.com/CVE-2024-1111.patch"
+          apply "patches/cve-2024-2222.patch"
+          resolves "CVE-2024-3333"
+        end
+        T.cast(patch, ExternalPatch)
       end
-      patch = T.cast(patch, ExternalPatch)
-      expect(patch.resolves).to eq(["CVE-2024-3333", "CVE-2024-1111", "CVE-2024-2222"])
+
+      it "merges explicit resolves" do
+        expect(typed_patch.resolves).to eq(["CVE-2024-3333", "CVE-2024-1111", "CVE-2024-2222"])
+      end
     end
 
-    it "carries explicit resolves through to a local file patch and infers from the file path" do
-      patch = described_class.create(:p1, nil) do
-        file "Patches/CVE-2024-1234.diff"
-        resolves "CVE-2024-5678"
+    context "with a local file patch" do
+      let(:typed_patch) do
+        patch = described_class.create(:p1, nil) do
+          file "Patches/CVE-2024-1234.diff"
+          resolves "CVE-2024-5678"
+        end
+        T.cast(patch, LocalPatch)
       end
-      patch = T.cast(patch, LocalPatch)
-      expect(patch.resolves).to eq(["CVE-2024-5678", "CVE-2024-1234"])
+
+      it "preserves explicit resolves and infers CVEs from the file path" do
+        expect(typed_patch.resolves).to eq(["CVE-2024-5678", "CVE-2024-1234"])
+      end
     end
   end
 
   describe "#type" do
-    it "stores a valid type on an external patch" do
-      patch = described_class.create(:p1, nil) do
-        url "https://example.com/foo.diff"
-        type :backport
+    context "with an external patch" do
+      let(:typed_patch) do
+        patch = described_class.create(:p1, nil) do
+          url "https://example.com/foo.diff"
+          type :backport
+        end
+        T.cast(patch, ExternalPatch)
       end
-      patch = T.cast(patch, ExternalPatch)
-      expect(patch.type).to eq(:backport)
+
+      it "stores a valid type" do
+        expect(typed_patch.type).to eq(:backport)
+      end
     end
 
-    it "carries type through to a local file patch" do
-      patch = described_class.create(:p1, nil) do
-        file "Patches/foo.diff"
-        type :unofficial
+    context "with a local file patch" do
+      let(:typed_patch) do
+        patch = described_class.create(:p1, nil) do
+          file "Patches/foo.diff"
+          type :unofficial
+        end
+        T.cast(patch, LocalPatch)
       end
-      patch = T.cast(patch, LocalPatch)
-      expect(patch.type).to eq(:unofficial)
+
+      it "preserves the type" do
+        expect(typed_patch.type).to eq(:unofficial)
+      end
     end
 
-    it "rejects invalid types" do
-      expect do
+    context "with an invalid patch type" do
+      let(:invalid_patch) do
         described_class.create(:p1, nil) do
           url "https://example.com/foo.diff"
           type :hotfix
         end
-      end.to raise_error(ArgumentError, /Patch type must be one of/)
+      end
+
+      it "rejects the type" do
+        expect { invalid_patch }.to raise_error(ArgumentError, /Patch type must be one of/)
+      end
     end
   end
 
@@ -447,16 +498,18 @@ RSpec.describe Patch do
       end
     end
 
-    it "returns applied patch files", :aggregate_failures do
+    it "accumulates individual patch files", :aggregate_failures do
       patch.resource.apply("patch1.diff")
       expect(patch.patch_files).to eq(["patch1.diff"])
 
       patch.resource.apply("patch2.diff", "patch3.diff")
       expect(patch.patch_files).to eq(["patch1.diff", "patch2.diff", "patch3.diff"])
+    end
 
+    it "deduplicates files across array and positional arguments", :aggregate_failures do
+      patch.resource.apply("patch1.diff", "patch2.diff", "patch3.diff")
       patch.resource.apply(["patch4.diff", "patch5.diff"])
       expect(patch.patch_files.count).to eq(5)
-
       patch.resource.apply("patch4.diff", ["patch5.diff", "patch6.diff"], "patch7.diff")
       expect(patch.patch_files.count).to eq(7)
     end
@@ -483,6 +536,17 @@ RSpec.describe Patch do
   end
 
   describe StringPatch do
+    let(:tmpdir) { mktmpdir }
+
+    let!(:patch) do
+      described_class.new(:p1, <<~EOS)
+        Index: a/../evil
+        ===================================================================
+        @@ -0,0 +1 @@
+        +owned
+      EOS
+    end
+
     it "applies a patch whose target stays within the source tree" do
       patch = described_class.new(:p1, <<~EOS)
         --- a/foo
@@ -491,66 +555,64 @@ RSpec.describe Patch do
         -old
         +new
       EOS
-      mktmpdir do |dir|
-        (dir/"source").mkpath
-        (dir/"source/foo").write("old\n")
-        Dir.chdir(dir/"source") { patch.apply }
+      (tmpdir/"source").mkpath
+      (tmpdir/"source/foo").write("old\n")
+      Dir.chdir(tmpdir/"source") { patch.apply }
 
-        expect((dir/"source/foo").read).to eq("new\n")
-      end
+      expect((tmpdir/"source/foo").read).to eq("new\n")
     end
 
     it "refuses to apply a patch whose target escapes the source tree", :aggregate_failures do
-      patch = described_class.new(:p1, <<~EOS)
-        Index: a/../evil
-        ===================================================================
-        @@ -0,0 +1 @@
-        +owned
-      EOS
-      mktmpdir do |dir|
-        (dir/"source").mkpath
-        Dir.chdir(dir/"source") do
+      (tmpdir/"source").mkpath
+      Dir.chdir(tmpdir/"source") do
+        expect { patch.apply }.to raise_error(StandardError)
+      end
+      expect(tmpdir/"evil").not_to exist
+    end
+
+    context "with a Perforce target" do
+      let!(:patch) do
+        described_class.new(:p1, <<~EOS)
+          ==== a/../evil ====
+          @@ -0,0 +1 @@
+          +owned
+        EOS
+      end
+
+      it "prevents the target from escaping the source tree", :aggregate_failures do
+        (tmpdir/"source").mkpath
+        Dir.chdir(tmpdir/"source") do
           expect { patch.apply }.to raise_error(StandardError)
         end
-        expect(dir/"evil").not_to exist
+        expect(tmpdir/"evil").not_to exist
       end
     end
 
-    it "does not let a Perforce target escape the source tree", :aggregate_failures do
-      patch = described_class.new(:p1, <<~EOS)
-        ==== a/../evil ====
-        @@ -0,0 +1 @@
-        +owned
-      EOS
-      mktmpdir do |dir|
-        (dir/"source").mkpath
-        Dir.chdir(dir/"source") do
+    context "with a standard target" do
+      let!(:patch) do
+        described_class.new(:p1, <<~EOS)
+          --- a/../evil
+          +++ b/../evil
+          @@ -0,0 +1 @@
+          +owned
+        EOS
+      end
+
+      it "prevents the target from escaping the source tree", :aggregate_failures do
+        (tmpdir/"source").mkpath
+        Dir.chdir(tmpdir/"source") do
           expect { patch.apply }.to raise_error(StandardError)
         end
-        expect(dir/"evil").not_to exist
+        expect(tmpdir/"evil").not_to exist
       end
     end
 
-    it "does not let a standard target escape the source tree", :aggregate_failures do
-      patch = described_class.new(:p1, <<~EOS)
-        --- a/../evil
-        +++ b/../evil
-        @@ -0,0 +1 @@
-        +owned
-      EOS
-      mktmpdir do |dir|
-        (dir/"source").mkpath
-        Dir.chdir(dir/"source") do
-          expect { patch.apply }.to raise_error(StandardError)
-        end
-        expect(dir/"evil").not_to exist
-      end
-    end
+    context "with an absolute target" do
+      let(:escape) { tmpdir/"evil" }
 
-    it "does not let an absolute target escape the source tree", :aggregate_failures do
-      mktmpdir do |dir|
-        (dir/"source").mkpath
-        escape = dir/"evil"
+      before { (tmpdir/"source").mkpath }
+
+      it "prevents the target from escaping the source tree", :aggregate_failures do
         patch = described_class.new(:p0, <<~EOS)
           Index: #{escape}
           ===================================================================
@@ -558,32 +620,38 @@ RSpec.describe Patch do
           +owned
         EOS
 
-        Dir.chdir(dir/"source") do
+        Dir.chdir(tmpdir/"source") do
           expect { patch.apply }.to raise_error(StandardError)
         end
         expect(escape).not_to exist
       end
     end
 
-    it "does not let one escaping target in a multi-file patch escape the source tree", :aggregate_failures do
-      patch = described_class.new(:p1, <<~EOS)
-        --- a/decoy.c
-        +++ b/decoy.c
-        @@ -1 +1 @@
-        -old
-        +new
-        Index: a/../evil
-        ===================================================================
-        @@ -0,0 +1 @@
-        +owned
-      EOS
-      mktmpdir do |dir|
-        (dir/"source").mkpath
-        (dir/"source/decoy.c").write("old\n")
-        Dir.chdir(dir/"source") do
+    context "with a multi-file patch containing one escaping target" do
+      let!(:patch) do
+        described_class.new(:p1, <<~EOS)
+          --- a/decoy.c
+          +++ b/decoy.c
+          @@ -1 +1 @@
+          -old
+          +new
+          Index: a/../evil
+          ===================================================================
+          @@ -0,0 +1 @@
+          +owned
+        EOS
+      end
+
+      before do
+        (tmpdir/"source").mkpath
+        (tmpdir/"source/decoy.c").write("old\n")
+      end
+
+      it "prevents the target from escaping the source tree", :aggregate_failures do
+        Dir.chdir(tmpdir/"source") do
           expect { patch.apply }.to raise_error(StandardError)
         end
-        expect(dir/"evil").not_to exist
+        expect(tmpdir/"evil").not_to exist
       end
     end
   end

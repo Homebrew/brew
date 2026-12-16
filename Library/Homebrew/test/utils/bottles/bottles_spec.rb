@@ -292,8 +292,9 @@ RSpec.describe Utils::Bottles do
   end
 
   describe "#tag", :needs_macos do
+    before { allow(MacOS).to receive(:version).and_return(MacOSVersion.new("11.0")) }
+
     it "returns :big_sur or :arm64_big_sur on Big Sur", :aggregate_failures do
-      allow(MacOS).to receive(:version).and_return(MacOSVersion.new("11.0"))
       if Hardware::CPU.intel?
         expect(described_class.tag).to eq(:big_sur)
       else

@@ -30,15 +30,21 @@ RSpec.describe Utils::Disclaim do
     catch(:exec) { described_class.exec(["/bin/echo", "hello world"]) }
   end
 
-  it "passes arguments and the environment without shell interpretation" do
-    ENV["HOMEBREW_DISCLAIM_TEST"] = "hello world"
-    expect(functions.fetch("posix_spawn")).to receive(:call).with(
-      nil, "/bin/echo", nil, anything,
-      satisfy { |argv| argv.unpack("p*") == ["/bin/echo", "$(exit 1)", "", nil] },
-      satisfy { |envp| envp.unpack("p*").grep(/HOMEBREW_DISCLAIM_TEST/) == ["HOMEBREW_DISCLAIM_TEST=hello world"] }
-    ).and_throw(:exec)
+  context "without shell interpretation" do
+    let(:callback) do
+      receive(:call).with(
+        nil, "/bin/echo", nil, anything,
+        satisfy { |argv| argv.unpack("p*") == ["/bin/echo", "$(exit 1)", "", nil] },
+        satisfy { |envp| envp.unpack("p*").grep(/HOMEBREW_DISCLAIM_TEST/) == ["HOMEBREW_DISCLAIM_TEST=hello world"] }
+      ).and_throw(:exec)
+    end
 
-    catch(:exec) { described_class.exec(["/bin/echo", "$(exit 1)", ""]) }
+    it "passes arguments and the environment" do
+      ENV["HOMEBREW_DISCLAIM_TEST"] = "hello world"
+      expect(functions.fetch("posix_spawn")).to callback
+
+      catch(:exec) { described_class.exec(["/bin/echo", "$(exit 1)", ""]) }
+    end
   end
 
   it "stops when any native setup or spawn call fails" do
@@ -51,75 +57,64 @@ RSpec.describe Utils::Disclaim do
     end
   end
 
-  it "destroys initialised attributes when spawning fails" do
+  it "destroys initialised attributes when spawning fails", :aggregate_failures do
     allow(functions.fetch("posix_spawn")).to receive(:call).and_return(Errno::ENOENT::Errno)
     expect(functions.fetch("posix_spawnattr_destroy")).to receive(:call)
-
-    begin
-      described_class.exec(["/missing"])
-    rescue Errno::ENOENT
-      nil
-    end
+    expect { described_class.exec(["/missing"]) }.to raise_error(Errno::ENOENT)
   end
 
-  it "does not destroy uninitialised attributes" do
+  it "does not destroy uninitialised attributes", :aggregate_failures do
     allow(functions.fetch("posix_spawnattr_init")).to receive(:call).and_return(Errno::ENOMEM::Errno)
     expect(functions.fetch("posix_spawnattr_destroy")).not_to receive(:call)
+    expect { described_class.exec(["/bin/echo"]) }.to raise_error(Errno::ENOMEM)
+  end
 
-    begin
-      described_class.exec(["/bin/echo"])
-    rescue Errno::ENOMEM
-      nil
-    end
+  def expect_sandbox_command(argument)
+    executable = "/usr/bin/sandbox-exec"
+    args = ["-p", "(allow default)", "/bin/echo", argument]
+    expect(Kernel).to receive(:exec).with([executable, executable], *args)
+    expect { catch(:exec) { described_class.exec([executable, *args]) } }
+      .to output(/privacy permission isolation is unavailable/).to_stderr
   end
 
   it "keeps the sandbox command when the private API is unavailable", :aggregate_failures do
     allow(Fiddle::Handle::DEFAULT).to receive(:[]).with("responsibility_spawnattrs_setdisclaim")
                                                   .and_raise(Fiddle::DLError)
     expect(functions.fetch("posix_spawnattr_init")).not_to receive(:call)
-    expect(Kernel).to receive(:exec).with(["/usr/bin/sandbox-exec", "/usr/bin/sandbox-exec"],
-                                          "-p", "(allow default)", "/bin/echo", "$(exit 1)")
-
-    expect do
-      catch(:exec) do
-        described_class.exec(["/usr/bin/sandbox-exec", "-p", "(allow default)", "/bin/echo", "$(exit 1)"])
-      end
-    end.to output(/privacy permission isolation is unavailable/).to_stderr
+    expect_sandbox_command("$(exit 1)")
   end
 
   it "keeps the sandbox command when the private API rejects the request", :aggregate_failures do
     allow(functions.fetch("responsibility_spawnattrs_setdisclaim")).to receive(:call).and_return(Errno::EINVAL::Errno)
     expect(functions.fetch("posix_spawn")).not_to receive(:call)
     expect(functions.fetch("posix_spawnattr_destroy")).to receive(:call)
-    expect(Kernel).to receive(:exec).with(["/usr/bin/sandbox-exec", "/usr/bin/sandbox-exec"],
-                                          "-p", "(allow default)", "/bin/echo", "hello world")
-
-    expect do
-      catch(:exec) do
-        described_class.exec(["/usr/bin/sandbox-exec", "-p", "(allow default)", "/bin/echo", "hello world"])
-      end
-    end.to output(/privacy permission isolation is unavailable/).to_stderr
+    expect_sandbox_command("hello world")
   end
 
   it "rejects arguments containing null bytes" do
     expect { described_class.exec(["/bin/echo", "hello\0world"]) }.to raise_error(ArgumentError, /null byte/)
   end
 
-  it "changes native responsibility or warns without changing the PID", :needs_macos do
-    result = SystemCommand.run!(
-      RbConfig.ruby,
-      args: ["-r", HOMEBREW_LIBRARY_PATH/"utils/disclaim", "-e",
-             'ENV["HOMEBREW_DISCLAIM_PID"] = Process.pid.to_s; Utils::Disclaim.exec(ARGV)', "--",
-             RbConfig.ruby, "-r", HOMEBREW_LIBRARY_PATH/"standalone", "-rfiddle", "-e", <<~RUBY],
-               responsible = Fiddle::Function.new(
-                 Fiddle::Handle::DEFAULT["responsibility_get_pid_responsible_for_pid"],
-                 [Fiddle::TYPE_INT], Fiddle::TYPE_INT
-               ).call(Process.pid)
-               abort "PID changed" unless Process.pid == ENV.fetch("HOMEBREW_DISCLAIM_PID").to_i
-               puts responsible == Process.pid
-             RUBY
-    )
-    expect(result.stdout + result.stderr)
-      .to match(/^true$|^Warning: macOS privacy permission isolation is unavailable\./)
+  context "without changing the PID" do
+    let(:result) do
+      SystemCommand.run!(
+        RbConfig.ruby,
+        args: ["-r", HOMEBREW_LIBRARY_PATH/"utils/disclaim", "-e",
+               'ENV["HOMEBREW_DISCLAIM_PID"] = Process.pid.to_s; Utils::Disclaim.exec(ARGV)', "--",
+               RbConfig.ruby, "-r", HOMEBREW_LIBRARY_PATH/"standalone", "-rfiddle", "-e", <<~RUBY],
+                 responsible = Fiddle::Function.new(
+                   Fiddle::Handle::DEFAULT["responsibility_get_pid_responsible_for_pid"],
+                   [Fiddle::TYPE_INT], Fiddle::TYPE_INT
+                 ).call(Process.pid)
+                 abort "PID changed" unless Process.pid == ENV.fetch("HOMEBREW_DISCLAIM_PID").to_i
+                 puts responsible == Process.pid
+               RUBY
+      )
+    end
+
+    it "changes native responsibility or warns", :needs_macos do
+      expect(result.stdout + result.stderr)
+        .to match(/^true$|^Warning: macOS privacy permission isolation is unavailable\./)
+    end
   end
 end

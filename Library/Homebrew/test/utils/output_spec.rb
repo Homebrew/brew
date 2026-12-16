@@ -295,17 +295,21 @@ RSpec.describe Utils::Output do
   end
 
   describe "#pretty_duration" do
-    it "converts seconds to a human-readable string", :aggregate_failures do
-      expect(described_class.pretty_duration(1)).to eq("1 second")
-      expect(described_class.pretty_duration(2.5)).to eq("2 seconds")
-      expect(described_class.pretty_duration(42)).to eq("42 seconds")
-      expect(described_class.pretty_duration(240)).to eq("4 minutes")
-      expect(described_class.pretty_duration(252.45)).to eq("4 minutes 12 seconds")
-      expect(described_class.pretty_duration(300)).to eq("5 minutes")
-      expect(described_class.pretty_duration(365)).to eq("6 minutes")
-      expect(described_class.pretty_duration(3600)).to eq("1 hour")
-      expect(described_class.pretty_duration(3660)).to eq("1 hour 1 minute")
-      expect(described_class.pretty_duration(73_085)).to eq("20 hours 18 minutes")
+    test_each_hash({
+      1      => "1 second",
+      2.5    => "2 seconds",
+      42     => "42 seconds",
+      240    => "4 minutes",
+      252.45 => "4 minutes 12 seconds",
+      300    => "5 minutes",
+      365    => "6 minutes",
+      3600   => "1 hour",
+      3660   => "1 hour 1 minute",
+      73_085 => "20 hours 18 minutes",
+    }) do |seconds, expected|
+      it "formats #{seconds} seconds" do
+        expect(described_class.pretty_duration(seconds)).to eq(expected)
+      end
     end
   end
 
@@ -338,31 +342,21 @@ RSpec.describe Utils::Output do
   end
 
   describe "#odeprecated" do
-    context "when deprecations are warnings" do
+    shared_context "when deprecations are warnings" do
       before do
         Homebrew.raise_deprecation_exceptions = false
         ENV.delete("HOMEBREW_DEVELOPER")
       end
+    end
 
-      it "warns once across receivers and backtraces" do
-        expect do
-          2.times do |i|
-            Class.new { include Utils::Output::Mixin }
-                 .new
-                 .odeprecated("method", caller: ["formula.rb:12", "caller.rb:#{i}"])
-          end
-        end.to output("Warning: Calling method is deprecated! There is no replacement.\n").to_stderr
-      end
+    context "when deprecations are warnings" do
+      include_context "when deprecations are warnings"
 
       it "warns for each distinct tap location" do
         expect(described_class).to receive(:opoo).exactly(3).times
-
         %w[foo.rb:6 foo.rb:8 bar.rb:6].each do |location|
-          2.times do
-            described_class.odeprecated(
-              "method", caller: ["#{HOMEBREW_LIBRARY}/Taps/playbrew/homebrew-play/Casks/#{location}"]
-            )
-          end
+          caller = ["#{HOMEBREW_LIBRARY}/Taps/playbrew/homebrew-play/Casks/#{location}"]
+          2.times { described_class.odeprecated("method", caller:) }
         end
       end
 
@@ -384,6 +378,24 @@ RSpec.describe Utils::Output do
       end
     end
 
+    context "when deprecations are warnings with different receivers" do
+      subject(:deprecate) do
+        2.times do |i|
+          Class.new { include Utils::Output::Mixin }
+               .new
+               .odeprecated("method", caller: ["formula.rb:12", "caller.rb:#{i}"])
+        end
+      end
+
+      include_context "when deprecations are warnings"
+
+      it "warns once" do
+        expect do
+          deprecate
+        end.to output("Warning: Calling method is deprecated! There is no replacement.\n").to_stderr
+      end
+    end
+
     it "raises on repeated calls to disabled methods" do
       expect do
         described_class.odisabled("method", caller: ["formula.rb:12"])
@@ -401,40 +413,49 @@ RSpec.describe Utils::Output do
       ).to_stderr.and raise_error(MethodDeprecatedError, "Calling method is deprecated! Use replacement instead.")
     end
 
-    it "preserves the backtrace without consulting a rejecting handler twice" do
-      require "ignorable"
+    context "with a deprecated method and an explicit backtrace" do
+      let(:raised_error) do
+        require "ignorable"
 
-      errors = []
-      raised = nil
-      begin
-        Ignorable.hook_raise(on_ignorable: lambda { |error|
-          errors << error
-          :raise
-        }) do
-          described_class.odeprecated("method", "replacement", caller: ["formula.rb:12"])
+        errors = []
+        raised = nil
+        begin
+          Ignorable.hook_raise(on_ignorable: lambda { |error|
+            errors << error
+            :raise
+          }) { described_class.odeprecated("method", "replacement", caller: ["formula.rb:12"]) }
+        rescue MethodDeprecatedError => e
+          raised = e
         end
-      rescue MethodDeprecatedError => e
-        raised = e
+        [raised, errors]
       end
-      expect([raised&.backtrace, errors]).to match [["formula.rb:12"], [equal(raised)]]
+
+      it "preserves the backtrace and reports the error" do
+        raised, errors = raised_error
+        expect([raised&.backtrace, errors]).to match [["formula.rb:12"], [equal(raised)]]
+      end
     end
 
-    it "raises a MethodDeprecatedError with the third-party tap destination on Tier 3" do
-      require "diagnostic"
-      allow(Homebrew::Diagnostic).to receive(:support_tier).and_return(3)
-      allow(OS).to receive(:third_party_homebrew).and_return(nil)
-      stub_const("OS::ISSUES_URL", "https://docs.brew.sh/Troubleshooting")
-      ENV.delete("HOMEBREW_DEVELOPER")
-      expect do
+    context "with the third-party tap destination on Tier 3" do
+      let(:deprecation) do
+        require "diagnostic"
+        allow(Homebrew::Diagnostic).to receive(:support_tier).and_return(3)
+        allow(OS).to receive(:third_party_homebrew).and_return(nil)
+        stub_const("OS::ISSUES_URL", "https://docs.brew.sh/Troubleshooting")
+        ENV.delete("HOMEBREW_DEVELOPER")
         described_class.odeprecated(
           "method", "replacement",
           caller:  ["#{HOMEBREW_LIBRARY}/Taps/playbrew/homebrew-play/"],
           disable: true
         )
-      end.to raise_error(
-        MethodDeprecatedError,
-        %r{method.*replacement.*playbrew/homebrew-play.*/Taps/playbrew/homebrew-play/}m,
-      )
+      end
+
+      it "raises a MethodDeprecatedError" do
+        expect { deprecation }.to raise_error(
+          MethodDeprecatedError,
+          %r{method.*replacement.*playbrew/homebrew-play.*/Taps/playbrew/homebrew-play/}m,
+        )
+      end
     end
   end
 end

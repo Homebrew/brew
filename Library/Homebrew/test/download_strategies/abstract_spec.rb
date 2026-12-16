@@ -11,12 +11,19 @@ RSpec.describe AbstractDownloadStrategy do
   let(:url) { "https://example.com/foo.tar.gz" }
   let(:version) { nil }
 
-  specify "#source_modified_time" do
-    mktmpdir("mtime").cd do
-      FileUtils.touch "foo", mtime: Time.now - 10
-      FileUtils.touch "bar", mtime: Time.now - 100
-      FileUtils.ln_s "not-exist", "baz"
-      expect(strategy.source_modified_time).to eq(File.mtime("foo"))
+  context "with a missing symlink target" do
+    let(:directory) { mktmpdir("mtime") }
+
+    before do
+      directory.cd do
+        FileUtils.touch "foo", mtime: Time.now - 10
+        FileUtils.touch "bar", mtime: Time.now - 100
+        FileUtils.ln_s "not-exist", "baz"
+      end
+    end
+
+    specify "#source_modified_time" do
+      directory.cd { expect(strategy.source_modified_time).to eq(File.mtime("foo")) }
     end
   end
 

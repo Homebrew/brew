@@ -5,9 +5,8 @@ require "download_strategy"
 require "utils/svn"
 
 RSpec.describe SubversionDownloadStrategy do
-  subject(:strategy) { described_class.new(url, name, version, **specs) }
+  subject(:strategy) { described_class.new(url, "foo", version, **specs) }
 
-  let(:name) { "foo" }
   let(:url) { "https://example.com/foo.tar.gz" }
   let(:version) { "1.2.3" }
   let(:specs) { {} }
@@ -56,21 +55,27 @@ RSpec.describe SubversionDownloadStrategy do
     context "with :revisions set" do
       let(:specs) { { revisions: { trunk: "10", "external" => "11" } } }
 
-      it "keeps checkout operands after options", :aggregate_failures do
-        external_url = "-example"
+      let(:command_call) do
+        receive(:system_command!)
+          .with("svn", hash_including(args: ["checkout", "--quiet", "-r", "11", "--ignore-externals", "--",
+                                             external_url, strategy.cached_location/"external"]))
+          .and_return(instance_double(SystemCommand::Result))
+      end
 
+      let(:external_url) { "-example" }
+
+      before do
         allow(strategy).to receive(:silent_command)
           .with("svn", args: ["propget", "svn:externals", strategy.cached_location])
           .and_return(instance_double(SystemCommand::Result, stdout: "external #{external_url}\n"))
+      end
 
+      it "keeps checkout operands after options", :aggregate_failures do
         expect(strategy).to receive(:system_command!)
           .with("svn", hash_including(args: ["checkout", "--quiet", "-r", "10", "--ignore-externals", "--", url,
                                              strategy.cached_location]))
           .and_return(instance_double(SystemCommand::Result))
-        expect(strategy).to receive(:system_command!)
-          .with("svn", hash_including(args: ["checkout", "--quiet", "-r", "11", "--ignore-externals", "--",
-                                             external_url, strategy.cached_location/"external"]))
-          .and_return(instance_double(SystemCommand::Result))
+        expect(strategy).to command_call
 
         strategy.fetch
       end

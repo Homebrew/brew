@@ -59,24 +59,18 @@ RSpec.describe Homebrew::Cmd::HelpCmd, :integration_test do
       it "prints the originating tap" do
         with_env(trust_env) { Homebrew::Trust.trust!(:tap, Tap.fetch("trusthelp/foo")) }
 
-        expect do
-          brew "help", "hello-trust-tap", trust_env.merge("SECRET_TOKEN" => "password")
-        end
-          .to output(%r{^From tap: trusthelp/foo$}).to_stdout
-          .and not_to_output.to_stderr
-          .and be_a_success
+        expect { brew "help", "hello-trust-tap", trust_env.merge("SECRET_TOKEN" => "password") }
+          .to output(%r{^From tap: trusthelp/foo$}).to_stdout.and not_to_output.to_stderr.and be_a_success
       end
 
       it "requires trust", :aggregate_failures do
         expect { brew "help", "hello-trust-tap", trust_env.dup }
-          .to output(%r{trusthelp/foo}).to_stderr
-          .and be_a_failure
+          .to output(%r{trusthelp/foo}).to_stderr.and be_a_failure
 
         with_env(trust_env) { Homebrew::Trust.trust!(:command, "trusthelp/foo/hello-trust-tap") }
 
         expect { brew "help", "hello-trust-tap", trust_env.dup }
-          .to output(%r{^From tap: trusthelp/foo$}).to_stdout
-          .and be_a_success
+          .to output(%r{^From tap: trusthelp/foo$}).to_stdout.and be_a_success
       end
     end
 
@@ -116,25 +110,27 @@ RSpec.describe Homebrew::Cmd::HelpCmd, :integration_test do
       SH
       cmd_path.chmod(0755)
 
-      expect { brew "help", "selfdoc" }
-        .to output(/^Usage: brew selfdoc/).to_stdout
-        .and be_a_success
+      expect { brew "help", "selfdoc" }.to output(/^Usage: brew selfdoc/).to_stdout.and be_a_success
     end
 
-    it "renders `#:` help for an external command rather than running it" do
-      tap_path = setup_test_tap
-      cmd_path = write_test_file(tap_path/"cmd/brew-commented", <<~SH)
-        #!/bin/bash
-        #:  * `commented`:
-        #:    Documented via comments.
-        echo "the command body should not have run" >&2
-        exit 1
-      SH
-      cmd_path.chmod(0755)
+    context "for an external command rather than running it" do
+      before do
+        tap_path = setup_test_tap
+        cmd_path = write_test_file(tap_path/"cmd/brew-commented", <<~SH)
+          #!/bin/bash
+          #:  * `commented`:
+          #:    Documented via comments.
+          echo "the command body should not have run" >&2
+          exit 1
+        SH
+        cmd_path.chmod(0755)
+      end
 
-      expect { brew "help", "commented" }
-        .to output(/Documented via comments\./).to_stdout
-        .and be_a_success
+      it "renders `#:` help" do
+        expect { brew "help", "commented" }
+          .to output(/Documented via comments\./).to_stdout
+          .and be_a_success
+      end
     end
   end
 

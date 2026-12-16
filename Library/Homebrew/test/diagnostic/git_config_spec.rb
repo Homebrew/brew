@@ -51,14 +51,18 @@ RSpec.describe Homebrew::Diagnostic::Checks do
       end
     end
 
-    it "accepts successful configuration reads with launcher warnings" do
-      allow(GitDownloadStrategy).to receive(:sandboxed_git).and_wrap_original do |original, *args, **options|
-        original.call(*args, **options).tap do |result|
-          allow(result).to receive(:stderr).and_return("git: warning: confstr() failed; using /tmp instead\n")
+    context "with launcher warnings" do
+      before do
+        allow(GitDownloadStrategy).to receive(:sandboxed_git).and_wrap_original do |original, *args, **options|
+          original.call(*args, **options).tap do |result|
+            allow(result).to receive(:stderr).and_return("git: warning: confstr() failed; using /tmp instead\n")
+          end
         end
       end
 
-      expect(checks.check_git_config_in_sandbox).to be_nil
+      it "accepts successful configuration reads" do
+        expect(checks.check_git_config_in_sandbox).to be_nil
+      end
     end
 
     it "uses just one sandboxed Git call" do
@@ -142,21 +146,25 @@ RSpec.describe Homebrew::Diagnostic::Checks do
       expect(checks.check_git_config_in_sandbox&.to_s).to include("check could not run")
     end
 
-    it "lists restricted locations from Git's include errors in the remediation" do
-      restricted_paths << (home/"private-config")
-      (home/"private-config").mkpath
-      (home/"private-config/included").write("[user]\nname = Example\n")
-      (home/"private-config/included").chmod(0000)
-      (home/".gitconfig").write("[include]\npath = ~/private-config/included\n")
+    context "with Git include errors" do
+      before do
+        restricted_paths << (home/"private-config")
+        (home/"private-config").mkpath
+        (home/"private-config/included").write("[user]\nname = Example\n")
+        (home/"private-config/included").chmod(0000)
+        (home/".gitconfig").write("[include]\npath = ~/private-config/included\n")
+      end
 
-      expect(checks.check_git_config_in_sandbox&.to_s)
-        .to include("Git failed while reading configuration", "exit 128",
-                    "Check your global Git configuration", (home/"private-config").to_s.inspect)
-    ensure
-      (home/"private-config/included").chmod(0600)
+      after { (home/"private-config/included").chmod(0600) }
+
+      it "lists restricted locations in the remediation" do
+        expect(checks.check_git_config_in_sandbox&.to_s)
+          .to include("Git failed while reading configuration", "exit 128",
+                      "Check your global Git configuration", (home/"private-config").to_s.inspect)
+      end
     end
 
-    context "when Git fails with configuration output" do
+    shared_context "when Git fails with configuration output" do
       before do
         allow(GitDownloadStrategy).to receive(:sandboxed_git).and_wrap_original do |original, *args, **options|
           original.call(*args, **options).tap do |result|
@@ -164,20 +172,10 @@ RSpec.describe Homebrew::Diagnostic::Checks do
           end
         end
       end
+    end
 
-      it "lists restricted locations from configuration without exposing raw output" do
-        restricted_paths << (home/"private-config")
-        (home/"private-config").mkpath
-        (home/".gitconfig").write(<<~EOS)
-          [external-tool]
-            config = #{home}/private-config/settings
-            opaque = \xFF
-        EOS
-
-        private_config = Regexp.escape((home/"private-config").to_s.inspect)
-        expect(checks.check_git_config_in_sandbox&.to_s)
-          .to match(/\A(?!.*private-token).*#{private_config}/m)
-      end
+    context "when Git fails with configuration output" do
+      include_context "when Git fails with configuration output"
 
       it "does not mistake a similarly named location for a restricted path" do
         restricted_paths << (home/"private-config")
@@ -186,6 +184,26 @@ RSpec.describe Homebrew::Diagnostic::Checks do
 
         expect(checks.check_git_config_in_sandbox&.remediation&.text)
           .not_to include((home/"private-config").to_s.inspect)
+      end
+    end
+
+    context "when Git fails with configuration output without exposing raw output" do
+      include_context "when Git fails with configuration output"
+
+      before do
+        restricted_paths << (home/"private-config")
+        (home/"private-config").mkpath
+        (home/".gitconfig").write(<<~EOS)
+          [external-tool]
+            config = #{home}/private-config/settings
+            opaque = \xFF
+        EOS
+      end
+
+      it "lists restricted locations from configuration" do
+        private_config = Regexp.escape((home/"private-config").to_s.inspect)
+        expect(checks.check_git_config_in_sandbox&.to_s)
+          .to match(/\A(?!.*private-token).*#{private_config}/m)
       end
     end
   end

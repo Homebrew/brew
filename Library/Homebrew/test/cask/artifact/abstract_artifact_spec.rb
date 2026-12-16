@@ -29,15 +29,18 @@ RSpec.describe Cask::Artifact::AbstractArtifact, :cask do
       end
     end
 
-    it "stores payloads under var/homebrew/sandbox" do
-      payload_paths = []
-      allow(sandbox).to receive(:run) do |*args, **|
-        payload_paths << Pathname(args.fetch(-2))
+    context "with a sandbox payload" do
+      let(:payload_paths) { [] }
+
+      it "stores it under var/homebrew/sandbox" do
+        allow(sandbox).to receive(:run) do |*args, **|
+          payload_paths << Pathname(args.fetch(-2))
+        end
+
+        artifact.install_phase
+
+        expect(payload_paths.map { |path| path.dirname.dirname }).to eq([HOMEBREW_PREFIX/"var/homebrew/sandbox"])
       end
-
-      artifact.install_phase
-
-      expect(payload_paths.map { |path| path.dirname.dirname }).to eq([HOMEBREW_PREFIX/"var/homebrew/sandbox"])
     end
 
     it "protects Homebrew state after allowing artifact writes", :aggregate_failures do
@@ -54,29 +57,37 @@ RSpec.describe Cask::Artifact::AbstractArtifact, :cask do
       expect((HOMEBREW_PREFIX/"var/homebrew/sandbox").children).to be_empty
     end
 
-    it "removes its temporary directory when the sandbox fails" do
-      allow(sandbox).to receive(:run).and_raise("Sandbox failed")
+    context "when the sandbox fails" do
+      before do
+        allow(sandbox).to receive(:run).and_raise("Sandbox failed")
 
-      begin
-        artifact.install_phase
-      rescue RuntimeError => e
-        raise if e.message != "Sandbox failed"
-      else
-        raise "Expected sandbox failure"
+        begin
+          artifact.install_phase
+        rescue RuntimeError => e
+          raise if e.message != "Sandbox failed"
+        else
+          raise "Expected sandbox failure"
+        end
       end
 
-      expect((HOMEBREW_PREFIX/"var/homebrew/sandbox").children).to be_empty
+      it "removes its temporary directory" do
+        expect((HOMEBREW_PREFIX/"var/homebrew/sandbox").children).to be_empty
+      end
     end
 
-    it "rejects a replaced payload before running its steps" do
-      allow(sandbox).to receive(:run) do |*args, **|
-        HOMEBREW_PREFIX.glob("var/homebrew/sandbox/*/payload.json").each do |path|
-          path.binwrite(JSON.generate("action" => "generated_completions", "completions" => []))
+    context "with a replaced payload" do
+      before do
+        allow(sandbox).to receive(:run) do |*args, **|
+          HOMEBREW_PREFIX.glob("var/homebrew/sandbox/*/payload.json").each do |path|
+            path.binwrite(JSON.generate("action" => "generated_completions", "completions" => []))
+          end
+          Utils.safe_fork { exec(*args.map(&:to_s)) }
         end
-        Utils.safe_fork { exec(*args.map(&:to_s)) }
       end
 
-      expect { artifact.install_phase }.to raise_error(RuntimeError, /Cask sandbox payload checksum mismatch/)
+      it "rejects it before running its steps" do
+        expect { artifact.install_phase }.to raise_error(RuntimeError, /Cask sandbox payload checksum mismatch/)
+      end
     end
 
     context "with a payload larger than the exec argument limit" do
@@ -89,41 +100,46 @@ RSpec.describe Cask::Artifact::AbstractArtifact, :cask do
       end
     end
 
-    it "parses the verified snapshot if the payload changes after reading" do
-      tamper = mktmpdir/"tamper.rb"
-      tamper.write <<~RUBY
-        File.singleton_class.prepend(Module.new do
-          def binread(path, *)
-            super.tap do
-              binwrite(path, '{"action":"generated_completions","completions":[]}') if basename(path) == "payload.json"
+    context "if the payload changes after reading" do
+      before do
+        tamper = mktmpdir/"tamper.rb"
+        tamper.write <<~RUBY
+          File.singleton_class.prepend(Module.new do
+            def binread(path, *)
+              super.tap do
+                binwrite(path, '{"action":"generated_completions","completions":[]}') if basename(path) == "payload.json"
+              end
             end
-          end
-        end)
-      RUBY
-      allow(sandbox).to receive(:run) do |*args, **|
-        args.insert(args.index("--") || raise("Missing Ruby argument separator"), "-r", tamper)
-        Utils.safe_fork { exec(*args.map(&:to_s)) }
+          end)
+        RUBY
+        allow(sandbox).to receive(:run) do |*args, **|
+          args.insert(args.index("--") || raise("Missing Ruby argument separator"), "-r", tamper)
+          Utils.safe_fork { exec(*args.map(&:to_s)) }
+        end
+
+        artifact.install_phase
       end
 
-      artifact.install_phase
-
-      expect((cask.staged_path/"output").read).to eq(contents)
+      it "parses the verified snapshot" do
+        expect((cask.staged_path/"output").read).to eq(contents)
+      end
     end
   end
 
   describe "#sort_order" do
-    it "includes generated and platform-specific artifacts", :aggregate_failures do
-      sort_order = Cask::Artifact::App.allocate.sort_order
+    let(:sort_order) { Cask::Artifact::App.allocate.sort_order }
 
-      expect(sort_order).to include(
-        Cask::Artifact::CommandWrapper,
-        Cask::Artifact::GeneratedScript,
-        Cask::Artifact::PreflightSteps,
-        Cask::Artifact::PostflightSteps,
-        Cask::Artifact::UninstallPreflightSteps,
-        Cask::Artifact::UninstallPostflightSteps,
-      )
+    it "includes generated artifacts and flight steps" do
+      expect(sort_order).to include(Cask::Artifact::CommandWrapper, Cask::Artifact::GeneratedScript,
+                                    Cask::Artifact::PreflightSteps, Cask::Artifact::PostflightSteps,
+                                    Cask::Artifact::UninstallPreflightSteps, Cask::Artifact::UninstallPostflightSteps)
+    end
+
+    it "orders AppImages alongside apps" do
       expect(sort_order.fetch(Cask::Artifact::AppImage)).to eq(sort_order.fetch(Cask::Artifact::App))
+    end
+
+    it "orders generated completions before postflight steps" do
       expect(sort_order.fetch(Cask::Artifact::GeneratedCompletion))
         .to be_between(
           sort_order.fetch(Cask::Artifact::PwshCompletion),

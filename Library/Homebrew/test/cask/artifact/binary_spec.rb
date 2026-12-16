@@ -49,13 +49,9 @@ RSpec.describe Cask::Artifact::Binary, :cask do
     let(:expected_path) { cask.config.binarydir.join("naked_non_executable") }
 
     it "makes the binary executable", :aggregate_failures do
-      expect(FileUtils).to receive(:chmod)
-        .with("+x", cask.staged_path.join("naked_non_executable"))
-        .and_call_original
+      expect(FileUtils).to receive(:chmod).with("+x", cask.staged_path.join("naked_non_executable")).and_call_original
 
-      artifacts.each do |artifact|
-        artifact.install_phase(command: NeverSudoSystemCommand, force: false)
-      end
+      artifacts.each { |artifact| artifact.install_phase(command: NeverSudoSystemCommand, force: false) }
 
       expect(expected_path).to be_a_symlink
       expect(expected_path.readlink).to be_executable
@@ -66,9 +62,7 @@ RSpec.describe Cask::Artifact::Binary, :cask do
     FileUtils.touch expected_path
 
     expect do
-      artifacts.each do |artifact|
-        artifact.install_phase(command: NeverSudoSystemCommand, force: false)
-      end
+      artifacts.each { |artifact| artifact.install_phase(command: NeverSudoSystemCommand, force: false) }
     end.to raise_error(Cask::CaskError)
 
     expect(expected_path).not_to be :symlink?
@@ -78,9 +72,7 @@ RSpec.describe Cask::Artifact::Binary, :cask do
     expected_path.make_symlink("/tmp")
 
     expect do
-      artifacts.each do |artifact|
-        artifact.install_phase(command: NeverSudoSystemCommand, force: false)
-      end
+      artifacts.each { |artifact| artifact.install_phase(command: NeverSudoSystemCommand, force: false) }
     end.to raise_error(Cask::CaskError)
 
     expect(File.readlink(expected_path)).to eq("/tmp")
@@ -126,9 +118,7 @@ RSpec.describe Cask::Artifact::Binary, :cask do
       cask.artifacts.grep(Cask::Artifact::App).each do |artifact|
         artifact.install_phase(command: NeverSudoSystemCommand, force: false)
       end
-      artifacts.each do |artifact|
-        artifact.install_phase(command: NeverSudoSystemCommand, force: false)
-      end
+      artifacts.each { |artifact| artifact.install_phase(command: NeverSudoSystemCommand, force: false) }
 
       expect(expected_path).to be_a_symlink.and have_attributes(readlink: exist)
     end

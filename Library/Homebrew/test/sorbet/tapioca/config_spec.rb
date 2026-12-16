@@ -10,14 +10,20 @@ require "yaml"
 RSpec.describe "Tapioca Config", type: :system do
   let(:config) { YAML.load_file(File.join(__dir__, "../../../sorbet/tapioca/config.yml")) }
 
-  it "only excludes dependencies" do
-    exclusions = config.dig("gem", "exclude")
-    dependencies = Bundler::Definition.build(
-      HOMEBREW_LIBRARY_PATH/"Gemfile",
-      HOMEBREW_LIBRARY_PATH/"Gemfile.lock",
-      false,
-    ).resolve.names
-    expect(exclusions - dependencies).to be_empty
+  describe "dependency exclusions" do
+    let!(:exclusions) { config.dig("gem", "exclude") }
+
+    let(:dependencies) do
+      Bundler::Definition.build(
+        HOMEBREW_LIBRARY_PATH/"Gemfile",
+        HOMEBREW_LIBRARY_PATH/"Gemfile.lock",
+        false,
+      ).resolve.names
+    end
+
+    it "excludes only dependencies" do
+      expect(exclusions - dependencies).to be_empty
+    end
   end
 
   describe Tapioca::Compilers::CaskConfig do

@@ -13,39 +13,32 @@ RSpec.describe Homebrew::Cmd::Services::RestartSubcommand do
                          "Invalid usage: Formula(e) missing, please provide a formula name or use `--all`."
     end
 
+    sig { params(loaded: T::Boolean, file: T.nilable(T::Boolean)).void }
+    def restart_service(loaded:, file: nil)
+      service = instance_double(Homebrew::Services::FormulaWrapper, service_name: "name", loaded?: loaded)
+      allow(service).to receive(:service_file_present?).and_return(file) unless file.nil?
+      described_class.new(Homebrew::Cmd::Services.new(%w[restart testball]).args, targets: [service]).run
+    end
+
     it "starts if services are not loaded", :aggregate_failures do
       expect(Homebrew::Services::Cli).not_to receive(:run)
       expect(Homebrew::Services::Cli).not_to receive(:stop)
       expect(Homebrew::Services::Cli).to receive(:start).once
-      service = instance_double(Homebrew::Services::FormulaWrapper, service_name: "name", loaded?: false)
-      expect do
-        described_class.new(Homebrew::Cmd::Services.new(%w[restart testball]).args,
-                            targets: [service]).run
-      end.not_to raise_error
+      expect { restart_service(loaded: false) }.not_to raise_error
     end
 
     it "starts if services are loaded with file", :aggregate_failures do
       expect(Homebrew::Services::Cli).not_to receive(:run)
       expect(Homebrew::Services::Cli).to receive(:start).once
       expect(Homebrew::Services::Cli).to receive(:stop).once
-      service = instance_double(Homebrew::Services::FormulaWrapper, service_name: "name", loaded?: true,
-service_file_present?: true)
-      expect do
-        described_class.new(Homebrew::Cmd::Services.new(%w[restart testball]).args,
-                            targets: [service]).run
-      end.not_to raise_error
+      expect { restart_service(loaded: true, file: true) }.not_to raise_error
     end
 
     it "runs if services are loaded without file", :aggregate_failures do
       expect(Homebrew::Services::Cli).not_to receive(:start)
       expect(Homebrew::Services::Cli).to receive(:run).once
       expect(Homebrew::Services::Cli).to receive(:stop).once
-      service = instance_double(Homebrew::Services::FormulaWrapper, service_name: "name", loaded?: true,
-service_file_present?: false)
-      expect do
-        described_class.new(Homebrew::Cmd::Services.new(%w[restart testball]).args,
-                            targets: [service]).run
-      end.not_to raise_error
+      expect { restart_service(loaded: true, file: false) }.not_to raise_error
     end
   end
 end

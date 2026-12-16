@@ -16,6 +16,15 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
 
   include_context "with dependant prefetch"
 
+  before { allow(formula_installer).to receive(:compute_dependencies).and_return([]) }
+
+  let(:formula_installer) do
+    formula = formula("testball", url: "https://brew.sh/testball-0.1.tar.gz")
+    FormulaInstaller.new(formula)
+  end
+
+  let(:dependants) { Homebrew::Upgrade::Dependents.new(upgradeable: [], pinned: [], skipped: []) }
+
   it_behaves_like "parseable arguments"
 
   describe "#check_build_flags" do
@@ -32,27 +41,35 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
       expect { command.check_build_flags([test_formula]) }.not_to raise_error
     end
 
-    it "warns non-developers for each source-build flag" do
-      allow(DevelopmentTools).to receive(:installed?).and_return(true)
-      allow(Homebrew::Diagnostic).to receive(:support_tiers).and_return([])
-      flags = %w[-s --HEAD --build-bottle]
+    context "for each source-build flag" do
+      before do
+        allow(DevelopmentTools).to receive(:installed?).and_return(true)
+        allow(Homebrew::Diagnostic).to receive(:support_tiers).and_return([])
+      end
 
-      expect do
-        flags.each do |flag|
-          described_class.new([flag, "testball"]).check_build_flags([test_formula])
-        end
-      end.to output("Warning: building from source is not supported!\n" * flags.length).to_stderr
-         .and change(Homebrew::Diagnostic, :support_tiers).from([]).to([3, 3, 3])
+      it "warns non-developers" do
+        flags = %w[-s --HEAD --build-bottle]
+
+        expect do
+          flags.each { |flag| described_class.new([flag, "testball"]).check_build_flags([test_formula]) }
+        end.to output("Warning: building from source is not supported!\n" * flags.length).to_stderr
+           .and change(Homebrew::Diagnostic, :support_tiers).from([]).to([3, 3, 3])
+      end
     end
 
-    it "does not warn developers requesting a source or bottle build" do
-      allow(DevelopmentTools).to receive(:installed?).and_return(true)
-      allow(Homebrew::EnvConfig).to receive(:developer?).and_return(true)
-      expect do
-        %w[-s --build-bottle].each do |flag|
-          described_class.new([flag, "testball"]).check_build_flags([test_formula])
-        end
-      end.to output("").to_stderr.and output("").to_stdout
+    context "when a developer requests a source or bottle build" do
+      before do
+        allow(DevelopmentTools).to receive(:installed?).and_return(true)
+        allow(Homebrew::EnvConfig).to receive(:developer?).and_return(true)
+      end
+
+      it "does not warn" do
+        expect do
+          %w[-s --build-bottle].each do |flag|
+            described_class.new([flag, "testball"]).check_build_flags([test_formula])
+          end
+        end.to output("").to_stderr.and output("").to_stdout
+      end
     end
 
     it "does not warn for a default installation" do
@@ -85,143 +102,166 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
     end
   end
 
-  it "defers full installers and the cask implementation at command load" do
-    stdout, stderr, status = Open3.capture3(
-      *HOMEBREW_RUBY_EXEC_ARGS,
-      "-I", $LOAD_PATH.join(File::PATH_SEPARATOR),
-      "-rglobal", "-rcmd/install",
-      "-e", <<~RUBY
-        deferred = %w[cask/cask.rb formula_installer.rb install.rb].map { |path| HOMEBREW_LIBRARY_PATH/path }
-        puts $LOADED_FEATURES & deferred.map(&:to_s)
-      RUBY
-    )
+  context "with a freshly loaded command" do
+    let(:command_result) do
+      Open3.capture3(
+        *HOMEBREW_RUBY_EXEC_ARGS,
+        "-I", $LOAD_PATH.join(File::PATH_SEPARATOR),
+        "-rglobal", "-rcmd/install",
+        "-e", <<~RUBY
+          deferred = %w[cask/cask.rb formula_installer.rb install.rb].map { |path| HOMEBREW_LIBRARY_PATH/path }
+          puts $LOADED_FEATURES & deferred.map(&:to_s)
+        RUBY
+      )
+    end
 
-    expect([stdout, stderr, status.success?]).to eq(["", "", true])
+    it "defers full installers and the cask implementation" do
+      stdout, stderr, status = command_result
+      expect([stdout, stderr, status.success?]).to eq(["", "", true])
+    end
   end
 
-  it "separates new formulae from upgrades when asking" do
-    added = formula("added", url: "https://brew.sh/added-1.0.tar.gz")
-    changed = formula("changed", url: "https://brew.sh/changed-2.0.tar.gz")
-    (changed.rack/"1.0_1").mkpath
-    tab = Tab.empty
-    tab.tabfile = changed.rack/"1.0_1"/AbstractTab::FILENAME
-    tab.write
-    installers = [changed, added].map { |f| FormulaInstaller.new(f) }
-    installers.each { |installer| allow(installer).to receive(:compute_dependencies).and_return([]) }
-    dependants = Homebrew::Upgrade::Dependents.new(upgradeable: [], pinned: [], skipped: [])
+  context "when asking" do
+    let!(:added) { formula("added", url: "https://brew.sh/added-1.0.tar.gz") }
 
-    expect do
-      Homebrew::Install.ask_formulae(installers, dependants, prompt: false)
-    end.to output(<<~EOS).to_stdout
-      ==> Would install 1 formula:
-      added 1.0
-      ==> Would upgrade 1 formula:
-      changed 1.0_1 -> 2.0
-      ==> 2 homebrew/core formulae that would build from source
-      changed
-      added
-    EOS
+    let(:changed) { formula("changed", url: "https://brew.sh/changed-2.0.tar.gz") }
+
+    let(:installers) { [changed, added].map { |f| FormulaInstaller.new(f) } }
+
+    before do
+      (changed.rack/"1.0_1").mkpath
+      tab = Tab.empty
+      tab.tabfile = changed.rack/"1.0_1"/AbstractTab::FILENAME
+      tab.write
+
+      installers.each { |installer| allow(installer).to receive(:compute_dependencies).and_return([]) }
+    end
+
+    it "separates new formulae from upgrades" do
+      dependants = Homebrew::Upgrade::Dependents.new(upgradeable: [], pinned: [], skipped: [])
+
+      expect do
+        Homebrew::Install.ask_formulae(installers, dependants, prompt: false)
+      end.to output(<<~EOS).to_stdout
+        ==> Would install 1 formula:
+        added 1.0
+        ==> Would upgrade 1 formula:
+        changed 1.0_1 -> 2.0
+        ==> 2 homebrew/core formulae that would build from source
+        changed
+        added
+      EOS
+    end
   end
 
   test_each(%w[installation reinstallation]) do |action|
     it "skips the #{action} plan and prompt for only requested formulae" do
-      formula = formula("testball", url: "https://brew.sh/testball-0.1.tar.gz")
-      formula_installer = FormulaInstaller.new(formula)
-      dependants = Homebrew::Upgrade::Dependents.new(upgradeable: [], pinned: [], skipped: [])
-
-      allow(formula_installer).to receive(:compute_dependencies).and_return([])
       aggregate_failures do
         expect(Homebrew::Install).not_to receive(:ask_input)
-
-        expect do
-          Homebrew::Install.ask_formulae(
-            [formula_installer],
-            dependants,
-            action:,
-          )
-        end.not_to output.to_stdout
+        expect { Homebrew::Install.ask_formulae([formula_installer], dependants, action:) }.not_to output.to_stdout
       end
     end
   end
 
-  it "does not list ignored formula dependencies when asking", :aggregate_failures do
-    dependency = formula("dependency", url: "https://brew.sh/dependency-1.0.tar.gz")
-    formula = formula("testball") do
-      T.bind(self, T.class_of(Formula))
-      url "https://brew.sh/testball-0.1.tar.gz"
-      depends_on dependency.name.to_s
+  context "when asking about ignored formula dependencies" do
+    let!(:formula_installer) do
+      dependency = formula("dependency", url: "https://brew.sh/dependency-1.0.tar.gz")
+      formula = formula("testball") do
+        T.bind(self, T.class_of(Formula))
+        url "https://brew.sh/testball-0.1.tar.gz"
+        depends_on dependency.name.to_s
+      end
+      FormulaInstaller.new(formula, ignore_deps: true)
     end
-    formula_installer = FormulaInstaller.new(formula, ignore_deps: true)
-    dependants = Homebrew::Upgrade::Dependents.new(upgradeable: [], pinned: [], skipped: [])
 
-    expect(formula_installer).not_to receive(:compute_dependencies)
-    expect(Homebrew::Install).not_to receive(:ask_input)
+    it "omits them from the list", :aggregate_failures do
+      dependants = Homebrew::Upgrade::Dependents.new(upgradeable: [], pinned: [], skipped: [])
 
-    expect do
-      Homebrew::Install.ask_formulae([formula_installer], dependants)
-    end.not_to output.to_stdout
+      expect(formula_installer).not_to receive(:compute_dependencies)
+      expect(Homebrew::Install).not_to receive(:ask_input)
+
+      expect { Homebrew::Install.ask_formulae([formula_installer], dependants) }.not_to output.to_stdout
+    end
   end
 
-  it "uses the requested action when asking for formulae with dependencies", :aggregate_failures do
-    formula = formula("changed", url: "https://brew.sh/changed-2.0.tar.gz")
-    dependency = formula("dependency", url: "https://brew.sh/dependency-1.0.tar.gz")
-    formula_installer = FormulaInstaller.new(formula)
-    dependants = Homebrew::Upgrade::Dependents.new(upgradeable: [], pinned: [], skipped: [])
+  context "when asking for formulae with dependencies" do
+    let!(:test_formula) { formula("changed", url: "https://brew.sh/changed-2.0.tar.gz") }
 
-    allow(formula_installer).to receive(:compute_dependencies)
-      .and_return([instance_double(Dependency, to_formula: dependency)])
-    expect(Homebrew::Install).to receive(:ask_input).with(action: "upgrade")
+    let(:formula_installer) { FormulaInstaller.new(test_formula) }
 
-    expect do
-      Homebrew::Install.ask_formulae(
-        [formula_installer],
-        dependants,
-        action: "upgrade",
-      )
-    end.to output(<<~EOS).to_stdout
-      ==> Would upgrade 1 formula:
-      changed 2.0
-      ==> Would install 1 dependency for changed:
-      dependency 1.0
-      ==> 2 homebrew/core formulae that would build from source
-      changed
-      dependency
-    EOS
+    let(:dependants) { Homebrew::Upgrade::Dependents.new(upgradeable: [], pinned: [], skipped: []) }
+
+    before do
+      dependency = formula("dependency", url: "https://brew.sh/dependency-1.0.tar.gz")
+      formula_installer
+      dependants
+
+      allow(formula_installer).to receive(:compute_dependencies)
+        .and_return([instance_double(Dependency, to_formula: dependency)])
+    end
+
+    it "uses the requested action", :aggregate_failures do
+      expect(Homebrew::Install).to receive(:ask_input).with(action: "upgrade")
+
+      expect do
+        Homebrew::Install.ask_formulae([formula_installer], dependants, action: "upgrade")
+      end.to output(<<~EOS).to_stdout
+        ==> Would upgrade 1 formula:
+        changed 2.0
+        ==> Would install 1 dependency for changed:
+        dependency 1.0
+        ==> 2 homebrew/core formulae that would build from source
+        changed
+        dependency
+      EOS
+    end
   end
 
-  it "groups an installed dependency under the upgrade header in the dry-run plan" do
-    formula = formula("changed", url: "https://brew.sh/changed-2.0.tar.gz")
-    dependency = formula("dependency", url: "https://brew.sh/dependency-1.0.tar.gz")
-    allow(dependency).to receive(:any_version_installed?).and_return(true)
-    formula_installer = FormulaInstaller.new(formula)
-    dependants = Homebrew::Upgrade::Dependents.new(upgradeable: [], pinned: [], skipped: [])
+  context "with an installed dependency" do
+    let!(:test_formula) { formula("changed", url: "https://brew.sh/changed-2.0.tar.gz") }
 
-    allow(formula_installer).to receive(:compute_dependencies)
-      .and_return([instance_double(Dependency, to_formula: dependency)])
-    allow(Homebrew::Install).to receive(:ask_input)
+    let(:formula_installer) { FormulaInstaller.new(test_formula) }
 
-    expect do
-      Homebrew::Install.ask_formulae([formula_installer], dependants)
-    end.to output(<<~EOS).to_stdout
-      ==> Would install 1 formula:
-      changed 2.0
-      ==> Would upgrade 1 dependency for changed:
-      dependency 1.0
-      ==> 2 homebrew/core formulae that would build from source
-      changed
-      dependency
-    EOS
+    let(:dependants) { Homebrew::Upgrade::Dependents.new(upgradeable: [], pinned: [], skipped: []) }
+
+    before do
+      dependency = formula("dependency", url: "https://brew.sh/dependency-1.0.tar.gz")
+      allow(dependency).to receive(:any_version_installed?).and_return(true)
+      formula_installer
+      dependants
+
+      allow(formula_installer).to receive(:compute_dependencies)
+        .and_return([instance_double(Dependency, to_formula: dependency)])
+      allow(Homebrew::Install).to receive(:ask_input)
+    end
+
+    it "groups it under the upgrade header in the dry-run plan" do
+      expect do
+        Homebrew::Install.ask_formulae([formula_installer], dependants)
+      end.to output(<<~EOS).to_stdout
+        ==> Would install 1 formula:
+        changed 2.0
+        ==> Would upgrade 1 dependency for changed:
+        dependency 1.0
+        ==> 2 homebrew/core formulae that would build from source
+        changed
+        dependency
+      EOS
+    end
   end
+
+  def stub_ask_input(*input)
+    allow($stdin).to receive(:tty?).and_return(true)
+    allow($stdin).to receive(:getch).and_return(*input)
+    allow_any_instance_of(StringIO).to receive(:tty?).and_return(true)
+  end
+
+  def ask_to_upgrade = Homebrew::Install.ask(action: "upgrade")
 
   it "prompts again for return ask input", :aggregate_failures do
     ["\r", "\n"].each do |input|
-      allow($stdin).to receive(:tty?).and_return(true)
-      allow($stdin).to receive(:getch).and_return(input, "n")
-      allow_any_instance_of(StringIO).to receive(:tty?).and_return(true)
-
-      expect do
-        Homebrew::Install.ask(action: "upgrade")
-      end.to raise_error(SystemExit) { |error| expect(error.status).to eq(1) }
+      stub_ask_input(input, "n")
+      expect { ask_to_upgrade }.to raise_error(SystemExit) { |error| expect(error.status).to eq(1) }
         .and output(<<~EOS).to_stdout
           ==> Do you want to proceed with the upgrade? [y/n]
           Invalid input. Please press 'y' to proceed, or 'n' to abort.
@@ -229,50 +269,41 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
     end
   end
 
-  it "accepts single character ask input" do
-    %w[y Y].each do |input|
-      allow($stdin).to receive_messages(getch: input, tty?: true)
-      allow_any_instance_of(StringIO).to receive(:tty?).and_return(true)
-
-      expect do
-        Homebrew::Install.ask(action: "upgrade")
-      end.to output("==> Do you want to proceed with the upgrade? [y/n]\n").to_stdout
+  test_each(%w[y Y]) do |input|
+    it "accepts #{input} at the confirmation prompt" do
+      stub_ask_input(input)
+      expect { ask_to_upgrade }.to output("==> Do you want to proceed with the upgrade? [y/n]\n").to_stdout
     end
   end
 
   it "declines single character ask input", :aggregate_failures do
     %w[n N].each do |input|
-      allow($stdin).to receive_messages(getch: input, tty?: true)
-      allow_any_instance_of(StringIO).to receive(:tty?).and_return(true)
-
-      expect do
-        Homebrew::Install.ask(action: "upgrade")
-      end.to raise_error(SystemExit) { |error| expect(error.status).to eq(1) }
+      stub_ask_input(input)
+      expect { ask_to_upgrade }.to raise_error(SystemExit) { |error| expect(error.status).to eq(1) }
         .and output("==> Do you want to proceed with the upgrade? [y/n]\n").to_stdout
     end
   end
 
   it "terminates on ask cancellation input", :aggregate_failures do
     ["\e", "\u0003", "\u0004"].each do |input|
-      allow($stdin).to receive_messages(getch: input, tty?: true)
-      allow_any_instance_of(StringIO).to receive(:tty?).and_return(true)
-
-      expect do
-        Homebrew::Install.ask(action: "upgrade")
-      end.to raise_error(SystemExit) { |error| expect(error.status).to eq(1) }
+      stub_ask_input(input)
+      expect { ask_to_upgrade }.to raise_error(SystemExit) { |error| expect(error.status).to eq(1) }
         .and output("==> Do you want to proceed with the upgrade? [y/n]\n").to_stdout
     end
   end
 
-  it "terminates on ask interrupt", :aggregate_failures do
-    allow($stdin).to receive_messages(tty?: true)
-    allow($stdin).to receive(:getch).and_raise(Interrupt)
-    allow_any_instance_of(StringIO).to receive(:tty?).and_return(true)
+  context "when the prompt is interrupted" do
+    before do
+      allow($stdin).to receive_messages(tty?: true)
+      allow($stdin).to receive(:getch).and_raise(Interrupt)
+      allow_any_instance_of(StringIO).to receive(:tty?).and_return(true)
+    end
 
-    expect do
-      Homebrew::Install.ask(action: "upgrade")
-    end.to raise_error(SystemExit) { |error| expect(error.status).to eq(1) }
-      .and output("==> Do you want to proceed with the upgrade? [y/n]\n").to_stdout
+    it "terminates the installation", :aggregate_failures do
+      expect { Homebrew::Install.ask(action: "upgrade") }
+        .to raise_error(SystemExit) { |error| expect(error.status).to eq(1) }
+        .and output("==> Do you want to proceed with the upgrade? [y/n]\n").to_stdout
+    end
   end
 
   it "skips ask input without a TTY", :aggregate_failures do
@@ -317,47 +348,53 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
     end
   end
 
-  it "prompts when asking for casks with dependencies", :aggregate_failures, :cask do
-    cask = Cask::CaskLoader.from_path(cask_path("local-caffeine"))
-    dependency = instance_double(Dependency, installed?: false, name: "unar")
-    cask_dependent = instance_double(CaskDependent)
+  context "with casks that have dependencies" do
+    let!(:cask) { Cask::CaskLoader.from_path(cask_path("local-caffeine")) }
 
-    allow(CaskDependent).to receive(:new)
-      .with(cask)
-      .and_return(cask_dependent)
-    allow(cask_dependent).to receive(:runtime_dependencies).and_return([dependency])
-    expect(Homebrew::Install).to receive(:ask_input).with(action: "installation")
+    before do
+      dependency = instance_double(Dependency, installed?: false, name: "unar")
+      cask_dependent = instance_double(CaskDependent)
 
-    expect do
-      Homebrew::Install.ask_casks([cask])
-    end.to output(<<~EOS).to_stdout
-      ==> Would install 1 cask:
-      local-caffeine
-      ==> Would install 1 dependency for local-caffeine:
-      unar
-    EOS
+      allow(CaskDependent).to receive(:new).with(cask).and_return(cask_dependent)
+      allow(cask_dependent).to receive(:runtime_dependencies).and_return([dependency])
+    end
+
+    it "prompts when asking", :aggregate_failures, :cask do
+      expect(Homebrew::Install).to receive(:ask_input).with(action: "installation")
+
+      expect do
+        Homebrew::Install.ask_casks([cask])
+      end.to output(<<~EOS).to_stdout
+        ==> Would install 1 cask:
+        local-caffeine
+        ==> Would install 1 dependency for local-caffeine:
+        unar
+      EOS
+    end
   end
 
-  it "does not read installed formula metadata for cask dependency dry-run plans", :aggregate_failures, :cask do
-    cask = Cask::CaskLoader.from_path(cask_path("local-caffeine"))
-    dependency = instance_double(Dependency, installed?: false, name: "ripgrep")
-    cask_dependent = instance_double(CaskDependent)
+  context "for cask dependency dry-run plans" do
+    let!(:cask) { Cask::CaskLoader.from_path(cask_path("local-caffeine")) }
 
-    allow(CaskDependent).to receive(:new)
-      .with(cask)
-      .and_return(cask_dependent)
-    expect(cask_dependent).to receive(:runtime_dependencies)
-      .with(read_from_tab: false, undeclared: false)
-      .and_return([dependency])
+    let!(:dependency) { instance_double(Dependency, installed?: false, name: "ripgrep") }
 
-    expect do
-      Homebrew::Install.ask_casks([cask], prompt: false)
-    end.to output(<<~EOS).to_stdout
-      ==> Would install 1 cask:
-      local-caffeine
-      ==> Would install 1 dependency for local-caffeine:
-      ripgrep
-    EOS
+    let(:cask_dependent) { instance_double(CaskDependent) }
+
+    before { allow(CaskDependent).to receive(:new).with(cask).and_return(cask_dependent) }
+
+    it "does not read installed formula metadata", :aggregate_failures, :cask do
+      expect(cask_dependent).to receive(:runtime_dependencies).with(read_from_tab: false, undeclared: false)
+                                                              .and_return([dependency])
+
+      expect do
+        Homebrew::Install.ask_casks([cask], prompt: false)
+      end.to output(<<~EOS).to_stdout
+        ==> Would install 1 cask:
+        local-caffeine
+        ==> Would install 1 dependency for local-caffeine:
+        ripgrep
+      EOS
+    end
   end
 
   it "prompts when asking for casks with cask dependencies", :aggregate_failures, :cask do
@@ -396,30 +433,36 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
     end.not_to output.to_stdout
   end
 
-  it "prints the install dry-run plan once without asking", :aggregate_failures, :no_api do
-    path = Formulary.find_formula_in_tap("onlyball", CoreTap.instance)
-    path.dirname.mkpath
-    path.write <<~RUBY
-      class Onlyball < Formula
-        url "https://brew.sh/onlyball-1.0.tar.gz"
-      end
-    RUBY
-    CoreTap.instance.clear_cache
-    allow(Homebrew::Install).to receive(:perform_preinstall_checks_once)
-    allow(Homebrew::Cleanup).to receive(:periodic_clean!)
-    expect(Homebrew::Install).not_to receive(:ask_formulae)
+  context "without asking" do
+    before do
+      path = Formulary.find_formula_in_tap("onlyball", CoreTap.instance)
+      path.dirname.mkpath
+      path.write <<~RUBY
+        class Onlyball < Formula
+          url "https://brew.sh/onlyball-1.0.tar.gz"
+        end
+      RUBY
+      CoreTap.instance.clear_cache
+      allow(Homebrew::Install).to receive(:perform_preinstall_checks_once)
+      allow(Homebrew::Cleanup).to receive(:periodic_clean!)
+    end
 
-    expect { described_class.new(["--formula", "--dry-run", "onlyball"]).run }.to output(<<~EOS).to_stdout
-      ==> Would install 1 formula:
-      onlyball 1.0
-      ==> 1 homebrew/core formula that would build from source
-      onlyball
-    EOS
+    it "prints the install dry-run plan once", :aggregate_failures, :no_api do
+      expect(Homebrew::Install).not_to receive(:ask_formulae)
+
+      expect { described_class.new(["--formula", "--dry-run", "onlyball"]).run }.to output(<<~EOS).to_stdout
+        ==> Would install 1 formula:
+        onlyball 1.0
+        ==> 1 homebrew/core formula that would build from source
+        onlyball
+      EOS
+    end
   end
 
   context "with a fully qualified tap package", :no_api, :trust_store do
-    let(:tap) { Tap.fetch("preview", "tools") }
-    let(:name) { "#{tap.name}/example" }
+    subject(:tap) { Tap.fetch("preview", "tools") }
+
+    def name = "#{tap.name}/example"
 
     before do
       allow(Homebrew).to receive(:running_command).and_return("install")
@@ -440,19 +483,27 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
 
     after { rm_rf tap.path.parent }
 
-    it "shows the option constraint in usage help without loading or trusting the formula", :aggregate_failures do
-      argv = [name, "--debug-symbols"]
-      expect(Formulary).not_to receive(:replace_namespace)
+    context "with --debug-symbols without --build-from-source" do
+      let(:argv) { [name, "--debug-symbols"] }
 
-      expect do
-        described_class.new(argv)
-      rescue Homebrew::CLI::OptionConstraintError => e
-        Homebrew::Help.help("install", remaining_args: argv, usage_error: e.message)
+      let(:usage_help) do
+        proc do
+          described_class.new(argv)
+        rescue Homebrew::CLI::OptionConstraintError => e
+          Homebrew::Help.help("install", remaining_args: argv, usage_error: e.message)
+        end
       end
-        .to raise_error(SystemExit)
-        .and output(a_string_including("Usage: brew install",
-                                       "`--debug-symbols` cannot be passed without `--build-from-source`.")).to_stderr
-      expect(Homebrew::Trust.trust_file).not_to exist
+
+      let(:constraint) do
+        a_string_including("Usage: brew install",
+                           "`--debug-symbols` cannot be passed without `--build-from-source`.")
+      end
+
+      it "shows usage help without loading or trusting the formula", :aggregate_failures do
+        expect(Formulary).not_to receive(:replace_namespace)
+        expect(&usage_help).to raise_error(SystemExit).and output(constraint).to_stderr
+        expect(Homebrew::Trust.trust_file).not_to exist
+      end
     end
 
     it "previews the requested name without loading or trusting the formula", :aggregate_failures do
@@ -469,14 +520,18 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
     end
 
     test_each([[], ["--with-extra"]]) do |options|
-      it "can decline a first-time install with arguments #{options.inspect} before loading the formula" do
-        allow($stdin).to receive_messages(tty?: true, getch: "n")
-        allow($stdout).to receive(:tty?).and_return(true)
+      context "with arguments #{options.inspect}" do
+        before do
+          allow($stdin).to receive_messages(tty?: true, getch: "n")
+          allow($stdout).to receive(:tty?).and_return(true)
+        end
 
-        aggregate_failures do
-          expect(Formulary).not_to receive(:replace_namespace)
-          expect { described_class.new([name, *options]).run }.to raise_error(SystemExit)
-          expect(Homebrew::Trust.trust_file).not_to exist
+        it "can decline a first-time install before loading the formula" do
+          aggregate_failures do
+            expect(Formulary).not_to receive(:replace_namespace)
+            expect { described_class.new([name, *options]).run }.to raise_error(SystemExit)
+            expect(Homebrew::Trust.trust_file).not_to exist
+          end
         end
       end
     end
@@ -500,61 +555,83 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
       expect(Homebrew::Trust.trust_file).not_to exist
     end
 
-    it "prints the full plan for a trusted tap without adding an item to the trust store", :aggregate_failures do
-      Homebrew::Trust.trust!(:tap, tap)
-      allow(Homebrew::Install).to receive(:perform_preinstall_checks_once)
-      allow(Homebrew::Cleanup).to receive(:periodic_clean!)
+    context "for a trusted tap without adding an item to the trust store" do
+      before do
+        Homebrew::Trust.trust!(:tap, tap)
+        allow(Homebrew::Install).to receive(:perform_preinstall_checks_once)
+        allow(Homebrew::Cleanup).to receive(:periodic_clean!)
+      end
 
-      expect { described_class.new(["--formula", "-n", name, "--with-extra"]).run }
-        .to output(/#{name} 1\.0/).to_stdout
-      expect(Homebrew::Trust.trusted_entries(:formula)).to be_empty
+      it "prints the full plan", :aggregate_failures do
+        expect { described_class.new(["--formula", "-n", name, "--with-extra"]).run }
+          .to output(/#{name} 1\.0/).to_stdout
+        expect(Homebrew::Trust.trusted_entries(:formula)).to be_empty
+      end
     end
   end
 
-  it "installs an explicitly requested tap before resolving a formula", :aggregate_failures do
-    cmd = described_class.new(["user/repo/foo"])
-    tap = Tap.fetch("user", "repo")
+  context "with an explicitly requested tap" do
+    subject(:cmd) { described_class.new(["user/repo/foo"]) }
 
-    allow(Tap).to receive(:with_formula_name).with("user/repo/foo").and_return([tap, "foo"])
-    expect(tap).to receive(:ensure_installed!).ordered
-    expect(Homebrew::Trust).to receive(:trust_fully_qualified_items!)
-      .with(["user/repo/foo"], type: nil, ask: true)
-      .ordered
-    expect(cmd.args.named).to receive(:to_formulae_and_casks).with(method: :bottle, warn: false)
-                                                             .ordered
-                                                             .and_raise(TapFormulaUnavailableError.new(tap, "foo"))
+    let(:tap) { Tap.fetch("user", "repo") }
 
-    expect { cmd.run }.to output(/If you trust this tap/).to_stderr
-
-    expect(Homebrew).to have_failed
-  end
-
-  it "shuts down the download queue when enqueueing fails", :aggregate_failures do
-    cmd = described_class.new(["--yes", "testball"])
-    download_queue = instance_double(Homebrew::DownloadQueue, shutdown: nil)
-    allow(Homebrew::Install).to receive(:enqueue_formulae).and_raise("enqueue failed")
-
-    expect(download_queue).to receive(:shutdown)
-    expect do
-      cmd.fetch_installers([], [], [], [], [], download_queue:, installed_on_request: true)
-    end.to raise_error("enqueue failed")
-  end
-
-  it "keeps failed formula downloads out of a mixed install after fetching cask dependencies" do
-    cmd = described_class.new(["testball", "local-caffeine"])
-    formula = formula("testball", url: "https://brew.sh/testball-1.0.tar.gz")
-    installer = FormulaInstaller.new(formula)
-    queue = instance_double(Homebrew::DownloadQueue, fetch: nil, shutdown: nil, failed_downloads: [formula.resource])
-    cask = Cask::Cask.new("local-caffeine")
-    allow(Homebrew::Install).to receive(:enqueue_formulae).and_return([installer])
-    allow(Homebrew::Install).to receive(:enqueue_cask_installers) { |installers, **| installers }
-    allow(Homebrew::Install).to receive(:fetch_cask_dependencies) do
-      allow(queue).to receive(:failed_downloads).and_return([])
+    let(:trust_request) do
+      receive(:trust_fully_qualified_items!).with(["user/repo/foo"], type: nil, ask: true)
+                                            .ordered
     end
 
-    result = cmd.fetch_installers([installer], [], [cask], [], [], download_queue: queue, installed_on_request: true)
+    let(:resolution) do
+      receive(:to_formulae_and_casks).with(method: :bottle, warn: false)
+                                     .ordered
+                                     .and_raise(TapFormulaUnavailableError.new(tap, "foo"))
+    end
 
-    expect(result.formula_installers).to be_empty
+    before { allow(Tap).to receive(:with_formula_name).with("user/repo/foo").and_return([tap, "foo"]) }
+
+    it "installs the tap before resolving the formula", :aggregate_failures do
+      expect(tap).to receive(:ensure_installed!).ordered
+      expect(Homebrew::Trust).to trust_request
+      expect(cmd.args.named).to resolution
+      expect { cmd.run }.to output(/If you trust this tap/).to_stderr
+      expect(Homebrew).to have_failed
+    end
+  end
+
+  context "when enqueueing fails" do
+    let!(:cmd) { described_class.new(["--yes", "testball"]) }
+
+    let!(:download_queue) { instance_double(Homebrew::DownloadQueue, shutdown: nil) }
+
+    it "shuts down the download queue", :aggregate_failures do
+      allow(Homebrew::Install).to receive(:enqueue_formulae).and_raise("enqueue failed")
+
+      expect(download_queue).to receive(:shutdown)
+      expect do
+        cmd.fetch_installers([], [], [], [], [], download_queue:, installed_on_request: true)
+      end.to raise_error("enqueue failed")
+    end
+  end
+
+  context "with a failed formula download" do
+    let(:result) do
+      cmd = described_class.new(["testball", "local-caffeine"])
+      formula = formula("testball", url: "https://brew.sh/testball-1.0.tar.gz")
+      installer = FormulaInstaller.new(formula)
+      queue = instance_double(Homebrew::DownloadQueue, fetch: nil, shutdown: nil,
+                                                       failed_downloads: [formula.resource])
+      cask = Cask::Cask.new("local-caffeine")
+      allow(Homebrew::Install).to receive(:enqueue_formulae).and_return([installer])
+      allow(Homebrew::Install).to receive(:enqueue_cask_installers) { |installers, **| installers }
+      allow(Homebrew::Install).to receive(:fetch_cask_dependencies) do
+        allow(queue).to receive(:failed_downloads).and_return([])
+      end
+
+      cmd.fetch_installers([installer], [], [cask], [], [], download_queue: queue, installed_on_request: true)
+    end
+
+    it "excludes it from a mixed install after fetching cask dependencies" do
+      expect(result.formula_installers).to be_empty
+    end
   end
 
   it "does not search unrelated packages for a missing qualified name" do
@@ -599,57 +676,75 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
     )
   end
 
-  it "starts formula prelude fetches before dependant checks when not asking", :aggregate_failures do
-    cmd = described_class.new(["--yes", "testball"])
-    formula = prefetch_formula("testball")
-    formula_installer = FormulaInstaller.new(formula)
-    dependant_installer = FormulaInstaller.new(prefetch_formula("dependant"))
-    dependants = Homebrew::Upgrade::Dependents.new(upgradeable: [dependant_installer.formula], pinned: [],
-                                                   skipped: [])
+  context "with a dependant and --yes" do
+    let(:cmd) { described_class.new(["--yes", "testball"]) }
 
-    stub_formula_install(cmd, formula, formula_installer)
-    expect_dependant_prefetch(formula_installer, dependant_installer, dependants)
-    expect(Homebrew::Install).to receive(:install_formulae)
-      .with([formula_installer], dry_run: false, verbose: false, cleanup: false)
-      .ordered
-      .and_return([formula])
-    expect_dependant_upgrade(dependants, dependant_installer, formula, dry_run: false)
+    let(:formula_installer) { FormulaInstaller.new(prefetch_formula("testball")) }
 
-    cmd.run
+    let(:dependants) do
+      Homebrew::Upgrade::Dependents.new(upgradeable: [dependant_installer.formula], pinned: [],
+                                        skipped: [])
+    end
+
+    let(:install_request) do
+      receive(:install_formulae).with([formula_installer], dry_run: false, verbose: false, cleanup: false)
+                                .ordered
+                                .and_return([formula_installer.formula])
+    end
+
+    before { stub_formula_install(cmd, formula_installer.formula, formula_installer) }
+
+    it "starts formula prelude fetches before dependant checks", :aggregate_failures do
+      expect_dependant_prefetch(formula_installer, dependant_installer, dependants)
+      expect(Homebrew::Install).to install_request
+      expect_dependant_upgrade(dependants, dependant_installer, formula_installer.formula, dry_run: false)
+      cmd.run
+    end
   end
 
-  it "installs what did download after an earlier failure" do
-    cmd = described_class.new(["--yes", "testball"])
-    download_queue = instance_double(Homebrew::DownloadQueue, fetch: nil, shutdown: nil, failed_downloads: [])
-    formula = prefetch_formula("testball")
-    formula_installer = instance_double(FormulaInstaller, formula:, download_queue: nil, prelude_fetch: nil)
+  context "with a partial download failure" do
+    let!(:command) { described_class.new(["--yes", "testball"]) }
 
-    stub_formula_install(cmd, formula, formula_installer)
-    allow(Homebrew::Install).to receive(:enqueue_formulae).and_return([formula_installer])
-    allow(Homebrew::DownloadQueue).to receive(:new).and_return(download_queue)
-    allow(formula_installer).to receive(:download_queue=)
-    stub_no_dependants
-    stub_install_cleanup
-    # A failure earlier in the run (e.g. one download of many) must not stop
-    # the packages that are ready from being installed.
-    Homebrew.failed = true
+    let(:test_formula) { prefetch_formula("testball") }
 
-    expect(Homebrew::Install).to receive(:install_formulae)
-      .with([formula_installer], dry_run: false, verbose: false, cleanup: false)
-      .and_return([formula])
+    let(:formula_installer) do
+      instance_double(FormulaInstaller, formula: test_formula, download_queue: nil, prelude_fetch: nil)
+    end
 
-    cmd.run
+    before do
+      download_queue = instance_double(Homebrew::DownloadQueue, fetch: nil, shutdown: nil, failed_downloads: [])
+
+      stub_formula_install(command, test_formula, formula_installer)
+      allow(Homebrew::Install).to receive(:enqueue_formulae).and_return([formula_installer])
+      allow(Homebrew::DownloadQueue).to receive(:new).and_return(download_queue)
+      allow(formula_installer).to receive(:download_queue=)
+      stub_no_dependants
+      stub_install_cleanup
+      # A failure earlier in the run (e.g. one download of many) must not stop
+      # the packages that are ready from being installed.
+      Homebrew.failed = true
+    end
+
+    it "installs what did download" do
+      expect(Homebrew::Install).to receive(:install_formulae)
+        .with([formula_installer], dry_run: false, verbose: false, cleanup: false)
+        .and_return([test_formula])
+
+      command.run
+    end
   end
 
-  it "names the cask that failed to install", :cask do
-    cmd = described_class.new(["--yes", "local-caffeine"])
-    cask = Cask::CaskLoader.from_path(cask_path("local-caffeine"))
-    installer = instance_double(Cask::Installer, cask:)
-    allow(installer).to receive(:install).and_raise("uh-oh")
+  context "when a cask installation fails" do
+    let!(:cmd) { described_class.new(["--yes", "local-caffeine"]) }
 
-    expect do
-      cmd.install_casks([cask], [], [], [installer], [], installed_on_request: true)
-    end.to output(/local-caffeine: uh-oh/).to_stderr
+    it "names the failed cask", :cask do
+      cask = Cask::CaskLoader.from_path(cask_path("local-caffeine"))
+      installer = instance_double(Cask::Installer, cask:)
+      allow(installer).to receive(:install).and_raise("uh-oh")
+
+      expect { cmd.install_casks([cask], [], [], [installer], [], installed_on_request: true) }
+        .to output(/local-caffeine: uh-oh/).to_stderr
+    end
   end
 
   def stub_cask_prefetch
@@ -662,109 +757,151 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
     [cmd, cask]
   end
 
-  it "reports a failed cask prefetch only once", :cask do
-    cmd, cask = stub_cask_prefetch
-    installer = instance_double(Cask::Installer, cask:, enqueue_downloads: nil, download_failed!: nil)
-    error = Cask::CaskError.new("local-caffeine: This cask does not run on macOS versions older than Tahoe.")
+  context "with a failed cask prefetch" do
+    let!(:command) do
+      cmd, cask = stub_cask_prefetch
+      installer = instance_double(Cask::Installer, cask:, enqueue_downloads: nil, download_failed!: nil)
+      error = Cask::CaskError.new("local-caffeine: This cask does not run on macOS versions older than Tahoe.")
 
-    allow(Cask::Installer).to receive(:new).and_return(installer)
-    allow(installer).to receive(:enqueue_downloads).and_raise(error)
-
-    expect { cmd.run }.to output(<<~EOS).to_stderr
-      Error: local-caffeine: This cask does not run on macOS versions older than Tahoe.
-    EOS
-  end
-
-  it "downloads and reports a cask whose prefetch failed with another error before installing it", :cask do
-    cmd, cask = stub_cask_prefetch
-    prefetch_installer = instance_double(Cask::Installer, cask:, download_failed!: nil)
-    installer = instance_double(Cask::Installer, cask:)
-    calls = []
-
-    allow(Cask::Installer).to receive(:new).and_return(prefetch_installer, installer)
-    allow(prefetch_installer).to receive(:enqueue_downloads).and_raise(URI::InvalidURIError, "bad URI")
-    allow(Homebrew::Install).to receive(:ofail)
-    allow(installer).to receive(:download_with_checks) { calls << :download }
-    allow(Utils::Analytics).to receive(:report_installs)
-    allow(Utils::Analytics).to receive(:report_installs).with(casks: [installer]) { calls << :report }
-    allow(installer).to receive(:install) { calls << :install }
-    allow(Homebrew::Cleanup).to receive(:install_clean!)
-
-    cmd.run
-
-    expect(calls).to eq([:download, :report, :install])
-  end
-
-  it "cleans an installed cask before displaying deferred caveats", :aggregate_failures, :cask do
-    cmd = described_class.new(["--yes", "local-caffeine"])
-    download_queue = instance_double(Homebrew::DownloadQueue, fetch: nil, shutdown: nil, failed_downloads: [])
-    cask = Cask::CaskLoader.from_path(cask_path("local-caffeine"))
-    installer = instance_double(Cask::Installer, cask:, install: nil, enqueue_downloads: nil,
-                                                  enqueue_dependency_downloads: nil)
-
-    stub_cask_install(cmd, cask, download_queue)
-    allow(Homebrew::Upgrade).to receive_messages(
-      dependants:                   Homebrew::Upgrade::Dependents.new(
-        upgradeable: [],
-        pinned:      [],
-        skipped:     [],
-      ),
-      dependent_formula_installers: [],
-      upgrade_dependents:           [],
-    )
-    allow(Cask::Installer).to receive(:new).and_return(installer)
-
-    ["Fetching downloads for: local-caffeine", "Fetching dependency downloads"].each do |heading|
-      expect(download_queue).to receive(:fetch).with(heading:).ordered
+      allow(Cask::Installer).to receive(:new).and_return(installer)
+      allow(installer).to receive(:enqueue_downloads).and_raise(error)
+      cmd
     end
-    expect(installer).to receive(:install).ordered
-    expect(Homebrew::Cleanup).to receive(:install_clean!).with(formulae: [], casks: [cask]).ordered
-    expect(Homebrew::Cleanup).to receive(:periodic_clean!).with(dry_run: false).ordered
-    expect(Homebrew.messages).to receive(:display_messages).with(force_caveats: true, display_times: false).ordered
 
-    cmd.run
+    it "reports the failure only once", :cask do
+      expect { command.run }.to output(<<~EOS).to_stderr
+        Error: local-caffeine: This cask does not run on macOS versions older than Tahoe.
+      EOS
+    end
   end
 
-  it "drains metadata-only prelude fetches before the dry-run plan when asking", :aggregate_failures do
-    cmd = described_class.new(["testball"])
-    downloads = { instance_double(Downloadable) => nil }
-    download_queue = instance_double(Homebrew::DownloadQueue, shutdown: nil, failed_downloads: [], downloads:)
-    formula = prefetch_formula("testball")
-    formula_installer = instance_double(FormulaInstaller, formula:)
-    dependants = Homebrew::Upgrade::Dependents.new(upgradeable: [], pinned: [], skipped: [])
+  context "with another error before installing it" do
+    let(:calls) { [] }
 
-    stub_formula_install(cmd, formula, formula_installer)
-    allow(Homebrew::Install).to receive(:install_formulae).and_return([])
-    allow(Homebrew::Upgrade).to receive(:upgrade_dependents).and_return([])
-    stub_install_cleanup
-    expect_prelude_fetch(formula_installer, download_queue, dependants, metadata_only: true)
-    expect(download_queue).to receive(:fetch).ordered
-    expect(Homebrew::Install).to receive(:ask_formulae).ordered
-    expect_formula_downloads(download_queue, [formula_installer])
+    before do
+      cmd, cask = stub_cask_prefetch
+      prefetch_installer = instance_double(Cask::Installer, cask:, download_failed!: nil)
+      installer = instance_double(Cask::Installer, cask:)
 
-    cmd.run
+      allow(Cask::Installer).to receive(:new).and_return(prefetch_installer, installer)
+      allow(prefetch_installer).to receive(:enqueue_downloads).and_raise(URI::InvalidURIError, "bad URI")
+      allow(Homebrew::Install).to receive(:ofail)
+      allow(installer).to receive(:download_with_checks) { calls << :download }
+      allow(Utils::Analytics).to receive(:report_installs)
+      allow(Utils::Analytics).to receive(:report_installs).with(casks: [installer]) { calls << :report }
+      allow(installer).to receive(:install) { calls << :install }
+      allow(Homebrew::Cleanup).to receive(:install_clean!)
+
+      cmd.run
+    end
+
+    it "downloads and reports a cask whose prefetch failed", :cask do
+      expect(calls).to eq([:download, :report, :install])
+    end
   end
 
-  it "does not install `homebrew/cask` when a cask remains unavailable", :aggregate_failures do
-    cmd = described_class.new(["foo"])
-    cask_tap = CoreCaskTap.instance
+  def expect_downloads(queue, packages)
+    ["Fetching downloads for: #{packages}", "Fetching dependency downloads"].each do |heading|
+      expect(queue).to receive(:fetch).with(heading:).ordered
+    end
+  end
 
-    require "search"
+  context "with a cask install" do
+    subject(:cmd) { described_class.new(["--yes", "local-caffeine"]) }
 
-    allow(Tap).to receive_messages(with_formula_name: nil, with_cask_token: nil, untapped_official_taps: [])
-    allow(cmd.args.named).to receive(:to_formulae_and_casks).with(method: :bottle, warn: false)
-                                                            .and_raise(FormulaOrCaskUnavailableError.new("foo"))
-    allow(cask_tap).to receive(:installed?).and_return(false)
-    allow(Homebrew::Search).to receive(:search_names).and_return([[], []])
+    let(:download_queue) do
+      instance_double(Homebrew::DownloadQueue, fetch: nil, shutdown: nil, failed_downloads: [])
+    end
 
-    expect(cask_tap).not_to receive(:ensure_installed!)
+    let(:cask) { Cask::CaskLoader.from_path(cask_path("local-caffeine")) }
 
-    expect { cmd.run }.to raise_error(SystemExit)
+    let(:installer) do
+      instance_double(Cask::Installer, cask:, install: nil, enqueue_downloads: nil,
+                                                    enqueue_dependency_downloads: nil)
+    end
 
-    expect(Homebrew).to have_failed
+    before do
+      stub_cask_install(cmd, cask, download_queue)
+      allow(Homebrew::Upgrade).to receive_messages(
+        dependants:                   Homebrew::Upgrade::Dependents.new(upgradeable: [], pinned: [], skipped: []),
+        dependent_formula_installers: [],
+        upgrade_dependents:           [],
+      )
+      allow(Cask::Installer).to receive(:new).and_return(installer)
+    end
+
+    it "cleans the cask before displaying deferred caveats", :aggregate_failures, :cask do
+      expect_downloads(download_queue, "local-caffeine")
+      expect(installer).to receive(:install).ordered
+      cleanup_steps = [
+        [Homebrew::Cleanup, :install_clean!, { formulae: [], casks: [cask] }],
+        [Homebrew::Cleanup, :periodic_clean!, { dry_run: false }],
+        [Homebrew.messages, :display_messages, { force_caveats: true, display_times: false }],
+      ]
+      cleanup_steps.each { |target, action, options| expect(target).to receive(action).with(**options).ordered }
+      cmd.run
+    end
+  end
+
+  context "with metadata-only prelude fetches when asking" do
+    let(:cmd) { described_class.new(["testball"]) }
+
+    let(:download_queue) do
+      downloads = { instance_double(Downloadable) => nil }
+      instance_double(Homebrew::DownloadQueue, shutdown: nil, failed_downloads: [], downloads:)
+    end
+
+    let(:formula_installer) do
+      formula = prefetch_formula("testball")
+      instance_double(FormulaInstaller, formula:)
+    end
+
+    let(:dependants) { Homebrew::Upgrade::Dependents.new(upgradeable: [], pinned: [], skipped: []) }
+
+    before do
+      stub_formula_install(cmd, formula_installer.formula, formula_installer)
+      allow(Homebrew::Install).to receive(:install_formulae).and_return([])
+      allow(Homebrew::Upgrade).to receive(:upgrade_dependents).and_return([])
+      stub_install_cleanup
+    end
+
+    it "drains downloads before the dry-run plan", :aggregate_failures do
+      expect_prelude_fetch(formula_installer, download_queue, dependants, metadata_only: true)
+      expect(download_queue).to receive(:fetch).ordered
+      expect(Homebrew::Install).to receive(:ask_formulae).ordered
+      expect_formula_downloads(download_queue, [formula_installer])
+
+      cmd.run
+    end
+  end
+
+  context "when a cask remains unavailable" do
+    let!(:cmd) { described_class.new(["foo"]) }
+
+    let!(:cask_tap) { CoreCaskTap.instance }
+
+    before do
+      require "search"
+
+      allow(Tap).to receive_messages(with_formula_name: nil, with_cask_token: nil, untapped_official_taps: [])
+      allow(cmd.args.named).to receive(:to_formulae_and_casks).with(method: :bottle, warn: false)
+                                                              .and_raise(FormulaOrCaskUnavailableError.new("foo"))
+      allow(cask_tap).to receive(:installed?).and_return(false)
+      allow(Homebrew::Search).to receive(:search_names).and_return([[], []])
+    end
+
+    it "does not install `homebrew/cask`", :aggregate_failures do
+      expect(cask_tap).not_to receive(:ensure_installed!)
+
+      expect { cmd.run }.to raise_error(SystemExit)
+
+      expect(Homebrew).to have_failed
+    end
   end
 
   context "when installing Formulae" do
+    subject(:install_output) { /#{Regexp.escape(source_formula_prefix)}.*#{Regexp.escape(bottle_formula_prefix)}/m }
+
     before do
       setup_test_formula "sourceball", <<~RUBY
         url "file://#{TEST_FIXTURE_DIR}/tarballs/testball-0.1.tbz"
@@ -778,24 +915,31 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
       ENV["HOMEBREW_NO_INSTALL_FROM_API"] = "1"
     end
 
+    def source_formula_prefix = HOMEBREW_CELLAR/"sourceball/0.1"
+
+    def bottle_formula_prefix = HOMEBREW_CELLAR/"testball_bottle/0.1"
+
+    let(:appdir) { mktmpdir }
+
+    let(:env) { { "HOMEBREW_NO_INSTALL_FROM_API" => "1", "HOMEBREW_TEST_GENERIC_OS" => "1" } }
+
+    let(:args) { ["--appdir=#{appdir}", "sourceball"] }
+
+    def expect_install(*packages, stdout:, stderr: nil)
+      result = output(stdout).to_stdout.and be_a_success
+      result = result.and output(stderr).to_stderr if stderr
+      expect { brew "install", *packages, "local-caffeine", env.dup }.to result
+    end
+
     it "installs Formulae and a Cask as dependencies", :aggregate_failures, :cask, :integration_test do
-      source_formula_prefix = HOMEBREW_CELLAR/"sourceball/0.1"
-      bottle_formula_prefix = HOMEBREW_CELLAR/"testball_bottle/0.1"
-
-      appdir = mktmpdir
-      env = { "HOMEBREW_NO_INSTALL_FROM_API" => "1", "HOMEBREW_TEST_GENERIC_OS" => "1" }
-      args = ["--appdir=#{appdir}", "sourceball"]
-
-      expect { brew "install", "--dry-run", "--no-ask", *args, "local-caffeine", env.dup }
-        .to output(/Would install 1 cask:.*Would install 1 formula:/m).to_stdout.and be_a_success
-
-      expect { brew "install", "--yes", "--as-dependency", *args, "testball_bottle", "local-caffeine", env }
-        .to output(/#{Regexp.escape(source_formula_prefix)}.*#{Regexp.escape(bottle_formula_prefix)}/m).to_stdout
-        .and output(/✔︎.*/m).to_stderr
-        .and be_a_success
-      expect([source_formula_prefix/"built-from-source", bottle_formula_prefix/"bin/helloworld"]).to all(be_a_file)
+      expect_install("--dry-run", "--no-ask", *args, stdout: /Would install 1 cask:.*Would install 1 formula:/m)
+      expect_install("--yes", "--as-dependency", *args, "testball_bottle", stdout: install_output, stderr: /✔︎.*/m)
+      expect([
+        source_formula_prefix/"built-from-source",
+        bottle_formula_prefix/"bin/helloworld",
+        appdir/"Caffeine.app",
+      ]).to match([be_a_file, be_a_file, be_a_directory])
       expect([bottle_formula_prefix/"foo/test", HOMEBREW_PREFIX/"bin/helloworld"]).to all(satisfy { |p| !p.file? })
-      expect(appdir/"Caffeine.app").to be_a_directory
       expect([
         Tab.for_keg(source_formula_prefix).installed_on_request,
         Tab.for_keg(bottle_formula_prefix).installed_on_request,
@@ -806,6 +950,16 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
 
   context "when installing HEAD" do
     let(:formula_name) { "testball1" }
+
+    let(:testball1_prefix) { HOMEBREW_CELLAR/"testball1/HEAD-d5eb689" }
+
+    let(:env) do
+      {
+        "HOMEBREW_DOWNLOAD_CONCURRENCY" => "1",
+        "HOMEBREW_NO_INSTALL_FROM_API"  => "1",
+        "HOMEBREW_TEST_GENERIC_OS"      => "1",
+      }
+    end
 
     before do
       repo_path = HOMEBREW_CACHE/"repo"
@@ -833,16 +987,9 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
     end
 
     it "installs a HEAD Formula", :aggregate_failures, :integration_test do
-      testball1_prefix = HOMEBREW_CELLAR/"testball1/HEAD-d5eb689"
-      env = {
-        "HOMEBREW_DOWNLOAD_CONCURRENCY" => "1",
-        "HOMEBREW_NO_INSTALL_FROM_API"  => "1",
-        "HOMEBREW_TEST_GENERIC_OS"      => "1",
-      }
       expect { brew "install", "-y", formula_name, "--HEAD", env }
         .to output(/#{Regexp.escape(testball1_prefix)}/o).to_stdout
-        .and output(/Cloning into/).to_stderr
-        .and be_a_success
+        .and output(/Cloning into/).to_stderr.and be_a_success
       expect(testball1_prefix/"foo/test").not_to be_a_file
       expect(testball1_prefix/"bin/something.bin").to be_a_file
     end
@@ -892,20 +1039,18 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
         codex 0.117.0 -> 0.118.0
       EOS
     }) do |package_count, expected_summary|
-      it "prints an install upgrade summary only after #{package_count} completed operations" do
-        aggregate_failures do
-          allow(Cask::Upgrade).to receive(:upgrade_casks!) do |*_, **kwargs|
-            expect(kwargs).to include(skip_prefetch: true, show_upgrade_summary: false)
-
+      context "with #{package_count} completed operations" do
+        before do
+          allow(Cask::Upgrade).to receive(:upgrade_casks!)
+            .with(any_args, hash_including(skip_prefetch: true, show_upgrade_summary: false)) do |*_, **kwargs|
             package_count.times { |index| Homebrew.messages.package_installed("package-#{index}", 0.0) }
             kwargs[:summary_upgrades]&.push(version_change("codex", "0.117.0", "0.118.0")) if package_count.positive?
-
             true
           end
-          ["Fetching downloads for: testball_bottle and codex", "Fetching dependency downloads"].each do |heading|
-            expect(download_queue).to receive(:fetch).with(heading:).ordered
-          end
+        end
 
+        it "prints the expected install upgrade summary" do
+          expect_downloads(download_queue, "testball_bottle and codex")
           expect { cmd.run }.to output(expected_summary).to_stdout
         end
       end
@@ -923,9 +1068,8 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
         InstallHelper.stub_cask_installation(cask)
         stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: app_version)
 
-        expect { described_class.new(["--yes", "--cask", cask.token]).run }.to change(cask, :installed_version)
-          .from("2.57")
-          .to("2.61")
+        expect { described_class.new(["--yes", "--cask", cask.token]).run }
+          .to change(cask, :installed_version).from("2.57").to("2.61")
       end
     end
 
@@ -946,18 +1090,22 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
     end
 
     test_each([false, true].product([false, true])) do |on_request, outdated|
-      it "preserves a cask's on_request: #{on_request} when outdated: #{outdated}" do
-        directory = outdated ? "outdated/" : ""
-        cask = Cask::CaskLoader.from_path(cask_path("#{directory}local-caffeine"))
-        InstallHelper.stub_cask_installation(cask)
-        tab = cask.tab
-        tab.installed_on_request = on_request
-        tab.write
+      context "with on_request=#{on_request} and outdated=#{outdated}" do
+        before do
+          directory = outdated ? "outdated/" : ""
+          cask = Cask::CaskLoader.from_path(cask_path("#{directory}local-caffeine"))
+          InstallHelper.stub_cask_installation(cask)
+          tab = cask.tab
+          tab.installed_on_request = on_request
+          tab.write
+        end
 
-        described_class.new(["--yes", "--cask", "--as-dependency", "local-caffeine"]).run
+        it "preserves the cask's on_request value" do
+          described_class.new(["--yes", "--cask", "--as-dependency", "local-caffeine"]).run
 
-        Cask::Tab.clear_cache
-        expect(Cask::CaskLoader.load("local-caffeine").tab.installed_on_request).to eq(on_request)
+          Cask::Tab.clear_cache
+          expect(Cask::CaskLoader.load("local-caffeine").tab.installed_on_request).to eq(on_request)
+        end
       end
     end
   end
@@ -968,23 +1116,29 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
     [true, true, false, true],
     [false, false, true, false],
   ]) do |as_dependency, on_request, dry_run, expected|
-    it "handles an installed formula with as_dependency: #{as_dependency}, on_request: #{on_request} " \
-       "and dry_run: #{dry_run}" do
-      installed_formula = prefetch_formula("testball")
-      installed_formula.prefix.mkpath
-      Keg.new(installed_formula.prefix).optlink
-      tab = Tab.create(installed_formula)
-      tab.installed_on_request = on_request
-      tab.write
-      cmd = described_class.new(
-        ["--quiet", ("--as-dependency" if as_dependency), ("--dry-run" if dry_run), "testball"].compact,
-      )
-      allow(cmd.args.named).to receive(:to_formulae_and_casks).and_return([installed_formula])
+    context "with as_dependency=#{as_dependency}, on_request=#{on_request} and dry_run=#{dry_run}" do
+      let(:installed_formula) { prefetch_formula("testball") }
 
-      cmd.run
+      before do
+        installed_formula.prefix.mkpath
+        Keg.new(installed_formula.prefix).optlink
+        tab = Tab.create(installed_formula)
+        tab.installed_on_request = on_request
+        tab.write
+        cmd = described_class.new(
+          ["--quiet", ("--as-dependency" if as_dependency), ("--dry-run" if dry_run), "testball"].compact,
+        )
+        allow(cmd.args.named).to receive(:to_formulae_and_casks).and_return([installed_formula])
 
-      Tab.clear_cache
-      expect(Tab.for_keg(installed_formula.prefix).installed_on_request).to eq(expected)
+        cmd.run
+
+        Tab.clear_cache
+      end
+
+      it "handles an installed formula with as_dependency: #{as_dependency}, on_request: #{on_request} " \
+         "and dry_run: #{dry_run}" do
+        expect(Tab.for_keg(installed_formula.prefix).installed_on_request).to eq(expected)
+      end
     end
   end
 end

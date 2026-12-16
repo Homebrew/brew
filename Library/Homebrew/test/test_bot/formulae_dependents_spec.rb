@@ -55,29 +55,37 @@ RSpec.describe Homebrew::TestBot::FormulaeDependents do
   end
 
   describe "#dependents_for_shard" do
-    it "keeps dependent formulae that depend on each other in the same shard" do
-      dependency = formula("dependent-a", url: "https://brew.sh/dependent-a-1.0.tar.gz")
-      dependent = formula "dependent-b" do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/dependent-b-1.0.tar.gz"
-        depends_on "dependent-a"
+    context "with mutually dependent formulae" do
+      let!(:dependency) { formula("dependent-a", url: "https://brew.sh/dependent-a-1.0.tar.gz") }
+
+      let!(:dependent) do
+        formula "dependent-b" do
+          T.bind(self, T.class_of(Formula))
+          url "https://brew.sh/dependent-b-1.0.tar.gz"
+          depends_on "dependent-a"
+        end
       end
-      independent = formula("dependent-c", url: "https://brew.sh/dependent-c-1.0.tar.gz")
 
-      stub_formula_loader dependency
-      stub_formula_loader dependent
-      stub_formula_loader independent
+      let!(:independent) { formula("dependent-c", url: "https://brew.sh/dependent-c-1.0.tar.gz") }
 
-      shard = formulae_dependents.dependents_for_shard(
-        [
-          [dependency, dependency.deps.to_a],
-          [dependent, dependent.deps.to_a],
-          [independent, independent.deps.to_a],
-        ],
-        "1/2",
-      )
+      before do
+        stub_formula_loader dependency
+        stub_formula_loader dependent
+        stub_formula_loader independent
+      end
 
-      expect(shard.map { |formula, _| formula.name }).to contain_exactly("dependent-a", "dependent-b")
+      it "keeps them in the same shard" do
+        shard = formulae_dependents.dependents_for_shard(
+          [
+            [dependency, dependency.deps.to_a],
+            [dependent, dependent.deps.to_a],
+            [independent, independent.deps.to_a],
+          ],
+          "1/2",
+        )
+
+        expect(shard.map { |formula, _| formula.name }).to contain_exactly("dependent-a", "dependent-b")
+      end
     end
 
     it "rejects invalid shard indexes" do
@@ -183,24 +191,34 @@ RSpec.describe Homebrew::TestBot::FormulaeDependents do
       )
     end
 
-    it "does not source build dependents with unbottled dependency" do
-      stub_formula_loader unbottled_dependency
-      allow(formulae_dependents).to receive(:bottled_or_built?).with(unbottled_dependency, []).and_return(false)
+    context "with unbottled dependency" do
+      let(:source_dependents) { dependents_hash.values }
 
-      source_dependents = dependents_hash.values
-      dependent_with_unbottled_dep = formula "dependent-5" do
-        T.bind(self, T.class_of(Formula))
-        url "https://brew.sh/dependent-5/1.0.tar.gz"
-        depends_on "dependency"
-        depends_on "unbottled-dependency"
+      let(:dependent_with_unbottled_dep) do
+        formula "dependent-5" do
+          T.bind(self, T.class_of(Formula))
+          url "https://brew.sh/dependent-5/1.0.tar.gz"
+          depends_on "dependency"
+          depends_on "unbottled-dependency"
+        end
       end
-      not_source_dependent = [dependent_with_unbottled_dep, dependent_with_unbottled_dep.deps.to_a]
-      dependents_hash[5] = not_source_dependent
 
-      expect(formulae_dependents.split_source_dependents(dependents)).to eq [
-        source_dependents,
-        [not_source_dependent],
-      ]
+      before do
+        stub_formula_loader unbottled_dependency
+        allow(formulae_dependents).to receive(:bottled_or_built?).with(unbottled_dependency, []).and_return(false)
+
+        source_dependents
+      end
+
+      it "does not source build dependents" do
+        not_source_dependent = [dependent_with_unbottled_dep, dependent_with_unbottled_dep.deps.to_a]
+        dependents_hash[5] = not_source_dependent
+
+        expect(formulae_dependents.split_source_dependents(dependents)).to eq [
+          source_dependents,
+          [not_source_dependent],
+        ]
+      end
     end
 
     it "limits total source build dependents to upper bound and orders on analytics", :aggregate_failures do

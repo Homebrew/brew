@@ -5,54 +5,74 @@ require "readline_nonblock"
 
 RSpec.describe ReadlineNonblock do
   describe "#read", timeout: 10 do
-    it "returns only full lines", :aggregate_failures do
-      IO.pipe do |read_io, write_io|
-        reader = described_class.new(read_io)
-        expect { reader.read }.to raise_error(IO::WaitReadable)
-        write_io.write "Test"
-        expect { reader.read }.to raise_error(IO::WaitReadable)
-        write_io.write "1\n2"
-        expect(reader.read).to eq("Test1\n")
-        write_io.close
-        expect(reader.read).to eq("2")
-        expect { reader.read }.to raise_error(EOFError)
-      end
+    sig { returns(ReadlineNonblock) }
+    subject(:reader) { described_class.new(pipes.first) }
+
+    sig { returns([IO, IO]) }
+    let(:pipes) { IO.pipe }
+
+    sig { returns(IO) }
+    def write_io = pipes.last
+
+    after { pipes.each { |io| io.close unless io.closed? } }
+
+    it "waits for a complete line", :aggregate_failures do
+      expect { reader.read }.to raise_error(IO::WaitReadable)
+      write_io.write "Test"
+      expect { reader.read }.to raise_error(IO::WaitReadable)
+      write_io.write "1\n2"
+      expect(reader.read).to eq("Test1\n")
     end
 
-    it "returns same lines from file as File.readlines" do
-      path = write_test_file(mktmpdir/"test.txt", <<~EOS.chomp)
-        First line
-        Second line
+    it "returns the unterminated last line before EOF", :aggregate_failures do
+      write_io.write "Test1\n2"
+      expect(reader.read).to eq("Test1\n")
+      write_io.close
+      expect(reader.read).to eq("2")
+      expect { reader.read }.to raise_error(EOFError)
+    end
 
-        Fourth line
-        Fifth line
-      EOS
-
-      lines = []
-      path.open do |file|
-        reader = described_class.new(file)
-        loop do
-          lines << reader.read
-        rescue IO::WaitReadable
-          file.wait_readable
-        rescue EOFError
-          break
+    context "with a file containing empty and unterminated lines" do
+      sig { returns(T::Array[String]) }
+      subject(:lines) do
+        lines = []
+        path.open do |file|
+          reader = described_class.new(file)
+          loop do
+            lines << reader.read
+          rescue IO::WaitReadable
+            file.wait_readable
+          rescue EOFError
+            break
+          end
         end
+        lines
       end
-      expect(lines)
-        .to eq(File.readlines(path))
-        .and eq(["First line\n", "Second line\n", "\n", "Fourth line\n", "Fifth line"])
+
+      sig { returns(Pathname) }
+      let(:path) do
+        write_test_file(mktmpdir/"test.txt", <<~EOS.chomp)
+          First line
+          Second line
+
+          Fourth line
+          Fifth line
+        EOS
+      end
+
+      it "returns the same lines as File.readlines" do
+        expect(lines)
+          .to eq(File.readlines(path))
+          .and eq(["First line\n", "Second line\n", "\n", "Fourth line\n", "Fifth line"])
+      end
     end
 
     it "handles long lines", :aggregate_failures do
-      IO.pipe do |read_io, write_io|
-        line_length = 10000
-        write_io.write("a" * line_length)
-        write_io.close
-        reader = described_class.new(read_io)
-        expect(reader.read.length).to eq line_length
-        expect { reader.read }.to raise_error(EOFError)
-      end
+      line_length = 10000
+      write_io.write("a" * line_length)
+      write_io.close
+      expect(reader.read.length).to eq line_length
+      expect { reader.read }.to raise_error(EOFError)
     end
   end
 end

@@ -87,9 +87,7 @@ RSpec.describe GitRepository do
        :aggregate_failures do
       expect(git_repo.head_info).to eq([git_repo.head_ref, git_repo.last_committed, branch_name])
 
-      clone_path.cd do
-        SystemCommand.safe_system Utils::Git.git, "checkout", "--quiet", "--detach"
-      end
+      clone_path.cd { SystemCommand.safe_system Utils::Git.git, "checkout", "--quiet", "--detach" }
       expect(git_repo.head_info[2]).to eq("HEAD")
 
       expect(described_class.new(repo_root/"nonexistent").head_info).to eq([nil, nil, nil])
@@ -102,9 +100,7 @@ RSpec.describe GitRepository do
       expect(git_repo.origin_branch_name).to eq(branch_name)
       expect(git_repo.default_origin_branch?).to be true
 
-      clone_path.cd do
-        SystemCommand.safe_system Utils::Git.git, "checkout", "-b", "feature"
-      end
+      clone_path.cd { SystemCommand.safe_system Utils::Git.git, "checkout", "-b", "feature" }
 
       expect(git_repo.default_origin_branch?).to be false
     end
@@ -117,14 +113,18 @@ RSpec.describe GitRepository do
       expect(git_repo.branch_name).to eq("HEAD")
     end
 
-    it "disambiguates branch_name when refs/stash exists" do
-      clone_path.cd do
-        SystemCommand.safe_system Utils::Git.git, "checkout", "-b", "stash"
-        Pathname("README.md").write("README stash")
-        SystemCommand.safe_system Utils::Git.git, "stash", "--include-untracked"
+    context "when refs/stash exists" do
+      before do
+        clone_path.cd do
+          SystemCommand.safe_system Utils::Git.git, "checkout", "-b", "stash"
+          Pathname("README.md").write("README stash")
+          SystemCommand.safe_system Utils::Git.git, "stash", "--include-untracked"
+        end
       end
 
-      expect(git_repo.branch_name).to eq("stash")
+      it "disambiguates branch_name" do
+        expect(git_repo.branch_name).to eq("stash")
+      end
     end
 
     it "preserves branch names starting with heads/" do
@@ -135,16 +135,18 @@ RSpec.describe GitRepository do
       expect(git_repo.branch_name).to eq("heads/feature")
     end
 
-    it "raises on unexpected ref prefixes", :aggregate_failures do
-      allow(git_repo).to receive(:popen_git)
-        .with("rev-parse", "--symbolic-full-name", "HEAD", safe: false)
-        .and_return("refs/tags/#{tag_name}")
-      allow(git_repo).to receive(:popen_git)
-        .with("symbolic-ref", "-q", "refs/remotes/origin/HEAD")
-        .and_return("refs/tags/#{tag_name}")
+    context "with unexpected ref prefixes" do
+      before do
+        allow(git_repo).to receive(:popen_git).with("rev-parse", "--symbolic-full-name", "HEAD", safe: false)
+                                              .and_return("refs/tags/#{tag_name}")
+        allow(git_repo).to receive(:popen_git).with("symbolic-ref", "-q", "refs/remotes/origin/HEAD")
+                                              .and_return("refs/tags/#{tag_name}")
+      end
 
-      expect { git_repo.branch_name }.to raise_error(RuntimeError, /Unexpected HEAD ref/)
-      expect { git_repo.origin_branch_name }.to raise_error(RuntimeError, %r{Unexpected origin/HEAD ref})
+      it "rejects the prefixes", :aggregate_failures do
+        expect { git_repo.branch_name }.to raise_error(RuntimeError, /Unexpected HEAD ref/)
+        expect { git_repo.origin_branch_name }.to raise_error(RuntimeError, %r{Unexpected origin/HEAD ref})
+      end
     end
   end
 end

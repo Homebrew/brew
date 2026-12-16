@@ -36,19 +36,18 @@ RSpec.describe Homebrew::Cmd::Deps, :integration_test, :no_api do
 
   it_behaves_like "parseable arguments"
 
+  sig { params(args: String, expected: String).void }
+  def expect_dependencies(*args, expected:)
+    expect { brew "deps", *args }.to be_a_success
+      .and output(expected).to_stdout
+      .and output(/not the actual runtime dependencies/).to_stderr
+  end
+
   it "outputs Formula and Cask dependencies on separate lines", :aggregate_failures, :cask do
     setup_test_formula "installed"
     setup_test_formula "unar"
-    expect do
-      brew "deps", "baz", "--include-test", "--missing", "--skip-recommended"
-    end
-      .to be_a_success
-      .and output("bar\nfoo\ntest\n").to_stdout
-      .and output(/not the actual runtime dependencies/).to_stderr
-    expect { brew "deps", "--cask", "--direct", "with-depends-on-everything" }
-      .to output("unar\n").to_stdout
-      .and output(/not the actual runtime dependencies/).to_stderr
-      .and be_a_success
+    expect_dependencies("baz", "--include-test", "--missing", "--skip-recommended", expected: "bar\nfoo\ntest\n")
+    expect_dependencies("--cask", "--direct", "with-depends-on-everything", expected: "unar\n")
   end
 
   context "with --tree" do
@@ -92,27 +91,29 @@ RSpec.describe Homebrew::Cmd::Deps, :integration_test, :no_api do
         .and output(stdout).to_stdout
     end
 
-    it "reads inputs from a Brewfile alongside named arguments" do
-      setup_test_formula "installed"
-      brewfile = HOMEBREW_TEMP/"deps.Brewfile"
-      brewfile.write <<~BREWFILE
-        brew "baz"
-        tap "ignored/tap"
-      BREWFILE
-      stdout = <<~EOS
-        bar
-        └── foo
+    context "with a Brewfile and named arguments" do
+      before { setup_test_formula "installed" }
 
-        baz
-        ├── bar
-        │   └── foo
-        ├── recommended_test
-        └── installed
+      it "reads both sources" do
+        brewfile = HOMEBREW_TEMP/"deps.Brewfile"
+        brewfile.write <<~BREWFILE
+          brew "baz"
+          tap "ignored/tap"
+        BREWFILE
+        stdout = <<~EOS
+          bar
+          └── foo
 
-      EOS
-      expect { brew "deps", "--tree", "bar", "--brewfile=#{brewfile}" }
-        .to be_a_success
-        .and output(stdout).to_stdout
+          baz
+          ├── bar
+          │   └── foo
+          ├── recommended_test
+          └── installed
+
+        EOS
+        expect { brew "deps", "--tree", "bar", "--brewfile=#{brewfile}" }
+          .to be_a_success.and output(stdout).to_stdout
+      end
     end
 
     it "detects circular dependencies" do
