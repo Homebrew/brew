@@ -19,25 +19,25 @@ module Homebrew
         const :no_type_args, T::Boolean
         const :extensions, T::Array[T.class_of(Homebrew::Bundle::Extension)]
 
-        sig { params(args: T.untyped, extension: T.class_of(Homebrew::Bundle::Extension)).returns(T::Boolean) }
+        sig { params(args: CLI::Args, extension: T.class_of(Homebrew::Bundle::Extension)).returns(T::Boolean) }
         def extension_selected?(args, extension)
           args.public_send(extension.predicate_method)
         end
 
-        sig { params(args: T.untyped, extension: T.class_of(Homebrew::Bundle::Extension)).returns(T::Boolean) }
+        sig { params(args: CLI::Args, extension: T.class_of(Homebrew::Bundle::Extension)).returns(T::Boolean) }
         def extension_dump_disabled?(args, extension)
           args.public_send(extension.dump_disable_predicate_method) ||
             args.public_send(:"no_dump_#{extension.type}?")
         end
 
-        sig { params(args: T.untyped, extension: T.class_of(Homebrew::Bundle::Extension)).returns(T::Boolean) }
+        sig { params(args: CLI::Args, extension: T.class_of(Homebrew::Bundle::Extension)).returns(T::Boolean) }
         def extension_disabled?(args, extension)
           args.public_send(extension.disable_predicate_method) ||
             args.public_send(:"no_cleanup_#{extension.type}?")
         end
 
         sig {
-          params(args: T.untyped, prefix: String, all: T::Boolean)
+          params(args: CLI::Args, prefix: String, all: T::Boolean)
             .returns(T::Hash[Symbol, T::Boolean])
         }
         def core_type_options(args, prefix, all: false)
@@ -66,7 +66,7 @@ module Homebrew
         private
 
         sig {
-          params(args: T.untyped, predicate_method: Symbol, disabled_predicate_method: Symbol,
+          params(args: CLI::Args, predicate_method: Symbol, disabled_predicate_method: Symbol,
                  env_disabled_predicate_method: Symbol, all: T::Boolean).returns(T::Boolean)
         }
         def type_selected?(args, predicate_method, disabled_predicate_method, env_disabled_predicate_method,
