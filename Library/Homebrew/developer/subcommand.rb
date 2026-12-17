@@ -11,18 +11,16 @@ end
 module Homebrew
   module Cmd
     class Developer < Homebrew::AbstractCommand
-      class << self
-        sig { params(args: T.untyped).void }
-        def dispatch(args)
-          subcommand_class = Homebrew::AbstractSubcommand
-                             .subcommands_for(Homebrew::Cmd::Developer)
-                             .find do |candidate|
-            candidate.subcommand_name == args.subcommand
-          end
-          raise UsageError, "Unknown `brew developer` subcommand: #{args.subcommand}" if subcommand_class.nil?
-
-          subcommand_class.new(args).run
+      sig { params(args: T.untyped).void }
+      def self.dispatch(args)
+        subcommand_class = Homebrew::AbstractSubcommand
+                           .subcommands_for(Homebrew::Cmd::Developer)
+                           .find do |candidate|
+          candidate.subcommand_name == args.subcommand
         end
+        raise UsageError, "Unknown `brew developer` subcommand: #{args.subcommand}" if subcommand_class.nil?
+
+        subcommand_class.new(args).run
       end
     end
   end

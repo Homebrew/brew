@@ -183,53 +183,53 @@ class FormulaVersions
     class << self
       sig { returns(T::Boolean) }
       attr_accessor :simulated_target
+    end
 
-      sig { returns(T.any(LegacyMacOSVersion, MacOSVersion)) }
-      def version
-        simulated_target ? target_version : ::MacOS.version
+    sig { returns(T.any(LegacyMacOSVersion, MacOSVersion)) }
+    def self.version
+      simulated_target ? target_version : ::MacOS.version
+    end
+
+    sig { returns(LegacyMacOSVersion) }
+    def self.target_version
+      target = Homebrew::SimulateSystem.current_os
+      return LegacyMacOSVersion::NULL if target == :linux
+
+      LegacyMacOSVersion.new(LegacyMacOSVersion::RELEASES.fetch(target) do
+        raise FormulaSpecificationError, "historical MacOS.version requires a concrete macOS target"
+      end)
+    end
+
+    sig {
+      params(name: Symbol, args: T.anything, kwargs: T.anything, block: T.nilable(Proc)).returns(T.anything)
+    }
+    def self.method_missing(name, *args, **kwargs, &block)
+      return ::MacOS.public_send(name, *args, **kwargs, &block) unless simulated_target
+      if Homebrew::SimulateSystem.current_os == :linux && LINUX_ANSWERS.key?(name)
+        return LINUX_ANSWERS.fetch(name)
       end
 
-      sig { returns(LegacyMacOSVersion) }
-      def target_version
-        target = Homebrew::SimulateSystem.current_os
-        return LegacyMacOSVersion::NULL if target == :linux
+      raise FormulaSpecificationError, "historical MacOS.#{name} has no simulated target answer"
+    end
 
-        LegacyMacOSVersion.new(LegacyMacOSVersion::RELEASES.fetch(target) do
-          raise FormulaSpecificationError, "historical MacOS.version requires a concrete macOS target"
-        end)
+    sig { params(name: Symbol, include_private: T::Boolean).returns(T::Boolean) }
+    def self.respond_to_missing?(name, include_private = false)
+      return ::MacOS.respond_to?(name, include_private) unless simulated_target
+
+      Homebrew::SimulateSystem.current_os == :linux && LINUX_ANSWERS.key?(name)
+    end
+
+    sig { params(name: Symbol).returns(T.anything) }
+    def self.const_missing(name)
+      # Host callers keep constants such as `MacOS::CLT::PKG_PATH`.
+      # rubocop:disable Sorbet/ConstantsFromStrings
+      return ::MacOS.const_get(name, false) unless simulated_target
+      # rubocop:enable Sorbet/ConstantsFromStrings
+      if Homebrew::SimulateSystem.current_os == :linux && [:Xcode, :CLT].include?(name)
+        return LegacyLinuxDeveloperTools
       end
 
-      sig {
-        params(name: Symbol, args: T.anything, kwargs: T.anything, block: T.nilable(Proc)).returns(T.anything)
-      }
-      def method_missing(name, *args, **kwargs, &block)
-        return ::MacOS.public_send(name, *args, **kwargs, &block) unless simulated_target
-        if Homebrew::SimulateSystem.current_os == :linux && LINUX_ANSWERS.key?(name)
-          return LINUX_ANSWERS.fetch(name)
-        end
-
-        raise FormulaSpecificationError, "historical MacOS.#{name} has no simulated target answer"
-      end
-
-      sig { params(name: Symbol, include_private: T::Boolean).returns(T::Boolean) }
-      def respond_to_missing?(name, include_private = false)
-        return ::MacOS.respond_to?(name, include_private) unless simulated_target
-
-        Homebrew::SimulateSystem.current_os == :linux && LINUX_ANSWERS.key?(name)
-      end
-
-      sig { params(name: Symbol).returns(T.anything) }
-      def const_missing(name)
-        # Host callers keep constants such as `MacOS::CLT::PKG_PATH`.
-        # rubocop:disable Sorbet/ConstantsFromStrings
-        return ::MacOS.const_get(name, false) unless simulated_target
-        # rubocop:enable Sorbet/ConstantsFromStrings
-        if Homebrew::SimulateSystem.current_os == :linux && [:Xcode, :CLT].include?(name)
-          return LegacyLinuxDeveloperTools
-        end
-
-        raise FormulaSpecificationError, "historical MacOS::#{name} has no simulated target answer"
-      end
+      raise FormulaSpecificationError, "historical MacOS::#{name} has no simulated target answer"
     end
   end
 

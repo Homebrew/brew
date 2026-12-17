@@ -15,6 +15,12 @@ RSpec.describe Tapioca::Compilers::RuboCop do
     Tapioca::DEFAULT_RBI_FORMATTER.print_file(file)
   end
 
+  describe "::gather_constants" do
+    it "finds node patterns in the split system conditionals helper" do
+      expect(described_class.gather_constants).to include(RuboCop::Cop::OnSystemConditionalsHelper)
+    end
+  end
+
   it "adds a rest parameter only to a matcher with a positional pattern argument" do
     expect(rbi).to include(
       "def untyped_param_type(node, *pattern, **kwargs, &block); end",

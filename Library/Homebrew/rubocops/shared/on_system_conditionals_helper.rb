@@ -3,8 +3,6 @@
 
 require "macos_version"
 require "rubocops/shared/helper_functions"
-require "rubocops/shared/on_system_conditionals_helper/blocks"
-require "rubocops/shared/on_system_conditionals_helper/conditions"
 
 module RuboCop
   module Cop
@@ -94,3 +92,7 @@ module RuboCop
     end
   end
 end
+
+# Tapioca looks for node patterns in the file that first defines the module.
+require "rubocops/shared/on_system_conditionals_helper/blocks"
+require "rubocops/shared/on_system_conditionals_helper/conditions"

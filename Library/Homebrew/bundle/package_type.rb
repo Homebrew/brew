@@ -165,31 +165,29 @@ module Homebrew
       end
     end
 
-    class << self
-      sig { params(package_type: T.class_of(PackageType)).void }
-      def register_package_type(package_type)
-        @package_types ||= T.let([], T.nilable(T::Array[T.class_of(PackageType)]))
-        @package_types.reject! { |registered| registered.name == package_type.name }
-        @package_types << package_type
-      end
+    sig { params(package_type: T.class_of(PackageType)).void }
+    def self.register_package_type(package_type)
+      @package_types ||= T.let([], T.nilable(T::Array[T.class_of(PackageType)]))
+      @package_types.reject! { |registered| registered.name == package_type.name }
+      @package_types << package_type
+    end
 
-      sig { returns(T::Array[T.class_of(PackageType)]) }
-      def package_types
-        @package_types ||= T.let([], T.nilable(T::Array[T.class_of(PackageType)]))
-        @package_types
-      end
+    sig { returns(T::Array[T.class_of(PackageType)]) }
+    def self.package_types
+      @package_types ||= T.let([], T.nilable(T::Array[T.class_of(PackageType)]))
+      @package_types
+    end
 
-      sig { params(type: T.any(Symbol, String)).returns(T.nilable(T.class_of(PackageType))) }
-      def package_type(type)
-        requested_type = type.to_sym
-        package_types.find { |registered| registered.type == requested_type }
-      end
+    sig { params(type: T.any(Symbol, String)).returns(T.nilable(T.class_of(PackageType))) }
+    def self.package_type(type)
+      requested_type = type.to_sym
+      package_types.find { |registered| registered.type == requested_type }
+    end
 
-      sig { returns(T::Array[T.class_of(PackageType)]) }
-      def dump_package_types
-        core_package_types = [:tap, :brew, :cask].filter_map { |type| package_type(type) }
-        (core_package_types + (package_types - core_package_types)).uniq
-      end
+    sig { returns(T::Array[T.class_of(PackageType)]) }
+    def self.dump_package_types
+      core_package_types = [:tap, :brew, :cask].filter_map { |type| package_type(type) }
+      (core_package_types + (package_types - core_package_types)).uniq
     end
   end
 end

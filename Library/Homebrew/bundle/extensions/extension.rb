@@ -399,34 +399,32 @@ module Homebrew
       end
     end
 
-    class << self
-      sig { params(extension: T.class_of(Extension)).void }
-      def register_extension(extension)
-        @extensions ||= T.let([], T.nilable(T::Array[T.class_of(Extension)]))
-        @extensions.reject! { |registered| registered.name == extension.name }
-        @extensions << extension
-      end
+    sig { params(extension: T.class_of(Extension)).void }
+    def self.register_extension(extension)
+      @extensions ||= T.let([], T.nilable(T::Array[T.class_of(Extension)]))
+      @extensions.reject! { |registered| registered.name == extension.name }
+      @extensions << extension
+    end
 
-      sig { returns(T::Array[T.class_of(Extension)]) }
-      def extensions
-        @extensions ||= T.let([], T.nilable(T::Array[T.class_of(Extension)]))
-        @extensions
-      end
+    sig { returns(T::Array[T.class_of(Extension)]) }
+    def self.extensions
+      @extensions ||= T.let([], T.nilable(T::Array[T.class_of(Extension)]))
+      @extensions
+    end
 
-      sig { params(type: T.any(Symbol, String)).returns(T.nilable(T.class_of(Extension))) }
-      def extension(type)
-        requested_type = type.to_sym
-        extensions.find { |registered| registered.type == requested_type }
-      end
+    sig { params(type: T.any(Symbol, String)).returns(T.nilable(T.class_of(Extension))) }
+    def self.extension(type)
+      requested_type = type.to_sym
+      extensions.find { |registered| registered.type == requested_type }
+    end
 
-      sig {
-        params(
-          type: T.any(Symbol, String),
-        ).returns(T.nilable(T.class_of(PackageType)))
-      }
-      def installable(type)
-        package_type(type) || extension(type)
-      end
+    sig {
+      params(
+        type: T.any(Symbol, String),
+      ).returns(T.nilable(T.class_of(PackageType)))
+    }
+    def self.installable(type)
+      package_type(type) || extension(type)
     end
   end
 end

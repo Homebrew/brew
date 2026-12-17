@@ -81,71 +81,71 @@ module Homebrew
     sig { params(auditing: T::Boolean).returns(T::Boolean) }
     attr_writer :auditing
 
-    # Check whether Homebrew is using the default prefix.
-    #
-    # @api internal
-    sig { params(prefix: T.any(Pathname, String)).returns(T::Boolean) }
-    def default_prefix?(prefix = HOMEBREW_PREFIX)
-      prefix.to_s == DEFAULT_PREFIX
-    end
-
-    sig { returns(T::Boolean) }
-    def failed?
-      @failed ||= T.let(false, T.nilable(T::Boolean))
-      @failed == true
-    end
-
-    sig { returns(Messages) }
-    def messages
-      @messages ||= T.let(Messages.new, T.nilable(Messages))
-    end
-
-    sig { returns(T::Boolean) }
-    def raise_deprecation_exceptions?
-      @raise_deprecation_exceptions = T.let(@raise_deprecation_exceptions, T.nilable(T::Boolean))
-      @raise_deprecation_exceptions == true
-    end
-
-    sig { returns(T::Boolean) }
-    def auditing?
-      @auditing = T.let(@auditing, T.nilable(T::Boolean))
-      @auditing == true
-    end
-
-    sig { returns(T::Boolean) }
-    def running_as_root?
-      @process_euid ||= T.let(Process.euid, T.nilable(Integer))
-      @process_euid.zero?
-    end
-
-    sig { returns(Integer) }
-    def owner_uid
-      @owner_uid ||= T.let(HOMEBREW_BREW_FILE.stat.uid, T.nilable(Integer))
-    end
-
-    sig { returns(T::Boolean) }
-    def running_as_root_but_not_owned_by_root?
-      running_as_root? && !owner_uid.zero?
-    end
-
-    sig { returns(T::Boolean) }
-    def auto_update_command?
-      ENV.fetch("HOMEBREW_AUTO_UPDATE_COMMAND", false).present?
-    end
-
     sig { returns(T.nilable(String)) }
     attr_reader :running_command
+  end
 
-    sig { params(cmd: T.nilable(String)).void }
-    def running_command=(cmd)
-      @running_command = T.let(cmd, T.nilable(String))
-      @running_command_with_args = T.let("#{cmd} #{ARGV.join(" ")}", T.nilable(String))
-    end
+  # Check whether Homebrew is using the default prefix.
+  #
+  # @api internal
+  sig { params(prefix: T.any(Pathname, String)).returns(T::Boolean) }
+  def self.default_prefix?(prefix = HOMEBREW_PREFIX)
+    prefix.to_s == DEFAULT_PREFIX
+  end
 
-    sig { returns String }
-    def running_command_with_args
-      "brew #{@running_command_with_args}".strip
-    end
+  sig { returns(T::Boolean) }
+  def self.failed?
+    @failed ||= T.let(false, T.nilable(T::Boolean))
+    @failed == true
+  end
+
+  sig { returns(Messages) }
+  def self.messages
+    @messages ||= T.let(Messages.new, T.nilable(Messages))
+  end
+
+  sig { returns(T::Boolean) }
+  def self.raise_deprecation_exceptions?
+    @raise_deprecation_exceptions = T.let(@raise_deprecation_exceptions, T.nilable(T::Boolean))
+    @raise_deprecation_exceptions == true
+  end
+
+  sig { returns(T::Boolean) }
+  def self.auditing?
+    @auditing = T.let(@auditing, T.nilable(T::Boolean))
+    @auditing == true
+  end
+
+  sig { returns(T::Boolean) }
+  def self.running_as_root?
+    @process_euid ||= T.let(Process.euid, T.nilable(Integer))
+    @process_euid.zero?
+  end
+
+  sig { returns(Integer) }
+  def self.owner_uid
+    @owner_uid ||= T.let(HOMEBREW_BREW_FILE.stat.uid, T.nilable(Integer))
+  end
+
+  sig { returns(T::Boolean) }
+  def self.running_as_root_but_not_owned_by_root?
+    running_as_root? && !owner_uid.zero?
+  end
+
+  sig { returns(T::Boolean) }
+  def self.auto_update_command?
+    ENV.fetch("HOMEBREW_AUTO_UPDATE_COMMAND", false).present?
+  end
+
+  sig { params(cmd: T.nilable(String)).void }
+  def self.running_command=(cmd)
+    @running_command = T.let(cmd, T.nilable(String))
+    @running_command_with_args = T.let("#{cmd} #{ARGV.join(" ")}", T.nilable(String))
+  end
+
+  sig { returns String }
+  def self.running_command_with_args
+    "brew #{@running_command_with_args}".strip
   end
 end
 

@@ -16,6 +16,7 @@ class Requirement
   extend T::Generic
   extend Cacheable
   extend T::Helpers
+  extend BuildEnvironment::DSL
 
   Cache = type_template { { fixed: T::Hash[String, T.untyped] } }
 
@@ -196,6 +197,71 @@ class Requirement
     Mktemp.new(name).run(&block)
   end
 
+  class << self
+    sig { returns(T.nilable(T.proc.void)) }
+    attr_reader :env_proc
+
+    sig { returns(T.nilable(T::Boolean)) }
+    attr_reader :build
+  end
+
+  sig { override.params(child: T::Class[T.anything]).void }
+  def self.inherited(child)
+    super
+    child.instance_eval do
+      @cask = T.let(nil, T.nilable(String))
+      @download = T.let(nil, T.nilable(String))
+      @fatal = T.let(nil, T.nilable(T::Boolean))
+      @satisfied = T.let(nil, T.nilable(Satisfier))
+      @build = T.let(nil, T.nilable(T::Boolean))
+      @env_proc = T.let(nil, T.nilable(T.proc.void))
+    end
+  end
+
+  sig { params(val: T.nilable(String)).returns(T.nilable(String)) }
+  def self.cask(val = nil)
+    return @cask if val.nil?
+
+    @cask = val
+  end
+
+  sig { params(val: T.nilable(String)).returns(T.nilable(String)) }
+  def self.download(val = nil)
+    return @download if val.nil?
+
+    @download = val
+  end
+
+  sig { params(val: T.nilable(T::Boolean)).returns(T.nilable(T::Boolean)) }
+  def self.fatal(val = nil)
+    return @fatal if val.nil?
+
+    @fatal = val
+  end
+
+  sig {
+    params(options: T.nilable(T.any(T::Boolean, T::Hash[Symbol, T.anything], Satisfier)),
+           block:   T.nilable(T.proc.returns(T.anything))).returns(T.nilable(Satisfier))
+  }
+  def self.satisfy(options = nil, &block)
+    return @satisfied if options.nil? && !block
+
+    options = {} if options.nil?
+    @satisfied = Satisfier.new(options, &block)
+  end
+
+  sig {
+    override.params(settings: Symbol, block: T.nilable(T.proc.void)).returns(T.nilable(BuildEnvironment))
+  }
+  def self.env(*settings, &block)
+    if block
+      @env_proc = T.let(block, T.nilable(T.proc.void))
+      nil
+    else
+      super
+    end
+  end
+
   private
 
   sig { returns(String) }
@@ -215,73 +281,6 @@ class Requirement
     super
   end
   public :which
-
-  class << self
-    include BuildEnvironment::DSL
-
-    sig { override.params(child: T::Class[T.anything]).void }
-    def inherited(child)
-      super
-      child.instance_eval do
-        @cask = T.let(nil, T.nilable(String))
-        @download = T.let(nil, T.nilable(String))
-        @fatal = T.let(nil, T.nilable(T::Boolean))
-        @satisfied = T.let(nil, T.nilable(Satisfier))
-        @build = T.let(nil, T.nilable(T::Boolean))
-        @env_proc = T.let(nil, T.nilable(T.proc.void))
-      end
-    end
-
-    sig { returns(T.nilable(T.proc.void)) }
-    attr_reader :env_proc
-
-    sig { returns(T.nilable(T::Boolean)) }
-    attr_reader :build
-
-    sig { params(val: T.nilable(String)).returns(T.nilable(String)) }
-    def cask(val = nil)
-      return @cask if val.nil?
-
-      @cask = val
-    end
-
-    sig { params(val: T.nilable(String)).returns(T.nilable(String)) }
-    def download(val = nil)
-      return @download if val.nil?
-
-      @download = val
-    end
-
-    sig { params(val: T.nilable(T::Boolean)).returns(T.nilable(T::Boolean)) }
-    def fatal(val = nil)
-      return @fatal if val.nil?
-
-      @fatal = val
-    end
-
-    sig {
-      params(options: T.nilable(T.any(T::Boolean, T::Hash[Symbol, T.anything], Satisfier)),
-             block:   T.nilable(T.proc.returns(T.anything))).returns(T.nilable(Satisfier))
-    }
-    def satisfy(options = nil, &block)
-      return @satisfied if options.nil? && !block
-
-      options = {} if options.nil?
-      @satisfied = Satisfier.new(options, &block)
-    end
-
-    sig {
-      override.params(settings: Symbol, block: T.nilable(T.proc.void)).returns(T.nilable(BuildEnvironment))
-    }
-    def env(*settings, &block)
-      if block
-        @env_proc = T.let(block, T.nilable(T.proc.void))
-        nil
-      else
-        super
-      end
-    end
-  end
 
   # Helper class for evaluating whether a requirement is satisfied.
   class Satisfier

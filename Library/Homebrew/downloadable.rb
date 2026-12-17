@@ -30,54 +30,52 @@ module Downloadable
 
     CACHE_MEDIATED_HASHING_KEY = :homebrew_verification_cache_mediated_hashing
 
-    class << self
-      # The identity and change metadata that determine whether a file can
-      # be considered unchanged on disk: the device, inode, size and
-      # nanosecond modification and change times ensure a replaced or
-      # rewritten file is treated as new, even when its size and
-      # modification time are restored, as the change time cannot be set
-      # from userland.
-      sig { params(filename: Pathname).returns(T.nilable(String)) }
-      def on_disk_state(filename)
-        stat = filename.stat
-        "#{stat.dev}|#{stat.ino}|#{stat.size}|" \
-          "#{stat.mtime.to_i}.#{stat.mtime.nsec}|#{stat.ctime.to_i}.#{stat.ctime.nsec}"
-      rescue SystemCallError
-        nil
-      end
+    # The identity and change metadata that determine whether a file can
+    # be considered unchanged on disk: the device, inode, size and
+    # nanosecond modification and change times ensure a replaced or
+    # rewritten file is treated as new, even when its size and
+    # modification time are restored, as the change time cannot be set
+    # from userland.
+    sig { params(filename: Pathname).returns(T.nilable(String)) }
+    def self.on_disk_state(filename)
+      stat = filename.stat
+      "#{stat.dev}|#{stat.ino}|#{stat.size}|" \
+        "#{stat.mtime.to_i}.#{stat.mtime.nsec}|#{stat.ctime.to_i}.#{stat.ctime.nsec}"
+    rescue SystemCallError
+      nil
+    end
 
-      # Guards against repeated verification creeping in without this cache:
-      # every `Pathname#sha256` call reports here and, in `brew` commands
-      # run by integration tests only, rehashing an unchanged file outside
-      # the cache raises. Hashing is cheap there while a repeat in real use
-      # would rehash a download that can be hundreds of megabytes.
-      sig { params(filename: Pathname).void }
-      def check_repeated_hashing(filename)
-        return if ENV["HOMEBREW_CHECK_REPEATED_HASHING"].blank?
+    # Guards against repeated verification creeping in without this cache:
+    # every `Pathname#sha256` call reports here and, in `brew` commands
+    # run by integration tests only, rehashing an unchanged file outside
+    # the cache raises. Hashing is cheap there while a repeat in real use
+    # would rehash a download that can be hundreds of megabytes.
+    sig { params(filename: Pathname).void }
+    def self.check_repeated_hashing(filename)
+      return if ENV["HOMEBREW_CHECK_REPEATED_HASHING"].blank?
 
-        state = on_disk_state(filename)
-        return if state.nil?
+      state = on_disk_state(filename)
+      return if state.nil?
 
-        require "concurrent/set"
-        @hashed_states ||= T.let(Concurrent::Set.new, T.nilable(Concurrent::Set))
-        # `add?` atomically records the state and reports whether it was new.
-        return unless @hashed_states.add?(state).nil?
-        return if Thread.current[CACHE_MEDIATED_HASHING_KEY]
+      require "concurrent/set"
+      @hashed_states ||= T.let(Concurrent::Set.new, T.nilable(Concurrent::Set))
+      # `add?` atomically records the state and reports whether it was new.
+      return unless @hashed_states.add?(state).nil?
+      return if Thread.current[CACHE_MEDIATED_HASHING_KEY]
 
-        raise RepeatedHashingError, <<~ERROR
-          Refusing to hash '#{filename}' again: its unchanged contents were already hashed in this process.
-          Verify downloads through `Downloadable#verify_download_integrity` so its digest cache reuses the existing hash.
-          This check only runs when `$HOMEBREW_CHECK_REPEATED_HASHING` is set, e.g. in Homebrew's integration tests.
-        ERROR
-      end
+      raise RepeatedHashingError, <<~ERROR
+        Refusing to hash '#{filename}' again: its unchanged contents were already hashed in this process.
+        Verify downloads through `Downloadable#verify_download_integrity` so its digest cache reuses the existing hash.
+        This check only runs when `$HOMEBREW_CHECK_REPEATED_HASHING` is set, e.g. in Homebrew's integration tests.
+      ERROR
+    end
 
-      sig { type_parameters(:U).params(_block: T.proc.returns(T.type_parameter(:U))).returns(T.type_parameter(:U)) }
-      def while_hashing_through_cache(&_block)
-        Thread.current[CACHE_MEDIATED_HASHING_KEY] = true
-        yield
-      ensure
-        Thread.current[CACHE_MEDIATED_HASHING_KEY] = nil
-      end
+    sig { type_parameters(:U).params(_block: T.proc.returns(T.type_parameter(:U))).returns(T.type_parameter(:U)) }
+    def self.while_hashing_through_cache(&_block)
+      Thread.current[CACHE_MEDIATED_HASHING_KEY] = true
+      yield
+    ensure
+      Thread.current[CACHE_MEDIATED_HASHING_KEY] = nil
     end
 
     sig { void }
