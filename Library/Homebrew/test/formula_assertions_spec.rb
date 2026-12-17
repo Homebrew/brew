@@ -182,12 +182,23 @@ RSpec.describe Homebrew::Assertions do
   end
 
   describe "#pipe_output" do
-    it "does not wait for a running command when interrupted", :aggregate_failures do
-      pid_file = mktmpdir/"pid"
-      command = "echo $$ >#{pid_file.to_s.shellescape}; exec /bin/sleep 10"
-      expect { Timeout.timeout(1) { formula_assertions.pipe_output(command) } }.to raise_error(Timeout::Error)
-      # Killing the command fails if it has already exited.
-      expect(Process.kill("KILL", Integer(pid_file.read))).to eq(1)
+    context "when interrupted" do
+      sig { returns(Pathname) }
+      let(:pid_pipe) { (mktmpdir/"pid").tap { |path| File.mkfifo(path) } }
+
+      sig { returns(String) }
+      def hanging_command
+        "echo $$ >#{pid_pipe.to_s.shellescape}; exec /bin/sleep 10"
+      end
+
+      it "does not wait for the running command", :aggregate_failures do
+        test = Thread.new { expect { formula_assertions.pipe_output(hanging_command) }.to raise_error(Timeout::Error) }
+        pid = Integer(pid_pipe.read)
+        test.raise(Timeout::Error)
+        test.join
+        # Killing the command fails if it has already exited.
+        expect(Process.kill("KILL", pid)).to eq(1)
+      end
     end
 
     it "returns the output and asserts the exit status", :aggregate_failures do
