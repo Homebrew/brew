@@ -39,11 +39,11 @@ module Homebrew
       error = find_versions(resource, formula_latest:, full_name:, json:, quiet:, debug:,
                             verbose:) do |matches, meta, _|
         res_current = current_version(resource)
-        return status_hash(resource, "error", [NO_CURRENT_VERSION_MSG], verbose:) if res_current.nil?
+        return status_hash(resource, "error", [NO_CURRENT_VERSION_MSG]) if res_current.nil?
 
         res_latest = latest_match(resource, matches)
 
-        return status_hash(resource, "error", [NO_VERSIONS_MSG], verbose:) if res_latest.blank?
+        return status_hash(resource, "error", [NO_VERSIONS_MSG]) if res_latest.blank?
 
         resource_version_info = {
           resource: resource.name,
