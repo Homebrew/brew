@@ -181,6 +181,25 @@ RSpec.describe Homebrew::Assertions do
     end
   end
 
+  describe "#pipe_output" do
+    it "does not wait for a running command when interrupted", :aggregate_failures do
+      pid_file = mktmpdir/"pid"
+      command = "echo $$ >'#{pid_file}'; exec /bin/sleep 10"
+      expect { Timeout.timeout(1) { formula_assertions.pipe_output(command) } }.to raise_error(Timeout::Error)
+      # Killing the command fails if it has already exited.
+      expect(Process.kill("KILL", pid_file.read.to_i)).to eq(1)
+    end
+
+    it "returns the output and asserts the exit status", :aggregate_failures do
+      expect(formula_assertions.pipe_output("/bin/cat; exit 3", "input", 3)).to eq("input")
+      expect { formula_assertions.pipe_output("/bin/cat", "input", 3) }.to raise_error(Minitest::Assertion)
+    end
+
+    it "raises an error for a missing command" do
+      expect { formula_assertions.pipe_output((mktmpdir/"missing").to_s) }.to raise_error(Errno::ENOENT)
+    end
+  end
+
   it "preserves the shell exit status for a non-executable Pathname" do
     executable = mktmpdir/"not-executable"
     executable.write("")

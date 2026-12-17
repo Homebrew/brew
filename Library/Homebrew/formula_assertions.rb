@@ -128,11 +128,12 @@ module Homebrew
     def pipe_output(cmd, input = nil, result = nil)
       ohai cmd.to_s
       assert_path_exists cmd, "Pathname '#{cmd}' does not exist!" if cmd.is_a?(Pathname)
-      output = IO.popen(cmd, "w+") do |pipe|
-        pipe.write(input) unless input.nil?
-        pipe.close_write
-        pipe.read
-      end
+      # With a block, `IO.popen` waits for the command to exit before propagating a test timeout.
+      pipe = IO.popen(cmd, "w+")
+      pipe.write(input) unless input.nil?
+      pipe.close_write
+      output = pipe.read
+      pipe.close
       assert_equal result, $CHILD_STATUS.exitstatus unless result.nil?
       output
     rescue Minitest::Assertion
