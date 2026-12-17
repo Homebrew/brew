@@ -166,6 +166,7 @@ class Cmd
       ldflags + args
     end
 
+    optional_args.unshift("-Wl,-z,now") if linux? && [:ccld, :cxxld].include?(mode) && @args.include?("-shared")
     optional_args + @positional_args
   end
 
