@@ -87,7 +87,7 @@ module Homebrew
           puts messages unless json
           next if i + 1 < urls.length
 
-          return status_hash(package, "error", messages, full_name: full_name && !package.is_a?(Resource), verbose:)
+          return status_hash(package, "error", messages, full_name: full_name && !package.is_a?(Resource))
         end
 
         if debug
@@ -118,7 +118,7 @@ module Homebrew
         raise unless package.is_a?(Resource)
 
         Homebrew.failed = true
-        error = report_error(package, e, json:, quiet: quiet && !json, debug:, verbose:)
+        error = report_error(package, e, json:, quiet: quiet && !json, debug:)
         return error if error && i + 1 == urls.length
       end
       nil

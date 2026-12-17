@@ -15,14 +15,12 @@ module Homebrew
           package_or_resource: T.any(Formula, Cask::Cask, Resource),
           livecheck_defined:   T::Boolean,
           full_name:           T::Boolean,
-          verbose:             T::Boolean,
-        ).returns(T::Hash[Symbol, T.untyped])
+        ).returns(T.nilable(Output::StatusHash))
       }
       private_class_method def self.package_or_resource_skip(
         package_or_resource,
         livecheck_defined,
-        full_name: false,
-        verbose: false
+        full_name: false
       )
         formula = package_or_resource if package_or_resource.is_a?(Formula)
 
@@ -46,10 +44,10 @@ module Homebrew
           end
         end
 
-        return {} if !package_or_resource.livecheck.skip? && skip_message.blank?
+        return if !package_or_resource.livecheck.skip? && skip_message.blank?
 
         skip_messages = [skip_message] if skip_message
-        Livecheck.status_hash(package_or_resource, "skipped", skip_messages, full_name:, verbose:)
+        Livecheck.status_hash(package_or_resource, "skipped", skip_messages, full_name:)
       end
 
       # Skip conditions for formulae.
@@ -86,11 +84,10 @@ module Homebrew
         params(
           package_or_resource: T.any(Formula, Cask::Cask, Resource),
           full_name:           T::Boolean,
-          verbose:             T::Boolean,
           extract_plist:       T::Boolean,
-        ).returns(T::Hash[Symbol, T.untyped])
+        ).returns(T.nilable(Output::StatusHash))
       }
-      def self.skip_information(package_or_resource, full_name: false, verbose: false, extract_plist: true)
+      def self.skip_information(package_or_resource, full_name: false, extract_plist: true)
         livecheck_defined = package_or_resource.livecheck_defined?
 
         checks = case package_or_resource
@@ -105,14 +102,14 @@ module Homebrew
         checks.each do |method_name|
           skip_hash = case method_name
           when :cask_extract_plist
-            send(method_name, package_or_resource, livecheck_defined, full_name:, verbose:, extract_plist:)
+            send(method_name, package_or_resource, livecheck_defined, full_name:, extract_plist:)
           else
-            send(method_name, package_or_resource, livecheck_defined, full_name:, verbose:)
+            send(method_name, package_or_resource, livecheck_defined, full_name:)
           end
           return skip_hash if skip_hash.present?
         end
 
-        {}
+        nil
       end
     end
   end

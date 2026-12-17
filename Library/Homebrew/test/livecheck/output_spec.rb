@@ -71,4 +71,14 @@ RSpec.describe Homebrew::Livecheck::Output do
         .to output(/check failed/).to_stderr.and not_to_output(/example\.rb:1/).to_stderr
     end
   end
+
+  describe "#print_resources_info" do
+    it "prints a skipped resource that has no messages" do
+      expect do
+        Homebrew::Livecheck.instance_eval do
+          print_resources_info([status_hash(Resource.new("test-resource"), "skipped")])
+        end
+      end.to output("  test-resource: skipped\n").to_stdout
+    end
+  end
 end
