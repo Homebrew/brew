@@ -67,14 +67,18 @@ module Formulary
       end
     end
 
-    if warn && old_name && new_name
-      destination_exists = find_formula_in_tap(name, tap).exist? ||
-                           (tap.core_tap? && !Homebrew::EnvConfig.no_install_from_api? &&
-                            Homebrew::API.formula_name?(name))
-      opoo "Formula #{old_name} was renamed to #{new_name}." if destination_exists
+    if warn && old_name && new_name && formula_in_tap?(name, tap)
+      opoo "Formula #{old_name} was renamed to #{new_name}."
     end
 
     [name, tap, type, alias_name]
+  end
+
+  # Whether the tap provides the formula, either from the API or as a file.
+  sig { params(name: String, tap: Tap).returns(T::Boolean) }
+  def self.formula_in_tap?(name, tap)
+    (tap.core_tap? && !Homebrew::EnvConfig.no_install_from_api? && Homebrew::API.formula_name?(name)) ||
+      find_formula_in_tap(name, tap).exist?
   end
 
   sig { params(name: String).returns(Pathname) }

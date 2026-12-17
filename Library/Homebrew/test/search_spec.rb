@@ -76,7 +76,10 @@ RSpec.describe Homebrew::Search do
       receipt = HOMEBREW_CELLAR/"testball/1.0"/AbstractTab::FILENAME
       receipt.dirname.mkpath
       receipt.write({ source: { tap: "thirdparty/foo" } }.to_json)
+      write_test_file(Tap.fetch("thirdparty/foo").new_formula_path("testball"), "")
     end
+
+    after { FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"thirdparty" }
 
     it "keeps the installed formula tap distinct in bare and qualified search results" do
       marked_fork = described_class.pretty_installed(fork_name)

@@ -3708,7 +3708,11 @@ RSpec.describe Formula do
       stub_formula_loader(f)
       stub_formula_loader(old_formula)
       stub_formula_loader(new_formula)
+      # Another tap only owns a keg while it still provides the formula.
+      write_test_file(Tap.fetch("second/tools").new_formula_path(f.name), "")
     end
+
+    after { FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"second" }
 
     def setup_tab_for_prefix(prefix, options = {})
       prefix.mkpath

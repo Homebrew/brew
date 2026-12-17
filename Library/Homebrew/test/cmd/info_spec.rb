@@ -10,6 +10,8 @@ RSpec.describe Homebrew::Cmd::Info do
     allow(DevelopmentTools).to receive_messages(needs_libc_formula?: false, needs_compiler_formula?: false)
   end
 
+  after { FileUtils.rm_rf [HOMEBREW_TAP_DIRECTORY/"ataraxy-labs", HOMEBREW_TAP_DIRECTORY/"stripe"] }
+
   RSpec::Matchers.define :a_json_string do
     match do |actual|
       JSON.parse(actual)
@@ -44,6 +46,11 @@ RSpec.describe Homebrew::Cmd::Info do
     tab = Tab.empty
     tab.tabfile = keg_path/AbstractTab::FILENAME
     tab
+  end
+
+  # Another tap only owns a keg while it still provides the formula.
+  def provide_tap_formula(tap_name, name)
+    write_test_file(Tap.fetch(tap_name).new_formula_path(name), "")
   end
 
   def write_runtime_tab(keg_path, dependencies)
@@ -866,6 +873,7 @@ RSpec.describe Homebrew::Cmd::Info do
       tab.tabfile = keg_path/AbstractTab::FILENAME
       tab.source["tap"] = "ataraxy-labs/tap"
       tab.write
+      provide_tap_formula("ataraxy-labs/tap", "testball")
       allow(core).to receive(:tap).and_return(Tap.fetch("homebrew/core"))
       installed = formula("testball", url: "https://brew.sh/testball-0.1.tar.gz")
       allow(installed).to receive_messages(tap: Tap.fetch("ataraxy-labs/tap"), full_name: "ataraxy-labs/tap/testball",
@@ -922,6 +930,7 @@ RSpec.describe Homebrew::Cmd::Info do
       tab.tabfile = keg_path/AbstractTab::FILENAME
       tab.source["tap"] = "ataraxy-labs/tap"
       tab.write
+      provide_tap_formula("ataraxy-labs/tap", "testball")
       allow(test_formula).to receive(:tap).and_return(Tap.fetch("homebrew/core"))
       allow(info).to receive(:github_info).with(test_formula).and_return("https://example.com/testball.rb")
       shadowing = formula("testball", url: "https://brew.sh/testball-0.1.tar.gz")
@@ -946,6 +955,7 @@ RSpec.describe Homebrew::Cmd::Info do
       tab.tabfile = keg_path/AbstractTab::FILENAME
       tab.source["tap"] = "ataraxy-labs/tap"
       tab.write
+      provide_tap_formula("ataraxy-labs/tap", "testball")
     end
 
     it "reloads the formula from that tap and reports the shadowing tap" do
@@ -965,6 +975,7 @@ RSpec.describe Homebrew::Cmd::Info do
 
     before do
       tab = Tab.new(source: { "tap" => "stripe/stripe-cli" })
+      provide_tap_formula("stripe/stripe-cli", "stripe")
       keg = instance_double(Keg, name: "stripe", tab:)
       allow(test_formula).to receive_messages(tap: Tap.fetch("homebrew/core"), installed_kegs: [keg])
     end
@@ -1031,6 +1042,7 @@ RSpec.describe Homebrew::Cmd::Info do
       tab = keg_tab(keg_path)
       tab.source["tap"] = "ataraxy-labs/tap"
       tab.write
+      provide_tap_formula("ataraxy-labs/tap", "testball")
 
       allow(shadowed_formula).to receive(:tap).and_return(Tap.fetch("homebrew/core"))
       installed_formula = formula("testball", url: "https://brew.sh/testball-0.1.tar.gz")
@@ -1057,6 +1069,7 @@ RSpec.describe Homebrew::Cmd::Info do
       tab.tabfile = keg_path/AbstractTab::FILENAME
       tab.source["tap"] = "ataraxy-labs/tap"
       tab.write
+      provide_tap_formula("ataraxy-labs/tap", "testball")
 
       allow(formula).to receive(:tap).and_return(Tap.fetch("homebrew/core"))
       allow(info.args.named).to receive(:to_formulae_and_casks_and_unavailable).and_return([formula])
