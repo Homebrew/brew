@@ -163,7 +163,7 @@ module Homebrew
               latest_formula.pkg_version.to_s
             end
 
-            outdated_versions = outdated_kegs.group_by { |keg| Formulary.from_keg(keg).full_name }
+            outdated_versions = outdated_kegs.group_by { |keg| Formulary.current_from_keg(keg).full_name }
                                              .sort_by { |full_name, _kegs| full_name }
                                              .map do |full_name, kegs|
               versions = kegs.map(&:version).join(", ")

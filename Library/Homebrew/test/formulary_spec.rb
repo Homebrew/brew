@@ -648,8 +648,23 @@ RSpec.describe Formulary do
         installer.install
 
         keg = Keg.new(installed_formula.prefix)
-        f = described_class.from_keg(keg)
+        f = described_class.current_from_keg(keg)
         expect(f).to be_a(Formula)
+      end
+    end
+
+    context "with a newer version than the installed keg" do
+      let(:keg) { Keg.new(HOMEBREW_CELLAR/formula_name/"0.1") }
+
+      before do
+        write_test_file(HOMEBREW_CELLAR/formula_name/"0.1/.brew/#{formula_name}.rb", formula_content)
+        formula_path.atomic_write(formula_content.sub("testball-0.1", "testball-0.2"))
+      end
+
+      it "returns the installed version for a Keg and the newer version for its rack" do
+        versions = [described_class.from_keg(keg), described_class.from_rack(keg.rack)].map { |f| f.version.to_s }
+
+        expect(versions).to eq(["0.1", "0.2"])
       end
     end
 

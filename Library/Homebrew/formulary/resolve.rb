@@ -90,14 +90,14 @@ module Formulary
   def self.from_rack(rack, spec = nil, alias_path: nil, force_bottle: false, flags: [], from_cache: false,
                      keg: Keg.from_rack(rack))
     if keg
-      from_keg(keg, spec, alias_path:, force_bottle:, flags:, from_cache:)
+      current_from_keg(keg, spec, alias_path:, force_bottle:, flags:, from_cache:)
     else
       factory(rack.basename.to_s, spec || :stable, alias_path:,
               warn: false, force_bottle:, flags:)
     end
   end
 
-  # Return a {Formula} instance for the given keg.
+  # Return the current {Formula} instance for the given keg, which may be a newer version.
   # @param from_cache restrict formula lookup to name-based loaders for cache cleanup.
   sig {
     params(
@@ -110,7 +110,7 @@ module Formulary
       from_cache:   T::Boolean,
     ).returns(Formula)
   }
-  def self.from_keg(
+  def self.current_from_keg(
     keg,
     spec = nil,
     alias_path: nil,
@@ -143,9 +143,6 @@ module Formulary
 
       from_path(keg/".brew/#{keg.name}.rb", spec, alias_path:, force_bottle:, flags:)
     end
-    f.build = tab
-    T.cast(f.build, Tab).used_options = Tab.remap_deprecated_options(f.deprecated_options, tab.used_options).as_flags
-    f.version.update_commit(keg.version.version.commit) if f.head? && keg.version.head?
-    f
+    with_keg_options(f, keg)
   end
 end

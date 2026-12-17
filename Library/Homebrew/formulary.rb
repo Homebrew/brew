@@ -17,6 +17,7 @@ require "tap"
 
 require "formulary/from_api"
 require "formulary/cache"
+require "formulary/keg"
 require "formulary/load"
 require "formulary/paths"
 require "formulary/resolve"

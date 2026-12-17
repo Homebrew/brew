@@ -46,8 +46,7 @@ RSpec.describe Homebrew::Services::FormulaWrapper do
   end
 
   before do
-    allow(formula).to receive_messages(service: service_object, any_installed_version: PkgVersion.parse("9.0"),
-                                       pkg_version: PkgVersion.parse("9.0"))
+    allow(formula).to receive_messages(service: service_object, any_installed_keg: nil)
     allow(Homebrew::Services::System).to receive_messages(launchctl?: true, systemctl?: false,
                                                           launchctl_find_service: ["", false, :launchctl_list])
     ENV["HOME"] = "/tmp_home"
@@ -189,6 +188,12 @@ RSpec.describe Homebrew::Services::FormulaWrapper do
         (HOMEBREW_CELLAR/"testball/0.2/bin").mkpath
 
         expect(service.service_contents).to include("--datadir=0.1")
+      end
+
+      it "uses the selected formula when the keg's formula cannot be loaded" do
+        keg_formula_path.atomic_write(keg_formula_path.read.sub("service do", "removed_method\n  service do"))
+
+        expect(service.service_contents).to include("--datadir=0.2")
       end
 
       it "uses the selected formula when the keg has no formula" do
