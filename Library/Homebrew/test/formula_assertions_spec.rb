@@ -184,10 +184,10 @@ RSpec.describe Homebrew::Assertions do
   describe "#pipe_output" do
     it "does not wait for a running command when interrupted", :aggregate_failures do
       pid_file = mktmpdir/"pid"
-      command = "echo $$ >'#{pid_file}'; exec /bin/sleep 10"
+      command = "echo $$ >#{pid_file.to_s.shellescape}; exec /bin/sleep 10"
       expect { Timeout.timeout(1) { formula_assertions.pipe_output(command) } }.to raise_error(Timeout::Error)
       # Killing the command fails if it has already exited.
-      expect(Process.kill("KILL", pid_file.read.to_i)).to eq(1)
+      expect(Process.kill("KILL", Integer(pid_file.read))).to eq(1)
     end
 
     it "returns the output and asserts the exit status", :aggregate_failures do
