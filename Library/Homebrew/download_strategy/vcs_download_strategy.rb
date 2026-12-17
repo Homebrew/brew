@@ -111,13 +111,18 @@ class VCSDownloadStrategy < AbstractDownloadStrategy
   sig { overridable.returns(Pathname) }
   def sandbox_write_path = cached_location
 
-  # Return the most recent modified timestamp.
+  # Identify the checked-out source for installation. By default, use its modification time.
   #
   # @api public
   sig { overridable.returns(String) }
   def last_commit
     source_modified_time.to_i.to_s
   end
+
+  # Return the latest revision for update checks. Strategies can query a remote
+  # without changing the local checkout.
+  sig { overridable.returns(String) }
+  def latest_commit = last_commit
 
   private
 

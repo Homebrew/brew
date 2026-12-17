@@ -1142,6 +1142,31 @@ RSpec.describe Formula do
       tab.write
     end
 
+    context "when GitHub reports a newer commit than the checkout" do
+      let(:f) do
+        formula do
+          T.bind(self, T.class_of(Formula))
+          head "https://github.com/Homebrew/brew.git", branch: "main"
+        end
+      end
+
+      let(:checkout) { f.head.downloader.cached_location }
+      let(:commit) { Utils.safe_popen_read("git", "-C", checkout, "rev-parse", "--short=7", "HEAD").chomp }
+
+      before do
+        Utils.safe_popen_read("git", "init", "-q", checkout)
+        Utils.safe_popen_read("git", "-C", checkout, "commit", "-q", "--allow-empty", "-m", "old")
+        install_head_tab(f.rack/"HEAD-#{commit}", "1.0")
+        allow(GitHub).to receive(:last_commit).and_return("1234567")
+      end
+
+      it "reports the remote version but installs the checked-out commit", :aggregate_failures do
+        expect(f.latest_head_pkg_version(fetch_head: true).to_s).to eq("HEAD-1234567")
+        f.update_head_version
+        expect(f.pkg_version.to_s).to eq("HEAD-#{commit}")
+      end
+    end
+
     context "when the head spec is not a VCS" do
       let(:f) do
         formula do

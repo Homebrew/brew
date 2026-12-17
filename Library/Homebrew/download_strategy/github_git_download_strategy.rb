@@ -38,7 +38,7 @@ class GitHubGitDownloadStrategy < GitDownloadStrategy
   end
 
   sig { override.returns(String) }
-  def last_commit
+  def latest_commit
     github_last_commit || super
   end
 

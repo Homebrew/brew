@@ -46,6 +46,7 @@ class GitDownloadStrategy < VCSDownloadStrategy
   def fetch(timeout: nil)
     require "utils/git"
     Utils::Git.ensure_installed!
+    @last_commit = nil
     super
   end
 
