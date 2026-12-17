@@ -515,6 +515,77 @@ RSpec.describe Tab do
     end
   end
 
+  describe "#other_tap_name" do
+    let(:receipt_tap) { Tap.fetch("user/repo") }
+
+    before do
+      f.tap = CoreTap.instance
+      tab.tap = receipt_tap
+    end
+
+    after { FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"user" }
+
+    it "returns the qualified name when the receipt's tap provides the formula" do
+      write_test_file(receipt_tap.new_formula_path(f.name), "")
+
+      expect(tab.other_tap_name(f, f.name)).to eq("user/repo/#{f.name}")
+    end
+
+    it "returns nil when the receipt's tap is not installed" do
+      FileUtils.touch CoreTap.instance.formula_dir/"#{f.name}.rb"
+
+      expect(tab.other_tap_name(f, f.name)).to be_nil
+    end
+
+    it "returns nil when the receipt's tap no longer provides the formula" do
+      receipt_tap.formula_dir.mkpath
+
+      expect(tab.other_tap_name(f, f.name)).to be_nil
+    end
+
+    it "returns the qualified name for a third tap's formula when homebrew/core provides it too" do
+      f.tap = Tap.fetch("other/tap")
+      FileUtils.touch CoreTap.instance.formula_dir/"#{f.name}.rb"
+
+      expect(tab.other_tap_name(f, f.name)).to eq("user/repo/#{f.name}")
+    end
+
+    it "returns the qualified name for a third tap's formula when homebrew/core renamed it" do
+      f.tap = Tap.fetch("other/tap")
+      allow(CoreTap.instance).to receive(:formula_renames).and_return(f.name => "renamed")
+      FileUtils.touch CoreTap.instance.formula_dir/"renamed.rb"
+
+      expect(tab.other_tap_name(f, f.name)).to eq("user/repo/#{f.name}")
+    end
+
+    it "does not look in homebrew/core when the receipt's tap provides the formula" do
+      f.tap = Tap.fetch("other/tap")
+      write_test_file(receipt_tap.new_formula_path(f.name), "")
+      expect(CoreTap.instance).not_to receive(:alias_table)
+      tab.other_tap_name(f, f.name)
+    end
+
+    it "does not look in homebrew/core when that would tap it", :no_api do
+      f.tap = Tap.fetch("other/tap")
+      allow(CoreTap.instance).to receive(:installed?).and_return(false)
+      expect(CoreTap.instance).not_to receive(:alias_table)
+      tab.other_tap_name(f, f.name)
+    end
+
+    it "returns nil for a third tap's formula when homebrew/core does not provide it" do
+      f.tap = Tap.fetch("other/tap")
+
+      expect(tab.other_tap_name(f, f.name)).to be_nil
+    end
+
+    it "returns nil when the receipt's tap migrated the formula to the package's tap" do
+      write_test_file(receipt_tap.path/"tap_migrations.json", { f.name => "homebrew/core" }.to_json)
+      FileUtils.touch CoreTap.instance.formula_dir/"#{f.name}.rb"
+
+      expect(tab.other_tap_name(f, f.name)).to be_nil
+    end
+  end
+
   describe "::for_keg" do
     subject(:tab_for_keg) { described_class.for_keg(f.prefix) }
 

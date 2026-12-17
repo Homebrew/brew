@@ -194,7 +194,17 @@ class AbstractTab
 
     qualified_name = "#{installed_tap}/#{installed_name}"
     resolved = case package
-    when Formula then Formulary.tap_formula_name_type(qualified_name, warn: false)
+    when Formula
+      # If the receipt's tap (e.g. untapped or deprecated) no longer provides the formula,
+      # the keg belongs to homebrew/core's formula or, without one, to any formula of that name.
+      owner = provided_formula(qualified_name)
+      # Avoid tapping homebrew/core just to look there.
+      if !owner && (!Homebrew::EnvConfig.no_install_from_api? || CoreTap.instance.installed?)
+        owner = provided_formula("#{CoreTap.instance}/#{installed_name}")
+      end
+      return unless owner
+
+      owner
     when Cask::Cask then Cask::CaskLoader.tap_cask_token_type(qualified_name, warn: false)
     end
     qualified_name if resolved&.first(2) != [Utils.name_or_token(package), package.tap]
@@ -215,6 +225,18 @@ class AbstractTab
 
     self.class.cache[tfile] = self
     tfile.atomic_write(to_json)
+  end
+
+  private
+
+  # The current name and tap of a formula, if that tap provides it.
+  sig { params(qualified_name: String).returns(T.nilable([String, Tap])) }
+  def provided_formula(qualified_name)
+    name_tap_type = Formulary.tap_formula_name_type(qualified_name, warn: false)
+    return unless name_tap_type
+
+    name, tap, = name_tap_type
+    [name, tap] if Formulary.formula_in_tap?(name, tap)
   end
 end
 require "tab/tab"
