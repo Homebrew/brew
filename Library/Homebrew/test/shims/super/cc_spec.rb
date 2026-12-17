@@ -127,23 +127,23 @@ RSpec.describe CcShim::Cmd do
     expect(args.count("-L#{real_prefix}/lib")).to eq(1)
   end
 
-  it "prepends immediate binding to Linux C and C++ shared links" do
+  def linux_link_args(driver, *args)
     setup_env(real_prefix)
-    args = %w[gcc g++].map do |driver|
-      command = described_class.new(driver, ["-shared", "library.o"])
-      allow(command).to receive(:linux?).and_return(true)
-      command.args
-    end
+    command = described_class.new(driver, args)
+    allow(command).to receive(:linux?).and_return(true)
+    command.args
+  end
 
-    expect(args).to all(start_with("-Wl,-z,now"))
+  it "prepends immediate binding to Linux C shared links" do
+    expect(linux_link_args("gcc", "-shared", "library.o")).to start_with("-Wl,-z,now")
+  end
+
+  it "prepends immediate binding to Linux C++ shared links" do
+    expect(linux_link_args("g++", "-shared", "library.o")).to start_with("-Wl,-z,now")
   end
 
   it "does not add immediate binding to Linux executable links" do
-    setup_env(real_prefix)
-    command = described_class.new("gcc", ["program.o"])
-    allow(command).to receive(:linux?).and_return(true)
-
-    expect(command.args).not_to include("-Wl,-z,now")
+    expect(linux_link_args("gcc", "program.o")).not_to include("-Wl,-z,now")
   end
 
   it "does not add immediate binding to shared links outside Linux" do
@@ -155,11 +155,8 @@ RSpec.describe CcShim::Cmd do
   end
 
   it "keeps explicit lazy binding after the Linux shared-link default" do
-    setup_env(real_prefix)
-    command = described_class.new("gcc", ["-shared", "-Wl,-z,lazy", "library.o"])
-    allow(command).to receive(:linux?).and_return(true)
-
-    expect(command.args.grep(/\A-Wl,-z,(?:now|lazy)\z/)).to eq(["-Wl,-z,now", "-Wl,-z,lazy"])
+    args = linux_link_args("gcc", "-shared", "-Wl,-z,lazy", "library.o")
+    expect(args.grep(/\A-Wl,-z,(?:now|lazy)\z/)).to eq(["-Wl,-z,now", "-Wl,-z,lazy"])
   end
 
   context "with Apple Clang under Rosetta 2" do
