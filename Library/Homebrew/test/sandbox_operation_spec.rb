@@ -235,6 +235,23 @@ RSpec.describe Sandbox do
         test_formula.bin.chmod(0755)
       end
 
+      test_each(%w[ASCII-8BIT UTF-8]) do |encoding|
+        it "reports #{encoding} linkage errors containing invalid UTF-8 without aborting the pour" do
+          write_bottle_tab
+          failure = directory/"failure.rb"
+          failure.write <<~RUBY
+            require "global"
+            require "keg"
+            Keg.prepend(Module.new do
+              def fix_dynamic_linkage = raise "café\\xFF".b.force_encoding("#{encoding}")
+            end)
+          RUBY
+          allow(sandbox).to receive(:sandbox_command) { |args, _| args.insert(1, "-r#{failure}") }
+
+          expect { installer.pour }.to output(/Failed.*linkage/).to_stderr.and output(/café\uFFFD/).to_stdout
+        end
+      end
+
       it "defers linkage repair until after prefix relocation", :aggregate_failures do
         write_bottle_tab(built_prefix: "#{HOMEBREW_PREFIX}-longer")
         installer.install
