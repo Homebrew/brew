@@ -1,0 +1,78 @@
+# typed: strict
+# frozen_string_literal: true
+
+module Homebrew
+  module Upgrade
+    sig { params(dry_run: T::Boolean).returns(T.nilable(T::Array[Formula])) }
+    def self.check_broken_dependents(dry_run:)
+      # Update non-core installed formulae for linkage checks after upgrading
+      # Don't need to check core formulae because we do so at CI time.
+      installed_non_core_formulae = FormulaInstaller.installed.to_a.reject(&:core_formula?)
+      return if installed_non_core_formulae.blank?
+
+      # Assess the dependents tree again now we've upgraded.
+      unless dry_run
+        oh1 "Checking for dependents of upgraded formulae..."
+        puts_no_installed_dependents_check_disable_message_if_not_already!
+      end
+
+      broken_dependents = CacheStoreDatabase.use(:linkage) do |db|
+        installed_non_core_formulae.flat_map(&:runtime_installed_formula_dependents)
+                                   .uniq
+                                   .select do |f|
+          keg = f.any_installed_keg
+          next unless keg
+          next unless keg.directory?
+
+          LinkageChecker.new(
+            keg,
+            cache_db: T.cast(db, CacheStoreDatabase[String, T::Hash[T.any(String, Symbol), T.anything]]),
+          ).broken_library_linkage?
+        end.compact
+      end
+      if broken_dependents.blank?
+        if dry_run
+          ohai "No currently broken dependents found!"
+          opoo "If they are broken by the upgrade they will also be upgraded or reinstalled."
+        else
+          ohai "No broken dependents found!"
+        end
+        return
+      end
+
+      reinstallable_broken_dependents =
+        broken_dependents.reject(&:outdated?)
+                         .reject(&:pinned?)
+                         .sort { |a, b| depends_on(a, b) }
+      outdated_pinned_broken_dependents =
+        broken_dependents.select(&:outdated?)
+                         .select(&:pinned?)
+                         .sort { |a, b| depends_on(a, b) }
+
+      # Print the pinned dependents.
+      if outdated_pinned_broken_dependents.present?
+        count = outdated_pinned_broken_dependents.count
+        plural = Utils.pluralize("dependent", count)
+        onoe "Not reinstalling #{count} broken and outdated, but pinned #{plural}:"
+        $stderr.puts(outdated_pinned_broken_dependents.map do |f|
+          "#{f.full_specified_name} #{f.pkg_version}"
+        end.join(", "))
+      end
+
+      # Print the broken dependents.
+      if reinstallable_broken_dependents.blank?
+        ohai "No broken dependents to reinstall!"
+      else
+        dependent_count = Utils.pluralize("dependent", reinstallable_broken_dependents.count,
+                                          include_count: true)
+        ohai "Reinstalling #{dependent_count} with broken linkage from source:"
+        puts_no_installed_dependents_check_disable_message_if_not_already!
+        puts reinstallable_broken_dependents.map(&:full_specified_name)
+                                            .join(", ")
+      end
+
+      reinstallable_broken_dependents
+    end
+    private_class_method :check_broken_dependents
+  end
+end

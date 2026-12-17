@@ -42,6 +42,16 @@ RSpec.describe Homebrew::Install do
     end
   end
 
+  describe "::install_formula?" do
+    it "keeps dependencies in the install plan if the formula is unlinked during the check" do
+      installed_formula.bin.mkpath
+      Keg.new(installed_formula.prefix).link
+      allow(installed_formula).to receive(:linked?).and_return(true, false)
+
+      expect(described_class.install_formula?(installed_formula, only_dependencies: true)).to be(true)
+    end
+  end
+
   test_each([false, true]) do |on_request|
     context "with on_request=#{on_request}" do
       before do

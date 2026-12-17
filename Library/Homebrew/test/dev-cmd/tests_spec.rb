@@ -486,18 +486,24 @@ RSpec.describe Homebrew::DevCmd::Tests do
       end
     end
 
-    context "when integration shared context changed" do
-      let(:changed_file) do
-        "Library/Homebrew/test/support/helper/spec/shared_context/integration_test.rb\n"
-      end
+    test_each_hash({
+      "utils/github/commits"           => "utils/github",
+      "os/mac/clt/versions"            => "os/mac/clt",
+      "extend/os/mac/diagnostic/xcode" => "os/mac/diagnostic",
+    }) do |file, parent|
+      it "falls back to the parent spec for #{file}" do
+        allow(Utils::Git).to receive(:changed_files).and_return(["Library/Homebrew/#{file}.rb"])
 
-      before do
-        allow(Utils::Git).to receive(:changed_files).and_return(changed_file.split("\n"))
+        expect(changed_test_files).to eq(["test/#{parent}_spec.rb"])
       end
+    end
 
-      it "includes integration tests and excludes unrelated tests", :aggregate_failures do
-        expect(changed_test_files).to include("test/cmd/help_spec.rb")
-        expect(changed_test_files).not_to include("test/dev-cmd/tests_spec.rb")
+    test_each(%w[shared_context/integration_test integration_formulae]) do |helper|
+      it "selects integration tests when #{helper} changes" do
+        allow(Utils::Git).to receive(:changed_files)
+          .and_return(["Library/Homebrew/test/support/helper/spec/#{helper}.rb"])
+
+        expect(changed_test_files).to include("test/cmd/help_spec.rb").and exclude("test/dev-cmd/tests_spec.rb")
       end
     end
 

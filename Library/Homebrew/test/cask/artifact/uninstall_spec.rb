@@ -133,17 +133,23 @@ RSpec.describe Cask::Artifact::Uninstall, :cask do
     context "with a real user launchctl job", :needs_macos do
       let(:service) { "org.homebrew.test.launchctl-#{SecureRandom.hex(12)}" }
 
-      let(:cask) { Cask::CaskLoader.from_path(cask_path("with-uninstall-launchctl")) }
-
-      let(:artifact) { described_class.new(cask, launchctl: service) }
+      let(:artifact) do
+        described_class.new(Cask::CaskLoader.from_path(cask_path("with-uninstall-launchctl")), launchctl: service)
+      end
 
       let(:system_job) do
         SystemCommand.run("/bin/launchctl", args: ["print", "system/#{service}"], must_succeed: false,
                                                  print_stderr: false)
       end
 
+      let(:owns_launchd_session) do
+        Integer(SystemCommand.run!("/bin/launchctl", args: ["manageruid"]).stdout) == Process.uid
+      end
+
       after do
-        SystemCommand.run("/bin/launchctl", args: ["remove", service], must_succeed: false, print_stderr: false)
+        if owns_launchd_session
+          SystemCommand.run("/bin/launchctl", args: ["remove", service], must_succeed: false, print_stderr: false)
+        end
       end
 
       def list_service
@@ -151,6 +157,8 @@ RSpec.describe Cask::Artifact::Uninstall, :cask do
       end
 
       before do
+        skip "The launchd session belongs to another user." unless owns_launchd_session
+
         ENV.delete("HOMEBREW_NO_SUDO")
         SystemCommand.run!("/bin/launchctl", args: ["submit", "-l", service, "--", "/usr/bin/true"])
       end

@@ -67,6 +67,8 @@ module Homebrew
         require "parallel_tests/rspec/runner"
 
         HOMEBREW_LIBRARY_PATH.cd do
+          # Read the user's Git configuration before setup_environment! changes HOME.
+          files = changed_test_files if args.changed?
           setup_environment!
 
           # Needs required here, after `setup_environment!`, so that
@@ -79,7 +81,7 @@ module Homebrew
           parallel = !args.no_parallel?
 
           only = args.only
-          files = if only
+          files ||= if only
             only.split(",").flat_map do |test|
               test_name, line = test.split(":", 2)
               tests = if line.present?
@@ -92,8 +94,6 @@ module Homebrew
 
               tests
             end
-          elsif args.changed?
-            changed_test_files
           else
             Dir.glob("test/**/*_spec.rb")
           end
@@ -294,7 +294,8 @@ module Homebrew
         changed_files.filter_map { |file| file[filestub_regex, 1] }
                      .flat_map do |filestub|
           shared_context_tests = case filestub
-          when "test/support/helper/spec/shared_context/integration_test"
+          when "test/support/helper/spec/shared_context/integration_test",
+               "test/support/helper/spec/integration_formulae"
             tests_tagged_with("integration_test")
           when "test/support/helper/spec/shared_context/homebrew_cask"
             tests_tagged_with("cask")
@@ -310,7 +311,12 @@ module Homebrew
             # For all other changed .rb files guess the associated test file name
             [test_file]
           else
-            Pathname.glob("test/#{filestub}/*_spec.rb")
+            specs = Pathname.glob("test/#{filestub}/*_spec.rb")
+            next specs if specs.present? || filestub.exclude?("/")
+
+            parent = File.dirname(filestub)
+            parent = parent.delete_prefix("extend/") if parent.start_with?("extend/os/")
+            [Pathname("test/#{parent}_spec.rb")]
           end
         end
           .uniq

@@ -1,6 +1,6 @@
 # Documentation defined in Library/Homebrew/cmd/shellenv.rb
 
-# HOMEBREW_CELLAR and HOMEBREW_PREFIX are set by extend/ENV/super.rb
+# HOMEBREW_CELLAR and HOMEBREW_PREFIX are set by extend/ENV/super/setup.rb
 # HOMEBREW_REPOSITORY is set by bin/brew
 # Leading colon in MANPATH prepends default man dirs to search path in Linux and macOS.
 # Trailing colon in INFOPATH appends the default info dirs to the search path.

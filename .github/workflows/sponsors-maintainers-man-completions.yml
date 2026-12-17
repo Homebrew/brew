@@ -15,8 +15,12 @@ on:
       - Library/Homebrew/cli/parser.rb
       - Library/Homebrew/completions.rb
       - Library/Homebrew/env_config.rb
+      - Library/Homebrew/env_config/**
+      - Library/Homebrew/manpages.rb
       - Library/Homebrew/utils/github.rb
+      - Library/Homebrew/utils/github/**
       - Library/Homebrew/utils/sponsors.rb
+      - Library/Homebrew/utils/sponsors/**
   schedule:
     - cron: "0 0 * * *"
   workflow_dispatch:

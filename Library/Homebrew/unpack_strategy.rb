@@ -7,6 +7,8 @@ require "system_command"
 require "unpack_strategy/path"
 require "utils/output"
 require "utils/path"
+require "unpack_strategy/detect"
+require "unpack_strategy/nesting"
 
 # Module containing all available strategies for unpacking archives.
 module UnpackStrategy
@@ -47,108 +49,6 @@ module UnpackStrategy
   end
 
   mixes_in_class_methods(ClassMethods)
-
-  sig { returns(T::Array[UnpackStrategyType]) }
-  def self.strategies
-    @strategies ||= T.let([
-      Tar, # Needs to be before Bzip2/Gzip/Xz/Lzma/Zstd.
-      Pax,
-      Gzip,
-      Dmg, # Needs to be before Bzip2/Xz/Lzma.
-      Lzma,
-      Xz,
-      Zstd,
-      Lzip,
-      Air, # Needs to be before `Zip`.
-      Jar, # Needs to be before `Zip`.
-      LuaRock, # Needs to be before `Zip`.
-      MicrosoftOfficeXml, # Needs to be before `Zip`.
-      Zip,
-      Pkg, # Needs to be before `Xar`.
-      Xar,
-      Ttf,
-      Otf,
-      Git,
-      Mercurial,
-      Subversion,
-      Cvs,
-      SelfExtractingExecutable, # Needs to be before `Cab`.
-      Cab,
-      Executable,
-      Bzip2,
-      Fossil,
-      Bazaar,
-      Compress,
-      P7Zip,
-      Sit,
-      Rar,
-      Lha,
-    ].freeze, T.nilable(T::Array[UnpackStrategyType]))
-  end
-  private_class_method :strategies
-
-  sig { params(name: String).returns(UnpackStrategyType) }
-  def self.from_name(name)
-    [*strategies, Directory, Dmg::Mount, Uncompressed].find { |strategy| strategy.name == name } ||
-      raise(ArgumentError, "Unknown unpack strategy: #{name}")
-  end
-
-  sig { params(type: Symbol).returns(T.nilable(UnpackStrategyType)) }
-  def self.from_type(type)
-    odeprecated "the `:seven_zip` container type", ":p7zip" if type == :seven_zip
-
-    type = {
-      naked:     :uncompressed,
-      nounzip:   :uncompressed,
-      seven_zip: :p7zip,
-    }.fetch(type, type)
-
-    begin
-      # The strategy class name is derived dynamically from the type.
-      # rubocop:disable Sorbet/ConstantsFromStrings
-      const_get(type.to_s.split("_").map(&:capitalize).join.gsub(/\d+[a-z]/, &:upcase))
-      # rubocop:enable Sorbet/ConstantsFromStrings
-    rescue NameError
-      nil
-    end
-  end
-
-  sig { params(extension: String).returns(T.nilable(UnpackStrategyType)) }
-  def self.from_extension(extension)
-    strategies.sort_by { |s| -(s.extensions.map(&:length).max || 0) }
-              .find { |s| extension.end_with?(*s.extensions) }
-  end
-
-  sig { params(path: Path).returns(T.nilable(UnpackStrategyType)) }
-  def self.from_magic(path)
-    strategies.find { |s| s.can_extract?(path) }
-  end
-
-  sig {
-    params(path: Pathname, prioritize_extension: T::Boolean, type: T.nilable(Symbol), ref_type: T.nilable(Symbol),
-           ref: T.nilable(String), merge_xattrs: T::Boolean, temporary_directory: Pathname).returns(UnpackStrategy)
-  }
-  def self.detect(path, prioritize_extension: false, type: nil, ref_type: nil, ref: nil, merge_xattrs: false,
-                  temporary_directory: HOMEBREW_TEMP)
-    path = Path.new(path)
-    strategy = from_type(type) if type
-
-    if prioritize_extension && path.extname.present?
-      strategy ||= from_extension(path.extname)
-
-      strategy ||= strategies.find { |s| (s < Directory || s == Fossil) && s.can_extract?(path) }
-    else
-      strategy ||= from_magic(path)
-      strategy ||= from_extension(path.extname)
-    end
-
-    strategy ||= Uncompressed
-    if (replacement = DEPRECATED_STRATEGY_REPLACEMENTS[strategy.to_s])
-      odeprecated strategy.to_s, replacement
-    end
-
-    strategy.new(path, ref_type:, ref:, merge_xattrs:, temporary_directory:)
-  end
 
   sig { returns(Path) }
   attr_reader :path
@@ -221,60 +121,6 @@ module UnpackStrategy
       Then try again.
     EOS
   end
-
-  sig {
-    params(
-      to:                   T.nilable(Pathname),
-      basename:             T.nilable(T.any(String, Pathname)),
-      verbose:              T::Boolean,
-      prioritize_extension: T::Boolean,
-    ).void
-  }
-  def extract_nestedly(to: nil, basename: nil, verbose: false, prioritize_extension: false)
-    Mktemp.new("homebrew-unpack", parent: temporary_directory).run(chdir: false) do |unpack_dir|
-      tmp_unpack_dir = unpack_dir.tmpdir
-      raise "Failed to create a temporary directory to unpack #{path}" if tmp_unpack_dir.nil?
-
-      if (nested = extract_for_nesting(to: tmp_unpack_dir, basename:, verbose:, prioritize_extension:))
-        nested.extract_nestedly(to:, verbose:, prioritize_extension:)
-      else
-        Directory.new(tmp_unpack_dir, move: true).extract(to:, verbose:)
-      end
-    end
-  end
-
-  # Extract nested archives to a new staging directory owned by the caller.
-  sig { params(to: Pathname, basename: Pathname, verbose: T::Boolean).void }
-  def extract_to_staging(to:, basename:, verbose:)
-    extract_nestedly(to:, basename:, verbose:)
-  end
-
-  # Extract one layer into an empty directory and return the strategy for a lone nested file.
-  sig {
-    params(to: Pathname, basename: T.nilable(T.any(String, Pathname)), verbose: T::Boolean,
-           prioritize_extension: T::Boolean).returns(T.nilable(UnpackStrategy))
-  }
-  def extract_for_nesting(to:, basename:, verbose:, prioritize_extension: false)
-    extract(to:, basename:, verbose:)
-    raise "Extraction directory is a symlink: #{to}" if to.symlink?
-
-    children = to.children
-    if children.size == 1
-      child = children.fetch(0)
-      if !child.symlink? && !child.directory?
-        return UnpackStrategy.detect(child, prioritize_extension:, temporary_directory:)
-      end
-    end
-
-    # Ensure all extracted directories are writable.
-    each_directory(to) do |path|
-      next if path.writable?
-
-      FileUtils.chmod "u+w", path, verbose:
-    end
-    nil
-  end
-  private :extract_for_nesting
 
   sig { returns(T.any(T::Array[Cask::Cask], T::Array[Formula])) }
   def dependencies

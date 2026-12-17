@@ -2,7 +2,7 @@
 # first argument. The lock will be automatically unlocked when the shell process
 # quits. Note due to the fixed FD, a shell process can only create one lock.
 # HOMEBREW_LIBRARY is by brew.sh
-# HOMEBREW_PREFIX is set by extend/ENV/super.rb
+# HOMEBREW_PREFIX is set by extend/ENV/super/setup.rb
 # shellcheck disable=SC2154
 lock()
 {

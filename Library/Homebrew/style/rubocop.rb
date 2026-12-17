@@ -1,0 +1,143 @@
+# typed: strict
+# frozen_string_literal: true
+
+module Homebrew
+  module Style
+    RUBOCOP = T.let((HOMEBREW_LIBRARY_PATH/"utils/rubocop.rb").freeze, Pathname)
+
+    sig {
+      params(
+        files:       T::Array[Pathname],
+        output_type: Symbol,
+        fix:         T::Boolean,
+        todo:        T::Boolean,
+        except_cops: T.nilable(T::Array[String]),
+        only_cops:   T.nilable(T::Array[String]),
+        reset_cache: T::Boolean,
+        debug:       T::Boolean,
+        verbose:     T::Boolean,
+      ).returns(T.any(T::Boolean, T::Array[T::Hash[String, T.untyped]]))
+    }
+    def self.run_rubocop(files, output_type, fix: false, todo: false, except_cops: nil, only_cops: nil,
+                         reset_cache: false, debug: false, verbose: false)
+      require "rubocop"
+
+      require "rubocops/all"
+
+      args = %w[
+        --force-exclusion
+      ]
+      args << "--autocorrect-all" if fix
+      args << "--disable-uncorrectable" if todo
+
+      args += ["--extra-details"] if verbose
+
+      if except_cops
+        except_cops.map! { |cop| RuboCop::Cop::Registry.global.qualified_cop_name(cop.to_s, "") }
+        cops_to_exclude = except_cops.select do |cop|
+          RuboCop::Cop::Registry.global.names.include?(cop) ||
+            RuboCop::Cop::Registry.global.departments.include?(cop.to_sym)
+        end
+
+        args << "--except" << cops_to_exclude.join(",") unless cops_to_exclude.empty?
+      elsif only_cops
+        only_cops.map! { |cop| RuboCop::Cop::Registry.global.qualified_cop_name(cop.to_s, "") }
+        cops_to_include = only_cops.select do |cop|
+          RuboCop::Cop::Registry.global.names.include?(cop) ||
+            RuboCop::Cop::Registry.global.departments.include?(cop.to_sym)
+        end
+
+        odie "RuboCops #{only_cops.join(",")} were not found" if cops_to_include.empty?
+
+        args << "--only" << cops_to_include.join(",")
+      end
+
+      rubocop_command = [*HOMEBREW_RUBY_EXEC_ARGS, "--", RUBOCOP]
+      files.map!(&:expand_path)
+      base_dir = Dir.pwd
+      if files.blank? || files == [HOMEBREW_REPOSITORY]
+        files = [HOMEBREW_LIBRARY_PATH]
+        base_dir = HOMEBREW_LIBRARY_PATH
+      elsif files.any? { |f| f.to_s.start_with?(HOMEBREW_REPOSITORY/"docs") || (f.basename.to_s == "docs") }
+        args << "--config" << (HOMEBREW_REPOSITORY/"docs/docs_rubocop_style.yml")
+      elsif files.any? { |f| f.to_s.start_with? HOMEBREW_LIBRARY_PATH }
+        base_dir = HOMEBREW_LIBRARY_PATH
+      elsif (tap_paths = single_tap_paths(files))
+        # RuboCop roots its project index at the working directory for this
+        # config (see `tap_rubocop_style.yml`). A tap has to be indexed on its
+        # own: rooted at `Library`, the index spans every installed tap and the
+        # cross-file cops pair one tap's constants and methods with another's as
+        # reassignments and duplicates. Use installed paths so the shared
+        # config's `Taps/...` exclusions keep matching a symlinked tap.
+        args << "--config" << (HOMEBREW_LIBRARY/"tap_rubocop_style.yml")
+        base_dir, files = tap_paths
+        rubocop_command.push("--tap-root", base_dir) if base_dir.symlink?
+      else
+        args << "--config" << (HOMEBREW_LIBRARY/".rubocop.yml")
+        base_dir = HOMEBREW_LIBRARY if files.any? { |f| f.to_s.start_with? HOMEBREW_LIBRARY }
+      end
+
+      HOMEBREW_CACHE.mkpath
+      cache_dir = HOMEBREW_CACHE.realpath/"style"
+      cache_env = if (!cache_dir.exist? && cache_dir.parent.writable?) || cache_dir.writable?
+        args << "--parallel"
+
+        FileUtils.rm_rf cache_dir if reset_cache
+
+        { "XDG_CACHE_HOME" => cache_dir.to_s }
+      else
+        args << "--cache" << "false"
+
+        {}
+      end
+
+      args += files
+
+      case output_type
+      when :print
+        args << "--debug" if debug
+
+        # Don't show the default formatter's progress dots
+        # on CI or if only checking a single file.
+        args << "--format" << "clang" if ENV["CI"] || files.one? { |f| !f.directory? }
+
+        args << "--color" if Tty.color?
+
+        system cache_env, *rubocop_command, *args, chdir: base_dir
+        $CHILD_STATUS.success?
+      else
+        result = system_command rubocop_command.shift,
+                                args:  [*rubocop_command, "--format", "json", *args],
+                                env:   cache_env,
+                                chdir: base_dir
+        json = json_result!(result)
+        json["files"].each do |file|
+          file["path"] = File.absolute_path(file["path"], base_dir)
+        end
+      end
+    end
+
+    sig { params(files: T::Array[Pathname]).returns(T.nilable([Pathname, T::Array[Pathname]])) }
+    def self.single_tap_paths(files)
+      return if files.empty?
+
+      taps = files.map { |file| Tap.from_path(file) }.uniq
+      tap = taps.first
+      return [tap.path, files] if tap && taps.length == 1
+
+      # setup-homebrew symlinks the installed tap to the workflow checkout.
+      roots = (taps.compact | Tap.installed).map(&:path).select(&:symlink?)
+      return if roots.empty? || !files.all?(&:exist?)
+
+      resolved = files.map(&:realpath)
+      roots.each do |root|
+        checkout = root.realpath
+        relative = resolved.map { |file| file.relative_path_from(checkout) }
+        next if relative.any? { |file| file.each_filename.first == ".." }
+
+        return [root, relative.map { |file| root/file }.uniq]
+      end
+      nil
+    end
+  end
+end

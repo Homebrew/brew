@@ -1,0 +1,138 @@
+# typed: strict
+# frozen_string_literal: true
+
+module Utils
+  module Curl
+    module_function
+
+    # Keep environment options in sync with setup_curl_args in utils/curl.sh.
+    sig {
+      params(
+        extra_args:      String,
+        connect_timeout: T.nilable(T.any(Integer, Float)),
+        max_time:        T.nilable(T.any(Integer, Float)),
+        retries:         T.nilable(Integer),
+        retry_max_time:  T.nilable(T.any(Integer, Float)),
+        show_output:     T.nilable(T::Boolean),
+        show_error:      T.nilable(T::Boolean),
+        cookies:         T.nilable(T::Hash[String, String]),
+        header:          T.nilable(T.any(String, T::Array[String])),
+        referer:         T.nilable(String),
+        user_agent:      T.nilable(T.any(String, Symbol)),
+      ).returns(T::Array[String])
+    }
+    def curl_args(
+      *extra_args,
+      connect_timeout: nil,
+      max_time: nil,
+      retries: Homebrew::EnvConfig.curl_retries.to_i,
+      retry_max_time: nil,
+      show_output: false,
+      show_error: true,
+      cookies: nil,
+      header: nil,
+      referer: nil,
+      user_agent: nil
+    )
+      args = []
+
+      # Personal curl defaults can change downloads or the output Homebrew parses.
+      # --disable must be first to ignore them, even when the shim adds certificate options.
+      curlrc = Homebrew::EnvConfig.curlrc
+      if curlrc&.start_with?("/")
+        # Load only the explicit config; --config alone also loads the default curlrc.
+        args << "--disable" << "--config" << curlrc
+      elsif curlrc
+        # This matches legacy behaviour: `HOMEBREW_CURLRC` was a bool,
+        # omitting `--disable` when present.
+      else
+        args << "--disable"
+      end
+
+      args << "--cookie" << if cookies
+        cookies.map { |k, v| "#{k}=#{v}" }.join(";")
+      else
+        # Echo any cookies received on a redirect
+        File::NULL
+      end
+
+      args << "--globoff"
+
+      args << "--show-error" if show_error
+
+      if user_agent != :curl
+        args << "--user-agent" << case user_agent
+        when :browser, :fake
+          HOMEBREW_USER_AGENT_FAKE_SAFARI
+        when :default, nil
+          HOMEBREW_USER_AGENT_CURL
+        when String
+          user_agent
+        else
+          raise TypeError, ":user_agent must be :browser/:fake, :default, :curl, or a String"
+        end
+      end
+
+      args << "--header" << "Accept-Language: en"
+      case header
+      when String
+        args << "--header" << header
+      when Array
+        header.each { |h| args << "--header" << h.strip }
+      end
+
+      if show_output != true
+        args << "--fail"
+        args << "--progress-bar" unless Context.current.verbose?
+        args << "--verbose" if Homebrew::EnvConfig.curl_verbose?
+        args << "--silent" if !$stdout.tty? || Context.current.quiet?
+      end
+
+      args << "--connect-timeout" << connect_timeout.round(3) if connect_timeout.present?
+      args << "--max-time" << max_time.round(3) if max_time.present?
+
+      # A non-positive integer (e.g. 0) or `nil` will omit this argument
+      args << "--retry" << retries if retries&.positive?
+
+      args << "--retry-max-time" << retry_max_time.round if retry_max_time.present?
+
+      args << "--referer" << referer if referer.present?
+
+      (args + extra_args).map(&:to_s)
+    end
+
+    sig { params(url: String, resolved_url: String).returns(T::Boolean) }
+    def insecure_redirect?(url:, resolved_url:)
+      Homebrew::EnvConfig.no_insecure_redirect? &&
+        url.start_with?("https://") && !resolved_url.start_with?("https://")
+    end
+
+    sig { returns(T::Array[String]) }
+    def https_redirect_curl_args
+      HTTPS_REDIRECT_CURL_ARGS
+    end
+
+    # Keep redirect policy in sync with setup_curl_args in utils/curl.sh.
+    sig { params(args: T::Array[String]).returns(T::Array[String]) }
+    def no_insecure_redirect_curl_args(args)
+      return args unless Homebrew::EnvConfig.no_insecure_redirect?
+
+      # `--proto-redir =https` tells `curl --location` to reject any redirect
+      # target that is not HTTPS. Drop caller-provided values first so they
+      # cannot relax the HTTPS-only redirect policy.
+      args = args.each_with_index.filter_map do |arg, i|
+        next if arg == "--proto-redir"
+        next if i.positive? && args.fetch(i - 1) == "--proto-redir"
+        next if arg.start_with?("--proto-redir=")
+
+        arg
+      end
+      return args unless args.include?("--location")
+
+      # This blocks an HTTPS request from following a redirect to HTTP at the
+      # curl layer, including cases where a preflight request saw a different
+      # redirect chain than the real download.
+      [*https_redirect_curl_args, *args]
+    end
+  end
+end

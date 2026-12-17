@@ -7,7 +7,10 @@ on:
       - Library/Homebrew/diagnostic.rb
       - Library/Homebrew/extend/os/diagnostic.rb
       - Library/Homebrew/extend/os/mac/diagnostic.rb
+      - Library/Homebrew/extend/os/mac/diagnostic/**
+      - Library/Homebrew/os/mac/clt/**
       - Library/Homebrew/os/mac/xcode.rb
+      - Library/Homebrew/os/mac/xcode/**
 
 permissions:
   contents: read

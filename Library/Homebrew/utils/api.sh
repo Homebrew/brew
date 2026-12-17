@@ -13,7 +13,7 @@ api_urls()
   echo "${HOMEBREW_API_DEFAULT_DOMAIN}/${filename}"
 }
 
-# Keep conditional requests in sync with Homebrew::API.fetch_json_api_file in api.rb.
+# Keep conditional requests in sync with Homebrew::API.download_json_api_file in api/download.rb.
 # Sets fetch_api_file's local conditional_args array without splitting paths.
 # shellcheck disable=SC2034
 api_conditional_args()

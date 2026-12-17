@@ -4,7 +4,7 @@
 # than a normal Homebrew Ruby command allows.
 
 # HOMEBREW_LIBRARY is set by brew.sh
-# HOMEBREW_BREW_FILE is set by extend/ENV/super.rb
+# HOMEBREW_BREW_FILE is set by extend/ENV/super/setup.rb
 # shellcheck disable=SC2154
 homebrew-mcp-server()
 {

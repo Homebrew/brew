@@ -3,7 +3,7 @@
 # System Ruby's mkmf requires SDKROOT set to work correctly.
 
 # HOMEBREW_LIBRARY is set by bin/brew
-# HOMEBREW_SDKROOT is set by extend/ENV/super.rb
+# HOMEBREW_SDKROOT is set by extend/os/mac/extend/ENV/super.rb
 # shellcheck disable=SC2154
 source "${HOMEBREW_LIBRARY}/Homebrew/shims/utils.sh"
 

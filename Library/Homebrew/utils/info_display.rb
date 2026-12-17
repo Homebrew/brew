@@ -3,6 +3,8 @@
 
 require "utils/output"
 require "deprecate_disable"
+require "utils/info_display/dependencies"
+require "utils/info_display/installation"
 
 module Utils
   # Shared presentation helpers for formula and cask information.
@@ -84,26 +86,6 @@ module Utils
       end
     end
 
-    sig { params(tab: T.any(Tab, Cask::Tab)).returns(String) }
-    def self.installation_status(tab)
-      tab.installed_on_request ? "Installed (on request)" : "Installed (as dependency)"
-    end
-
-    sig { params(tab: T.any(Tab, Cask::Tab)).returns(String) }
-    def self.installation_reason(tab)
-      return "-" unless tab.installed_on_request_present?
-
-      tab.installed_on_request ? "on request" : "dependency"
-    end
-
-    sig { params(version: String, tab: T.any(Tab, Cask::Tab)).returns(String) }
-    def self.installation_summary(version, tab)
-      reason = installation_reason(tab)
-
-      reason_note = " (#{reason})" if reason != "-"
-      "Installed: #{version}#{reason_note}"
-    end
-
     sig {
       params(
         title:               Title,
@@ -172,154 +154,9 @@ module Utils
       ].compact.join("\n")
     end
 
-    sig {
-      params(
-        rows:         T::Array[InstalledVersion],
-        title:        String,
-        show_details: T::Boolean,
-      ).returns(T.nilable(String))
-    }
-    def self.installed_versions_section(rows, title:, show_details:)
-      return if rows.empty?
-
-      name_width = rows.map { Tty.strip_ansi(it.name).length }.max || 0
-      version_width = rows.map { it.version.length }.max || 0
-      size_width = rows.map { it.size.length }.max || 0
-      lines = rows.flat_map do |row|
-        padded_name = row.name + (" " * (name_width - Tty.strip_ansi(row.name).length))
-        padded_size = if row.linked
-          " #{row.size.ljust(size_width)}"
-        elsif row.size.empty?
-          ""
-        else
-          " #{row.size}"
-        end
-        line = "#{padded_name} #{row.version.ljust(version_width)}#{padded_size}"
-        line += " [Linked]" if row.linked
-        row_lines = [line]
-        row_lines << "  #{row.warning}" if row.warning
-        row_lines.concat(row.details.map { |detail| "  #{detail}" }) if show_details
-        row_lines
-      end
-      section(title, lines)
-    end
-
     sig { params(title: String, lines: T::Array[String]).returns(String) }
     def self.section(title, lines)
       [ohai_title(title), *lines].join("\n")
     end
-
-    sig {
-      params(
-        requirements:     T::Array[Requirement],
-        omit_macos_linux: T::Boolean,
-        mark_uninstalled: T::Boolean,
-        bold:             T.nilable(T::Boolean),
-      ).returns(T.nilable(String))
-    }
-    def self.requirements_section(requirements, omit_macos_linux: false, mark_uninstalled: true, bold: nil)
-      return if requirements.empty?
-
-      lines = %w[build required recommended optional].filter_map do |type|
-        reqs = requirements.select { |requirement| requirement.public_send(:"#{type}?") }
-        next if reqs.empty?
-
-        formatted = reqs.map do |requirement|
-          text = requirement.display_s
-          text = text.delete_suffix(" (or Linux)") if omit_macos_linux && requirement.is_a?(MacOSRequirement)
-          pretty_install_status(text, installed: requirement.satisfied?, mark_uninstalled:, bold:)
-        end
-        "#{type.capitalize}: #{formatted.join(", ")}"
-      end
-      section("Requirements", lines)
-    end
-
-    sig { params(binaries: T::Array[String], additional_text: T.nilable(String)).returns(String) }
-    def self.binaries_section(binaries, additional_text: nil)
-      formatted = [
-        (Formatter.columns(binaries.sort.uniq) if binaries.present?),
-        additional_text,
-      ].compact.join("\n")
-      section("Binaries", formatted.empty? ? [] : [formatted])
-    end
-
-    sig { params(installed_count: Integer, total_count: Integer, mark_uninstalled: T::Boolean).returns(String) }
-    def self.dependency_status_counts(installed_count, total_count, mark_uninstalled: true)
-      missing_count = total_count - installed_count
-      return "all installed #{Formatter.success("✔")}" if missing_count.zero?
-
-      missing_status = mark_uninstalled ? "missing #{Formatter.error("✘")}" : "not installed"
-      "#{installed_count} installed #{Formatter.success("✔")}, " \
-        "#{missing_count} #{missing_status}"
-    end
-
-    sig { params(installed_count: Integer, total_count: Integer, mark_uninstalled: T::Boolean).returns(String) }
-    def self.recursive_runtime_line(installed_count, total_count, mark_uninstalled: true)
-      status_counts = dependency_status_counts(installed_count, total_count, mark_uninstalled:)
-      "Recursive Runtime (#{total_count}): #{status_counts}"
-    end
-
-    sig { params(time: T.any(Integer, Time)).returns(String) }
-    def self.formatted_time(time)
-      time = Time.at(time) if time.is_a?(Integer)
-
-      time.strftime("%Y-%m-%d at %H:%M:%S")
-    end
-
-    sig { params(pin_path: Pathname).returns(T.nilable(Time)) }
-    def self.pin_path_mtime(pin_path)
-      pin_path.lstat.mtime if pin_path.symlink? || pin_path.exist?
-    rescue Errno::ENOENT
-      nil
-    end
-
-    sig { params(formula: Formula).returns(T::Boolean) }
-    def self.formula_installs_from_source?(formula)
-      return false if formula.disabled? || formula.incompatible? || !formula.valid_platform?
-
-      stable = formula.stable
-      return true if stable.blank? && formula.head.present?
-      return false if stable.blank?
-
-      !stable.bottled? || !formula.pour_bottle?
-    end
-
-    sig {
-      params(cask: Cask::Cask, formula_dependencies: T::Set[String], cask_dependencies: T::Set[String],
-             visited_casks: T::Set[String]).void
-    }
-    def self.collect_cask_dependency_names(cask, formula_dependencies, cask_dependencies, visited_casks)
-      cask.depends_on.formula.each do |name|
-        dep_name = name.to_s
-        formula_dependencies << dep_name
-        rack = HOMEBREW_CELLAR/Utils.name_from_full_name(dep_name)
-        next unless rack.directory?
-
-        keg = Keg.from_rack(rack)
-        next unless keg
-
-        tab_deps = Tab.for_keg(keg).runtime_dependencies
-        tab_deps&.each do |runtime_dep|
-          dep_full_name = T.cast(runtime_dep, T::Hash[String, T.untyped])["full_name"]
-          formula_dependencies << dep_full_name if dep_full_name
-        end
-      end
-
-      cask.depends_on.cask.each do |name|
-        token = name.to_s
-        next if visited_casks.include?(token)
-
-        cask_dependencies << token
-        visited_casks << token
-        begin
-          dependency = Cask::CaskLoader.load(token)
-          collect_cask_dependency_names(dependency, formula_dependencies, cask_dependencies, visited_casks)
-        rescue Cask::CaskUnavailableError
-          next
-        end
-      end
-    end
-
-    private_class_method :installed_versions_section, :formatted_time, :pin_path_mtime
   end
 end

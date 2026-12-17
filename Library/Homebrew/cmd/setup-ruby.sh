@@ -1,7 +1,7 @@
 # Documentation defined in Library/Homebrew/cmd/setup-ruby.rb
 
 # HOMEBREW_LIBRARY is set by brew.sh
-# HOMEBREW_BREW_FILE is set by extend/ENV/super.rb
+# HOMEBREW_BREW_FILE is set by extend/ENV/super/setup.rb
 # shellcheck disable=SC2154
 homebrew-setup-ruby()
 {

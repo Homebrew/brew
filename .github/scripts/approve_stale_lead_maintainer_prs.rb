@@ -20,7 +20,7 @@ class StaleLeadMaintainerPrApproval
   GITHUB_ACTIONS_URL = "https://github.com/apps/github-actions"
   APPROVABLE_CHECK_RUN_CONCLUSIONS = ["success", "neutral", "skipped"].freeze
   HUMAN_REVIEW_WINDOW_HOURS = 48
-  SENSITIVE_PATH_PREFIXES = [".github/"].freeze
+  SENSITIVE_PATH_PREFIXES = [".github/", "Library/Homebrew/utils/github/"].freeze
   SENSITIVE_PATHS = [
     "Library/Homebrew/utils/github.rb",
     "README.md",

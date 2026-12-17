@@ -22,7 +22,7 @@ begin
   end
 
   certificates = OpenSSL::X509::Certificate.load(contents)
-  # Keep root names in sync with check_for_emudhra_certificates in extend/os/mac/diagnostic.rb.
+  # Keep root names in sync with check_for_emudhra_certificates in extend/os/mac/diagnostic/libraries.rb.
   remaining = certificates.reject do |certificate|
     certificate.subject.to_a.any? do |name, value, _type|
       name == "CN" && ["emSign ECC Root CA - G3", "AAA Certificate Services"].include?(value)
