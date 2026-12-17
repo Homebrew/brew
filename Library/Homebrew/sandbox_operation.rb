@@ -47,7 +47,7 @@ when "relocate", "relocate_prefix", "fix_linkage"
       keg.fix_dynamic_linkage if payload["fix_linkage"]
     # Match FormulaInstaller: only relocation failures should abort the pour.
     rescue Exception => e # rubocop:disable Lint/RescueException
-      linkage_error = e.message
+      linkage_error = e.message.dup.force_encoding(Encoding::UTF_8).scrub
     end
     { require_relocation: keg.require_relocation?, linkage_error: }
   when "fix_linkage"
