@@ -11,7 +11,7 @@ end
 module Homebrew
   module Cmd
     class CompletionsCmd < Homebrew::AbstractCommand
-      sig { params(args: T.untyped).void }
+      sig { params(args: Homebrew::Cmd::CompletionsCmd::Args).void }
       def self.dispatch(args)
         subcommand_class = Homebrew::AbstractSubcommand
                            .subcommands_for(Homebrew::Cmd::CompletionsCmd)
