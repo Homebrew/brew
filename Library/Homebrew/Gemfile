@@ -42,8 +42,7 @@ group :style, optional: true do
   gem "rubydex", require: false
 end
 group :style, :tests, optional: true do
-  # 1.7.0 breaks RuboCop's JSON output, see https://github.com/test-prof/test-prof/issues/378
-  gem "test-prof", "< 1.7.0", require: false
+  gem "test-prof", require: false
 end
 group :tests, optional: true do
   gem "parallel_tests", require: false
