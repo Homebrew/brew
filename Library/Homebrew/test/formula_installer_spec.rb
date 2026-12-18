@@ -52,7 +52,7 @@ RSpec.describe FormulaInstaller do
     expect(formula).not_to be_latest_version_installed
   end
 
-  context "with a basic installation" do
+  context "with a basic installation", :uses_sandbox do
     it "installs the executables and formula in the keg", :aggregate_failures do
       temporary_install(Testball.new) do |f|
         expect([f.bin, f.libexec]).to all(be_a_directory)
@@ -81,6 +81,7 @@ RSpec.describe FormulaInstaller do
   test_each(%w[macos linux]) do |platform|
     specify "offline installation on #{platform}", needs_linux: platform == "linux",
                                                    needs_macos: platform == "macos" do
+      skip "Nested sandboxing is not supported." if Sandbox.nested_sandbox?
       skip "Sandbox not in use." unless Sandbox.use_for?("testing offline installation", warn_without_sandbox: false)
 
       expect { temporary_install(FailballOfflineInstall.new) }.to raise_error(BuildError)
@@ -121,7 +122,7 @@ RSpec.describe FormulaInstaller do
     end
   end
 
-  specify "Formula is not poured from bottle when compiler specified" do
+  specify "Formula is not poured from bottle when compiler specified", :uses_sandbox do
     temporary_install(TestballBottle.new, cc: "clang") do |f|
       tab = Tab.for_formula(f)
       expect(tab.compiler).to eq("clang")
@@ -196,7 +197,7 @@ RSpec.describe FormulaInstaller do
     end
   end
 
-  specify "installation runs fetch before install in a shared staging directory" do
+  specify "installation runs fetch before install in a shared staging directory", :uses_sandbox do
     temporary_install(TestballFetch.new) do |f|
       expect(f.prefix/"fetched").to be_a_file
     end
@@ -241,7 +242,7 @@ RSpec.describe FormulaInstaller do
       end
     end
 
-    context "with the sandbox home after fetching in interactive mode" do
+    context "with the sandbox home after fetching in interactive mode", :uses_sandbox do
       let(:staging_path) { mktmpdir }
 
       before do
@@ -690,6 +691,7 @@ RSpec.describe FormulaInstaller do
         url "https://brew.sh/pinned-bottle-1.0.tar.gz"
 
         bottle do
+          root_url "https://example.com/bottles"
           sha256 cellar:,
                  Utils::Bottles.tag.to_sym => "d7b9f4e8bf83608b71fe958a99f19f2e5e68bb2582965d32e41759c24f1aef97"
         end
@@ -2936,7 +2938,7 @@ RSpec.describe FormulaInstaller do
     end
   end
 
-  specify "install fails with BuildError when a system() call fails" do
+  specify "install fails with BuildError when a system() call fails", :uses_sandbox do
     ENV["HOMEBREW_TEST_NO_EXIT_CLEANUP"] = "1"
     ENV["FAILBALL_BUILD_ERROR"] = "1"
 
@@ -2945,7 +2947,7 @@ RSpec.describe FormulaInstaller do
     end.to raise_error(BuildError)
   end
 
-  specify "install fails with a RuntimeError when #install raises" do
+  specify "install fails with a RuntimeError when #install raises", :uses_sandbox do
     ENV["HOMEBREW_TEST_NO_EXIT_CLEANUP"] = "1"
 
     expect do
@@ -2978,7 +2980,7 @@ RSpec.describe FormulaInstaller do
       end
     end
 
-    context "if HOMEBREW_DEVELOPER is set" do
+    context "if HOMEBREW_DEVELOPER is set", :uses_sandbox do
       before do
         ENV["HOMEBREW_DEVELOPER"] = "1"
         with_env(HOMEBREW_NO_INSTALL_FROM_API: "1") do

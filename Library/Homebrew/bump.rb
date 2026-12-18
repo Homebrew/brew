@@ -17,6 +17,14 @@ module Homebrew
     extend SystemCommand::Mixin
     extend Utils::Output::Mixin
 
+    sig { params(formula: Formula, message: String, dry_run: T::Boolean).void }
+    def self.commit_stanza_bump(formula, message, dry_run:)
+      args = ["commit", "--no-edit", "--verbose", "--message=#{message}", "--", formula.path]
+      return ohai "git #{args.join(" ")}" if dry_run
+
+      formula.path.parent.cd { SystemCommand.safe_system "git", args: }
+    end
+
     class Commit < T::Struct
       const :sourcefile_path, Pathname
       const :old_contents, String
@@ -60,12 +68,12 @@ module Homebrew
     # Reuse a matching signed push from an earlier attempt or replace a branch pushed without a pull request.
     sig { params(tap: Tap).void }
     def self.sign_pr(tap)
+      outputs = ["push=true"]
       tap.path.cd do
         branch = Utils.safe_popen_read("git", "branch", "--show-current").chomp
         odie "Expected a bump branch." unless branch.start_with?("bump-")
         base = ENV.fetch("GITHUB_SHA")
         ref = "refs/heads/#{branch}"
-        outputs = ["push=true"]
         sign = tap.official? || Utils.popen_read("git", "config", "--get", "user.signingkey").present?
         if Utils.safe_popen_read("git", "ls-remote", "--refs", "origin", ref).present?
           SystemCommand.safe_system "git", "fetch", "origin", ref

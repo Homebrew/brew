@@ -511,7 +511,6 @@ module RuboCop
           # e.g. Language::Java.overridable_java_home_env("25")
           java_home_method_call(body_node) do |java_home_node, method, args|
             java_version_node = args.first
-            java_version = nil
 
             case java_version_node
             when nil
@@ -543,26 +542,19 @@ module RuboCop
 
           # e.g. bin.write_jar_script libexec/"<name>.jar", "<name>", java_version: "25"
           find_instance_method_call(body_node, :bin, :write_jar_script) do |method|
-            params = parameters(method)
-            next unless (last_param = params.last)
+            next unless (last_param = parameters(method).last)
 
-            java_version = nil
-            java_version_node = nil
             if last_param.is_a?(RuboCop::AST::HashNode)
-              java_version_arg_node = last_param.pairs.find { |pair| pair.key.value == :java_version }
-              java_version_node = java_version_arg_node&.value
+              java_version_node = last_param.pairs.find { |pair| pair.key.value == :java_version }&.value
+            end
 
-              case java_version_node
-              when nil
-                java_version = nil
-              when RuboCop::AST::StrNode
-                java_version = string_content(java_version_node)
-              when RuboCop::AST::VarNode
-                variables << java_version_node.name
-                next
-              else
-                next unless java_version_node.nil_type?
-              end
+            if java_version_node.is_a?(RuboCop::AST::VarNode)
+              variables << java_version_node.name
+              next
+            elsif java_version_node.is_a?(RuboCop::AST::StrNode)
+              java_version = string_content(java_version_node)
+            elsif java_version_node && !java_version_node.nil_type?
+              next
             end
             next if openjdk_version == java_version
 
@@ -743,24 +735,15 @@ module RuboCop
             # generate_completions_from_executable only applicable if shell is passed
             next unless shell_parameter.match?(/(bash|zsh|fish|pwsh)/)
 
-            base_name = base_name
-                        .delete_prefix("_")
-                        .delete_suffix(".fish")
-                        .delete_suffix(".ps1")
+            base_name = base_name.delete_prefix("_").delete_suffix(".fish").delete_suffix(".ps1")
             shell = shell.to_s.delete_suffix("_completion").to_sym
-            shell_parameter_stripped = shell_parameter
-                                       .delete_suffix("bash")
-                                       .delete_suffix("zsh")
-                                       .delete_suffix("fish")
-                                       .delete_suffix("pwsh")
-            shell_parameter_format = if shell_parameter_stripped.empty?
-              nil
-            elsif shell_parameter_stripped == "--"
-              :flag
-            elsif shell_parameter_stripped == "--shell="
-              :arg
-            else
-              shell_parameter_stripped
+            shell_parameter_stripped = shell_parameter.delete_suffix("bash").delete_suffix("zsh")
+            shell_parameter_stripped = shell_parameter_stripped.delete_suffix("fish").delete_suffix("pwsh")
+            shell_parameter_format = case shell_parameter_stripped
+            when "" then nil
+            when "--" then :flag
+            when "--shell=" then :arg
+            else shell_parameter_stripped
             end
 
             replacement_args = command.arguments.first(2).map(&:source)

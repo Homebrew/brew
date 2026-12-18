@@ -305,7 +305,6 @@ module Cask
       # :launchctl must come before :quit/:signal for cases where app would instantly re-launch
       sig { params(services: String, command: T.class_of(SystemCommand), _kwargs: T.anything).void }
       def uninstall_launchctl(*services, command:, **_kwargs)
-        booleans = [false, true]
         all_services = []
 
         # if launchctl item contains a wildcard, find matching process(es)
@@ -321,62 +320,49 @@ module Cask
 
         all_services.each do |service|
           ohai "Removing launchctl service #{service}"
-          booleans.each do |sudo|
-            paths = [
-              "/Library/LaunchAgents/#{service}.plist",
-              "/Library/LaunchDaemons/#{service}.plist",
-            ]
-            paths.each { |path| path.prepend(Dir.home).freeze } unless sudo
-            paths = paths.map { |path| Pathname(path) }
-
-            if sudo
-              next if Homebrew::EnvConfig.no_sudo?
-
-              if !Pathname(service).exist? &&
-                 paths.all? { |path| path.dirname.readable? && path.dirname.executable? && !path.exist? }
-                result = command.run("/bin/launchctl", args: ["print", "system/#{service}"],
-                                                       must_succeed: false, print_stderr: false)
-                next if result.exit_status == LAUNCHCTL_SERVICE_NOT_FOUND_EXIT_CODE
-              end
-              next unless SystemCommand.sudo_available?
-            end
-
-            _, found, = Homebrew::Services::System.launchctl_find_service(service, sudo:)
-            if found
-              result = command.run(
-                "/bin/launchctl",
-                args:         ["remove", service],
-                must_succeed: false,
-                sudo:,
-                sudo_as_root: sudo,
-              )
-              next unless result.success?
-
-              sleep 1
-            end
-            paths.select(&:exist?).each do |path|
-              command.run("/bin/rm", args: ["-f", "--", path], must_succeed: false, sudo:, sudo_as_root: sudo)
-            end
-            # undocumented and untested: pass a path to uninstall :launchctl
-            next unless Pathname(service).exist?
-
-            command.run(
-              "/bin/launchctl",
-              args:         ["unload", "-w", "--", service],
-              must_succeed: false,
-              sudo:,
-              sudo_as_root: sudo,
-            )
-            command.run(
-              "/bin/rm",
-              args:         ["-f", "--", service],
-              must_succeed: false,
-              sudo:,
-              sudo_as_root: sudo,
-            )
-            sleep 1
-          end
+          remove_launchctl_service(service, command:, sudo: false)
+          remove_launchctl_service(service, command:, sudo: true)
         end
+      end
+
+      sig { params(service: String, command: T.class_of(SystemCommand), sudo: T::Boolean).void }
+      def remove_launchctl_service(service, command:, sudo:)
+        paths = [
+          "/Library/LaunchAgents/#{service}.plist",
+          "/Library/LaunchDaemons/#{service}.plist",
+        ]
+        paths.each { |path| path.prepend(Dir.home).freeze } unless sudo
+        paths = paths.map { |path| Pathname(path) }
+
+        if sudo
+          return if Homebrew::EnvConfig.no_sudo?
+
+          if !Pathname(service).exist? &&
+             paths.all? { |path| path.dirname.readable? && path.dirname.executable? && !path.exist? }
+            result = command.run("/bin/launchctl", args: ["print", "system/#{service}"],
+                                                   must_succeed: false, print_stderr: false)
+            return if result.exit_status == LAUNCHCTL_SERVICE_NOT_FOUND_EXIT_CODE
+          end
+          return unless SystemCommand.sudo_available?
+        end
+
+        _, found, = Homebrew::Services::System.launchctl_find_service(service, sudo:)
+        options = { must_succeed: false, sudo:, sudo_as_root: sudo }
+        if found
+          result = command.run("/bin/launchctl", args: ["remove", service], **options)
+          return unless result.success?
+
+          sleep 1
+        end
+        paths.select(&:exist?).each do |path|
+          command.run("/bin/rm", args: ["-f", "--", path], **options)
+        end
+
+        return unless Pathname(service).exist?
+
+        command.run("/bin/launchctl", args: ["unload", "-w", "--", service], **options)
+        command.run("/bin/rm", args: ["-f", "--", service], **options)
+        sleep 1
       end
 
       sig { params(bundle_id: String).returns(T::Array[[Integer, Integer, T.nilable(String)]]) }

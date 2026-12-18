@@ -24,6 +24,12 @@ RSpec.describe Homebrew::TestBot::Casks, :cask do
     allow(Utils::Bottles).to receive(:tag).and_return(Utils::Bottles::Tag.from_symbol(:arm64_tahoe))
   end
 
+  it "skips disabled casks before fetching them" do
+    allow(cask).to receive(:disabled?).and_return(true)
+    runner.test_cask(cask.token, added_casks: [], args: Homebrew::Cmd::TestBotCmd.new([]).args)
+    expect(runner.steps).to be_empty
+  end
+
   context "with a macOS dry run" do
     sig { returns(Homebrew::TestBot::Casks) }
     subject(:phase) { described_class.new(dry_run: true) }
@@ -74,7 +80,8 @@ RSpec.describe Homebrew::TestBot::Casks, :cask do
       end
     end
 
-    it "reinstalls the formula and records post-install failures", :aggregate_failures, :integration_test do
+    it "reinstalls the formula and records post-install failures",
+       :aggregate_failures, :integration_test, :uses_sandbox do
       expect { run_with_cleanup("needs-testball", "conflicts-testball", "needs-testball") }
         .to output(/post-install step did not complete.*post-install step did not complete/m).to_stderr
       expect(runner.failed_steps.map(&:command_short)).to eq(["install --cask needs-testball"] * 2)

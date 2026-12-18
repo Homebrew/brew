@@ -23,6 +23,14 @@ module Utils
         homebrew-os-arch-level-ci homebrew-prefixes homebrew-versions
         brew-command-run brew-command-run-options brew-test-bot-test
       ].freeze
+      MEASUREMENTS = T.let({
+        "install"                  => :formula_install,
+        "install-on-request"       => :formula_install_on_request,
+        "os-version"               => :os_versions,
+        "brew-command-run"         => :command_run,
+        "brew-command-run-options" => :command_run_options,
+        "brew-test-bot-test"       => :test_bot_test,
+      }.freeze, T::Hash[String, Symbol])
 
       DAYS = %w[30 90 365].freeze
       MAX_RETRIES = 3
@@ -65,15 +73,7 @@ module Utils
             cask_install = category_name == "cask-install"
             data_source = cask_install ? "homebrew-cask" : "homebrew-core"
           end
-          measurement = case category_name
-          when "install" then :formula_install
-          when "install-on-request" then :formula_install_on_request
-          when "os-version" then :os_versions
-          when "brew-command-run" then :command_run
-          when "brew-command-run-options" then :command_run_options
-          when "brew-test-bot-test" then :test_bot_test
-          else category_name.tr("-", "_").to_sym
-          end
+          measurement = MEASUREMENTS.fetch(category_name) { category_name.tr("-", "_").to_sym }
           DAYS.each do |days|
             next if days != "30" && category_name == "build-error" && all_core
 
@@ -369,6 +369,59 @@ module Utils
         end
       end
 
+      sig {
+        params(repo: String, repository: Repository, archived: T::Hash[String, T.anything],
+               disclosures: T::Array[T::Hash[String, String]], today: Date)
+          .returns(T::Array[T::Hash[String, T.nilable(T.any(String, Integer))]])
+      }
+      def repository_rows(repo, repository, archived, disclosures, today)
+        puts "Generating repository analytics for #{repo}"
+        historical_rows = case saved_repositories = archived["repositories"]
+        when Hash
+          Array(saved_repositories.dig(repo, "rows")).select { |row| historical_row?(row, archived) }
+        else []
+        end
+        legacy = repo == "Homebrew/legacy-homebrew" && historical_rows.any?
+        advisories = legacy ? [] : repository_advisories(repo)
+        rows = repository.rows.map do |row|
+          period = row.fetch("period").to_s
+          next row if period == "current"
+          if (saved = historical_rows.find { |entry| entry.fetch("period") == period })
+            next saved
+          end
+
+          from = "#{period}-01-01"
+          to = if period == today.year.to_s
+            today.iso8601
+          else
+            "#{period.to_i.succ}-01-01"
+          end
+          activity = if legacy
+            { "pull_requests_opened" => 0, "issues_opened" => 0 }
+          else
+            github_activity(repo, from:, to:).except("pull_requests_merged")
+          end
+          activity.merge(
+            row, "security_advisories" => advisories.count { |date| date >= from && date < to },
+            "security_disclosures" => disclosures.count do |post|
+              repo == "Homebrew/brew" && post.fetch("date") >= from && post.fetch("date") < to
+            end,
+            "start_date" => from, "end_date" => to
+          )
+        end
+        if (current = rows.find { |row| row["period"] == "current" })
+          cumulative_metrics = %w[pull_requests_opened pull_requests_merged issues_opened security_advisories
+                                  security_disclosures]
+          cumulative_metrics.each do |metric|
+            current[metric] = rows.reject { |row| row["period"] == "current" }.sum { |row| row.fetch(metric, 0) }
+          end
+          current["start_date"] = "2009-01-01"
+          current["end_date"] = today.iso8601
+        end
+        rows
+      end
+      private :repository_rows
+
       sig { params(repositories: T::Hash[String, Pathname]).void }
       def generate_repositories(repositories: {
         "Homebrew/brew"          => HOMEBREW_REPOSITORY,
@@ -383,57 +436,12 @@ module Utils
         end
         today = Time.now.utc.to_date
         archived = archived_report("github")
-        cumulative_metrics = %w[pull_requests_opened pull_requests_merged issues_opened security_advisories
-                                security_disclosures]
         disclosures = blog_posts.reject { |post| post.key?("version") }
         data = {
           generated_at: Time.now.utc.iso8601,
           start_year:   2009,
           repositories: git_repositories.to_h do |repo, repository|
-            puts "Generating repository analytics for #{repo}"
-            historical_rows = case saved_repositories = archived["repositories"]
-            when Hash
-              Array(saved_repositories.dig(repo, "rows")).select { |row| historical_row?(row, archived) }
-            else []
-            end
-            advisories = if repo == "Homebrew/legacy-homebrew" && historical_rows.any?
-              []
-            else
-              repository_advisories(repo)
-            end
-            rows = repository.rows.map do |row|
-              period = row.fetch("period").to_s
-              next row if period == "current"
-              if (saved = historical_rows.find { |entry| entry.fetch("period") == period })
-                next saved
-              end
-
-              from = "#{period}-01-01"
-              to = if period == today.year.to_s
-                today.iso8601
-              else
-                "#{period.to_i.succ}-01-01"
-              end
-              activity = if repo == "Homebrew/legacy-homebrew" && historical_rows.any?
-                { "pull_requests_opened" => 0, "issues_opened" => 0 }
-              else
-                github_activity(repo, from:, to:).except("pull_requests_merged")
-              end
-              activity.merge(
-                row, "security_advisories" => advisories.count { |date| date >= from && date < to },
-                "security_disclosures" => disclosures.count do |post|
-                  repo == "Homebrew/brew" && post.fetch("date") >= from && post.fetch("date") < to
-                end,
-                "start_date" => from, "end_date" => to
-              )
-            end
-            if (current = rows.find { |row| row["period"] == "current" })
-              cumulative_metrics.each do |metric|
-                current[metric] = rows.reject { |row| row["period"] == "current" }.sum { |row| row.fetch(metric, 0) }
-              end
-              current["start_date"] = "2009-01-01"
-              current["end_date"] = today.iso8601
-            end
+            rows = repository_rows(repo, repository, archived, disclosures, today)
             [repo, { source: "https://github.com/#{repo}", rows: }]
           end,
         }

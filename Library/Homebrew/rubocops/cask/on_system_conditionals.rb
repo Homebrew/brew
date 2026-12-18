@@ -163,23 +163,6 @@ module RuboCop
             if values.keys.intersect?([:arm64_linux, :x86_64_linux])
               next unless values.values.uniq.one?
 
-              # A scalar also covers omitted Linux architectures, unless dependencies exclude them.
-              linux_arches = cask_body.each_node(:send).filter_map do |node|
-                next if !node.method?(:depends_on) || !node.receiver.nil?
-                next unless (argument = node.first_argument)&.hash_type?
-
-                arch_pair = argument.pairs.find { |pair| pair.key.sym_type? && pair.key.value == :arch }
-                next unless arch_pair
-
-                scope = node.each_ancestor(:block).take_while { |block| !block.cask_block? }
-                next if scope.any? { |block| block.method?(:on_macos) }
-                next :unknown unless scope.all? { |block| block.method?(:on_linux) }
-
-                arch_pair.value.sym_type? ? arch_pair.value.value : :unknown
-              end
-              if linux_arches.empty? || (linux_arches - [:arm64, :intel, :x86_64]).any?
-                linux_arches = [:arm64, :intel]
-              end
               next unless linux_arches.all? do |arch|
                 arm64 = arch == :arm64
                 values.key?(arm64 ? :arm64_linux : :x86_64_linux)
@@ -192,6 +175,27 @@ module RuboCop
         end
 
         private
+
+        sig { returns(T::Array[Symbol]) }
+        def linux_arches
+          # A scalar also covers omitted Linux architectures, unless dependencies exclude them.
+          linux_arches = cask_body.each_node(:send).filter_map do |node|
+            next if !node.method?(:depends_on) || !node.receiver.nil?
+            next unless (argument = node.first_argument)&.hash_type?
+
+            arch_pair = argument.pairs.find { |pair| pair.key.sym_type? && pair.key.value == :arch }
+            next unless arch_pair
+
+            scope = node.each_ancestor(:block).take_while { |block| !block.cask_block? }
+            next if scope.any? { |block| block.method?(:on_macos) }
+            next :unknown unless scope.all? { |block| block.method?(:on_linux) }
+
+            arch_pair.value.sym_type? ? arch_pair.value.value : :unknown
+          end
+          return [:arm64, :intel] if linux_arches.empty? || (linux_arches - [:arm64, :intel, :x86_64]).any?
+
+          linux_arches
+        end
 
         sig { returns(T.nilable(RuboCop::Cask::AST::CaskBlock)) }
         attr_reader :cask_block
@@ -243,8 +247,7 @@ module RuboCop
             end
           end
           stanza_grouping_will_edit = [[macos_block, macos_sha256], [linux_block, linux_sha256]].any? do |block, node|
-            stanzas = inner_stanzas(block, processed_source.comments)
-            stanza_index = stanzas.index { |stanza| stanza.stanza_node == node }
+            stanzas, stanza_index = stanzas_and_index(block, node)
             next false unless stanza_index
 
             stanza = stanzas.fetch(stanza_index)
@@ -312,32 +315,36 @@ module RuboCop
             os_blocks_and_sha256 = [[macos_block, macos_sha256], [linux_block, linux_sha256]]
             remove_both_os_blocks = os_blocks_and_sha256.all? { |block, node| block.block_body == node }
             os_blocks_and_sha256.each_with_index do |(block, node), index|
-              removal_node = if block.block_body == node
-                block
-              else
-                node
-              end
+              removal_node = node
+              removal_node = block if block.block_body == node
               range = range_by_whole_lines(removal_node.source_range, include_final_newline: true)
               if remove_both_os_blocks && index.zero? &&
                  (preceding_blank_line = processed_source.buffer.source[...range.begin_pos].to_s[/\n[ \t]*\n\z/])
                 range = range.adjust(begin_pos: -(preceding_blank_line.length - 1))
               end
-              stanzas = inner_stanzas(block, processed_source.comments)
-              preserve_following_blank_line = if (stanza_index = stanzas.index do |stanza|
-                stanza.stanza_node == node
-              end) && stanza_index.positive?
+              stanzas, stanza_index = stanzas_and_index(block, node)
+              preserve_following_blank_line = if stanza_index&.positive?
                 previous_stanza = stanzas.fetch(stanza_index - 1)
                 next_stanza = stanzas[stanza_index + 1]
                 next_stanza && !previous_stanza.same_group?(next_stanza)
               end
-              following_blank_line = if preserve_following_blank_line
-                ""
-              else
-                processed_source.buffer.source[range.end_pos..].to_s[/\A[ \t]*\n/].to_s
+              following_blank_line = ""
+              unless preserve_following_blank_line
+                following_blank_line = processed_source.buffer.source[range.end_pos..].to_s[/\A[ \t]*\n/].to_s
               end
               corrector.remove(range.adjust(end_pos: following_blank_line.length))
             end
           end
+        end
+
+        sig {
+          params(block: RuboCop::AST::BlockNode, node: RuboCop::AST::SendNode)
+            .returns([T::Array[RuboCop::Cask::AST::Stanza], T.nilable(Integer)])
+        }
+        def stanzas_and_index(block, node)
+          stanzas = inner_stanzas(block, processed_source.comments)
+          stanza_index = stanzas.index { |stanza| stanza.stanza_node == node }
+          [stanzas, stanza_index]
         end
 
         sig { params(nodes: RuboCop::AST::Node).returns(T::Boolean) }

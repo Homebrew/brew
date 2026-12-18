@@ -38,8 +38,8 @@ RSpec.describe Homebrew::DevCmd::Typecheck do
 
     it "lists every checked-in directory that is not typechecked" do
       typechecked_dirs = %w[Library Library/Homebrew .github]
-      checked_in_dirs = Utils.safe_popen_read("git", "-C", repository, "ls-tree", "-d", "--name-only", "HEAD",
-                                              "./", "Library/", ".github/").lines(chomp: true)
+      checked_in_dirs = Utils.safe_popen_read("git", "--git-dir", repository/".git", "ls-tree", "-d", "--name-only",
+                                              "HEAD", "./", "Library/", ".github/").lines(chomp: true)
 
       expect(checked_in_dirs - typechecked_dirs - ignored_dirs).to be_empty
     end

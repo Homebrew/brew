@@ -54,77 +54,69 @@ module RuboCop
             check_on_system_block_content(component_precedence_list, on_method_blocks.fetch(0))
           end
 
-          resource_blocks = find_blocks(body_node, :resource)
-          resource_blocks.each do |resource_block|
+          find_blocks(body_node, :resource).each do |resource_block|
             check_block_component_order(FORMULA_COMPONENT_PRECEDENCE_LIST, resource_block)
+            check_resource_system_blocks(resource_block)
+          end
+        end
 
-            on_system_blocks = {}
+        sig { params(resource_block: RuboCop::AST::BlockNode).void }
+        def check_resource_system_blocks(resource_block)
+          on_system_blocks = on_system_methods.to_h do |on_method|
+            [on_method, find_blocks(resource_block.body, on_method)]
+          end
+          return if on_system_blocks.values.all?(&:empty?)
 
-            on_system_methods.each do |on_method|
-              on_system_blocks[on_method] = find_blocks(resource_block.body, on_method)
+          @offensive_node = resource_block
+
+          on_system_bodies = T.let([], T::Array[[RuboCop::AST::BlockNode, RuboCop::AST::Node]])
+
+          on_system_blocks.each_value do |blocks|
+            blocks.each do |on_system_block|
+              on_system_body = on_system_block.body
+              branches = on_system_body.if_type? ? on_system_body.branches : [on_system_body]
+              on_system_bodies += branches.map { |branch| [on_system_block, branch] }
             end
+          end
 
-            if on_system_blocks.empty?
-              # Found nothing. Try without .body as depending on the code,
-              # on_{system} might be in .body or not ...
-              on_system_methods.each do |on_method|
-                on_system_blocks[on_method] = find_blocks(resource_block, on_method)
+          message = T.let(nil, T.nilable(String))
+          allowed_methods = [
+            [:url, :sha256],
+            [:url, :mirror, :sha256],
+            [:url, :version, :sha256],
+            [:url, :mirror, :version, :sha256],
+          ]
+          minimum_methods = ::Utils::Text.to_sentence(allowed_methods.first.map { |m| "`#{m}`" })
+          maximum_methods = ::Utils::Text.to_sentence(allowed_methods.last.map { |m| "`#{m}`" })
+
+          on_system_bodies.each do |on_system_block, on_system_body|
+            method_name = on_system_block.method_name
+            child_nodes = on_system_body.begin_type? ? on_system_body.child_nodes : [on_system_body]
+            if child_nodes.all? { |n| n.type?(:send, :block, :lvasgn) }
+              method_names = child_nodes.filter_map do |node|
+                next if node.lvasgn_type?
+                next if node.method?(:patch)
+                next if on_system_methods.include? node.method_name
+
+                node.method_name
               end
+              next if method_names.empty? || allowed_methods.include?(method_names)
             end
-            next if on_system_blocks.empty?
+            offending_node(on_system_block)
+            message = "`#{method_name}` blocks within `resource` blocks must contain at least " \
+                      "#{minimum_methods} and at most #{maximum_methods} (in order)."
+            break
+          end
 
-            @offensive_node = resource_block
+          if message
+            problem message
+            return
+          end
 
-            on_system_bodies = T.let([], T::Array[[RuboCop::AST::BlockNode, RuboCop::AST::Node]])
+          on_system_blocks.each do |on_method, blocks|
+            next if blocks.length <= 1
 
-            on_system_blocks.each_value do |blocks|
-              blocks.each do |on_system_block|
-                on_system_body = on_system_block.body
-                branches = on_system_body.if_type? ? on_system_body.branches : [on_system_body]
-                on_system_bodies += branches.map { |branch| [on_system_block, branch] }
-              end
-            end
-
-            message = T.let(nil, T.nilable(String))
-            allowed_methods = [
-              [:url, :sha256],
-              [:url, :mirror, :sha256],
-              [:url, :version, :sha256],
-              [:url, :mirror, :version, :sha256],
-            ]
-            minimum_methods = ::Utils::Text.to_sentence(allowed_methods.first.map { |m| "`#{m}`" })
-            maximum_methods = ::Utils::Text.to_sentence(allowed_methods.last.map { |m| "`#{m}`" })
-
-            on_system_bodies.each do |on_system_block, on_system_body|
-              method_name = on_system_block.method_name
-              child_nodes = on_system_body.begin_type? ? on_system_body.child_nodes : [on_system_body]
-              if child_nodes.all? { |n| n.type?(:send, :block, :lvasgn) }
-                method_names = child_nodes.filter_map do |node|
-                  next if node.lvasgn_type?
-                  next if node.method?(:patch)
-                  next if on_system_methods.include? node.method_name
-
-                  node.method_name
-                end
-                next if method_names.empty? || allowed_methods.include?(method_names)
-              end
-              offending_node(on_system_block)
-              message = "`#{method_name}` blocks within `resource` blocks must contain at least " \
-                        "#{minimum_methods} and at most #{maximum_methods} (in order)."
-              break
-            end
-
-            if message
-              problem message
-              next
-            end
-
-            on_system_blocks.each do |on_method, blocks|
-              if blocks.length > 1
-                problem "There can only be one `#{on_method}` block in a resource block."
-                next
-              end
-            end
+            problem "There can only be one `#{on_method}` block in a resource block."
           end
         end
 

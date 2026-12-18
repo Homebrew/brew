@@ -3537,54 +3537,33 @@ class Formula # rubocop:disable Metrics/ClassLength
 
     dependencies.each do |spec_sym, spec_deps|
       next if spec_deps.nil?
+      next if spec_sym != :stable && spec_deps == dependencies[:stable]
 
-      dep_hash = if spec_sym == :stable
-        hash
+      macos_deps, deps = spec_deps.partition(&:uses_from_macos?)
+      macos_deps.uniq!
+      dep_hash = {
+        "build_dependencies"       => deps.select(&:build?).map(&:name).uniq,
+        "dependencies"             => deps.select(&:required?).map(&:name).uniq,
+        "test_dependencies"        => deps.select(&:test?).map(&:name).uniq,
+        "recommended_dependencies" => deps.select(&:recommended?).map(&:name).uniq,
+        "optional_dependencies"    => deps.select(&:optional?).map(&:name).uniq,
+        "no_linkage_dependencies"  => deps.select(&:no_linkage?).map(&:name).uniq,
+        "uses_from_macos"          => macos_deps.map do |dep|
+          if dep.tags.length >= 2
+            { dep.name => dep.tags }
+          elsif dep.tags.present?
+            { dep.name => dep.tags.first }
+          else
+            dep.name
+          end
+        end,
+        "uses_from_macos_bounds"   => macos_deps.map(&:bounds),
+      }
+      if spec_sym == :stable
+        hash.merge!(dep_hash)
       else
-        next if spec_deps == dependencies[:stable]
-
-        hash["#{spec_sym}_dependencies"] ||= {}
+        hash["#{spec_sym}_dependencies"] = dep_hash
       end
-
-      dep_hash["build_dependencies"] = spec_deps.select(&:build?)
-                                                .reject(&:uses_from_macos?)
-                                                .map(&:name)
-                                                .uniq
-      dep_hash["dependencies"] = spec_deps.reject(&:optional?)
-                                          .reject(&:recommended?)
-                                          .reject(&:build?)
-                                          .reject(&:test?)
-                                          .reject(&:uses_from_macos?)
-                                          .map(&:name)
-                                          .uniq
-      dep_hash["test_dependencies"] = spec_deps.select(&:test?)
-                                               .reject(&:uses_from_macos?)
-                                               .map(&:name)
-                                               .uniq
-      dep_hash["recommended_dependencies"] = spec_deps.select(&:recommended?)
-                                                      .reject(&:uses_from_macos?)
-                                                      .map(&:name)
-                                                      .uniq
-      dep_hash["optional_dependencies"] = spec_deps.select(&:optional?)
-                                                   .reject(&:uses_from_macos?)
-                                                   .map(&:name)
-                                                   .uniq
-      dep_hash["no_linkage_dependencies"] = spec_deps.select(&:no_linkage?)
-                                                     .reject(&:uses_from_macos?)
-                                                     .map(&:name)
-                                                     .uniq
-
-      uses_from_macos_deps = spec_deps.select(&:uses_from_macos?).uniq
-      dep_hash["uses_from_macos"] = uses_from_macos_deps.map do |dep|
-        if dep.tags.length >= 2
-          { dep.name => dep.tags }
-        elsif dep.tags.present?
-          { dep.name => dep.tags.first }
-        else
-          dep.name
-        end
-      end
-      dep_hash["uses_from_macos_bounds"] = uses_from_macos_deps.map(&:bounds)
     end
 
     hash
@@ -3877,41 +3856,10 @@ class Formula # rubocop:disable Metrics/ClassLength
       log.puts Time.now, "", cmd, args, ""
       log.flush
 
-      if verbose?
-        rd, wr = IO.pipe
-        begin
-          pid = fork do
-            rd.close
-            log.close
-            exec_cmd(cmd, args, wr, log_filename)
-          end
-          wr.close
-
-          if verbose_using_dots
-            last_dot = Time.at(0)
-            while (buf = rd.gets)
-              log.puts buf
-              # make sure dots printed with interval of at least 1 min.
-              next if (Time.now - last_dot) <= 60
-
-              print "."
-              $stdout.flush
-              last_dot = Time.now
-            end
-            puts
-          else
-            while (buf = rd.gets)
-              log.puts buf
-              puts buf
-            end
-          end
-        ensure
-          rd.close
-        end
+      pid = if verbose?
+        exec_with_output(cmd, args, log, verbose_using_dots)
       else
-        pid = fork do
-          exec_cmd(cmd, args, log, log_filename)
-        end
+        fork { exec_cmd(cmd, args, log, log_filename) }
       end
 
       Process.wait(pid)
@@ -3941,6 +3889,41 @@ class Formula # rubocop:disable Metrics/ClassLength
       end
     end
   end
+
+  sig {
+    params(cmd: T.any(String, Pathname), args: T::Array[T.any(String, Integer, Pathname, Symbol)], log: File,
+           verbose_using_dots: T::Boolean)
+      .returns(Integer)
+  }
+  def exec_with_output(cmd, args, log, verbose_using_dots)
+    log_filename = log.path
+    rd, wr = IO.pipe
+    pid = fork do
+      rd.close
+      log.close
+      exec_cmd(cmd, args, wr, log_filename)
+    end
+    wr.close
+
+    last_dot = Time.at(0)
+    rd.each_line do |buf|
+      log.puts buf
+      if verbose_using_dots
+        next if (Time.now - last_dot) <= 60
+
+        print "."
+        $stdout.flush
+        last_dot = Time.now
+      else
+        puts buf
+      end
+    end
+    puts if verbose_using_dots
+    pid
+  ensure
+    rd&.close
+  end
+  private :exec_with_output
 
   sig { params(quiet: T::Boolean).returns(T::Array[Keg]) }
   def eligible_kegs_for_cleanup(quiet: false)

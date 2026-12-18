@@ -2,6 +2,7 @@
 # frozen_string_literal: true
 
 require "abstract_command"
+require "api/generation"
 require "cask/cask"
 require "fileutils"
 require "formula"
@@ -9,6 +10,8 @@ require "formula"
 module Homebrew
   module DevCmd
     class GenerateCaskApi < AbstractCommand
+      include Homebrew::API::Generation
+
       CASK_JSON_TEMPLATE = <<~EOS
         ---
         layout: cask_json
@@ -47,28 +50,10 @@ module Homebrew
 
           Cask::Cask.generating_hash!
 
-          all_casks = {}
           latest_macos = MacOSVersion.new(HOMEBREW_MACOS_NEWEST_SUPPORTED).to_sym
-          Homebrew::SimulateSystem.with(os: latest_macos, arch: :arm) do
-            tap.cask_files.each do |path|
-              cask = Cask::CaskLoader.from_path(path)
-              name = cask.token
-              all_casks[name] = cask.to_hash_with_variations
-
-              unless args.dry_run?
-                File.write("_data/cask/#{name.tr("+", "_")}.json", "#{JSON.pretty_generate(all_casks[name])}\n")
-                File.write("api/cask/#{name}.json", CASK_JSON_TEMPLATE)
-                File.write("cask/#{name}.html", <<~EOS)
-                  ---
-                  title: '#{name}'
-                  layout: cask
-                  ---
-                  {{ content }}
-                EOS
-              end
-            rescue
-              onoe "Error while generating data for cask '#{path.stem}'."
-              raise
+          all_casks = Homebrew::SimulateSystem.with(os: latest_macos, arch: :arm) do
+            cask_data(tap) do |name, data|
+              write_package_page("cask", name, data, CASK_JSON_TEMPLATE) unless args.dry_run?
             end
           end
 
@@ -76,11 +61,7 @@ module Homebrew
           File.write("_data/cask_canonical.json", "#{canonical_json}\n") unless args.dry_run?
 
           OnSystem::VALID_OS_ARCH_TAGS.each do |bottle_tag|
-            casks = all_casks.to_h do |token, hash|
-              hash = Homebrew::API::Cask::CaskStructGenerator.generate_cask_struct_hash(hash, bottle_tag:)
-                                                             .serialize
-              [token, hash]
-            end
+            casks = serialise_casks(all_casks, bottle_tag)
 
             json_contents = {
               casks:,

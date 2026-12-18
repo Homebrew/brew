@@ -75,6 +75,13 @@ RSpec.describe Homebrew::Livecheck do
     RUBY
   end
 
+  it "omits packages without a current version from quiet JSON results" do
+    allow(described_class).to receive(:current_version).with(f).and_return(nil)
+    progress = Homebrew::Livecheck::Progress.new(total: 1, enabled: false)
+
+    expect(described_class.check_package(f, progress:, json: true, quiet: true)).to be_nil
+  end
+
   describe "::livecheck_strategy_names" do
     context "when provided with a strategy class" do
       it "returns demodulized class name", :aggregate_failures do
@@ -83,6 +90,14 @@ RSpec.describe Homebrew::Livecheck do
         expect(livecheck.livecheck_strategy_names(Homebrew::Livecheck::Strategy::PageMatch)).to eq("PageMatch")
       end
     end
+  end
+
+  it "includes the selected strategy and all applicable strategies in JSON metadata" do
+    strategy = Homebrew::Livecheck::Strategy::PageMatch
+    metadata = livecheck.strategy_metadata({ cached: true }, strategy_name: "PageMatch", strategies: [strategy],
+                                           original_url: stable_url, url: stable_url)
+
+    expect(metadata).to include(strategy: "PageMatch", strategies: ["PageMatch"], cached: true)
   end
 
   describe "::livecheck_find_versions_parameters" do

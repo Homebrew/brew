@@ -28,6 +28,9 @@ SimpleCov.configure do
     # be quiet, the parent process will be in charge of output and checking coverage totals
     SimpleCov.print_errors false
   end
+end
+
+SimpleCov.configure do
   excludes = ["test", "vendor"]
   subdirs = Dir.chdir(SimpleCov.root) { Pathname.glob("*") }
                .reject { |p| p.extname == ".rb" || excludes.include?(p.to_s) }
@@ -52,7 +55,9 @@ SimpleCov.configure do
   host_os = RbConfig::CONFIG["host_os"]
   skip %r{/os/mac} unless host_os.include?("darwin")
   skip %r{/os/linux} unless host_os.include?("linux")
+end
 
+SimpleCov.configure do
   # Add groups and the proper project name to the output.
   project_name "Homebrew"
   group "Cask", %r{^cask(/|\.rb$)}

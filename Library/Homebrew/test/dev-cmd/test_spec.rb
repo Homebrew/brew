@@ -67,6 +67,13 @@ RSpec.describe Homebrew::DevCmd::Test do
     end
   end
 
+  it "refuses to test an uninstalled formula" do
+    foo = test_formula
+    allow(foo).to receive(:latest_version_installed?).and_return(false)
+
+    expect { cmd.test_formula(foo) }.to output(/Testing requires the latest version of foo/).to_stderr
+  end
+
   context "with a test resource" do
     sig { returns(T::Array[T.any(Symbol, String)]) }
     let(:events) { [] }

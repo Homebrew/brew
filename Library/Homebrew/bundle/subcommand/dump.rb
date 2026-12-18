@@ -19,34 +19,9 @@ module Homebrew
             Write all installed casks/formulae/images/taps into a `Brewfile` in the current directory or to a custom file specified with the `--file` option. This is useful as an installed-state snapshot and can be kept in version control and diffed.
           EOS
           named_args :none
-          switch "--install",
-                 description: "Run `install` before dumping dependencies."
-          switch "-f", "--force",
-                 description: "Overwrite an existing `Brewfile`."
-          switch "--formula", "--formulae", "--brews",
-                 description: "Dump Homebrew formula dependencies."
-          switch "--no-formula", "--no-formulae", "--no-brews",
-                 description: "Dump without Homebrew formula dependencies. " \
-                              "Enabled by default if `$HOMEBREW_BUNDLE_DUMP_NO_BREW` is set."
-          switch "--no-dump-brew",
-                 description: "Dump without Homebrew formula dependencies.",
-                 env:         :bundle_dump_no_brew
-          switch "--cask", "--casks",
-                 description: "Dump Homebrew cask dependencies."
-          switch "--no-cask", "--no-casks",
-                 description: "Dump without Homebrew cask dependencies. " \
-                              "Enabled by default if `$HOMEBREW_BUNDLE_DUMP_NO_CASK` is set."
-          switch "--no-dump-cask",
-                 description: "Dump without Homebrew cask dependencies.",
-                 env:         :bundle_dump_no_cask
-          switch "--tap", "--taps",
-                 description: "Dump Homebrew tap dependencies."
-          switch "--no-tap", "--no-taps",
-                 description: "Dump without Homebrew tap dependencies. " \
-                              "Enabled by default if `$HOMEBREW_BUNDLE_DUMP_NO_TAP` is set."
-          switch "--no-dump-tap",
-                 description: "Dump without Homebrew tap dependencies.",
-                 env:         :bundle_dump_no_tap
+          switch "--install", description: "Run `install` before dumping dependencies."
+          switch "-f", "--force", description: "Overwrite an existing `Brewfile`."
+          SubcommandContext.add_core_type_switches(self, "dump")
           extensions.select(&:dump_supported?).each do |extension|
             switch "--#{extension.flag}",
                    description: extension.switch_description("Dump #{extension.banner_name}.")

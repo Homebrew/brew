@@ -96,11 +96,8 @@ module Homebrew
         events = range["events"] || range[:events]
         return :invalid if !events.is_a?(Array) || events.empty?
 
-        last = events.rfind do |event|
-          event.is_a?(Hash) && RANGE_EVENT_KEYS.any? do |key|
-            event.key?(key) || event.key?(key.to_sym)
-          end
-        end
+        index = last_range_event_index(events)
+        last = events[index] if index
         return :invalid unless last
 
         limit = last["limit"] || last[:limit]

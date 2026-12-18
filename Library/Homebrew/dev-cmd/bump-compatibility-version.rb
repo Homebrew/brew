@@ -1,7 +1,7 @@
 # typed: strict
 # frozen_string_literal: true
 
-require "system_command"
+require "bump"
 
 require "abstract_command"
 require "formula"
@@ -60,15 +60,10 @@ module Homebrew
             formula.path.atomic_write(formula_ast.process)
           end
 
+          next if args.write_only?
+
           message = "#{formula.name}: compatibility_version bump #{args.message}"
-          if args.dry_run?
-            ohai "git commit --no-edit --verbose --message=#{message} -- #{formula.path}"
-          elsif !args.write_only?
-            formula.path.parent.cd do
-              SystemCommand.safe_system "git", "commit", "--no-edit", "--verbose",
-                                        "--message=#{message}", "--", formula.path
-            end
-          end
+          Homebrew::Bump.commit_stanza_bump(formula, message, dry_run: args.dry_run?)
         end
       end
     end

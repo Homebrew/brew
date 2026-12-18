@@ -957,43 +957,7 @@ module Homebrew
             next [resolve_step_path(step, "target").parent]
           end
 
-          case step.fetch("type")
-          when "mkdir_p"
-            path = resolve_step_path(step, "path")
-            [path.parent.directory? ? path : path.parent]
-          when "mkdir", "touch", "write"
-            [resolve_step_path(step, "path").parent]
-          when "move"
-            [resolve_step_path(step, "source").parent, resolve_step_path(step, "target").parent]
-          when "move_children", "move_contents"
-            [resolve_step_path(step, "source"), resolve_step_path(step, "target")]
-          when "copy", "symlink"
-            [resolve_step_path(step, "target").parent]
-          when "remove"
-            step_paths(step, "paths").flat_map { |path| expand_path_glob(path) }.map(&:parent)
-          when "inreplace", "change_dylib_id"
-            inreplace = step["type"] == "inreplace"
-            path = resolve_step_path(step, inreplace ? "path" : "source")
-            [path.exist? ? path : path.parent]
-          when "link_dir", "link_children"
-            [resolve_step_path(step, "target")]
-          when "run"
-            paths = if step.key?("stdout_path")
-              [resolve_step_path(step, "stdout_path").parent]
-            else
-              []
-            end
-            if step.key?("writable_paths")
-              paths.concat(step_paths(step, "writable_paths").map do |path|
-                resolve_path(path)
-              end)
-            end
-            paths
-          when "set_permissions", "set_ownership"
-            existing_step_paths(step)
-          else
-            []
-          end
+          install_write_paths(step)
         end.uniq
       end
 
@@ -1007,6 +971,44 @@ module Homebrew
       end
 
       private
+
+      sig { params(step: Step).returns(T::Array[Pathname]) }
+      def install_write_paths(step)
+        case step.fetch("type")
+        when "mkdir_p"
+          path = resolve_step_path(step, "path")
+          [path.parent.directory? ? path : path.parent]
+        when "mkdir", "touch", "write"
+          [resolve_step_path(step, "path").parent]
+        when "move"
+          [resolve_step_path(step, "source").parent, resolve_step_path(step, "target").parent]
+        when "move_children", "move_contents"
+          [resolve_step_path(step, "source"), resolve_step_path(step, "target")]
+        when "copy", "symlink"
+          [resolve_step_path(step, "target").parent]
+        when "remove"
+          step_paths(step, "paths").flat_map { |path| expand_path_glob(path) }.map(&:parent)
+        when "inreplace", "change_dylib_id"
+          inreplace = step["type"] == "inreplace"
+          path = resolve_step_path(step, inreplace ? "path" : "source")
+          [path.exist? ? path : path.parent]
+        when "link_dir", "link_children"
+          [resolve_step_path(step, "target")]
+        when "run"
+          paths = []
+          paths << resolve_step_path(step, "stdout_path").parent if step.key?("stdout_path")
+          if step.key?("writable_paths")
+            paths.concat(step_paths(step, "writable_paths").map do |path|
+              resolve_path(path)
+            end)
+          end
+          paths
+        when "set_permissions", "set_ownership"
+          existing_step_paths(step)
+        else
+          []
+        end
+      end
 
       sig { params(step: Step).void }
       def run_install_step(step)
@@ -1446,28 +1448,17 @@ module Homebrew
         content.gsub(/\{\{([A-Za-z_][\w.]*)\}\}/) do |match|
           token = match.delete_prefix("{{").delete_suffix("}}")
           value = case token
-          when "HOMEBREW_BREW_FILE"
-            HOMEBREW_BREW_FILE
-          when "HOMEBREW_CELLAR"
-            HOMEBREW_CELLAR
-          when "HOMEBREW_PREFIX"
-            HOMEBREW_PREFIX
-          when "formula_name"
-            context_value(:name)&.to_s
-          when "name"
-            context_name
-          when "arch"
-            context_arch
-          when "token"
-            context_value(:token)&.to_s
-          when "user"
-            ENV.fetch("USER")
-          when "version"
-            context_version
-          when "version.major"
-            context_version_major
-          when "version.major_minor"
-            context_version_major_minor
+          when "HOMEBREW_BREW_FILE" then HOMEBREW_BREW_FILE
+          when "HOMEBREW_CELLAR" then HOMEBREW_CELLAR
+          when "HOMEBREW_PREFIX" then HOMEBREW_PREFIX
+          when "formula_name" then context_value(:name)&.to_s
+          when "name" then context_name
+          when "arch" then context_arch
+          when "token" then context_value(:token)&.to_s
+          when "user" then ENV.fetch("USER")
+          when "version" then context_version
+          when "version.major" then context_version_major
+          when "version.major_minor" then context_version_major_minor
           else
             root_path(token, nil) if CONTENT_PATH_TOKENS.include?(token)
           end

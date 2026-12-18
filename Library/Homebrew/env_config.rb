@@ -914,29 +914,25 @@ module Homebrew
       method_name = env_method_name(env, hash)
       env = env.to_s
 
-      if hash[:boolean]
-        define_method(method_name) do
-          return false if hash[:disabled_by] &&
-                          Homebrew::EnvConfig.public_send(
-                            env_method_name(hash[:disabled_by], ENVS.fetch(hash[:disabled_by])),
-                          )
+      define_method(method_name) do
+        if hash[:boolean]
+          if (disabled_by = hash[:disabled_by])
+            disabled_method = env_method_name(disabled_by, ENVS.fetch(disabled_by))
+            return false if Homebrew::EnvConfig.public_send(disabled_method)
+          end
 
           env_value = env_value(env, hash)
           return true if hash[:default] == true && env_value.blank?
 
           env_value.present? && (hash[:boolean] == :set || FALSY_VALUES.exclude?(env_value.downcase))
-        end
-      elsif hash[:default].present?
-        define_method(method_name) do
+        elsif hash[:default].present?
           value = env_value(env, hash).presence
           next value if value
 
           default = hash.fetch(:default)
           default = default.call if default.respond_to?(:call)
           default.to_s
-        end
-      else
-        define_method(method_name) do
+        else
           env_value(env, hash).presence
         end
       end

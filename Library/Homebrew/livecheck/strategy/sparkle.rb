@@ -94,69 +94,75 @@ module Homebrew
           xml.root&.each_recursive { |node| node.prefix = "" }
 
           xml.get_elements("//rss//channel//item").filter_map do |item|
-            enclosure = item.elements["enclosure"]
-
-            if enclosure
-              # REXML keys attributes by their prefixed name, so look them up by
-              # their local name instead
-              attributes = enclosure.attributes.each_attribute.to_h { |attribute| [attribute.name, attribute.value] }
-              url = attributes["url"].presence
-              short_version = attributes["shortVersionString"].presence
-              version = attributes["version"].presence
-              os = attributes["os"].presence
-            end
-
-            title = Xml.element_text(item, "title")
-            link = Xml.element_text(item, "link")
-            url ||= link
-            channel = Xml.element_text(item, "channel")
-            release_notes_link = Xml.element_text(item, "releaseNotesLink")
-            short_version ||= Xml.element_text(item, "shortVersionString")
-            version ||= Xml.element_text(item, "version")
-
-            minimum_system_version_text =
-              Xml.element_text(item, "minimumSystemVersion")&.gsub(/\A\D+|\D+\z/, "")
-            if minimum_system_version_text.present?
-              minimum_system_version = begin
-                MacOSVersion.new(minimum_system_version_text)
-              rescue MacOSVersion::Error
-                nil
-              end
-            end
-
-            pub_date = Xml.element_text(item, "pubDate")&.then do |date_string|
-              Time.parse(date_string)
-            rescue ArgumentError
-              # Omit unparsable strings (e.g. non-English dates)
-              nil
-            end
-
-            if (match = title&.match(/(\d+(?:\.\d+)*)\s*(\([^)]+\))?\Z/))
-              short_version ||= match[1]
-              version ||= match[2]
-            end
-
-            bundle_version = BundleVersion.new(short_version, version) if short_version || version
-
-            data = {
-              title:,
-              link:,
-              channel:,
-              release_notes_link:,
-              pub_date:,
-              os:,
-              url:,
-              bundle_version:,
-              minimum_system_version:,
-            }.compact
-            next if data.empty?
-
-            # Set a default `pub_date` (for sorting) if one isn't provided
-            data[:pub_date] ||= Time.new(0)
-
-            Item.new(**data)
+            parse_item(item)
           end
         end
+
+        sig { params(item: REXML::Element).returns(T.nilable(Item)) }
+        def self.parse_item(item)
+          enclosure = item.elements["enclosure"]
+
+          if enclosure
+            # REXML keys attributes by their prefixed name, so look them up by
+            # their local name instead
+            attributes = enclosure.attributes.each_attribute.to_h { |attribute| [attribute.name, attribute.value] }
+            url = attributes["url"].presence
+            short_version = attributes["shortVersionString"].presence
+            version = attributes["version"].presence
+            os = attributes["os"].presence
+          end
+
+          title = Xml.element_text(item, "title")
+          link = Xml.element_text(item, "link")
+          url ||= link
+          channel = Xml.element_text(item, "channel")
+          release_notes_link = Xml.element_text(item, "releaseNotesLink")
+          short_version ||= Xml.element_text(item, "shortVersionString")
+          version ||= Xml.element_text(item, "version")
+
+          minimum_system_version_text =
+            Xml.element_text(item, "minimumSystemVersion")&.gsub(/\A\D+|\D+\z/, "")
+          if minimum_system_version_text.present?
+            minimum_system_version = begin
+              MacOSVersion.new(minimum_system_version_text)
+            rescue MacOSVersion::Error
+              nil
+            end
+          end
+
+          pub_date = Xml.element_text(item, "pubDate")&.then do |date_string|
+            Time.parse(date_string)
+          rescue ArgumentError
+            # Omit unparsable strings (e.g. non-English dates)
+            nil
+          end
+
+          if (match = title&.match(/(\d+(?:\.\d+)*)\s*(\([^)]+\))?\Z/))
+            short_version ||= match[1]
+            version ||= match[2]
+          end
+
+          bundle_version = BundleVersion.new(short_version, version) if short_version || version
+
+          data = {
+            title:,
+            link:,
+            channel:,
+            release_notes_link:,
+            pub_date:,
+            os:,
+            url:,
+            bundle_version:,
+            minimum_system_version:,
+          }.compact
+          return if data.empty?
+
+          # Set a default `pub_date` (for sorting) if one isn't provided
+          data[:pub_date] ||= Time.new(0)
+
+          Item.new(**data)
+        end
+        private_class_method :parse_item
 
         # Filters out items that aren't suitable for Homebrew.
         #

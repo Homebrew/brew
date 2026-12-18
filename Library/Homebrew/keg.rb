@@ -780,30 +780,23 @@ class Keg
 
       content = content.gsub(generated_regex, "")
       content = content.lines.map do |line|
+        next line unless line.start_with?(".TH", ".IX")
+
+        # Split the line by spaces, but preserve quoted strings
+        parts = line.split(/\s(?=(?:[^"]|"[^"]*")*$)/)
         if line.start_with?(".TH")
-          # Split the line by spaces, but preserve quoted strings
-          parts = line.split(/\s(?=(?:[^"]|"[^"]*")*$)/)
           next line if parts.length != 6
 
           # pod2man embeds the perl version used into the 5th field of the footer
           parts[4]&.gsub!(/^"perl v.*"$/, "\"\"")
-          # man extension remove in man files
-          parts[2]&.gsub!(/([1-9])(?:pm|p)?/, "\\1")
-
-          "#{parts.join(" ")}\n"
-        elsif line.start_with?(".IX")
-          # Split the line by spaces, but preserve quoted strings
-          parts = line.split(/\s(?=(?:[^"]|"[^"]*")*$)/)
-          next line if parts.length != 3
-          next line if parts[1] != "Title"
-
-          # man extension remove in man files
-          parts[2]&.gsub!(/([1-9])(?:pm|p)?/, "\\1")
-
-          "#{parts.join(" ")}\n"
-        else
-          line
+        elsif parts.length != 3 || parts[1] != "Title"
+          next line
         end
+
+        # man extension remove in man files
+        parts[2]&.gsub!(/([1-9])(?:pm|p)?/, "\\1")
+
+        "#{parts.join(" ")}\n"
       end.join
 
       manpage.atomic_write(content)
@@ -950,6 +943,23 @@ class Keg
 
   protected
 
+  sig { params(src: Pathname, dst: Pathname, relative_src: Pathname).returns(T::Boolean) }
+  def skip_link?(src, dst, relative_src)
+    return true if File.basename(src) == ".DS_Store"
+
+    resolved_src = resolved_path(src)
+    return true if resolved_src == dst
+    # Skip symlinks where the source is located in another keg at the same
+    # relative path. Split formulae (e.g. llvm + flang) can use these when
+    # their binaries need to find files at a specific relative path.
+    return true if resolved_src.fnmatch?("#{HOMEBREW_PREFIX}/opt/*/#{relative_src}", File::FNM_PATHNAME)
+
+    # Don't link pyc or pyo files because Python overwrites these
+    # cached object files and next time brew wants to link, the
+    # file is in the way.
+    PYC_EXTENSIONS.include?(src.extname) && src.to_s.include?("/site-packages/")
+  end
+
   # symlinks the contents of path+relative_dir recursively into #{HOMEBREW_PREFIX}/relative_dir
   sig {
     params(
@@ -972,29 +982,11 @@ class Keg
       dst.extend ObserverPathnameExtension
 
       if src.symlink? || src.file?
-        Find.prune if File.basename(src) == ".DS_Store"
-        resolved_src = resolved_path(src)
-        Find.prune if resolved_src == dst
-        # Skip symlinks where the source is located in another keg at the same
-        # relative path. Split formulae (e.g. llvm + flang) can use these when
-        # their binaries need to find files at a specific relative path.
-        Find.prune if resolved_src.fnmatch?("#{HOMEBREW_PREFIX}/opt/*/#{relative_src}", File::FNM_PATHNAME)
-        # Don't link pyc or pyo files because Python overwrites these
-        # cached object files and next time brew wants to link, the
-        # file is in the way.
-        Find.prune if PYC_EXTENSIONS.include?(src.extname) && src.to_s.include?("/site-packages/")
+        Find.prune if skip_link?(src, dst, relative_src)
 
-        case yield relative_path_from(src, root)
-        when :skip_file, nil
-          Find.prune
-        when :info
-          next if File.basename(src) == "dir" # skip historical local 'dir' files
-
-          make_relative_symlink(dst, src, verbose:, dry_run:, overwrite:)
-          Utils::Path.install_info(dst, verbose: ObserverPathnameExtension.verbose?) unless dry_run
-        else
-          make_relative_symlink dst, src, verbose:, dry_run:, overwrite:
-        end
+        action = yield relative_path_from(src, root)
+        Find.prune if action.nil? || action == :skip_file
+        next if action == :info && File.basename(src) == "dir" # skip historical local 'dir' files
       elsif src.directory?
         # if the dst dir already exists, keep walking the rest of the tree
         next if dst.directory? && !dst.symlink?
@@ -1003,20 +995,21 @@ class Keg
         # spotlight, or the open command and actual mac apps use an equivalent
         Find.prune if src.extname == ".app"
 
-        case yield relative_path_from(src, root)
-        when :skip_dir
-          Find.prune
-        when :mkpath
-          next if resolve_any_conflicts(dst, verbose:, dry_run:, overwrite:)
+        action = yield relative_path_from(src, root)
+        Find.prune if action == :skip_dir
+        next if resolve_any_conflicts(dst, verbose:, dry_run:, overwrite:)
 
+        if action == :mkpath
           dst.mkpath unless dry_run
-        else
-          unless resolve_any_conflicts(dst, verbose:, dry_run:, overwrite:)
-            make_relative_symlink(dst, src, verbose:, dry_run:, overwrite:)
-            Find.prune
-          end
+          next
         end
+      else
+        next
       end
+
+      make_relative_symlink(dst, src, verbose:, dry_run:, overwrite:)
+      Find.prune if src.directory? && !src.symlink?
+      Utils::Path.install_info(dst, verbose: ObserverPathnameExtension.verbose?) if action == :info && !dry_run
     end
   end
 end

@@ -43,6 +43,17 @@ RSpec.describe Homebrew::DevCmd::AdvisoryMatch do
     cmd
   end
 
+  describe "#emit_record" do
+    it "leaves protected aliases untouched without fetching history" do
+      matcher = instance_double(Homebrew::Vulns::Match, record_id: "protected")
+      emitter = instance_double(Homebrew::DevCmd::AdvisoryMatch::Emitter, alias_protected?: true)
+      hit = instance_double(Homebrew::Vulns::Match::Hit)
+      expect(emitter).not_to receive(:emit)
+
+      cmd_for("requests").emit_record(matcher, requests, hit, nil, emitter, overrides: nil) { raise "History" }
+    end
+  end
+
   context "when alias preparation fails" do
     let!(:command) { cmd_for("--no-history", "requests") }
 

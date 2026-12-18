@@ -125,12 +125,11 @@ module CPAN
       package = Package.new(resource.name, resource.url)
 
       unless package.valid_cpan_package?
-        if ignore_errors
-          package_errors += "  # RESOURCE-ERROR: \"#{resource.name}\" is not a valid CPAN resource\n"
-          next
-        else
-          odie "\"#{resource.name}\" is not a valid CPAN resource"
-        end
+        message = "\"#{resource.name}\" is not a valid CPAN resource"
+        odie message unless ignore_errors
+
+        package_errors += "  # RESOURCE-ERROR: #{message}\n"
+        next
       end
 
       ohai "Checking \"#{resource.name}\" for updates..." if show_info
@@ -138,12 +137,11 @@ module CPAN
       info = package.latest_cpan_info
 
       unless info
-        if ignore_errors
-          package_errors += "  # RESOURCE-ERROR: Unable to resolve \"#{resource.name}\"\n"
-          next
-        else
-          odie "Unable to resolve \"#{resource.name}\""
-        end
+        message = "Unable to resolve \"#{resource.name}\""
+        odie message unless ignore_errors
+
+        package_errors += "  # RESOURCE-ERROR: #{message}\n"
+        next
       end
 
       name, url, checksum, new_version = info

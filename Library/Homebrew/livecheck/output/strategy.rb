@@ -5,6 +5,31 @@ module Homebrew
   module Livecheck
     module Output
       sig {
+        params(data: T::Hash[Symbol, Object], strategy_name: T.nilable(String),
+               strategies: T::Array[T::Class[Strategic]],
+               original_url: String, url: String, url_symbol: T.nilable(Symbol),
+               url_options: T::Hash[Symbol, T.anything], formula: T.nilable(String))
+          .returns(T::Hash[Symbol, T.anything])
+      }
+      def strategy_metadata(data, strategy_name:, strategies:, original_url:, url:, url_symbol: nil, url_options: {},
+                            formula: nil)
+        meta = {}
+        meta[:references] = [{ formula:, symbol: :parent }] if formula
+        if url != "None"
+          strategy_url = data[:url]
+          final_url = data[:final_url]
+          meta[:url] = url_metadata(original_url:, url:, url_symbol:, url_options:,
+                                    strategy_url: (strategy_url if strategy_url.is_a?(String)),
+                                    final_url: (final_url if final_url.is_a?(String)))
+        end
+        meta[:strategy] = strategy_name if strategy_name
+        meta[:strategies] = strategies.map { |s| Livecheck.livecheck_strategy_names(s) } if strategies.present?
+        meta[:regex] = data[:regex].inspect if data[:regex].present?
+        meta[:cached] = true if data[:cached] == true
+        meta
+      end
+
+      sig {
         params(url: String, regex: T.nilable(Regexp), strategy_url: T.nilable(String), final_url: T.nilable(String),
                strategy_regex: T.nilable(Regexp), cached: T.nilable(T::Boolean)).void
       }

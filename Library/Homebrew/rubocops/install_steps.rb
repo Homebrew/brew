@@ -257,33 +257,19 @@ module RuboCop
                         message: format(SIMPLE_STEP_CONVERSION_MSG, steps_block: "post_install_steps")) do |corrector|
               if post_install_steps_block
                 append_install_step_lines(corrector, post_install_steps_block, step_lines)
-              elsif remaining_nodes.empty?
-                corrector.replace(
-                  post_install_def,
-                  install_steps_block_source(:post_install_steps, step_lines, post_install_def.source_range.column),
-                )
               else
-                step_block = install_steps_block_source(:post_install_steps, step_lines,
-                                                        post_install_def.source_range.column)
-                indentation = " " * post_install_def.source_range.column
-                corrector.insert_before(post_install_def, "#{step_block}\n\n#{indentation}")
+                column = post_install_def.source_range.column
+                source = install_steps_block_source(:post_install_steps, step_lines, column)
+                if remaining_nodes.empty?
+                  corrector.replace(post_install_def, source)
+                else
+                  indentation = " " * column
+                  corrector.insert_before(post_install_def, "#{source}\n\n#{indentation}")
+                end
               end
 
               if post_install_steps_block || remaining_nodes.present?
-                matched_node_groups = direct_nodes.chunk_while do |left, right|
-                  step_nodes.key?(left) && step_nodes.key?(right)
-                end
-                matched_node_groups.select { |nodes| step_nodes.key?(nodes.fetch(0)) }.each do |nodes|
-                  first_range = range_by_whole_lines(nodes.fetch(0).source_range)
-                  last_range = range_by_whole_lines(nodes.fetch(-1).source_range, include_final_newline: true)
-                  range = ::Parser::Source::Range.new(processed_source.buffer, first_range.begin_pos,
-                                                      last_range.end_pos)
-                  prefix = processed_source.buffer.source[...range.begin_pos]
-                  preceding_blank_lines = prefix[/\n(?:[ \t]*\n)+\z/].to_s.length
-                  preceding_blank_lines -= 1 if preceding_blank_lines.positive?
-                  blank_lines = processed_source.buffer.source[range.end_pos..].to_s[/\A(?:[ \t]*\n)*/].to_s
-                  corrector.remove(range.adjust(begin_pos: -preceding_blank_lines, end_pos: blank_lines.length))
-                end
+                remove_step_nodes(corrector, direct_nodes, step_nodes)
                 if remaining_nodes.empty?
                   corrector.remove(range_with_surrounding_space(range: post_install_def.source_range, side: :left))
                 end
@@ -311,6 +297,28 @@ module RuboCop
             )
           end
           true
+        end
+
+        sig {
+          params(corrector: RuboCop::Cop::Corrector, direct_nodes: T::Array[RuboCop::AST::Node],
+                 step_nodes: T::Hash[RuboCop::AST::Node, T::Array[String]])
+            .void
+        }
+        def remove_step_nodes(corrector, direct_nodes, step_nodes)
+          matched_node_groups = direct_nodes.chunk_while do |left, right|
+            step_nodes.key?(left) && step_nodes.key?(right)
+          end
+          matched_node_groups.select { |nodes| step_nodes.key?(nodes.fetch(0)) }.each do |nodes|
+            first_range = range_by_whole_lines(nodes.fetch(0).source_range)
+            last_range = range_by_whole_lines(nodes.fetch(-1).source_range, include_final_newline: true)
+            range = ::Parser::Source::Range.new(processed_source.buffer, first_range.begin_pos,
+                                                last_range.end_pos)
+            prefix = processed_source.buffer.source[...range.begin_pos]
+            preceding_blank_lines = prefix[/\n(?:[ \t]*\n)+\z/].to_s.length
+            preceding_blank_lines -= 1 if preceding_blank_lines.positive?
+            blank_lines = processed_source.buffer.source[range.end_pos..].to_s[/\A(?:[ \t]*\n)*/].to_s
+            corrector.remove(range.adjust(begin_pos: -preceding_blank_lines, end_pos: blank_lines.length))
+          end
         end
 
         sig {

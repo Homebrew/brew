@@ -57,8 +57,8 @@ module Homebrew
         groups = update ? Utils::GemSetup.valid_gem_groups : ["typecheck"]
         Utils::GemSetup.install_bundler_gems!(groups:)
 
-        HOMEBREW_LIBRARY_PATH.cd do
-          if update
+        if update
+          HOMEBREW_LIBRARY_PATH.cd do
             workers = args.debug? ? ["--workers=1"] : []
             SystemCommand.safe_system "bundle", "exec", "tapioca", "annotations"
             # Compilers read the signatures of methods, which are discarded unless runtime typechecking is enabled.
@@ -87,69 +87,57 @@ module Homebrew
               system "bundle", "exec", "spoom", "srb", "bump", "--from", "true", "--to", "strict",
                      "--sorbet", sorbet_bin
             end
-
-            return
           end
+          return
+        end
 
-          srb_exec = %w[bundle exec srb tc]
+        srb_exec = %w[bundle exec srb tc]
 
-          srb_exec << "--quiet" if args.quiet?
+        srb_exec << "--quiet" if args.quiet?
 
-          if args.fix?
-            # Auto-correcting method names is almost always wrong.
-            srb_exec << "--suppress-error-code" << "7003"
+        if args.fix?
+          # Auto-correcting method names is almost always wrong.
+          srb_exec << "--suppress-error-code" << "7003"
 
-            # Prism's autocorrects are a work in progress, e.g. https://github.com/sorbet/sorbet/issues/11006
-            srb_exec << "--parser" << "original"
+          # Prism's autocorrects are a work in progress, e.g. https://github.com/sorbet/sorbet/issues/11006
+          srb_exec << "--parser" << "original"
 
-            srb_exec << "--autocorrect"
+          srb_exec << "--autocorrect"
+        end
+
+        if args.lsp?
+          srb_exec << "--lsp"
+          if (watchman = which("watchman", ORIGINAL_PATHS))
+            srb_exec << "--watchman-path" << watchman.to_s
+          else
+            srb_exec << "--disable-watchman"
           end
+          # Sorbet's LSP builds URIs from paths relative to its input directory, so use the
+          # editor's workspace (the repository root) and ignore everything we don't typecheck.
+          repo_root = "../.."
+          srb_exec << "--no-config" << "--dir" << repo_root
+          # TODO: use `Pathname#each_line(chomp: true)` once Sorbet includes
+          # https://github.com/sorbet/sorbet/pull/11086.
+          File.foreach(HOMEBREW_LIBRARY_PATH/"sorbet/config", chomp: true) do |flag|
+            next if flag.start_with?("--dir")
 
-          if args.lsp?
-            srb_exec << "--lsp"
-            if (watchman = which("watchman", ORIGINAL_PATHS))
-              srb_exec << "--watchman-path" << watchman.to_s
-            else
-              srb_exec << "--disable-watchman"
-            end
-            # Sorbet's LSP builds URIs from paths relative to its input directory, so use the
-            # editor's workspace (the repository root) and ignore everything we don't typecheck.
-            repository_root = "../.."
-            srb_exec << "--no-config" << "--dir" << repository_root
-            # TODO: use `Pathname#each_line(chomp: true)` once Sorbet includes
-            # https://github.com/sorbet/sorbet/pull/11086.
-            File.foreach("sorbet/config", chomp: true) do |flag|
-              next if flag.start_with?("--dir")
-
-              srb_exec << flag.sub("--ignore=/", "--ignore=/Library/Homebrew/")
-            end
-            # `.watchmanconfig` lists the directories outside `Library/Homebrew` except `Library/Taps`:
-            # Watchman's `watch-project` resolves taps to this watch, so it must not hide them.
-            ignored_dirs = JSON.parse(File.read("#{repository_root}/.watchmanconfig")).fetch("ignore_dirs")
-            [".git", "Library/Taps", *ignored_dirs].each { |dir| srb_exec << "--ignore" << "/#{dir}" }
+            srb_exec << flag.sub("--ignore=/", "--ignore=/Library/Homebrew/")
           end
+          # `.watchmanconfig` lists the directories outside `Library/Homebrew` except `Library/Taps`:
+          # Watchman's `watch-project` resolves taps to this watch, so it must not hide them.
+          ignored_dirs = JSON.parse((HOMEBREW_LIBRARY_PATH/repo_root/".watchmanconfig").read).fetch("ignore_dirs")
+          [".git", "Library/Taps", *ignored_dirs].each { |dir| srb_exec << "--ignore" << "/#{dir}" }
+        end
 
-          srb_exec += ["--ignore", args.ignore] if args.ignore.present?
-          if args.file.present? || args.dir.present? || (tap_dirs = args.named.to_paths(only: :tap)).present?
-            cd("sorbet") do
-              path = if (file = args.file.presence)
-                srb_exec << "--file"
-                Pathname(file)
-              elsif (dir = args.dir.presence)
-                srb_exec << "--dir"
-                Pathname(dir)
-              end
-              if path
-                srb_exec << if path.absolute?
-                  path.to_path
-                else
-                  "../#{path}"
-                end
-              end
-              tap_dirs&.each do |tap_dir|
-                srb_exec += ["--dir", tap_dir.to_s]
-              end
-            end
+        HOMEBREW_LIBRARY_PATH.cd do
+          ignore = args.ignore
+          srb_exec.push("--ignore", ignore) if ignore.present?
+          if (path = args.file.presence || args.dir.presence)
+            srb_exec << (args.file.present? ? "--file" : "--dir")
+            path = "../#{path}" unless Pathname(path).absolute?
+            srb_exec << path
+          else
+            args.named.to_paths(only: :tap).each { |tap_dir| srb_exec << "--dir" << tap_dir.to_s }
           end
           success = system(*srb_exec)
           return if success

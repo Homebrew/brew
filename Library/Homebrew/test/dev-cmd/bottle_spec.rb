@@ -97,7 +97,6 @@ RSpec.describe Homebrew::DevCmd::Bottle do
       allow(Utils::Bottles).to receive(:built_as?).with(test_formula).and_return(true)
 
       allow(Keg).to receive(:new).with(test_formula.prefix).and_return(keg)
-      allow(keg).to receive(:lock).and_yield
       allow(keg).to receive(:delete_pyc_files!).and_raise("placeholdering failed")
       allow(keg).to receive(:replace_placeholders_with_locations).and_raise("restoration ran")
     end
@@ -105,7 +104,7 @@ RSpec.describe Homebrew::DevCmd::Bottle do
     it "does not restore locations when placeholdering fails" do
       expect do
         bottle.bottle_keg(test_formula, keg, tap, Pathname.pwd/"testball.tar.gz", Pathname.pwd/"testball.tar",
-                          padded: false)
+                          padded: false, runtime_names: [test_formula.name])
       end.to raise_error(RuntimeError, "placeholdering failed")
     end
   end
@@ -176,7 +175,7 @@ RSpec.describe Homebrew::DevCmd::Bottle do
       FileUtils.rm_f Dir.glob("testball--0.1*.bottle.json")
     end
 
-    it "records the changed and relocated files", :aggregate_failures do
+    it "records the changed and relocated files", :aggregate_failures, :uses_sandbox do
       expect_bottle
       expect(HOMEBREW_CELLAR/"testball-bottle.tar").not_to exist
       expect(bottle_tag.fetch("tab")).to include({
@@ -187,7 +186,7 @@ RSpec.describe Homebrew::DevCmd::Bottle do
       })
     end
 
-    it "limits binary relocation diagnostics", :aggregate_failures do
+    it "limits binary relocation diagnostics", :aggregate_failures, :uses_sandbox do
       expect_bottle
       expect(diagnostics.size).to eq(Homebrew::DevCmd::Bottle::MAXIMUM_STRING_MATCHES)
       expect(diagnostics).to include(
@@ -261,6 +260,27 @@ RSpec.describe Homebrew::DevCmd::Bottle do
       merge_bottles
 
       expect([all_bottle.read, target.read]).to eq(["bottle", "original"])
+    end
+  end
+
+  describe "#merge_bottle" do
+    subject(:command) do
+      described_class.new(["--merge", "test.json"]).tap do |cmd|
+        cmd.singleton_class.class_eval do
+          T.bind(self, T.class_of(Homebrew::DevCmd::Bottle))
+          public :merge_bottle
+        end
+        allow(cmd).to receive(:ohai)
+      end
+    end
+
+    it "prints the platform checksum by default" do
+      metadata = JSON.parse(stub_hash(name: "testball", version: "1.0", path: "Formula/testball.rb",
+                                      cellar: "any_skip_relocation", os: "arm64_tahoe", sha256: "a" * 64))
+      allow(Utils::Bottles).to receive(:formula_from_bottle_metadata)
+        .and_return(formula("testball", url: "https://brew.sh/testball-1.0.tar.gz"))
+      expect(command).to receive(:puts).with(/arm64_tahoe:.*#{"a" * 64}/)
+      command.merge_bottle("testball", command.merge_json_files([metadata]).fetch("testball"))
     end
   end
 

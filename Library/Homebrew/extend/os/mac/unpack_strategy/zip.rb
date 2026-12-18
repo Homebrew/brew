@@ -50,18 +50,13 @@ module UnpackStrategy
           rescue ErrorDuringExecution => e
             raise unless e.stderr.include?("End-of-central-directory signature not found.")
 
-            system_command!("ditto",
-                            args:    ["-x", "-k", path, unpack_dir],
-                            verbose:)
+            system_command!("ditto", args: ["-x", "-k", path, unpack_dir], verbose:)
             nil
           end
 
           return if result.blank?
 
-          volumes = result.stderr
-                          .chomp
-                          .split("\n")
-                          .filter_map { |l| l[/\A   skipping: (.+)  volume label\Z/, 1] }
+          volumes = result.stderr.lines(chomp: true).filter_map { |l| l[/\A   skipping: (.+)  volume label\Z/, 1] }
 
           return if volumes.empty?
 
@@ -70,9 +65,7 @@ module UnpackStrategy
 
             # `ditto` keeps Finder attributes intact and does not skip volume labels
             # like `unzip` does, which can prevent disk images from being unzipped.
-            system_command!("ditto",
-                            args:    ["-x", "-k", path, tmp_unpack_dir],
-                            verbose:)
+            system_command!("ditto", args: ["-x", "-k", path, tmp_unpack_dir], verbose:)
 
             volumes.each do |volume|
               # Move by basename so a same-named symlink cannot redirect the destination.

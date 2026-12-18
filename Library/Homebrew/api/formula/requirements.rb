@@ -37,12 +37,9 @@ module Homebrew
             req_tags << req_version if req_version.present?
             req_tags += req.fetch("contexts", []).map do |tag|
               case tag
-              when String
-                tag.to_sym
-              when Hash
-                tag.deep_transform_keys(&:to_sym)
-              else
-                tag
+              when String then tag.to_sym
+              when Hash then tag.deep_transform_keys(&:to_sym)
+              else tag
               end
             end
 

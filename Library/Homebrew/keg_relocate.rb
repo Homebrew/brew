@@ -380,8 +380,7 @@ class Keg
         binary_strings = binary.split(/#{NULL_BYTE}/o, -1)
         match_indices = binary_strings.each_index.select do |i|
           binary_string = binary_strings.fetch(i)
-          next false unless binary_string.include?(old_prefix)
-          next false if binary_string.bytesize > MAX_C_STRING_BYTESIZE
+          next false if binary_string.exclude?(old_prefix) || binary_string.bytesize > MAX_C_STRING_BYTESIZE
 
           text = String.new(binary_string, encoding: Encoding::UTF_8)
           text.valid_encoding? && text.match?(C_STRING_REGEX)

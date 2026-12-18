@@ -82,6 +82,13 @@ module RuboCop
           oldest_macos = MacOSVersion::SYMBOLS.values.map { |release| MacOSVersion.new(release) }.min
           return unless oldest_macos
 
+          os_block = node.each_ancestor(:any_block).any? do |ancestor|
+            RuboCop::Cask::Constants::OS_BLOCK_METHODS.include?(ancestor.method_name)
+          end
+          sibling_macos = sibling_depends_on_calls(node).any? { |sibling| bare_os_depends_on?(sibling, :macos) }
+          comments = processed_source.comments.any? do |comment|
+            comment.source_range.line.between?(node.first_line, node.last_line)
+          end
           macos_pairs.each do |pair|
             value = pair.value
             if value.array_type? && (value.values.one? || node.each_ancestor(:class).any?)
@@ -96,9 +103,6 @@ module RuboCop
             hash = pair.parent
             next unless hash&.hash_type?
 
-            os_block = node.each_ancestor(:any_block).any? do |ancestor|
-              RuboCop::Cask::Constants::OS_BLOCK_METHODS.include?(ancestor.method_name)
-            end
             tagged_formula = pair.value.array_type? && !pair.value.values.one?
             message = if os_block
               "Remove the redundant minimum macOS dependency from this OS block."
@@ -110,10 +114,7 @@ module RuboCop
             add_offense(pair, message:) do |corrector|
               next if os_block || tagged_formula
               next if !hash.pairs.one? || !node.arguments.one?
-              next if sibling_depends_on_calls(node).any? { |sibling| bare_os_depends_on?(sibling, :macos) }
-              next if processed_source.comments.any? do |comment|
-                comment.source_range.line.between?(node.first_line, node.last_line)
-              end
+              next if sibling_macos || comments
 
               corrector.replace(hash, ":macos")
             end

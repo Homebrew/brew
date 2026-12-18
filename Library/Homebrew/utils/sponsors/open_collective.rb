@@ -28,20 +28,7 @@ module Sponsors
       orders = result.fetch("data").fetch("account").fetch("orders")
       sponsors.concat(orders.fetch("nodes").filter_map do |order|
         frequency = order.fetch("frequency")
-        case frequency
-        when "MONTHLY"
-          next if order["status"] != "ACTIVE"
-        when "YEARLY", "ONETIME"
-          if frequency == "YEARLY"
-            next if order["status"] != "ACTIVE" && order["status"] != "CANCELLED"
-          elsif order["status"] != "PAID"
-            next
-          end
-          paid_at = order["lastChargedAt"] || order["processedAt"]
-          next if paid_at.blank? || (Date.parse(paid_at) >> BENEFIT_MONTHS) <= Date.today
-        else
-          next
-        end
+        next unless eligible_order?(frequency, order["status"], order["lastChargedAt"] || order["processedAt"])
 
         account = order["fromAccount"]
         next if !account || account["isIncognito"] != false || account["name"].blank?
@@ -76,4 +63,16 @@ module Sponsors
     end
     sponsors
   end
+
+  sig { params(frequency: String, status: T.nilable(String), paid_at: T.nilable(String)).returns(T::Boolean) }
+  def self.eligible_order?(frequency, status, paid_at)
+    case frequency
+    when "MONTHLY" then return status == "ACTIVE"
+    when "YEARLY" then return false if status != "ACTIVE" && status != "CANCELLED"
+    when "ONETIME" then return false if status != "PAID"
+    else return false
+    end
+    paid_at.present? && (Date.parse(paid_at) >> BENEFIT_MONTHS) > Date.today
+  end
+  private_class_method :eligible_order?
 end

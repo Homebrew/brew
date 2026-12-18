@@ -32,42 +32,27 @@ module Homebrew
         if args.no_named?
           types = selected_type ? [selected_type] : [:tap, :formula, :cask, :command]
           printed = T.let(false, T::Boolean)
+          labels = { tap: "taps", formula: "formulae", cask: "casks", command: "commands" }
           types.each do |type|
             values = Homebrew::Trust.untrusted_taps.flat_map do |tap|
-              case type
-              when :tap
-                [tap.name]
-              when :formula
-                tap.formula_files.filter_map do |file|
-                  name = file.basename(file.extname).to_s
-                  full_name = "#{tap.name}/#{name}"
-                  full_name unless Homebrew::Trust.trusted?(:formula, full_name)
-                end
-              when :cask
-                tap.cask_files.filter_map do |file|
-                  name = file.basename(file.extname).to_s
-                  full_name = "#{tap.name}/#{name}"
-                  full_name unless Homebrew::Trust.trusted?(:cask, full_name)
-                end
-              when :command
-                tap.command_files.filter_map do |file|
-                  name = file.basename(file.extname).to_s.delete_prefix("brew-")
-                  full_name = "#{tap.name}/#{name}"
-                  full_name unless Homebrew::Trust.trusted?(:command, full_name)
-                end
-              else
-                raise "Unsupported trust type: #{type}"
+              next [tap.name] if type == :tap
+
+              files = case type
+              when :formula then tap.formula_files
+              when :cask then tap.cask_files
+              when :command then tap.command_files
+              else raise "Unsupported trust type: #{type}"
+              end
+              files.filter_map do |file|
+                name = file.basename(file.extname).to_s
+                name = name.delete_prefix("brew-") if type == :command
+                full_name = "#{tap.name}/#{name}"
+                full_name unless Homebrew::Trust.trusted?(type, full_name)
               end
             end.sort
             next if values.empty?
 
-            label = case type
-            when :tap then "taps"
-            when :formula then "formulae"
-            when :cask then "casks"
-            when :command then "commands"
-            else raise "Unsupported trust type: #{type}"
-            end
+            label = labels.fetch(type)
             puts "Untrusted #{label}:"
             values.each { |value| puts "  #{value}" }
             printed = true

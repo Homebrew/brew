@@ -41,30 +41,7 @@ module Homebrew
                               "to the `Brewfile` values."
           switch "--all",
                  description: "Clean up all supported dependencies."
-          switch "--formula", "--formulae", "--brews",
-                 description: "Clean up Homebrew formula dependencies."
-          switch "--no-formula", "--no-formulae", "--no-brews",
-                 description: "Clean up without Homebrew formula dependencies. " \
-                              "Enabled by default if `$HOMEBREW_BUNDLE_CLEANUP_NO_BREW` is set."
-          switch "--no-cleanup-brew",
-                 description: "Clean up without Homebrew formula dependencies.",
-                 env:         :bundle_cleanup_no_brew
-          switch "--cask", "--casks",
-                 description: "Clean up Homebrew cask dependencies."
-          switch "--no-cask", "--no-casks",
-                 description: "Clean up without Homebrew cask dependencies. " \
-                              "Enabled by default if `$HOMEBREW_BUNDLE_CLEANUP_NO_CASK` is set."
-          switch "--no-cleanup-cask",
-                 description: "Clean up without Homebrew cask dependencies.",
-                 env:         :bundle_cleanup_no_cask
-          switch "--tap", "--taps",
-                 description: "Clean up Homebrew tap dependencies."
-          switch "--no-tap", "--no-taps",
-                 description: "Clean up without Homebrew tap dependencies. " \
-                              "Enabled by default if `$HOMEBREW_BUNDLE_CLEANUP_NO_TAP` is set."
-          switch "--no-cleanup-tap",
-                 description: "Clean up without Homebrew tap dependencies.",
-                 env:         :bundle_cleanup_no_tap
+          SubcommandContext.add_core_type_switches(self, "cleanup")
           Homebrew::Bundle.extensions.select(&:cleanup_supported?).each do |extension|
             env = "HOMEBREW_#{extension.cleanup_disable_env.to_s.upcase}"
             switch "--#{extension.flag}",

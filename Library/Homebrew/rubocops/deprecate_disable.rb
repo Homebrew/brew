@@ -56,9 +56,7 @@ module RuboCop
           body_node = formula_nodes.body_node
 
           [:deprecate!, :disable!].each do |method|
-            node = find_node_method_by_name(body_node, method)
-
-            next if node.nil?
+            next unless (node = find_node_method_by_name(body_node, method))
 
             reason_found = T.let(false, T::Boolean)
             reason(node) do |reason_node|

@@ -96,20 +96,11 @@ module Homebrew
           # Wrap the verdict so keeping the walk going (`nil`) stays
           # distinguishable from a revision that failed to load.
           key = [tap_path, rev, entry]
-          source = @sources[key] if reuse_platforms
-          independent = reuse_platforms && @platform_independence.fetch(key) do
-            @platform_independence[key] = begin
-              source = Utils.popen_read("git", "-C", tap_key, "cat-file", "blob", "#{rev}:#{entry}", safe: true)
-              @sources[key] = source
-              PlatformIndependence.source?(source)
-            rescue ErrorDuringExecution
-              false
-            end
-          end
-          shared = @shared_formulae[key] if independent
-          verdict = if shared
+          independent = reuse_platforms && independent_revision?(key, tap_key)
+          verdict = if independent && (shared = @shared_formulae[key])
             [yield(shared)]
           else
+            source = @sources[key] if reuse_platforms
             fv.formula_at_revision(rev, entry, **(source ? { source: } : {})) do |old|
               if independent
                 @shared_formulae[key] = old
@@ -119,23 +110,37 @@ module Homebrew
             end
           end
           if verdict.nil?
-            begin
+            error = begin
               next if complete && fv.path_absent_at_revision?(rev, entry)
+
+              fv.load_error
             rescue ErrorDuringExecution => e
-              record_load_failure(formula, rev, entry, e)
-              return :history_unavailable
+              e
             end
-            record_load_failure(formula, rev, entry, fv.load_error)
+            record_load_failure(formula, rev, entry, error)
             return :history_unavailable
           end
 
-          result = verdict.fetch(0)
-          return result unless result.nil?
+          return verdict.first if verdict.first
         end
         nil
       end
 
       private
+
+      sig { params(key: [String, String, String], tap_key: String).returns(T::Boolean) }
+      def independent_revision?(key, tap_key)
+        _, rev, entry = key
+        @platform_independence.fetch(key) do
+          @platform_independence[key] = begin
+            source = Utils.popen_read("git", "-C", tap_key, "cat-file", "blob", "#{rev}:#{entry}", safe: true)
+            @sources[key] = source
+            PlatformIndependence.source?(source)
+          rescue ErrorDuringExecution
+            false
+          end
+        end
+      end
 
       sig { params(formula: Formula, revision: String, path: String, error: T.nilable(Exception)).void }
       def record_load_failure(formula, revision, path, error)

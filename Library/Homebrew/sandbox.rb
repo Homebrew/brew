@@ -108,6 +108,17 @@ class Sandbox
   sig { returns(T::Array[String]) }
   def self.privileged_groups = PRIVILEGED_GROUPS
 
+  # The group that prevents the current user from relying on an outer sandbox.
+  sig { returns(T.nilable(String)) }
+  def self.privileged_group
+    privileged_groups.find do |name|
+      group = Etc.getgrnam(name)
+      group && Process.groups.include?(group.gid)
+    rescue ArgumentError
+      false
+    end
+  end
+
   # Skip Homebrew's own sandbox when it is opted into via
   # `$HOMEBREW_AVOID_NESTED_SANDBOXING` and already running inside another
   # sandbox. The skip is only supported for an unprivileged user in a custom
@@ -124,15 +135,9 @@ class Sandbox
            "(#{HOMEBREW_PREFIX}); this is only supported in a custom prefix."
     end
 
-    privileged_group = privileged_groups.find do |name|
-      group = Etc.getgrnam(name)
-      group && Process.groups.include?(group.gid)
-    rescue ArgumentError
-      false
-    end
-    if privileged_group
+    if (group = privileged_group)
       odie "Refusing to skip the sandbox: `$HOMEBREW_AVOID_NESTED_SANDBOXING` is set " \
-           "inside another sandbox but you are in the privileged `#{privileged_group}` " \
+           "inside another sandbox but you are in the privileged `#{group}` " \
            "group; this is only supported for an unprivileged user."
     end
 
@@ -756,105 +761,17 @@ class Sandbox
 
       begin
         command = sandbox_command(args, tmpdir)
-        # Start sandbox in a pseudoterminal to prevent access of the parent terminal.
-        PTY.open do |controller, worker|
-          # Set the PTY's window size to match the parent terminal.
-          # Some formula tests are sensitive to the terminal size and fail if this is not set.
-          winch = proc do |_sig|
-            controller.winsize = if $stdout.tty?
-              # We can only use IO#winsize if the IO object is a TTY.
-              $stdout.winsize
+        with_pty(passthrough_stdin:) do |controller, worker|
+          Utils.safe_fork(directory: tmpdir, yield_parent: true, child_message_handler:) do |error_pipe|
+            if error_pipe
+              exec_in_pty(command, env, tmpdir, controller, worker)
             else
-              # Otherwise, default to tput, if available.
-              # This relies on ncurses rather than the system's ioctl.
-              [Utils.popen_read("tput", "lines").to_i, Utils.popen_read("tput", "cols").to_i]
+              # Parent side
+              worker.close
             end
           end
-
-          write_to_pty = proc do
-            # Don't hang if stdin is not able to be used - throw EIO instead.
-            old_ttin = trap(:TTIN, "IGNORE")
-
-            # Update the window size whenever the parent terminal's window size changes.
-            old_winch = trap(:WINCH, &winch)
-            winch.call(nil)
-
-            if passthrough_stdin
-              stdin_thread = Thread.new do
-                IO.copy_stream($stdin, controller)
-              rescue Errno::EIO
-                # stdin is unavailable - move on.
-              end
-            end
-
-            stdout_thread = Thread.new do
-              copy_pty_output(controller)
-            end
-
-            Utils.safe_fork(directory: tmpdir, yield_parent: true, child_message_handler:) do |error_pipe|
-              if error_pipe
-                # Child side
-                Process.setsid
-                controller.close
-                worker.ioctl(self.class.terminal_ioctl_request, 0) # Make this the controlling terminal.
-
-                ensure_child_tty_available
-
-                # Move into a non-denied directory before `exec` so subsequent
-                # `getcwd(3)` calls (which walk every parent) never cross a
-                # `deny_read_home` path inherited from the caller's CWD.
-                Dir.chdir(tmpdir)
-
-                worker.close_on_exec = true
-                apply!
-                # Map the terminal and inheritance descriptor into the sandboxed child.
-                File.open(__FILE__) do |inheritance|
-                  exec(env, *command, INHERITANCE_FD => inheritance, in: worker, out: worker, err: worker)
-                end
-              else
-                # Parent side
-                worker.close
-              end
-            end
-          rescue ChildProcessError => e
-            raise ErrorDuringExecution.new(command, status: e.status)
-          ensure
-            stdin_thread&.kill
-            stdout_thread&.kill
-            trap(:TTIN, old_ttin)
-            trap(:WINCH, old_winch)
-          end
-
-          if $stdin.tty? && passthrough_stdin
-            # If stdin is a TTY, set it to a raw, passthrough mode while we
-            # copy the input/output of the process spawned in the PTY, then
-            # restore its original state afterwards. Keep `opost` set, unlike
-            # `IO#raw`: clearing it stops LF -> CRLF translation for the whole
-            # terminal, so anything written outside the PTY meanwhile (e.g.
-            # our own `$stdout` when piped) renders staircased — and set the
-            # mode in one `stty` call so there is no window where `opost` is
-            # clear.
-            begin
-              # Ignore SIGTTOU as setting raw mode will hang if the process is in the background.
-              old_ttou = trap(:TTOU, "IGNORE")
-              if (tty_state = Sandbox.tty_state)
-                begin
-                  # `-echo` matches `IO#raw`; `stty raw` alone leaves echo on.
-                  Utils.popen_read("stty", "raw", "-echo", "opost", in: :in)
-                  write_to_pty.call
-                ensure
-                  Utils.popen_read("stty", tty_state, in: :in)
-                end
-              else
-                # Cannot get the terminal state, so don't change it either.
-                write_to_pty.call
-              end
-            ensure
-              trap(:TTOU, old_ttou)
-            end
-          else
-            write_to_pty.call
-          end
+        rescue ChildProcessError => e
+          raise ErrorDuringExecution.new(command, status: e.status)
         end
       # Preserve temporary files for debugging, including interrupted commands.
       rescue StandardError, SignalException
@@ -867,6 +784,110 @@ class Sandbox
     end
   ensure
     cleanup_sandbox
+  end
+
+  # Start sandbox in a pseudoterminal to prevent access of the parent terminal.
+  sig { params(passthrough_stdin: T::Boolean, block: T.proc.params(controller: IO, worker: IO).void).void }
+  def with_pty(passthrough_stdin:, &block)
+    PTY.open do |controller, worker|
+      # Set the PTY's window size to match the parent terminal.
+      # Some formula tests are sensitive to the terminal size and fail if this is not set.
+      winch = proc do |_sig|
+        controller.winsize = if $stdout.tty?
+          # We can only use IO#winsize if the IO object is a TTY.
+          $stdout.winsize
+        else
+          # Otherwise, default to tput, if available.
+          # This relies on ncurses rather than the system's ioctl.
+          [Utils.popen_read("tput", "lines").to_i, Utils.popen_read("tput", "cols").to_i]
+        end
+      end
+      if $stdin.tty? && passthrough_stdin
+        # If stdin is a TTY, set it to a raw, passthrough mode while we
+        # copy the input/output of the process spawned in the PTY, then
+        # restore its original state afterwards. Keep `opost` set, unlike
+        # `IO#raw`: clearing it stops LF -> CRLF translation for the whole
+        # terminal, so anything written outside the PTY meanwhile (e.g.
+        # our own `$stdout` when piped) renders staircased — and set the
+        # mode in one `stty` call so there is no window where `opost` is
+        # clear.
+        begin
+          # Ignore SIGTTOU as setting raw mode will hang if the process is in the background.
+          old_ttou = trap(:TTOU, "IGNORE")
+          tty_state = Sandbox.tty_state
+          begin
+            # `-echo` matches `IO#raw`; `stty raw` alone leaves echo on.
+            Utils.popen_read("stty", "raw", "-echo", "opost", in: :in) if tty_state
+            write_to_pty(controller, worker, winch, passthrough_stdin:, &block)
+          ensure
+            Utils.popen_read("stty", tty_state, in: :in) if tty_state
+          end
+        ensure
+          trap(:TTOU, old_ttou)
+        end
+      else
+        write_to_pty(controller, worker, winch, passthrough_stdin:, &block)
+      end
+    end
+  end
+
+  sig {
+    params(command: T::Array[T.any(String, Pathname)], env: T::Hash[String, String],
+           tmpdir: String, controller: IO, worker: IO)
+      .void
+  }
+  def exec_in_pty(command, env, tmpdir, controller, worker)
+    # Child side
+    Process.setsid
+    controller.close
+    worker.ioctl(self.class.terminal_ioctl_request, 0) # Make this the controlling terminal.
+
+    ensure_child_tty_available
+
+    # Move into a non-denied directory before `exec` so subsequent
+    # `getcwd(3)` calls (which walk every parent) never cross a
+    # `deny_read_home` path inherited from the caller's CWD.
+    Dir.chdir(tmpdir)
+
+    worker.close_on_exec = true
+    apply!
+    # Map the terminal and inheritance descriptor into the sandboxed child.
+    File.open(__FILE__) do |inheritance|
+      exec(env, *command, INHERITANCE_FD => inheritance, in: worker, out: worker, err: worker)
+    end
+  end
+
+  sig {
+    params(controller: IO, worker: IO, winch: T.proc.params(signal: T.nilable(Integer)).void, passthrough_stdin: T::Boolean,
+           _block: T.proc.params(controller: IO, worker: IO).void)
+      .void
+  }
+  def write_to_pty(controller, worker, winch, passthrough_stdin:, &_block)
+    # Don't hang if stdin is not able to be used - throw EIO instead.
+    old_ttin = trap(:TTIN, "IGNORE")
+
+    # Update the window size whenever the parent terminal's window size changes.
+    old_winch = trap(:WINCH, &winch)
+    winch.call(nil)
+
+    if passthrough_stdin
+      stdin_thread = Thread.new do
+        IO.copy_stream($stdin, controller)
+      rescue Errno::EIO
+        # stdin is unavailable - move on.
+      end
+    end
+
+    stdout_thread = Thread.new do
+      copy_pty_output(controller)
+    end
+
+    yield controller, worker
+  ensure
+    stdin_thread&.kill
+    stdout_thread&.kill
+    trap(:TTIN, old_ttin)
+    trap(:WINCH, old_winch)
   end
 
   # @api private

@@ -252,22 +252,7 @@ class GitHubRunnerMatrix
 
     Homebrew::SimulateSystem.with(os: BottleTransition::MACOS, arch: :arm) do
       covered.each do |formula|
-        dependencies = Formulary.factory(formula.name).recursive_dependencies do |dependent, dependency|
-          next Dependable::PRUNE if dependency.optional?
-
-          if dependency.test? && !dependency.build? && testing_names.exclude?(dependency.name) &&
-             transition_test_dependency_bottled?(dependency.to_formula)
-            next Dependable::PRUNE
-          end
-          if dependency.is_a?(UsesFromMacOSDependency) && dependency.use_macos_install?
-            next Dependable::PRUNE
-          end
-          next unless dependent.is_a?(Formula)
-          next unless dependency.build?
-          next if testing_names.include?(dependent.name)
-
-          Dependable::PRUNE unless dependent.bottle_specification.tag?(Utils::Bottles.tag(:all))
-        end
+        dependencies = transition_dependencies(formula.name, testing_names)
         missing = dependencies.reject do |dependency|
           dependency_formula = dependency.to_formula
           if testing_names.include?(dependency.name)
@@ -294,6 +279,26 @@ class GitHubRunnerMatrix
     transition_formulae = @testing_formulae.select { |formula| needed_names.include?(formula.name) }
     @transition_formulae = T.let(transition_formulae, T.nilable(T::Array[TestRunnerFormula]))
     transition_formulae
+  end
+
+  sig { params(name: String, testing_names: T::Array[String]).returns(T::Array[Dependency]) }
+  def transition_dependencies(name, testing_names)
+    Formulary.factory(name).recursive_dependencies do |dependent, dependency|
+      next Dependable::PRUNE if dependency.optional?
+
+      if dependency.test? && !dependency.build? && testing_names.exclude?(dependency.name) &&
+         transition_test_dependency_bottled?(dependency.to_formula)
+        next Dependable::PRUNE
+      end
+      if dependency.is_a?(UsesFromMacOSDependency) && dependency.use_macos_install?
+        next Dependable::PRUNE
+      end
+      next unless dependent.is_a?(Formula)
+      next unless dependency.build?
+      next if testing_names.include?(dependent.name)
+
+      Dependable::PRUNE unless dependent.bottle_specification.tag?(Utils::Bottles.tag(:all))
+    end
   end
 
   sig { params(formula: Formula).returns(T::Boolean) }

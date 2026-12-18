@@ -311,9 +311,7 @@ RSpec.shared_examples "uninstall/zap directive dispatch" do
         end
       end
 
-      after do
-        FileUtils.rm_f paths
-      end
+      after { FileUtils.rm_f paths }
 
       it "is supported" do
         expect(paths).to all(exist)

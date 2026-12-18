@@ -179,10 +179,8 @@ module Homebrew
           path.parent.cd do
             action = unbottled_formulae.include?(formula_name) ? "add" : "update"
             version = bottle_hash.fetch("formula").fetch("pkg_version")
-            SystemCommand.safe_system "git", "commit", "--no-edit", "--verbose",
-                                      "--message=#{Utils.name_from_full_name(formula_name)}: " \
-                                      "#{action} #{version} bottle.",
-                                      "--", path
+            message = "#{Utils.name_from_full_name(formula_name)}: #{action} #{version} bottle."
+            SystemCommand.safe_system "git", "commit", "--no-edit", "--verbose", "--message=#{message}", "--", path
           end
         end
       end

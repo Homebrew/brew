@@ -34,6 +34,10 @@ RSpec.describe Homebrew::Cmd::Deps, :integration_test, :no_api do
     FileUtils.ln_sf keg_dir, opt_link
   end
 
+  it "requires a formula for a dependency tree without installed packages" do
+    expect { described_class.new(["--tree"]).display_dependencies([]) }.to raise_error(FormulaUnspecifiedError)
+  end
+
   it_behaves_like "parseable arguments"
 
   sig { params(args: String, expected: String).void }

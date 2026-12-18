@@ -40,20 +40,13 @@ module Readall
 
     success = T.let(true, T::Boolean)
     (files || tap.cask_files).each do |file|
-      cask = if arch
-        Homebrew::SimulateSystem.with(os: :macos, arch:) do
-          loaded_cask = load_cask(file)
-          loaded_cask if loaded_cask.supports_linux?
-        end
-      else
-        Homebrew::SimulateSystem.with(os: :macos) do
-          loaded_cask = load_cask(file)
-          loaded_cask if loaded_cask.supports_linux?
-        end
+      cask = Homebrew::SimulateSystem.with(os: :macos, arch:) do
+        loaded_cask = load_cask(file)
+        loaded_cask if loaded_cask.supports_linux?
       end
       next unless cask
 
-      check_linux_sha256 = lambda do
+      linux_sha256_valid = Homebrew::SimulateSystem.with(os: :linux, arch:) do
         cask.refresh
         arch_types = cask.depends_on.arch&.map { |cask_arch| cask_arch[:type] }
         # `depends_on arch:` excludes this architecture, so no Linux
@@ -61,11 +54,6 @@ module Readall
         next true if arch_types&.exclude?(Homebrew::SimulateSystem.current_arch)
 
         !cask.sha256.nil?
-      end
-      linux_sha256_valid = if arch
-        Homebrew::SimulateSystem.with(os: :linux, arch:, &check_linux_sha256)
-      else
-        Homebrew::SimulateSystem.with(os: :linux, &check_linux_sha256)
       end
       # No `sha256` matched Linux, so the cask cannot be downloaded there
       # despite not being marked macOS-only.
