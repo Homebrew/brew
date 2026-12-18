@@ -3941,6 +3941,7 @@ module YARD::Templates::Helpers::HtmlHelper
 end
 
 YARD::Templates::Helpers::HtmlHelper::ASCIIDOC_ATTRIBUTES = T.let(T.unsafe(nil), Hash)
+YARD::Templates::Helpers::HtmlHelper::COMMONMARKER_OPTIONS = T.let(T.unsafe(nil), Hash)
 YARD::Templates::Helpers::HtmlHelper::URLMATCH = T.let(T.unsafe(nil), Regexp)
 
 module YARD::Templates::Helpers::HtmlSyntaxHighlightHelper
@@ -3997,7 +3998,7 @@ class YARD::Templates::Helpers::Markup::HybridMarkdown
   def find_braced_text_link_label_end(text, index); end
   def find_closing_bracket(text, open_index); end
   def find_matching_backtick_run(text, index, length); end
-  def find_reference_label_end(text); end
+  def find_reference_label_end(text, index = T.unsafe(nil)); end
   def format_emphasis(text); end
   def format_inline(text); end
   def format_strikethrough(text); end
