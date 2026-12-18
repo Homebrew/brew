@@ -1074,7 +1074,8 @@ module Cask
 
     sig { void }
     def prelude
-      return if @ran_prelude
+      # A conflicting cask may have been installed since, e.g. earlier in the same command.
+      return check_conflicts if @ran_prelude
 
       check_deprecate_disable
       check_conflicts

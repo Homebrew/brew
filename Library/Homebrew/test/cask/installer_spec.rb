@@ -299,6 +299,15 @@ RSpec.describe Cask::Installer, :cask do
       ]).to all(be_a_directory)
     end
 
+    it "refuses a Cask whose conflict was installed after its downloads were enqueued" do
+      installer = described_class.new(Cask::CaskLoader.from_path(cask_path("with-conflicts-with")),
+                                      download_queue: instance_double(Homebrew::DownloadQueue, enqueue: nil))
+      installer.enqueue_downloads
+      described_class.new(Cask::CaskLoader.from_path(cask_path("local-caffeine"))).install
+
+      expect { installer.install }.to raise_error(Cask::CaskConflictError)
+    end
+
     it "works with HFS+ dmg-based Casks", :aggregate_failures do
       asset = Cask::CaskLoader.from_path(cask_path("container-dmg"))
       stub_dmg_extraction { |path| FileUtils.touch path/"container" }
