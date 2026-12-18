@@ -309,6 +309,10 @@ RSpec.describe Cask::DSL::Caveats, :cask do
   end
 
   describe "#files_in_usr_local" do
+    # Load the cask before `HOMEBREW_PREFIX` is stubbed with a `String`:
+    # `Cask::Caskroom.path` needs a `Pathname`.
+    before { cask }
+
     context "when HOMEBREW_PREFIX starts with /usr/local" do
       let(:expected_caveats_str) do
         <<~EOS
