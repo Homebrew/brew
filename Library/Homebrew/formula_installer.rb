@@ -994,10 +994,16 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
     options |= Tab.remap_deprecated_options(dep_formula.deprecated_options, dep.options)
     options &= dep_formula.options
 
+    link_keg = if linked_keg&.linked?
+      true
+    elsif dep_formula.any_version_installed?
+      false
+    end
+
     fi = FormulaInstaller.new(
       dep_formula,
       options:,
-      link_keg:                   linked_keg&.linked? || nil,
+      link_keg:,
       installed_on_request:       dep_formula.any_version_installed? && tab&.installed_on_request == true,
       force_bottle:               false,
       include_test_formulae:      @include_test_formulae,
