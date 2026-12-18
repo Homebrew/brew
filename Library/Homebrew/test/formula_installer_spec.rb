@@ -582,6 +582,46 @@ RSpec.describe FormulaInstaller do
       end
     end
 
+    context "with a bottle the download queue did not verify" do
+      subject(:calls) { [] }
+
+      include_context "with a bottle"
+
+      before do
+        allow(installer).to receive(:verify_bottle_attestation?).and_return(true)
+        allow(downloadable).to receive(:fetch_tab)
+        allow(downloadable).to receive(:github_packages_platform_manifest_resource).and_return(nil)
+        allow(Utils::Attestation).to receive(:check_attestation) { calls << :verify }
+        allow(downloadable).to receive(:stage) { calls << :stage }
+      end
+
+      it "verifies its attestation before staging it" do
+        installer.pour
+
+        expect(calls).to eq([:verify, :stage])
+      end
+
+      it "does not stage it when its attestation is rejected" do
+        allow(Utils::Attestation).to receive(:check_attestation).and_raise(CannotInstallFormulaError)
+
+        expect { installer.pour }.to raise_error(CannotInstallFormulaError)
+      end
+
+      it "does not verify it again once the queue has" do
+        downloadable.verified!
+        installer.pour
+
+        expect(calls).to eq([:stage])
+      end
+
+      it "does not verify it when verification is off" do
+        allow(installer).to receive(:verify_bottle_attestation?).and_return(false)
+        installer.pour
+
+        expect(calls).to eq([:stage])
+      end
+    end
+
     it "retargets absolute symlinks from the prefix the bottle was built for" do
       cellar = Utils::Bottles.tag.default_cellar
       expect(keg).to receive(:relativize_prefix_symlinks!).with(prefix: Pathname(cellar).parent.to_s, cellar:)
