@@ -50,8 +50,14 @@ setup_curl_args()
     CURL_DISABLE_CURLRC_ARGS=(-q --config "${HOMEBREW_CURLRC}")
   fi
 
+  # With `--retry` set, even by a curlrc, curl 8.14 returns success for a failed transfer it never retried,
+  # so pass it `--retry 0`: https://github.com/curl/curl/issues/17554
   local retries="${HOMEBREW_CURL_RETRIES:-3}"
-  if ((retries > 0))
+  local curl_8_14_version='^8\.14(\.|$)'
+  if [[ "${HOMEBREW_CURL_VERSION}" =~ ${curl_8_14_version} ]]
+  then
+    CURL_DISABLE_CURLRC_ARGS+=(--retry 0)
+  elif ((retries > 0))
   then
     CURL_DISABLE_CURLRC_ARGS+=(--retry "${retries}")
   fi

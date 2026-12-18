@@ -3051,7 +3051,7 @@ If set to an absolute path (i\.e\. beginning with \fB/\fP), pass it with \fB\-\-
 Suggest a \fBcurl\fP executable for Homebrew to use\. Homebrew may prefer another executable for security or reliability\.
 .TP
 \fBHOMEBREW_CURL_RETRIES\fP
-Pass the given retry count to \fB\-\-retry\fP when invoking \fBcurl\fP(1)\.
+Pass the given retry count to \fB\-\-retry\fP when invoking \fBcurl\fP(1)\. curl 8\.14 gets \fB\-\-retry 0\fP because it can report failed transfers as successful when retrying is enabled\.
 .RS
 .P
 \fIDefault:\fP \fB3\fP\&\.

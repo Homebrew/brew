@@ -22,6 +22,7 @@ RSpec.describe CurlDownloadStrategy do
   def artifact_domain = nil
 
   before do
+    allow(strategy).to receive(:curl_version).and_return(Version.new("8.15.0"))
     allow(strategy).to receive(:curl_headers).with(any_args)
                                              .and_return({ responses: })
   end
@@ -67,6 +68,7 @@ RSpec.describe CurlDownloadStrategy do
 
     before do
       ENV.delete("HOMEBREW_CURL_VERSION")
+      allow(strategy).to receive(:curl_version).and_call_original
       allow(strategy).to receive(:curl_path).and_return("/usr/bin/curl")
       result = instance_double(SystemCommand::Result, success?: true, stdout: "curl 8.7.1")
       allow(strategy).to receive(:system_command)

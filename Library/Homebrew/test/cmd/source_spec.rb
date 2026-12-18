@@ -5,6 +5,8 @@ require "cmd/source"
 require "cmd/shared_examples/args_parse"
 
 RSpec.describe Homebrew::Cmd::Source do
+  before { allow(Utils::Curl).to receive(:curl_version).and_return(Version.new("8.15.0")) }
+
   it_behaves_like "parseable arguments"
 
   sig { params(pattern: Regexp, name: T.nilable(String)).void }

@@ -320,13 +320,14 @@ RSpec.describe "Utils::Curl" do
   it "preserves tool selection and the result after a failed download" do
     selection_cache = write_test_file(HOMEBREW_CACHE/"tool-selection/curl", "cached selection")
     result = instance_double(SystemCommand::Result, success?: false, exit_status: 7)
-    allow(self).to receive(:system_command).and_return(result)
+    allow(self).to receive_messages(curl_version: Version.new("8.15.0"), system_command: result)
 
     expect([curl_with_workarounds("https://example.com/"), selection_cache.exist?]).to eq([result, true])
   end
 
   it "preserves tool selection when a download times out", :aggregate_failures do
     selection_cache = write_test_file(HOMEBREW_CACHE/"tool-selection/curl", "cached selection")
+    allow(self).to receive(:curl_version).and_return(Version.new("8.15.0"))
     allow(self).to receive(:system_command).and_raise(Timeout::Error)
 
     expect { curl_with_workarounds("https://example.com/") }
@@ -340,8 +341,10 @@ RSpec.describe "Utils::Curl" do
           allow(self).to receive(:curl_output).with("-V", use_homebrew_curl: false)
                                               .and_return(instance_double(SystemCommand::Result,
                                                                           stdout: "curl 7.59.0\nFeatures: HTTP2\n"))
-          allow(self).to receive(:system_command)
-            .and_return(instance_double(SystemCommand::Result, success?: false, exit_status:))
+          allow(self).to receive_messages(curl_version:   Version.new("7.59.0"),
+                                          system_command: instance_double(
+                                            SystemCommand::Result, success?: false, exit_status:
+                                          ))
         end
 
         it "keeps secrets and output options on the HTTP/1.1 retry" do
@@ -356,12 +359,23 @@ RSpec.describe "Utils::Curl" do
         end
       end
     end
+
+    it "checks the version of Homebrew's curl for `--retry` when using it" do
+      stub_const("HOMEBREW_BREWED_CURL_PATH", write_test_file(mktmpdir/"curl", ""))
+      allow(self).to receive(:curl_version) { |use_homebrew_curl:| Version.new(use_homebrew_curl ? "8.14" : "8.15") }
+      expect(self).to receive(:system_command).with(anything, hash_including(args: array_including("--retry", "0")))
+                                              .and_return(instance_double(SystemCommand::Result, success?: true))
+
+      curl_with_workarounds("https://example.com/", use_homebrew_curl: true)
+    end
   end
 
   describe "::curl_args" do
     include Context
 
     let(:args) { ["foo"] }
+
+    before { allow(self).to receive(:curl_version).and_return(Version.new("8.15.0")) }
 
     it "returns `--disable` as the first argument when HOMEBREW_CURLRC is not set" do
       # --disable must be the first argument according to "man curl"
@@ -406,6 +420,30 @@ RSpec.describe "Utils::Curl" do
 
     it "uses `--retry` when `:retries` is a positive Integer" do
       expect(curl_args(*args, retries: 5).join(" ")).to include("--retry 5")
+    end
+
+    test_each([["8.13.0", 5], ["8.14.0", 0], ["8.14.1", 0], ["8.15.0", 5]]) do |version, retries|
+      it "uses `--retry #{retries}` for curl #{version}" do
+        allow(self).to receive(:curl_version).with(use_homebrew_curl: false).and_return(Version.new(version))
+        expect(curl_args(*args, retries: 5).join(" ")).to include("--retry #{retries}")
+      end
+    end
+
+    it "uses `--retry 0` for curl 8.14 when `:retries` is 0" do
+      allow(self).to receive(:curl_version).with(use_homebrew_curl: false).and_return(Version.new("8.14.1"))
+      expect(curl_args(*args, retries: 0).join(" ")).to include("--retry 0")
+    end
+
+    it "checks the version of Homebrew's curl when using it" do
+      stub_const("HOMEBREW_BREWED_CURL_PATH", write_test_file(mktmpdir/"curl", ""))
+      allow(self).to receive(:curl_version) { |use_homebrew_curl:| Version.new(use_homebrew_curl ? "8.14" : "8.15") }
+      expect(curl_args(*args, retries: 5, use_homebrew_curl: true).join(" ")).to include("--retry 0")
+    end
+
+    it "doesn't check the version of Homebrew's curl when it is missing" do
+      stub_const("HOMEBREW_BREWED_CURL_PATH", mktmpdir/"curl")
+      allow(self).to receive(:curl_version).with(use_homebrew_curl: true).and_raise(Errno::ENOENT)
+      expect(curl_args(*args, retries: 5, use_homebrew_curl: true).join(" ")).to include("--retry 5")
     end
 
     it "doesn't use `--retry` when `:retries` is nil or a non-positive Integer" do
@@ -583,6 +621,10 @@ RSpec.describe "Utils::Curl" do
   end
 
   describe "::curl_version" do
+    let(:version_probe) do
+      receive(:curl_with_workarounds).with("-V", print_stderr: false, show_output: true, retries: nil)
+    end
+
     before do
       ENV.delete("HOMEBREW_CURL_VERSION")
     end
@@ -608,7 +650,7 @@ RSpec.describe "Utils::Curl" do
         ENV["HOMEBREW_CURL_VERSION"] = "8.7.1"
         ENV["HOMEBREW_CURL_VERSION_PATH"] = "/usr/bin/curl"
         allow(self).to receive(:curl_path).and_return("/another/curl")
-        allow(self).to receive(:curl_with_workarounds).with("-V", print_stderr: false, show_output: true).and_return(
+        allow(self).to version_probe.and_return(
           instance_double(SystemCommand::Result, success?: true, stdout: "curl 8.8.0"),
         )
       end
@@ -620,7 +662,7 @@ RSpec.describe "Utils::Curl" do
 
     it "ignores malformed version data from the environment" do
       ENV["HOMEBREW_CURL_VERSION"] = "invalid version"
-      allow(self).to receive(:curl_with_workarounds).with("-V", print_stderr: false, show_output: true).and_return(
+      allow(self).to version_probe.and_return(
         instance_double(SystemCommand::Result, success?: true, stdout: "curl 8.8.0"),
       )
 
@@ -634,8 +676,7 @@ RSpec.describe "Utils::Curl" do
         error = ErrorDuringExecution.new(["curl", "-V"], status: 127)
         result = instance_double(SystemCommand::Result, success?: false, stdout: "")
         allow(result).to receive(:assert_success!).and_raise(error)
-        allow(self).to receive(:curl_with_workarounds).with("-V", print_stderr: false,
-                                                                  show_output:  true).and_return(result)
+        allow(self).to version_probe.and_return(result)
 
         expect { curl_version }.to raise_error(error).and change(selection_cache, :exist?).from(true).to(false)
       end
@@ -644,8 +685,7 @@ RSpec.describe "Utils::Curl" do
     it "invalidates selection when the version probe returns malformed output" do
       selection_cache = write_test_file(HOMEBREW_CACHE/"tool-selection/curl", "cached selection")
       result = instance_double(SystemCommand::Result, success?: true, stdout: "invalid version", assert_success!: nil)
-      allow(self).to receive(:curl_with_workarounds).with("-V", print_stderr: false,
-                                                                show_output:  true).and_return(result)
+      allow(self).to version_probe.and_return(result)
 
       expect { curl_version }.to raise_error(SystemExit).and change(selection_cache, :exist?).from(true).to(false)
     end
@@ -662,10 +702,18 @@ RSpec.describe "Utils::Curl" do
       2.times { expect(curl_version).to eq(Version.new("8.7.1")) }
     end
 
+    it "probes an uncached version without checking it for `--retry`" do
+      allow(self).to receive_messages(curl_path:      "/usr/bin/curl",
+                                      system_command: instance_double(
+                                        SystemCommand::Result, success?: true, stdout: "curl 8.14.1"
+                                      ))
+      expect(curl_version).to eq(Version.new("8.14.1"))
+    end
+
     context "when clearing the executable cache" do
       before do
         allow(self).to receive(:curl_path).and_return("/usr/bin/curl")
-        allow(self).to receive(:curl_with_workarounds).with("-V", print_stderr: false, show_output: true).and_return(
+        allow(self).to version_probe.and_return(
           instance_double(SystemCommand::Result, success?: true, stdout: "curl 8.7.1"),
           instance_double(SystemCommand::Result, success?: true, stdout: "curl 8.8.0"),
         )
@@ -696,7 +744,14 @@ RSpec.describe "Utils::Curl" do
   end
 
   describe "setup_curl_args in utils/curl.sh" do
-    [
+    def setup_curl_args_output
+      SystemCommand.run!("/bin/bash", args: [
+        "-c", 'source "$1"; setup_curl_args; printf "%s\0" "${CURL_DISABLE_CURLRC_ARGS[@]}"',
+        "--", HOMEBREW_LIBRARY_PATH/"utils/curl.sh"
+      ]).stdout.split("\0")
+    end
+
+    test_each([
       [nil, nil, nil, nil, %w[-q --retry 3]],
       ["", "", "", "", %w[-q --retry 3]],
       ["1", "10", "1", nil, %w[--retry 10 --verbose]],
@@ -706,21 +761,30 @@ RSpec.describe "Utils::Curl" do
       ["1", "0", nil, "1", %w[--proto-redir =https]],
       ["1", "0", nil, "yes", %w[--proto-redir =https]],
       [nil, nil, "1", "1", %w[-q --retry 3 --verbose --proto-redir =https]],
-    ].each do |curlrc, retries, verbose, no_insecure_redirect, expected|
+    ]) do |curlrc, retries, verbose, no_insecure_redirect, expected|
       it "handles curlrc=#{curlrc.inspect}, retries=#{retries.inspect}, verbose=#{verbose.inspect}, " \
          "no_insecure_redirect=#{no_insecure_redirect.inspect}" do
-        T.bind(self, RSpec::Core::ExampleGroup)
         ENV.update({
           "HOMEBREW_CURLRC"               => curlrc,
           "HOMEBREW_CURL_RETRIES"         => retries,
           "HOMEBREW_CURL_VERBOSE"         => verbose,
           "HOMEBREW_NO_INSECURE_REDIRECT" => no_insecure_redirect,
+          "HOMEBREW_CURL_VERSION"         => nil,
         })
-        expect(SystemCommand.run!("/bin/bash", args: [
-          "-c", 'source "$1"; setup_curl_args; printf "%s\0" "${CURL_DISABLE_CURLRC_ARGS[@]}"',
-          "--", HOMEBREW_LIBRARY_PATH/"utils/curl.sh"
-        ]).stdout.split("\0")).to eq(expected)
+        expect(setup_curl_args_output).to eq(expected)
       end
+    end
+
+    test_each([["8.13.0", "3"], ["8.14.0", "0"], ["8.14.1", "0"], ["8.15.0", "3"]]) do |curl_version, retries|
+      it "uses `--retry #{retries}` for curl #{curl_version}" do
+        ENV.update({ "HOMEBREW_CURL_RETRIES" => nil, "HOMEBREW_CURL_VERSION" => curl_version })
+        expect(setup_curl_args_output.join(" ")).to include("--retry #{retries}")
+      end
+    end
+
+    it "uses `--retry 0` for curl 8.14 when retries are disabled" do
+      ENV.update({ "HOMEBREW_CURL_RETRIES" => "0", "HOMEBREW_CURL_VERSION" => "8.14.1" })
+      expect(setup_curl_args_output.join(" ")).to include("--retry 0")
     end
   end
 
@@ -730,6 +794,7 @@ RSpec.describe "Utils::Curl" do
         ENV["HOMEBREW_CURLRC"] = "/path with spaces/curlrc"
         ENV["HOMEBREW_CURL_RETRIES"] = "10"
         ENV["HOMEBREW_CURL_VERBOSE"] = "1"
+        allow(self).to receive(:curl_version).and_return(Version.new("8.15.0"))
       end
 
       it "returns `true`" do
@@ -918,6 +983,7 @@ RSpec.describe "Utils::Curl" do
       end
 
       it "enforces the policy before running curl" do
+        allow(self).to receive(:curl_version).and_return(Version.new("8.15.0"))
         expect(self).to command_call
 
         curl_output("--location", "https://example.com/example.tar.gz")
@@ -931,7 +997,10 @@ RSpec.describe "Utils::Curl" do
         end
       end
 
-      before { ENV["HOMEBREW_PRIVATE_TOKEN"] = "glpat-secret" }
+      before do
+        ENV["HOMEBREW_PRIVATE_TOKEN"] = "glpat-secret"
+        allow(self).to receive(:curl_version).and_return(Version.new("8.15.0"))
+      end
 
       it "leaves the placeholders unexpanded" do
         expect(self).to receive(:system_command).with(/curl/, hash_including(args: array_including(url))).and_return(

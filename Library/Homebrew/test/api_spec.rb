@@ -125,6 +125,7 @@ RSpec.describe Homebrew::API do
       before do
         ENV["HOMEBREW_CURLRC"] = (cache_dir/"curlrc").to_s
 
+        allow(Utils::Curl).to receive(:curl_version).and_return(Version.new("8.15.0"))
         allow(Utils::Curl).to receive(:system_command) do |_command, args:, **|
           curl_args.replace(args)
           File.write(args.fetch(args.index("--output") + 1), json)

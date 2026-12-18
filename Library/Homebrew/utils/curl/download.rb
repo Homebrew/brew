@@ -42,7 +42,7 @@ module Utils
       command_args = curl_args(
         *args,
         connect_timeout:, max_time:, retries:, retry_max_time:, show_output:, show_error:, cookies:, header:,
-        referer:, user_agent:
+        referer:, user_agent:, use_homebrew_curl:
       ).each_with_object([]) do |arg, filtered_args|
         if filtered_args.last == "--header" && arg.match?(/\AAuthorization:/i)
           # odeprecated "Remove this version check and the older-curl branches when the minimum curl is 7.55."

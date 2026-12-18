@@ -291,7 +291,7 @@ RSpec.describe Utils::Analytics do
 
     it "does not raise when curl can't be launched" do
       ENV.delete("HOMEBREW_ANALYTICS_DEBUG")
-      allow(Utils::Curl).to receive(:curl_executable).and_return("/usr/bin/curl")
+      allow(Utils::Curl).to receive_messages(curl_executable: "/usr/bin/curl", curl_version: Version.new("8.15.0"))
       allow(described_class).to receive(:spawn).and_raise(Errno::ENOENT, "/usr/bin/curl")
 
       expect { described_class.deferred_curl("https://example.com", ["--max-time", "3"]) }.not_to raise_error

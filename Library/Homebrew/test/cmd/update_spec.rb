@@ -286,6 +286,7 @@ RSpec.describe Homebrew::Cmd::Update do
           "HOMEBREW_CURLRC"                       => "/path with spaces/\n--insecure",
           "HOMEBREW_CURL_RETRIES"                 => "10",
           "HOMEBREW_CURL_VERBOSE"                 => "1",
+          "HOMEBREW_CURL_VERSION"                 => nil,
           "HOMEBREW_FORCE_BREWED_CA_CERTIFICATES" => nil,
           "HOMEBREW_FORCE_BREWED_CURL"            => nil,
           "HOMEBREW_FORCE_BREWED_GIT"             => nil,
