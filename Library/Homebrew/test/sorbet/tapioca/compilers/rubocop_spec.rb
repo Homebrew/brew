@@ -19,6 +19,12 @@ RSpec.describe Tapioca::Compilers::RuboCop do
     it "finds node patterns in the split system conditionals helper" do
       expect(described_class.gather_constants).to include(RuboCop::Cop::OnSystemConditionalsHelper)
     end
+
+    it "skips the singleton class of a cop instance" do
+      cop_singleton_class = RuboCop::Cop::Homebrew::NoUntypedKeywordRest.new.singleton_class
+
+      expect(described_class.gather_constants).not_to include(cop_singleton_class)
+    end
   end
 
   it "adds a rest parameter only to a matcher with a positional pattern argument" do
