@@ -159,6 +159,7 @@ RSpec.describe Resource do
 
     before do
       resource.url(url)
+      allow(resource.downloader).to receive(:curl_version).and_return(Version.new("8.15.0"))
       allow(resource.downloader).to receive(:curl_headers).with(any_args)
                                                           .and_return({ responses: [{ headers: }] })
     end
@@ -211,6 +212,7 @@ RSpec.describe Resource do
     context "with a custom download strategy" do
       before do
         resource.url(url, using: Class.new(CurlDownloadStrategy))
+        allow(resource.downloader).to receive(:curl_version).and_return(Version.new("8.15.0"))
         allow(resource.downloader).to receive(:curl_headers).with(any_args).and_return({ responses: [{ headers: }] })
         resource.downloader.temporary_path.dirname.mkpath
         FileUtils.touch resource.downloader.temporary_path

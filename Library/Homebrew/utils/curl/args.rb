@@ -8,17 +8,18 @@ module Utils
     # Keep environment options in sync with setup_curl_args in utils/curl.sh.
     sig {
       params(
-        extra_args:      String,
-        connect_timeout: T.nilable(T.any(Integer, Float)),
-        max_time:        T.nilable(T.any(Integer, Float)),
-        retries:         T.nilable(Integer),
-        retry_max_time:  T.nilable(T.any(Integer, Float)),
-        show_output:     T.nilable(T::Boolean),
-        show_error:      T.nilable(T::Boolean),
-        cookies:         T.nilable(T::Hash[String, String]),
-        header:          T.nilable(T.any(String, T::Array[String])),
-        referer:         T.nilable(String),
-        user_agent:      T.nilable(T.any(String, Symbol)),
+        extra_args:        String,
+        connect_timeout:   T.nilable(T.any(Integer, Float)),
+        max_time:          T.nilable(T.any(Integer, Float)),
+        retries:           T.nilable(Integer),
+        retry_max_time:    T.nilable(T.any(Integer, Float)),
+        show_output:       T.nilable(T::Boolean),
+        show_error:        T.nilable(T::Boolean),
+        cookies:           T.nilable(T::Hash[String, String]),
+        header:            T.nilable(T.any(String, T::Array[String])),
+        referer:           T.nilable(String),
+        user_agent:        T.nilable(T.any(String, Symbol)),
+        use_homebrew_curl: T::Boolean,
       ).returns(T::Array[String])
     }
     def curl_args(
@@ -32,7 +33,8 @@ module Utils
       cookies: nil,
       header: nil,
       referer: nil,
-      user_agent: nil
+      user_agent: nil,
+      use_homebrew_curl: false
     )
       args = []
 
@@ -91,8 +93,16 @@ module Utils
       args << "--connect-timeout" << connect_timeout.round(3) if connect_timeout.present?
       args << "--max-time" << max_time.round(3) if max_time.present?
 
-      # A non-positive integer (e.g. 0) or `nil` will omit this argument
-      args << "--retry" << retries if retries&.positive?
+      # A non-positive integer (e.g. 0) or `nil` will omit this argument. With `--retry` set, even by a curlrc,
+      # curl 8.14 returns success for a failed transfer it never retried, so pass it `--retry 0` unless `nil`
+      # skips this check for a version probe: https://github.com/curl/curl/issues/17554
+      # A missing Homebrew curl fails before any transfer, so its version doesn't matter.
+      if retries && (!use_homebrew_curl || HOMEBREW_BREWED_CURL_PATH.exist?) &&
+         curl_version(use_homebrew_curl:).major_minor == Version.new("8.14")
+        args << "--retry" << 0
+      elsif retries&.positive?
+        args << "--retry" << retries
+      end
 
       args << "--retry-max-time" << retry_max_time.round if retry_max_time.present?
 

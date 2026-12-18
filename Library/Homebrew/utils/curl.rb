@@ -129,8 +129,9 @@ module Utils
 
       @curl_version ||= T.let({}, T.nilable(T::Hash[String, Version]))
       @curl_version[curl_path] ||= begin
-        # Version probes must not include a download strategy's headers.
-        result = curl_with_workarounds("-V", print_stderr: false, show_output: true)
+        # Version probes must not include a download strategy's headers or `--retry`,
+        # which `curl_args` would check this version for.
+        result = curl_with_workarounds("-V", print_stderr: false, show_output: true, retries: nil)
         version = result.stdout[/curl (\d+(?:\.\d+)+)/, 1]
         if !result.success? || version.nil?
           require "utils/tool"
