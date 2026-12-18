@@ -17,7 +17,10 @@ module Tapioca
         all_modules.select do |klass|
           next unless klass.singleton_class < ::RuboCop::AST::NodePattern::Macros
 
-          source_location = Object.const_source_location(klass.to_s)
+          name = klass.name
+          next if name.nil?
+
+          source_location = Object.const_source_location(name)
           next if source_location.nil?
 
           path = source_location.fetch(0).to_s
