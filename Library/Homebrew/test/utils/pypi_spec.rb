@@ -280,6 +280,26 @@ RSpec.describe PyPI do
       expect(described_class.pip_report([PyPI::Package.new("snakemake")])).to eq([])
     end
 
+    it "shows pip's errors and the release cooldown when pip finds no matching release" do
+      error = ErrorDuringExecution.new(["pip"], status: 1, output: [[:stderr, <<~EOS.chomp]])
+        ERROR: Could not find a version that satisfies the requirement snakemake==5.29.0 (from versions: 5.28.0)
+        \e[31mERROR:\e[0m No matching distribution found for snakemake==5.29.0
+      EOS
+      allow(described_class).to receive(:pip_output).and_raise(error)
+
+      expect { described_class.pip_report([PyPI::Package.new("snakemake==5.29.0")]) }
+        .to raise_error(SystemExit)
+        .and output(/^ERROR: No matching .*5\.29\.0\nPyPI releases .* 1 day are skipped\./).to_stderr
+    end
+
+    it "does not repeat pip's errors when they were already printed" do
+      error = ErrorDuringExecution.new(["pip"], status: 1, output: [[:stderr, "No matching distribution found\n"]])
+      allow(described_class).to receive(:pip_output).and_raise(error)
+
+      expect { described_class.pip_report([PyPI::Package.new("snakemake==5.29.0")], print_stderr: true) }
+        .to raise_error(SystemExit).and output(/`\.\nPyPI releases/).to_stderr
+    end
+
     context "when pip reports a different checksum for the existing archive" do
       let(:resource) { Resource.new("snakemake") }
 
