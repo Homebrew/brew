@@ -11,7 +11,9 @@ task default: :build
 desc "Generate documentation with YARD"
 task :yard do
   cd "#{__dir__}/../Library/Homebrew" do
-    sh "bundle exec yard doc --output #{RUBYDOC_DIR}"
+    # Highlighting source takes most of the time and only matters when publishing
+    highlight = "--no-highlight" if %w[pull_request merge_group].include?(ENV["GITHUB_EVENT_NAME"])
+    sh "bundle exec yard doc #{highlight} --output #{RUBYDOC_DIR}"
   end
 end
 
