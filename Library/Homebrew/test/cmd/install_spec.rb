@@ -1089,6 +1089,15 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
       end
     end
 
+    it "skips a named cask that an earlier named cask installed as its dependency", :aggregate_failures do
+      expect do
+        described_class.new(["--yes", "--cask", "with-depends-on-cask", "local-transmission-zip"]).run
+      end.to output(/Not upgrading local-transmission-zip, the latest version is already installed/).to_stderr
+
+      expect(Homebrew).not_to have_failed
+      expect(Cask::CaskLoader.load("local-transmission-zip")).to be_installed
+    end
+
     test_each([false, true].product([false, true])) do |on_request, outdated|
       context "with on_request=#{on_request} and outdated=#{outdated}" do
         before do

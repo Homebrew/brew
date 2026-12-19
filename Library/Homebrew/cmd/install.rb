@@ -530,6 +530,12 @@ module Homebrew
         new_casks.each do |cask|
           next if failed_casks.any? { |failed_cask| failed_cask.equal?(cask) }
 
+          # An earlier cask in this command may have installed this one as its dependency.
+          if cask.installed?
+            installed_casks << cask
+            next
+          end
+
           installer = prefetched_cask_installers.find { |candidate| candidate.cask.equal?(cask) }
           installer ||= Cask::Installer.new(
             cask,
