@@ -1788,6 +1788,16 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
         # Discard anything unexpected under the temporary Cellar path, then
         # verify and extract afresh, refetching if the cached bottle is corrupt.
         downloadable_object.purge_staged_from_download_queue
+        # A bottle the download queue dropped (e.g. after a failed fetch) is
+        # poured from a fresh fetch that the queue never verified.
+        if verify_bottle_attestation? && downloadable_object.phase != :verified
+          downloadable_object.fetch_tab(quiet: true)
+          platform_manifest = downloadable_object.github_packages_platform_manifest_resource
+          platform_manifest.fetch(quiet: true) if platform_manifest && !platform_manifest.downloaded_and_valid?
+          downloadable_object.verifying!
+          Utils::Attestation.check_attestation(downloadable_object, quiet: true)
+          downloadable_object.verified!
+        end
         downloadable_object.stage
       else
         downloadable_object.downloader.stage
