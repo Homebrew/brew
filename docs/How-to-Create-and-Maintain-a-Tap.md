@@ -37,34 +37,21 @@ $ gh repo create $YOUR_GITHUB_USERNAME/homebrew-tap --push --public --source "$(
 ✓ Pushed commits to https://github.com/$YOUR_GITHUB_USERNAME/homebrew-tap.git
 ```
 
-Assuming you leave the default `.github/workflows` files in place,
-["bottles" (binary packages) will be built by GitHub Actions](https://brew.sh/2020/11/18/homebrew-tap-with-bottles-uploaded-to-github-releases).
-After reviewing a pull request and checking that the pull request checks passed,
-publish the bottles immediately with `brew pr-pull`, passing the reviewed
-commit SHA. We recommend passing `--head-sha` for improved security:
+Assuming you leave the default `.github/workflows` files in place, "bottles" (binary packages) will be built by GitHub Actions and uploaded to GitHub Packages.
+After reviewing a pull request and checking that the pull request checks passed, publish its bottles by running the generated `brew pr-pull` workflow with the pull request number and the reviewed commit SHA.
+In the tap's GitHub repository, open the **Actions** tab, choose the **brew pr-pull** workflow, select **Run workflow**, enter the pull request number and the expected head SHA, then select **Run workflow**.
+The head SHA is optional but we recommend it for improved security: without it the workflow publishes whatever the pull request's head is when it runs, which may be newer than the commit you reviewed, and with it the workflow fails rather than publishing bottles for a different commit.
+
+The workflow publishes a [build provenance attestation](Bottles.md#attestations-for-third-party-taps) with each bottle.
+Only the workflow can attest, so do not publish such a tap's bottles by running `brew pr-pull` yourself.
+For a private repository, run `brew tap-new --private`: its workflows attest nothing, as `brew` cannot verify the [attestations of a private repository](Bottles.md#attestations-for-third-party-taps).
+
+If you run `brew tap-new --github-releases`, bottles are [uploaded to GitHub Releases](https://brew.sh/2020/11/18/homebrew-tap-with-bottles-uploaded-to-github-releases) instead, without an attestation that `brew` can verify.
+You can then also publish with `brew pr-pull` locally, where we again recommend passing `--head-sha`:
 
 ```console
 brew pr-pull --tap=$YOUR_GITHUB_USERNAME/tap --head-sha=0123456789abcdef0123456789abcdef01234567 123
 ```
-
-You can omit `--head-sha`; `brew pr-pull` will output the pull request head
-commit SHA that it uses. This is less safe if the pull request head changes
-between your review and running `brew pr-pull`, because the command will publish
-the newer head commit instead of the commit you reviewed.
-
-```console
-brew pr-pull --tap=$YOUR_GITHUB_USERNAME/tap 123
-```
-
-You can also manually run the generated `brew pr-pull` workflow with the pull
-request number and, optionally, the reviewed commit SHA. In the tap's GitHub
-repository, open the **Actions** tab, choose the **brew pr-pull** workflow, select
-**Run workflow**, enter the pull request number and optionally the expected head
-SHA, then select **Run workflow**. If the pull request head changes before
-publishing completes when `--head-sha` or the workflow's head SHA input is used,
-`brew pr-pull` will fail rather than publishing bottles for a different commit.
-
-If you run `brew tap-new --github-packages`, you can upload to GitHub Packages instead.
 
 Tap formulae follow the same format as the core’s ones, and can be added under either the `Formula` subdirectory, the `HomebrewFormula` subdirectory or the repository’s root. The first available directory is used, other locations will be ignored. We recommend the use of subdirectories because it makes the repository organisation easier to grasp, and top-level files are not mixed with formulae.
 

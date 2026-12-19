@@ -2590,9 +2590,11 @@ _brew_tap_new() {
   _arguments \
     '--branch[Initialise a Git repository and set up GitHub Actions workflows with the specified branch name (default: `main`)]' \
     '--debug[Display any debugging information]' \
-    '--github-packages[Upload bottles to GitHub Packages]' \
+    '(--github-releases)--github-packages[Upload bottles to GitHub Packages, each with a build provenance attestation. This is the default]' \
+    '(--github-packages)--github-releases[Upload bottles to GitHub Releases instead, without an attestation that `brew` can verify]' \
     '--help[Show this message]' \
     '--no-git[Don'\''t initialise a Git repository for the tap]' \
+    '--private[Generate workflows for a private repository, which attest nothing: `brew` cannot verify the attestations that GitHub signs for a private repository]' \
     '--quiet[Make some output more quiet]' \
     '--verbose[Make some output more verbose]' \
     - tap \

@@ -2395,7 +2395,13 @@ Don\[u2019]t initialise a Git repository for the tap\.
 Initialise a Git repository and set up GitHub Actions workflows with the specified branch name (default: \fBmain\fP)\.
 .TP
 \fB\-\-github\-packages\fP
-Upload bottles to GitHub Packages\.
+Upload bottles to GitHub Packages, each with a build provenance attestation\. This is the default\.
+.TP
+\fB\-\-github\-releases\fP
+Upload bottles to GitHub Releases instead, without an attestation that \fBbrew\fP can verify\.
+.TP
+\fB\-\-private\fP
+Generate workflows for a private repository, which attest nothing: \fBbrew\fP cannot verify the attestations that GitHub signs for a private repository\.
 .SS "\fBtest\fP \fR[\fIoptions\fP] \fIinstalled_formula\fP \fR[\.\.\.]"
 Run the test method provided by an installed formula\. There is no standard output or return code, but generally it should notify the user if something is wrong with the installed formula\.
 .P

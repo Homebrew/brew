@@ -20,6 +20,16 @@ module Homebrew
           extensions.map(&:value_der)
         end
         repository_url = "https://github.com/#{policy.repository}"
+        if policy.workflows.empty?
+          # Homebrew names a tap in lower case, whatever case GitHub does.
+          source_repositories = claims.fetch(SOURCE_REPOSITORY_EXTENSION, []).map do |source_repository|
+            OpenSSL::ASN1.decode(source_repository).value.to_s
+          end
+          check(source_repositories.one? && repository_url.casecmp?(source_repositories.fetch(0)),
+                "source repository does not match")
+          return
+        end
+
         {
           "runner environment"         => [RUNNER_ENVIRONMENT_EXTENSION, HOSTED_RUNNER_ENVIRONMENT],
           "source repository"          => [SOURCE_REPOSITORY_EXTENSION, repository_url],

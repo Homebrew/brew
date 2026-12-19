@@ -22,10 +22,14 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       actions: read
+      # tap-new-attestation-start
       attestations: write
+      # tap-new-attestation-end
       checks: read
       contents: write
+      # tap-new-attestation-start
       id-token: write
+      # tap-new-attestation-end
       issues: read
       # tap-new-github-packages-start
       packages: write
@@ -56,16 +60,36 @@ jobs:
         run: |
           if [[ -n "$HEAD_SHA" ]]
           then
-            brew pr-pull --debug --retain-bottle-dir --tap="$GITHUB_REPOSITORY" --head-sha="$HEAD_SHA" \
+            brew pr-pull --debug --no-upload --retain-bottle-dir --tap="$GITHUB_REPOSITORY" --head-sha="$HEAD_SHA" \
               "$PULL_REQUEST"
           else
-            brew pr-pull --debug --retain-bottle-dir --tap="$GITHUB_REPOSITORY" "$PULL_REQUEST"
+            brew pr-pull --debug --no-upload --retain-bottle-dir --tap="$GITHUB_REPOSITORY" "$PULL_REQUEST"
           fi
 
+      # tap-new-attestation-start
+      # Before the upload, which publishes each bottle's attestation with it.
       - name: Generate build provenance
+        id: attest
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: "${{ steps.pull_bottles.outputs.bottle_path }}/*.tar.gz"
+
+      # tap-new-attestation-end
+      - name: Upload bottles
+        working-directory: ${{ steps.pull_bottles.outputs.bottle_path }}
+        env:
+          HOMEBREW_GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HOMEBREW_GIT_COMMITTER_NAME: ${{ steps.git_setup.outputs.name }}
+          HOMEBREW_GIT_COMMITTER_EMAIL: ${{ steps.git_setup.outputs.email }}
+          # tap-new-github-packages-start
+          HOMEBREW_GITHUB_PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HOMEBREW_GITHUB_PACKAGES_USER: ${{ github.repository_owner }}
+          # tap-new-attestation-start
+          # Published with each bottle, for `brew` to verify before installing it.
+          ATTESTATION_BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          # tap-new-attestation-end
+          # tap-new-github-packages-end
+        run: brew pr-upload --debugTAP_NEW_ATTESTATION_BUNDLE_ARGUMENT
 
       - name: Push commits
         uses: Homebrew/actions/git-try-push@0b16b605ebbe8881267b416ec353d8c56db035f2 # 2026.12.16.1

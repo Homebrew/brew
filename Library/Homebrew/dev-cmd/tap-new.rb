@@ -26,7 +26,16 @@ module Homebrew
                description: "Initialise a Git repository and set up GitHub Actions workflows with the " \
                             "specified branch name (default: `main`)."
         switch "--github-packages",
-               description: "Upload bottles to GitHub Packages."
+               description: "Upload bottles to GitHub Packages, each with a build provenance attestation. " \
+                            "This is the default."
+        switch "--github-releases",
+               description: "Upload bottles to GitHub Releases instead, without an attestation that `brew` " \
+                            "can verify."
+        switch "--private",
+               description: "Generate workflows for a private repository, which attest nothing: `brew` " \
+                            "cannot verify the attestations that GitHub signs for a private repository."
+
+        conflicts "--github-packages", "--github-releases"
 
         named_args :tap, number: 1
       end
@@ -41,7 +50,9 @@ module Homebrew
 
         titleized_user = tap.user.sub(/\A./, &:upcase)
         titleized_repository = tap.repository.sub(/\A./, &:upcase)
-        root_url = GitHubPackages.root_url(tap.user, "homebrew-#{tap.repository}") if args.github_packages?
+        github_packages = !args.github_releases?
+        attestation_bundles = github_packages && !args.private?
+        root_url = GitHubPackages.root_url(tap.user, "homebrew-#{tap.repository}") if github_packages
 
         (tap.path/"Formula").mkpath
         (tap.path/"Casks").mkpath
@@ -84,19 +95,23 @@ module Homebrew
         YAML
 
         tests_yml = render_workflow_template(
-          "tap-new-tests.yml", branch:, github_packages: args.github_packages?, root_url:
+          "tap-new-tests.yml", branch:, github_packages:, root_url:
         )
         publish_yml = render_workflow_template(
-          "tap-new-publish.yml", branch:, github_packages: args.github_packages?
+          "tap-new-publish.yml", branch:, github_packages:, attest: !args.private?
         )
         autobump_yml = render_workflow_template(
-          "tap-new-autobump.yml", branch:, github_packages: args.github_packages?
+          "tap-new-autobump.yml", branch:, github_packages:
         )
         (tap.path/".github/workflows").mkpath
         write_path(tap, ".github/dependabot.yml", dependabot_yml)
         write_path(tap, ".github/workflows/tests.yml", tests_yml)
         write_path(tap, ".github/workflows/publish.yml", publish_yml)
         write_path(tap, ".github/workflows/autobump.yml", autobump_yml)
+        if attestation_bundles
+          # The publish workflow attests every bottle, so `brew` is to refuse one of this tap that has no attestation.
+          write_path(tap, Tap::HOMEBREW_TAP_ATTESTATIONS_FILE, "#{JSON.pretty_generate("required" => true)}\n")
+        end
 
         unless args.no_git?
           cd tap.path do
@@ -111,15 +126,20 @@ module Homebrew
           end
         end
 
+        publishing_locally = if attestation_bundles
+          "Only the workflow attests the bottles, so do not run `brew pr-pull` locally."
+        else
+          "You can also run `brew pr-pull` locally."
+        end
         ohai "Created #{tap}"
         puts <<~EOS
           #{tap.path}
 
           When a cask-only pull request passes CI, you can merge it directly.
           For formula changes, you can publish the built bottles once CI passes.
-          To do so, run `brew pr-pull` locally or run the `brew pr-pull`
-          workflow with the pull request number and, optionally, the pull
-          request's expected head commit SHA.
+          To do so, run the `brew pr-pull` workflow with the pull request number
+          and, optionally, the pull request's expected head commit SHA.
+          #{publishing_locally}
         EOS
       end
 
@@ -131,9 +151,10 @@ module Homebrew
           branch:          String,
           github_packages: T::Boolean,
           root_url:        T.nilable(String),
+          attest:          T::Boolean,
         ).returns(String)
       }
-      def render_workflow_template(filename, branch:, github_packages:, root_url: nil)
+      def render_workflow_template(filename, branch:, github_packages:, root_url: nil, attest: true)
         workflow = (HOMEBREW_LIBRARY_PATH.parent.parent/".github/workflows"/filename).read
         workflow.sub!("name: tap-new tests template", "name: brew test-bot")
         workflow.sub!("name: tap-new publish template", "name: brew pr-pull")
@@ -158,13 +179,15 @@ module Homebrew
         workflow.sub!("    if: github.repository == ''\n", "")
         workflow.gsub!("TAP_NEW_BRANCH") { branch }
         workflow.gsub!("TAP_NEW_ROOT_URL_ARGUMENT") { root_url ? " --root-url=#{root_url}" : "" }
-        unless github_packages
-          workflow.gsub!(
-            /^[ \t]*# tap-new-github-packages-start\n.*?^[ \t]*# tap-new-github-packages-end\n/m,
-            "",
-          )
+        workflow.gsub!("TAP_NEW_ATTESTATION_BUNDLE_ARGUMENT") do
+          (' --attestation-bundle="$ATTESTATION_BUNDLE"' if github_packages && attest).to_s
         end
-        workflow.gsub!(/^[ \t]*# tap-new-github-packages-(?:start|end)\n/, "")
+        { "github-packages" => github_packages, "attestation" => attest }.each do |section, kept|
+          next if kept
+
+          workflow.gsub!(/^[ \t]*# tap-new-#{section}-start\n.*?^[ \t]*# tap-new-#{section}-end\n/m, "")
+        end
+        workflow.gsub!(/^[ \t]*# tap-new-(?:github-packages|attestation)-(?:start|end)\n/, "")
         workflow
       end
 

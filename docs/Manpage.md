@@ -3824,7 +3824,18 @@ Generate a new tap with GitHub Actions workflows for testing formulae and casks.
 
 `--github-packages`
 
-: Upload bottles to GitHub Packages.
+: Upload bottles to GitHub Packages, each with a build provenance attestation.
+  This is the default.
+
+`--github-releases`
+
+: Upload bottles to GitHub Releases instead, without an attestation that `brew`
+  can verify.
+
+`--private`
+
+: Generate workflows for a private repository, which attest nothing: `brew`
+  cannot verify the attestations that GitHub signs for a private repository.
 
 ### `test` \[*`options`*\] *`installed_formula`* \[...\]
 

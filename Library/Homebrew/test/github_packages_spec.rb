@@ -404,17 +404,19 @@ RSpec.describe GitHubPackages do
 
       # The image index and the manifests it lists, by name.
       sig {
-        params(bundles: T.nilable(T::Array[String]), tag: String, formula_full_name: String, keep_old: T::Boolean)
+        params(bundles: T.nilable(T::Array[String]), tag: String, formula_full_name: String, keep_old: T::Boolean,
+               tap_git_remote: T.nilable(String))
           .returns([T::Hash[String, T.untyped], T::Hash[String, T::Hash[String, T.untyped]]])
       }
-      def build_image(bundles, tag: "arm64_linux", formula_full_name: "gmp", keep_old: false)
+      def build_image(bundles, tag: "arm64_linux", formula_full_name: "gmp", keep_old: false, tap_git_remote: nil)
         local_filename = "gmp--6.3.0.#{tag}.bottle.1.tar.gz"
         tap = formula_full_name[%r{.+(?=/)}] || "homebrew/core"
         directory.cd do
           Zlib::GzipWriter.open(local_filename) { |gz| gz.write(tag) }
           image = github_packages.build_image(
             "brewtest", "ghp_test", Pathname("skopeo"), formula_full_name,
-            { "formula" => { "name" => "gmp", "pkg_version" => "6.3.0", "tap_git_revision" => "abcdef" },
+            { "formula" => { "name" => "gmp", "pkg_version" => "6.3.0", "tap_git_revision" => "abcdef",
+                             "tap_git_remote" => tap_git_remote },
               "bottle"  => { "root_url" => "https://ghcr.io/v2/#{tap}",
                              "rebuild"  => 1,
                              "date"     => "2026-05-10T00:00:00Z",
@@ -484,9 +486,25 @@ RSpec.describe GitHubPackages do
         expect { build_image([]) }.to raise_error(SystemExit).and output(/no attestation bundle/).to_stderr
       end
 
-      it "refuses bundles for a tap with no trust policy" do
+      it "publishes a third-party tap's bundle that the repository its remote names signed" do
+        _, manifests = build_image([bundle], formula_full_name: "user/tap/gmp",
+                                             tap_git_remote:    "https://github.com/Homebrew/homebrew-core.git")
+
+        expect(manifests.fetch("6.3.0.arm64_linux.1").fetch("annotations").fetch("sh.brew.attestation"))
+          .to eq(bundle)
+      end
+
+      it "publishes a bundle that the repository named by a tap's `ssh://` remote signed" do
+        _, manifests = build_image([bundle], formula_full_name: "user/tap/gmp",
+                                             tap_git_remote:    "ssh://git@github.com/Homebrew/homebrew-core.git")
+
+        expect(manifests.fetch("6.3.0.arm64_linux.1").fetch("annotations").fetch("sh.brew.attestation"))
+          .to eq(bundle)
+      end
+
+      it "refuses bundles that another repository than a third-party tap's signed" do
         expect { build_image([bundle], formula_full_name: "user/tap/gmp") }
-          .to raise_error(SystemExit).and output(%r{no trust policy for user/homebrew-tap}).to_stderr
+          .to raise_error(SystemExit).and output(/source repository does not match/).to_stderr
       end
 
       it "refuses a manifest too large for GitHub Packages" do
