@@ -100,6 +100,10 @@ module Homebrew
             if platform_manifest && !platform_manifest.downloaded_and_valid?
               RetryableDownload.new(platform_manifest, tries:).fetch(quiet:)
             end
+          rescue DownloadError
+            # Only a bottle of a tap that attests has to have an attestation, so
+            # that of another tap installs without one that cannot be fetched.
+            raise if Homebrew::Attestation.attesting_tap?(bottle)
           end
         end
         # Reported as the manifest's failure and not the bottle's, whose download is left alone.

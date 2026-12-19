@@ -13,12 +13,13 @@ module Homebrew
     class Verify < AbstractCommand
       cmd_args do
         description <<~EOS
-          Verify the build provenance of `homebrew/core` bottles against the Sigstore
-          attestations published with them. This fetches each bottle's manifest, which
+          Verify the build provenance of bottles against the Sigstore attestations
+          published with them. This fetches each bottle's manifest, which
           holds its attestation, and verifies it for the bottle's checksum in the
           formula. It does not download the bottles: `brew fetch` checks one against
           that checksum. A bottle that has no attestation is only warned about if it
-          is for a system that Homebrew no longer builds bottles for.
+          is from a tap that does not attest its bottles or for a system that Homebrew
+          no longer builds bottles for.
         EOS
         flag   "--os=",
                description: "Verify bottles for the given operating system. " \
@@ -158,9 +159,12 @@ module Homebrew
                  Homebrew::Attestation::InvalidAttestationError,
                  Resource::BottleManifest::Error, ChecksumMismatchError => e
             if e.is_a?(Homebrew::Attestation::MissingAttestationError) &&
-               !Homebrew::Attestation.required?(bottle.tag, bottle.name)
+               !Homebrew::Attestation.required?(bottle.tag, bottle)
               unattested << bottle.filename.to_s
-              opoo "#{bottle.filename} has no attestation, which bottles for #{bottle.tag} do not need." if tap.nil?
+              if tap.nil?
+                opoo "#{bottle.filename} has no attestation, " \
+                     "which a bottle of its tap for #{bottle.tag} does not need."
+              end
               next
             end
 
@@ -216,7 +220,7 @@ module Homebrew
         else
           ohai "#{verified} of #{bottles.count} bottles have a valid attestation"
           puts <<~EOS
-            #{unattested.count} have none and are for systems that Homebrew no longer builds bottles for.
+            #{unattested.count} have none and do not need one.
             #{failures.count} failed.
             #{disabled_formulae.count} formulae are disabled and were not checked.
             Fetched #{manifests_fetched} manifests in #{fetch_seconds.round(1)} seconds.
