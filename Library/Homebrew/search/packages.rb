@@ -1,8 +1,18 @@
 # typed: strict
 # frozen_string_literal: true
 
+require "cask/exceptions"
+
 module Homebrew
   module Search
+    # Raised for a formula or cask that exists but cannot be loaded, which search lists by name.
+    UNLOADABLE_PACKAGE_ERRORS = [
+      Homebrew::UntrustedTapError,
+      FormulaUnreadableErrorModule, FormulaClassUnavailableErrorModule,
+      Cask::CaskUnreadableError, Cask::CaskInvalidError
+    ].freeze
+    private_constant :UNLOADABLE_PACKAGE_ERRORS
+
     T::Sig::WithoutRuntime.sig {
       params(
         string_or_regex: T.any(Regexp, String),
@@ -42,6 +52,8 @@ module Homebrew
       if string_or_regex.is_a?(String) && string_or_regex.match?(HOMEBREW_TAP_FORMULA_REGEX)
         return begin
           Array(format_search_result(Formulary.factory(string_or_regex)))
+        rescue *UNLOADABLE_PACKAGE_ERRORS
+          [string_or_regex]
         rescue FormulaUnavailableError
           []
         end
@@ -56,11 +68,7 @@ module Homebrew
       end
 
       if string_or_regex.is_a?(String)
-        results |= Formula.fuzzy_search(string_or_regex).filter_map do |n|
-          Formulary.factory(n).full_name
-        rescue Homebrew::UntrustedTapError, TapFormulaAmbiguityError
-          nil
-        end
+        results |= Utils.fuzzy_search_full_names(Formula.full_names, string_or_regex)
       end
 
       results.filter_map do |name|
@@ -86,6 +94,8 @@ module Homebrew
       if string_or_regex.is_a?(String) && string_or_regex.match?(HOMEBREW_TAP_CASK_REGEX)
         return begin
           Array(format_search_result(Cask::CaskLoader.load(string_or_regex)))
+        rescue *UNLOADABLE_PACKAGE_ERRORS
+          [string_or_regex]
         rescue Cask::CaskUnavailableError
           []
         end
@@ -94,7 +104,7 @@ module Homebrew
       cask_tokens = Tap.flat_map(&:cask_tokens).uniq
       results = T.cast(search(cask_tokens, string_or_regex), T::Array[String])
       if string_or_regex.is_a?(String)
-        results |= DidYouMean::SpellChecker.new(dictionary: cask_tokens).correct(string_or_regex)
+        results |= Utils.fuzzy_search_full_names(cask_tokens, string_or_regex)
       end
 
       results.sort.filter_map do |name|
@@ -104,7 +114,9 @@ module Homebrew
           Cask::CaskLoader.load_from_name(name.to_s)
         end
         format_search_result(cask)
-      rescue Homebrew::UntrustedTapError, Cask::CaskUnavailableError
+      rescue *UNLOADABLE_PACKAGE_ERRORS
+        name
+      rescue Cask::CaskUnavailableError
         nil
       end.uniq
     end
