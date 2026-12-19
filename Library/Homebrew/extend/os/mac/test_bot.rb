@@ -25,7 +25,7 @@ module OS
 
         sig { returns(String) }
         def previous_run_artifact_specifier
-          "{macos-#{MacOS.version},#{MacOS.version}-#{::Hardware::CPU.arch}}"
+          "{{macos,xcode}-#{MacOS.version},#{MacOS.version}-#{::Hardware::CPU.arch}}"
         end
       end
 

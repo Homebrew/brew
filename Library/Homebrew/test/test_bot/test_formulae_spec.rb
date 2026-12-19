@@ -205,4 +205,13 @@ RSpec.describe Homebrew::TestBot::TestFormulae do
       expect(test_formulae.downloaded_artifacts[new_sha]).to include("bottles")
     end
   end
+
+  describe "#previous_run_artifact_specifier", :needs_macos do
+    it "matches artifacts from `xcode-` prefixed GitHub runners" do
+      allow(MacOS).to receive(:version).and_return(MacOSVersion.new("27"))
+
+      expect(File.fnmatch?("dependents{,_#{test_formulae.previous_run_artifact_specifier}*}",
+                           "dependents_xcode-27", File::FNM_EXTGLOB)).to be(true)
+    end
+  end
 end
