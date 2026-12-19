@@ -74,7 +74,7 @@ If the upload job fails with `has no valid attestation bundle!`, nothing was pub
 The other three workflows have kept publishing.
 Open a Homebrew/brew issue with the message.
 The update has to wait until a stable release of `brew` that verifies the new form has been out for [a week](Homebrew-brew-Maintainer-Guide.md#rotation-policy), so that users have it before the first bottle that needs it.
-That `brew` must be in the `ghcr.io/homebrew/brew:main` image the workflows run and, where users verify attestations by default, in a stable release first.
+That `brew` must be in the `ghcr.io/homebrew/brew:main` image the workflows run and in a stable release first, as users verify attestations by default.
 If the stable release refuses the bottle in step 6, revert the pin as well and rebottle the formula again, so that its users get a bottle they can verify.
 
 See [Common Issues for Maintainers](Common-Issues-for-Maintainers.md#bottle-publication-rejected-an-attestation-bundle) when publication is already failing.
