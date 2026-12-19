@@ -12,15 +12,15 @@ HOMEBREW_MINIMUM_GIT_VERSION="2.30.0"
 
 setup_git()
 {
-  local system_git="/usr/bin/git" developer_dir
+  local system_git="/usr/bin/git"
   if [[ -n "${HOMEBREW_MACOS}" && -x /usr/bin/xcode-select ]]
   then
+    [[ -n "${XCODE_SELECT_PATH+set}" ]] || odie "XCODE_SELECT_PATH must be set before setup_git is called!"
     # /usr/bin/git opens an installation prompt without developer tools.
-    developer_dir="$(/usr/bin/xcode-select -print-path 2>/dev/null)"
     system_git=""
-    if [[ -n "${developer_dir}" && "${developer_dir}" != / ]]
+    if [[ -n "${XCODE_SELECT_PATH}" && "${XCODE_SELECT_PATH}" != / ]]
     then
-      system_git="${developer_dir}/usr/bin/git"
+      system_git="${XCODE_SELECT_PATH}/usr/bin/git"
     fi
   fi
   select_tool git "${HOMEBREW_MINIMUM_GIT_VERSION}" "${HOMEBREW_PREFIX}/opt/git/bin/git" \

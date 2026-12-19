@@ -33,7 +33,8 @@ select_tool()
   local cached_system_usable
   local candidate output version version_number best_version=0 temporary_file i minimum_number label="${tool/git/Git}"
   local version_regex="^${tool}(,? version)? ([0-9]+\.[0-9]+(\.[0-9]+)?)"
-  minimum_number="$(numeric "${minimum}")"
+  numeric "${minimum}"
+  minimum_number="${NUMERIC}"
   HOMEBREW_SELECTED_TOOL=""
   HOMEBREW_SELECTED_TOOL_VERSION=""
   HOMEBREW_SYSTEM_TOOL_USABLE=0
@@ -71,7 +72,7 @@ select_tool()
     [[ "${key}" == "${cached_key}" && -x "${cached_path}" && "${cached_version}" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] &&
     [[ "${cached_path}" == "${brewed}" || "${cached_path}" == "${system}" || "${cached_path}" == "${suggested}" ]] &&
     [[ "${cached_system_usable}" == 0 || "${cached_system_usable}" == 1 ]] &&
-    [[ "$(numeric "${cached_version}")" -ge "${minimum_number}" ]]
+    numeric "${cached_version}" && [[ "${NUMERIC}" -ge "${minimum_number}" ]]
   then
     HOMEBREW_SELECTED_TOOL="${cached_path}"
     HOMEBREW_SELECTED_TOOL_VERSION="${cached_version}"
@@ -94,7 +95,8 @@ select_tool()
       if output="$("${candidate}" --version 2>/dev/null)" && [[ "${output}" =~ ${version_regex} ]]
       then
         version="${BASH_REMATCH[2]}"
-        version_number="$(numeric "${version}")"
+        numeric "${version}"
+        version_number="${NUMERIC}"
       elif [[ -n "${report_probe_errors}" ]]
       then
         # Keep stderr separate from the version we parse on stdout.
