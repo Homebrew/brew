@@ -57,6 +57,13 @@ module Homebrew
     end
 
     sig { returns(T::Boolean) }
+    def verify_attestations?
+      return false if EnvConfig.no_verify_attestations?
+
+      ENV["HOMEBREW_VERIFY_ATTESTATIONS"].present? || EnvConfig.developer?
+    end
+
+    sig { returns(T::Boolean) }
     def automatically_set_no_install_from_api?
       ENV["HOMEBREW_AUTOMATICALLY_SET_NO_INSTALL_FROM_API"].present?
     end

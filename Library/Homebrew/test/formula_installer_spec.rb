@@ -849,14 +849,8 @@ RSpec.describe FormulaInstaller do
       installer.enqueue_fetch
     end
 
-    context "when verifying attestations for a third-party tap" do
-      let(:formula) do
-        tap = Tap.fetch("thirdparty", "tap")
-        path = Formulary.find_formula_in_tap("fformula-name", tap)
-        Class.new(Formula) do
-          url "https://brew.sh/fformula-name-1.0.tar.gz"
-        end.new("fformula-name", path, :stable, tap:)
-      end
+    context "when verifying attestations" do
+      let(:formula) { TestballBottle.new(tap: CoreTap.instance) }
 
       before do
         allow(Homebrew::EnvConfig).to receive(:verify_attestations?).and_return(true)
@@ -866,6 +860,14 @@ RSpec.describe FormulaInstaller do
         expect(installer).to receive(:fetch_dependencies).ordered
         expect(installer).to receive(:fetch_bottle_tab).with(enqueue: true).ordered
         expect(download_queue).to receive(:enqueue).with(bottle, check_attestation: true).ordered
+
+        installer.enqueue_fetch
+      end
+
+      it "enqueues a third-party tap's bottle unverified, sparing it a manifest that is not checked" do
+        allow(formula).to receive(:tap).and_return(Tap.fetch("thirdparty", "tap"))
+        allow(installer).to receive(:fetch_dependencies)
+        expect(download_queue).to receive(:enqueue).with(bottle, check_attestation: false)
 
         installer.enqueue_fetch
       end
