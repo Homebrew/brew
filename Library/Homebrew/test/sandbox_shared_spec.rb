@@ -7,6 +7,19 @@ require "unpack_strategy"
 RSpec.describe Sandbox do
   subject(:sandbox) { described_class.new }
 
+  describe "::ruby_command" do
+    it "passes each Ruby load path separately and preserves their order" do
+      script = HOMEBREW_LIBRARY_PATH/"sandbox_operation.rb"
+      command = described_class.ruby_command("sandbox_operation.rb", "example")
+
+      expect(command).to eq([
+        *HOMEBREW_RUBY_EXEC_ARGS,
+        *$LOAD_PATH.flat_map { |path| ["-I", path] },
+        "--", script, "example"
+      ])
+    end
+  end
+
   describe "::isolate_operation?" do
     before do
       ENV.delete("HOMEBREW_SANDBOX")

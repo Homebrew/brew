@@ -214,7 +214,8 @@ class Sandbox
   # Launch Homebrew's worker scripts with the same Ruby and library paths.
   sig { params(file: String, args: T.any(String, Pathname)).returns(T::Array[T.any(String, Pathname)]) }
   def self.ruby_command(file, *args)
-    [*HOMEBREW_RUBY_EXEC_ARGS, "-I", $LOAD_PATH.join(File::PATH_SEPARATOR),
+    # Pass load paths separately to keep the size of each argument small.
+    [*HOMEBREW_RUBY_EXEC_ARGS, *$LOAD_PATH.flat_map { |path| ["-I", path] },
      "--", HOMEBREW_LIBRARY_PATH/file, *args]
   end
 
