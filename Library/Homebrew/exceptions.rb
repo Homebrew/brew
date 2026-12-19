@@ -139,7 +139,9 @@ class FormulaOrCaskUnavailableError < RuntimeError
     require "api/env"
     require "formula"
 
-    similar_formula_names = Homebrew::API.with_no_api_env_if_needed(@without_api) { Formula.fuzzy_search(name) }
+    similar_formula_names = Homebrew::API.with_no_api_env_if_needed(@without_api) do
+      Utils.fuzzy_search(Formula.full_names, name)
+    end
     return "" if similar_formula_names.blank?
 
     "Did you mean #{Utils::Text.to_sentence(similar_formula_names, conjunction: "or")}?"

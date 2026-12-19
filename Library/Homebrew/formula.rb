@@ -9,7 +9,6 @@ require "autobump/dsl"
 require "deprecate_disable/dsl"
 require "homepage/dsl"
 require "cache_store"
-require "did_you_mean"
 require "keg_only_reason"
 require "lock_file"
 require "formula_pin"
@@ -2927,17 +2926,6 @@ class Formula # rubocop:disable Metrics/ClassLength
   sig { returns(T::Array[String]) }
   def self.alias_full_names
     @alias_full_names ||= core_aliases + tap_aliases
-  end
-
-  # Returns a list of approximately matching formula names, but not the complete match.
-  sig { params(name: String).returns(T::Array[String]) }
-  def self.fuzzy_search(name)
-    checker = @spell_checker
-    unless checker
-      checker = DidYouMean::SpellChecker.new(dictionary: (names + full_names).uniq)
-      @spell_checker = T.let(checker, T.nilable(DidYouMean::SpellChecker))
-    end
-    T.cast(checker.correct(name), T::Array[String])
   end
 
   T::Sig::WithoutRuntime.sig { params(name: String).returns(Formula) }

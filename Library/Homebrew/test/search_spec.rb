@@ -68,7 +68,7 @@ RSpec.describe Homebrew::Search do
     before do
       allow($stdout).to receive(:tty?).and_return(true)
 
-      allow(Formula).to receive_messages(full_names: ["testball", fork_name], alias_full_names: [], fuzzy_search: [])
+      allow(Formula).to receive_messages(full_names: ["testball", fork_name], alias_full_names: [])
       [CoreTap.instance, Tap.fetch("thirdparty/foo")].each do |tap|
         testball = formula("testball", tap:, url: "https://brew.sh/testball-1.0.tar.gz")
         allow(Formulary).to receive(:factory).with(testball.full_name).and_return(testball)
@@ -129,19 +129,24 @@ RSpec.describe Homebrew::Search do
       expect(described_class.search_formulae(/testball/)).to eq(["testball"])
     end
 
-    it "skips fuzzy matches from untrusted taps" do
-      allow(Formula).to receive(:fuzzy_search).with("testball").and_return(["untrusted"])
-      allow(Formulary).to receive(:factory).with("untrusted").and_raise(Homebrew::UntrustedTapError)
+    it "lists a qualified formula from an untrusted tap by name" do
+      allow(Formulary).to receive(:factory).with("thirdparty/foo/untrusted").and_raise(Homebrew::UntrustedTapError)
 
-      expect(described_class.search_formulae("testball")).to eq(["testball"])
+      expect(described_class.search_formulae("thirdparty/foo/untrusted")).to eq(["thirdparty/foo/untrusted"])
     end
 
-    it "skips fuzzy matches found in several taps" do
-      allow(Formula).to receive(:fuzzy_search).with("testball").and_return(["ambiguous"])
-      allow(Formulary).to receive(:factory).with("ambiguous")
-                                           .and_raise(TapFormulaAmbiguityError.new("ambiguous", []))
+    it "lists a qualified formula that cannot be read by name" do
+      error = FormulaUnreadableError.new("thirdparty/foo/broken", StandardError.new)
+      allow(Formulary).to receive(:factory).with("thirdparty/foo/broken").and_raise(error)
 
-      expect(described_class.search_formulae("testball")).to eq(["testball"])
+      expect(described_class.search_formulae("thirdparty/foo/broken")).to eq(["thirdparty/foo/broken"])
+    end
+
+    it "lists a qualified formula whose class is missing by name" do
+      error = FormulaClassUnavailableError.new("thirdparty/foo/broken", "broken.rb", "Broken", [])
+      allow(Formulary).to receive(:factory).with("thirdparty/foo/broken").and_raise(error)
+
+      expect(described_class.search_formulae("thirdparty/foo/broken")).to eq(["thirdparty/foo/broken"])
     end
 
     it "shows only the installed icon for installed formulae" do
@@ -187,10 +192,37 @@ RSpec.describe Homebrew::Search do
       expect(described_class.search_casks(/testball/)).to eq(["testball"])
     end
 
-    it "skips casks from untrusted taps" do
+    it "lists casks from untrusted taps by name" do
       allow(Cask::CaskLoader).to receive(:load_from_name).with("testball").and_raise(Homebrew::UntrustedTapError)
 
-      expect(described_class.search_casks(/testball/)).to be_empty
+      expect(described_class.search_casks(/testball/)).to eq(["testball"])
+    end
+
+    it "lists a qualified cask from an untrusted tap by name" do
+      allow(Cask::CaskLoader).to receive(:load).with("foo/bar/untrusted").and_raise(Homebrew::UntrustedTapError)
+
+      expect(described_class.search_casks("foo/bar/untrusted")).to eq(["foo/bar/untrusted"])
+    end
+
+    it "lists invalid casks by name" do
+      error = Cask::CaskInvalidError.new("testball")
+      allow(Cask::CaskLoader).to receive(:load_from_name).with("testball").and_raise(error)
+
+      expect(described_class.search_casks(/testball/)).to eq(["testball"])
+    end
+
+    it "lists unreadable casks by name" do
+      error = Cask::CaskUnreadableError.new("testball")
+      allow(Cask::CaskLoader).to receive(:load_from_name).with("testball").and_raise(error)
+
+      expect(described_class.search_casks(/testball/)).to eq(["testball"])
+    end
+
+    it "lists a qualified invalid cask by name" do
+      error = Cask::CaskInvalidError.new("invalid")
+      allow(Cask::CaskLoader).to receive(:load).with("foo/bar/invalid").and_raise(error)
+
+      expect(described_class.search_casks("foo/bar/invalid")).to eq(["foo/bar/invalid"])
     end
 
     it "hides macOS-only casks on Linux", :needs_linux do
