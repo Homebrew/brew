@@ -22,6 +22,30 @@ RSpec.describe Homebrew::Cmd::SearchCmd do
     described_class.new(["--desc", "testball"]).run
   end
 
+  context "with a misspelt name that a core formula and packages in untrusted taps resemble" do
+    before do
+      allow_any_instance_of(StringIO).to receive(:tty?).and_return(true)
+      allow(Homebrew::MissingFormula).to receive(:reason).and_return(nil)
+      allow(Formula).to receive_messages(full_names:       %w[testball foo/bar/testball foo/baz/testball],
+                                         alias_full_names: [])
+      allow(Formulary).to receive(:factory).and_raise(Homebrew::UntrustedTapError)
+      allow(Formulary).to receive(:factory).with("testball")
+                                           .and_return(formula("testball", url: "https://brew.sh/testball-1.0.tar.gz"))
+      allow(Tap).to receive(:flat_map).and_return(["foo/bar/testbelt"])
+      allow(Cask::CaskLoader).to receive(:load).with("foo/bar/testbelt").and_raise(Homebrew::UntrustedTapError)
+    end
+
+    it "lists each by full name, formulae first" do
+      expect { described_class.new(["testbell"]).run }.to output(<<~EOS).to_stdout
+        ==> Formulae
+        testball                   foo/bar/testball           foo/baz/testball
+
+        ==> Casks
+        foo/bar/testbelt
+      EOS
+    end
+  end
+
   describe "::print_missing_formula_help" do
     let(:search_cmd) { described_class.new([""]) }
 
