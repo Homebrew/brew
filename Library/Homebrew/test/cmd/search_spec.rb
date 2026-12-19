@@ -24,6 +24,8 @@ RSpec.describe Homebrew::Cmd::SearchCmd do
 
   context "with a misspelt name that a core formula and packages in untrusted taps resemble" do
     before do
+      ENV["HOMEBREW_NO_COLOR"] = "1"
+      allow(Tty).to receive(:width).and_return(80)
       allow_any_instance_of(StringIO).to receive(:tty?).and_return(true)
       allow(Homebrew::MissingFormula).to receive(:reason).and_return(nil)
       allow(Formula).to receive_messages(full_names:       %w[testball foo/bar/testball foo/baz/testball],
