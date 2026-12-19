@@ -58,7 +58,7 @@ module Homebrew
       if string_or_regex.is_a?(String)
         results |= Formula.fuzzy_search(string_or_regex).filter_map do |n|
           Formulary.factory(n).full_name
-        rescue Homebrew::UntrustedTapError
+        rescue Homebrew::UntrustedTapError, TapFormulaAmbiguityError
           nil
         end
       end

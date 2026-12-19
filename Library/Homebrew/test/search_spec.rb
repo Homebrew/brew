@@ -136,6 +136,14 @@ RSpec.describe Homebrew::Search do
       expect(described_class.search_formulae("testball")).to eq(["testball"])
     end
 
+    it "skips fuzzy matches found in several taps" do
+      allow(Formula).to receive(:fuzzy_search).with("testball").and_return(["ambiguous"])
+      allow(Formulary).to receive(:factory).with("ambiguous")
+                                           .and_raise(TapFormulaAmbiguityError.new("ambiguous", []))
+
+      expect(described_class.search_formulae("testball")).to eq(["testball"])
+    end
+
     it "shows only the installed icon for installed formulae" do
       allow(formula).to receive_messages(any_version_installed?: true, pinned?: true)
 
