@@ -1477,6 +1477,9 @@ Show what would be uninstalled and autoremoved, but do not actually remove anyth
 \fB\-\-zap\fP
 Remove all files associated with a \fIcask\fP\&\. \fIMay remove files which are shared between applications\.\fP
 .TP
+\fB\-\-no\-zap\fP
+Do not remove all preference files associated with a \fIcask\fP\&\.
+.TP
 \fB\-\-ignore\-dependencies\fP
 Don\[u2019]t fail uninstall, even if \fIformula\fP is a dependency of any installed formulae\.
 .TP
@@ -3350,6 +3353,9 @@ Use this path as the temporary directory for building packages\. Changing this m
 .P
 \fIDefault:\fP macOS: \fB/private/tmp\fP, Linux: \fB/var/tmp\fP\&\.
 .RE
+.TP
+\fBHOMEBREW_UNINSTALL_ALWAYS_ZAP\fP
+If set, removes all files associated with a cask when uninstalling it by default\.
 .TP
 \fBHOMEBREW_UPDATE_TO_TAG\fP
 If set, always use the latest stable tag (even if developer commands have been run)\.

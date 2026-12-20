@@ -2339,6 +2339,10 @@ Uninstall a *`formula`* or *`cask`*.
 : Remove all files associated with a *`cask`*. *May remove files which are
   shared between applications.*
 
+`--no-zap`
+
+: Do not remove all preference files associated with a *`cask`*.
+
 `--ignore-dependencies`
 
 : Don't fail uninstall, even if *`formula`* is a dependency of any installed
@@ -5217,6 +5221,11 @@ For MDM configuration, package restrictions and policy ownership, see:
   FileVault or custom SSD configurations.
   
   *Default:* macOS: `/private/tmp`, Linux: `/var/tmp`.
+
+`HOMEBREW_UNINSTALL_ALWAYS_ZAP`
+
+: If set, removes all files associated with a cask when uninstalling it by
+  default.
 
 `HOMEBREW_UPDATE_TO_TAG`
 

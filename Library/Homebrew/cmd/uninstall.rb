@@ -29,7 +29,7 @@ module Homebrew
                description: "Remove all files associated with a <cask>. " \
                             "*May remove files which are shared between applications.*"
         switch "--no-zap",
-               description: "Do not remove all files associated with a <cask>."
+               description: "Do not remove all preference files associated with a <cask>."
         switch "--ignore-dependencies",
                description: "Don't fail uninstall, even if <formula> is a dependency of any installed " \
                             "formulae."

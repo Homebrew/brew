@@ -3383,6 +3383,7 @@ _brew_uninstall() {
       --formula
       --help
       --ignore-dependencies
+      --no-zap
       --quiet
       --verbose
       --zap

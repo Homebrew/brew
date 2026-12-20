@@ -2755,9 +2755,10 @@ _brew_uninstall() {
     '--force[Delete all installed versions of formula. Uninstall even if cask is not installed, overwrite existing files and ignore errors when removing files]' \
     '--help[Show this message]' \
     '--ignore-dependencies[Don'\''t fail uninstall, even if formula is a dependency of any installed formulae]' \
+    '(--zap)--no-zap[Do not remove all preference files associated with a cask]' \
     '--quiet[Make some output more quiet]' \
     '--verbose[Make some output more verbose]' \
-    '(--formula)--zap[Remove all files associated with a cask. *May remove files which are shared between applications.*]' \
+    '(--formula --no-zap)--zap[Remove all files associated with a cask. *May remove files which are shared between applications.*]' \
     - installed_formula \
     '(--cask --zap)--formula[Treat all named arguments as formulae]' \
     '*:installed_formula:__brew_installed_formulae' \

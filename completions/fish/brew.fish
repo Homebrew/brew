@@ -2154,6 +2154,7 @@ __fish_brew_complete_arg 'uninstall' -l force -d 'Delete all installed versions 
 __fish_brew_complete_arg 'uninstall' -l formula -d 'Treat all named arguments as formulae'
 __fish_brew_complete_arg 'uninstall' -l help -d 'Show this message'
 __fish_brew_complete_arg 'uninstall' -l ignore-dependencies -d 'Don\'t fail uninstall, even if formula is a dependency of any installed formulae'
+__fish_brew_complete_arg 'uninstall' -l no-zap -d 'Do not remove all preference files associated with a cask'
 __fish_brew_complete_arg 'uninstall' -l quiet -d 'Make some output more quiet'
 __fish_brew_complete_arg 'uninstall' -l verbose -d 'Make some output more verbose'
 __fish_brew_complete_arg 'uninstall' -l zap -d 'Remove all files associated with a cask. *May remove files which are shared between applications.*'
