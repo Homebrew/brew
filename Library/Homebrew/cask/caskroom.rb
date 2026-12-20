@@ -88,6 +88,20 @@ module Cask
       cask_token || token
     end
 
+    # Resolve bare and tap-qualified dependencies, preferring current tokens over old ones.
+    sig { params(casks: T::Array[Cask]).returns(T::Hash[String, Cask]) }
+    def self.casks_by_name(casks)
+      casks.each_with_object({}) do |cask, index|
+        tap = cask.tap
+        index[cask.token] = cask
+        index["#{tap.name}/#{cask.token}"] = cask if tap
+        cask.old_tokens.each do |token|
+          index[token] ||= cask
+          index["#{tap.name}/#{token}"] ||= cask if tap
+        end
+      end
+    end
+
     # Get installed casks, optionally limited to specific Caskroom tokens.
     #
     # A Caskroom directory for a cask that has been renamed but not yet migrated loads

@@ -236,6 +236,44 @@ RSpec.describe Cask::Uninstall, :cask do
   end
 
   describe ".check_dependent_casks" do
+    test_each(%w[user/apps User/Apps homebrew/cask]) do |tap|
+      it "matches dependencies qualified with #{tap} only for the requested tap" do
+        app = Cask::Cask.new("app") { depends_on cask: ["#{tap}/helper", "other/tap/runtime"] }
+        targets = %w[helper runtime].map { |token| Cask::Cask.new(token, tap: Tap.fetch(tap)) }
+        allow(Cask::Caskroom).to receive(:casks).and_return([app, *targets])
+
+        expect { described_class.check_dependent_casks(*targets, named_args: %w[helper runtime]) }
+          .to output(/Refusing to uninstall helper\nbecause it is required by app/).to_stderr
+      end
+    end
+
+    it "uses the installed tap when the uninstall target has none" do
+      app = Cask::Cask.new("app") { depends_on cask: "user/apps/helper" }
+      helper = Cask::Cask.new("helper", tap: Tap.fetch("user/apps"))
+      allow(Cask::Caskroom).to receive(:casks).and_return([app, helper])
+
+      expect { described_class.check_dependent_casks(Cask::Cask.new("helper"), named_args: ["helper"]) }
+        .to output(/Refusing to uninstall helper\nbecause it is required by app/).to_stderr
+    end
+
+    it "matches a dependency on a bare old token" do
+      app = Cask::Cask.new("app") { depends_on cask: "old-helper" }
+      helper = Cask::Cask.new("helper", tap: Tap.fetch("user/apps"))
+      allow(helper).to receive(:old_tokens).and_return(["old-helper"])
+      allow(Cask::Caskroom).to receive(:casks).and_return([app, helper])
+
+      expect { described_class.check_dependent_casks(helper) }.to output(/Refusing to uninstall helper/).to_stderr
+    end
+
+    it "prefers an installed token to a different cask's old token" do
+      app = Cask::Cask.new("app") { depends_on cask: "helper" }
+      renamed = Cask::Cask.new("new-helper", tap: Tap.fetch("user/apps"))
+      allow(renamed).to receive(:old_tokens).and_return(["helper"])
+      allow(Cask::Caskroom).to receive(:casks).and_return([app, Cask::Cask.new("helper"), renamed])
+
+      expect { described_class.check_dependent_casks(renamed) }.not_to output.to_stderr
+    end
+
     context "when trying to uninstall a cask with dependents" do
       let!(:depends_on_cask) { Cask::CaskLoader.from_path(cask_path("with-depends-on-cask")) }
 

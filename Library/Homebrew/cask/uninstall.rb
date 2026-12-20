@@ -1,7 +1,7 @@
 # typed: strict
 # frozen_string_literal: true
 
-require "cask_dependent"
+require "cask/caskroom"
 require "dependents_message"
 require "utils/output"
 
@@ -74,20 +74,20 @@ module Cask
 
     sig { params(casks: ::Cask::Cask, named_args: T::Array[String]).void }
     def self.check_dependent_casks(*casks, named_args: [])
+      return if casks.empty?
+
       dependents = []
-      all_requireds = casks.map(&:token)
       requireds = Set.new
-      caskroom = ::Cask::Caskroom.casks
+      all_installed = Caskroom.casks
+      remaining = all_installed - casks
+      installed = Caskroom.casks_by_name(casks + all_installed)
 
-      caskroom.each do |dependent|
-        next if all_requireds.include?(dependent.token)
+      remaining.each do |dependent|
+        dependencies = dependent.depends_on.cask.filter_map { |ref| installed[ref.downcase] }
+        required = dependencies.intersection(casks)
+        next if required.empty?
 
-        d = CaskDependent.new(dependent)
-        dependencies = d.requirements.filter_map { |r| r.cask if r.is_a?(CaskDependent::Requirement) }
-        found_dependents = dependencies.intersection(all_requireds)
-        next if found_dependents.empty?
-
-        requireds += found_dependents
+        requireds.merge(required.map(&:token))
         dependents << dependent.token
       end
 

@@ -132,23 +132,30 @@ RSpec.describe Homebrew::Cmd::Bundle::CleanupSubcommand do
     end
 
     it "computes which casks to uninstall" do
-      cask_123 = instance_double(Cask::Cask, to_s: "123", old_tokens: [], depends_on: {})
-      cask_456 = instance_double(Cask::Cask, to_s: "456", old_tokens: [])
-      allow(Homebrew::Bundle::Cask).to receive(:casks).and_return([cask_123, cask_456])
+      allow(Homebrew::Bundle::Cask).to receive(:casks).and_return([Cask::Cask.new("123"), Cask::Cask.new("456")])
       expect(described_class.casks_to_uninstall).to eql(%w[456])
     end
 
     describe ".casks_to_uninstall" do
-      before do
-        cask_123 = instance_double(Cask::Cask, to_s: "123", old_tokens: [], depends_on: { cask: ["dependency"] })
-        dependency = instance_double(Cask::Cask, to_s: "dependency", old_tokens: [], depends_on: { cask: ["nested"] })
-        nested = instance_double(Cask::Cask, to_s: "nested", old_tokens: [], depends_on: {})
-        cask_456 = instance_double(Cask::Cask, to_s: "456", old_tokens: [])
-        allow(Homebrew::Bundle::Cask).to receive(:casks).and_return([cask_123, dependency, nested, cask_456])
+      test_each(%w[dependency user/apps/dependency User/Apps/dependency user/apps/old-dependency]) do |ref|
+        it "keeps the installed dependency and its dependencies for #{ref}" do
+          app = Cask::Cask.new("123") { depends_on cask: [ref, "other/tap/456"] }
+          dependency = Cask::Cask.new("dependency", tap: Tap.fetch("user/apps")) { depends_on cask: "nested" }
+          allow(dependency).to receive(:old_tokens).and_return(["old-dependency"])
+          allow(Homebrew::Bundle::Cask).to receive(:casks).and_return([
+            app, dependency, Cask::Cask.new("nested"), Cask::Cask.new("456", tap: Tap.fetch("user/apps"))
+          ])
+
+          expect(described_class.casks_to_uninstall).to eql(%w[456])
+        end
       end
 
-      it "keeps casks that Brewfile casks depend on" do
-        expect(described_class.casks_to_uninstall).to eql(%w[456])
+      it "keeps an installed third-party cask listed by its old token" do
+        renamed = Cask::Cask.new("renamed", tap: Tap.fetch("user/apps"))
+        allow(renamed).to receive(:old_tokens).and_return(["123"])
+        allow(Homebrew::Bundle::Cask).to receive(:casks).and_return([renamed])
+
+        expect(described_class.casks_to_uninstall).to be_empty
       end
     end
 
@@ -249,7 +256,7 @@ RSpec.describe Homebrew::Cmd::Bundle::CleanupSubcommand do
         described_class.read_dsl_from_brewfile!
 
         allow(Homebrew::Bundle::Cask).to receive(:casks).and_return([
-          instance_double(Cask::Cask, to_s: "foo", old_tokens: [], depends_on: {}),
+          Cask::Cask.new("foo", tap: Tap.fetch("homebrew/tap")),
         ])
         allow(Homebrew::Bundle::Brew).to receive(:formulae).and_return([])
       end
@@ -259,6 +266,21 @@ RSpec.describe Homebrew::Cmd::Bundle::CleanupSubcommand do
           receive(:tap_names).and_return(%w[homebrew/core homebrew/tap])
 
         expect([described_class.casks_to_uninstall, described_class.taps_to_untap]).to all(be_empty)
+      end
+    end
+
+    context "with a cask dependency from another tap" do
+      before do
+        described_class.read_dsl_from_brewfile!(dsl: Homebrew::Bundle::Dsl.new(StringIO.new('cask "user/apps/app"')))
+        app = Cask::Cask.new("app", tap: Tap.fetch("user/apps")) { depends_on cask: "other/tools/helper" }
+        helper = Cask::Cask.new("helper", tap: Tap.fetch("other/tools"))
+        allow(Homebrew::Bundle::Cask).to receive(:casks).and_return([app, helper])
+        allow(Homebrew::Bundle::Brew).to receive(:formulae).and_return([])
+        allow(Homebrew::Bundle::Tap).to receive(:tap_names).and_return(%w[user/apps other/tools])
+      end
+
+      it "keeps the dependency's tap even when the Brewfile does not name it" do
+        expect(described_class.taps_to_untap).to be_empty
       end
     end
 
