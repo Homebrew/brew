@@ -135,6 +135,12 @@ RSpec.describe Homebrew::Search do
       expect(described_class.search_formulae("thirdparty/foo/untrusted")).to eq(["thirdparty/foo/untrusted"])
     end
 
+    it "skips a qualified formula from an untrusted tap when only loadable ones are wanted" do
+      allow(Formulary).to receive(:factory).with("thirdparty/foo/untrusted").and_raise(Homebrew::UntrustedTapError)
+
+      expect(described_class.search_formulae("thirdparty/foo/untrusted", loadable_only: true)).to eq([])
+    end
+
     it "lists a qualified formula that cannot be read by name" do
       error = FormulaUnreadableError.new("thirdparty/foo/broken", StandardError.new)
       allow(Formulary).to receive(:factory).with("thirdparty/foo/broken").and_raise(error)
@@ -202,6 +208,12 @@ RSpec.describe Homebrew::Search do
       allow(Cask::CaskLoader).to receive(:load).with("foo/bar/untrusted").and_raise(Homebrew::UntrustedTapError)
 
       expect(described_class.search_casks("foo/bar/untrusted")).to eq(["foo/bar/untrusted"])
+    end
+
+    it "skips a qualified cask from an untrusted tap when only loadable ones are wanted" do
+      allow(Cask::CaskLoader).to receive(:load).with("foo/bar/untrusted").and_raise(Homebrew::UntrustedTapError)
+
+      expect(described_class.search_casks("foo/bar/untrusted", loadable_only: true)).to eq([])
     end
 
     it "lists invalid casks by name" do
@@ -283,6 +295,24 @@ RSpec.describe Homebrew::Search do
 
       expect([described_class.search_casks("pharo"), described_class.search_casks(fork_name)])
         .to eq([["pharo", marked_fork], [marked_fork]])
+    end
+  end
+
+  describe ".search_names" do
+    before do
+      allow(Formula).to receive_messages(full_names: ["foo/bar/testball"], alias_full_names: [])
+      allow(Formulary).to receive(:factory).with("foo/bar/testball").and_raise(Homebrew::UntrustedTapError)
+      allow(Tap).to receive(:flat_map).and_return(["foo/bar/testball"])
+      allow(Cask::CaskLoader).to receive(:load).with("foo/bar/testball").and_raise(Homebrew::UntrustedTapError)
+    end
+
+    it "leaves out packages that cannot be loaded whichever types are searched" do
+      results = [[], ["--formula"], ["--cask"]].flat_map do |flags|
+        args = Homebrew::Cmd::Desc.new([*flags, "min_arg_placeholder"]).args
+        described_class.search_names("testball", args, loadable_only: true)
+      end
+
+      expect(results).to all(be_empty)
     end
   end
 

@@ -617,7 +617,7 @@ module Homebrew
 
         # Don't treat formula/cask name as a regex
         string_or_regex = name
-        all_formulae, all_casks = Search.search_names(string_or_regex, args)
+        all_formulae, all_casks = Search.search_names(string_or_regex, args, loadable_only: true)
 
         if all_formulae.any?
           ohai "Formulae", Formatter.columns(all_formulae)

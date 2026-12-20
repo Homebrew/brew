@@ -47,13 +47,13 @@ module Homebrew
       end
     end
 
-    sig { params(string_or_regex: T.any(Regexp, String)).returns(T::Array[String]) }
-    def self.search_formulae(string_or_regex)
+    sig { params(string_or_regex: T.any(Regexp, String), loadable_only: T::Boolean).returns(T::Array[String]) }
+    def self.search_formulae(string_or_regex, loadable_only: false)
       if string_or_regex.is_a?(String) && string_or_regex.match?(HOMEBREW_TAP_FORMULA_REGEX)
         return begin
           Array(format_search_result(Formulary.factory(string_or_regex)))
         rescue *UNLOADABLE_PACKAGE_ERRORS
-          [string_or_regex]
+          loadable_only ? [] : [string_or_regex]
         rescue FormulaUnavailableError
           []
         end
@@ -75,7 +75,7 @@ module Homebrew
         formula = begin
           Formulary.factory(name)
         rescue
-          next if aliases.include?(name)
+          next if aliases.include?(name) || loadable_only
 
           next name
         end
@@ -87,15 +87,15 @@ module Homebrew
       end
     end
 
-    sig { params(string_or_regex: T.any(Regexp, String)).returns(T::Array[String]) }
-    def self.search_casks(string_or_regex)
+    sig { params(string_or_regex: T.any(Regexp, String), loadable_only: T::Boolean).returns(T::Array[String]) }
+    def self.search_casks(string_or_regex, loadable_only: false)
       require "cask/cask_loader"
 
       if string_or_regex.is_a?(String) && string_or_regex.match?(HOMEBREW_TAP_CASK_REGEX)
         return begin
           Array(format_search_result(Cask::CaskLoader.load(string_or_regex)))
         rescue *UNLOADABLE_PACKAGE_ERRORS
-          [string_or_regex]
+          loadable_only ? [] : [string_or_regex]
         rescue Cask::CaskUnavailableError
           []
         end
@@ -115,7 +115,7 @@ module Homebrew
         end
         format_search_result(cask)
       rescue *UNLOADABLE_PACKAGE_ERRORS
-        name
+        name unless loadable_only
       rescue Cask::CaskUnavailableError
         nil
       end.uniq

@@ -642,6 +642,43 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
     cmd.report_missing_package("user/repo/missing", FormulaOrCaskUnavailableError.new("user/repo/missing"))
   end
 
+  context "with a misspelt name that core packages and ones in an untrusted tap resemble" do
+    let!(:cmd) { described_class.new(["testbell"]) }
+
+    before do
+      ENV["HOMEBREW_NO_COLOR"] = "1"
+      cask = Cask::Cask.new("testbelt")
+      allow(cask).to receive_messages(deprecated?: false, disabled?: false, incompatible?: false,
+                                      supports_linux?: true)
+      allow(Homebrew::MissingFormula).to receive(:reason).and_return(nil)
+      allow(Formula).to receive_messages(full_names: %w[testball foo/bar/testball], alias_full_names: [])
+      allow(Formulary).to receive(:factory).with("foo/bar/testball").and_raise(Homebrew::UntrustedTapError)
+      allow(Formulary).to receive(:factory).with("testball")
+                                           .and_return(formula("testball", url: "https://brew.sh/testball-1.0.tar.gz"))
+      allow(Tap).to receive(:flat_map).and_return(%w[testbelt foo/bar/testbelt])
+      allow(Cask::CaskLoader).to receive(:load).with("foo/bar/testbelt").and_raise(Homebrew::UntrustedTapError)
+      allow(Cask::CaskLoader).to receive(:load_from_name).with("testbelt").and_return(cask)
+    end
+
+    it "suggests only the ones it can load" do
+      expect { cmd.report_missing_package("testbell", FormulaOrCaskUnavailableError.new("testbell")) }
+        .to output(<<~EOS).to_stdout
+          ==> Searching for similarly named formulae and casks...
+          ==> Formulae
+          testball
+
+          To install testball, run:
+            brew install testball
+
+          ==> Casks
+          testbelt
+
+          To install testbelt, run:
+            brew install --cask testbelt
+        EOS
+    end
+  end
+
   def stub_install_cleanup
     allow(Homebrew::Cleanup).to receive(:periodic_clean!)
     allow(Homebrew.messages).to receive(:display_messages)
