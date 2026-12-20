@@ -45,6 +45,8 @@ module Homebrew
         end
 
         files = load_logs(formula.logs)
+        odie "No logs." if files.empty?
+
         build_time = formula.logs.ctime
         timestamp = build_time.strftime("%Y-%m-%d_%H-%M-%S")
 
@@ -127,22 +129,36 @@ module Homebrew
       sig { params(dir: Pathname, basedir: Pathname).returns(T::Hash[String, { content: String }]) }
       def load_logs(dir, basedir = dir)
         logs = {}
-        if dir.exist?
-          dir.children.sort.each do |file|
-            if file.directory?
-              logs.merge! load_logs(file, basedir)
-            else
-              contents = file.size? ? file.read : "empty log"
+        if dir == basedir
+          cache = HOMEBREW_CACHE.expand_path
+          root = HOMEBREW_LOGS.ascend.include?(cache) ? cache : HOMEBREW_LOGS
+          dir.relative_path_from(root).descend do |path|
+            return logs unless (root/path).lstat.directory?
+          end
+        end
+
+        dir.children.sort.each do |file|
+          stat = file.lstat
+          if stat.directory?
+            logs.merge! load_logs(file, basedir)
+          elsif stat.file?
+            File.open(file, File::RDONLY | File::NOFOLLOW | File::NONBLOCK) do |log|
+              next unless log.stat.file?
+
+              contents = log.size.positive? ? log.read : "empty log"
               # small enough to avoid GitHub "unicorn" page-load-timeout errors
               max_file_size = 1_000_000
               contents = GistLogs.truncate_text_to_approximate_size(contents, max_file_size, front_weight: 0.2)
               logs[file.relative_path_from(basedir).to_s.tr("/", ":")] = { content: contents }
             end
           end
+        rescue Errno::ENOENT, Errno::ELOOP
+          next
         end
-        odie "No logs." if logs.empty?
 
         logs
+      rescue Errno::ENOENT, Errno::ENOTDIR, Errno::ELOOP
+        {}
       end
     end
   end

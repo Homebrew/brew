@@ -15,6 +15,100 @@ RSpec.describe Homebrew::Cmd::GistLogs do
       .and be_a_failure
   end
 
+  describe "#run" do
+    subject(:command) { described_class.new(["testball"]) }
+
+    let(:failed_formula) { formula("testball", url: "testball-1.0") }
+    let(:outside) { mktmpdir }
+    let(:uploaded) { {} }
+
+    before do
+      stub_const("HOMEBREW_CACHE", mktmpdir)
+      stub_const("HOMEBREW_LOGS", mktmpdir/"logs")
+      allow(Formulary).to receive(:resolve).and_return(failed_formula)
+      allow(Homebrew::Install).to receive_messages(perform_preinstall_checks_once:   nil,
+                                                   perform_build_from_source_checks: nil)
+      allow(SystemConfig).to receive(:dump_verbose_config)
+      allow(Utils).to receive(:popen_read).and_call_original
+      allow(Utils).to receive(:popen_read).with("#{HOMEBREW_PREFIX}/bin/brew", "doctor", err: :out).and_return("")
+      allow(GitHub::API).to receive(:credentials_type).and_return(:env_token)
+      allow(GitHub).to receive(:create_gist) do |files|
+        uploaded.merge!(files.reject { |name, _| name.start_with?("# ", "00.") })
+        nil
+      end
+    end
+
+    context "with logs beside links and a pipe" do
+      before do
+        write_test_file(failed_formula.logs/"build.log", "build")
+        (outside/"marker").write("outside")
+        (failed_formula.logs/"file").make_symlink(outside/"marker")
+        (failed_formula.logs/"directory").make_symlink(outside)
+        File.mkfifo(failed_formula.logs/"pipe")
+      end
+
+      it "uploads only the regular file" do
+        command.run
+
+        expect(uploaded).to eq("build.log" => { content: "build" })
+      end
+    end
+
+    it "keeps the relative name of a log in a real subdirectory" do
+      write_test_file(failed_formula.logs/"dir/file", "nested")
+      command.run
+
+      expect(uploaded).to eq("dir:file" => { content: "nested" })
+    end
+
+    it "allows a linked logs root outside the cache" do
+      HOMEBREW_LOGS.make_symlink(outside)
+      write_test_file(outside/"testball/build.log", "build")
+      command.run
+
+      expect(uploaded).to eq("build.log" => { content: "build" })
+    end
+
+    it "allows a linked cache root" do
+      stub_const("HOMEBREW_CACHE", (mktmpdir/"cache").tap { |path| path.make_symlink(outside) })
+      stub_const("HOMEBREW_LOGS", HOMEBREW_CACHE/"logs")
+      write_test_file(outside/"logs/testball/build.log", "build")
+      command.run
+
+      expect(uploaded).to eq("build.log" => { content: "build" })
+    end
+
+    context "without real logs" do
+      before do
+        allow(GitHub).to receive(:create_gist).and_raise("Unexpected Gist upload")
+      end
+
+      it "reports no logs for a linked formula directory" do
+        HOMEBREW_LOGS.mkpath
+        (outside/"marker").write("outside")
+        failed_formula.logs.make_symlink(outside)
+
+        expect { command.run }.to raise_error(SystemExit).and output(/No logs\./).to_stderr
+      end
+
+      it "reports no logs for a linked logs root inside the cache" do
+        stub_const("HOMEBREW_LOGS", HOMEBREW_CACHE/"logs")
+        write_test_file(outside/"testball/marker", "outside")
+        HOMEBREW_LOGS.make_symlink(outside)
+
+        expect { command.run }.to raise_error(SystemExit).and output(/No logs\./).to_stderr
+      end
+
+      it "reports no logs for a linked intermediate directory inside the cache" do
+        stub_const("HOMEBREW_LOGS", HOMEBREW_CACHE/"build/logs")
+        write_test_file(outside/"logs/testball/marker", "outside")
+        (HOMEBREW_CACHE/"build").make_symlink(outside)
+
+        expect { command.run }.to raise_error(SystemExit).and output(/No logs\./).to_stderr
+      end
+    end
+  end
+
   describe "--new-issue" do
     subject(:command) { described_class.new(["--new-issue", "testball"]) }
 
