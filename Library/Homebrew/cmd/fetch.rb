@@ -269,6 +269,17 @@ module Homebrew
         formula = Homebrew::API::Formula.source_download_formula(formula) if formula.loaded_from_api?
         return unless formula.fetch_defined?
 
+        unsupported_os_requirement = formula.requirements.find do |requirement|
+          next if requirement.optional?
+          next if requirement.test? && !requirement.build?
+
+          (requirement.is_a?(MacOSRequirement) || requirement.is_a?(LinuxRequirement)) && !requirement.satisfied?
+        end
+        if unsupported_os_requirement
+          odebug "Not running #{formula.full_name}'s `fetch` as it requires #{unsupported_os_requirement.display_s}"
+          return
+        end
+
         missing_dependencies = formula.recursive_dependencies do |_dependent, dependency|
           next Dependable::PRUNE if dependency.implicit? || dependency.optional?
           next Dependable::PRUNE if dependency.test? && !dependency.build?
