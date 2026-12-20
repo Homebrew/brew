@@ -59,6 +59,22 @@ RSpec.describe Homebrew::DevCmd::PrPull do
   def cask_file = tap.cask_dir/"food.rb"
   def path = Pathname(HOMEBREW_TAP_DIRECTORY/"homebrew/homebrew-foo")
 
+  def git(*args)
+    Utils.safe_popen_read("git", "-C", tap.path, args:).chomp
+  end
+
+  def init_tap(files)
+    formula_file.dirname.mkpath
+    git("init", "-q", "-b", "main")
+    commit("base", files.merge(formula_file => formula))
+  end
+
+  def commit(message, files)
+    files.each { |file, contents| contents ? file.write(contents) : file.unlink }
+    git("add", "-A")
+    git("commit", "-qm", message)
+  end
+
   include FileUtils
 
   it_behaves_like "parseable arguments"
@@ -122,6 +138,117 @@ RSpec.describe Homebrew::DevCmd::PrPull do
           end.to raise_error(TapFormulaUnreadableError, /no_autobump! can only be used in official Homebrew taps/)
         end
       end
+
+      it "gives autosquash the commit that the pull request was replayed onto" do
+        command = described_class.new(["1", "--tap=#{third_party_tap.name}", "--head-sha=#{"a" * 40}",
+                                       "--autosquash", "--no-upload"])
+        allow(command).to receive_messages(cherry_pick_pr!: nil, signoff!: nil, formulae_need_bottles?: false)
+        expect(command).to receive(:autosquash!)
+          .with(ENV.fetch("GITHUB_SHA"), hash_including(replayed_onto: third_party_tap.git_repository.head_ref))
+
+        cd(third_party_tap.path) { command.run }
+      end
+    end
+  end
+
+  describe "#cherry_pick_pr!" do
+    def widget_file = tap.path/"Formula/widget.rb"
+
+    def install_block
+      <<~RUBY
+        def install
+          system "./configure"
+          system "make"
+          system "make", "install"
+          man1.install "widget.1"
+        end
+      RUBY
+    end
+
+    def livecheck_block
+      <<~RUBY
+        livecheck do
+          url "https://brew.sh/widget"
+          regex(/widget-v?([0-9.]+)/i)
+        end
+      RUBY
+    end
+
+    def widget(version, *blocks)
+      <<~RUBY
+        class Widget < Formula
+          url "https://brew.sh/widget-#{version}.tgz"
+          sha256 "#{"0" * 64}"
+
+        #{blocks.join("\n")}
+          test do
+            system bin/"widget"
+          end
+        end
+      RUBY
+    end
+
+    before do
+      pr_pull.singleton_class.class_eval do
+        T.bind(self, T.class_of(Homebrew::DevCmd::PrPull))
+        public :cherry_pick_pr!
+      end
+      init_tap(widget_file => widget("1.0", install_block, livecheck_block), tap.path/"README.md" => "original")
+      git("remote", "add", "origin", ".")
+      commit("widget 1.1", widget_file => widget("1.1", livecheck_block, install_block))
+      git("switch", "-qc", "pr", "HEAD^")
+    end
+
+    def cherry_pick
+      commits = git("rev-list", "--reverse", "main..pr").lines(chomp: true)
+      git("switch", "-q", "main")
+      pr_pull.cherry_pick_pr!("Homebrew", "foo", "1", path: tap.path, head_sha: commits.fetch(-1), commits:)
+    end
+
+    def expect_rejected_pick(message)
+      original = git("rev-parse", "main")
+      (tap.path/"README.md").write("local edit")
+      expect { cherry_pick }.to raise_error(SystemExit).and output(message).to_stderr
+      expect(git("rev-parse", "HEAD")).to eq(original)
+      expect((tap.path/"README.md").read).to eq("local edit")
+    end
+
+    def merge_args
+      ["-C", tap.path, "merge-tree", "--write-tree", git("rev-parse", "main"), git("rev-parse", "pr")]
+    end
+
+    it "restores the target when replay rolls back an unrelated bump", :aggregate_failures do
+      commit("foo 2.0", formula_file => formula_version, widget_file => widget("1.1", livecheck_block, install_block))
+      commit("undo widget", widget_file => widget("1.0", install_block, livecheck_block))
+      expect_rejected_pick(/does not match/)
+    end
+
+    it "restores the target when replay inserts a second install method", :aggregate_failures do
+      commit("simplify install", widget_file => widget("1.0", "def install\n  system 'make'\nend\n", livecheck_block))
+      commit("foo 2.0", formula_file => formula_version, widget_file => widget("1.0", livecheck_block))
+      commit("restore install", widget_file => widget("1.0", install_block, livecheck_block))
+      expect_rejected_pick(/does not match/)
+    end
+
+    it "checks and accepts a multi-commit bump on a moved target", :aggregate_failures do
+      commit("revision", formula_file => formula_revision)
+      commit("foo 2.0", formula_file => formula_version)
+      expect(SystemCommand).to receive(:run).with("git", args: merge_args).and_call_original
+      cherry_pick
+      expect(git("rev-parse", "HEAD^{tree}")).to eq(git("merge-tree", "--write-tree", "HEAD~2", "pr"))
+    end
+
+    it "restores the target when the head conflicts despite a clean replay", :aggregate_failures do
+      commit("foo 2.0", formula_file => formula_version, widget_file => widget("1.1", livecheck_block, install_block))
+      commit("widget 1.2", widget_file => widget("1.2", livecheck_block, install_block))
+      expect_rejected_pick(/conflict/)
+    end
+
+    it "restores the target when Git cannot write a merge tree", :aggregate_failures do
+      commit("foo 2.0", formula_file => formula_version)
+      allow(SystemCommand).to receive(:run).with("git", args: merge_args)
+                                           .and_return(instance_double(SystemCommand::Result, exit_status: 129))
+      expect_rejected_pick(/Git 2\.38/)
     end
   end
 
@@ -170,6 +297,66 @@ RSpec.describe Homebrew::DevCmd::PrPull do
       original_hash = initial_commit(cask_file, cask, "food 1.0 (new cask)")
       squash_changes(cask_file, original_hash, cask_rebuild, "rebuild", cask_version)
       expect(GitRepository.new(path).commit_message).to include("food 2.0", "Co-authored-by: #{secondary_author}")
+    end
+
+    context "with a series that cannot be squashed" do
+      def bar_file = tap.path/"Formula/bar.rb"
+      def demo_file = tap.path/"Formula/demo.rb"
+      def demo_formula = formula.sub("Foo", "Demo")
+      def bar_revision = formula_revision.sub("Foo", "Bar")
+
+      before do
+        init_tap(bar_file => formula.sub("Foo", "Bar"), demo_file => demo_formula)
+        git("branch", "base")
+      end
+
+      def expect_rejected_series(message)
+        head = git("rev-parse", "HEAD")
+        expect(Formulary).not_to receive(:from_contents)
+        expect { pr_pull.autosquash!("base", tap:) }.to raise_error(SystemExit).and output(message).to_stderr
+        expect(git("rev-parse", "HEAD")).to eq(head)
+        expect(git("status", "--porcelain")).to be_empty
+      end
+
+      it "rejects a two-file commit grouped with an earlier bump before loading formulae", :aggregate_failures do
+        commit("foo 2.0", formula_file => formula_version)
+        commit("revise bar", formula_file => "#{formula_version}# temporary\n", bar_file => bar_revision)
+        commit("tidy foo", formula_file => formula_version)
+        commit("bar 2.0", bar_file => formula_version.sub("Foo", "Bar"))
+        expect_rejected_series(/exactly one file/)
+      end
+
+      it "counts a file replaced by a symlink before loading formulae", :aggregate_failures do
+        ln_sf formula_revision.sub("Foo", "Demo"), demo_file
+        commit("foo 2.0", formula_file => formula_version)
+        commit("delete demo", demo_file => nil)
+        commit("restore demo", demo_file => demo_formula)
+        expect_rejected_series(/exactly one file/)
+      end
+
+      it "restores the target and keeps local edits when it rejects a replayed series", :aggregate_failures do
+        commit("two files", formula_file => formula_version, bar_file => bar_revision)
+        demo_file.write("local edit")
+        expect { pr_pull.autosquash!("base", tap:, replayed_onto: "base") }
+          .to raise_error(SystemExit).and output(/exactly one file/).to_stderr
+        expect([git("rev-parse", "HEAD"), demo_file.read]).to eq([git("rev-parse", "base"), "local edit"])
+      end
+
+      it "keeps commits made before the replay when it rejects a replayed series", :aggregate_failures do
+        commit("foo 2.0", formula_file => formula_version)
+        commit("two files", formula_file => formula, bar_file => bar_revision)
+        expect { pr_pull.autosquash!("base", tap:, replayed_onto: "HEAD~") }
+          .to raise_error(SystemExit).and output(/exactly one file/).to_stderr
+        expect(git("log", "-1", "--format=%s")).to eq("foo 2.0")
+      end
+
+      it "rejects a merge before loading a formula from a discarded side branch", :aggregate_failures do
+        commit("add hidden", tap.path/"Formula/hidden.rb" => formula.sub("Foo", "Hidden"))
+        git("switch", "-qc", "pr", "base")
+        commit("foo 2.0", formula_file => formula_version)
+        git("merge", "--strategy=ours", "-m", "merge", "main")
+        expect_rejected_series(/merge commit/)
+      end
     end
 
     context "when squashing raises an error" do
