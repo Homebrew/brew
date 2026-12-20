@@ -620,27 +620,28 @@ module Homebrew
         all_formulae, all_casks = Search.search_names(string_or_regex, args, loadable_only: true)
 
         if all_formulae.any?
-          ohai "Formulae", Formatter.columns(all_formulae)
-          first_formula = all_formulae.first.to_s
-          puts <<~EOS
-
-            To install #{first_formula}, run:
-              brew install #{first_formula}
-          EOS
+          print_similar_names("Formulae", all_formulae, "brew install")
         end
         puts if all_formulae.any? && all_casks.any?
         if all_casks.any?
-          ohai "Casks", Formatter.columns(all_casks)
-          first_cask = all_casks.first.to_s
-          puts <<~EOS
-
-            To install #{first_cask}, run:
-              brew install --cask #{first_cask}
-          EOS
+          print_similar_names("Casks", all_casks, "brew install --cask")
         end
         return if all_formulae.any? || all_casks.any?
 
         odie "No #{package_types.join(" or ")} found for #{name}."
+      end
+
+      sig { params(title: String, names: T::Array[String], install_command: String).void }
+      def print_similar_names(title, names, install_command)
+        # Core packages take precedence over ones in taps.
+        core_names, tap_names = names.partition { |name| name.exclude?("/") }
+        names = core_names + tap_names
+        ohai title, Formatter.columns(names)
+        puts <<~EOS
+
+          To install #{names.first}, run:
+            #{install_command} #{names.first}
+        EOS
       end
     end
   end

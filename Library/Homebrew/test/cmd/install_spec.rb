@@ -679,6 +679,70 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
     end
   end
 
+  context "with a misspelt name that packages in a trusted tap resemble" do
+    let!(:cmd) { described_class.new(["testbell"]) }
+
+    before do
+      ENV["HOMEBREW_NO_COLOR"] = "1"
+      tap = Tap.fetch("foo/bar")
+      casks = [Cask::Cask.new("testbelt"), Cask::Cask.new("testbelt", tap:)]
+      casks.each do |cask|
+        allow(cask).to receive_messages(deprecated?: false, disabled?: false, incompatible?: false,
+                                        supports_linux?: true)
+      end
+      allow(Homebrew::MissingFormula).to receive(:reason).and_return(nil)
+      allow(Formula).to receive_messages(full_names: ["foo/bar/testball"], alias_full_names: ["testball"])
+      allow(Formulary).to receive(:factory).with("foo/bar/testball")
+                                           .and_return(formula("testball", tap:, url: "https://brew.sh/testball-1.0.tar.gz"))
+      allow(Formulary).to receive(:factory).with("testball")
+                                           .and_return(formula("testball-cli", url: "https://brew.sh/testball-1.0.tar.gz"))
+      allow(Tap).to receive(:flat_map).and_return(%w[testbelt foo/bar/testbelt])
+      allow(Cask::CaskLoader).to receive(:load_from_name).with("testbelt").and_return(casks.first)
+      allow(Cask::CaskLoader).to receive(:load).with("foo/bar/testbelt").and_return(casks.last)
+    end
+
+    it "lists the core alias and cask of the same name first and suggests them" do
+      expect { cmd.report_missing_package("testbell", FormulaOrCaskUnavailableError.new("testbell")) }
+        .to output(<<~EOS).to_stdout
+          ==> Searching for similarly named formulae and casks...
+          ==> Formulae
+          testball
+          foo/bar/testball
+
+          To install testball, run:
+            brew install testball
+
+          ==> Casks
+          testbelt
+          foo/bar/testbelt
+
+          To install testbelt, run:
+            brew install --cask testbelt
+        EOS
+    end
+
+    it "suggests the ones in the tap when core has none" do
+      allow(Formula).to receive(:alias_full_names).and_return([])
+      allow(Tap).to receive(:flat_map).and_return(["foo/bar/testbelt"])
+
+      expect { cmd.report_missing_package("testbell", FormulaOrCaskUnavailableError.new("testbell")) }
+        .to output(<<~EOS).to_stdout
+          ==> Searching for similarly named formulae and casks...
+          ==> Formulae
+          foo/bar/testball
+
+          To install foo/bar/testball, run:
+            brew install foo/bar/testball
+
+          ==> Casks
+          foo/bar/testbelt
+
+          To install foo/bar/testbelt, run:
+            brew install --cask foo/bar/testbelt
+        EOS
+    end
+  end
+
   def stub_install_cleanup
     allow(Homebrew::Cleanup).to receive(:periodic_clean!)
     allow(Homebrew.messages).to receive(:display_messages)

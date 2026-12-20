@@ -68,7 +68,7 @@ module Homebrew
       end
 
       if string_or_regex.is_a?(String)
-        results |= Utils.fuzzy_search_full_names(Formula.full_names, string_or_regex)
+        results |= Utils.fuzzy_search_full_names(names, string_or_regex)
       end
 
       results.filter_map do |name|
