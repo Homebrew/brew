@@ -657,7 +657,7 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
                                            .and_return(formula("testball", url: "https://brew.sh/testball-1.0.tar.gz"))
       allow(Tap).to receive(:flat_map).and_return(%w[testbelt foo/bar/testbelt])
       allow(Cask::CaskLoader).to receive(:load).with("foo/bar/testbelt").and_raise(Homebrew::UntrustedTapError)
-      allow(Cask::CaskLoader).to receive(:load_from_name).with("testbelt").and_return(cask)
+      allow(Cask::CaskLoader).to receive(:load).with("testbelt", any_args).and_return(cask)
     end
 
     it "suggests only the ones it can load" do
@@ -697,7 +697,7 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
       allow(Formulary).to receive(:factory).with("testball")
                                            .and_return(formula("testball-cli", url: "https://brew.sh/testball-1.0.tar.gz"))
       allow(Tap).to receive(:flat_map).and_return(%w[testbelt foo/bar/testbelt])
-      allow(Cask::CaskLoader).to receive(:load_from_name).with("testbelt").and_return(casks.first)
+      allow(Cask::CaskLoader).to receive(:load).with("testbelt", any_args).and_return(casks.first)
       allow(Cask::CaskLoader).to receive(:load).with("foo/bar/testbelt").and_return(casks.last)
     end
 
@@ -746,6 +746,7 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
   context "with a misspelt name that a formula with a status label resembles, in a terminal" do
     let!(:cmd) { described_class.new(["testbell"]) }
     let(:testball) { formula("testball", url: "https://brew.sh/testball-1.0.tar.gz") }
+    let(:testbelt) { Cask::Cask.new("testbelt") }
 
     before do
       allow(Tty).to receive(:width).and_return(80)
@@ -753,10 +754,13 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
       allow(Homebrew::MissingFormula).to receive(:reason).and_return(nil)
       allow(Formula).to receive_messages(full_names: ["testball"], alias_full_names: [])
       allow(Formulary).to receive(:factory).with("testball").and_return(testball)
+      allow(Formulary).to receive(:factory).with("testbull")
+                                           .and_return(formula("testbull", url: "https://brew.sh/testbull-1.0.tar.gz"))
       allow(Tap).to receive(:flat_map).and_return([])
+      allow(Cask::CaskLoader).to receive(:load).with("testbelt", any_args).and_return(testbelt)
     end
 
-    it "leaves the label out of the command it suggests" do
+    it "lists a deprecated formula without suggesting it" do
       ENV["HOMEBREW_NO_COLOR"] = "1"
       allow(testball).to receive(:deprecated?).and_return(true)
 
@@ -765,21 +769,47 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
           ==> Searching for similarly named formulae and casks...
           ==> Formulae
           testball (deprecated)
-
-          To install testball, run:
-            brew install testball
         EOS
     end
 
-    it "leaves the styling of an installed formula out of the command it suggests" do
+    it "lists a styled installed formula without suggesting it" do
       ENV["HOMEBREW_COLOR"] = "1"
       allow(testball).to receive(:any_version_installed?).and_return(true)
 
       expect { cmd.report_missing_package("testbell", FormulaOrCaskUnavailableError.new("testbell")) }
-        .to output(a_string_ending_with(<<~EOS)).to_stdout
+        .not_to output(a_string_including("To install")).to_stdout
+    end
+
+    it "suggests nothing when the first formula cannot run here" do
+      ENV["HOMEBREW_NO_COLOR"] = "1"
+      allow(testball).to receive(:incompatible?).and_return(true)
+      allow(Formula).to receive(:full_names).and_return(%w[testball testbull])
+
+      expect { cmd.report_missing_package("testb", FormulaOrCaskUnavailableError.new("testb")) }
+        .to output(<<~EOS).to_stdout
+          ==> Searching for similarly named formulae and casks...
+          ==> Formulae
+          testball (incompatible)                  testbull
+        EOS
+    end
+
+    it "lists a disabled cask without suggesting it" do
+      ENV["HOMEBREW_NO_COLOR"] = "1"
+      allow(testbelt).to receive_messages(deprecated?: false, disabled?: true, incompatible?: false,
+                                          supports_linux?: true)
+      allow(Tap).to receive(:flat_map).and_return(["testbelt"])
+
+      expect { cmd.report_missing_package("testbell", FormulaOrCaskUnavailableError.new("testbell")) }
+        .to output(<<~EOS).to_stdout
+          ==> Searching for similarly named formulae and casks...
+          ==> Formulae
+          testball
 
           To install testball, run:
             brew install testball
+
+          ==> Casks
+          testbelt (disabled)
         EOS
     end
   end

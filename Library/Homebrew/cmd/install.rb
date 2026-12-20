@@ -607,6 +607,7 @@ module Homebrew
         # so we might as well return early.
         return if name.include?("/")
 
+        require "deprecate_disable"
         require "search"
 
         package_types = []
@@ -620,25 +621,33 @@ module Homebrew
         all_formulae, all_casks = Search.search_names(string_or_regex, args, loadable_only: true)
 
         if all_formulae.any?
-          print_similar_names("Formulae", all_formulae, "brew install")
+          print_similar_names("Formulae", all_formulae, "brew install") { |name| Formulary.factory(name) }
         end
         puts if all_formulae.any? && all_casks.any?
         if all_casks.any?
-          print_similar_names("Casks", all_casks, "brew install --cask")
+          print_similar_names("Casks", all_casks, "brew install --cask") { |name| Cask::CaskLoader.load(name) }
         end
         return if all_formulae.any? || all_casks.any?
 
         odie "No #{package_types.join(" or ")} found for #{name}."
       end
 
-      sig { params(title: String, names: T::Array[String], install_command: String).void }
-      def print_similar_names(title, names, install_command)
+      sig {
+        params(title: String, names: T::Array[String], install_command: String,
+               _block: T.proc.params(name: String).returns(T.any(Formula, Cask::Cask))).void
+      }
+      def print_similar_names(title, names, install_command, &_block)
         # Core packages take precedence over ones in taps.
         core_names, tap_names = names.partition { |name| name.exclude?("/") }
         names = core_names + tap_names
         ohai title, Formatter.columns(names)
         # The names are styled for a terminal and may carry a status label.
-        first_name = Tty.strip_ansi(names.first.to_s).split.first
+        first_name = Tty.strip_ansi(names.first.to_s).split.first.to_s
+        package = yield(first_name)
+        # A package that is installed, deprecated, disabled or unable to run here is listed but not suggested.
+        return if package.any_version_installed?(from_tap: true) || package.incompatible?
+        return if DeprecateDisable.type(package)
+
         puts <<~EOS
 
           To install #{first_name}, run:
