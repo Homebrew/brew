@@ -1,0 +1,33 @@
+{
+  "ignore_dirs": [
+    ".claude",
+    ".codex",
+    ".devcontainer",
+    ".github/ISSUE_TEMPLATE",
+    ".github/codeql",
+    ".github/workflows",
+    ".oss-scanner",
+    ".sublime",
+    ".vscode",
+    "Caskroom",
+    "Cellar",
+    "Frameworks",
+    "Library/Homebrew/vendor/bundle",
+    "Library/Homebrew/vendor/portable-ruby",
+    "Library/PinnedTaps",
+    "bin",
+    "completions",
+    "docs",
+    "etc",
+    "include",
+    "lib",
+    "libexec",
+    "manpages",
+    "opt",
+    "package",
+    "sbin",
+    "share",
+    "tmp",
+    "var"
+  ]
+}

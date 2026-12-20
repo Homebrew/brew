@@ -32,6 +32,23 @@ RSpec.describe Homebrew::DevCmd::Typecheck do
     end
   end
 
+  describe ".watchmanconfig" do
+    let(:repository) { HOMEBREW_LIBRARY_PATH/"../.." }
+    let(:ignored_dirs) { JSON.parse((repository/".watchmanconfig").read).fetch("ignore_dirs") }
+
+    it "lists every checked-in directory that is not typechecked" do
+      typechecked_dirs = %w[Library Library/Homebrew .github .github/scripts]
+      checked_in_dirs = Utils.safe_popen_read("git", "-C", repository, "ls-tree", "-d", "--name-only", "HEAD",
+                                              "./", "Library/", ".github/").lines(chomp: true)
+
+      expect(checked_in_dirs - typechecked_dirs - ignored_dirs).to be_empty
+    end
+
+    it "does not hide taps from their Watchman clients" do
+      expect(ignored_dirs).not_to include("Library/Taps")
+    end
+  end
+
   describe "#run" do
     subject(:typecheck) { described_class.new(args) }
 
@@ -61,10 +78,28 @@ RSpec.describe Homebrew::DevCmd::Typecheck do
         expect(invoked_arguments).not_to include("../../.github/scripts")
       end
 
-      it "ignores the spec that needs .github/scripts" do
+      it "uses the repository root as its input directory" do
         typecheck.run
 
-        expect(invoked_arguments).to include("--ignore", "stale_lead_maintainer_pr_approval_spec.rb")
+        expect(invoked_arguments).to include("--dir", "../..")
+      end
+
+      it "anchors config ignores to the repository root" do
+        typecheck.run
+
+        expect(invoked_arguments).to include("--ignore=/Library/Homebrew/vendor/bundle")
+      end
+
+      it "ignores the directories listed in .watchmanconfig" do
+        typecheck.run
+
+        expect(invoked_arguments).to include("--ignore", "/Cellar")
+      end
+
+      it "ignores taps" do
+        typecheck.run
+
+        expect(invoked_arguments).to include("--ignore", "/Library/Taps")
       end
     end
 
