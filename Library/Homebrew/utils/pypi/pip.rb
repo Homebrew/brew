@@ -95,11 +95,20 @@ module PyPI
     ]
     pip_output = begin
       PyPI.pip_output(command, print_stderr:)
-    rescue ErrorDuringExecution
+    rescue ErrorDuringExecution => e
+      pip_errors = if print_stderr
+        []
+      else
+        Tty.strip_ansi(e.stderr).lines(chomp: true)
+      end
+      if e.stderr.include?("No matching distribution found")
+        cooldown = Utils.pluralize("day", Homebrew::RELEASE_COOLDOWN_DAYS, include_count: true)
+        pip_errors << "PyPI releases uploaded in the last #{cooldown} are skipped."
+      end
       odie <<~EOS
         Unable to determine dependencies for "#{packages.join(" ")}" because of a failure when running
         `#{format_pip_command(command)}`.
-        Please update the resources manually.
+        #{[*pip_errors, "Please update the resources manually."].join("\n")}
       EOS
     end
     pip_report_to_packages(JSON.parse(pip_output)).uniq
