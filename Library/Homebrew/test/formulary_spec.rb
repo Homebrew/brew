@@ -102,16 +102,18 @@ RSpec.describe Formulary do
     context "with a non-UTF-8 default internal encoding" do
       around do |example|
         original_internal_encoding = Encoding.default_internal
-        example.run
-      ensure
-        Encoding.default_internal = original_internal_encoding
+        begin
+          example.run
+        ensure
+          Encoding.default_internal = original_internal_encoding
+        end
       end
 
       it "preserves source checksums" do
         formula_path.write "#{formula_path.read}\n# café\n"
         Encoding.default_internal = Encoding::ISO_8859_1
 
-        expect(described_class.from_path(formula_path).ruby_source_checksum.hexdigest)
+        expect(described_class.from_path(formula_path).ruby_source_checksum&.hexdigest)
           .to eq(Digest::SHA256.file(formula_path).hexdigest)
       end
     end
@@ -204,7 +206,10 @@ RSpec.describe Formulary do
       before { ENV["HOMEBREW_SECRET_TOKEN"] = "password" }
 
       it "masks them while evaluating formulae", :aggregate_failures do
-        expect(formula_class::SECRET_TOKEN_VALUE).not_to eq("password")
+        # The constant is only defined by the formula loaded at runtime.
+        # rubocop:disable Sorbet/ConstantsFromStrings
+        expect(formula_class.const_get(:SECRET_TOKEN_VALUE)).not_to eq("password")
+        # rubocop:enable Sorbet/ConstantsFromStrings
         expect(ENV.fetch("HOMEBREW_SECRET_TOKEN", nil)).to eq("password")
       end
     end
@@ -229,7 +234,10 @@ RSpec.describe Formulary do
       before { ENV["HOMEBREW_GITHUB_API_TOKEN"] = "github-token" }
 
       it "allows the token while evaluating formulae" do
-        expect(formula_class::GITHUB_TOKEN_PRESENT).to be(true)
+        # The constant is only defined by the formula loaded at runtime.
+        # rubocop:disable Sorbet/ConstantsFromStrings
+        expect(formula_class.const_get(:GITHUB_TOKEN_PRESENT)).to be(true)
+        # rubocop:enable Sorbet/ConstantsFromStrings
       end
     end
 
@@ -325,6 +333,12 @@ RSpec.describe Formulary do
       end
     end
 
+    def expect_matching_dependencies(source, restored)
+      expect([restored.declared_deps.map { |dep| [dep.name, dep.tags] },
+              restored.to_hash.slice(*source.dependencies_hash.keys)])
+        .to eq([source.declared_deps.map { |dep| [dep.name, dep.tags] }, source.dependencies_hash])
+    end
+
     before do
       stub_const("OnSystem::VALID_OS_ARCH_TAGS", [mac_tag, linux_tag])
       allow(Homebrew::API).to receive_messages(formula_names: [formula_name], formula_aliases: {},
@@ -336,7 +350,7 @@ RSpec.describe Formulary do
       formula_path.write formula_content
     end
 
-    test_each([:arm64_sequoia, :x86_64_linux]) do |tag_symbol|
+    test_each([:arm64_sequoia, :x86_64_linux].product([:stable, :head])) do |(tag_symbol, spec)|
       context "for #{tag_symbol}" do
         let!(:payload) { json }
         let(:tag) { { arm64_sequoia: mac_tag, x86_64_linux: linux_tag }.fetch(tag_symbol) }
@@ -351,27 +365,19 @@ RSpec.describe Formulary do
                                                     flags: [], internal_api: true)
         end
 
-        def expect_matching_dependencies(source, restored)
-          expect(restored.declared_deps.map { |dep| [dep.name, dep.tags] })
-            .to eq(source.declared_deps.map { |dep| [dep.name, dep.tags] })
-          expect(restored.to_hash.slice(*source.dependencies_hash.keys)).to eq(source.dependencies_hash)
+        it "preserves #{spec} declarations through the public API" do
+          Homebrew::SimulateSystem.with_tag(tag) do
+            source = described_class.from_path(formula_path, spec)
+            restored = Formulary::FormulaJSONContentsLoader.new(formula_name, payload).get_formula(spec)
+            expect_matching_dependencies(source, restored)
+          end
         end
 
-        test_each([:stable, :head]) do |spec|
-          it "preserves #{spec} declarations through the public API", :aggregate_failures do
-            Homebrew::SimulateSystem.with_tag(tag) do
-              source = described_class.from_path(formula_path, spec)
-              restored = described_class::FormulaJSONContentsLoader.new(formula_name, payload).get_formula(spec)
-              expect_matching_dependencies(source, restored)
-            end
-          end
-
-          it "preserves #{spec} declarations through the internal API", :aggregate_failures do
-            Homebrew::SimulateSystem.with_tag(tag) do
-              source = described_class.from_path(formula_path, spec)
-              restored = internal_formula_class.new(formula_name, formula_path, spec)
-              expect_matching_dependencies(source, restored)
-            end
+        it "preserves #{spec} declarations through the internal API" do
+          Homebrew::SimulateSystem.with_tag(tag) do
+            source = described_class.from_path(formula_path, spec)
+            restored = internal_formula_class.new(formula_name, formula_path, spec)
+            expect_matching_dependencies(source, restored)
           end
         end
       end
@@ -1465,7 +1471,7 @@ RSpec.describe Formulary do
       HOMEBREW_CACHE_FORMULA.mkpath
       (HOMEBREW_CACHE_FORMULA/"cached-only.rb").write("# cache data")
 
-      expect(described_class.loader_for("cached-only")).to be_a(described_class::NullLoader)
+      expect(described_class.loader_for("cached-only")).to be_a(Formulary::NullLoader)
     end
 
     context "when given a relative path with two slashes" do

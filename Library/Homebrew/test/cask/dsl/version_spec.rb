@@ -2,12 +2,13 @@
 # frozen_string_literal: true
 
 RSpec.describe Cask::DSL::Version, :cask do
+  let(:raw_version) { "1.2.3" }
   let(:version) { described_class.new(raw_version) }
 
-  shared_examples "expectations hash" do |input_name, expectations|
+  shared_examples "expectations hash" do |expectations|
     test_each(expectations) do |(input_value, expected_output)|
-      context "when #{input_name} is #{input_value.inspect}" do
-        let(input_name.to_sym) { input_value }
+      context "when raw_version is #{input_value.inspect}" do
+        let(:raw_version) { input_value }
 
         it { is_expected.to eq expected_output }
       end
@@ -16,10 +17,9 @@ RSpec.describe Cask::DSL::Version, :cask do
 
   shared_examples "version equality" do
     let(:raw_version) { "1.2.3" }
+    let(:other) { nil }
 
     context "when other is nil" do
-      let(:other) { nil }
-
       it { is_expected.to be false }
     end
 
@@ -35,13 +35,13 @@ RSpec.describe Cask::DSL::Version, :cask do
       it { is_expected.to be false }
     end
 
-    context "when other is a #{described_class} and other.raw_version == self.raw_version" do
+    context "when other is a Cask::DSL::Version and other.raw_version == self.raw_version" do
       let(:other) { described_class.new("1.2.3") }
 
       it { is_expected.to be true }
     end
 
-    context "when other is a #{described_class} and other.raw_version != self.raw_version" do
+    context "when other is a Cask::DSL::Version and other.raw_version != self.raw_version" do
       let(:other) { described_class.new("1.2.3.4") }
 
       it { is_expected.to be false }
@@ -71,7 +71,7 @@ RSpec.describe Cask::DSL::Version, :cask do
   shared_examples "version expectations hash" do |method, hash|
     subject { version.public_send(method) }
 
-    include_examples "expectations hash", :raw_version,
+    include_examples "expectations hash",
                      { :latest  => "latest",
                        "latest" => "latest",
                        ""       => "",
@@ -139,7 +139,7 @@ RSpec.describe Cask::DSL::Version, :cask do
     describe "#csv" do
       subject { version.csv }
 
-      include_examples "expectations hash", :raw_version,
+      include_examples "expectations hash",
                        :latest     => ["latest"],
                        "latest"    => ["latest"],
                        ""          => [],
