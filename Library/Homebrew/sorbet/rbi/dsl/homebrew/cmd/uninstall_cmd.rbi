@@ -39,5 +39,8 @@ class Homebrew::Cmd::UninstallCmd::Args < Homebrew::CLI::Args
   def n?; end
 
   sig { returns(T::Boolean) }
+  def no_zap?; end
+
+  sig { returns(T::Boolean) }
   def zap?; end
 end

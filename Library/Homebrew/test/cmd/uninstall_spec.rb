@@ -364,4 +364,22 @@ RSpec.describe Homebrew::Cmd::UninstallCmd do
       expect_cask_removed(cask)
     end
   end
+
+  describe "#zap?" do
+    it "defaults to `false`" do
+      expect(described_class.new(["foo"]).zap?).to be false
+    end
+
+    it "defaults to `true` if `HOMEBREW_UNINSTALL_ALWAYS_ZAP` is set" do
+      ENV["HOMEBREW_UNINSTALL_ALWAYS_ZAP"] = "1"
+
+      expect(described_class.new(["foo"]).zap?).to be true
+    end
+
+    it "returns `false` if `HOMEBREW_UNINSTALL_ALWAYS_ZAP` and `--no-zap` is used" do
+      ENV["HOMEBREW_UNINSTALL_ALWAYS_ZAP"] = "1"
+
+      expect(described_class.new(["--no-zap", "foo"]).zap?).to be false
+    end
+  end
 end

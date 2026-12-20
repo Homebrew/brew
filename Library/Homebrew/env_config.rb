@@ -762,6 +762,10 @@ module Homebrew
         default_text: "macOS: `/private/tmp`, Linux: `/var/tmp`.",
         default:      HOMEBREW_DEFAULT_TEMP,
       },
+      HOMEBREW_UNINSTALL_ALWAYS_ZAP:             {
+        description: "If set, removes all files associated with a cask when uninstalling it by default.",
+        boolean:     :set,
+      },
       HOMEBREW_UPDATE_TO_TAG:                    {
         description: "If set, always use the latest stable tag (even if developer commands " \
                      "have been run).",

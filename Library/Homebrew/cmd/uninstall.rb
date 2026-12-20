@@ -28,6 +28,8 @@ module Homebrew
         switch "--zap",
                description: "Remove all files associated with a <cask>. " \
                             "*May remove files which are shared between applications.*"
+        switch "--no-zap",
+               description: "Do not remove all files associated with a <cask>."
         switch "--ignore-dependencies",
                description: "Don't fail uninstall, even if <formula> is a dependency of any installed " \
                             "formulae."
@@ -38,6 +40,7 @@ module Homebrew
 
         conflicts "--formula", "--cask"
         conflicts "--formula", "--zap"
+        conflicts "--no-zap", "--zap"
 
         named_args [:installed_formula, :installed_cask], min: 1
       end
@@ -99,7 +102,7 @@ module Homebrew
 
         casks_to_uninstall = T.let([], T::Array[Cask::Cask])
         begin
-          if args.zap?
+          if zap?
             caught_exceptions = []
 
             casks.each do |cask|
@@ -171,6 +174,13 @@ module Homebrew
         end
 
         unavailable_errors.each { |e| ofail e } unless args.force?
+      end
+
+      sig { returns(T::Boolean) }
+      def zap?
+        return false if args.no_zap?
+
+        args.zap? || Homebrew::EnvConfig.uninstall_always_zap?
       end
     end
   end

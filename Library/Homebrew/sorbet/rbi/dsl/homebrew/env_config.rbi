@@ -461,6 +461,9 @@ module Homebrew::EnvConfig
     def temp; end
 
     sig { returns(T::Boolean) }
+    def uninstall_always_zap?; end
+
+    sig { returns(T::Boolean) }
     def update_to_tag?; end
 
     sig { returns(T::Boolean) }
