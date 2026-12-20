@@ -743,6 +743,47 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
     end
   end
 
+  context "with a misspelt name that a formula with a status label resembles, in a terminal" do
+    let!(:cmd) { described_class.new(["testbell"]) }
+    let(:testball) { formula("testball", url: "https://brew.sh/testball-1.0.tar.gz") }
+
+    before do
+      allow(Tty).to receive(:width).and_return(80)
+      allow_any_instance_of(StringIO).to receive(:tty?).and_return(true)
+      allow(Homebrew::MissingFormula).to receive(:reason).and_return(nil)
+      allow(Formula).to receive_messages(full_names: ["testball"], alias_full_names: [])
+      allow(Formulary).to receive(:factory).with("testball").and_return(testball)
+      allow(Tap).to receive(:flat_map).and_return([])
+    end
+
+    it "leaves the label out of the command it suggests" do
+      ENV["HOMEBREW_NO_COLOR"] = "1"
+      allow(testball).to receive(:deprecated?).and_return(true)
+
+      expect { cmd.report_missing_package("testbell", FormulaOrCaskUnavailableError.new("testbell")) }
+        .to output(<<~EOS).to_stdout
+          ==> Searching for similarly named formulae and casks...
+          ==> Formulae
+          testball (deprecated)
+
+          To install testball, run:
+            brew install testball
+        EOS
+    end
+
+    it "leaves the styling of an installed formula out of the command it suggests" do
+      ENV["HOMEBREW_COLOR"] = "1"
+      allow(testball).to receive(:any_version_installed?).and_return(true)
+
+      expect { cmd.report_missing_package("testbell", FormulaOrCaskUnavailableError.new("testbell")) }
+        .to output(a_string_ending_with(<<~EOS)).to_stdout
+
+          To install testball, run:
+            brew install testball
+        EOS
+    end
+  end
+
   def stub_install_cleanup
     allow(Homebrew::Cleanup).to receive(:periodic_clean!)
     allow(Homebrew.messages).to receive(:display_messages)

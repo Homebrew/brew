@@ -637,10 +637,12 @@ module Homebrew
         core_names, tap_names = names.partition { |name| name.exclude?("/") }
         names = core_names + tap_names
         ohai title, Formatter.columns(names)
+        # The names are styled for a terminal and may carry a status label.
+        first_name = Tty.strip_ansi(names.first.to_s).split.first
         puts <<~EOS
 
-          To install #{names.first}, run:
-            #{install_command} #{names.first}
+          To install #{first_name}, run:
+            #{install_command} #{first_name}
         EOS
       end
     end
