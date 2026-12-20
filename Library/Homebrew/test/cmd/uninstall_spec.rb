@@ -64,6 +64,30 @@ RSpec.describe Homebrew::Cmd::UninstallCmd do
     end
   end
 
+  context "when another cask needs the cask being uninstalled", :aggregate_failures do
+    sig { returns(Keg) }
+    subject(:keg) { Keg.new((HOMEBREW_CELLAR/"testball/0.1").tap(&:mkpath)) }
+
+    sig { returns(Cask::Cask) }
+    let(:helper) { Cask::Cask.new("helper") { depends_on formula: "testball" } }
+
+    before do
+      app = Cask::Cask.new("app") { depends_on cask: "helper" }
+      allow(Cask::Caskroom).to receive(:casks).and_return([app, helper])
+    end
+
+    test_each([true, false]) do |dry_run|
+      it "still checks formula dependents and removes nothing with dry_run=#{dry_run}" do
+        cmd = described_class.new([("--dry-run" if dry_run), "testball", "helper"].compact)
+        allow(cmd.args.named).to receive(:to_formulae_and_casks_and_unavailable).and_return([keg, helper])
+
+        expect(Homebrew::Uninstall).to receive(:handle_unsatisfied_dependents)
+        expect { cmd.run }.to output(/Refusing to uninstall helper/).to_stderr
+        expect(keg).to exist
+      end
+    end
+  end
+
   context "when dry-running an uninstall" do
     sig { returns(Keg) }
     subject(:keg) do
