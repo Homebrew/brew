@@ -35,7 +35,7 @@ module Homebrew
   bottle do
     <% if [HOMEBREW_BOTTLE_DEFAULT_DOMAIN.to_s,
            "#{HOMEBREW_BOTTLE_DEFAULT_DOMAIN}/bottles"].exclude?(root_url) %>
-    root_url "<%= root_url %>"<% if root_url_using.present? %>,
+    root_url <%= root_url.inspect %><% if root_url_using.present? %>,
       using: <%= root_url_using %>
     <% end %>
     <% end %>
@@ -133,7 +133,7 @@ module Homebrew
         if cellar.is_a?(Symbol)
           line += "cellar: :#{cellar},"
         elsif cellar_parameter_needed?(cellar)
-          line += %Q(cellar: "#{cellar}",)
+          line += "cellar: #{cellar.inspect},"
         end
         line += " " * (tag_column - line.length)
         line += "#{tag}:"
@@ -149,7 +149,7 @@ module Homebrew
 
           case cellar
           when String
-            %Q("#{cellar}")
+            cellar.inspect
           when Symbol
             ":#{cellar}"
           end
@@ -393,9 +393,8 @@ module Homebrew
       sig { params(filename: String, contents: String).void }
       def write_bottle_json(filename, contents)
         puts "Writing #{filename}" if args.verbose?
-        json_path = Pathname(filename)
-        json_path.unlink if json_path.exist?
-        json_path.write(contents)
+        FileUtils.rm_f filename
+        File.write(filename, contents, mode: "wx")
       end
 
       sig { params(formula_name: String, tag_hashes: T::Array[T::Hash[String, T.anything]]).void }
@@ -895,18 +894,18 @@ module Homebrew
 
               all_bottle_tag_hash["filename"] = all_filename.url_encode
               all_bottle_tag_hash["local_filename"] = all_filename.to_s
-              cellar = all_bottle_tag_hash.delete("cellar")
               sbom_tags = bottle_hash["bottle"]["tags"].filter_map do |tag, tag_hash|
                 [tag, tag_hash["sbom"]] if tag_hash["sbom"].present?
               end.to_h
               all_bottle_tag_hash["sbom"] = { "tags" => sbom_tags } if sbom_tags.present?
 
-              bottle_hash["bottle"]["cellar"] = cellar
+              bottle_hash["bottle"]["cellar"] = all_bottle_tag_hash.delete("cellar")
               bottle_hash["bottle"]["tags"] = { all: all_bottle_tag_hash }
               all_bottle_hash = { formula_name => bottle_hash }
 
               puts "Copying #{filename} to #{all_filename}" if args.verbose?
-              FileUtils.cp filename.to_s, all_filename.to_s
+              FileUtils.rm_f all_filename.to_s
+              File.open(all_filename.to_s, "wx") { |file| IO.copy_stream(filename.to_s, file) }
 
               write_bottle_json(all_filename.json, JSON.pretty_generate(all_bottle_hash))
             end

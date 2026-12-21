@@ -5,6 +5,16 @@ require "attestation"
 require "github_packages"
 
 RSpec.describe GitHubPackages do
+  describe ".image_version_rebuild" do
+    it "rejects a version containing a line feed" do
+      expect { described_class.image_version_rebuild("marker\n1.0") }.to raise_error(ArgumentError)
+    end
+
+    it "rejects a version ending with a line feed" do
+      expect { described_class.image_version_rebuild("1.0\n") }.to raise_error(ArgumentError)
+    end
+  end
+
   describe ".downloads" do
     before do
       allow(Time).to receive(:now).and_return(Time.utc(2026, 10, 23, 12))
