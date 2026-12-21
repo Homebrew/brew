@@ -309,20 +309,24 @@ module Homebrew
           end.compact
         end
 
-        # Returns the casks that the given casks depend on, following installed casks recursively.
+        # Return installed tokens for the requested casks and their recursive dependencies,
+        # keeping unresolved references as given.
         sig { params(cask_list: T::Array[String]).returns(T::Array[String]) }
-        def cask_dependencies(cask_list)
-          dependencies = T.let([], T::Array[String])
-          queue = cask_list.dup
-          while (cask_name = queue.shift)
-            cask = casks.find { |installed_cask| installed_cask.to_s == cask_name }
-            next unless cask
+        def casks_with_dependencies(cask_list)
+          return [] if cask_list.empty?
 
-            new_dependencies = Array(cask.depends_on[:cask]) - dependencies
-            dependencies.concat(new_dependencies)
-            queue.concat(new_dependencies)
+          require "cask/caskroom"
+
+          installed = ::Cask::Caskroom.casks_by_name(casks)
+          tokens = T.let(Set.new, T::Set[String])
+          queue = cask_list.dup
+          while (ref = queue.shift)
+            cask = installed[ref.downcase]
+            next unless tokens.add?(cask&.token || ref)
+
+            queue.concat(cask.depends_on.cask) if cask
           end
-          dependencies
+          tokens.to_a
         end
 
         private

@@ -110,7 +110,7 @@ module Homebrew
           require "bundle/brew_services"
 
           @dsl = T.let(nil, T.nilable(Homebrew::Bundle::Dsl))
-          @kept_casks = nil
+          @kept_casks = T.let(nil, T.nilable(T::Array[String]))
           @kept_formulae = T.let(nil, T.nilable(T::Array[String]))
           Homebrew::Bundle::Cask.reset!
           Homebrew::Bundle::Brew.reset!
@@ -321,16 +321,8 @@ module Homebrew
           return @kept_casks if @kept_casks
           raise ArgumentError, "dsl is unset!" unless @dsl
 
-          kept_casks = @dsl.entries.select { |e| e.type == :cask }.flat_map(&:name)
-          kept_casks.map! do |c|
-            Homebrew::Bundle::Cask.cask_oldnames.fetch(c, c)
-          end
-          # Keep the casks that Brewfile casks depend on, as `brew uninstall` refuses to remove them.
-          kept_casks |= Homebrew::Bundle::Cask.cask_dependencies(kept_casks)
-          @kept_casks = T.let(kept_casks, T.nilable(T::Array[String]))
-          raise "kept_casks is nil" unless @kept_casks
-
-          @kept_casks
+          casks = @dsl.entries.select { |e| e.type == :cask }.map(&:name)
+          @kept_casks = Homebrew::Bundle::Cask.casks_with_dependencies(casks)
         end
 
         IGNORED_TAPS = %w[homebrew/core].freeze
@@ -353,6 +345,10 @@ module Homebrew
             end
           end
           kept_taps += kept_formulae.filter_map(&:tap).map(&:name)
+          kept_casks = self.kept_casks(global:, file:)
+          kept_taps += Homebrew::Bundle::Cask.casks.filter_map do |cask|
+            cask.tap&.name if kept_casks.include?(cask.token)
+          end
           current_taps = Homebrew::Bundle::Tap.tap_names
           current_taps - kept_taps - IGNORED_TAPS
         end
