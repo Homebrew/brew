@@ -252,6 +252,33 @@ RSpec.describe Homebrew::DevCmd::PrPull do
     it "returns nil for an unknown cask" do
       expect(pr_pull.get_package(tap, "foo", cask_file, "")).to be_nil
     end
+
+    context "with a third-party tap", :trust_store do
+      def tap = Tap.fetch("someone", "foo")
+
+      it "refuses an untrusted cask before evaluating its source" do
+        expect { pr_pull.get_package(tap, "food", cask_file, 'raise "cask evaluated"') }
+          .to raise_error(Homebrew::UntrustedTapError, %r{someone/foo/food})
+      end
+
+      it "loads the cask when the tap is trusted" do
+        Homebrew::Trust.trust!(:tap, tap)
+
+        expect(pr_pull.get_package(tap, "food", cask_file, cask)).to be_a(Cask::Cask)
+      end
+
+      it "loads the cask when only the cask is trusted" do
+        Homebrew::Trust.trust!(:cask, "someone/foo/food")
+
+        expect(pr_pull.get_package(tap, "food", cask_file, cask)).to be_a(Cask::Cask)
+      end
+
+      it "loads the cask when tap trust is not required" do
+        allow(Homebrew::EnvConfig).to receive(:no_require_tap_trust?).and_return(true)
+
+        expect(pr_pull.get_package(tap, "food", cask_file, cask)).to be_a(Cask::Cask)
+      end
+    end
   end
 
   describe "#determine_bump_subject" do

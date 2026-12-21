@@ -247,12 +247,13 @@ module Homebrew
       sig { params(tap: Tap, subject_name: String, subject_path: Pathname, content: String).returns(T.untyped) }
       def get_package(tap, subject_name, subject_path, content)
         if subject_path.to_s.start_with?("#{tap.cask_dir}/")
-          cask = begin
+          Homebrew::Trust.require_trusted_cask!(subject_name, subject_path, tap:)
+
+          return begin
             Cask::CaskLoader.from_content(content.dup)
           rescue Cask::CaskUnavailableError
             nil
           end
-          return cask
         end
 
         begin
