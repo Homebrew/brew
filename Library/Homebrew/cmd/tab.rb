@@ -70,7 +70,11 @@ module Homebrew
           if cask_tabfile&.exist?
             [cask.token, cask_tab, false]
           else
-            [cask.token, Cask::Tab.create(cask), true]
+            # This receipt is not written at installation, so the app's current versions
+            # must not be recorded as the ones Homebrew installed.
+            new_tab = Cask::Tab.create(cask)
+            new_tab.source = new_tab.source.except("bundle_short_version", "bundle_version")
+            [cask.token, new_tab, true]
           end
         end
 
