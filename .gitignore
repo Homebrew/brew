@@ -204,6 +204,7 @@
 !/.ruby-version
 !/.shellcheckrc
 !/.vale.ini
+!/.watchmanconfig
 !/.yardopts
 !/CHANGELOG.md
 !/CONTRIBUTING.md

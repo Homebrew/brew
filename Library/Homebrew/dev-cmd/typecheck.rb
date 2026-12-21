@@ -5,6 +5,7 @@ require "system_command"
 
 require "abstract_command"
 require "fileutils"
+require "json"
 
 module Homebrew
   module DevCmd
@@ -109,8 +110,22 @@ module Homebrew
             else
               srb_exec << "--disable-watchman"
             end
-            # `.github/scripts` is not loaded here (see below), so skip the spec that needs it.
-            srb_exec << "--ignore" << "stale_lead_maintainer_pr_approval_spec.rb"
+            # Sorbet's LSP builds URIs from paths relative to its input directory, so use the
+            # editor's workspace (the repository root) and ignore everything we don't typecheck.
+            repository_root = "../.."
+            srb_exec << "--no-config" << "--dir" << repository_root
+            # TODO: use `Pathname#each_line(chomp: true)` once Sorbet includes
+            # https://github.com/sorbet/sorbet/pull/11086.
+            File.foreach("sorbet/config", chomp: true) do |flag|
+              next if flag.start_with?("--dir")
+
+              srb_exec << flag.sub("--ignore=/", "--ignore=/Library/Homebrew/")
+            end
+            # `.watchmanconfig` lists the directories outside `Library/Homebrew` and `.github/scripts`
+            # except `Library/Taps`: Watchman's `watch-project` resolves taps to this watch, so it must
+            # not hide them.
+            ignored_dirs = JSON.parse(File.read("#{repository_root}/.watchmanconfig")).fetch("ignore_dirs")
+            [".git", "Library/Taps", *ignored_dirs].each { |dir| srb_exec << "--ignore" << "/#{dir}" }
           else
             # Sorbet's LSP mode allows only one input directory.
             cd("sorbet") { srb_exec << "--dir" << "../../.github/scripts" }
