@@ -73,5 +73,15 @@ RSpec.describe Homebrew::Cmd::TabCmd do
       Cask::Tab.clear_cache
       expect_cask_mark("--no-installed-on-request", unmarked, false)
     end
+
+    context "when the cask updates its app" do
+      let(:cask) { Cask::CaskLoader.from_path(cask_path("auto-updates")) }
+
+      it "does not record the app's versions as installed ones", :cask do
+        stub_cask_bundle_version(cask.config.appdir/"MyFancyApp.app", short_version: "2.65", bundle_version: "2065")
+        mark_cask(cask, "--installed-on-request")
+        expect(JSON.parse(tab_path.read)["source"]).not_to include("bundle_short_version", "bundle_version")
+      end
+    end
   end
 end
