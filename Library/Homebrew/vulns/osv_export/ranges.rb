@@ -4,10 +4,26 @@
 module Homebrew
   module Vulns
     module OsvExport
-      sig { params(ranges: T.untyped).returns(T::Boolean) }
+      # Generated ranges use symbol keys but ranges read from JSON use string
+      # keys, so pattern match against a symbolised copy.
+      sig { params(value: Object).returns(T.nilable(T::Hash[Symbol, Object])) }
+      def self.symbolised(value)
+        value.deep_symbolize_keys if value.is_a?(Hash)
+      end
+      private_class_method :symbolised
+
+      sig { params(range: Object).returns(T::Boolean) }
+      def self.ecosystem_range?(range)
+        case symbolised(range)
+        in { type: "ECOSYSTEM" } then true
+        else false
+        end
+      end
+      private_class_method :ecosystem_range?
+
+      sig { params(ranges: Object).returns(T::Boolean) }
       def self.ranges_open?(ranges)
-        return false unless ranges.is_a?(Array)
-        return false if ranges.empty?
+        return false if !ranges.is_a?(Array) || ranges.empty?
 
         states = ranges.map { |range| range_state(range) }
         states.exclude?(:invalid) && states.include?(:open)
@@ -16,19 +32,18 @@ module Homebrew
       # True when `fixed` can close every reviewed open Homebrew ecosystem
       # range. Terminal ranges are unchanged; invalid ranges remain eligible
       # for the existing repair path.
-      sig { params(ranges: T.untyped, fixed: String).returns(T::Boolean) }
+      sig { params(ranges: Object, fixed: String).returns(T::Boolean) }
       def self.fixed_follows?(ranges, fixed)
         fixed_version = PkgVersion.parse(fixed)
         Array(ranges).all? do |range|
-          next true unless range.is_a?(Hash)
-          next true if (range["type"] || range[:type]) != "ECOSYSTEM"
-          next true if range_state(range) != :open
-
-          event = Array(range["events"] || range[:events]).rfind do |item|
-            item.is_a?(Hash) && (item.key?("introduced") || item.key?(:introduced))
+          case symbolised(range)
+          in { type: "ECOSYSTEM", events: Array => events } if range_state(range) == :open
+            case events.rfind { |event| event in { introduced: _ } }
+            in { introduced: String => introduced } then fixed_version > PkgVersion.parse(introduced)
+            else false
+            end
+          else true
           end
-          introduced = event&.[]("introduced") || event&.[](:introduced)
-          introduced.is_a?(String) && fixed_version > PkgVersion.parse(introduced)
         rescue ArgumentError
           false
         end
@@ -40,35 +55,29 @@ module Homebrew
       # ecosystem range. Open ranges are already affected and remain unchanged;
       # terminal ranges must end before the new boundary. Other OSV range types
       # (notably GIT commit ranges) are ignored.
-      sig { params(ranges: T.untyped, introduced: String).returns(T::Boolean) }
+      sig { params(ranges: Object, introduced: String).returns(T::Boolean) }
       def self.reintroduction_follows?(ranges, introduced)
-        ecosystem_ranges = Array(ranges).select do |range|
-          range.is_a?(Hash) && (range["type"] || range[:type]) == "ECOSYSTEM"
-        end
+        ecosystem_ranges = Array(ranges).select { |range| ecosystem_range?(range) }
         return false if ecosystem_ranges.empty?
 
         introduced_version = PkgVersion.parse(introduced)
         ecosystem_ranges.all? do |range|
-          state = range_state(range)
-          next true if state == :open
-          next false if state != :terminal
-
-          terminal = terminal_event(range)
-          next false unless terminal
-
-          terminal_key = TERMINAL_EVENT_KEYS.find do |key|
-            terminal.key?(key) || terminal.key?(key.to_sym)
-          end
-          next false unless terminal_key
-
-          terminal_version = terminal[terminal_key] || terminal[terminal_key.to_sym]
-          next false unless terminal_version.is_a?(String)
-
-          terminal_version = PkgVersion.parse(terminal_version)
-          if terminal_key == "limit"
-            introduced_version >= terminal_version
-          else
-            introduced_version > terminal_version
+          case range_state(range)
+          when :open then true
+          when :terminal
+            case terminal_event(range)
+            in { fixed: String => terminal_version }
+              introduced_version > PkgVersion.parse(terminal_version)
+            # Pattern alternatives cannot bind a variable, so this arm repeats the `fixed` one.
+            # rubocop:disable Lint/DuplicateBranch
+            in { last_affected: String => terminal_version }
+              introduced_version > PkgVersion.parse(terminal_version)
+            # rubocop:enable Lint/DuplicateBranch
+            in { limit: String => terminal_version }
+              introduced_version >= PkgVersion.parse(terminal_version)
+            else false
+            end
+          else false
           end
         rescue ArgumentError
           false
@@ -77,51 +86,34 @@ module Homebrew
         false
       end
 
-      sig { params(ranges: T.untyped).returns(T::Boolean) }
+      sig { params(ranges: T::Array[GeneratedRange]).returns(T::Boolean) }
       def self.multiple_intervals?(ranges)
-        Array(ranges).sum do |range|
-          next 0 unless range.is_a?(Hash)
-
-          Array(range[:events] || range["events"]).count do |event|
-            event.is_a?(Hash) && (event.key?(:introduced) || event.key?("introduced"))
-          end
-        end > 1
+        ranges.sum { |range| range[:events].count { |event| event in { introduced: String } } } > 1
       end
       private_class_method :multiple_intervals?
 
-      sig { params(range: T.untyped).returns(Symbol) }
+      sig { params(range: Object).returns(Symbol) }
       def self.range_state(range)
-        return :invalid unless range.is_a?(Hash)
-
-        events = range["events"] || range[:events]
-        return :invalid if !events.is_a?(Array) || events.empty?
-
-        last = events.rfind do |event|
-          event.is_a?(Hash) && RANGE_EVENT_KEYS.any? do |key|
-            event.key?(key) || event.key?(key.to_sym)
+        case symbolised(range)
+        in { events: Array => events }
+          case events.rfind do |event|
+            event in { introduced: _ } | { fixed: _ } | { last_affected: _ } | { limit: _ }
           end
-        end
-        return :invalid unless last
-
-        limit = last["limit"] || last[:limit]
-        return :open if limit == "*"
-
-        if last.key?("introduced") || last.key?(:introduced)
-          :open
-        else
-          :terminal
+          in { limit: "*" } | { introduced: _ } then :open
+          in nil then :invalid
+          else :terminal
+          end
+        else :invalid
         end
       end
       private_class_method :range_state
 
-      sig { params(range: T.untyped).returns(T.nilable(T::Hash[T.untyped, T.untyped])) }
+      sig { params(range: Object).returns(T.nilable(T::Hash[Symbol, Object])) }
       def self.terminal_event(range)
-        return unless range.is_a?(Hash)
-
-        Array(range["events"] || range[:events]).rfind do |event|
-          event.is_a?(Hash) && TERMINAL_EVENT_KEYS.any? do |key|
-            event.key?(key) || event.key?(key.to_sym)
-          end
+        case symbolised(range)
+        in { events: Array => events }
+          events.rfind { |event| event in { fixed: _ } | { last_affected: _ } | { limit: _ } }
+        else nil
         end
       end
       private_class_method :terminal_event

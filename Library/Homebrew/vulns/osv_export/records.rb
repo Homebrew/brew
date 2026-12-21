@@ -7,12 +7,9 @@ module Homebrew
       # True only when every range has a terminal `fixed`, `last_affected`, or
       # `limit` event. Invalid/empty ranges deliberately return false so the
       # selective matcher repairs them instead of treating them as reviewed.
-      sig { params(ranges: T.untyped).returns(T::Boolean) }
+      sig { params(ranges: Object).returns(T::Boolean) }
       def self.ranges_terminal?(ranges)
-        return false unless ranges.is_a?(Array)
-        return false if ranges.empty?
-
-        !!ranges.all? { |range| range_state(range) == :terminal }
+        ranges.is_a?(Array) && !ranges.empty? && ranges.all? { |range| range_state(range) == :terminal }
       end
 
       sig {

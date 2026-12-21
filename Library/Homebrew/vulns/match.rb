@@ -62,9 +62,9 @@ module Homebrew
           false
         end
 
-        sig { returns(T::Array[T::Hash[Symbol, String]]) }
+        sig { returns(T::Array[OsvExport::GeneratedEvent]) }
         def events
-          events = T.let([{ introduced: }], T::Array[T::Hash[Symbol, String]])
+          events = T.let([{ introduced: }], T::Array[OsvExport::GeneratedEvent])
           fixed = self.fixed
           events << { fixed: } if fixed
           events
@@ -105,7 +105,7 @@ module Homebrew
         sig { returns(T.nilable(String)) }
         def fixed = intervals.last&.fixed
 
-        sig { returns(T::Array[T::Hash[Symbol, String]]) }
+        sig { returns(T::Array[OsvExport::GeneratedEvent]) }
         def events = intervals.flat_map(&:events)
 
         sig { params(results: T::Array[ReconciledHistory]).returns(ReconciledHistory) }
@@ -827,7 +827,7 @@ module Homebrew
         events = if history
           history.events
         else
-          range_events = T.let([], T::Array[T::Hash[Symbol, String]])
+          range_events = T.let([], T::Array[OsvExport::GeneratedEvent])
           range_events << { introduced: first_introduced || "0" }
           range_events << { fixed: } if fixed
           range_events

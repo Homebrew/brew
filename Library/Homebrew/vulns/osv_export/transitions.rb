@@ -5,107 +5,67 @@ module Homebrew
   module Vulns
     module OsvExport
       sig {
-        params(existing_ranges: T.untyped, incoming_ranges: T.untyped, initial_introduction: T::Boolean).returns(T.untyped)
+        params(existing_ranges: Object, incoming_ranges: T::Array[GeneratedRange], initial_introduction: T::Boolean)
+          .returns(T::Array[Object])
       }
       def self.merge_range_transitions(existing_ranges, incoming_ranges, initial_introduction:)
         return incoming_ranges if !existing_ranges.is_a?(Array) || existing_ranges.empty?
 
-        incoming_ranges = Array(incoming_ranges)
-        if initial_introduction && multiple_intervals?(incoming_ranges)
-          return existing_ranges.map.with_index do |range, index|
-            next range if range_state(range) != :invalid
-
-            replacement = incoming_ranges[index] || incoming_ranges.first
-            next range unless replacement
-            next replacement unless range.is_a?(Hash)
-
-            range.merge("events" => replacement[:events] || replacement["events"])
-          end
-        end
-        fixed = incoming_ranges.filter_map do |range|
-          Array(range[:events] || range["events"]).rfind do |event|
-            event.is_a?(Hash) && (event.key?(:fixed) || event.key?("fixed"))
-          end
-        end.first
-        fixed_version = fixed&.[](:fixed) || fixed&.[]("fixed")
-        introduced = incoming_ranges.filter_map do |range|
-          Array(range[:events] || range["events"]).rfind do |event|
-            next false unless event.is_a?(Hash)
-
-            value = event[:introduced] || event["introduced"]
-            value && value != "0"
-          end
-        end.first
-        introduced_version = introduced&.[](:introduced) || introduced&.[]("introduced")
-        has_invalid = existing_ranges.any? { |range| range_state(range) == :invalid }
-        return existing_ranges if fixed_version.nil? && introduced_version.nil? && !has_invalid
+        # Complete incoming histories only repair invalid ranges.
+        complete_history = initial_introduction && multiple_intervals?(incoming_ranges)
+        fixed_version = explicit_fixed(incoming_ranges) unless complete_history
+        introduced_version = explicit_reintroduction(incoming_ranges)
 
         existing_ranges.map.with_index do |range, index|
           case range_state(range)
           when :invalid
             replacement = incoming_ranges[index] || incoming_ranges.first
-            next range unless replacement
-
-            if range.is_a?(Hash)
-              events = replacement[:events] || replacement["events"]
-              range.merge("events" => events)
+            if replacement.nil?
+              range
+            elsif range.is_a?(Hash)
+              range.merge("events" => replacement[:events])
             else
               replacement
             end
           when :open
-            next range unless fixed_version
-            next range if (range["type"] || range[:type]) != "ECOSYSTEM"
+            next range if !fixed_version || !ecosystem_range?(range)
 
             events = Array(range["events"])
             last_event_index = events.rindex do |event|
-              event.is_a?(Hash) && RANGE_EVENT_KEYS.any? do |key|
-                event.key?(key) || event.key?(key.to_sym)
+              case symbolised(event)
+              in { introduced: Object } | { fixed: Object } | { last_affected: Object } | { limit: Object } then true
+              else false
               end
             end
-            last_event = events[last_event_index] if last_event_index
-            if last_event && (last_event["limit"] || last_event[:limit]) == "*"
-              events = events.dup
-              events[last_event_index] = { "fixed" => fixed_version }
-            else
-              events << { "fixed" => fixed_version }
+            fixed_event = { "fixed" => fixed_version }
+            last_event = last_event_index && symbolised(events.fetch(last_event_index))
+            case [last_event_index, last_event]
+            in [Integer => index, { limit: "*" }] then range.merge("events" => events.dup.fill(fixed_event, index, 1))
+            else range.merge("events" => [*events, fixed_event])
             end
-            range.merge("events" => events)
           when :terminal
-            next range if initial_introduction
-            next range unless introduced_version
-            next range if (range["type"] || range[:type]) != "ECOSYSTEM"
+            next range if initial_introduction || !introduced_version || !ecosystem_range?(range)
 
-            events = Array(range["events"])
-            range.merge("events" => [*events, { "introduced" => introduced_version }])
-          else
-            range
+            range.merge("events" => [*Array(range["events"]), { "introduced" => introduced_version }])
           end
         end
       end
       private_class_method :merge_range_transitions
 
-      sig { params(ranges: T.untyped).returns(T.nilable(String)) }
+      sig { params(ranges: T::Array[GeneratedRange]).returns(T.nilable(String)) }
       def self.explicit_reintroduction(ranges)
-        event = Array(ranges).filter_map do |range|
-          Array(range[:events] || range["events"]).rfind do |event|
-            next false unless event.is_a?(Hash)
-
-            value = event[:introduced] || event["introduced"]
-            value && value != "0"
-          end
+        ranges.filter_map do |range|
+          range[:events].filter_map { |event| event[:introduced] if event in { introduced: String } }
+                        .rfind { |introduced| introduced != "0" }
         end.first
-        event[:introduced] || event["introduced"] if event
       end
       private_class_method :explicit_reintroduction
 
-      sig { params(ranges: T.untyped).returns(T.nilable(String)) }
+      sig { params(ranges: T::Array[GeneratedRange]).returns(T.nilable(String)) }
       def self.explicit_fixed(ranges)
-        event = Array(ranges).filter_map do |range|
-          Array(range[:events] || range["events"]).rfind do |item|
-            item.is_a?(Hash) && (item.key?(:fixed) || item.key?("fixed"))
-          end
+        ranges.filter_map do |range|
+          range[:events].filter_map { |event| event[:fixed] if event in { fixed: String } }.last
         end.first
-        event[:fixed] || event["fixed"] if event
       end
       private_class_method :explicit_fixed
     end

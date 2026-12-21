@@ -59,6 +59,51 @@ RSpec.describe Homebrew::Vulns::OsvExport do
     end
   end
 
+  describe ".ranges_open?" do
+    it "rejects ranges whose events are not hashes", :aggregate_failures do
+      expect(described_class.ranges_open?([{ "events" => ["junk"] }])).to be false
+      expect(described_class.ranges_terminal?([{ "events" => ["junk"] }])).to be false
+    end
+
+    it "ignores non-hash events among valid ones", :aggregate_failures do
+      ranges = [{ "events" => [{ "introduced" => "0" }, { "fixed" => "1.0" }, "junk"] }]
+      expect(described_class.ranges_terminal?(ranges)).to be true
+      expect(described_class.ranges_open?(ranges)).to be false
+    end
+  end
+
+  describe ".reintroduction_follows?" do
+    it "uses the fixed version when an event also has a limit" do
+      ranges = [{ "type"   => "ECOSYSTEM",
+                  "events" => [{ "introduced" => "0" }, { "fixed" => "1.0", "limit" => "3.0" }] }]
+      expect(described_class.reintroduction_follows?(ranges, "2.0")).to be true
+    end
+  end
+
+  describe ".fixed_follows?" do
+    let(:open_range) { [{ "type" => "ECOSYSTEM", "events" => [{ "introduced" => "1.0" }] }] }
+
+    it "accepts a fixed version after the last introduced event" do
+      expect(described_class.fixed_follows?(open_range, "1.1")).to be true
+    end
+
+    it "rejects a fixed version at the last introduced event" do
+      expect(described_class.fixed_follows?(open_range, "1.0")).to be false
+    end
+
+    it "treats symbol-keyed ranges like string-keyed ranges" do
+      expect(described_class.fixed_follows?([{ type: "ECOSYSTEM", events: [{ introduced: "1.0" }] }],
+                                            "1.0")).to be false
+    end
+
+    it "ignores terminal ranges and other range types", :aggregate_failures do
+      terminal = [{ "type" => "ECOSYSTEM", "events" => [{ "introduced" => "1.0" }, { "fixed" => "2.0" }] }]
+      git = [{ "type" => "GIT", "events" => [{ "introduced" => "9.0" }] }]
+      expect(described_class.fixed_follows?(terminal, "0.5")).to be true
+      expect(described_class.fixed_follows?(git, "0.5")).to be true
+    end
+  end
+
   describe ".merge_existing" do
     context "without truncating it or closing reviewed open ranges" do
       let(:dir) { mktmpdir.to_s }
