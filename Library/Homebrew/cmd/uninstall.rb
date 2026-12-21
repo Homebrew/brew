@@ -74,15 +74,11 @@ module Homebrew
 
         return if all_kegs.blank? && casks.blank? && unavailable_errors.blank?
 
-        dry_run = args.dry_run?
-        kegs_by_rack = all_kegs.group_by(&:rack)
-        if dry_run && !args.ignore_dependencies?
-          Cask::Uninstall.check_dependent_casks(*casks, named_args: args.named)
-          return if Homebrew.failed?
-        end
+        Cask::Uninstall.check_dependent_casks(*casks, named_args: args.named) unless args.ignore_dependencies?
 
+        dry_run = args.dry_run?
         kegs_to_uninstall = Uninstall.uninstall_kegs(
-          kegs_by_rack,
+          all_kegs.group_by(&:rack),
           casks:,
           force:               args.force?,
           ignore_dependencies: args.ignore_dependencies?,
@@ -90,12 +86,7 @@ module Homebrew
           dry_run:,
         )
         return if dry_run && kegs_to_uninstall.nil?
-
-        if !dry_run && !args.ignore_dependencies?
-          Cask::Uninstall.check_dependent_casks(*casks, named_args: args.named)
-        end
-
-        return if Homebrew.failed? && !dry_run
+        return if !dry_run && Homebrew.failed?
 
         casks_to_uninstall = T.let([], T::Array[Cask::Cask])
         begin
