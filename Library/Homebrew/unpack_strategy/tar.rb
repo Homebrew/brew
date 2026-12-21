@@ -17,7 +17,7 @@ module UnpackStrategy
         ".tgz", ".tar.gz",
         ".tlzma", ".tar.lzma",
         ".txz", ".tar.xz",
-        ".tar.zst",
+        ".tzst", ".tar.zst",
         ".crate"
       ]
     end
