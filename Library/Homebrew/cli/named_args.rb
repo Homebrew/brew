@@ -557,31 +557,26 @@ module Homebrew
       sig { params(name: String).returns(Keg) }
       def resolve_default_keg(name)
         rack, kegs = resolve_kegs(name)
+        return kegs.fetch(0) if kegs.length == 1
 
-        linked_keg_ref = HOMEBREW_LINKED_KEGS/rack.basename
-        opt_prefix = HOMEBREW_PREFIX/"opt/#{rack.basename}"
+        preferred = kegs.find(&:optlinked?) || kegs.find(&:linked?)
+        return preferred if preferred
 
         begin
-          return Keg.new(Utils::Path.resolved_path(opt_prefix)) if opt_prefix.symlink? && opt_prefix.directory?
-          if linked_keg_ref.symlink? && linked_keg_ref.directory?
-            return Keg.new(Utils::Path.resolved_path(linked_keg_ref))
-          end
-          return kegs.fetch(0) if kegs.length == 1
-
           f = if name.include?("/") || File.exist?(name)
             Formulary.factory(name)
           else
             Formulary.from_rack(rack)
           end
 
-          unless (prefix = f.latest_installed_prefix).directory?
-            raise MultipleVersionsInstalledError, <<~EOS
-              #{rack.basename} has multiple installed versions
-              Run `brew uninstall --force #{rack.basename}` to remove all versions.
-            EOS
-          end
+          prefix = f.latest_installed_prefix.to_s
+          latest = kegs.find { |keg| keg.to_path == prefix }
+          return latest if latest
 
-          Keg.new(prefix)
+          raise MultipleVersionsInstalledError, <<~EOS
+            #{rack.basename} has multiple installed versions
+            Run `brew uninstall --force #{name}` to remove all versions.
+          EOS
         rescue FormulaUnavailableError
           raise MultipleVersionsInstalledError, <<~EOS
             Multiple kegs installed to #{rack}

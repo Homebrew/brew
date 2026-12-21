@@ -369,6 +369,35 @@ RSpec.describe Homebrew::CLI::NamedArgs do
       expect(described_class.new("foo").to_default_kegs.map { |k| k.version.version.to_s }).to eq ["2.0"]
     end
 
+    context "with kegs from different taps" do
+      before do
+        stub_formula_loader foo, "user/repo/foo"
+        %w[0.9 1.0].each do |version|
+          write_test_file(foo.rack/version/AbstractTab::FILENAME, { source: { tap: "user/repo" } }.to_json)
+        end
+        (foo.rack/"2.0"/AbstractTab::FILENAME).write({ source: { tap: "other/tap" } }.to_json)
+      end
+
+      it "ignores an opt link to another tap's keg" do
+        expect(described_class.new("user/repo/foo").to_default_kegs).to eq [Keg.new(HOMEBREW_CELLAR/"foo/1.0")]
+      end
+
+      it "ignores a linked keg from another tap" do
+        (HOMEBREW_PREFIX/"opt/foo").unlink
+
+        expect(described_class.new("user/repo/foo").to_default_kegs).to eq [Keg.new(HOMEBREW_CELLAR/"foo/1.0")]
+      end
+
+      it "refuses to choose another tap's latest prefix when several kegs match" do
+        (HOMEBREW_PREFIX/"opt/foo").unlink
+        Keg.new(HOMEBREW_CELLAR/"foo/2.0").unlink
+        allow(foo).to receive(:latest_installed_prefix).and_return(HOMEBREW_CELLAR/"foo/2.0")
+
+        expect { described_class.new("user/repo/foo").to_default_kegs }
+          .to raise_error(MultipleVersionsInstalledError, %r{--force user/repo/foo})
+      end
+    end
+
     it "when there are no matching kegs returns an empty array" do
       expect(described_class.new.to_default_kegs).to be_empty
     end
