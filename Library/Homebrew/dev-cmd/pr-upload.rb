@@ -52,7 +52,7 @@ module Homebrew
 
       sig { override.void }
       def run
-        json_files = Dir["*.bottle.json"]
+        json_files = bottle_json_files
         odie "No bottle JSON files found in the current working directory" if json_files.blank?
 
         Utils::GemSetup.install_bundler_gems!(groups: ["pr_upload"])
@@ -75,7 +75,7 @@ module Homebrew
           # A GitHub Packages bottle block is committed below, once it has its `manifest_sha256`.
           bottle_args << "--no-commit" if args.no_commit? || github_packages?(bottles_hash)
           bottle_args << "--root-url-using=#{args.root_url_using}" if args.root_url_using
-          bottle_args += json_files
+          bottle_args.push("--", *json_files)
 
           if args.dry_run?
             dry_run_service = if github_packages?(bottles_hash)
@@ -98,16 +98,16 @@ module Homebrew
           end
 
           check_bottled_formulae!(bottles_hash)
-          unbottled_formulae = bottles_hash.select do |_, bottle_hash|
-            Formulary.from_path(HOMEBREW_REPOSITORY/bottle_hash.fetch("formula").fetch("path"))
-                     .bottle_specification
-                     .checksums
-                     .empty?
+          unbottled_formulae = bottles_hash.select do |name, bottle_hash|
+            Utils::Bottles.formula_from_bottle_metadata(name, bottle_hash.fetch("formula").fetch("path"))
+                          .bottle_specification
+                          .checksums
+                          .empty?
           end.keys
 
           Utils::BrewCommand.run!(*bottle_args)
 
-          json_files = Dir["*.bottle.json"]
+          json_files = bottle_json_files
           if json_files.blank?
             puts "No bottle JSON files after merge, no upload needed!"
             return
@@ -151,21 +151,21 @@ module Homebrew
       }
       def pin_manifests!(bottles_hash, manifest_sha256s, unbottled_formulae)
         bottles_hash.each do |formula_name, bottle_hash|
-          path = HOMEBREW_REPOSITORY/bottle_hash.fetch("formula").fetch("path")
+          formula = Utils::Bottles.formula_from_bottle_metadata(formula_name,
+                                                                bottle_hash.fetch("formula").fetch("path"))
           manifest_sha256 = manifest_sha256s[formula_name]
           odebug "#{formula_name}: manifest_sha256 #{manifest_sha256.inspect}" if manifest_sha256
 
           if args.upload_only?
             # No image is built for a formula whose upload is skipped, e.g. as it is already uploaded.
-            pinned_sha256 = Utils::Bottles.formula_from_bottle_metadata(
-              formula_name, bottle_hash.fetch("formula").fetch("path")
-            ).bottle_specification.manifest_sha256
+            pinned_sha256 = formula.bottle_specification.manifest_sha256
             next if pinned_sha256.nil? || manifest_sha256.nil? || pinned_sha256 == manifest_sha256
 
             odie "#{formula_name}: bottle block pins manifest #{pinned_sha256} " \
                  "but #{manifest_sha256} would be uploaded!"
           end
 
+          path = formula.path
           if manifest_sha256
             # The first `sha256` line of the block `brew bottle --merge --write` just wrote.
             path.atomic_write(path.read.sub(/^( *)bottle do\n(?:(?! *sha256 ).*\n)*/) do |block_start|
@@ -276,6 +276,15 @@ module Homebrew
         github_packages
       end
 
+      sig { returns(T::Array[String]) }
+      def bottle_json_files
+        Dir.glob("**/*", File::FNM_DOTMATCH, sort: false) do |entry|
+          raise UsageError, "Unexpected symlink in bottle directory: #{entry.inspect}" if File.symlink?(entry)
+        end
+
+        Dir["*.bottle.json"]
+      end
+
       sig { params(json_files: T::Array[String], args: T.untyped).returns(T::Hash[String, T.untyped]) }
       def bottles_hash_from_json_files(json_files, args)
         puts "Reading JSON files: #{json_files.join(", ")}" if args.verbose?
@@ -284,6 +293,14 @@ module Homebrew
           incoming = JSON.parse(File.read(json_file))
           incoming.each do |name, bottle_hash|
             bottle = bottle_hash.fetch("bottle")
+            bottle.fetch("tags").each_value do |tag|
+              next unless tag.key?("local_filename")
+
+              filename = tag.fetch("local_filename")
+              next if filename.is_a?(String) && ["", ".", ".."].exclude?(filename) && Utils.safe_filename?(filename)
+
+              raise UsageError, "Expected a bare local_filename in #{json_file}: #{filename.inspect}"
+            end
             bottle["root_url"] = GitHubPackages.root_url_if_match(bottle["root_url"]) || bottle["root_url"]
             previous = hash[name]
             next unless previous

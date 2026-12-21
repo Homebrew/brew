@@ -224,6 +224,46 @@ RSpec.describe Homebrew::DevCmd::Bottle do
     end
   end
 
+  context "when merging identical bottles" do
+    let(:directory) { mktmpdir }
+    let(:all_bottle) { directory/"testball--1.0.all.bottle.tar.gz" }
+    let(:target) { directory/"marker" }
+
+    before do
+      path = CoreTap.instance.new_formula_path("testball")
+      write_test_file(path, <<~RUBY)
+        class Testball < Formula
+          url "https://example.com/testball-1.0.tar.gz"
+        end
+      RUBY
+      %w[arm64_tahoe arm64_sequoia].each do |tag|
+        (directory/"testball--1.0.#{tag}.bottle.json").write stub_hash(
+          name: "testball", version: "1.0", path:, cellar: "any", os: tag, sha256: "a" * 64,
+        )
+        (directory/"testball--1.0.#{tag}.bottle.tar.gz").write("bottle")
+      end
+      target.write("original")
+    end
+
+    def merge_bottles
+      directory.cd { described_class.new(["--merge", "--write", "--no-commit", *Dir["*.bottle.json"]]).run }
+    end
+
+    it "replaces an all bottle symlink without changing its target" do
+      all_bottle.make_symlink(target)
+      merge_bottles
+
+      expect([all_bottle.symlink?, all_bottle.read, target.read]).to eq([false, "bottle", "original"])
+    end
+
+    it "replaces an all bottle hard link without changing the other file" do
+      File.link(target, all_bottle)
+      merge_bottles
+
+      expect([all_bottle.read, target.read]).to eq(["bottle", "original"])
+    end
+  end
+
   describe "--merge", :integration_test do
     let(:core_tap) { CoreTap.instance }
     let(:tarball) do
@@ -583,6 +623,15 @@ RSpec.describe Homebrew::DevCmd::Bottle do
       expect(path.read).to eq('{"bottle":{}}')
     end
 
+    it "replaces a dangling symlink without creating its target" do
+      path = mktmpdir/"test.bottle.json"
+      target = path.dirname/"missing"
+      path.make_symlink(target)
+      command.write_bottle_json(path.to_s, '{"bottle":{}}')
+
+      expect([path.symlink?, path.read, target.exist?]).to eq([false, '{"bottle":{}}', false])
+    end
+
     context "without overwriting another hard link" do
       let(:path) { mktmpdir/"test.bottle.json" }
 
@@ -852,6 +901,19 @@ RSpec.describe Homebrew::DevCmd::Bottle do
                       arm64_tahoe: "109c0cb581a7b5d84da36d84b221fb9dd0f8a927b3044d82611791c9907e202e")
 
         expect(homebrew.bottle_output(bottle, nil)).to include("sha256 arm64_tahoe:")
+      end
+
+      it "quotes the cellar as a Ruby string when aligning tags" do
+        bottle.sha256(cellar: %Q(/marker"\#{value}), monterey: "a" * 64)
+
+        expect(homebrew.bottle_output(bottle, nil)).to include('sha256 cellar: "/marker\"\#{value}", monterey:')
+      end
+
+      it "quotes the root URL as a Ruby string" do
+        bottle.root_url(%Q(https://example.com/"\#{value}))
+        bottle.sha256(monterey: "a" * 64)
+
+        expect(homebrew.bottle_output(bottle, nil)).to include('root_url "https://example.com/\"\#{value}"')
       end
 
       it "includes a custom root_url" do

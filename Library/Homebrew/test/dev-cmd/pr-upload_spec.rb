@@ -202,6 +202,32 @@ RSpec.describe Homebrew::DevCmd::PrUpload do
       expect(formula_path.read).to eq(formula_source)
     end
 
+    context "when the metadata names a symlink to the formula" do
+      sig { returns(Pathname) }
+      let(:link) { mktmpdir/"transition-test.rb" }
+
+      before do
+        link.make_symlink(formula_path)
+        bottles.fetch(current.name).fetch("formula")["path"] = link.to_s
+        allow(Utils::Git).to receive_messages(set_name_email!: nil, setup_gpg!: nil)
+      end
+
+      it "commits the installed formula from its directory", :aggregate_failures do
+        expect(SystemCommand).to receive(:safe_system).with("git", "commit", any_args, "--", formula_path) do
+          expect(Pathname.pwd).to eq(formula_path.parent.realpath)
+        end
+
+        PrUploadForTesting.new([]).write_manifest_pins!(bottles, manifest_sha256s)
+      end
+
+      it "pins the installed formula and leaves the link in place", :aggregate_failures do
+        PrUploadForTesting.new(["--no-commit"]).write_manifest_pins!(bottles, manifest_sha256s)
+
+        expect(link).to be_a_symlink.and have_attributes(readlink: formula_path)
+        expect(formula_path.read).to include(%Q(manifest_sha256 "#{"b" * 64}"))
+      end
+    end
+
     context "when committing" do
       before do
         allow(Utils::Git).to receive_messages(set_name_email!: nil, setup_gpg!: nil)
@@ -337,6 +363,57 @@ RSpec.describe Homebrew::DevCmd::PrUpload do
         .with(anything, hash_including(attestation_bundles: ["first bundle", "second bundle"]))
 
       upload_with_bundles("https://ghcr.io/v2/homebrew/core")
+    end
+
+    context "with untrusted bottle directory contents" do
+      sig { returns(Pathname) }
+      let(:directory) { mktmpdir }
+
+      before do
+        allow(GitHubPackages).to receive(:new).and_return(instance_double(GitHubPackages, upload_bottles: nil))
+        allow(Utils::GemSetup).to receive(:install_bundler_gems!)
+        allow(Utils::BrewCommand).to receive(:run!)
+      end
+
+      sig { returns(T::Hash[String, String]) }
+      def tag = bottles.fetch(current.name).fetch("bottle").fetch("tags").fetch("arm64_golden_gate")
+
+      sig { params(mode: String, filename: String).void }
+      def upload(mode, filename: "transition-test.bottle.json")
+        directory.cd do
+          Pathname(filename).write(JSON.generate(bottles))
+          PrUploadForTesting.new([mode]).run
+        end
+      end
+
+      it "rejects a symlink before merging bottles" do
+        allow(Utils::BrewCommand).to receive(:run!).and_raise("Unexpected bottle merge")
+        (directory/"user").make_symlink("missing")
+
+        expect { upload("--no-commit") }.to raise_error(UsageError, /user/)
+      end
+
+      it "rejects a local filename with a directory when only uploading" do
+        tag["local_filename"] = "subdir/marker.tar.gz"
+
+        expect { upload("--upload-only") }.to raise_error(UsageError, %r{subdir/marker.tar.gz})
+      end
+
+      it "checks the local filename again after merging bottles" do
+        allow(Utils::BrewCommand).to receive(:run!) do
+          tag["local_filename"] = "../marker.tar.gz"
+          Pathname("transition-test.bottle.json").write(JSON.generate(bottles))
+        end
+
+        expect { upload("--no-commit") }.to raise_error(UsageError, %r{\.\./marker.tar.gz})
+      end
+
+      it "separates file names from bottle options" do
+        expect(Utils::BrewCommand).to receive(:run!)
+          .with("bottle", "--merge", "--write", "--no-commit", "--", "--marker.bottle.json")
+
+        upload("--no-commit", filename: "--marker.bottle.json")
+      end
     end
 
     context "when an image is already uploaded, so is not built" do
