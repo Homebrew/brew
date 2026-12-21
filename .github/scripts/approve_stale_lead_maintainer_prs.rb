@@ -300,7 +300,16 @@ class StaleLeadMaintainerPrApproval
       "@#{login} #{state} at #{submitted_at.utc.iso8601}"
     end
     data.no_human_review_since_creation = data.human_reviews_since_creation.empty?
-    data.coderabbit_reviewed = reviews.any? do |review|
+    # CodeRabbit comments instead of submitting a review when it has no findings. It leaves that result in
+    # place when it skips or has yet to review newer commits, so the result must cover the head commit.
+    clean_comments = paginated_rest(
+      "#{API_URL}/repos/#{@repository}/issues/#{data.number}/comments",
+    ).select do |comment|
+      body = T.cast(comment.fetch("body"), String)
+      body.include?("No actionable comments were generated in the recent review.") &&
+        body.include?("\"coveredCommitId\":\"#{data.head_sha}\",\"kind\":\"reviewed\"")
+    end
+    data.coderabbit_reviewed = (reviews + clean_comments).any? do |review|
       review_user = T.cast(review.fetch("user"), GitHubPayload)
       T.cast(review_user.fetch("type"), String) == "Bot" &&
         T.cast(review_user.fetch("login"), String) == "coderabbitai[bot]"
