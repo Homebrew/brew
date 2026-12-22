@@ -84,6 +84,16 @@ module Homebrew
       end
     end
 
+    # Entries that `replace!` would remove and entries it would add.
+    sig {
+      params(entries: T::Array[[Symbol, String]]).returns([T::Array[[Symbol, String]], T::Array[[Symbol, String]]])
+    }
+    def self.replacement_changes(entries)
+      current = SETTING_KEYS.keys.flat_map { |type| trusted_entries(type).map { |name| [type, name] } }
+      replacement = entries.map { |type, name| [type, normalise_name(name)] }
+      [current - replacement, replacement - current]
+    end
+
     sig { params(entries: T::Array[[Symbol, String]]).void }
     def self.replace!(entries)
       store = T.let({}, T::Hash[String, T::Array[String]])

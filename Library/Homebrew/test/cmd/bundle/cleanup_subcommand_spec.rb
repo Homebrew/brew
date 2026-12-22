@@ -519,6 +519,41 @@ RSpec.describe Homebrew::Cmd::Bundle::CleanupSubcommand do
       Homebrew::Trust.trust!(:command, "old/tap/baz")
     end
 
+    it "lists trust changes alongside other cleanup" do
+      allow(Homebrew::Cleanup).to receive(:dry_run_output).and_return("cleaned")
+
+      expect { described_class.cleanup(dsl:) }.to output(<<~EOS).to_stdout
+        Would `brew cleanup`:
+        cleaned
+        Would untrust taps:
+        old/tap
+        Would untrust formulae:
+        old/tap/foo
+        Would untrust casks:
+        old/tap/bar
+        Would untrust commands:
+        old/tap/baz
+        Would trust taps:
+        trusted/tap
+        Would trust formulae:
+        thirdparty/tap/foo
+        thirdparty/tap/qux
+        Would trust casks:
+        thirdparty/tap/bar
+        thirdparty/tap/quux
+        Would trust commands:
+        thirdparty/tap/baz
+        Run `brew bundle cleanup --force` with the same options to make these changes.
+      EOS
+    end
+
+    it "does not ask when only trust would change" do
+      allow(Homebrew::Cleanup).to receive(:dry_run_output).and_return("")
+      expect(Homebrew::Ask).not_to receive(:confirm?)
+
+      described_class.cleanup(dsl:, ask: true)
+    end
+
     it "resets the trust store to the Brewfile entries on forced cleanup", :aggregate_failures do
       described_class.cleanup(force: true, dsl:)
 
@@ -755,7 +790,7 @@ RSpec.describe Homebrew::Cmd::Bundle::CleanupSubcommand do
         expect { described_class.cleanup }.to output(<<~EOS).to_stdout
           Would `brew cleanup`:
           cleaned
-          Run `brew bundle cleanup --force` to make these changes.
+          Run `brew bundle cleanup --force` with the same options to make these changes.
         EOS
       end
     end
