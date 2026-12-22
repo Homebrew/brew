@@ -6,7 +6,7 @@ require "rubocops/extend/formula_cop"
 module RuboCop
   module Cop
     module FormulaAuditStrict
-      # This cop makes sure that no build-time checks are performed.
+      # Makes sure that no build-time checks are performed.
       class MakeCheck < FormulaCop
         sig { override.params(formula_nodes: FormulaNodes).void }
         def audit_formula(formula_nodes)

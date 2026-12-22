@@ -67,7 +67,7 @@ module RuboCop
           return unless full_name_receiver?(receiver)
 
           add_offense(node) do |corrector|
-            corrector.replace(node.source_range, replacement(node, receiver))
+            corrector.replace(node, replacement(node, receiver))
           end
         end
 

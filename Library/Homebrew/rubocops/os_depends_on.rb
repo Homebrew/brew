@@ -43,12 +43,16 @@ module RuboCop
         def on_block(node)
           send_node = node.children.first
           return unless send_node.is_a?(RuboCop::AST::SendNode)
-          return if send_node.method_name != :cask
+          return unless send_node.method?(:cask)
 
           add_missing_os_dependency(node, :macos)
           add_missing_os_dependency(node, :linux)
         end
+        alias on_numblock on_block
+        alias on_itblock on_block
 
+        # `depends_on` has no receiver, so it is never a `csend` node.
+        # rubocop:disable InternalAffairs/OnSendWithoutOnCSend
         sig { params(node: RuboCop::AST::SendNode).void }
         def on_send(node)
           depends_on_pairs(node).each do |pair|
@@ -65,8 +69,8 @@ module RuboCop
               :macos
             end
             message = "Use `depends_on #{replacement_key}: :#{match[:version]}`."
-            add_offense(pair.value.source_range, message:) do |corrector|
-              corrector.replace(pair.source_range, "#{replacement_key}: :#{match[:version]}")
+            add_offense(pair.value, message:) do |corrector|
+              corrector.replace(pair, "#{replacement_key}: :#{match[:version]}")
             end
           end
           check_redundant_bare_macos(node)
@@ -111,10 +115,11 @@ module RuboCop
                 comment.source_range.line.between?(node.first_line, node.last_line)
               end
 
-              corrector.replace(hash.source_range, ":macos")
+              corrector.replace(hash, ":macos")
             end
           end
         end
+        # rubocop:enable InternalAffairs/OnSendWithoutOnCSend
 
         private
 
@@ -126,7 +131,7 @@ module RuboCop
           end
 
           message = "Remove redundant `depends_on :macos`."
-          add_offense(node.source_range, message:) do |corrector|
+          add_offense(node, message:) do |corrector|
             next if processed_source.comments.any? do |comment|
               comment.source_range.line.between?(node.first_line, node.last_line)
             end
@@ -149,7 +154,7 @@ module RuboCop
             end
           end
 
-          add_offense(node.source_range, message: "`depends_on` cannot be macOS-only and Linux-only.")
+          add_offense(node, message: "`depends_on` cannot be macOS-only and Linux-only.")
         end
 
         sig { params(node: RuboCop::AST::BlockNode, os: Symbol).void }
@@ -161,7 +166,7 @@ module RuboCop
           stanzas = top_level_stanzas.flat_map { |stanza| [stanza, *platform_block_stanzas(stanza)] }
           os_depends_on = body.each_node(:send).any? do |send_node|
             send_node = T.cast(send_node, RuboCop::AST::SendNode)
-            next false if send_node.method_name != :depends_on
+            next false unless send_node.method?(:depends_on)
 
             required_os(send_node)
           end
@@ -175,17 +180,16 @@ module RuboCop
           other_os = macos ? :linux : :macos
           other_os_block = macos ? :on_linux : :on_macos
           # `on_system` always spans both operating systems, so it can never imply a bare OS dependency.
-          if stanzas.any? { |stanza| stanza.method_name == :on_system } ||
-             top_level_stanzas.any? { |stanza| stanza.method_name == other_os_block } ||
+          if stanzas.any? { |stanza| stanza.method?(:on_system) || stanza.method?(other_os_block) } ||
              stanzas.any? { |stanza| os_only_stanza?(stanza, other_os) }
             add_offense(
-              os_stanza.source_range,
+              os_stanza,
               message: "Move this #{os_name}-only stanza into an `on_#{os}` block for cross-platform casks.",
             )
             return
           end
 
-          add_offense(os_stanza.source_range,
+          add_offense(os_stanza,
                       message: "Add `depends_on :#{os}` for #{os_name}-only casks.") do |corrector|
             depends_on_stanza_index = CASK_STANZA_ORDER.index(:depends_on) ||
                                       raise("unexpected nil value for depends_on stanza index")
@@ -219,7 +223,7 @@ module RuboCop
         sig { params(stanza: RuboCop::AST::SendNode, os: Symbol).returns(T::Boolean) }
         def os_only_stanza?(stanza, os)
           if os == :macos
-            return MACOS_ONLY_CASK_STANZAS.include?(stanza.method_name) if stanza.method_name != :installer
+            return MACOS_ONLY_CASK_STANZAS.include?(stanza.method_name) unless stanza.method?(:installer)
 
             stanza.arguments.any? do |argument|
               argument.hash_type? && argument.pairs.any? { |pair| symbol_key(pair) == :manual }
@@ -234,7 +238,7 @@ module RuboCop
           (node.begin_type? ? node.child_nodes : [node]).filter_map do |child|
             if child.send_type?
               T.cast(child, RuboCop::AST::SendNode)
-            elsif child.block_type?
+            elsif child.any_block_type?
               T.cast(child, RuboCop::AST::BlockNode).send_node
             end
           end
@@ -264,7 +268,7 @@ module RuboCop
         def sibling_depends_on_calls(node)
           parent = node.parent
           siblings = parent&.begin_type? ? parent.child_nodes : [node]
-          siblings.select { |sibling| sibling.send_type? && sibling.method_name == :depends_on }
+          siblings.select { |sibling| sibling.send_type? && sibling.method?(:depends_on) }
         end
 
         sig { params(node: RuboCop::AST::SendNode, os: Symbol).returns(T::Boolean) }

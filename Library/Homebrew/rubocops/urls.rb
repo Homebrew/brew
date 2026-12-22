@@ -27,7 +27,7 @@ module RuboCop
 
             livecheck_url_argument = parameters(livecheck_url).first
             next unless livecheck_url_argument
-            next if livecheck_url_argument.type == :sym
+            next if livecheck_url_argument.sym_type?
 
             livecheck_urls << string_content(livecheck_url_argument)
           end
@@ -79,7 +79,7 @@ module RuboCop
 
             livecheck_url_argument = parameters(livecheck_url).first
             next unless livecheck_url_argument
-            next if livecheck_url_argument.type == :sym
+            next if livecheck_url_argument.sym_type?
 
             livecheck_urls << string_content(livecheck_url_argument)
           end
@@ -94,7 +94,7 @@ module RuboCop
 
             offending_node(url_string_node)
             problem "Formulae in homebrew/core should not use http:// URLs" do |corrector|
-              corrector.replace(url_string_node.source_range, url_string_node.source.sub("http://", "https://"))
+              corrector.replace(url_string_node, url_string_node.source.sub("http://", "https://"))
             end
           end
         end
@@ -154,7 +154,7 @@ module RuboCop
     end
 
     module FormulaAuditStrict
-      # This cop makes sure that git URLs have a `tag`.
+      # Makes sure that git URLs have a `tag`.
       class GitUrls < FormulaCop
         sig { override.params(formula_nodes: FormulaNodes).void }
         def audit_formula(formula_nodes)

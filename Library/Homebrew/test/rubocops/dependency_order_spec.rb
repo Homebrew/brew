@@ -3,9 +3,7 @@
 
 require "rubocops/dependency_order"
 
-RSpec.describe RuboCop::Cop::FormulaAudit::DependencyOrder do
-  subject(:cop) { described_class.new }
-
+RSpec.describe RuboCop::Cop::FormulaAudit::DependencyOrder, :config do
   context "when auditing `uses_from_macos`" do
     it "reports and corrects incorrectly ordered conditional dependencies" do
       expect_offense(<<~RUBY)
@@ -14,7 +12,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::DependencyOrder do
           url "https://brew.sh/foo-1.0.tgz"
           uses_from_macos "apple" if build.with? "foo"
           uses_from_macos "foo" => :optional
-          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/DependencyOrder: `dependency "foo"` (line 5) should be put before `dependency "apple"` (line 4)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `dependency "foo"` (line 5) should be put before `dependency "apple"` (line 4)
         end
       RUBY
 
@@ -35,7 +33,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::DependencyOrder do
           url "https://brew.sh/foo-1.0.tgz"
           uses_from_macos "foo"
           uses_from_macos "bar"
-          ^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/DependencyOrder: `dependency "bar"` (line 5) should be put before `dependency "foo"` (line 4)
+          ^^^^^^^^^^^^^^^^^^^^^ `dependency "bar"` (line 5) should be put before `dependency "foo"` (line 4)
         end
       RUBY
 
@@ -56,7 +54,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::DependencyOrder do
           url "https://brew.sh/foo-1.0.tgz"
           uses_from_macos FooRequirement
           uses_from_macos "bar"
-          ^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/DependencyOrder: `dependency "bar"` (line 5) should be put before `dependency "FooRequirement"` (line 4)
+          ^^^^^^^^^^^^^^^^^^^^^ `dependency "bar"` (line 5) should be put before `dependency "FooRequirement"` (line 4)
         end
       RUBY
 
@@ -78,13 +76,13 @@ RSpec.describe RuboCop::Cop::FormulaAudit::DependencyOrder do
           head do
             uses_from_macos "apple" if build.with? "foo"
             uses_from_macos "bar"
-            ^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/DependencyOrder: `dependency "bar"` (line 6) should be put before `dependency "apple"` (line 5)
+            ^^^^^^^^^^^^^^^^^^^^^ `dependency "bar"` (line 6) should be put before `dependency "apple"` (line 5)
             uses_from_macos "foo" => :optional
-            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/DependencyOrder: `dependency "foo"` (line 7) should be put before `dependency "apple"` (line 5)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `dependency "foo"` (line 7) should be put before `dependency "apple"` (line 5)
           end
           uses_from_macos "apple" if build.with? "foo"
           uses_from_macos "foo" => :optional
-          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/DependencyOrder: `dependency "foo"` (line 10) should be put before `dependency "apple"` (line 9)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `dependency "foo"` (line 10) should be put before `dependency "apple"` (line 9)
         end
       RUBY
 
@@ -123,9 +121,9 @@ RSpec.describe RuboCop::Cop::FormulaAudit::DependencyOrder do
           on_arm do
             uses_from_macos "apple" if build.with? "foo"
             uses_from_macos "bar"
-            ^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/DependencyOrder: `dependency "bar"` (line 6) should be put before `dependency "apple"` (line 5)
+            ^^^^^^^^^^^^^^^^^^^^^ `dependency "bar"` (line 6) should be put before `dependency "apple"` (line 5)
             uses_from_macos "foo" => :optional
-            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/DependencyOrder: `dependency "foo"` (line 7) should be put before `dependency "apple"` (line 5)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `dependency "foo"` (line 7) should be put before `dependency "apple"` (line 5)
           end
         end
       RUBY
@@ -152,7 +150,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::DependencyOrder do
           url "https://brew.sh/foo-1.0.tgz"
           depends_on "apple" if build.with? "foo"
           depends_on "foo" => :optional
-          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/DependencyOrder: `dependency "foo"` (line 5) should be put before `dependency "apple"` (line 4)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `dependency "foo"` (line 5) should be put before `dependency "apple"` (line 4)
         end
       RUBY
 
@@ -173,7 +171,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::DependencyOrder do
           url "https://brew.sh/foo-1.0.tgz"
           depends_on "foo"
           depends_on "bar"
-          ^^^^^^^^^^^^^^^^ FormulaAudit/DependencyOrder: `dependency "bar"` (line 5) should be put before `dependency "foo"` (line 4)
+          ^^^^^^^^^^^^^^^^ `dependency "bar"` (line 5) should be put before `dependency "foo"` (line 4)
         end
       RUBY
 
@@ -194,7 +192,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::DependencyOrder do
           url "https://brew.sh/foo-1.0.tgz"
           depends_on FooRequirement
           depends_on "bar"
-          ^^^^^^^^^^^^^^^^ FormulaAudit/DependencyOrder: `dependency "bar"` (line 5) should be put before `dependency "FooRequirement"` (line 4)
+          ^^^^^^^^^^^^^^^^ `dependency "bar"` (line 5) should be put before `dependency "FooRequirement"` (line 4)
         end
       RUBY
 
@@ -216,13 +214,13 @@ RSpec.describe RuboCop::Cop::FormulaAudit::DependencyOrder do
           head do
             depends_on "apple" if build.with? "foo"
             depends_on "bar"
-            ^^^^^^^^^^^^^^^^ FormulaAudit/DependencyOrder: `dependency "bar"` (line 6) should be put before `dependency "apple"` (line 5)
+            ^^^^^^^^^^^^^^^^ `dependency "bar"` (line 6) should be put before `dependency "apple"` (line 5)
             depends_on "foo" => :optional
-            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/DependencyOrder: `dependency "foo"` (line 7) should be put before `dependency "apple"` (line 5)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `dependency "foo"` (line 7) should be put before `dependency "apple"` (line 5)
           end
           depends_on "apple" if build.with? "foo"
           depends_on "foo" => :optional
-          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/DependencyOrder: `dependency "foo"` (line 10) should be put before `dependency "apple"` (line 9)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `dependency "foo"` (line 10) should be put before `dependency "apple"` (line 9)
         end
       RUBY
 
@@ -261,9 +259,9 @@ RSpec.describe RuboCop::Cop::FormulaAudit::DependencyOrder do
           on_linux do
             depends_on "apple" if build.with? "foo"
             depends_on "bar"
-            ^^^^^^^^^^^^^^^^ FormulaAudit/DependencyOrder: `dependency "bar"` (line 6) should be put before `dependency "apple"` (line 5)
+            ^^^^^^^^^^^^^^^^ `dependency "bar"` (line 6) should be put before `dependency "apple"` (line 5)
             depends_on "foo" => :optional
-            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/DependencyOrder: `dependency "foo"` (line 7) should be put before `dependency "apple"` (line 5)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `dependency "foo"` (line 7) should be put before `dependency "apple"` (line 5)
           end
         end
       RUBY
@@ -291,7 +289,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::DependencyOrder do
 
           depends_on "foo"
           depends_on "bar@#{BAR_VERSION}"
-          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/DependencyOrder: `dependency "bar@#{BAR_VERSION}"` (line 8) should be put before `dependency "foo"` (line 7)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `dependency "bar@#{BAR_VERSION}"` (line 8) should be put before `dependency "foo"` (line 7)
         end
       RUBY
     end

@@ -110,7 +110,7 @@ module RuboCop
         def ignore_other_node?(node)
           return false unless node
 
-          node.if_type? || node.rescue_type? || node.while_type?
+          node.type?(:if, :rescue, :while)
         end
 
         sig {

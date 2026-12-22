@@ -8,6 +8,8 @@ module RuboCop
         MSG = "Shell command stubs must have a `.sh` counterpart."
         RESTRICT_ON_SEND = [:include].freeze
 
+        # `include` has no receiver, so it is never a `csend` node.
+        # rubocop:disable InternalAffairs/OnSendWithoutOnCSend
         sig { params(node: AST::SendNode).void }
         def on_send(node)
           return if node.first_argument&.const_name != "ShellCommand"
@@ -18,6 +20,7 @@ module RuboCop
 
           add_offense(node)
         end
+        # rubocop:enable InternalAffairs/OnSendWithoutOnCSend
       end
     end
   end

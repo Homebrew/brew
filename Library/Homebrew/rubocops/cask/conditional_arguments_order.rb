@@ -4,7 +4,7 @@
 module RuboCop
   module Cop
     module Cask
-      # This cop checks that the keys of a cask's `arch`/`on_arch_conditional` and
+      # Checks that the keys of a cask's `arch`/`on_arch_conditional` and
       # `os`/`on_system_conditional` stanza are ordered like the `on_<system>` blocks:
       # ARM before Intel, and macOS before Linux.
       #
@@ -36,6 +36,8 @@ module RuboCop
         ARCH_ORDER = [:arm, :intel].freeze
         OS_ORDER = [:macos, :linux].freeze
 
+        # Cask DSL calls have no receiver, so they are never `csend` nodes.
+        # rubocop:disable InternalAffairs/OnSendWithoutOnCSend
         sig { params(node: RuboCop::AST::SendNode).void }
         def on_send(node)
           stanza = node.method_name
@@ -56,9 +58,10 @@ module RuboCop
 
           node = node.parent if conditional_variable?(node.parent)
           add_offense(node, message: format(MESSAGE, stanza:, keys: order.join(", "))) do |corrector|
-            corrector.replace(hash.source_range, rebuild(sorted))
+            corrector.replace(hash, rebuild(sorted))
           end
         end
+        # rubocop:enable InternalAffairs/OnSendWithoutOnCSend
 
         private
 

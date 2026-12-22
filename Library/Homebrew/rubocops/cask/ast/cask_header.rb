@@ -17,7 +17,7 @@ module RuboCop
 
         sig { returns(Parser::Source::Range) }
         def source_range
-          @source_range ||= T.let(method_node.loc.expression, T.nilable(Parser::Source::Range))
+          @source_range ||= T.let(method_node.source_range, T.nilable(Parser::Source::Range))
         end
 
         sig { returns(String) }

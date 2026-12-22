@@ -4,7 +4,7 @@
 module RuboCop
   module Cop
     module Homebrew
-      # This cop checks for the use of `FileUtils.rm_f`, `FileUtils.rm_rf`, or `{FileUtils,instance}.rmtree`
+      # Checks for the use of `FileUtils.rm_f`, `FileUtils.rm_rf`, or `{FileUtils,instance}.rmtree`
       # and recommends the safer versions.
       class NoFileutilsRmrf < Base
         extend AutoCorrector
@@ -30,6 +30,8 @@ module RuboCop
           (send !nil? :rmtree ...)
         PATTERN
 
+        # Homebrew has no `&.` calls of these methods.
+        # rubocop:disable InternalAffairs/OnSendWithoutOnCSend
         sig { params(node: RuboCop::AST::SendNode).void }
         def on_send(node)
           return if neither_rm_rf_nor_rmtree?(node)
@@ -43,14 +45,15 @@ module RuboCop
             end
 
             args = if any_receiver_rmtree?(node)
-              node.receiver&.source || node.arguments.first&.source
+              node.receiver&.source || node.first_argument&.source
             else
-              node.arguments.first.source
+              node.first_argument.source
             end
             args = "(#{args})" unless args.start_with?("(")
-            corrector.replace(node.loc.expression, "#{class_name}#{new_method}#{args}")
+            corrector.replace(node, "#{class_name}#{new_method}#{args}")
           end
         end
+        # rubocop:enable InternalAffairs/OnSendWithoutOnCSend
 
         sig { params(node: RuboCop::AST::SendNode).returns(T::Boolean) }
         def neither_rm_rf_nor_rmtree?(node)

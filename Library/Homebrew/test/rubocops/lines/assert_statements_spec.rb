@@ -3,10 +3,7 @@
 
 require "rubocops/lines"
 
-RSpec.describe RuboCop::Cop::FormulaAudit::AssertStatements do
-  sig { returns(RuboCop::Cop::FormulaAudit::AssertStatements) }
-  subject(:cop) { described_class.new }
-
+RSpec.describe RuboCop::Cop::FormulaAudit::AssertStatements, :config do
   context "when auditing formula assertions" do
     it "reports an offense when assert ... include is used" do
       expect_offense(<<~RUBY)
@@ -14,7 +11,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::AssertStatements do
           desc "foo"
           url 'https://brew.sh/foo-1.0.tgz'
           assert File.read("inbox").include?("Sample message 1")
-                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/AssertStatements: Use `assert_match` instead of `assert ...include?`
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Use `assert_match` instead of `assert ...include?`
         end
       RUBY
     end
@@ -25,7 +22,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::AssertStatements do
           desc "foo"
           url 'https://brew.sh/foo-1.0.tgz'
           assert File.exist? "default.ini"
-                 ^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/AssertStatements: Use `assert_path_exists <path_to_file>` instead of `assert File.exist? "default.ini"`
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^ Use `assert_path_exists <path_to_file>` instead of `assert File.exist? "default.ini"`
         end
       RUBY
     end
@@ -36,7 +33,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::AssertStatements do
           desc "foo"
           url 'https://brew.sh/foo-1.0.tgz'
           assert !File.exist?("default.ini")
-                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/AssertStatements: Use `refute_path_exists <path_to_file>` instead of `assert !File.exist?("default.ini")`
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^ Use `refute_path_exists <path_to_file>` instead of `assert !File.exist?("default.ini")`
         end
       RUBY
     end
@@ -47,7 +44,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::AssertStatements do
           desc "foo"
           url 'https://brew.sh/foo-1.0.tgz'
           assert File.executable? f
-                 ^^^^^^^^^^^^^^^^^^ FormulaAudit/AssertStatements: Use `assert_predicate <path_to_file>, :executable?` instead of `assert File.executable? f`
+                 ^^^^^^^^^^^^^^^^^^ Use `assert_predicate <path_to_file>, :executable?` instead of `assert File.executable? f`
         end
       RUBY
     end
@@ -58,7 +55,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::AssertStatements do
           desc "foo"
           url 'https://brew.sh/foo-1.0.tgz'
           assert_equal nil, output
-          ^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/AssertStatements: Use `assert_nil` instead of `assert_equal` with a nil expected value
+          ^^^^^^^^^^^^^^^^^^^^^^^^ Use `assert_nil` instead of `assert_equal` with a nil expected value
         end
       RUBY
     end

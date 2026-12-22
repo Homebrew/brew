@@ -6,7 +6,7 @@ require "rubocops/extend/formula_cop"
 module RuboCop
   module Cop
     module FormulaAudit
-      # This cop makes sure that a `keg_only` reason has the correct format.
+      # Makes sure that a `keg_only` reason has the correct format.
       class KegOnly < FormulaCop
         extend AutoCorrector
 
@@ -36,14 +36,14 @@ module RuboCop
           if /\A[A-Z]/.match?(reason) && !reason.start_with?(*allowlist)
             problem "'#{first_word}' from the `keg_only` reason should be '#{first_word.downcase}'." do |corrector|
               reason.sub!(/\A[A-Z]/, &:downcase)
-              corrector.replace(@offensive_node.source_range, "\"#{reason}\"")
+              corrector.replace(@offensive_node, "\"#{reason}\"")
             end
           end
 
           return unless reason.end_with?(".")
 
           problem "`keg_only` reason should not end with a period." do |corrector|
-            corrector.replace(@offensive_node.source_range, "\"#{reason.chop}\"")
+            corrector.replace(@offensive_node, "\"#{reason.chop}\"")
           end
         end
 
@@ -55,7 +55,7 @@ module RuboCop
 
             reason[0] = reason.chr.downcase
             reason = reason.delete_suffix(".")
-            corrector.replace(node.source_range, "\"#{reason}\"")
+            corrector.replace(node, "\"#{reason}\"")
           end
         end
       end

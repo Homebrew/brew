@@ -3,10 +3,7 @@
 
 require "rubocops/components_redundancy"
 
-RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsRedundancy do
-  sig { returns(RuboCop::Cop::FormulaAudit::ComponentsRedundancy) }
-  subject(:cop) { described_class.new }
-
+RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsRedundancy, :config do
   context "when auditing formula components" do
     it "reports and corrects an offense if both `sha256` and git `revision` are defined" do
       expect_offense(<<~RUBY)
@@ -15,14 +12,14 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsRedundancy do
               tag:      "1.0.0",
               revision: "0000000000000000000000000000000000000000"
           sha256 "586372eb92059873e29eba4f9dec8381541b4d3834660707faf8ba59146dfc35"
-          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/ComponentsRedundancy: Do not use both `sha256` and `revision:`.
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Do not use both `sha256` and `revision:`.
           revision 1
 
           resource "bar" do
             url "git://brew.sh/bar", revision: "1111111111111111111111111111111111111111"
             version "0.1.0"
             sha256 "89fa3c95c329ec326e2e76493471a7a974c673792725059ef121e6f9efb05bf4"
-            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/ComponentsRedundancy: Do not use both `sha256` and `revision:`.
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Do not use both `sha256` and `revision:`.
           end
         end
       RUBY
@@ -50,12 +47,12 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsRedundancy do
                 tag:      "1.0.0",
                 revision: "0000000000000000000000000000000000000000"
             sha256 "586372eb92059873e29eba4f9dec8381541b4d3834660707faf8ba59146dfc35"
-            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/ComponentsRedundancy: Do not use both `sha256` and `revision:`.
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Do not use both `sha256` and `revision:`.
 
             resource "bar" do
               url "https://brew.sh/bar", using: :git, revision: "1111111111111111111111111111111111111111"
               sha256 "89fa3c95c329ec326e2e76493471a7a974c673792725059ef121e6f9efb05bf4"
-              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/ComponentsRedundancy: Do not use both `sha256` and `revision:`.
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Do not use both `sha256` and `revision:`.
             end
           end
 
@@ -65,7 +62,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsRedundancy do
             resource "bar" do
               url "git://brew.sh/bar", revision: "2222222222222222222222222222222222222222"
               sha256 "2c39089f64d9d4c3e632f120894b36b68dcc8ae8c6f5130c0c2e6f5bb7aebf2f"
-              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/ComponentsRedundancy: Do not use both `sha256` and `revision:`.
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Do not use both `sha256` and `revision:`.
             end
           end
         end
@@ -99,7 +96,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsRedundancy do
         class Foo < Formula
           url "https://brew.sh/foo", revision: "0000000000000000000000000000000000000000"
           sha256 "586372eb92059873e29eba4f9dec8381541b4d3834660707faf8ba59146dfc35"
-          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/ComponentsRedundancy: Do not use both `sha256` and `revision:`.
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Do not use both `sha256` and `revision:`.
         end
       RUBY
 
@@ -147,7 +144,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsRedundancy do
       expect_offense(<<~RUBY)
         class Foo < Formula
           url "https://brew.sh/foo-1.0.tgz"
-          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/ComponentsRedundancy: `url` should be put inside `stable` block
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `url` should be put inside `stable` block
           stable do
             # stuff
           end
@@ -164,7 +161,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsRedundancy do
         class Foo < Formula
           head "https://brew.sh/foo.git", branch: "develop"
           head do
-          ^^^^^^^ FormulaAudit/ComponentsRedundancy: `head` and `head do` should not be simultaneously present
+          ^^^^^^^ `head` and `head do` should not be simultaneously present
             # stuff
           end
         end
@@ -201,12 +198,12 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsRedundancy do
       expect_offense(<<~RUBY)
         class Foo < Formula
           stable do
-          ^^^^^^^^^ FormulaAudit/ComponentsRedundancy: `stable do` should not be present with only url/sha256/mirror/version
+          ^^^^^^^^^ `stable do` should not be present with only url/sha256/mirror/version
             url "https://brew.sh/foo-1.0.tgz"
           end
 
           head do
-          ^^^^^^^ FormulaAudit/ComponentsRedundancy: `head do` should not be present with only url
+          ^^^^^^^ `head do` should not be present with only url
             url "https://brew.sh/foo.git"
           end
         end
@@ -219,7 +216,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsRedundancy do
           url "https://brew.sh/foo-1.0.tgz"
 
           head do
-          ^^^^^^^ FormulaAudit/ComponentsRedundancy: `head do` should not be present with only url
+          ^^^^^^^ `head do` should not be present with only url
             url "https://brew.sh/foo.git", branch: "develop"
           end
         end

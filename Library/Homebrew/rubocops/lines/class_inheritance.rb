@@ -6,7 +6,7 @@ require "rubocops/extend/formula_cop"
 module RuboCop
   module Cop
     module FormulaAudit
-      # This cop makes sure that a space is used for class inheritance.
+      # Makes sure that a space is used for class inheritance.
       class ClassInheritance < FormulaCop
         extend AutoCorrector
 

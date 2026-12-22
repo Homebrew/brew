@@ -6,7 +6,7 @@ require "rubocops/shared/install_steps_helper"
 module RuboCop
   module Cop
     module Cask
-      # This cop checks declarative install step usage.
+      # Checks declarative install step usage.
       class InstallSteps < Base
         extend AutoCorrector
         include CaskHelp
@@ -98,10 +98,10 @@ module RuboCop
                                                  permission_actions:  true)
           return false if step_lines.blank?
 
-          add_offense(block_node.source_range,
+          add_offense(block_node,
                       message: format(SIMPLE_STEP_CONVERSION_MSG, steps_block:)) do |corrector|
             corrector.replace(
-              block_node.source_range,
+              block_node,
               install_steps_block_source(steps_block, step_lines, block_node.source_range.column),
             )
           end
@@ -123,7 +123,7 @@ module RuboCop
           block_node = T.cast(body_node, RuboCop::AST::BlockNode)
           send_node = block_node.send_node
           names_node = send_node.receiver
-          return if send_node.method_name != :each || send_node.arguments.present? || !names_node&.array_type?
+          return if !send_node.method?(:each) || send_node.arguments.present? || !names_node&.array_type?
 
           block_arguments = block_node.arguments.children
           return if block_arguments.length != 1 || block_arguments.first&.children != [:cert_name]
@@ -190,7 +190,7 @@ module RuboCop
           return unless command_node.send_type?
 
           command = T.cast(command_node, RuboCop::AST::SendNode)
-          return if command.receiver || command.method_name != :system_command || command.arguments.length != 2
+          return if command.receiver || !command.method?(:system_command) || command.arguments.length != 2
           return unless command.arguments.fetch(0).str_type?
           return if T.cast(command.arguments.fetch(0), RuboCop::AST::StrNode).str_content != "/usr/bin/security"
 
@@ -228,11 +228,11 @@ module RuboCop
           return unless expand_node&.send_type?
 
           expand = T.cast(expand_node, RuboCop::AST::SendNode)
-          return if expand.method_name != :expand_path || expand.arguments.present?
+          return if !expand.method?(:expand_path) || expand.arguments.present?
           return unless expand.receiver&.send_type?
 
           pathname = T.cast(expand.receiver, RuboCop::AST::SendNode)
-          return if pathname.receiver || pathname.method_name != :Pathname || pathname.arguments.length != 1
+          return if pathname.receiver || !pathname.method?(:Pathname) || pathname.arguments.length != 1
 
           path = pathname.arguments.fetch(0)
           path if path.str_type?

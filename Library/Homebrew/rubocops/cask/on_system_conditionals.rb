@@ -7,7 +7,7 @@ require "rubocops/shared/on_system_conditionals_helper"
 module RuboCop
   module Cop
     module Cask
-      # This cop makes sure that OS conditionals are consistent.
+      # Makes sure that OS conditionals are consistent.
       #
       # ### Example
       #
@@ -90,7 +90,7 @@ module RuboCop
             end
 
             problem "Don't nest only the `sha256` stanzas in `on_intel` and `on_arm` blocks" do |corrector|
-              corrector.replace(nodes[:arm][:node].source_range, replacement_string)
+              corrector.replace(nodes[:arm][:node], replacement_string)
               corrector.remove(range_by_whole_lines(nodes[:intel][:node].source_range, include_final_newline: true))
             end
           end
@@ -137,7 +137,7 @@ module RuboCop
             end
 
             problem "Don't nest identical `version` stanzas in `on_intel` and `on_arm` blocks" do |corrector|
-              corrector.replace(arm_node.source_range, replacement)
+              corrector.replace(arm_node, replacement)
               corrector.remove(range_by_whole_lines(intel_node.source_range, include_final_newline: true))
             end
           end
@@ -145,9 +145,9 @@ module RuboCop
           toplevel_stanzas.select { |stanza| stanza.stanza_name == :sha256 }.each do |stanza|
             sha256_node = stanza.stanza_node
             next if sha256_node.arguments.count != 1
-            next unless sha256_node.arguments.first.hash_type?
+            next unless sha256_node.first_argument.hash_type?
 
-            hash_node = sha256_node.arguments.first
+            hash_node = sha256_node.first_argument
             values = hash_node.pairs.filter_map do |pair|
               next unless pair.key.sym_type?
               next unless pair.value.str_type?
@@ -167,15 +167,15 @@ module RuboCop
 
               # A scalar also covers omitted Linux architectures, unless dependencies exclude them.
               linux_arches = cask_body.each_node(:send).filter_map do |node|
-                next if node.method_name != :depends_on || !node.receiver.nil?
+                next if !node.method?(:depends_on) || !node.receiver.nil?
                 next unless (argument = node.first_argument)&.hash_type?
 
                 arch_pair = argument.pairs.find { |pair| pair.key.sym_type? && pair.key.value == :arch }
                 next unless arch_pair
 
                 scope = node.each_ancestor(:block).take_while { |block| !block.cask_block? }
-                next if scope.any? { |block| block.method_name == :on_macos }
-                next :unknown unless scope.all? { |block| block.method_name == :on_linux }
+                next if scope.any? { |block| block.method?(:on_macos) }
+                next :unknown unless scope.all? { |block| block.method?(:on_linux) }
 
                 arch_pair.value.sym_type? ? arch_pair.value.value : :unknown
               end
@@ -221,8 +221,8 @@ module RuboCop
           macos_block = macos_blocks.fetch(0)
           linux_block = linux_blocks.fetch(0)
 
-          macos_sha256_nodes = direct_send_nodes(macos_block).select { |node| node.method_name == :sha256 }
-          linux_sha256_nodes = direct_send_nodes(linux_block).select { |node| node.method_name == :sha256 }
+          macos_sha256_nodes = direct_send_nodes(macos_block).select { |node| node.method?(:sha256) }
+          linux_sha256_nodes = direct_send_nodes(linux_block).select { |node| node.method?(:sha256) }
           return if macos_sha256_nodes.count != 1 || linux_sha256_nodes.count != 1
 
           macos_sha256 = macos_sha256_nodes.fetch(0)
@@ -257,7 +257,7 @@ module RuboCop
           end
           comments_would_be_lost = [macos_sha256, linux_sha256].any? do |node|
             processed_source.comments.any? do |comment|
-              comment_range = comment.loc.expression
+              comment_range = comment.source_range
               comment_range.line.between?(node.first_line, node.last_line) ||
                 comment_range.last_line == node.first_line - 1
             end
@@ -266,7 +266,7 @@ module RuboCop
             block.block_body == node &&
               (comments_in_node_ranges?(block) ||
                 processed_source.comments.any? do |comment|
-                  comment_range = comment.loc.expression
+                  comment_range = comment.source_range
                   comment_range.line == block.last_line || comment_range.last_line == block.first_line - 1
                 end)
           end
@@ -345,7 +345,7 @@ module RuboCop
         sig { params(nodes: RuboCop::AST::Node).returns(T::Boolean) }
         def comments_in_node_ranges?(*nodes)
           processed_source.comments.any? do |comment|
-            comment_range = comment.loc.expression
+            comment_range = comment.source_range
 
             nodes.any? do |node|
               node_range = node.source_range
@@ -399,7 +399,7 @@ module RuboCop
             node if stanza.stanza_name == :depends_on && node.is_a?(RuboCop::AST::SendNode)
           end
           arch_values = (toplevel_depends_on_nodes + direct_send_nodes(block)).filter_map do |node|
-            next if node.method_name != :depends_on
+            next unless node.method?(:depends_on)
 
             node.arguments.filter_map do |node_argument|
               next unless node_argument.hash_type?

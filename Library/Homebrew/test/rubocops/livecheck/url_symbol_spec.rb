@@ -3,9 +3,7 @@
 
 require "rubocops/livecheck"
 
-RSpec.describe RuboCop::Cop::FormulaAudit::LivecheckUrlSymbol do
-  subject(:cop) { described_class.new }
-
+RSpec.describe RuboCop::Cop::FormulaAudit::LivecheckUrlSymbol, :config do
   it "reports an offense when the `url` specified in the `livecheck` block is identical to a formula URL" do
     expect_offense(<<~RUBY)
       class Foo < Formula
@@ -13,7 +11,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::LivecheckUrlSymbol do
 
         livecheck do
           url "https://brew.sh/foo-1.0.tgz"
-          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/LivecheckUrlSymbol: Use `url :stable`
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Use `url :stable`
         end
       end
     RUBY

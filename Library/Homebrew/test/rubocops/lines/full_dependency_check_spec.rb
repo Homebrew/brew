@@ -3,9 +3,7 @@
 
 require "rubocops/lines"
 
-RSpec.describe RuboCop::Cop::FormulaAudit::FullDependencyCheck do
-  subject(:cop) { described_class.new }
-
+RSpec.describe RuboCop::Cop::FormulaAudit::FullDependencyCheck, :config do
   context "when auditing -full dependencies in homebrew/core" do
     it "reports an offense when a formula depends on a -full formula" do
       expect_offense(<<~RUBY, "/homebrew-core/Formula/foo.rb")
@@ -14,7 +12,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::FullDependencyCheck do
           url 'https://brew.sh/foo-1.0.tgz'
 
           depends_on "bar-full"
-          ^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/FullDependencyCheck: Formulae in homebrew/core should not depend on `bar-full`.
+          ^^^^^^^^^^^^^^^^^^^^^ Formulae in homebrew/core should not depend on `bar-full`.
         end
       RUBY
     end
@@ -26,7 +24,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::FullDependencyCheck do
           url 'https://brew.sh/foo-1.0.tgz'
 
           depends_on "baz-full" => :build
-          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/FullDependencyCheck: Formulae in homebrew/core should not depend on `baz-full`.
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Formulae in homebrew/core should not depend on `baz-full`.
         end
       RUBY
     end

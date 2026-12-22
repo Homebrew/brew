@@ -23,6 +23,8 @@ module Homebrew
       require "rubocop"
 
       require "rubocops/all"
+      # Filters are checked before RuboCop loads the plugin from `.rubocop.yml`.
+      require "rubocop/cop/internal_affairs"
 
       args = %w[
         --force-exclusion
@@ -31,26 +33,6 @@ module Homebrew
       args << "--disable-uncorrectable" if todo
 
       args += ["--extra-details"] if verbose
-
-      if except_cops
-        except_cops.map! { |cop| RuboCop::Cop::Registry.global.qualified_cop_name(cop.to_s, "") }
-        cops_to_exclude = except_cops.select do |cop|
-          RuboCop::Cop::Registry.global.names.include?(cop) ||
-            RuboCop::Cop::Registry.global.departments.include?(cop.to_sym)
-        end
-
-        args << "--except" << cops_to_exclude.join(",") unless cops_to_exclude.empty?
-      elsif only_cops
-        only_cops.map! { |cop| RuboCop::Cop::Registry.global.qualified_cop_name(cop.to_s, "") }
-        cops_to_include = only_cops.select do |cop|
-          RuboCop::Cop::Registry.global.names.include?(cop) ||
-            RuboCop::Cop::Registry.global.departments.include?(cop.to_sym)
-        end
-
-        odie "RuboCops #{only_cops.join(",")} were not found" if cops_to_include.empty?
-
-        args << "--only" << cops_to_include.join(",")
-      end
 
       rubocop_command = [*HOMEBREW_RUBY_EXEC_ARGS, "--", RUBOCOP]
       files.map!(&:expand_path)
@@ -75,6 +57,30 @@ module Homebrew
       else
         args << "--config" << (HOMEBREW_LIBRARY/".rubocop.yml")
         base_dir = HOMEBREW_LIBRARY if files.any? { |f| f.to_s.start_with? HOMEBREW_LIBRARY }
+      end
+
+      registry = RuboCop::Cop::Registry.global
+      # Only the default configuration, `Library/Homebrew/.rubocop.yml`, loads this plugin.
+      registry = registry.without_department(:InternalAffairs) if args.include?("--config")
+
+      if except_cops
+        except_cops.map! { |cop| registry.qualified_cop_name(cop.to_s, "") }
+        cops_to_exclude = except_cops.select do |cop|
+          registry.names.include?(cop) ||
+            registry.departments.include?(cop.to_sym)
+        end
+
+        args << "--except" << cops_to_exclude.join(",") unless cops_to_exclude.empty?
+      elsif only_cops
+        only_cops.map! { |cop| registry.qualified_cop_name(cop.to_s, "") }
+        cops_to_include = only_cops.select do |cop|
+          registry.names.include?(cop) ||
+            registry.departments.include?(cop.to_sym)
+        end
+
+        odie "RuboCops #{only_cops.join(",")} were not found" if cops_to_include.empty?
+
+        args << "--only" << cops_to_include.join(",")
       end
 
       HOMEBREW_CACHE.mkpath

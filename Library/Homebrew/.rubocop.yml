@@ -1,6 +1,9 @@
 inherit_from:
   - ../.rubocop.yml
 
+plugins:
+  - rubocop-internal_affairs
+
 Homebrew/MoveToExtendOS:
   Enabled: true
 
@@ -13,6 +16,44 @@ Homebrew/NoBase64:
 Cask/InstallSteps:
   Exclude:
     - "test/support/fixtures/cask/Casks/many-artifacts.rb"
+
+InternalAffairs:
+  Enabled: true
+  Include:
+    - "rubocops/**/*.rb"
+    - "test/rubocops/**/*_spec.rb"
+
+InternalAffairs/CopDescription:
+  Include:
+    - "rubocops/**/*.rb"
+
+InternalAffairs/ExampleDescription:
+  Include:
+    - "test/rubocops/**/*_spec.rb"
+
+InternalAffairs/ExampleHeredocDelimiter:
+  Include:
+    - "test/rubocops/**/*_spec.rb"
+
+# Redundant: `sorbet/tapioca/compilers/rubocop.rb` generates these methods.
+InternalAffairs/NodeMatcherDirective:
+  Enabled: false
+
+InternalAffairs/NodeTypeGroup:
+  Include:
+    - "rubocops/**/*.rb"
+
+InternalAffairs/OnSendWithoutOnCSend:
+  Include:
+    - "rubocops/**/*.rb"
+
+# Its default `Include` matches every spec, so replace rather than extend it.
+InternalAffairs/UselessMessageAssertion:
+  inherit_mode:
+    override:
+      - Include
+  Include:
+    - "test/rubocops/**/*_spec.rb"
 
 Layout/HeredocArgumentClosingParenthesis:
   Enabled: true

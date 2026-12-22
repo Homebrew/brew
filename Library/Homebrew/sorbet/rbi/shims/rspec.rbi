@@ -17,6 +17,10 @@ class RSpec::Core::ExampleGroup
   include Test::Helper::MkTmpDir
   include Test::Helper::Subcommand
   include Test::Helper::Dependencies
+
+  # Defined by RuboCop's `:config` shared context.
+  sig { returns(RuboCop::Cop::Base) }
+  def cop; end
 end
 
 module RSpec

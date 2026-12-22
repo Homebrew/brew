@@ -6,7 +6,7 @@ require "rubocops/extend/formula_cop"
 module RuboCop
   module Cop
     module FormulaAudit
-      # This cop checks Go build arguments inside staged resources.
+      # Checks Go build arguments inside staged resources.
       class StdGoArgs < FormulaCop
         sig { override.params(formula_nodes: FormulaNodes).void }
         def audit_formula(formula_nodes)
@@ -17,9 +17,7 @@ module RuboCop
               node_equals?(pair.key, :ldflags) && node_equals?(pair.value, :goreleaser)
             end
             next unless method.each_ancestor(:block).any? do |block|
-              block.method_name == :stage &&
-              block.send_node.receiver &&
-              !block.send_node.receiver.self_type?
+              block.method?(:stage) && block.receiver && !block.receiver.self_type?
             end
 
             add_offense(method, message: "Do not use `ldflags: :goreleaser` in staged resources; " \

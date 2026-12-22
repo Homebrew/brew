@@ -4,7 +4,7 @@
 module RuboCop
   module Cop
     module Cask
-      # This cop checks for empty strings in conditional stanzas.
+      # Checks for empty strings in conditional stanzas.
       #
       # ### Example
       #
@@ -35,6 +35,8 @@ module RuboCop
           T::Array[Symbol],
         )
 
+        # Cask DSL calls have no receiver, so they are never `csend` nodes.
+        # rubocop:disable InternalAffairs/OnSendWithoutOnCSend
         sig { params(node: RuboCop::AST::SendNode).void }
         def on_send(node)
           stanza = node.method_name
@@ -56,7 +58,7 @@ module RuboCop
               end
             else
               add_offense(node, message: format(MSG_STANZA, stanza:)) do |corrector|
-                corrector.replace(node.source_range, '""')
+                corrector.replace(node, '""')
               end
             end
             return
@@ -65,7 +67,7 @@ module RuboCop
           pairs.each_with_index do |pair, index|
             next unless empty_string_value?(pair)
 
-            key = if pair.key.sym_type? || pair.key.str_type?
+            key = if pair.key.type?(:sym, :str)
               pair.key.value
             else
               pair.key.source
@@ -81,6 +83,7 @@ module RuboCop
             end
           end
         end
+        # rubocop:enable InternalAffairs/OnSendWithoutOnCSend
 
         private
 

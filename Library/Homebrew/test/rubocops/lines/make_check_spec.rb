@@ -3,10 +3,7 @@
 
 require "rubocops/lines/make_check"
 
-RSpec.describe RuboCop::Cop::FormulaAuditStrict::MakeCheck do
-  sig { returns(RuboCop::Cop::FormulaAuditStrict::MakeCheck) }
-  subject(:cop) { described_class.new }
-
+RSpec.describe RuboCop::Cop::FormulaAuditStrict::MakeCheck, :config do
   sig { returns(Pathname) }
   let(:path) { HOMEBREW_TAP_DIRECTORY/"homebrew/homebrew-core" }
 
@@ -25,16 +22,16 @@ RSpec.describe RuboCop::Cop::FormulaAuditStrict::MakeCheck do
         url "https://brew.sh/foo-1.0.tgz"
         def fetch
           system "make", "-j1", "test"
-          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAuditStrict/MakeCheck: Formulae in homebrew/core (except e.g. cryptography, libraries) should not run build-time checks
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Formulae in homebrew/core (except e.g. cryptography, libraries) should not run build-time checks
         end
         def install
           system "gmake", "checks"
-          ^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAuditStrict/MakeCheck: Formulae in homebrew/core (except e.g. cryptography, libraries) should not run build-time checks
+          ^^^^^^^^^^^^^^^^^^^^^^^^ Formulae in homebrew/core (except e.g. cryptography, libraries) should not run build-time checks
           system "ctest", "--test-dir", "build"
-          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAuditStrict/MakeCheck: Formulae in homebrew/core (except e.g. cryptography, libraries) should not run build-time checks
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Formulae in homebrew/core (except e.g. cryptography, libraries) should not run build-time checks
           if build.bottle?
             system "meson", "test", "-C", "build"
-            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAuditStrict/MakeCheck: Formulae in homebrew/core (except e.g. cryptography, libraries) should not run build-time checks
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Formulae in homebrew/core (except e.g. cryptography, libraries) should not run build-time checks
           end
         end
       end

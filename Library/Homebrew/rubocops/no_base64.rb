@@ -94,7 +94,7 @@ module RuboCop
             "#{arg.source}.unpack1(\"#{directive}\")" if chainable
           when :encode64, :strict_encode64
             directive = node.method?(:encode64) ? "m" : "m0"
-            "[#{arg.source}].pack(\"#{directive}\")" if !arg.splat_type? && !arg.block_pass_type?
+            "[#{arg.source}].pack(\"#{directive}\")" unless arg.type?(:splat, :block_pass)
           end
           return if replacement.nil?
 

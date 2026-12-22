@@ -52,7 +52,7 @@ module RuboCop
         def on_send(node)
           directly_callable = directly_callable_name?(node.first_argument)
 
-          message = if node.method_name == :public_send
+          message = if node.method?(:public_send)
             return unless directly_callable
 
             MSG_PUBLIC_SEND
@@ -71,7 +71,7 @@ module RuboCop
         sig { params(argument: T.nilable(RuboCop::AST::Node)).returns(T::Boolean) }
         def directly_callable_name?(argument)
           return false unless argument
-          return false if !argument.sym_type? && !argument.str_type?
+          return false unless argument.type?(:sym, :str)
 
           name = argument.children.first.to_s
           name.match?(DIRECTLY_CALLABLE_NAME) || DIRECTLY_CALLABLE_OPERATORS.include?(name)

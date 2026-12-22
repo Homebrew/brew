@@ -7,9 +7,11 @@ module RuboCop
       class SharedFilelistGlob < Base
         extend AutoCorrector
 
+        # Cask DSL calls have no receiver, so they are never `csend` nodes.
+        # rubocop:disable InternalAffairs/OnSendWithoutOnCSend
         sig { params(node: RuboCop::AST::SendNode).void }
         def on_send(node)
-          return if node.method_name != :zap
+          return unless node.method?(:zap)
 
           node.each_descendant(:pair).each do |pair|
             symbols = pair.children.select(&:sym_type?).map(&:value)
@@ -32,6 +34,7 @@ module RuboCop
             end
           end
         end
+        # rubocop:enable InternalAffairs/OnSendWithoutOnCSend
       end
     end
   end

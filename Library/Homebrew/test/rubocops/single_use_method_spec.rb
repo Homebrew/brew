@@ -4,9 +4,7 @@
 require "rubocops/single_use_method"
 require "rubydex"
 
-RSpec.describe RuboCop::Cop::Homebrew::SingleUseMethod do
-  subject(:cop) { described_class.new(RuboCop::Config.new(other_cops)) }
-
+RSpec.describe RuboCop::Cop::Homebrew::SingleUseMethod, :config do
   let(:other_cops) { {} }
 
   context "with a formula" do

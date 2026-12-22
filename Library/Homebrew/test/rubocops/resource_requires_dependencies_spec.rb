@@ -3,9 +3,7 @@
 
 require "rubocops/resource_requires_dependencies"
 
-RSpec.describe RuboCop::Cop::FormulaAudit::ResourceRequiresDependencies do
-  subject(:cop) { described_class.new }
-
+RSpec.describe RuboCop::Cop::FormulaAudit::ResourceRequiresDependencies, :config do
   context "when a formula does not have any resources" do
     it "does not report offenses" do
       expect_no_offenses(<<~RUBY)
@@ -64,7 +62,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ResourceRequiresDependencies do
           depends_on "pkgconf" => :build
 
           resource "bcrypt" do
-          ^^^^^^^^^^^^^^^^^ FormulaAudit/ResourceRequiresDependencies: Add `depends_on` lines above for `"pkgconf"` and `"rust"`.
+          ^^^^^^^^^^^^^^^^^ Add `depends_on` lines above for `"pkgconf"` and `"rust"`.
             url "blah"
             sha256 "blah"
           end
@@ -119,7 +117,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ResourceRequiresDependencies do
           uses_from_macos "not_libxml2"
 
           resource "lxml" do
-          ^^^^^^^^^^^^^^^ FormulaAudit/ResourceRequiresDependencies: Add `uses_from_macos` lines above for `"libxml2"` and `"libxslt"`.
+          ^^^^^^^^^^^^^^^ Add `uses_from_macos` lines above for `"libxml2"` and `"libxslt"`.
             url "blah"
             sha256 "blah"
           end
@@ -172,7 +170,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ResourceRequiresDependencies do
           depends_on "not_libsodium"
 
           resource "pynacl" do
-          ^^^^^^^^^^^^^^^^^ FormulaAudit/ResourceRequiresDependencies: Add `depends_on` lines above for `"libsodium"`.
+          ^^^^^^^^^^^^^^^^^ Add `depends_on` lines above for `"libsodium"`.
             url "blah"
             sha256 "blah"
           end
@@ -225,7 +223,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ResourceRequiresDependencies do
           depends_on "not_libyaml"
 
           resource "pyyaml" do
-          ^^^^^^^^^^^^^^^^^ FormulaAudit/ResourceRequiresDependencies: Add `depends_on` lines above for `"libyaml"`.
+          ^^^^^^^^^^^^^^^^^ Add `depends_on` lines above for `"libyaml"`.
             url "blah"
             sha256 "blah"
           end
@@ -246,19 +244,19 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ResourceRequiresDependencies do
           depends_on "three"
 
           resource "lxml" do
-          ^^^^^^^^^^^^^^^ FormulaAudit/ResourceRequiresDependencies: Add `uses_from_macos` lines above for `"libxml2"` and `"libxslt"`.
+          ^^^^^^^^^^^^^^^ Add `uses_from_macos` lines above for `"libxml2"` and `"libxslt"`.
             url "blah"
             sha256 "blah"
           end
 
           resource "pynacl" do
-          ^^^^^^^^^^^^^^^^^ FormulaAudit/ResourceRequiresDependencies: Add `depends_on` lines above for `"libsodium"`.
+          ^^^^^^^^^^^^^^^^^ Add `depends_on` lines above for `"libsodium"`.
             url "blah"
             sha256 "blah"
           end
 
           resource "pyyaml" do
-          ^^^^^^^^^^^^^^^^^ FormulaAudit/ResourceRequiresDependencies: Add `depends_on` lines above for `"libyaml"`.
+          ^^^^^^^^^^^^^^^^^ Add `depends_on` lines above for `"libyaml"`.
             url "blah"
             sha256 "blah"
           end

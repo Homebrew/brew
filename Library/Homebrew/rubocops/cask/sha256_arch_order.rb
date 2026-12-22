@@ -4,7 +4,7 @@
 module RuboCop
   module Cop
     module Cask
-      # This cop checks that the architecture keys of a cask's `sha256` stanza are ordered
+      # Checks that the architecture keys of a cask's `sha256` stanza are ordered
       # like the tags of a formula's `bottle` block: macOS before Linux, ARM before Intel.
       #
       # ### Example
@@ -48,7 +48,7 @@ module RuboCop
             add_offense(node, message: MESSAGE) do |corrector|
               next if comments_in_range(node).any?
 
-              corrector.replace(node.source_range, rebuild(node, sorted))
+              corrector.replace(node, rebuild(node, sorted))
             end
           end
         end

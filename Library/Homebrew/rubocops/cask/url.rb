@@ -6,7 +6,7 @@ require "rubocops/shared/url_helper"
 module RuboCop
   module Cop
     module Cask
-      # This cop checks that a cask's `url` stanza is formatted correctly.
+      # Checks that a cask's `url` stanza is formatted correctly.
       #
       class Url < Base
         extend AutoCorrector
@@ -27,7 +27,7 @@ module RuboCop
           hash_node = stanza_node.last_argument
 
           if url_stanza.nil? || url_stanza.hash_type?
-            add_offense(stanza_node.source_range, message: "The `url` stanza requires a URL argument.")
+            add_offense(stanza_node, message: "The `url` stanza requires a URL argument.")
             return
           end
 
@@ -35,7 +35,7 @@ module RuboCop
           audit_archive_urls([stanza_node])
 
           if cask_tap == "homebrew-cask" && !url_stanza.type?(:str, :dstr)
-            add_offense(url_stanza.source_range, message: "Casks in homebrew/cask should use string literal URLs.")
+            add_offense(url_stanza, message: "Casks in homebrew/cask should use string literal URLs.")
           end
 
           # Check for http:// URLs in homebrew-cask (skip deprecated/disabled casks)
@@ -44,10 +44,10 @@ module RuboCop
           deprecated_or_disabled = toplevel_stanzas.any? { |s| [:deprecate!, :disable!].include?(s.stanza_name) }
           if cask_tap == "homebrew-cask" && !deprecated_or_disabled && url_stanza.source.match?(%r{^"http://})
             add_offense(
-              stanza_node.source_range,
+              stanza_node,
               message: "Casks in homebrew/cask should not use http:// URLs",
             ) do |corrector|
-              corrector.replace(stanza_node.source_range, stanza_node.source.sub("http://", "https://"))
+              corrector.replace(stanza_node, stanza_node.source.sub("http://", "https://"))
             end
           end
 
@@ -57,7 +57,7 @@ module RuboCop
             next if parameter.first_line > previous_parameter.last_line
 
             add_offense(
-              parameter.source_range,
+              parameter,
               message: "Keyword URL parameter should be on a new indented line.",
             ) do |corrector|
               indentation = " " * url_stanza.loc.column
@@ -71,7 +71,7 @@ module RuboCop
           return if hash_node.first_line > url_stanza.last_line && hash_node.loc.column > stanza_node.loc.column
 
           add_offense(
-            stanza_node.source_range,
+            stanza_node,
             message: "Keyword URL parameter should be on a new indented line.",
           ) do |corrector|
             indentation = " " * url_stanza.loc.column

@@ -7,7 +7,7 @@ require "rubocops/shared/desc_helper"
 module RuboCop
   module Cop
     module FormulaAudit
-      # This cop audits `desc` in formulae.
+      # Audits `desc` in formulae.
       # See the {DescHelper} module for details of the checks.
       class Desc < FormulaCop
         include DescHelper

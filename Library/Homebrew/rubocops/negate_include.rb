@@ -32,6 +32,8 @@ module RuboCop
           (send (send $!nil? :include? $_) :!)
         PATTERN
 
+        # `!` is an operator call, so it is never a `csend` node.
+        # rubocop:disable InternalAffairs/OnSendWithoutOnCSend
         sig { params(node: RuboCop::AST::SendNode).void }
         def on_send(node)
           return unless (receiver, obj = negate_include_call?(node))
@@ -40,6 +42,7 @@ module RuboCop
             corrector.replace(node, "#{receiver.source}.exclude?(#{obj.source})")
           end
         end
+        # rubocop:enable InternalAffairs/OnSendWithoutOnCSend
       end
     end
   end

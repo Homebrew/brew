@@ -51,14 +51,14 @@ module RuboCop
 
           # Loops and retry can reach this declaration with an existing value.
           return if node.each_ancestor(:while, :until, :while_post, :until_post, :for, :rescue).any?
-          return if node.each_ancestor(:block, :numblock, :itblock).any? do |block|
+          return if node.each_ancestor(:any_block).any? do |block|
             block.each_descendant(:redo).any?
           end
 
           parent = node.parent
           if parent
             return if parent.is_a?(RuboCop::AST::DefNode) && parent.endless?
-            return unless parent.type?(:begin, :kwbegin, :def, :defs, :block, :numblock, :itblock)
+            return unless parent.type?(:begin, :kwbegin, :any_def, :any_block)
           end
 
           add_offense(node, message: format(MSG, keyword:)) do |corrector|

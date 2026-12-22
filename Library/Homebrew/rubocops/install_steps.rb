@@ -7,7 +7,7 @@ require "rubocops/shared/install_steps_helper"
 module RuboCop
   module Cop
     module FormulaAudit
-      # This cop checks declarative install step usage.
+      # Checks declarative install step usage.
       class InstallSteps < FormulaCop
         extend AutoCorrector
         include InstallStepsHelper
@@ -132,7 +132,7 @@ module RuboCop
 
             if EXPLICIT_BASE_STEP_METHODS.include?(send_node.method_name)
               add_implicit_var_base_offense(send_node)
-            elsif send_node.method_name == :run
+            elsif send_node.method?(:run)
               add_implicit_var_run_path_offenses(send_node)
             end
           end
@@ -140,10 +140,10 @@ module RuboCop
 
         sig { params(send_node: RuboCop::AST::SendNode).void }
         def add_implicit_var_base_offense(send_node)
-          path_node = send_node.arguments.first
+          path_node = send_node.first_argument
           return if path_node.nil? || explicit_formula_step_path?(path_node)
 
-          options = send_node.arguments.last
+          options = send_node.last_argument
           options = nil unless options&.hash_type?
           return if options && T.cast(options, RuboCop::AST::HashNode).pairs.any? do |pair|
             pair.key.sym_type? && pair.key.value == :base
@@ -154,27 +154,22 @@ module RuboCop
               options = T.cast(options, RuboCop::AST::HashNode)
               pair = options.pairs.last
               if pair
-                corrector.insert_after(pair.source_range, ", base: :var")
+                corrector.insert_after(pair, ", base: :var")
               else
                 corrector.replace(options, "base: :var")
               end
             else
-              argument = send_node.arguments.last
+              argument = send_node.last_argument
               next if argument.nil?
 
-              range = if argument.loc.respond_to?(:heredoc_end) && argument.loc.heredoc_end
-                argument.loc.expression
-              else
-                argument.source_range
-              end
-              corrector.insert_after(range, ", base: :var")
+              corrector.insert_after(argument, ", base: :var")
             end
           end
         end
 
         sig { params(send_node: RuboCop::AST::SendNode).void }
         def add_implicit_var_run_path_offenses(send_node)
-          options = send_node.arguments.last
+          options = send_node.last_argument
           return unless options&.hash_type?
 
           T.cast(options, RuboCop::AST::HashNode).pairs.each do |pair|
@@ -264,17 +259,14 @@ module RuboCop
                 append_install_step_lines(corrector, post_install_steps_block, step_lines)
               elsif remaining_nodes.empty?
                 corrector.replace(
-                  post_install_def.source_range,
+                  post_install_def,
                   install_steps_block_source(:post_install_steps, step_lines, post_install_def.source_range.column),
                 )
               else
                 step_block = install_steps_block_source(:post_install_steps, step_lines,
                                                         post_install_def.source_range.column)
                 indentation = " " * post_install_def.source_range.column
-                corrector.insert_before(
-                  post_install_def.source_range,
-                  "#{step_block}\n\n#{indentation}",
-                )
+                corrector.insert_before(post_install_def, "#{step_block}\n\n#{indentation}")
               end
 
               if post_install_steps_block || remaining_nodes.present?
@@ -314,7 +306,7 @@ module RuboCop
           add_offense(post_install_method,
                       message: format(SIMPLE_STEP_CONVERSION_MSG, steps_block: "post_install_steps")) do |corrector|
             corrector.replace(
-              post_install_method.source_range,
+              post_install_method,
               install_steps_block_source(:post_install_steps, step_lines, post_install_method.source_range.column),
             )
           end
@@ -360,7 +352,7 @@ module RuboCop
           init_step_line += ', locale: "C"' if locale == "C"
           step_nodes[init_node] = [init_step_line]
           pg_version_calls = formula_body.each_descendant(:send).count do |node|
-            T.cast(node, RuboCop::AST::SendNode).method_name == :pg_version_exists?
+            T.cast(node, RuboCop::AST::SendNode).method?(:pg_version_exists?)
           end
           removable_methods << marker_method if pg_version_calls == 1
         end
@@ -461,7 +453,7 @@ module RuboCop
           return false unless node.send_type?
 
           send_node = T.cast(node, RuboCop::AST::SendNode)
-          path = if block_name == :post_install && send_node.method_name == :mkpath && send_node.arguments.empty?
+          path = if block_name == :post_install && send_node.method?(:mkpath) && send_node.arguments.empty?
             install_step_path(send_node.receiver)
           else
             return false unless [:mkdir, :mkdir_p].include?(send_node.method_name)
@@ -471,7 +463,7 @@ module RuboCop
                                  send_node.receiver&.const_name == "FileUtils"
             return false if send_node.receiver.present? && !fileutils_receiver
 
-            install_step_path_with_base(send_node.arguments.first, send_node.last_argument, default_base: :var)
+            install_step_path_with_base(send_node.first_argument, send_node.last_argument, default_base: :var)
           end
           paths_match?(path, path_dir)
         end
@@ -490,7 +482,7 @@ module RuboCop
             send_node = T.cast(node, RuboCop::AST::SendNode)
             next if send_node.receiver.present? || send_node.arguments.empty?
 
-            path = install_step_path(send_node.arguments.first)
+            path = install_step_path(send_node.first_argument)
             case send_node.method_name
             when :working_dir, :root_dir
               path

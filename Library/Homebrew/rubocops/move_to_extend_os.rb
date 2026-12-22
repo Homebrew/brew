@@ -4,7 +4,7 @@
 module RuboCop
   module Cop
     module Homebrew
-      # This cop ensures that platform specific code ends up in `extend/os`, and
+      # Ensures that platform specific code ends up in `extend/os`, and
       # that `extend/os` doesn't contain incorrect or redundant OS checks.
       class MoveToExtendOS < Base
         NON_EXTEND_OS_MSG = "Move `OS.linux?` and `OS.mac?` calls to `extend/os`."
@@ -23,6 +23,8 @@ module RuboCop
           "Don't use `OS.#{os_method}?` in `extend/os/#{extend_os}`, it is always `#{always}`."
         end
 
+        # The `OS` receiver is a constant, so it needs no `&.`.
+        # rubocop:disable InternalAffairs/OnSendWithoutOnCSend
         sig { params(node: RuboCop::AST::Node).void }
         def on_send(node)
           file_path = processed_source.file_path
@@ -41,6 +43,7 @@ module RuboCop
             add_offense(node, message: NON_EXTEND_OS_MSG)
           end
         end
+        # rubocop:enable InternalAffairs/OnSendWithoutOnCSend
       end
     end
   end

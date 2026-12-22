@@ -3,9 +3,7 @@
 
 require "rubocops/patches"
 
-RSpec.describe RuboCop::Cop::FormulaAudit::Patches do
-  subject(:cop) { described_class.new }
-
+RSpec.describe RuboCop::Cop::FormulaAudit::Patches, :config do
   def self.patch_urls
     [
       ["https://raw.github.com/mogaal/sendemail", "GitHub/Gist patches should specify a revision"],
@@ -30,7 +28,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Patches do
           homepage "ftp://brew.sh/foo"
           url "https://brew.sh/foo-1.0.tgz"
           def patches
-          ^^^^^^^^^^^ FormulaAudit/Patches: Use the `patch` DSL instead of defining a `patches` method
+          ^^^^^^^^^^^ Use the `patch` DSL instead of defining a `patches` method
             DATA
           end
         end
@@ -58,7 +56,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Patches do
 
         expected_url = corrected_url || patch_url
         expect(inspect_source(source).last).to have_attributes(
-          message:  "FormulaAudit/Patches: #{message}: #{expected_url}",
+          message:  "#{message}: #{expected_url}",
           severity: eq(:convention),
           line:     5,
           column:   4,
@@ -83,13 +81,13 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Patches do
 
       expected_offenses = [
         {
-          message:  "FormulaAudit/Patches: Use the `patch` DSL instead of defining a `patches` method",
+          message:  "Use the `patch` DSL instead of defining a `patches` method",
           severity: :convention,
           line:     4,
           column:   2,
           source:,
         }, {
-          message:  "FormulaAudit/Patches: Patches from MacPorts Trac should be https://, not http: " \
+          message:  "Patches from MacPorts Trac should be https://, not http: " \
                     "http://trac.macports.org/export/68507/trunk/dports/net/trafshow/files/",
           severity: :convention,
           line:     8,
@@ -151,7 +149,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Patches do
         class Foo < Formula
           url 'https://brew.sh/foo-1.0.tgz'
           patch :DATA
-          ^^^^^^^^^^^ FormulaAudit/Patches: Patch is missing `__END__`
+          ^^^^^^^^^^^ Patch is missing `__END__`
         end
       RUBY
     end
@@ -162,7 +160,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Patches do
           url 'https://brew.sh/foo-1.0.tgz'
         end
         __END__
-        ^^^^^^^ FormulaAudit/Patches: Patch is missing `patch :DATA`
+        ^^^^^^^ Patch is missing `patch :DATA`
         patch content here
       RUBY
 
@@ -183,7 +181,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Patches do
         end
 
         __END__
-        ^^^^^^^ FormulaAudit/Patches: Patch is missing `patch :DATA`
+        ^^^^^^^ Patch is missing `patch :DATA`
         patch content here
       RUBY
 
@@ -218,7 +216,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Patches do
         RUBY
 
         expect(inspect_source(source).last).to have_attributes(
-          message:  "FormulaAudit/Patches: #{message}: #{patch_url}",
+          message:  "#{message}: #{patch_url}",
           severity: eq(:convention),
           line:     5,
           column:   8,
@@ -247,7 +245,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Patches do
           url "https://brew.sh/foo-1.0.tgz"
           patch do
             url "https://bitbucket.org/multicoreware/x265_git/commits/b354c009a60bcd6d7fc04014e200a1ee9c45c167/raw"
-                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/Patches: Bitbucket patches should use the API URL: https://api.bitbucket.org/2.0/repositories/multicoreware/x265_git/diff/b354c009a60bcd6d7fc04014e200a1ee9c45c167
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Bitbucket patches should use the API URL: https://api.bitbucket.org/2.0/repositories/multicoreware/x265_git/diff/b354c009a60bcd6d7fc04014e200a1ee9c45c167
             sha256 "63376b8fdd6613a91976106d9376069274191860cd58f039b29ff16de1925621"
           end
         end
@@ -270,7 +268,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Patches do
           url "https://brew.sh/foo-1.0.tgz"
           patch do
             url "http://trac.macports.org/export/102865/trunk/dports/mail/uudeview/files/inews.c.patch"
-                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/Patches: Patches from MacPorts Trac should be https://, not http: http://trac.macports.org/export/102865/trunk/dports/mail/uudeview/files/inews.c.patch
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Patches from MacPorts Trac should be https://, not http: http://trac.macports.org/export/102865/trunk/dports/mail/uudeview/files/inews.c.patch
             sha256 "63376b8fdd6613a91976106d9376069274191860cd58f039b29ff16de1925621"
           end
         end
@@ -293,7 +291,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Patches do
           url "https://brew.sh/foo-1.0.tgz"
           patch do
             url "http://bugs.debian.org/cgi-bin/bugreport.cgi?msg=5;filename=patch-libunac1.txt;att=1;bug=623340"
-                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/Patches: Patches from Debian should be https://, not http: http://bugs.debian.org/cgi-bin/bugreport.cgi?msg=5;filename=patch-libunac1.txt;att=1;bug=623340
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Patches from Debian should be https://, not http: http://bugs.debian.org/cgi-bin/bugreport.cgi?msg=5;filename=patch-libunac1.txt;att=1;bug=623340
             sha256 "63376b8fdd6613a91976106d9376069274191860cd58f039b29ff16de1925621"
           end
         end
@@ -316,7 +314,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Patches do
           url "https://brew.sh/foo-1.0.tgz"
           patch do
             url "https://github.com/michaeldv/pit/commit/f64978d.diff"
-                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/Patches: GitHub patches should end with .patch, not .diff: https://github.com/michaeldv/pit/commit/f64978d.diff
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ GitHub patches should end with .patch, not .diff: https://github.com/michaeldv/pit/commit/f64978d.diff
             sha256 "63376b8fdd6613a91976106d9376069274191860cd58f039b29ff16de1925621"
           end
         end
@@ -339,7 +337,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Patches do
           url "https://brew.sh/foo-1.0.tgz"
           patch do
             url "https://gitlab.com/inkscape/lib2geom/-/commit/0b8b4c26b4a.patch"
-                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/Patches: GitLab patches should end with .diff, not .patch: https://gitlab.com/inkscape/lib2geom/-/commit/0b8b4c26b4a.patch
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ GitLab patches should end with .diff, not .patch: https://gitlab.com/inkscape/lib2geom/-/commit/0b8b4c26b4a.patch
             sha256 "63376b8fdd6613a91976106d9376069274191860cd58f039b29ff16de1925621"
           end
         end
@@ -362,7 +360,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Patches do
           url "https://brew.sh/foo-1.0.tgz"
           patch do
             url "https://github.com/foo/bar/commit/abc123.patch"
-                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/Patches: GitHub patches should use the full_index parameter: https://github.com/foo/bar/commit/abc123.patch?full_index=1
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ GitHub patches should use the full_index parameter: https://github.com/foo/bar/commit/abc123.patch?full_index=1
             sha256 "63376b8fdd6613a91976106d9376069274191860cd58f039b29ff16de1925621"
           end
         end
@@ -385,7 +383,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Patches do
           url "https://brew.sh/foo-1.0.tgz"
           patch do
             url "https://github.com/diff-tool/diff-utils/commit/abc123.diff"
-                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/Patches: GitHub patches should end with .patch, not .diff: https://github.com/diff-tool/diff-utils/commit/abc123.diff
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ GitHub patches should end with .patch, not .diff: https://github.com/diff-tool/diff-utils/commit/abc123.diff
             sha256 "63376b8fdd6613a91976106d9376069274191860cd58f039b29ff16de1925621"
           end
         end
@@ -408,7 +406,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Patches do
           url "https://brew.sh/foo-1.0.tgz"
           patch do
             url "https://gitlab.com/patch-tool/patch-utils/-/commit/abc123.patch"
-                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/Patches: GitLab patches should end with .diff, not .patch: https://gitlab.com/patch-tool/patch-utils/-/commit/abc123.patch
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ GitLab patches should end with .diff, not .patch: https://gitlab.com/patch-tool/patch-utils/-/commit/abc123.patch
             sha256 "63376b8fdd6613a91976106d9376069274191860cd58f039b29ff16de1925621"
           end
         end
@@ -432,7 +430,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Patches do
           patch :p2 do
             on_linux do
               url "https://github.com/foo/bar/commit/abc123.diff"
-                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/Patches: GitHub patches should end with .patch, not .diff: https://github.com/foo/bar/commit/abc123.diff
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ GitHub patches should end with .patch, not .diff: https://github.com/foo/bar/commit/abc123.diff
               directory "gl"
             end
           end
@@ -475,7 +473,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Patches do
             url "https://brew.sh/foo.diff"
             sha256 "63376b8fdd6613a91976106d9376069274191860cd58f039b29ff16de1925621"
             resolves "cve-2024-1234"
-                     ^^^^^^^^^^^^^^^ FormulaAudit/Patches: `resolves` should use the canonical CVE format: CVE-2024-1234
+                     ^^^^^^^^^^^^^^^ `resolves` should use the canonical CVE format: CVE-2024-1234
           end
         end
       RUBY
@@ -500,7 +498,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Patches do
             url "https://brew.sh/foo.diff"
             sha256 "63376b8fdd6613a91976106d9376069274191860cd58f039b29ff16de1925621"
             resolves "issue-123"
-                     ^^^^^^^^^^^ FormulaAudit/Patches: `resolves` should be a CVE/GHSA/OSV identifier or issue URL, got: "issue-123"
+                     ^^^^^^^^^^^ `resolves` should be a CVE/GHSA/OSV identifier or issue URL, got: "issue-123"
           end
         end
       RUBY
@@ -514,7 +512,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Patches do
             url "https://brew.sh/foo.diff"
             sha256 "63376b8fdd6613a91976106d9376069274191860cd58f039b29ff16de1925621"
             resolves :CVE_2024_1234
-                     ^^^^^^^^^^^^^^ FormulaAudit/Patches: `resolves` should be passed identifier strings (CVE/GHSA/OSV id or issue URL)
+                     ^^^^^^^^^^^^^^ `resolves` should be passed identifier strings (CVE/GHSA/OSV id or issue URL)
           end
         end
       RUBY
@@ -543,7 +541,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Patches do
             url "https://brew.sh/foo.diff"
             sha256 "63376b8fdd6613a91976106d9376069274191860cd58f039b29ff16de1925621"
             type :hotfix
-                 ^^^^^^^ FormulaAudit/Patches: Patch `type` should be one of: :unofficial, :backport, :cherry_pick
+                 ^^^^^^^ Patch `type` should be one of: :unofficial, :backport, :cherry_pick
           end
         end
       RUBY

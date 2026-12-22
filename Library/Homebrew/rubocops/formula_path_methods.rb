@@ -68,15 +68,18 @@ module RuboCop
           (block (send nil? :service) ...)
         PATTERN
 
+        # Receivers are constants or lookups that never return `nil`, so they need no `&.`.
+        # rubocop:disable InternalAffairs/OnSendWithoutOnCSend
         sig { params(node: RuboCop::AST::SendNode).void }
         def on_send(node)
           preferred = preferred_method_call(node)
           return unless preferred
 
           add_offense(node, message: format(MSG, preferred:, current: node.source)) do |corrector|
-            corrector.replace(node.loc.expression, preferred)
+            corrector.replace(node, preferred)
           end
         end
+        # rubocop:enable InternalAffairs/OnSendWithoutOnCSend
 
         private
 

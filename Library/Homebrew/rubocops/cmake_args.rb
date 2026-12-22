@@ -6,7 +6,7 @@ require "rubocops/extend/formula_cop"
 module RuboCop
   module Cop
     module FormulaAudit
-      # This cop checks for a positional CMake source directory, which implicitly
+      # Checks for a positional CMake source directory, which implicitly
       # builds in the working directory.
       class CMakeArgs < FormulaCop
         extend AutoCorrector
@@ -41,7 +41,7 @@ module RuboCop
 
             offending_node(source_dir)
             problem MSG do |corrector|
-              corrector.replace(source_dir.source_range, replacement)
+              corrector.replace(source_dir, replacement)
             end
           end
         end

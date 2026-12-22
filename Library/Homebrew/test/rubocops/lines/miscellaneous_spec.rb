@@ -3,10 +3,7 @@
 
 require "rubocops/lines"
 
-RSpec.describe RuboCop::Cop::FormulaAudit::Miscellaneous do
-  sig { returns(RuboCop::Cop::FormulaAudit::Miscellaneous) }
-  subject(:cop) { described_class.new }
-
+RSpec.describe RuboCop::Cop::FormulaAudit::Miscellaneous, :config do
   context "when auditing formula miscellany" do
     it "reports an offense for unneeded `FileUtils` usage" do
       expect_offense(<<~RUBY)
@@ -14,7 +11,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Miscellaneous do
           desc "foo"
           url 'https://brew.sh/foo-1.0.tgz'
           FileUtils.mv "hello"
-          ^^^^^^^^^^^^^^^^^^^^ FormulaAudit/Miscellaneous: No need for `FileUtils.` before `mv`
+          ^^^^^^^^^^^^^^^^^^^^ No need for `FileUtils.` before `mv`
         end
       RUBY
     end
@@ -25,7 +22,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Miscellaneous do
           desc "foo"
           url 'https://brew.sh/foo-1.0.tgz'
           inreplace "foo" do |longvar|
-          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/Miscellaneous: `inreplace <filenames> do |s|` is preferred over `|longvar|`.
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `inreplace <filenames> do |s|` is preferred over `|longvar|`.
             somerandomCall(longvar)
           end
         end
@@ -39,7 +36,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Miscellaneous do
           url 'https://brew.sh/foo-1.0.tgz'
           bottle do
             rebuild 0
-            ^^^^^^^^^ FormulaAudit/Miscellaneous: `rebuild 0` should be removed
+            ^^^^^^^^^ `rebuild 0` should be removed
             sha256 "fe0679b932dd43a87fd415b609a7fbac7a069d117642ae8ebaac46ae1fb9f0b3" => :sonoma
           end
         end
@@ -55,7 +52,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Miscellaneous do
             sha256 "fe0679b932dd43a87fd415b609a7fbac7a069d117642ae8ebaac46ae1fb9f0b3" => :sonoma
           end
           fails_with :llvm do
-          ^^^^^^^^^^^^^^^^ FormulaAudit/Miscellaneous: `fails_with :llvm` is now a no-op and should be removed
+          ^^^^^^^^^^^^^^^^ `fails_with :llvm` is now a no-op and should be removed
             build 2335
             cause "foo"
           end
@@ -70,7 +67,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Miscellaneous do
           url 'https://brew.sh/foo-1.0.tgz'
 
           def test
-          ^^^^^^^^ FormulaAudit/Miscellaneous: Use new-style test definitions (`test do`)
+          ^^^^^^^^ Use new-style test definitions (`test do`)
             assert_equals "1", "1"
           end
         end
@@ -83,7 +80,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Miscellaneous do
           desc "foo"
           url 'https://brew.sh/foo-1.0.tgz'
           skip_clean :all
-          ^^^^^^^^^^^^^^^ FormulaAudit/Miscellaneous: `skip_clean :all` is deprecated; brew no longer strips symbols. Pass explicit paths to prevent Homebrew from removing empty folders.
+          ^^^^^^^^^^^^^^^ `skip_clean :all` is deprecated; brew no longer strips symbols. Pass explicit paths to prevent Homebrew from removing empty folders.
         end
       RUBY
     end
@@ -94,7 +91,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Miscellaneous do
           desc "foo"
           url 'https://brew.sh/foo-1.0.tgz'
           system "install_name_tool", "-id"
-                 ^^^^^^^^^^^^^^^^^^^ FormulaAudit/Miscellaneous: Use ruby-macho instead of calling "install_name_tool"
+                 ^^^^^^^^^^^^^^^^^^^ Use ruby-macho instead of calling "install_name_tool"
         end
       RUBY
     end
@@ -105,7 +102,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Miscellaneous do
           desc "foo"
           url 'https://brew.sh/foo-1.0.tgz'
           depends_on FOO::BAR.new
-                     ^^^^^^^^^^^^ FormulaAudit/Miscellaneous: `depends_on` can take requirement classes instead of instances
+                     ^^^^^^^^^^^^ `depends_on` can take requirement classes instead of instances
         end
       RUBY
     end
@@ -117,7 +114,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Miscellaneous do
           url 'https://brew.sh/foo-1.0.tgz'
           rm_rf Dir["src/{llvm,test,librustdoc,etc/snapshot.pyc}"]
           rm_rf Dir["src/snapshot.pyc"]
-                    ^^^^^^^^^^^^^^^^^^ FormulaAudit/Miscellaneous: `Dir(["src/snapshot.pyc"])` is unnecessary; just use `src/snapshot.pyc`
+                    ^^^^^^^^^^^^^^^^^^ `Dir(["src/snapshot.pyc"])` is unnecessary; just use `src/snapshot.pyc`
         end
       RUBY
     end
@@ -128,7 +125,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Miscellaneous do
           desc "foo"
           url 'https://brew.sh/foo-1.0.tgz'
           system "mkdir", "foo"
-                 ^^^^^^^ FormulaAudit/Miscellaneous: Use the `mkdir` Ruby method instead of `system "mkdir", "foo"`
+                 ^^^^^^^ Use the `mkdir` Ruby method instead of `system "mkdir", "foo"`
         end
       RUBY
     end
@@ -136,7 +133,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Miscellaneous do
     it "reports an offense when top-level functions are defined outside of a class body" do
       expect_offense(<<~RUBY)
         def test
-        ^^^^^^^^ FormulaAudit/Miscellaneous: Define method `test` in the class body, not at the top-level
+        ^^^^^^^^ Define method `test` in the class body, not at the top-level
            nil
         end
         class Foo < Formula
@@ -153,7 +150,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Miscellaneous do
           url 'https://brew.sh/foo-1.0.tgz'
           def install
             man1.install man+"man8" => "faad.1"
-                             ^^^^^^ FormulaAudit/Miscellaneous: `man+"man8"` should be `man8`
+                             ^^^^^^ `man+"man8"` should be `man8`
           end
         end
       RUBY
@@ -166,7 +163,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Miscellaneous do
           url 'https://brew.sh/foo-1.0.tgz'
           def install
             system "/usr/bin/gcc", "foo"
-                   ^^^^^^^^^^^^^^ FormulaAudit/Miscellaneous: Use `#{ENV.cc}` instead of hard-coding `gcc`
+                   ^^^^^^^^^^^^^^ Use `#{ENV.cc}` instead of hard-coding `gcc`
           end
         end
       RUBY
@@ -179,7 +176,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Miscellaneous do
           url 'https://brew.sh/foo-1.0.tgz'
           def install
             system "/usr/bin/g++", "-o", "foo", "foo.cc"
-                   ^^^^^^^^^^^^^^ FormulaAudit/Miscellaneous: Use `#{ENV.cxx}` instead of hard-coding `g++`
+                   ^^^^^^^^^^^^^^ Use `#{ENV.cxx}` instead of hard-coding `g++`
           end
         end
       RUBY
@@ -192,7 +189,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Miscellaneous do
           url 'https://brew.sh/foo-1.0.tgz'
           def install
             ENV["COMPILER_PATH"] = "/usr/bin/c++"
-                                   ^^^^^^^^^^^^^^ FormulaAudit/Miscellaneous: Use `#{ENV.cxx}` instead of hard-coding `c++`
+                                   ^^^^^^^^^^^^^^ Use `#{ENV.cxx}` instead of hard-coding `c++`
           end
         end
       RUBY
@@ -205,7 +202,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Miscellaneous do
           url 'https://brew.sh/foo-1.0.tgz'
           def install
             ENV["COMPILER_PATH"] = "/usr/bin/gcc"
-                                   ^^^^^^^^^^^^^^ FormulaAudit/Miscellaneous: Use `#{ENV.cc}` instead of hard-coding `gcc`
+                                   ^^^^^^^^^^^^^^ Use `#{ENV.cc}` instead of hard-coding `gcc`
           end
         end
       RUBY
@@ -218,7 +215,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Miscellaneous do
           url 'https://brew.sh/foo-1.0.tgz'
           def install
             mv "#{share}/man", share
-                        ^^^^ FormulaAudit/Miscellaneous: `#{share}/man` should be `#{man}`
+                        ^^^^ `#{share}/man` should be `#{man}`
           end
         end
       RUBY
@@ -231,7 +228,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Miscellaneous do
           url 'https://brew.sh/foo-1.0.tgz'
           def install
             mv "#{prefix}/libexec", share
-                         ^^^^^^^^ FormulaAudit/Miscellaneous: `#{prefix}/libexec` should be `#{libexec}`
+                         ^^^^^^^^ `#{prefix}/libexec` should be `#{libexec}`
           end
         end
       RUBY
@@ -244,7 +241,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Miscellaneous do
           url 'https://brew.sh/foo-1.0.tgz'
           def install
             system "./configure", "--INFODIR=#{prefix}/share/info"
-                                                      ^^^^^^^^^^^ FormulaAudit/Miscellaneous: `#{prefix}/share/info` should be `#{info}`
+                                                      ^^^^^^^^^^^ `#{prefix}/share/info` should be `#{info}`
           end
         end
       RUBY
@@ -257,7 +254,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Miscellaneous do
           url 'https://brew.sh/foo-1.0.tgz'
           def install
             system "./configure", "--MANDIR=#{prefix}/share/man/man8"
-                                                     ^^^^^^^^^^^^^^^ FormulaAudit/Miscellaneous: `#{prefix}/share/man/man8` should be `#{man8}`
+                                                     ^^^^^^^^^^^^^^^ `#{prefix}/share/man/man8` should be `#{man8}`
           end
         end
       RUBY
@@ -269,7 +266,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Miscellaneous do
           desc "foo"
           url 'https://brew.sh/foo-1.0.tgz'
           depends_on "lpeg" => :lua51
-                               ^^^^^^ FormulaAudit/Miscellaneous: lua modules should be vendored rather than using deprecated `depends_on "lpeg" => :lua51`
+                               ^^^^^^ lua modules should be vendored rather than using deprecated `depends_on "lpeg" => :lua51`
         end
       RUBY
     end
@@ -280,7 +277,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Miscellaneous do
           desc "foo"
           url 'https://brew.sh/foo-1.0.tgz'
           system "export", "var=value"
-                 ^^^^^^^^ FormulaAudit/Miscellaneous: Use `ENV` instead of invoking `export` to modify the environment
+                 ^^^^^^^^ Use `ENV` instead of invoking `export` to modify the environment
         end
       RUBY
     end
@@ -291,7 +288,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Miscellaneous do
           desc "foo"
           url 'https://brew.sh/foo-1.0.tgz'
           depends_on "foo" => "with-bar"
-                              ^^^^^^^^^^ FormulaAudit/Miscellaneous: Dependency 'foo' should not use option `with-bar`
+                              ^^^^^^^^^^ Dependency 'foo' should not use option `with-bar`
         end
       RUBY
     end
@@ -303,9 +300,9 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Miscellaneous do
           url 'https://brew.sh/foo-1.0.tgz'
           depends_on "httpd" => [:build, :test]
           depends_on "foo" => [:optional, "with-bar"]
-                                          ^^^^^^^^^^ FormulaAudit/Miscellaneous: Dependency 'foo' should not use option `with-bar`
+                                          ^^^^^^^^^^ Dependency 'foo' should not use option `with-bar`
           depends_on "icu4c" => [:optional, "c++11"]
-                                            ^^^^^^^ FormulaAudit/Miscellaneous: Dependency 'icu4c' should not use option `c++11`
+                                            ^^^^^^^ Dependency 'icu4c' should not use option `c++11`
         end
       RUBY
     end
@@ -316,7 +313,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Miscellaneous do
           desc "foo"
           url 'https://brew.sh/foo-1.0.tgz'
           if version == "HEAD"
-             ^^^^^^^^^^^^^^^^^ FormulaAudit/Miscellaneous: Use `build.head?` instead of inspecting `version`
+             ^^^^^^^^^^^^^^^^^ Use `build.head?` instead of inspecting `version`
             foo()
           end
         end
@@ -330,8 +327,8 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Miscellaneous do
           url 'https://brew.sh/foo-1.0.tgz'
           test do
             head = ARGV.include? "--HEAD"
-                   ^^^^ FormulaAudit/Miscellaneous: Use `build.with?` or `build.without?` instead of `ARGV` to check options
-                   ^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/Miscellaneous: Use `if build.head?` instead
+                   ^^^^ Use `build.with?` or `build.without?` instead of `ARGV` to check options
+                   ^^^^^^^^^^^^^^^^^^^^^^ Use `if build.head?` instead
           end
         end
       RUBY
@@ -344,7 +341,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Miscellaneous do
           url 'https://brew.sh/foo-1.0.tgz'
           test do
             version = MACOS_VERSION
-                      ^^^^^^^^^^^^^ FormulaAudit/Miscellaneous: Use `MacOS.version` instead of `MACOS_VERSION`
+                      ^^^^^^^^^^^^^ Use `MacOS.version` instead of `MACOS_VERSION`
           end
         end
       RUBY
@@ -356,7 +353,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Miscellaneous do
           desc "foo"
           url 'https://brew.sh/foo-1.0.tgz'
           depends_on "foo" if build.with? "foo"
-          ^^^^^^^^^^^^^^^^ FormulaAudit/Miscellaneous: Replace `depends_on "foo" if build.with? "foo"` with `depends_on "foo" => :optional`
+          ^^^^^^^^^^^^^^^^ Replace `depends_on "foo" if build.with? "foo"` with `depends_on "foo" => :optional`
         end
       RUBY
     end
@@ -367,7 +364,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Miscellaneous do
           desc "foo"
           url 'https://brew.sh/foo-1.0.tgz'
           depends_on :foo unless build.without? "foo"
-          ^^^^^^^^^^^^^^^ FormulaAudit/Miscellaneous: Replace `depends_on :foo unless build.without? "foo"` with `depends_on :foo => :recommended`
+          ^^^^^^^^^^^^^^^ Replace `depends_on :foo unless build.without? "foo"` with `depends_on :foo => :recommended`
         end
       RUBY
     end
@@ -378,7 +375,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Miscellaneous do
           desc "foo"
           url 'https://brew.sh/foo-1.0.tgz'
           depends_on :foo unless build.include? "without-foo"
-          ^^^^^^^^^^^^^^^ FormulaAudit/Miscellaneous: Replace `depends_on :foo unless build.include? "without-foo"` with `depends_on :foo => :recommended`
+          ^^^^^^^^^^^^^^^ Replace `depends_on :foo unless build.include? "without-foo"` with `depends_on :foo => :recommended`
         end
       RUBY
     end

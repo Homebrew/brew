@@ -9,7 +9,7 @@ require "rubocops/extend/formula_cop"
 module RuboCop
   module Cop
     module FormulaAudit
-      # This cop checks for correct order of components in formulae.
+      # Checks for correct order of components in formulae.
       #
       # - `component_precedence_list` has component hierarchy in a nested list
       #   where each sub array contains components' details which are at same precedence level
@@ -98,10 +98,10 @@ module RuboCop
             on_system_bodies.each do |on_system_block, on_system_body|
               method_name = on_system_block.method_name
               child_nodes = on_system_body.begin_type? ? on_system_body.child_nodes : [on_system_body]
-              if child_nodes.all? { |n| n.send_type? || n.block_type? || n.lvasgn_type? }
+              if child_nodes.all? { |n| n.type?(:send, :block, :lvasgn) }
                 method_names = child_nodes.filter_map do |node|
                   next if node.lvasgn_type?
-                  next if node.method_name == :patch
+                  next if node.method?(:patch)
                   next if on_system_methods.include? node.method_name
 
                   node.method_name
@@ -147,13 +147,13 @@ module RuboCop
         }
         def check_on_system_block_content(component_precedence_list, on_system_block)
           if on_system_block.body.block_type? && !on_system_methods.include?(on_system_block.body.method_name) &&
-             on_system_block.body.method_name != :fails_with
+             !on_system_block.body.method?(:fails_with)
             offending_node(on_system_block)
             problem "Nest `#{on_system_block.method_name}` blocks inside `#{on_system_block.body.method_name}` " \
                     "blocks when there is only one inner block." do |corrector|
               original_source = on_system_block.source.split("\n")
               new_source = [original_source.second, original_source.first, *original_source.drop(2)]
-              corrector.replace(on_system_block.source_range, new_source.join("\n"))
+              corrector.replace(on_system_block, new_source.join("\n"))
             end
           end
           on_system_allowed_methods = %w[
@@ -176,7 +176,7 @@ module RuboCop
             valid_node = depends_on_node?(child)
             # Check for RuboCop::AST::SendNode and RuboCop::AST::BlockNode instances
             # only, as we are checking the method_name for `patch`, `resource`, etc.
-            method_type = child.send_type? || child.block_type?
+            method_type = child.type?(:send, :block)
             next unless method_type
 
             valid_node ||= on_system_allowed_methods.include? child.method_name.to_s
@@ -205,7 +205,7 @@ module RuboCop
             node2 = preceding_comp_arr.fetch(curr_p_idx - 1)
             indentation = " " * (start_column(node2) - line_start_column(node2))
             line_breaks = node2.multiline? ? "\n\n" : "\n"
-            corrector.insert_after(node2.source_range, line_breaks + indentation + node1.source)
+            corrector.insert_after(node2, line_breaks + indentation + node1.source)
           else
             indentation = " " * (start_column(node2) - line_start_column(node2))
             # No line breaks up to version_scheme, order_idx == 8
@@ -214,7 +214,7 @@ module RuboCop
             else
               "\n"
             end
-            corrector.insert_before(node2.source_range, node1.source + line_breaks + indentation)
+            corrector.insert_before(node2, node1.source + line_breaks + indentation)
           end
           corrector.remove(range_with_surrounding_space(range: node1.source_range, side: :left))
         end

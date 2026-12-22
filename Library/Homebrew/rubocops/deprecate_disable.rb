@@ -31,7 +31,7 @@ module RuboCop
               @offensive_node = date_node
               if fixed_date_string
                 problem "Use `#{fixed_date_string}` to comply with ISO 8601" do |corrector|
-                  corrector.replace(date_node.source_range, "\"#{fixed_date_string}\"")
+                  corrector.replace(date_node, "\"#{fixed_date_string}\"")
                 end
               else
                 problem "Use an ISO 8601 date (`YYYY-MM-DD`)"
@@ -45,7 +45,7 @@ module RuboCop
         EOS
       end
 
-      # This cop audits `deprecate!` and `disable!` reasons.
+      # Audits `deprecate!` and `disable!` reasons.
       class DeprecateDisableReason < FormulaCop
         extend AutoCorrector
 
@@ -70,13 +70,13 @@ module RuboCop
 
               if reason_string.start_with?("it ")
                 problem "Do not start the reason with `it`" do |corrector|
-                  corrector.replace(@offensive_node.source_range, "\"#{reason_string[3..]}\"")
+                  corrector.replace(@offensive_node, "\"#{reason_string[3..]}\"")
                 end
               end
 
               if PUNCTUATION_MARKS.include?(reason_string[-1])
                 problem "Do not end the reason with a punctuation mark" do |corrector|
-                  corrector.replace(@offensive_node.source_range, "\"#{reason_string.chop}\"")
+                  corrector.replace(@offensive_node, "\"#{reason_string.chop}\"")
                 end
               end
             end

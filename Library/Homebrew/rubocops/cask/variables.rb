@@ -6,7 +6,7 @@ require "forwardable"
 module RuboCop
   module Cop
     module Cask
-      # This cop audits variables in casks.
+      # Audits variables in casks.
       #
       # ### Example
       #

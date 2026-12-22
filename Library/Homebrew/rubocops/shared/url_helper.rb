@@ -84,7 +84,7 @@ module RuboCop
           fixed = "https://www.apache.org/dyn/closer.lua?path=#{match[1]}"
           url_parameter_node = parameters(urls.fetch(index)).fetch(0)
           problem "#{url} should be: #{fixed}" do |corrector|
-            corrector.replace(url_parameter_node.source_range, "\"#{fixed}\"")
+            corrector.replace(url_parameter_node, "\"#{fixed}\"")
           end
         end
 

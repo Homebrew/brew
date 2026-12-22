@@ -27,7 +27,7 @@ module RuboCop
             skip = string_content(skip) if skip.present?
             reason = skip.present? ? " \"#{skip}\"" : ""
             corrector.replace(
-              livecheck_node.source_range,
+              livecheck_node,
               <<~EOS.strip,
                 livecheck do
                     skip#{reason}
@@ -38,7 +38,7 @@ module RuboCop
         end
       end
 
-      # This cop ensures that a `url` is specified in the `livecheck` block.
+      # Ensures that a `url` is specified in the `livecheck` block.
       class LivecheckUrlProvided < FormulaCop
         sig { override.params(formula_nodes: FormulaNodes).void }
         def audit_formula(formula_nodes)
@@ -112,7 +112,7 @@ module RuboCop
 
             offending_node(livecheck_url_node)
             problem "Use `url :#{symbol}`" do |corrector|
-              corrector.replace(livecheck_url_node.source_range, "url :#{symbol}")
+              corrector.replace(livecheck_url_node, "url :#{symbol}")
             end
             break
           end
@@ -139,7 +139,7 @@ module RuboCop
           offending_node(livecheck_regex_node)
           problem "The `regex` call should always use parentheses." do |corrector|
             pattern = livecheck_regex_node.source.split[1..].join
-            corrector.replace(livecheck_regex_node.source_range, "regex(#{pattern})")
+            corrector.replace(livecheck_regex_node, "regex(#{pattern})")
           end
         end
       end
@@ -171,7 +171,7 @@ module RuboCop
           problem "Use `\\.t` instead of `#{match}`" do |corrector|
             node = find_strings(regex_node).fetch(0)
             correct = node.source.gsub(TAR_PATTERN, "\\.t")
-            corrector.replace(node.source_range, correct)
+            corrector.replace(node, correct)
           end
         end
       end
@@ -228,7 +228,7 @@ module RuboCop
           offending_node(regex_node)
           problem MSG do |corrector|
             node = regex_node.regopt
-            corrector.replace(node.source_range, "i#{node.source}".chars.sort.join)
+            corrector.replace(node, "i#{node.source}".chars.sort.join)
           end
         end
       end

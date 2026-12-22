@@ -4,9 +4,6 @@
 require "rubocops/simple_type_assertion"
 
 RSpec.describe RuboCop::Cop::Homebrew::SimpleTypeAssertion, :config do
-  sig { returns(RuboCop::Cop::Homebrew::SimpleTypeAssertion) }
-  subject(:cop) { described_class.new(configuration) }
-
   it "flags a ternary in the value passed to T.let" do
     expect_offense(<<~RUBY)
       queue = T.let(dry_run ? nil : Homebrew::DownloadQueue.new(pour: true),
@@ -67,7 +64,7 @@ RSpec.describe RuboCop::Cop::Homebrew::SimpleTypeAssertion, :config do
     RUBY
   end
 
-  it "allows parentheses around integer shift receivers" do
+  it "registers an offense only for non-integer shift receivers in parentheses" do
     expect_offense(<<~RUBY)
       T.let(1 << SHIFT, Integer)
       T.let((1) << SHIFT, Integer)

@@ -62,6 +62,8 @@ module RuboCop
               (sym :blank?)))
         PATTERN
 
+        # Homebrew has no `&.` calls of these methods with a `blank?` block.
+        # rubocop:disable InternalAffairs/OnSendWithoutOnCSend
         sig { params(node: RuboCop::AST::SendNode).void }
         def on_send(node)
           return unless bad_method?(node)
@@ -77,6 +79,7 @@ module RuboCop
             corrector.replace(range, preferred_method)
           end
         end
+        # rubocop:enable InternalAffairs/OnSendWithoutOnCSend
 
         private
 

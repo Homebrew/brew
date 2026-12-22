@@ -3,9 +3,7 @@
 
 require "rubocops/class"
 
-RSpec.describe RuboCop::Cop::FormulaAudit::TestResource do
-  subject(:cop) { described_class.new }
-
+RSpec.describe RuboCop::Cop::FormulaAudit::TestResource, :config do
   it "allows resources inside test blocks outside homebrew/core" do
     expect_no_offenses(<<~RUBY, "/Taps/example/homebrew-tools/Formula/foo.rb")
       class Foo < Formula
@@ -29,7 +27,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::TestResource do
         test do
           # Upstream fixture.
           resource "fixture" do
-          ^^^^^^^^^^^^^^^^^^ FormulaAudit/TestResource: Declare test resources outside `test do` using `resource "name", :test do`.
+          ^^^^^^^^^^^^^^^^^^ Declare test resources outside `test do` using `resource "name", :test do`.
             url "https://example.com/fixture.tar.gz"
             sha256 "abc"
           end
@@ -63,11 +61,11 @@ RSpec.describe RuboCop::Cop::FormulaAudit::TestResource do
 
         test do
           resource "first", :test do
-          ^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/TestResource: Declare test resources outside `test do` using `resource "name", :test do`.
+          ^^^^^^^^^^^^^^^^^^^^^^^ Declare test resources outside `test do` using `resource "name", :test do`.
             url "https://example.com/first.tar.gz"
           end
           resource("second") do
-          ^^^^^^^^^^^^^^^^^^ FormulaAudit/TestResource: Declare test resources outside `test do` using `resource "name", :test do`.
+          ^^^^^^^^^^^^^^^^^^ Declare test resources outside `test do` using `resource "name", :test do`.
             url "https://example.com/second.tar.gz"
           end
           system "foo", "--version"
@@ -102,7 +100,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::TestResource do
         test do
           fixture_url = "https://example.com/fixture.tar.gz"
           resource "fixture" do
-          ^^^^^^^^^^^^^^^^^^ FormulaAudit/TestResource: Declare test resources outside `test do` using `resource "name", :test do`.
+          ^^^^^^^^^^^^^^^^^^ Declare test resources outside `test do` using `resource "name", :test do`.
             url fixture_url
           end
           resource("fixture").stage testpath
@@ -121,7 +119,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::TestResource do
         test do
           if OS.mac?
             resource "fixture" do
-            ^^^^^^^^^^^^^^^^^^ FormulaAudit/TestResource: Declare test resources outside `test do` using `resource "name", :test do`.
+            ^^^^^^^^^^^^^^^^^^ Declare test resources outside `test do` using `resource "name", :test do`.
               url "https://example.com/fixture.tar.gz"
             end
           end
@@ -158,7 +156,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::TestResource do
 
         test do
           resource "fixture" do
-          ^^^^^^^^^^^^^^^^^^ FormulaAudit/TestResource: Declare test resources outside `test do` using `resource "name", :test do`.
+          ^^^^^^^^^^^^^^^^^^ Declare test resources outside `test do` using `resource "name", :test do`.
             url <<~URL
               https://example.com/fixture.tar.gz
             URL
@@ -178,7 +176,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::TestResource do
 
         test do
           resource "fixture" do
-          ^^^^^^^^^^^^^^^^^^ FormulaAudit/TestResource: Declare test resources outside `test do` using `resource "name", :test do`.
+          ^^^^^^^^^^^^^^^^^^ Declare test resources outside `test do` using `resource "name", :test do`.
             url "https://example.com/fixture.tar.gz"
           end; system "foo", "--version"
         end
@@ -199,7 +197,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::TestResource do
 
         test do
           resource "fixture" do
-          ^^^^^^^^^^^^^^^^^^ FormulaAudit/TestResource: Declare test resources outside `test do` using `resource "name", :test do`.
+          ^^^^^^^^^^^^^^^^^^ Declare test resources outside `test do` using `resource "name", :test do`.
             url "https://example.com/fixture.tar.gz"
           end
           resource("fixture").stage testpath

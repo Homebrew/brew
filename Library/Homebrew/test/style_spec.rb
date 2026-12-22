@@ -419,6 +419,18 @@ RSpec.describe Homebrew::Style do
       end
     end
 
+    context "when only running cops from a RuboCop plugin" do
+      let(:result) { double(status: double(exitstatus: 0), stdout: '{"files":[]}') }
+
+      it "accepts the `InternalAffairs` department" do
+        expect(described_class).to receive(:system_command)
+          .with(anything, hash_including(args: include("--only", "InternalAffairs")))
+          .and_return(result)
+
+        described_class.run_rubocop([HOMEBREW_LIBRARY_PATH/"style.rb"], :json, only_cops: ["InternalAffairs"])
+      end
+    end
+
     context "when every file is in one tap" do
       let(:tap_path) { HOMEBREW_TAP_DIRECTORY/"homebrew/homebrew-foo" }
 
@@ -439,6 +451,14 @@ RSpec.describe Homebrew::Style do
         ).and_return(result)
 
         described_class.run_rubocop([script], :json)
+      end
+
+      it "ignores excluded cops from plugins the tap configuration does not load" do
+        expect(described_class).to receive(:system_command)
+          .with(anything, hash_including(args: exclude("--except")))
+          .and_return(result)
+
+        described_class.run_rubocop([script], :json, except_cops: ["InternalAffairs"])
       end
     end
 

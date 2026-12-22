@@ -3,14 +3,12 @@
 
 require "rubocops/text"
 
-RSpec.describe RuboCop::Cop::FormulaAudit::Text do
-  subject(:cop) { described_class.new }
-
+RSpec.describe RuboCop::Cop::FormulaAudit::Text, :config do
   context "when auditing formula text" do
     it 'reports an offense if `require "formula"` is present' do
       expect_offense(<<~RUBY)
         require "formula"
-        ^^^^^^^^^^^^^^^^^ FormulaAudit/Text: `require "formula"` is now unnecessary
+        ^^^^^^^^^^^^^^^^^ `require "formula"` is now unnecessary
         class Foo < Formula
           url "https://brew.sh/foo-1.0.tgz"
           homepage "https://brew.sh"
@@ -31,7 +29,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Text do
           url "https://brew.sh/foo-1.0.tgz"
           homepage "https://brew.sh"
           revision 0
-          ^^^^^^^^^^ FormulaAudit/Text: `revision 0` is unnecessary
+          ^^^^^^^^^^ `revision 0` is unnecessary
         end
       RUBY
     end
@@ -44,7 +42,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Text do
 
           depends_on "openssl"
           depends_on "libressl" => :optional
-          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/Text: Formulae should not depend on both OpenSSL and LibreSSL (even optionally).
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Formulae should not depend on both OpenSSL and LibreSSL (even optionally).
         end
       RUBY
 
@@ -55,7 +53,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Text do
 
           depends_on "openssl"
           depends_on "libressl"
-          ^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/Text: Formulae should not depend on both OpenSSL and LibreSSL (even optionally).
+          ^^^^^^^^^^^^^^^^^^^^^ Formulae should not depend on both OpenSSL and LibreSSL (even optionally).
         end
       RUBY
     end
@@ -66,7 +64,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Text do
           url "https://brew.sh/foo-1.0.tgz"
           homepage "https://brew.sh"
           depends_on "veclibfort"
-          ^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/Text: Formulae in homebrew/core should use OpenBLAS as the default serial linear algebra library.
+          ^^^^^^^^^^^^^^^^^^^^^^^ Formulae in homebrew/core should use OpenBLAS as the default serial linear algebra library.
         end
       RUBY
     end
@@ -77,7 +75,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Text do
           url "https://brew.sh/foo-1.0.tgz"
           homepage "https://brew.sh"
           depends_on "lapack"
-          ^^^^^^^^^^^^^^^^^^^ FormulaAudit/Text: Formulae in homebrew/core should use OpenBLAS as the default serial linear algebra library.
+          ^^^^^^^^^^^^^^^^^^^ Formulae in homebrew/core should use OpenBLAS as the default serial linear algebra library.
         end
       RUBY
     end
@@ -90,7 +88,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Text do
 
           def install
             system "go", "get", "bar"
-            ^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/Text: Do not use `go get`. Please ask upstream to implement Go vendoring
+            ^^^^^^^^^^^^^^^^^^^^^^^^^ Do not use `go get`. Please ask upstream to implement Go vendoring
           end
         end
       RUBY
@@ -104,7 +102,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Text do
 
           def install
             system "xcodebuild", "foo", "bar"
-            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/Text: Use `xcodebuild *args` instead of `system 'xcodebuild', *args`
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Use `xcodebuild *args` instead of `system 'xcodebuild', *args`
           end
         end
       RUBY
@@ -118,11 +116,11 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Text do
 
           def install
             system "xcodebuild", "foo", "bar"
-            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/Text: Use `xcodebuild *args` instead of `system 'xcodebuild', *args`
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Use `xcodebuild *args` instead of `system 'xcodebuild', *args`
           end
 
           def plist
-          ^^^^^^^^^ FormulaAudit/Text: `def plist` is deprecated. Please use services instead: https://docs.brew.sh/Formula-Cookbook#service-files
+          ^^^^^^^^^ `def plist` is deprecated. Please use services instead: https://docs.brew.sh/Formula-Cookbook#service-files
             <<~XML
               <?xml version="1.0" encoding="UTF-8"?>
               <!DOCTYPE plist PUBLIC "-//Apple Computer//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -146,7 +144,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Text do
 
           def install
             system "cargo", "build"
-            ^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/Text: Use `"cargo", "install", *std_cargo_args`
+            ^^^^^^^^^^^^^^^^^^^^^^^ Use `"cargo", "install", *std_cargo_args`
           end
         end
       RUBY
@@ -170,7 +168,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Text do
         class Foo < Formula
           def install
             system "make && make install"
-            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/Text: Use separate `make` calls
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Use separate `make` calls
           end
         end
       RUBY
@@ -181,7 +179,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Text do
         class Foo < Formula
           def install
             ohai "foo #{bar + "baz"}"
-                      ^^^^^^^^^^^^^^ FormulaAudit/Text: Do not concatenate paths in string interpolation
+                      ^^^^^^^^^^^^^^ Do not concatenate paths in string interpolation
           end
         end
       RUBY
@@ -192,9 +190,9 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Text do
         class Foo < Formula
           def install
             (lib+"foo").install
-             ^^^^^^^^^ FormulaAudit/Text: Use `lib/"foo"` instead of `lib+"foo"`
+             ^^^^^^^^^ Use `lib/"foo"` instead of `lib+"foo"`
             (bin+"foobar").install
-             ^^^^^^^^^^^^ FormulaAudit/Text: Use `bin/"foobar"` instead of `bin+"foobar"`
+             ^^^^^^^^^^^^ Use `bin/"foobar"` instead of `bin+"foobar"`
           end
         end
       RUBY
@@ -205,7 +203,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Text do
         class Foo < Formula
           def install
             ohai prefix + "bin"
-                 ^^^^^^^^^^^^^^ FormulaAudit/Text: Use `bin` instead of `prefix + "bin"`
+                 ^^^^^^^^^^^^^^ Use `bin` instead of `prefix + "bin"`
           end
         end
       RUBY
@@ -214,7 +212,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Text do
         class Foo < Formula
           def install
             ohai prefix + "bin/foo"
-                 ^^^^^^^^^^^^^^^^^^ FormulaAudit/Text: Use `bin` instead of `prefix + "bin"`
+                 ^^^^^^^^^^^^^^^^^^ Use `bin` instead of `prefix + "bin"`
           end
         end
       RUBY
@@ -224,11 +222,11 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Text do
       expect_offense(<<~RUBY, "/homebrew-core/")
         class Foo < Formula
           env :std
-          ^^^^^^^^ FormulaAudit/Text: Do not use `env` in homebrew/core formulae.
+          ^^^^^^^^ Do not use `env` in homebrew/core formulae.
 
           on_macos do
             env :userpaths, :other
-            ^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/Text: Do not use `env` in homebrew/core formulae.
+            ^^^^^^^^^^^^^^^^^^^^^^ Do not use `env` in homebrew/core formulae.
           end
         end
       RUBY
