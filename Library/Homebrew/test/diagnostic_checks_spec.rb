@@ -58,20 +58,74 @@ RSpec.describe Homebrew::Diagnostic::Checks do
 
   context "with unwritable directories" do
     let(:modes) { {} }
-
+    let(:caskroom) { Cask::Caskroom.path }
     let(:dirs) { [HOMEBREW_CACHE, HOMEBREW_CELLAR, HOMEBREW_REPOSITORY, HOMEBREW_LOGS, HOMEBREW_LOCKS] }
 
     before { skip "User is root so everything is writable." if Process.euid.zero? }
 
     after { modes.each { |dir, mode| dir.chmod mode } }
 
+    def make_unwritable(dir)
+      modes[dir] = dir.stat.mode & 0777
+      dir.chmod 0555
+    end
+
     specify "#check_access_directories" do
       dirs.each do |dir|
-        modes[dir] = dir.stat.mode & 0777
-        dir.chmod 0555
+        make_unwritable(dir)
         expect(checks.check_access_directories&.to_s).to match(dir.to_s)
       end
     end
+
+    it "provides ownership and write permission commands for unwritable directories" do
+      make_unwritable(HOMEBREW_CELLAR)
+
+      expect(checks.check_access_directories&.remediation&.commands).to eq([
+        "sudo chown -R #{checks.current_user} #{HOMEBREW_CELLAR}",
+        "chmod u+w #{HOMEBREW_CELLAR}",
+      ])
+    end
+
+    it "limits the ownership instructions to users who own the installation" do
+      make_unwritable(HOMEBREW_CELLAR)
+
+      expect(checks.check_access_directories&.remediation&.text).to eq <<~EOS
+        If you own this installation, run:
+          sudo chown -R #{checks.current_user} #{HOMEBREW_CELLAR}
+          chmod u+w #{HOMEBREW_CELLAR}
+        For a managed installation, contact your administrator.
+      EOS
+    end
+
+    it "limits the commands for missing directories to users who own the installation" do
+      missing_dir = HOMEBREW_PREFIX/"missing"
+      allow(Keg).to receive(:must_exist_directories).and_return([missing_dir])
+      make_unwritable(HOMEBREW_PREFIX)
+
+      expect(checks.check_exist_directories&.remediation&.text).to eq <<~EOS
+        If you own this installation, run:
+          sudo mkdir -p #{missing_dir}
+          sudo chown -R #{checks.current_user} #{missing_dir}
+        For a managed installation, contact your administrator.
+      EOS
+    end
+
+    it "provides the ownership command for an unwritable Caskroom" do
+      allow(GitHub::Actions).to receive(:env_set?).and_return(false)
+      caskroom.mkpath
+      make_unwritable(caskroom)
+
+      expect(checks.check_cask_staging_location&.remediation&.commands)
+        .to eq(["sudo chown -R #{checks.current_user} #{checks.user_tilde(caskroom.to_s)}"])
+    end
+  end
+
+  it "suggests stashing uncommitted changes without deleting files" do
+    path = mktmpdir
+    allow(Utils).to receive(:popen_read_text).and_return("?? untracked\n")
+
+    expect(checks.__tap_git_status("Homebrew/brew", path)&.remediation&.commands)
+      .to eq(["git -C #{path} stash --include-untracked"])
   end
 
   specify "#check_user_path_1" do

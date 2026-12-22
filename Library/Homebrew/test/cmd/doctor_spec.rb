@@ -20,6 +20,26 @@ RSpec.describe Homebrew::Cmd::Doctor do
       .to output(/"tier": 1/).to_stdout
   end
 
+  context "with separate prefix and repository Cellars" do
+    before do
+      stub_const("HOMEBREW_PREFIX", mktmpdir)
+      stub_const("HOMEBREW_REPOSITORY", HOMEBREW_PREFIX/"Homebrew")
+      stub_const("HOMEBREW_CELLAR", HOMEBREW_REPOSITORY/"Cellar")
+      HOMEBREW_CELLAR.mkpath
+    end
+
+    it "identifies the active Cellar without proposing a removal command" do
+      (HOMEBREW_PREFIX/"Cellar").mkpath
+      expect { described_class.new(["check_multiple_cellars", "--json"]).run }
+        .to output(/uses #{Regexp.escape(HOMEBREW_CELLAR.to_s)}.*"commands": \[\].*Check both directories/m).to_stdout
+    end
+
+    it "ignores two paths to the same Cellar" do
+      (HOMEBREW_PREFIX/"Cellar").make_symlink(HOMEBREW_CELLAR)
+      expect(Homebrew::Diagnostic::Checks.new.check_multiple_cellars).to be_nil
+    end
+  end
+
   context "with a third-party wrapper" do
     before do
       allow(OS).to receive(:third_party_homebrew).and_return(OS::ThirdPartyHomebrew.new(issues_url: "https://example.com/support"))

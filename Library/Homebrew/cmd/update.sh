@@ -601,10 +601,10 @@ homebrew-update()
   if [[ -e "${HOMEBREW_CELLAR}" && ! -w "${HOMEBREW_CELLAR}" ]]
   then
     odie <<EOS
-${HOMEBREW_CELLAR} is not writable. You should change the
-ownership and permissions of ${HOMEBREW_CELLAR} back to your
-user account:
+Homebrew cannot write to ${HOMEBREW_CELLAR}.
+If you own this installation, run:
   sudo chown -R ${USER-\$(whoami)} ${HOMEBREW_CELLAR}
+For a managed installation, contact your administrator.
 EOS
   fi
 
@@ -617,10 +617,10 @@ EOS
   if [[ ! -w "${HOMEBREW_REPOSITORY}" ]]
   then
     odie <<EOS
-${HOMEBREW_REPOSITORY} is not writable. You should change the
-ownership and permissions of ${HOMEBREW_REPOSITORY} back to your
-user account:
+Homebrew cannot write to ${HOMEBREW_REPOSITORY}.
+If you own this installation, run:
   sudo chown -R ${USER-\$(whoami)} ${HOMEBREW_REPOSITORY}
+For a managed installation, contact your administrator.
 EOS
   fi
 

@@ -19,7 +19,7 @@ module OS
           return if GitHub::Actions.env_set?
 
           remediation = <<~EOS
-            Please update to Xcode #{MacOS::Xcode.latest_version} (or delete it).
+            Update to Xcode #{MacOS::Xcode.latest_version} or delete the old version.
             #{MacOS::Xcode.update_instructions}
           EOS
 
@@ -34,7 +34,7 @@ module OS
           end
 
           ::Homebrew::Diagnostic::Finding.new(
-            "Your Xcode (#{MacOS::Xcode.version}) is outdated.",
+            "A newer Xcode release is available. You have Xcode #{MacOS::Xcode.version}.",
             tier:        2,
             remediation:,
           )
@@ -69,10 +69,10 @@ module OS
 
           ::Homebrew::Diagnostic::Finding.new(
             <<~EOS,
-              Your Xcode (#{xcode}) at #{MacOS::Xcode.bundle_path} is too outdated.
+              Xcode #{xcode} at #{MacOS::Xcode.bundle_path} is below the minimum supported version.
             EOS
             remediation: <<~EOS,
-              Please update to Xcode #{MacOS::Xcode.latest_version} (or delete it).
+              Update to Xcode #{MacOS::Xcode.latest_version} or delete the old version.
               #{MacOS::Xcode.update_instructions}
             EOS
           )
@@ -84,7 +84,7 @@ module OS
 
           ::Homebrew::Diagnostic::Finding.new(
             <<~EOS,
-              Your Command Line Tools are too outdated.
+              Your Command Line Tools are below the minimum supported version.
             EOS
             remediation: MacOS::CLT.update_instructions,
           )
