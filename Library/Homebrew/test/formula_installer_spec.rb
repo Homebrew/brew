@@ -939,6 +939,15 @@ RSpec.describe FormulaInstaller do
       expect(described_class.new(ordinary_formula, link_keg: false).link_keg).to be false
     end
 
+    it "keeps an installed but unlinked dependency unlinked" do
+      dependency_formula = formula("homebrew-link-default-installed-dependency", url: "foo-1.0")
+      allow(dependency_formula).to receive(:any_version_installed?).and_return(true)
+      dependency = Dependency.new(dependency_formula.name)
+      child_installer, = described_class.new(Testball.new).prepare_dependency(dependency, dependency_formula)
+
+      expect(child_installer.link_keg).to be false
+    end
+
     context "with an unlinked dependency" do
       let(:dependency_formula) { formula("homebrew-link-default-dependency", url: "foo-1.0") }
 
