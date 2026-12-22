@@ -9,7 +9,7 @@ module Cask
 
       if !path.parent.writable? && !ENV.key?("SUDO_ASKPASS") && $stdout.tty? && SystemCommand.sudo_available?
         ohai "Creating Caskroom directory: #{path}",
-             "We'll set permissions properly so we won't need sudo in the future."
+             "Homebrew uses `sudo` to create it and set its ownership."
       end
 
       SystemCommand.run("mkdir", args: ["-p", path], sudo: nil)

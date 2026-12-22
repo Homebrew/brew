@@ -26,12 +26,12 @@ then
 fi
 if ! [[ -d "${PWD}" ]]
 then
-  echo "Error: The current working directory must exist to run brew." >&2
+  echo "Error: The current directory no longer exists. Change directories and try again." >&2
   exit 1
 fi
 if ! [[ -r "${PWD}" ]]
 then
-  echo "Error: The current working directory must be readable to ${USER} to run brew." >&2
+  echo "Error: ${USER} cannot read the current directory. Change directories and try again." >&2
   exit 1
 fi
 

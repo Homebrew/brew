@@ -17,7 +17,7 @@ module Homebrew
 
         if service_file.present?
           file = Pathname.new service_file
-          raise UsageError, "Provided service file does not exist." unless file.exist?
+          raise UsageError, "Service file #{file} does not exist." unless file.exist?
         end
 
         targets.each do |service|

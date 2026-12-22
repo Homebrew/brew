@@ -122,17 +122,15 @@ module Cask
 
       caveat :path_environment_variable do |path|
         <<~EOS
-          To use #{cask}, you may need to add the #{path} directory
-          to your PATH environment variable, e.g. (for Bash shell):
+          If your shell cannot find #{cask}, add #{path} to your PATH.
+          In Bash, run:
             export PATH=#{path}:"$PATH"
         EOS
       end
 
       caveat :zsh_path_helper do |path|
         <<~EOS
-          To use #{cask}, zsh users may need to add the following line to their
-          ~/.zprofile. (Among other effects, #{path} will be added to the
-          PATH environment variable):
+          To add #{path} to your PATH in zsh, add this line to ~/.zprofile:
             eval `/usr/libexec/path_helper -s`
         EOS
       end
@@ -141,9 +139,7 @@ module Cask
         next unless HOMEBREW_PREFIX.to_s.downcase.start_with?("/usr/local")
 
         <<~EOS
-          Cask #{cask} installs files under /usr/local. The presence of such
-          files can cause warnings when running `brew doctor`, which is considered
-          to be a bug in Homebrew's cask handling.
+          #{cask} installs files in /usr/local. `brew doctor` may flag these files.
         EOS
       end
 
@@ -172,35 +168,34 @@ module Cask
         next if Hardware::CPU.rosetta_installed?
 
         <<~EOS
-          #{cask} is built for Intel macOS and so requires Rosetta 2 to be installed.
-          You can install Rosetta 2 with:
+          #{cask} was built for Intel Macs and requires Rosetta 2.
+          Rosetta 2 is difficult to remove. To accept the licence and install it, run:
             softwareupdate --install-rosetta --agree-to-license
-          Note that it is very difficult to remove Rosetta 2 once it is installed.
         EOS
       end
 
       caveat :logout do
         <<~EOS
-          You must log out and log back in for the installation of #{cask} to take effect.
+          Log out and back in to finish installing #{cask}.
         EOS
       end
 
       caveat :reboot do
         <<~EOS
-          You must reboot for the installation of #{cask} to take effect.
+          Restart your computer to finish installing #{cask}.
         EOS
       end
 
       caveat :license do |web_page|
         <<~EOS
-          Installing #{cask} means you have AGREED to the license at:
+          By installing #{cask}, you agree to the licence at:
             #{Formatter.url(web_page.to_s)}
         EOS
       end
 
       caveat :free_license do |web_page|
         <<~EOS
-          The vendor offers a free license for #{cask} at:
+          The vendor offers a free licence for #{cask} at:
             #{Formatter.url(web_page.to_s)}
         EOS
       end

@@ -136,13 +136,17 @@ module Homebrew
 
         github_sha = ENV.fetch("GITHUB_SHA", nil)
         if github_repository.blank? || github_sha.blank? || github_ref.blank?
+          missing = %w[GITHUB_REPOSITORY GITHUB_SHA GITHUB_REF].select { |key| ENV[key].blank? }.join(", ")
           if GitHub::Actions.env_set?
             odie <<~EOS
-              We cannot find the needed GitHub Actions environment variables! Check you have e.g. exported them to a Docker container.
+              Missing GitHub Actions environment variables: #{missing}
+              If running in a container, pass these variables through to it.
             EOS
           elsif ENV["CI"]
             onoe <<~EOS
-              No known CI provider detected! If you are using GitHub Actions then we cannot find the expected environment variables! Check you have e.g. exported them to a Docker container.
+              Unknown CI provider.
+              If this is GitHub Actions in a container, pass these variables through to it:
+                #{missing}
             EOS
           elsif @tap
             if @tap.git_repository.origin_branch_name

@@ -45,22 +45,14 @@ class KegOnlyReason
     return @explanation unless @explanation.empty?
 
     if versioned_formula?
-      <<~EOS
-        this is an alternate version of another formula
-      EOS
+      "it is an alternate version of another formula"
     elsif provided_by_macos?
-      <<~EOS
-        macOS already provides this software and installing another version in
-        parallel can cause all kinds of trouble
-      EOS
+      "macOS already provides this software"
     elsif shadowed_by_macos?
-      <<~EOS
-        macOS provides similar software and installing this software in
-        parallel can cause all kinds of trouble
-      EOS
+      "macOS provides similar software"
     else
       @reason.to_s
-    end.strip
+    end
   end
 
   sig { returns(T::Hash[String, String]) }

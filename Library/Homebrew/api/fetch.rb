@@ -109,7 +109,9 @@ module Homebrew
         target.unlink
         retry_count += 1
         skip_download = false
-        odie "Cannot download non-corrupt #{url}!" if retry_count > Homebrew::EnvConfig.curl_retries.to_i
+        if retry_count > Homebrew::EnvConfig.curl_retries.to_i
+          odie "Homebrew could not read valid JSON from #{url}."
+        end
 
         retry
       end
@@ -119,9 +121,9 @@ module Homebrew
         unless success
           target.unlink unless read_only_cache
           odie <<~EOS
-            Failed to verify integrity (#{data}) of:
+            Homebrew could not verify the data (#{data}) from:
               #{url}
-            Potential MITM attempt detected. Please run `brew update` and try again.
+            The data may have been altered. Run `brew update` and try again.
           EOS
         end
         # Skip on insecure downloads: their pinned 1970 mtime would make the

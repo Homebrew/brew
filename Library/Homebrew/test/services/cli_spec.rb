@@ -59,7 +59,7 @@ RSpec.describe Homebrew::Services::Cli do
       expect do
         services_cli.check!([])
       end.to raise_error(UsageError,
-                         "Invalid usage: Formula(e) missing, please provide a formula name or use `--all`.")
+                         "Invalid usage: Specify a formula name or use `--all`.")
     end
 
     it "checks the input exists" do
@@ -234,13 +234,21 @@ RSpec.describe Homebrew::Services::Cli do
       expect(Homebrew::Services::System).not_to receive(:root?)
       service = instance_double(Homebrew::Services::FormulaWrapper, name: "service_name")
       expect do
-        services_cli.start([service], "/non/existent/path")
-      end.to raise_error(UsageError, "Invalid usage: Provided service file does not exist.")
+        services_cli.run([service], "/non/existent/path")
+      end.to raise_error(UsageError, "Invalid usage: Service file /non/existent/path does not exist.")
     end
 
     it "checks empty targets cause no error" do
       expect(Homebrew::Services::System).not_to receive(:root?)
       services_cli.run([])
+    end
+
+    it "suggests starting the named service as root" do
+      allow(services_cli).to receive(:report_service_running_or_loaded?).and_return(false)
+      allow(Homebrew::Services::System).to receive(:root?).and_return(true)
+      service = instance_double(service_string, name: "example_service")
+
+      expect { services_cli.run([service]) }.to output(/`brew services start example_service`/).to_stdout
     end
 
     context "when the target service is running" do
@@ -351,7 +359,7 @@ RSpec.describe Homebrew::Services::Cli do
       service = instance_double(Homebrew::Services::FormulaWrapper, name: "service_name")
       expect do
         services_cli.start([service], "/hfdkjshksdjhfkjsdhf/fdsjghsdkjhb")
-      end.to raise_error(UsageError, "Invalid usage: Provided service file does not exist.")
+      end.to raise_error(UsageError, "Invalid usage: Service file /hfdkjshksdjhfkjsdhf/fdsjghsdkjhb does not exist.")
     end
 
     it "checks empty targets cause no error" do

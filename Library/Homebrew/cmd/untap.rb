@@ -31,7 +31,7 @@ module Homebrew
 
         taps.each do |tap|
           if tap.core_tap? && Homebrew::EnvConfig.no_install_from_api?
-            ofail "Untapping #{tap} is not allowed"
+            ofail "Cannot untap #{tap} while `HOMEBREW_NO_INSTALL_FROM_API` is set."
             next
           end
 

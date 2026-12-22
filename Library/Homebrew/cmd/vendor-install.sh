@@ -181,12 +181,11 @@ fetch()
     then
       vendor_locations="$(printf "  - %s\n" "${VENDOR_URLs[@]}")"
       odie <<EOS
-Failed to download ${VENDOR_NAME} from the following locations:
+Homebrew could not download ${VENDOR_NAME} from the following locations:
 ${vendor_locations}
 
-Do not file an issue on GitHub about this; you will need to figure out for
-yourself what issue with your internet connection restricts your access to
-GitHub (used for Homebrew updates and binary packages).
+Check your network connection and try again. Do not file an issue about local
+network problems.
 EOS
     fi
 

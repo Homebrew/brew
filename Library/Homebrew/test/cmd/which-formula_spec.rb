@@ -61,6 +61,9 @@ RSpec.describe Homebrew::Cmd::WhichFormula do
             homebrew-which-formula foo2 baz QUX quux
           HOMEBREW_NO_EMOJI=1 check "non-emoji output" 0 $'foo\\n' "" homebrew-which-formula foo2
           check "missing executable" 1 "" "" homebrew-which-formula bar
+          check "explained matches" 0 \\
+            $'\\'shared\\' is not installed. To install it with Homebrew, run one of:\\n  brew install baz\\n  brew install qux\\n' \\
+            "" homebrew-which-formula --explain shared
 
           long_verbose_option() {
             unset HOMEBREW_VERBOSE
@@ -103,8 +106,8 @@ RSpec.describe Homebrew::Cmd::WhichFormula do
       db.write(<<~EOS)
         foo(1.0.0):foo2 foo3
         bar(1.2.3):
-        baz(10.4):baz
-        qux(4.5.6):QUX
+        baz(10.4):baz shared
+        qux(4.5.6):QUX shared
         quux:quux
       EOS
 

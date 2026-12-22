@@ -104,7 +104,7 @@ module Homebrew
                         preinstall:, no_upgrade:, verbose:, force:)
           true
         else
-          $stderr.puts Formatter.error("#{verb} #{name} has failed!")
+          $stderr.puts Formatter.error("#{verb} #{name} failed.")
           false
         end
       rescue => e

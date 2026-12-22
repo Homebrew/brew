@@ -153,8 +153,8 @@ module Homebrew
         end
 
         if ENV["HOMEBREW_AUTOREMOVE"].present?
-          opoo "`$HOMEBREW_AUTOREMOVE` is now a no-op as it is the default behaviour. " \
-               "Set `HOMEBREW_NO_AUTOREMOVE=1` to disable it."
+          opoo "Homebrew removes unused dependencies by default. You can unset `HOMEBREW_AUTOREMOVE`.\n" \
+               "To keep unused dependencies, set `HOMEBREW_NO_AUTOREMOVE=1`."
         end
         unless Homebrew::EnvConfig.no_autoremove?
           require "cleanup"

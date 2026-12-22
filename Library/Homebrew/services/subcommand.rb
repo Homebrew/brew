@@ -24,8 +24,7 @@ module Homebrew
         # pbpaste's exit status is a proxy for detecting the use of reattach-to-user-namespace
         if ENV.fetch("HOMEBREW_TMUX",
                      nil) && File.exist?("/usr/bin/pbpaste") && !SystemCommand.quiet_system("/usr/bin/pbpaste")
-          raise UsageError,
-                "`brew services` cannot run under tmux!"
+          raise UsageError, "`brew services` does not work under tmux. Run it outside this session."
         end
 
         # Keep this after the .parse to keep --help fast.
@@ -37,14 +36,11 @@ module Homebrew
 
         if (sudo_service_user = args.sudo_service_user)
           unless Homebrew::Services::System.root?
-            raise UsageError,
-                  "`brew services --sudo-service-user` is supported only when running as root!"
+            raise UsageError, "`--sudo-service-user` requires root privileges."
           end
 
           unless Homebrew::Services::System.launchctl?
-            raise UsageError,
-                  "`brew services --sudo-service-user` is currently supported only on macOS " \
-                  "(but we'd love a PR to add Linux support)!"
+            raise UsageError, "`--sudo-service-user` is available only on macOS."
           end
 
           Homebrew::Services::Cli.sudo_service_user = sudo_service_user
@@ -53,7 +49,7 @@ module Homebrew
         subcommand = args.subcommand
         formulae = args.named
 
-        opoo "The `--all` argument overrides provided formula argument!" if formulae.present? && args.all?
+        opoo "Ignoring the named formulae because `--all` is set." if formulae.present? && args.all?
 
         targets = targets(args, subcommand:, formulae:)
 

@@ -73,13 +73,11 @@ module Homebrew
           prompt = "brew"
           notice = unless Homebrew::EnvConfig.no_env_hints?
             <<~EOS
-              Your shell has been configured to use Homebrew's build environment;
-              this should help you build stuff. Notably though, the system versions of
-              gem and pip will ignore our configuration and insist on using the
-              environment they were built under (mostly). Sadly, scons will also
-              ignore our configuration.
+              This shell uses Homebrew's build environment.
+              The system versions of gem and pip may use their own build settings.
+              scons also ignores Homebrew's build settings.
               Hide these hints with `HOMEBREW_NO_ENV_HINTS=1` (see `man brew`).
-              When done, type `exit`.
+              Type `exit` to leave.
             EOS
           end
         end

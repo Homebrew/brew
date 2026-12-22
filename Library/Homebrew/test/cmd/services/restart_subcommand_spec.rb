@@ -10,7 +10,7 @@ RSpec.describe Homebrew::Cmd::Services::RestartSubcommand do
         described_class.new(Homebrew::Cmd::Services.new(%w[restart testball]).args,
                             targets: []).run
       end.to raise_error UsageError,
-                         "Invalid usage: Formula(e) missing, please provide a formula name or use `--all`."
+                         "Invalid usage: Specify a formula name or use `--all`."
     end
 
     sig { params(loaded: T::Boolean, file: T.nilable(T::Boolean)).void }

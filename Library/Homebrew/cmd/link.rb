@@ -97,12 +97,10 @@ module Homebrew
           if keg_only
             if HOMEBREW_PREFIX.to_s == HOMEBREW_DEFAULT_PREFIX && formula.present? &&
                formula.keg_only_reason.by_macos?
-              caveats = Caveats.new(formula)
-              keg_only_text = caveats.keg_only_text(skip_reason: true)&.strip
-              opoo <<~EOS
-                Refusing to link macOS provided/shadowed software: #{keg.name}
-                #{keg_only_text}
-              EOS
+              hints = Caveats.new(formula).keg_only_text(skip_reason: true)&.strip
+              message = "Homebrew did not link #{keg.name} because it could override software supplied by macOS."
+              message += "\n#{hints}" if hints.present?
+              opoo message
               next
             end
 
@@ -166,7 +164,7 @@ module Homebrew
         return if !bin.directory? && !sbin.directory?
 
         opt = HOMEBREW_PREFIX/"opt/#{keg.name}"
-        puts "\nIf you need to have this software first in your PATH instead consider running:"
+        puts "\nTo put #{keg.name} first in your PATH, run:"
         if bin.directory?
           bin_profile = Utils::Shell.prepend_path_in_profile(opt/"bin")
           puts "  #{bin_profile}"

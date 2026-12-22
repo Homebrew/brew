@@ -53,7 +53,7 @@ module Homebrew
       # Check if formula has been found.
       sig { params(targets: T::Array[Services::FormulaWrapper]).returns(T::Boolean) }
       def self.check!(targets)
-        raise UsageError, "Formula(e) missing, please provide a formula name or use `--all`." if targets.empty?
+        raise UsageError, "Specify a formula name or use `--all`." if targets.empty?
 
         true
       end
@@ -100,14 +100,15 @@ module Homebrew
       def self.run(targets, service_file = nil, verbose: false)
         if service_file.present?
           file = Pathname.new service_file
-          raise UsageError, "Provided service file does not exist." unless file.exist?
+          raise UsageError, "Service file #{file} does not exist." unless file.exist?
         end
 
         targets.each do |service|
           next if report_service_running_or_loaded?(service, running_status: "running")
 
           if System.root?
-            puts "Service `#{service.name}` cannot be run (but can be started) as root."
+            puts "Service `#{service.name}` cannot be run as root."
+            puts "Run it as your own user or use `brew services start #{service.name}`."
             next
           end
 

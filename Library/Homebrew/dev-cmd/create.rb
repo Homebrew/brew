@@ -223,7 +223,7 @@ module Homebrew
               odie <<~EOS
                 The formula '#{formula_creator.name}' is not allowed to be created.
                 #{reason}
-                If you really want to create this formula use `--force`.
+                To create it anyway, pass `--force`.
               EOS
             end
 

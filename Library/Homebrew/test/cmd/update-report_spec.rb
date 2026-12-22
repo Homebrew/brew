@@ -318,7 +318,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
         ENV["HOMEBREW_MISSING_REMOTE_REF_DIRS"] = tap.path.to_s
 
         expect { run_update_report("--auto-update") }.to output(end_with(<<~EOS)).to_stderr_from_any_process
-          Reset taps to point to the correct remote branches by running `brew tap --repair`
+          The branches may have been renamed or deleted. Run `brew tap --repair`.
 
           The 1.0.1 changelog can be found at:
             https://github.com/Homebrew/brew/releases/tag/1.0.1

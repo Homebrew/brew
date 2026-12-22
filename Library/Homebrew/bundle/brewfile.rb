@@ -47,9 +47,10 @@ module Homebrew
 
       sig { params(global: T::Boolean, file: T.nilable(String)).returns(Dsl) }
       def self.read(global: false, file: nil)
-        Homebrew::Bundle::Dsl.new(Brewfile.path(global:, file:))
+        path = Brewfile.path(global:, file:)
+        Homebrew::Bundle::Dsl.new(path)
       rescue Errno::ENOENT
-        raise "No Brewfile found"
+        raise "No Brewfile found at #{path}"
       end
 
       sig {

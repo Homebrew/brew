@@ -7,13 +7,18 @@ require "system_command"
 RSpec.describe "shims/shared/git", type: :system do
   let(:tool) { "homebrew-shim-test" }
 
+  sig { params(tool: String).returns(String) }
+  def missing_tool_message(tool)
+    "Homebrew could not run #{tool}. To install it, run `brew install #{tool}`.\n"
+  end
+
   it "does not exec itself from outside shims/shared" do
     shims_dir = mktmpdir/"Library/Homebrew/shims/super"
     shims_dir.mkpath
     FileUtils.cp HOMEBREW_SHIMS_PATH/"shared/git", shims_dir/tool
     ENV["PATH"] = PATH.new(ENV.fetch("PATH")).prepend(shims_dir).to_s
 
-    expect(SystemCommand.run(shims_dir/tool, timeout: 10).stderr).to eq("You must: brew install #{tool}\n")
+    expect(SystemCommand.run(shims_dir/tool, timeout: 10).stderr).to eq(missing_tool_message(tool))
   end
 
   context "with another Homebrew checkout" do
@@ -30,8 +35,7 @@ RSpec.describe "shims/shared/git", type: :system do
     it "does not exec the same shim" do
       ENV["PATH"] = PATH.new(ENV.fetch("PATH")).prepend(shims_dirs).to_s
 
-      expect(SystemCommand.run(shims_dirs.fetch(0)/tool, timeout: 10).stderr)
-        .to eq("You must: brew install #{tool}\n")
+      expect(SystemCommand.run(shims_dirs.fetch(0)/tool, timeout: 10).stderr).to eq(missing_tool_message(tool))
     end
   end
 
@@ -73,7 +77,8 @@ RSpec.describe "shims/shared/git", type: :system do
       (test_root/"usr/bin/svn").unlink
       ENV["HOMEBREW_SVN"] = (HOMEBREW_SHIMS_PATH/"shared/svn").to_s
 
-      expect(SystemCommand.run(shim, timeout: 2).stderr).to eq("You must: brew install subversion\n")
+      expect(SystemCommand.run(shim, timeout: 2).stderr)
+        .to eq("Homebrew could not run Subversion. To install it, run `brew install subversion`.\n")
     end
   end
 
@@ -108,7 +113,7 @@ RSpec.describe "shims/shared/git", type: :system do
     end
 
     it "does not invoke the system stub when the selected directory has no Git" do
-      expect(SystemCommand.run(shim).stderr).to eq("You must: brew install git\n")
+      expect(SystemCommand.run(shim).stderr).to eq(missing_tool_message("git"))
     end
 
     it "uses Git from the selected developer tools when installed" do
@@ -123,7 +128,7 @@ RSpec.describe "shims/shared/git", type: :system do
       let(:selected_path) { "/" }
 
       it "does not invoke the system stub" do
-        expect(SystemCommand.run(shim).stderr).to eq("You must: brew install git\n")
+        expect(SystemCommand.run(shim).stderr).to eq(missing_tool_message("git"))
       end
     end
   end

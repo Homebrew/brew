@@ -665,8 +665,8 @@ RSpec.describe Cask::Info, :cask do
       Cask token: with-caveats
 
       Custom text via puts followed by DSL-generated text:
-      To use with-caveats, you may need to add the /custom/path/bin directory
-      to your PATH environment variable, e.g. (for Bash shell):
+      If your shell cannot find with-caveats, add /custom/path/bin to your PATH.
+      In Bash, run:
         export PATH=/custom/path/bin:"$PATH"
 
     EOS

@@ -5,6 +5,11 @@ require "bundle"
 require "bundle/brewfile"
 
 RSpec.describe Homebrew::Bundle::Brewfile do
+  it "identifies the missing Brewfile" do
+    file = (mktmpdir/"Alternate").to_s
+    expect { described_class.read(file:) }.to raise_error(RuntimeError, "No Brewfile found at #{file}")
+  end
+
   describe ".path" do
     before do
       ENV.delete("HOMEBREW_BUNDLE_FILE")

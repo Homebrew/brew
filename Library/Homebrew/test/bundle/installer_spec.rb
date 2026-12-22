@@ -73,7 +73,7 @@ RSpec.describe Homebrew::Bundle::Installer do
   context "with a missing Flatpak entry" do
     let(:tap_entry) { Homebrew::Bundle::Dsl::Entry.new(:tap, "example/tap") }
     let(:failed_install) do
-      output(/flatpak is not installed.*Installing org\.gnome\.Calculator has failed!.*`brew bundle` failed!/m)
+      output(/flatpak is not installed.*Installing org\.gnome\.Calculator failed\..*1 Brewfile dependency failed to/m)
         .to_stderr
         .and not_to_output(/Using org\.gnome\.Calculator/).to_stdout
     end
@@ -228,7 +228,7 @@ RSpec.describe Homebrew::Bundle::Installer do
         expect do
           expect(described_class.install!([formula_entry, second_formula_entry], quiet: true))
             .to be(false)
-        end.to output(/Installing redis has failed!/).to_stderr
+        end.to output(/Installing redis failed\./).to_stderr
       end
     end
 
@@ -601,7 +601,7 @@ RSpec.describe Homebrew::Bundle::Installer do
         it "reports a failed installation of the colliding cask" do
           aggregate_failures do
             expect { expect_cask_install(name, force:, success: false) }
-              .to output(/Installing #{name} has failed!/).to_stderr
+              .to output(/Installing #{name} failed\./).to_stderr
           end
         end
       end
@@ -678,7 +678,7 @@ RSpec.describe Homebrew::Bundle::Installer do
 
       expect do
         expect(described_class.install!([cask_entry], quiet: true)).to be(false)
-      end.to output(/Installing google-chrome has failed!/).to_stderr
+      end.to output(/Installing google-chrome failed\./).to_stderr
     end
 
     context "with arguments out of the batch" do
@@ -771,7 +771,7 @@ RSpec.describe Homebrew::Bundle::Installer do
       expect do
         expect(described_class.install!(entries, quiet: true)).to be(false)
       end.to output(
-        /Failed to install example-tool:.*inventory unavailable.*1 Brewfile dependency failed/m,
+        /Failed to install example-tool:.*inventory unavailable.*1 Brewfile dependency failed to install/m,
       ).to_stderr
     end
   end
@@ -911,7 +911,7 @@ RSpec.describe Homebrew::Bundle::Installer do
         expect_install(Homebrew::Bundle::Npm, "prettier", success: false)
         expect do
           expect(described_class.install!([first_entry, second_entry], quiet: true)).to be(false)
-        end.to output(/Installing prettier has failed!/).to_stderr
+        end.to output(/Installing prettier failed\./).to_stderr
       end
     end
   end

@@ -17,7 +17,7 @@ RSpec.describe Cask::DSL::Caveats, :cask do
       <<~EOS
         Custom caveat text.
 
-        You must log out and log back in for the installation of #{cask} to take effect.
+        Log out and back in to finish installing #{cask}.
       EOS
     end
 
@@ -38,10 +38,9 @@ RSpec.describe Cask::DSL::Caveats, :cask do
     context "with a conditional Rosetta caveat" do
       let!(:expected_caveats_str) do
         <<~EOS
-          #{cask} is built for Intel macOS and so requires Rosetta 2 to be installed.
-          You can install Rosetta 2 with:
+          #{cask} was built for Intel Macs and requires Rosetta 2.
+          Rosetta 2 is difficult to remove. To accept the licence and install it, run:
             softwareupdate --install-rosetta --agree-to-license
-          Note that it is very difficult to remove Rosetta 2 once it is installed.
         EOS
       end
 
@@ -62,7 +61,7 @@ RSpec.describe Cask::DSL::Caveats, :cask do
     context "with non-conditional built-in caveats" do
       let!(:expected_caveats_str) do
         <<~EOS
-          You must reboot for the installation of #{cask} to take effect.
+          Restart your computer to finish installing #{cask}.
         EOS
       end
 
@@ -272,8 +271,8 @@ RSpec.describe Cask::DSL::Caveats, :cask do
   describe "#path_environment_variable" do
     let!(:expected_caveats_str) do
       <<~EOS
-        To use #{cask}, you may need to add the /example/path directory
-        to your PATH environment variable, e.g. (for Bash shell):
+        If your shell cannot find #{cask}, add /example/path to your PATH.
+        In Bash, run:
           export PATH=/example/path:"$PATH"
       EOS
     end
@@ -291,9 +290,7 @@ RSpec.describe Cask::DSL::Caveats, :cask do
   describe "#zsh_path_helper" do
     let!(:expected_caveats_str) do
       <<~EOS
-        To use #{cask}, zsh users may need to add the following line to their
-        ~/.zprofile. (Among other effects, /example/path will be added to the
-        PATH environment variable):
+        To add /example/path to your PATH in zsh, add this line to ~/.zprofile:
           eval `/usr/libexec/path_helper -s`
       EOS
     end
@@ -316,9 +313,7 @@ RSpec.describe Cask::DSL::Caveats, :cask do
     context "when HOMEBREW_PREFIX starts with /usr/local" do
       let(:expected_caveats_str) do
         <<~EOS
-          Cask #{cask} installs files under /usr/local. The presence of such
-          files can cause warnings when running `brew doctor`, which is considered
-          to be a bug in Homebrew's cask handling.
+          #{cask} installs files in /usr/local. `brew doctor` may flag these files.
         EOS
       end
 
@@ -417,10 +412,9 @@ RSpec.describe Cask::DSL::Caveats, :cask do
     context "if the current arch is :arm and Rosetta 2 is not installed" do
       let(:expected_caveats_str) do
         <<~EOS
-          #{cask} is built for Intel macOS and so requires Rosetta 2 to be installed.
-          You can install Rosetta 2 with:
+          #{cask} was built for Intel Macs and requires Rosetta 2.
+          Rosetta 2 is difficult to remove. To accept the licence and install it, run:
             softwareupdate --install-rosetta --agree-to-license
-          Note that it is very difficult to remove Rosetta 2 once it is installed.
         EOS
       end
 
@@ -490,7 +484,7 @@ RSpec.describe Cask::DSL::Caveats, :cask do
   describe "#logout" do
     let!(:expected_caveats_str) do
       <<~EOS
-        You must log out and log back in for the installation of #{cask} to take effect.
+        Log out and back in to finish installing #{cask}.
       EOS
     end
 
@@ -507,7 +501,7 @@ RSpec.describe Cask::DSL::Caveats, :cask do
   describe "#reboot" do
     let!(:expected_caveats_str) do
       <<~EOS
-        You must reboot for the installation of #{cask} to take effect.
+        Restart your computer to finish installing #{cask}.
       EOS
     end
 
@@ -524,7 +518,7 @@ RSpec.describe Cask::DSL::Caveats, :cask do
   describe "#license" do
     let!(:expected_caveats_str) do
       <<~EOS
-        Installing #{cask} means you have AGREED to the license at:
+        By installing #{cask}, you agree to the licence at:
           https://brew.sh/test-license/
       EOS
     end
@@ -542,7 +536,7 @@ RSpec.describe Cask::DSL::Caveats, :cask do
   describe "#free_license" do
     let!(:expected_caveats_str) do
       <<~EOS
-        The vendor offers a free license for #{cask} at:
+        The vendor offers a free licence for #{cask} at:
           https://brew.sh/test-free-license/
       EOS
     end

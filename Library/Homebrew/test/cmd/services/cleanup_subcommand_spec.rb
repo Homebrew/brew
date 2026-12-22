@@ -13,7 +13,7 @@ RSpec.describe Homebrew::Cmd::Services::CleanupSubcommand do
       expect(Homebrew::Services::Cli).to receive(:remove_unused_service_files).once.and_return([])
 
       expect { described_class.new(Homebrew::CLI::Args.new).run }
-        .to output("All root services OK, nothing cleaned...\n").to_stdout
+        .to output("No unused system services or service files found.\n").to_stdout
     end
 
     it "user - prints on empty cleanup", :aggregate_failures do
@@ -22,7 +22,7 @@ RSpec.describe Homebrew::Cmd::Services::CleanupSubcommand do
       expect(Homebrew::Services::Cli).to receive(:remove_unused_service_files).once.and_return([])
 
       expect { described_class.new(Homebrew::CLI::Args.new).run }
-        .to output("All user-space services OK, nothing cleaned...\n").to_stdout
+        .to output("No unused user services or service files found.\n").to_stdout
     end
 
     it "prints nothing on cleanup", :aggregate_failures do
@@ -31,7 +31,7 @@ RSpec.describe Homebrew::Cmd::Services::CleanupSubcommand do
       expect(Homebrew::Services::Cli).to receive(:remove_unused_service_files).once.and_return(["b"])
 
       expect { described_class.new(Homebrew::CLI::Args.new).run }
-        .not_to output("All user-space services OK, nothing cleaned...\n").to_stdout
+        .not_to output("No unused user services or service files found.\n").to_stdout
     end
   end
 end
