@@ -101,7 +101,7 @@ A cask should be removed if it has been disabled for over a year, or immediately
 
 ### Deprecate and disable reasons
 
-A reason must be provided when deprecating or disabling. The preferred way is to use a preset symbol from the [`DeprecateDisable` module](/rubydoc/DeprecateDisable.html). Custom strings are also accepted and should fit the sentence `<name> has been deprecated/disabled because it <reason>!`.
+A reason must be provided when deprecating or disabling. The preferred way is to use a preset symbol from the [`DeprecateDisable` module](/rubydoc/DeprecateDisable.html). Custom strings are also accepted and should fit the sentence `<name> has been deprecated/disabled because it <reason>.`.
 
 ```ruby
 # Good: "fetches unversioned dependencies at runtime" fits the sentence

@@ -146,7 +146,7 @@ RSpec.describe Homebrew::Completions do
         setup_completions external: true
         delete_completions_setting setting: :completionsmessageshown
 
-        message = /Homebrew completions for external commands are unlinked by default!/
+        message = /Homebrew completions for external commands are unlinked by default\./
         expect { described_class.show_completions_message_if_needed }
           .to output(message).to_stdout
       end

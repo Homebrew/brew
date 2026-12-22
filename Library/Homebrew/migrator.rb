@@ -256,7 +256,7 @@ class Migrator
     return unless formula.outdated?
 
     opoo <<~EOS
-      #{Formatter.identifier(newname)} is outdated!
+      #{Formatter.identifier(newname)} is outdated.
       To avoid broken installations, as soon as possible please run:
         brew upgrade
       Or, if you're OK with a less reliable fix:

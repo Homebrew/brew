@@ -63,7 +63,7 @@ module Homebrew
           if formula_or_cask.is_a?(Cask::Cask)
             stage_dir = unpack_dir/"#{formula_or_cask.token}-#{formula_or_cask.version}"
 
-            odie "Destination #{stage_dir} already exists!" if stage_dir.exist? && !args.force?
+            odie "Destination #{stage_dir} already exists" if stage_dir.exist? && !args.force?
 
             oh1 "Unpacking #{Formatter.identifier(formula_or_cask.full_name)} to: #{stage_dir}"
 
@@ -92,7 +92,7 @@ module Homebrew
         stage_dir = unpack_dir/"#{formula.name}-#{formula.version}"
 
         if stage_dir.exist?
-          odie "Destination #{stage_dir} already exists!" unless args.force?
+          odie "Destination #{stage_dir} already exists" unless args.force?
 
           rm_rf stage_dir
         end

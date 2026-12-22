@@ -370,7 +370,7 @@ class SystemCommand
       user_flags = []
       if Homebrew::EnvConfig.sudo_through_sudo_user?
         if homebrew_sudo_user.blank?
-          raise ArgumentError, "`$HOMEBREW_SUDO_THROUGH_SUDO_USER` set but `$SUDO_USER` unset!"
+          raise ArgumentError, "`$HOMEBREW_SUDO_THROUGH_SUDO_USER` set but `$SUDO_USER` unset"
         end
 
         user_flags += ["--prompt", "Password for %p:", "-u", homebrew_sudo_user,

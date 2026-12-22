@@ -114,7 +114,7 @@ module Cask
                 next true if source_version == target_version
 
                 onoe "The bundle #{version_type} of #{source} is #{source_version} but " \
-                     "is #{target_version} for #{target}!"
+                     "is #{target_version} for #{target}."
                 false
               end
             else

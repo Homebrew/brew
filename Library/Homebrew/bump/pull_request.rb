@@ -27,10 +27,10 @@ module Homebrew
       commits = info.commits
 
       tap_remote_repo = tap.remote_repository
-      raise ArgumentError, "The tap #{tap.name} does not have a remote repository!" unless tap_remote_repo
+      raise ArgumentError, "The tap #{tap.name} does not have a remote repository." unless tap_remote_repo
 
       remote_branch = tap.git_repository.origin_branch_name
-      raise "The tap #{tap.name} does not have a default branch!" if remote_branch.blank?
+      raise "The tap #{tap.name} does not have a default branch." if remote_branch.blank?
 
       remote_url = T.let(nil, T.nilable(String))
       username = T.let(nil, T.nilable(String))
@@ -48,7 +48,7 @@ module Homebrew
             commits.each do |commit|
               commit.sourcefile_path.atomic_write(commit.old_contents)
             end
-            odie "Unable to fork: #{e.message}!"
+            odie "Unable to fork: #{e.message}"
           end
         end
 
@@ -105,7 +105,7 @@ module Homebrew
           commits.each do |commit|
             commit.sourcefile_path.atomic_write(commit.old_contents)
           end
-          odie "Unable to open pull request for #{tap_remote_repo}: #{e.message}!"
+          odie "Unable to open pull request for #{tap_remote_repo}: #{e.message}"
         end
       end
     end
@@ -113,7 +113,7 @@ module Homebrew
     # Whether the tap has a pull request from this branch, open or closed.
     sig { params(tap: Tap, branch: String).returns(T::Boolean) }
     private_class_method def self.pull_request_for_branch?(tap, branch)
-      odie "Cannot check pull requests as `$HOMEBREW_NO_GITHUB_API` is set!" if Homebrew::EnvConfig.no_github_api?
+      odie "Cannot check pull requests as `$HOMEBREW_NO_GITHUB_API` is set." if Homebrew::EnvConfig.no_github_api?
 
       url = GitHub.url_to("repos", tap.full_name, "pulls")
       url.query = URI.encode_www_form(head: "#{tap.user}:#{branch}", state: "all")

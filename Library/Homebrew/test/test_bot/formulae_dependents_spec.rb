@@ -50,7 +50,7 @@ RSpec.describe Homebrew::TestBot::FormulaeDependents do
 
       expect do
         formulae_dependents.install_dependent(dependent, [dependent], args: Homebrew::Cmd::TestBotCmd.new([]).args)
-      end.to output(/foo has been disabled!/).to_stderr
+      end.to output(/foo has been disabled\./).to_stderr
     end
   end
 

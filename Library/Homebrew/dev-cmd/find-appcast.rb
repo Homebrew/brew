@@ -27,7 +27,7 @@ module Homebrew
           return
         end
 
-        puts "Found #{appcast.strategy.inspect} appcast!"
+        puts "Found #{appcast.strategy.inspect} appcast."
         puts <<~EOS
           livecheck do
             url #{appcast.url.inspect}

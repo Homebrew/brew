@@ -59,7 +59,7 @@ module Homebrew
 
         prs = GitHub.search_issues query
         if prs.blank?
-          ohai "No matching pull requests!"
+          ohai "No matching pull requests"
           return
         end
 

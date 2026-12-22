@@ -135,7 +135,7 @@ module Homebrew
 
           path.atomic_write <<~RUBY
             # Documentation: https://docs.brew.sh/Cask-Cookbook
-            # PLEASE REMOVE ALL GENERATED COMMENTS BEFORE SUBMITTING YOUR PULL REQUEST!
+            # PLEASE REMOVE ALL GENERATED COMMENTS BEFORE SUBMITTING YOUR PULL REQUEST.
             cask "#{token}" do
               version "#{version}"
               sha256 "#{sha256}"

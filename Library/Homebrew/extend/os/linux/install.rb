@@ -98,7 +98,7 @@ module OS
               ::Kernel.system HOMEBREW_PREFIX/"opt/glibc/sbin/ldconfig"
             end
           else
-            Utils::Output.odie "#{HOMEBREW_PREFIX}/lib does not exist!" unless (HOMEBREW_PREFIX/"lib").readable?
+            Utils::Output.odie "#{HOMEBREW_PREFIX}/lib does not exist" unless (HOMEBREW_PREFIX/"lib").readable?
           end
 
           GCC_RUNTIME_LIBS.each do |library|

@@ -7,7 +7,7 @@ module Homebrew
     def self.warn_on_build_from_source
       return if Homebrew::EnvConfig.developer?
 
-      opoo "building from source is not supported!"
+      opoo "building from source is not supported."
       Diagnostic.support_tiers << 3
     end
 

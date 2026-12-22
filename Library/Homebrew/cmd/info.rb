@@ -592,7 +592,7 @@ module Homebrew
 
         json = case json_version(json)
         when :v1, :default
-          raise UsageError, "Cannot specify `--cask` when using `--json=v1`!" if args.cask?
+          raise UsageError, "Cannot specify `--cask` when using `--json=v1`." if args.cask?
 
           formulae = if all_packages
             Formula.all.sort

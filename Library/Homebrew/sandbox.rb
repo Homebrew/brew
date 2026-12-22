@@ -140,7 +140,7 @@ class Sandbox
     return false if inherited_sandbox?
 
     unless available?
-      opoo_once "Sandbox unavailable: #{step} without sandboxing!" if warn_without_sandbox
+      opoo_once "Sandbox unavailable: #{step} without sandboxing." if warn_without_sandbox
       return false
     end
 

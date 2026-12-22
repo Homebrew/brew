@@ -87,7 +87,7 @@ RSpec.describe Homebrew::Services::FormulaWrapper do
       expect do
         service.service_file
       end.to raise_error(UsageError,
-                         "Invalid usage: `brew services` is supported only on macOS or Linux (with systemd)!")
+                         "Invalid usage: `brew services` is supported only on macOS or Linux (with systemd).")
     end
   end
 
@@ -275,7 +275,7 @@ RSpec.describe Homebrew::Services::FormulaWrapper do
       expect do
         service.service_name
       end.to raise_error(UsageError,
-                         "Invalid usage: `brew services` is supported only on macOS or Linux (with systemd)!")
+                         "Invalid usage: `brew services` is supported only on macOS or Linux (with systemd).")
     end
   end
 
@@ -580,7 +580,7 @@ RSpec.describe Homebrew::Services::FormulaWrapper do
       expect do
         service.loaded?
       end.to raise_error(UsageError,
-                         "Invalid usage: `brew services` is supported only on macOS or Linux (with systemd)!")
+                         "Invalid usage: `brew services` is supported only on macOS or Linux (with systemd).")
     end
   end
 

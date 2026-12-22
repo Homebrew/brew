@@ -223,7 +223,7 @@ module Homebrew
           return
         end
 
-        raise "git should always be called with -C!" if command[0] == "git" && %w[-C clone].exclude?(command[1])
+        raise "git should always be called with -C." if command[0] == "git" && %w[-C clone].exclude?(command[1])
 
         if block
           begin
@@ -290,7 +290,7 @@ module Homebrew
           # GitHub Actions has a 4KB maximum for annotations.
           annotation_output = truncate_output(@output, max_kb: 4, context_lines: 5)
 
-          annotation_title = "`#{command_trimmed}` failed on #{Homebrew::TestBot.runner_os_title_with_arch}!"
+          annotation_title = "`#{command_trimmed}` failed on #{Homebrew::TestBot.runner_os_title_with_arch}"
           file = path.delete_prefix("#{@repository}/")
           puts_in_github_actions_group("Truncated #{command_short} output") do
             puts_github_actions_annotation(annotation_output, annotation_title, file, line)

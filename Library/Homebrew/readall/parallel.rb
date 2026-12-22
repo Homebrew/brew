@@ -101,7 +101,7 @@ module Readall
 
       case worker_success
       when nil
-        onoe "readall worker exited unexpectedly!"
+        onoe "readall worker exited unexpectedly."
         success = false
       when false
         success = false

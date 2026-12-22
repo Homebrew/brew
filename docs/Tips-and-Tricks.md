@@ -107,7 +107,7 @@ $ brew install --cask --adopt textmate
 ==> Installing Cask textmate
 ==> Adopting existing App at '/Applications/TextMate.app'
 ==> Linking Binary 'mate' to '/opt/homebrew/bin/mate'
-🍺  textmate was successfully installed!
+🍺  textmate was successfully installed.
 ```
 
 ## Define aliases for Homebrew commands

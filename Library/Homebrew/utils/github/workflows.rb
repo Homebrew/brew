@@ -83,7 +83,7 @@ module GitHub
       check_suite, user, repo, pr, workflow_id, scopes, artifact_pattern = *workflow_array
       if check_suite.empty?
         raise API::Error, <<~EOS
-          No matching check suite found for these criteria!
+          No matching check suite found for these criteria.
             Pull request: #{pr}
             Workflow:     #{workflow_id}
         EOS
@@ -94,7 +94,7 @@ module GitHub
       if status != "completed"
         workflow_url = Formatter.url last_check["workflowRun"]["url"]
         raise API::Error, <<~EOS
-          The newest workflow run for ##{pr} is still #{status}!
+          The newest workflow run for ##{pr} is still #{status}.
             #{workflow_url}
         EOS
       end
@@ -118,7 +118,7 @@ module GitHub
       if matching_artifacts.empty?
         workflow_url = Formatter.url last_check["workflowRun"]["url"]
         raise API::Error, <<~EOS
-          No artifacts with the pattern `#{artifact_pattern}` were found!
+          No artifacts with the pattern `#{artifact_pattern}` were found.
             #{workflow_url}
         EOS
       end

@@ -217,13 +217,13 @@ puts digest.hexdigest
 EOSCRIPT
       )"
     else
-      odie "Cannot verify checksum ('shasum', 'sha256sum' and 'ruby' not found)!"
+      odie "Cannot verify checksum ('shasum', 'sha256sum' and 'ruby' not found)."
     fi
   fi
 
   if [[ -z "${sha}" ]]
   then
-    odie "Could not get checksum ('shasum', 'sha256sum' and 'ruby' produced no output)!"
+    odie "Could not get checksum ('shasum', 'sha256sum' and 'ruby' produced no output)."
   fi
 
   if [[ "${sha}" != "${VENDOR_SHA}" ]]
@@ -284,7 +284,7 @@ install()
     then
       mv "${VENDOR_VERSION}.reinstall" "${VENDOR_VERSION}"
     fi
-    odie "Failed to install ${VENDOR_NAME} ${VENDOR_VERSION}!"
+    odie "Failed to install ${VENDOR_NAME} ${VENDOR_VERSION}."
   fi
 
   trap - SIGINT
@@ -320,13 +320,13 @@ homebrew-vendor-install()
           then
             if [[ -n "${PROCESSOR_TARGET}" ]]
             then
-              odie "This command does not take more than vendor and processor targets!"
+              odie "This command does not take more than vendor and processor targets."
             else
               VENDOR_PHYSICAL_PROCESSOR="${option}"
               VENDOR_PROCESSOR="${option}"
             fi
           else
-            odie "This command does not take multiple vendor targets!"
+            odie "This command does not take multiple vendor targets."
           fi
         else
           VENDOR_NAME="${option}"
@@ -335,7 +335,7 @@ homebrew-vendor-install()
     esac
   done
 
-  [[ -z "${VENDOR_NAME}" ]] && odie "This command requires a vendor target!"
+  [[ -z "${VENDOR_NAME}" ]] && odie "This command requires a vendor target."
   homebrew-command-enable-debug
 
   if [[ -z "${VENDOR_PHYSICAL_PROCESSOR}" ]]
@@ -361,7 +361,7 @@ homebrew-vendor-install()
 
   if [[ -z "${VENDOR_URL}" || -z "${VENDOR_SHA}" ]]
   then
-    odie "No Homebrew ${VENDOR_NAME} ${VENDOR_VERSION} available for ${HOMEBREW_PROCESSOR} processors!"
+    odie "No Homebrew ${VENDOR_NAME} ${VENDOR_VERSION} available for ${HOMEBREW_PROCESSOR} processors."
   fi
 
   # Expand the name to an array of variables

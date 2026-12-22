@@ -270,7 +270,7 @@ module Cask
       s = +""
       s << "#{Homebrew::EnvConfig.install_badge}  " unless Homebrew::EnvConfig.no_emoji?
       action = upgrade? ? "upgraded" : "installed"
-      s << "#{@cask} was successfully #{action}!"
+      s << "#{@cask} was successfully #{action}."
       s.freeze
     end
 

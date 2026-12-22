@@ -130,13 +130,13 @@ RSpec.describe Cask::Info, :cask do
 
   it "shows deprecation after the homepage and before installation status" do
     cask = Cask::CaskLoader.load("local-transmission")
-    allow(DeprecateDisable).to receive(:message).with(cask) { +"deprecated!\nReplacement:\n  example\n" }
+    allow(DeprecateDisable).to receive(:message).with(cask) { +"deprecated.\nReplacement:\n  example\n" }
 
     expect { described_class.info(cask, args:) }.to output(<<~EOS).to_stdout
       ==> local-transmission (Transmission): 2.61 (Cask)
       BitTorrent client
       https://transmissionbt.com/
-      Deprecated!
+      Deprecated.
       Replacement:
         example
       Not installed

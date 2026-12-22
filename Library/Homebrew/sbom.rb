@@ -208,7 +208,7 @@ class SBOM
   sig { params(data: T.nilable(T::Hash[Symbol, T.anything]), bottling: T::Boolean).returns(T::Array[String]) }
   def schema_validation_errors(data = nil, bottling: false)
     unless Utils::Ruby.require? "json_schemer"
-      error_message = "Need json_schemer to validate SBOM, run `brew install-bundler-gems --add-groups=bottle`!"
+      error_message = "Need json_schemer to validate SBOM, run `brew install-bundler-gems --add-groups=bottle`."
       odie error_message if ENV["HOMEBREW_ENFORCE_SBOM"]
       return []
     end
@@ -226,7 +226,7 @@ class SBOM
     opoo "SBOM validation errors:"
     validation_errors.each { |error| $stderr.puts error }
 
-    odie "Failed to validate SBOM against JSON schema!" if ENV["HOMEBREW_ENFORCE_SBOM"]
+    odie "Failed to validate SBOM against JSON schema." if ENV["HOMEBREW_ENFORCE_SBOM"]
 
     false
   end
@@ -240,7 +240,7 @@ class SBOM
     spdx_sbom = to_spdx_sbom(bottling:)
 
     if validate && !valid?(spdx_sbom, bottling:)
-      opoo "SBOM is not valid, not writing to disk!"
+      opoo "SBOM is not valid, not writing to disk."
       return
     end
 

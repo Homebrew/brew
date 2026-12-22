@@ -60,7 +60,7 @@ RSpec.describe Cask::Installer, :cask do
         it "warns with the deprecation reason and replacement on the deprecation date" do
           allow(Date).to receive(:today).and_return(Date.new(2020, 1, 1))
           expect { installer.check_deprecate_disable }.to output(<<~EOS).to_stderr
-            Warning: scheduled has been deprecated because it is not maintained upstream! It will be disabled on 2021-01-01.
+            Warning: scheduled has been deprecated because it is not maintained upstream. It will be disabled on 2021-01-01.
             Replacement:
               brew install --formula foo
           EOS
@@ -69,7 +69,7 @@ RSpec.describe Cask::Installer, :cask do
         it "refuses installation with the disable reason and replacement on the disable date" do
           allow(Date).to receive(:today).and_return(Date.new(2021, 1, 1))
           expect { installer.check_deprecate_disable }.to raise_error(Cask::CaskCannotBeInstalledError, <<~EOS)
-            disabled because it is discontinued upstream! It was disabled on 2021-01-01.
+            disabled because it is discontinued upstream. It was disabled on 2021-01-01.
             Replacement:
               brew install --cask bar
           EOS
@@ -523,7 +523,7 @@ RSpec.describe Cask::Installer, :cask do
           ==> Installing Cask with-installer-manual
           Cask with-installer-manual only provides a manual installer. To run it and complete the installation:
             open #{with_installer_manual.staged_path.join("Caffeine.app")}
-          🍺  with-installer-manual was successfully installed!
+          🍺  with-installer-manual was successfully installed.
         EOS
       ).to_stdout
 

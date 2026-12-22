@@ -399,7 +399,7 @@ class Keg
         odebug "Replacing build prefix in: #{file}"
         if patched_binary.bytesize != binary.bytesize
           raise <<~EOS
-            Patching failed!  Original and patched binary sizes do not match.
+            Patching failed.  Original and patched binary sizes do not match.
             Original size: #{binary.bytesize}
             Patched size: #{patched_binary.bytesize}
           EOS

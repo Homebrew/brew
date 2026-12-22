@@ -121,7 +121,7 @@ module Homebrew
         require "utils/pypi"
 
         if args.revision.present? && args.tag.nil? && args.version.nil?
-          raise UsageError, "`--revision` must be passed with either `--tag` or `--version`!"
+          raise UsageError, "`--revision` must be passed with either `--tag` or `--version`."
         end
 
         # As this command is simplifying user-run commands then let's just use a
@@ -136,14 +136,14 @@ module Homebrew
           formula = args.named.to_formulae.first
           raise FormulaUnspecifiedError if formula.blank?
 
-          raise ArgumentError, "This formula is disabled!" if DeprecateDisable.disabled_on_all_platforms?(formula)
+          raise ArgumentError, "This formula is disabled." if DeprecateDisable.disabled_on_all_platforms?(formula)
           if formula.deprecation_reason == :does_not_build
-            raise ArgumentError, "This formula is deprecated and does not build!"
+            raise ArgumentError, "This formula is deprecated and does not build."
           end
 
           tap = formula.tap
-          raise ArgumentError, "This formula is not in a tap!" if tap.blank?
-          raise ArgumentError, "This formula's tap is not a Git repository!" unless tap.git?
+          raise ArgumentError, "This formula is not in a tap." if tap.blank?
+          raise ArgumentError, "This formula's tap is not a Git repository." unless tap.git?
         rescue ArgumentError => e
           odie e.message if @tap_retried
 
@@ -159,18 +159,18 @@ module Homebrew
         EOS
 
         if !args.write_only? && GitHub.too_many_open_prs?(tap)
-          odie "You have too many PRs open: close or merge some first!"
+          odie "You have too many PRs open: close or merge some first."
         end
 
         formula_spec = formula.stable
-        odie "#{formula}: no stable specification found!" if formula_spec.blank?
+        odie "#{formula}: no stable specification found." if formula_spec.blank?
 
         # This will be run by `brew audit` later so run it first to not start
         # spamming during normal output.
         Utils::GemSetup.install_bundler_gems!(groups: ["audit", "style"]) unless args.no_audit?
 
         tap_remote_repo = tap.remote_repository
-        odie "#{tap.name} tap does not have a remote repository!" if tap_remote_repo.nil?
+        odie "#{tap.name} tap does not have a remote repository." if tap_remote_repo.nil?
 
         check_pull_requests(formula, tap_remote_repo, state: "open") unless args.write_only?
 
@@ -201,7 +201,7 @@ module Homebrew
           next unless run_audit(commit_formula, commit.additional_files, undo:,
                                 skip_synced_versions: args.bump_synced.present?)
 
-          odie "`brew audit` failed for #{commit.formula_name}!"
+          odie "`brew audit` failed for #{commit.formula_name}."
         end
 
         restore_on_audit_failure = false
@@ -282,7 +282,7 @@ module Homebrew
         raise FormulaUnspecifiedError if commit_formula.blank?
 
         commit_formula_spec = commit_formula.stable
-        odie "#{commit_formula}: no stable specification found!" if commit_formula_spec.blank?
+        odie "#{commit_formula}: no stable specification found." if commit_formula_spec.blank?
 
         formula_pr_message = ""
 
@@ -306,7 +306,7 @@ module Homebrew
         new_tag = args.tag
         new_revision = args.revision
         old_url = commit_formula_spec.url
-        odie "#{commit_formula}: no stable URL found!" if old_url.nil?
+        odie "#{commit_formula}: no stable URL found." if old_url.nil?
         old_tag = commit_formula_spec.specs[:tag]
         old_formula_version = formula_version(commit_formula)
         old_version = old_formula_version.to_s
@@ -319,7 +319,7 @@ module Homebrew
           false
         elsif commit_formula_spec.checksum&.hexdigest.blank?
           if new_tag.blank? && new_version.blank? && new_revision.blank?
-            raise UsageError, "#{formula}: no `--tag` or `--version` argument specified!"
+            raise UsageError, "#{formula}: no `--tag` or `--version` argument specified."
           end
 
           if old_tag.present?
@@ -340,7 +340,7 @@ module Homebrew
           end
           false
         elsif new_url.blank? && new_version.blank?
-          raise UsageError, "#{commit_formula}: no `--url` or `--version` argument specified!"
+          raise UsageError, "#{commit_formula}: no `--url` or `--version` argument specified."
         else
           new_url ||= PyPI.update_pypi_url(old_url, new_version) if new_version.present?
 
@@ -375,12 +375,12 @@ module Homebrew
         formula_ast.remove_stable_stanzas(:mirror) if commit_formula_spec.mirrors.present?
 
         if new_url_hash.present?
-          odie "#{commit_formula}: no new URL found!" if new_url.nil?
+          odie "#{commit_formula}: no new URL found." if new_url.nil?
 
           formula_ast.replace_stable_stanza_value(:url, new_url)
           formula_ast.replace_stable_stanza_value(:sha256, new_hash)
         else
-          odie "#{commit_formula}: no new revision found!" if new_revision.nil?
+          odie "#{commit_formula}: no new revision found." if new_revision.nil?
 
           if new_tag.present?
             formula_ast.replace_stable_stanza_hash_value(:url, :tag, new_tag)

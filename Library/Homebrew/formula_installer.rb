@@ -420,7 +420,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
     check_installation_already_attempted
 
     if force_bottle? && !pour_bottle?
-      raise CannotInstallFormulaError, "`--force-bottle` passed but #{formula.full_name} has no bottle!"
+      raise CannotInstallFormulaError, "`--force-bottle` passed but #{formula.full_name} has no bottle."
     end
 
     if Homebrew.default_prefix? &&
@@ -440,7 +440,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
       # check fails)
       elsif fresh_install?(formula)
         <<~EOS
-          #{formula}: no bottle available!
+          #{formula}: no bottle available.
         EOS
       end
 
@@ -604,7 +604,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
     formula.deprecated_flags.each do |deprecated_option|
       old_flag = deprecated_option.old_flag
       new_flag = deprecated_option.current_flag
-      opoo "#{formula.full_name}: #{old_flag} was deprecated; using #{new_flag} instead!"
+      opoo "#{formula.full_name}: #{old_flag} was deprecated; using #{new_flag} instead."
     end
 
     options = display_options(formula).join(" ")
@@ -1039,7 +1039,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
     if dep_formula.tap.present? && tab.present? && (tab_tap = tab.source["tap"].presence) &&
        dep_formula.tap.to_s != tab_tap.to_s
       odie <<~EOS
-        #{dep_formula} is already installed from #{tab_tap}!
+        #{dep_formula} is already installed from #{tab_tap}.
         Please `brew uninstall #{dep_formula}` first."
       EOS
     end

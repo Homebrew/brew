@@ -394,7 +394,7 @@ module Homebrew
 
         if dependent.deprecated? || dependent.disabled?
           verb = dependent.disabled? ? :disabled : :deprecated
-          skipped dependent.name, "#{dependent.full_name} has been #{verb}!"
+          skipped dependent.name, "#{dependent.full_name} has been #{verb}."
           return
         end
 
@@ -529,7 +529,7 @@ module Homebrew
             :notice,
             "All tests passed.",
             file:  dependent.path.to_s.delete_prefix("#{repository}/"),
-            title: "#{dependent} should be bottled for #{Homebrew::TestBot.runner_os_title}!",
+            title: "#{dependent} should be bottled for #{Homebrew::TestBot.runner_os_title}",
           )
         end
       end

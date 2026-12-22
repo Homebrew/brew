@@ -305,7 +305,7 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
 
         it "reports the failed audit" do
           expect { command.run }.to raise_error(SystemExit)
-            .and output("Error: `brew audit` failed for #{failed_formula}!\n").to_stderr
+            .and output("Error: `brew audit` failed for #{failed_formula}.\n").to_stderr
         end
 
         it "restores all formulae" do
@@ -417,7 +417,7 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
 
       it "keeps the bumped formula and renamed alias when audit fails", :aggregate_failures do
         expect { command.run }.to raise_error(SystemExit)
-          .and output("Error: `brew audit` failed for first!\n").to_stderr
+          .and output("Error: `brew audit` failed for first.\n").to_stderr
         expect(formulae.fetch(0).path.read).to include('url "https://brew.sh/updated-2.0.tar.gz"')
         expect(tap.alias_dir.children.to_h { |path| [path.basename.to_s, path.readlink] })
           .to eq("first@2" => formulae.fetch(0).path)

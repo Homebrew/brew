@@ -101,7 +101,7 @@ module GitHub
       what = CREDENTIAL_NAMES.fetch(credentials_type)
       @credentials_error_message ||= begin
         error_message = <<~EOS
-          Your #{what} credentials do not have sufficient scope!
+          Your #{what} credentials do not have sufficient scope.
           Scopes required: #{needed_scopes}
           Scopes present:  #{credentials_scopes}
           #{github_permission_link}

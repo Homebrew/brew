@@ -3864,7 +3864,7 @@ and Linux workers.
 
 `--cleanup`
 
-: Clean all state from the Homebrew directory. Use with care!
+: Clean all state from the Homebrew directory. Use with care.
 
 `--skip-setup`
 

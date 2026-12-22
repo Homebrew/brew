@@ -55,9 +55,9 @@ module Homebrew
 
         if args.lost?
           if args.named.present?
-            raise UsageError, "`brew unbottled --lost` cannot be used with formula arguments!"
+            raise UsageError, "`brew unbottled --lost` cannot be used with formula arguments."
           elsif !CoreTap.instance.installed?
-            raise UsageError, "`brew unbottled --lost` requires `homebrew/core` to be tapped locally!"
+            raise UsageError, "`brew unbottled --lost` requires `homebrew/core` to be tapped locally."
           else
             output_lost_bottles
             return
@@ -263,7 +263,7 @@ module Homebrew
         return if any_found
         return if any_named_args
 
-        puts "No unbottled dependencies found!"
+        puts "No unbottled dependencies found."
       end
 
       sig { void }

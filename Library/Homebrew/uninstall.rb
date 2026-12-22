@@ -86,7 +86,7 @@ module Homebrew
                 puts
                 paths_list = paths.sort.uniq.join("\n  ")
                 opoo <<~EOS
-                  The following #{f.name} configuration files have not been removed!
+                  The following #{f.name} configuration files have not been removed.
                   If desired, remove them manually with `rm -rf`:
                     #{paths_list}
                 EOS
@@ -109,7 +109,7 @@ module Homebrew
                 puts
                 paths_list = maybe_paths.sort.uniq.join("\n  ")
                 opoo <<~EOS
-                  The following may be #{f.name} configuration files and have not been removed!
+                  The following may be #{f.name} configuration files and have not been removed.
                   If desired, remove them manually with `rm -rf`:
                     #{paths_list}
                 EOS

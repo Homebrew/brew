@@ -2621,7 +2621,7 @@ _brew_test_bot() {
     '(--only-packages-detect)--added-formulae[Use these added formulae rather than running package detection]' \
     '--build-dependents-from-source[Build a limited set of dependents from source in addition to testing bottles. Up to 10 per formula per shard, prioritising popular dependents in a sharded group]' \
     '--build-from-source[Build from source rather than building bottles]' \
-    '--cleanup[Clean all state from the Homebrew directory. Use with care!]' \
+    '--cleanup[Clean all state from the Homebrew directory. Use with care]' \
     '--debug[Display any debugging information]' \
     '(--only-packages-detect)--deleted-formulae[Use these deleted formulae rather than running package detection]' \
     '--dry-run[Print what would be done rather than doing it]' \

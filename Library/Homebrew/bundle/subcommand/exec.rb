@@ -125,7 +125,7 @@ module Homebrew
           ENV.activate_extensions!
 
           command = args.first
-          raise UsageError, "No command to execute was specified!" if command.blank?
+          raise UsageError, "No command to execute was specified." if command.blank?
           raise UsageError, "`--sandbox` requires a writable path." if sandbox_path == ""
           raise UsageError, "`--deny-network` requires `--sandbox`." if deny_network && sandbox_path.blank?
 

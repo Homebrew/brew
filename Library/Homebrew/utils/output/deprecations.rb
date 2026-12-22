@@ -69,7 +69,7 @@ module Utils
         file, line, = backtrace.first.split(":")
         line = line.to_i if line.present?
 
-        message = "Calling #{method} is #{verb}! #{replacement_message}"
+        message = "Calling #{method} is #{verb}. #{replacement_message}"
         message << tap_message if tap_message
         message.freeze
 

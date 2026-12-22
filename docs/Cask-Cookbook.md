@@ -563,8 +563,8 @@ See [Deprecating, Disabling and Removing](Deprecating-Disabling-and-Removing.md#
 #### `because:` parameter
 
 The `because:` parameter accepts a reason for the cask being deprecated or disabled.
-The info message will be `<cask> is deprecated because it <reason>!`, so format the reason to fit that sentence.
-For example, `because: "is broken"` will result in `<cask> is deprecated because it is broken!`.
+The info message will be `<cask> is deprecated because it <reason>.`, so format the reason to fit that sentence.
+For example, `because: "is broken"` will result in `<cask> is deprecated because it is broken.`.
 
 The `because:` parameter can also accept a symbol that corresponds to a preset reason, for example:
 

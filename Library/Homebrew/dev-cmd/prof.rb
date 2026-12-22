@@ -39,11 +39,11 @@ module Homebrew
           # expected file extension so we do nothing
         when ".sh"
           raise UsageError, <<~EOS
-            `#{cmd}` is a Bash command!
+            `#{cmd}` is a Bash command.
             Try `brew benchmark --exec` for benchmarking instead.
           EOS
         else
-          raise UsageError, "`#{cmd}` is an unknown command!"
+          raise UsageError, "`#{cmd}` is an unknown command."
         end
 
         if args.timings?
@@ -86,7 +86,7 @@ module Homebrew
               "VERNIER_OUTPUT"              => output_filename,
             }
           )
-          ohai "Profiling complete!"
+          ohai "Profiling complete"
           puts "Upload the results from #{output_filename} to:"
           puts "  #{Formatter.url("https://vernier.prof")}"
         else

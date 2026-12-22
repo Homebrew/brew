@@ -118,8 +118,8 @@ RSpec.describe Homebrew::EnvConfig do
       end
 
       let(:warnings) do
-        "Warning: Calling HOMEBREW_FORCE_BREW_WRAPPER is deprecated! Use your wrapper directly instead.\n" \
-          "Warning: Calling HOMEBREW_NO_FORCE_BREW_WRAPPER is deprecated! " \
+        "Warning: Calling HOMEBREW_FORCE_BREW_WRAPPER is deprecated. Use your wrapper directly instead.\n" \
+          "Warning: Calling HOMEBREW_NO_FORCE_BREW_WRAPPER is deprecated. " \
           "Use an environment without $HOMEBREW_NO_FORCE_BREW_WRAPPER instead.\n"
       end
 

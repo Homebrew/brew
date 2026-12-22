@@ -184,7 +184,7 @@ class GitHubPackages
         if result
           current_index = result.last
           current_digest = Digest::SHA256.hexdigest(current_index) if current_index
-          odie "#{image.uri} changed while its image was being built!" if current_digest != image.base_index_sha256
+          odie "#{image.uri} changed while its image was being built." if current_digest != image.base_index_sha256
 
           upload_image(user, token, skopeo, image, dry_run:)
         end
@@ -248,7 +248,7 @@ class GitHubPackages
   sig { params(version_rebuild: String).returns(String) }
   def self.image_version_rebuild(version_rebuild)
     unless version_rebuild.match?(VALID_OCI_TAG_REGEX)
-      raise ArgumentError, "GitHub Packages versions must match #{VALID_OCI_TAG_REGEX.source}!"
+      raise ArgumentError, "GitHub Packages versions must match #{VALID_OCI_TAG_REGEX.source}"
     end
 
     version_rebuild
@@ -339,7 +339,7 @@ class GitHubPackages
 
       if processed_image_refs.include?(tag)
         puts
-        odie "A bottle JSON for #{bottle_tag} is present, but it is already in the image index!"
+        odie "A bottle JSON for #{bottle_tag} is present, but it is already in the image index."
       else
         processed_image_refs << tag
       end
@@ -363,7 +363,7 @@ class GitHubPackages
             formula_core_tap ? Homebrew::Attestation::HOMEBREW_CORE_REPO : source_org_repo
           ).first
         rescue Homebrew::Attestation::InvalidAttestationError => e
-          odie "#{local_file} has no valid attestation bundle!\n#{e.message}"
+          odie "#{local_file} has no valid attestation bundle.\n#{e.message}"
         end
       end
 
@@ -476,7 +476,7 @@ class GitHubPackages
       }
       validate_schema!(IMAGE_MANIFEST_SCHEMA_URI, image_manifest)
       manifest_json_sha256, manifest_json_size = write_hash(blobs, image_manifest)
-      raise "Image manifest too large!" if manifest_json_size >= MANIFEST_SIZE_LIMIT
+      raise "Image manifest too large." if manifest_json_size >= MANIFEST_SIZE_LIMIT
 
       {
         mediaType:   MANIFEST_MEDIA_TYPE,
@@ -494,7 +494,7 @@ class GitHubPackages
     }
     validate_schema!(IMAGE_INDEX_SCHEMA_URI, image_index)
     index_json_sha256, index_json_size = write_hash(blobs, image_index)
-    raise "Image index too large!" if index_json_size >= MANIFEST_SIZE_LIMIT
+    raise "Image index too large." if index_json_size >= MANIFEST_SIZE_LIMIT
 
     index_json = {
       schemaVersion: 2,
@@ -542,7 +542,7 @@ class GitHubPackages
         system_command!(skopeo, verbose: true, print_stdout: true, args:)
       rescue ErrorDuringExecution
         retry_count += 1
-        odie "Cannot perform an upload to registry after retrying multiple times!" if retry_count >= 10
+        odie "Cannot perform an upload to registry after retrying multiple times." if retry_count >= 10
         Utils.exponential_backoff_sleep(retry_count)
         retry
       end
@@ -615,7 +615,7 @@ class GitHubPackages
     return if schema.valid?(json)
 
     puts
-    ofail "#{Formatter.url(schema_uri)} JSON schema validation failed!"
+    ofail "#{Formatter.url(schema_uri)} JSON schema validation failed."
     oh1 "Errors"
     puts schema.validate(json).to_a.inspect
     oh1 "JSON"
@@ -663,15 +663,15 @@ class GitHubPackages
       if !inspect_result.status.success? && !inspect_result.stderr.match?(/(name|manifest) unknown/)
         # We got an error and it was not about the tag or package being unknown.
         if warn_on_error
-          opoo "#{image_uri} inspection returned an error, skipping upload!\n#{inspect_result.stderr}"
+          opoo "#{image_uri} inspection returned an error, skipping upload.\n#{inspect_result.stderr}"
           return
         else
-          odie "#{image_uri} inspection returned an error!\n#{inspect_result.stderr}"
+          odie "#{image_uri} inspection returned an error.\n#{inspect_result.stderr}"
         end
       elsif !keep_old && base_index
         # The tag already exists and we are not passing `--keep-old`.
         if warn_on_error
-          opoo "#{image_uri} already exists, skipping upload!"
+          opoo "#{image_uri} already exists, skipping upload."
           # A bottle block can only pin an image index that lists every bottle in it.
           listed = JSON.parse(inspect_result.stdout).fetch("manifests", []).map do |descriptor|
             descriptor.fetch("annotations", {}).values_at("org.opencontainers.image.ref.name",
@@ -683,7 +683,7 @@ class GitHubPackages
           yield Digest::SHA256.hexdigest(base_index) if block_given? && (bottles - listed).empty?
           return
         else
-          odie "#{image_uri} already exists!"
+          odie "#{image_uri} already exists."
         end
       end
     end

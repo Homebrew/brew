@@ -133,7 +133,7 @@ module Homebrew
 
         package_names = formulae_and_casks_without_taps.sort_by(&:to_s).join("\n  ")
         odie <<~ERROR
-          These #{types.join(" and ")} are not in any locally installed taps!
+          These #{types.join(" and ")} are not in any locally installed taps.
 
             #{package_names}
 

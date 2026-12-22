@@ -46,7 +46,7 @@ Do not use this recovery procedure when the canonical checkout contains work tha
 
 ## Bottle publication rejected an attestation bundle
 
-`brew pr-upload` fails with `has no valid attestation bundle!` when Homebrew's verifier rejects the attestation of a bottle it was asked to publish.
+`brew pr-upload` fails with `has no valid attestation bundle` when Homebrew's verifier rejects the attestation of a bottle it was asked to publish.
 Nothing has been uploaded or committed at that point and installs are unaffected.
 
 If a single run fails, check that its workflow ran from `main`, as a bottle signed from another branch is rejected.

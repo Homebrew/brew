@@ -60,7 +60,7 @@ module Homebrew
         bottles_hash = bottles_hash_from_json_files(json_files, args)
         # Before `brew bottle` rewrites a formula, so a flag for another host or an unreadable file changes nothing.
         attestation_bundles = if (attestation_bundle = args.attestation_bundle)
-          odie "`--attestation-bundle` is only supported for GitHub Packages!" unless github_packages?(bottles_hash)
+          odie "`--attestation-bundle` is only supported for GitHub Packages" unless github_packages?(bottles_hash)
 
           File.readlines(attestation_bundle, chomp: true).reject(&:empty?)
         end
@@ -109,7 +109,7 @@ module Homebrew
 
           json_files = bottle_json_files
           if json_files.blank?
-            puts "No bottle JSON files after merge, no upload needed!"
+            puts "No bottle JSON files after merge, no upload needed"
             return
           end
 
@@ -162,7 +162,7 @@ module Homebrew
             next if pinned_sha256.nil? || manifest_sha256.nil? || pinned_sha256 == manifest_sha256
 
             odie "#{formula_name}: bottle block pins manifest #{pinned_sha256} " \
-                 "but #{manifest_sha256} would be uploaded!"
+                 "but #{manifest_sha256} would be uploaded."
           end
 
           path = formula.path
@@ -246,7 +246,7 @@ module Homebrew
           bottle_version = PkgVersion.parse bottle_hash["formula"]["pkg_version"]
           next if formula_version == bottle_version
 
-          odie "Bottles are for #{name} #{bottle_version} but formula is version #{formula_version}!"
+          odie "Bottles are for #{name} #{bottle_version} but formula is version #{formula_version}."
         end
       end
 

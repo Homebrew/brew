@@ -28,7 +28,7 @@ When you run `brew bundle install` (or: just `brew bundle` for short), this will
 ```console
 $ brew bundle
 Installing ruby
-`brew bundle` complete! 1 Brewfile dependency now installed.
+`brew bundle` complete. 1 Brewfile dependency now installed.
 ```
 
 If it's outdated, this will run `brew upgrade ruby`.
@@ -37,7 +37,7 @@ If it's already installed, this will be a no-op.
 ```console
 $ brew bundle install
 Using ruby
-`brew bundle` complete! 1 Brewfile dependency now installed.
+`brew bundle` complete. 1 Brewfile dependency now installed.
 ```
 
 ### `brew bundle check`
@@ -105,7 +105,7 @@ Using editorconfig.editorconfig
 Using github.com/charmbracelet/crush
 Using ripgrep
 Using mkdocs
-`brew bundle` complete! 9 Brewfile dependencies now installed.
+`brew bundle` complete. 9 Brewfile dependencies now installed.
 ```
 
 ### Projects

@@ -21,7 +21,7 @@ RSpec.describe "brew wrapper", type: :system do
   it "warns about obsolete wrapper configuration" do
     expect([result.status.exitstatus, result.stderr]).to eq([
       0,
-      "Warning: Calling HOMEBREW_FORCE_BREW_WRAPPER is deprecated! " \
+      "Warning: Calling HOMEBREW_FORCE_BREW_WRAPPER is deprecated. " \
       "Use your wrapper directly instead.\n",
     ])
   end
@@ -52,7 +52,7 @@ RSpec.describe "brew wrapper", type: :system do
 
     expect([result.status.exitstatus, result.stderr.lines.first]).to eq([
       1,
-      "Error: Calling HOMEBREW_FORCE_BREW_WRAPPER is deprecated! Use your wrapper directly instead.\n",
+      "Error: Calling HOMEBREW_FORCE_BREW_WRAPPER is deprecated. Use your wrapper directly instead.\n",
     ])
   end
 
@@ -70,7 +70,7 @@ RSpec.describe "brew wrapper", type: :system do
 
     expect([result.status.exitstatus, result.stderr]).to eq([
       0,
-      "Warning: Calling HOMEBREW_FORCE_BREW_WRAPPER_HELP_MESSAGE is deprecated! " \
+      "Warning: Calling HOMEBREW_FORCE_BREW_WRAPPER_HELP_MESSAGE is deprecated. " \
       "Use custom help in your wrapper instead.\n",
     ])
   end
@@ -81,7 +81,7 @@ RSpec.describe "brew wrapper", type: :system do
 
     expect([result.status.exitstatus, result.stderr]).to eq([
       0,
-      "Warning: Calling HOMEBREW_NO_FORCE_BREW_WRAPPER is deprecated! " \
+      "Warning: Calling HOMEBREW_NO_FORCE_BREW_WRAPPER is deprecated. " \
       "Use an environment without $HOMEBREW_NO_FORCE_BREW_WRAPPER instead.\n",
     ])
   end

@@ -13,9 +13,9 @@ module Homebrew
               ENV.fetch("HOMEBREW_SUDO_USER", nil).present?
           if @output_warning.blank? && ENV.fetch("HOMEBREW_SERVICES_NO_DOMAIN_WARNING", nil).blank?
             if ssh_tty
-              opoo "running over SSH without /dev/console ownership, using user/* instead of gui/* domain!"
+              opoo "running over SSH without /dev/console ownership, using user/* instead of gui/* domain."
             else
-              opoo "running through sudo, using user/* instead of gui/* domain!"
+              opoo "running through sudo, using user/* instead of gui/* domain."
             end
             unless Homebrew::EnvConfig.no_env_hints?
               $stderr.puts "Hide this warning by setting `HOMEBREW_SERVICES_NO_DOMAIN_WARNING=1`."
