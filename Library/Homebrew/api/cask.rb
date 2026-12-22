@@ -12,7 +12,7 @@ module Homebrew
       extend T::Generic
       extend Cacheable
 
-      Cache = type_template { { fixed: T::Hash[String, T.untyped] } }
+      Cache = type_template { { fixed: T::Hash[String, T::Hash[String, T.untyped]] } }
 
       DEFAULT_API_FILENAME = "cask.jws.json"
 
@@ -43,15 +43,8 @@ module Homebrew
       def self.download_and_cache_data!
         json_casks, updated = fetch_api!
 
-        cache["renames"] = {}
         cache["casks"] = json_casks.to_h do |json_cask|
-          token = json_cask["token"]
-
-          json_cask.fetch("old_tokens", []).each do |old_token|
-            cache["renames"][old_token] = token
-          end
-
-          [token, json_cask.except("token")]
+          [json_cask["token"], json_cask.except("token")]
         end
 
         updated
@@ -68,11 +61,11 @@ module Homebrew
         cache.fetch("casks")
       end
 
-      sig { returns(T::Hash[String, T.untyped]) }
+      sig { returns(T::Hash[String, String]) }
       def self.tap_migrations
         unless cache.key?("tap_migrations")
           json_migrations, = fetch_tap_migrations!
-          cache["tap_migrations"] = json_migrations
+          cache["tap_migrations"] = T.cast(json_migrations, T::Hash[String, String])
         end
 
         cache.fetch("tap_migrations")

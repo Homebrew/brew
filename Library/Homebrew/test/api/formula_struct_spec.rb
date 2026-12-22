@@ -29,25 +29,29 @@ RSpec.describe Homebrew::API::FormulaStruct do
 
     it "falls back to an earlier macOS tag", :needs_macos do
       expect(struct.serialize_bottle(bottle_tag: Utils::Bottles::Tag.from_symbol(:arm64_tahoe)))
-        .to eq({ "bottle_tag" => :arm64_sequoia, "bottle_cellar" => :any, "bottle_checksum" => "checksum1" })
+        .to eq({ "bottle_tag" => :arm64_sequoia, "bottle_cellar" => :any, "bottle_checksum" => "checksum1",
+                 "bottle_manifest_checksum" => nil })
     end
 
     it "omits the tag of an exact match", :needs_macos do
       expect(struct.serialize_bottle(bottle_tag: Utils::Bottles::Tag.from_symbol(:arm64_sequoia)))
-        .to eq({ "bottle_tag" => nil, "bottle_cellar" => :any, "bottle_checksum" => "checksum1" })
+        .to eq({ "bottle_tag" => nil, "bottle_cellar" => :any, "bottle_checksum" => "checksum1",
+                 "bottle_manifest_checksum" => nil })
     end
 
     it "omits a relocatable cellar", :needs_macos do
       expect(struct.serialize_bottle(bottle_tag: Utils::Bottles::Tag.from_symbol(:sequoia)))
-        .to eq({ "bottle_tag" => nil, "bottle_cellar" => nil, "bottle_checksum" => "checksum2" })
+        .to eq({ "bottle_tag" => nil, "bottle_cellar" => nil, "bottle_checksum" => "checksum2",
+                 "bottle_manifest_checksum" => nil })
     end
 
     it "retains a custom cellar", :needs_macos do
       expect(struct.serialize_bottle(bottle_tag: Utils::Bottles::Tag.from_symbol(:arm64_sonoma))).to eq(
         {
-          "bottle_tag"      => nil,
-          "bottle_cellar"   => "/opt/homebrew/Cellar",
-          "bottle_checksum" => "checksum3",
+          "bottle_tag"               => nil,
+          "bottle_cellar"            => "/opt/homebrew/Cellar",
+          "bottle_checksum"          => "checksum3",
+          "bottle_manifest_checksum" => nil,
         },
       )
     end
@@ -71,9 +75,10 @@ RSpec.describe Homebrew::API::FormulaStruct do
 
     it "serializes bottle with all tag" do
       all_struct_result = {
-        "bottle_tag"      => :all,
-        "bottle_cellar"   => nil,
-        "bottle_checksum" => "checksum1",
+        "bottle_tag"               => :all,
+        "bottle_cellar"            => nil,
+        "bottle_checksum"          => "checksum1",
+        "bottle_manifest_checksum" => nil,
       }
 
       [:arm64_tahoe, :sequoia, :x86_64_linux].each do |tag_sym|

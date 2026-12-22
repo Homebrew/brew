@@ -98,7 +98,7 @@ module Homebrew
     # later loads can parse only the entries they need.
     sig {
       params(target: Pathname, json_data: T.any(T::Array[T.untyped], T::Hash[String, T.untyped]),
-             parsed: T.any(String, T::Array[T.untyped], T::Hash[String, T.untyped]),
+             parsed: T.any(String, T::Array[T.anything], PackagesIndex::ParsedPayload),
              source_stat: File::Stat).void
     }
     private_class_method def self.write_jws_payload_index_cache(target, json_data, parsed:, source_stat:)

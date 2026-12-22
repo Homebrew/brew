@@ -14,7 +14,7 @@ module Homebrew
       extend T::Generic
       extend Cacheable
 
-      Cache = type_template { { fixed: T::Hash[String, T.untyped] } }
+      Cache = type_template { { fixed: T::Hash[String, T::Hash[String, T.untyped]] } }
 
       DEFAULT_API_FILENAME = "formula.jws.json"
 
@@ -45,14 +45,10 @@ module Homebrew
       def self.download_and_cache_data!
         json_formulae, updated = fetch_api!
 
-        cache["aliases"] = {}
-        cache["renames"] = {}
+        aliases = cache["aliases"] = {}
         cache["formulae"] = json_formulae.to_h do |json_formula|
           json_formula["aliases"].each do |alias_name|
-            cache["aliases"][alias_name] = json_formula["name"]
-          end
-          (json_formula["oldnames"] || [json_formula["oldname"]].compact).each do |oldname|
-            cache["renames"][oldname] = json_formula["name"]
+            aliases[alias_name] = json_formula["name"]
           end
 
           [json_formula["name"], json_formula.except("name")]
@@ -62,7 +58,7 @@ module Homebrew
       end
       private_class_method :download_and_cache_data!
 
-      sig { returns(T::Hash[String, T.untyped]) }
+      sig { returns(T::Hash[String, T::Hash[String, T.untyped]]) }
       def self.all_formulae
         unless cache.key?("formulae")
           json_updated = download_and_cache_data!
@@ -82,11 +78,11 @@ module Homebrew
         cache.fetch("aliases")
       end
 
-      sig { returns(T::Hash[String, T.untyped]) }
+      sig { returns(T::Hash[String, String]) }
       def self.tap_migrations
         unless cache.key?("tap_migrations")
           json_migrations, = fetch_tap_migrations!
-          cache["tap_migrations"] = json_migrations
+          cache["tap_migrations"] = T.cast(json_migrations, T::Hash[String, String])
         end
 
         cache.fetch("tap_migrations")

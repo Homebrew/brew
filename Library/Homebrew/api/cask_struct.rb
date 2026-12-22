@@ -7,7 +7,7 @@ module Homebrew
   module API
     # Typed representation of cask API data.
     class CaskStruct < T::Struct
-      sig { params(cask_hash: T::Hash[String, T.untyped], ignore_types: T::Boolean).returns(CaskStruct) }
+      sig { params(cask_hash: T::Hash[String, T.anything], ignore_types: T::Boolean).returns(CaskStruct) }
       def self.from_hash(cask_hash, ignore_types: false)
         return super(cask_hash) if ignore_types
 
@@ -124,7 +124,7 @@ module Homebrew
         overrides = T.cast(variation[:overrides], T.nilable(T::Hash[String, T.anything]))
         return self if overrides.blank?
 
-        serialised_overrides = T.cast(::Utils.deep_stringify_symbols(overrides), T::Hash[String, T.untyped])
+        serialised_overrides = T.cast(::Utils.deep_stringify_symbols(overrides), T::Hash[String, T.anything])
         self.class.deserialize(serialize.merge(serialised_overrides))
       end
 
@@ -153,7 +153,7 @@ module Homebrew
         hash
       end
 
-      sig { params(hash: T::Hash[String, T.untyped]).returns(CaskStruct) }
+      sig { params(hash: T::Hash[String, T.anything]).returns(CaskStruct) }
       def self.deserialize(hash)
         hash = ::Utils.deep_unstringify_symbols(hash)
 
@@ -177,7 +177,7 @@ module Homebrew
         from_hash(hash)
       end
 
-      sig { params(artifact: ArtifactArgs).returns(T::Array[T.untyped]) }
+      sig { params(artifact: ArtifactArgs).returns(T::Array[T.anything]) }
       def serialize_artifact_args(artifact)
         key, args, kwargs, block = artifact
 

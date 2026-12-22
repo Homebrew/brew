@@ -8,7 +8,7 @@ require "install_steps"
 module Homebrew
   module API
     class FormulaStruct < T::Struct
-      sig { params(formula_hash: T::Hash[String, T.untyped]).returns(FormulaStruct) }
+      sig { params(formula_hash: T::Hash[String, T.anything]).returns(FormulaStruct) }
       def self.from_hash(formula_hash)
         formula_hash = ::Formula.deep_remove_placeholders(formula_hash)
         formula_hash = formula_hash.transform_keys(&:to_sym)
@@ -74,6 +74,15 @@ module Homebrew
         ]
       end
 
+      SerializedBottle = T.type_alias do
+        {
+          "bottle_tag"               => T.nilable(Symbol),
+          "bottle_cellar"            => T.nilable(T.any(String, Symbol)),
+          "bottle_checksum"          => String,
+          "bottle_manifest_checksum" => T.nilable(String),
+        }
+      end
+
       PREDICATES.each do |predicate_name|
         present_method_name = :"#{predicate_name}_present"
         predicate_method_name = :"#{predicate_name}?"
@@ -135,7 +144,7 @@ module Homebrew
         end
       end
 
-      sig { params(bottle_tag: ::Utils::Bottles::Tag).returns(T.nilable(T::Hash[String, T.untyped])) }
+      sig { params(bottle_tag: ::Utils::Bottles::Tag).returns(T.nilable(SerializedBottle)) }
       def serialize_bottle(bottle_tag: ::Utils::Bottles.tag)
         bottle_collector = ::Utils::Bottles::Collector.new
         bottle_checksums.each do |bottle_info|
@@ -157,18 +166,15 @@ module Homebrew
         tag = (bottle_spec.tag if bottle_spec.tag != bottle_tag)
         cellar = (bottle_spec.cellar if bottle_spec.cellar != DEFAULT_CELLAR)
 
-        bottle_hash = {
-          "bottle_tag"      => tag&.to_sym,
-          "bottle_cellar"   => cellar,
-          "bottle_checksum" => bottle_spec.checksum.to_s,
+        {
+          "bottle_tag"               => tag&.to_sym,
+          "bottle_cellar"            => cellar,
+          "bottle_checksum"          => bottle_spec.checksum.to_s,
+          "bottle_manifest_checksum" => bottle_spec.manifest_checksum&.to_s,
         }
-        if (manifest_checksum = bottle_spec.manifest_checksum)
-          bottle_hash["bottle_manifest_checksum"] = manifest_checksum.to_s
-        end
-        bottle_hash
       end
 
-      sig { params(bottle_tag: ::Utils::Bottles::Tag).returns(T::Hash[String, T.untyped]) }
+      sig { params(bottle_tag: ::Utils::Bottles::Tag).returns(T::Hash[String, T.anything]) }
       def serialize(bottle_tag: ::Utils::Bottles.tag)
         hash = self.class.decorator.all_props.filter_map do |prop|
           next if PREDICATES.any? { |predicate| prop == :"#{predicate}_present" }
@@ -192,7 +198,7 @@ module Homebrew
         hash
       end
 
-      sig { params(hash: T::Hash[String, T.untyped], bottle_tag: ::Utils::Bottles::Tag).returns(FormulaStruct) }
+      sig { params(hash: T::Hash[String, T.anything], bottle_tag: ::Utils::Bottles::Tag).returns(FormulaStruct) }
       def self.deserialize(hash, bottle_tag: ::Utils::Bottles.tag)
         hash = ::Utils.deep_unstringify_symbols(hash)
 

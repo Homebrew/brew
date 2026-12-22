@@ -6,17 +6,15 @@ module Homebrew
     module Internal
       sig { params(name: String).returns(Homebrew::API::FormulaStruct) }
       def self.formula_struct(name)
-        return cache["formula_structs"][name] if cache.key?("formula_structs") && cache["formula_structs"].key?(name)
+        struct = packages_cache.formula_structs[name]
+        return struct if struct
 
         hash = formula_hash(name)
         raise "No formula found for #{name}" unless hash
 
         struct = Homebrew::API::FormulaStruct.deserialize(hash, bottle_tag: effective_tag)
 
-        cache["formula_structs"] ||= {}
-        cache["formula_structs"][name] = struct
-
-        struct
+        packages_cache.formula_structs[name] = struct
       end
 
       sig { params(regenerate: T::Boolean).void }
@@ -40,38 +38,31 @@ module Homebrew
       sig { returns(T::Hash[String, T::Hash[String, T.untyped]]) }
       def self.formula_hashes
         ensure_formula_data!
-        materialize_packages_index! unless cache.key?("formula_hashes")
+        materialize_packages_index! if packages_cache.formula_hashes.nil?
 
-        cache["formula_hashes"]
+        packages_cache.formula_hashes || raise("No formula data found in #{cached_packages_json_file_path}")
       end
 
       sig { params(name: String).returns(T.nilable(T::Hash[String, T.untyped])) }
       def self.formula_hash(name)
         ensure_formula_data!
-        return cache["formula_hashes"][name] if cache.key?("formula_hashes")
-
-        begin
-          cache["packages_index"].formula_hash(name)
-        rescue Homebrew::API::PackagesIndex::Invalid
-          materialize_packages_index!
-          cache["formula_hashes"][name]
-        end
+        index = packages_cache.packages_index
+        index ? index.formula_hash(name) : formula_hashes[name]
+      rescue Homebrew::API::PackagesIndex::Invalid
+        formula_hashes[name]
       end
 
       sig { returns(T::Array[String]) }
       def self.formula_names
         ensure_formula_data!
-        return cache["formula_hashes"].keys if cache.key?("formula_hashes")
-
-        cache["packages_index"].formula_names
+        packages_cache.packages_index&.formula_names || formula_hashes.keys
       end
 
       sig { params(name: String).returns(T::Boolean) }
       def self.formula_name?(name)
         ensure_formula_data!
-        return cache["formula_hashes"].key?(name) if cache.key?("formula_hashes")
-
-        cache["packages_index"].formula_name?(name)
+        index = packages_cache.packages_index
+        index ? index.formula_name?(name) : formula_hashes.key?(name)
       end
 
       sig { returns(T::Hash[String, String]) }
@@ -103,7 +94,7 @@ module Homebrew
       sig { params(texts: T::Array[String]).returns(T.nilable(T::Array[String])) }
       def self.formula_names_including(texts)
         ensure_formula_data!
-        cache["packages_index"]&.names_including("formulae", texts)
+        packages_cache.packages_index&.names_including("formulae", texts)
       end
     end
   end

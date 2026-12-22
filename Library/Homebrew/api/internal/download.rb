@@ -78,10 +78,10 @@ module Homebrew
       sig { returns(T::Boolean) }
       def self.download_and_cache_data!
         json_contents, updated = fetch_packages_api!
-        cache["formula_structs"] = {}
-        cache["cask_structs"] = {}
+        packages_cache.formula_structs = {}
+        packages_cache.cask_structs = {}
         if json_contents.is_a?(Homebrew::API::PackagesIndex)
-          cache["packages_index"] = json_contents
+          packages_cache.packages_index = json_contents
         else
           cache_parsed_packages!(json_contents)
         end

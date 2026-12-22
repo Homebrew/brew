@@ -6,17 +6,15 @@ module Homebrew
     module Internal
       sig { params(name: String).returns(Homebrew::API::CaskStruct) }
       def self.cask_struct(name)
-        return cache["cask_structs"][name] if cache.key?("cask_structs") && cache["cask_structs"].key?(name)
+        struct = packages_cache.cask_structs[name]
+        return struct if struct
 
         hash = cask_hash(name)
         raise "No cask found for #{name}" unless hash
 
         struct = Homebrew::API::CaskStruct.deserialize(hash)
 
-        cache["cask_structs"] ||= {}
-        cache["cask_structs"][name] = struct
-
-        struct
+        packages_cache.cask_structs[name] = struct
       end
 
       sig { params(regenerate: T::Boolean).void }
@@ -29,22 +27,18 @@ module Homebrew
       sig { returns(T::Hash[String, T::Hash[String, T.untyped]]) }
       def self.cask_hashes
         ensure_cask_data!
-        materialize_packages_index! unless cache.key?("cask_hashes")
+        materialize_packages_index! if packages_cache.cask_hashes.nil?
 
-        cache["cask_hashes"]
+        packages_cache.cask_hashes || raise("No cask data found in #{cached_packages_json_file_path}")
       end
 
       sig { params(name: String).returns(T.nilable(T::Hash[String, T.untyped])) }
       def self.cask_hash(name)
         ensure_cask_data!
-        return cache["cask_hashes"][name] if cache.key?("cask_hashes")
-
-        begin
-          cache["packages_index"].cask_hash(name)
-        rescue Homebrew::API::PackagesIndex::Invalid
-          materialize_packages_index!
-          cache["cask_hashes"][name]
-        end
+        index = packages_cache.packages_index
+        index ? index.cask_hash(name) : cask_hashes[name]
+      rescue Homebrew::API::PackagesIndex::Invalid
+        cask_hashes[name]
       end
 
       # Tokens of casks whose API data includes any of `texts`, or `nil` when
@@ -52,23 +46,20 @@ module Homebrew
       sig { params(texts: T::Array[String]).returns(T.nilable(T::Array[String])) }
       def self.cask_tokens_including(texts)
         ensure_cask_data!
-        cache["packages_index"]&.names_including("casks", texts)
+        packages_cache.packages_index&.names_including("casks", texts)
       end
 
       sig { returns(T::Array[String]) }
       def self.cask_names
         ensure_cask_data!
-        return cache["cask_hashes"].keys if cache.key?("cask_hashes")
-
-        cache["packages_index"].cask_names
+        packages_cache.packages_index&.cask_names || cask_hashes.keys
       end
 
       sig { params(name: String).returns(T::Boolean) }
       def self.cask_name?(name)
         ensure_cask_data!
-        return cache["cask_hashes"].key?(name) if cache.key?("cask_hashes")
-
-        cache["packages_index"].cask_name?(name)
+        index = packages_cache.packages_index
+        index ? index.cask_name?(name) : cask_hashes.key?(name)
       end
 
       sig { returns(T::Hash[String, String]) }

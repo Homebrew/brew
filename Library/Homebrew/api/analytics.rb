@@ -16,6 +16,9 @@ module Homebrew
 
       Cache = type_template { { fixed: T::Hash[String, T.untyped] } }
 
+      # Counts by category, period (e.g. `30d`) and formula or cask name.
+      PackageAnalytics = T.type_alias { T::Hash[String, T::Hash[String, T::Hash[String, Integer]]] }
+
       private_class_method :cache
 
       class << self
@@ -30,12 +33,12 @@ module Homebrew
           cache[endpoint] ||= fetch_json(endpoint)
         end
 
-        sig { params(name: String).returns(T.nilable(T::Hash[String, T.untyped])) }
+        sig { params(name: String).returns(T.nilable(PackageAnalytics)) }
         def formula_analytics(name)
           package_analytics "formula/#{name}.json"
         end
 
-        sig { params(token: String).returns(T.nilable(T::Hash[String, T.untyped])) }
+        sig { params(token: String).returns(T.nilable(PackageAnalytics)) }
         def cask_analytics(token)
           package_analytics "cask/#{token}.json"
         end
@@ -44,7 +47,7 @@ module Homebrew
 
         # The cached response is revalidated hourly so repeated `brew info`
         # runs do not download it again.
-        sig { params(endpoint: String).returns(T.nilable(T::Hash[String, T.untyped])) }
+        sig { params(endpoint: String).returns(T.nilable(PackageAnalytics)) }
         def package_analytics(endpoint)
           return cache[endpoint] if cache.key?(endpoint)
 

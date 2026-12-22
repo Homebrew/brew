@@ -43,7 +43,7 @@ module Homebrew
       params(
         regenerate: T::Boolean,
         source:     Pathname,
-        formulae:   T.proc.returns(T::Hash[String, T::Hash[String, T.untyped]]),
+        formulae:   T.proc.returns(T::Hash[String, T::Hash[String, T.anything]]),
       ).returns(T::Boolean)
     }
     def self.write_executables_file!(regenerate:, source:, &formulae)
@@ -93,9 +93,10 @@ module Homebrew
       return false unless manifest_output.success?
 
       manifest = JSON.parse(manifest_output.stdout)
-      layers = T.cast(manifest.fetch("layers"), T::Array[T::Hash[String, T.untyped]])
+      layers = T.cast(manifest.fetch("layers"), T::Array[T::Hash[String, T.anything]])
       layer = layers.find do |candidate|
-        candidate.dig("annotations", "org.opencontainers.image.title") == target.basename.to_s
+        annotations = T.cast(candidate["annotations"], T.nilable(T::Hash[String, String]))
+        annotations&.dig("org.opencontainers.image.title") == target.basename.to_s
       end
       return false if layer.nil?
 

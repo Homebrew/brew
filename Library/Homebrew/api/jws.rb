@@ -3,6 +3,8 @@
 
 module Homebrew
   module API
+    JWSSignature = T.type_alias { T::Hash[String, T.any(String, T::Hash[String, String])] }
+
     sig {
       params(json_data: T::Hash[String, T.untyped])
         .returns([T::Boolean, T.any(String, T::Array[T.untyped], T::Hash[String, T.untyped])])
@@ -19,7 +21,7 @@ module Homebrew
       [true, JSON.parse(payload, freeze: true)]
     end
 
-    sig { params(json_data: T::Hash[String, T.untyped]).returns(T.nilable(T::Hash[String, T.untyped])) }
+    sig { params(json_data: T::Hash[String, T.untyped]).returns(T.nilable(JWSSignature)) }
     private_class_method def self.homebrew_jws_signature(json_data)
       signatures = json_data["signatures"]
       return unless signatures.is_a?(Array)

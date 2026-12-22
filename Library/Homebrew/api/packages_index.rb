@@ -24,6 +24,12 @@ module Homebrew
       # `JSON.generate`; giving up just means no index is written.
       MAX_FALSE_MATCH_RETRIES = 100
 
+      # The byte offset and length of a value, unverified until its integers are checked.
+      Span = T.type_alias { T::Array[T.nilable(Integer)] }
+
+      # A parsed packages payload: tap revisions are strings, everything else is an object.
+      ParsedPayload = T.type_alias { T::Hash[String, T.any(String, T::Hash[String, T.anything])] }
+
       # Raised when index contents do not match the verified payload.
       class Invalid < RuntimeError; end
 
@@ -66,7 +72,7 @@ module Homebrew
       # the section spans entry lookups are bounded by, is the real
       # top-level value for its key rather than an arbitrary or inflated
       # byte range.
-      sig { params(payload: String, top_level: T::Hash[String, T.untyped]).returns(T::Boolean) }
+      sig { params(payload: String, top_level: T::Hash[String, Span]).returns(T::Boolean) }
       private_class_method def self.top_level_spans_tile_payload?(payload, top_level)
         return false if payload.byteslice(0, 1) != "{"
 
@@ -94,7 +100,7 @@ module Homebrew
       # Builds and persists an index for a freshly verified and parsed
       # payload. Failing to build or write one only costs the fast path.
       sig {
-        params(target: Pathname, payload: String, parsed: T::Hash[String, T.untyped],
+        params(target: Pathname, payload: String, parsed: ParsedPayload,
                source_stat: File::Stat).void
       }
       def self.write!(target, payload:, parsed:, source_stat:)
@@ -126,7 +132,7 @@ module Homebrew
       # entry's `JSON.generate` round trip, so every recorded offset provably
       # reproduces the canonical parse.
       sig {
-        params(payload: String, parsed: T::Hash[String, T.untyped])
+        params(payload: String, parsed: ParsedPayload)
           .returns(T.nilable(T::Hash[String, T::Hash[String, [Integer, Integer]]]))
       }
       def self.build(payload:, parsed:)
@@ -175,7 +181,7 @@ module Homebrew
       # byte offset and length only when the payload bytes match the value's
       # canonical serialisation exactly.
       sig {
-        params(payload: String, key: String, value: T.untyped, position: Integer)
+        params(payload: String, key: String, value: T.anything, position: Integer)
           .returns(T.nilable([Integer, Integer]))
       }
       private_class_method def self.locate(payload, key, value, position)
@@ -197,8 +203,8 @@ module Homebrew
       attr_reader :source_stat
 
       sig {
-        params(payload: String, source_stat: File::Stat, top_level: T::Hash[String, T.untyped],
-               sections: T::Hash[String, T::Hash[String, T.untyped]]).void
+        params(payload: String, source_stat: File::Stat, top_level: T::Hash[String, Span],
+               sections: T::Hash[String, T::Hash[String, Span]]).void
       }
       def initialize(payload:, source_stat:, top_level:, sections:)
         @payload = payload
@@ -248,22 +254,21 @@ module Homebrew
 
         entries = @sections.fetch(section, {})
         position = section_offset + 1
-        entries_tile_section = entries.each_with_index.all? do |(name, (offset, bytesize)), index|
+        names = T.let([], T::Array[String])
+        entries.each_with_index do |(name, (offset, bytesize)), index|
           separator = index.positive? ? "," : ""
           key_bytes = "#{separator}#{name.to_json}:"
-          next false if !offset.is_a?(Integer) || !bytesize.is_a?(Integer) || bytesize.negative?
-          next false if offset != position + key_bytes.bytesize
-          next false if payload.byteslice(position, key_bytes.bytesize) != key_bytes
+          return nil if !offset.is_a?(Integer) || !bytesize.is_a?(Integer) || bytesize.negative?
+          return nil if offset != position + key_bytes.bytesize
+          return nil if payload.byteslice(position, key_bytes.bytesize) != key_bytes
 
           position = offset + bytesize
-          true
-        end
-        return if !entries_tile_section || position + 1 != section_offset + section_bytesize
-
-        entries.filter_map do |name, (offset, bytesize)|
           entry = payload.byteslice(offset, bytesize)
-          name if entry && texts.any? { |text| entry.include?(text) }
+          names << name if entry && texts.any? { |text| entry.include?(text) }
         end
+        return if position + 1 != section_offset + section_bytesize
+
+        names
       end
 
       sig { params(key: String).returns(T.untyped) }
@@ -284,7 +289,7 @@ module Homebrew
         return if location.nil?
 
         section_location = @top_level[section]
-        raise Invalid, "no #{section} span for the #{name} index entry" unless section_location.is_a?(Array)
+        raise Invalid, "no #{section} span for the #{name} index entry" if section_location.nil?
 
         value = slice_value(name, location, within: section_location)
         raise Invalid, "#{section} index entry for #{name} is not a hash" unless value.is_a?(Hash)
@@ -295,7 +300,7 @@ module Homebrew
       # Revalidates a recorded location against the verified payload bytes:
       # it must be preceded by the expected JSON key, sit inside the given
       # load-validated span and parse cleanly.
-      sig { params(name: String, location: T.untyped, within: T.untyped).returns(T.untyped) }
+      sig { params(name: String, location: Span, within: T.nilable(Span)).returns(T.untyped) }
       def slice_value(name, location, within: nil)
         offset, bytesize = location
         key_bytes = "#{name.to_json}:"
@@ -317,7 +322,7 @@ module Homebrew
         end
       end
 
-      sig { params(start_offset: Integer, end_offset: Integer, within: T.untyped).returns(T::Boolean) }
+      sig { params(start_offset: Integer, end_offset: Integer, within: T.nilable(Span)).returns(T::Boolean) }
       def outside_span?(start_offset, end_offset, within)
         return false if within.nil?
 
