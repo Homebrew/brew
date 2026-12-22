@@ -93,9 +93,10 @@ module OS
             unless libiconv&.keg_only?
               ::Homebrew::Diagnostic::Finding.new(
                 <<~EOS,
-                  A libiconv formula is installed and linked.
-                  This will break stuff. For serious. Unlink it.
+                  The linked libiconv formula can conflict with macOS's libiconv
+                  and cause builds to fail.
                 EOS
+                remediation: ::Homebrew::Diagnostic::Finding::Remediation.new(commands: ["brew unlink libiconv"]),
               )
             end
           else

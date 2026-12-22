@@ -380,8 +380,8 @@ module Homebrew
         )
       end
 
-      sig { params(dir: String, pattern: String, allow_list: T::Array[String], message: String).returns(T.nilable(String)) }
-      def __check_stray_files(dir, pattern, allow_list, message)
+      sig { params(dir: String, pattern: String, allow_list: T::Array[String], file_type: String).returns(T.nilable(Finding)) }
+      def __check_stray_files(dir, pattern, allow_list, file_type)
         return unless File.directory?(dir)
 
         files = Dir.chdir(dir) do
@@ -396,7 +396,12 @@ module Homebrew
         end
         return if files.empty?
 
-        append_indented_list files, message
+        Finding.new(append_indented_list(files, <<~EOS))
+          Files in #{dir} may affect Homebrew builds. If a build fails,
+          check which software installed these files before moving or removing them.
+
+          Unexpected #{file_type}:
+        EOS
       end
 
       sig { returns(T.nilable(Finding)) }
@@ -427,14 +432,7 @@ module Homebrew
           "JPKI*.dylib", # JPKI (Japanese My Number Card) client
         ]
 
-        msg = __check_stray_files "/usr/local/lib", "*.dylib", allow_list, <<~EOS
-          Unbrewed dylibs were found in /usr/local/lib.
-          If you didn't put them there on purpose they could cause problems when
-          building Homebrew formulae and may need to be deleted.
-
-          Unexpected dylibs:
-        EOS
-        Finding.new(msg) if msg.present?
+        __check_stray_files("/usr/local/lib", "*.dylib", allow_list, "dylibs")
       end
 
       sig { returns(T.nilable(Finding)) }
@@ -456,14 +454,7 @@ module Homebrew
           "libtrustedcomponents.a", # Symantec Endpoint Protection
         ]
 
-        msg = __check_stray_files "/usr/local/lib", "*.a", allow_list, <<~EOS
-          Unbrewed static libraries were found in /usr/local/lib.
-          If you didn't put them there on purpose they could cause problems when
-          building Homebrew formulae and may need to be deleted.
-
-          Unexpected static libraries:
-        EOS
-        Finding.new(msg) if msg.present?
+        __check_stray_files("/usr/local/lib", "*.a", allow_list, "static libraries")
       end
 
       sig { returns(T.nilable(Finding)) }
@@ -480,14 +471,7 @@ module Homebrew
           "libublio.pc", # NTFS-3G
         ]
 
-        msg = __check_stray_files "/usr/local/lib/pkgconfig", "*.pc", allow_list, <<~EOS
-          Unbrewed '.pc' files were found in /usr/local/lib/pkgconfig.
-          If you didn't put them there on purpose they could cause problems when
-          building Homebrew formulae and may need to be deleted.
-
-          Unexpected '.pc' files:
-        EOS
-        Finding.new(msg) if msg.present?
+        __check_stray_files("/usr/local/lib/pkgconfig", "*.pc", allow_list, "'.pc' files")
       end
 
       sig { returns(T.nilable(Finding)) }
@@ -503,14 +487,7 @@ module Homebrew
           "libublio.la", # NTFS-3G
         ]
 
-        msg = __check_stray_files "/usr/local/lib", "*.la", allow_list, <<~EOS
-          Unbrewed '.la' files were found in /usr/local/lib.
-          If you didn't put them there on purpose they could cause problems when
-          building Homebrew formulae and may need to be deleted.
-
-          Unexpected '.la' files:
-        EOS
-        Finding.new(msg) if msg.present?
+        __check_stray_files("/usr/local/lib", "*.la", allow_list, "'.la' files")
       end
 
       sig { returns(T.nilable(Finding)) }
@@ -525,14 +502,7 @@ module Homebrew
           "ntfs-3g/**/*.h", # NTFS-3G
         ]
 
-        msg = __check_stray_files "/usr/local/include", "**/*.h", allow_list, <<~EOS
-          Unbrewed header files were found in /usr/local/include.
-          If you didn't put them there on purpose they could cause problems when
-          building Homebrew formulae and may need to be deleted.
-
-          Unexpected header files:
-        EOS
-        Finding.new(msg) if msg.present?
+        __check_stray_files("/usr/local/include", "**/*.h", allow_list, "header files")
       end
 
       sig { returns(T.nilable(Finding)) }
@@ -590,18 +560,14 @@ module Homebrew
         not_exist_dirs = Keg.must_exist_directories.reject(&:exist?)
         return if not_exist_dirs.empty?
 
-        commands = ["sudo mkdir -p #{not_exist_dirs.join(" ")}",
-                    "sudo chown -R #{current_user} #{not_exist_dirs.join(" ")}"]
         Finding.new(
           append_indented_list(not_exist_dirs, <<~EOS),
             The following directories do not exist:
           EOS
-          remediation: Finding::Remediation.new(
-            text:     append_indented_list(commands, <<~EOS),
-              You should create these directories and change their ownership to your user.
-            EOS
-            commands:,
-          ),
+          remediation: ownership_remediation([
+            "sudo mkdir -p #{not_exist_dirs.join(" ")}",
+            "sudo chown -R #{current_user} #{not_exist_dirs.join(" ")}",
+          ]),
         )
       end
 
@@ -613,39 +579,32 @@ module Homebrew
              .reject(&:writable?)
         return if not_writable_dirs.empty?
 
-        commands = ["sudo chown -R #{current_user} #{not_writable_dirs.join(" ")}",
-                    "chmod u+w #{not_writable_dirs.join(" ")}"]
         Finding.new(
           append_indented_list(not_writable_dirs, <<~EOS),
-            The following directories are not writable by your user:
+            Homebrew cannot write to the following directories:
           EOS
-          remediation: Finding::Remediation.new(
-            text:     append_indented_list(commands, <<~EOS),
-              You should change the ownership of these directories to your user,
-              and make sure that you have write permission.
-            EOS
-            commands:,
-          ),
+          remediation: ownership_remediation([
+            "sudo chown -R #{current_user} #{not_writable_dirs.join(" ")}",
+            "chmod u+w #{not_writable_dirs.join(" ")}",
+          ]),
         )
       end
 
       sig { returns(T.nilable(Finding)) }
       def check_multiple_cellars
-        return if HOMEBREW_PREFIX.to_s == HOMEBREW_REPOSITORY.to_s
-        return unless (HOMEBREW_REPOSITORY/"Cellar").exist?
-        return unless (HOMEBREW_PREFIX/"Cellar").exist?
+        prefix_cellar = HOMEBREW_PREFIX/"Cellar"
+        repository_cellar = HOMEBREW_REPOSITORY/"Cellar"
+        return if !prefix_cellar.directory? || !repository_cellar.directory?
+        return if File.identical?(prefix_cellar, repository_cellar)
 
-        commands = ["rm -rf #{HOMEBREW_REPOSITORY}/Cellar"]
+        other_cellar = File.identical?(HOMEBREW_CELLAR, repository_cellar) ? prefix_cellar : repository_cellar
         Finding.new(
           <<~EOS,
-            You have multiple Cellars.
+            Homebrew found two Cellars.
+            This installation uses #{HOMEBREW_CELLAR}.
+            The other Cellar is at #{other_cellar}.
           EOS
-          remediation: Finding::Remediation.new(
-            text:     append_indented_list(commands, <<~EOS),
-              You should delete #{HOMEBREW_REPOSITORY}/Cellar:
-            EOS
-            commands:,
-          ),
+          remediation: "Check both directories for installed software before moving or deleting files.",
         )
       end
 
@@ -1362,13 +1321,11 @@ module Homebrew
         message = <<~EOS
           You have uncommitted modifications to #{tap}.
         EOS
-        commands = ["git -C \"#{path}\" stash -u && git -C \"#{path}\" clean -d -f"]
+        commands = ["git -C #{path.to_s.shellescape} stash --include-untracked"]
         remediation = Finding::Remediation.new(
           text:     append_indented_list(commands, <<~EOS),
-            If this is a surprise to you, then you should stash these modifications.
-            Stashing returns Homebrew to a pristine state but can be undone
-            should you later need to do so for some reason.
-
+            Review the changes above. To save them for later, including untracked
+            files, run:
           EOS
           commands:,
         )
@@ -1484,9 +1441,8 @@ module Homebrew
 
         Finding.new(
           <<~EOS,
-            You have unlinked kegs in your Cellar.
-            Leaving kegs unlinked can lead to build-trouble and cause formulae that depend on
-            those kegs to fail to run properly once built.
+            Some kegs in your Cellar are not linked.
+            Formulae that depend on them may fail to build or run.
           EOS
           affects:     unlinked.map(&:to_s),
           remediation: Finding::Remediation.new(
@@ -1735,17 +1691,9 @@ module Homebrew
 
         return if !path.exist? || path.writable?
 
-        commands = ["sudo chown -R #{current_user} #{user_tilde(path.to_s)}"]
         Finding.new(
-          <<~EOS,
-            The staging path #{user_tilde(path.to_s)} is not writable by the current user.
-          EOS
-          remediation: Finding::Remediation.new(
-            text:     append_indented_list(commands, <<~EOS),
-              To fix this, run:
-            EOS
-            commands:,
-          ),
+          "Homebrew cannot write to the staging directory #{user_tilde(path.to_s)}.",
+          remediation: ownership_remediation(["sudo chown -R #{current_user} #{user_tilde(path.to_s)}"]),
         )
       end
 
@@ -1853,7 +1801,7 @@ module Homebrew
               EOS
               remediation: Finding::Remediation.new(
                 text:     append_indented_list(commands, <<~EOS),
-                  To this fix, reinstall macOS or run:
+                  To fix this, reinstall macOS or run:
                 EOS
                 commands:,
               ),
@@ -2019,6 +1967,18 @@ module Homebrew
           EOS
         end
         guidance.join("\n\n")
+      end
+
+      sig { params(commands: T::Array[String]).returns(Finding::Remediation) }
+      def ownership_remediation(commands)
+        Finding::Remediation.new(
+          text:     <<~EOS,
+            If you own this installation, run:
+              #{commands.join("\n  ")}
+            For a managed installation, contact your administrator.
+          EOS
+          commands:,
+        )
       end
 
       sig { params(path: String).returns(Finding::Remediation) }

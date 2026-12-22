@@ -60,7 +60,7 @@ module Homebrew
         methods.each do |method|
           $stderr.puts Formatter.headline("Checking #{method}", color: :magenta) if args.debug?
           unless checks.respond_to?(method)
-            ofail "No check available by the name: #{method}"
+            ofail "Unknown check '#{method}'. Run `brew doctor --list-checks` to see available checks."
             next
           end
 
@@ -74,9 +74,8 @@ module Homebrew
 
           if first_warning && !args.quiet?
             $stderr.puts <<~EOS
-              #{Tty.bold}Please note that these warnings are just used to help the Homebrew maintainers
-              with debugging if you file an issue. If everything you use Homebrew for is
-              working fine: please don't worry or file an issue; just ignore this. Thanks!#{Tty.reset}
+              #{Tty.bold}These warnings help maintainers debug issues.
+              If Homebrew is working, you can ignore them.#{Tty.reset}
             EOS
           end
 
