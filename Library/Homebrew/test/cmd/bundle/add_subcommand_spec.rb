@@ -40,6 +40,21 @@ RSpec.describe Homebrew::Cmd::Bundle::AddSubcommand do
     end
   end
 
+  context "when the Brewfile does not end with a newline" do
+    before do
+      stub_formula_loader formula("hello", url: "hello-1.0")
+      File.write(file, 'brew "wget"')
+    end
+
+    it "adds entries on a new line" do
+      add
+      expect(File.read(file)).to eq <<~BREWFILE
+        brew "wget"
+        brew "hello"
+      BREWFILE
+    end
+  end
+
   context "when called with a valid cask" do
     let(:args) { ["alacritty"] }
     let(:type) { :cask }
