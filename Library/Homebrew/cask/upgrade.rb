@@ -246,7 +246,7 @@ module Cask
         begin
           prefetched_cask_installers.clear
           upgradable_casks.select! do |(_, cask)|
-            # This is significantly easier given the weird difference in Sorbet signatures here.
+            # These options are nilable here but `Installer.new` only accepts booleans.
             # rubocop:disable Style/DoubleNegation
             installer = Installer.new(cask, binaries: !!binaries, verbose: !!verbose, force: !!force,
                                              skip_cask_deps: !!skip_cask_deps, require_sha: !!require_sha,

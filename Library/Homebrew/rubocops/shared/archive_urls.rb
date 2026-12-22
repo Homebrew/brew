@@ -42,8 +42,7 @@ module RuboCop
           end
         end
 
-        # Debian has an abundance of secure mirrors. Let's not pluck the insecure
-        # one out of the grab bag.
+        # Debian has many secure mirrors so don't use the insecure one.
         audit_urls(urls, %r{^http://http\.debian\.net/debian/(.*)}i) do |match, _|
           problem <<~EOS
             Please use a secure mirror for Debian URLs.

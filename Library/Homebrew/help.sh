@@ -4,10 +4,10 @@
 #:
 
 # NOTE: Keep the length of vanilla `--help` less than 25 lines!
-#       This is because the default Terminal height is 25 lines. Scrolling sucks
-#       and concision is important. If more help is needed we should start
-#       specialising help like the gem command does.
-# NOTE: Keep lines less than 80 characters! Wrapping is just not cricket.
+#       This is because the default Terminal height is 25 lines, so longer help
+#       needs scrolling, and concision is important. If more help is needed we
+#       should start specialising help like the gem command does.
+# NOTE: Keep lines less than 80 characters so that they don't wrap.
 HOMEBREW_HELP_MESSAGE='Example usage:
   brew search TEXT|/REGEX/
   brew info [FORMULA|CASK...]

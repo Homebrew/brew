@@ -52,7 +52,7 @@ module Stdenv
       self["CMAKE_FRAMEWORK_PATH"] = frameworks.to_s
     end
 
-    # Os is the default Apple uses for all its stuff so let's trust them
+    # Apple uses -Os by default in its own projects
     CC_FLAG_VARS.each { |key| self[key] = "-Os #{SAFE_CFLAGS_FLAGS}" }
 
     begin

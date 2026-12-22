@@ -239,7 +239,7 @@ module Utils
       bundle_check_output = IO.popen([bundle, "check"], err: [:child, :out], &:read)
       bundle_check_failed = !$CHILD_STATUS.success?
 
-      # for some reason sometimes the exit code lies so check the output too.
+      # `bundle check` can exit successfully with gems missing so check the output too.
       bundle_install_required = bundle_check_failed || bundle_check_output.include?("Install missing gems")
 
       if user_vendor_version != VENDOR_VERSION
