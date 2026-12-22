@@ -149,16 +149,15 @@ module Homebrew
           else
             []
           end
+          dsl = @dsl
+          raise ArgumentError, "dsl is unset!" unless dsl
+
           cleanup_extensions = Homebrew::Bundle.extensions.select(&:cleanup_supported?).filter_map do |extension|
             next unless extension_types.fetch(extension.type, false)
-            raise ArgumentError, "dsl is unset!" unless @dsl
 
-            [extension, extension.cleanup_items(@dsl.entries)]
+            [extension, extension.cleanup_items(dsl.entries)]
           end
           if force
-            dsl = @dsl
-            raise ArgumentError, "dsl is unset!" unless dsl
-
             Homebrew::Trust.replace!(Homebrew::Bundle::Trust.entries(dsl.entries))
 
             # Protect Brewfile formulae from autoremove during uninstall and cleanup.
@@ -229,17 +228,25 @@ module Homebrew
             end
 
             would_cleanup = Cleanup.printed_dry_run_output?(Cleanup.dry_run_output(quiet: true))
-            would_change = would_uninstall || would_cleanup
+            return if !would_uninstall && !would_cleanup
+
+            untrusted, trusted = Homebrew::Trust.replacement_changes(Homebrew::Bundle::Trust.entries(dsl.entries))
+            { "untrust" => untrusted, "trust" => trusted }.each do |action, entries|
+              entries.group_by(&:first).each do |type, typed_entries|
+                puts "Would #{action} #{Utils.pluralize(type.to_s, 2)}:"
+                puts Formatter.columns typed_entries.map(&:last)
+              end
+            end
 
             # `Ask.confirm?` only prints a prompt on a TTY; when it does, don't
             # also tell the user to rerun with `--force`.
-            if ask && would_change && Homebrew::Ask.confirm?(action: "cleanup")
-              cleanup(global:, file:, force: true, zap:, dsl: @dsl, formulae: cleanup_formulae, casks: cleanup_casks,
+            if ask && Homebrew::Ask.confirm?(action: "cleanup")
+              cleanup(global:, file:, force: true, zap:, dsl:, formulae: cleanup_formulae, casks: cleanup_casks,
                       taps: cleanup_taps, extension_types:)
               return
             end
 
-            puts "Run `brew bundle cleanup --force` to make these changes." if would_change
+            puts "Run `brew bundle cleanup --force` with the same options to make these changes."
             exit 1 if would_uninstall
           end
         end
