@@ -50,6 +50,27 @@ RSpec.describe Homebrew::Install do
 
       expect(described_class.install_formula?(installed_formula, only_dependencies: true)).to be(true)
     end
+
+    test_each_hash({
+      provided_by_macos: "brew info testball",
+      versioned_formula: "brew link testball",
+    }) do |reason, command|
+      it "suggests `#{command}` for an installed #{reason} keg-only formula" do
+        installed_formula.bin.mkpath
+        allow(installed_formula).to receive_messages(keg_only?: true, keg_only_reason: KegOnlyReason.new(reason, ""))
+
+        expect { described_class.install_formula?(installed_formula) }.to output(/^  #{command}$/).to_stderr
+      end
+    end
+
+    it "suggests reinstalling a linked keg-only formula" do
+      installed_formula.bin.mkpath
+      Keg.new(installed_formula.prefix).link
+      allow(installed_formula).to receive_messages(keg_only?:       true,
+                                                   keg_only_reason: KegOnlyReason.new(:provided_by_macos, ""))
+
+      expect { described_class.install_formula?(installed_formula, force: true) }.to output(/reinstall/).to_stderr
+    end
   end
 
   test_each([false, true]) do |on_request|

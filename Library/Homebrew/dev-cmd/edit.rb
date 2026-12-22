@@ -37,11 +37,10 @@ module Homebrew
           ENV["VSCODE_IPC_HOOK_CLI"] = ENV.fetch("HOMEBREW_VSCODE_IPC_HOOK_CLI", nil)
         end
 
-        unless (HOMEBREW_REPOSITORY/".git").directory?
+        unless (HOMEBREW_REPOSITORY/".git").exist?
           odie <<~EOS
-            Changes will be lost!
-            The first time you `brew update`, all local changes will be lost; you should
-            thus `brew update` before you `brew edit`!
+            Homebrew's Git repository has not been set up.
+            The first `brew update` discards local changes, so run it before `brew edit`.
           EOS
         end
 

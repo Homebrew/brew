@@ -572,18 +572,15 @@ module Homebrew
           prefix = f.latest_installed_prefix.to_s
           latest = kegs.find { |keg| keg.to_path == prefix }
           return latest if latest
-
-          raise MultipleVersionsInstalledError, <<~EOS
-            #{rack.basename} has multiple installed versions
-            Run `brew uninstall --force #{name}` to remove all versions.
-          EOS
         rescue FormulaUnavailableError
-          raise MultipleVersionsInstalledError, <<~EOS
-            Multiple kegs installed to #{rack}
-            However we don't know which one you refer to.
-            Please delete (with `rm -rf`!) all but one and then try again.
-          EOS
+          # The installed versions can still be listed and removed without a formula.
         end
+
+        versions = kegs.map(&:version).sort.join(", ")
+        raise MultipleVersionsInstalledError, <<~EOS
+          #{rack.basename} has multiple installed versions: #{versions}
+          Run `brew uninstall --force #{name}` to remove all versions.
+        EOS
       end
 
       sig {

@@ -61,7 +61,7 @@ class Keg
     def suggestion
       conflict = Keg.for(dst)
     rescue NotAKegError, Errno::ENOENT
-      "already exists. You may want to remove it:\n  rm '#{dst}'\n"
+      "already exists.\nBefore overwriting it, check what installed it and which files would be deleted.\n"
     else
       <<~EOS
         is a symlink belonging to #{conflict.name}. You can unlink it:
@@ -75,11 +75,11 @@ class Keg
       s << "Could not symlink #{src}"
       s << "Target #{dst}" << suggestion
       s << <<~EOS
-        To force the link and overwrite all conflicting files:
-          brew link --overwrite #{keg.name}
-
-        To list all files that would be deleted:
+        To list all files that would be deleted, run:
           brew link --overwrite #{keg.name} --dry-run
+
+        To force the link and overwrite all conflicting files, run:
+          brew link --overwrite #{keg.name}
       EOS
       s.join("\n")
     end
