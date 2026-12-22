@@ -516,9 +516,11 @@ RSpec.describe Tap do
       expect(homebrew_foo_tap).not_to have_custom_remote
     end
 
-    it "recognises a public repository", :needs_network do
+    it "recognises a public repository" do
       services_tap = described_class.fetch("Homebrew", "test-bot")
       init_remote(services_tap.path, "https://github.com/Homebrew/homebrew-test-bot")
+      api_url = URI("https://api.github.com/repos/Homebrew/homebrew-test-bot")
+      allow(GitHub::API).to receive(:open_rest).with(api_url).and_yield({ "private" => false })
       expect(services_tap).not_to be_private
     end
 
