@@ -103,7 +103,7 @@ module Homebrew
       return if Homebrew::EnvConfig.no_installed_dependents_check?
       return if @puts_no_installed_dependents_check_disable_message_if_not_already
 
-      puts "Disable this behaviour by setting `HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1`."
+      puts "To skip the dependant check, set `HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1`."
       puts "Hide these hints with `HOMEBREW_NO_ENV_HINTS=1` (see `man brew`)."
       @puts_no_installed_dependents_check_disable_message_if_not_already = T.let(true, T.nilable(T::Boolean))
     end

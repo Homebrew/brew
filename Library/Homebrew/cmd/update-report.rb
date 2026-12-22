@@ -194,8 +194,7 @@ module Homebrew
         %w[HOMEBREW_ADDITIONAL_GOOGLE_ANALYTICS_ID HOMEBREW_NO_GOOGLE_ANALYTICS].each do |variable|
           next if ENV[variable].blank?
 
-          opoo "#{variable} is now a no-op so can be unset."
-          puts "All Homebrew Google Analytics code and data was destroyed."
+          opoo "#{variable} has no effect and can be unset."
         end
 
         unless args.quiet?
@@ -369,11 +368,9 @@ module Homebrew
         if failed_fetch_dirs.present?
           failed_taps = failed_fetch_dirs.map { |dir| Tap.from_path(dir) }.join("\n  ")
           ofail <<~EOS
-            Some taps failed to update!
-            The following taps can not read their remote branches:
+            Homebrew could not find the configured remote branches for these taps:
               #{failed_taps}
-            This is happening because the remote branch was renamed or deleted.
-            Reset taps to point to the correct remote branches by running `brew tap --repair`
+            The branches may have been renamed or deleted. Run `brew tap --repair`.
           EOS
         end
 
@@ -473,10 +470,10 @@ module Homebrew
         return if Utils::Analytics.no_message_output?
 
         if Utils::Analytics.disabled? && !Utils::Analytics.influx_message_displayed?
-          ohai "Homebrew's analytics have entirely moved to our InfluxDB instance in the EU."
-          puts "We gather less data than before and have destroyed all Google Analytics data:"
+          ohai "Homebrew analytics are disabled."
+          puts "They help our volunteer maintainers. Learn what Homebrew collects:"
           puts "  #{Formatter.url("https://docs.brew.sh/Analytics")}#{Tty.reset}"
-          puts "Please reconsider re-enabling analytics to help our volunteer maintainers with:"
+          puts "To enable them, run:"
           puts "  brew analytics on"
         elsif !Utils::Analytics.disabled?
           ENV["HOMEBREW_NO_ANALYTICS_THIS_RUN"] = "1"
@@ -486,7 +483,7 @@ module Homebrew
           # Use an extra newline and bold to avoid this being missed.
           ohai "Homebrew collects anonymous analytics."
           puts <<~EOS
-            #{Tty.bold}Read the analytics documentation (and how to opt-out) here:
+            #{Tty.bold}Learn what Homebrew collects and how to opt out:
               #{Formatter.url("https://docs.brew.sh/Analytics")}#{Tty.reset}
             No analytics have been recorded yet (nor will be during this `brew` run).
 

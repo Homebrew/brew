@@ -153,11 +153,9 @@ module Homebrew
         end
 
         odie <<~EOS unless tap.allow_bump?(formula.name)
-          Whoops, the #{formula.name} formula has its version update
-          pull requests automatically opened by BrewTestBot every ~3 hours!
-          We'd still love your contributions, though, so try another one
-          that is excluded from autobump list (i.e. it has 'no_autobump!'
-          method or 'livecheck' block with 'skip'.)
+          BrewTestBot opens version update pull requests for #{formula.name} automatically.
+          To submit a manual update, choose a formula excluded from autobump, such as
+          one with `no_autobump!` or a `livecheck` block that uses `skip`.
         EOS
 
         if !args.write_only? && GitHub.too_many_open_prs?(tap)

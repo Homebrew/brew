@@ -394,7 +394,7 @@ module Homebrew
       return if Homebrew::EnvConfig.no_env_hints?
       return if Homebrew::EnvConfig.no_install_cleanup?
 
-      puts "Disable this behaviour by setting `HOMEBREW_NO_INSTALL_CLEANUP=1`."
+      puts "To skip automatic cleanup, set `HOMEBREW_NO_INSTALL_CLEANUP=1`."
       puts "Hide these hints with `HOMEBREW_NO_ENV_HINTS=1` (see `man brew`)."
     end
 
@@ -466,8 +466,8 @@ module Homebrew
         end
 
         if ENV["HOMEBREW_AUTOREMOVE"].present?
-          opoo "`$HOMEBREW_AUTOREMOVE` is now a no-op as it is the default behaviour. " \
-               "Set `HOMEBREW_NO_AUTOREMOVE=1` to disable it."
+          opoo "Homebrew removes unused dependencies by default. You can unset `HOMEBREW_AUTOREMOVE`.\n" \
+               "To keep unused dependencies, set `HOMEBREW_NO_AUTOREMOVE=1`."
         end
         Cleanup.autoremove(dry_run: dry_run?) unless Homebrew::EnvConfig.no_autoremove?
 

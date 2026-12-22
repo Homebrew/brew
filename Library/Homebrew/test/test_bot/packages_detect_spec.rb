@@ -38,6 +38,14 @@ RSpec.describe Homebrew::TestBot::PackagesDetect do
     ENV["GITHUB_OUTPUT"] = (tap.path/"output").to_s
   end
 
+  it "identifies an unknown CI provider" do
+    ENV.update("CI" => "1", "GITHUB_ACTIONS" => nil, "GITHUB_SHA" => nil)
+    mktmpdir.cd do
+      expect { Homebrew::TestBot::TestRunner.run!(nil, git: "git", args:) }
+        .to output(/Unknown CI provider/).to_stderr
+    end
+  end
+
   context "with formula and cask changes in a pull request" do
     sig { returns(Tap) }
     let(:tap) { Tap.fetch("thirdparty/mixed") }

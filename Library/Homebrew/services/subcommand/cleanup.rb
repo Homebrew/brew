@@ -28,12 +28,8 @@ module Homebrew
 
           return if cleaned.any?
 
-          service_type = if Homebrew::Services::System.root?
-            "root"
-          else
-            "user-space"
-          end
-          puts "All #{service_type} services OK, nothing cleaned..."
+          service_type = Homebrew::Services::System.root? ? "system" : "user"
+          puts "No unused #{service_type} services or service files found."
         end
       end
     end

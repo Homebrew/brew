@@ -175,8 +175,7 @@ module Cask
       end
 
       if manual_installer_casks.present?
-        count = manual_installer_casks.count
-        ofail "Not upgrading #{count} `installer manual` #{::Utils.pluralize("cask", count)}."
+        ofail "Not upgrading these casks because they require manual installation:"
         puts manual_installer_casks.map(&:to_s)
         outdated_casks -= manual_installer_casks
       end
@@ -186,21 +185,21 @@ module Cask
       if !Homebrew::EnvConfig.no_env_hints? && casks.empty? && !greedy && greedy_casks.empty?
         output_hint = false
         if !greedy_auto_updates && outdated_casks.any?(&:auto_updates)
-          puts "Homebrew will now attempt to upgrade casks with `auto_updates true`."
-          puts "Disable this behaviour with `HOMEBREW_NO_UPGRADE_AUTO_UPDATES_CASKS=1`."
+          puts "Homebrew will try to upgrade eligible self-updating apps."
+          puts "To skip these upgrades, set `HOMEBREW_NO_UPGRADE_AUTO_UPDATES_CASKS=1`."
           output_hint ||= true
         end
         if !greedy_auto_updates && !greedy_latest
-          puts "Some casks with `auto_updates true` or `version :latest` may still require `--greedy`,"
-          puts "`HOMEBREW_UPGRADE_GREEDY` or `HOMEBREW_UPGRADE_GREEDY_CASKS` to be upgraded."
+          puts "Some self-updating apps and casks without a fixed version may still require"
+          puts "`--greedy`, `HOMEBREW_UPGRADE_GREEDY` or `HOMEBREW_UPGRADE_GREEDY_CASKS`."
           output_hint ||= true
         end
         if greedy_auto_updates && !greedy_latest
-          puts "Casks with `version :latest` will not be upgraded; pass `--greedy-latest` to upgrade them."
+          puts "To include casks without a fixed version, pass `--greedy-latest`."
           output_hint ||= true
         end
         if !greedy_auto_updates && greedy_latest
-          puts "Some casks with `auto_updates true` may still require `--greedy-auto-updates` to be upgraded."
+          puts "Some self-updating apps may still require `--greedy-auto-updates`."
           output_hint ||= true
         end
         puts "Hide these hints with `HOMEBREW_NO_ENV_HINTS=1` (see `man brew`)." if output_hint
@@ -217,8 +216,9 @@ module Cask
 
         if loaded_cask.nil?
           message = <<~EOS
-            The cask '#{c.token}' cannot be upgraded as-is. To fix this, run:
-            brew reinstall --cask --force #{c.token}
+            Homebrew could not load the installed metadata for #{c.token}.
+            To reinstall it, run:
+              brew reinstall --cask --force #{c.token}
           EOS
           args.named.present? ? ofail(message) : opoo(message)
           next

@@ -1410,7 +1410,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
         keg.optlink(verbose: verbose?, overwrite: overwrite?)
       rescue Keg::LinkError => e
         ofail "Failed to create #{formula.opt_prefix}"
-        puts "Things that depend on #{formula.full_name} will probably not build."
+        puts "Builds that depend on #{formula.full_name} may fail."
         puts e
       end
       return
@@ -1437,16 +1437,14 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
         link_overwrite_backup[conflict_file] = backup_file
         retry
       end
-      ofail "The `brew link` step did not complete successfully"
-      puts "The formula built, but is not symlinked into #{HOMEBREW_PREFIX}"
+      ofail "Homebrew could not link #{formula.full_name} into #{HOMEBREW_PREFIX}."
       puts e
       puts
       puts "Possible conflicting files are:"
       keg.link(dry_run: true, overwrite: true, verbose: verbose?)
       @show_summary_heading = true
     rescue Keg::LinkError => e
-      ofail "The `brew link` step did not complete successfully"
-      puts "The formula built, but is not symlinked into #{HOMEBREW_PREFIX}"
+      ofail "Homebrew could not link #{formula.full_name} into #{HOMEBREW_PREFIX}."
       puts e
       puts
       puts "You can try again using:"
@@ -1454,8 +1452,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
       @show_summary_heading = true
     # Handle all other possible exceptions when linking.
     rescue Exception => e # rubocop:disable Lint/RescueException
-      ofail "An unexpected error occurred during the `brew link` step"
-      puts "The formula built, but is not symlinked into #{HOMEBREW_PREFIX}"
+      ofail "An unexpected error prevented linking #{formula.full_name} into #{HOMEBREW_PREFIX}."
       puts e
 
       if debug?

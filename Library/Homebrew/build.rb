@@ -267,7 +267,7 @@ class Build
     end
     Keg.new(path).optlink(verbose: args.verbose?)
   rescue
-    raise "#{formula.opt_prefix} not present or broken\nPlease reinstall #{formula.full_name}. Sorry :("
+    raise "Homebrew could not restore #{formula.opt_prefix}.\nTry `brew reinstall #{formula.full_name}`."
   end
 
   sig { params(formula: Formula).void }

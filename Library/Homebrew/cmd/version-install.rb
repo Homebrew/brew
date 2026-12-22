@@ -121,10 +121,8 @@ module Homebrew
           install_target = "#{tap}/#{versioned_name}"
 
           opoo <<~EOS
-            You are responsible for maintaining this #{install_target}!
-            It will not receive any bugfix/security updates.
-            Homebrew cannot support it for you because we cannot maintain every formula
-            at every version or fix older versions in our Git history.
+            Homebrew does not update or support #{install_target}.
+            You need to apply bug fixes and security updates to it yourself.
           EOS
         end
 

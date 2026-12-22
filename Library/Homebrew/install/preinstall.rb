@@ -65,7 +65,7 @@ module Homebrew
       return unless Hardware::CPU.ppc?
 
       odie <<~EOS
-        Sorry, Homebrew does not support your computer's CPU architecture!
+        Homebrew does not support PowerPC Macs.
         For PowerPC Mac (PPC32/PPC64BE) support, see:
           #{Formatter.url("https://github.com/mistydemeo/tigerbrew")}
       EOS

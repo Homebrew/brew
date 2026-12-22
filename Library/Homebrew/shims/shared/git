@@ -35,7 +35,7 @@ case "${tool}" in
     then
       safe_exec "${HOMEBREW_SELECTED_TOOL}" "$@"
     fi
-    echo "You must: brew install subversion" >&2
+    echo "Homebrew could not run Subversion. To install it, run \`brew install subversion\`." >&2
     exit 1
     ;;
 esac
@@ -66,5 +66,5 @@ then
   safe_exec "${path}" "$@"
 fi
 
-echo "You must: brew install ${SHIM_FILE}" >&2
+echo "Homebrew could not run ${SHIM_FILE}. To install it, run \`brew install ${SHIM_FILE}\`." >&2
 exit 1

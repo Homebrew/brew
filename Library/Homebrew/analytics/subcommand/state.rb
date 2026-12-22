@@ -26,7 +26,6 @@ module Homebrew
           else
             puts "InfluxDB analytics are enabled."
           end
-          puts "Google Analytics were destroyed."
         end
       end
     end

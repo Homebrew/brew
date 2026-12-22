@@ -1978,7 +1978,7 @@ RSpec.describe Homebrew::Cmd::Info do
       formula("testball", url: "https://brew.sh/testball-0.1.tar.gz")
     end
     let(:shadowed_text) do
-      "The following testball executables are shadowed by commands in /usr/local/bin:\ntestball\n"
+      "Your shell uses these commands from /usr/local/bin instead of testball's:\ntestball\n"
     end
 
     before do

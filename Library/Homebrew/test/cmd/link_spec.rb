@@ -95,7 +95,7 @@ RSpec.describe Homebrew::Cmd::Link do
       it "does not print keg-only output when linking" do
         cmd = link_command(keg, keg_only: true)
         unexpected_output = /unexpected caveat output|unexpected post_install output|
-                             If you need to have this software first in your PATH|keg-only/x
+                             To\sput\skeg-only\sfirst\sin\syour\sPATH|keg-only/x
 
         expect { cmd.run }.to not_to_output(unexpected_output).to_stdout.and not_to_output.to_stderr
       end

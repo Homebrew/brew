@@ -221,7 +221,7 @@ RSpec.describe "Exception" do
     let(:formula) { instance_double(Formula, full_name: "foo/qux") }
     let(:conflict) { instance_double(Formula::FormulaConflict, name: "bar", reason: "I decided to") }
 
-    it(:to_s) { expect(error.to_s).to include("Please `brew unlink bar` before continuing.") }
+    it(:to_s) { expect(error.to_s).to include("brew unlink bar") }
   end
 
   describe CompilerSelectionError do
@@ -310,6 +310,6 @@ RSpec.describe "Exception" do
   describe BuildFlagsError do
     subject(:error) { described_class.new(["-s"]) }
 
-    it(:to_s) { expect(error.to_s).to match(/flag:\s+-s\nrequires building tools/) }
+    it(:to_s) { expect(error.to_s).to match(/flag:\s+-s\nrequires build tools/) }
   end
 end

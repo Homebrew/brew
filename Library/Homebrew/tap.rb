@@ -768,8 +768,8 @@ class Tap # rubocop:disable Metrics/ClassLength
       return
     elsif (core_tap? || core_cask_tap?) && !Homebrew::EnvConfig.no_install_from_api? && !force &&
           worktree_source_tap_path.blank?
-      odie "Tapping #{name} is no longer typically necessary.\n" \
-           "Add #{Formatter.option("--force")} if you are sure you need it for contributing to Homebrew."
+      odie "#{name} does not need to be tapped because Homebrew uses its API.\n" \
+           "To edit its files locally, pass #{Formatter.option("--force")}."
     end
 
     clear_cache

@@ -63,7 +63,7 @@ module Homebrew
         return if cleanup.unremovable_kegs.empty?
 
         ofail <<~EOS
-          Could not cleanup old kegs! Fix your permissions on:
+          Homebrew could not remove these old kegs. Check their permissions:
             #{cleanup.unremovable_kegs.join "\n  "}
         EOS
       end

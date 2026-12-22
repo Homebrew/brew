@@ -272,10 +272,9 @@ module Homebrew
             preferred_path = Utils::Shell.preferred_path(default: "/bin/bash")
             notice = unless Homebrew::EnvConfig.no_env_hints?
               <<~EOS
-                Your shell has been configured to use a build environment from your `Brewfile`.
-                This should help you build stuff.
+                This shell uses the build environment from your `Brewfile`.
                 Hide these hints with `HOMEBREW_NO_ENV_HINTS=1` (see `man brew`).
-                When done, type `exit`.
+                Type `exit` to leave.
               EOS
             end
             ENV["HOMEBREW_FORCE_API_AUTO_UPDATE"] = nil

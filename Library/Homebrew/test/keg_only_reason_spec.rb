@@ -12,7 +12,7 @@ RSpec.describe KegOnlyReason do
 
     it "returns a default message when no reason is provided" do
       r = described_class.new :provided_by_macos, ""
-      expect(r.to_s).to match(/^macOS already provides/)
+      expect(r.to_s).to eq("macOS already provides this software")
     end
   end
 end

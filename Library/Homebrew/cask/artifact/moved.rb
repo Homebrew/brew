@@ -256,7 +256,9 @@ module Cask
       }
       def delete(target, force: false, successor: nil, command: SystemCommand)
         ohai "Removing #{self.class.english_name} '#{target}'"
-        raise CaskError, "Cannot remove undeletable #{self.class.english_name}." if undeletable?(target)
+        if undeletable?(target)
+          raise CaskError, "Cannot remove #{target}: it is protected or its parent directory is not writable."
+        end
 
         return unless Utils.path_occupied?(target)
 

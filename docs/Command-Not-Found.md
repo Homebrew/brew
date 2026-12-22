@@ -28,7 +28,7 @@ For example, a match can produce output similar to:
 
 ```console
 $ example-command
-The program 'example-command' is currently not installed. You can install it by typing:
+'example-command' is not installed. To install it with Homebrew, run:
   brew install example-formula
 ```
 

@@ -650,14 +650,6 @@ EOS
 
   shallow_repository "${HOMEBREW_CORE_REPOSITORY}" && HOMEBREW_CORE_SHALLOW=1
   shallow_repository "${HOMEBREW_CASK_REPOSITORY}" && HOMEBREW_CASK_SHALLOW=1
-  if [[ -n "${HOMEBREW_CORE_SHALLOW}" && -n "${HOMEBREW_CASK_SHALLOW}" ]]
-  then
-    SHALLOW_COMMAND_PHRASE="These commands"
-    SHALLOW_REPO_PHRASE="repositories"
-  else
-    SHALLOW_COMMAND_PHRASE="This command"
-    SHALLOW_REPO_PHRASE="repository"
-  fi
 
   if [[ -n "${HOMEBREW_CORE_SHALLOW}" || -n "${HOMEBREW_CASK_SHALLOW}" ]]
   then
@@ -668,13 +660,8 @@ ${HOMEBREW_CORE_SHALLOW:+
 To \`brew update\`, first run:${HOMEBREW_CORE_SHALLOW:+
   git -C "${HOMEBREW_CORE_REPOSITORY}" fetch --unshallow}${HOMEBREW_CASK_SHALLOW:+
   git -C "${HOMEBREW_CASK_REPOSITORY}" fetch --unshallow}
-${SHALLOW_COMMAND_PHRASE} may take a few minutes to run due to the large size of the ${SHALLOW_REPO_PHRASE}.
-This restriction has been made on GitHub's request because updating shallow
-clones is an extremely expensive operation due to the tree layout and traffic of
-Homebrew/homebrew-core and Homebrew/homebrew-cask. We don't do this for you
-automatically to avoid repeatedly performing an expensive unshallow operation in
-CI systems (which should instead be fixed to not use shallow clones). Sorry for
-the inconvenience!
+Fetching the full history may take several minutes.
+In CI, use a full clone to avoid repeating this step.
 EOS
   fi
 
@@ -815,10 +802,9 @@ EOS
         ohai 'Auto-updating Homebrew...' >&2
         if [[ -z "${HOMEBREW_NO_ENV_HINTS}" && -z "${HOMEBREW_AUTO_UPDATE_SECS}" ]]
         then
-          # shellcheck disable=SC2016
-          echo 'Adjust how often this is run with `$HOMEBREW_AUTO_UPDATE_SECS` or disable with' >&2
-          # shellcheck disable=SC2016
-          echo '`$HOMEBREW_NO_AUTO_UPDATE=1`. Hide these hints with `$HOMEBREW_NO_ENV_HINTS=1` (see `man brew`).' >&2
+          echo "Set \`HOMEBREW_AUTO_UPDATE_SECS\` to change the update interval or" >&2
+          echo "\`HOMEBREW_NO_AUTO_UPDATE=1\` to disable automatic updates." >&2
+          echo "Hide these hints with \`HOMEBREW_NO_ENV_HINTS=1\` (see \`man brew\`)." >&2
         fi
       else
         ohai 'Updating Homebrew...' >&2

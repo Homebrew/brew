@@ -562,12 +562,12 @@ class FormulaConflictError < RuntimeError
     message.concat conflicts.map { |c| conflict_message(c) } << ""
     conflict_names = conflicts.map(&:name) * " "
     message << <<~EOS
-      Please `brew unlink #{conflict_names}` before continuing.
+      To unlink the conflicting formulae, run:
+        brew unlink #{conflict_names}
 
-      Unlinking removes a formula's symlinks from #{HOMEBREW_PREFIX}. You can
-      link the formula again after the install finishes. You can `--force` this
-      install, but the build may fail or cause obscure side effects in the
-      resulting software.
+      This removes their symlinks from #{HOMEBREW_PREFIX}. You can link them
+      again after installation. Forcing installation with `--force` can cause
+      build or runtime failures.
     EOS
     message.join("\n")
   end
@@ -753,7 +753,7 @@ class BuildFlagsError < RuntimeError
     message = <<~EOS
       The following #{flag_text}:
         #{flags.join(", ")}
-      #{require_text} building tools, but none are installed.
+      #{require_text} build tools, but none are installed.
       #{DevelopmentTools.installation_instructions} #{bottle_text}
     EOS
 

@@ -115,7 +115,7 @@ RSpec.describe Caveats do
         allow(Utils::Service).to receive_messages(running?: false, systemctl?: true)
         expect(caveats).to include("something else")
         expect(caveats).to include("keg-only")
-        expect(caveats).to include("if you don't want/need a background service")
+        expect(caveats).to include("without a background service, run:")
         expect(caveats.count("\n")).to eq(9)
       end
     end
@@ -188,7 +188,7 @@ RSpec.describe Caveats do
 
         expect(test_f.service?).to be(true)
         expect(caveats).to include("#{test_f.bin}/php test")
-        expect(caveats).to include("background service")
+        expect(caveats).to include("To start #{test_f.full_name} without a background service, run:")
       end
     end
 
@@ -207,7 +207,7 @@ RSpec.describe Caveats do
       it "prints warning", :aggregate_failures do
         expect(Utils::Service).to receive(:launchctl?).and_return(false)
         expect(Utils::Service).to receive(:systemctl?).and_return(false)
-        expect(described_class.new(test_f).caveats).to include("service which can only be used on macOS or systemd!")
+        expect(described_class.new(test_f).caveats).to include("Homebrew could not find launchctl or systemctl.")
       end
     end
 
@@ -343,7 +343,7 @@ RSpec.describe Caveats do
         cmd = "#{HOMEBREW_CELLAR}/formula_name/1.0/bin/cmd"
         caveats = described_class.new(test_f).caveats
 
-        expect(caveats).to include("if you don't want/need a background service", "VAR=\"foo\" #{cmd} start")
+        expect(caveats).to include("without a background service, run:", "VAR=\"foo\" #{cmd} start")
       end
     end
 
@@ -397,10 +397,8 @@ RSpec.describe Caveats do
 
       it "groups them by directory in alphabetical order" do
         expect(described_class.new(f).shadowed_path_text)
-          .to include("commands in /usr/local/bin:\nbar\nfoo\n" \
-                      "The following #{f.name} executables are shadowed by commands in /opt/local/bin:\nbaz\n" \
-                      "Running these by name will not invoke the version provided by Homebrew\n" \
-                      "because the shadowing commands come earlier in your PATH.\n")
+          .to include("commands from /usr/local/bin instead of #{f.name}'s:\nbar\nfoo\n" \
+                      "Your shell uses these commands from /opt/local/bin instead of #{f.name}'s:\nbaz\n")
       end
     end
 
@@ -419,7 +417,8 @@ RSpec.describe Caveats do
         allow($stdout).to receive(:tty?).and_return(true)
         allow(Tty).to receive(:width).and_return(80)
 
-        expect(described_class.new(f).shadowed_path_text).to include("commands in /usr/local/bin:\nbar  foo\n")
+        expect(described_class.new(f).shadowed_path_text)
+          .to include("commands from /usr/local/bin instead of #{f.name}'s:\nbar  foo\n")
       end
     end
 
@@ -504,7 +503,7 @@ RSpec.describe Caveats do
       it "warns for a keg-only formula" do
         text = described_class.new(keg_only_f).shadowed_path_text
         expect(text).to include(
-          "linked foo@2.0 commands in #{sibling_shadower.dirname}:\nfoo\n",
+          "linked foo@2.0 commands from #{sibling_shadower.dirname} instead of foo@1.0's:\nfoo\n",
           "Run `brew link foo@1.0`",
         )
       end
@@ -532,7 +531,7 @@ RSpec.describe Caveats do
         allow(shadower).to receive(:realpath).and_return(shadower)
 
         expect(described_class.new(keg_only_f).shadowed_path_text)
-          .to include("commands in #{shadower.dirname}:\nfoo\n")
+          .to include("commands from #{shadower.dirname} instead of #{f.name}'s:\nfoo\n")
       end
     end
 
@@ -562,7 +561,8 @@ RSpec.describe Caveats do
       allow_any_instance_of(Object).to receive(:which).with("foo", ORIGINAL_PATHS).and_return(shadower)
       allow(shadower).to receive(:realpath).and_return(shadower)
 
-      expect(described_class.new(f).caveats).to include("shadowed by commands in /usr/local/bin:\nfoo\n")
+      expect(described_class.new(f).caveats)
+        .to include("Your shell uses these commands from /usr/local/bin instead of #{f.name}'s:\nfoo\n")
     end
 
     it "is not included in the caveats when `shadowed_path` is false" do
@@ -608,8 +608,8 @@ RSpec.describe Caveats do
       it "annotates sibling-keg shadowers" do
         text = described_class.new(f).shadowed_path_text
         expect(text)
-          .to include("linked #{f.name}@1.0 commands in #{sibling_shadower.dirname}:\nfoo\n")
-          .and include("Run `brew link #{f.name}`").and exclude("shadowed by commands")
+          .to include("linked #{f.name}@1.0 commands from #{sibling_shadower.dirname} instead of #{f.name}'s:\nfoo\n")
+          .and include("Run `brew link #{f.name}`").and exclude("Your shell uses these commands")
       end
     end
 
@@ -636,8 +636,8 @@ RSpec.describe Caveats do
 
       it "annotates only the sibling line" do
         expect(text).to include(
-          "linked #{f.name}@1.0 commands in #{sibling_shadower.dirname}:\nfoo\n",
-          "shadowed by commands in #{bar_shadower.dirname}:\nbar\n",
+          "linked #{f.name}@1.0 commands from #{sibling_shadower.dirname} instead of #{f.name}'s:\nfoo\n",
+          "Your shell uses these commands from #{bar_shadower.dirname} instead of #{f.name}'s:\nbar\n",
           "Run `brew link #{f.name}`",
         )
       end

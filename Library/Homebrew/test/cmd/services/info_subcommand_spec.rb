@@ -14,7 +14,7 @@ RSpec.describe Homebrew::Cmd::Services::InfoSubcommand do
         described_class.new(Homebrew::Cmd::Services.new(%w[info testball]).args,
                             targets: []).run
       end.to raise_error UsageError,
-                         "Invalid usage: Formula(e) missing, please provide a formula name or use `--all`."
+                         "Invalid usage: Specify a formula name or use `--all`."
     end
 
     it "succeeds with items" do

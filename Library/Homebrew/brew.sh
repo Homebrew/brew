@@ -221,9 +221,8 @@ check-run-command-as-root()
   [[ "${HOMEBREW_COMMAND}" == "--prefix" ]] && return
 
   odie <<EOS
-Running Homebrew as root is extremely dangerous and no longer supported.
-As Homebrew does not drop privileges on installation you would be giving all
-build scripts full access to your system.
+Homebrew does not support running as root. Run this command as a regular user.
+As root, build scripts would have full access to your system.
 EOS
 }
 
@@ -280,8 +279,10 @@ setup-locale
 
 if [[ "${HOMEBREW_PREFIX}" == "/" || "${HOMEBREW_PREFIX}" == "/usr" ]]
 then
-  # it may work, but I only see pain this route and don't want to support it
-  odie "Cowardly refusing to continue at this prefix: ${HOMEBREW_PREFIX}"
+  odie <<EOS
+Homebrew does not support ${HOMEBREW_PREFIX} as its installation directory.
+Use the default location for your platform.
+EOS
 fi
 
 #####
