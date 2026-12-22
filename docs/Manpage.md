@@ -181,7 +181,7 @@ and are now no longer needed.
 
 `-n`, `--dry-run`
 
-: List what would be uninstalled, but do not actually uninstall anything.
+: Show what would be uninstalled without uninstalling anything.
 
 ### `bundle` \[*`subcommand`*\]
 
@@ -940,18 +940,17 @@ old. This can be adjusted with `$HOMEBREW_CLEANUP_MAX_AGE_DAYS`.
 
 `--prune`
 
-: Remove all cache files older than specified *`days`*. If you want to remove
-  everything, use `--prune=all`.
+: Remove cache files older than *`days`*. Use `--prune=all` to remove all cached
+  downloads.
 
 `-n`, `--dry-run`
 
-: Show what would be removed, but do not actually remove anything.
+: Show what would be removed without removing anything.
 
 `-s`, `--scrub`
 
-: Scrub the cache, including downloads for even the latest versions. Note that
-  downloads for any installed formulae or casks will still not be deleted. If
-  you want to delete those too: `rm -rf "$(brew --cache)"`
+: Remove cached downloads, including the latest versions. Keep downloads for
+  installed formulae and casks. Use `--prune=all` to remove those too.
 
 `--prune-prefix`
 
@@ -1170,21 +1169,17 @@ Open Homebrew's online documentation at <https://docs.brew.sh> in a browser.
 
 ### `doctor`, `dr` \[`--list-checks`\] \[`--audit-debug`\] \[*`diagnostic_check`* ...\]
 
-Check your system for potential problems. Will exit with a non-zero status if
-any potential problems are found.
-
-Please note that these warnings are just used to help the Homebrew maintainers
-with debugging if you file an issue. If everything you use Homebrew for is
-working fine: please don't worry or file an issue; just ignore this.
+Check your system for potential problems. Exit with a non-zero status if any
+checks report problems.
 
 `--list-checks`
 
-: List all audit methods, which can be run individually if provided as
-  arguments.
+: List available checks. Pass their names to `brew doctor` to run them
+  individually.
 
 `-D`, `--audit-debug`
 
-: Enable debugging and profiling of audit methods.
+: Enable debugging and profiling of checks.
 
 ### `exec`, `x` \[`--formulae=`*`formulae`*\] \[`--sandbox=`*`path`*\] \[`--deny-network`\] \[`--`\] *`command`* \[*`args`* ...\]
 
@@ -1327,8 +1322,7 @@ homepage if no argument is provided.
 
 ### `info`, `abv` \[*`options`*\] \[*`formula`*\|*`cask`* ...\]
 
-Display brief statistics for your Homebrew installation. If a *`formula`* or
-*`cask`* is provided, show summary of information about it.
+Show installation statistics or details about the named formulae and casks.
 
 `--analytics`
 
@@ -1391,15 +1385,17 @@ Display brief statistics for your Homebrew installation. If a *`formula`* or
 Install a *`formula`* or *`cask`*. Additional options specific to a *`formula`*
 may be appended to the command.
 
-Unless `$HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK` is set, `brew upgrade` or `brew
-reinstall` will be run for outdated dependents and dependents with broken
-linkage, respectively.
+Homebrew upgrades a named *`formula`* if it is already installed and outdated.
+Set `HOMEBREW_NO_INSTALL_UPGRADE=1` to skip this upgrade.
 
-Unless `$HOMEBREW_NO_INSTALL_CLEANUP` is set, `brew cleanup` will then be run
-for the installed formulae and casks or, every 30 days, for all packages.
+Homebrew upgrades outdated dependants and reinstalls those with broken library
+links. Set `HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1` to skip this check.
 
-Unless `$HOMEBREW_NO_INSTALL_UPGRADE` is set, `brew install` *`formula`* will
-upgrade *`formula`* if it is already installed but outdated.
+Homebrew runs `brew cleanup` for the installed packages and every 30 days for
+all packages. Set `HOMEBREW_NO_INSTALL_CLEANUP=1` to skip automatic cleanup.
+
+In a terminal, Homebrew asks for confirmation if the plan includes dependencies
+or dependants. It skips the prompt in non-interactive sessions.
 
 `-d`, `--debug`
 
@@ -1423,7 +1419,7 @@ upgrade *`formula`* if it is already installed but outdated.
 
 `-n`, `--dry-run`
 
-: Show what would be installed, but do not actually install anything.
+: Show what would be installed without installing anything.
 
 `--as-dependency`
 
@@ -1432,8 +1428,7 @@ upgrade *`formula`* if it is already installed but outdated.
 
 `-y`, `--no-ask`
 
-: Do not ask for confirmation before downloading and installing. Ask mode is the
-  default. Enabled by default if `$HOMEBREW_NO_ASK` is set.
+: Skip the confirmation prompt. Enabled by default if `$HOMEBREW_NO_ASK` is set.
 
 `--formula`
 
@@ -1582,8 +1577,8 @@ you install formulae and casks but can be useful for manual installations.
 
 `-f`, `--force`
 
-: Allow keg-only formulae to be linked. When linking casks, overwrite existing
-  symlinks originally from the same cask.
+: Link keg-only formulae, except those that could override macOS software in the
+  default prefix. For casks, overwrite existing symlinks from the same cask.
 
 `--HEAD`
 
@@ -1618,8 +1613,8 @@ paths within its current keg. If *`cask`* is provided, list its artifacts.
 
 `--versions`
 
-: Show the version number for installed formulae, or only the specified formulae
-  if *`formula`* are provided.
+: Show installed versions. Supply formula names, or cask names with `--cask`, to
+  limit the list.
 
 `--json`
 
@@ -1725,7 +1720,7 @@ packages.
 
 `-n`, `--dry-run`
 
-: Show what would be migrated, but do not actually migrate anything.
+: Show what would be migrated without migrating anything.
 
 `--formula`
 
@@ -1738,10 +1733,9 @@ packages.
 ### `missing` \[`--hide=`\] \[*`formula`*\|*`cask`* ...\]
 
 Check the given *`formula`* kegs and *`cask`* installations for missing
-dependencies. If no *`formula`* or *`cask`* are provided, check all kegs and
-casks. Will exit with a non-zero status if any kegs or casks are found to be
-missing dependencies. Print installation instructions to standard error unless
-`--hide` is used.
+dependencies. With no arguments, check all installed formulae and casks. Exit
+with a non-zero status if any dependencies are missing. Print installation
+instructions to standard error unless `--hide` is used.
 
 `--hide`
 
@@ -1900,12 +1894,14 @@ Uninstall and then reinstall a *`formula`* or *`cask`* using the same options it
 was originally installed with, plus any appended options specific to a
 *`formula`*.
 
-Unless `$HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK` is set, `brew upgrade` or `brew
-reinstall` will be run for outdated dependents and dependents with broken
-linkage, respectively.
+Homebrew upgrades outdated dependants and reinstalls those with broken library
+links. Set `HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1` to skip this check.
 
-Unless `$HOMEBREW_NO_INSTALL_CLEANUP` is set, `brew cleanup` will then be run
-for the reinstalled formulae and casks or, every 30 days, for all packages.
+Homebrew runs `brew cleanup` for the reinstalled packages and every 30 days for
+all packages. Set `HOMEBREW_NO_INSTALL_CLEANUP=1` to skip automatic cleanup.
+
+In a terminal, Homebrew asks for confirmation if the plan includes dependencies
+or dependants. It skips the prompt in non-interactive sessions.
 
 `-d`, `--debug`
 
@@ -1928,8 +1924,7 @@ for the reinstalled formulae and casks or, every 30 days, for all packages.
 
 `-y`, `--no-ask`
 
-: Do not ask for confirmation before downloading and reinstalling. Ask mode is
-  the default. Enabled by default if `$HOMEBREW_NO_ASK` is set.
+: Skip the confirmation prompt. Enabled by default if `$HOMEBREW_NO_ASK` is set.
 
 `--formula`
 
@@ -2113,7 +2108,7 @@ line; lines starting with `#` are comments. Changes take effect on the next
 : Stop all services and unregister them from launching at login (or boot),
   unless `--keep` is specified.
 
-\[`sudo`\] `brew services start` (*`formula`*\|`--all`) \[`--file=`\]
+\[`sudo`\] `brew services start` (*`formula`*\|`--all`) \[`--file=`*`path`*\]
 
 : Start the service *`formula`* immediately and register it to launch at login
   (or boot).
@@ -2126,9 +2121,9 @@ line; lines starting with `#` are comments. Changes take effect on the next
 
 : Start all services and register them to launch at login (or boot).
 
-\[`sudo`\] `brew services run` (*`formula`*\|`--all`) \[`--file=`\]
+`brew services run` (*`formula`*\|`--all`) \[`--file=`*`path`*\]
 
-: Run the service *`formula`* without registering to launch at login (or boot).
+: Run *`formula`* as your own user without registering it at login.
 
 `--file`
 
@@ -2136,9 +2131,9 @@ line; lines starting with `#` are comments. Changes take effect on the next
 
 `--all`
 
-: Run all services without registering them to launch at login (or boot).
+: Run all services as your own user without registering them at login.
 
-\[`sudo`\] `brew services restart` (*`formula`*\|`--all`) \[`--file=`\]
+\[`sudo`\] `brew services restart` (*`formula`*\|`--all`) \[`--file=`*`path`*\]
 
 : Stop (if necessary) and start the service *`formula`* immediately and register
   it to launch at login (or boot).
@@ -2173,7 +2168,7 @@ line; lines starting with `#` are comments. Changes take effect on the next
 
 \[`sudo`\] `brew services info` (*`formula`*\|`--all`) \[`--json`\]
 
-: List all managed services for the current user (or root).
+: Show details for the selected services.
 
 `--all`
 
@@ -2331,8 +2326,7 @@ Uninstall a *`formula`* or *`cask`*.
 
 `-n`, `--dry-run`
 
-: Show what would be uninstalled and autoremoved, but do not actually remove
-  anything.
+: Show what would be uninstalled and autoremoved without removing anything.
 
 `--zap`
 
@@ -2417,8 +2411,7 @@ or `~/.homebrew/trust.json` otherwise.
 
 ### `update`, `up` \[*`options`*\]
 
-Fetch the newest version of Homebrew and all formulae from GitHub using `git`(1)
-and perform any necessary migrations.
+Update Homebrew, refresh formula and cask data and run any required migrations.
 
 `--auto-update`
 
@@ -2444,24 +2437,27 @@ really fast.
 
 ### `update-reset` \[*`repository`* ...\]
 
-Fetch and reset Homebrew and all tap repositories (or any specified
-*`repository`*) using `git`(1) to their latest `origin/HEAD`.
+Fetch and reset the specified repositories. With no arguments, reset Homebrew
+and all taps. Homebrew itself may reset to a release tag.
 
-*Note:* this will destroy all your uncommitted or committed changes.
+*Save your work first.* This discards local changes and can remove commits from
+the branch being reset.
 
 ### `upgrade` \[*`options`*\] \[*`installed_formula`*\|*`installed_cask`* ...\]
 
-Upgrade outdated, unpinned packages using the same options they were originally
-installed with, plus any appended brew formula options. If *`cask`* or
-*`formula`* are specified, upgrade only the given *`cask`* or *`formula`*
-(unless they are pinned; see `pin`, `unpin`).
+Upgrade outdated, unpinned packages using their original installation options
+and any additional formula options. Specify *`formula`* or *`cask`* names to
+limit the upgrade to those packages. See `pin` and `unpin`.
 
-Unless `$HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK` is set, `brew upgrade` or `brew
-reinstall` will be run for outdated dependents and dependents with broken
-linkage, respectively.
+Homebrew upgrades outdated dependants and reinstalls those with broken library
+links. Set `HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1` to skip this check.
 
-Unless `$HOMEBREW_NO_INSTALL_CLEANUP` is set, `brew cleanup` will then be run
-for the upgraded formulae and casks or, every 30 days, for all packages.
+Homebrew runs `brew cleanup` for the upgraded packages and every 30 days for all
+packages. Set `HOMEBREW_NO_INSTALL_CLEANUP=1` to skip automatic cleanup.
+
+In a terminal, Homebrew asks for confirmation if the plan includes packages you
+did not name. With no names, it asks before any upgrades. It skips the prompt in
+non-interactive sessions.
 
 `-d`, `--debug`
 
@@ -2485,7 +2481,7 @@ for the upgraded formulae and casks or, every 30 days, for all packages.
 
 `-n`, `--dry-run`
 
-: Show what would be upgraded, but do not actually upgrade anything.
+: Show what would be upgraded without upgrading anything.
 
 `--minimum-version`
 
@@ -2505,8 +2501,7 @@ for the upgraded formulae and casks or, every 30 days, for all packages.
 
 `-y`, `--no-ask`
 
-: Do not ask for confirmation before downloading and upgrading. Ask mode is the
-  default. Enabled by default if `$HOMEBREW_NO_ASK` is set.
+: Skip the confirmation prompt. Enabled by default if `$HOMEBREW_NO_ASK` is set.
 
 `--formula`
 
@@ -2696,12 +2691,11 @@ installed by other package managers are not scanned.
 
 ### `which-formula` \[`--explain`\] *`command`* \[...\]
 
-Show which formula(e) provides the given command.
+List formulae that provide a *`command`*.
 
 `--explain`
 
-: Output explanation of how to get *`command`* by installing one of the
-  providing formulae.
+: Show how to install *`command`* with Homebrew.
 
 ### `--cache` \[*`options`*\] \[*`formula`*\|*`cask`* ...\]
 
@@ -2753,11 +2747,11 @@ would be installed, without any sort of versioned directory as the last path.
 
 ### `--cellar` \[*`formula`* ...\]
 
-Display Homebrew's Cellar path. *Default:* `$(brew --prefix)/Cellar`, or if that
-directory doesn't exist, `$(brew --repository)/Cellar`.
+Show the Cellar this installation uses. Homebrew uses `$(brew
+--repository)/Cellar` if it exists and `$(brew --prefix)/Cellar` otherwise.
 
-If *`formula`* is provided, display the location in the Cellar where *`formula`*
-would be installed, without any sort of versioned directory as the last path.
+With a *`formula`* name, show its directory in the Cellar without a version
+number.
 
 ### `--env`, `environment` \[`--shell=`\] \[`--plain`\] \[*`formula`* ...\]
 
@@ -2801,10 +2795,8 @@ Only use `sudo` if you trust the prefix owner.
 
 ### `--repository`, `--repo` \[*`tap`* ...\]
 
-Display where Homebrew's Git repository is located.
-
-If *`user`*`/`*`repo`* are provided, display where tap *`user`*`/`*`repo`*'s
-directory is located.
+Show the location of Homebrew's Git repository. With a tap name, show the
+directory for *`user`*`/`*`repo`*.
 
 ### `--taps`
 
@@ -4849,12 +4841,8 @@ For MDM configuration, package restrictions and policy ownership, see:
 
 `HOMEBREW_EDITOR`
 
-: Use this editor when editing a single formula, or several formulae in the same
-  directory.
-  
-  *Note:* `brew edit` will open all of Homebrew as discontinuous files and
-  directories. Visual Studio Code can handle this correctly in project mode, but
-  many editors will do strange things in this case.
+: Choose an editor for `brew edit`. To edit Homebrew itself, use an editor that
+  can open a project directory.
   
   *Default:* `$EDITOR` or `$VISUAL`.
 
@@ -5036,13 +5024,13 @@ For MDM configuration, package restrictions and policy ownership, see:
 
 `HOMEBREW_NO_ANALYTICS`
 
-: If set, do not send analytics. Google Analytics were destroyed. For more
-  information, see: <https://docs.brew.sh/Analytics>
+: If set, do not send analytics. For more information, see:
+  <https://docs.brew.sh/Analytics>
 
 `HOMEBREW_NO_ASK`
 
-: If set, do not enable default ask mode. This does not disable an explicit
-  `--ask`.
+: If set, skip the default confirmation prompts for `install`, `reinstall` and
+  `upgrade`.
 
 `HOMEBREW_NO_AUTOREMOVE`
 

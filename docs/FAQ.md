@@ -259,7 +259,10 @@ You don’t have to submit modifications back to `homebrew/core`, just edit the 
 
 Note that if you are editing a core formula or cask you must set `HOMEBREW_NO_INSTALL_FROM_API=1` before using `brew install` or `brew update` otherwise they will ignore your local changes and default to the API.
 
-To undo all changes you have made to any of Homebrew's repositories, run `brew update-reset`. It will revert to the upstream state on all Homebrew's repositories.
+To reset Homebrew and all taps, run `brew update-reset`.
+Save your work first.
+This discards local changes and can remove commits from the branch being reset.
+Homebrew itself may reset to a release tag.
 
 ## Can I make new formulae?
 
@@ -296,9 +299,14 @@ Homebrew's creator @mxcl wasn't too concerned with the beer theme and didn't con
 
 ## What does "keg-only" mean?
 
-It means the formula is installed only into the Cellar and is not linked into the default prefix. This means most tools will not find it. You can see why a formula was installed as keg-only, and instructions for including it in your `PATH`, by running `brew info <formula>`.
+Homebrew installs a keg-only formula in the Cellar and skips linking it into the Homebrew prefix by default.
+This means most tools will not find it automatically.
+Run `brew info <formula>` to see why it is keg-only and how to add its commands to your `PATH`.
 
-You can [modify a tool's build configuration](How-to-Build-Software-Outside-Homebrew-with-Homebrew-keg-only-Dependencies.md) to find keg-only dependencies. Or, you can link in the formula if you need to with `brew link <formula>`, though this can cause unexpected behaviour if you are shadowing macOS software.
+You can [configure a build to find keg-only dependencies](How-to-Build-Software-Outside-Homebrew-with-Homebrew-keg-only-Dependencies.md).
+To link a versioned formula, run `brew link <formula>`.
+Other keg-only formulae require `--force`.
+Even with `--force`, Homebrew will not link formulae that could override macOS software in the default prefix.
 
 ## How can I specify different configure arguments for a formula?
 

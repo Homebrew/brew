@@ -7,6 +7,11 @@ require "cmd/shared_examples/args_parse"
 RSpec.describe Homebrew::Cmd::Services do
   it_behaves_like "parseable arguments"
 
+  it "places optional sudo before brew in the usage banner" do
+    expect(described_class.parser.generate_help_text(remaining_args: ["start"]))
+      .to start_with("Usage: [sudo] brew services start (formula|--all) [--file=path]")
+  end
+
   it "sets canonical subcommand names", :aggregate_failures do
     expect(described_class.new([]).args.subcommand).to eq("list")
     expect(described_class.new(%w[i testball]).args.subcommand).to eq("info")
@@ -21,7 +26,7 @@ RSpec.describe Homebrew::Cmd::Services do
     "start"   => "Start all services and register them to launch at login (or boot).",
     "stop"    => "Stop all services and unregister them from launching at login (or boot), " \
                  "unless `--keep` is specified.",
-    "run"     => "Run all services without registering them to launch at login (or boot).",
+    "run"     => "Run all services as your own user without registering them at login.",
     "restart" => "Restart all services.",
     "kill"    => "Stop all services immediately but keep them registered to launch at login (or boot).",
     "info"    => "List all managed services.",

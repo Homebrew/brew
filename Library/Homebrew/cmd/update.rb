@@ -11,7 +11,7 @@ module Homebrew
 
       cmd_args do
         description <<~EOS
-          Fetch the newest version of Homebrew and all formulae from GitHub using `git`(1) and perform any necessary migrations.
+          Update Homebrew, refresh formula and cask data and run any required migrations.
         EOS
         # Keep in sync with `homebrew-update` in `cmd/update.sh`.
         switch "--merge",

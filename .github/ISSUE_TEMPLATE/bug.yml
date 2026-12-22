@@ -4,7 +4,10 @@ type: "Bug"
 body:
   - type: markdown
     attributes:
-      value: We may close your issue without comment if you don't fill out the checklist below and provide ALL requested information (even if you think it's irrelevant). If you won't use the issue template, we may block you from submitting future issues to Homebrew.
+      value: |
+        Complete the checklist and include all requested information so maintainers can investigate. For help or questions, use [Homebrew Discussions](https://github.com/orgs/Homebrew/discussions).
+
+        We may close incomplete issues without comment. If you will not use the issue template, we may block you from submitting future issues to Homebrew.
   - type: textarea
     attributes:
       render: shell

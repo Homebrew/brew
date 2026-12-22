@@ -23,8 +23,8 @@ module Homebrew
                description: "List files which would be linked or deleted by " \
                             "`brew link --overwrite` without actually linking or deleting any files."
         switch "-f", "--force",
-               description: "Allow keg-only formulae to be linked. When linking casks, overwrite " \
-                            "existing symlinks originally from the same cask."
+               description: "Link keg-only formulae, except those that could override macOS software " \
+                            "in the default prefix. For casks, overwrite existing symlinks from the same cask."
         switch "--HEAD",
                description: "Link the HEAD version of the formula if it is installed."
         switch "--formula", "--formulae",

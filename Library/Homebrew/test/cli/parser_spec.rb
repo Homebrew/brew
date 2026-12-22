@@ -761,7 +761,7 @@ RSpec.describe Homebrew::CLI::Parser do
 
         subcommand "install", default: true do
           usage_banner <<~EOS
-            `test install`:
+            `brew test install`:
             Install dependencies.
           EOS
           switch "--force"
@@ -770,7 +770,7 @@ RSpec.describe Homebrew::CLI::Parser do
 
         subcommand "info", aliases: ["i"] do
           usage_banner <<~EOS
-            `test info` <service>:
+            `brew test info` <service>:
             Show service information.
           EOS
           switch "--json"
@@ -787,7 +787,7 @@ RSpec.describe Homebrew::CLI::Parser do
         expect(parser.subcommands.map(&:name)).to eq(%w[install info])
         expect(parser.subcommands.last.aliases).to eq(["i"])
         expect(parser.subcommands.last.description).to eq("Show service information.")
-        expect(parser.subcommands.last.usage_banner).to include("`test info` <service>:")
+        expect(parser.subcommands.last.usage_banner).to include("`brew test info` <service>:")
       end
     end
 
@@ -798,7 +798,7 @@ RSpec.describe Homebrew::CLI::Parser do
 
           subcommand "install", default: true do
             usage_banner <<~EOS
-              `test install`:
+              `brew test install`:
               Install dependencies.
             EOS
             named_args :none
@@ -806,7 +806,7 @@ RSpec.describe Homebrew::CLI::Parser do
 
           subcommand "legacy" do
             usage_banner <<~EOS
-              `test legacy`:
+              `brew test legacy`:
               Do nothing.
             EOS
             named_args :none
@@ -824,7 +824,7 @@ RSpec.describe Homebrew::CLI::Parser do
     end
 
     it "combines subcommand usage banners with the main usage banner" do
-      expect(subcommand_parser.usage_banner_text).to include("`test install`:", "Show service information.")
+      expect(subcommand_parser.usage_banner_text).to include("`brew test install`:", "Show service information.")
     end
 
     it "generates usage-error help for the matched subcommand", :aggregate_failures do

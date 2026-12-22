@@ -13,7 +13,7 @@ module Homebrew
 
         subcommand_args aliases: %w[launch load s l] do
           usage_banner <<~EOS
-            [`sudo`] `brew services start` (<formula>|`--all`) [`--file=`]:
+            [`sudo`] `brew services start` (<formula>|`--all`) [`--file=`<path>]:
             Start the service <formula> immediately and register it to launch at login (or boot).
           EOS
           named_args :service

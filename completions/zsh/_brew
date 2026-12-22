@@ -158,10 +158,10 @@ __brew_internal_commands() {
   commands=(
     '--cache:Display Homebrew'\''s download cache'
     '--caskroom:Display Homebrew'\''s Caskroom path'
-    '--cellar:Display Homebrew'\''s Cellar path'
+    '--cellar:Show the Cellar this installation uses'
     '--env:Summarise Homebrew'\''s build environment as a plain list'
     '--prefix:Display Homebrew'\''s install path'
-    '--repository:Display where Homebrew'\''s Git repository is located'
+    '--repository:Show the location of Homebrew'\''s Git repository'
     '--taps:Display the path to Homebrew’s Taps directory'
     '--version:Print the version numbers of Homebrew, Homebrew/homebrew-core and Homebrew/homebrew-cask (if tapped) to standard output'
     'alias:Show an alias'\''s command'
@@ -208,7 +208,7 @@ __brew_internal_commands() {
     'gist-logs:Upload logs for a failed build of formula to a new Gist'
     'help:Outputs the usage instructions for `brew` command'
     'home:Open a formula or cask'\''s homepage in a browser, or open Homebrew'\''s own homepage if no argument is provided'
-    'info:Display brief statistics for your Homebrew installation'
+    'info:Show installation statistics or details about the named formulae and casks'
     'install:Install a formula or cask'
     'install-bundler-gems:Install Homebrew'\''s Bundler gems'
     'irb:Enter the interactive Homebrew Ruby shell'
@@ -260,19 +260,19 @@ __brew_internal_commands() {
     'unpin:Unpin the specified package, allowing it to be upgraded by `brew upgrade` formula or cask'
     'untap:Remove a tapped formula repository'
     'untrust:Stop trusting non-official tap formulae, casks or commands'
-    'update:Fetch the newest version of Homebrew and all formulae from GitHub using `git`(1) and perform any necessary migrations'
+    'update:Update Homebrew, refresh formula and cask data and run any required migrations'
     'update-if-needed:Runs `brew update --auto-update` only if needed'
     'update-perl-resources:Update versions for CPAN resource blocks in formula'
     'update-python-resources:Update versions for PyPI resource blocks in formula'
-    'update-reset:Fetch and reset Homebrew and all tap repositories (or any specified repository) using `git`(1) to their latest `origin/HEAD`'
+    'update-reset:Fetch and reset the specified repositories'
     'update-test:Run a test of `brew update` with a new repository clone'
-    'upgrade:Upgrade outdated, unpinned packages using the same options they were originally installed with, plus any appended brew formula options'
+    'upgrade:Upgrade outdated, unpinned packages using their original installation options and any additional formula options'
     'uses:Show formulae and casks that specify formula as a dependency; that is, show dependents of formula'
     'vendor-gems:Install and commit Homebrew'\''s vendored gems'
     'verify:Verify the build provenance of `homebrew/core` bottles against the Sigstore attestations published with them'
     'version-install:Extract a specific version of formula into a personal tap and install it'
     'vulns:Check formula for known security vulnerabilities using the OSV.dev database'
-    'which-formula:Show which formula(e) provides the given command'
+    'which-formula:List formulae that provide a command'
     'which-update:Database update for `brew which-formula`'
   )
   if [[ -n ${HOMEBREW_DEVELOPER:-} ]]; then
@@ -580,7 +580,7 @@ _brew_audit() {
 _brew_autoremove() {
   _arguments \
     '--debug[Display any debugging information]' \
-    '--dry-run[List what would be uninstalled, but do not actually uninstall anything]' \
+    '--dry-run[Show what would be uninstalled without uninstalling anything]' \
     '--help[Show this message]' \
     '--quiet[Make some output more quiet]' \
     '--verbose[Make some output more verbose]'
@@ -1094,12 +1094,12 @@ _brew_cat() {
 _brew_cleanup() {
   _arguments \
     '--debug[Display any debugging information]' \
-    '--dry-run[Show what would be removed, but do not actually remove anything]' \
+    '--dry-run[Show what would be removed without removing anything]' \
     '--help[Show this message]' \
-    '--prune[Remove all cache files older than specified days. If you want to remove everything, use `--prune=all`]' \
+    '--prune[Remove cache files older than days. Use `--prune=all` to remove all cached downloads]' \
     '--prune-prefix[Only prune the symlinks and directories from the prefix and remove no other files]' \
     '--quiet[Make some output more quiet]' \
-    '--scrub[Scrub the cache, including downloads for even the latest versions. Note that downloads for any installed formulae or casks will still not be deleted. If you want to delete those too: `rm -rf "$(brew --cache)"`]' \
+    '--scrub[Remove cached downloads, including the latest versions. Keep downloads for installed formulae and casks. Use `--prune=all` to remove those too]' \
     '--verbose[Make some output more verbose]' \
     - formula \
     '*:formula:__brew_formulae' \
@@ -1410,10 +1410,10 @@ _brew_docs() {
 # brew doctor
 _brew_doctor() {
   _arguments \
-    '--audit-debug[Enable debugging and profiling of audit methods]' \
+    '--audit-debug[Enable debugging and profiling of checks]' \
     '--debug[Display any debugging information]' \
     '--help[Show this message]' \
-    '--list-checks[List all audit methods, which can be run individually if provided as arguments]' \
+    '--list-checks[List available checks. Pass their names to `brew doctor` to run them individually]' \
     '--quiet[Make some output more quiet]' \
     '--verbose[Make some output more verbose]' \
     - diagnostic_check \
@@ -1778,7 +1778,7 @@ _brew_install() {
     '(--cask)--debug-symbols[Generate debug symbols on build. Source will be retained in a cache directory]' \
     '(--formula)--dictionarydir[Target location for Dictionaries (default: `~/Library/Dictionaries`)]' \
     '--display-times[Print install times for each package at the end of the run. Enabled by default if `$HOMEBREW_DISPLAY_INSTALL_TIMES` is set]' \
-    '--dry-run[Show what would be installed, but do not actually install anything]' \
+    '--dry-run[Show what would be installed without installing anything]' \
     '(--cask)--fetch-HEAD[Fetch the upstream repository to detect if the HEAD installation of the formula is outdated. Otherwise, the repository'\''s HEAD will only be checked for updates when a new stable or development version has been released]' \
     '(--formula)--fontdir[Target location for Fonts (default: `~/Library/Fonts`)]' \
     '(--adopt)--force[Install formulae without checking for previously installed keg-only or non-migrated versions. When installing casks, overwrite existing files (binaries and symlinks are excluded, unless originally from the same cask)]' \
@@ -1794,7 +1794,7 @@ _brew_install() {
     '(--formula)--keyboard-layoutdir[Target location for Keyboard Layouts (default: `/Library/Keyboard Layouts`)]' \
     '(--formula)--language[Comma-separated list of language codes to prefer for cask installation. The first matching language is used, otherwise it reverts to the cask'\''s default language. The default value is the language of your system]' \
     '(--formula)--mdimporterdir[Target location for Spotlight Plugins (default: `~/Library/Spotlight`)]' \
-    '--no-ask[Do not ask for confirmation before downloading and installing. Ask mode is the default. Enabled by default if `$HOMEBREW_NO_ASK` is set]' \
+    '--no-ask[Skip the confirmation prompt. Enabled by default if `$HOMEBREW_NO_ASK` is set]' \
     '--no-binaries[Disable/enable linking of helper executables (default: enabled)]' \
     '(--cask --ignore-dependencies)--only-dependencies[Install the dependencies with specified options but do not install the formula itself]' \
     '(--cask)--overwrite[Delete files that already exist in the prefix while linking]' \
@@ -1867,7 +1867,7 @@ _brew_link() {
     '(--cask)--HEAD[Link the HEAD version of the formula if it is installed]' \
     '--debug[Display any debugging information]' \
     '--dry-run[List files which would be linked or deleted by `brew link --overwrite` without actually linking or deleting any files]' \
-    '--force[Allow keg-only formulae to be linked. When linking casks, overwrite existing symlinks originally from the same cask]' \
+    '--force[Link keg-only formulae, except those that could override macOS software in the default prefix. For casks, overwrite existing symlinks from the same cask]' \
     '--help[Show this message]' \
     '--overwrite[Delete files that already exist in the prefix while linking]' \
     '--quiet[Make some output more quiet]' \
@@ -1910,7 +1910,7 @@ _brew_list() {
     '(--cask --versions --multiple --pinned -l)--poured-from-bottle[List the formulae installed from a bottle]' \
     '--quiet[Make some output more quiet]' \
     '--verbose[Make some output more verbose]' \
-    '(--installed-on-request --no-installed-on-request --poured-from-bottle --built-from-source -1 -l -r -t --full-name)--versions[Show the version number for installed formulae, or only the specified formulae if formula are provided]' \
+    '(--installed-on-request --no-installed-on-request --poured-from-bottle --built-from-source -1 -l -r -t --full-name)--versions[Show installed versions. Supply formula names, or cask names with `--cask`, to limit the list]' \
     '(--versions --multiple --pinned)-1[Force output to be one entry per line. This is the default when output is not to a terminal]' \
     '(--installed-on-request --no-installed-on-request --poured-from-bottle --built-from-source --versions --multiple --pinned --full-name)-l[List formulae and/or casks in long format. Has no effect when a formula or cask name is passed as an argument]' \
     '(--versions --multiple --pinned --full-name)-r[Reverse the order of formula and/or cask sorting to list the oldest entries first. Has no effect when a formula or cask name is passed as an argument]' \
@@ -1979,7 +1979,7 @@ _brew_mcp_server() {
 _brew_migrate() {
   _arguments \
     '--debug[Display any debugging information]' \
-    '--dry-run[Show what would be migrated, but do not actually migrate anything]' \
+    '--dry-run[Show what would be migrated without migrating anything]' \
     '--force[Treat installed formula and provided formula as if they are from the same taps and migrate them anyway]' \
     '--help[Show this message]' \
     '--quiet[Make some output more quiet]' \
@@ -2227,7 +2227,7 @@ _brew_reinstall() {
     '(--formula)--keyboard-layoutdir[Target location for Keyboard Layouts (default: `/Library/Keyboard Layouts`)]' \
     '(--formula)--language[Comma-separated list of language codes to prefer for cask installation. The first matching language is used, otherwise it reverts to the cask'\''s default language. The default value is the language of your system]' \
     '(--formula)--mdimporterdir[Target location for Spotlight Plugins (default: `~/Library/Spotlight`)]' \
-    '--no-ask[Do not ask for confirmation before downloading and reinstalling. Ask mode is the default. Enabled by default if `$HOMEBREW_NO_ASK` is set]' \
+    '--no-ask[Skip the confirmation prompt. Enabled by default if `$HOMEBREW_NO_ASK` is set]' \
     '--no-binaries[Disable/enable linking of helper executables (default: enabled)]' \
     '(--formula)--prefpanedir[Target location for Preference Panes (default: `~/Library/PreferencePanes`)]' \
     '(--formula)--qlplugindir[Target location for Quick Look Plugins (default: `~/Library/QuickLook`)]' \
@@ -2343,7 +2343,7 @@ _brew_services() {
     'load:Start the service formula immediately and register it to launch at login (or boot)'
     's:Start the service formula immediately and register it to launch at login (or boot)'
     'l:Start the service formula immediately and register it to launch at login (or boot)'
-    'run:Run the service formula without registering to launch at login (or boot)'
+    'run:Run formula as your own user without registering it at login'
     'restart:Stop (if necessary) and start the service formula immediately and register it to launch at login (or boot)'
     'relaunch:Stop (if necessary) and start the service formula immediately and register it to launch at login (or boot)'
     'reload:Stop (if necessary) and start the service formula immediately and register it to launch at login (or boot)'
@@ -2352,8 +2352,8 @@ _brew_services() {
     'ls:List information about all managed services for the current user (or root)'
     'kill:Stop the service formula immediately but keep it registered to launch at login (or boot)'
     'k:Stop the service formula immediately but keep it registered to launch at login (or boot)'
-    'info:List all managed services for the current user (or root)'
-    'i:List all managed services for the current user (or root)'
+    'info:Show details for the selected services'
+    'i:Show details for the selected services'
     'cleanup:Remove all unused services'
     'clean:Remove all unused services'
     'cl:Remove all unused services'
@@ -2403,7 +2403,7 @@ start|launch|load|s|l)
         ;;
 run)
         _arguments \
-          '(--file)--all[Run all services without registering them to launch at login (or boot)]' \
+          '(--file)--all[Run all services as your own user without registering them at login]' \
           '--debug[Display any debugging information]' \
           '(--all)--file[Use the service file from this location to `run` the service]' \
           '--help[Show this message]' \
@@ -2751,7 +2751,7 @@ _brew_unbottled() {
 _brew_uninstall() {
   _arguments \
     '--debug[Display any debugging information]' \
-    '--dry-run[Show what would be uninstalled and autoremoved, but do not actually remove anything]' \
+    '--dry-run[Show what would be uninstalled and autoremoved without removing anything]' \
     '--force[Delete all installed versions of formula. Uninstall even if cask is not installed, overwrite existing files and ignore errors when removing files]' \
     '--help[Show this message]' \
     '--ignore-dependencies[Don'\''t fail uninstall, even if formula is a dependency of any installed formulae]' \
@@ -2977,7 +2977,7 @@ _brew_upgrade() {
     '(--cask)--debug-symbols[Generate debug symbols on build. Source will be retained in a cache directory]' \
     '(--formula)--dictionarydir[Target location for Dictionaries (default: `~/Library/Dictionaries`)]' \
     '--display-times[Print install times for each package at the end of the run. Enabled by default if `$HOMEBREW_DISPLAY_INSTALL_TIMES` is set]' \
-    '--dry-run[Show what would be upgraded, but do not actually upgrade anything]' \
+    '--dry-run[Show what would be upgraded without upgrading anything]' \
     '(--cask)--fetch-HEAD[Fetch the upstream repository to detect if the HEAD installation of the formula is outdated. Otherwise, the repository'\''s HEAD will only be checked for updates when a new stable or development version has been released]' \
     '(--formula)--fontdir[Target location for Fonts (default: `~/Library/Fonts`)]' \
     '--force[Install formulae without checking for previously installed keg-only or non-migrated versions. When installing casks, overwrite existing files (binaries and symlinks are excluded, unless originally from the same cask)]' \
@@ -2994,7 +2994,7 @@ _brew_upgrade() {
     '(--formula)--language[Comma-separated list of language codes to prefer for cask installation. The first matching language is used, otherwise it reverts to the cask'\''s default language. The default value is the language of your system]' \
     '(--formula)--mdimporterdir[Target location for Spotlight Plugins (default: `~/Library/Spotlight`)]' \
     '--minimum-version[Only upgrade a named formula or cask with an installed version below the given minimum version]' \
-    '--no-ask[Do not ask for confirmation before downloading and upgrading. Ask mode is the default. Enabled by default if `$HOMEBREW_NO_ASK` is set]' \
+    '--no-ask[Skip the confirmation prompt. Enabled by default if `$HOMEBREW_NO_ASK` is set]' \
     '--no-binaries[Disable/enable linking of helper executables (default: enabled)]' \
     '(--formula)--no-quit[Prevent running cask applications from being quit during upgrade. Enabled by default if `$HOMEBREW_NO_UPGRADE_QUIT_CASKS` is set]' \
     '(--cask)--overwrite[Delete files that already exist in the prefix while linking]' \
@@ -3113,7 +3113,7 @@ _brew_vulns() {
 _brew_which_formula() {
   _arguments \
     '--debug[Display any debugging information]' \
-    '--explain[Output explanation of how to get command by installing one of the providing formulae]' \
+    '--explain[Show how to install command with Homebrew]' \
     '--help[Show this message]' \
     '--quiet[Make some output more quiet]' \
     '--verbose[Make some output more verbose]' \

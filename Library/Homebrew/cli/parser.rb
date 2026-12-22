@@ -580,13 +580,15 @@ module Homebrew
 
       sig { params(remaining_args: T.nilable(T::Array[String])).returns(String) }
       def generate_help_text(remaining_args: nil)
+        usage = "Usage: brew"
         help_text = if remaining_args.nil? || @subcommands.empty?
           @parser.to_s
         elsif (subcommand = remaining_args.filter_map do |arg|
           subcommand_for_name(arg) unless arg.start_with?("-")
         end.first)
+          usage = "Usage:"
           parts = T.let([], T::Array[String])
-          parts << (subcommand.usage_banner || "`#{@command_name} #{subcommand.name}`").sub(/\A`brew /, "`")
+          parts << (subcommand.usage_banner || "`brew #{@command_name} #{subcommand.name}`")
           option_summaries = option_summaries_text(subcommand.name)
           parts << option_summaries if option_summaries.present?
           parts.join("\n\n")
@@ -619,7 +621,7 @@ module Homebrew
 
         Formatter.format_help_text(help_text, width: Formatter::COMMAND_DESC_WIDTH)
                  .gsub(/\n.*?@@HIDDEN@@.*?(?=\n)/, "")
-                 .sub(/^/, "#{Tty.bold}Usage: brew#{Tty.reset} ")
+                 .sub(/^/, "#{Tty.bold}#{usage}#{Tty.reset} ")
                  .gsub(/`(.*?)`/m, "#{Tty.bold}\\1#{Tty.reset}")
                  .gsub(%r{<[^\s]+?://[^\s]+?>}) { |url| Formatter.url(url) }
                  .gsub(/\*.*?\*|<.*?>/m) do |underlined|

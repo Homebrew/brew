@@ -15,10 +15,10 @@ module Homebrew
 
       cmd_args do
         description <<~EOS
-          Show which formula(e) provides the given command.
+          List formulae that provide a <command>.
         EOS
         switch "--explain",
-               description: "Output explanation of how to get <command> by installing one of the providing formulae."
+               description: "Show how to install <command> with Homebrew."
         named_args :command, min: 1
       end
     end
