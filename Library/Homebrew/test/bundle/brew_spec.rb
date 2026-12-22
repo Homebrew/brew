@@ -29,29 +29,23 @@ RSpec.describe Homebrew::Bundle::Brew do
                       linked?:                false,
                       keg_only?:              true,
                       pinned?:                false,
-                      outdated?:              false,
-                      stable:                 instance_double(SoftwareSpec, bottle_defined?: false, bottled?: false),
-                      tap:                    instance_double(Tap, official?: false))
+                      outdated?:              false)
     end
-    let(:foo_hash) do
+    let(:foo_details) do
       {
-        aliases:                ["foobar"],
-        any_version_installed?: true,
-        args:                   [],
-        bottle:                 false,
-        bottled:                false,
-        conflicts_with:         [],
-        dependencies:           [],
-        desc:                   "foobar",
-        full_name:              "qux/quuz/foo",
-        installed_on_request?:  true,
-        link?:                  nil,
-        name:                   "foo",
-        oldnames:               ["oldfoo"],
-        outdated?:              false,
-        pinned?:                false,
-        version:                nil,
-        official_tap:           false,
+        aliases:               ["foobar"],
+        any_version_installed: true,
+        args:                  [],
+        conflicts_with:        [],
+        dependencies:          [],
+        desc:                  "foobar",
+        full_name:             "qux/quuz/foo",
+        installed_on_request:  true,
+        link:                  nil,
+        name:                  "foo",
+        oldnames:              ["oldfoo"],
+        outdated:              false,
+        pinned:                false,
       }
     end
     let(:bar) do
@@ -71,18 +65,7 @@ RSpec.describe Homebrew::Bundle::Brew do
                       keg_only?:              false,
                       pinned?:                true,
                       outdated?:              true,
-                      linked_keg:,
-                      stable:                 instance_double(SoftwareSpec, bottle_defined?: true, bottled?: true),
-                      tap:                    instance_double(Tap, official?: true),
-                      bottle_hash:            {
-                        cellar: ":any",
-                        files:  {
-                          big_sur: {
-                            sha256: "abcdef",
-                            url:    "https://brew.sh//foo-1.0.big_sur.bottle.tar.gz",
-                          },
-                        },
-                      })
+                      linked_keg:)
     end
     let(:baz) do
       instance_double(Formula,
@@ -99,29 +82,23 @@ RSpec.describe Homebrew::Bundle::Brew do
                       linked?:                false,
                       keg_only?:              false,
                       pinned?:                false,
-                      outdated?:              false,
-                      stable:                 instance_double(SoftwareSpec, bottle_defined?: false, bottled?: false),
-                      tap:                    instance_double(Tap, official?: false))
+                      outdated?:              false)
     end
-    let(:baz_hash) do
+    let(:baz_details) do
       {
-        aliases:                [],
-        any_version_installed?: true,
-        args:                   [],
-        bottle:                 false,
-        bottled:                false,
-        conflicts_with:         [],
-        dependencies:           ["bar"],
-        desc:                   "",
-        full_name:              "bazzles/bizzles/baz",
-        installed_on_request?:  true,
-        link?:                  false,
-        name:                   "baz",
-        oldnames:               [],
-        outdated?:              false,
-        pinned?:                false,
-        version:                nil,
-        official_tap:           false,
+        aliases:               [],
+        any_version_installed: true,
+        args:                  [],
+        conflicts_with:        [],
+        dependencies:          ["bar"],
+        desc:                  "",
+        full_name:             "bazzles/bizzles/baz",
+        installed_on_request:  true,
+        link:                  false,
+        name:                  "baz",
+        oldnames:              [],
+        outdated:              false,
+        pinned:                false,
       }
     end
 
@@ -145,9 +122,7 @@ RSpec.describe Homebrew::Bundle::Brew do
                       linked?:                false,
                       keg_only?:              true,
                       pinned?:                false,
-                      outdated?:              false,
-                      stable:                 instance_double(SoftwareSpec, bottle_defined?: false, bottled?: false),
-                      tap:                    instance_double(Tap, official?: false))
+                      outdated?:              false)
     end
 
     before do
@@ -157,6 +132,64 @@ RSpec.describe Homebrew::Bundle::Brew do
     describe "#formulae" do
       it "returns an empty array when no formulae are installed" do
         expect(dumper.formulae).to be_empty
+      end
+
+      it "returns an array for all formulae", :aggregate_failures do
+        bar_details = {
+          aliases:               [],
+          any_version_installed: true,
+          args:                  [],
+          conflicts_with:        [],
+          dependencies:          [],
+          desc:                  "barfoo",
+          full_name:             "bar",
+          installed_on_request:  false,
+          link:                  nil,
+          name:                  "bar",
+          oldnames:              [],
+          outdated:              true,
+          pinned:                true,
+        }
+        expect(Formula).to receive(:installed).and_return([foo, bar, baz])
+        expect_bar_receipt
+        expect(dumper.formulae).to match([
+          have_attributes(bar_details),
+          have_attributes(baz_details),
+          have_attributes(foo_details),
+        ])
+      end
+
+      it "warns and continues on cyclic dependencies instead of exiting", :aggregate_failures do
+        cyclic_foo = formula_double_depending_on("foo", "bar")
+        cyclic_bar = formula_double_depending_on("bar", "foo")
+        expect(Formula).to receive(:installed).and_return([cyclic_foo, cyclic_bar])
+
+        expect { dumper.formulae }.to output(/found a circular dependency/).to_stderr
+        expect(dumper.formulae.map(&:full_name)).to contain_exactly("foo", "bar")
+      end
+
+      test_each([
+        [true, true, "brew install bar foo"],
+        [false, false, "brew install --as-dependency bar foo"],
+        [true, false, "brew install foo\n  brew install --as-dependency bar"],
+        [false, true, "brew install bar\n  brew install --as-dependency foo"],
+      ]) do |foo_requested, bar_requested, install_commands|
+        it "preserves dependency status with foo requested: #{foo_requested} and bar requested: #{bar_requested}" do
+          allow(Formula).to receive(:installed).and_return([
+            formula_double_depending_on("foo", "bar", installed_on_request: foo_requested),
+            formula_double_depending_on("bar", "foo", installed_on_request: bar_requested),
+          ])
+
+          expect { dumper.formulae }.to output(<<~EOS).to_stderr
+            Warning: Formulae dependency graph sorting found a circular dependency:
+              bar, foo
+            This is usually caused by stale dependency data in installed keg tabs.
+            If it persists, run the following commands and try again:
+              brew update
+              brew uninstall --ignore-dependencies --force bar foo
+              #{install_commands}
+          EOS
+        end
       end
     end
 
@@ -173,51 +206,14 @@ RSpec.describe Homebrew::Bundle::Brew do
     end
 
     describe "#formulae_by_full_name" do
-      it "returns an empty hash when no formulae are installed" do
-        expect(dumper.formulae_by_full_name).to eql({})
-      end
-
-      it "returns an empty hash for an unavailable formula", :aggregate_failures do
+      it "returns nil for an unavailable formula", :aggregate_failures do
         expect(Formula).to receive(:[]).with("bar").and_raise(FormulaUnavailableError.new("bar"))
-        expect(dumper.formulae_by_full_name("bar")).to eql({})
+        expect(dumper.formulae_by_full_name("bar")).to be_nil
       end
 
-      it "warns and continues on cyclic dependencies instead of exiting", :aggregate_failures do
-        cyclic_foo = formula_double_depending_on("foo", "bar")
-        cyclic_bar = formula_double_depending_on("bar", "foo")
-        expect(Formula).to receive(:installed).and_return([cyclic_foo, cyclic_bar])
-
-        expect { dumper.formulae_by_full_name }.to output(/found a circular dependency/).to_stderr
-        expect(dumper.formulae.map { |f| f[:full_name] }).to contain_exactly("foo", "bar")
-      end
-
-      test_each([
-        [true, true, "brew install bar foo"],
-        [false, false, "brew install --as-dependency bar foo"],
-        [true, false, "brew install foo\n  brew install --as-dependency bar"],
-        [false, true, "brew install bar\n  brew install --as-dependency foo"],
-      ]) do |foo_requested, bar_requested, install_commands|
-        it "preserves dependency status with foo requested: #{foo_requested} and bar requested: #{bar_requested}" do
-          allow(Formula).to receive(:installed).and_return([
-            formula_double_depending_on("foo", "bar", installed_on_request: foo_requested),
-            formula_double_depending_on("bar", "foo", installed_on_request: bar_requested),
-          ])
-
-          expect { dumper.formulae_by_full_name }.to output(<<~EOS).to_stderr
-            Warning: Formulae dependency graph sorting found a circular dependency:
-              bar, foo
-            This is usually caused by stale dependency data in installed keg tabs.
-            If it persists, run the following commands and try again:
-              brew update
-              brew uninstall --ignore-dependencies --force bar foo
-              #{install_commands}
-          EOS
-        end
-      end
-
-      it "returns a hash for a formula", :aggregate_failures do
+      it "returns the details for a formula", :aggregate_failures do
         expect(Formula).to receive(:[]).with("qux/quuz/foo").and_return(foo)
-        expect(dumper.formulae_by_full_name("qux/quuz/foo")).to eql(foo_hash)
+        expect(dumper.formulae_by_full_name("qux/quuz/foo")).to have_attributes(foo_details)
       end
 
       it "keeps only formula names from a tab's runtime dependencies", :aggregate_failures do
@@ -225,57 +221,13 @@ RSpec.describe Homebrew::Bundle::Brew do
                       "qux/quuz/foo", "baz"]
         expect(Formula).to receive(:[]).with("bar").and_return(bar)
         expect_bar_receipt(dependencies: full_names)
-        expect(dumper.formulae_by_full_name("bar")[:dependencies]).to eq(["qux/quuz/foo", "baz"])
+        expect(dumper.formulae_by_full_name("bar")&.dependencies).to eq(["qux/quuz/foo", "baz"])
       end
 
       it "treats a keg without an install receipt as installed on request", :aggregate_failures do
         expect(Formula).to receive(:[]).with("bar").and_return(bar)
         expect_bar_receipt(present: false)
-        expect(dumper.formulae_by_full_name("bar")[:installed_on_request?]).to be(true)
-      end
-
-      it "returns an array for all formulae", :aggregate_failures do
-        bar_hash = {
-          aliases:                [],
-          any_version_installed?: true,
-          args:                   [],
-          bottle:                 {
-            cellar: ":any",
-            files:  {
-              big_sur: {
-                sha256: "abcdef",
-                url:    "https://brew.sh//foo-1.0.big_sur.bottle.tar.gz",
-              },
-            },
-          },
-          bottled:                true,
-          conflicts_with:         [],
-          dependencies:           [],
-          desc:                   "barfoo",
-          full_name:              "bar",
-          installed_on_request?:  false,
-          link?:                  nil,
-          name:                   "bar",
-          oldnames:               [],
-          outdated?:              true,
-          pinned?:                true,
-          version:                "1.0",
-          official_tap:           true,
-        }
-        expect(Formula).to receive(:installed).and_return([foo, bar, baz])
-        expect_bar_receipt
-        expect(dumper.formulae_by_full_name).to eql({
-          "bar"                 => bar_hash,
-          "qux/quuz/foo"        => foo_hash,
-          "bazzles/bizzles/baz" => baz_hash,
-        })
-      end
-    end
-
-    describe "#formulae_by_name" do
-      it "returns a hash for a formula", :aggregate_failures do
-        expect(Formula).to receive(:[]).with("foo").and_return(foo)
-        expect(dumper.formulae_by_name("foo")).to eql(foo_hash)
+        expect(dumper.formulae_by_full_name("bar")&.installed_on_request).to be(true)
       end
     end
 
@@ -772,9 +724,9 @@ RSpec.describe Homebrew::Bundle::Brew do
         described_class.reset!
         expect(described_class).to receive(:formulae).and_return(
           [
-            { name: "a", outdated?: true },
-            { name: "b", outdated?: true },
-            { name: "c", outdated?: false },
+            Homebrew::Bundle::Brew::FormulaDetails.new(name: "a", full_name: "a", outdated: true),
+            Homebrew::Bundle::Brew::FormulaDetails.new(name: "b", full_name: "b", outdated: true),
+            Homebrew::Bundle::Brew::FormulaDetails.new(name: "c", full_name: "c", outdated: false),
           ],
         )
         expect(described_class.outdated_formulae).to eql(%w[a b])
@@ -786,9 +738,9 @@ RSpec.describe Homebrew::Bundle::Brew do
         described_class.reset!
         expect(described_class).to receive(:formulae).and_return(
           [
-            { name: "a", pinned?: true },
-            { name: "b", pinned?: true },
-            { name: "c", pinned?: false },
+            Homebrew::Bundle::Brew::FormulaDetails.new(name: "a", full_name: "a", pinned: true),
+            Homebrew::Bundle::Brew::FormulaDetails.new(name: "b", full_name: "b", pinned: true),
+            Homebrew::Bundle::Brew::FormulaDetails.new(name: "c", full_name: "c", pinned: false),
           ],
         )
         expect(described_class.pinned_formulae).to eql(%w[a b])
@@ -801,24 +753,8 @@ RSpec.describe Homebrew::Bundle::Brew do
         allow_any_instance_of(Formula).to receive(:outdated?).and_return(true)
         allow(Formula).to receive(:installed_formula_names).and_return(%w[foo bar])
         allow(described_class).to receive_messages(outdated_formulae: %w[bar], formulae: [
-          {
-            name:         "foo",
-            full_name:    "homebrew/tap/foo",
-            aliases:      ["foobar"],
-            args:         [],
-            version:      "1.0",
-            dependencies: [],
-            requirements: [],
-          },
-          {
-            name:         "bar",
-            full_name:    "bar",
-            aliases:      [],
-            args:         [],
-            version:      "1.0",
-            dependencies: [],
-            requirements: [],
-          },
+          Homebrew::Bundle::Brew::FormulaDetails.new(name: "foo", full_name: "homebrew/tap/foo", aliases: ["foobar"]),
+          Homebrew::Bundle::Brew::FormulaDetails.new(name: "bar", full_name: "bar"),
         ])
         stub_formula_loader formula("foo") {
           T.bind(self, T.class_of(Formula))

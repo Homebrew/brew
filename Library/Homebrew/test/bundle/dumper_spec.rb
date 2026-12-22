@@ -69,18 +69,10 @@ RSpec.describe Homebrew::Bundle::Dumper do
       allow(tap).to receive(:matches_reference?) { |reference| reference == "thirdparty/tap" }
       allow(Tap).to receive(:select).and_return([tap])
       allow(Homebrew::Bundle::Brew).to receive(:formulae).and_return([
-        {
-          args:                  [],
-          full_name:             "thirdparty/tap/requested",
-          installed_on_request?: true,
-          link?:                 nil,
-        },
-        {
-          args:                  [],
-          full_name:             "thirdparty/tap/dependency",
-          installed_on_request?: false,
-          link?:                 nil,
-        },
+        Homebrew::Bundle::Brew::FormulaDetails.new(name: "requested", full_name: "thirdparty/tap/requested",
+                                                   installed_on_request: true),
+        Homebrew::Bundle::Brew::FormulaDetails.new(name: "dependency", full_name: "thirdparty/tap/dependency",
+                                                   installed_on_request: false),
       ])
       allow(Homebrew::Bundle::Brew::Services).to receive(:started?).and_return(false)
       allow(Homebrew::Trust).to receive(:trusted_entries).with(:tap).and_return([])

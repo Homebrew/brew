@@ -161,11 +161,10 @@ RSpec.describe Homebrew::Cmd::Bundle::CleanupSubcommand do
 
     context "with installed formulae from multiple taps and a cask dependency" do
       before do
-        dependencies_arrays_hash = { dependencies: [] }
         build_dependencies = { "hasbuilddependency1" => "builddependency1",
                                "hasbuilddependency2" => "builddependency2",
                                "hasbuilddependency3" => "builddependency3" }
-        formulae_hash = [
+        formulae = [
           { name: "a2", full_name: "a2", aliases: ["a"], dependencies: ["d"] },
           { name: "c", full_name: "c" },
           { name: "d", full_name: "homebrew/tap/d", aliases: ["d2"] },
@@ -183,13 +182,13 @@ RSpec.describe Homebrew::Cmd::Bundle::CleanupSubcommand do
           { name: "builddependency3", full_name: "builddependency3" },
           { name: "caskdependency", full_name: "homebrew/tap/caskdependency" },
           { name: "pinned", full_name: "pinned" },
-        ].map { |formula| dependencies_arrays_hash.merge(formula) }
-        allow(Homebrew::Bundle::Brew).to receive(:formulae).and_return(formulae_hash)
+        ].map { |details| Homebrew::Bundle::Brew::FormulaDetails.new(**details) }
+        allow(Homebrew::Bundle::Brew).to receive(:formulae).and_return(formulae)
 
         built_from_source = %w[hasbuilddependency2 builddependency3]
-        formulae_hash.each do |hash_formula|
-          name = hash_formula[:name]
-          full_name = hash_formula[:full_name]
+        formulae.each do |details|
+          name = details.name
+          full_name = details.full_name
           tap = Tap.fetch(Utils.tap_from_full_name(full_name) || "homebrew/core")
           f = formula(name, tap:) do
             T.bind(self, T.class_of(Formula))
@@ -199,7 +198,7 @@ RSpec.describe Homebrew::Cmd::Bundle::CleanupSubcommand do
           stub_formula_loader f, full_name
           # A build dependency stays for a formula built from source or when it was built from source itself.
           tab = instance_double(Tab, poured_from_bottle: built_from_source.exclude?(name))
-          allow(f).to receive_messages(installed_runtime_dependency_names: hash_formula[:dependencies],
+          allow(f).to receive_messages(installed_runtime_dependency_names: details.dependencies,
                                        any_installed_keg: instance_double(Keg, tab:),
                                        bottled?: true, pour_bottle?: true, pinned?: name == "pinned")
         end
@@ -232,7 +231,7 @@ RSpec.describe Homebrew::Cmd::Bundle::CleanupSubcommand do
         described_class.read_dsl_from_brewfile!
 
         allow(Homebrew::Bundle::Brew).to receive(:formulae).and_return([
-          { name: "foo", full_name: "homebrew/tap/foo", dependencies: [] },
+          Homebrew::Bundle::Brew::FormulaDetails.new(name: "foo", full_name: "homebrew/tap/foo"),
         ])
         stub_formula_loader formula("foo", tap: Tap.fetch("homebrew/tap")) {
           T.bind(self, T.class_of(Formula))
@@ -310,7 +309,9 @@ RSpec.describe Homebrew::Cmd::Bundle::CleanupSubcommand do
     context "when computing which formulae to uninstall" do
       before do
         name = full_name ="c"
-        allow(Homebrew::Bundle::Brew).to receive(:formulae).and_return([{ name:, full_name: }])
+        allow(Homebrew::Bundle::Brew).to receive(:formulae).and_return([Homebrew::Bundle::Brew::FormulaDetails.new(
+          name:, full_name:,
+        )])
         f = formula(name) do
           T.bind(self, T.class_of(Formula))
           url "#{name}-1.0"
@@ -339,7 +340,9 @@ RSpec.describe Homebrew::Cmd::Bundle::CleanupSubcommand do
           f
         end
         allow(Homebrew::Bundle::Brew).to receive(:formulae)
-          .and_return(formulae.map { |f| { name: f.name, full_name: f.full_name } })
+          .and_return(formulae.map { |f|
+                        Homebrew::Bundle::Brew::FormulaDetails.new(name: f.name, full_name: f.full_name)
+                      })
         keg = instance_double(Keg, keepme_refs: ["/some/file"])
         formulae.fetch(0).rack.mkpath
         allow(formulae.fetch(0)).to receive_messages(installed_kegs:                     [keg],
@@ -354,8 +357,8 @@ RSpec.describe Homebrew::Cmd::Bundle::CleanupSubcommand do
     context "with a formula installed from HEAD" do
       before do
         allow(Homebrew::Bundle::Brew).to receive(:formulae).and_return([
-          { name: "g", full_name: "homebrew/tap/g" },
-          { name: "headdependency", full_name: "headdependency" },
+          Homebrew::Bundle::Brew::FormulaDetails.new(name: "g", full_name: "homebrew/tap/g"),
+          Homebrew::Bundle::Brew::FormulaDetails.new(name: "headdependency", full_name: "headdependency"),
         ])
         head_formula = formula("g", tap: Tap.fetch("homebrew/tap")) do
           T.bind(self, T.class_of(Formula))
@@ -384,7 +387,8 @@ RSpec.describe Homebrew::Cmd::Bundle::CleanupSubcommand do
     describe ".formulae_to_uninstall" do
       before do
         allow(Homebrew::Bundle::Brew).to receive(:formulae)
-          .and_return([{ name: "deleted", full_name: "homebrew/tap/deleted" }])
+          .and_return([Homebrew::Bundle::Brew::FormulaDetails.new(name:      "deleted",
+                                                                  full_name: "homebrew/tap/deleted")])
         allow(Formulary).to receive(:loader_for).with(/deleted/, any_args).and_call_original
         keg_path = HOMEBREW_CELLAR/"deleted/1.0"
         (keg_path/".brew").mkpath

@@ -32,7 +32,7 @@ module Homebrew
         selected_package_types[:brew] = formulae
         selected_package_types[:cask] = casks
         dumped_formulae = if formulae
-          Homebrew::Bundle::Brew.formulae.filter_map { |f| f[:full_name] if f[:installed_on_request?] }
+          Homebrew::Bundle::Brew.formulae.filter_map { |f| f.full_name if f.installed_on_request }
         else
           []
         end

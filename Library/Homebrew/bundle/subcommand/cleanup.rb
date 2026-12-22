@@ -277,9 +277,9 @@ module Homebrew
           require "bundle/brew"
           current_formulae = Homebrew::Bundle::Brew.formulae
           current_formulae.reject! do |f|
-            Homebrew::Bundle::Brew.formula_in_array?(f[:full_name], kept_formulae)
+            Homebrew::Bundle::Brew.formula_in_array?(f.full_name, kept_formulae)
           end
-          current_formulae.map { |f| f[:full_name] }
+          current_formulae.map(&:full_name)
         end
 
         sig { params(global: T::Boolean, file: T.nilable(String)).returns(T::Array[String]) }
@@ -302,10 +302,10 @@ module Homebrew
             # Keep formulae with keepme references and what `brew autoremove` keeps
             # for them and the Brewfile, as `brew uninstall` refuses to remove it.
             installed = Homebrew::Bundle::Brew.formulae.map do |f|
-              Formulary.resolve(f[:full_name])
+              Formulary.resolve(f.full_name)
             rescue FormulaUnavailableError
               # A formula that was deleted from its tap is loaded from its keg.
-              Formulary.from_rack(HOMEBREW_CELLAR/f[:name])
+              Formulary.from_rack(HOMEBREW_CELLAR/f.name)
             end
             removable = installed.reject do |f|
               Homebrew::Bundle::Brew.formula_in_array?(f.full_name, kept_formulae) ||
