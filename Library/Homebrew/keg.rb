@@ -541,8 +541,8 @@ class Keg
 
     optlink(verbose:, dry_run:, overwrite:) unless dry_run
 
-    # yeah indeed, you have to force anything you need in the main tree into
-    # these dirs REMEMBER that *NOT* everything needs to be in the main tree
+    # Anything needed in the main tree has to be explicitly linked into these
+    # dirs but not everything needs to be in the main tree.
     link_dir("etc", verbose:, dry_run:, overwrite:) { :mkpath }
     link_dir("bin", verbose:, dry_run:, overwrite:) { :skip_dir }
     link_dir("sbin", verbose:, dry_run:, overwrite:) { :skip_dir }
@@ -986,7 +986,7 @@ class Keg
           make_relative_symlink dst, src, verbose:, dry_run:, overwrite:
         end
       elsif src.directory?
-        # if the dst dir already exists, then great! walk the rest of the tree tho
+        # if the dst dir already exists, keep walking the rest of the tree
         next if dst.directory? && !dst.symlink?
 
         # no need to put .app bundles in the path, the user can just use

@@ -782,7 +782,7 @@ module Homebrew
               "tap_git_path"     => formula.tap_path.to_s.delete_prefix("#{tap_path}/"),
               "tap_git_revision" => tap_git_revision,
               "tap_git_remote"   => tap_git_remote,
-              # descriptions can contain emoji. sigh.
+              # Descriptions can contain emoji so remove any non-ASCII characters.
               "desc"             => formula.desc.to_s.encode(
                 Encoding.find("ASCII"),
                 invalid: :replace, undef: :replace, replace: "",

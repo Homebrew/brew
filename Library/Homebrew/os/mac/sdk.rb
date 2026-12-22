@@ -140,7 +140,7 @@ module OS
       sig { override.returns(String) }
       def sdk_prefix
         @sdk_prefix ||= begin
-          # Xcode.prefix is pretty smart, so let's look inside to find the sdk
+          # Xcode.prefix handles non-default Xcode locations, so look inside it to find the SDK
           sdk_prefix = "#{Xcode.prefix}/Platforms/MacOSX.platform/Developer/SDKs"
 
           # Finally query Xcode itself (this is slow, so check it last)

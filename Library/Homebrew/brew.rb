@@ -19,7 +19,7 @@ if $PROGRAM_NAME != __FILE__ && !$PROGRAM_NAME.end_with?("/bin/ruby-prof")
   raise "#{__FILE__} must not be loaded via `require`."
 end
 
-std_trap = trap("INT") { exit! 130 } # no backtrace thanks
+std_trap = trap("INT") { exit! 130 } # exit without a backtrace
 
 require_relative "global"
 require "utils/output"

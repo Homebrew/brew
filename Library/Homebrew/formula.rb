@@ -263,8 +263,8 @@ class Formula # rubocop:disable Metrics/ClassLength
 
   # The {BuildOptions} or {Tab} for this {Formula}. Lists the arguments passed
   # and any {.option}s in the {Formula}. Note that these may differ at
-  # different times during the installation of a {Formula}. This is annoying
-  # but is the result of state that we're trying to eliminate.
+  # different times during the installation of a {Formula}. This is the result
+  # of state that we're trying to eliminate.
   sig { returns(T.any(BuildOptions, Tab)) }
   attr_reader :build
 
@@ -4785,7 +4785,7 @@ class Formula # rubocop:disable Metrics/ClassLength
       exclude_packages: nil,
       dependencies: nil
     )
-      # Sadly `v1, v2, v3 = [v1, v2, v3].map { |x| Array(x) }` does not work
+      # `v1, v2, v3 = [v1, v2, v3].map { |x| Array(x) }` does not work
       # for typechecker
       extra_packages = Array(extra_packages)
       exclude_packages = Array(exclude_packages)
@@ -5152,7 +5152,7 @@ class Formula # rubocop:disable Metrics/ClassLength
       specs.each { |spec| spec.fails_with(compiler, &block) }
     end
 
-    # A test is required for new formulae and makes us happy.
+    # A test is required for new formulae.
     #
     # The block will create, run in and delete a temporary directory.
     #

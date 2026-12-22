@@ -40,7 +40,7 @@ module Homebrew
         Systemctl.executable.present?
       end
 
-      # Woohoo, we are root dude!
+      # Whether the current process is running as root.
       sig { returns(T::Boolean) }
       def self.root?
         Process.euid.zero?

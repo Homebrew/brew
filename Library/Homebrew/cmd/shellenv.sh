@@ -4,7 +4,8 @@
 # HOMEBREW_REPOSITORY is set by bin/brew
 # Leading colon in MANPATH prepends default man dirs to search path in Linux and macOS.
 # Trailing colon in INFOPATH appends the default info dirs to the search path.
-# Please do not submit PRs to remove it!
+# Please do not submit PRs to remove these colons! Without them, only the listed
+# dirs are searched and the default dirs are ignored.
 # shellcheck disable=SC2154
 homebrew-shellenv()
 {

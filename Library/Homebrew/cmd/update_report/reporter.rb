@@ -45,7 +45,7 @@ class Reporter
   def initialize(tap, api_names_txt: nil, api_names_before_txt: nil, api_dir_prefix: nil)
     @tap = tap
 
-    # This is slightly involved/weird but all the #report logic is shared so it's worth it.
+    # API and Git updates need different state here but share all the #report logic.
     if installed_from_api?(api_names_txt, api_names_before_txt, api_dir_prefix)
       @api_names_txt = T.let(api_names_txt, T.nilable(Pathname))
       @api_names_before_txt = T.let(api_names_before_txt, T.nilable(Pathname))
@@ -421,7 +421,7 @@ class Reporter
     @diff ||= T.let(nil, T.nilable(String))
     @diff ||= if installed_from_api?
       # Hack `git diff` output with regexes to look like `git diff-tree` output.
-      # Yes, I know this is a bit filthy but it saves duplicating the #report logic.
+      # This saves duplicating the #report logic.
       diff_output = Utils.popen_read("git", "diff", "--no-ext-diff", api_names_before_txt, api_names_txt)
       header_regex = /^(---|\+\+\+) /
       add_delete_characters = ["+", "-"].freeze

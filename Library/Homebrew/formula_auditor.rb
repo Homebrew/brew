@@ -457,7 +457,7 @@ module Homebrew
       return unless @core_tap
       return if formula.tap&.audit_exception :versioned_dependencies_conflicts_allowlist, formula.name
 
-      # The number of conflicts on Linux is absurd.
+      # There are too many conflicts on Linux to check them there yet.
       # TODO: remove this and check these there too.
       return if Homebrew::SimulateSystem.simulating_or_running_on_linux?
 

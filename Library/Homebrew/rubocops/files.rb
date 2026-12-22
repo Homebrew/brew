@@ -12,7 +12,7 @@ module RuboCop
         def audit_formula(formula_nodes)
           return unless file_path
 
-          # Codespaces routinely screws up all permissions so don't complain there.
+          # Codespaces routinely sets incorrect permissions so don't complain there.
           return if ENV["CODESPACES"] || ENV["HOMEBREW_CODESPACES"]
 
           offending_node(formula_nodes.node)

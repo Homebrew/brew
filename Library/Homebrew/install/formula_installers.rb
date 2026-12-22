@@ -97,9 +97,8 @@ module Homebrew
         formula.print_tap_action
       end
 
-      # first we unlink the currently active keg for this formula otherwise it is
-      # possible for the existing build to interfere with the build we are about to
-      # do! Seriously, it happens!
+      # First unlink the currently active keg for this formula, otherwise the
+      # existing build can interfere with the build we are about to do.
       kegs.each(&:unlink) if kegs.present?
 
       formula_installer.install
