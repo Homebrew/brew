@@ -9,6 +9,10 @@ module RuboCop
         :"on_#{option}"
       end
       ON_SYSTEM_METHODS = T.let(on_system_methods.freeze, T::Array[Symbol])
+      ARCH_BLOCK_METHODS = [:on_arm, :on_intel].freeze
+      macos_block_methods = ON_SYSTEM_METHODS - ARCH_BLOCK_METHODS - [:on_linux]
+      MACOS_BLOCK_METHODS = T.let(macos_block_methods.freeze, T::Array[Symbol])
+      OS_BLOCK_METHODS = T.let([*MACOS_BLOCK_METHODS, :on_linux, :on_system].freeze, T::Array[Symbol])
       on_system_methods_stanza_order = [
         :arm,
         :intel,

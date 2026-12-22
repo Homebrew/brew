@@ -3,6 +3,7 @@
 
 require "macos_version"
 require "rubocops/cask/constants/stanza"
+require "rubocops/shared/depends_on_helper"
 
 module RuboCop
   module Cop
@@ -10,6 +11,7 @@ module RuboCop
       class OSDependsOn < Base
         extend AutoCorrector
         include RangeHelp
+        include DependsOnHelper
 
         MACOS_ONLY_CASK_STANZAS = [
           :app,
@@ -34,7 +36,6 @@ module RuboCop
 
         CASK_STANZA_ORDER = T.let(RuboCop::Cask::Constants::STANZA_ORDER, T::Array[Symbol])
         MACOS_DEPENDENCY_STANZAS = [:macos, :maximum_macos].freeze
-        LINUX_DEPENDENCY_STANZAS = [:linux].freeze
 
         RESTRICT_ON_SEND = [:depends_on].freeze
 
@@ -91,11 +92,8 @@ module RuboCop
             hash = pair.parent
             next unless hash&.hash_type?
 
-            os_block = node.each_ancestor(:block).any? do |ancestor|
-              method = ancestor.method_name
-              method == :on_system ||
-                (RuboCop::Cask::Constants::ON_SYSTEM_METHODS.include?(method) &&
-                 ![:on_arm, :on_intel].include?(method))
+            os_block = node.each_ancestor(:any_block).any? do |ancestor|
+              RuboCop::Cask::Constants::OS_BLOCK_METHODS.include?(ancestor.method_name)
             end
             tagged_formula = pair.value.array_type? && !pair.value.values.one?
             message = if os_block
@@ -139,12 +137,13 @@ module RuboCop
 
         sig { params(node: RuboCop::AST::SendNode).void }
         def check_conflicting_os_requirements(node)
-          return if !bare_os_depends_on?(node, :linux) && !top_level_macos_depends_on?(node)
+          return if !bare_os_depends_on?(node, :linux) &&
+                    depends_on_pairs(node).none? { |pair| MACOS_DEPENDENCY_STANZAS.include?(symbol_key(pair)) }
           return unless sibling_depends_on_calls(node).any? do |sibling|
             next false if sibling == node
 
             if bare_os_depends_on?(node, :linux)
-              bare_os_depends_on?(sibling, :macos) || top_level_macos_depends_on?(sibling)
+              required_os(sibling) == :macos
             else
               bare_os_depends_on?(sibling, :linux)
             end
@@ -164,9 +163,7 @@ module RuboCop
             send_node = T.cast(send_node, RuboCop::AST::SendNode)
             next false if send_node.method_name != :depends_on
 
-            bare_os_depends_on?(send_node, :macos) || bare_os_depends_on?(send_node, :linux) ||
-              top_level_macos_depends_on?(send_node) ||
-              depends_on_pairs(send_node).any? { |pair| LINUX_DEPENDENCY_STANZAS.include?(symbol_key(pair)) }
+            required_os(send_node)
           end
           return if os_depends_on
 
@@ -263,23 +260,6 @@ module RuboCop
           stanza.source_range
         end
 
-        sig { params(node: RuboCop::AST::SendNode).returns(T::Array[RuboCop::AST::PairNode]) }
-        def depends_on_pairs(node)
-          node.arguments.filter_map do |argument|
-            next unless argument.hash_type?
-
-            argument.pairs
-          end.flatten
-        end
-
-        sig { params(pair: RuboCop::AST::PairNode).returns(T.nilable(Symbol)) }
-        def symbol_key(pair)
-          key = pair.key
-          return unless key.sym_type?
-
-          key.value
-        end
-
         sig { params(node: RuboCop::AST::SendNode).returns(T::Array[RuboCop::AST::SendNode]) }
         def sibling_depends_on_calls(node)
           parent = node.parent
@@ -290,11 +270,6 @@ module RuboCop
         sig { params(node: RuboCop::AST::SendNode, os: Symbol).returns(T::Boolean) }
         def bare_os_depends_on?(node, os)
           !!(node.first_argument&.sym_type? && node.first_argument.value == os)
-        end
-
-        sig { params(node: RuboCop::AST::SendNode).returns(T::Boolean) }
-        def top_level_macos_depends_on?(node)
-          depends_on_pairs(node).any? { |pair| MACOS_DEPENDENCY_STANZAS.include?(symbol_key(pair)) }
         end
       end
     end

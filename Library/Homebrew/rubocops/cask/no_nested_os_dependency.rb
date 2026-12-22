@@ -12,12 +12,6 @@ module RuboCop
       # the dependency requires knowing the cask's intended platform support.
       class NoNestedOSDependency < Base
         OS_DEPENDENCIES = [:macos, :linux].freeze
-        ARCH_BLOCK_METHODS = [:on_arm, :on_intel].freeze
-        os_block_methods = [
-          *RuboCop::Cask::Constants::ON_SYSTEM_METHODS.reject { |method| ARCH_BLOCK_METHODS.include?(method) },
-          :on_system,
-        ]
-        OS_BLOCK_METHODS = T.let(os_block_methods.freeze, T::Array[Symbol])
         OS_DISPLAY_NAMES = T.let({ macos: "macOS", linux: "Linux" }.freeze, T::Hash[Symbol, String])
         MSG = "A bare %<os_name>s dependency must not be nested in this conditional block. " \
               "Move it to the top level if the cask is %<os_name>s-only; otherwise remove it."
@@ -63,10 +57,10 @@ module RuboCop
           block_methods = if os == :linux
             [*RuboCop::Cask::Constants::ON_SYSTEM_METHODS, :on_system]
           else
-            OS_BLOCK_METHODS
+            RuboCop::Cask::Constants::OS_BLOCK_METHODS
           end
           nested_in_disallowed_block = T.let(false, T::Boolean)
-          node.each_ancestor(:block) do |ancestor|
+          node.each_ancestor(:any_block) do |ancestor|
             next unless ancestor.is_a?(RuboCop::AST::BlockNode)
 
             return nested_in_disallowed_block if ancestor.cask_block?
