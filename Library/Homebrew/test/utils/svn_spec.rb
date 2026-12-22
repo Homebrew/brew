@@ -75,8 +75,10 @@ RSpec.describe Utils::Svn do
         expect(described_class).not_to be_remote_exists("blah")
       end
 
-      it "returns true when remote exists", :needs_network, :needs_svn do
-        expect(described_class).to be_remote_exists("https://svn.code.sf.net/p/ctags/code/trunk")
+      it "returns true when remote exists", :needs_svnadmin do
+        repo = mktmpdir
+        SystemCommand.safe_system "svnadmin", "create", repo
+        expect(described_class).to be_remote_exists("file://#{repo}")
       end
     end
   end
