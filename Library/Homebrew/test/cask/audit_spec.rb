@@ -22,6 +22,16 @@ RSpec.describe Cask::Audit, :cask do
   let(:audit_options) { {} }
   let(:audit) { described_class.new(cask, **audit_options) }
 
+  # Autobumps with corrections that `valid_bump?` doesn't accept are never published.
+  after do
+    if audit_options[:fix] && audit.errors.any? { |error| error[:corrected] }
+      bumped = cask.sourcefile_path.read.sub("1.0", "1.1")
+      unless Utils::AST::CaskAST.valid_bump?(cask.source, bumped, version: "1.1")
+        raise "`Utils::AST::CaskAST.valid_bump?` must accept this `brew audit --fix` correction."
+      end
+    end
+  end
+
   matcher :pass do
     match do |audit|
       !audit.errors?
