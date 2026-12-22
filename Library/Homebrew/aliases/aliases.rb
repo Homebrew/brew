@@ -28,7 +28,7 @@ module Homebrew
     sig { params(name: String, command: String).void }
     def self.add(name, command)
       new_alias = Alias.new(name, command)
-      odie "alias 'brew #{name}' already exists!" if new_alias.script.exist?
+      odie "alias 'brew #{name}' already exists." if new_alias.script.exist?
       new_alias.write
     end
 

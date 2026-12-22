@@ -36,7 +36,7 @@ module Utils
       return if @print_backtrace_message
 
       # This is just unactionable noise in GitHub Actions.
-      opoo_outside_github_actions "Removed Sorbet lines from backtrace!"
+      opoo_outside_github_actions "Removed Sorbet lines from backtrace"
       puts "Rerun with `--verbose` to see the original backtrace" unless Homebrew::EnvConfig.no_env_hints?
 
       @print_backtrace_message = true

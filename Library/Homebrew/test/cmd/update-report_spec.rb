@@ -65,7 +65,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
         HOMEBREW_UPDATE_TEST:   "1",
       ) { described_class.new(["--quiet"]).run }
     end.to raise_error(SystemExit)
-      .and output(/update-report should not be called directly!/).to_stderr_from_any_process
+      .and output(/update-report should not be called directly\./).to_stderr_from_any_process
   end
 
   context "with duplicate redirect records" do

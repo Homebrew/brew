@@ -33,7 +33,7 @@ module Homebrew
           next if formula.disabled?
 
           formula_tags = formula.bottle_specification.collector.tags
-          odie "#{formula_name} is missing bottles! Did you mean to use `brew pr-publish`?" if formula_tags.blank?
+          odie "#{formula_name} is missing bottles. Did you mean to use `brew pr-publish`?" if formula_tags.blank?
           transition.check!(formula, tags: formula_tags)
 
           formula_tags.each do |tag|

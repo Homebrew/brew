@@ -100,9 +100,9 @@ module Homebrew
         end
 
         tap = cask.tap
-        odie "This cask is not in a tap!" if tap.nil?
+        odie "This cask is not in a tap." if tap.nil?
 
-        odie "This cask's tap is not a Git repository!" unless tap.git?
+        odie "This cask's tap is not a Git repository." unless tap.git?
 
         odie <<~EOS unless tap.allow_bump?(cask.token)
           BrewTestBot opens version update pull requests for #{cask.token} automatically.
@@ -111,7 +111,7 @@ module Homebrew
         EOS
 
         if !args.write_only? && GitHub.too_many_open_prs?(cask.tap)
-          odie "You have too many PRs open: close or merge some first!"
+          odie "You have too many PRs open: close or merge some first."
         end
 
         new_version = BumpVersionParser.new(
@@ -139,7 +139,7 @@ module Homebrew
         end
 
         if new_version.blank? && new_base_url.nil? && new_hash.nil?
-          raise UsageError, "No `--version`, `--url` or `--sha256` argument specified!"
+          raise UsageError, "No `--version`, `--url` or `--sha256` argument specified."
         end
         raise UsageError, "`--write-pr-to` requires a new version." if args.write_pr_to && new_version.blank?
 
@@ -427,7 +427,7 @@ module Homebrew
           # same general version more than once without raising.
           return contents if cask_ast.replace_stanza_value(name, new_value, new_value, within:).positive?
 
-          raise "Could not find '#{name}' stanza with value #{old_value.inspect}!"
+          raise "Could not find '#{name}' stanza with value #{old_value.inspect}."
         end
 
         cask_ast.process
@@ -539,7 +539,7 @@ module Homebrew
         raise "unexpected nil cask.tap" unless tap
 
         tap_remote_repo = tap.remote_repository
-        odie "#{tap.name} tap does not have a remote repository!" unless tap_remote_repo
+        odie "#{tap.name} tap does not have a remote repository." unless tap_remote_repo
 
         sourcefile_path = cask.sourcefile_path
         raise "unexpected nil cask.sourcefile_path" unless sourcefile_path
@@ -603,7 +603,7 @@ module Homebrew
         raise "unexpected nil cask.sourcefile_path" unless sourcefile_path
 
         sourcefile_path.atomic_write(old_contents)
-        odie "`brew audit` failed!"
+        odie "`brew audit` failed."
       end
 
       sig { params(cask: Cask::Cask, old_contents: String).void }
@@ -629,7 +629,7 @@ module Homebrew
         return unless failed_style
 
         sourcefile_path.atomic_write(old_contents)
-        odie "`brew style --fix` failed!"
+        odie "`brew style --fix` failed."
       end
     end
   end

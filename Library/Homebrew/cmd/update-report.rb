@@ -184,7 +184,7 @@ module Homebrew
       def auto_update_header
         return if @auto_update_header
 
-        ohai "Auto-updated Homebrew!" if args.auto_update?
+        ohai "Auto-updated Homebrew." if args.auto_update?
         @auto_update_header = T.let(true, T.nilable(T::Boolean))
       end
 
@@ -209,7 +209,7 @@ module Homebrew
         new_tag = nil
 
         revisions = [ENV["HOMEBREW_UPDATE_BEFORE"].to_s, ENV["HOMEBREW_UPDATE_AFTER"].to_s]
-        odie "update-report should not be called directly!" unless revisions.all?(Reporter::REVISION_REGEX)
+        odie "update-report should not be called directly." unless revisions.all?(Reporter::REVISION_REGEX)
         initial_revision, current_revision = revisions
 
         updated = initial_revision != current_revision
@@ -436,7 +436,7 @@ module Homebrew
               tap.uninstall
             else
               unless tap_output_header_printed
-                puts "Installing from the API is now the default behaviour!"
+                puts "Installing from the API is now the default behaviour."
                 puts "You can save space and time by running:"
                 tap_output_header_printed = true
               end

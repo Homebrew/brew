@@ -44,7 +44,7 @@ module Downloadable
   def download_strategy
     @download_strategy ||= begin
       url = determine_url
-      raise ArgumentError, "attempted to use a `Downloadable` without a URL!" if url.nil?
+      raise ArgumentError, "attempted to use a `Downloadable` without a URL." if url.nil?
 
       url.download_strategy
     end
@@ -55,7 +55,7 @@ module Downloadable
     @downloader ||= begin
       primary_url, *mirrors = determine_url_mirrors
       url = determine_url
-      raise ArgumentError, "attempted to use a `Downloadable` without a URL!" if url.nil? || primary_url.blank?
+      raise ArgumentError, "attempted to use a `Downloadable` without a URL." if url.nil? || primary_url.blank?
 
       download_strategy.new(primary_url, download_name, version,
                             mirrors:, cache:, **url.specs).tap do |downloader|

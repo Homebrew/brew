@@ -352,7 +352,7 @@ module Homebrew
         commands = ["rm -rf \"#{tap.path}\"",
                     "brew tap #{tap.name}"]
         finding = Finding.new(
-          "#{tap.full_name} was not tapped properly!",
+          "#{tap.full_name} was not tapped properly.",
           remediation: Finding::Remediation.new(
             text:     append_indented_list(commands, <<~EOS),
               You can solve this by tapping again:
@@ -1564,7 +1564,7 @@ module Homebrew
           end
         end
 
-        text = +"Some installed kegs have no formulae!\n"
+        text = +"Some installed kegs have no formulae.\n"
         remediation = []
         if direct_kegs.present?
           text << "You should find replacements for the following formulae.\n"
@@ -1599,7 +1599,7 @@ module Homebrew
         commands = ["brew untap #{CoreTap.instance.name}"]
         Finding.new(
           <<~EOS,
-            You have an unnecessary local Core tap!
+            You have an unnecessary local Core tap.
             This can cause problems installing up-to-date formulae.
           EOS
           remediation: Finding::Remediation.new(

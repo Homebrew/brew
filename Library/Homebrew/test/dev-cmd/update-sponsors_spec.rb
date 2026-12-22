@@ -230,7 +230,7 @@ RSpec.describe Homebrew::DevCmd::UpdateSponsors do
         it "rejects missing amounts across providers" do
           aggregate_failures do
             expect { command.run }.to raise_error(SystemExit)
-              .and output(/No sponsorship amounts found! Ensure you have sufficient permissions!/).to_stderr
+              .and output(/No sponsorship amounts found\. Ensure you have sufficient permissions\./).to_stderr
             expect(readme.read).to eq("Homebrew is generously supported by Old Sponsor.\n")
           end
         end

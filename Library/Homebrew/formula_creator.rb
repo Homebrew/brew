@@ -134,7 +134,7 @@ module Homebrew
       if (error = name_error)
         odie "#{error}\nChoose a different name with `--set-name`."
       end
-      raise ArgumentError, "tap is blank!" if @tap.blank?
+      raise ArgumentError, "tap is blank" if @tap.blank?
 
       path = @tap.new_formula_path(@name)
       raise "#{path} already exists" if path.exist?
@@ -174,7 +174,7 @@ module Homebrew
       path.write ERB.new(<<~'ERB', trim_mode: "<>").result(binding)
         # Documentation: https://docs.brew.sh/Formula-Cookbook
         #                https://docs.brew.sh/rubydoc/Formula
-        # PLEASE REMOVE ALL GENERATED COMMENTS BEFORE SUBMITTING YOUR PULL REQUEST!
+        # PLEASE REMOVE ALL GENERATED COMMENTS BEFORE SUBMITTING YOUR PULL REQUEST.
         class <%= Formulary.class_s(name) %> < Formula
         <% if @mode == :python %>
           include Language::Python::Virtualenv
@@ -339,7 +339,7 @@ module Homebrew
           test do
             # `test do` will create, run in and delete a temporary directory.
             #
-            # This test will fail and we won't accept that! For Homebrew/homebrew-core
+            # This test will fail and we won't accept that. For Homebrew/homebrew-core
             # this will need to be a test that verifies the functionality of the
             # software. Run the test with `brew test <%= name %>`.
             #

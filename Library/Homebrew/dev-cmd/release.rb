@@ -54,7 +54,7 @@ module Homebrew
         release_blockers = blocking_labels.flat_map do |label|
           GitHub.issues(repo: "Homebrew/brew", state: "open", labels: label)
         rescue *GitHub::API::ERRORS => e
-          odie "Unable to check for release blockers: #{e.message}!"
+          odie "Unable to check for release blockers: #{e.message}"
         end
         if release_blockers.present?
           blocker_urls = release_urls(release_blockers).uniq.join("\n")
@@ -64,7 +64,7 @@ module Homebrew
         begin
           latest_release = GitHub.get_latest_release "Homebrew", "brew"
         rescue GitHub::API::HTTPNotFoundError
-          odie "No existing releases found!"
+          odie "No existing releases found."
         end
         latest_version = Version.new latest_release["tag_name"]
 
@@ -132,7 +132,7 @@ module Homebrew
         existing_releases = begin
           matching_releases(new_version)
         rescue *GitHub::API::ERRORS => e
-          odie "Unable to check existing releases: #{e.message}!"
+          odie "Unable to check existing releases: #{e.message}"
         end
 
         if existing_releases.present?
@@ -148,7 +148,7 @@ module Homebrew
         upstream_sha = begin
           GitHub::API.commit("Homebrew", "brew")["sha"].to_s
         rescue *GitHub::API::ERRORS => e
-          odie "Unable to check upstream Homebrew/brew main: #{e.message}!"
+          odie "Unable to check upstream Homebrew/brew main: #{e.message}"
         end
         if current_sha != upstream_sha
           odie "Local Homebrew/brew `origin/main` is not up-to-date with upstream `main`. " \
@@ -161,11 +161,11 @@ module Homebrew
         begin
           GitHub.workflow_dispatch_event("Homebrew", "brew", release_workflow, "main", tag: new_version)
         rescue *GitHub::API::ERRORS => e
-          odie "Unable to trigger workflow: #{e.message}!"
+          odie "Unable to trigger workflow: #{e.message}"
         end
 
         run_conclusion = wait_for_release_workflow(release_workflow, current_sha, dispatch_time)
-        odie "Workflow completed with status: #{run_conclusion}!" if run_conclusion != "success"
+        odie "Workflow completed with status: #{run_conclusion}" if run_conclusion != "success"
 
         puts
         ohai "Release created at:"
@@ -224,11 +224,11 @@ module Homebrew
               end
             else
               puts
-              odie "Unable to find workflow for commit: #{current_sha}!"
+              odie "Unable to find workflow for commit: #{current_sha}"
             end
           rescue *GitHub::API::ERRORS => e
             puts
-            odie "Unable to check workflow status: #{e.message}!"
+            odie "Unable to check workflow status: #{e.message}"
           end
         end
 

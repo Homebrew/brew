@@ -101,9 +101,9 @@ module DeprecateDisable
     end
 
     message = if reason.present?
-      "#{status} because it #{reason}!"
+      "#{status} because it #{reason}."
     else
-      "#{status}!"
+      "#{status}."
     end
 
     disable_date = formula_or_cask.disable_date

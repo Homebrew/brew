@@ -108,8 +108,8 @@ setup-ruby-path()
 
   if [[ -n "${HOMEBREW_MACOS}" ]]
   then
-    upgrade_fail="Failed to upgrade Homebrew Portable Ruby!"
-    install_fail="Failed to install Homebrew Portable Ruby (and your system version is too old)!"
+    upgrade_fail="Failed to upgrade Homebrew Portable Ruby."
+    install_fail="Failed to install Homebrew Portable Ruby (and your system version is too old)."
   else
     local advice="
 If there's no Homebrew Portable Ruby available for your processor:
@@ -117,8 +117,8 @@ If there's no Homebrew Portable Ruby available for your processor:
 - make it first in your PATH
 - try again
 "
-    upgrade_fail="Failed to upgrade Homebrew Portable Ruby!${advice}"
-    install_fail="Failed to install Homebrew Portable Ruby and cannot find another Ruby ${HOMEBREW_REQUIRED_RUBY_VERSION}!${advice}"
+    upgrade_fail="Failed to upgrade Homebrew Portable Ruby.${advice}"
+    install_fail="Failed to install Homebrew Portable Ruby and cannot find another Ruby ${HOMEBREW_REQUIRED_RUBY_VERSION}.${advice}"
   fi
 
   vendor_dir="${HOMEBREW_LIBRARY}/Homebrew/vendor"
@@ -167,13 +167,13 @@ If there's no Homebrew Portable Ruby available for your processor:
       then
         if [[ ! -f "${vendor_ruby_root}/bin/bundle" ]]
         then
-          odie "Homebrew Portable Ruby is installed but bundle is not!"
+          odie "Homebrew Portable Ruby is installed but bundle is not."
         elif [[ ! -d "${vendor_ruby_root}/lib/ruby/gems/${HOMEBREW_REQUIRED_RUBY_VERSION}.0/gems/bundler-${HOMEBREW_BUNDLER_VERSION}" ]]
         then
-          odie "Homebrew Portable Ruby is installed but bundler ${HOMEBREW_BUNDLER_VERSION} is not!"
+          odie "Homebrew Portable Ruby is installed but bundler ${HOMEBREW_BUNDLER_VERSION} is not."
         elif ! grep -q "  ${HOMEBREW_BUNDLER_VERSION}" "${HOMEBREW_LIBRARY}/Homebrew/Gemfile.lock"
         then
-          odie "Homebrew Portable Ruby is installed but bundler ${HOMEBREW_BUNDLER_VERSION} is not in the Gemfile.lock!"
+          odie "Homebrew Portable Ruby is installed but bundler ${HOMEBREW_BUNDLER_VERSION} is not in the Gemfile.lock."
         fi
       fi
     fi

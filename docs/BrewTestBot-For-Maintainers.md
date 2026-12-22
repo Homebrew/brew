@@ -70,7 +70,7 @@ When Dependabot's weekly GitHub Actions pull request changes the `actions/attest
 6. Check that the latest stable release verifies the new bottle too: run `brew verify <formula>` with it once the JSON API lists the bottle.
 7. Merge the Dependabot pull request to update the other three workflows.
 
-If the upload job fails with `has no valid attestation bundle!`, nothing was published: revert the pin in `dispatch-rebottle.yml`.
+If the upload job fails with `has no valid attestation bundle`, nothing was published: revert the pin in `dispatch-rebottle.yml`.
 The other three workflows have kept publishing.
 Open a Homebrew/brew issue with the message.
 The update has to wait until a stable release of `brew` that verifies the new form has been out for [a week](Homebrew-brew-Maintainer-Guide.md#rotation-policy), so that users have it before the first bottle that needs it.

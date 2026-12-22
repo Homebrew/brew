@@ -140,7 +140,7 @@ module Homebrew
         unless quiet
           require "utils"
           dependency = Utils.pluralize("dependency", success)
-          puts Formatter.success "`brew bundle` complete! #{success} Brewfile #{dependency} now installed."
+          puts Formatter.success "`brew bundle` complete. #{success} Brewfile #{dependency} now installed."
         end
 
         true

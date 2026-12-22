@@ -506,7 +506,7 @@ module Homebrew
           if cooldown_skipped_version
             "#{title_name} #{Tty.yellow}has a new version in release cooldown#{Tty.reset}"
           else
-            "#{title_name} #{Tty.green}is up to date!#{Tty.reset}"
+            "#{title_name} #{Tty.green}is up to date#{Tty.reset}"
           end
         else
           title_name
@@ -619,7 +619,7 @@ module Homebrew
         end
 
         if GitHub.too_many_open_prs?(formula_or_cask.tap)
-          odie "You have too many PRs open: close or merge some first!"
+          odie "You have too many PRs open: close or merge some first."
         end
 
         if repology_latest.is_a?(Version) &&

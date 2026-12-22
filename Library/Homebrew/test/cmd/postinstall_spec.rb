@@ -22,7 +22,7 @@ RSpec.describe Homebrew::Cmd::Postinstall do
 
     expect { brew "postinstall", "testball", "HOMEBREW_TEST_GENERIC_OS" => "1" }
       .to output(/Postinstalling testball/).to_stdout
-      .and output(/Sandbox unavailable: running post-install without sandboxing!/).to_stderr.and be_a_success
+      .and output(/Sandbox unavailable: running post-install without sandboxing\./).to_stderr.and be_a_success
     expect(Formula["testball"].prefix/"postinstall-ran").to be_a_file
   end
 

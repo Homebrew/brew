@@ -27,14 +27,14 @@ class Reporter
   class ReporterRevisionUnsetError < RuntimeError
     sig { params(var_name: String).void }
     def initialize(var_name)
-      super "#{var_name} is unset!"
+      super "#{var_name} is unset."
     end
   end
 
   class ReporterRevisionInvalidError < RuntimeError
     sig { params(var_name: String).void }
     def initialize(var_name)
-      super "#{var_name} is not a Git revision!"
+      super "#{var_name} is not a Git revision."
     end
   end
 

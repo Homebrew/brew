@@ -307,7 +307,7 @@ module Homebrew
               HOMEBREW_REPOSITORY
             end.to_s
             if keg_contain?(repository_reference, keg, ignores + ALLOWABLE_HOMEBREW_REPOSITORY_LINKS)
-              odie "Bottle contains non-relocatable reference to #{repository_reference}!"
+              odie "Bottle contains non-relocatable reference to #{repository_reference}"
             end
 
             relocatable = true

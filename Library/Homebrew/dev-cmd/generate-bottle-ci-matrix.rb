@@ -44,7 +44,7 @@ module Homebrew
             )
           end
           if bottle_tag && formula.bottle_specification.tag?(bottle_tag, no_older_versions: true)
-            ofail "#{formula.name} already has a bottle for #{bottle_tag}!"
+            ofail "#{formula.name} already has a bottle for #{bottle_tag}."
           end
 
           if macos_runner_parts

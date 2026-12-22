@@ -52,7 +52,7 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
 
         expect do
           flags.each { |flag| described_class.new([flag, "testball"]).check_build_flags([test_formula]) }
-        end.to output("Warning: building from source is not supported!\n" * flags.length).to_stderr
+        end.to output("Warning: building from source is not supported.\n" * flags.length).to_stderr
            .and change(Homebrew::Diagnostic, :support_tiers).from([]).to([3, 3, 3])
       end
     end

@@ -62,7 +62,7 @@ RSpec.describe Sandbox do
       allow(described_class).to receive(:opoo) { |message| warnings << message }
 
       expect([described_class.capture("/bin/echo", args: ["completed"]).stdout, warnings])
-        .to eq(["completed\n", ["Sandbox unavailable: processing downloaded files without sandboxing!"]])
+        .to eq(["completed\n", ["Sandbox unavailable: processing downloaded files without sandboxing."]])
     end
 
     context "when relying on an outer sandbox" do
@@ -411,7 +411,7 @@ RSpec.describe Sandbox do
     it "warns once when the sandbox is unavailable" do
       allow(described_class).to receive(:available?).and_return(false)
       expect(described_class).to receive(:opoo)
-        .with("Sandbox unavailable: running install hooks without sandboxing!")
+        .with("Sandbox unavailable: running install hooks without sandboxing.")
         .once
 
       2.times { described_class.use_for?("running install hooks") }

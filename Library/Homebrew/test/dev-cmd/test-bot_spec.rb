@@ -42,7 +42,7 @@ RSpec.describe Homebrew::Cmd::TestBotCmd do
                %w[--only-casks local-caffeine]]) do |selection|
       it "runs the cask lifecycle for #{selection.join(" ")} without running the bottle stages" do
         expect { run_cask_lifecycle(selection) }
-          .to output(/local-caffeine --online --new.*uninstall --cask local-caffeine\nAll steps passed!/m)
+          .to output(/local-caffeine --online --new.*uninstall --cask local-caffeine\nAll steps passed\./m)
           .to_stdout
       end
 

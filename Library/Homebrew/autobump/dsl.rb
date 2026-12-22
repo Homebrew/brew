@@ -22,7 +22,7 @@ module Autobump
     sig { params(because: T.any(String, Symbol), from_metadata: T::Boolean).void }
     def set_no_autobump(because:, from_metadata: false)
       if because.is_a?(Symbol) && !NO_AUTOBUMP_REASONS_LIST.key?(because) && !from_metadata
-        raise ArgumentError, "'because' argument should use valid symbol or a string!"
+        raise ArgumentError, "'because' argument should use valid symbol or a string."
       end
 
       @no_autobump_message = T.let(because, T.nilable(T.any(String, Symbol)))

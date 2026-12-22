@@ -31,7 +31,7 @@ class BazaarDownloadStrategy < VCSDownloadStrategy
   sig { override.returns(Time) }
   def source_modified_time
     timestamp = silent_command("bzr", args: ["log", "-l", "1", "--timezone=utc", cached_location]).stdout.chomp
-    raise "Could not get any timestamps from bzr!" if timestamp.blank?
+    raise "Could not get any timestamps from bzr." if timestamp.blank?
 
     Time.parse(timestamp)
   end

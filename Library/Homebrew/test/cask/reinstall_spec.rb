@@ -20,7 +20,7 @@ RSpec.describe Cask::Reinstall, :cask do
       ==> Purging files for version 1.2.3 of Cask local-caffeine
       ==> Installing Cask local-caffeine
       ==> Moving App 'Caffeine.app' to '.*Caffeine.app'
-      .*local-caffeine was successfully installed!
+      .*local-caffeine was successfully installed\\.
     EOS
 
     expect { described_class.reinstall_casks(Cask::CaskLoader.load("local-caffeine")) }
@@ -41,7 +41,7 @@ RSpec.describe Cask::Reinstall, :cask do
       ==> Removing all staged versions of Cask 'local-caffeine'
       ==> Installing Cask local-caffeine
       ==> Moving App 'Caffeine.app' to '.*Caffeine.app'
-      .*local-caffeine was successfully installed!
+      .*local-caffeine was successfully installed\\.
     EOS
 
     expect { described_class.reinstall_casks(Cask::CaskLoader.load("local-caffeine"), zap: true) }

@@ -76,13 +76,13 @@ module Homebrew
           else
             Utils.popen_read("git", "merge-base", "origin/main", end_commit).chomp
           end
-          odie "Could not find start commit!" if start_commit.empty?
+          odie "Could not find start commit." if start_commit.empty?
 
           start_commit = Utils.popen_read("git", "rev-parse", start_commit).chomp
-          odie "Could not find start commit!" if start_commit.empty?
+          odie "Could not find start commit." if start_commit.empty?
 
           end_commit = Utils.popen_read("git", "rev-parse", end_commit).chomp
-          odie "Could not find end commit!" if end_commit.empty?
+          odie "Could not find end commit." if end_commit.empty?
 
           if Utils.popen_read("git", "branch", "--list", "main").blank?
             SystemCommand.safe_system "git", "branch", "main", "origin/HEAD"
@@ -131,7 +131,7 @@ module Homebrew
             end_log = Utils.popen_read("git", "log", "-1", "--decorate", "--oneline", end_commit).chomp
             actual_log = Utils.popen_read("git", "log", "-1", "--decorate", "--oneline", actual_end_commit).chomp
             odie <<~EOS
-              `brew update` didn't update #{branch}!
+              `brew update` didn't update #{branch}.
               Start commit:        #{start_log}
               Expected end commit: #{end_log}
               Actual end commit:   #{actual_log}
@@ -153,7 +153,7 @@ module Homebrew
             Utils.popen_read("git", "tag", "--list", "--sort=-version:refname")
           end
         end
-        odie "Could not find git tags!" if tags.blank?
+        odie "Could not find git tags." if tags.blank?
         tags
       end
     end

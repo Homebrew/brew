@@ -44,7 +44,7 @@ module Utils
 
     sig { returns(T::Array[String]) }
     def self.invalid_cert_flags
-      opoo "Ignoring Subversion certificate errors!"
+      opoo "Ignoring Subversion certificate errors."
       args = ["--non-interactive", "--trust-server-cert"]
       if Version.new(version || "-1") >= Version.new("1.9")
         args << "--trust-server-cert-failures=expired,not-yet-valid"

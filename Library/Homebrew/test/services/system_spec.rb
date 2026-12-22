@@ -135,7 +135,7 @@ RSpec.describe Homebrew::Services::System do
       expect do
         described_class.boot_path.to_s
       end.to raise_error(UsageError,
-                         "Invalid usage: `brew services` is supported only on macOS or Linux (with systemd)!")
+                         "Invalid usage: `brew services` is supported only on macOS or Linux (with systemd).")
     end
   end
 
@@ -157,7 +157,7 @@ RSpec.describe Homebrew::Services::System do
       allow(described_class).to receive_messages(launchctl?: false, systemctl?: false)
       expect { described_class.user_path.to_s }
         .to raise_error(UsageError,
-                        "Invalid usage: `brew services` is supported only on macOS or Linux (with systemd)!")
+                        "Invalid usage: `brew services` is supported only on macOS or Linux (with systemd).")
     end
   end
 

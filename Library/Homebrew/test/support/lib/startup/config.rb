@@ -1,7 +1,7 @@
 # typed: true
 # frozen_string_literal: true
 
-raise "HOMEBREW_BREW_FILE was not exported! Please call bin/brew directly!" unless ENV["HOMEBREW_BREW_FILE"]
+raise "HOMEBREW_BREW_FILE was not exported. Please call bin/brew directly." unless ENV["HOMEBREW_BREW_FILE"]
 
 HOMEBREW_BREW_FILE = Pathname.new(ENV.fetch("HOMEBREW_BREW_FILE")).freeze
 

@@ -84,19 +84,19 @@ module Homebrew
                              .flatten
                              .compact
         steps_output = if failed_steps.blank? && ignored_steps.blank?
-          "All steps passed!"
+          "All steps passed."
         else
           output_lines = []
 
           if ignored_steps.present?
             ignored_count = Utils.pluralize("failed step", ignored_steps.count, include_count: true)
-            output_lines << "Warning: #{ignored_count} ignored!"
+            output_lines << "Warning: #{ignored_count} ignored"
             output_lines += ignored_steps.map(&:command_trimmed)
           end
 
           if failed_steps.present?
             failed_count = Utils.pluralize("failed step", failed_steps.count, include_count: true)
-            output_lines << "Error: #{failed_count}!"
+            output_lines << "Error: #{failed_count}"
             output_lines += failed_steps.map(&:command_trimmed)
           end
 

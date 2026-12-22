@@ -1941,7 +1941,7 @@ RSpec.describe Cask::Audit, :cask do
       let(:audit_options) { super().merge(new_cask: true) }
 
       it "rejects artifacts that require Rosetta 2" do
-        expect(run).to error_with("New casks must not require Rosetta 2!")
+        expect(run).to error_with("New casks must not require Rosetta 2")
       end
     end
 

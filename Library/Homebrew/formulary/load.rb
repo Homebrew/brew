@@ -14,7 +14,7 @@ module Formulary
     ).returns(T.class_of(Formula))
   }
   def self.load_formula(name, path, contents, namespace, flags:, ignore_errors:, from_metadata: false)
-    raise "Formula loading disabled by `$HOMEBREW_DISABLE_LOAD_FORMULA`!" if Homebrew::EnvConfig.disable_load_formula?
+    raise "Formula loading disabled by `$HOMEBREW_DISABLE_LOAD_FORMULA`." if Homebrew::EnvConfig.disable_load_formula?
 
     Homebrew::Trust.require_trusted_formula!(name, path)
 

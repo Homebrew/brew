@@ -73,7 +73,7 @@ module Homebrew
         ).returns(T::Array[String])
       }
       def self.formulae_to_start(exit_on_first_error: false, no_upgrade: false, verbose: false)
-        raise ArgumentError, "dsl is unset!" unless @dsl
+        raise ArgumentError, "dsl is unset." unless @dsl
 
         Homebrew::Bundle::Brew::Services.new.find_actionable(
           @dsl.entries,
@@ -134,7 +134,7 @@ module Homebrew
         ).returns(T::Array[String])
       }
       def self.extension_errors(step, exit_on_first_error:, no_upgrade:, verbose:)
-        raise ArgumentError, "dsl is unset!" unless @dsl
+        raise ArgumentError, "dsl is unset." unless @dsl
 
         matching_extensions = Homebrew::Bundle.extensions.select { |extension| extension.legacy_check_step == step }
         errors = T.let([], T::Array[String])
@@ -170,7 +170,7 @@ module Homebrew
         ).returns(T::Array[String])
       }
       def self.package_type_errors(type, exit_on_first_error:, no_upgrade:, verbose:)
-        raise ArgumentError, "dsl is unset!" unless @dsl
+        raise ArgumentError, "dsl is unset." unless @dsl
 
         package_type = Homebrew::Bundle.package_type(type)
         return [] if package_type.nil?

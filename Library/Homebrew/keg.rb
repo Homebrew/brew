@@ -360,7 +360,7 @@ class Keg
     raise if raise_failures
 
     odie <<~EOS
-      Could not remove #{name} keg! Do so manually:
+      Could not remove #{name} keg. Do so manually:
         sudo rm -rf #{path}
     EOS
   end

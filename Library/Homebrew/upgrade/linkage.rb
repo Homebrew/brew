@@ -32,10 +32,10 @@ module Homebrew
       end
       if broken_dependents.blank?
         if dry_run
-          ohai "No currently broken dependents found!"
+          ohai "No currently broken dependents found."
           opoo "If they are broken by the upgrade they will also be upgraded or reinstalled."
         else
-          ohai "No broken dependents found!"
+          ohai "No broken dependents found."
         end
         return
       end
@@ -61,7 +61,7 @@ module Homebrew
 
       # Print the broken dependents.
       if reinstallable_broken_dependents.blank?
-        ohai "No broken dependents to reinstall!"
+        ohai "No broken dependents to reinstall."
       else
         dependent_count = Utils.pluralize("dependent", reinstallable_broken_dependents.count,
                                           include_count: true)

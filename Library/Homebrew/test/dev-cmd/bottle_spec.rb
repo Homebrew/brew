@@ -148,7 +148,7 @@ RSpec.describe Homebrew::DevCmd::Bottle do
 
     def expect_bottle(*args)
       stderr = if !Sandbox.available?
-        "Warning: Sandbox unavailable: processing downloaded files without sandboxing!\n"
+        "Warning: Sandbox unavailable: processing downloaded files without sandboxing.\n"
       elsif Sandbox.nested_sandbox?
         "Warning: Processing downloaded files without Homebrew's sandbox; relying on the outer sandbox.\n"
       elsif OS.linux? && (abi = Sandbox::Landlock.abi_version) && abi < 10

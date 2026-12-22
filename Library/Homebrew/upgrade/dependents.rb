@@ -72,7 +72,7 @@ module Homebrew
         unless Homebrew::EnvConfig.no_env_hints?
           opoo <<~EOS
             `$HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK` is set: not checking for outdated
-            dependents or dependents with broken linkage!
+            dependents or dependents with broken linkage.
           EOS
         end
         return no_dependents

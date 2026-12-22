@@ -150,7 +150,7 @@ module Homebrew
             next true if (actual_sha256 = bottle_path.sha256) == expected_sha256
 
             onoe <<~ERROR
-              Bottle checksum mismatch for #{bottle_path}!
+              Bottle checksum mismatch for #{bottle_path}
                 Expected: #{expected_sha256}
                 Actual:   #{actual_sha256}
             ERROR
@@ -693,7 +693,7 @@ module Homebrew
         formula = Formulary.factory(formula_name)
         begin
           if formula.disabled?
-            skipped formula_name, "#{formula.full_name} has been disabled!"
+            skipped formula_name, "#{formula.full_name} has been disabled."
             return
           end
 
@@ -725,7 +725,7 @@ module Homebrew
               puts GitHub::Actions::Annotation.new(
                 :warning,
                 "#{formula} has unbottled dependencies, so a bottle will not be built.",
-                title: "No bottle built for #{formula}!",
+                title: "No bottle built for #{formula}",
                 file:  formula.path.to_s.delete_prefix("#{repository}/"),
               )
             else

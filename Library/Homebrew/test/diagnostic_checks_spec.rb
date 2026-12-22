@@ -583,7 +583,7 @@ RSpec.describe Homebrew::Diagnostic::Checks do
 
     specify "#check_deleted_formula" do
       expect(checks.check_deleted_formula&.to_s).to eq <<~EOS.rstrip
-        Some installed kegs have no formulae!
+        Some installed kegs have no formulae.
         You should find replacements for the following formulae.
 
         Deleted from homebrew/core:
@@ -649,7 +649,7 @@ RSpec.describe Homebrew::Diagnostic::Checks do
 
     it "provides commands to upgrade the dependents" do
       expect(checks.check_deleted_formula&.to_s).to eq <<~EOS.rstrip
-        Some installed kegs have no formulae!
+        Some installed kegs have no formulae.
 
         The following formulae are installed as dependencies:
 

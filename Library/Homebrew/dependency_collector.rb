@@ -65,7 +65,7 @@ class DependencyCollector
       # no-op when we have a nil value
       nil
     else
-      raise ArgumentError, "DependencyCollector#add passed something that isn't a Dependency or Requirement!"
+      raise ArgumentError, "DependencyCollector#add passed something that isn't a Dependency or Requirement"
     end
     dep
   end

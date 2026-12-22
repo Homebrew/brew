@@ -77,7 +77,7 @@ module Homebrew
       return if Settings.read(:completionsmessageshown) == "true"
       return unless completions_to_link?
 
-      ohai "Homebrew completions for external commands are unlinked by default!"
+      ohai "Homebrew completions for external commands are unlinked by default."
       puts <<~EOS
         To opt-in to automatically linking external tap shell completion files, run:
           brew completions link

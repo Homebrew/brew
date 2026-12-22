@@ -642,14 +642,14 @@ RSpec.describe Homebrew::Cmd::Info do
 
     it "shows deprecation before aliases and conflicts" do
       allow(test_formula).to receive_messages(aliases: ["alias"], oldnames: [], core_formula?: false)
-      allow(DeprecateDisable).to receive(:message).with(test_formula) { +"deprecated!\nReplacement:\n  example\n" }
+      allow(DeprecateDisable).to receive(:message).with(test_formula) { +"deprecated.\nReplacement:\n  example\n" }
       allow(info).to receive(:github_info).with(test_formula).and_return("https://example.com/testball.rb")
 
       expected_output = <<~EOS
         ==> testball: stable 1.0 (Formula)
         A test formula
         https://example.com/testball
-        Deprecated!
+        Deprecated.
         Replacement:
           example
         Aliases: alias

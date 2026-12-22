@@ -39,7 +39,7 @@ module Utils
 
       stdout, _, status = system_command(tar, args:         ["--list", "--file", path],
                                               print_stderr: false).to_a
-      odie "#{path} is not a valid tar file!" if !status.success? || stdout.blank?
+      odie "#{path} is not a valid tar file." if !status.success? || stdout.blank?
     end
   end
 end

@@ -92,7 +92,7 @@ module Homebrew
 
             raise UsageError, <<~EOS
               #{name} doesn't exist on disk.
-              Run #{Formatter.identifier(command)} to #{action}!
+              Run #{Formatter.identifier(command)} to #{action}.
             EOS
           end
           expanded_paths

@@ -1287,7 +1287,7 @@ RSpec.describe Homebrew::Services::Cli do
       expect_service_manager
       expect(Homebrew::Services::System).to receive(:root?).once.and_return(true)
       expect { load_service(service_to_load, enable: true) }.to output(<<~EOS).to_stderr
-        Warning: `name` must be run as non-root to start at user login!
+        Warning: `name` must be run as non-root to start at user login.
         The service will run as root unless configured otherwise.
       EOS
     end
@@ -1302,7 +1302,7 @@ RSpec.describe Homebrew::Services::Cli do
         expect_service_manager
         expect(Homebrew::Services::System).to receive(:root?).twice.and_return(true)
         expect { load_service(service_to_load, enable: true) }
-          .not_to output(/must be run as non-root to start at user login!/).to_stderr
+          .not_to output(/must be run as non-root to start at user login\./).to_stderr
       end
     end
 
@@ -1310,8 +1310,8 @@ RSpec.describe Homebrew::Services::Cli do
       allow(services_cli).to receive(:sudo_service_user).and_return("not_a_real_user")
       expect(Homebrew::Services::System).to receive(:user_exists?).with("not_a_real_user").and_return(false)
       expect { load_service(service_to_load, enable: true) }
-        .to output(/Error: Cannot start `name` as `not_a_real_user` is not a user!/).to_stderr
-                                                                                    .and raise_error(SystemExit)
+        .to output(/Error: Cannot start `name` as `not_a_real_user` is not a user\./).to_stderr
+                                                                                     .and raise_error(SystemExit)
     end
 
     context "with a valid sudo service user" do

@@ -365,7 +365,7 @@ RSpec.describe Utils::Output do
 
         expect do
           2.times { described_class.odeprecated("method", caller: ["formula.rb:12"]) }
-        end.to output("Warning: Calling method is deprecated! There is no replacement.\n").to_stderr
+        end.to output("Warning: Calling method is deprecated. There is no replacement.\n").to_stderr
       end
 
       it "raises after a warning when deprecation exceptions are enabled" do
@@ -392,7 +392,7 @@ RSpec.describe Utils::Output do
       it "warns once" do
         expect do
           deprecate
-        end.to output("Warning: Calling method is deprecated! There is no replacement.\n").to_stderr
+        end.to output("Warning: Calling method is deprecated. There is no replacement.\n").to_stderr
       end
     end
 
@@ -409,8 +409,8 @@ RSpec.describe Utils::Output do
       ENV.delete("HOMEBREW_TESTS")
 
       expect { described_class.odeprecated("method", "replacement", caller: ["formula.rb:12"]) }.to output(
-        /\A::error(?: [^\r\n]*)?::Calling method is deprecated! Use replacement instead\.\n\z/,
-      ).to_stderr.and raise_error(MethodDeprecatedError, "Calling method is deprecated! Use replacement instead.")
+        /\A::error(?: [^\r\n]*)?::Calling method is deprecated\. Use replacement instead\.\n\z/,
+      ).to_stderr.and raise_error(MethodDeprecatedError, "Calling method is deprecated. Use replacement instead.")
     end
 
     context "with a deprecated method and an explicit backtrace" do

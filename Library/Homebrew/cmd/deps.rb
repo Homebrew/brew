@@ -137,7 +137,7 @@ module Homebrew
 
           if !@use_runtime_dependencies && !Homebrew::EnvConfig.no_env_hints?
             opoo <<~EOS
-              `brew deps` is not the actual runtime dependencies because #{not_using_runtime_dependencies_reason}!
+              `brew deps` is not the actual runtime dependencies because #{not_using_runtime_dependencies_reason}.
               This means dependencies may differ from a formula's declared dependencies.
               Hide these hints with `HOMEBREW_NO_ENV_HINTS=1` (see `man brew`).
             EOS
