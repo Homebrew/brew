@@ -111,12 +111,10 @@ module Cask
         access = "Accessibility" if access.nil?
 
         <<~EOS
-          #{cask} is not signed and requires Accessibility access,
-          so you will need to re-grant Accessibility access every time the app is updated.
-
-          Enable or re-enable it in:
+          #{cask} is not signed and requires #{access} access. Enable it in:
             #{::Cask::Utils.privacy_security_preference_pane(access)}
-          To re-enable, untick and retick #{cask}.app.
+
+          After each update, untick and retick #{cask}.app there to restore access.
         EOS
       end
 

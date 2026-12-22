@@ -305,10 +305,8 @@ merge_or_rebase()
       stash save --include-untracked "${QUIET_ARGS[@]}"
     then
       odie <<EOS
-Could not 'git stash' in ${DIR}!
-Please stash/commit manually if you need to keep your changes or, if not, run:
-  cd ${DIR}
-  git reset --hard origin/HEAD
+Homebrew could not stash changes in ${DIR}.
+Review your changes and stash or commit them before retrying.
 EOS
     fi
     git reset --hard "${QUIET_ARGS[@]}"

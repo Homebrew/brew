@@ -365,6 +365,15 @@ RSpec.describe Homebrew::CLI::NamedArgs do
       expect(described_class.new("foo", "bar").to_default_kegs.map(&:name)).to eq ["foo", "bar"]
     end
 
+    it "lists the installed versions if there is no formula to choose a default" do
+      (HOMEBREW_CELLAR/"bar/2.0").mkpath
+
+      expect { described_class.new("bar").to_default_kegs }.to raise_error(MultipleVersionsInstalledError, <<~EOS)
+        bar has multiple installed versions: 1.0, 2.0
+        Run `brew uninstall --force bar` to remove all versions.
+      EOS
+    end
+
     it "resolves the default keg" do
       expect(described_class.new("foo").to_default_kegs.map { |k| k.version.version.to_s }).to eq ["2.0"]
     end

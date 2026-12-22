@@ -138,11 +138,11 @@ RSpec.describe DeprecateDisable do
         .to eq "deprecated because it does not build!"
     end
 
-    it "returns a deprecation message with disable date" do
+    it "labels the estimated disable date" do
       allow(Date).to receive(:today).and_return(deprecate_date + 1)
       allow(deprecated_formula).to receive(:deprecation_date).and_return(deprecate_date)
       expect(described_class.message(deprecated_formula))
-        .to eq "deprecated because it does not build! It will be disabled on #{disable_date}."
+        .to eq "deprecated because it does not build! The estimated disable date is #{disable_date}."
     end
 
     it "omits an estimated disable date that has passed" do

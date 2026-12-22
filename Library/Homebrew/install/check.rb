@@ -100,9 +100,15 @@ module Homebrew
           end
         elsif only_dependencies || (!formula.linked? && overwrite)
           return true
-        elsif !formula.linked? || formula.keg_only?
+        elsif formula.keg_only? && !formula.keg_only_reason.versioned_formula? && !formula.linked?
           msg = <<~EOS
-            #{msg}, it's just not linked.
+            #{msg} and is keg-only.
+            To see how to use it, run:
+              brew info #{formula.full_name}
+          EOS
+        elsif !formula.linked?
+          msg = <<~EOS
+            #{msg} but is not linked.
             To link this version, run:
               brew link #{formula.full_name}
           EOS
@@ -118,10 +124,10 @@ module Homebrew
         end
         opoo msg if msg
       elsif !formula.any_version_installed? && (old_formula = formula.old_installed_formulae.first)
-        msg = "#{old_formula.full_name} #{old_formula.any_installed_version} already installed"
+        msg = "#{old_formula.full_name} #{old_formula.any_installed_version} is already installed"
         msg = if !old_formula.linked? && !old_formula.keg_only?
           <<~EOS
-            #{msg}, it's just not linked.
+            #{msg} but is not linked.
             To link this version, run:
               brew link #{old_formula.full_name}
           EOS

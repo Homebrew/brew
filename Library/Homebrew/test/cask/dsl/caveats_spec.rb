@@ -188,13 +188,20 @@ RSpec.describe Cask::DSL::Caveats, :cask do
   describe "#unsigned_accessibility" do
     let(:expected_caveats_str) do
       <<~EOS
-        #{cask} is not signed and requires Accessibility access,
-        so you will need to re-grant Accessibility access every time the app is updated.
-
-        Enable or re-enable it in:
+        #{cask} is not signed and requires Accessibility access. Enable it in:
           System Settings → Privacy & Security → Accessibility
-        To re-enable, untick and retick #{cask}.app.
+
+        After each update, untick and retick #{cask}.app there to restore access.
       EOS
+    end
+
+    it "names the requested permission" do
+      caveats.eval_caveats do
+        T.bind(self, Cask::DSL::Caveats)
+        unsigned_accessibility "Screen Recording"
+      end
+
+      expect(caveats.to_s).to include("requires Screen Recording access")
     end
 
     context "for macOS Ventura or later" do
@@ -214,12 +221,10 @@ RSpec.describe Cask::DSL::Caveats, :cask do
     context "for macOS Monterey and earlier" do
       let(:test_expected_caveats_str) do
         <<~EOS
-          #{cask} is not signed and requires Accessibility access,
-          so you will need to re-grant Accessibility access every time the app is updated.
-
-          Enable or re-enable it in:
+          #{cask} is not signed and requires Accessibility access. Enable it in:
             System Preferences → Security & Privacy → Privacy → Accessibility
-          To re-enable, untick and retick #{cask}.app.
+
+          After each update, untick and retick #{cask}.app there to restore access.
         EOS
       end
 

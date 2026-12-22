@@ -23,8 +23,8 @@ RSpec.describe Homebrew::DevCmd::Edit do
     end
   end
 
-  it "names the canonical tap when the tap is not installed" do
-    (HOMEBREW_REPOSITORY/".git").mkpath
+  it "names the missing canonical tap in a linked worktree" do
+    (HOMEBREW_REPOSITORY/".git").write("gitdir: #{mktmpdir}\n")
 
     allow(CoreTap.instance).to receive(:installed?).and_return(true)
     allow(CoreCaskTap.instance).to receive(:installed?).and_return(true)
