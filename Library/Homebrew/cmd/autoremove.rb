@@ -12,7 +12,7 @@ module Homebrew
           Uninstall formulae that were only installed as a dependency of another formula and are now no longer needed.
         EOS
         switch "-n", "--dry-run",
-               description: "List what would be uninstalled, but do not actually uninstall anything."
+               description: "Show what would be uninstalled without uninstalling anything."
 
         named_args :none
       end

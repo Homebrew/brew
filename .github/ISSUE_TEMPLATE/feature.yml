@@ -4,7 +4,10 @@ type: "Feature"
 body:
   - type: markdown
     attributes:
-      value: We will close your issue without comment if you don't fill out the checklist below and provide ALL requested information. If you repeatedly fail to use the issue template, we will block you from submitting issues to Homebrew again.
+      value: |
+        Complete the checklist and include all requested information so maintainers can investigate. For help or questions, use [Homebrew Discussions](https://github.com/orgs/Homebrew/discussions).
+
+        We will close incomplete issues without comment. If you repeatedly fail to use the issue template, we will block you from submitting future issues to Homebrew.
   - type: checkboxes
     attributes:
       label: Verification

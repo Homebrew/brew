@@ -11,11 +11,10 @@ module Homebrew
 
       cmd_args do
         description <<~EOS
-          Display Homebrew's Cellar path. *Default:* `$(brew --prefix)/Cellar`, or if
-          that directory doesn't exist, `$(brew --repository)/Cellar`.
+          Show the Cellar this installation uses. Homebrew uses `$(brew --repository)/Cellar`
+          if it exists and `$(brew --prefix)/Cellar` otherwise.
 
-          If <formula> is provided, display the location in the Cellar where <formula>
-          would be installed, without any sort of versioned directory as the last path.
+          With a <formula> name, show its directory in the Cellar without a version number.
         EOS
 
         named_args :formula

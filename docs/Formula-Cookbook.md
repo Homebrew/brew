@@ -1571,7 +1571,9 @@ Packages requiring BLAS/LAPACK linear algebra interfaces should link to [OpenBLA
 
 ## How to start over (reset to upstream)
 
-Have you created a real mess in Git which stops you from creating a commit you want to submit to us? You might want to consider starting again from scratch. Your changes to the Homebrew `main` branch can be reset by running:
+To start over, first save any work you want to keep.
+`git checkout -f main` discards uncommitted changes to tracked files and can overwrite untracked files that are in the way.
+`git reset --hard origin/HEAD` then moves `main` to the remote's default branch, removing local commits from `main`.
 
 ```sh
 git checkout -f main

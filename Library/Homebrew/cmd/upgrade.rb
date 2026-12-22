@@ -40,15 +40,19 @@ module Homebrew
 
       cmd_args do
         description <<~EOS
-          Upgrade outdated, unpinned packages using the same options they were originally installed with,
-          plus any appended brew formula options. If <cask> or <formula> are specified, upgrade only the given
-          <cask> or <formula> (unless they are pinned; see `pin`, `unpin`).
+          Upgrade outdated, unpinned packages using their original installation options
+          and any additional formula options. Specify <formula> or <cask> names to limit
+          the upgrade to those packages. See `pin` and `unpin`.
 
-          Unless `$HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK` is set, `brew upgrade` or `brew reinstall` will be run for
-          outdated dependents and dependents with broken linkage, respectively.
+          Homebrew upgrades outdated dependants and reinstalls those with broken library
+          links. Set `HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1` to skip this check.
 
-          Unless `$HOMEBREW_NO_INSTALL_CLEANUP` is set, `brew cleanup` will then be run for the
-          upgraded formulae and casks or, every 30 days, for all packages.
+          Homebrew runs `brew cleanup` for the upgraded packages and every 30 days
+          for all packages. Set `HOMEBREW_NO_INSTALL_CLEANUP=1` to skip automatic cleanup.
+
+          In a terminal, Homebrew asks for confirmation if the plan includes packages
+          you did not name. With no names, it asks before any upgrades.
+          It skips the prompt in non-interactive sessions.
         EOS
         switch "-d", "--debug",
                description: "If brewing fails, open an interactive debugging session with access to IRB " \
@@ -63,7 +67,7 @@ module Homebrew
         switch "-v", "--verbose",
                description: "Print the verification and post-install steps."
         switch "-n", "--dry-run",
-               description: "Show what would be upgraded, but do not actually upgrade anything."
+               description: "Show what would be upgraded without upgrading anything."
         flag   "--minimum-version=", "--min-version=",
                description: "Only upgrade a named formula or cask with an installed version below the given " \
                             "minimum version."
@@ -76,15 +80,10 @@ module Homebrew
                depends_on:  "--vulnerable",
                description: "Only select findings at or above `low`, `medium`, `high` or `critical`."
         switch "--no-ask", "--yes", "-y",
-               description: "Do not ask for confirmation before downloading and upgrading. Ask mode is the default.",
+               description: "Skip the confirmation prompt.",
                env:         :no_ask
         switch "--ask",
-               description: "Ask for confirmation before downloading and upgrading. " \
-                            "Print the plan before prompting. " \
-                            "When named arguments are provided, only prompts if the plan includes packages " \
-                            "other than those arguments. With no named arguments, prompts if " \
-                            "anything would be upgraded. The confirmation prompt is skipped without a TTY. " \
-                            "This is the default unless `$HOMEBREW_NO_ASK` is set.",
+               description: "Ask for confirmation before proceeding.",
                env:         :ask,
                replacement: "the default behaviour",
                odisabled:   true

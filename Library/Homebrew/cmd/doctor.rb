@@ -14,21 +14,16 @@ module Homebrew
     class Doctor < AbstractCommand
       cmd_args do
         description <<~EOS
-          Check your system for potential problems. Will exit with a non-zero status
-          if any potential problems are found.
-
-          Please note that these warnings are just used to help the Homebrew maintainers
-          with debugging if you file an issue. If everything you use Homebrew for
-          is working fine: please don't worry or file an issue; just ignore this.
+          Check your system for potential problems. Exit with a non-zero status if
+          any checks report problems.
         EOS
         switch "--list-checks",
-               description: "List all audit methods, which can be run individually " \
-                            "if provided as arguments."
+               description: "List available checks. Pass their names to `brew doctor` to run them individually."
         switch "--json",
                description: "Print a JSON representation.",
                hidden:      true
         switch "-D", "--audit-debug",
-               description: "Enable debugging and profiling of audit methods."
+               description: "Enable debugging and profiling of checks."
 
         named_args :diagnostic_check
       end

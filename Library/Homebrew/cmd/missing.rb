@@ -12,8 +12,8 @@ module Homebrew
       cmd_args do
         description <<~EOS
           Check the given <formula> kegs and <cask> installations for missing dependencies.
-          If no <formula> or <cask> are provided, check all kegs and casks. Will exit with
-          a non-zero status if any kegs or casks are found to be missing dependencies.
+          With no arguments, check all installed formulae and casks.
+          Exit with a non-zero status if any dependencies are missing.
           Print installation instructions to standard error unless `--hide` is used.
         EOS
         comma_array "--hide",

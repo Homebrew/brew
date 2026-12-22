@@ -14,9 +14,8 @@ module Homebrew
 
       cmd_args do
         description <<~EOS
-          Display where Homebrew's Git repository is located.
-
-          If <user>`/`<repo> are provided, display where tap <user>`/`<repo>'s directory is located.
+          Show the location of Homebrew's Git repository.
+          With a tap name, show the directory for <user>`/`<repo>.
         EOS
 
         named_args :tap

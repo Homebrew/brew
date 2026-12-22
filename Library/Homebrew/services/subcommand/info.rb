@@ -14,7 +14,7 @@ module Homebrew
         subcommand_args aliases: ["i"] do
           usage_banner <<~EOS
             [`sudo`] `brew services info` (<formula>|`--all`) [`--json`]:
-            List all managed services for the current user (or root).
+            Show details for the selected services.
           EOS
           named_args :service
           switch "--all",

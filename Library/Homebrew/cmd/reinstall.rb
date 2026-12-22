@@ -21,11 +21,14 @@ module Homebrew
           Uninstall and then reinstall a <formula> or <cask> using the same options it was
           originally installed with, plus any appended options specific to a <formula>.
 
-          Unless `$HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK` is set, `brew upgrade` or `brew reinstall` will be run for
-          outdated dependents and dependents with broken linkage, respectively.
+          Homebrew upgrades outdated dependants and reinstalls those with broken library
+          links. Set `HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1` to skip this check.
 
-          Unless `$HOMEBREW_NO_INSTALL_CLEANUP` is set, `brew cleanup` will then be run for the
-          reinstalled formulae and casks or, every 30 days, for all packages.
+          Homebrew runs `brew cleanup` for the reinstalled packages and every 30 days
+          for all packages. Set `HOMEBREW_NO_INSTALL_CLEANUP=1` to skip automatic cleanup.
+
+          In a terminal, Homebrew asks for confirmation if the plan includes
+          dependencies or dependants. It skips the prompt in non-interactive sessions.
         EOS
         switch "-d", "--debug",
                description: "If brewing fails, open an interactive debugging session with access to IRB " \
@@ -39,14 +42,10 @@ module Homebrew
         switch "-v", "--verbose",
                description: "Print the verification and post-install steps."
         switch "--no-ask", "--yes", "-y",
-               description: "Do not ask for confirmation before downloading and reinstalling. " \
-                            "Ask mode is the default.",
+               description: "Skip the confirmation prompt.",
                env:         :no_ask
         switch "--ask",
-               description: "Ask for confirmation before downloading and reinstalling. " \
-                            "Print what would be reinstalled before prompting. Only prompts if the plan " \
-                            "includes dependencies or dependants. The confirmation prompt is " \
-                            "skipped without a TTY. This is the default unless `$HOMEBREW_NO_ASK` is set.",
+               description: "Ask for confirmation before proceeding.",
                env:         :ask,
                replacement: "the default behaviour",
                odisabled:   true

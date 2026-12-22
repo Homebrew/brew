@@ -106,7 +106,7 @@ Use \fBas\-brew\-user\fP to select the installation\[u2019]s owner on macOS or L
 Uninstall formulae that were only installed as a dependency of another formula and are now no longer needed\.
 .TP
 \fB\-n\fP, \fB\-\-dry\-run\fP
-List what would be uninstalled, but do not actually uninstall anything\.
+Show what would be uninstalled without uninstalling anything\.
 .SS "\fBbundle\fP \fR[\fIsubcommand\fP]"
 Bundler for non\-Ruby dependencies from Homebrew formulae, Homebrew casks, Mac App Store dependencies, VSCode (and forks/variants) extensions, Go packages, Cargo packages, uv tools, Flatpak packages, WinGet packages, Krew plugins and npm packages\.
 .P
@@ -605,13 +605,13 @@ List all locally installable casks including short names\.
 Remove stale lock files and outdated downloads for all formulae and casks, and remove old versions of installed formulae\. If arguments are specified, only do this for the given formulae and casks\. Removes all downloads more than 120 days old\. This can be adjusted with \fB$HOMEBREW_CLEANUP_MAX_AGE_DAYS\fP\&\.
 .TP
 \fB\-\-prune\fP
-Remove all cache files older than specified \fIdays\fP\&\. If you want to remove everything, use \fB\-\-prune=all\fP\&\.
+Remove cache files older than \fIdays\fP\&\. Use \fB\-\-prune=all\fP to remove all cached downloads\.
 .TP
 \fB\-n\fP, \fB\-\-dry\-run\fP
-Show what would be removed, but do not actually remove anything\.
+Show what would be removed without removing anything\.
 .TP
 \fB\-s\fP, \fB\-\-scrub\fP
-Scrub the cache, including downloads for even the latest versions\. Note that downloads for any installed formulae or casks will still not be deleted\. If you want to delete those too: \fBrm \-rf "$(brew \-\-cache)"\fP
+Remove cached downloads, including the latest versions\. Keep downloads for installed formulae and casks\. Use \fB\-\-prune=all\fP to remove those too\.
 .TP
 \fB\-\-prune\-prefix\fP
 Only prune the symlinks and directories from the prefix and remove no other files\.
@@ -756,15 +756,13 @@ Open Homebrew\[u2019]s online documentation at
 .UE
 in a browser\.
 .SS "\fBdoctor\fP, \fBdr\fP \fR[\fB\-\-list\-checks\fP] \fR[\fB\-\-audit\-debug\fP] \fR[\fIdiagnostic_check\fP \.\.\.]"
-Check your system for potential problems\. Will exit with a non\-zero status if any potential problems are found\.
-.P
-Please note that these warnings are just used to help the Homebrew maintainers with debugging if you file an issue\. If everything you use Homebrew for is working fine: please don\[u2019]t worry or file an issue; just ignore this\.
+Check your system for potential problems\. Exit with a non\-zero status if any checks report problems\.
 .TP
 \fB\-\-list\-checks\fP
-List all audit methods, which can be run individually if provided as arguments\.
+List available checks\. Pass their names to \fBbrew doctor\fP to run them individually\.
 .TP
 \fB\-D\fP, \fB\-\-audit\-debug\fP
-Enable debugging and profiling of audit methods\.
+Enable debugging and profiling of checks\.
 .SS "\fBexec\fP, \fBx\fP \fR[\fB\-\-formulae=\fP\fIformulae\fP] \fR[\fB\-\-sandbox=\fP\fIpath\fP] \fR[\fB\-\-deny\-network\fP] \fR[\fB\-\-\fP] \fIcommand\fP \fR[\fIargs\fP \.\.\.]"
 Run \fIcommand\fP in an environment populated by Homebrew formulae\.
 .P
@@ -852,7 +850,7 @@ Treat all named arguments as formulae\.
 \fB\-\-cask\fP
 Treat all named arguments as casks\.
 .SS "\fBinfo\fP, \fBabv\fP \fR[\fIoptions\fP] \fR[\fIformula\fP|\fIcask\fP \.\.\.]"
-Display brief statistics for your Homebrew installation\. If a \fIformula\fP or \fIcask\fP is provided, show summary of information about it\.
+Show installation statistics or details about the named formulae and casks\.
 .TP
 \fB\-\-analytics\fP
 List global Homebrew analytics data or, if specified, installation and build error data for \fIformula\fP (provided neither \fB$HOMEBREW_NO_ANALYTICS\fP nor \fB$HOMEBREW_NO_GITHUB_API\fP are set)\.
@@ -891,11 +889,13 @@ Show the size of installed formulae and casks\.
 .SS "\fBinstall\fP \fR[\fIoptions\fP] \fIformula\fP|\fIcask\fP \fR[\.\.\.]"
 Install a \fIformula\fP or \fIcask\fP\&\. Additional options specific to a \fIformula\fP may be appended to the command\.
 .P
-Unless \fB$HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK\fP is set, \fBbrew upgrade\fP or \fBbrew reinstall\fP will be run for outdated dependents and dependents with broken linkage, respectively\.
+Homebrew upgrades a named \fIformula\fP if it is already installed and outdated\. Set \fBHOMEBREW_NO_INSTALL_UPGRADE=1\fP to skip this upgrade\.
 .P
-Unless \fB$HOMEBREW_NO_INSTALL_CLEANUP\fP is set, \fBbrew cleanup\fP will then be run for the installed formulae and casks or, every 30 days, for all packages\.
+Homebrew upgrades outdated dependants and reinstalls those with broken library links\. Set \fBHOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1\fP to skip this check\.
 .P
-Unless \fB$HOMEBREW_NO_INSTALL_UPGRADE\fP is set, \fBbrew install\fP \fIformula\fP will upgrade \fIformula\fP if it is already installed but outdated\.
+Homebrew runs \fBbrew cleanup\fP for the installed packages and every 30 days for all packages\. Set \fBHOMEBREW_NO_INSTALL_CLEANUP=1\fP to skip automatic cleanup\.
+.P
+In a terminal, Homebrew asks for confirmation if the plan includes dependencies or dependants\. It skips the prompt in non\-interactive sessions\.
 .TP
 \fB\-d\fP, \fB\-\-debug\fP
 If brewing fails, open an interactive debugging session with access to IRB or a shell inside the temporary build directory\.
@@ -910,13 +910,13 @@ Install formulae without checking for previously installed keg\-only or non\-mig
 Print the verification and post\-install steps\.
 .TP
 \fB\-n\fP, \fB\-\-dry\-run\fP
-Show what would be installed, but do not actually install anything\.
+Show what would be installed without installing anything\.
 .TP
 \fB\-\-as\-dependency\fP
 Install \fIformula\fP or \fIcask\fP as a dependency without marking it as installed on request\. Previously requested packages retain their status\.
 .TP
 \fB\-y\fP, \fB\-\-no\-ask\fP
-Do not ask for confirmation before downloading and installing\. Ask mode is the default\. Enabled by default if \fB$HOMEBREW_NO_ASK\fP is set\.
+Skip the confirmation prompt\. Enabled by default if \fB$HOMEBREW_NO_ASK\fP is set\.
 .TP
 \fB\-\-formula\fP
 Treat all named arguments as formulae\.
@@ -1007,7 +1007,7 @@ Delete files that already exist in the prefix while linking\.
 List files which would be linked or deleted by \fBbrew link \-\-overwrite\fP without actually linking or deleting any files\.
 .TP
 \fB\-f\fP, \fB\-\-force\fP
-Allow keg\-only formulae to be linked\. When linking casks, overwrite existing symlinks originally from the same cask\.
+Link keg\-only formulae, except those that could override macOS software in the default prefix\. For casks, overwrite existing symlinks from the same cask\.
 .TP
 \fB\-\-HEAD\fP
 Link the HEAD version of the formula if it is installed\.
@@ -1030,7 +1030,7 @@ List only casks, or treat all named arguments as casks\.
 Print formulae with fully\-qualified names\. Unless \fB\-\-full\-name\fP, \fB\-\-versions\fP or \fB\-\-pinned\fP are passed, other options (i\.e\. \fB\-1\fP, \fB\-l\fP, \fB\-r\fP and \fB\-t\fP) are passed to \fBls\fP(1) which produces the actual output\.
 .TP
 \fB\-\-versions\fP
-Show the version number for installed formulae, or only the specified formulae if \fIformula\fP are provided\.
+Show installed versions\. Supply formula names, or cask names with \fB\-\-cask\fP, to limit the list\.
 .TP
 \fB\-\-json\fP
 Output installed formulae and casks with versions, linked and opt\-linked formula versions and pinned versions as JSON using the fast Bash command path\. Requires \fB\-\-versions\fP, no named arguments and \fBjq\fP\&\.
@@ -1099,7 +1099,7 @@ Migrate renamed packages to new names, where \fIformula\fP are old names of pack
 Treat installed \fIformula\fP and provided \fIformula\fP as if they are from the same taps and migrate them anyway\.
 .TP
 \fB\-n\fP, \fB\-\-dry\-run\fP
-Show what would be migrated, but do not actually migrate anything\.
+Show what would be migrated without migrating anything\.
 .TP
 \fB\-\-formula\fP
 Only migrate formulae\.
@@ -1107,7 +1107,7 @@ Only migrate formulae\.
 \fB\-\-cask\fP
 Only migrate casks\.
 .SS "\fBmissing\fP \fR[\fB\-\-hide=\fP] \fR[\fIformula\fP|\fIcask\fP \.\.\.]"
-Check the given \fIformula\fP kegs and \fIcask\fP installations for missing dependencies\. If no \fIformula\fP or \fIcask\fP are provided, check all kegs and casks\. Will exit with a non\-zero status if any kegs or casks are found to be missing dependencies\. Print installation instructions to standard error unless \fB\-\-hide\fP is used\.
+Check the given \fIformula\fP kegs and \fIcask\fP installations for missing dependencies\. With no arguments, check all installed formulae and casks\. Exit with a non\-zero status if any dependencies are missing\. Print installation instructions to standard error unless \fB\-\-hide\fP is used\.
 .TP
 \fB\-\-hide\fP
 Act as if none of the specified \fIhidden\fP are installed\. \fIhidden\fP should be a comma\-separated list of formulae or casks\.
@@ -1201,9 +1201,11 @@ Don\[u2019]t simulate other system configurations when checking formulae and cas
 .SS "\fBreinstall\fP \fR[\fIoptions\fP] \fIformula\fP|\fIcask\fP \fR[\.\.\.]"
 Uninstall and then reinstall a \fIformula\fP or \fIcask\fP using the same options it was originally installed with, plus any appended options specific to a \fIformula\fP\&\.
 .P
-Unless \fB$HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK\fP is set, \fBbrew upgrade\fP or \fBbrew reinstall\fP will be run for outdated dependents and dependents with broken linkage, respectively\.
+Homebrew upgrades outdated dependants and reinstalls those with broken library links\. Set \fBHOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1\fP to skip this check\.
 .P
-Unless \fB$HOMEBREW_NO_INSTALL_CLEANUP\fP is set, \fBbrew cleanup\fP will then be run for the reinstalled formulae and casks or, every 30 days, for all packages\.
+Homebrew runs \fBbrew cleanup\fP for the reinstalled packages and every 30 days for all packages\. Set \fBHOMEBREW_NO_INSTALL_CLEANUP=1\fP to skip automatic cleanup\.
+.P
+In a terminal, Homebrew asks for confirmation if the plan includes dependencies or dependants\. It skips the prompt in non\-interactive sessions\.
 .TP
 \fB\-d\fP, \fB\-\-debug\fP
 If brewing fails, open an interactive debugging session with access to IRB or a shell inside the temporary build directory\.
@@ -1218,7 +1220,7 @@ Install without checking for previously installed keg\-only or non\-migrated ver
 Print the verification and post\-install steps\.
 .TP
 \fB\-y\fP, \fB\-\-no\-ask\fP
-Do not ask for confirmation before downloading and reinstalling\. Ask mode is the default\. Enabled by default if \fB$HOMEBREW_NO_ASK\fP is set\.
+Skip the confirmation prompt\. Enabled by default if \fB$HOMEBREW_NO_ASK\fP is set\.
 .TP
 \fB\-\-formula\fP
 Treat all named arguments as formulae\.
@@ -1339,7 +1341,7 @@ When stopped, don\[u2019]t unregister the service from launching at login (or bo
 \fB\-\-all\fP
 Stop all services and unregister them from launching at login (or boot), unless \fB\-\-keep\fP is specified\.
 .TP
-[\fBsudo\fP] \fBbrew services start\fP (\fIformula\fP|\fB\-\-all\fP) [\fB\-\-file=\fP]
+[\fBsudo\fP] \fBbrew services start\fP (\fIformula\fP|\fB\-\-all\fP) [\fB\-\-file=\fP\fIpath\fP]
 Start the service \fIformula\fP immediately and register it to launch at login (or boot)\.
 .TP
 \fB\-\-file\fP
@@ -1348,16 +1350,16 @@ Use the service file from this location to \fBstart\fP the service\.
 \fB\-\-all\fP
 Start all services and register them to launch at login (or boot)\.
 .TP
-[\fBsudo\fP] \fBbrew services run\fP (\fIformula\fP|\fB\-\-all\fP) [\fB\-\-file=\fP]
-Run the service \fIformula\fP without registering to launch at login (or boot)\.
+\fBbrew services run\fP (\fIformula\fP|\fB\-\-all\fP) [\fB\-\-file=\fP\fIpath\fP]
+Run \fIformula\fP as your own user without registering it at login\.
 .TP
 \fB\-\-file\fP
 Use the service file from this location to \fBrun\fP the service\.
 .TP
 \fB\-\-all\fP
-Run all services without registering them to launch at login (or boot)\.
+Run all services as your own user without registering them at login\.
 .TP
-[\fBsudo\fP] \fBbrew services restart\fP (\fIformula\fP|\fB\-\-all\fP) [\fB\-\-file=\fP]
+[\fBsudo\fP] \fBbrew services restart\fP (\fIformula\fP|\fB\-\-all\fP) [\fB\-\-file=\fP\fIpath\fP]
 Stop (if necessary) and start the service \fIformula\fP immediately and register it to launch at login (or boot)\.
 .TP
 \fB\-\-file\fP
@@ -1379,7 +1381,7 @@ Stop the service \fIformula\fP immediately but keep it registered to launch at l
 Stop all services immediately but keep them registered to launch at login (or boot)\.
 .TP
 [\fBsudo\fP] \fBbrew services info\fP (\fIformula\fP|\fB\-\-all\fP) [\fB\-\-json\fP]
-List all managed services for the current user (or root)\.
+Show details for the selected services\.
 .TP
 \fB\-\-all\fP
 List all managed services\.
@@ -1472,7 +1474,7 @@ Uninstall a \fIformula\fP or \fIcask\fP\&\.
 Delete all installed versions of \fIformula\fP\&\. Uninstall even if \fIcask\fP is not installed, overwrite existing files and ignore errors when removing files\.
 .TP
 \fB\-n\fP, \fB\-\-dry\-run\fP
-Show what would be uninstalled and autoremoved, but do not actually remove anything\.
+Show what would be uninstalled and autoremoved without removing anything\.
 .TP
 \fB\-\-zap\fP
 Remove all files associated with a \fIcask\fP\&\. \fIMay remove files which are shared between applications\.\fP
@@ -1524,7 +1526,7 @@ Untrust the named cask\.
 \fB\-\-command\fP
 Untrust the named external command\.
 .SS "\fBupdate\fP, \fBup\fP \fR[\fIoptions\fP]"
-Fetch the newest version of Homebrew and all formulae from GitHub using \fBgit\fP(1) and perform any necessary migrations\.
+Update Homebrew, refresh formula and cask data and run any required migrations\.
 .TP
 \fB\-\-auto\-update\fP
 Run on auto\-updates (e\.g\. before \fBbrew install\fP)\. Skips some slower steps\.
@@ -1540,15 +1542,17 @@ Display a trace of all shell commands as they are executed\.
 .SS "\fBupdate\-if\-needed\fP"
 Runs \fBbrew update \-\-auto\-update\fP only if needed\. This is a good replacement for \fBbrew update\fP in scripts where you want the no\-op case to be both possible and really fast\.
 .SS "\fBupdate\-reset\fP \fR[\fIrepository\fP \.\.\.]"
-Fetch and reset Homebrew and all tap repositories (or any specified \fIrepository\fP) using \fBgit\fP(1) to their latest \fBorigin/HEAD\fP\&\.
+Fetch and reset the specified repositories\. With no arguments, reset Homebrew and all taps\. Homebrew itself may reset to a release tag\.
 .P
-\fINote:\fP this will destroy all your uncommitted or committed changes\.
+\fISave your work first\.\fP This discards local changes and can remove commits from the branch being reset\.
 .SS "\fBupgrade\fP \fR[\fIoptions\fP] \fR[\fIinstalled_formula\fP|\fIinstalled_cask\fP \.\.\.]"
-Upgrade outdated, unpinned packages using the same options they were originally installed with, plus any appended brew formula options\. If \fIcask\fP or \fIformula\fP are specified, upgrade only the given \fIcask\fP or \fIformula\fP (unless they are pinned; see \fBpin\fP, \fBunpin\fP)\.
+Upgrade outdated, unpinned packages using their original installation options and any additional formula options\. Specify \fIformula\fP or \fIcask\fP names to limit the upgrade to those packages\. See \fBpin\fP and \fBunpin\fP\&\.
 .P
-Unless \fB$HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK\fP is set, \fBbrew upgrade\fP or \fBbrew reinstall\fP will be run for outdated dependents and dependents with broken linkage, respectively\.
+Homebrew upgrades outdated dependants and reinstalls those with broken library links\. Set \fBHOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1\fP to skip this check\.
 .P
-Unless \fB$HOMEBREW_NO_INSTALL_CLEANUP\fP is set, \fBbrew cleanup\fP will then be run for the upgraded formulae and casks or, every 30 days, for all packages\.
+Homebrew runs \fBbrew cleanup\fP for the upgraded packages and every 30 days for all packages\. Set \fBHOMEBREW_NO_INSTALL_CLEANUP=1\fP to skip automatic cleanup\.
+.P
+In a terminal, Homebrew asks for confirmation if the plan includes packages you did not name\. With no names, it asks before any upgrades\. It skips the prompt in non\-interactive sessions\.
 .TP
 \fB\-d\fP, \fB\-\-debug\fP
 If brewing fails, open an interactive debugging session with access to IRB or a shell inside the temporary build directory\.
@@ -1563,7 +1567,7 @@ Install formulae without checking for previously installed keg\-only or non\-mig
 Print the verification and post\-install steps\.
 .TP
 \fB\-n\fP, \fB\-\-dry\-run\fP
-Show what would be upgraded, but do not actually upgrade anything\.
+Show what would be upgraded without upgrading anything\.
 .TP
 \fB\-\-minimum\-version\fP
 Only upgrade a named formula or cask with an installed version below the given minimum version\.
@@ -1575,7 +1579,7 @@ Only select outdated formulae with open vulnerabilities from OSV\.dev\. Stop if 
 Only select findings at or above \fBlow\fP, \fBmedium\fP, \fBhigh\fP or \fBcritical\fP\&\.
 .TP
 \fB\-y\fP, \fB\-\-no\-ask\fP
-Do not ask for confirmation before downloading and upgrading\. Ask mode is the default\. Enabled by default if \fB$HOMEBREW_NO_ASK\fP is set\.
+Skip the confirmation prompt\. Enabled by default if \fB$HOMEBREW_NO_ASK\fP is set\.
 .TP
 \fB\-\-formula\fP
 Treat all named arguments as formulae\. If no named arguments are specified, upgrade only outdated formulae\.
@@ -1695,10 +1699,10 @@ Truncate summaries to \fIn\fP characters (default 60, 0 for no limit)\.
 \fB\-j\fP, \fB\-\-json\fP
 Output findings and scan coverage as JSON\. A complete scan does not guarantee the absence of vulnerabilities\.
 .SS "\fBwhich\-formula\fP \fR[\fB\-\-explain\fP] \fIcommand\fP \fR[\.\.\.]"
-Show which formula(e) provides the given command\.
+List formulae that provide a \fIcommand\fP\&\.
 .TP
 \fB\-\-explain\fP
-Output explanation of how to get \fIcommand\fP by installing one of the providing formulae\.
+Show how to install \fIcommand\fP with Homebrew\.
 .SS "\fB\-\-cache\fP \fR[\fIoptions\fP] \fR[\fIformula\fP|\fIcask\fP \.\.\.]"
 Display Homebrew\[u2019]s download cache\. See also \fB$HOMEBREW_CACHE\fP\&\.
 .P
@@ -1732,9 +1736,9 @@ Display Homebrew\[u2019]s Caskroom path\.
 .P
 If \fIcask\fP is provided, display the location in the Caskroom where \fIcask\fP would be installed, without any sort of versioned directory as the last path\.
 .SS "\fB\-\-cellar\fP \fR[\fIformula\fP \.\.\.]"
-Display Homebrew\[u2019]s Cellar path\. \fIDefault:\fP \fB$(brew \-\-prefix)/Cellar\fP, or if that directory doesn\[u2019]t exist, \fB$(brew \-\-repository)/Cellar\fP\&\.
+Show the Cellar this installation uses\. Homebrew uses \fB$(brew \-\-repository)/Cellar\fP if it exists and \fB$(brew \-\-prefix)/Cellar\fP otherwise\.
 .P
-If \fIformula\fP is provided, display the location in the Cellar where \fIformula\fP would be installed, without any sort of versioned directory as the last path\.
+With a \fIformula\fP name, show its directory in the Cellar without a version number\.
 .SS "\fB\-\-env\fP, \fBenvironment\fP \fR[\fB\-\-shell=\fP] \fR[\fB\-\-plain\fP] \fR[\fIformula\fP \.\.\.]"
 Summarise Homebrew\[u2019]s build environment as a plain list\.
 .P
@@ -1764,9 +1768,7 @@ List files in Homebrew\[u2019]s prefix not installed by Homebrew\.
 \fB\-\-installed\fP
 Outputs nothing and returns a failing status code if \fIformula\fP is not installed\.
 .SS "\fB\-\-repository\fP, \fB\-\-repo\fP \fR[\fItap\fP \.\.\.]"
-Display where Homebrew\[u2019]s Git repository is located\.
-.P
-If \fIuser\fP\fB/\fP\fIrepo\fP are provided, display where tap \fIuser\fP\fB/\fP\fIrepo\fP\[u2019]s directory is located\.
+Show the location of Homebrew\[u2019]s Git repository\. With a tap name, show the directory for \fIuser\fP\fB/\fP\fIrepo\fP\&\.
 .SS "\fB\-\-taps\fP"
 Display the path to Homebrew’s Taps directory\.
 .SS "\fB\-\-version\fP, \fB\-v\fP"
@@ -3096,10 +3098,8 @@ Homebrew will download in parallel using this many concurrent connections\. The 
 .RE
 .TP
 \fBHOMEBREW_EDITOR\fP
-Use this editor when editing a single formula, or several formulae in the same directory\.
+Choose an editor for \fBbrew edit\fP\&\. To edit Homebrew itself, use an editor that can open a project directory\.
 .RS
-.P
-\fINote:\fP \fBbrew edit\fP will open all of Homebrew as discontinuous files and directories\. Visual Studio Code can handle this correctly in project mode, but many editors will do strange things in this case\.
 .P
 \fIDefault:\fP \fB$EDITOR\fP or \fB$VISUAL\fP\&\.
 .RE
@@ -3234,12 +3234,12 @@ Use this value as the number of parallel jobs to run when building with \fBmake\
 .RE
 .TP
 \fBHOMEBREW_NO_ANALYTICS\fP
-If set, do not send analytics\. Google Analytics were destroyed\. For more information, see: 
+If set, do not send analytics\. For more information, see: 
 .UR https://docs\.brew\.sh/Analytics
 .UE
 .TP
 \fBHOMEBREW_NO_ASK\fP
-If set, do not enable default ask mode\. This does not disable an explicit \fB\-\-ask\fP\&\.
+If set, skip the default confirmation prompts for \fBinstall\fP, \fBreinstall\fP and \fBupgrade\fP\&\.
 .TP
 \fBHOMEBREW_NO_AUTOREMOVE\fP
 If set, calls to \fBbrew cleanup\fP and \fBbrew uninstall\fP will not automatically remove unused formula dependents\.

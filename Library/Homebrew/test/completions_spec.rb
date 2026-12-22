@@ -599,7 +599,7 @@ RSpec.describe Homebrew::Completions do
           "__brew_internal_commands() {",
           "    'install:Install a formula or cask'",
           a_string_matching(/^    'missing:Check the given formula kegs and cask installations for .*'$/),
-          a_string_matching(/^    'update:Fetch the newest version of Homebrew and all formulae from GitHub .*'$/),
+          a_string_matching(/^    'update:Update Homebrew, refresh formula and cask data .*'$/),
           "_brew_install() {",
           "_brew_missing() {",
           "_brew_update() {",
@@ -644,7 +644,7 @@ RSpec.describe Homebrew::Completions do
       it "returns appropriate completion for a shell command" do
         completion = described_class.generate_fish_subcommand_completion("update")
         expect(completion).to eq <<~COMPLETION
-          __fish_brew_complete_cmd 'update' 'Fetch the newest version of Homebrew and all formulae from GitHub using `git`(1) and perform any necessary migrations'
+          __fish_brew_complete_cmd 'update' 'Update Homebrew, refresh formula and cask data and run any required migrations'
           __fish_brew_complete_arg 'update' -l auto-update -d 'Run on auto-updates (e.g. before `brew install`). Skips some slower steps'
           __fish_brew_complete_arg 'update' -l debug -d 'Display a trace of all shell commands as they are executed'
           __fish_brew_complete_arg 'update' -l force -d 'Always do a slower, full update check (even if unnecessary)'
@@ -704,7 +704,7 @@ RSpec.describe Homebrew::Completions do
         expect(file).to match(/^function __fish_brew_complete_cmd/)
         expect(file).to match(/^__fish_brew_complete_cmd 'install' 'Install a formula or cask'$/)
         expect(file).to match(/^__fish_brew_complete_cmd 'missing' 'Check the given formula kegs and cask .*'$/)
-        expect(file).to match(/^__fish_brew_complete_cmd 'update' 'Fetch the newest version of Homebrew .*'$/)
+        expect(file).to match(/^__fish_brew_complete_cmd 'update' 'Update Homebrew, refresh formula .*'$/)
       end
     end
 

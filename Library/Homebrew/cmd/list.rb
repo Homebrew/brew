@@ -29,8 +29,8 @@ module Homebrew
                             "or `--pinned` are passed, other options (i.e. `-1`, `-l`, `-r` and `-t`) are " \
                             "passed to `ls`(1) which produces the actual output."
         switch "--versions",
-               description: "Show the version number for installed formulae, or only the specified " \
-                            "formulae if <formula> are provided."
+               description: "Show installed versions. Supply formula names, or cask names with `--cask`, " \
+                            "to limit the list."
         switch "--json",
                description: "Output installed formulae and casks with versions, linked and opt-linked formula " \
                             "versions and pinned versions as JSON using the fast Bash command path. Requires " \

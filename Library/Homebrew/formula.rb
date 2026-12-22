@@ -5103,11 +5103,11 @@ class Formula # rubocop:disable Metrics/ClassLength
     # ```
     #
     # ```ruby
-    # keg_only :versioned_formulae
+    # keg_only :versioned_formula
     # ```
     #
     # ```ruby
-    # keg_only "because I want it so"
+    # keg_only "it conflicts with foo"
     # ```
     #
     # @api public

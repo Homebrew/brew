@@ -13,14 +13,14 @@ module Homebrew
 
         subcommand_args do
           usage_banner <<~EOS
-            [`sudo`] `brew services run` (<formula>|`--all`) [`--file=`]:
-            Run the service <formula> without registering to launch at login (or boot).
+            `brew services run` (<formula>|`--all`) [`--file=`<path>]:
+            Run <formula> as your own user without registering it at login.
           EOS
           named_args :service
           flag "--file=",
                description: "Use the service file from this location to `run` the service."
           switch "--all",
-                 description: "Run all services without registering them to launch at login (or boot)."
+                 description: "Run all services as your own user without registering them at login."
         end
 
         sig { override.void }

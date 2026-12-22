@@ -52,8 +52,10 @@ brew update-reset "$(brew --repository USER/REPOSITORY)"
 ```
 
 Run only the commands that apply, replacing `USER/REPOSITORY` with the affected tap name.
-`brew update-reset` fetches and resets each specified repository to its upstream default branch.
-It destroys uncommitted and committed local changes in those repositories, so review its help and preserve your work first.
+`brew update-reset` fetches and resets each specified repository.
+Homebrew itself may reset to a release tag.
+Save your work first.
+A reset discards local changes and can remove commits from the branch being reset.
 Running `brew update-reset` without a repository resets Homebrew and every tap.
 
 ## Installation and downloads

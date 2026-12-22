@@ -24,7 +24,7 @@ module Homebrew
                description: "Delete all installed versions of <formula>. Uninstall even if <cask> is not " \
                             "installed, overwrite existing files and ignore errors when removing files."
         switch "-n", "--dry-run",
-               description: "Show what would be uninstalled and autoremoved, but do not actually remove anything."
+               description: "Show what would be uninstalled and autoremoved without removing anything."
         switch "--zap",
                description: "Remove all files associated with a <cask>. " \
                             "*May remove files which are shared between applications.*"

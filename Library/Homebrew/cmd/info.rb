@@ -41,8 +41,7 @@ module Homebrew
 
       cmd_args do
         description <<~EOS
-          Display brief statistics for your Homebrew installation.
-          If a <formula> or <cask> is provided, show summary of information about it.
+          Show installation statistics or details about the named formulae and casks.
         EOS
         switch "--analytics",
                description: "List global Homebrew analytics data or, if specified, installation and " \

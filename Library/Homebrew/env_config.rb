@@ -349,11 +349,8 @@ module Homebrew
         default:     "auto",
       },
       HOMEBREW_EDITOR:                           {
-        description:  "Use this editor when editing a single formula, or several formulae in the " \
-                      "same directory." \
-                      "\n\n    *Note:* `brew edit` will open all of Homebrew as discontinuous files " \
-                      "and directories. Visual Studio Code can handle this correctly in project mode, but many " \
-                      "editors will do strange things in this case.",
+        description:  "Choose an editor for `brew edit`. To edit Homebrew itself, use an editor " \
+                      "that can open a project directory.",
         default_text: "`$EDITOR` or `$VISUAL`.",
       },
       HOMEBREW_ENV_SYNC_STRICT:                  {
@@ -535,12 +532,12 @@ module Homebrew
         },
       },
       HOMEBREW_NO_ANALYTICS:                     {
-        description: "If set, do not send analytics. Google Analytics were destroyed. " \
+        description: "If set, do not send analytics. " \
                      "For more information, see: <https://docs.brew.sh/Analytics>",
         boolean:     :set,
       },
       HOMEBREW_NO_ASK:                           {
-        description: "If set, do not enable default ask mode. This does not disable an explicit `--ask`.",
+        description: "If set, skip the default confirmation prompts for `install`, `reinstall` and `upgrade`.",
         boolean:     :set,
       },
       HOMEBREW_NO_AUTOREMOVE:                    {

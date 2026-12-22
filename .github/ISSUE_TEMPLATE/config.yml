@@ -3,7 +3,7 @@ blank_issues_enabled: false
 contact_links:
   - name: Get help in GitHub Discussions
     url: https://github.com/orgs/Homebrew/discussions
-    about: Have a question, or unsure whether your issue is reproducible for everyone? The quickest way to get help is on Homebrew's GitHub Discussions!
+    about: Ask questions and get help troubleshooting problems with Homebrew.
   - name: New issue on Homebrew/homebrew-core
     url: https://github.com/Homebrew/homebrew-core/issues/new/choose
     about: Having a `brew install` or `brew upgrade` problem with a single formula/package? Report it to Homebrew/homebrew-core (the core tap/repository).
