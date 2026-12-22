@@ -41,6 +41,7 @@ RSpec.describe StaleLeadMaintainerPrApproval do
       "#{api_url}/pulls?#{branch_query}"                     => [pull_request],
       "#{api_url}/pulls/1/reviews?per_page=100&"             => [reviews],
       "#{api_url}/pulls/2/reviews?per_page=100&"             => [[other_review]],
+      "#{api_url}/issues/1/comments?per_page=100&"           => [[]],
       "#{api_url}/pulls/1/files?per_page=100&"               => [files],
       "#{api_url}/commits/head-sha/check-runs?per_page=100&" => [{ "check_runs" => [check_run] }],
       "#{api_url}/commits/head-sha/status"                   => { "statuses" => [] },
@@ -48,6 +49,8 @@ RSpec.describe StaleLeadMaintainerPrApproval do
   end
 
   def files = responses.fetch("#{api_url}/pulls/1/files?per_page=100&").fetch(0)
+
+  def comments = responses.fetch("#{api_url}/issues/1/comments?per_page=100&").fetch(0)
 
   def check_runs
     responses.fetch("#{api_url}/commits/head-sha/check-runs?per_page=100&").fetch(0).fetch("check_runs")
@@ -298,6 +301,48 @@ RSpec.describe StaleLeadMaintainerPrApproval do
     approval.run
 
     expect(approvals).to be_empty
+  end
+
+  context "when CodeRabbit comments instead of reviewing" do
+    before do
+      reviews.clear
+      comments << { "user" => { "login" => "coderabbitai[bot]", "type" => "Bot" }, "body" => <<~MARKDOWN }
+        No actionable comments were generated in the recent review.
+        <!-- final_review_risk_coverage:{"sourceCommitId":"head-sha","coveredCommitId":"head-sha","kind":"reviewed"} -->
+      MARKDOWN
+    end
+
+    it "counts a clean result for the head commit" do
+      approval.run
+
+      expect(approvals.length).to eq(1)
+    end
+
+    it "does not count an earlier clean result when the head commit was skipped" do
+      earlier_result = comments.first.fetch("body").gsub("head-sha", "old-head")
+      comments.first["body"] = <<~MARKDOWN
+        ## Review skipped
+        Reviewing files that changed from the base of the PR and between old-head and head-sha.
+        #{earlier_result}
+      MARKDOWN
+      approval.run
+
+      expect(approvals).to be_empty
+    end
+
+    it "does not count a review in progress" do
+      comments.first["body"] = comments.first.fetch("body").lines.last
+      approval.run
+
+      expect(approvals).to be_empty
+    end
+
+    it "does not count a clean result from another login" do
+      comments.first["user"]["login"] = "another-reviewer[bot]"
+      approval.run
+
+      expect(approvals).to be_empty
+    end
   end
 
   it "does not approve the same commit twice" do
