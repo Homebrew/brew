@@ -14,6 +14,15 @@ RSpec.describe GitHub::API do
 
       described_class.github_cli_token(executable: Pathname("/trusted/bin/gh"), timeout: 10)
     end
+
+    it "looks up the token for the selected host" do
+      expect(described_class).to receive(:system_command)
+        .with("gh", hash_including(args: %w[auth token --hostname github.example.com]))
+        .and_return(instance_double(SystemCommand::Result,
+                                    to_a: ["test-token\n", "", instance_double(Process::Status, success?: true)]))
+
+      described_class.github_cli_token(hostname: "github.example.com")
+    end
   end
 
   describe "::keychain_username_password" do

@@ -95,7 +95,9 @@ class GitDownloadStrategy < VCSDownloadStrategy
       args << "--branch" << @ref
     end
 
-    args << "--no-checkout" << "--filter=blob:none" if partial_clone_sparse_checkout?
+    # Check out in a separate command so checkout filters and hooks run without the top-level token.
+    args << "--no-checkout"
+    args << "--filter=blob:none" if partial_clone_sparse_checkout?
 
     args << "--config" << "advice.detachedHead=false" # Silences “detached head” warning.
     args << "--config" << "core.fsmonitor=false" # Prevent `fsmonitor` from watching this repository.
@@ -143,8 +145,9 @@ class GitDownloadStrategy < VCSDownloadStrategy
       next if !fetching? || !credential_lookup || !(gh = which("gh", ORIGINAL_PATHS))
 
       token = Homebrew::EnvConfig.github_api_token
-      next if token.nil? && (!Sandbox.isolate_operation? ||
-                            [GitDownloadStrategy, GitHubGitDownloadStrategy].exclude?(self.class))
+      cli_token_lookup = Sandbox.isolate_operation? &&
+                         [GitDownloadStrategy, GitHubGitDownloadStrategy].include?(self.class)
+      next if token.nil? && !cli_token_lookup
 
       env["PATH"] ||= PATH.new(ENV.fetch("PATH"), ORIGINAL_PATHS).to_s
       # Resolve rewrites and helpers with the same configuration Git will use.
@@ -157,18 +160,27 @@ class GitDownloadStrategy < VCSDownloadStrategy
                                       **git_options)
       next if !helpers.success? || helpers.stdout.lines.last&.strip.blank?
 
-      if token
-        env["GH_TOKEN"] = token
-        next
-      end
+      env["GH_TOKEN"] = token if token
 
-      next unless Utils::Git.github_https_uri(remote.stdout.chomp)
+      remote_uri = URI.parse(remote.stdout.chomp)
+      next if !cli_token_lookup || !remote_uri.is_a?(URI::HTTPS) || remote_uri.port != URI::HTTPS::DEFAULT_PORT
+
+      host = remote_uri.host.to_s.downcase
+      # `gh` looks up its default host when given an empty one.
+      next if host.empty?
+
+      # `gh` reads `GH_TOKEN` for these hosts and `GH_ENTERPRISE_TOKEN` for GitHub Enterprise Server hosts.
+      github_host = host == "github.com" || host.end_with?(".github.com", ".ghe.com")
+      # An explicit token is usually for `github.com`, so a `ghe.com` tenant's own `gh` token wins.
+      next if token && github_host && !host.end_with?(".ghe.com")
 
       credential_timeout = 10
-      if (token = GitHub::API.github_cli_token(executable: gh, timeout: credential_timeout))
-        env["GH_TOKEN"] = token
-      end
-    rescue Timeout::Error
+      next unless (cli_token = GitHub::API.github_cli_token(executable: gh, hostname: host,
+                                                            timeout: credential_timeout))
+
+      # `gh` offers `GH_ENTERPRISE_TOKEN` to any host Git asks about during the command, not only this one.
+      env[github_host ? "GH_TOKEN" : "GH_ENTERPRISE_TOKEN"] = cli_token
+    rescue URI::InvalidURIError, Timeout::Error
       nil
     end
   end
@@ -186,9 +198,12 @@ class GitDownloadStrategy < VCSDownloadStrategy
   sig { params(args: T::Array[String], timeout: T.nilable(Time)).returns(SystemCommand::Result) }
   def git_download_command!(args:, timeout: nil)
     download_env = env(credential_lookup: true)
-    system_command!("git", args:, chdir: (cached_location if args.first != "clone"),
+    # Keep Git on the host the enterprise token was retrieved for, as `gh` offers it to any other.
+    no_redirects = (["-c", "http.followRedirects=false"] if download_env.key?("GH_ENTERPRISE_TOKEN"))
+    system_command!("git", args: [*no_redirects, *args], chdir: (cached_location if args.first != "clone"),
                           timeout: Utils::Timer.remaining(timeout), env: download_env,
-                          secrets: download_env.values_at("GH_TOKEN").compact, **command_output_options)
+                          secrets: download_env.values_at("GH_TOKEN", "GH_ENTERPRISE_TOKEN").compact,
+                          **command_output_options)
   end
 
   sig { override.returns(String) }

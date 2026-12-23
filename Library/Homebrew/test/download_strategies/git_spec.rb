@@ -18,8 +18,9 @@ RSpec.describe GitDownloadStrategy do
   end
 
   describe "#clone_args" do
-    it "disables submodule recursion and terminates options before the URL" do
+    it "disables submodule recursion and checkout and terminates options before the URL" do
       expect(strategy.clone_args).to start_with("clone", "--no-recurse-submodules")
+        .and include("--no-checkout")
         .and end_with("--end-of-options", url, cached_location.to_s)
     end
   end
@@ -512,6 +513,26 @@ RSpec.describe GitDownloadStrategy do
       end
     end
 
+    context "with a GitHub Enterprise Server URL" do
+      let(:url) { "https://github.example.com/homebrew/foo" }
+
+      it "keeps the enterprise token out of checkout commands" do
+        expect(strategy).not_to receive(:system_command!)
+          .with("git", hash_including(args: array_including("checkout"), env: hash_including("GH_ENTERPRISE_TOKEN")))
+
+        strategy.fetch
+      end
+
+      it "stops Git following redirects while it holds the enterprise token" do
+        expect(strategy).to receive(:system_command!)
+          .with("git", hash_including(args: ["-c", "http.followRedirects=false", *strategy.clone_args],
+                                      env:  hash_including("GH_ENTERPRISE_TOKEN")))
+          .and_return(git_result)
+
+        strategy.fetch
+      end
+    end
+
     test_each([false, true]) do |shallow|
       it "passes the credential when updating a cached repository (shallow: #{shallow})" do
         allow(strategy).to receive_messages(repo_valid?: true, shallow_dir?: shallow)
@@ -539,7 +560,7 @@ RSpec.describe GitDownloadStrategy do
 
     it "uses the selected gh executable with a bounded lookup" do
       expect(GitHub::API).to receive(:github_cli_token)
-        .with(executable: Pathname("/trusted/bin/gh"), timeout: 10)
+        .with(executable: Pathname("/trusted/bin/gh"), hostname: "github.com", timeout: 10)
         .once
         .and_return("keychain-test-token")
 
@@ -629,9 +650,76 @@ RSpec.describe GitDownloadStrategy do
       end
     end
 
-    test_each(%w[https://example.com/homebrew/foo https://github.com.example.com/homebrew/foo
-                 https://github.com@example.com/homebrew/foo https://github.com:8443/homebrew/foo
-                 http://github.com/homebrew/foo git@github.com:homebrew/foo.git file:///repo.git]) do |remote_url|
+    test_each_hash({ "https://github.example.com/homebrew/foo" => "GH_ENTERPRISE_TOKEN",
+                     "https://octocorp.ghe.com/homebrew/foo"   => "GH_TOKEN",
+                     "https://gist.github.com/homebrew/foo"    => "GH_TOKEN",
+                     "https://GitHub.com/homebrew/foo"         => "GH_TOKEN" }) do |remote_url, variable|
+      context "with #{remote_url}" do
+        let(:url) { remote_url }
+
+        it "passes the credential as #{variable} and registers it for redaction" do
+          expect(strategy).to receive(:system_command!).with(
+            "git", hash_including(args:    a_collection_ending_with(*strategy.clone_args),
+                                  env:     hash_including(variable => "keychain-test-token"),
+                                  secrets: ["keychain-test-token"])
+          ).and_return(git_result)
+
+          strategy.fetch
+        end
+      end
+    end
+
+    test_each_hash({ "https://github.example.com/homebrew/foo" => "GH_ENTERPRISE_TOKEN",
+                     "https://octocorp.ghe.com/homebrew/foo"   => "GH_TOKEN" }) do |remote_url, variable|
+      context "with an explicit token and #{remote_url}" do
+        let(:url) { remote_url }
+
+        it "still passes the token from gh as #{variable}" do
+          ENV["HOMEBREW_GITHUB_API_TOKEN"] = "explicit-test-token"
+          expect(strategy).to receive(:system_command!)
+            .with("git", hash_including(args: a_collection_ending_with(*strategy.clone_args),
+                                        env:  hash_including(variable => "keychain-test-token")))
+            .and_return(git_result)
+
+          strategy.fetch
+        end
+      end
+    end
+
+    context "with an explicit token and a ghe.com URL that gh has no token for" do
+      let(:url) { "https://octocorp.ghe.com/homebrew/foo" }
+
+      before { allow(GitHub::API).to receive(:github_cli_token).and_return(nil) }
+
+      it "passes the explicit token" do
+        ENV["HOMEBREW_GITHUB_API_TOKEN"] = "explicit-test-token"
+        expect(strategy).to receive(:system_command!)
+          .with("git", hash_including(args: strategy.clone_args,
+                                      env:  hash_including("GH_TOKEN" => "explicit-test-token")))
+          .and_return(git_result)
+
+        strategy.fetch
+      end
+    end
+
+    test_each_hash({ "https://github.example.com/homebrew/foo"     => "github.example.com",
+                     "https://github.com.example.com/homebrew/foo" => "github.com.example.com",
+                     "https://github.com@example.com/homebrew/foo" => "example.com",
+                     "https://octocorp.ghe.com/homebrew/foo"       => "octocorp.ghe.com" }) do |remote_url, host|
+      context "when the URL resolves to #{remote_url}" do
+        let(:resolved_url) { remote_url }
+
+        it "retrieves credentials for #{host}" do
+          expect(GitHub::API).to receive(:github_cli_token)
+            .with(executable: Pathname("/trusted/bin/gh"), hostname: host, timeout: 10)
+
+          strategy.fetch
+        end
+      end
+    end
+
+    test_each(%w[https://github.com:8443/homebrew/foo http://github.com/homebrew/foo https:///homebrew/foo
+                 git@github.com:homebrew/foo.git file:///repo.git]) do |remote_url|
       context "when the URL resolves to #{remote_url}" do
         let(:resolved_url) { remote_url }
 
@@ -785,6 +873,12 @@ RSpec.describe GitDownloadStrategy do
 
       it "fetches the hash of the last commit" do
         expect(strategy.fetch_last_commit).to eq("f68266e")
+      end
+
+      it "checks out the files of a new clone" do
+        strategy.fetch_last_commit
+
+        expect(cached_location/"README").to exist
       end
     end
 
