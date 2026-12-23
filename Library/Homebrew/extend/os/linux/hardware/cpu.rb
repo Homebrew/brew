@@ -13,7 +13,38 @@ module OS
           requires_ancestor { T.class_of(::Hardware::CPU) }
 
           HEX_BASE = 16
-          ARM_IMPLEMENTER_ID = 0x41
+
+          # Maps `CPU implementer` and `CPU part` IDs to families.
+          # See https://en.wikipedia.org/wiki/ARM_architecture_family#Cores
+          # and https://github.com/llvm/llvm-project/blob/main/llvm/lib/TargetParser/Host.cpp
+          arm_families = {
+            0x41 => { # Arm
+              armv7_a:   [0xc05, 0xc07, 0xc08, 0xc09, 0xc0f, 0xc0e],
+              armv8_0_a: [0xd04, 0xd03, 0xd07, 0xd08, 0xd09, 0xd02],
+              armv8_2_a: [0xd05, 0xd0a, 0xd0b, 0xd0d, 0xd0e, 0xd41, 0xd42, 0xd44, 0xd0c, 0xd06, 0xd4a, 0xd43,
+                          0xd4b, 0xd4c],
+              armv8_4_a: [0xd40],
+              armv9_0_a: [0xd46, 0xd47, 0xd4d, 0xd48, 0xd4e, 0xd49, 0xd4f],
+              armv9_2_a: [0xd80, 0xd81, 0xd82, 0xd83, 0xd84, 0xd85, 0xd88, 0xd89, 0xd8e, 0xd8f, 0xd87],
+              armv9_3_a: [0xd8a, 0xd90, 0xd8b, 0xd8c],
+            },
+            0x51 => { # Qualcomm
+              armv8_0_a: [0x800, 0x801, 0xc00],
+              armv8_2_a: [0x802, 0x803, 0x804, 0x805],
+              armv8_6_a: [0x001],
+            },
+            # TODO: Move this to shared config with the macOS cpu.rb
+            0x61 => { # Apple
+              arm_firestorm_icestorm: [0x022, 0x023, 0x024, 0x025, 0x028, 0x029],
+              arm_blizzard_avalanche: [0x032, 0x033, 0x034, 0x035, 0x038, 0x039],
+              arm_ibiza:              [0x048, 0x049],
+            },
+            0xc0 => { # Ampere
+              armv8_6_a: [0xac3, 0xac4],
+              armv8_7_a: [0xac5],
+            },
+          }.transform_values { |families| families.flat_map { |family, parts| parts.product([family]) }.to_h }
+          ARM_FAMILIES = T.let(arm_families.freeze, T::Hash[Integer, T::Hash[Integer, Symbol]])
 
           sig { returns(T::Hash[Symbol, String]) }
           def optimization_flags
@@ -41,9 +72,11 @@ module OS
               cpu_model = cpuinfo[/^model\s*: ([0-9]+)/, 1].to_i
               unknown = :"unknown_0x#{cpu_family.to_s(HEX_BASE)}_0x#{cpu_model.to_s(HEX_BASE)}"
               case vendor_id
-              when "GenuineIntel"
+              # Typo by Intel: https://en.wikipedia.org/wiki/CPUID#:~:text=%22GenuineIotel
+              when "GenuineIntel", "GenuineIotel"
                 intel_family(cpu_family, cpu_model)
-              when "AuthenticAMD"
+              # Hygon are rebranded AMD chips: https://en.wikipedia.org/wiki/Hygon_Information_Technology
+              when "AuthenticAMD", "HygonGenuine"
                 amd_family(cpu_family, cpu_model)
               end || unknown
             else
@@ -53,30 +86,11 @@ module OS
 
           sig { params(implementer: Integer, cpu_model: Integer).returns(Symbol) }
           def arm_family(implementer, cpu_model)
-            unknown = :"unknown_#{implementer.to_s(HEX_BASE)}"
-            # only mapping for Arm is implemented
-            return unknown if implementer != ARM_IMPLEMENTER_ID
+            unknown = "unknown_0x#{implementer.to_s(HEX_BASE)}"
+            parts = ARM_FAMILIES[implementer]
+            return unknown.to_sym unless parts
 
-            # See https://en.wikipedia.org/wiki/ARM_architecture_family#Cores
-            # and https://github.com/llvm/llvm-project/blob/main/llvm/lib/TargetParser/Host.cpp
-            case cpu_model
-            when 0xc05, 0xc07, 0xc08, 0xc09, 0xc0f, 0xc0e
-              :armv7_a
-            when 0xd04, 0xd03, 0xd07, 0xd08, 0xd09, 0xd02
-              :armv8_0_a
-            when 0xd05, 0xd0a, 0xd0b, 0xd0d, 0xd41, 0xd44, 0xd0c, 0xd06, 0xd4a, 0xd43
-              :armv8_2_a
-            when 0xd40
-              :armv8_4_a
-            when 0xd46, 0xd47, 0xd4d, 0xd48, 0xd4e, 0xd49, 0xd4f
-              :armv9_0_a
-            when 0xd80, 0xd81, 0xd82, 0xd84, 0xd85, 0xd8e, 0xd8f, 0xd87
-              :armv9_2_a
-            when 0xd8a, 0xd90, 0xd8b
-              :armv9_3_a
-            else
-              unknown
-            end
+            parts[cpu_model] || :"#{unknown}_0x#{cpu_model.to_s(HEX_BASE)}"
           end
 
           # Supported CPU instructions
