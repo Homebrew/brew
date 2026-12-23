@@ -28,9 +28,10 @@ module Hardware
     x86_64_levels = Hash.new { |_levels, cpu_family| cpu_family }.merge!({
       "x86_64-v1" => %w[amd_k8 amd_k8_k10_hybrid amd_k10 amd_k10_llano atom bobcat core2 merom penryn prescott
                         presler],
-      "x86_64-v2" => %w[bulldozer goldmont goldmont_plus ivybridge jaguar nehalem sandybridge tremont westmere],
-      "x86_64-v3" => %w[alderlake arrowlake broadwell cometlake haswell kabylake pantherlake sierraforest skylake
-                        zen zen2 zen3],
+      "x86_64-v2" => %w[bulldozer goldmont goldmont_plus ivybridge jaguar lujiazui nehalem sandybridge silvermont
+                        tremont westmere],
+      "x86_64-v3" => %w[alderlake arrowlake broadwell cometlake haswell kabylake pantherlake shijidadao sierraforest
+                        skylake yongfeng zen zen2 zen3],
       "x86_64-v4" => %w[cannonlake graniterapids icelake rocketlake sapphirerapids skylake_avx512
                         tigerlake zen4 zen5],
     }.flat_map { |level, cpu_families| cpu_families.product([level]) }.to_h)
