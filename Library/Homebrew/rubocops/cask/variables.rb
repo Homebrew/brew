@@ -51,8 +51,10 @@ module RuboCop
               "#{var_name} = on_arch_conditional "
             end
             replacement_parameters = []
-            replacement_parameters << "arm: #{arm_node.source}" unless blank_node?(arm_node)
-            replacement_parameters << "intel: #{intel_node.source}" unless blank_node?(intel_node)
+            replacement_parameters << "arm: #{arm_node.source}" if arm_node && !blank_node?(arm_node)
+            if intel_node && !blank_node?(intel_node)
+              replacement_parameters << "intel: #{intel_node.source}"
+            end
             replacement_string += replacement_parameters.join(", ")
 
             add_offense(node, message: "Use `#{replacement_string}` instead of `#{node.source}`.") do |corrector|

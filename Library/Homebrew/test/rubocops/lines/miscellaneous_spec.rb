@@ -119,6 +119,19 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Miscellaneous, :config do
       RUBY
     end
 
+    it "reports no offenses for a `system` call without arguments" do
+      expect_no_offenses(<<~RUBY)
+        class Foo < Formula
+          desc "foo"
+          url 'https://brew.sh/foo-1.0.tgz'
+
+          def install
+            system
+          end
+        end
+      RUBY
+    end
+
     it "reports an offense when executing a system command for which there is a Ruby FileUtils equivalent" do
       expect_offense(<<~RUBY)
         class Foo < Formula

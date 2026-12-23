@@ -52,8 +52,7 @@ module RuboCop
 
           problem "`test do` should contain a real test" if test.body.single_line? && test.body.source.to_s == "true"
 
-          test_calls(test) do |node, params|
-            p1, p2 = params
+          test_calls(test) do |node, p1, params|
             if (match = string_content(p1).match(%r{(/usr/local/(s?bin))}))
               offending_node(p1)
               problem "Use `\#{#{match[2]}}` instead of `#{match[1]}` in `#{node}`" do |corrector|
@@ -61,7 +60,7 @@ module RuboCop
               end
             end
 
-            if node == :shell_output && node_equals?(p2, 0)
+            if node == :shell_output && (p2 = params.first) && node_equals?(p2, 0)
               offending_node(p2)
               problem "Passing 0 to `shell_output` is redundant" do |corrector|
                 corrector.remove(range_with_surrounding_comma(range_with_surrounding_space(range: p2.source_range,
@@ -72,7 +71,7 @@ module RuboCop
         end
 
         def_node_search :test_calls, <<~EOS
-          (send nil? ${:system :shell_output :pipe_output} $...)
+          (send nil? ${:system :shell_output :pipe_output} $_ $...)
         EOS
       end
 

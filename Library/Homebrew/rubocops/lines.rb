@@ -958,10 +958,10 @@ module RuboCop
             problem "`#{method.source}` should be `#{match[0]}`"
           end
 
+          system_calls = find_every_method_call_by_name(body_node, :system).select(&:arguments?)
+
           # Avoid hard-coding compilers
-          find_every_method_call_by_name(body_node, :system).each do |method|
-            audit_compiler(parameters(method).fetch(0))
-          end
+          system_calls.each { |method| audit_compiler(parameters(method).fetch(0)) }
 
           find_instance_method_call(body_node, "ENV", :[]=) do |method|
             audit_compiler(parameters(method).fetch(1))
@@ -995,7 +995,7 @@ module RuboCop
             problem "#{match[1]} modules should be vendored rather than using deprecated `#{method.source}`"
           end
 
-          find_every_method_call_by_name(body_node, :system).each do |method|
+          system_calls.each do |method|
             next unless (match = regex_match_group(parameters(method).fetch(0), /^(env|export)\s*/))
 
             problem "Use `ENV` instead of invoking `#{match[1]}` to modify the environment"
@@ -1111,7 +1111,7 @@ module RuboCop
                      .map { |m| "(?-mix:^#{Regexp.escape(m)}$)" }
                      .join("|"),
           )
-          find_every_method_call_by_name(body_node, :system).each do |method|
+          system_calls.each do |method|
             next unless (match = regex_match_group(parameters(method).fetch(0), fileutils_methods))
 
             problem "Use the `#{match}` Ruby method instead of `#{method.source}`"
