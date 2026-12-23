@@ -8,7 +8,13 @@ RSpec.describe Homebrew::DevCmd::Prof do
   it_behaves_like "parseable arguments"
 
   describe "#run" do
+    sig { returns(T::Hash[String, String]) }
+    let(:prefix_env) do
+      { "HOMEBREW_MACOS_ARM_DEFAULT_PREFIX" => "/arm", "HOMEBREW_LINUX_DEFAULT_PREFIX" => "/linux" }
+    end
+
     before do
+      prefix_env.each { |name, prefix| stub_const(name, prefix) }
       allow(Utils::GemSetup).to receive(:install_bundler_gems!)
       allow(Utils::GemSetup).to receive(:setup_gem_environment!)
     end
@@ -22,10 +28,26 @@ RSpec.describe Homebrew::DevCmd::Prof do
       it "does not open HTML profiles", :aggregate_failures do
         expect(SystemCommand).to receive(:safe_system)
           .with("ruby-prof", "--printer=call_stack", "--file=prof/call_stack.html",
-                Utils::Path.resolved_path(HOMEBREW_LIBRARY_PATH/"brew.rb"), "--", args: ["help"])
+                Utils::Path.resolved_path(HOMEBREW_LIBRARY_PATH/"brew.rb"), "--", args: ["help"], env: prefix_env)
         expect(Utils::Browser).not_to receive(:open)
 
         prof.run
+      end
+    end
+
+    context "with StackProf" do
+      sig { returns(Homebrew::DevCmd::Prof) }
+      subject(:prof) { described_class.new(["--stackprof", "help"]) }
+
+      before do
+        allow($stdout).to receive(:tty?).and_return(false)
+        allow(SystemCommand).to receive(:safe_system)
+      end
+
+      it "sets the default prefixes only for the profiled command", :aggregate_failures do
+        expect(prof).to receive(:system) { expect(ENV.slice(*prefix_env.keys)).to eq(prefix_env) }
+        prof.run
+        expect(ENV.keys & prefix_env.keys).to be_empty
       end
     end
 
@@ -52,6 +74,7 @@ RSpec.describe Homebrew::DevCmd::Prof do
 
       it "runs Vernier without passing it to child Ruby processes" do
         env = {
+          **prefix_env,
           "HOMEBREW_SPAWN_SYSTEM"       => "1",
           "VERNIER_ALLOCATION_INTERVAL" => "500",
           "VERNIER_OUTPUT"              => "prof/vernier.json",
@@ -67,14 +90,16 @@ RSpec.describe Homebrew::DevCmd::Prof do
 
       before { allow(prof).to receive(:ohai) }
 
-      sig { returns(Pathname) }
-      let(:brew_path) { Utils::Path.resolved_path(HOMEBREW_LIBRARY_PATH/"brew.rb") }
+      sig { returns(T::Array[T.any(String, Pathname)]) }
+      let(:command) do
+        [*HOMEBREW_RUBY_EXEC_ARGS, Utils::Path.resolved_path(HOMEBREW_LIBRARY_PATH/"brew.rb"), "help"]
+      end
 
       it "records phase timings without loading a sampling profiler", :aggregate_failures do
         expect(Utils::GemSetup).not_to receive(:install_bundler_gems!)
         expect(Utils::GemSetup).not_to receive(:setup_gem_environment!)
         expect(SystemCommand).to receive(:safe_system)
-          .with(*HOMEBREW_RUBY_EXEC_ARGS, brew_path, "help", env: { "HOMEBREW_PHASE_TIMINGS" => "prof/timings.json" })
+          .with(*command, env: { **prefix_env, "HOMEBREW_PHASE_TIMINGS" => "prof/timings.json" })
         prof.run
       end
     end
