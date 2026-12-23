@@ -3,13 +3,11 @@
 
 require "rubocops/io_read"
 
-RSpec.describe RuboCop::Cop::Homebrew::IORead do
-  subject(:cop) { described_class.new }
-
+RSpec.describe RuboCop::Cop::Homebrew::IORead, :config do
   it "reports an offense when `IO.read` is used with a pipe character" do
     expect_offense(<<~RUBY)
       IO.read("|echo test")
-      ^^^^^^^^^^^^^^^^^^^^^ Homebrew/IORead: The use of `IO.read` is a security risk.
+      ^^^^^^^^^^^^^^^^^^^^^ The use of `IO.read` is a security risk.
     RUBY
   end
 
@@ -23,7 +21,7 @@ RSpec.describe RuboCop::Cop::Homebrew::IORead do
     expect_offense(<<~RUBY)
       input = "input value from an unknown source"
       IO.read(input)
-      ^^^^^^^^^^^^^^ Homebrew/IORead: The use of `IO.read` is a security risk.
+      ^^^^^^^^^^^^^^ The use of `IO.read` is a security risk.
     RUBY
   end
 
@@ -31,7 +29,7 @@ RSpec.describe RuboCop::Cop::Homebrew::IORead do
     expect_offense(<<~'RUBY')
       input = "test"
       IO.read("|echo #{input}")
-      ^^^^^^^^^^^^^^^^^^^^^^^^^ Homebrew/IORead: The use of `IO.read` is a security risk.
+      ^^^^^^^^^^^^^^^^^^^^^^^^^ The use of `IO.read` is a security risk.
     RUBY
   end
 
@@ -39,7 +37,7 @@ RSpec.describe RuboCop::Cop::Homebrew::IORead do
     expect_offense(<<~'RUBY')
       input = "|echo test"
       IO.read("#{input}.txt")
-      ^^^^^^^^^^^^^^^^^^^^^^^ Homebrew/IORead: The use of `IO.read` is a security risk.
+      ^^^^^^^^^^^^^^^^^^^^^^^ The use of `IO.read` is a security risk.
     RUBY
   end
 
@@ -54,7 +52,7 @@ RSpec.describe RuboCop::Cop::Homebrew::IORead do
     expect_offense(<<~RUBY)
       input = "|echo test"
       IO.read("|echo " + input)
-      ^^^^^^^^^^^^^^^^^^^^^^^^^ Homebrew/IORead: The use of `IO.read` is a security risk.
+      ^^^^^^^^^^^^^^^^^^^^^^^^^ The use of `IO.read` is a security risk.
     RUBY
   end
 
@@ -62,7 +60,7 @@ RSpec.describe RuboCop::Cop::Homebrew::IORead do
     expect_offense(<<~RUBY)
       input = "|echo test"
       IO.read(input + ".txt")
-      ^^^^^^^^^^^^^^^^^^^^^^^ Homebrew/IORead: The use of `IO.read` is a security risk.
+      ^^^^^^^^^^^^^^^^^^^^^^^ The use of `IO.read` is a security risk.
     RUBY
   end
 

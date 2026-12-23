@@ -43,7 +43,7 @@ module RuboCop
         sig { returns(Parser::Source::Range) }
         def source_range_with_comments
           comments.reduce(source_range) do |range, comment|
-            range.join(comment.loc.expression)
+            range.join(comment.source_range)
           end
         end
 

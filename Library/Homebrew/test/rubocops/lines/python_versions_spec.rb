@@ -3,10 +3,7 @@
 
 require "rubocops/lines"
 
-RSpec.describe RuboCop::Cop::FormulaAudit::PythonVersions do
-  sig { returns(RuboCop::Cop::FormulaAudit::PythonVersions) }
-  subject(:cop) { described_class.new }
-
+RSpec.describe RuboCop::Cop::FormulaAudit::PythonVersions, :config do
   context "when auditing Python versions" do
     it "reports no offenses for Python with no dependency" do
       expect_no_offenses(<<~RUBY)
@@ -97,7 +94,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::PythonVersions do
 
           def install
             puts "python@3.8"
-                 ^^^^^^^^^^^^ FormulaAudit/PythonVersions: References to `python@3.8` should match the specified python dependency (`python@3.9`)
+                 ^^^^^^^^^^^^ References to `python@3.8` should match the specified python dependency (`python@3.9`)
           end
         end
       RUBY
@@ -120,7 +117,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::PythonVersions do
 
           def install
             puts "python3.8"
-                 ^^^^^^^^^^^ FormulaAudit/PythonVersions: References to `python3.8` should match the specified python dependency (`python3.9`)
+                 ^^^^^^^^^^^ References to `python3.8` should match the specified python dependency (`python3.9`)
           end
         end
       RUBY
@@ -143,7 +140,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::PythonVersions do
 
           def install
             puts "python@3.10"
-                 ^^^^^^^^^^^^^ FormulaAudit/PythonVersions: References to `python@3.10` should match the specified python dependency (`python@3.11`)
+                 ^^^^^^^^^^^^^ References to `python@3.10` should match the specified python dependency (`python@3.11`)
           end
         end
       RUBY
@@ -166,7 +163,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::PythonVersions do
 
           def install
             puts "python3.10"
-                 ^^^^^^^^^^^^ FormulaAudit/PythonVersions: References to `python3.10` should match the specified python dependency (`python3.11`)
+                 ^^^^^^^^^^^^ References to `python3.10` should match the specified python dependency (`python3.11`)
           end
         end
       RUBY
@@ -206,7 +203,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::PythonVersions do
 
           def install
             puts "python@3.8"
-                 ^^^^^^^^^^^^ FormulaAudit/PythonVersions: References to `python@3.8` should match the specified python dependency (`python@3.9`)
+                 ^^^^^^^^^^^^ References to `python@3.8` should match the specified python dependency (`python@3.9`)
           end
         end
       RUBY
@@ -229,7 +226,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::PythonVersions do
 
           def install
             python = "python3.12"
-                     ^^^^^^^^^^^^ FormulaAudit/PythonVersions: Use `python = python3` instead of a hardcoded Python executable.
+                     ^^^^^^^^^^^^ Use `python = python3` instead of a hardcoded Python executable.
           end
         end
       RUBY
@@ -264,7 +261,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::PythonVersions do
 
           def install
             python3 = "python3.12"
-                      ^^^^^^^^^^^^ FormulaAudit/PythonVersions: Use `python3` directly instead of assigning a hardcoded Python executable.
+                      ^^^^^^^^^^^^ Use `python3` directly instead of assigning a hardcoded Python executable.
             system python3, "--version"
           end
         end
@@ -288,7 +285,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::PythonVersions do
 
           def install
             python = "python3.14"
-                     ^^^^^^^^^^^^ FormulaAudit/PythonVersions: Use `python = python3` instead of a hardcoded Python executable.
+                     ^^^^^^^^^^^^ Use `python = python3` instead of a hardcoded Python executable.
           end
         end
       RUBY
@@ -323,7 +320,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::PythonVersions do
 
           test do
             python = "python3.14"
-                     ^^^^^^^^^^^^ FormulaAudit/PythonVersions: Use `python = python3` instead of a hardcoded Python executable.
+                     ^^^^^^^^^^^^ Use `python = python3` instead of a hardcoded Python executable.
           end
         end
       RUBY
@@ -347,7 +344,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::PythonVersions do
 
           def install
             python = "python3.14"
-                     ^^^^^^^^^^^^ FormulaAudit/PythonVersions: Use `python = python3` instead of a hardcoded Python executable.
+                     ^^^^^^^^^^^^ Use `python = python3` instead of a hardcoded Python executable.
           end
         end
       RUBY

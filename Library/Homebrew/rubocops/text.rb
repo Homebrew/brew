@@ -6,7 +6,7 @@ require "rubocops/extend/formula_cop"
 module RuboCop
   module Cop
     module FormulaAudit
-      # This cop checks for various problems in a formula's source code.
+      # Checks for various problems in a formula's source code.
       class Text < FormulaCop
         extend AutoCorrector
 
@@ -100,7 +100,7 @@ module RuboCop
               offending_node(plus_node)
               good = "#{receiver_method}/\"#{path_arg}\""
               problem "Use `#{good}` instead of `#{plus_node.source}`" do |corrector|
-                corrector.replace(plus_node.loc.expression, good)
+                corrector.replace(plus_node, good)
               end
             end
           end
@@ -118,7 +118,7 @@ module RuboCop
     end
 
     module FormulaAuditStrict
-      # This cop contains stricter checks for various problems in a formula's source code.
+      # Contains stricter checks for various problems in a formula's source code.
       class Text < FormulaCop
         extend AutoCorrector
 
@@ -142,7 +142,7 @@ module RuboCop
             offending_node(bin_node)
             cmd = bin_node.source.match(%r{\#{bin}/(\S+)})[1]&.delete_suffix('"') || @formula_name
             problem "Use `bin/\"#{cmd}\"` instead of `\"\#{bin}/#{cmd}\"`" do |corrector|
-              corrector.replace(bin_node.loc.expression, "bin/\"#{cmd}\"")
+              corrector.replace(bin_node, "bin/\"#{cmd}\"")
             end
           end
         end

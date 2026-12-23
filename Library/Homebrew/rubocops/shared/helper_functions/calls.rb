@@ -10,7 +10,7 @@ module RuboCop
         return if node.nil?
 
         node.each_child_node(:send) do |method_node|
-          next if method_node.method_name != method_name
+          next unless method_node.method?(method_name)
 
           @offensive_node = method_node
           return method_node
@@ -30,7 +30,7 @@ module RuboCop
         nodes = node.each_child_node(:send).select { |method_node| method_name == method_node.method_name }
 
         # The top level node can be a method
-        nodes << node if node.is_a?(RuboCop::AST::SendNode) && node.method_name == method_name
+        nodes << node if node.is_a?(RuboCop::AST::SendNode) && node.method?(method_name)
 
         nodes
       end
@@ -116,7 +116,7 @@ module RuboCop
         methods.each do |method|
           next if method.receiver.nil?
           next if method.receiver.const_name != instance &&
-                  !(method.receiver.send_type? && method.receiver.method_name == instance)
+                  !(method.receiver.send_type? && method.receiver.method?(instance))
 
           @offensive_node = method
           return true unless block_given?
@@ -145,7 +145,7 @@ module RuboCop
         HelperFunctions.descendant_send_nodes(processed_source, node).each do |method_node|
           next if method_node.receiver.nil?
           next if method_node.receiver.const_name != name &&
-                  !(method_node.receiver.send_type? && method_node.receiver.method_name == name)
+                  !(method_node.receiver.send_type? && method_node.receiver.method?(name))
 
           @offensive_node = method_node.receiver
           return true unless block_given?

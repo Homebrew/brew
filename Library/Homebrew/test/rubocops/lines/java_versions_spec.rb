@@ -3,10 +3,7 @@
 
 require "rubocops/lines"
 
-RSpec.describe RuboCop::Cop::FormulaAudit::JavaVersions do
-  sig { returns(RuboCop::Cop::FormulaAudit::JavaVersions) }
-  subject(:cop) { described_class.new }
-
+RSpec.describe RuboCop::Cop::FormulaAudit::JavaVersions, :config do
   context "when auditing Java versions" do
     it "reports no offenses for non-core formulae" do
       expect_no_offenses(<<~RUBY)
@@ -94,18 +91,18 @@ RSpec.describe RuboCop::Cop::FormulaAudit::JavaVersions do
 
           def install
             java_version = "21"
-                           ^^^^ FormulaAudit/JavaVersions: Java version argument should match the specified dependency (`openjdk@25`)
+                           ^^^^ Java version argument should match the specified dependency (`openjdk@25`)
             openjdk_version = nil
-                              ^^^ FormulaAudit/JavaVersions: Java version argument should match the specified dependency (`openjdk@25`)
+                              ^^^ Java version argument should match the specified dependency (`openjdk@25`)
 
             Language::Java.java_home(java_version)
             Language::Java.java_home openjdk_version
             Language::Java.java_home("17")
-                                     ^^^^ FormulaAudit/JavaVersions: Java version argument should match the specified dependency (`openjdk@25`)
+                                     ^^^^ Java version argument should match the specified dependency (`openjdk@25`)
             Language::Java.java_home_env nil
-                                         ^^^ FormulaAudit/JavaVersions: Java version argument should match the specified dependency (`openjdk@25`)
+                                         ^^^ Java version argument should match the specified dependency (`openjdk@25`)
             Language::Java.overridable_java_home_env
-            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/JavaVersions: Java version argument should match the specified dependency (`openjdk@25`)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Java version argument should match the specified dependency (`openjdk@25`)
           end
         end
       RUBY
@@ -135,17 +132,17 @@ RSpec.describe RuboCop::Cop::FormulaAudit::JavaVersions do
 
           def install
             java_version = "21"
-                           ^^^^ FormulaAudit/JavaVersions: Java version argument should match the specified dependency (`openjdk`)
+                           ^^^^ Java version argument should match the specified dependency (`openjdk`)
             openjdk_version = nil
 
             Language::Java.java_home(java_version)
             Language::Java.java_home openjdk_version
             Language::Java.java_home("17")
-                                     ^^^^ FormulaAudit/JavaVersions: Java version argument should match the specified dependency (`openjdk`)
+                                     ^^^^ Java version argument should match the specified dependency (`openjdk`)
             Language::Java.java_home_env(nil)
-                                         ^^^ FormulaAudit/JavaVersions: Argument is unnecessary when using unversioned OpenJDK
+                                         ^^^ Argument is unnecessary when using unversioned OpenJDK
             Language::Java.overridable_java_home_env "21"
-                                                     ^^^^ FormulaAudit/JavaVersions: Java version argument should match the specified dependency (`openjdk`)
+                                                     ^^^^ Java version argument should match the specified dependency (`openjdk`)
           end
         end
       RUBY
@@ -176,14 +173,14 @@ RSpec.describe RuboCop::Cop::FormulaAudit::JavaVersions do
           def install
             java_version = "21" # intentionally unused so expected to remain unmodified
             openjdk_version = nil
-                              ^^^ FormulaAudit/JavaVersions: Java version argument should match the specified dependency (`openjdk@25`)
+                              ^^^ Java version argument should match the specified dependency (`openjdk@25`)
 
             bin.write_jar_script libexec/"test.jar", "test-1"
-            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/JavaVersions: Java version argument should match the specified dependency (`openjdk@25`)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Java version argument should match the specified dependency (`openjdk@25`)
             bin.write_jar_script libexec/"test.jar", "test-2", java_version: "21"
-                                                                             ^^^^ FormulaAudit/JavaVersions: Java version argument should match the specified dependency (`openjdk@25`)
+                                                                             ^^^^ Java version argument should match the specified dependency (`openjdk@25`)
             bin.write_jar_script(libexec/"test.jar", "test-3", java_version: nil)
-                                                                             ^^^ FormulaAudit/JavaVersions: Java version argument should match the specified dependency (`openjdk@25`)
+                                                                             ^^^ Java version argument should match the specified dependency (`openjdk@25`)
             bin.write_jar_script(libexec/"test.jar", "test-4", java_version: openjdk_version)
           end
         end
@@ -214,11 +211,11 @@ RSpec.describe RuboCop::Cop::FormulaAudit::JavaVersions do
           def install
             java_version = "21" # intentionally unused so expected to remain unmodified
             openjdk_version = "21"
-                              ^^^^ FormulaAudit/JavaVersions: Java version argument should match the specified dependency (`openjdk`)
+                              ^^^^ Java version argument should match the specified dependency (`openjdk`)
 
             bin.write_jar_script libexec/"test.jar", "test-1"
             bin.write_jar_script libexec/"test.jar", "test-2", java_version: "25"
-                                                                             ^^^^ FormulaAudit/JavaVersions: Java version argument should match the specified dependency (`openjdk`)
+                                                                             ^^^^ Java version argument should match the specified dependency (`openjdk`)
             bin.write_jar_script(libexec/"test.jar", "test-3", java_version: openjdk_version)
           end
         end

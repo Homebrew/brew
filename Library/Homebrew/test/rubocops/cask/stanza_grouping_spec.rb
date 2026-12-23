@@ -5,55 +5,55 @@ require "rubocops/rubocop-cask"
 
 RSpec.describe RuboCop::Cop::Cask::StanzaGrouping, :config do
   it "accepts a sole stanza" do
-    expect_no_offenses <<~CASK
+    expect_no_offenses <<~RUBY
       cask 'foo' do
         version :latest
       end
-    CASK
+    RUBY
   end
 
   it "accepts correctly grouped stanzas" do
-    expect_no_offenses <<~CASK
+    expect_no_offenses <<~RUBY
       cask 'foo' do
         version :latest
         sha256 :no_check
       end
-    CASK
+    RUBY
   end
 
   it "groups completion generation with artifacts" do
-    expect_no_offenses <<~CASK
+    expect_no_offenses <<~RUBY
       cask 'foo' do
         binary 'foo'
         generate_completions_from_executable 'foo', 'completions'
 
         zap trash: '~/.foo'
       end
-    CASK
+    RUBY
   end
 
   it "requires a group boundary after completion generation" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask 'foo' do
         binary 'foo'
         generate_completions_from_executable 'foo', 'completions'
         zap trash: '~/.foo'
       ^^^^^^^^^^^^^^^^^^^^^ stanza groups should be separated by a single empty line
       end
-    CASK
+    RUBY
 
-    expect_correction <<~CASK
+    expect_correction <<~RUBY
       cask 'foo' do
         binary 'foo'
         generate_completions_from_executable 'foo', 'completions'
 
         zap trash: '~/.foo'
       end
-    CASK
+    RUBY
   end
 
   it "accepts correctly grouped stanzas and variable assignments" do
-    expect_no_offenses <<~CASK
+    expect_no_offenses <<~RUBY
       cask 'foo' do
         arch arm: "arm64", intel: "x86_64"
         folder = on_arch_conditional arm: "darwin-arm64", intel: "darwin"
@@ -62,49 +62,49 @@ RSpec.describe RuboCop::Cop::Cask::StanzaGrouping, :config do
         version :latest
         sha256 :no_check
       end
-    CASK
+    RUBY
   end
 
   it "reports an offense when a stanza is grouped incorrectly" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask 'foo' do
         version :latest
 
       ^{} stanzas within the same group should have no lines between them
         sha256 :no_check
       end
-    CASK
+    RUBY
 
-    expect_correction <<~CASK
+    expect_correction <<~RUBY
       cask 'foo' do
         version :latest
         sha256 :no_check
       end
-    CASK
+    RUBY
   end
 
   it "reports an offense for an incorrectly grouped `arch` stanza" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask 'foo' do
         arch arm: "arm64", intel: "x86_64"
         version :latest
       ^^^^^^^^^^^^^^^^^ stanza groups should be separated by a single empty line
         sha256 :no_check
       end
-    CASK
+    RUBY
 
-    expect_correction <<~CASK
+    expect_correction <<~RUBY
       cask 'foo' do
         arch arm: "arm64", intel: "x86_64"
 
         version :latest
         sha256 :no_check
       end
-    CASK
+    RUBY
   end
 
   it "reports an offense for an incorrectly grouped variable assignment" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask 'foo' do
         arch arm: "arm64", intel: "x86_64"
         folder = on_arch_conditional arm: "darwin-arm64", intel: "darwin"
@@ -112,9 +112,9 @@ RSpec.describe RuboCop::Cop::Cask::StanzaGrouping, :config do
       ^^^^^^^^^^^^^^^^^ stanza groups should be separated by a single empty line
         sha256 :no_check
       end
-    CASK
+    RUBY
 
-    expect_correction <<~CASK
+    expect_correction <<~RUBY
       cask 'foo' do
         arch arm: "arm64", intel: "x86_64"
         folder = on_arch_conditional arm: "darwin-arm64", intel: "darwin"
@@ -122,11 +122,11 @@ RSpec.describe RuboCop::Cop::Cask::StanzaGrouping, :config do
         version :latest
         sha256 :no_check
       end
-    CASK
+    RUBY
   end
 
   it "reports an offense for multiple incorrectly grouped stanzas" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask 'foo' do
         version :latest
         sha256 :no_check
@@ -144,9 +144,9 @@ RSpec.describe RuboCop::Cop::Cask::StanzaGrouping, :config do
       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ stanza groups should be separated by a single empty line
                   :kext => 'com.example.foo.kextextension'
       end
-    CASK
+    RUBY
 
-    expect_correction <<~CASK
+    expect_correction <<~RUBY
       cask 'foo' do
         version :latest
         sha256 :no_check
@@ -160,11 +160,11 @@ RSpec.describe RuboCop::Cop::Cask::StanzaGrouping, :config do
         uninstall :quit => 'com.example.foo',
                   :kext => 'com.example.foo.kextextension'
       end
-    CASK
+    RUBY
   end
 
   it "reports an offense for multiple incorrectly grouped stanzas and variable assignments" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask 'foo' do
         arch arm: "arm64", intel: "x86_64"
         folder = on_arch_conditional arm: "darwin-arm64", intel: "darwin"
@@ -188,9 +188,9 @@ RSpec.describe RuboCop::Cop::Cask::StanzaGrouping, :config do
       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ stanza groups should be separated by a single empty line
                   :kext => 'com.example.foo.kextextension'
       end
-    CASK
+    RUBY
 
-    expect_correction <<~CASK
+    expect_correction <<~RUBY
       cask 'foo' do
         arch arm: "arm64", intel: "x86_64"
         folder = on_arch_conditional arm: "darwin-arm64", intel: "darwin"
@@ -208,7 +208,7 @@ RSpec.describe RuboCop::Cop::Cask::StanzaGrouping, :config do
         uninstall :quit => 'com.example.foo',
                   :kext => 'com.example.foo.kextextension'
       end
-    CASK
+    RUBY
   end
 
   shared_examples "caveats" do |caveats|
@@ -216,7 +216,7 @@ RSpec.describe RuboCop::Cop::Cask::StanzaGrouping, :config do
       # Indent all except the first line.
       interpolated_caveats = caveats.strip
 
-      expect_offense <<~CASK
+      expect_offense <<~RUBY
         cask 'foo' do
           version :latest
           sha256 :no_check
@@ -227,12 +227,12 @@ RSpec.describe RuboCop::Cop::Cask::StanzaGrouping, :config do
         ^^^^^^^^^^^^^^^ stanza groups should be separated by a single empty line
           #{interpolated_caveats}
         end
-      CASK
+      RUBY
 
       # Remove offense annotations.
       corrected_caveats = interpolated_caveats.gsub(/\n\s*\^+\s+.*$/, "")
 
-      expect_correction <<~CASK
+      expect_correction <<~RUBY
         cask 'foo' do
           version :latest
           sha256 :no_check
@@ -244,7 +244,7 @@ RSpec.describe RuboCop::Cop::Cask::StanzaGrouping, :config do
 
           #{corrected_caveats}
         end
-      CASK
+      RUBY
     end
   end
 
@@ -278,7 +278,7 @@ RSpec.describe RuboCop::Cop::Cask::StanzaGrouping, :config do
   end
 
   it "reports an offense for an incorrectly grouped `postflight` stanza" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask 'foo' do
         version :latest
         sha256 :no_check
@@ -292,9 +292,9 @@ RSpec.describe RuboCop::Cop::Cask::StanzaGrouping, :config do
           puts 'We have liftoff!'
         end
       end
-    CASK
+    RUBY
 
-    expect_correction <<~CASK
+    expect_correction <<~RUBY
       cask 'foo' do
         version :latest
         sha256 :no_check
@@ -308,11 +308,11 @@ RSpec.describe RuboCop::Cop::Cask::StanzaGrouping, :config do
           puts 'We have liftoff!'
         end
       end
-    CASK
+    RUBY
   end
 
   it "reports an offense for incorrectly grouped comments" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask 'foo' do
         version :latest
         sha256 :no_check
@@ -329,9 +329,9 @@ RSpec.describe RuboCop::Cop::Cask::StanzaGrouping, :config do
         app 'Foo.app'
       ^^^^^^^^^^^^^^^ stanza groups should be separated by a single empty line
       end
-    CASK
+    RUBY
 
-    expect_correction <<~CASK
+    expect_correction <<~RUBY
       cask 'foo' do
         version :latest
         sha256 :no_check
@@ -348,11 +348,11 @@ RSpec.describe RuboCop::Cop::Cask::StanzaGrouping, :config do
 
         app 'Foo.app'
       end
-    CASK
+    RUBY
   end
 
   it "reports an offense for incorrectly grouped comments and variable assignments" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask 'foo' do
         arch arm: "arm64", intel: "x86_64"
         folder = on_arch_conditional arm: "darwin-arm64", intel: "darwin"
@@ -371,9 +371,9 @@ RSpec.describe RuboCop::Cop::Cask::StanzaGrouping, :config do
         app 'Foo.app'
       ^^^^^^^^^^^^^^^ stanza groups should be separated by a single empty line
       end
-    CASK
+    RUBY
 
-    expect_correction <<~CASK
+    expect_correction <<~RUBY
       cask 'foo' do
         arch arm: "arm64", intel: "x86_64"
         folder = on_arch_conditional arm: "darwin-arm64", intel: "darwin"
@@ -392,11 +392,11 @@ RSpec.describe RuboCop::Cop::Cask::StanzaGrouping, :config do
 
         app 'Foo.app'
       end
-    CASK
+    RUBY
   end
 
   it "reports an offense for incorrectly grouped stanzas in `on_*` blocks" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask 'foo' do
         on_arm do
           version "1.0.2"
@@ -411,9 +411,9 @@ RSpec.describe RuboCop::Cop::Cask::StanzaGrouping, :config do
       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ stanza groups should be separated by a single empty line
         end
       end
-    CASK
+    RUBY
 
-    expect_correction <<~CASK
+    expect_correction <<~RUBY
       cask 'foo' do
         on_arm do
           version "1.0.2"
@@ -426,11 +426,11 @@ RSpec.describe RuboCop::Cop::Cask::StanzaGrouping, :config do
           url "https://foo.brew.sh/foo-intel.zip"
         end
       end
-    CASK
+    RUBY
   end
 
   it "reports an offense for incorrectly grouped stanzas with comments in `on_*` blocks" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask 'foo' do
         on_arm do
           version "1.0.2"
@@ -443,9 +443,9 @@ RSpec.describe RuboCop::Cop::Cask::StanzaGrouping, :config do
           sha256 :no_check
         end
       end
-    CASK
+    RUBY
 
-    expect_correction <<~CASK
+    expect_correction <<~RUBY
       cask 'foo' do
         on_arm do
           version "1.0.2"
@@ -456,6 +456,6 @@ RSpec.describe RuboCop::Cop::Cask::StanzaGrouping, :config do
           sha256 :no_check
         end
       end
-    CASK
+    RUBY
   end
 end

@@ -24,12 +24,12 @@ module RuboCop
           return unless DEPRECATED_CLASSES.include?(parent_class)
 
           problem "`#{parent_class}` is deprecated, use `Formula` instead" do |corrector|
-            corrector.replace(parent_class_node.source_range, "Formula")
+            corrector.replace(parent_class_node, "Formula")
           end
         end
       end
 
-      # This cop makes sure that a `test` block exists and contains a real test.
+      # Makes sure that a `test` block exists and contains a real test.
       class Test < FormulaCop
         extend AutoCorrector
 
@@ -57,7 +57,7 @@ module RuboCop
             if (match = string_content(p1).match(%r{(/usr/local/(s?bin))}))
               offending_node(p1)
               problem "Use `\#{#{match[2]}}` instead of `#{match[1]}` in `#{node}`" do |corrector|
-                corrector.replace(p1.source_range, p1.source.sub(match[1], "\#{#{match[2]}}"))
+                corrector.replace(p1, p1.source.sub(match[1], "\#{#{match[2]}}"))
               end
             end
 
@@ -88,7 +88,7 @@ module RuboCop
           return unless test
 
           find_all_blocks(test, :resource).reverse_each do |resource|
-            next if resource.send_node.receiver
+            next if resource.receiver
 
             add_offense(
               resource.send_node,
@@ -107,7 +107,7 @@ module RuboCop
 
               # Moving runtime expressions or multiline strings can change their meaning.
               next if resource.each_descendant.any? do |node|
-                next false if node.true_type? || node.false_type?
+                next false if node.boolean_type?
 
                 if node.is_a?(RuboCop::AST::SendNode)
                   node.receiver || ![:resource, :url, :sha256, :mirror, :version, :patch].include?(node.method_name)

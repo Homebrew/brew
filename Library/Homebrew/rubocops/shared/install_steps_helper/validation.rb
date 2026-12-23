@@ -65,7 +65,7 @@ module RuboCop
       end
       sig { params(node: RuboCop::AST::Node).returns(T::Boolean) }
       def allowed_step_argument_node?(node)
-        return true if node.false_type? || node.true_type?
+        return true if node.boolean_type?
         return true if ALLOWED_STEP_ARGUMENT_NODE_TYPES.include?(node.type)
 
         allowed_step_template_node?(node)
@@ -91,7 +91,7 @@ module RuboCop
         receiver_node = T.cast(receiver, RuboCop::AST::SendNode)
         return false if receiver_node.receiver.present?
         return false if receiver_node.arguments.present?
-        return false if receiver_node.method_name != :version
+        return false unless receiver_node.method?(:version)
 
         [:major, :major_minor].include?(send_node.method_name)
       end

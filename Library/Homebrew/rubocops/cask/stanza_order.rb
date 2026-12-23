@@ -6,7 +6,7 @@ require "forwardable"
 module RuboCop
   module Cop
     module Cask
-      # This cop checks that a cask's stanzas are ordered correctly, including nested within `on_*` blocks.
+      # Checks that a cask's stanzas are ordered correctly, including nested within `on_*` blocks.
       # @see https://docs.brew.sh/Cask-Cookbook#stanza-order
       class StanzaOrder < Base
         include IgnoredNode
@@ -79,7 +79,7 @@ module RuboCop
             next false unless pair.key.sym_type?
 
             values = pair.value.array_type? ? pair.value.values : [pair.value]
-            values.all? { |value| value.sym_type? || value.str_type? }
+            values.all? { |value| value.type?(:sym, :str) }
           end
 
           sort_key = []

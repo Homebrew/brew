@@ -4,7 +4,7 @@
 module RuboCop
   module Cop
     module Cask
-      # This cop checks `uninstall`/`zap` for patterns that shouldn't be used.
+      # Checks `uninstall`/`zap` for patterns that shouldn't be used.
       class DisallowedPatterns < Base
         DISALLOWED_PATTERNS = T.let([
           {
@@ -21,6 +21,8 @@ module RuboCop
 
         RESTRICT_ON_SEND = [:uninstall, :zap].freeze
 
+        # Cask DSL calls have no receiver, so they are never `csend` nodes.
+        # rubocop:disable InternalAffairs/OnSendWithoutOnCSend
         sig { params(node: RuboCop::AST::SendNode).void }
         def on_send(node)
           node.each_descendant(:str) do |str|
@@ -31,6 +33,7 @@ module RuboCop
             end
           end
         end
+        # rubocop:enable InternalAffairs/OnSendWithoutOnCSend
       end
     end
   end

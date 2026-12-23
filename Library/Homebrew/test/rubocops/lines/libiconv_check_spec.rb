@@ -3,9 +3,7 @@
 
 require "rubocops/lines"
 
-RSpec.describe RuboCop::Cop::FormulaAudit::LibiconvCheck do
-  subject(:cop) { described_class.new }
-
+RSpec.describe RuboCop::Cop::FormulaAudit::LibiconvCheck, :config do
   context "when auditing libiconv dependencies in homebrew/core" do
     it "reports an offense when a formula depends on `libiconv`" do
       expect_offense(<<~RUBY, "/homebrew-core/Formula/foo.rb")
@@ -14,7 +12,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::LibiconvCheck do
           url 'https://brew.sh/foo-1.0.tgz'
 
           depends_on "libiconv"
-          ^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/LibiconvCheck: Formulae in homebrew/core should not use `depends_on "libiconv"`.
+          ^^^^^^^^^^^^^^^^^^^^^ Formulae in homebrew/core should not use `depends_on "libiconv"`.
         end
       RUBY
     end

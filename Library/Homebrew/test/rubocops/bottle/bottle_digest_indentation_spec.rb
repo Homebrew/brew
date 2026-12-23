@@ -3,9 +3,7 @@
 
 require "rubocops/bottle"
 
-RSpec.describe RuboCop::Cop::FormulaAudit::BottleDigestIndentation do
-  subject(:cop) { described_class.new }
-
+RSpec.describe RuboCop::Cop::FormulaAudit::BottleDigestIndentation, :config do
   it "reports no offenses for `bottle :unneeded`" do
     expect_no_offenses(<<~RUBY)
       class Foo < Formula
@@ -75,9 +73,9 @@ RSpec.describe RuboCop::Cop::FormulaAudit::BottleDigestIndentation do
           rebuild 4
           sha256 arm64_big_sur: "aaaaaaaa"
           sha256 big_sur: "faceb00c"
-                          ^^^^^^^^^^ FormulaAudit/BottleDigestIndentation: Align bottle digests
+                          ^^^^^^^^^^ Align bottle digests
           sha256 monterey: "deadbeef"
-                           ^^^^^^^^^^ FormulaAudit/BottleDigestIndentation: Align bottle digests
+                           ^^^^^^^^^^ Align bottle digests
         end
       end
     RUBY
@@ -105,9 +103,9 @@ RSpec.describe RuboCop::Cop::FormulaAudit::BottleDigestIndentation do
           rebuild 4
           sha256 cellar: :any,                arm64_big_sur: "aaaaaaaa"
           sha256 cellar: "/usr/local/Cellar", big_sur: "faceb00c"
-                                                       ^^^^^^^^^^ FormulaAudit/BottleDigestIndentation: Align bottle digests
+                                                       ^^^^^^^^^^ Align bottle digests
           sha256                              monterey: "deadbeef"
-                                                        ^^^^^^^^^^ FormulaAudit/BottleDigestIndentation: Align bottle digests
+                                                        ^^^^^^^^^^ Align bottle digests
         end
       end
     RUBY

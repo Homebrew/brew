@@ -11,7 +11,7 @@ RSpec.describe RuboCop::Cop::Cask::UnsupportedPlatformChecksum, :config do
     "depends_on arch: :arm64, macos: :monterey",
   ]) do |dependency|
     it "reports Linux checksums with a top-level `#{dependency}`" do
-      expect_offense <<~CASK
+      expect_offense <<~RUBY
         cask "foo" do
           sha256 arm:          "a",
                  intel:        "b",
@@ -22,13 +22,13 @@ RSpec.describe RuboCop::Cop::Cask::UnsupportedPlatformChecksum, :config do
 
           #{dependency}
         end
-      CASK
+      RUBY
     end
   end
 
   test_each(["depends_on :linux", "depends_on linux: :any"]) do |dependency|
     it "reports macOS checksums with a top-level `#{dependency}`" do
-      expect_offense <<~CASK
+      expect_offense <<~RUBY
         cask "foo" do
           sha256 arm:          "a",
                  ^^^^^^^^^^^^^^^^^ macOS checksum in a cask that requires Linux. Remove it or, if the cask supports macOS, remove the Linux dependency.
@@ -38,12 +38,12 @@ RSpec.describe RuboCop::Cop::Cask::UnsupportedPlatformChecksum, :config do
 
           #{dependency}
         end
-      CASK
+      RUBY
     end
   end
 
   it "reports checksums inside blocks for the unsupported operating system" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask "foo" do
         on_macos do
           sha256 "a"
@@ -65,11 +65,11 @@ RSpec.describe RuboCop::Cop::Cask::UnsupportedPlatformChecksum, :config do
 
         depends_on :linux
       end
-    CASK
+    RUBY
   end
 
   it "only reports the architecture whose block requires macOS" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask "foo" do
         sha256 arm:          "a",
                intel:        "b",
@@ -81,11 +81,11 @@ RSpec.describe RuboCop::Cop::Cask::UnsupportedPlatformChecksum, :config do
           depends_on macos: :monterey
         end
       end
-    CASK
+    RUBY
   end
 
   it "reports unused `:no_check` checksums" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask "foo" do
         on_macos do
           sha256 "a"
@@ -97,11 +97,11 @@ RSpec.describe RuboCop::Cop::Cask::UnsupportedPlatformChecksum, :config do
 
         depends_on :macos
       end
-    CASK
+    RUBY
   end
 
   it "only reports nested checksums for the architecture that requires macOS" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask "foo" do
         on_arm do
           depends_on macos: :monterey
@@ -116,11 +116,11 @@ RSpec.describe RuboCop::Cop::Cask::UnsupportedPlatformChecksum, :config do
           end
         end
       end
-    CASK
+    RUBY
   end
 
   it "accepts a checksum in an `on_system` block that includes the required operating system" do
-    expect_no_offenses <<~CASK
+    expect_no_offenses <<~RUBY
       cask "foo" do
         on_system :linux, macos: :sonoma_or_older do
           sha256 "a"
@@ -128,11 +128,11 @@ RSpec.describe RuboCop::Cop::Cask::UnsupportedPlatformChecksum, :config do
 
         depends_on :linux
       end
-    CASK
+    RUBY
   end
 
   it "accepts a Linux checksum when only some languages require macOS" do
-    expect_no_offenses <<~CASK
+    expect_no_offenses <<~RUBY
       cask "foo" do
         sha256 arm:          "a",
                x86_64_linux: "b"
@@ -145,11 +145,11 @@ RSpec.describe RuboCop::Cop::Cask::UnsupportedPlatformChecksum, :config do
           "zh"
         end
       end
-    CASK
+    RUBY
   end
 
   it "accepts a Linux checksum for an architecture only supported on Linux" do
-    expect_no_offenses <<~CASK
+    expect_no_offenses <<~RUBY
       cask "foo" do
         sha256 arm:          "a",
                x86_64_linux: "b"
@@ -163,11 +163,11 @@ RSpec.describe RuboCop::Cop::Cask::UnsupportedPlatformChecksum, :config do
 
         depends_on arch: :arm64
       end
-    CASK
+    RUBY
   end
 
   it "accepts a Linux checksum shared with an architecture that supports Linux" do
-    expect_no_offenses <<~CASK
+    expect_no_offenses <<~RUBY
       cask "foo" do
         on_arm do
           depends_on macos: :monterey
@@ -176,11 +176,11 @@ RSpec.describe RuboCop::Cop::Cask::UnsupportedPlatformChecksum, :config do
           sha256 "a"
         end
       end
-    CASK
+    RUBY
   end
 
   it "accepts a macOS dependency limited to an OS block" do
-    expect_no_offenses <<~CASK
+    expect_no_offenses <<~RUBY
       cask "foo" do
         sha256 arm:          "a",
                intel:        "b",
@@ -193,11 +193,11 @@ RSpec.describe RuboCop::Cop::Cask::UnsupportedPlatformChecksum, :config do
           end
         end
       end
-    CASK
+    RUBY
   end
 
   it "accepts checksums for the required operating system" do
-    expect_no_offenses <<~CASK
+    expect_no_offenses <<~RUBY
       cask "foo-macos" do
         sha256 arm:   "a",
                intel: "b"
@@ -215,17 +215,17 @@ RSpec.describe RuboCop::Cop::Cask::UnsupportedPlatformChecksum, :config do
 
         depends_on :linux
       end
-    CASK
+    RUBY
   end
 
   it "accepts checksums for both operating systems without an OS dependency" do
-    expect_no_offenses <<~CASK
+    expect_no_offenses <<~RUBY
       cask "foo" do
         sha256 arm:          "a",
                x86_64_linux: "b"
 
         depends_on arch: :arm64
       end
-    CASK
+    RUBY
   end
 end

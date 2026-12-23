@@ -7,7 +7,7 @@ require "rubocops/shared/no_autobump_helper"
 module RuboCop
   module Cop
     module Cask
-      # This cop audits `no_autobump!` reason.
+      # Audits `no_autobump!` reason.
       # See the {NoAutobumpHelper} module for details of the checks.
       class NoAutobump < Base
         extend Forwardable

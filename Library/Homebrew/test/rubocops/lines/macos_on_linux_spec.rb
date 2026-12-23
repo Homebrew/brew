@@ -3,16 +3,13 @@
 
 require "rubocops/lines"
 
-RSpec.describe RuboCop::Cop::FormulaAudit::MacOSOnLinux do
-  sig { returns(RuboCop::Cop::FormulaAudit::MacOSOnLinux) }
-  subject(:cop) { described_class.new }
-
+RSpec.describe RuboCop::Cop::FormulaAudit::MacOSOnLinux, :config do
   it "reports an offense when `MacOS` is used in the `Formula` class" do
     expect_offense(<<~RUBY, "/homebrew-core/Formula/foo.rb")
       class Foo < Formula
         desc "foo"
         if MacOS::Xcode.version >= "12.0"
-           ^^^^^ FormulaAudit/MacOSOnLinux: Don't use `MacOS` where it could be called on Linux.
+           ^^^^^ Don't use `MacOS` where it could be called on Linux.
           url 'https://brew.sh/linux-1.0.tgz'
         end
       end
@@ -27,7 +24,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::MacOSOnLinux do
 
         resource "foo" do
           url "https://brew.sh/linux-1.0.tgz" if MacOS::full_version >= "12.0"
-                                                 ^^^^^ FormulaAudit/MacOSOnLinux: Don't use `MacOS` where it could be called on Linux.
+                                                 ^^^^^ Don't use `MacOS` where it could be called on Linux.
         end
       end
     RUBY
@@ -39,7 +36,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::MacOSOnLinux do
         desc "foo"
         on_linux do
           if MacOS::Xcode.version >= "12.0"
-             ^^^^^ FormulaAudit/MacOSOnLinux: Don't use `MacOS` where it could be called on Linux.
+             ^^^^^ Don't use `MacOS` where it could be called on Linux.
             url 'https://brew.sh/linux-1.0.tgz'
           end
         end
@@ -53,7 +50,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::MacOSOnLinux do
         desc "foo"
         on_arm do
           if MacOS::Xcode.version >= "12.0"
-             ^^^^^ FormulaAudit/MacOSOnLinux: Don't use `MacOS` where it could be called on Linux.
+             ^^^^^ Don't use `MacOS` where it could be called on Linux.
             url 'https://brew.sh/linux-1.0.tgz'
           end
         end
@@ -67,7 +64,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::MacOSOnLinux do
         desc "foo"
         on_intel do
           if MacOS::Xcode.version >= "12.0"
-             ^^^^^ FormulaAudit/MacOSOnLinux: Don't use `MacOS` where it could be called on Linux.
+             ^^^^^ Don't use `MacOS` where it could be called on Linux.
             url 'https://brew.sh/linux-1.0.tgz'
           end
         end

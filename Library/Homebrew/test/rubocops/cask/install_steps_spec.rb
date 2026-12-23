@@ -5,7 +5,7 @@ require "rubocops/rubocop-cask"
 
 RSpec.describe RuboCop::Cop::Cask::InstallSteps, :config do
   it "rejects a flight block after matching steps in third-party taps" do
-    expect_offense <<~CASK, "/Taps/example/homebrew-cask/Casks/f/foo.rb"
+    expect_offense <<~RUBY, "/Taps/example/homebrew-cask/Casks/f/foo.rb"
       cask "foo" do
         version :latest
         sha256 :no_check
@@ -19,11 +19,11 @@ RSpec.describe RuboCop::Cop::Cask::InstallSteps, :config do
           touch "foo"
         end
       end
-    CASK
+    RUBY
   end
 
   it "rejects flight blocks in official Homebrew taps" do
-    expect_offense <<~CASK, "/Taps/homebrew/homebrew-example/Casks/f/foo.rb"
+    expect_offense <<~RUBY, "/Taps/homebrew/homebrew-example/Casks/f/foo.rb"
       cask "foo" do
         version :latest
         sha256 :no_check
@@ -37,11 +37,11 @@ RSpec.describe RuboCop::Cop::Cask::InstallSteps, :config do
           touch "foo"
         end
       end
-    CASK
+    RUBY
   end
 
   it "reports an offense when a steps block contains Ruby code" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask "foo" do
         version :latest
         sha256 :no_check
@@ -51,11 +51,11 @@ RSpec.describe RuboCop::Cop::Cask::InstallSteps, :config do
           ^^^^^^^^^^^^^ Steps blocks may only contain install step DSL calls. Prefer canonical calls: `mkdir_p`, `touch`, `move`, `move_contents`, `copy`, `remove`, `inreplace`, `symlink`, `write_file`, `delete_keychain_certificates`, `set_permissions`, `set_ownership`, `run`, `terminate_process`, `change_dylib_id`, `if_path_exists`, `unless_path_exists`, `on_macos`, `on_linux`.
         end
       end
-    CASK
+    RUBY
   end
 
   it "rejects `brew ruby` in steps blocks" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask "foo" do
         version :latest
         sha256 :no_check
@@ -65,11 +65,11 @@ RSpec.describe RuboCop::Cop::Cask::InstallSteps, :config do
               ^^^^^^^^^^^^^^^^^^^^^^^^ Install steps must not use `brew ruby` because it enables developer mode.
         end
       end
-    CASK
+    RUBY
   end
 
   it "reports an offense when cask steps contain formula rebuild actions" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask "foo" do
         version :latest
         sha256 :no_check
@@ -79,11 +79,11 @@ RSpec.describe RuboCop::Cop::Cask::InstallSteps, :config do
           ^^^^^^^^^^^^^^^^^^^^^^^ Steps blocks may only contain install step DSL calls. Prefer canonical calls: `mkdir_p`, `touch`, `move`, `move_contents`, `copy`, `remove`, `inreplace`, `symlink`, `write_file`, `delete_keychain_certificates`, `set_permissions`, `set_ownership`, `run`, `terminate_process`, `change_dylib_id`, `if_path_exists`, `unless_path_exists`, `on_macos`, `on_linux`.
         end
       end
-    CASK
+    RUBY
   end
 
   it "accepts install step DSL calls" do
-    expect_no_offenses <<~'CASK'
+    expect_no_offenses <<~'RUBY'
       cask "foo" do
         version :latest
         sha256 :no_check
@@ -116,11 +116,11 @@ RSpec.describe RuboCop::Cop::Cask::InstallSteps, :config do
           end
         end
       end
-    CASK
+    RUBY
   end
 
   it "autocorrects legacy install step names" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask "foo" do
         version :latest
         sha256 :no_check
@@ -147,9 +147,9 @@ RSpec.describe RuboCop::Cop::Cask::InstallSteps, :config do
           ^^^^^^^^^^^^^^^^^^^^^^^^^^^ Use `delete_keychain_certificates` instead of legacy install step `delete_keychain_certificate`.
         end
       end
-    CASK
+    RUBY
 
-    expect_correction <<~CASK
+    expect_correction <<~RUBY
       cask "foo" do
         version :latest
         sha256 :no_check
@@ -167,11 +167,11 @@ RSpec.describe RuboCop::Cop::Cask::InstallSteps, :config do
           delete_keychain_certificates "Charles", fingerprint_of: "certificate.pem"
         end
       end
-    CASK
+    RUBY
   end
 
   it "autocorrects legacy install step keywords" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask "foo" do
         version :latest
         sha256 :no_check
@@ -182,9 +182,9 @@ RSpec.describe RuboCop::Cop::Cask::InstallSteps, :config do
                                        ^^^^^^^^^^^^^^^^^^^^ Use `fingerprint_of:` instead of legacy install step keyword `matching_certificate:`.
         end
       end
-    CASK
+    RUBY
 
-    expect_correction <<~CASK
+    expect_correction <<~RUBY
       cask "foo" do
         version :latest
         sha256 :no_check
@@ -194,11 +194,11 @@ RSpec.describe RuboCop::Cop::Cask::InstallSteps, :config do
                                        fingerprint_of: "certificate.pem"
         end
       end
-    CASK
+    RUBY
   end
 
   it "reports an offense when a step string uses unsupported interpolation" do
-    expect_offense <<~'CASK'
+    expect_offense <<~'RUBY'
       cask "foo" do
         version :latest
         sha256 :no_check
@@ -208,11 +208,11 @@ RSpec.describe RuboCop::Cop::Cask::InstallSteps, :config do
                  ^^^^^^^^^ Steps blocks may only contain install step DSL calls. Prefer canonical calls: `mkdir_p`, `touch`, `move`, `move_contents`, `copy`, `remove`, `inreplace`, `symlink`, `write_file`, `delete_keychain_certificates`, `set_permissions`, `set_ownership`, `run`, `terminate_process`, `change_dylib_id`, `if_path_exists`, `unless_path_exists`, `on_macos`, `on_linux`.
         end
       end
-    CASK
+    RUBY
   end
 
   it "reports an offense when a scope contains Ruby code" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask "foo" do
         version :latest
         sha256 :no_check
@@ -224,11 +224,11 @@ RSpec.describe RuboCop::Cop::Cask::InstallSteps, :config do
           end
         end
       end
-    CASK
+    RUBY
   end
 
   it "autocorrects simple flight block file preparation" do
-    expect_offense <<~CASK, "/Taps/homebrew/homebrew-cask/Casks/f/foo.rb"
+    expect_offense <<~RUBY, "/Taps/homebrew/homebrew-cask/Casks/f/foo.rb"
       cask "foo" do
         version :latest
         sha256 :no_check
@@ -241,9 +241,9 @@ RSpec.describe RuboCop::Cop::Cask::InstallSteps, :config do
           FileUtils.ln_s "target", staged_path/"Linked"
         end
       end
-    CASK
+    RUBY
 
-    expect_correction <<~CASK
+    expect_correction <<~RUBY
       cask "foo" do
         version :latest
         sha256 :no_check
@@ -255,11 +255,11 @@ RSpec.describe RuboCop::Cop::Cask::InstallSteps, :config do
           symlink "target", "Linked", source_base: :relative
         end
       end
-    CASK
+    RUBY
   end
 
   it "autocorrects simple flight block config writes" do
-    expect_offense <<~'CASK'
+    expect_offense <<~'RUBY'
       cask "foo" do
         version :latest
         sha256 :no_check
@@ -269,9 +269,9 @@ RSpec.describe RuboCop::Cop::Cask::InstallSteps, :config do
           File.write staged_path/"Prepared/foo.conf", "key = value\n"
         end
       end
-    CASK
+    RUBY
 
-    expect_correction <<~'CASK'
+    expect_correction <<~'RUBY'
       cask "foo" do
         version :latest
         sha256 :no_check
@@ -280,11 +280,11 @@ RSpec.describe RuboCop::Cop::Cask::InstallSteps, :config do
           write_file "Prepared/foo.conf", "key = value\n"
         end
       end
-    CASK
+    RUBY
   end
 
   it "autocorrects fixed keychain certificate deletion flight blocks" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask "foo" do
         version :latest
         sha256 :no_check
@@ -336,9 +336,9 @@ RSpec.describe RuboCop::Cop::Cask::InstallSteps, :config do
           end
         end
       end
-    CASK
+    RUBY
 
-    expect_correction <<~CASK
+    expect_correction <<~RUBY
       cask "foo" do
         version :latest
         sha256 :no_check
@@ -357,11 +357,11 @@ RSpec.describe RuboCop::Cop::Cask::InstallSteps, :config do
                                        fingerprint_of: "~/Library/Application Support/betwixt/ssl/certs/ca.pem"
         end
       end
-    CASK
+    RUBY
   end
 
   it "does not autocorrect altered or mixed keychain deletion blocks" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask "foo" do
         version :latest
         sha256 :no_check
@@ -379,9 +379,9 @@ RSpec.describe RuboCop::Cop::Cask::InstallSteps, :config do
           end
         end
       end
-    CASK
+    RUBY
 
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask "foo" do
         version :latest
         sha256 :no_check
@@ -399,9 +399,9 @@ RSpec.describe RuboCop::Cop::Cask::InstallSteps, :config do
           end
         end
       end
-    CASK
+    RUBY
 
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask "foo" do
         version :latest
         sha256 :no_check
@@ -420,11 +420,11 @@ RSpec.describe RuboCop::Cop::Cask::InstallSteps, :config do
           system_command "/usr/bin/true"
         end
       end
-    CASK
+    RUBY
   end
 
   it "does not re-report declarative keychain, permission or ownership steps" do
-    expect_no_offenses <<~CASK
+    expect_no_offenses <<~RUBY
       cask "foo" do
         version :latest
         sha256 :no_check
@@ -435,11 +435,11 @@ RSpec.describe RuboCop::Cop::Cask::InstallSteps, :config do
           set_ownership "Foo.app", user: "root", group: "wheel"
         end
       end
-    CASK
+    RUBY
   end
 
   it "autocorrects pure permission and ownership flight blocks" do
-    expect_offense <<~'CASK'
+    expect_offense <<~'RUBY'
       cask "foo" do
         version :latest
         sha256 :no_check
@@ -465,9 +465,9 @@ RSpec.describe RuboCop::Cop::Cask::InstallSteps, :config do
           set_ownership staged_path.to_s
         end
       end
-    CASK
+    RUBY
 
-    expect_correction <<~CASK
+    expect_correction <<~RUBY
       cask "foo" do
         version :latest
         sha256 :no_check
@@ -489,11 +489,11 @@ RSpec.describe RuboCop::Cop::Cask::InstallSteps, :config do
           set_ownership "."
         end
       end
-    CASK
+    RUBY
   end
 
   it "autocorrects permission work using the arch template helper" do
-    expect_offense <<~'CASK'
+    expect_offense <<~'RUBY'
       cask "foo" do
         version :latest
         sha256 :no_check
@@ -503,9 +503,9 @@ RSpec.describe RuboCop::Cop::Cask::InstallSteps, :config do
           set_ownership "#{staged_path}/foo-#{arch}"
         end
       end
-    CASK
+    RUBY
 
-    expect_correction <<~'CASK'
+    expect_correction <<~'RUBY'
       cask "foo" do
         version :latest
         sha256 :no_check
@@ -514,11 +514,11 @@ RSpec.describe RuboCop::Cop::Cask::InstallSteps, :config do
           set_ownership "foo-#{arch}"
         end
       end
-    CASK
+    RUBY
   end
 
   it "does not autocorrect dynamic, unsupported or mixed permission work" do
-    expect_offense <<~'CASK'
+    expect_offense <<~'RUBY'
       cask "foo" do
         version :latest
         sha256 :no_check
@@ -528,9 +528,9 @@ RSpec.describe RuboCop::Cop::Cask::InstallSteps, :config do
           set_ownership "#{staged_path}/foo-#{language}"
         end
       end
-    CASK
+    RUBY
 
-    expect_offense <<~'CASK'
+    expect_offense <<~'RUBY'
       cask "foo" do
         version :latest
         sha256 :no_check
@@ -540,9 +540,9 @@ RSpec.describe RuboCop::Cop::Cask::InstallSteps, :config do
           set_permissions "#{staged_path}/Foo.app", "0755", recursive: false
         end
       end
-    CASK
+    RUBY
 
-    expect_offense <<~'CASK'
+    expect_offense <<~'RUBY'
       cask "foo" do
         version :latest
         sha256 :no_check
@@ -552,9 +552,9 @@ RSpec.describe RuboCop::Cop::Cask::InstallSteps, :config do
           set_ownership ["#{staged_path}/Foo.app", "#{appdir}/Foo.app"]
         end
       end
-    CASK
+    RUBY
 
-    expect_offense <<~'CASK'
+    expect_offense <<~'RUBY'
       cask "foo" do
         version :latest
         sha256 :no_check
@@ -565,11 +565,11 @@ RSpec.describe RuboCop::Cop::Cask::InstallSteps, :config do
           system_command "/usr/bin/true"
         end
       end
-    CASK
+    RUBY
   end
 
   it "autocorrects config writes without trailing newlines" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask "foo" do
         version :latest
         sha256 :no_check
@@ -579,9 +579,9 @@ RSpec.describe RuboCop::Cop::Cask::InstallSteps, :config do
           File.write staged_path/"Prepared/foo.conf", "key = value"
         end
       end
-    CASK
+    RUBY
 
-    expect_correction <<~CASK
+    expect_correction <<~RUBY
       cask "foo" do
         version :latest
         sha256 :no_check
@@ -590,11 +590,11 @@ RSpec.describe RuboCop::Cop::Cask::InstallSteps, :config do
           write_file "Prepared/foo.conf", "key = value"
         end
       end
-    CASK
+    RUBY
   end
 
   it "does not autocorrect non-file preparation in flight blocks" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask "foo" do
         version :latest
         sha256 :no_check
@@ -604,11 +604,11 @@ RSpec.describe RuboCop::Cop::Cask::InstallSteps, :config do
           system_command "/usr/bin/true"
         end
       end
-    CASK
+    RUBY
   end
 
   it "does not autocorrect formula rebuild actions in flight blocks" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask "foo" do
         version :latest
         sha256 :no_check
@@ -618,6 +618,6 @@ RSpec.describe RuboCop::Cop::Cask::InstallSteps, :config do
           system Formula["desktop-file-utils"].opt_bin/"update-desktop-database", HOMEBREW_PREFIX/"share/applications"
         end
       end
-    CASK
+    RUBY
   end
 end

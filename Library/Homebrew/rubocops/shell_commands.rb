@@ -71,7 +71,7 @@ module RuboCop
         sig { params(node: RuboCop::AST::SendNode).void }
         def on_send(node)
           TARGET_METHODS.each do |target_class, target_method|
-            next if node.method_name != target_method
+            next unless node.method?(target_method)
 
             target_receivers = if target_class.nil?
               [nil, s(:const, nil, :Kernel), s(:const, nil, :Homebrew)]
@@ -80,13 +80,13 @@ module RuboCop
             end
             next unless target_receivers.include?(node.receiver)
 
-            first_arg = node.arguments.first
+            first_arg = node.first_argument
             arg_count = node.arguments.count
             if first_arg&.hash_type? # popen methods allow env hash
               first_arg = node.arguments.second
               arg_count -= 1
             end
-            last_arg = node.arguments.last
+            last_arg = node.last_argument
             arg_count -= 1 if arg_count > 1 && last_arg.is_a?(RuboCop::AST::HashNode) && !last_arg.braces?
             next if first_arg.nil? || arg_count >= 2
 
@@ -109,7 +109,7 @@ module RuboCop
               target_method.to_s
             end
             add_offense(first_arg, message: format(MSG, method: method_string, good_args:)) do |corrector|
-              corrector.replace(first_arg.source_range, good_args)
+              corrector.replace(first_arg, good_args)
             end
           end
         end
@@ -124,20 +124,23 @@ module RuboCop
 
         RESTRICT_ON_SEND = [:exec].freeze
 
+        # Only calls with no receiver or a `Kernel` receiver are checked, so never `csend` nodes.
+        # rubocop:disable InternalAffairs/OnSendWithoutOnCSend
         sig { params(node: RuboCop::AST::SendNode).void }
         def on_send(node)
           return if node.receiver.present? && node.receiver != s(:const, nil, :Kernel)
           return if node.arguments.count != 1
 
-          stripped_arg_str = string_content(node.arguments.first, strip_dynamic: true)
-          command = string_content(node.arguments.first).shellsplit.first
+          stripped_arg_str = string_content(node.first_argument, strip_dynamic: true)
+          command = string_content(node.first_argument).shellsplit.first
 
           return if SHELL_BUILTINS.none?(command) &&
                     !command&.include?("=") &&
                     SHELL_METACHARACTERS.none? { |meta| stripped_arg_str.include?(meta) }
 
-          add_offense(node.arguments.first, message: MSG)
+          add_offense(node.first_argument)
         end
+        # rubocop:enable InternalAffairs/OnSendWithoutOnCSend
       end
     end
   end

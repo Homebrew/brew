@@ -42,7 +42,7 @@ module RuboCop
         end
       end
 
-      # This cop makes sure that checksum strings are lowercase.
+      # Makes sure that checksum strings are lowercase.
       class ChecksumCase < FormulaCop
         extend AutoCorrector
 
@@ -56,8 +56,8 @@ module RuboCop
 
             add_offense(@offensive_source_range, message: "`sha256` should be lowercase") do |corrector|
               correction = checksum.source.downcase
-              corrector.insert_before(checksum.source_range, correction)
-              corrector.remove(checksum.source_range)
+              corrector.insert_before(checksum, correction)
+              corrector.remove(checksum)
             end
           end
         end

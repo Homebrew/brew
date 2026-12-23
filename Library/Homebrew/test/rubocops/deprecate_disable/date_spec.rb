@@ -3,16 +3,14 @@
 
 require "rubocops/deprecate_disable"
 
-RSpec.describe RuboCop::Cop::FormulaAudit::DeprecateDisableDate do
-  subject(:cop) { described_class.new }
-
+RSpec.describe RuboCop::Cop::FormulaAudit::DeprecateDisableDate, :config do
   context "when auditing `deprecate!`" do
     it "reports and corrects an offense if `date` is not ISO 8601 compliant" do
       expect_offense(<<~RUBY)
         class Foo < Formula
           url 'https://brew.sh/foo-1.0.tgz'
           deprecate! date: "June 25, 2020"
-                           ^^^^^^^^^^^^^^^ FormulaAudit/DeprecateDisableDate: Use `2020-06-25` to comply with ISO 8601
+                           ^^^^^^^^^^^^^^^ Use `2020-06-25` to comply with ISO 8601
         end
       RUBY
 
@@ -29,7 +27,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::DeprecateDisableDate do
         class Foo < Formula
           url 'https://brew.sh/foo-1.0.tgz'
           deprecate! because: "is broken", date: "June 25, 2020"
-                                                 ^^^^^^^^^^^^^^^ FormulaAudit/DeprecateDisableDate: Use `2020-06-25` to comply with ISO 8601
+                                                 ^^^^^^^^^^^^^^^ Use `2020-06-25` to comply with ISO 8601
         end
       RUBY
 
@@ -46,7 +44,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::DeprecateDisableDate do
         class Foo < Formula
           url 'https://brew.sh/foo-1.0.tgz'
           deprecate! date: "2020-06-31"
-                           ^^^^^^^^^^^^ FormulaAudit/DeprecateDisableDate: Use an ISO 8601 date (`YYYY-MM-DD`)
+                           ^^^^^^^^^^^^ Use an ISO 8601 date (`YYYY-MM-DD`)
         end
       RUBY
 
@@ -58,7 +56,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::DeprecateDisableDate do
         class Foo < Formula
           url 'https://brew.sh/foo-1.0.tgz'
           deprecate! date: "6/25"
-                           ^^^^^^ FormulaAudit/DeprecateDisableDate: Use an ISO 8601 date (`YYYY-MM-DD`)
+                           ^^^^^^ Use an ISO 8601 date (`YYYY-MM-DD`)
         end
       RUBY
 
@@ -70,7 +68,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::DeprecateDisableDate do
         class Foo < Formula
           url 'https://brew.sh/foo-1.0.tgz'
           deprecate! date: "June 2020"
-                           ^^^^^^^^^^^ FormulaAudit/DeprecateDisableDate: Use an ISO 8601 date (`YYYY-MM-DD`)
+                           ^^^^^^^^^^^ Use an ISO 8601 date (`YYYY-MM-DD`)
         end
       RUBY
 
@@ -120,7 +118,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::DeprecateDisableDate do
         class Foo < Formula
           url 'https://brew.sh/foo-1.0.tgz'
           disable! date: "June 25, 2020"
-                         ^^^^^^^^^^^^^^^ FormulaAudit/DeprecateDisableDate: Use `2020-06-25` to comply with ISO 8601
+                         ^^^^^^^^^^^^^^^ Use `2020-06-25` to comply with ISO 8601
         end
       RUBY
 
@@ -137,7 +135,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::DeprecateDisableDate do
         class Foo < Formula
           url 'https://brew.sh/foo-1.0.tgz'
           disable! because: "is broken", date: "June 25, 2020"
-                                               ^^^^^^^^^^^^^^^ FormulaAudit/DeprecateDisableDate: Use `2020-06-25` to comply with ISO 8601
+                                               ^^^^^^^^^^^^^^^ Use `2020-06-25` to comply with ISO 8601
         end
       RUBY
 

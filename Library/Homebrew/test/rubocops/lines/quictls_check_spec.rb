@@ -3,10 +3,7 @@
 
 require "rubocops/lines"
 
-RSpec.describe RuboCop::Cop::FormulaAudit::QuicTLSCheck do
-  sig { returns(RuboCop::Cop::FormulaAudit::QuicTLSCheck) }
-  subject(:cop) { described_class.new }
-
+RSpec.describe RuboCop::Cop::FormulaAudit::QuicTLSCheck, :config do
   context "when auditing formula dependencies" do
     it "reports and corrects an offense when a formula depends on `quictls`" do
       expect_offense(<<~RUBY, "/homebrew-core/Formula/foo.rb")
@@ -15,9 +12,9 @@ RSpec.describe RuboCop::Cop::FormulaAudit::QuicTLSCheck do
           url 'https://brew.sh/foo-1.0.tgz'
 
           depends_on "quictls" => :build
-          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/QuicTLSCheck: Formulae in homebrew/core should use `depends_on "openssl@4"` instead of `depends_on "quictls"`.
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Formulae in homebrew/core should use `depends_on "openssl@4"` instead of `depends_on "quictls"`.
           depends_on "quictls"
-          ^^^^^^^^^^^^^^^^^^^^ FormulaAudit/QuicTLSCheck: Formulae in homebrew/core should use `depends_on "openssl@4"` instead of `depends_on "quictls"`.
+          ^^^^^^^^^^^^^^^^^^^^ Formulae in homebrew/core should use `depends_on "openssl@4"` instead of `depends_on "quictls"`.
         end
       RUBY
 

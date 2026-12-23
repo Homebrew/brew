@@ -53,11 +53,11 @@ module RuboCop
           next unless autocorrect
 
           if else_method.present? && else_node.present?
-            corrector.replace(if_node.source_range,
+            corrector.replace(if_node,
                               "#{on_system_method_string} do\n#{if_node.body.source}\nend\n" \
                               "#{else_method} do\n#{else_node.source}\nend")
           else
-            corrector.replace(if_node.source_range, "#{on_system_method_string} do\n#{if_node.body.source}\nend")
+            corrector.replace(if_node, "#{on_system_method_string} do\n#{if_node.body.source}\nend")
           end
         end
       end

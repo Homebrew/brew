@@ -3,9 +3,7 @@
 
 require "rubocops/urls"
 
-RSpec.describe RuboCop::Cop::FormulaAudit::Urls do
-  subject(:cop) { described_class.new }
-
+RSpec.describe RuboCop::Cop::FormulaAudit::Urls, :config do
   context "when auditing URLs" do
     offense_list = [{
       "url" => "https://ftp.gnu.org/gnu/lightning/lightning-2.1.0.tar.gz",
@@ -198,7 +196,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Urls do
           end
         RUBY
         expect(inspect_source(source).last).to have_attributes({
-          message: "FormulaAudit/Urls: #{offense_info.fetch("msg")}",
+          message: offense_info.fetch("msg"),
           severity: eq(:convention), line: 3, column: offense_info.fetch("col")
         })
       end
@@ -212,7 +210,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Urls do
 
           stable do
             url "git://github.com/foo.git",
-            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/Urls: Please use https:// for git://github.com/foo.git
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Please use https:// for git://github.com/foo.git
                 :tag => "v1.0.1",
                 :revision => "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
             version "1.0.1"
@@ -227,7 +225,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Urls do
           desc "foo"
           url "https://ftpmirror.fnu.org/foo/foo-1.0.tar.gz"
           mirror "https://ftpmirror.fnu.org/foo/foo-1.0.tar.gz"
-          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/Urls: URL should not be duplicated as a mirror: https://ftpmirror.fnu.org/foo/foo-1.0.tar.gz
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ URL should not be duplicated as a mirror: https://ftpmirror.fnu.org/foo/foo-1.0.tar.gz
         end
       RUBY
     end
@@ -304,7 +302,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Urls do
     shared_examples "offense" do |url|
       it "registers an offense and corrects" do
         expected_url = "https://www.apache.org/dyn/closer.lua?path=apr/apr-1.7.6.tar.bz2"
-        message = "FormulaAudit/Urls: #{url} should be: #{expected_url}"
+        message = "#{url} should be: #{expected_url}"
 
         carets = "^" * url.size
         expect_offense(<<~RUBY, url:, message:)

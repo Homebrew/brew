@@ -3,10 +3,7 @@
 
 require "rubocops/lines"
 
-RSpec.describe RuboCop::Cop::FormulaAudit::RustCheck do
-  sig { returns(RuboCop::Cop::FormulaAudit::RustCheck) }
-  subject(:cop) { described_class.new }
-
+RSpec.describe RuboCop::Cop::FormulaAudit::RustCheck, :config do
   context "when auditing rustup dependencies in homebrew/core" do
     it "reports and corrects an offense when a formula depends on `rustup`" do
       expect_offense(<<~RUBY, "/homebrew-core/Formula/foo.rb")
@@ -14,7 +11,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::RustCheck do
           homepage "https://brew.sh"
           url "https://brew.sh/foo-1.0.tgz"
           depends_on "rustup"
-          ^^^^^^^^^^^^^^^^^^^ FormulaAudit/RustCheck: Formulae in homebrew/core should use `depends_on "rust"` instead of `depends_on "rustup"`.
+          ^^^^^^^^^^^^^^^^^^^ Formulae in homebrew/core should use `depends_on "rust"` instead of `depends_on "rustup"`.
         end
       RUBY
 
@@ -34,10 +31,10 @@ RSpec.describe RuboCop::Cop::FormulaAudit::RustCheck do
           stable do
             url "https://brew.sh/foo-1.0.tgz"
             depends_on "rustup" => [:build, :test]
-            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/RustCheck: Formulae in homebrew/core should use `depends_on "rust" => [:build, :test]` instead of `depends_on "rustup" => [:build, :test]`.
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Formulae in homebrew/core should use `depends_on "rust" => [:build, :test]` instead of `depends_on "rustup" => [:build, :test]`.
           end
           depends_on "rustup" => :build
-          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/RustCheck: Formulae in homebrew/core should use `depends_on "rust" => :build` instead of `depends_on "rustup" => :build`.
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Formulae in homebrew/core should use `depends_on "rust" => :build` instead of `depends_on "rustup" => :build`.
         end
       RUBY
 
@@ -85,13 +82,13 @@ RSpec.describe RuboCop::Cop::FormulaAudit::RustCheck do
           url "https://brew.sh/foo-1.0.tgz"
           def install
             system "rustup", "default", "beta"
-                   ^^^^^^^^ FormulaAudit/RustCheck: Formulae in homebrew/core should not use `rustup` at build-time.
+                   ^^^^^^^^ Formulae in homebrew/core should not use `rustup` at build-time.
             system "/some/path/to/rustup", "default", "beta"
-                   ^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/RustCheck: Formulae in homebrew/core should not use `rustup` at build-time.
+                   ^^^^^^^^^^^^^^^^^^^^^^ Formulae in homebrew/core should not use `rustup` at build-time.
             system which("rustup"), "default", "beta"
-                         ^^^^^^^^ FormulaAudit/RustCheck: Formulae in homebrew/core should not use `rustup` at build-time.
+                         ^^^^^^^^ Formulae in homebrew/core should not use `rustup` at build-time.
             system formula_opt_bin("rustup")/"rustup", "default", "beta"
-                                             ^^^^^^^^ FormulaAudit/RustCheck: Formulae in homebrew/core should not use `rustup` at build-time.
+                                             ^^^^^^^^ Formulae in homebrew/core should not use `rustup` at build-time.
             system "not-rustup"
           end
         end

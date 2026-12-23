@@ -350,6 +350,31 @@ RSpec.describe RuboCop::Cop::Homebrew::OSDependsOn, :config do
     RUBY
   end
 
+  it "autocorrects missing bare macOS dependencies for casks using `it`" do
+    allow(self).to receive(:ruby_version).and_return(4.0)
+
+    expect_offense(<<~RUBY)
+      cask "basic" do
+        version "1.0"
+        homepage it
+
+        app "Basic.app"
+        ^^^^^^^^^^^^^^^ Add `depends_on :macos` for macOS-only casks.
+      end
+    RUBY
+
+    expect_correction(<<~RUBY)
+      cask "basic" do
+        version "1.0"
+        homepage it
+
+        depends_on :macos
+
+        app "Basic.app"
+      end
+    RUBY
+  end
+
   it "autocorrects missing bare macOS dependencies using cask stanza order" do
     expect_offense(<<~RUBY)
       cask "ordered" do
@@ -576,6 +601,23 @@ RSpec.describe RuboCop::Cop::Homebrew::OSDependsOn, :config do
     expect_no_corrections
   end
 
+  it "requires OS scoping for architecture artifacts beside a nested OS block" do
+    expect_offense(<<~RUBY)
+      cask "nested-os-block" do
+        on_arm do
+          app "Foo.app"
+          ^^^^^^^^^^^^^ Move this macOS-only stanza into an `on_macos` block for cross-platform casks.
+
+          on_linux do
+            binary "foo"
+          end
+        end
+      end
+    RUBY
+
+    expect_no_corrections
+  end
+
   it "requires OS scoping for top-level artifacts in cross-platform casks" do
     expect_offense(<<~RUBY)
       cask "toplevel-cross-platform" do
@@ -584,6 +626,23 @@ RSpec.describe RuboCop::Cop::Homebrew::OSDependsOn, :config do
 
         on_linux do
           binary "foo"
+        end
+      end
+    RUBY
+
+    expect_no_corrections
+  end
+
+  it "requires OS scoping for top-level artifacts in cross-platform casks using `it`" do
+    allow(self).to receive(:ruby_version).and_return(4.0)
+
+    expect_offense(<<~RUBY)
+      cask "toplevel-cross-platform" do
+        app "Foo.app"
+        ^^^^^^^^^^^^^ Move this macOS-only stanza into an `on_macos` block for cross-platform casks.
+
+        on_linux do
+          binary it
         end
       end
     RUBY

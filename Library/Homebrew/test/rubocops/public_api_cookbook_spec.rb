@@ -3,9 +3,7 @@
 
 require "rubocops/public_api_cookbook"
 
-RSpec.describe RuboCop::Cop::Homebrew::PublicApiCookbook do
-  subject(:cop) { described_class.new }
-
+RSpec.describe RuboCop::Cop::Homebrew::PublicApiCookbook, :config do
   let(:formula_path) { "formula.rb" }
   let(:cask_dsl_path) { "cask/dsl.rb" }
   let(:helper_path) { "rubocops/shared/api_annotation_helper.rb" }
@@ -17,7 +15,7 @@ RSpec.describe RuboCop::Cop::Homebrew::PublicApiCookbook do
       expect_offense(<<~RUBY, formula_path)
         class Formula
           def libexec
-          ^^^^^^^^^^^ Homebrew/PublicApiCookbook: Method `libexec` is referenced in the Formula Cookbook but is not annotated with `@api public`.
+          ^^^^^^^^^^^ Method `libexec` is referenced in the Formula Cookbook but is not annotated with `@api public`.
             prefix/"libexec"
           end
         end
@@ -66,7 +64,7 @@ RSpec.describe RuboCop::Cop::Homebrew::PublicApiCookbook do
         module Cask
           module DSL
             def desc; end
-            ^^^^^^^^^^^^^ Homebrew/PublicApiCookbook: Method `desc` is referenced in the Cask Cookbook but is not annotated with `@api public`.
+            ^^^^^^^^^^^^^ Method `desc` is referenced in the Cask Cookbook but is not annotated with `@api public`.
           end
         end
       RUBY
@@ -122,7 +120,7 @@ RSpec.describe RuboCop::Cop::Homebrew::PublicApiCookbook do
       expect_offense(<<~RUBY, helper_path)
         module ApiAnnotationHelper
           FORMULA_COOKBOOK_METHODS = {}.freeze
-          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Homebrew/PublicApiCookbook: Formula Cookbook references methods missing from `FORMULA_COOKBOOK_METHODS`: `new_api`.
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Formula Cookbook references methods missing from `FORMULA_COOKBOOK_METHODS`: `new_api`.
         end
       RUBY
     end
@@ -140,7 +138,7 @@ RSpec.describe RuboCop::Cop::Homebrew::PublicApiCookbook do
             # The new stanza.
             #
             # @api public
-            ^^^^^^^^^^^^^ Homebrew/PublicApiCookbook: Method `new_stanza` is annotated with `@api public` in `cask/dsl.rb` but is missing from `CASK_COOKBOOK_METHODS`.
+            ^^^^^^^^^^^^^ Method `new_stanza` is annotated with `@api public` in `cask/dsl.rb` but is missing from `CASK_COOKBOOK_METHODS`.
             def new_stanza; end
           end
         end
@@ -153,7 +151,7 @@ RSpec.describe RuboCop::Cop::Homebrew::PublicApiCookbook do
       expect_offense(<<~RUBY, service_path)
         class Service
           def require_root(value = nil); end
-          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Homebrew/PublicApiCookbook: Method `require_root` is referenced in the Formula Cookbook but is not annotated with `@api public`.
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Method `require_root` is referenced in the Formula Cookbook but is not annotated with `@api public`.
         end
       RUBY
     end
@@ -180,7 +178,7 @@ RSpec.describe RuboCop::Cop::Homebrew::PublicApiCookbook do
           #
           # @api public
           def undocumented; end
-          ^^^^^^^^^^^^^^^^^^^^^ Homebrew/PublicApiCookbook: Method `undocumented` is annotated with `@api public` in `service.rb` but is missing from the Formula Cookbook's "Service block methods" table.
+          ^^^^^^^^^^^^^^^^^^^^^ Method `undocumented` is annotated with `@api public` in `service.rb` but is missing from the Formula Cookbook's "Service block methods" table.
         end
       RUBY
     end
@@ -211,7 +209,7 @@ RSpec.describe RuboCop::Cop::Homebrew::PublicApiCookbook do
       expect_offense(<<~RUBY, helper_path)
         module ApiAnnotationHelper
           SERVICE_COOKBOOK_METHODS = [].to_set.freeze
-          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Homebrew/PublicApiCookbook: `SERVICE_COOKBOOK_METHODS` is out of sync with the Formula Cookbook's "Service block methods" table: not in the cookbook table: `extra`.
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `SERVICE_COOKBOOK_METHODS` is out of sync with the Formula Cookbook's "Service block methods" table: not in the cookbook table: `extra`.
         end
       RUBY
     end

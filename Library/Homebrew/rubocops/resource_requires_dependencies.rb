@@ -6,7 +6,7 @@ require "rubocops/extend/formula_cop"
 module RuboCop
   module Cop
     module FormulaAudit
-      # This cop audits Python formulae that include certain resources
+      # Audits Python formulae that include certain resources
       # to ensure that they also have the correct `uses_from_macos`
       # dependencies.
       class ResourceRequiresDependencies < FormulaCop
@@ -18,13 +18,13 @@ module RuboCop
           return if resource_nodes.empty?
 
           %w[bcrypt lxml pynacl pyyaml].each do |resource_name|
-            found = resource_nodes.find { |node| node.arguments&.first&.str_content == resource_name }
+            found = resource_nodes.find { |node| node.first_argument&.str_content == resource_name }
             next unless found
 
             uses_from_macos_nodes = find_every_method_call_by_name(body_node, :uses_from_macos)
             depends_on_nodes = find_every_method_call_by_name(body_node, :depends_on)
             uses_from_macos_or_depends_on = (uses_from_macos_nodes + depends_on_nodes).filter_map do |node|
-              if (dep = node.arguments.first).hash_type?
+              if (dep = node.first_argument).hash_type?
                 dep_types = dep.values.first
                 dep_types = dep_types.array_type? ? dep_types.values : [dep_types]
                 dep.keys.first.str_content if dep_types.select(&:sym_type?).map(&:value).include?(:build)

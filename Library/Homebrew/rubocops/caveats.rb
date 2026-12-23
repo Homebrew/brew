@@ -6,7 +6,7 @@ require "rubocops/extend/formula_cop"
 module RuboCop
   module Cop
     module FormulaAudit
-      # This cop ensures that caveats don't have problematic text or logic.
+      # Ensures that caveats don't have problematic text or logic.
       #
       # ### Example
       #
@@ -54,9 +54,7 @@ module RuboCop
           caveats_method = find_method_def(@body, :caveats)
           return unless caveats_method
 
-          dynamic_nodes = caveats_method.each_descendant.select do |descendant|
-            descendant.type == :if
-          end
+          dynamic_nodes = caveats_method.each_descendant.select(&:if_type?)
           dynamic_nodes.each do |node|
             @offensive_node = node
             problem "Don't use dynamic logic (if/else/unless) in caveats."

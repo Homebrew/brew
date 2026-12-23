@@ -99,12 +99,15 @@ RSpec.describe RuboCop::Cop::Cask::Desc, :config do
     RUBY
   end
 
-  it "allows macOS as a subject but not as a platform suffix" do
+  it "allows macOS as a subject" do
     expect_no_offenses <<~RUBY
       cask 'foo' do
         desc 'Application for managing macOS virtual machines'
       end
     RUBY
+  end
+
+  it "registers an offense for macOS as a platform suffix" do
     expect_offense <<~RUBY
       cask 'foo' do
         desc 'Application for managing macOS virtual machines on macOS'

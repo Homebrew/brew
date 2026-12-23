@@ -39,24 +39,24 @@ module RuboCop
           # Google Code homepages should end in a slash
         when %r{^https?://code\.google\.com/p/[^/]+[^/]$}
           problem "Google Code homepages should end with a slash" do |corrector|
-            corrector.replace(homepage_parameter_node.source_range, "\"#{content}/\"")
+            corrector.replace(homepage_parameter_node, "\"#{content}/\"")
           end
 
         when %r{^http://([^/]*)\.(?:sf|sourceforge)\.net(?:/|$)}
           fixed = "https://#{Regexp.last_match(1)}.sourceforge.io/"
           problem "SourceForge homepages should be: #{fixed}" do |corrector|
-            corrector.replace(homepage_parameter_node.source_range, "\"#{fixed}\"")
+            corrector.replace(homepage_parameter_node, "\"#{fixed}\"")
           end
 
         when /readthedocs\.org/
           fixed = content.sub("readthedocs.org", "readthedocs.io")
           problem "Readthedocs homepages should be: #{fixed}" do |corrector|
-            corrector.replace(homepage_parameter_node.source_range, "\"#{fixed}\"")
+            corrector.replace(homepage_parameter_node, "\"#{fixed}\"")
           end
 
         when %r{^https://github\.com.*\.git$}
           problem "GitHub homepages should not end with .git" do |corrector|
-            corrector.replace(homepage_parameter_node.source_range, "\"#{content.delete_suffix(".git")}\"")
+            corrector.replace(homepage_parameter_node, "\"#{content.delete_suffix(".git")}\"")
           end
 
           # People will run into mixed content sometimes, but we should enforce and then add
@@ -92,7 +92,7 @@ module RuboCop
                %r{^http://bitbucket\.org/},
                %r{^http://(?:[^/]*\.)?archive\.org}
           problem "Please use https:// for #{content}" do |corrector|
-            corrector.replace(homepage_parameter_node.source_range, "\"#{content.sub("http", "https")}\"")
+            corrector.replace(homepage_parameter_node, "\"#{content.sub("http", "https")}\"")
           end
         end
       end

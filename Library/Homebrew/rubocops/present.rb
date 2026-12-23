@@ -55,7 +55,7 @@ module RuboCop
           exists_and_not_empty?(node) do |var1, var2|
             return if var1 != var2
 
-            add_offense(node, message: MSG) do |corrector|
+            add_offense(node) do |corrector|
               autocorrect(corrector, node)
             end
           end

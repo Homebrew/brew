@@ -71,9 +71,9 @@ module RuboCop
           content
         when :send
           send_node = T.cast(node, RuboCop::AST::SendNode)
-          if send_node.method?(:+) && (send_node.receiver.str_type? || send_node.receiver.dstr_type?)
+          if send_node.method?(:+) && send_node.receiver.type?(:str, :dstr)
             content = string_content(node.receiver)
-            arg = send_node.arguments.first
+            arg = send_node.first_argument
             content += string_content(arg) if arg
             content
           else

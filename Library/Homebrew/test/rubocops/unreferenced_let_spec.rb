@@ -5,9 +5,7 @@ require "yaml"
 require "rubocops/unreferenced_let"
 require "rubydex"
 
-RSpec.describe RuboCop::Cop::Homebrew::UnreferencedLet do
-  subject(:cop) { described_class.new(RuboCop::Config.new(other_cops)) }
-
+RSpec.describe RuboCop::Cop::Homebrew::UnreferencedLet, :config do
   # `brew style` merges rubocop-rspec's RSpec `Language` config but an isolated cop spec does
   # not, so load it from the gem's `default.yml`.
   let(:other_cops) do

@@ -21,7 +21,7 @@ module RuboCop
                        {(args {arg restarg kwarg kwrestarg blockarg shadowarg}*) !args} {nil? #simple_value?})
             (const {nil? cbase #simple_value?} _)
             ({array hash pair splat kwsplat dstr dsym regexp} #simple_value?*)
-            ({irange erange} {nil? #simple_value?} {nil? #simple_value?})
+            (range {nil? #simple_value?} {nil? #simple_value?})
           }
         PATTERN
 

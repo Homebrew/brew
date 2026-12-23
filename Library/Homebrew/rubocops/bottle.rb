@@ -46,13 +46,13 @@ module RuboCop
 
             offending_node(sha256_node)
             problem "`sha256` should use new syntax" do |corrector|
-              corrector.replace(sha256_node.source_range, sha256_line)
+              corrector.replace(sha256_node, sha256_line)
             end
           end
         end
       end
 
-      # This cop audits the indentation of the bottle tags in the `bottle` block in formulae.
+      # Audits the indentation of the bottle tags in the `bottle` block in formulae.
       class BottleTagIndentation < FormulaCop
         extend AutoCorrector
 
@@ -82,7 +82,7 @@ module RuboCop
             offending_node(hash)
             problem "Align bottle tags" do |corrector|
               new_line = (" " * (max_tag_column - tag_column)) + hash.source
-              corrector.replace(hash.source_range, new_line)
+              corrector.replace(hash, new_line)
             end
           end
         end
@@ -118,7 +118,7 @@ module RuboCop
             offending_node(hash)
             problem "Align bottle digests" do |corrector|
               new_line = (" " * (max_digest_column - digest_column)) + hash.source
-              corrector.replace(hash.source_range, new_line)
+              corrector.replace(hash, new_line)
             end
           end
         end
@@ -144,7 +144,7 @@ module RuboCop
           end
 
           bottle_block_method_calls.each do |node|
-            if node.method_name == :sha256
+            if node.method?(:sha256)
               sha256_nodes << node
             else
               non_sha256_nodes << node
@@ -181,7 +181,7 @@ module RuboCop
             lines += arm64_linux_nodes.map { |node| "    #{node.source}" }
             lines += intel_linux_nodes.map { |node| "    #{node.source}" }
             lines << "  end"
-            corrector.replace(bottle_node.source_range, lines.join("\n"))
+            corrector.replace(bottle_node, lines.join("\n"))
           end
         end
 

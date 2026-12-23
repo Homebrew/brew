@@ -7,6 +7,8 @@ module RuboCop
       class ArrayAlphabetization < Base
         extend AutoCorrector
 
+        # Cask DSL calls have no receiver, so they are never `csend` nodes.
+        # rubocop:disable InternalAffairs/OnSendWithoutOnCSend
         sig { params(node: RuboCop::AST::SendNode).void }
         def on_send(node)
           return unless [:conflicts_with, :uninstall, :zap].include?(node.method_name)
@@ -18,7 +20,7 @@ module RuboCop
             pair.each_descendant(:array).each do |array|
               if array.children.length == 1
                 add_offense(array, message: "Avoid single-element arrays by removing the []") do |corrector|
-                  corrector.replace(array.source_range, array.children.first.source)
+                  corrector.replace(array, array.children.first.source)
                 end
               end
 
@@ -34,7 +36,7 @@ module RuboCop
                   end
                   separator = array.percent_literal? ? "" : ","
                   elements = array.children.map { |element| "#{indentation}  #{element.source}#{separator}\n" }.join
-                  corrector.replace(array.source_range,
+                  corrector.replace(array,
                                     "#{array.loc.begin.source}\n#{elements}#{indentation}#{array.loc.end.source}")
                 end
                 next
@@ -45,11 +47,12 @@ module RuboCop
               next if array.source == sorted_array
 
               add_offense(array, message: "The array elements should be ordered alphabetically") do |corrector|
-                corrector.replace(array.source_range, sorted_array)
+                corrector.replace(array, sorted_array)
               end
             end
           end
         end
+        # rubocop:enable InternalAffairs/OnSendWithoutOnCSend
 
         sig { params(source: T::Array[String]).returns(T::Array[String]) }
         def sort_array(source)

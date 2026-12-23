@@ -3,16 +3,14 @@
 
 require "rubocops/shell_commands"
 
-RSpec.describe RuboCop::Cop::Homebrew::ShellCommands do
-  subject(:cop) { described_class.new }
-
+RSpec.describe RuboCop::Cop::Homebrew::ShellCommands, :config do
   context "when auditing shell commands" do
     it "reports and corrects an offense when `system` arguments should be separated" do
       expect_offense(<<~RUBY)
         class Foo < Formula
           def install
             system "foo bar"
-                   ^^^^^^^^^ Homebrew/ShellCommands: Separate `system` commands into `"foo", "bar"`
+                   ^^^^^^^^^ Separate `system` commands into `"foo", "bar"`
           end
         end
       RUBY
@@ -31,7 +29,7 @@ RSpec.describe RuboCop::Cop::Homebrew::ShellCommands do
         class Foo < Formula
           def install
             system "#{bin}/foo bar"
-                   ^^^^^^^^^^^^^^^^ Homebrew/ShellCommands: Separate `system` commands into `"#{bin}/foo", "bar"`
+                   ^^^^^^^^^^^^^^^^ Separate `system` commands into `"#{bin}/foo", "bar"`
           end
         end
       RUBY
@@ -80,7 +78,7 @@ RSpec.describe RuboCop::Cop::Homebrew::ShellCommands do
         class Foo < Formula
           def install
             Utils.popen_read("foo bar")
-                             ^^^^^^^^^ Homebrew/ShellCommands: Separate `Utils.popen_read` commands into `"foo", "bar"`
+                             ^^^^^^^^^ Separate `Utils.popen_read` commands into `"foo", "bar"`
           end
         end
       RUBY
@@ -99,7 +97,7 @@ RSpec.describe RuboCop::Cop::Homebrew::ShellCommands do
         class Foo < Formula
           def install
             Utils.popen_read_text("foo bar")
-                                  ^^^^^^^^^ Homebrew/ShellCommands: Separate `Utils.popen_read_text` commands into `"foo", "bar"`
+                                  ^^^^^^^^^ Separate `Utils.popen_read_text` commands into `"foo", "bar"`
           end
         end
       RUBY
@@ -118,7 +116,7 @@ RSpec.describe RuboCop::Cop::Homebrew::ShellCommands do
         class Foo < Formula
           def install
             Utils.popen_read_text("foo bar", err: :err)
-                                  ^^^^^^^^^ Homebrew/ShellCommands: Separate `Utils.popen_read_text` commands into `"foo", "bar"`
+                                  ^^^^^^^^^ Separate `Utils.popen_read_text` commands into `"foo", "bar"`
           end
         end
       RUBY
@@ -137,7 +135,7 @@ RSpec.describe RuboCop::Cop::Homebrew::ShellCommands do
         class Foo < Formula
           def install
             Utils.safe_popen_read("foo bar")
-                                  ^^^^^^^^^ Homebrew/ShellCommands: Separate `Utils.safe_popen_read` commands into `"foo", "bar"`
+                                  ^^^^^^^^^ Separate `Utils.safe_popen_read` commands into `"foo", "bar"`
           end
         end
       RUBY
@@ -156,7 +154,7 @@ RSpec.describe RuboCop::Cop::Homebrew::ShellCommands do
         class Foo < Formula
           def install
             Utils.popen_write("foo bar")
-                              ^^^^^^^^^ Homebrew/ShellCommands: Separate `Utils.popen_write` commands into `"foo", "bar"`
+                              ^^^^^^^^^ Separate `Utils.popen_write` commands into `"foo", "bar"`
           end
         end
       RUBY
@@ -175,7 +173,7 @@ RSpec.describe RuboCop::Cop::Homebrew::ShellCommands do
         class Foo < Formula
           def install
             Utils.safe_popen_write("foo bar")
-                                   ^^^^^^^^^ Homebrew/ShellCommands: Separate `Utils.safe_popen_write` commands into `"foo", "bar"`
+                                   ^^^^^^^^^ Separate `Utils.safe_popen_write` commands into `"foo", "bar"`
           end
         end
       RUBY
@@ -194,7 +192,7 @@ RSpec.describe RuboCop::Cop::Homebrew::ShellCommands do
         class Foo < Formula
           def install
             Utils.popen_read("#{bin}/foo bar")
-                             ^^^^^^^^^^^^^^^^ Homebrew/ShellCommands: Separate `Utils.popen_read` commands into `"#{bin}/foo", "bar"`
+                             ^^^^^^^^^^^^^^^^ Separate `Utils.popen_read` commands into `"#{bin}/foo", "bar"`
           end
         end
       RUBY
@@ -233,7 +231,7 @@ RSpec.describe RuboCop::Cop::Homebrew::ShellCommands do
         class Foo < Formula
           def install
             Utils.popen_read({ "SHELL" => "bash"}, "foo bar")
-                                                   ^^^^^^^^^ Homebrew/ShellCommands: Separate `Utils.popen_read` commands into `"foo", "bar"`
+                                                   ^^^^^^^^^ Separate `Utils.popen_read` commands into `"foo", "bar"`
           end
         end
       RUBY

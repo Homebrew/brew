@@ -3,9 +3,7 @@
 
 require "rubocops/components_order"
 
-RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder do
-  subject(:cop) { described_class.new }
-
+RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder, :config do
   context "when auditing formula components order" do
     it "reports and corrects an offense when `uses_from_macos` precedes `depends_on`" do
       expect_offense(<<~RUBY)
@@ -15,7 +13,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder do
 
           uses_from_macos "apple"
           depends_on "foo"
-          ^^^^^^^^^^^^^^^^ FormulaAudit/ComponentsOrder: `depends_on` (line 6) should be put before `uses_from_macos` (line 5)
+          ^^^^^^^^^^^^^^^^ `depends_on` (line 6) should be put before `uses_from_macos` (line 5)
         end
       RUBY
 
@@ -38,7 +36,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder do
           url "https://brew.sh/foo-1.0.tgz"
           license "0BSD"
           sha256 "samplesha256"
-          ^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/ComponentsOrder: `sha256` (line 5) should be put before `license` (line 4)
+          ^^^^^^^^^^^^^^^^^^^^^ `sha256` (line 5) should be put before `license` (line 4)
         end
       RUBY
 
@@ -61,7 +59,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder do
           bottle :unneeded
 
           livecheck do
-          ^^^^^^^^^^^^ FormulaAudit/ComponentsOrder: `livecheck` (line 7) should be put before `bottle` (line 5)
+          ^^^^^^^^^^^^ `livecheck` (line 7) should be put before `bottle` (line 5)
             url "https://brew.sh/foo/versions/"
             regex(/href=.+?foo-(\d+(?:.\d+)+).t/)
           end
@@ -88,7 +86,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder do
         class Foo < Formula
           url "https://brew.sh/foo-1.0.tgz"
           homepage "https://brew.sh"
-          ^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/ComponentsOrder: `homepage` (line 3) should be put before `url` (line 2)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^ `homepage` (line 3) should be put before `url` (line 2)
         end
       RUBY
 
@@ -110,7 +108,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder do
           end
 
           depends_on "openssl"
-          ^^^^^^^^^^^^^^^^^^^^ FormulaAudit/ComponentsOrder: `depends_on` (line 8) should be put before `resource` (line 4)
+          ^^^^^^^^^^^^^^^^^^^^ `depends_on` (line 8) should be put before `resource` (line 4)
         end
       RUBY
 
@@ -137,7 +135,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder do
           end
 
           def plist
-          ^^^^^^^^^ FormulaAudit/ComponentsOrder: `plist` (line 8) should be put before `test` (line 4)
+          ^^^^^^^^^ `plist` (line 8) should be put before `test` (line 4)
           end
         end
       RUBY
@@ -165,7 +163,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder do
           end
 
           depends_on "openssl"
-          ^^^^^^^^^^^^^^^^^^^^ FormulaAudit/ComponentsOrder: `depends_on` (line 7) should be put before `install` (line 4)
+          ^^^^^^^^^^^^^^^^^^^^ `depends_on` (line 7) should be put before `install` (line 4)
         end
       RUBY
 
@@ -188,7 +186,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder do
           end
 
           post_install_steps do
-          ^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/ComponentsOrder: `post_install_steps` (line 5) should be put before `post_install` (line 2)
+          ^^^^^^^^^^^^^^^^^^^^^ `post_install_steps` (line 5) should be put before `post_install` (line 2)
             touch "foo"
           end
         end
@@ -218,7 +216,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder do
           end
 
           depends_on "openssl"
-          ^^^^^^^^^^^^^^^^^^^^ FormulaAudit/ComponentsOrder: `depends_on` (line 10) should be put before `install` (line 4)
+          ^^^^^^^^^^^^^^^^^^^^ `depends_on` (line 10) should be put before `install` (line 4)
         end
       RUBY
 
@@ -243,7 +241,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder do
           depends_on "autoconf" => :build
           conflicts_with "visionmedia-watch"
           depends_on "automake" => :build
-          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/ComponentsOrder: `depends_on` (line 4) should be put before `conflicts_with` (line 3)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `depends_on` (line 4) should be put before `conflicts_with` (line 3)
           depends_on "libtool" => :build
           depends_on "pkgconf" => :build
           depends_on "gettext"
@@ -270,7 +268,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder do
             depends_on "readline"
           end
           uses_from_macos "bar"
-          ^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/ComponentsOrder: `uses_from_macos` (line 6) should be put before `on_macos` (line 3)
+          ^^^^^^^^^^^^^^^^^^^^^ `uses_from_macos` (line 6) should be put before `on_macos` (line 3)
         end
       RUBY
 
@@ -294,7 +292,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder do
             depends_on "readline"
           end
           uses_from_macos "bar"
-          ^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/ComponentsOrder: `uses_from_macos` (line 6) should be put before `on_linux` (line 3)
+          ^^^^^^^^^^^^^^^^^^^^^ `uses_from_macos` (line 6) should be put before `on_linux` (line 3)
         end
       RUBY
 
@@ -318,7 +316,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder do
             depends_on "vim"
           end
           on_macos do
-          ^^^^^^^^^^^ FormulaAudit/ComponentsOrder: `on_macos` (line 6) should be put before `on_linux` (line 3)
+          ^^^^^^^^^^^ `on_macos` (line 6) should be put before `on_linux` (line 3)
             depends_on "readline"
           end
         end
@@ -347,7 +345,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder do
         depends_on "openssl"
 
         deprecate! because: "has been replaced by bar"
-        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/ComponentsOrder: `deprecate!` (line 6) should be put before `depends_on` (line 4)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `deprecate!` (line 6) should be put before `depends_on` (line 4)
       end
     RUBY
 
@@ -462,7 +460,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder do
             end
 
             resource "foo" do
-            ^^^^^^^^^^^^^^^^^ FormulaAudit/ComponentsOrder: `resource` (line 12) should be put before `patch` (line 7)
+            ^^^^^^^^^^^^^^^^^ `resource` (line 12) should be put before `patch` (line 7)
               url "https://brew.sh/foo.tar.gz"
               sha256 "586372eb92059873e29eba4f9dec8381541b4d3834660707faf8ba59146dfc35"
             end
@@ -579,7 +577,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder do
           end
 
           on_macos do
-          ^^^^^^^^^^^ FormulaAudit/ComponentsOrder: There can only be one `on_macos` block in a formula.
+          ^^^^^^^^^^^ There can only be one `on_macos` block in a formula.
             depends_on "foo"
           end
         end
@@ -595,7 +593,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder do
           end
 
           on_linux do
-          ^^^^^^^^^^^ FormulaAudit/ComponentsOrder: There can only be one `on_linux` block in a formula.
+          ^^^^^^^^^^^ There can only be one `on_linux` block in a formula.
             depends_on "foo"
           end
         end
@@ -611,7 +609,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder do
           end
 
           on_intel do
-          ^^^^^^^^^^^ FormulaAudit/ComponentsOrder: There can only be one `on_intel` block in a formula.
+          ^^^^^^^^^^^ There can only be one `on_intel` block in a formula.
             depends_on "foo"
           end
         end
@@ -627,7 +625,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder do
           end
 
           on_arm do
-          ^^^^^^^^^ FormulaAudit/ComponentsOrder: There can only be one `on_arm` block in a formula.
+          ^^^^^^^^^ There can only be one `on_arm` block in a formula.
             depends_on "foo"
           end
         end
@@ -643,7 +641,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder do
           end
 
           on_monterey do
-          ^^^^^^^^^^^^^^ FormulaAudit/ComponentsOrder: There can only be one `on_monterey` block in a formula.
+          ^^^^^^^^^^^^^^ There can only be one `on_monterey` block in a formula.
             depends_on "foo"
           end
         end
@@ -659,7 +657,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder do
           end
 
           on_monterey :or_older do
-          ^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/ComponentsOrder: There can only be one `on_monterey` block in a formula.
+          ^^^^^^^^^^^^^^^^^^^^^^^^ There can only be one `on_monterey` block in a formula.
             depends_on "foo"
           end
         end
@@ -673,7 +671,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder do
           on_macos do
             depends_on "readline"
             uses_from_macos "ncurses"
-            ^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/ComponentsOrder: `on_macos` cannot include `uses_from_macos`. [...]
+            ^^^^^^^^^^^^^^^^^^^^^^^^^ `on_macos` cannot include `uses_from_macos`. [...]
           end
         end
       RUBY
@@ -686,7 +684,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder do
           on_linux do
             depends_on "readline"
             uses_from_macos "ncurses"
-            ^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/ComponentsOrder: `on_linux` cannot include `uses_from_macos`. [...]
+            ^^^^^^^^^^^^^^^^^^^^^^^^^ `on_linux` cannot include `uses_from_macos`. [...]
           end
         end
       RUBY
@@ -699,7 +697,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder do
           on_intel do
             depends_on "readline"
             uses_from_macos "ncurses"
-            ^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/ComponentsOrder: `on_intel` cannot include `uses_from_macos`. [...]
+            ^^^^^^^^^^^^^^^^^^^^^^^^^ `on_intel` cannot include `uses_from_macos`. [...]
           end
         end
       RUBY
@@ -712,7 +710,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder do
           on_arm do
             depends_on "readline"
             uses_from_macos "ncurses"
-            ^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/ComponentsOrder: `on_arm` cannot include `uses_from_macos`. [...]
+            ^^^^^^^^^^^^^^^^^^^^^^^^^ `on_arm` cannot include `uses_from_macos`. [...]
           end
         end
       RUBY
@@ -726,7 +724,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder do
           on_monterey do
             depends_on "readline"
             uses_from_macos "ncurses"
-            ^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/ComponentsOrder: `on_monterey` cannot include `uses_from_macos`. [...]
+            ^^^^^^^^^^^^^^^^^^^^^^^^^ `on_monterey` cannot include `uses_from_macos`. [...]
           end
         end
       RUBY
@@ -740,7 +738,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder do
           on_monterey :or_older do
             depends_on "readline"
             uses_from_macos "ncurses"
-            ^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/ComponentsOrder: `on_monterey` cannot include `uses_from_macos`. [...]
+            ^^^^^^^^^^^^^^^^^^^^^^^^^ `on_monterey` cannot include `uses_from_macos`. [...]
           end
         end
       RUBY
@@ -751,7 +749,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder do
         class Foo < Formula
           url "https://brew.sh/foo-1.0.tgz"
           on_arm do
-          ^^^^^^^^^ FormulaAudit/ComponentsOrder: Nest `on_arm` blocks inside `patch` blocks when there is only one inner block.
+          ^^^^^^^^^ Nest `on_arm` blocks inside `patch` blocks when there is only one inner block.
             patch do
               url "https://brew.sh/patch1.tar.gz"
               sha256 "2c39089f64d9d4c3e632f120894b36b68dcc8ae8c6f5130c0c2e6f5bb7aebf2f"
@@ -778,7 +776,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder do
         class Foo < Formula
           url "https://brew.sh/foo-1.0.tgz"
           on_linux do
-          ^^^^^^^^^^^ FormulaAudit/ComponentsOrder: Nest `on_linux` blocks inside `resource` blocks when there is only one inner block.
+          ^^^^^^^^^^^ Nest `on_linux` blocks inside `resource` blocks when there is only one inner block.
             resource do
               url "https://brew.sh/resource1.tar.gz"
               sha256 "586372eb92059873e29eba4f9dec8381541b4d3834660707faf8ba59146dfc35"
@@ -805,7 +803,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder do
         class Foo < Formula
           url "https://brew.sh/foo-1.0.tgz"
           on_monterey :or_newer do
-          ^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/ComponentsOrder: Nest `on_monterey` blocks inside `patch` blocks when there is only one inner block.
+          ^^^^^^^^^^^^^^^^^^^^^^^^ Nest `on_monterey` blocks inside `patch` blocks when there is only one inner block.
             patch do
               url "https://brew.sh/patch1.tar.gz"
               sha256 "2c39089f64d9d4c3e632f120894b36b68dcc8ae8c6f5130c0c2e6f5bb7aebf2f"
@@ -832,7 +830,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder do
         class Foo < Formula
           url "https://brew.sh/foo-1.0.tgz"
           on_system :linux, macos: :monterey_or_older do
-          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/ComponentsOrder: Nest `on_system` blocks inside `resource` blocks when there is only one inner block.
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Nest `on_system` blocks inside `resource` blocks when there is only one inner block.
             resource do
               url "https://brew.sh/resource1.tar.gz"
               sha256 "586372eb92059873e29eba4f9dec8381541b4d3834660707faf8ba59146dfc35"
@@ -879,7 +877,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder do
             head do
               depends_on "bar"
               url "https://github.com/foo/foo.git", branch: "main"
-              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/ComponentsOrder: `url` (line 6) should be put before `depends_on` (line 5)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `url` (line 6) should be put before `depends_on` (line 5)
             end
           end
         RUBY
@@ -895,7 +893,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder do
             resource do
               sha256 "586372eb92059873e29eba4f9dec8381541b4d3834660707faf8ba59146dfc35"
               url "https://brew.sh/resource1.tar.gz"
-              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/ComponentsOrder: `url` (line 6) should be put before `sha256` (line 5)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `url` (line 6) should be put before `sha256` (line 5)
             end
           end
         RUBY
@@ -949,7 +947,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder do
             url "https://brew.sh/foo-1.0.tgz"
 
             resource do
-            ^^^^^^^^^^^ FormulaAudit/ComponentsOrder: There can only be one `on_macos` block in a resource block.
+            ^^^^^^^^^^^ There can only be one `on_macos` block in a resource block.
               on_macos do
                 url "https://brew.sh/resource1.tar.gz"
                 sha256 "586372eb92059873e29eba4f9dec8381541b4d3834660707faf8ba59146dfc35"
@@ -970,7 +968,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder do
             url "https://brew.sh/foo-1.0.tgz"
 
             resource do
-            ^^^^^^^^^^^ FormulaAudit/ComponentsOrder: There can only be one `on_linux` block in a resource block.
+            ^^^^^^^^^^^ There can only be one `on_linux` block in a resource block.
               on_linux do
                 url "https://brew.sh/resource1.tar.gz"
                 sha256 "586372eb92059873e29eba4f9dec8381541b4d3834660707faf8ba59146dfc35"
@@ -991,7 +989,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder do
             url "https://brew.sh/foo-1.0.tgz"
 
             resource do
-            ^^^^^^^^^^^ FormulaAudit/ComponentsOrder: There can only be one `on_intel` block in a resource block.
+            ^^^^^^^^^^^ There can only be one `on_intel` block in a resource block.
               on_intel do
                 url "https://brew.sh/resource1.tar.gz"
                 sha256 "586372eb92059873e29eba4f9dec8381541b4d3834660707faf8ba59146dfc35"
@@ -1012,7 +1010,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder do
             url "https://brew.sh/foo-1.0.tgz"
 
             resource do
-            ^^^^^^^^^^^ FormulaAudit/ComponentsOrder: There can only be one `on_arm` block in a resource block.
+            ^^^^^^^^^^^ There can only be one `on_arm` block in a resource block.
               on_arm do
                 url "https://brew.sh/resource1.tar.gz"
                 sha256 "586372eb92059873e29eba4f9dec8381541b4d3834660707faf8ba59146dfc35"
@@ -1033,7 +1031,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder do
             url "https://brew.sh/foo-1.0.tgz"
 
             resource do
-            ^^^^^^^^^^^ FormulaAudit/ComponentsOrder: There can only be one `on_monterey` block in a resource block.
+            ^^^^^^^^^^^ There can only be one `on_monterey` block in a resource block.
               on_monterey do
                 url "https://brew.sh/resource1.tar.gz"
                 sha256 "586372eb92059873e29eba4f9dec8381541b4d3834660707faf8ba59146dfc35"
@@ -1111,7 +1109,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder do
 
             resource do
               on_macos do
-              ^^^^^^^^^^^ FormulaAudit/ComponentsOrder: `on_macos` blocks within `resource` blocks must contain at least `url` and `sha256` and at most `url`, `mirror`, `version` and `sha256` (in order).
+              ^^^^^^^^^^^ `on_macos` blocks within `resource` blocks must contain at least `url` and `sha256` and at most `url`, `mirror`, `version` and `sha256` (in order).
                 sha256 "586372eb92059873e29eba4f9dec8381541b4d3834660707faf8ba59146dfc35"
                 url "https://brew.sh/resource2.tar.gz"
               end
@@ -1178,7 +1176,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder do
 
             resource do
               on_macos do
-              ^^^^^^^^^^^ FormulaAudit/ComponentsOrder: `on_macos` blocks within `resource` blocks must contain at least `url` and `sha256` and at most `url`, `mirror`, `version` and `sha256` (in order).
+              ^^^^^^^^^^^ `on_macos` blocks within `resource` blocks must contain at least `url` and `sha256` and at most `url`, `mirror`, `version` and `sha256` (in order).
                 if foo == :bar
                   url "https://brew.sh/resource2.tar.gz"
                   sha256 "586372eb92059873e29eba4f9dec8381541b4d3834660707faf8ba59146dfc35"
@@ -1204,7 +1202,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder do
 
             resource do
               on_arm do
-              ^^^^^^^^^ FormulaAudit/ComponentsOrder: `on_arm` blocks within `resource` blocks must contain at least `url` and `sha256` and at most `url`, `mirror`, `version` and `sha256` (in order).
+              ^^^^^^^^^ `on_arm` blocks within `resource` blocks must contain at least `url` and `sha256` and at most `url`, `mirror`, `version` and `sha256` (in order).
                 sha256 "586372eb92059873e29eba4f9dec8381541b4d3834660707faf8ba59146dfc35"
                 url "https://brew.sh/resource2.tar.gz"
               end
@@ -1248,7 +1246,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder do
 
             resource do
               on_arm do
-              ^^^^^^^^^ FormulaAudit/ComponentsOrder: `on_arm` blocks within `resource` blocks must contain at least `url` and `sha256` and at most `url`, `mirror`, `version` and `sha256` (in order).
+              ^^^^^^^^^ `on_arm` blocks within `resource` blocks must contain at least `url` and `sha256` and at most `url`, `mirror`, `version` and `sha256` (in order).
                 if foo == :bar
                   url "https://brew.sh/resource2.tar.gz"
                   sha256 "586372eb92059873e29eba4f9dec8381541b4d3834660707faf8ba59146dfc35"

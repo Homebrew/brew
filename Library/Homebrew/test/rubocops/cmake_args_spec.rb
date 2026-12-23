@@ -3,15 +3,13 @@
 
 require "rubocops/cmake_args"
 
-RSpec.describe RuboCop::Cop::FormulaAudit::CMakeArgs do
-  subject(:cop) { described_class.new }
-
+RSpec.describe RuboCop::Cop::FormulaAudit::CMakeArgs, :config do
   it "registers and corrects a positional CMake source directory" do
     expect_offense(<<~RUBY)
       class Foo < Formula
         def install
           system "cmake", ".", *std_cmake_args
-                          ^^^ FormulaAudit/CMakeArgs: Use explicit `-S` and `-B` arguments for CMake.
+                          ^^^ Use explicit `-S` and `-B` arguments for CMake.
         end
       end
     RUBY
@@ -30,7 +28,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::CMakeArgs do
       class Foo < Formula
         def install
           system "cmake", "..", *std_cmake_args
-                          ^^^^ FormulaAudit/CMakeArgs: Use explicit `-S` and `-B` arguments for CMake.
+                          ^^^^ Use explicit `-S` and `-B` arguments for CMake.
         end
       end
     RUBY
@@ -49,7 +47,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::CMakeArgs do
       class Foo < Formula
         def install
           system "cmake", "src", *std_cmake_args
-                          ^^^^^ FormulaAudit/CMakeArgs: Use explicit `-S` and `-B` arguments for CMake.
+                          ^^^^^ Use explicit `-S` and `-B` arguments for CMake.
         end
       end
     RUBY
@@ -109,7 +107,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::CMakeArgs do
       class Foo < Formula
         def install
           system "cmake", ".", "-B", "build", *std_cmake_args
-                          ^^^ FormulaAudit/CMakeArgs: Use explicit `-S` and `-B` arguments for CMake.
+                          ^^^ Use explicit `-S` and `-B` arguments for CMake.
         end
       end
     RUBY
@@ -128,7 +126,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::CMakeArgs do
       class Foo < Formula
         def install
           system "cmake", ".", "-Bbuild", *std_cmake_args
-                          ^^^ FormulaAudit/CMakeArgs: Use explicit `-S` and `-B` arguments for CMake.
+                          ^^^ Use explicit `-S` and `-B` arguments for CMake.
         end
       end
     RUBY

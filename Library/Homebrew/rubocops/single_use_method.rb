@@ -97,7 +97,7 @@ module RuboCop
           return if FORMULA_HOOK_METHODS.include?(node.method_name) && formula_class?(namespace)
 
           name = node.method_name
-          references = processed_source.ast&.each_node(:call, :def, :sym, :str, :dstr, :dsym)&.select do |reference|
+          references = processed_source.ast&.each_node(:call, :def, :any_sym, :str, :dstr)&.select do |reference|
             next false if reference.equal?(node)
 
             # Matching raises on string literals with invalid byte sequences, hence `scrub`.

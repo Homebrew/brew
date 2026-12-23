@@ -70,9 +70,9 @@ module RuboCop
         return unless node.send_type?
 
         send_node = T.cast(node, RuboCop::AST::SendNode)
-        return if send_node.method_name != :/ || send_node.arguments.length != 1
+        return if !send_node.method?(:/) || send_node.arguments.length != 1
 
-        path_node = send_node.arguments.first
+        path_node = send_node.first_argument
         return unless path_node&.str_type?
         return unless (base = install_step_path_base(send_node.receiver))
 

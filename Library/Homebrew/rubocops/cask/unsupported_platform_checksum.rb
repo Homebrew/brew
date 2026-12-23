@@ -6,7 +6,7 @@ require "rubocops/shared/depends_on_helper"
 module RuboCop
   module Cop
     module Cask
-      # This cop disallows checksums for an operating system that the cask's
+      # Disallows checksums for an operating system that the cask's
       # `depends_on` stanzas exclude. `brew bump` and CI skip that operating
       # system, so its checksums are never used and would silently go stale.
       # This includes `:no_check`, which is just as unused.

@@ -99,16 +99,13 @@ module RuboCop
       sig { params(content_node: RuboCop::AST::Node, kwargs: T::Array[String]).returns(T.nilable(String)) }
       def write_content_source(content_node, kwargs)
         return unless content_node.str_type?
-        unless content_node.loc.respond_to?(:heredoc_end)
-          return "#{content_node.source}#{install_step_kwargs(kwargs)}"
-        end
+        return "#{content_node.source}#{install_step_kwargs(kwargs)}" unless content_node.loc?(:heredoc_end)
 
         heredoc_end = content_node.loc.heredoc_end
-        return "#{content_node.source}#{install_step_kwargs(kwargs)}" if heredoc_end.nil?
 
-        heredoc_source = ::Parser::Source::Range.new(content_node.loc.expression.source_buffer,
-                                                     content_node.loc.expression.end_pos, heredoc_end.end_pos).source
-        "#{content_node.loc.expression.source}#{install_step_kwargs(kwargs)}#{heredoc_source}"
+        heredoc_source = ::Parser::Source::Range.new(content_node.source_range.source_buffer,
+                                                     content_node.source_range.end_pos, heredoc_end.end_pos).source
+        "#{content_node.source}#{install_step_kwargs(kwargs)}#{heredoc_source}"
       end
     end
   end

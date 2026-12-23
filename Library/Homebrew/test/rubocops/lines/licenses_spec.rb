@@ -3,10 +3,7 @@
 
 require "rubocops/lines"
 
-RSpec.describe RuboCop::Cop::FormulaAudit::Licenses do
-  sig { returns(RuboCop::Cop::FormulaAudit::Licenses) }
-  subject(:cop) { described_class.new }
-
+RSpec.describe RuboCop::Cop::FormulaAudit::Licenses, :config do
   context "when auditing licenses" do
     it "reports no offenses for license strings" do
       expect_no_offenses(<<~RUBY)
@@ -81,7 +78,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Licenses do
           desc "foo"
           url 'https://brew.sh/foo-1.0.tgz'
           license any_of: ["MIT", all_of: ["0BSD", "Zlib"]]
-          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/Licenses: Split nested license declarations onto multiple lines
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Split nested license declarations onto multiple lines
         end
       RUBY
     end

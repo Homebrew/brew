@@ -3,9 +3,7 @@
 
 require "rubocops/install_steps"
 
-RSpec.describe RuboCop::Cop::FormulaAudit::InstallSteps do
-  subject(:cop) { described_class.new }
-
+RSpec.describe RuboCop::Cop::FormulaAudit::InstallSteps, :config do
   it "only permits implemented install step methods" do
     expect(Homebrew::InstallSteps::DSL.public_instance_methods).to include(
       *(RuboCop::Cop::InstallStepsHelper::ALLOWED_STEP_METHODS |
@@ -19,12 +17,12 @@ RSpec.describe RuboCop::Cop::FormulaAudit::InstallSteps do
         url "https://brew.sh/foo-1.0.tgz"
 
         post_install_steps do
-        ^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/InstallSteps: `post_install` and `post_install_steps` cannot both be used.
+        ^^^^^^^^^^^^^^^^^^^^^ `post_install` and `post_install_steps` cannot both be used.
           touch "foo/state", base: :var
         end
 
         def post_install; end
-        ^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/InstallSteps: Formulae must use `post_install_steps` instead of `post_install`.
+        ^^^^^^^^^^^^^^^^^^^^^ Formulae must use `post_install_steps` instead of `post_install`.
       end
     RUBY
   end
@@ -35,12 +33,12 @@ RSpec.describe RuboCop::Cop::FormulaAudit::InstallSteps do
         url "https://brew.sh/foo-1.0.tgz"
 
         post_install_steps do
-        ^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/InstallSteps: `post_install` and `post_install_steps` cannot both be used.
+        ^^^^^^^^^^^^^^^^^^^^^ `post_install` and `post_install_steps` cannot both be used.
           touch "foo/state", base: :var
         end
 
         def post_install; end
-        ^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/InstallSteps: Formulae must use `post_install_steps` instead of `post_install`.
+        ^^^^^^^^^^^^^^^^^^^^^ Formulae must use `post_install_steps` instead of `post_install`.
       end
     RUBY
   end
@@ -51,10 +49,10 @@ RSpec.describe RuboCop::Cop::FormulaAudit::InstallSteps do
         url "https://brew.sh/foo-1.0.tgz"
 
         def post_install; end
-        ^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/InstallSteps: Formulae must use `post_install_steps` instead of `post_install`.
+        ^^^^^^^^^^^^^^^^^^^^^ Formulae must use `post_install_steps` instead of `post_install`.
 
         post_install_steps do
-        ^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/InstallSteps: `post_install` and `post_install_steps` cannot both be used.
+        ^^^^^^^^^^^^^^^^^^^^^ `post_install` and `post_install_steps` cannot both be used.
           touch "foo/state", base: :var
         end
       end
@@ -68,18 +66,18 @@ RSpec.describe RuboCop::Cop::FormulaAudit::InstallSteps do
 
         post_install_steps do
           mkdir_p "log/foo"
-          ^^^^^^^^^^^^^^^^^ FormulaAudit/InstallSteps: Formula install-step paths must specify their base explicitly.
+          ^^^^^^^^^^^^^^^^^ Formula install-step paths must specify their base explicitly.
           write_file "foo/state", "ready"
-          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/InstallSteps: Formula install-step paths must specify their base explicitly.
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Formula install-step paths must specify their base explicitly.
           init_data_dir "foo", using: :postgresql_initdb
-          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/InstallSteps: Formula install-step paths must specify their base explicitly.
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Formula install-step paths must specify their base explicitly.
           if_path_exists "foo/state" do
-          ^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/InstallSteps: Formula install-step paths must specify their base explicitly.
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^ Formula install-step paths must specify their base explicitly.
             touch "foo/checked"
-            ^^^^^^^^^^^^^^^^^^^ FormulaAudit/InstallSteps: Formula install-step paths must specify their base explicitly.
+            ^^^^^^^^^^^^^^^^^^^ Formula install-step paths must specify their base explicitly.
           end
           run "foo", base: :bin, stdin_path: "foo/input"
-                                             ^^^^^^^^^^^ FormulaAudit/InstallSteps: Formula install-step paths must specify their base explicitly.
+                                             ^^^^^^^^^^^ Formula install-step paths must specify their base explicitly.
         end
       end
     RUBY
@@ -108,7 +106,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::InstallSteps do
 
         post_install_steps do
           touch "foo/state", {}
-          ^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/InstallSteps: Formula install-step paths must specify their base explicitly.
+          ^^^^^^^^^^^^^^^^^^^^^ Formula install-step paths must specify their base explicitly.
         end
       end
     RUBY
@@ -148,7 +146,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::InstallSteps do
 
         post_install_steps do
           system "true"
-          ^^^^^^^^^^^^^ FormulaAudit/InstallSteps: Steps blocks may only contain install step DSL calls. Prefer canonical calls: `mkdir_p`, `touch`, `move`, `move_contents`, `copy`, `remove`, `inreplace`, `symlink`, `symlink_tree`, `symlink_children`, `write_file`, `init_data_dir`, `compile_gsettings_schemas`, `update_gio_modules_cache`, `update_gdk_pixbuf_loaders_cache`, `update_gtk_icon_cache`, `update_mime_database`, `update_desktop_database`, `set_permissions`, `run`, `terminate_process`, `warn`, `change_dylib_id`, `configure_gcc_runtime`, `install_gzipped_executable`, `configure_glibc_runtime`, `configure_clang_system`, `configure_php`, `bootstrap_cpython`, `bootstrap_pypy`, `if_path_exists`, `unless_path_exists`, `on_macos`, `on_linux`.
+          ^^^^^^^^^^^^^ Steps blocks may only contain install step DSL calls. Prefer canonical calls: `mkdir_p`, `touch`, `move`, `move_contents`, `copy`, `remove`, `inreplace`, `symlink`, `symlink_tree`, `symlink_children`, `write_file`, `init_data_dir`, `compile_gsettings_schemas`, `update_gio_modules_cache`, `update_gdk_pixbuf_loaders_cache`, `update_gtk_icon_cache`, `update_mime_database`, `update_desktop_database`, `set_permissions`, `run`, `terminate_process`, `warn`, `change_dylib_id`, `configure_gcc_runtime`, `install_gzipped_executable`, `configure_glibc_runtime`, `configure_clang_system`, `configure_php`, `bootstrap_cpython`, `bootstrap_pypy`, `if_path_exists`, `unless_path_exists`, `on_macos`, `on_linux`.
         end
       end
     RUBY
@@ -161,7 +159,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::InstallSteps do
 
         post_install_steps do
           run "{{HOMEBREW_BREW_FILE}}", args: ["ruby", "--", "{{libexec}}/post-install.rb"]
-              ^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/InstallSteps: Install steps must not use `brew ruby` because it enables developer mode.
+              ^^^^^^^^^^^^^^^^^^^^^^^^ Install steps must not use `brew ruby` because it enables developer mode.
         end
       end
     RUBY
@@ -231,31 +229,31 @@ RSpec.describe RuboCop::Cop::FormulaAudit::InstallSteps do
 
         post_install_steps do
           mkdir "foo", base: :var
-          ^^^^^ FormulaAudit/InstallSteps: Use `mkdir_p` instead of legacy install step `mkdir`.
+          ^^^^^ Use `mkdir_p` instead of legacy install step `mkdir`.
           mv "source", "target",
-          ^^ FormulaAudit/InstallSteps: Use `move` instead of legacy install step `mv`.
+          ^^ Use `move` instead of legacy install step `mv`.
              force: true
-             ^^^^^ FormulaAudit/InstallSteps: Use `overwrite:` instead of legacy install step keyword `force:`.
+             ^^^^^ Use `overwrite:` instead of legacy install step keyword `force:`.
           move_children "source", "target"
-          ^^^^^^^^^^^^^ FormulaAudit/InstallSteps: Use `move_contents` instead of legacy install step `move_children`.
+          ^^^^^^^^^^^^^ Use `move_contents` instead of legacy install step `move_children`.
           ln_s "source", "target"
-          ^^^^ FormulaAudit/InstallSteps: Use `symlink` instead of legacy install step `ln_s`.
+          ^^^^ Use `symlink` instead of legacy install step `ln_s`.
           ln_sf "source", "target",
-          ^^^^^ FormulaAudit/InstallSteps: Use `symlink` instead of legacy install step `ln_sf`.
+          ^^^^^ Use `symlink` instead of legacy install step `ln_sf`.
                 uninstall: true
-                ^^^^^^^^^ FormulaAudit/InstallSteps: Use `remove_on_uninstall:` instead of legacy install step keyword `uninstall:`.
+                ^^^^^^^^^ Use `remove_on_uninstall:` instead of legacy install step keyword `uninstall:`.
           link_dir "source", "target"
-          ^^^^^^^^ FormulaAudit/InstallSteps: Use `symlink_tree` instead of legacy install step `link_dir`.
+          ^^^^^^^^ Use `symlink_tree` instead of legacy install step `link_dir`.
           link_children "source", "target"
-          ^^^^^^^^^^^^^ FormulaAudit/InstallSteps: Use `symlink_children` instead of legacy install step `link_children`.
+          ^^^^^^^^^^^^^ Use `symlink_children` instead of legacy install step `link_children`.
           write "foo.conf", "content", base: :var
-          ^^^^^ FormulaAudit/InstallSteps: Use `write_file` instead of legacy install step `write`.
+          ^^^^^ Use `write_file` instead of legacy install step `write`.
           gio_querymodules
-          ^^^^^^^^^^^^^^^^ FormulaAudit/InstallSteps: Use `update_gio_modules_cache` instead of legacy install step `gio_querymodules`.
+          ^^^^^^^^^^^^^^^^ Use `update_gio_modules_cache` instead of legacy install step `gio_querymodules`.
           gdk_pixbuf_query_loaders
-          ^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/InstallSteps: Use `update_gdk_pixbuf_loaders_cache` instead of legacy install step `gdk_pixbuf_query_loaders`.
+          ^^^^^^^^^^^^^^^^^^^^^^^^ Use `update_gdk_pixbuf_loaders_cache` instead of legacy install step `gdk_pixbuf_query_loaders`.
           gtk_update_icon_cache
-          ^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/InstallSteps: Use `update_gtk_icon_cache` instead of legacy install step `gtk_update_icon_cache`.
+          ^^^^^^^^^^^^^^^^^^^^^ Use `update_gtk_icon_cache` instead of legacy install step `gtk_update_icon_cache`.
         end
       end
     RUBY
@@ -291,25 +289,25 @@ RSpec.describe RuboCop::Cop::FormulaAudit::InstallSteps do
         post_install_steps do
           move "source", "target",
                force: true
-               ^^^^^ FormulaAudit/InstallSteps: Use `overwrite:` instead of legacy install step keyword `force:`.
+               ^^^^^ Use `overwrite:` instead of legacy install step keyword `force:`.
           symlink "source", "target",
                   force: true,
-                  ^^^^^ FormulaAudit/InstallSteps: Use `overwrite:` instead of legacy install step keyword `force:`.
+                  ^^^^^ Use `overwrite:` instead of legacy install step keyword `force:`.
                   uninstall: true
-                  ^^^^^^^^^ FormulaAudit/InstallSteps: Use `remove_on_uninstall:` instead of legacy install step keyword `uninstall:`.
+                  ^^^^^^^^^ Use `remove_on_uninstall:` instead of legacy install step keyword `uninstall:`.
           move "redundant", "false",
                force: false
-               ^^^^^ FormulaAudit/InstallSteps: Use `overwrite:` instead of legacy install step keyword `force:`.
+               ^^^^^ Use `overwrite:` instead of legacy install step keyword `force:`.
           move "combined", "options",
                force: true,
-               ^^^^^ FormulaAudit/InstallSteps: Use `overwrite:` instead of legacy install step keyword `force:`.
+               ^^^^^ Use `overwrite:` instead of legacy install step keyword `force:`.
                overwrite: false
           symlink "combined", "options",
                   force: true,
-                  ^^^^^ FormulaAudit/InstallSteps: Use `overwrite:` instead of legacy install step keyword `force:`.
+                  ^^^^^ Use `overwrite:` instead of legacy install step keyword `force:`.
                   overwrite: false,
                   uninstall: true,
-                  ^^^^^^^^^ FormulaAudit/InstallSteps: Use `remove_on_uninstall:` instead of legacy install step keyword `uninstall:`.
+                  ^^^^^^^^^ Use `remove_on_uninstall:` instead of legacy install step keyword `uninstall:`.
                   remove_on_uninstall: false
         end
       end
@@ -344,7 +342,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::InstallSteps do
         post_install_steps do
           on_macos do
             system "true"
-            ^^^^^^^^^^^^^ FormulaAudit/InstallSteps: Steps blocks may only contain install step DSL calls. Prefer canonical calls: `mkdir_p`, `touch`, `move`, `move_contents`, `copy`, `remove`, `inreplace`, `symlink`, `symlink_tree`, `symlink_children`, `write_file`, `init_data_dir`, `compile_gsettings_schemas`, `update_gio_modules_cache`, `update_gdk_pixbuf_loaders_cache`, `update_gtk_icon_cache`, `update_mime_database`, `update_desktop_database`, `set_permissions`, `run`, `terminate_process`, `warn`, `change_dylib_id`, `configure_gcc_runtime`, `install_gzipped_executable`, `configure_glibc_runtime`, `configure_clang_system`, `configure_php`, `bootstrap_cpython`, `bootstrap_pypy`, `if_path_exists`, `unless_path_exists`, `on_macos`, `on_linux`.
+            ^^^^^^^^^^^^^ Steps blocks may only contain install step DSL calls. Prefer canonical calls: `mkdir_p`, `touch`, `move`, `move_contents`, `copy`, `remove`, `inreplace`, `symlink`, `symlink_tree`, `symlink_children`, `write_file`, `init_data_dir`, `compile_gsettings_schemas`, `update_gio_modules_cache`, `update_gdk_pixbuf_loaders_cache`, `update_gtk_icon_cache`, `update_mime_database`, `update_desktop_database`, `set_permissions`, `run`, `terminate_process`, `warn`, `change_dylib_id`, `configure_gcc_runtime`, `install_gzipped_executable`, `configure_glibc_runtime`, `configure_clang_system`, `configure_php`, `bootstrap_cpython`, `bootstrap_pypy`, `if_path_exists`, `unless_path_exists`, `on_macos`, `on_linux`.
           end
         end
       end
@@ -358,7 +356,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::InstallSteps do
 
         post_install_steps do
           write_file "foo.conf", "prefix = #{prefix}", base: :var
-                                           ^^^^^^^^^ FormulaAudit/InstallSteps: Steps blocks may only contain install step DSL calls. Prefer canonical calls: `mkdir_p`, `touch`, `move`, `move_contents`, `copy`, `remove`, `inreplace`, `symlink`, `symlink_tree`, `symlink_children`, `write_file`, `init_data_dir`, `compile_gsettings_schemas`, `update_gio_modules_cache`, `update_gdk_pixbuf_loaders_cache`, `update_gtk_icon_cache`, `update_mime_database`, `update_desktop_database`, `set_permissions`, `run`, `terminate_process`, `warn`, `change_dylib_id`, `configure_gcc_runtime`, `install_gzipped_executable`, `configure_glibc_runtime`, `configure_clang_system`, `configure_php`, `bootstrap_cpython`, `bootstrap_pypy`, `if_path_exists`, `unless_path_exists`, `on_macos`, `on_linux`.
+                                           ^^^^^^^^^ Steps blocks may only contain install step DSL calls. Prefer canonical calls: `mkdir_p`, `touch`, `move`, `move_contents`, `copy`, `remove`, `inreplace`, `symlink`, `symlink_tree`, `symlink_children`, `write_file`, `init_data_dir`, `compile_gsettings_schemas`, `update_gio_modules_cache`, `update_gdk_pixbuf_loaders_cache`, `update_gtk_icon_cache`, `update_mime_database`, `update_desktop_database`, `set_permissions`, `run`, `terminate_process`, `warn`, `change_dylib_id`, `configure_gcc_runtime`, `install_gzipped_executable`, `configure_glibc_runtime`, `configure_clang_system`, `configure_php`, `bootstrap_cpython`, `bootstrap_pypy`, `if_path_exists`, `unless_path_exists`, `on_macos`, `on_linux`.
         end
       end
     RUBY
@@ -370,7 +368,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::InstallSteps do
         url "https://brew.sh/foo-1.0.tgz"
 
         def post_install
-        ^^^^^^^^^^^^^^^^ FormulaAudit/InstallSteps: Use `post_install_steps` for simple file preparation.
+        ^^^^^^^^^^^^^^^^ Use `post_install_steps` for simple file preparation.
           (var/"log/foo").mkpath
           FileUtils.touch var/"foo/state"
           FileUtils.mv prefix/"move-source", prefix/"move-target"
@@ -399,7 +397,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::InstallSteps do
         url "https://brew.sh/foo-1.0.tgz"
 
         def post_install
-        ^^^^^^^^^^^^^^^^ FormulaAudit/InstallSteps: Use `post_install_steps` for simple file preparation.
+        ^^^^^^^^^^^^^^^^ Use `post_install_steps` for simple file preparation.
           (etc/"foo/foo.conf").write "key = value\n"
           (var/"foo/banner").atomic_write <<~TEXT
             literal banner
@@ -428,7 +426,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::InstallSteps do
         url "https://brew.sh/foo-1.0.tgz"
 
         def post_install
-        ^^^^^^^^^^^^^^^^ FormulaAudit/InstallSteps: Use `post_install_steps` for simple file preparation.
+        ^^^^^^^^^^^^^^^^ Use `post_install_steps` for simple file preparation.
           (var/"foo.conf").write "key = value"
         end
       end
@@ -451,7 +449,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::InstallSteps do
         url "https://brew.sh/foo-1.0.tgz"
 
         def post_install
-        ^^^^^^^^^^^^^^^^ FormulaAudit/InstallSteps: Use `post_install_steps` for simple file preparation.
+        ^^^^^^^^^^^^^^^^ Use `post_install_steps` for simple file preparation.
           system Formula["glib"].opt_bin/"glib-compile-schemas", HOMEBREW_PREFIX/"share/glib-2.0/schemas"
           system Formula["gdk-pixbuf"].opt_bin/"gdk-pixbuf-query-loaders", "--update-cache"
           system Formula["gtk+3"].opt_bin/"gtk3-update-icon-cache", "-q", "-t", "-f", HOMEBREW_PREFIX/"share/icons/hicolor"
@@ -482,12 +480,12 @@ RSpec.describe RuboCop::Cop::FormulaAudit::InstallSteps do
         url "https://brew.sh/foo-1.0.tgz"
 
         post_install_steps do
-        ^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/InstallSteps: `post_install` and `post_install_steps` cannot both be used.
+        ^^^^^^^^^^^^^^^^^^^^^ `post_install` and `post_install_steps` cannot both be used.
           touch "postgresql/state", base: :var
         end
 
         def post_install
-        ^^^^^^^^^^^^^^^^ FormulaAudit/InstallSteps: Use `post_install_steps` for simple file preparation.
+        ^^^^^^^^^^^^^^^^ Use `post_install_steps` for simple file preparation.
           (var/"log").mkpath
           postgresql_datadir.mkpath
 
@@ -556,7 +554,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::InstallSteps do
         url "https://brew.sh/foo-1.0.tgz"
 
         def post_install
-        ^^^^^^^^^^^^^^^^ FormulaAudit/InstallSteps: Use `post_install_steps` for simple file preparation.
+        ^^^^^^^^^^^^^^^^ Use `post_install_steps` for simple file preparation.
           (var/"mysql").mkpath
 
           if File.exist? "/etc/my.cnf"
@@ -605,7 +603,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::InstallSteps do
         url "https://brew.sh/foo-1.0.tgz"
 
         def post_install
-        ^^^^^^^^^^^^^^^^ FormulaAudit/InstallSteps: Use `post_install_steps` for simple file preparation.
+        ^^^^^^^^^^^^^^^^ Use `post_install_steps` for simple file preparation.
           (var/"mysql").mkpath
           return if ENV["HOMEBREW_GITHUB_ACTIONS"]
 
@@ -635,7 +633,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::InstallSteps do
         url "https://brew.sh/foo-1.0.tgz"
 
         def post_install
-        ^^^^^^^^^^^^^^^^ FormulaAudit/InstallSteps: Formulae must use `post_install_steps` instead of `post_install`.
+        ^^^^^^^^^^^^^^^^ Formulae must use `post_install_steps` instead of `post_install`.
           return if ENV["HOMEBREW_GITHUB_ACTIONS"]
           system bin/"initdb", "--locale=#{ENV.fetch("LC_ALL")}", "-E", "UTF-8", postgresql_datadir
         end
@@ -647,7 +645,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::InstallSteps do
         url "https://brew.sh/foo-1.0.tgz"
 
         def post_install
-        ^^^^^^^^^^^^^^^^ FormulaAudit/InstallSteps: Formulae must use `post_install_steps` instead of `post_install`.
+        ^^^^^^^^^^^^^^^^ Formulae must use `post_install_steps` instead of `post_install`.
           (var/"mysql").mkpath
           return if ENV["HOMEBREW_GITHUB_ACTIONS"]
 
@@ -669,7 +667,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::InstallSteps do
         url "https://brew.sh/foo-1.0.tgz"
 
         def post_install
-        ^^^^^^^^^^^^^^^^ FormulaAudit/InstallSteps: Formulae must use `post_install_steps` instead of `post_install`.
+        ^^^^^^^^^^^^^^^^ Formulae must use `post_install_steps` instead of `post_install`.
           (var/"mysql").mkpath
           return if ENV["HOMEBREW_GITHUB_ACTIONS"]
           system bin/"mysqld", "--initialize-insecure", "--skip-grant-tables"
@@ -682,7 +680,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::InstallSteps do
         url "https://brew.sh/foo-1.0.tgz"
 
         def post_install
-        ^^^^^^^^^^^^^^^^ FormulaAudit/InstallSteps: Formulae must use `post_install_steps` instead of `post_install`.
+        ^^^^^^^^^^^^^^^^ Formulae must use `post_install_steps` instead of `post_install`.
           lib.each_child { |child| dynamic_target.install_symlink child }
         end
       end
@@ -714,7 +712,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::InstallSteps do
         url "https://brew.sh/foo-1.0.tgz"
 
         def post_install
-        ^^^^^^^^^^^^^^^^ FormulaAudit/InstallSteps: Use `post_install_steps` for simple file preparation.
+        ^^^^^^^^^^^^^^^^ Use `post_install_steps` for simple file preparation.
           rm(pkgetc/"cert.pem") if (pkgetc/"cert.pem").exist?
           pkgetc.install_symlink Formula["ca-certificates"].pkgetc/"cert.pem"
           opoo "keep this legacy work"
@@ -747,7 +745,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::InstallSteps do
         url "https://brew.sh/foo-1.0.tgz"
 
         def post_install
-        ^^^^^^^^^^^^^^^^ FormulaAudit/InstallSteps: Formulae must use `post_install_steps` instead of `post_install`.
+        ^^^^^^^^^^^^^^^^ Formulae must use `post_install_steps` instead of `post_install`.
           rm(openssldir/"cert.pem") if (openssldir/"cert.pem").exist?
           openssldir.install_symlink Formula["ca-certificates"].pkgetc/"cert.pem"
         end
@@ -759,7 +757,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::InstallSteps do
         url "https://brew.sh/foo-1.0.tgz"
 
         def post_install
-        ^^^^^^^^^^^^^^^^ FormulaAudit/InstallSteps: Formulae must use `post_install_steps` instead of `post_install`.
+        ^^^^^^^^^^^^^^^^ Formulae must use `post_install_steps` instead of `post_install`.
           rm(pkgetc/"cert.pem") if (pkgetc/"cert.pem").exist?
           pkgetc.install_symlink Formula["custom-ca"].pkgetc/"cert.pem"
         end
@@ -773,7 +771,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::InstallSteps do
         url "https://brew.sh/foo-1.0.tgz"
 
         def post_install
-        ^^^^^^^^^^^^^^^^ FormulaAudit/InstallSteps: Formulae must use `post_install_steps` instead of `post_install`.
+        ^^^^^^^^^^^^^^^^ Formulae must use `post_install_steps` instead of `post_install`.
           system "true"
         end
       end
@@ -786,7 +784,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::InstallSteps do
         url "https://brew.sh/foo-1.0.tgz"
 
         def post_install
-        ^^^^^^^^^^^^^^^^ FormulaAudit/InstallSteps: Formulae must use `post_install_steps` instead of `post_install`.
+        ^^^^^^^^^^^^^^^^ Formulae must use `post_install_steps` instead of `post_install`.
           (var/"log/foo").mkpath
           system "true"
         end
@@ -800,7 +798,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::InstallSteps do
         url "https://brew.sh/foo-1.0.tgz"
 
         def post_install
-        ^^^^^^^^^^^^^^^^ FormulaAudit/InstallSteps: `post_install` only creates directories created by `brew services`.
+        ^^^^^^^^^^^^^^^^ `post_install` only creates directories created by `brew services`.
           (var/"run/foo").mkpath
           (var/"log/foo").mkpath
         end
@@ -834,7 +832,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::InstallSteps do
         url "https://brew.sh/foo-1.0.tgz"
 
         post_install_steps do
-        ^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/InstallSteps: `post_install_steps` only creates directories created by `brew services`.
+        ^^^^^^^^^^^^^^^^^^^^^ `post_install_steps` only creates directories created by `brew services`.
           mkdir_p "run/foo", base: :var
           mkdir_p "log/foo", base: :var
         end

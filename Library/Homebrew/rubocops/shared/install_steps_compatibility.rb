@@ -26,7 +26,7 @@ module RuboCop
             next unless (replacement = replacements[pair.key.value])
 
             message = Kernel.format(LEGACY_STEP_KEYWORD_MSG, keyword: pair.key.value, replacement:)
-            add_offense(pair.key.source_range, message:) do |corrector|
+            add_offense(pair.key, message:) do |corrector|
               correct_compatibility_step_keyword(corrector, send_node, options, pair, replacement)
             end
           end
@@ -43,21 +43,21 @@ module RuboCop
         }
         def correct_compatibility_step_keyword(corrector, send_node, options, legacy_pair, replacement)
           if replacement == :fingerprint_of
-            corrector.replace(legacy_pair.key.source_range, replacement.to_s)
+            corrector.replace(legacy_pair.key, replacement.to_s)
             return
           end
-          return if !legacy_pair.value.true_type? && !legacy_pair.value.false_type?
+          return unless legacy_pair.value.boolean_type?
 
           canonical_pair = options.pairs.find do |pair|
             pair != legacy_pair && pair.key.sym_type? && pair.key.value == replacement
           end
           if legacy_pair.value.true_type? && canonical_pair.nil?
-            corrector.replace(legacy_pair.key.source_range, replacement.to_s)
+            corrector.replace(legacy_pair.key, replacement.to_s)
             return
           end
 
           if legacy_pair.value.true_type? && canonical_pair && !canonical_pair.value.true_type?
-            corrector.replace(canonical_pair.value.source_range, "true")
+            corrector.replace(canonical_pair.value, "true")
           end
           pairs = options.pairs
           index = pairs.index(legacy_pair)
@@ -106,17 +106,12 @@ module RuboCop
           if options&.hash_type?
             options = T.cast(options, RuboCop::AST::HashNode)
             if (pair = options.pairs.last)
-              corrector.insert_after(pair.source_range, ", #{keyword}")
+              corrector.insert_after(pair, ", #{keyword}")
             else
               corrector.replace(options, keyword)
             end
           elsif (argument = send_node.last_argument)
-            range = if argument.loc.respond_to?(:heredoc_end) && argument.loc.heredoc_end
-              argument.loc.expression
-            else
-              argument.source_range
-            end
-            corrector.insert_after(range, ", #{keyword}")
+            corrector.insert_after(argument, ", #{keyword}")
           end
         end
       end
