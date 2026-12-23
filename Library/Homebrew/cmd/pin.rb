@@ -2,6 +2,7 @@
 # frozen_string_literal: true
 
 require "abstract_command"
+require "caveats"
 require "formula"
 require "cask/cask"
 
@@ -42,6 +43,8 @@ module Homebrew
             if package.is_a?(Cask::Cask) && package.auto_updates
               opoo "#{package.full_name} has `auto_updates true` and may update itself outside Homebrew despite " \
                    "being pinned."
+            elsif package.is_a?(Formula) && (warning = Caveats.new(package).pinned_sibling_text)
+              opoo warning
             end
           end
         end

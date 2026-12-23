@@ -5112,8 +5112,8 @@ For MDM configuration, package restrictions and policy ownership, see:
 
 `HOMEBREW_NO_PATH_SHADOW_CHECK`
 
-: If set, `brew info` and `brew install` will not warn when a formula's
-  executables are shadowed by other commands earlier on `$PATH`.
+: If set, `brew info`, `brew install` and `brew pin` will not warn when a
+  formula's executables are shadowed by other commands earlier on `$PATH`.
 
 `HOMEBREW_NO_RELOCATE_BUILD_PREFIX`
 

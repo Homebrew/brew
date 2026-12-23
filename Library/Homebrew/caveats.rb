@@ -166,6 +166,31 @@ class Caveats
     s
   end
 
+  # A warning that a linked sibling formula's commands are invoked by name
+  # instead of this pinned formula's.
+  sig { returns(T.nilable(String)) }
+  def pinned_sibling_text
+    siblings = shadowed_path_executables.filter_map { |_, path| path if sibling_keg_name(path) }
+    shadower = siblings.find { |path| Keg.for(path).linked? }
+    return unless shadower
+
+    keg = Keg.for(shadower)
+    name = formula.full_name
+    advice = ["remove the pin, run:\n  brew unpin #{name}"]
+    # `brew link` does not change commands found in a sibling's `opt` directory
+    # and refuses formulae that are keg-only for another reason without `--force`.
+    if siblings.all? { |path| [HOMEBREW_PREFIX/"bin", HOMEBREW_PREFIX/"sbin"].include?(path.dirname) } &&
+       (!formula.keg_only? || formula.keg_only_reason&.versioned_formula?)
+      advice << "switch to #{name}, run:\n  brew link #{name}"
+      # `brew doctor` asks for unlinked formulae to be linked unless they are keg-only.
+      advice.reverse! unless formula.keg_only?
+    end
+    <<~EOS
+      #{name} is pinned, but #{keg.name} (#{keg.version}) is the linked version.
+      To #{advice.join("\nOr to ")}
+    EOS
+  end
+
   private
 
   sig { params(shadowed: T::Array[[String, Pathname]]).returns(String) }
