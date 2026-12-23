@@ -161,9 +161,16 @@ RSpec.describe Homebrew::Cmd::Vulns do
     end
 
     context "when installed versions could not be checked, even with --json" do
+      let(:expected_warning) do
+        "\nWarning: The installed source of these formulae could not be determined:\n  libyaml\n  openssl@3\n" \
+          "They are older than the current formula and no SBOM was written at install time. " \
+          "Results above reflect the current formula version, not what is installed. " \
+          "Run `brew upgrade` for accurate results.\n"
+      end
+
       before do
         results = Homebrew::Vulns::Scanner::Results.new(
-          findings: [], checked: 1, skipped_formulae: [], outdated_without_sbom: ["openssl@3"],
+          findings: [], checked: 1, skipped_formulae: [], outdated_without_sbom: ["openssl@3", "libyaml"],
         )
         allow_any_instance_of(Homebrew::Vulns::Scanner).to receive(:scan).and_return(results)
       end
@@ -177,7 +184,8 @@ RSpec.describe Homebrew::Cmd::Vulns do
             "checked": 1,
             "complete": false,
             "outdated_without_sbom": [
-              "openssl@3"
+              "openssl@3",
+              "libyaml"
             ],
             "unscanned_formulae": {}
           }
@@ -185,7 +193,7 @@ RSpec.describe Homebrew::Cmd::Vulns do
 
         expect { described_class.new(["--json"]).run }
           .to output(expected_json).to_stdout
-          .and output(/openssl@3.*could not be determined.*brew upgrade/m).to_stderr
+          .and output(expected_warning).to_stderr
         expect(Homebrew.failed?).to be true
       end
     end

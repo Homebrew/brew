@@ -82,12 +82,12 @@ module Homebrew
           Homebrew.failed = true
         end
         if results.outdated_without_sbom.any?
-          package_names = results.outdated_without_sbom.sort.join(", ")
-          opoo <<~EOS
-            The installed source of #{package_names} could not be determined
-            (older than the current formula and no SBOM was written at install time). Results above reflect
-            the current formula version, not what is installed. Run `brew upgrade` for accurate results.
-          EOS
+          package_names = results.outdated_without_sbom.sort.join("\n  ")
+          $stderr.puts
+          opoo "The installed source of these formulae could not be determined:\n  #{package_names}\n" \
+               "They are older than the current formula and no SBOM was written at install time. " \
+               "Results above reflect the current formula version, not what is installed. " \
+               "Run `brew upgrade` for accurate results."
           Homebrew.failed = true
         end
         if unscanned_formulae.value?("resolution_error")
