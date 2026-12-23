@@ -52,7 +52,7 @@ module Homebrew
         serialized_patches
           .flat_map { |p| Array(p["resolves"]) }
           .select { |r| r.is_a?(Hash) && r["type"] == "security" }
-          .map { |r| r["id"].to_s.upcase }
+          .map { |r| r["id"].to_s }
           .uniq
       end
 
@@ -287,7 +287,7 @@ module Homebrew
         # suppress findings.
         return [vulns, []] unless target.current_recipe_applies
 
-        resolved = self.class.resolved_ids(formula.serialized_patches)
+        resolved = self.class.resolved_ids(formula.serialized_patches).map(&:upcase)
         return [vulns, []] if resolved.empty?
 
         patched, open = vulns.partition do |v|

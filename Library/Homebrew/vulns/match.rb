@@ -1081,7 +1081,7 @@ module Homebrew
           :not_applicable
         end
 
-        resolved = Scanner.resolved_ids(formula.serialized_patches)
+        resolved = Scanner.resolved_ids(formula.serialized_patches).map(&:upcase)
         formula.resources.each do |resource|
           resource.patches.each do |patch|
             resolved.concat(patch.resolves.map(&:upcase)) if patch.is_a?(ExternalPatch) || patch.is_a?(LocalPatch)

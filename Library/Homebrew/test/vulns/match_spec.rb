@@ -1955,6 +1955,14 @@ RSpec.describe Homebrew::Vulns::Match do
 
         expect(matcher.reconciliation_observation(patched, hit)).to have_attributes(patched: true)
       end
+
+      it "recognises a formula patch that resolves the GHSA identifier" do
+        hit = make_hit(vuln("id" => "GHSA-xr7r-f8xq-vfvv"), *resource_hit.evidence)
+        allow(patched).to receive(:serialized_patches)
+          .and_return([{ "resolves" => [{ "type" => "security", "id" => "GHSA-xr7r-f8xq-vfvv" }] }])
+
+        expect(matcher.reconciliation_observation(patched, hit)).to have_attributes(patched: true)
+      end
     end
 
     describe "#reconcile_history with a formula using inreplace" do
