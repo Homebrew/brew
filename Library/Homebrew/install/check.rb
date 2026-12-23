@@ -100,7 +100,7 @@ module Homebrew
           end
         elsif only_dependencies || (!formula.linked? && overwrite)
           return true
-        elsif formula.keg_only? && !formula.keg_only_reason.versioned_formula? && !formula.linked?
+        elsif formula.keg_only? && !formula.keg_only_reason&.versioned_formula? && !formula.linked?
           msg = <<~EOS
             #{msg} and is keg-only.
             To see how to use it, run:

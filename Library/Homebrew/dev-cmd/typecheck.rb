@@ -61,7 +61,9 @@ module Homebrew
           if update
             workers = args.debug? ? ["--workers=1"] : []
             SystemCommand.safe_system "bundle", "exec", "tapioca", "annotations"
-            SystemCommand.safe_system "bundle", "exec", "tapioca", "dsl", args: workers
+            # Compilers read the signatures of methods, which are discarded unless runtime typechecking is enabled.
+            env = { "HOMEBREW_SORBET_RUNTIME" => "1" }
+            SystemCommand.safe_system("bundle", "exec", "tapioca", "dsl", args: workers, env:)
             # Prefer adding args here: Library/Homebrew/sorbet/tapioca/config.yml
             tapioca_args = args.update_all? ? ["--all"] : []
 

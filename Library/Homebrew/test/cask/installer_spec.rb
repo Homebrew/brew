@@ -137,7 +137,7 @@ RSpec.describe Cask::Installer, :cask do
         loaded_cask = Cask::CaskLoader.load_from_installed_caskfile(installed_caskfile)
         expect([
           JSON.parse(installed_caskfile.read).keys.sort,
-          loaded_cask.artifacts.grep(Cask::Artifact::App).first.source,
+          loaded_cask.artifacts.grep(Cask::Artifact::App).first&.source,
         ]).to eq([
           %w[url_specs],
           Cask::Caskroom.path/"only-path/1.0/nested/Only Path.app",
@@ -318,7 +318,7 @@ RSpec.describe Cask::Installer, :cask do
       described_class.new(caffeine).install
 
       expect([
-        Cask::Caskroom.path.join("local-caffeine", caffeine.version),
+        Cask::Caskroom.path.join("local-caffeine", caffeine.version.to_s),
         Pathname(caffeine.config.appdir).join("Caffeine.app"),
       ]).to all(be_a_directory)
     end
@@ -338,7 +338,7 @@ RSpec.describe Cask::Installer, :cask do
 
       described_class.new(asset).install
 
-      expect(Cask::Caskroom.path.join("container-dmg", asset.version)).to be_a_directory
+      expect(Cask::Caskroom.path.join("container-dmg", asset.version.to_s)).to be_a_directory
       expect(Pathname(asset.config.appdir).join("container")).to be_a_file
     end
 
@@ -347,7 +347,7 @@ RSpec.describe Cask::Installer, :cask do
 
       described_class.new(asset).install
 
-      expect(Cask::Caskroom.path.join("container-tar-gz", asset.version)).to be_a_directory
+      expect(Cask::Caskroom.path.join("container-tar-gz", asset.version.to_s)).to be_a_directory
       expect(Pathname(asset.config.appdir).join("container")).to be_a_file
     end
 
@@ -368,7 +368,7 @@ RSpec.describe Cask::Installer, :cask do
 
         described_class.new(asset).install
 
-        expect(Cask::Caskroom.path.join("container-xar", asset.version)).to be_a_directory
+        expect(Cask::Caskroom.path.join("container-xar", asset.version.to_s)).to be_a_directory
         expect(Pathname(asset.config.appdir).join("container")).to be_a_file
       end
     end
@@ -389,7 +389,7 @@ RSpec.describe Cask::Installer, :cask do
       end
 
       it "installs the cask", :aggregate_failures do
-        expect(Cask::Caskroom.path.join("container-bzip2", asset.version)).to be_a_directory
+        expect(Cask::Caskroom.path.join("container-bzip2", asset.version.to_s)).to be_a_directory
         expect(Pathname(asset.config.appdir).join("container")).to be_a_file
       end
     end
@@ -399,7 +399,7 @@ RSpec.describe Cask::Installer, :cask do
 
       described_class.new(asset).install
 
-      expect(Cask::Caskroom.path.join("container-gzip", asset.version)).to be_a_directory
+      expect(Cask::Caskroom.path.join("container-gzip", asset.version.to_s)).to be_a_directory
       expect(Pathname(asset.config.appdir).join("container")).to be_a_file
     end
 
@@ -608,7 +608,7 @@ RSpec.describe Cask::Installer, :cask do
 
       described_class.new(naked_pkg).install
 
-      expect(Cask::Caskroom.path.join("container-pkg", naked_pkg.version, "container.pkg")).to be_a_file
+      expect(Cask::Caskroom.path.join("container-pkg", naked_pkg.version.to_s, "container.pkg")).to be_a_file
     end
 
     it "works properly with an overridden container :type" do
@@ -616,7 +616,8 @@ RSpec.describe Cask::Installer, :cask do
 
       described_class.new(naked_executable).install
 
-      expect(Cask::Caskroom.path.join("naked-executable", naked_executable.version, "naked_executable")).to be_a_file
+      expect(Cask::Caskroom.path.join("naked-executable", naked_executable.version.to_s,
+                                      "naked_executable")).to be_a_file
     end
 
     it "works fine with a nested container" do

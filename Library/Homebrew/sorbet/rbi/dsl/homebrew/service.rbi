@@ -6,30 +6,30 @@
 
 
 class Homebrew::Service
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def bin(*args, &block); end
+  sig { returns(::Pathname) }
+  def bin; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def etc(*args, &block); end
+  sig { returns(::Pathname) }
+  def etc; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def libexec(*args, &block); end
+  sig { returns(::Pathname) }
+  def libexec; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def opt_bin(*args, &block); end
+  sig { returns(::Pathname) }
+  def opt_bin; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def opt_libexec(*args, &block); end
+  sig { returns(::Pathname) }
+  def opt_libexec; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def opt_pkgshare(*args, &block); end
+  sig { returns(::Pathname) }
+  def opt_pkgshare; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def opt_prefix(*args, &block); end
+  sig { returns(::Pathname) }
+  def opt_prefix; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def opt_sbin(*args, &block); end
+  sig { returns(::Pathname) }
+  def opt_sbin; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def var(*args, &block); end
+  sig { returns(::Pathname) }
+  def var; end
 end

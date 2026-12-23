@@ -142,7 +142,7 @@ module RuboCop
 
           toplevel_stanzas.select { |stanza| stanza.stanza_name == :sha256 }.each do |stanza|
             sha256_node = stanza.stanza_node
-            next if sha256_node.arguments.count != 1
+            next if !sha256_node.is_a?(RuboCop::AST::SendNode) || sha256_node.arguments.count != 1
             next unless sha256_node.first_argument.hash_type?
 
             hash_node = sha256_node.first_argument
@@ -196,7 +196,7 @@ module RuboCop
         sig { returns(T.nilable(RuboCop::Cask::AST::CaskBlock)) }
         attr_reader :cask_block
 
-        def_delegators :cask_block, :toplevel_stanzas, :cask_body
+        delegate [:toplevel_stanzas, :cask_body] => :cask_block
 
         sig { params(node: RuboCop::AST::Node).returns(T::Boolean) }
         def cask_on_system_conditional_block?(node)
@@ -237,8 +237,8 @@ module RuboCop
           ]
           stanzas_need_reordering = stanza_sequences.any? do |stanzas|
             stanzas.each_cons(2).any? do |previous, current|
-              previous_index = previous.stanza_index
-              current_index = current.stanza_index
+              previous_index = previous&.stanza_index
+              current_index = current&.stanza_index
               previous_index && current_index && previous_index > current_index
             end
           end

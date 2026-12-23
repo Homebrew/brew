@@ -37,7 +37,7 @@ module Language
         perl_deps = formula.declared_deps.select { |dep| dep.required? && dep.name == "perl" }
         raise ShebangDetectionError.new("Perl", "formula does not depend on Perl") if perl_deps.empty?
 
-        perl_path = if perl_deps.any? { |dep| !dep.uses_from_macos? || !dep.use_macos_install? }
+        perl_path = if perl_deps.any? { |dep| !dep.is_a?(UsesFromMacOSDependency) || !dep.use_macos_install? }
           Utils::Path.formula_opt_bin("perl")/"perl"
         else
           "/usr/bin/perl#{MacOS.preferred_perl_version}"

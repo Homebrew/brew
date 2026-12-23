@@ -6,15 +6,9 @@
 
 
 class Checksum
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def [](*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T::Boolean) }
+  sig { params(args: T.anything, block: T.untyped).returns(T::Boolean) }
   def empty?(*args, &block); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def length(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(String) }
+  sig { params(args: T.anything, block: T.untyped).returns(String) }
   def to_s(*args, &block); end
 end

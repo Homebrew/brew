@@ -44,14 +44,15 @@ module Cask
 
     sig { override.returns(T.nilable(::Checksum)) }
     def checksum
-      @checksum ||= cask.sha256 if cask.sha256 != :no_check
+      sha256 = cask.sha256
+      @checksum ||= sha256 if sha256.is_a?(::Checksum)
     end
 
     sig { override.returns(T.nilable(Version)) }
     def version
-      return if cask.version.nil?
+      return unless (cask_version = cask.version)
 
-      @version ||= Version.new(cask.version)
+      @version ||= Version.new(cask_version)
     end
 
     sig {

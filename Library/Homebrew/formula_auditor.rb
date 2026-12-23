@@ -361,7 +361,7 @@ module Homebrew
              @new_formula &&
              !dep.uses_from_macos? &&
              dep_f.keg_only? &&
-             dep_f.keg_only_reason.provided_by_macos? &&
+             dep_f.keg_only_reason&.provided_by_macos? &&
              formula.requirements.none?(LinuxRequirement) &&
              !formula.tap&.audit_exception(:provided_by_macos_depends_on_allowlist, dep.name)
             new_formula_problem(
@@ -610,8 +610,8 @@ module Homebrew
       return unless @core_tap
 
       if formula.keg_only?
-        return if formula.keg_only_reason.versioned_formula?
-        return if formula.name.start_with?("openssl", "libressl") && formula.keg_only_reason.by_macos?
+        return if formula.keg_only_reason&.versioned_formula?
+        return if formula.name.start_with?("openssl", "libressl") && formula.keg_only_reason&.by_macos?
       end
 
       return if formula.tap&.audit_exception :versioned_keg_only_allowlist, formula.name
@@ -924,7 +924,7 @@ module Homebrew
       throttle_days = formula.livecheck.throttle_days
       if throttle_days.nil? &&
          !throttle_rate.nil? &&
-         !Livecheck.throttle_allows_bump?(formula, stable.version, throttle_rate:, throttle_days:)
+         !Livecheck.throttle_allows_bump?(formula, version, throttle_rate:, throttle_days:)
         problem "Should only be updated every #{throttle_rate} releases on multiples of #{throttle_rate}"
       end
 
@@ -937,7 +937,7 @@ module Homebrew
 
         problem "Stable: version URLs should not contain `#{matched}`"
       when %r{download\.gnome\.org/sources}, %r{ftp\.gnome\.org/pub/GNOME/sources}i
-        version_prefix = stable.version.major_minor
+        version_prefix = Version.new(version).major_minor
         return if formula.tap&.audit_exception :gnome_devel_allowlist, formula.name, version_prefix
         return if formula.tap&.audit_exception :gnome_devel_allowlist, formula.name, "all"
         return if stable_url_version < Version.new("1.0")
@@ -996,7 +996,8 @@ module Homebrew
     def audit_stable_version
       return unless (stable = formula.stable)
 
-      current_version = stable.version
+      return unless (current_version = stable.version)
+
       current_version_scheme = formula.version_scheme
 
       previous_version_info, base_ref_version_info = committed_version_info

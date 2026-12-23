@@ -986,7 +986,7 @@ RSpec.describe Cask::DSL, :cask, :no_api do
       let(:token) { "appdir-interpolation" }
 
       it "is allowed" do
-        expect(cask.artifacts.first.source).to eq(cask.config.appdir/"some/path")
+        expect(cask.artifacts.grep(Cask::Artifact::Relocated).first&.source).to eq(cask.config.appdir/"some/path")
       end
     end
 
@@ -999,7 +999,7 @@ RSpec.describe Cask::DSL, :cask, :no_api do
         binary "#{appdir}/some/path"
       end
 
-      expect(cask.artifacts.first.source).to eq(Pathname("/Applications/some/path"))
+      expect(cask.artifacts.grep(Cask::Artifact::Relocated).first&.source).to eq(Pathname("/Applications/some/path"))
     end
   end
 
@@ -1032,8 +1032,8 @@ RSpec.describe Cask::DSL, :cask, :no_api do
         rename "Source*.pkg", "Target.pkg"
       end
 
-      expect([cask.rename.length, cask.rename.first.from,
-              cask.rename.first.to]).to eq([1, "Source*.pkg", "Target.pkg"])
+      expect([cask.rename.length, cask.rename.fetch(0).from,
+              cask.rename.fetch(0).to]).to eq([1, "Source*.pkg", "Target.pkg"])
     end
 
     context "with multiple rename operations" do
@@ -1046,8 +1046,8 @@ RSpec.describe Cask::DSL, :cask, :no_api do
 
       it "allows setting all the operations", :aggregate_failures do
         expect(test_cask.rename.length).to eq(2)
-        expect(test_cask.rename.first.from).to eq("App*.pkg")
-        expect(test_cask.rename.first.to).to eq("App.pkg")
+        expect(test_cask.rename.fetch(0).from).to eq("App*.pkg")
+        expect(test_cask.rename.fetch(0).to).to eq("App.pkg")
         expect(test_cask.rename.last.from).to eq("Doc*.dmg")
         expect(test_cask.rename.last.to).to eq("Doc.dmg")
       end

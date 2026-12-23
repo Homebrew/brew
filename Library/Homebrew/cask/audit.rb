@@ -189,17 +189,20 @@ module Cask
       return unless online?
       return if download.nil? || @download_failed
 
-      artifacts = cask.artifacts.select do |artifact|
-        artifact.is_a?(Artifact::Pkg) ||
-          artifact.is_a?(Artifact::App) ||
-          artifact.is_a?(Artifact::Binary) ||
-          (include_manual_installers &&
-            artifact.is_a?(Artifact::Installer) &&
-            artifact.manual_install &&
-            [".app", ".pkg"].include?(artifact.path.extname.downcase)) ||
-          (include_all_signable_artifacts &&
-            [Artifact::Installer, Artifact::Suite, Artifact::Artifact, *GATEKEEPER_BUNDLE_ARTIFACTS]
-              .any? { artifact.is_a?(it) })
+      # `filter_map` rather than `select` so that Sorbet narrows the artifact types.
+      artifacts = cask.artifacts.filter_map do |artifact|
+        case artifact
+        when Artifact::Pkg, Artifact::App, Artifact::Binary
+          artifact
+        when Artifact::Installer
+          artifact if include_all_signable_artifacts ||
+                      (include_manual_installers &&
+                        artifact.manual_install &&
+                        [".app", ".pkg"].include?(artifact.path.extname.downcase))
+        when Artifact::Moved
+          artifact if include_all_signable_artifacts &&
+                      [Artifact::Suite, Artifact::Artifact, *GATEKEEPER_BUNDLE_ARTIFACTS].any? { artifact.is_a?(it) }
+        end
       end
 
       if @artifacts_extracted && @tmpdir
@@ -299,8 +302,7 @@ module Cask
       # `Sparkle` strategy blocks that use the `items` argument (instead of
       # `item`) contain arbitrary logic that ignores/overrides the strategy's
       # sorting, so we can't identify which item would be first/newest here.
-      return if livecheck.strategy_block.present? &&
-                livecheck.strategy_block.parameters[0] == [:opt, :items]
+      return if livecheck.strategy_block&.parameters&.first == [:opt, :items]
 
       url = Homebrew::Livecheck.livecheck_url_to_string(livecheck_url, cask)
       content = Homebrew::Livecheck::Strategy.page_content(url, options: livecheck.options)[:content]
@@ -386,11 +388,11 @@ module Cask
 
     sig { void }
     def audit_version_special_characters
-      return unless cask.version
+      return unless (version = cask.version)
 
-      return if cask.version.latest?
+      return if version.latest?
 
-      raw_version = cask.version.raw_version
+      raw_version = version.raw_version.to_s
       return if raw_version.exclude?(":") && raw_version.exclude?("/")
 
       add_error "version should not contain colons or slashes"
@@ -428,10 +430,10 @@ module Cask
 
     sig { void }
     def audit_no_string_version_latest
-      return unless cask.version
+      return unless (version = cask.version)
 
       odebug "Auditing version :latest does not appear as a string ('latest')"
-      return if cask.version.raw_version != "latest"
+      return if version.raw_version != "latest"
 
       add_error "you should use version :latest instead of version 'latest'"
     end
@@ -439,10 +441,10 @@ module Cask
     sig { void }
     def audit_sha256_no_check_if_latest
       return unless cask.sha256
-      return unless cask.version
+      return unless (version = cask.version)
 
       odebug "Auditing sha256 :no_check with version :latest"
-      return unless cask.version.latest?
+      return unless version.latest?
       return if cask.sha256 == :no_check
 
       add_error "you should use sha256 :no_check when version is :latest"
@@ -475,7 +477,7 @@ module Cask
 
       odebug "Auditing sha256 is not a known invalid value"
       empty_sha256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-      return if cask.sha256 != empty_sha256
+      return if cask.sha256.to_s != empty_sha256
 
       add_error "cannot use the sha256 for an empty string: #{empty_sha256}"
     end
@@ -623,11 +625,13 @@ module Cask
 
     sig { void }
     def audit_livecheck_unneeded_long_version
-      return if cask.version.nil? || (url = cask.url).nil?
+      return if (version = cask.version).nil? || (url = cask.url).nil?
       return if cask.livecheck.strategy != :sparkle
-      return unless cask.version.csv.second
-      return if cask.url.to_s.include? cask.version.csv.second
-      return if cask.version.csv.third.present? && cask.url.to_s.include?(cask.version.csv.third)
+
+      _, second, third = version.csv
+      return unless second
+      return if url.to_s.include? second
+      return if third.present? && url.to_s.include?(third)
 
       add_error "Download does not require additional version components. Use `&:short_version` in the livecheck",
                 location:    url.location,
@@ -843,7 +847,7 @@ module Cask
         is_container = artifacts.any? { |a| a.is_a?(Artifact::App) || a.is_a?(Artifact::Pkg) }
 
         mentions_rosetta = cask.caveats_object.invoked?(:requires_rosetta) ||
-                           cask.caveats.include?("requires Rosetta 2")
+                           cask.caveats.to_s.include?("requires Rosetta 2")
         requires_intel = cask.depends_on.arch&.any? { |arch| arch[:type] == :intel }
 
         artifacts_to_test = artifacts.filter do |artifact|
@@ -874,7 +878,7 @@ module Cask
 
             main_binary
           when Artifact::Binary
-            path.to_s.gsub(cask.appdir, tmpdir.to_s)
+            path.to_s.gsub(cask.appdir.to_s, tmpdir.to_s)
           else
             T.absurd(artifact)
           end
@@ -1043,7 +1047,7 @@ module Cask
       return if user.nil? || repo.nil?
 
       tag = SharedAudits.github_tag_from_url(url.to_s)
-      tag ||= cask.version
+      tag ||= cask.version.to_s
       error = SharedAudits.github_release(user, repo, tag, cask:)
       add_error error, location: url.location if error
     end
@@ -1058,7 +1062,7 @@ module Cask
       odebug "Auditing GitLab prerelease"
 
       tag = SharedAudits.gitlab_tag_from_url(url.to_s)
-      tag ||= cask.version
+      tag ||= cask.version.to_s
       error = SharedAudits.gitlab_release(user, repo, tag, cask:)
       add_error error, location: url.location if error
     end
@@ -1072,7 +1076,7 @@ module Cask
       return if user.nil? || repo.nil?
 
       tag = SharedAudits.forgejo_tag_from_url(url.to_s)
-      tag ||= cask.version
+      tag ||= cask.version.to_s
       error = SharedAudits.forgejo_release(user, repo, tag, cask:)
       add_error error, location: url.location if error
     end
@@ -1188,10 +1192,10 @@ module Cask
 
     sig { void }
     def audit_conflicts_with
-      return if !cask.tap&.official? || cask.conflicts_with.nil?
+      return if !cask.tap&.official? || !(conflicts_with = cask.conflicts_with)
 
       Homebrew::API.with_no_api_env do
-        nonexisting_conflicting_casks = cask.conflicts_with.fetch(:cask, Set.new) - core_cask_tokens
+        nonexisting_conflicting_casks = conflicts_with.to_h.fetch(:cask, []) - core_cask_tokens
         nonexisting_conflicting_casks.each do |c|
           add_error("cask conflicts with non-existing cask `#{c}`")
         end
@@ -1538,7 +1542,7 @@ module Cask
       return unless online?
 
       _, user, repo = *regex.match(cask.url.to_s)
-      _, user, repo = *regex.match(cask.homepage) unless user
+      _, user, repo = *regex.match(cask.homepage.to_s) unless user
       return if !user || !repo
 
       repo.delete_suffix!(".git")

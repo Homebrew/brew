@@ -96,7 +96,7 @@ module Homebrew
 
           if keg_only
             if HOMEBREW_PREFIX.to_s == HOMEBREW_DEFAULT_PREFIX && formula.present? &&
-               formula.keg_only_reason.by_macos?
+               formula.keg_only_reason&.by_macos?
               hints = Caveats.new(formula).keg_only_text(skip_reason: true)&.strip
               message = "Homebrew did not link #{keg.name} because it could override software supplied by macOS."
               message += "\n#{hints}" if hints.present?
@@ -104,7 +104,7 @@ module Homebrew
               next
             end
 
-            if !args.force? && (formula.nil? || !formula.keg_only_reason.versioned_formula?)
+            if !args.force? && (formula.nil? || !formula.keg_only_reason&.versioned_formula?)
               opoo "#{keg.name} is keg-only and must be linked with `--force`."
               puts_keg_only_path_message(keg)
               next

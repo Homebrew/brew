@@ -20,7 +20,7 @@ module Language
           next false if installed_version.nil?
 
           major = installed_version.major
-          next false if major < version
+          next false if major.nil? || major < version
           next false if major > version && !can_be_newer
         end
 

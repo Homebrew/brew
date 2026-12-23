@@ -83,7 +83,7 @@ module SPDX
   end
 
   sig {
-    params(license_expression: T.any(String, Symbol, T::Hash[T.any(Symbol, String), T.untyped]),
+    params(license_expression: T.nilable(T.any(String, Symbol, T::Hash[T.any(Symbol, String), T.untyped])),
            forbidden_licenses: T::Hash[T.any(Symbol, String), T.untyped]).returns(T::Boolean)
   }
   def licenses_forbid_installation?(license_expression, forbidden_licenses)
@@ -102,6 +102,8 @@ module SPDX
       else
         forbidden_licenses_include? key, forbidden_licenses
       end
+    else
+      false
     end
   end
 

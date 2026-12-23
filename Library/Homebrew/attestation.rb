@@ -140,7 +140,7 @@ module Homebrew
 
         Digest::SHA256.hexdigest(url)
       else
-        Digest::SHA256.hexdigest(bottle.url)
+        Digest::SHA256.hexdigest(bottle.url.to_s)
       end
       "#{url_sha256}--#{bottle.filename}"
     end

@@ -247,7 +247,7 @@ module Language
       def needs_python?(python)
         return true if build.with?(python)
 
-        (requirements.to_a | deps).any? { |r| Utils.name_from_full_name(r.name) == python && r.required? }
+        (requirements.to_a | deps.to_a).any? { |r| Utils.name_from_full_name(r.name) == python && r.required? }
       end
 
       # Helper method for the common case of installing a Python application.

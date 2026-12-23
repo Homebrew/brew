@@ -18,7 +18,7 @@ class RuboCop::Cask::AST::Stanza
   sig { returns(T::Boolean) }
   def arch?; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T::Boolean) }
+  sig { params(args: T.anything, block: T.untyped).returns(T::Boolean) }
   def arch_variable?(*args, &block); end
 
   sig { returns(T::Boolean) }
@@ -132,7 +132,7 @@ class RuboCop::Cask::AST::Stanza
   sig { returns(T::Boolean) }
   def on_sonoma?; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T::Boolean) }
+  sig { params(args: T.anything, block: T.untyped).returns(T::Boolean) }
   def on_system_block?(*args, &block); end
 
   sig { returns(T::Boolean) }
@@ -147,7 +147,7 @@ class RuboCop::Cask::AST::Stanza
   sig { returns(T::Boolean) }
   def os?; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
+  sig { params(args: T.anything, block: T.untyped).returns(T.untyped) }
   def parent_node(*args, &block); end
 
   sig { returns(T::Boolean) }
@@ -186,19 +186,13 @@ class RuboCop::Cask::AST::Stanza
   sig { returns(T::Boolean) }
   def sha256?; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def source(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def source_with_comments(*args, &block); end
-
   sig { returns(T::Boolean) }
   def stage_only?; end
 
   sig { returns(T::Boolean) }
   def suite?; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T::Boolean) }
+  sig { params(args: T.anything, block: T.untyped).returns(T::Boolean) }
   def system_variable?(*args, &block); end
 
   sig { returns(T::Boolean) }

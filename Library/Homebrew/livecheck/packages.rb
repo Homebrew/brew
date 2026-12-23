@@ -35,7 +35,7 @@ module Homebrew
             package_or_resource.stable&.version
           end
         when Cask::Cask
-          Version.new(package_or_resource.version)
+          package_or_resource.version&.then { Version.new(it) }
         when Resource
           package_or_resource.version
         else

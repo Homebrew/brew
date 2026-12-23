@@ -6,18 +6,12 @@
 
 
 class PkgVersion
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def major(*args, &block); end
+  sig { returns(T.nilable(::Version::Token)) }
+  def major; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def major_minor(*args, &block); end
+  sig { returns(T.nilable(::Version::Token)) }
+  def minor; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def major_minor_patch(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def minor(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def patch(*args, &block); end
+  sig { returns(T.nilable(::Version::Token)) }
+  def patch; end
 end

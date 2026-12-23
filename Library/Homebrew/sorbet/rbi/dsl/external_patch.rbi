@@ -6,27 +6,34 @@
 
 
 class ExternalPatch
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def cached_download(*args, &block); end
+  sig { returns(::Pathname) }
+  def cached_download; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def clear_cache(*args, &block); end
+  sig { void }
+  def clear_cache; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T::Boolean) }
-  def downloaded?(*args, &block); end
+  sig { returns(T::Boolean) }
+  def downloaded?; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def fetch(*args, &block); end
+  sig do
+    params(
+      verify_download_integrity: T::Boolean,
+      timeout: T.nilable(T.any(::Float, ::Integer)),
+      quiet: T::Boolean,
+      skip_patches: T::Boolean
+    ).returns(::Pathname)
+  end
+  def fetch(verify_download_integrity: T.unsafe(nil), timeout: T.unsafe(nil), quiet: T.unsafe(nil), skip_patches: T.unsafe(nil)); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T::Boolean) }
-  def on_system_blocks_exist?(*args, &block); end
+  sig { returns(T::Boolean) }
+  def on_system_blocks_exist?; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def patch_files(*args, &block); end
+  sig { returns(T::Array[T.any(::Pathname, ::String)]) }
+  def patch_files; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def url(*args, &block); end
+  sig { params(val: T.nilable(::String), specs: T.anything).returns(T.nilable(::String)) }
+  def url(val = T.unsafe(nil), **specs); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def verify_download_integrity(*args, &block); end
+  sig { params(filename: ::Pathname).void }
+  def verify_download_integrity(filename); end
 end

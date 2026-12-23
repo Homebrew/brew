@@ -70,7 +70,7 @@ RSpec.describe Formulary, :no_api do
       end
     RUBY
 
-    expect { described_class.from_path(path).deps.fetch(0).to_formula }.to raise_error(FormulaUnavailableError)
+    expect { described_class.from_path(path).deps.to_a.fetch(0).to_formula }.to raise_error(FormulaUnavailableError)
   end
 
   context "with a relative path in the formula directory" do

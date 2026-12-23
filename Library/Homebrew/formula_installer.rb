@@ -428,9 +428,8 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
        # Integration tests override homebrew-core locations
        ENV["HOMEBREW_INTEGRATION_TEST"].nil? &&
        !pour_bottle?
-      message = if !formula.pour_bottle? && formula.pour_bottle_check_unsatisfied_reason
-        formula_message = formula.pour_bottle_check_unsatisfied_reason
-        formula_message[0] = formula_message[0].downcase
+      message = if !formula.pour_bottle? && (formula_message = formula.pour_bottle_check_unsatisfied_reason)
+        formula_message[0] = formula_message[0].to_s.downcase
 
         <<~EOS
           #{formula}: #{formula_message}
@@ -1092,7 +1091,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
   def link_manual_command_warning
     return unless installed_on_request?
     return unless formula.keg_only?
-    return unless formula.keg_only_reason.versioned_formula?
+    return unless formula.keg_only_reason&.versioned_formula?
     return if link_keg
     return if formula.linked?
 
@@ -1242,7 +1241,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
 
     if @env.present?
       args << "--env=#{@env}"
-    elsif formula.env.std? || formula.deps.select(&:build?).any? { |d| d.name == "scons" }
+    elsif formula.env&.std? || formula.deps.select(&:build?).any? { |d| d.name == "scons" }
       args << "--env=std"
     end
 
@@ -2094,7 +2093,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
   def auto_link_versioned_keg_only?
     return false unless installed_on_request?
     return false unless formula.keg_only?
-    return false unless formula.keg_only_reason.versioned_formula?
+    return false unless formula.keg_only_reason&.versioned_formula?
     return false if formula.any_version_installed?
     return false if formula.link_overwrite_formulae.any? do |related_formula|
       related_formula.any_version_installed? ||

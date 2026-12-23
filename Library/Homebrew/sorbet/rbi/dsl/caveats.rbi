@@ -6,6 +6,6 @@
 
 
 class Caveats
-  sig { params(args: T.untyped, block: T.untyped).returns(String) }
+  sig { params(args: T.anything, block: T.untyped).returns(String) }
   def to_s(*args, &block); end
 end
