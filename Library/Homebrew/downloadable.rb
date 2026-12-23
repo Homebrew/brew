@@ -202,15 +202,17 @@ module Downloadable
 
   sig { returns(Integer) }
   def hash
-    [self.class, download_key].hash
+    [self.class, download_key, checksum&.hexdigest].hash
   end
 
-  sig { params(other: Object).returns(T::Boolean) }
+  sig { params(other: T.anything).returns(T::Boolean) }
   def eql?(other)
-    return false if self.class != other.class
-
-    other = T.cast(other, Downloadable)
-    download_key == other.download_key
+    case other
+    when Downloadable
+      [self.class, download_key, checksum] == [other.class, other.download_key, other.checksum]
+    else
+      false
+    end
   end
 
   sig { returns(String) }
