@@ -3,8 +3,8 @@
 
 module Homebrew
   class DownloadQueue
-    # Waits for and reports queued downloads. With `only:`, limits that to
-    # downloadables of the given class, leaving the rest enqueued and
+    # Waits for and reports queued downloads. With `only:` or `except:`, limits
+    # that to downloadables (not) of the given class, leaving the rest enqueued and
     # unreported for a later fetch, e.g. so dependency resolution can wait
     # on bottle manifests without reporting in-flight bottles before their
     # downloads heading has been printed. A `heading:` is printed only when
@@ -18,15 +18,16 @@ module Homebrew
     # they can never be reused or staged. With `verbose:`, print
     # the paths of successful downloads once progress reporting has finished.
     sig {
-      params(only: T.nilable(T::Class[Downloadable]), heading: T.nilable(String),
-             allow_failures: T::Boolean, verbose: T::Boolean).void
+      params(only: T.nilable(T::Class[Downloadable]), except: T.nilable(T::Class[Downloadable]),
+             heading: T.nilable(String), allow_failures: T::Boolean, verbose: T::Boolean).void
     }
-    def fetch(only: nil, heading: nil, allow_failures: false, verbose: false)
+    def fetch(only: nil, except: nil, heading: nil, allow_failures: false, verbose: false)
       @failed_downloads = []
       @deferred_failure_messages = []
       context_before_fetch = Context.current
       fetchable_downloads = downloads
       fetchable_downloads = downloads.select { |downloadable, _| downloadable.is_a?(only) } if only
+      fetchable_downloads = fetchable_downloads.reject { |downloadable, _| downloadable.is_a?(except) } if except
       return if fetchable_downloads.empty?
 
       print_heading(heading) if heading
@@ -52,7 +53,7 @@ module Homebrew
         fetchable_downloads.each_value.filter_map { |future| future.value if future.fulfilled? }.uniq
       end
 
-      if only
+      if only || except
         # Keep unfetched downloads (and their location dedup entries) queued
         # for the next fetch.
         fetchable_downloads.each_key { |downloadable| downloads.delete(downloadable) }

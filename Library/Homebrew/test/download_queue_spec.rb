@@ -136,6 +136,12 @@ RSpec.describe Homebrew::DownloadQueue do
       end.to output(/Bottle Manifest testball/).to_stderr
       expect(download_queue.downloads.keys).to eq [downloadable]
     end
+
+    it "leaves the excepted class queued and unreported", :aggregate_failures do
+      expect { download_queue.fetch(except: Resource::BottleManifest) }
+        .not_to output(/Bottle Manifest testball/).to_stderr
+      expect(download_queue.downloads.keys.map(&:download_queue_name)).to eq ["testball"]
+    end
   end
 
   it "raises and clears queue state on a bottle manifest failure in parallel mode", :aggregate_failures do

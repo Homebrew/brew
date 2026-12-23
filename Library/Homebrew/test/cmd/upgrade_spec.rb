@@ -871,9 +871,11 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
   end
 
   def expect_upgrade_downloads(download_queue, packages)
-    ["Fetching downloads for: #{packages}", "Fetching dependency downloads"].each do |heading|
-      expect(download_queue).to receive(:fetch).with(heading:).ordered
-    end
+    [
+      { heading: "Fetching dependency downloads", except: Cask::Download },
+      { heading: "Fetching downloads for: #{packages}" },
+      { heading: "Fetching dependency downloads" },
+    ].each { |options| expect(download_queue).to receive(:fetch).with(options).ordered }
   end
 
   def stub_upgrade_cleanup(install: false)
@@ -1049,7 +1051,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
   def expect_no_upgrades(cmd)
     expect(Homebrew::Install).not_to receive(:ask)
     expect(cmd).to receive(:upgrade_outdated_formulae!)
-      .with([], use_prefetched: false, show_upgrade_summary: false)
+      .with([], show_upgrade_summary: false)
       .ordered
       .and_return(false)
     expect(cmd).to receive(:upgrade_outdated_casks!)
@@ -1390,7 +1392,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
     let(:cmd) { described_class.new(["--dry-run", "--yes"]) }
 
     let(:formula_upgrade) do
-      receive(:upgrade_outdated_formulae!).with([], use_prefetched: false, show_upgrade_summary: false)
+      receive(:upgrade_outdated_formulae!).with([], show_upgrade_summary: false)
                                           .and_return(true)
     end
 
@@ -1423,10 +1425,50 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
       stub_upgrade_cleanup
     end
 
-    it "fetches combined downloads without a prefetch summary", :aggregate_failures do
-      expect(Homebrew::DownloadQueue).to receive(:new).once.and_return(download_queue)
-      expect_upgrade_downloads(download_queue, "deno and codex")
-      expect { cmd.run }.not_to output.to_stdout
+    context "with formulae and casks to fetch" do
+      let(:steps) { [] }
+
+      before do
+        allow(Homebrew::DownloadQueue).to receive(:new).once.and_return(download_queue)
+        allow(download_queue).to receive(:fetch) { |**options| steps << options }
+        allow(cmd).to receive(:upgrade_outdated_formulae!).with([], hash_including(use_prefetched: true)) do
+          steps << :upgrade_formulae
+        end
+      end
+
+      it "upgrades formulae before waiting for cask downloads", :aggregate_failures do
+        expect { cmd.run }.not_to output.to_stdout
+        expect(steps).to eq([
+          { heading: "Fetching downloads for: deno", except: Cask::Download },
+          :upgrade_formulae,
+          { heading: "Fetching downloads for: codex" },
+          { heading: "Fetching dependency downloads" },
+        ])
+      end
+
+      it "only starts serial cask downloads once formulae are upgraded", :aggregate_failures do
+        ENV["HOMEBREW_DOWNLOAD_CONCURRENCY"] = "1"
+        expect(cmd).not_to receive(:prefetch_outdated_casks!)
+        allow(cmd).to receive(:upgrade_outdated_casks!) { |*, **options| steps << options.slice(:skip_prefetch) }
+        cmd.run
+        expect(steps).to eq([
+          { heading: "Fetching downloads for: deno", except: Cask::Download },
+          :upgrade_formulae,
+          { skip_prefetch: false },
+        ])
+      end
+
+      it "retries casks and finishes when fetching their dependencies raises", :aggregate_failures do
+        dependency = formula("testball", url: "https://brew.sh/testball-0.2")
+        allow(Homebrew::Install).to receive(:fetch_cask_dependencies) do
+          FormulaInstaller.fetched << dependency
+          raise Resource::BottleManifest::Error, "stale manifest"
+        end
+        expect(cmd).to receive(:upgrade_outdated_casks!).with(anything, hash_including(skip_prefetch: false))
+        expect(Homebrew::Install).to receive(:finish_installation)
+        cmd.run
+        expect(FormulaInstaller.fetched).not_to include(dependency)
+      end
     end
   end
 
@@ -1451,7 +1493,8 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
       download_queue = expect_named_upgrade(cmd, test_formula)
       expect(cmd).to formula_upgrade
       expect(cmd).not_to receive(:prefetch_outdated_casks!)
-      expect(download_queue).to receive(:fetch).with(heading: "Fetching downloads for: testball")
+      expect(download_queue).to receive(:fetch)
+        .with(heading: "Fetching downloads for: testball", except: Cask::Download)
       cmd.run
     end
   end
@@ -1704,10 +1747,11 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
   def run_upgrade_with_failed_shared_prefetch(failed_download)
     upgraded = {}
     cmd = described_class.new([])
-    download_queue = instance_double(Homebrew::DownloadQueue, fetch:            nil,
-                                                              failed_downloads: [failed_download],
-                                                              print_heading:    nil,
-                                                              shutdown:         nil)
+    download_queue = instance_double(Homebrew::DownloadQueue, print_heading: nil, shutdown: nil)
+    allow(download_queue).to receive(:fetch) do |except: nil, **|
+      failed_downloads = [failed_download].select { |download| download.is_a?(Cask::Download) == except.nil? }
+      allow(download_queue).to receive(:failed_downloads).and_return(failed_downloads)
+    end
     cask = outdated_cask
     installer = Cask::Installer.allocate
     failed_formula = formula("deno", url: "https://brew.sh/deno-2.7.11.tar.gz")

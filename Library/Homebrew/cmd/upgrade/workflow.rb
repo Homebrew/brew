@@ -35,7 +35,6 @@ module Homebrew
           casks = casks.presence
         end
 
-        formulae_prefetched = T.let(false, T::Boolean)
         prefetched_casks = T.let(false, T::Boolean)
         upgrade_planned = !ask
         planned_fetch_names = T.let([], T::Array[String])
@@ -50,19 +49,14 @@ module Homebrew
         end
 
         if !dry_run && upgrade_planned
-          formulae_prefetched, prefetched_casks = prefetch_upgrades(
+          prefetched_casks = upgrade_formulae_and_prefetch_casks(
             formulae, casks, planned_fetch_names, prefetched_cask_upgrade_casks:, prefetched_cask_installers:,
             prefetched_cask_errors:
           )
+          formulae = nil
         end
 
-        if formulae
-          upgrade_outdated_formulae!(
-            formulae,
-            use_prefetched:       formulae_prefetched,
-            show_upgrade_summary: false,
-          )
-        end
+        upgrade_outdated_formulae!(formulae, show_upgrade_summary: false) if formulae
         if prefetched_casks
           upgrade_outdated_casks!(
             prefetched_cask_upgrade_casks,
@@ -102,15 +96,16 @@ module Homebrew
 
       private
 
+      # Casks are often much larger than bottles, so upgrade formulae while casks still download.
       sig {
         params(formulae: T.nilable(T::Array[Formula]), casks: T.nilable(T::Array[Cask::Cask]),
                planned_fetch_names: T::Array[String], prefetched_cask_upgrade_casks: T::Array[Cask::Cask],
                prefetched_cask_installers: T::Array[Cask::Installer], prefetched_cask_errors: T::Array[StandardError])
-          .returns([T::Boolean, T::Boolean])
+          .returns(T::Boolean)
       }
-      def prefetch_upgrades(formulae, casks, planned_fetch_names, prefetched_cask_upgrade_casks:,
-                            prefetched_cask_installers:, prefetched_cask_errors:)
-        return [false, false] if formulae.nil? && casks.nil?
+      def upgrade_formulae_and_prefetch_casks(formulae, casks, planned_fetch_names, prefetched_cask_upgrade_casks:,
+                                              prefetched_cask_installers:, prefetched_cask_errors:)
+        return false if formulae.nil? && casks.nil?
 
         prefetched_formulae_names = T.let([], T::Array[String])
         prefetched_cask_names = T.let([], T::Array[String])
@@ -132,7 +127,8 @@ module Homebrew
               show_upgrade_summary: false,
             )
           end
-          if casks
+          # Serial downloads print as they run, so leave casks until the formulae are upgraded.
+          if casks && EnvConfig.download_concurrency > 1
             prefetched_casks = prefetch_outdated_casks!(
               casks,
               download_queue:      shared_download_queue,
@@ -144,31 +140,46 @@ module Homebrew
             )
           end
           unless early_fetch_heading
-            fetch_heading = Install.combined_fetch_downloads_heading(
-              formula_names: prefetched_formulae_names,
-              cask_names:    prefetched_cask_names,
-            ) || "Fetching dependency downloads"
+            fetch_heading = Install.combined_fetch_downloads_heading(formula_names: prefetched_formulae_names) ||
+                            "Fetching dependency downloads"
           end
-          shared_download_queue.fetch(heading: fetch_heading)
+          shared_download_queue.fetch(heading: fetch_heading, except: Cask::Download)
           # Only redo the slower unprefetched fetch for the kind of package
           # that actually failed, so e.g. one bad bottle does not also
           # re-verify every already downloaded cask. The unprefetched fetch
           # must fetch failed formulae again from scratch, so they cannot
           # stay marked as already fetched.
-          failed_cask_downloads, failed_formula_downloads =
-            shared_download_queue.failed_downloads.partition { |download| download.is_a?(Cask::Download) }
+          failed_formula_downloads = shared_download_queue.failed_downloads
           Install.unmark_failed_formulae(failed_formula_downloads)
           formulae_prefetched = false if failed_formula_downloads.any?
-          prefetched_casks = false if failed_cask_downloads.any?
-          if prefetched_casks
-            Install.fetch_cask_dependencies(prefetched_cask_installers, download_queue: shared_download_queue)
-          end
           context = @prefetched_formulae_upgrade_context if formulae_prefetched
           Utils::Analytics.report_installs(
             formulae: [*context&.formulae_installer, *context&.dependent_formulae_installer],
-            casks:    prefetched_casks ? prefetched_cask_installers : [],
           )
-          [formulae_prefetched, prefetched_casks]
+          if formulae
+            upgrade_outdated_formulae!(formulae, use_prefetched: formulae_prefetched, show_upgrade_summary: false)
+          end
+
+          if prefetched_casks
+            if prefetched_formulae_names.any? || early_fetch_heading.nil?
+              cask_fetch_heading = Install.combined_fetch_downloads_heading(cask_names: prefetched_cask_names)
+            end
+            shared_download_queue.fetch(heading: cask_fetch_heading)
+            prefetched_casks = false if shared_download_queue.failed_downloads.any?
+          end
+          if prefetched_casks
+            fetched_formulae = FormulaInstaller.fetched.dup
+            begin
+              Install.fetch_cask_dependencies(prefetched_cask_installers, download_queue: shared_download_queue)
+            rescue
+              # The formulae are already upgraded, so let the unprefetched cask upgrade retry and report this.
+              # Dependencies are marked as fetched once queued, so unmark them or the retry would skip them.
+              FormulaInstaller.fetched.replace(fetched_formulae)
+              return false
+            end
+            Utils::Analytics.report_installs(casks: prefetched_cask_installers)
+          end
+          prefetched_casks
         ensure
           shared_download_queue.shutdown
         end
