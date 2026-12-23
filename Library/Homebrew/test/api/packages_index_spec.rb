@@ -46,6 +46,14 @@ RSpec.describe Homebrew::API::PackagesIndex do
       expect(index.formula_hash("missing")).to be_nil
     end
 
+    it "parses each package once", :aggregate_failures do
+      hash = index.formula_hash("foo")
+
+      expect(hash).to be_frozen
+      expect(index.formula_hash("foo")).to be hash
+      expect(index.cask_hash("foo")).to eq parsed.dig("casks", "foo")
+    end
+
     it "lists formulae and recognises cask names", :aggregate_failures do
       expect(index.formula_names).to eq %w[foo bar]
       expect(index.cask_name?("foo")).to be true

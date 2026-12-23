@@ -76,6 +76,14 @@ module Cask
     def self.find_cask_in_tap(token, tap)
       filename = "#{token}.rb"
 
+      # With the API the sharded path can be computed directly, avoiding
+      # building a map of ~8000 `Pathname`s for a single lookup.
+      if tap.is_a?(CoreCaskTap) && tap.use_api?
+        return tap.new_cask_path(token) if Homebrew::API.cask_token?(token)
+
+        return tap.cask_dir/filename
+      end
+
       tap.cask_files_by_name.fetch(token, tap.cask_dir/filename)
     end
   end
