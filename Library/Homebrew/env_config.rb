@@ -623,8 +623,8 @@ module Homebrew
         boolean:     true,
       },
       HOMEBREW_NO_PATH_SHADOW_CHECK:             {
-        description: "If set, `brew info` and `brew install` will not warn when a formula's executables are " \
-                     "shadowed by other commands earlier on `$PATH`.",
+        description: "If set, `brew info`, `brew install` and `brew pin` will not warn when a formula's " \
+                     "executables are shadowed by other commands earlier on `$PATH`.",
         boolean:     true,
       },
       HOMEBREW_NO_RELOCATE_BUILD_PREFIX:         {

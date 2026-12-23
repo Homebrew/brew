@@ -2003,6 +2003,47 @@ RSpec.describe FormulaInstaller do
       end
     end
 
+    context "with a pinned sibling" do
+      let(:installer) { described_class.new(versioned_formula, link_keg: true) }
+      let(:caveats) { instance_double(Caveats, pinned_sibling_text: "pinned sibling text\n") }
+
+      before do
+        allow(other_version).to receive(:pinned?).and_return(true)
+        allow(other_version).to receive(:linked?).and_return(true, false)
+        allow(Homebrew::Unlink).to receive(:unlink_link_overwrite_formulae)
+        allow(keg).to receive(:link)
+        allow(Caveats).to receive(:new).with(other_version).and_return(caveats)
+      end
+
+      it "warns when linking unlinks it" do
+        expect { installer.link(keg) }.to output("Warning: pinned sibling text\n").to_stderr
+      end
+
+      it "does not warn when it is unpinned" do
+        allow(other_version).to receive(:pinned?).and_return(false)
+
+        expect { installer.link(keg) }.not_to output.to_stderr
+      end
+
+      it "does not warn when it was not linked" do
+        allow(other_version).to receive(:linked?).and_return(false)
+
+        expect { installer.link(keg) }.not_to output.to_stderr
+      end
+
+      it "does not warn when it stays linked" do
+        allow(other_version).to receive(:linked?).and_return(true)
+
+        expect { installer.link(keg) }.not_to output.to_stderr
+      end
+
+      it "does not warn when its commands are not shadowed" do
+        allow(caveats).to receive(:pinned_sibling_text).and_return(nil)
+
+        expect { installer.link(keg) }.not_to output.to_stderr
+      end
+    end
+
     shared_context "with a linked sibling" do
       let(:versioned_formula) { super() }
       let(:other_version) { super() }

@@ -1421,6 +1421,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
       keg.remove_linked_keg_record
     end
 
+    pinned_siblings = formula.link_overwrite_formulae.select { |sibling| sibling.pinned? && sibling.linked? }
     Homebrew::Unlink.unlink_link_overwrite_formulae(formula, locked_formulae: self.class.locked, verbose: verbose?)
 
     link_overwrite_backup = {} # Hash: conflict file -> backup file
@@ -1469,6 +1470,13 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
         end
       end
       raise
+    end
+
+    pinned_siblings.each do |sibling|
+      next if sibling.linked?
+      next unless (warning = Caveats.new(sibling).pinned_sibling_text)
+
+      opoo warning
     end
 
     return if link_overwrite_backup.empty?
