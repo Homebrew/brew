@@ -274,6 +274,47 @@ RSpec.describe Cask::Uninstall, :cask do
       expect { described_class.check_dependent_casks(renamed) }.not_to output.to_stderr
     end
 
+    context "with a renamed cask still installed under its old token", :trust_store do
+      let(:tap) { Tap.fetch("user/apps") }
+      let(:helper) { Cask::Cask.new("old-helper", tap:, source: "stub") { version "1.0" } }
+
+      before do
+        InstallHelper.stub_cask_installation(helper)
+        write_test_file(tap.path/"cask_renames.json", JSON.generate("old-helper" => "new-helper"))
+        write_test_file(tap.cask_dir/"new-helper.rb", <<~RUBY)
+          cask "new-helper" do
+            version "1.0"
+            depends_on cask: "runtime"
+          end
+        RUBY
+        tap.clear_cache
+        Homebrew::Trust.trust!(:tap, tap.name)
+      end
+
+      after { FileUtils.rm_rf tap.path.parent }
+
+      test_each(%w[new-helper user/apps/new-helper]) do |ref|
+        it "refuses to remove it when another cask depends on #{ref}" do
+          app = Cask::Cask.new("app") { depends_on cask: ref }
+          allow(Cask::Caskroom).to receive(:casks).and_return([app, *Cask::Caskroom.casks])
+
+          expect { described_class.check_dependent_casks(helper) }
+            .to output(/Refusing to uninstall old-helper\nbecause it is required by app,/).to_stderr
+        end
+      end
+
+      it "ignores a dependency on another tap's cask with its new token" do
+        app = Cask::Cask.new("app") { depends_on cask: "other/apps/new-helper" }
+        allow(Cask::Caskroom).to receive(:casks).and_return([app, *Cask::Caskroom.casks])
+
+        expect { described_class.check_dependent_casks(helper) }.not_to output.to_stderr
+      end
+
+      it "does not count it as a dependent of a cask removed with it" do
+        expect { described_class.check_dependent_casks(helper, Cask::Cask.new("runtime")) }.not_to output.to_stderr
+      end
+    end
+
     context "when trying to uninstall a cask with dependents" do
       let!(:depends_on_cask) { Cask::CaskLoader.from_path(cask_path("with-depends-on-cask")) }
 
