@@ -42,14 +42,19 @@ jobs:
         uses: Homebrew/actions/setup-homebrew@0b16b605ebbe8881267b416ec353d8c56db035f2 # 2026.12.16.1
 
       - name: Install git-pkgs
-        run: brew install git-pkgs
+        id: git-pkgs
+        run: |
+          brew install git-pkgs
+          version="$(brew list --versions git-pkgs)"
+          echo "version=${version##* }" >>"${GITHUB_OUTPUT}"
 
       - name: Cache git-pkgs licence metadata
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/git-pkgs
-          key: git-pkgs-metadata-v1-${{ hashFiles('**/Gemfile.lock', '**/Cargo.toml', '**/Cargo.lock', '**/Package.resolved', '**/Package.swift', '**/package.json', '**/package-lock.json', '**/requirements.txt') }}
-          restore-keys: git-pkgs-metadata-v1-
+          # git-pkgs can't write to a database created with an older schema.
+          key: git-pkgs-metadata-v1-${{ steps.git-pkgs.outputs.version }}-${{ hashFiles('**/Gemfile.lock', '**/Cargo.toml', '**/Cargo.lock', '**/Package.resolved', '**/Package.swift', '**/package.json', '**/package-lock.json', '**/requirements.txt') }}
+          restore-keys: git-pkgs-metadata-v1-${{ steps.git-pkgs.outputs.version }}-
 
       - name: Check licences
         env:
