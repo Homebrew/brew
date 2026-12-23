@@ -1,6 +1,7 @@
 # typed: strict
 # frozen_string_literal: true
 
+require "utils/github/actions"
 require "utils/github/api"
 require "utils/output"
 require "cask/ci/runner_matrix/selection"
@@ -75,7 +76,10 @@ module Cask
           cask = CaskLoader.from_tap_path(tap.path/path)
 
           runners = runners(cask:)
-          puts "::warning file=#{path}::No CI runner supports this cask, so it will not be tested." if runners.empty?
+          if runners.empty?
+            puts "::warning file=#{GitHub::Actions.escape_property(path.to_s)}::" \
+                 "No CI runner supports this cask, so it will not be tested."
+          end
 
           # `macos-15` intermittently fails `signing` on notarized artifacts that other
           # macOS runners accept, e.g. https://github.com/Homebrew/homebrew-cask/pull/294364,

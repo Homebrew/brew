@@ -14,6 +14,12 @@ module GitHub
             .gsub("\r", "%0D")
     end
 
+    sig { params(string: String).returns(String) }
+    def self.escape_property(string)
+      escape(string).gsub(":", "%3A")
+                    .gsub(",", "%2C")
+    end
+
     sig { returns(T::Boolean) }
     def self.env_set?
       ENV.fetch("GITHUB_ACTIONS", false).present?
@@ -84,7 +90,6 @@ module GitHub
       }
       def initialize(type, message, file: nil, title: nil, line: nil, end_line: nil, column: nil, end_column: nil)
         raise ArgumentError, "Unsupported type: #{type.inspect}" if ANNOTATION_TYPES.exclude?(type)
-        raise ArgumentError, "`title` must not contain `::`" if title.present? && title.include?("::")
 
         require "utils/tty"
         @type = type
@@ -101,7 +106,7 @@ module GitHub
       def to_s
         metadata = @type.to_s.dup
         if @file
-          metadata << " file=#{Actions.escape(@file.to_s)}"
+          metadata << " file=#{Actions.escape_property(@file.to_s)}"
 
           if @line
             metadata << ",line=#{@line}"
@@ -116,9 +121,8 @@ module GitHub
 
         if @title
           metadata << (@file ? "," : " ")
-          metadata << "title=#{Actions.escape(@title)}"
+          metadata << "title=#{Actions.escape_property(@title)}"
         end
-        metadata << " " if metadata.end_with?(":")
 
         "::#{metadata}::#{Actions.escape(@message)}"
       end
