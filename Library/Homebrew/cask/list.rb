@@ -45,6 +45,8 @@ module Cask
 
     sig { params(cask: Cask).void }
     def self.list_artifacts(cask)
+      return opoo CaskUnreadableError.new(cask, "try reinstalling it.") unless cask.sourcefile_path
+
       cask.artifacts.group_by(&:class).sort_by { |klass, _| klass.english_name }.each do |klass, artifacts|
         next if [Artifact::Uninstall, Artifact::Zap].include? klass
 

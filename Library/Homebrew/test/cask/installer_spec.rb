@@ -244,6 +244,30 @@ RSpec.describe Cask::Installer, :cask do
       expect { installer.uninstall(dry_run: true) }
         .to output("Would uninstall Cask local-caffeine\n").to_stdout
     end
+
+    context "when the installed caskfile is invalid JSON and its artifacts cannot be recovered" do
+      let(:cask) { Cask::Cask.new("local-caffeine") }
+
+      before do
+        InstallHelper.stub_cask_installation(Cask::CaskLoader.from_path(cask_path("local-caffeine")))
+        cask.installed_caskfile&.write("not json")
+        allow(Cask::CaskLoader).to receive(:recover_from_installed_caskfile)
+      end
+
+      test_each([:uninstall, :zap]) do |method|
+        it "warns on #{method}" do
+          expect { described_class.new(cask).public_send(method) }
+            .to output(/No uninstall artifact metadata/).to_stderr
+        end
+      end
+
+      it "warns for a legacy `.internal.json` caskfile" do
+        caskfile = cask.installed_caskfile
+        caskfile&.rename(caskfile.sub_ext(".internal.json"))
+
+        expect { described_class.new(cask).uninstall }.to output(/No uninstall artifact metadata/).to_stderr
+      end
+    end
   end
 
   describe "#prelude", :needs_macos do
