@@ -708,12 +708,6 @@ module Cask
       completed = false
       load_installed_caskfile!
       oh1 "Uninstalling Cask #{Formatter.identifier(@cask)}"
-      if !reinstall? && !upgrade? && @installed_uninstall_artifacts_missing && artifacts.empty?
-        opoo <<~EOS
-          No uninstall artifact metadata is available for Cask '#{@cask}'.
-          Homebrew will remove its records, but files installed by the Cask may remain.
-        EOS
-      end
       uninstall_artifacts(clear: true, successor:)
       if !reinstall? && !upgrade?
         remove_tabfile
@@ -811,6 +805,13 @@ module Cask
         .void
     }
     def uninstall_artifacts(clear: false, successor: nil, quit: true, zap_stanzas: [])
+      if !reinstall? && !upgrade? && @installed_uninstall_artifacts_missing && artifacts.empty?
+        opoo <<~EOS
+          No uninstall artifact metadata is available for Cask '#{@cask}'.
+          Homebrew will remove its records, but files installed by the Cask may remain.
+        EOS
+      end
+
       odebug "Uninstalling artifacts"
       artifact_count = ::Utils.pluralize("artifact", artifacts.length, include_count: true)
       odebug "#{artifact_count} defined", artifacts
@@ -1196,12 +1197,9 @@ module Cask
 
     sig { params(installed_caskfile: Pathname).returns(T::Boolean) }
     def installed_uninstall_artifacts_missing?(installed_caskfile)
-      return false unless CaskLoader.installed_json_caskfile?(installed_caskfile)
+      return false if installed_caskfile.extname != ".json"
 
-      installed_json = CaskLoader.load_installed_json(installed_caskfile)
-      return false if installed_json.nil? || installed_json.key?("artifacts")
-
-      CaskLoader.load_installed_tab(@cask).uninstall_artifacts.blank?
+      !CaskLoader.load_installed_json(installed_caskfile)&.key?("artifacts")
     end
   end
 end

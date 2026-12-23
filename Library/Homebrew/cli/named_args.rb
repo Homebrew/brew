@@ -417,14 +417,11 @@ module Homebrew
               raise unless want_keg_like_cask
 
               load_untrusted_installed_cask(name, config:) || raise
-            rescue Cask::CaskUnreadableError, Cask::CaskInvalidError => e
+            rescue Cask::CaskUnreadableError, Cask::CaskInvalidError, JSON::ParserError => e
               # If we're trying to get a keg-like Cask, do our best to handle it
               # not being readable and return something that can be used.
               if want_keg_like_cask
-                cask_version = Cask::Caskroom.cask_installed_version(name)
-                Cask::Cask.new(name, config:) do
-                  version cask_version if cask_version
-                end
+                installed_cask_placeholder(name, config:, installed_caskfile: candidate_cask&.installed_caskfile)
               else
                 # Need to rescue before `CaskUnavailableError` (superclass of this)
                 # The cask was found, but there's a problem with its implementation
@@ -493,10 +490,25 @@ module Homebrew
           return Cask::CaskLoader.load_from_installed_caskfile(installed_caskfile, config:, api_fallback: false)
         end
 
-        return unless (cask_version = Cask::Caskroom.cask_installed_version(token))
+        installed_cask_placeholder(name, config:)
+      end
 
-        Cask::Cask.new(token, tap: installed_tap, config:) do
-          version cask_version
+      sig {
+        params(name: String, config: T.nilable(Cask::Config), installed_caskfile: T.nilable(Pathname))
+          .returns(Cask::Cask)
+      }
+      def installed_cask_placeholder(name, config:, installed_caskfile: nil)
+        requested_tap, token = Tap.with_cask_token(name) || [nil, name]
+        # A renamed cask can be installed under another token.
+        installed_token = installed_caskfile ? Cask::CaskLoader.token_from_path(installed_caskfile) : token
+        installed_tap = Cask::Cask.new(installed_token).tab.tap
+        if requested_tap && installed_tap && installed_tap != requested_tap
+          raise Cask::TapCaskUnavailableError.new(requested_tap, token)
+        end
+
+        cask_version = Cask::Caskroom.cask_installed_version(installed_token)
+        Cask::Cask.new(installed_token, tap: installed_tap || requested_tap, config:) do
+          version cask_version if cask_version
         end
       end
 

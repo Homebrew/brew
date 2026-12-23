@@ -51,6 +51,13 @@ RSpec.describe Homebrew::Cmd::Link do
     expect { cmd.run }.to raise_error(Cask::CaskError, /brew link --cask --overwrite with-binary/)
   end
 
+  it "fails for a Cask whose installed caskfile cannot be loaded", :cask, :no_api do
+    InstallHelper.stub_cask_installation(cask)
+    cask.installed_caskfile&.write("not json")
+
+    expect { cmd.run }.to raise_error(Cask::CaskUnreadableError, /try reinstalling it/)
+  end
+
   context "with an installed formula" do
     before do
       setup_test_formula "testball", tab_attributes: { installed_on_request: true }

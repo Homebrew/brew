@@ -134,6 +134,7 @@ module Homebrew
 
         casks.each do |cask|
           raise Cask::CaskNotInstalledError, cask unless cask.installed?
+          raise Cask::CaskUnreadableError.new(cask, "try reinstalling it.") unless cask.sourcefile_path
 
           artifacts = cask.artifacts.grep(Cask::Artifact::Symlinked)
           conflict = artifacts.find do |artifact|
