@@ -65,7 +65,7 @@ module OS
               # See https://software.intel.com/en-us/articles/intel-architecture-and-processor-identification-with-cpuid-model-and-family-numbers
               # and https://github.com/llvm/llvm-project/blob/main/llvm/lib/TargetParser/Host.cpp
               # and https://en.wikipedia.org/wiki/List_of_Intel_CPU_microarchitectures#Roadmap
-              vendor_id = cpuinfo[/^vendor_id\s*: (.*)/, 1]
+              vendor_id = cpuinfo[/^vendor_id\s*: (.*)/, 1]&.strip
               cpu_family = cpuinfo[/^cpu family\s*: ([0-9]+)/, 1].to_i
               cpu_model = cpuinfo[/^model\s*: ([0-9]+)/, 1].to_i
               unknown = :"unknown_0x#{cpu_family.to_s(HEX_BASE)}_0x#{cpu_model.to_s(HEX_BASE)}"
@@ -76,6 +76,9 @@ module OS
               # Hygon are rebranded AMD chips: https://en.wikipedia.org/wiki/Hygon_Information_Technology
               when "AuthenticAMD", "HygonGenuine"
                 amd_family(cpu_family, cpu_model)
+              # Zhaoxin report `  Shanghai  ` or, like VIA, `CentaurHauls`.
+              when "Shanghai", "CentaurHauls"
+                zhaoxin_family(cpu_family, cpu_model)
               end || unknown
             else
               :dunno
@@ -138,6 +141,7 @@ module OS
               when 0x0f, 0x16 then :merom
               when 0x0d then :dothan
               when 0x1c, 0x26, 0x27, 0x35, 0x36 then :atom
+              when 0x37, 0x4a, 0x4c, 0x4d, 0x5a, 0x5d then :silvermont
               when 0x5c, 0x5f then :goldmont
               when 0x7a then :goldmont_plus
               when 0x86, 0x8a, 0x96, 0x9c then :tremont
@@ -151,7 +155,7 @@ module OS
               when 0x8c, 0x8d then :tigerlake
               when 0x97, 0x9a, 0xbe, 0xb7, 0xba, 0xbf, 0xaa, 0xac then :alderlake
               when 0xc5, 0xb5, 0xc6, 0xbd then :arrowlake
-              when 0xcc then :pantherlake
+              when 0xcc, 0xd5 then :pantherlake
               when 0xad, 0xae then :graniterapids
               when 0xaf then :sierraforest
               when 0xcf, 0x8f then :sapphirerapids
@@ -187,6 +191,18 @@ module OS
               when 0x10..0x1f, 0x60..0x7f, 0xa0..0xaf then :zen4
               end
             when 0x1a then :zen5
+            end
+          end
+
+          # See https://github.com/gcc-mirror/gcc/blob/master/gcc/common/config/i386/cpuinfo.h
+          sig { params(family: Integer, cpu_model: Integer).returns(T.nilable(Symbol)) }
+          def zhaoxin_family(family, cpu_model)
+            return if family != 0x07
+
+            case cpu_model
+            when 0x3b then :lujiazui
+            when 0x5b then :yongfeng
+            when 0x6b then :shijidadao
             end
           end
 
