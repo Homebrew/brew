@@ -91,6 +91,8 @@ module Homebrew
         changes.split("\0").each_slice(2) do |entry|
           status = entry.fetch(0)
           file = entry.fetch(1)
+          # `GITHUB_OUTPUT` and workflow commands are line-based.
+          raise "Invalid file name: #{file.inspect}" if file.match?(/[[:cntrl:]]/)
 
           if tap.cask_file?(file)
             by_status = packages.fetch(:cask)
@@ -102,11 +104,18 @@ module Homebrew
           else
             next
           end
-          (by_status[status] ||= []) << tap.formula_file_to_name(Pathname(file))
+
+          name = tap.formula_file_to_name(Pathname(file))
+          # Package lists in `GITHUB_OUTPUT` are comma-separated.
+          raise "Invalid package name: #{name.inspect}" if status != "D" && name.include?(",")
+
+          (by_status[status] ||= []) << name
         end
 
         if misplaced.any?
-          misplaced.each { |file| puts "::error file=#{file}::File is in wrong directory." }
+          misplaced.each do |file|
+            puts "::error file=#{GitHub::Actions.escape_property(file)}::File is in wrong directory."
+          end
           raise "Found Ruby files in wrong directory:\n#{misplaced.join("\n")}"
         end
 

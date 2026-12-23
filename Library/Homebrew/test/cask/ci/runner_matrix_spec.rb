@@ -137,6 +137,15 @@ RSpec.describe Cask::CI::RunnerMatrix do
         .to eq("homebrew/cask" => ["--added-casks=test"], "other/tap" => [])
     end
 
+    it "escapes the path of a cask without runners in annotations" do
+      allow(Cask::CaskLoader).to receive(:from_tap_path).and_return(macos_cask("test", maximum: :ventura))
+
+      expect do
+        described_class.generate(CoreCaskTap.instance, ["test,other"], added_casks: [], labels: [],
+                                 skip_install: false, new_cask: false)
+      end.to output(%r{^::warning file=Casks/test%2Cother\.rb::No CI runner}).to_stdout
+    end
+
     context "when only macOS 15 downloads a cask's URL" do
       let(:cask) do
         Cask::Cask.new("test-sequoia-only-url") do
