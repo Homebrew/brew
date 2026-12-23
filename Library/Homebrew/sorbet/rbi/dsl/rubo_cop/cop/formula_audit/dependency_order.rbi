@@ -8,77 +8,53 @@
 class RuboCop::Cop::FormulaAudit::DependencyOrder
   sig do
     params(
-      node: RuboCop::AST::Node,
-      pattern: T.any(String, Symbol),
-      kwargs: T.untyped,
-      block: T.untyped
-    ).returns(T.untyped)
+      node: ::RuboCop::AST::Node
+    ).returns(T::Enumerator[T.any(::RuboCop::AST::StrNode, ::RuboCop::AST::SymbolNode)])
   end
-  def build_with_dependency_node(node, *pattern, **kwargs, &block); end
-
   sig do
     params(
-      node: RuboCop::AST::Node,
-      pattern: T.any(String, Symbol),
-      kwargs: T.untyped,
-      block: T.untyped
-    ).returns(T::Boolean)
+      node: ::RuboCop::AST::Node,
+      block: T.proc.params(arg0: T.any(::RuboCop::AST::StrNode, ::RuboCop::AST::SymbolNode)).void
+    ).void
   end
-  def buildtime_dependency?(node, *pattern, **kwargs, &block); end
+  def build_with_dependency_node(node, &block); end
 
+  sig { params(node: ::RuboCop::AST::Node).returns(T.nilable(TrueClass)) }
+  def buildtime_dependency?(node); end
+
+  sig { params(node: ::RuboCop::AST::Node).returns(T::Enumerator[::RuboCop::AST::Node]) }
+  sig { params(node: ::RuboCop::AST::Node, block: T.proc.params(arg0: ::RuboCop::AST::Node).void).void }
+  def dependency_name_node(node, &block); end
+
+  sig { params(node: ::RuboCop::AST::Node).returns(T.nilable(TrueClass)) }
   sig do
-    params(
-      node: RuboCop::AST::Node,
-      pattern: T.any(String, Symbol),
-      kwargs: T.untyped,
-      block: T.untyped
-    ).returns(T.untyped)
+    type_parameters(:U)
+      .params(
+        node: ::RuboCop::AST::Node,
+        block: T.proc.returns(T.type_parameter(:U))
+      ).returns(T.nilable(T.type_parameter(:U)))
   end
-  def dependency_name_node(node, *pattern, **kwargs, &block); end
+  def depends_on_node?(node, &block); end
 
-  sig { params(node: RuboCop::AST::Node, kwargs: T.untyped, block: T.untyped).returns(T.untyped) }
-  def depends_on_node?(node, **kwargs, &block); end
+  sig { params(node: ::RuboCop::AST::Node).returns(T.nilable(TrueClass)) }
+  def negate_normal_dependency?(node); end
 
+  sig { params(node: ::RuboCop::AST::Node).returns(T.nilable(TrueClass)) }
+  def optional_dependency?(node); end
+
+  sig { params(node: ::RuboCop::AST::Node).returns(T.nilable(TrueClass)) }
+  def recommended_dependency?(node); end
+
+  sig { params(node: ::RuboCop::AST::Node).returns(T.nilable(TrueClass)) }
+  def test_dependency?(node); end
+
+  sig { params(node: ::RuboCop::AST::Node).returns(T.nilable(TrueClass)) }
   sig do
-    params(
-      node: RuboCop::AST::Node,
-      pattern: T.any(String, Symbol),
-      kwargs: T.untyped,
-      block: T.untyped
-    ).returns(T::Boolean)
+    type_parameters(:U)
+      .params(
+        node: ::RuboCop::AST::Node,
+        block: T.proc.returns(T.type_parameter(:U))
+      ).returns(T.nilable(T.type_parameter(:U)))
   end
-  def negate_normal_dependency?(node, *pattern, **kwargs, &block); end
-
-  sig do
-    params(
-      node: RuboCop::AST::Node,
-      pattern: T.any(String, Symbol),
-      kwargs: T.untyped,
-      block: T.untyped
-    ).returns(T::Boolean)
-  end
-  def optional_dependency?(node, *pattern, **kwargs, &block); end
-
-  sig do
-    params(
-      node: RuboCop::AST::Node,
-      pattern: T.any(String, Symbol),
-      kwargs: T.untyped,
-      block: T.untyped
-    ).returns(T::Boolean)
-  end
-  def recommended_dependency?(node, *pattern, **kwargs, &block); end
-
-  sig do
-    params(
-      node: RuboCop::AST::Node,
-      pattern: T.any(String, Symbol),
-      kwargs: T.untyped,
-      block: T.untyped
-    ).returns(T::Boolean)
-  end
-  def test_dependency?(node, *pattern, **kwargs, &block); end
-
-  sig { params(node: RuboCop::AST::Node, kwargs: T.untyped, block: T.untyped).returns(T.untyped) }
-  def uses_from_macos_node?(node, **kwargs, &block); end
+  def uses_from_macos_node?(node, &block); end
 end

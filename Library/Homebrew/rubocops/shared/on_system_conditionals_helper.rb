@@ -93,6 +93,5 @@ module RuboCop
   end
 end
 
-# Tapioca looks for node patterns in the file that first defines the module.
 require "rubocops/shared/on_system_conditionals_helper/blocks"
 require "rubocops/shared/on_system_conditionals_helper/conditions"

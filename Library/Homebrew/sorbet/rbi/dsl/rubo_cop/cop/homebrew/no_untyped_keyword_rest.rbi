@@ -6,16 +6,29 @@
 
 
 class RuboCop::Cop::Homebrew::NoUntypedKeywordRest
-  sig { params(node: RuboCop::AST::Node, kwargs: T.untyped, block: T.untyped).returns(T.untyped) }
-  def signature?(node, **kwargs, &block); end
+  sig { params(node: ::RuboCop::AST::Node).returns(T.nilable(TrueClass)) }
+  sig do
+    type_parameters(:U)
+      .params(
+        node: ::RuboCop::AST::Node,
+        block: T.proc.returns(T.type_parameter(:U))
+      ).returns(T.nilable(T.type_parameter(:U)))
+  end
+  def signature?(node, &block); end
 
   sig do
     params(
-      node: RuboCop::AST::Node,
-      pattern: T.any(String, Symbol),
-      kwargs: T.untyped,
-      block: T.untyped
-    ).returns(T.untyped)
+      node: ::RuboCop::AST::Node,
+      param1: T.any(::Proc, ::Regexp, ::Symbol, T::Module[T.anything], T::Range[T.anything], T::Set[T.anything])
+    ).returns(T.nilable(::RuboCop::AST::SendNode))
   end
-  def untyped_param_type(node, *pattern, **kwargs, &block); end
+  sig do
+    type_parameters(:U)
+      .params(
+        node: ::RuboCop::AST::Node,
+        param1: T.any(::Proc, ::Regexp, ::Symbol, T::Module[T.anything], T::Range[T.anything], T::Set[T.anything]),
+        block: T.proc.params(arg0: ::RuboCop::AST::SendNode).returns(T.type_parameter(:U))
+      ).returns(T.nilable(T.type_parameter(:U)))
+  end
+  def untyped_param_type(node, param1, &block); end
 end

@@ -8,14 +8,24 @@
 class RuboCop::Cop::FormulaAudit::ComponentsRedundancy
   sig do
     params(
-      node: RuboCop::AST::Node,
-      pattern: T.any(String, Symbol),
-      kwargs: T.untyped,
-      block: T.untyped
-    ).returns(T.untyped)
+      node: ::RuboCop::AST::Node
+    ).returns(T::Enumerator[[::RuboCop::AST::Node, ::RuboCop::AST::HashNode, ::RuboCop::AST::SendNode]])
   end
-  def url_with_revision_and_sha256(node, *pattern, **kwargs, &block); end
+  sig do
+    params(
+      node: ::RuboCop::AST::Node,
+      block: T.proc.params(arg0: ::RuboCop::AST::Node, arg1: ::RuboCop::AST::HashNode, arg2: ::RuboCop::AST::SendNode).void
+    ).void
+  end
+  def url_with_revision_and_sha256(node, &block); end
 
-  sig { params(node: RuboCop::AST::Node, kwargs: T.untyped, block: T.untyped).returns(T.untyped) }
-  def using_spec(node, **kwargs, &block); end
+  sig { params(node: ::RuboCop::AST::Node).returns(T.nilable(::RuboCop::AST::Node)) }
+  sig do
+    type_parameters(:U)
+      .params(
+        node: ::RuboCop::AST::Node,
+        block: T.proc.params(arg0: ::RuboCop::AST::Node).returns(T.type_parameter(:U))
+      ).returns(T.nilable(T.type_parameter(:U)))
+  end
+  def using_spec(node, &block); end
 end

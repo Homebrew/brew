@@ -36,10 +36,10 @@ module RuboCop
         # rubocop:disable InternalAffairs/OnSendWithoutOnCSend
         sig { params(node: RuboCop::AST::SendNode).void }
         def on_send(node)
-          return unless (receiver, obj = negate_include_call?(node))
-
-          add_offense(node) do |corrector|
-            corrector.replace(node, "#{receiver.source}.exclude?(#{obj.source})")
+          negate_include_call?(node) do |receiver, obj|
+            add_offense(node) do |corrector|
+              corrector.replace(node, "#{receiver.source}.exclude?(#{obj.source})")
+            end
           end
         end
         # rubocop:enable InternalAffairs/OnSendWithoutOnCSend

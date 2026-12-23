@@ -120,14 +120,14 @@ module RuboCop
           name_match ||= dependency_name_hash_match?(node, name) if type_match
         when :any
           type_match = true
-          name_match ||= required_dependency_name?(node, name) || false
-          name_match ||= dependency_name_hash_match?(node, name) || false
+          name_match ||= required_dependency_name?(node, name)
+          name_match ||= dependency_name_hash_match?(node, name)
         else
           type_match = false
         end
 
         @offensive_node = node if type_match || name_match
-        type_match && name_match
+        (type_match && name_match) || false
       end
 
       def_node_search :required_dependency?, <<~EOS

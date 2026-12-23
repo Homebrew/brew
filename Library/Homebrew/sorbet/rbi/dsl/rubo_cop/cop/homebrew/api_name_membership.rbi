@@ -6,6 +6,17 @@
 
 
 class RuboCop::Cop::Homebrew::ApiNameMembership
-  sig { params(node: RuboCop::AST::Node, kwargs: T.untyped, block: T.untyped).returns(T.untyped) }
-  def api_name_membership?(node, **kwargs, &block); end
+  sig do
+    params(
+      node: ::RuboCop::AST::Node
+    ).returns(T.nilable([::RuboCop::AST::ConstNode, ::Symbol, ::RuboCop::AST::Node]))
+  end
+  sig do
+    type_parameters(:U)
+      .params(
+        node: ::RuboCop::AST::Node,
+        block: T.proc.params(arg0: ::RuboCop::AST::ConstNode, arg1: ::Symbol, arg2: ::RuboCop::AST::Node).returns(T.type_parameter(:U))
+      ).returns(T.nilable(T.type_parameter(:U)))
+  end
+  def api_name_membership?(node, &block); end
 end

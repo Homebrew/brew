@@ -8,21 +8,29 @@
 class RuboCop::Cop::FormulaAudit::JavaVersions
   sig do
     params(
-      node: RuboCop::AST::Node,
-      pattern: T.any(String, Symbol),
-      kwargs: T.untyped,
-      block: T.untyped
-    ).returns(T.untyped)
+      node: ::RuboCop::AST::Node
+    ).returns(T::Enumerator[[::RuboCop::AST::SendNode, ::Symbol, T::Array[::RuboCop::AST::Node]]])
   end
-  def java_home_method_call(node, *pattern, **kwargs, &block); end
+  sig do
+    params(
+      node: ::RuboCop::AST::Node,
+      block: T.proc.params(arg0: ::RuboCop::AST::SendNode, arg1: ::Symbol, arg2: T::Array[::RuboCop::AST::Node]).void
+    ).void
+  end
+  def java_home_method_call(node, &block); end
 
   sig do
     params(
-      node: RuboCop::AST::Node,
-      pattern: T.any(String, Symbol),
-      kwargs: T.untyped,
-      block: T.untyped
-    ).returns(T.untyped)
+      node: ::RuboCop::AST::Node,
+      variable: T.any(::Proc, ::Regexp, ::Symbol, T::Module[T.anything], T::Range[T.anything], T::Set[T.anything])
+    ).returns(T::Enumerator[::RuboCop::AST::Node])
   end
-  def java_version_assignment(node, *pattern, **kwargs, &block); end
+  sig do
+    params(
+      node: ::RuboCop::AST::Node,
+      variable: T.any(::Proc, ::Regexp, ::Symbol, T::Module[T.anything], T::Range[T.anything], T::Set[T.anything]),
+      block: T.proc.params(arg0: ::RuboCop::AST::Node).void
+    ).void
+  end
+  def java_version_assignment(node, variable:, &block); end
 end

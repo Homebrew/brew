@@ -1003,10 +1003,7 @@ module RuboCop
 
           find_every_method_call_by_name(body_node, :depends_on).each do |method|
             param = parameters(method).fetch(0)
-            dep, option_child_nodes = hash_dep(param)
-            next if dep.nil? || option_child_nodes.empty?
-
-            option_child_nodes.each do |option|
+            hash_dep(param) do |dep, option|
               find_strings(option).each do |dependency|
                 next unless (match = regex_match_group(dependency, /(?:with(?:out)?-\w+|c\+\+11)/))
 
@@ -1143,7 +1140,7 @@ module RuboCop
         EOS
 
         def_node_matcher :hash_dep, <<~EOS
-          (hash (pair $(str _) $...))
+          (hash (pair $(str _) $_))
         EOS
 
         def_node_matcher :destructure_hash, <<~EOS

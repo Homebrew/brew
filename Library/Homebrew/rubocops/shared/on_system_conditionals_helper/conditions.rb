@@ -80,7 +80,6 @@ module RuboCop
           if_macos_version_node_search(body_node, os_version: macos_version_option) do |if_node, operator, else_node|
             next if node_is_allowed?(if_node, allowed_methods:, allowed_blocks:)
 
-            else_node = T.let(else_node, T.nilable(RuboCop::AST::Node))
             autocorrect = else_node.blank? && MACOS_VERSION_CONDITIONALS.key?(operator.to_s)
             on_system_method_string = if recommend_on_system && operator == :<
               "on_system"

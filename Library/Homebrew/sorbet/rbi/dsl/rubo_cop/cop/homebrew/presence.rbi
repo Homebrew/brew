@@ -6,9 +6,31 @@
 
 
 class RuboCop::Cop::Homebrew::Presence
-  sig { params(node: RuboCop::AST::Node, kwargs: T.untyped, block: T.untyped).returns(T.untyped) }
-  def redundant_negative_receiver_and_other(node, **kwargs, &block); end
+  sig do
+    params(
+      node: ::RuboCop::AST::Node
+    ).returns(T.nilable([T.nilable(::RuboCop::AST::Node), T.nilable(::RuboCop::AST::Node)]))
+  end
+  sig do
+    type_parameters(:U)
+      .params(
+        node: ::RuboCop::AST::Node,
+        block: T.proc.params(arg0: T.nilable(::RuboCop::AST::Node), arg1: T.nilable(::RuboCop::AST::Node)).returns(T.type_parameter(:U))
+      ).returns(T.nilable(T.type_parameter(:U)))
+  end
+  def redundant_negative_receiver_and_other(node, &block); end
 
-  sig { params(node: RuboCop::AST::Node, kwargs: T.untyped, block: T.untyped).returns(T.untyped) }
-  def redundant_receiver_and_other(node, **kwargs, &block); end
+  sig do
+    params(
+      node: ::RuboCop::AST::Node
+    ).returns(T.nilable([T.nilable(::RuboCop::AST::Node), T.nilable(::RuboCop::AST::Node)]))
+  end
+  sig do
+    type_parameters(:U)
+      .params(
+        node: ::RuboCop::AST::Node,
+        block: T.proc.params(arg0: T.nilable(::RuboCop::AST::Node), arg1: T.nilable(::RuboCop::AST::Node)).returns(T.type_parameter(:U))
+      ).returns(T.nilable(T.type_parameter(:U)))
+  end
+  def redundant_receiver_and_other(node, &block); end
 end

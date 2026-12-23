@@ -8,11 +8,14 @@
 class RuboCop::Cop::FormulaAudit::Test
   sig do
     params(
-      node: RuboCop::AST::Node,
-      pattern: T.any(String, Symbol),
-      kwargs: T.untyped,
-      block: T.untyped
-    ).returns(T.untyped)
+      node: ::RuboCop::AST::Node
+    ).returns(T::Enumerator[[::Symbol, ::RuboCop::AST::Node, T::Array[::RuboCop::AST::Node]]])
   end
-  def test_calls(node, *pattern, **kwargs, &block); end
+  sig do
+    params(
+      node: ::RuboCop::AST::Node,
+      block: T.proc.params(arg0: ::Symbol, arg1: ::RuboCop::AST::Node, arg2: T::Array[::RuboCop::AST::Node]).void
+    ).void
+  end
+  def test_calls(node, &block); end
 end

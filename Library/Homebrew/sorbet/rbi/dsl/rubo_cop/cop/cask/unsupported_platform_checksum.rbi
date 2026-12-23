@@ -6,23 +6,11 @@
 
 
 class RuboCop::Cop::Cask::UnsupportedPlatformChecksum
-  sig do
-    params(
-      node: RuboCop::AST::Node,
-      pattern: T.any(String, Symbol),
-      kwargs: T.untyped,
-      block: T.untyped
-    ).returns(T.untyped)
-  end
-  def depends_on_calls(node, *pattern, **kwargs, &block); end
+  sig { params(node: ::RuboCop::AST::Node).returns(T::Enumerator[::RuboCop::AST::SendNode]) }
+  sig { params(node: ::RuboCop::AST::Node, block: T.proc.params(arg0: ::RuboCop::AST::SendNode).void).void }
+  def depends_on_calls(node, &block); end
 
-  sig do
-    params(
-      node: RuboCop::AST::Node,
-      pattern: T.any(String, Symbol),
-      kwargs: T.untyped,
-      block: T.untyped
-    ).returns(T.untyped)
-  end
-  def sha256_calls(node, *pattern, **kwargs, &block); end
+  sig { params(node: ::RuboCop::AST::Node).returns(T::Enumerator[::RuboCop::AST::SendNode]) }
+  sig { params(node: ::RuboCop::AST::Node, block: T.proc.params(arg0: ::RuboCop::AST::SendNode).void).void }
+  def sha256_calls(node, &block); end
 end

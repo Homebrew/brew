@@ -8,57 +8,102 @@
 module RuboCop::Cop::OnSystemConditionalsHelper
   sig do
     params(
-      node: RuboCop::AST::Node,
-      pattern: T.any(String, Symbol),
-      kwargs: T.untyped,
-      block: T.untyped
-    ).returns(T.untyped)
+      node: ::RuboCop::AST::Node,
+      method: T.any(::Proc, ::Regexp, ::Symbol, T::Module[T.anything], T::Range[T.anything], T::Set[T.anything])
+    ).returns(T::Enumerator[::RuboCop::AST::SendNode])
   end
-  def hardware_cpu_search(node, *pattern, **kwargs, &block); end
+  sig do
+    params(
+      node: ::RuboCop::AST::Node,
+      method: T.any(::Proc, ::Regexp, ::Symbol, T::Module[T.anything], T::Range[T.anything], T::Set[T.anything]),
+      block: T.proc.params(arg0: ::RuboCop::AST::SendNode).void
+    ).void
+  end
+  def hardware_cpu_search(node, method:, &block); end
 
   sig do
     params(
-      node: RuboCop::AST::Node,
-      pattern: T.any(String, Symbol),
-      kwargs: T.untyped,
-      block: T.untyped
-    ).returns(T.untyped)
+      node: ::RuboCop::AST::Node,
+      arch: T.any(::Proc, ::Regexp, ::Symbol, T::Module[T.anything], T::Range[T.anything], T::Set[T.anything])
+    ).returns(T::Enumerator[[::RuboCop::AST::IfNode, T.nilable(::RuboCop::AST::Node)]])
   end
-  def if_arch_node_search(node, *pattern, **kwargs, &block); end
+  sig do
+    params(
+      node: ::RuboCop::AST::Node,
+      arch: T.any(::Proc, ::Regexp, ::Symbol, T::Module[T.anything], T::Range[T.anything], T::Set[T.anything]),
+      block: T.proc.params(arg0: ::RuboCop::AST::IfNode, arg1: T.nilable(::RuboCop::AST::Node)).void
+    ).void
+  end
+  def if_arch_node_search(node, arch:, &block); end
 
   sig do
     params(
-      node: RuboCop::AST::Node,
-      pattern: T.any(String, Symbol),
-      kwargs: T.untyped,
-      block: T.untyped
-    ).returns(T.untyped)
+      node: ::RuboCop::AST::Node,
+      base_os: T.any(::Proc, ::Regexp, ::Symbol, T::Module[T.anything], T::Range[T.anything], T::Set[T.anything])
+    ).returns(T::Enumerator[[::RuboCop::AST::IfNode, T.nilable(::RuboCop::AST::Node)]])
   end
-  def if_base_os_node_search(node, *pattern, **kwargs, &block); end
+  sig do
+    params(
+      node: ::RuboCop::AST::Node,
+      base_os: T.any(::Proc, ::Regexp, ::Symbol, T::Module[T.anything], T::Range[T.anything], T::Set[T.anything]),
+      block: T.proc.params(arg0: ::RuboCop::AST::IfNode, arg1: T.nilable(::RuboCop::AST::Node)).void
+    ).void
+  end
+  def if_base_os_node_search(node, base_os:, &block); end
 
   sig do
     params(
-      node: RuboCop::AST::Node,
-      pattern: T.any(String, Symbol),
-      kwargs: T.untyped,
-      block: T.untyped
-    ).returns(T.untyped)
+      node: ::RuboCop::AST::Node,
+      os_version: T.any(::Proc, ::Regexp, ::Symbol, T::Module[T.anything], T::Range[T.anything], T::Set[T.anything])
+    ).returns(T::Enumerator[[::RuboCop::AST::IfNode, ::Symbol, T.nilable(::RuboCop::AST::Node)]])
   end
-  def if_macos_version_node_search(node, *pattern, **kwargs, &block); end
+  sig do
+    params(
+      node: ::RuboCop::AST::Node,
+      os_version: T.any(::Proc, ::Regexp, ::Symbol, T::Module[T.anything], T::Range[T.anything], T::Set[T.anything]),
+      block: T.proc.params(arg0: ::RuboCop::AST::IfNode, arg1: ::Symbol, arg2: T.nilable(::RuboCop::AST::Node)).void
+    ).void
+  end
+  def if_macos_version_node_search(node, os_version:, &block); end
 
   sig do
     params(
-      node: RuboCop::AST::Node,
-      pattern: T.any(String, Symbol),
-      kwargs: T.untyped,
-      block: T.untyped
-    ).returns(T.untyped)
+      node: ::RuboCop::AST::Node,
+      os_version: T.any(::Proc, ::Regexp, ::Symbol, T::Module[T.anything], T::Range[T.anything], T::Set[T.anything])
+    ).returns(T::Enumerator[::RuboCop::AST::SendNode])
   end
-  def macos_version_comparison_search(node, *pattern, **kwargs, &block); end
+  sig do
+    params(
+      node: ::RuboCop::AST::Node,
+      os_version: T.any(::Proc, ::Regexp, ::Symbol, T::Module[T.anything], T::Range[T.anything], T::Set[T.anything]),
+      block: T.proc.params(arg0: ::RuboCop::AST::SendNode).void
+    ).void
+  end
+  def macos_version_comparison_search(node, os_version:, &block); end
 
-  sig { params(node: RuboCop::AST::Node, kwargs: T.untyped, block: T.untyped).returns(T.untyped) }
-  def on_macos_version_method_call(node, **kwargs, &block); end
+  sig do
+    params(
+      node: ::RuboCop::AST::Node,
+      on_method: T.any(::Proc, ::Regexp, ::Symbol, T::Module[T.anything], T::Range[T.anything], T::Set[T.anything])
+    ).returns(T.nilable(T::Array[::Symbol]))
+  end
+  sig do
+    type_parameters(:U)
+      .params(
+        node: ::RuboCop::AST::Node,
+        on_method: T.any(::Proc, ::Regexp, ::Symbol, T::Module[T.anything], T::Range[T.anything], T::Set[T.anything]),
+        block: T.proc.params(arg0: T::Array[::Symbol]).returns(T.type_parameter(:U))
+      ).returns(T.nilable(T.type_parameter(:U)))
+  end
+  def on_macos_version_method_call(node, on_method:, &block); end
 
-  sig { params(node: RuboCop::AST::Node, kwargs: T.untyped, block: T.untyped).returns(T.untyped) }
-  def on_system_method_call(node, **kwargs, &block); end
+  sig { params(node: ::RuboCop::AST::Node).returns(T.nilable(::Symbol)) }
+  sig do
+    type_parameters(:U)
+      .params(
+        node: ::RuboCop::AST::Node,
+        block: T.proc.params(arg0: ::Symbol).returns(T.type_parameter(:U))
+      ).returns(T.nilable(T.type_parameter(:U)))
+  end
+  def on_system_method_call(node, &block); end
 end

@@ -9,6 +9,28 @@ class RuboCop::Cop::Cask::OnSystemConditionals
   sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
   def cask_body(*args, &block); end
 
+  sig { params(node: ::RuboCop::AST::Node).returns(T::Enumerator[[::RuboCop::AST::BlockNode, ::Symbol, ::String]]) }
+  sig do
+    params(
+      node: ::RuboCop::AST::Node,
+      block: T.proc.params(arg0: ::RuboCop::AST::BlockNode, arg1: ::Symbol, arg2: ::String).void
+    ).void
+  end
+  def sha256_on_arch_stanzas(node, &block); end
+
   sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
   def toplevel_stanzas(*args, &block); end
+
+  sig do
+    params(
+      node: ::RuboCop::AST::Node
+    ).returns(T::Enumerator[[::RuboCop::AST::BlockNode, ::Symbol, ::String, ::String]])
+  end
+  sig do
+    params(
+      node: ::RuboCop::AST::Node,
+      block: T.proc.params(arg0: ::RuboCop::AST::BlockNode, arg1: ::Symbol, arg2: ::String, arg3: ::String).void
+    ).void
+  end
+  def version_and_sha256_on_arch_stanzas(node, &block); end
 end

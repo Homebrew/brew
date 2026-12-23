@@ -6,6 +6,13 @@
 
 
 class RuboCop::Cop::Homebrew::SafeNavigationWithBlank
-  sig { params(node: RuboCop::AST::Node, kwargs: T.untyped, block: T.untyped).returns(T.untyped) }
-  def safe_navigation_blank_in_conditional?(node, **kwargs, &block); end
+  sig { params(node: ::RuboCop::AST::Node).returns(T.nilable(::RuboCop::AST::CsendNode)) }
+  sig do
+    type_parameters(:U)
+      .params(
+        node: ::RuboCop::AST::Node,
+        block: T.proc.params(arg0: ::RuboCop::AST::CsendNode).returns(T.type_parameter(:U))
+      ).returns(T.nilable(T.type_parameter(:U)))
+  end
+  def safe_navigation_blank_in_conditional?(node, &block); end
 end
