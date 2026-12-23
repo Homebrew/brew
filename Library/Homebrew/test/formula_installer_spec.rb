@@ -991,6 +991,37 @@ RSpec.describe FormulaInstaller do
     end
   end
 
+  describe "#prepare_dependency" do
+    let(:dependency_formula) do
+      formula "homebrew-outdated-keg-only-dependency" do
+        T.bind(self, T.class_of(Formula))
+        url "foo-2.0"
+        keg_only "testing"
+      end
+    end
+
+    test_each([true, false]) do |on_request|
+      context "with an outdated keg-only dependency installed with on_request=#{on_request}" do
+        before do
+          old_prefix = dependency_formula.rack/"1.0"
+          old_prefix.mkpath
+          tab = Tab.empty
+          tab.tabfile = old_prefix/AbstractTab::FILENAME
+          tab.installed_on_request = on_request
+          tab.write
+          Keg.new(old_prefix).optlink
+        end
+
+        it "preserves on_request when upgrading it as a dependency" do
+          dependency = instance_double(Dependency, options: Options.new)
+          installer, = described_class.new(Testball.new).prepare_dependency(dependency, dependency_formula)
+
+          expect(installer.installed_on_request?).to be(on_request)
+        end
+      end
+    end
+  end
+
   describe "#verified_dependency_installers" do
     let(:installer) { described_class.new(Testball.new) }
 
@@ -1030,7 +1061,7 @@ RSpec.describe FormulaInstaller do
 
     before do
       allow(dependency_formula).to receive_messages(
-        linked_keg:                instance_double(Pathname, directory?: false),
+        linked_keg:                instance_double(Pathname, directory?: false, symlink?: false),
         latest_version_installed?: false,
         tap:                       nil,
         any_version_installed?:    true,

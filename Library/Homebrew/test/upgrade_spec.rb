@@ -141,6 +141,17 @@ RSpec.describe Homebrew::Upgrade do
 
         expect(installers.map(&:link_keg)).to eq([false])
       end
+
+      test_each([true, false]) do |on_request|
+        it "preserves on_request=#{on_request} from the keg's receipt" do
+          tab = Tab.create(test_formula)
+          tab.installed_on_request = on_request
+          tab.write
+
+          installers = described_class.formula_installers([test_formula], flags: [])
+          expect(installers.map(&:installed_on_request?)).to eq([on_request])
+        end
+      end
     end
 
     context "when installed dependencies satisfy the bottle metadata" do
