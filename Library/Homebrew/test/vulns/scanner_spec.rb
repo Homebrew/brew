@@ -5,7 +5,7 @@ require "vulns/scanner"
 
 RSpec.describe Homebrew::Vulns::Scanner do
   describe ".resolved_ids" do
-    it "collects security-type resolves across all patches, uppercased and deduplicated" do
+    it "collects security-type resolves across all patches, deduplicated with their casing kept" do
       patches = [
         { "url"      => "https://deb.debian.org/foo.debian.tar.xz",
           "resolves" => [{ "type" => "security", "id" => "CVE-2016-2399" },
@@ -15,7 +15,7 @@ RSpec.describe Homebrew::Vulns::Scanner do
                          { "type" => "security", "id" => "CVE-2017-9122" }] },
       ]
       expect(described_class.resolved_ids(patches))
-        .to eq ["CVE-2016-2399", "CVE-2017-9122", "GHSA-XR7R-F8XQ-VFVV"]
+        .to eq ["CVE-2016-2399", "CVE-2017-9122", "GHSA-xr7r-f8xq-vfvv"]
     end
 
     it "ignores defect-type resolves" do
@@ -551,6 +551,13 @@ RSpec.describe Homebrew::Vulns::Scanner do
         expect(results.findings.fetch(0).open).to eq []
         expect(results.findings.fetch(0).patched.map(&:id)).to eq ["GHSA-x"]
         expect(results.any_open?).to be false
+      end
+
+      it "matches patches that resolve the GHSA identifier" do
+        allow(libquicktime).to receive(:serialized_patches)
+          .and_return([{ "resolves" => [{ "type" => "security", "id" => "GHSA-x" }] }])
+
+        expect(described_class.new([libquicktime]).scan.findings.fetch(0).patched.map(&:id)).to eq ["GHSA-x"]
       end
     end
 
