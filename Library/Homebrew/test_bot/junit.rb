@@ -8,6 +8,8 @@ module Homebrew
     class Junit
       sig { params(tests: T::Array[Test]).void }
       def initialize(tests)
+        # Steps run in child processes, so REXML may have been installed since this process started.
+        Utils::GemSetup.add_installed_bundler_load_paths!
         require "rexml/document"
         require "rexml/xmldecl"
         require "rexml/cdata"

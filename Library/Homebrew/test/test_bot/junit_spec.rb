@@ -42,6 +42,27 @@ RSpec.describe Homebrew::TestBot::Junit do
       end
     end
 
+    context "when a step installed gems in a child process" do
+      sig { returns(String) }
+      let(:gem_path) { (mktmpdir/"gem").to_s }
+
+      around do |example|
+        load_path = $LOAD_PATH.dup
+        example.run
+      ensure
+        $LOAD_PATH.replace(load_path) if load_path
+        Utils::GemSetup.remove_missing_bundler_load_paths!(0)
+      end
+
+      it "adds the installed gems to the load path" do
+        $LOAD_PATH.unshift(gem_path)
+        Utils::GemSetup.remove_missing_bundler_load_paths!(1)
+        FileUtils.mkdir_p gem_path
+
+        expect { described_class.new([]) }.to change { $LOAD_PATH.include?(gem_path) }.from(false).to(true)
+      end
+    end
+
     context "with failed and ignored steps" do
       sig { returns(Homebrew::TestBot::Junit) }
       subject(:junit) do
