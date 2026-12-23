@@ -470,12 +470,8 @@ module Homebrew
 
     sig { params(download_key: Pathname, downloaded_path: Pathname).void }
     def create_symlinks_for_shared_download(download_key, downloaded_path)
-      # Copy the sets, as `enqueue` can add to them while they are being iterated over.
+      # Copy the set, as `enqueue` can add to it while it is being iterated over.
       targets = @symlink_targets.fetch(download_key, Set.new).to_a
-      if downloaded_path != download_key
-        @symlink_targets[downloaded_path] ||= Set.new.compare_by_identity
-        targets = @symlink_targets.fetch(downloaded_path).merge(targets).to_a
-      end
       @symlink_mutex.synchronize do
         targets.each do |target|
           downloader = target.downloader

@@ -171,6 +171,27 @@ RSpec.describe CurlDownloadStrategy do
     end
   end
 
+  context "when another download is still running after the wait limit" do
+    before do
+      stub_const("DownloadLock::MAX_WAIT_SECONDS", 0)
+      prepare_partial_download
+      allow(strategy).to receive(:system_command)
+        .and_return(instance_double(SystemCommand::Result, success?: true, stdout: "", assert_success!: nil))
+    end
+
+    it "continues if only the URL is the same" do
+      DownloadLock.new(strategy.cache_prefix).with_lock do
+        expect { strategy.fetch }.to output(/Waiting for another Homebrew process/).to_stderr
+      end
+    end
+
+    it "fails if the incomplete file is the same" do
+      DownloadLock.new(strategy.temporary_path).with_lock do
+        expect { strategy.fetch }.to raise_error(OperationInProgressError)
+      end
+    end
+  end
+
   describe "#fetch with a timeout and no cached download" do
     let(:start_time) { Time.at(1_700_000_000) }
 

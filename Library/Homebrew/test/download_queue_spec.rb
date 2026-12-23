@@ -349,6 +349,35 @@ RSpec.describe Homebrew::DownloadQueue do
     end
   end
 
+  context "when downloads with different keys share a cached file" do
+    let(:downloader) { CurlDownloadStrategy.new("https://brew.sh/testball-0.1.tbz", "testball", "0.1") }
+    let(:other_downloadable) do
+      instance_double(
+        Downloadable,
+        download_key:                    HOMEBREW_CACHE/"downloads/testball",
+        checksum:                        nil,
+        downloaded_and_valid?:           false,
+        downloader:                      nil,
+        download_queue_message:          "Resource testball",
+        staged_path_from_download_queue: nil,
+      )
+    end
+
+    before do
+      allow(downloadable).to receive(:downloader).and_return(downloader)
+      allow(retryable_download).to receive(:fetch).and_return(cached_download)
+    end
+
+    it "creates each symlink once" do
+      symlink_targets = []
+      allow(downloader).to receive(:create_symlink_to_cached_download) { |target| symlink_targets << target }
+      [downloadable, other_downloadable].each { |download| download_queue.enqueue(download) }
+      download_queue.fetch
+
+      expect([symlink_targets, download_queue.failed_downloads]).to eq([[cached_download], []])
+    end
+  end
+
   context "when downloads share a cached file" do
     let(:shared_downloadable) do
       instance_double(

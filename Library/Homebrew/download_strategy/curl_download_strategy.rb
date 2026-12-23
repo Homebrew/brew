@@ -48,11 +48,12 @@ class CurlDownloadStrategy < AbstractFileDownloadStrategy
     headers ||= []
     headers << header if header
 
+    custom_user_agent = user_agent if user_agent != :default
     # Redirects can strip headers after the queue has keyed the download.
     use_download_headers = instance_of?(CurlDownloadStrategy) && url.start_with?("http://", "https://") &&
                            url.exclude?(EnvSensitive::DEFERRED_PLACEHOLDER_PREFIX) && mirrors.empty? &&
                            Homebrew::EnvConfig.artifact_domain.blank? &&
-                           [headers, user, cookies, referer, user_agent].none?(&:present?)
+                           [headers, user, cookies, referer, custom_user_agent].none?(&:present?)
     @use_download_headers = T.let(use_download_headers, T::Boolean)
     super
   end
@@ -86,8 +87,15 @@ class CurlDownloadStrategy < AbstractFileDownloadStrategy
     @fetch_end_time = Time.now + timeout if timeout
 
     download_lock = DownloadLock.new(temporary_path)
+    # The temporary path can differ between downloads of the same URL.
+    url_lock = DownloadLock.new(cache_prefix)
     begin
       download_lock.lock_or_wait(quiet: quiet?, timeout: Utils::Timer.remaining!(@fetch_end_time))
+      begin
+        url_lock.lock_or_wait(quiet: quiet?, timeout: Utils::Timer.remaining!(@fetch_end_time))
+      rescue OperationInProgressError
+        # A slow download with another temporary path should not fail this one.
+      end
 
       @defer_filename = use_download_headers? && @cached_location.nil? && @resolved_info_cache.exclude?(url) &&
                         cache_empty? && !temporary_path.exist?
@@ -190,6 +198,7 @@ class CurlDownloadStrategy < AbstractFileDownloadStrategy
         retry
       end
     ensure
+      url_lock.unlock(unlink: true)
       download_lock.unlock(unlink: true)
     end
   rescue Timeout::Error => e

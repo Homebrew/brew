@@ -70,6 +70,14 @@ RSpec.describe Cask::Download, :cask do
     end
   end
 
+  describe "#download_key" do
+    it "does not look up the filename before downloading" do
+      download = described_class.new(Cask::Cask.new("key") { url "https://example.com/app.zip" })
+      expect(download.downloader).not_to receive(:curl_headers)
+      download.download_key
+    end
+  end
+
   describe "#fetch" do
     it "applies --require-sha to a file downloaded for another cask" do
       download = described_class.new(Cask::CaskLoader.from_path(cask_path("no-checksum")), require_sha: true)
