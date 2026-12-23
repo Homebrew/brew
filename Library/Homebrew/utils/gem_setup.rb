@@ -1,4 +1,4 @@
-# typed: true  # rubocop:disable Sorbet/StrictSigil
+# typed: strict
 # frozen_string_literal: true
 
 # Never `require` anything in this file (except English). It needs to be able to
@@ -188,7 +188,7 @@ module Utils
 
         # Write the file atomically, in case we're working parallel
         require "tempfile"
-        tmpfile = Tempfile.new([GEM_GROUPS_FILE.basename.to_s, "~"], GEM_GROUPS_FILE.dirname)
+        tmpfile = Tempfile.new([GEM_GROUPS_FILE.basename.to_s, "~"], GEM_GROUPS_FILE.dirname.to_s)
         path = tmpfile.path
         return if path.nil?
 
