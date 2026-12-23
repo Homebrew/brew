@@ -1418,6 +1418,16 @@ RSpec.describe Cask::Installer, :cask do
   end
 
   describe "#load_installed_caskfile!" do
+    it "recovers the installed version when the installed caskfile contains invalid JSON" do
+      InstallHelper.stub_cask_installation(Cask::CaskLoader.from_path(cask_path("outdated/local-caffeine")))
+      installer = described_class.new(Cask::CaskLoader.from_path(cask_path("local-caffeine")))
+      installer.cask.installed_caskfile&.write("not json")
+
+      installer.load_installed_caskfile!
+
+      expect(installer.cask.version).to eq("1.2.2")
+    end
+
     context "with recoverable metadata and a broken installed caskfile" do
       let(:cask) { Cask::CaskLoader.from_path(cask_path("local-caffeine")) }
 
