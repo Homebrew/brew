@@ -1004,7 +1004,9 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
       dep_formula,
       options:,
       link_keg:,
-      installed_on_request:       dep_formula.any_version_installed? && tab&.installed_on_request == true,
+      # Keg-only and unlinked formulae have no linked keg, so fall back to the receipt an upgrade would read.
+      installed_on_request:       dep_formula.any_version_installed? &&
+                                  (tab || Tab.for_formula(dep_formula)).installed_on_request,
       force_bottle:               false,
       include_test_formulae:      @include_test_formulae,
       build_from_source_formulae: @build_from_source_formulae,
