@@ -46,10 +46,16 @@ module Homebrew
           raise UsageError, "`#{cmd}` is an unknown command."
         end
 
+        # `global.rb` deletes these but the profiled process loads it again.
+        env = {
+          "HOMEBREW_MACOS_ARM_DEFAULT_PREFIX" => HOMEBREW_MACOS_ARM_DEFAULT_PREFIX,
+          "HOMEBREW_LINUX_DEFAULT_PREFIX"     => HOMEBREW_LINUX_DEFAULT_PREFIX,
+        }
+
         if args.timings?
           output_filename = "prof/timings.json"
           SystemCommand.safe_system(*HOMEBREW_RUBY_EXEC_ARGS, brew_rb, *args.named,
-                                    env: { "HOMEBREW_PHASE_TIMINGS" => output_filename })
+                                    env: { **env, "HOMEBREW_PHASE_TIMINGS" => output_filename })
           ohai "Phase timings written to #{output_filename}"
           return
         end
@@ -57,7 +63,7 @@ module Homebrew
         Utils::GemSetup.setup_gem_environment!
 
         if args.stackprof?
-          with_env HOMEBREW_STACKPROF: "1" do
+          with_env(**env, "HOMEBREW_STACKPROF" => "1") do
             system(*HOMEBREW_RUBY_EXEC_ARGS, brew_rb, *args.named)
           end
           output_filename = "prof/d3-flamegraph.html"
@@ -81,6 +87,7 @@ module Homebrew
             "-r", (HOMEBREW_LIBRARY_PATH/"prof/vernier_fork_guard").to_s, brew_rb,
             args: args.named,
             env:  {
+              **env,
               "HOMEBREW_SPAWN_SYSTEM"       => "1",
               "VERNIER_ALLOCATION_INTERVAL" => "500",
               "VERNIER_OUTPUT"              => output_filename,
@@ -92,7 +99,7 @@ module Homebrew
         else
           output_filename = "prof/call_stack.html"
           SystemCommand.safe_system "ruby-prof", "--printer=call_stack", "--file=#{output_filename}", brew_rb, "--",
-                                    args: args.named
+                                    env:, args: args.named
           # Match the stackprof behaviour above: generating the file is useful
           # in non-interactive runs but launching a browser is not.
           Utils::Browser.open output_filename if $stdout.tty?
