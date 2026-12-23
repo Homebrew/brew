@@ -56,15 +56,16 @@ module Homebrew
         # These must define `cask?`, and `formula?` methods.
         # Since only one command is typically loaded at a time, this alias is not expected to be available at runtime.
         args:            T.any(Homebrew::Cmd::Desc::Args, Homebrew::Cmd::InstallCmd::Args, Homebrew::Cmd::SearchCmd::Args),
+        loadable_only:   T::Boolean,
       ).returns([T::Array[String], T::Array[String]])
     }
-    def self.search_names(string_or_regex, args)
+    def self.search_names(string_or_regex, args, loadable_only: false)
       if !args.formula? && !args.cask? # both
-        [search_formulae(string_or_regex), search_casks(string_or_regex)]
+        [search_formulae(string_or_regex, loadable_only:), search_casks(string_or_regex, loadable_only:)]
       elsif args.formula?
-        [search_formulae(string_or_regex), []]
+        [search_formulae(string_or_regex, loadable_only:), []]
       elsif args.cask?
-        [[], search_casks(string_or_regex)]
+        [[], search_casks(string_or_regex, loadable_only:)]
       else
         [[], []]
       end

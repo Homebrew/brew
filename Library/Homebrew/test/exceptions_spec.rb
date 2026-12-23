@@ -73,6 +73,14 @@ RSpec.describe "Exception" do
       end
     end
 
+    describe "#did_you_mean" do
+      it "suggests a similar formula name once when several taps have it" do
+        allow(Formula).to receive(:full_names).and_return(%w[foo/bar/twin foo/baz/twin])
+
+        expect(described_class.new("twim").did_you_mean).to eq("Did you mean twin?")
+      end
+    end
+
     context "without a dependent" do
       it(:to_s) { expect(error.to_s).to match(/^No available formula with the name "foo"\./) }
     end

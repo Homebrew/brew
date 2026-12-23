@@ -114,6 +114,24 @@ RSpec.describe Utils do
     end
   end
 
+  describe ".fuzzy_search" do
+    it "matches a likely misspelling against names without their tap" do
+      expect(described_class.fuzzy_search(%w[testball foo/bar/twin], "twim")).to eq(["twin"])
+    end
+  end
+
+  describe ".fuzzy_search_full_names" do
+    it "returns every full name that the name is a likely misspelling of" do
+      full_names = %w[testball twin foo/bar/twin foo/baz/twin]
+
+      expect(described_class.fuzzy_search_full_names(full_names, "twim")).to eq(%w[twin foo/bar/twin foo/baz/twin])
+    end
+
+    it "matches a likely misspelling of a full name" do
+      expect(described_class.fuzzy_search_full_names(%w[foo/bar/twin], "foo/bar/twim")).to eq(["foo/bar/twin"])
+    end
+  end
+
   describe ".tap_from_full_name" do
     it "returns the tap for a full name" do
       expect(described_class.tap_from_full_name("homebrew/core/wget")).to eq("homebrew/core")
