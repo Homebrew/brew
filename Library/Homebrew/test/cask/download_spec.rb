@@ -55,7 +55,29 @@ RSpec.describe Cask::Download, :cask do
     end
   end
 
+  describe "#eql?" do
+    let(:downloads) do
+      [nil, :no_check].map do |checksum|
+        described_class.new(Cask::Cask.new("checksum") do
+          url "https://brew.sh/example.zip"
+          sha256 checksum if checksum
+        end)
+      end
+    end
+
+    it "distinguishes a missing checksum from `sha256 :no_check`" do
+      expect(downloads.uniq.count).to eq(2)
+    end
+  end
+
   describe "#fetch" do
+    it "applies --require-sha to a file downloaded for another cask" do
+      download = described_class.new(Cask::CaskLoader.from_path(cask_path("no-checksum")), require_sha: true)
+
+      expect { download.verify_download_integrity(TEST_FIXTURE_DIR/"cask/caffeine.zip") }
+        .to raise_error(Cask::CaskError, /--require-sha/)
+    end
+
     it "fails before downloading if sha256 :no_check is used with --require-sha", :aggregate_failures do
       no_checksum = Cask::CaskLoader.from_path(cask_path("no-checksum"))
       download = described_class.new(no_checksum, require_sha: true)
@@ -201,7 +223,8 @@ RSpec.describe Cask::Download, :cask do
 
   describe "#verify_download_integrity" do
     subject(:verification) do
-      cask = instance_double(Cask::Cask, token: "cask", sha256: expected_sha256, tap:)
+      cask = instance_double(Cask::Cask, token: "cask", sha256: expected_sha256, tap:,
+                                         on_system_blocks_exist?: false, loaded_from_api?: false)
       described_class.new(cask).verify_download_integrity(downloaded_path)
     end
 
