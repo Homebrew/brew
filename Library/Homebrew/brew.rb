@@ -14,7 +14,7 @@ if ENV["HOMEBREW_STACKPROF"]
   StackProf.start(mode: :wall, raw: true)
 end
 
-raise "HOMEBREW_BREW_FILE was not exported. Please call bin/brew directly." unless ENV["HOMEBREW_BREW_FILE"]
+raise "HOMEBREW_BREW_FILE was not exported! Please call bin/brew directly!" unless ENV["HOMEBREW_BREW_FILE"]
 if $PROGRAM_NAME != __FILE__ && !$PROGRAM_NAME.end_with?("/bin/ruby-prof")
   raise "#{__FILE__} must not be loaded via `require`."
 end

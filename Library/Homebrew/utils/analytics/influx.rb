@@ -132,7 +132,7 @@ module Utils
 
           stderr = stderr_file.read
           if stderr.include?("unauthenticated")
-            odie "Could not authenticate with InfluxDB. Please check your `$HOMEBREW_INFLUXDB_TOKEN`."
+            odie "Could not authenticate with InfluxDB! Please check your `$HOMEBREW_INFLUXDB_TOKEN`!"
           end
           odie "InfluxDB query failed:\n#{stderr}"
         end
@@ -147,9 +147,9 @@ module Utils
         require "utils/analytics"
         require "json"
 
-        odie "`$HOMEBREW_NO_ANALYTICS` is set." if ENV["HOMEBREW_NO_ANALYTICS"]
+        odie "`$HOMEBREW_NO_ANALYTICS` is set!" if ENV["HOMEBREW_NO_ANALYTICS"]
 
-        odie "No InfluxDB credentials found in `$HOMEBREW_INFLUXDB_TOKEN`." unless ENV["HOMEBREW_INFLUXDB_TOKEN"]
+        odie "No InfluxDB credentials found in `$HOMEBREW_INFLUXDB_TOKEN`!" unless ENV["HOMEBREW_INFLUXDB_TOKEN"]
 
         max_days_ago = (Date.today - FIRST_INFLUXDB_ANALYTICS_DATE).to_s.to_i
         if days_ago > max_days_ago

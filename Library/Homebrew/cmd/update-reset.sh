@@ -15,7 +15,7 @@ git()
     GIT_EXECUTABLE="$("${HOMEBREW_LIBRARY}/Homebrew/shims/shared/git" --homebrew=print-path)"
     if [[ -z "${GIT_EXECUTABLE}" ]]
     then
-      odie "Can't find a working Git."
+      odie "Can't find a working Git!"
     fi
   fi
   # Disable Git hooks (e.g. a core.hooksPath set by `git lfs install`),
@@ -48,7 +48,7 @@ homebrew-update-reset()
         then
           REPOS+=("${option}")
         else
-          onoe "${option} is not a Git repository."
+          onoe "${option} is not a Git repository!"
           brew help update-reset
           exit 1
         fi

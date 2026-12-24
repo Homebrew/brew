@@ -168,7 +168,7 @@ setup-os-details()
     # Refuse to run on pre-Big Sur
     if [[ "${HOMEBREW_MACOS_VERSION_NUMERIC}" -lt "${HOMEBREW_MACOS_OLDEST_ALLOWED_NUMERIC}" ]]
     then
-      printf "ERROR: Your version of macOS (%s) is too old to run Homebrew.\\n" "${HOMEBREW_MACOS_VERSION}" >&2
+      printf "ERROR: Your version of macOS (%s) is too old to run Homebrew!\\n" "${HOMEBREW_MACOS_VERSION}" >&2
       printf "         For this macOS version see: https://www.macports.org\\n" >&2
       printf "\\n" >&2
     fi
@@ -179,7 +179,7 @@ setup-os-details()
     then
       if ! grep -qE '^(flags|Features).*\bssse3\b' /proc/cpuinfo
       then
-        odie "Homebrew's x86_64 support on Linux requires a CPU with SSSE3 support."
+        odie "Homebrew's x86_64 support on Linux requires a CPU with SSSE3 support!"
       fi
     fi
 

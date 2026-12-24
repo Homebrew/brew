@@ -135,7 +135,7 @@ module Homebrew
         requested_users = args.user || []
         odie "`--user` must not contain empty values." if requested_users.compact.length != requested_users.length
 
-        odie "Cannot get contributions as `$HOMEBREW_NO_GITHUB_API` is set." if Homebrew::EnvConfig.no_github_api?
+        odie "Cannot get contributions as `$HOMEBREW_NO_GITHUB_API` is set!" if Homebrew::EnvConfig.no_github_api?
         Utils::GemSetup.install_bundler_gems!(groups: ["contributions"]) if args.csv? || maintainer_report_csv
 
         if maintainer_report_csv && !args.from && !args.to
@@ -178,7 +178,7 @@ module Homebrew
           organisation = team_sections.first.presence
           team_name = team_sections.last.presence
           if team_sections.length != 2 || organisation.nil? || team_name.nil?
-            odie "Team must be in the format `organisation/team`."
+            odie "Team must be in the format `organisation/team`!"
           end
 
           puts "Getting members for #{organisation}/#{team_name}..." if args.verbose?
@@ -207,7 +207,7 @@ module Homebrew
           end
         elsif (repos = args.repositories.presence)
           organisations = repos.map { |repository| repository.split("/").first }.uniq
-          odie "All repositories must be under the same user or organisation." if organisations.length > 1
+          odie "All repositories must be under the same user or organisation!" if organisations.length > 1
 
           repos
         else

@@ -767,12 +767,12 @@ module Cask
 
         return if any_signing_failure
 
-        add_error "Cask is in the signing audit skiplist, but does not need to be skipped" if is_in_skiplist
+        add_error "Cask is in the signing audit skiplist, but does not need to be skipped!" if is_in_skiplist
 
         return unless gatekeeper_failure_expected
 
         add_error <<~EOS
-          Cask is deprecated/disabled because it failed Gatekeeper checks but all artifacts now pass.
+          Cask is deprecated/disabled because it failed Gatekeeper checks but all artifacts now pass!
           Remove the deprecate/disable stanza or update the deprecate/disable reason.
         EOS
       end
@@ -895,7 +895,7 @@ module Cask
           odebug "Architectures: #{result.merged_output}"
 
           unless /arm64|x86_64/.match?(result.merged_output)
-            add_error "Artifacts architecture is no longer supported by macOS",
+            add_error "Artifacts architecture is no longer supported by macOS!",
                       location: url.location
             next
           end
@@ -905,13 +905,13 @@ module Cask
 
         if any_requires_rosetta
           if new_cask?
-            add_error "New casks must not require Rosetta 2", location: url.location
+            add_error "New casks must not require Rosetta 2!", location: url.location
           elsif !mentions_rosetta && !requires_intel
-            add_error "At least one artifact requires Rosetta 2 but this is not indicated by the caveats",
+            add_error "At least one artifact requires Rosetta 2 but this is not indicated by the caveats!",
                       location: url.location
           end
         elsif mentions_rosetta && !unknown_architecture
-          add_error "No artifacts require Rosetta 2 but the caveats say otherwise",
+          add_error "No artifacts require Rosetta 2 but the caveats say otherwise!",
                     location: url.location
         end
       end

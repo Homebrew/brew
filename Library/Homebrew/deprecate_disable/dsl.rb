@@ -95,7 +95,7 @@ module DeprecateDisable
     }
     def lifecycle_replacements(stanza, replacement, formula, cask)
       if [replacement, formula, cask].filter_map(&:presence).length > 1
-        raise ArgumentError, "more than one of replacement, replacement_formula and/or replacement_cask specified."
+        raise ArgumentError, "more than one of replacement, replacement_formula and/or replacement_cask specified!"
       end
 
       if replacement

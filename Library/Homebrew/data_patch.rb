@@ -20,7 +20,7 @@ class DATAPatch < EmbeddedPatch
   sig { override.returns(String) }
   def contents
     path = self.path
-    raise ArgumentError, "DATAPatch#contents called before path was set." unless path
+    raise ArgumentError, "DATAPatch#contents called before path was set!" unless path
 
     data = +""
     path.open("rb") do |f|

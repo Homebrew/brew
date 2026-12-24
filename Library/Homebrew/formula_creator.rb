@@ -134,7 +134,7 @@ module Homebrew
       if (error = name_error)
         odie "#{error}\nChoose a different name with `--set-name`."
       end
-      raise ArgumentError, "tap is blank" if @tap.blank?
+      raise ArgumentError, "tap is blank!" if @tap.blank?
 
       path = @tap.new_formula_path(@name)
       raise "#{path} already exists" if path.exist?

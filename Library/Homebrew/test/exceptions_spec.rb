@@ -131,7 +131,7 @@ RSpec.describe "Exception" do
       # rubocop:enable Sorbet/ConstantsFromStrings
 
       it(:to_s) do
-        expect(error.to_s).to include("Expected to find class Foo, but only found: Bar (not derived from Formula).")
+        expect(error.to_s).to include("Expected to find class Foo, but only found: Bar (not derived from Formula!).")
       end
     end
 
@@ -156,7 +156,7 @@ RSpec.describe "Exception" do
   describe TapUnavailableError do
     subject(:error) { described_class.new("foo") }
 
-    it(:to_s) { expect(error.to_s).to eq("No available tap foo.\nRun brew tap-new foo to create a new foo tap.\n") }
+    it(:to_s) { expect(error.to_s).to eq("No available tap foo.\nRun brew tap-new foo to create a new foo tap!\n") }
   end
 
   describe TapAlreadyTappedError do

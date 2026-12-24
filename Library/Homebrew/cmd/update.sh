@@ -67,7 +67,7 @@ curl()
     CURL_EXECUTABLE="$("${HOMEBREW_LIBRARY}/Homebrew/shims/shared/curl" --homebrew=print-path)"
     if [[ -z "${CURL_EXECUTABLE}" ]]
     then
-      odie "Can't find a working Curl."
+      odie "Can't find a working Curl!"
     fi
   fi
   "${CURL_EXECUTABLE}" "$@"
@@ -80,7 +80,7 @@ git()
     GIT_EXECUTABLE="$("${HOMEBREW_LIBRARY}/Homebrew/shims/shared/git" --homebrew=print-path)"
     if [[ -z "${GIT_EXECUTABLE}" ]]
     then
-      odie "Can't find a working Git."
+      odie "Can't find a working Git!"
     fi
   fi
   # Disable Git hooks (e.g. a core.hooksPath set by `git lfs install`),
@@ -250,7 +250,7 @@ simulate_from_current_branch()
   fi
   if ! git merge-base --is-ancestor "${INITIAL_REVISION}" "${CURRENT_REVISION}"
   then
-    odie "Your ${DIR} HEAD is not a descendant of ${UPSTREAM_BRANCH}."
+    odie "Your ${DIR} HEAD is not a descendant of ${UPSTREAM_BRANCH}!"
   fi
 }
 
@@ -443,7 +443,7 @@ fetch_api_file()
   local lock_path="${HOMEBREW_PREFIX}/var/homebrew/locks/${cache_path##*/}.download.lock"
   if ! { mkdir -p "${lock_path%/*}" && exec 201>"${lock_path}"; } || ! _create_lock 201 "API download ${filename}"
   then
-    echo "Cannot lock ${filename} for download." >>"${update_failed_file}"
+    echo "Cannot lock ${filename} for download!" >>"${update_failed_file}"
     exec 201>&-
     return 1
   fi
@@ -500,7 +500,7 @@ fetch_api_file()
       rm -f "${etag_path}" "${etag_path}.url"
       if ! mv -f "${new_cache_path}" "${cache_path}"
       then
-        echo "Failed to replace ${cache_path}." >>"${update_failed_file}"
+        echo "Failed to replace ${cache_path}!" >>"${update_failed_file}"
         rm -f "${new_cache_path}" "${new_etag_path}"
         exec 201>&-
         return 1
@@ -536,7 +536,7 @@ fetch_api_file()
       fi
     fi
   else
-    echo "Failed to download ${last_json_url}." >>"${update_failed_file}"
+    echo "Failed to download ${last_json_url}!" >>"${update_failed_file}"
   fi
   exec 201>&-
 }
@@ -561,7 +561,7 @@ homebrew-update()
     case "${option}" in
       # Keep in sync with the `Cmd::Update` parser in `cmd/update.rb`.
       --merge)
-        odie "Calling the \`--merge\` switch is disabled. There is no replacement."
+        odie "Calling the \`--merge\` switch is disabled! There is no replacement."
         ;;
       --force) HOMEBREW_UPDATE_FORCE=1 ;;
       --simulate-from-current-branch)
@@ -977,9 +977,9 @@ EOS
         if [[ "${UPSTREAM_SHA_HTTP_CODE}" == "404" ]]
         then
           TAP="${DIR#"${HOMEBREW_LIBRARY}"/Taps/}"
-          echo "${TAP} does not exist. Run \`brew untap ${TAP}\` to remove it." >>"${update_failed_file}"
+          echo "${TAP} does not exist! Run \`brew untap ${TAP}\` to remove it." >>"${update_failed_file}"
         else
-          echo "Fetching ${DIR} failed." >>"${update_failed_file}"
+          echo "Fetching ${DIR} failed!" >>"${update_failed_file}"
 
           if [[ -f "${tmp_failure_file}" ]] &&
             [[ "$(cat "${tmp_failure_file}")" == "fatal: couldn't find remote ref refs/heads/${UPSTREAM_BRANCH_DIR}" ]]

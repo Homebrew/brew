@@ -22,7 +22,7 @@ module GitHub
     commits = []
 
     if commit_count > API_MAX_ITEMS
-      raise API::Error, "Getting #{commit_count} commits would exceed limit of #{API_MAX_ITEMS} API items."
+      raise API::Error, "Getting #{commit_count} commits would exceed limit of #{API_MAX_ITEMS} API items!"
     end
 
     API.paginate_rest(commits_api, per_page:) do |result, page|
@@ -31,7 +31,7 @@ module GitHub
     end
 
     if commits.length != commit_count
-      raise API::Error, "Expected #{commit_count} commits but actually got #{commits.length}."
+      raise API::Error, "Expected #{commit_count} commits but actually got #{commits.length}!"
     end
 
     commits

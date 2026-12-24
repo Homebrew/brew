@@ -617,7 +617,7 @@ module Homebrew
         end
 
         if GitHub.too_many_open_prs?(formula_or_cask.tap)
-          odie "You have too many PRs open: close or merge some first."
+          odie "You have too many PRs open: close or merge some first!"
         end
 
         if repology_latest.is_a?(Version) &&

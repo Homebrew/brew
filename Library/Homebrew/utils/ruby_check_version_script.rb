@@ -3,7 +3,7 @@
 # frozen_string_literal: true
 
 HOMEBREW_REQUIRED_RUBY_VERSION = ARGV.first.freeze
-raise "No Ruby version passed." if HOMEBREW_REQUIRED_RUBY_VERSION.to_s.empty?
+raise "No Ruby version passed!" if HOMEBREW_REQUIRED_RUBY_VERSION.to_s.empty?
 
 require "rubygems"
 

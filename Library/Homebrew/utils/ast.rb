@@ -119,10 +119,10 @@ module Utils
           end
         end
 
-        raise "Could not find formula class." if class_node.nil?
+        raise "Could not find formula class!" if class_node.nil?
 
         children = body_children(class_node.body)
-        raise "Formula class is empty." if children.empty?
+        raise "Formula class is empty!" if children.empty?
 
         @processed_source = T.let(processed_source, ProcessedSource)
         @children = T.let(children, T::Array[Node])
@@ -374,7 +374,7 @@ module Utils
         resource = matching_stanzas(possible_resource_stanzas, :resource, type: :block_call).find do |resource_node|
           T.cast(resource_node, BlockNode).send_node.first_argument&.str_content == name
         end
-        raise "Could not find resource '#{name}' block." if resource.blank?
+        raise "Could not find resource '#{name}' block!" if resource.blank?
 
         T.cast(resource, BlockNode)
       end
@@ -402,7 +402,7 @@ module Utils
       sig { params(name: Symbol).void }
       def remove_stable_stanzas(name)
         stanza_nodes = matching_stanzas(stable_children, name)
-        raise "Could not find '#{name}' stanza." if stanza_nodes.empty?
+        raise "Could not find '#{name}' stanza!" if stanza_nodes.empty?
 
         stanza_nodes.each { |stanza_node| remove_stanza_node(stanza_node) }
       end
@@ -461,7 +461,7 @@ module Utils
         else
           stanza(after_name)
         end
-        raise "Could not find '#{after_name}' stanza." if preceding_component.blank?
+        raise "Could not find '#{after_name}' stanza!" if preceding_component.blank?
 
         preceding_expr = preceding_component.location.expression
         processed_source.comments.each do |comment|
@@ -556,7 +556,7 @@ module Utils
 
         install_node = children.find { |child| child.def_type? && T.cast(child, DefNode).method_name == :install }
         install_node = T.cast(install_node, T.nilable(DefNode))
-        raise "Could not find 'install' method." if install_node.blank?
+        raise "Could not find 'install' method!" if install_node.blank?
 
         tree_rewriter.insert_before(whole_line_range(install_node.source_range), resource_section)
         nil
@@ -575,7 +575,7 @@ module Utils
       sig { params(name: Symbol, type: T.nilable(Symbol)).void }
       def remove_stanza(name, type: nil)
         stanza_node = stanza(name, type:)
-        raise "Could not find '#{name}' stanza." if stanza_node.blank?
+        raise "Could not find '#{name}' stanza!" if stanza_node.blank?
 
         remove_stanza_node(stanza_node)
       end
@@ -683,7 +683,7 @@ module Utils
       sig { params(name: Symbol, replacement: T.any(Numeric, String, Symbol), type: T.nilable(Symbol)).void }
       def replace_stanza(name, replacement, type: nil)
         stanza_node = stanza(name, type:)
-        raise "Could not find '#{name}' stanza." if stanza_node.blank?
+        raise "Could not find '#{name}' stanza!" if stanza_node.blank?
 
         tree_rewriter.replace(stanza_node.source_range, stanza_text(name, replacement, indent: 2).lstrip)
       end
@@ -806,7 +806,7 @@ module Utils
       sig { params(name: Symbol).returns(Node) }
       def stable_stanza(name)
         stanza_node = matching_stanzas(stable_children, name).first
-        raise "Could not find '#{name}' stanza." if stanza_node.blank?
+        raise "Could not find '#{name}' stanza!" if stanza_node.blank?
 
         stanza_node
       end
@@ -822,7 +822,7 @@ module Utils
         stanza_node = matching_stanzas(body_children(resource(resource_name).body), name).find do |node|
           old_value.nil? || literal_value(T.cast(node, T.any(SendNode, BlockNode)).first_argument) == old_value
         end
-        raise "Could not find '#{name}' stanza in resource '#{resource_name}'." if stanza_node.blank?
+        raise "Could not find '#{name}' stanza in resource '#{resource_name}'!" if stanza_node.blank?
 
         stanza_node
       end
@@ -840,7 +840,7 @@ module Utils
       def replace_stanza_value(stanza_node, value)
         stanza_node = T.cast(stanza_node, T.any(SendNode, BlockNode))
         argument = stanza_node.first_argument
-        raise "Could not find '#{stanza_node.method_name}' stanza value." if argument.blank?
+        raise "Could not find '#{stanza_node.method_name}' stanza value!" if argument.blank?
 
         tree_rewriter.replace(argument.source_range, ruby_literal(value))
       end
@@ -851,7 +851,7 @@ module Utils
         pair = stanza_node.arguments.grep(RuboCop::AST::HashNode).flat_map(&:pairs).find do |hash_pair|
           literal_value(hash_pair.key) == key
         end
-        raise "Could not find '#{key}' value in '#{stanza_node.method_name}' stanza." if pair.blank?
+        raise "Could not find '#{key}' value in '#{stanza_node.method_name}' stanza!" if pair.blank?
 
         tree_rewriter.replace(pair.value.source_range, ruby_literal(value))
       end
@@ -963,7 +963,7 @@ module Utils
           root_node.children.find { |node| node.block_type? && node.method_name == :cask }
         end
 
-        raise "Could not find cask block." if cask_block.nil?
+        raise "Could not find cask block!" if cask_block.nil?
 
         @processed_source = T.let(processed_source, ProcessedSource)
         @cask_block = T.let(T.cast(cask_block, BlockNode), BlockNode)
@@ -1100,7 +1100,7 @@ module Utils
       sig { params(name: Symbol, value: T.any(Numeric, String, Symbol)).void }
       def replace_first_stanza_value(name, value)
         stanza_node = stanzas(name).first
-        raise "Could not find '#{name}' stanza." if stanza_node.blank?
+        raise "Could not find '#{name}' stanza!" if stanza_node.blank?
 
         replace_stanza_argument(stanza_node, value)
       end
@@ -1343,7 +1343,7 @@ module Utils
       sig { params(stanza_node: SendNode, value: T.any(Numeric, String, Symbol)).void }
       def replace_stanza_argument(stanza_node, value)
         argument = stanza_node.first_argument
-        raise "Could not find '#{stanza_node.method_name}' stanza value." if argument.blank?
+        raise "Could not find '#{stanza_node.method_name}' stanza value!" if argument.blank?
 
         tree_rewriter.replace(argument.source_range, ruby_literal(value))
       end

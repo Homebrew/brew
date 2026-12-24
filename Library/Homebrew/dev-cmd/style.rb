@@ -53,7 +53,7 @@ module Homebrew
         Utils::GemSetup.install_bundler_gems!(groups: ["style"])
 
         if args.changed? && !args.no_named?
-          raise UsageError, "`--changed` and named arguments are mutually exclusive."
+          raise UsageError, "`--changed` and named arguments are mutually exclusive!"
         end
 
         target = if args.changed?
@@ -88,7 +88,7 @@ module Homebrew
       sig { returns(T::Array[Pathname]) }
       def changed_ruby_or_shell_files
         repository = Utils.popen_read("git", "rev-parse", "--show-toplevel").chomp
-        odie "`brew style --changed` must be run inside a git repository." unless $CHILD_STATUS.success?
+        odie "`brew style --changed` must be run inside a git repository!" unless $CHILD_STATUS.success?
 
         Utils::Git.changed_files(repository).filter_map do |file|
           path = Pathname(file).expand_path(repository)

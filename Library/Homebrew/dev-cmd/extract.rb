@@ -43,9 +43,9 @@ module Homebrew
 
         destination_tap = Tap.fetch(args.named.fetch(1))
         unless Homebrew::EnvConfig.developer?
-          odie "Cannot extract formula to homebrew/core." if destination_tap.core_tap?
-          odie "Cannot extract formula to homebrew/cask." if destination_tap.core_cask_tap?
-          odie "Cannot extract formula to the same tap." if destination_tap == source_tap
+          odie "Cannot extract formula to homebrew/core!" if destination_tap.core_tap?
+          odie "Cannot extract formula to homebrew/cask!" if destination_tap.core_cask_tap?
+          odie "Cannot extract formula to the same tap!" if destination_tap == source_tap
         end
         destination_tap.install unless destination_tap.installed?
 
@@ -70,12 +70,12 @@ module Homebrew
             rev, (path,) = Utils::Git.last_revision_commit_of_files(repo, pattern, before_commit: rev)
             if rev.nil? && source_tap.shallow?
               odie <<~EOS
-                Could not find #{name} but #{source_tap} is a shallow clone.
+                Could not find #{name} but #{source_tap} is a shallow clone!
                 Try again after running:
                   git -C "#{source_tap.path}" fetch --unshallow
               EOS
             elsif rev.nil? || path.nil?
-              odie "Could not find #{name}. The formula or version may not have existed."
+              odie "Could not find #{name}! The formula or version may not have existed."
             end
 
             file = repo/path
@@ -100,12 +100,12 @@ module Homebrew
           end
         else
           rev, (path,) = Utils::Git.last_revision_commit_of_files(repo, pattern, before_commit: start_rev)
-          odie "Could not find #{name}. The formula or version may not have existed." if rev.nil? || path.nil?
+          odie "Could not find #{name}! The formula or version may not have existed." if rev.nil? || path.nil?
           file = repo/path
           formula = formula_at_revision(repo, name, file, rev)
           result = Utils::Git.file_at_commit(repo, file, rev)
         end
-        odie "Could not find #{name}. The formula or version may not have existed." if formula.nil?
+        odie "Could not find #{name}! The formula or version may not have existed." if formula.nil?
         version ||= formula.version
 
         # The class name has to be renamed to match the new filename,
@@ -142,7 +142,7 @@ module Homebrew
         patches = formula.patchlist + formula.resources.flat_map(&:patches)
         patches.grep(LocalPatch).map { |patch| Pathname(patch.file).cleanpath }.uniq.each do |patch_file|
           patch_contents = Utils::Git.file_at_commit(repo, patch_file, rev)
-          odie "Could not find #{patch_file} at revision #{rev}." if patch_contents.blank?
+          odie "Could not find #{patch_file} at revision #{rev}!" if patch_contents.blank?
 
           patch_path = destination_tap.path/patch_file
           if patch_path.exist?

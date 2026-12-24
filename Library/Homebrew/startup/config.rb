@@ -1,7 +1,7 @@
 # typed: true
 # frozen_string_literal: true
 
-raise "HOMEBREW_BREW_FILE was not exported. Please call bin/brew directly." unless ENV["HOMEBREW_BREW_FILE"]
+raise "HOMEBREW_BREW_FILE was not exported! Please call bin/brew directly!" unless ENV["HOMEBREW_BREW_FILE"]
 
 # The path to the executable that should be used to run `brew`.
 # Favour this instead of running `brew` and expecting it to be in the `PATH`.

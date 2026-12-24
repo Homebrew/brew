@@ -481,7 +481,7 @@ RSpec.describe GitHubPackages do
         allow(Digest::SHA256).to receive(:file).and_call_original
 
         expect { build_image([bundle]) }.to raise_error(SystemExit).and output(
-          /gmp--6\.3\.0\.arm64_linux\.bottle\.1\.tar\.gz has no valid attestation bundle\.\n.*None of in-toto/m,
+          /gmp--6\.3\.0\.arm64_linux\.bottle\.1\.tar\.gz has no valid attestation bundle!\n.*None of in-toto/m,
         ).to_stderr
       end
 
@@ -502,7 +502,7 @@ RSpec.describe GitHubPackages do
       it "refuses a manifest too large for GitHub Packages" do
         stub_const("GitHubPackages::MANIFEST_SIZE_LIMIT", bundle.bytesize)
 
-        expect { build_image([bundle]) }.to raise_error(RuntimeError, "Image manifest too large.")
+        expect { build_image([bundle]) }.to raise_error(RuntimeError, "Image manifest too large!")
       end
     end
 

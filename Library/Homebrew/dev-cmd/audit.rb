@@ -133,7 +133,7 @@ module Homebrew
         audit_formulae, audit_casks = Homebrew::API.with_no_api_env do # audit requires full Ruby source
           if args.changed?
             tap = Tap.from_path(Dir.pwd)
-            odie "`brew audit --changed` must be run inside a tap." if tap.blank?
+            odie "`brew audit --changed` must be run inside a tap!" if tap.blank?
 
             audit_formulae = []
             audit_casks = []
@@ -177,7 +177,7 @@ module Homebrew
           end
         end
 
-        return ofail "No matching formulae or casks to audit." if
+        return ofail "No matching formulae or casks to audit!" if
           audit_formulae.empty? && audit_casks.empty? && !tap_name
 
         style_files = args.named.to_paths unless skip_style

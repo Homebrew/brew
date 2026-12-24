@@ -76,7 +76,7 @@ module Cask
         super(raw_version.to_s)
 
         invalid = invalid_characters
-        raise TypeError, "#{raw_version} contains invalid characters: #{invalid.uniq.join}" if invalid.present?
+        raise TypeError, "#{raw_version} contains invalid characters: #{invalid.uniq.join}!" if invalid.present?
       end
 
       sig { returns(T::Array[T.any(T::Array[String], String)]) }

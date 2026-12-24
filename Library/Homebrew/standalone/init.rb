@@ -15,7 +15,7 @@ else
   raise "Could not parse Ruby requirements" if !ruby_major || !ruby_minor || !required_ruby_major
 
   if ruby_major < required_ruby_major || (ruby_major == required_ruby_major && ruby_minor < required_ruby_minor)
-    raise "Homebrew must be run under Ruby #{required_ruby_major}.#{required_ruby_minor}. " \
+    raise "Homebrew must be run under Ruby #{required_ruby_major}.#{required_ruby_minor}! " \
           "You're running #{RUBY_VERSION}."
   end
 

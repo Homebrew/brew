@@ -431,7 +431,7 @@ RSpec.describe Utils::AST::FormulaAST do
         end
       RUBY
 
-      expect { formula_ast.resource("foo") }.to raise_error("Could not find resource 'foo' block.")
+      expect { formula_ast.resource("foo") }.to raise_error("Could not find resource 'foo' block!")
     end
   end
 

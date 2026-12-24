@@ -107,7 +107,7 @@ module Homebrew
     sig { params(cmd: T.any(Pathname, String), result: Integer).returns(String) }
     def shell_output(cmd, result = 0)
       ohai cmd.to_s
-      assert_path_exists cmd, "Pathname '#{cmd}' does not exist." if cmd.is_a?(Pathname)
+      assert_path_exists cmd, "Pathname '#{cmd}' does not exist!" if cmd.is_a?(Pathname)
       output = if cmd.is_a?(Pathname)
         Utils.popen_read_text("/bin/sh", "-c", 'exec "$1"', "shell_output", cmd.expand_path.to_s, err: :err)
       else
@@ -127,7 +127,7 @@ module Homebrew
     sig { params(cmd: T.any(String, Pathname), input: T.nilable(String), result: T.nilable(Integer)).returns(String) }
     def pipe_output(cmd, input = nil, result = nil)
       ohai cmd.to_s
-      assert_path_exists cmd, "Pathname '#{cmd}' does not exist." if cmd.is_a?(Pathname)
+      assert_path_exists cmd, "Pathname '#{cmd}' does not exist!" if cmd.is_a?(Pathname)
       # With a block, `IO.popen` waits for the command to exit before propagating a test timeout.
       pipe = IO.popen(cmd, "w+")
       pipe.write(input) unless input.nil?

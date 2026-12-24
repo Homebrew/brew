@@ -1208,7 +1208,7 @@ module Homebrew
       return unless formula.tap!.tap_migrations.key?(formula.name)
 
       problem <<~EOS
-        #{formula.name} seems to be listed in tap_migrations.json.
+        #{formula.name} seems to be listed in tap_migrations.json!
         Please remove #{formula.name} from present tap & tap_migrations.json
         before submitting it to Homebrew/homebrew-#{formula.tap!.repository}.
       EOS
@@ -1396,7 +1396,7 @@ module Homebrew
 
     sig { params(formula: Formula).returns(T::Boolean) }
     def linux_only_gcc_dep?(formula)
-      odie "`#linux_only_gcc_dep?` works only on Linux." if Homebrew::SimulateSystem.simulating_or_running_on_macos?
+      odie "`#linux_only_gcc_dep?` works only on Linux!" if Homebrew::SimulateSystem.simulating_or_running_on_macos?
       return false if formula.deps.none? { |dep| dep.name == "gcc" && !dep.implicit? }
 
       variations = formula.to_hash_with_variations["variations"]

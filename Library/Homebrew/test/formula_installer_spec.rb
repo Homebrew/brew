@@ -2296,7 +2296,7 @@ RSpec.describe FormulaInstaller do
       allow(installer).to receive_messages(pour_bottle?: false, fresh_install?: true)
 
       expect { installer.check_install_sanity }.to raise_error(CannotInstallFormulaError, <<~EOS)
-        testball: no bottle available.
+        testball: no bottle available!
         If no compatible bottle is available, you can try to install from source with:
           brew install --build-from-source testball
       EOS
