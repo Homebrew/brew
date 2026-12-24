@@ -64,6 +64,8 @@ This is a Ruby repository with Bash scripts for faster execution that provides t
 - Use at most one `:integration_test` per command: a fast happy-path test. Add another only for essential core functionality in essential non-developer commands.
 - Use a single `expect` per unit test; combine expectations only in integration tests or when the `before` setup is non-trivial.
 - Formula classes created in specs may be frozen, so stub instances rather than class methods.
+- Chain methods such as `with`, `at_least` and `and_return` on `receive(...)`, e.g. `expect(foo).to receive(:bar).at_least(:once) do |arg|`. Never chain them on the result of `to` or `not_to`, which is `void`.
+- Never put a `sig` inside an `it_behaves_like`, `include_examples` or `include_context` block, e.g. above a `let`: Sorbet applies it to the next `it`.
 - `Library/Homebrew/test/spec_helper.rb` snapshots and restores `ENV` around every example, so set environment variables directly without `with_env` or manual cleanup.
 
 ## Repository Structure

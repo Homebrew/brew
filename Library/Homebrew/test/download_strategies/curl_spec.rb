@@ -394,11 +394,11 @@ RSpec.describe CurlDownloadStrategy do
       after { ENV.delete("HOMEBREW_PRIVATE_TOKEN") }
 
       it "keeps location handling but refuses redirects while sending caller-supplied headers", :aggregate_failures do
-        expect(strategy).to receive(:system_command) do |_command, options|
+        expect(strategy).to receive(:system_command).at_least(:once) do |_command, options|
           expect(options[:args]).to include("--location", "--max-redirs", "0") if options[:args].include?(token)
 
           instance_double(SystemCommand::Result, success?: true, stdout: "", assert_success!: nil)
-        end.at_least(:once)
+        end
         strategy.fetch
       end
     end
@@ -409,10 +409,10 @@ RSpec.describe CurlDownloadStrategy do
       before { stub_cross_host_redirect }
 
       it "does not forward caller-supplied headers to the new host", :aggregate_failures do
-        expect(strategy).to receive(:system_command) do |_command, options|
+        expect(strategy).to receive(:system_command).at_least(:once) do |_command, options|
           expect(options[:args]).not_to include("PRIVATE-TOKEN: glpat-secret")
           instance_double(SystemCommand::Result, success?: true, stdout: "", assert_success!: nil)
-        end.at_least(:once)
+        end
 
         strategy.fetch
       end
