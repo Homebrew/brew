@@ -311,6 +311,7 @@ RSpec.describe Homebrew::Cmd::Vulns do
         stub_scan([])
 
         allow($stdout).to receive(:puts) { |text| out.puts(text) }
+        allow($stderr).to receive(:tty?).and_return(false)
         allow($stderr).to receive(:puts) { |text| err.puts(text) }
         cmd.run
       end
