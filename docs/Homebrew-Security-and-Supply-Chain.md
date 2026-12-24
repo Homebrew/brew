@@ -11,6 +11,9 @@ Homebrew installs software from across the open source ecosystem.
 That makes the security of the software supply chain, the humans involved, repositories, build systems and download servers that turn source code into something you run, a core concern for us.
 This Homebrew security guide explains the recent supply-chain security incidents affecting other package managers, how Homebrew's trust model differs and the steps we have taken to protect our users.
 
+See Homebrew's [security policy](https://github.com/Homebrew/.github/blob/HEAD/SECURITY.md) for what counts as a security vulnerability.
+[Report suspected vulnerabilities in `brew` privately on GitHub](https://github.com/Homebrew/brew/security/advisories/new).
+
 * Table of Contents
 {:toc}
 
@@ -18,24 +21,28 @@ For operational guidance, see [vulnerability scanning and patch management](Home
 
 ## Recent incidents in other ecosystems
 
-The npm and PyPI ecosystems have been repeatedly targeted by supply-chain attacks.
-Recurring patterns include:
+Recent attacks on npm, PyPI, crates.io and RubyGems illustrate how malicious code can reach users through packages they already depend on or new packages they install by mistake.
 
 * **Maintainer account takeover.**
-  Attackers phish or credential-stuff a package maintainer's account, then publish a malicious version of an otherwise-trusted package.
-  In September 2025 a maintainer of widely-depended-on npm packages (including `chalk` and `debug`, together totalling billions of weekly downloads) was phished by an email impersonating an npm two-factor reset; the malicious versions were live for roughly two hours and shipped a crypto-stealer that rewrote wallet addresses in transactions.
+  In September 2025 a phishing attack on an npm maintainer led to malicious releases of [`chalk`](https://github.com/chalk/chalk/issues/656) and [`debug`](https://github.com/advisories/GHSA-4x49-vf9v-38px) that rewrote cryptocurrency wallet addresses.
 * **Self-propagating worms.**
-  The "Shai-Hulud" npm campaign used a compromised package to steal credentials (npm tokens, GitHub personal access tokens and cloud keys) from any developer who installed it, then used those stolen tokens to publish trojanised versions of further packages automatically, spreading across hundreds of packages without human involvement.
+  The [Shai-Hulud worm](https://github.blog/security/supply-chain-security/our-plan-for-a-more-secure-npm-supply-chain/) stole developers' credentials and used them to spread automatically to hundreds of npm packages.
+* **Compromised build tools.**
+  In March 2026 the [Trivy compromise](https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23) exposed publishing credentials that attackers used to upload [malicious releases of LiteLLM and Telnyx to PyPI](https://blog.pypi.org/posts/2026-04-02-incident-report-litellm-telnyx-supply-chain-attack/).
+  PyPI recorded over 119,000 downloads of the affected LiteLLM releases.
+* **Malicious dependencies.**
+  In March 2026 [two Axios releases on npm](https://github.com/axios/axios/issues/10636) added a dependency that installed a remote access trojan.
+  In August 2026 [a release of the Rust crate `arrayref`](https://blog.rust-lang.org/2026/08/20/supply-chain-attack-on-arrayref/) added a dependency whose build script downloaded malware.
+  The crates.io team removed the affected release 86 minutes after publication.
 * **Typosquatting and slopsquatting.**
-  Malicious packages are published under names close to popular ones, or under plausible-sounding names hallucinated by LLMs, so that a typo or an over-trusting AI agent installs malware.
-* **Malicious install-time code.**
-  Both npm (`preinstall`/`postinstall` lifecycle scripts) and PyPI (arbitrary code in `setup.py`) execute publisher-controlled code on the installing machine by design, so a single bad release runs immediately on every machine that installs it.
-* **Instant, unreviewed publishing.**
-  A new version is live for the whole world the moment it is pushed.
-  There is no human in the loop and no delay, so a compromised release can reach huge numbers of machines before anyone notices.
+  Attackers can register package names that developers might mistype or that language models invent.
+  In June 2026 [Socket found malicious packages on PyPI](https://socket.dev/blog/mini-shai-hulud-miasma-and-hades-worms-target-bioinformatics-and-mcp-developers-via-malicious) including `rsquests`, one letter away from `requests`.
+* **Mass publication of malicious packages.**
+  In May 2026 [RubyGems temporarily suspended account registration](https://blog.rubygems.org/2026/09/11/update-may-spam-publishing-campaign.html) and yanked more than 500 malicious packages published by newly registered accounts.
 
-The common thread is that these registries are designed for unilateral, instantaneous publishing by individual package authors, with code execution on install and no independent review.
-A single compromised credential turns into immediate, automated, worldwide code execution.
+Package authors can publish directly to these registries without independent review.
+Where permitted, [npm install scripts](https://docs.npmjs.com/cli/commands/npm-install-scripts/) and [Python build backends](https://pip.pypa.io/en/stable/reference/build-system/) can run package code before users launch the software.
+Homebrew's [review process](#human-review-on-all-changes) and [dependency cooldowns](#cooldowns-on-riskier-ecosystems) give maintainers time to catch malicious releases before they reach users.
 
 ## How Homebrew is different
 
@@ -68,11 +75,10 @@ This makes the official Homebrew namespace structurally resistant to the typosqu
 
 ### No trust in third-party repositories
 
-Homebrew does not trust, recommend or automatically install from any third-party non-Homebrew repositories.
+Homebrew does not recommend or automatically install from third-party repositories.
 Only official Homebrew taps and built-in commands are trusted by default.
-A non-official tap is executable code, not plain metadata, so loading it can run Ruby with your user's privileges.
-Non-official taps require explicit trust by default, and `brew trust` lets you trust a single formula, cask or command rather than a whole tap.
-See [Tap Trust](Tap-Trust.md) for how to trust only what you need with `brew trust`, `brew untrust` and the `Brewfile` `trusted: true` option.
+Before trusting a tap, review its files on GitHub or read them locally as plain text.
+See [Tap Trust](Tap-Trust.md) for how to trust only what you need.
 
 Homebrew's [tap migrations](Migrating-A-Formula-To-A-Tap.md) stay within the Homebrew organisation: a formula or cask is only ever migrated into or within official Homebrew taps, never out to a third-party tap.
 A rename or move therefore cannot silently redirect users to a non-Homebrew repository.
@@ -114,7 +120,7 @@ The resulting binaries are themselves checksummed in the formula.
 Even separate bottling stages do not blindly trust one another's inputs and outputs.
 `brew test-bot` tracks bottle JSON and tarball checksums, rejects missing, changed or unexpected bottle artifacts, and only reuses a cached bottle when its bottle JSON points to a tap revision where the formula and its relevant dependencies have not changed.
 Some artifact-handling steps run with `HOMEBREW_DISABLE_LOAD_FORMULA=1`, so cached bottle artifacts can be fetched and verified without evaluating formula Ruby.
-Building from source has already protected Homebrew users: in the 2026 Trivy compromise the upstream advisory noted that the `homebrew/core` formula was unaffected because it was built from source rather than from the retagged release binaries.
+The [Trivy advisory](https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23) confirmed that the `homebrew/core` formula was unaffected because Homebrew built it from source.
 
 Homebrew only builds and supports bottles for `homebrew/core`, and casks for `homebrew/cask`; third-party taps are [unsupported](Support-Tiers.md).
 When you deviate from these supported paths, such as building from source or installing from an untrusted tap, Homebrew warns you loudly that the configuration is unsupported.
@@ -247,26 +253,26 @@ The cask can become eligible again when upstream provides artefacts that pass th
 
 ### Cooldowns on riskier ecosystems
 
-For ecosystems with a track record of fast-moving supply-chain attacks, Homebrew applies a download cooldown: a freshly-published upstream version is not adopted immediately, giving the wider community time to detect and report a malicious release before Homebrew users are exposed.
-Cooldowns have been added for:
+Maintainers review packaging changes but cannot audit every line of upstream code with each update.
+In ecosystems where attacks have spread quickly, Homebrew applies a minimum release age when checking for upstream updates or resolving new dependency versions.
+This cooldown gives the wider community time to detect a malicious release before Homebrew packages it.
 
 * [Bundler](https://github.com/Homebrew/brew/pull/22555)
-* [RubyGems livecheck](https://github.com/Homebrew/brew/pull/22253)
 * [npm and pip defaults](https://github.com/Homebrew/brew/pull/21919)
 * [PyPI resource resolution](https://github.com/Homebrew/brew/pull/21920)
-* [npm and PyPI in `bump`](https://github.com/Homebrew/brew/pull/21888)
-* [Cargo dependency resolution](https://github.com/Homebrew/brew/pull/24593)
+* [npm and PyPI](https://github.com/Homebrew/brew/pull/21888), [RubyGems](https://github.com/Homebrew/brew/pull/22253) and [crates.io](https://github.com/Homebrew/brew/pull/24616) in `brew bump`, which can [show a release still in cooldown](https://github.com/Homebrew/brew/pull/23409) alongside the version ready to package
+* [Cargo dependency resolution](https://github.com/Homebrew/brew/pull/24593), except for [versions already recorded in `Cargo.lock`](Language-Specific-Formulae.md#rust)
 
-Homebrew applies these cooldowns narrowly, only to the language ecosystems that have actually suffered fast-moving supply-chain attacks, rather than as a blanket delay on every package.
-A blanket cooldown would trade a small, speculative reduction in supply-chain risk for a real, across-the-board delay in shipping critical fixes: when a zero-day in something like OpenSSL is being exploited in the wild, Homebrew works to get the fix to users as fast as possible, and Homebrew's design means upgrading one package can require upgrading others.
-Across Homebrew's history far more users have been protected by shipping zero-day fixes quickly than have been exposed to npm-style token-theft or crypto-mining attacks, so a global cooldown would be a net negative for most users' security.
-The deeper reason Homebrew does not need a general cooldown is that, unlike language package managers, it already separates publishing from distribution: an upstream release does not reach users until it has passed human review, CI and checksum verification, which is the very review window that language-ecosystem cooldowns are trying to recreate.
+### Why there is no global cooldown
 
-Homebrew is also a rolling-release package manager, so there is a genuine balance to strike: delivering a coordinated zero-day fix immediately, as with the OpenSSL Heartbleed vulnerability, versus delaying updates to blunt supply-chain attacks.
-Homebrew applies its cooldowns when adopting selected upstream releases.
-A proxy or mirror that holds back Homebrew's entire signed package index adds another waiting period after Homebrew has reviewed and published an update.
-With a 48-hour cooldown, `brew update` can successfully refresh an older index while `brew upgrade` still sees only the vulnerable version of a library.
-Applications that depend on that library can remain exposed for two more days after Homebrew publishes a zero-day fix.
+Homebrew does not offer a [minimum release age for `brew update` or `brew upgrade`](https://github.com/Homebrew/brew/issues/25117).
+As a rolling-release package manager, Homebrew publishes only the current release of each formula or cask in its API.
+If a package is updated every few days, a one-week minimum age could prevent it from ever qualifying for an upgrade.
+Picking older dependencies from Git history could create [combinations that Homebrew has never built or tested together](https://github.com/Homebrew/brew/issues/25117#issuecomment-8012357947).
+
+Holding back the entire package index delays [urgent security fixes](https://github.com/Homebrew/brew/issues/21129#issuecomment-3580341225) and rollbacks of compromised releases.
+For example, if a proxy serves a 48-hour-old signed index, `brew update` can succeed while `brew upgrade` still sees only the vulnerable version of a library.
+For managed installations, see [how to stage updates](Homebrew-Vulnerability-Management.md#automate-patching-through-your-management-system).
 
 ### Prioritising security over backwards compatibility
 
@@ -283,7 +289,7 @@ Being willing to break compatibility on that timescale is a large part of why Ho
 | Time from upstream release to users | Reviewed, plus a cooldown for riskier ecosystems                | Immediate                                |
 | Download integrity                  | Pinned `sha256` in reviewed metadata                            | Trust the registry at install time       |
 | What most users install             | Bottles built by Homebrew CI                                    | Publisher-uploaded artifacts             |
-| Code execution on install           | Sandboxed installation steps where supported                    | `preinstall`/`postinstall` or `setup.py` |
+| Code execution on install           | Sandboxed installation steps where supported                    | Allowed install scripts or source builds |
 | Build and install isolation         | Filesystem, network and credential restrictions where supported | None by default                          |
 | Trust concentration                 | Vetted, 2FA-required maintainer team                            | Per-package owner credentials            |
 
@@ -295,7 +301,5 @@ We will continue to monitor the supply-chain security landscape and take further
 
 ## Local trust model
 
-Homebrew is designed for a single trusted owning account on macOS or Linux.
-Homebrew provides no security guarantees when users with write permissions to the Homebrew prefix are considered untrusted.
-This also applies when Homebrew is installed or upgraded through MDM.
-See [Support Tiers](Support-Tiers.md#unsupported) for unsupported multi-user configurations.
+When deploying or upgrading Homebrew through MDM, check which accounts can modify the Homebrew prefix.
+See [Homebrew's threat model](https://github.com/Homebrew/.github/blob/HEAD/SECURITY.md#threat-model) and [Support Tiers](Support-Tiers.md#unsupported) for the assumptions around shared installations.
