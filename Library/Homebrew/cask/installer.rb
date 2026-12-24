@@ -1075,11 +1075,11 @@ module Cask
 
     sig { void }
     def prelude
-      # A conflicting cask may have been installed since, e.g. earlier in the same command.
-      return check_conflicts if @ran_prelude
+      # Check every time as a conflicting cask may have been installed since, e.g. earlier in the same command.
+      check_conflicts
+      return if @ran_prelude
 
       check_deprecate_disable
-      check_conflicts
       check_requirements
       # Dependencies need the downloaded container, so they are checked after
       # downloading rather than downloading outside the download queue here.
