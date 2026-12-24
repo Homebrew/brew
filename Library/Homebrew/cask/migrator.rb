@@ -24,7 +24,7 @@ module Cask
     # A symlinked directory means the cask has already been migrated.
     sig { params(new_cask: Cask, dry_run: T::Boolean).returns(T::Array[String]) }
     def self.old_tokens_needing_migration(new_cask, dry_run: false)
-      new_cask.old_tokens
+      new_cask.own_old_tokens
               .map { |old_token| Caskroom.token_from_full_token(old_token) }
               .uniq
               .select do |old_token|

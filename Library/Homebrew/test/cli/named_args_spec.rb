@@ -531,6 +531,14 @@ RSpec.describe Homebrew::CLI::NamedArgs do
             .to raise_error(Cask::TapCaskUnavailableError)
         end
       end
+
+      it "raises an error when only another tap's cask is installed under its old token" do
+        FileUtils.rm_rf Cask::Caskroom.path/"helper-new"
+        stub_install("helper-old", Tap.fetch("other/apps"))
+
+        expect { described_class.new("user/apps/helper-new").to_kegs_to_casks(only: :cask) }
+          .to raise_error(Cask::TapCaskUnavailableError)
+      end
     end
   end
 

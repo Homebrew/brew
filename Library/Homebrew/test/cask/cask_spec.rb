@@ -96,6 +96,36 @@ RSpec.describe Cask::Cask, :cask do
     end
   end
 
+  context "when another tap's cask is installed under an old token", :no_api do
+    let(:tap) { Tap.fetch("user/apps") }
+    let(:cask) { described_class.new("helper-new", tap:) }
+
+    before do
+      write_test_file(tap.path/"cask_renames.json",
+                      JSON.generate("helper-old" => "helper-new", "helper-older" => "helper-new"))
+      tap.clear_cache
+      stub_install("helper-old", Tap.fetch("other/apps"))
+    end
+
+    after { FileUtils.rm_rf tap.path.parent }
+
+    def stub_install(token, tap)
+      InstallHelper.stub_cask_installation(described_class.new(token, tap:, source: "stub") { version "1.0" })
+    end
+
+    it "is not installed but names the other cask" do
+      expect([cask.installed?, cask.installed_version, cask.installed_name_from_other_tap])
+        .to eq([false, nil, "other/apps/helper-old"])
+    end
+
+    it "prefers its own cask installed under another old token" do
+      stub_install("helper-older", tap)
+
+      expect([cask.installed?(from_tap: true), cask.installed_version(from_tap: true),
+              cask.installed_name_from_other_tap]).to eq([true, "1.0", nil])
+    end
+  end
+
   context "when multiple versions are installed" do
     describe "#installed_version" do
       before do
