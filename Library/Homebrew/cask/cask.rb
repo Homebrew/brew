@@ -194,6 +194,12 @@ module Cask
       end
     end
 
+    # Old tokens this cask may still be installed under, leaving out any installed from another tap.
+    sig { returns(T::Array[String]) }
+    def own_old_tokens
+      old_tokens.reject { |old_token| installed_name_from_other_tap(Caskroom.cask_installed_caskfile(old_token)) }
+    end
+
     sig { params(config: Config).void }
     def config=(config)
       @config = config
@@ -367,11 +373,12 @@ module Cask
 
     sig { returns(T.nilable(Pathname)) }
     def installed_caskfile
-      Caskroom.cask_installed_caskfile(token, old_tokens:)
+      Caskroom.cask_installed_caskfile(token, old_tokens: own_old_tokens)
     end
 
     sig { params(caskfile: T.nilable(Pathname)).returns(T.nilable(String)) }
-    def installed_name_from_other_tap(caskfile = installed_caskfile)
+    def installed_name_from_other_tap(caskfile = installed_caskfile ||
+      Caskroom.cask_installed_caskfile(token, old_tokens:))
       return if caskfile.nil? || tap.nil?
 
       installed_token = CaskLoader.token_from_path(caskfile)
@@ -383,7 +390,7 @@ module Cask
       return if from_tap && installed_name_from_other_tap
 
       # <caskroom_path>/.metadata/<version>/<timestamp>/Casks/<token>.{rb,json} -> <version>
-      Caskroom.cask_installed_version(token, old_tokens:)
+      Caskroom.cask_installed_version(token, old_tokens: own_old_tokens)
     end
 
     sig { void }

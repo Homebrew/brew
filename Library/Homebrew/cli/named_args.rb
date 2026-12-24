@@ -399,8 +399,8 @@ module Homebrew
 
               # If we're trying to get a keg-like Cask, do our best to use the same cask
               # file that was used for installation, if possible.
-              if want_keg_like_cask && !untrusted_installed_cask && candidate_cask.installed? &&
-                 (candidate_tap = candidate_cask.tap)
+              if want_keg_like_cask && !untrusted_installed_cask && (candidate_tap = candidate_cask.tap) &&
+                 (candidate_cask.installed? || candidate_cask.installed_name_from_other_tap)
                 # Another tap's cask can be installed under this cask's new or old token.
                 installed_caskfile = [candidate_cask.token, *candidate_cask.old_tokens]
                                      .filter_map { |token| Cask::Caskroom.cask_installed_caskfile(token) }

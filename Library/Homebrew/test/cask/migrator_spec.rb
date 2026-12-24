@@ -21,7 +21,7 @@ RSpec.describe Cask::Migrator do
   end
 
   describe ".old_tokens_needing_migration" do
-    let(:new_cask) { instance_double(Cask::Cask, token: "new-token", old_tokens: ["old-token"]) }
+    let(:new_cask) { instance_double(Cask::Cask, token: "new-token", own_old_tokens: ["old-token"]) }
 
     def setup_installed_cask(dir, token)
       casks_dir = dir/token/".metadata/1.0/20250101000000.000/Casks"
@@ -153,6 +153,58 @@ RSpec.describe Cask::Migrator do
           (appdir/"Caffeine.app").exist?,
           new_cask.installed?,
         ]).to eq([true, true, true])
+      end
+    end
+
+    context "when another tap's cask is installed under the old token", :no_api do
+      let(:old_cask) { Cask::Cask.new("helper-old", tap: Tap.fetch("other/apps"), source: "stub") { version "1.0" } }
+      let(:new_cask) { Cask::Cask.new("helper-new", tap: Tap.fetch("user/apps"), source: "stub") { version "2.0" } }
+      let(:old_caskroom_path) { Cask::Caskroom.path/"helper-old" }
+
+      before do
+        write_tap_file(new_cask.tap, "cask_renames.json", "helper-old" => "helper-new")
+        InstallHelper.stub_cask_installation(old_cask)
+      end
+
+      after { [old_cask, new_cask].each { |cask| FileUtils.rm_rf cask.tap.path.parent } }
+
+      def write_tap_file(tap, filename, contents)
+        write_test_file(tap.path/filename, JSON.generate(contents))
+        tap.clear_cache
+      end
+
+      test_each_hash("not installed" => false, "installed" => true) do |state, new_cask_installed|
+        it "leaves it alone when the new cask is #{state}" do
+          InstallHelper.stub_cask_installation(new_cask) if new_cask_installed
+
+          expect { described_class.migrate_if_needed(new_cask) }.not_to change(old_caskroom_path, :symlink?)
+        end
+
+        it "prints nothing in a dry run when the new cask is #{state}" do
+          InstallHelper.stub_cask_installation(new_cask) if new_cask_installed
+
+          expect { described_class.migrate_if_needed(new_cask, dry_run: true) }.not_to output.to_stdout
+        end
+      end
+
+      it "migrates it if its tap migrated it to the new cask" do
+        write_tap_file(old_cask.tap, "tap_migrations.json", "helper-old" => "user/apps/helper-new")
+
+        expect { described_class.migrate_if_needed(new_cask) }.to change(old_caskroom_path, :symlink?).to(true)
+      end
+
+      it "migrates it if its receipt is missing" do
+        (old_caskroom_path/".metadata/INSTALL_RECEIPT.json").unlink
+
+        expect { described_class.migrate_if_needed(new_cask) }.to change(old_caskroom_path, :symlink?).to(true)
+      end
+
+      it "migrates it if its receipt has no tap" do
+        tab = Cask::CaskLoader.load_installed_tab("helper-old")
+        tab.tap = nil
+        tab.write
+
+        expect { described_class.migrate_if_needed(new_cask) }.to change(old_caskroom_path, :symlink?).to(true)
       end
     end
   end
