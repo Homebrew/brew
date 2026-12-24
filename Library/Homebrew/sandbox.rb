@@ -104,6 +104,10 @@ class Sandbox
   sig { returns(T::Boolean) }
   def self.nested_sandbox? = false
 
+  # Groups whose members are refused `$HOMEBREW_AVOID_NESTED_SANDBOXING`. Overridden per-OS.
+  sig { returns(T::Array[String]) }
+  def self.privileged_groups = PRIVILEGED_GROUPS
+
   # Skip Homebrew's own sandbox when it is opted into via
   # `$HOMEBREW_AVOID_NESTED_SANDBOXING` and already running inside another
   # sandbox. The skip is only supported for an unprivileged user in a custom
@@ -120,7 +124,7 @@ class Sandbox
            "(#{HOMEBREW_PREFIX}); this is only supported in a custom prefix."
     end
 
-    privileged_group = PRIVILEGED_GROUPS.find do |name|
+    privileged_group = privileged_groups.find do |name|
       group = Etc.getgrnam(name)
       group && Process.groups.include?(group.gid)
     rescue ArgumentError
