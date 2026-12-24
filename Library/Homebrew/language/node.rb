@@ -25,9 +25,10 @@ module Language
 
     sig { params(ignore_scripts: T::Boolean).returns(T::Array[String]) }
     def self.npm_install_security_args(ignore_scripts: true)
-      args = %W[
-        --min-release-age=#{Homebrew::RELEASE_COOLDOWN_DAYS}
-        --#{npm_cache_config}
+      cutoff = Homebrew.release_cooldown_cutoff
+      args = [
+        cutoff ? "--before=#{cutoff}" : "--min-release-age=#{Homebrew::RELEASE_COOLDOWN_DAYS}",
+        "--#{npm_cache_config}",
       ]
 
       args << "--ignore-scripts" if ignore_scripts

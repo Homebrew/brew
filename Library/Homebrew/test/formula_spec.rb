@@ -5059,6 +5059,12 @@ RSpec.describe Formula do
     it "filters packages uploaded within the last day" do
       expect(f.std_pip_args).to include("--uploaded-prior-to=P1D")
     end
+
+    it "filters packages uploaded within the day before the pinned time" do
+      ENV["HOMEBREW_RELEASE_COOLDOWN_NOW"] = "2026-04-04T12:00:00Z"
+
+      expect(f.std_pip_args).to include("--uploaded-prior-to=2026-04-03T12:00:00Z")
+    end
   end
 
   describe "#std_shards_args", :build_environment do

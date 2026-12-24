@@ -2443,7 +2443,8 @@ class Formula # rubocop:disable Metrics/ClassLength
     args = ["--verbose", "--no-deps", "--no-binary=:all:", "--ignore-installed", "--no-compile"]
     # Delay packages published in the last day so builds are less likely to
     # install a freshly compromised PyPI release.
-    args << "--uploaded-prior-to=P#{Homebrew::RELEASE_COOLDOWN_DAYS}D"
+    cutoff = Homebrew.release_cooldown_cutoff || "P#{Homebrew::RELEASE_COOLDOWN_DAYS}D"
+    args << "--uploaded-prior-to=#{cutoff}"
     args << "--prefix=#{prefix}" if prefix
     args << "--no-build-isolation" unless build_isolation
     args
