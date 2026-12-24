@@ -225,8 +225,13 @@ RSpec.describe Sandbox, :needs_macos do
     end
 
     it "errors out for a user in a privileged group" do
-      allow(Process).to receive(:groups).and_return([Etc.getgrnam("staff")&.gid].compact)
+      allow(Process).to receive(:groups).and_return([Etc.getgrnam("admin")&.gid].compact)
       expect { described_class.avoid_nested_sandboxing? }.to raise_error(SystemExit)
+    end
+
+    it "skips the sandbox for a user in the `staff` group that every macOS user is in" do
+      allow(Process).to receive(:groups).and_return([Etc.getgrnam("staff")&.gid].compact)
+      expect(described_class.avoid_nested_sandboxing?).to be(true)
     end
   end
 

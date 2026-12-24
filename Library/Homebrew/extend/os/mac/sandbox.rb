@@ -114,6 +114,10 @@ module OS
           false
         end
 
+        # Every macOS account's primary group is `staff`, so it does not make a user privileged.
+        sig { returns(T::Array[String]) }
+        def privileged_groups = super - ["staff"]
+
         sig { returns(Integer) }
         def terminal_ioctl_request
           TIOCSCTTY
