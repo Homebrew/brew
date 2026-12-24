@@ -239,7 +239,7 @@ module Homebrew
       begin
         stdout_print_and_flush_if_tty "#{Tty.hide_cursor}#{Tty.disable_line_wrap}"
 
-        output_message = lambda do |downloadable, future, last|
+        output_message = lambda do |downloadable, future, newline, finished|
           status = status_from_future(future)
           exception = future.reason if future.rejected?
           next 1 if exception.is_a?(CancelledDownloadError)
@@ -247,11 +247,12 @@ module Homebrew
           message = downloadable.download_queue_message
           if tty_with_cursor_move_support?
             message = message_with_progress(downloadable, future, message, message_length_max)
-            newline = last ? "" : "\n"
             stdout_print_and_flush "\r#{status} #{message}#{Tty.clear_to_end}#{newline}"
-          elsif status
+          elsif finished
             $stderr.puts "#{status} #{message}"
           end
+          # A download can finish while its pending row is drawn. The next redraw reports it.
+          next 1 unless finished
 
           if future.rejected? && allow_failures
             # Remove known-bad downloads so they cannot be reused, while
@@ -305,7 +306,7 @@ module Homebrew
 
             finished_downloads.each do |downloadable, future|
               previous_pending_line_count -= 1
-              output_message.call(downloadable, future, false)
+              output_message.call(downloadable, future, "\n", true)
               stdout_print_and_flush_if_tty Tty.clear_to_end
             end
 
@@ -313,8 +314,8 @@ module Homebrew
             remaining_downloads.each_with_index do |(downloadable, future), i|
               break if previous_pending_line_count >= max_lines
 
-              last = i == max_lines - 1 || i == remaining_downloads.count - 1
-              previous_pending_line_count += output_message.call(downloadable, future, last)
+              newline = "\n" if i != max_lines - 1 && i != remaining_downloads.count - 1
+              previous_pending_line_count += output_message.call(downloadable, future, newline, false)
             end
 
             if (previous_pending_line_count - 1).zero?

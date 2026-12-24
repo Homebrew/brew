@@ -274,6 +274,42 @@ RSpec.describe Homebrew::DownloadQueue do
     end
   end
 
+  context "when downloads finish while a pending row is drawn", timeout: 5 do
+    def finish_while_drawing_first(*downloadables)
+      release = Queue.new
+      allow(retryable_download).to receive(:fetch) do
+        release.pop
+        yield
+      end
+      downloadables.each { |downloadable| download_queue.enqueue(downloadable) }
+
+      message = downloadables.first.download_queue_message
+      finish_downloads = lambda do
+        release.close
+        download_queue.downloads.each_value(&:wait)
+        message
+      end
+      # `fetch` reads each message once to align the rows before it draws them.
+      allow(downloadables.first).to receive(:download_queue_message)
+        .and_invoke(-> { message }, finish_downloads, -> { message })
+    end
+
+    it "reports a failure once", :aggregate_failures do
+      finish_while_drawing_first(downloadable) { raise checksum_mismatch }
+
+      expect { download_queue.fetch }
+        .to output(/\A✘ Bottle testball\nError: Bottle testball reports different checksum: .*\n\z/).to_stderr
+      expect(download_queue.failed_downloads).to eq([downloadable])
+    end
+
+    it "reports a success once" do
+      finish_while_drawing_first(bottle_manifest(downloaded: false), downloadable) { cached_download }
+
+      expect { download_queue.fetch }
+        .to output("✔︎ Bottle Manifest testball\n✔︎ Bottle testball\n").to_stderr
+    end
+  end
+
   context "for fatal checksum mismatches in serial mode" do
     before do
       allow(Homebrew::EnvConfig).to receive(:download_concurrency).and_return(1)
