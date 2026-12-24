@@ -78,3 +78,6 @@ gem "patchelf"
 gem "plist"
 gem "ruby-macho"
 gem "sorbet-runtime"
+
+# Let Dependabot update the parser vendored by `brew vendor-gems` without installing mechanize's dependencies.
+gem "mechanize", install_if: false, require: false
