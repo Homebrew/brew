@@ -55,82 +55,6 @@ module Hardware
       sysctl_bool!("kern.hv_vmm_present")
     end
 
-    sig { returns(Symbol) }
-    def self.arm_family
-      case sysctl_int("hw.cpufamily")
-      when 0x2c91a47e             # ARMv8.0-A (Typhoon)
-        :arm_typhoon
-      when 0x92fb37c8             # ARMv8.0-A (Twister)
-        :arm_twister
-      when 0x67ceee93             # ARMv8.1-A (Hurricane, Zephyr)
-        :arm_hurricane_zephyr
-      when 0xe81e7ef6             # ARMv8.2-A (Monsoon, Mistral)
-        :arm_monsoon_mistral
-      when 0x07d34b9f             # ARMv8.3-A (Vortex, Tempest)
-        :arm_vortex_tempest
-      when 0x462504d2             # ARMv8.4-A (Lightning, Thunder)
-        :arm_lightning_thunder
-      when 0x573b5eec, 0x1b588bb3 # ARMv8.4-A (Firestorm, Icestorm)
-        :arm_firestorm_icestorm
-      when 0xda33d83d             # ARMv8.5-A (Blizzard, Avalanche)
-        :arm_blizzard_avalanche
-      when 0xfa33415e             # ARMv8.6-A (M3, Ibiza)
-        :arm_ibiza
-      when 0x5f4dea93             # ARMv8.6-A (M3 Pro, Lobos)
-        :arm_lobos
-      when 0x72015832             # ARMv8.6-A (M3 Max, Palma)
-        :arm_palma
-      when 0x6f5129ac             # ARMv9.2-A (M4, Donan)
-        :arm_donan
-      when 0x17d5b93a             # ARMv9.2-A (M4 Pro / M4 Max, Brava)
-        :arm_brava
-      when 0x1d5a87e8             # ARMv9.2-A (M5, Hidra)
-        :arm_hidra
-      when 0xf76c5b1a             # ARMv9.2-A (M5 Pro / M5 Max, Sotra)
-        :arm_sotra
-      when 0x6d0ccb0c             # ARMv9.2-A (M6, Komodo)
-        :arm_komodo
-      else
-        # When adding new ARM CPU families, please also update
-        # test/hardware/cpu_spec.rb to include the new families.
-        :dunno
-      end
-    end
-
-    sig { params(_family: T.nilable(Integer), _cpu_model: T.nilable(Integer)).returns(Symbol) }
-    def self.intel_family(_family = nil, _cpu_model = nil)
-      case sysctl_int("hw.cpufamily")
-      when 0x73d67300 # Yonah: Core Solo/Duo
-        :core
-      when 0x426f69ef # Merom: Core 2 Duo
-        :core2
-      when 0x78ea4fbc # Penryn
-        :penryn
-      when 0x6b5a4cd2 # Nehalem
-        :nehalem
-      when 0x573b5eec # Westmere
-        :westmere
-      when 0x5490b78c # Sandy Bridge
-        :sandybridge
-      when 0x1f65e835 # Ivy Bridge
-        :ivybridge
-      when 0x10b282dc # Haswell
-        :haswell
-      when 0x582ed09c # Broadwell
-        :broadwell
-      when 0x37fc219f # Skylake
-        :skylake
-      when 0x0f817246 # Kaby Lake
-        :kabylake
-      when 0x38435547 # Ice Lake
-        :icelake
-      when 0x1cf8a03e # Comet Lake
-        :cometlake
-      else
-        :dunno
-      end
-    end
-
     sig { params(key: String).returns(T::Boolean) }
     def self.sysctl_bool!(key)
       sysctl_int(key) == 1
@@ -148,4 +72,6 @@ module Hardware
       end
     end
   end
+
+  require_relative "hardware/family"
 end

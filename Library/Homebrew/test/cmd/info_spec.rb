@@ -2619,4 +2619,10 @@ RSpec.describe Homebrew::Cmd::Info do
       end
     end
   end
+
+  it "lists executable names from an uninstalled formula's bottle" do
+    f = formula("testball", url: "https://brew.sh/test-1.0.tar.gz")
+    allow(f).to receive(:bottle).and_return(instance_double(Bottle, path_exec_files: ["bin/testball"]))
+    expect(described_class.new(["testball"]).formula_binaries(f, [])).to eq(["testball"])
+  end
 end

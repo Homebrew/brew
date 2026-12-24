@@ -1508,4 +1508,16 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
       end
     end
   end
+
+  it "ignores taps without a Git checkout in the update summary" do
+    allow(Tap).to receive(:installed).and_return([instance_double(Tap, git?: false)])
+    ENV["HOMEBREW_NO_INSTALL_FROM_API"] = "1"
+    expect(described_class.new([]).updated_taps(ReporterHub.new)).to be_empty
+  end
+
+  it "warns about obsolete analytics settings even in quiet mode" do
+    ENV["HOMEBREW_NO_GOOGLE_ANALYTICS"] = "1"
+    expect { described_class.new(["--quiet"]).initial_messages }
+      .to output(/HOMEBREW_NO_GOOGLE_ANALYTICS has no effect/).to_stderr
+  end
 end

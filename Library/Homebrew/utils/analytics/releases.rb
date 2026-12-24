@@ -8,9 +8,7 @@ module Utils
     # Release analytics derived from stable Git tags and their commit ranges.
     class Releases
       sig { params(path: Pathname).void }
-      def initialize(path)
-        @path = path
-      end
+      def initialize(path) = @path = path
 
       sig { returns(T::Hash[String, T.anything]) }
       def report

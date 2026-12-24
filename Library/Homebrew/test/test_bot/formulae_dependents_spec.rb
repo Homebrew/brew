@@ -13,7 +13,7 @@ RSpec.describe Homebrew::TestBot::FormulaeDependents do
     subject(:formulae_dependents) do
       Class.new(described_class) do
         T.bind(self, T.class_of(Homebrew::TestBot::FormulaeDependents))
-        public :install_dependent
+        public :install_dependent, :fetch_dependent?
       end.new(tap: nil, git: nil, dry_run: true, fail_fast: false, verbose: false)
     end
 
@@ -28,6 +28,14 @@ RSpec.describe Homebrew::TestBot::FormulaeDependents do
       allow(formulae_dependents).to receive(:install_curl_if_needed)
       allow(dependent).to receive(:latest_version_installed?).and_return(false)
       allow(Dependency).to receive(:expand).and_return([instance_double(Dependency, name: "bar", satisfied?: false)])
+    end
+
+    it "skips the dependent install when a dependency download fails" do
+      allow(formulae_dependents).to receive(:test)
+      allow(formulae_dependents).to receive(:steps)
+        .and_return([instance_double(Homebrew::TestBot::Step, failed?: true)])
+      expect(formulae_dependents.fetch_dependent?(dependent, ["bar"], testable: false, build_from_source: false))
+        .to be(false)
     end
 
     it "fetches test resources only for the bottled dependent being tested" do

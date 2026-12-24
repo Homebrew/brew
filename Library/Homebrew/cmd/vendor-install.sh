@@ -55,7 +55,7 @@ set_ruby_variables()
       # prefix: https://mirror.example.com/v2/ghcr-io), skip adding v2
       # rather than producing a duplicate /v2/.
       # Keep this in sync with the HOMEBREW_ARTIFACT_DOMAIN handling in
-      # Library/Homebrew/download_strategy/curl_download_strategy.rb.
+      # Library/Homebrew/download_strategy/curl_download_strategy/fetch.rb.
       local artifact_domain="${HOMEBREW_ARTIFACT_DOMAIN%/}"
       if [[ ! "${artifact_domain}" =~ ^https?://[^/]+/v2(/|$) ]]
       then

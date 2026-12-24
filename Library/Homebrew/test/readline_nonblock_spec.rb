@@ -24,6 +24,13 @@ RSpec.describe ReadlineNonblock do
       expect(reader.read).to eq("Test1\n")
     end
 
+    it "returns a buffered partial line on the final read", :aggregate_failures do
+      write_io.write "partial"
+      expect { reader.read }.to raise_error(IO::WaitReadable)
+      expect(reader.read(partial: true)).to eq("partial")
+      expect { reader.read(partial: true) }.to raise_error(IO::WaitReadable)
+    end
+
     it "returns the unterminated last line before EOF", :aggregate_failures do
       write_io.write "Test1\n2"
       expect(reader.read).to eq("Test1\n")

@@ -88,160 +88,11 @@ class Resource
     patches.each { |p| p.owner = owner }
   end
 
-  sig { override.returns(String) }
-  def download_queue_type = "Resource"
-
-  # Verifies download and unpacks it.
-  # The block may call `|resource, staging| staging.retain!` to retain the staging
-  # directory. Subclasses that override stage should implement the tmp
-  # dir using {Mktemp} so that works with all subtypes.
-  #
-  # @api public
-  sig {
-    params(
-      target:        T.nilable(T.any(String, Pathname)),
-      debug_symbols: T::Boolean,
-      staging_path:  T.nilable(Pathname),
-      staged:        T::Boolean,
-      block:         T.nilable(T.proc.params(arg0: ResourceStageContext).void),
-    ).void
-  }
-  def stage(target = nil, debug_symbols: false, staging_path: nil, staged: false, &block)
-    raise ArgumentError, "Target directory or block is required" if !target && !block_given?
-
-    prepare_patches
-    fetch_patches(skip_downloaded: true)
-    begin
-      if !downloaded?
-        fetch
-      elsif !staged
-        verify_download_integrity(cached_download)
-      end
-    rescue ChecksumMismatchError
-      # Remove the known-bad download so the next attempt fetches it again.
-      clear_cache
-      raise
-    end
-
-    unpack(target, debug_symbols:, staging_path:, staged:, &block)
-  end
-
-  sig { void }
-  def prepare_patches
-    patches.grep(DATAPatch) do |patch|
-      spec = T.cast(owner, SoftwareSpec)
-      patch.path = T.cast(spec.owner, ::Formula).path
-    end
-  end
-
-  sig { params(skip_downloaded: T::Boolean).void }
-  def fetch_patches(skip_downloaded: false)
-    external_patches = patches.grep(ExternalPatch)
-    external_patches.reject!(&:downloaded?) if skip_downloaded
-    external_patches.each(&:fetch)
-  end
-
-  sig { void }
-  def apply_patches
-    return if patches.empty?
-
-    ohai "Patching #{name}"
-    patches.each(&:apply)
-  end
-
-  # If a target is given, unpack there; else unpack to a temp folder.
-  # If block is given, yield to that block with `|stage|`, where stage
-  # is a {ResourceStageContext}.
-  # A target or a block must be given, but not both.
-  # With `staging_path`, unpack into that directory rather than a fresh
-  # temporary one and, with `staged` too, reuse its already unpacked and
-  # patched contents.
-  sig {
-    params(
-      target:        T.nilable(T.any(String, Pathname)),
-      debug_symbols: T::Boolean,
-      staging_path:  T.nilable(Pathname),
-      staged:        T::Boolean,
-      block:         T.nilable(T.proc.params(arg0: ResourceStageContext).void),
-    ).void
-  }
-  def unpack(target = nil, debug_symbols: false, staging_path: nil, staged: false, &block)
-    target = Pathname.pwd/target if target
-    # A formula's `fetch` adds files to the shared staging directory, so
-    # record the unpacked source's modification time for the build phase.
-    source_modified_time_path = (staging_path/".source_modified_time" if staging_path)
-    stage_resource(download_name, debug_symbols:, staging_path:) do |staging|
-      stage_unpacked = proc do
-        source_modified_time = if staged && source_modified_time_path&.exist?
-          Time.at(source_modified_time_path.read.to_i)
-        else
-          downloader.source_modified_time
-        end
-        if source_modified_time_path && !staged
-          source_modified_time_path.write(source_modified_time.to_i.to_s)
-          # Don't dirty the git tree for git clones, which some builds embed in their version.
-          git_dir = staging_path/".git"
-          if git_dir.directory? && !git_dir.symlink?
-            (git_dir/"info").mkpath
-            (git_dir/"info/exclude").open("a") { |file| file.puts source_modified_time_path.basename }
-          end
-        end
-        @source_modified_time = source_modified_time.freeze
-        apply_patches unless staged
-        if block
-          yield(ResourceStageContext.new(self, staging))
-        elsif target
-          target.install Pathname.pwd.children
-        end
-      end
-
-      next downloader.chdir(&stage_unpacked) if staged
-
-      downloader.stage(&stage_unpacked)
-    end
-  end
-
   Partial = Struct.new(:resource, :files)
 
   sig { params(files: T.untyped).returns(Partial) }
   def files(*files)
     Partial.new(self, files)
-  end
-
-  sig {
-    override
-      .params(
-        verify_download_integrity: T::Boolean,
-        timeout:                   T.nilable(T.any(Integer, Float)),
-        quiet:                     T::Boolean,
-        skip_patches:              T::Boolean,
-      ).returns(Pathname)
-  }
-  def fetch(verify_download_integrity: true, timeout: nil, quiet: false, skip_patches: false)
-    fetch_patches unless skip_patches
-
-    super(verify_download_integrity:, timeout:, quiet:)
-  end
-
-  sig { override.params(filename: Pathname).void }
-  def verify_download_integrity(filename)
-    if filename.file? && checksum.blank? && !Homebrew::EnvConfig.no_install_from_api?
-      spec = T.let(owner, T.nilable(Owner))
-      spec = spec.owner while spec.is_a?(Resource)
-      formula = spec.is_a?(SoftwareSpec) ? spec.owner : spec
-      return super if formula.is_a?(::Formula) && spec.equal?(formula.head) && version&.head?
-
-      if formula.is_a?(::Formula) && formula.tap&.official?
-        raise ChecksumMissingError, "#{formula.full_name}: a SHA-256 checksum is required for #{url}."
-      end
-
-      # Enable for third-party taps in the next major release.
-      # if formula.is_a?(::Formula) && formula.tap
-      #   odeprecated "formula downloads without a checksum", "a `sha256` declaration", disable: true
-      # end
-    end
-
-    super
   end
 
   # {Livecheck} can be used to check for newer versions of the software.
@@ -260,44 +111,6 @@ class Resource
   # ```
   sig { params(block: T.nilable(T.proc.bind(Livecheck).void)).returns(Livecheck) }
   def livecheck(&block) = configure_livecheck(@livecheck, &block)
-
-  sig { params(val: String).returns(Checksum) }
-  def sha256(val)
-    @checksum = Checksum.new(val)
-  end
-
-  sig { override.params(val: T.nilable(String), specs: T.anything).returns(T.nilable(String)) }
-  def url(val = nil, **specs)
-    return @url&.to_s if val.nil?
-
-    specs = specs.dup
-    # Don't allow this to be set.
-    specs.delete(:insecure)
-
-    specs[:insecure] = true if @insecure
-
-    @url = URL.new(val, specs)
-    @downloader = nil
-    @download_strategy = @url.download_strategy
-    @url.to_s
-  end
-
-  sig { override.params(val: T.nilable(T.any(String, Version))).returns(T.nilable(Version)) }
-  def version(val = nil)
-    return super() if val.nil?
-
-    @version = case val
-    when String
-      val.blank? ? Version::NULL : Version.new(val)
-    when Version
-      val
-    end
-  end
-
-  sig { params(val: String).returns(T::Array[String]) }
-  def mirror(val)
-    mirrors << val
-  end
 
   sig {
     params(
@@ -319,74 +132,6 @@ class Resource
   sig { returns(T::Hash[Symbol, T.untyped]) }
   def specs
     @url&.specs || {}.freeze
-  end
-
-  protected
-
-  sig {
-    type_parameters(:U)
-      .params(
-        prefix:        String,
-        debug_symbols: T::Boolean,
-        staging_path:  T.nilable(Pathname),
-        block:         T.proc.params(arg0: Mktemp).returns(T.type_parameter(:U)),
-      ).returns(T.type_parameter(:U))
-  }
-  def stage_resource(prefix, debug_symbols: false, staging_path: nil, &block)
-    Mktemp.new(prefix, retain_in_cache: debug_symbols, path: staging_path).run(&block)
-  end
-
-  private
-
-  sig { override.returns(String) }
-  def download_name
-    owner_name = owner&.name
-    resource_name = name
-    if resource_name.nil?
-      raise "Resource name and owner name are both nil" if owner_name.nil?
-
-      owner_name
-    else
-      # Removes /s from resource names; this allows Go package names
-      # to be used as resource names without confusing software that
-      # interacts with {download_name}, e.g. `github.com/foo/bar`.
-      escaped_name = resource_name.tr("/", "-")
-      owner_name ? "#{owner_name}--#{escaped_name}" : escaped_name
-    end
-  end
-
-  sig { override.returns(T::Array[String]) }
-  def determine_url_mirrors
-    url = self.url
-    return super if url.nil?
-
-    extra_urls = []
-
-    # glibc-bootstrap
-    if url.start_with?("https://github.com/Homebrew/glibc-bootstrap/releases/download")
-      if (artifact_domain = Homebrew::EnvConfig.artifact_domain.presence)
-        artifact_url = url.sub("https://github.com", artifact_domain)
-        return [artifact_url] if Homebrew::EnvConfig.artifact_domain_no_fallback?
-
-        extra_urls << artifact_url
-      end
-
-      if Homebrew::EnvConfig.bottle_domain_custom?
-        tag, filename = url.split("/").last(2)
-        extra_urls << "#{Homebrew::EnvConfig.bottle_domain}/glibc-bootstrap/#{tag}/#{filename}"
-      end
-    end
-
-    # PyPI packages: PEP 503 – Simple Repository API <https://peps.python.org/pep-0503>
-    if Homebrew::EnvConfig.non_default_variable?(:HOMEBREW_PIP_INDEX_URL) &&
-       (pip_index_url = Homebrew::EnvConfig.pip_index_url.presence)
-      pip_index_base_url = pip_index_url.chomp("/").chomp("/simple")
-      %w[https://files.pythonhosted.org https://pypi.org].each do |base_url|
-        extra_urls << url.sub(base_url, pip_index_base_url) if url.start_with?("#{base_url}/packages")
-      end
-    end
-
-    [*extra_urls, *super].uniq
   end
 
   # A local resource that doesn't need to be downloaded.
@@ -450,57 +195,6 @@ class Resource
       false
     end
 
-    sig { returns(T::Hash[String, T.untyped]) }
-    def tab
-      tab = manifest_annotations["sh.brew.tab"]
-      raise Error, "Couldn't find tab from manifest." if tab.blank?
-
-      begin
-        JSON.parse(tab)
-      rescue JSON::ParserError
-        raise Error, "Couldn't parse tab JSON."
-      end
-    end
-
-    sig { returns(T.nilable(Integer)) }
-    def bottle_size
-      manifest_annotations["sh.brew.bottle.size"]&.to_i
-    end
-
-    sig { returns(T.nilable(Integer)) }
-    def installed_size
-      manifest_annotations["sh.brew.bottle.installed_size"]&.to_i
-    end
-
-    sig { returns(T.nilable(T::Array[String])) }
-    def path_exec_files
-      manifest_annotations["sh.brew.path_exec_files"]&.split(",")
-    end
-
-    sig { returns(T.nilable(T::Hash[String, Object])) }
-    def sbom_supplement
-      supplement = manifest_annotations["sh.brew.sbom.supplement"]
-      return if supplement.blank?
-
-      parsed_supplement = JSON.parse(supplement)
-      return unless parsed_supplement.is_a?(Hash)
-
-      if (tags = parsed_supplement["tags"]).is_a?(Hash)
-        tag_supplement = tags[Utils::Bottles.tag.to_s]
-        return tag_supplement if tag_supplement.is_a?(Hash)
-
-        return
-      end
-
-      parsed_supplement
-    rescue JSON::ParserError
-      nil
-    end
-
-    # The Sigstore bundle published with the bottle, which only its own manifest holds.
-    sig { returns(T.nilable(String)) }
-    def attestation_bundle = manifest_annotations[GitHubPackages::ATTESTATION_ANNOTATION]
-
     # The name an index gives the manifest of this bottle's build for a tag.
     sig { params(tag: T.any(String, Symbol, Utils::Bottles::Tag)).returns(String) }
     def image_ref(tag)
@@ -541,41 +235,9 @@ class Resource
 
       manifest
     end
-
-    sig { returns(T::Hash[String, String]) }
-    def manifest_annotations
-      cached = @manifest_annotations
-      return cached unless cached.nil?
-
-      json = begin
-        JSON.parse(cached_manifest)
-      rescue JSON::ParserError
-        raise Error, "The downloaded GitHub Packages manifest was corrupted or modified (it is not valid JSON): " \
-                     "\n#{cached_download}"
-      end
-
-      # A bottle's own manifest has layers where an index lists manifests.
-      manifests = json.key?("layers") ? [json] : json["manifests"]
-      raise Error, "Missing 'manifests' section." if manifests.blank?
-
-      manifests_annotations = manifests.filter_map { |m| m["annotations"] }
-      raise Error, "Missing 'annotations' section." if manifests_annotations.blank?
-
-      checksum = bottle.resource.checksum
-      raise "Checksum is nil" if checksum.nil?
-
-      bottle_digest = checksum.hexdigest
-      bottle_image_ref = image_ref(bottle.tag)
-      manifests_annotation = manifests_annotations.find do |m|
-        next if m["sh.brew.bottle.digest"] != bottle_digest
-
-        m["org.opencontainers.image.ref.name"] == bottle_image_ref
-      end
-      raise Error, "Couldn't find manifest matching bottle checksum." if manifests_annotation.blank?
-
-      @manifest_annotations = manifests_annotation.to_h { |key, value| [key.to_s, value.to_s] }
-    end
   end
+
+  require_relative "resource/annotations"
 
   # A resource containing a patch.
   class Patch < Resource
@@ -650,4 +312,7 @@ class Resource
     end
   end
 end
+
+require_relative "resource/staging"
+require_relative "resource/download"
 require "resource/resource_stage_context"

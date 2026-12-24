@@ -1983,4 +1983,15 @@ RSpec.describe Homebrew::DevCmd::Contributions do
 
     expect(command.github_identities_for_username("alice", to: "2026-03-01")).to eq(["alice"])
   end
+
+  it "uses both explicit date bounds for a contribution report" do
+    cmd = described_class.new(["--from=2025-01-02", "--to=2025-04-05"])
+    expect(cmd.report_dates).to eq(["2025-01-02", "2025-04-05"])
+  end
+
+  it "reports a zero total when a user has no contributions" do
+    cmd = described_class.new([])
+    expect { cmd.print_contributions("example", {}, from: "2025-01-01", to: "2025-03-01") }
+      .to output(/example contributed 0 times/).to_stdout
+  end
 end

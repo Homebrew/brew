@@ -269,4 +269,11 @@ RSpec.describe Homebrew::DevCmd::Verify do
       end
     end
   end
+
+  it "refuses to compare API bottles with a different checkout" do
+    tap = CoreTap.instance
+    allow(tap).to receive(:git_head).and_return("old")
+    allow(Homebrew::API::Internal).to receive(:formula_tap_git_head).and_return("new")
+    expect { command.check_api_revision(tap) }.to raise_error(SystemExit)
+  end
 end

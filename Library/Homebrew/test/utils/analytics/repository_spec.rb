@@ -252,4 +252,18 @@ RSpec.describe Utils::Analytics::Repository do
 
     expect(described_class.new(repository, "Homebrew/brew").rows.first).to include("maintainers" => 2)
   end
+
+  it "records only the first year a pull request was merged" do
+    repo = described_class.new(repository, "Homebrew/homebrew-cask")
+    allow(repo).to receive(:git).and_return("1704067200\0Merge pull request #23\0")
+    expect(repo.merged_pull_requests("HEAD", { "23" => "2023" })).to eq({ "23" => "2023" })
+  end
+
+  it "counts additions to the cask directory by year" do
+    (repository/"Casks").mkpath
+    (repository/"Casks/one.rb").write("one")
+    commit("2026-01-02T12:01:00Z")
+    repo = described_class.new(repository, "Homebrew/homebrew-cask")
+    expect(repo.cask_changes("HEAD", {})).to eq({ "2026" => { "added" => 1 } })
+  end
 end

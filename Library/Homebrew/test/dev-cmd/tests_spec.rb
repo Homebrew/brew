@@ -500,15 +500,24 @@ RSpec.describe Homebrew::DevCmd::Tests do
     end
 
     test_each_hash({
-      "utils/github/commits"           => "utils/github",
-      "os/mac/clt/versions"            => "os/mac/clt",
-      "extend/os/mac/diagnostic/xcode" => "os/mac/diagnostic",
+      "dev-cmd/bump_cask_pr/version"       => "dev-cmd/bump-cask-pr",
+      "cmd/update_report/reporter/changes" => "cmd/update-report",
+      "tab/tab/lookup"                     => "tab",
+      "utils/github/commits"               => "utils/github",
+      "os/mac/clt/versions"                => "os/mac/clt",
+      "extend/os/mac/diagnostic/xcode"     => "os/mac/diagnostic",
     }) do |file, parent|
       it "falls back to the parent spec for #{file}" do
         allow(Utils::Git).to receive(:changed_files).and_return(["Library/Homebrew/#{file}.rb"])
 
         expect(changed_test_files).to eq(["test/#{parent}_spec.rb"])
       end
+    end
+
+    it "selects the parent directory's specs when there is no single parent spec" do
+      allow(Utils::Git).to receive(:changed_files).and_return(["Library/Homebrew/utils/ast/bump.rb"])
+
+      expect(changed_test_files).to match_array(Dir.glob("test/utils/ast/*_spec.rb"))
     end
 
     test_each(%w[shared_context/integration_test integration_formulae]) do |helper|

@@ -1,0 +1,80 @@
+# typed: strict
+# frozen_string_literal: true
+
+module Homebrew
+  module DevCmd
+    class Bump
+      sig { params(formula_or_cask: T.any(Formula, Cask::Cask), title_name: String, version_info: VersionBumpInfo).void }
+      def display_versions(formula_or_cask, title_name, version_info)
+        multiple_versions = version_info.multiple_versions
+        current_version = version_info.current_version
+        new_version = version_info.new_version
+        repology_latest = version_info.repology_latest
+        cooldown_skipped_version = version_info.cooldown_skipped_versions.values.max
+        versions_equal = (new_version == current_version)
+
+        title = if (repology_latest == current_version.general || !repology_latest.is_a?(Version)) && versions_equal
+          if cooldown_skipped_version
+            "#{title_name} #{Tty.yellow}has a new version in release cooldown#{Tty.reset}"
+          else
+            "#{title_name} #{Tty.green}is up to date#{Tty.reset}"
+          end
+        else
+          title_name
+        end
+
+        # Conditionally format output based on type of formula_or_cask
+        current_versions = if multiple_versions[:current] &&
+                              (current_version.linux_arm || current_version.linux_intel)
+          [:arm, :intel, :linux_arm, :linux_intel].filter_map do |type|
+            version = current_version.public_send(type)
+            next unless version
+
+            architecture = type.to_s.tr("_", " ")
+            "#{architecture}: #{version}#{version_info.version_notes(type)}"
+          end.join("\n                          ")
+        elsif multiple_versions[:current]
+          arm_version = current_version.arm || current_version.general
+          intel_version = current_version.intel || current_version.general
+          "arm:   #{arm_version}#{version_info.version_notes(:arm)}" \
+            "\n                          intel: #{intel_version}#{version_info.version_notes(:intel)}"
+        else
+          "#{current_version.general}#{version_info.version_notes(:general)}"
+        end
+
+        new_versions = if multiple_versions[:new] && (new_version.linux_arm || new_version.linux_intel)
+          [:arm, :intel, :linux_arm, :linux_intel].filter_map do |type|
+            version = new_version.public_send(type)
+            next unless version
+
+            architecture = type.to_s.tr("_", " ")
+            "#{architecture}: #{version}"
+          end.join("\n                          ")
+        elsif multiple_versions[:new] && new_version.arm && new_version.intel
+          "arm:   #{new_version.arm}
+                          intel: #{new_version.intel}"
+        else
+          new_version.general
+        end
+
+        throttled = formula_or_cask.livecheck.throttle || formula_or_cask.livecheck.throttle_days
+        latest_versions = if cooldown_skipped_version
+          cooldown_days = Utils.pluralize("day", Homebrew::RELEASE_COOLDOWN_DAYS, include_count: true)
+          "#{cooldown_skipped_version} (released less than #{cooldown_days} ago)"
+        else
+          throttle_note = throttled ? " (throttled)" : ""
+          "#{new_versions}#{throttle_note}"
+        end
+        ohai title
+        puts <<~EOS
+          Current #{version_info.version_name}  #{current_versions}
+          Latest livecheck version: #{latest_versions}
+        EOS
+        puts "Bump-ready version:       #{new_versions}" if cooldown_skipped_version
+        puts <<~EOS unless skip_repology?(formula_or_cask)
+          Latest Repology version:  #{repology_latest}
+        EOS
+      end
+    end
+  end
+end

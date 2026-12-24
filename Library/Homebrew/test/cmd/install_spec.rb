@@ -1322,4 +1322,10 @@ RSpec.describe Homebrew::Cmd::InstallCmd do
       end
     end
   end
+
+  it "does not plan any cask downloads for a dry run", :cask do
+    cmd = described_class.new(["--dry-run", "--cask", "basic-cask"])
+    allow(Homebrew::Install).to receive(:print_dry_run_casks)
+    expect(cmd.plan_cask_installation([Cask::CaskLoader.load("basic-cask")])).to eq([[], [], [], []])
+  end
 end

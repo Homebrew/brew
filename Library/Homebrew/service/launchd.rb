@@ -1,0 +1,72 @@
+# typed: strict
+# frozen_string_literal: true
+
+module Homebrew
+  class Service
+    # Returns a `String` plist.
+    sig { returns(String) }
+    def to_plist
+      # command needs to be first because it initializes all other values
+      base = {
+        Label:            plist_name,
+        ProgramArguments: command,
+        RunAtLoad:        @run_at_load == true,
+      }
+
+      base[:LaunchOnlyOnce] = @launch_only_once if @launch_only_once == true
+      base[:LegacyTimers] = @macos_legacy_timers if @macos_legacy_timers == true
+      base[:ExitTimeOut] = @stop_timeout if @stop_timeout.present?
+      base[:TimeOut] = @restart_delay if @restart_delay.present?
+      base[:ThrottleInterval] = @throttle_interval if @throttle_interval.present?
+      base[:ProcessType] = @process_type.to_s.capitalize if @process_type.present?
+      base[:Nice] = @nice if @nice.present?
+      base[:StartInterval] = @interval if @interval.present? && @run_type == RUN_TYPE_INTERVAL
+      base[:WorkingDirectory] = File.expand_path(@working_dir) if @working_dir.present?
+      base[:RootDirectory] = File.expand_path(@root_dir) if @root_dir.present?
+      base[:StandardInPath] = File.expand_path(@input_path) if @input_path.present?
+      base[:StandardOutPath] = File.expand_path(@log_path) if @log_path.present?
+      base[:StandardErrorPath] = File.expand_path(@error_log_path) if @error_log_path.present?
+      if (env_vars = effective_environment_variables).present?
+        base[:EnvironmentVariables] = env_vars
+      end
+
+      if keep_alive?
+        if (always = @keep_alive[:always].presence)
+          base[:KeepAlive] = always
+        elsif @keep_alive.key?(:successful_exit)
+          base[:KeepAlive] = { SuccessfulExit: @keep_alive[:successful_exit] }
+        elsif @keep_alive.key?(:crashed)
+          base[:KeepAlive] = { Crashed: @keep_alive[:crashed] }
+        elsif @keep_alive.key?(:path) && @keep_alive[:path].present?
+          base[:KeepAlive] = { PathState: @keep_alive[:path].to_s }
+        end
+      end
+
+      unless @sockets.empty?
+        base[:Sockets] = {}
+        @sockets.each do |name, info|
+          base[:Sockets][name] = {
+            SockNodeName:    info[:host],
+            SockServiceName: info[:port],
+            SockProtocol:    info[:type].upcase,
+          }
+        end
+      end
+
+      if !@cron.empty? && @run_type == RUN_TYPE_CRON
+        base[:StartCalendarInterval] = @cron.reject { |_, value| value == "*" }
+      end
+
+      # Adding all session types has as the primary effect that if you initialise it through e.g. a Background session
+      # and you later "physically" sign in to the owning account (Aqua session), things shouldn't flip out.
+      # Also, we're not checking @process_type here because that is used to indicate process priority and not
+      # necessarily if it should run in a specific session type. Like database services could run with ProcessType
+      # Interactive so they have no resource limitations enforced upon them, but they aren't really interactive in the
+      # general sense.
+      base[:LimitLoadToSessionType] = %w[Aqua Background LoginWindow StandardIO System]
+
+      require "plist"
+      base.to_plist
+    end
+  end
+end

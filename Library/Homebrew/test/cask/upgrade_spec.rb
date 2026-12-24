@@ -1349,4 +1349,9 @@ RSpec.describe Cask::Upgrade, :cask do
       expect_transmission_upgrade
     end
   end
+
+  it "warns when the installed cask metadata cannot be found" do
+    expect { described_class.upgrade_pairs([local_caffeine], args:) }
+      .to output(/Could not load the installed metadata for local-caffeine/).to_stderr
+  end
 end

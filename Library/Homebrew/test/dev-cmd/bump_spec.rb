@@ -1612,4 +1612,15 @@ RSpec.describe Homebrew::DevCmd::Bump do
       bump.retrieve_pull_requests(c_basic, state: "open")
     end
   end
+
+  it "checks a formula once without a platform-specific version" do
+    expect(bump.version_systems(f_basic)).to eq([[nil, :arm, :general]])
+  end
+
+  it "shows the current and livecheck versions together" do
+    allow(bump).to receive(:livecheck_result).and_return([Version.new("1.2.3"), nil])
+    info = bump.retrieve_versions_by_arch(formula_or_cask: f_basic, repositories: [])
+    expect { bump.display_versions(f_basic, "basic", info) }
+      .to output(/Current formula version:  1\.2\.3\nLatest livecheck version: 1\.2\.3/).to_stdout
+  end
 end

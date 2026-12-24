@@ -990,4 +990,9 @@ RSpec.describe Homebrew::DevCmd::BumpCaskPr do
       end
     end
   end
+
+  it "rejects a malformed download URL before editing the cask" do
+    cmd = described_class.new(["--url=bad url", "basic-cask"])
+    expect { cmd.new_download_url }.to raise_error(UsageError, /`--url` is not valid/)
+  end
 end

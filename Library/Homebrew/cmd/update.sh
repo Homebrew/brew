@@ -1091,7 +1091,7 @@ EOS
     # Remove API files (and their sidecars)
     # from previous OS versions, keeping the current OS's so `brew
     # update-report`'s API data load stays or becomes prewarmed. Keep in
-    # sync with `cache_files` in Library/Homebrew/cleanup.rb.
+    # sync with `cache_files` in Library/Homebrew/cleanup/downloads.rb.
     for f in "${HOMEBREW_CACHE}"/api/internal/packages.*.jws.json*
     do
       case "${f}" in

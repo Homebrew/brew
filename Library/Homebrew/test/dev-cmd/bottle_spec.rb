@@ -966,4 +966,16 @@ RSpec.describe Homebrew::DevCmd::Bottle do
       end
     end
   end
+
+  it "uses a zero rebuild when requested" do
+    cmd = described_class.new(["--no-rebuild", "testball"])
+    expect(cmd.bottle_rebuild(formula("testball", url: "https://brew.sh/test-1.0.tar.gz"))).to eq(0)
+  end
+
+  it "keeps the default cellar for bottles with a padded prefix" do
+    cmd = described_class.new(["testball"])
+    tag = Utils::Bottles.tag
+    expect(cmd.bottle_cellar(tag, "local", relocatable: false, skip_relocation: false, padded: true))
+      .to eq(tag.default_cellar)
+  end
 end

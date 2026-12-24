@@ -109,11 +109,7 @@ module Cask
 
     sig { params(audit: T.nilable(Audit)).returns(T::Boolean) }
     def output_summary?(audit = nil)
-      return true if @any_named_args
-      return true if @audit_strict
-      return false if audit.nil?
-
-      audit.errors?
+      @any_named_args || @audit_strict || (!audit.nil? && audit.errors?)
     end
 
     private
@@ -122,8 +118,7 @@ module Cask
     def audit_languages(languages)
       original_config = cask.config
       begin
-        localized_config = original_config.merge(Config.new(explicit: { languages: }))
-        cask.config = localized_config
+        cask.config = original_config.merge(Config.new(explicit: { languages: }))
 
         audit_cask_instance(cask)
       ensure

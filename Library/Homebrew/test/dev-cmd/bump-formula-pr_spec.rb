@@ -1191,4 +1191,20 @@ RSpec.describe Homebrew::DevCmd::BumpFormulaPr do
       expect(bump_formula_pr.update_resources!(f, resource_versions:)).to eq({ "foo" => :url_unchanged })
     end
   end
+
+  it "replaces a formula archive and its checksum together" do
+    ast = Utils::AST::FormulaAST.new("class Test < Formula\n  url \"old\"\n  sha256 \"abc\"\nend\n")
+    bump_formula_pr.update_source_stanzas(ast, f, url: "new", sha256: "def")
+    expect(ast.process).to include('url "new"', 'sha256 "def"')
+  end
+
+  it "rejects a source change which would downgrade the formula" do
+    expect { bump_formula_pr.check_version_increase(Version.new("2.0"), Version.new("1.0")) }
+      .to raise_error(SystemExit)
+  end
+
+  it "leaves a source with no patches without removal notes" do
+    ast = Utils::AST::FormulaAST.new("class Test < Formula\n  url \"old\"\nend\n")
+    expect(bump_formula_pr.remove_included_patches(ast, GitHub::PatchInclusion.new, url: "new")).to be_empty
+  end
 end

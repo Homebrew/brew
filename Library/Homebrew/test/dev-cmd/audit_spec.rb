@@ -478,4 +478,12 @@ RSpec.describe Homebrew::DevCmd::Audit do
       end
     end
   end
+
+  it "collects installed formulae and casks separately" do
+    installed = formula("testball", url: "https://brew.sh/test-1.0.tar.gz")
+    cask = Cask::Cask.new("local-caffeine")
+    allow(Formula).to receive(:installed).and_return([installed])
+    allow(Cask::Caskroom).to receive(:casks).and_return([cask])
+    expect(described_class.new(["--installed"]).audit_targets).to eq([[installed], [cask]])
+  end
 end
