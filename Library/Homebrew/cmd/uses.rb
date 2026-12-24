@@ -96,6 +96,11 @@ module Homebrew
 
       private
 
+      DEPENDENCY_KEYS = %w[
+        stable_dependencies stable_uses_from_macos head_dependencies head_uses_from_macos depends_on_args
+      ].freeze
+      private_constant :DEPENDENCY_KEYS
+
       sig {
         params(use_runtime_dependents: T::Boolean, used_formulae: T::Array[T.any(Formula, UnavailableFormula)])
           .returns(T::Array[T.any(Formula, CaskDependent)])
@@ -125,11 +130,13 @@ module Homebrew
 
           deps
         else
+          names, tokens = recursive_core_dependents(used_formulae) if recursive && !args.installed?
+
           if show_formulae_and_casks || args.formula?
             formulae = if args.installed?
               Formula.installed
             else
-              core_names = core_names_naming(used_formulae, recursive, CoreTap.instance) do |texts|
+              core_names = names || core_names_naming(used_formulae, recursive, CoreTap.instance) do |texts|
                 Homebrew::API::Internal.formula_names_including(texts)
               end
               core_names ||= Formula.core_names
@@ -141,7 +148,7 @@ module Homebrew
             casks = if args.installed?
               Cask::Caskroom.casks
             else
-              core_tokens = core_names_naming(used_formulae, recursive, CoreCaskTap.instance) do |texts|
+              core_tokens = tokens || core_names_naming(used_formulae, recursive, CoreCaskTap.instance) do |texts|
                 Homebrew::API::Internal.cask_tokens_including(texts)
               end
               core_tokens ||= CoreCaskTap.instance.cask_tokens
@@ -161,10 +168,7 @@ module Homebrew
 
       # A formula or cask can only list a used formula as a direct dependency if
       # its API data has its name, or one of its aliases or old names, as a JSON
-      # string on its own or after a tap, so only those need loading. Recursive and
-      # implicit dependencies aren't in that data: implicit download dependencies
-      # are also build and test dependencies, and some systems add an implicit
-      # dependency to every formula. A tapped core tap is read instead.
+      # string on its own or after a tap, so only those need loading.
       sig {
         params(
           used_formulae:   T::Array[T.any(Formula, UnavailableFormula)],
@@ -174,8 +178,7 @@ module Homebrew
         ).returns(T.nilable(T::Array[String]))
       }
       def core_names_naming(used_formulae, recursive, core_tap, &names_including)
-        return if recursive || args.include_implicit? || args.include_build? || args.include_test? ||
-                  core_tap.installed? || Homebrew::EnvConfig.no_install_from_api?
+        return if recursive || !dependencies_in_api_data?(core_tap)
         return if DependencyCollector.new.implicit_dependency_names.intersect?(used_formulae.to_set(&:name))
 
         aliases = Homebrew::API::Internal.formula_aliases
@@ -189,6 +192,64 @@ module Homebrew
         return if present_names.length != names.length
 
         present_names.reduce { |common, more| common & more }
+      end
+
+      # Names of the core formulae and tokens of the core casks whose API data leads
+      # to every used formula through other core formulae, the only packages that core
+      # packages can depend on.
+      sig {
+        params(used_formulae: T::Array[T.any(Formula, UnavailableFormula)])
+          .returns(T.nilable(T::Array[T.nilable(T::Array[String])]))
+      }
+      def recursive_core_dependents(used_formulae)
+        return unless [CoreTap, CoreCaskTap].all? { |tap| dependencies_in_api_data?(tap.instance) }
+
+        formula_dependents = dependents_by_name(Homebrew::API::Internal.formula_hashes)
+        cask_dependents = dependents_by_name(Homebrew::API::Internal.cask_hashes)
+        name_sets = used_formulae.map do |formula|
+          names = Set[formula.name]
+          queue = names.to_a
+          while (name = queue.shift)
+            queue.concat(formula_dependents.fetch(name, []).select { |dependent| names.add?(dependent) })
+          end
+          names
+        end
+        implicit_names = DependencyCollector.new.implicit_dependency_names
+        return if name_sets.any? { |names| names.intersect?(implicit_names) }
+
+        [formula_dependents, cask_dependents].map do |dependents|
+          name_sets.map { |names| names.flat_map { |name| dependents.fetch(name, []) }.uniq }
+                   .reduce { |common, more| common & more }
+        end
+      end
+
+      # Maps formula names to the packages whose API data lists them as dependencies
+      # that aren't only for building or testing.
+      sig {
+        params(hashes: T::Hash[String, T::Hash[String, T.untyped]]).returns(T::Hash[String, T::Array[String]])
+      }
+      def dependents_by_name(hashes)
+        current_names = Homebrew::API::Internal.formula_aliases.merge(Homebrew::API::Internal.formula_renames)
+        hashes.each_with_object({}) do |(dependent, hash), dependents|
+          deps = hash.values_at(*DEPENDENCY_KEYS).flatten.flat_map do |dep|
+            next dep unless dep.is_a?(Hash)
+
+            dep.reject { |_, tags| (Array(tags) - [":build", ":test"]).empty? }.flatten(-1)
+          end
+          deps.grep(String) do |dep|
+            name = Utils.name_from_full_name(dep)
+            (dependents[current_names.fetch(name, name)] ||= []) << dependent
+          end
+        end
+      end
+
+      # Implicit dependencies aren't in the API data: download ones are also build
+      # and test dependencies, and some systems add one to every formula. A tapped
+      # core tap is read instead.
+      sig { params(core_tap: Tap).returns(T::Boolean) }
+      def dependencies_in_api_data?(core_tap)
+        !args.include_implicit? && !args.include_build? && !args.include_test? &&
+          !core_tap.installed? && !Homebrew::EnvConfig.no_install_from_api?
       end
 
       sig {
