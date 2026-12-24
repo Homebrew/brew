@@ -297,7 +297,7 @@ module Homebrew
               nil
             end
             next unless cask
-            next cask.depends_on[:formula] unless recursive
+            next cask.depends_on.formula unless recursive
 
             require "bundle/brew"
             require "formula"

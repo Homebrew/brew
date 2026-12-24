@@ -212,9 +212,19 @@ class Keg
 
   extend Forwardable
 
-  def_delegators :path,
-                 :to_path, :hash, :abv, :disk_usage, :file_count, :directory?, :exist?, :/,
-                 :join, :rename, :find
+  delegate [:abv, :disk_usage, :directory?, :exist?, :join, :find] => :path
+
+  sig { returns(String) }
+  def to_path = path.to_path
+
+  sig { returns(Integer) }
+  def hash = path.hash
+
+  sig { params(other: T.any(String, Pathname)).returns(Pathname) }
+  def /(other) = path/other
+
+  sig { params(new_path: Pathname).returns(Integer) }
+  def rename(new_path) = path.rename(new_path.to_s)
 
   sig { params(path: Pathname).void }
   def initialize(path)

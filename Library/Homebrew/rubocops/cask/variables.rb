@@ -22,22 +22,18 @@ module RuboCop
       # end
       # ```
       class Variables < Base
-        extend Forwardable
         extend AutoCorrector
         include CaskHelp
 
         sig { override.params(cask_block: RuboCop::Cask::AST::CaskBlock).void }
         def on_cask(cask_block)
-          @cask_block = T.let(cask_block, T.nilable(RuboCop::Cask::AST::CaskBlock))
-          add_offenses
+          add_offenses(cask_block.cask_node)
         end
 
         private
 
-        def_delegator :@cask_block, :cask_node
-
-        sig { void }
-        def add_offenses
+        sig { params(cask_node: RuboCop::AST::BlockNode).void }
+        def add_offenses(cask_node)
           variable_assignment(cask_node) do |node, var_name, arch_condition, true_node, false_node|
             arm_node, intel_node = if arch_condition == :arm?
               [true_node, false_node]

@@ -88,8 +88,8 @@ module Homebrew
             formula = formula_at_revision(repo, name, file, rev)
             break if formula.nil? || formula.version == version
 
-            if version_segments && Gem::Version.correct?(formula.version)
-              test_formula_version_segments = Gem::Version.new(formula.version).segments
+            if version_segments && Gem::Version.correct?(formula.version.to_s)
+              test_formula_version_segments = Gem::Version.new(formula.version.to_s).segments
               if version_segments.length < test_formula_version_segments.length
                 odebug "Apply semantic versioning with #{test_formula_version_segments}"
                 break if version_segments == test_formula_version_segments.first(version_segments.length)

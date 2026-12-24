@@ -572,11 +572,10 @@ module Cask
       def uninstall_login_item(*login_items, command: nil, successor: nil, **_kwargs)
         return if successor
 
-        apps = cask.artifacts.select { |a| a.class.dsl_key == :app }
-        derived_login_items = apps.map { |a| { path: a.target } }
+        derived_login_items = cask.artifacts.grep(App).map { |a| { path: a.target } }
 
         [*derived_login_items, *login_items].each do |item|
-          type, id = if item.respond_to?(:key) && item.key?(:path)
+          type, id = if item.is_a?(Hash) && item.key?(:path)
             ["path", item[:path]]
           else
             ["name", item]

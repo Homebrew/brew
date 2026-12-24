@@ -62,25 +62,23 @@ module Homebrew
           # @api public
           :minimum_system_version,
         ) do
-          extend Forwardable
-
           # The full version string from the bundle.
           #
-          # @!attribute [r] version
           # @api public
-          delegate version: :bundle_version
+          sig { returns(T.nilable(String)) }
+          def version = bundle_version.version
 
           # The short version string from the bundle.
           #
-          # @!attribute [r] short_version
           # @api public
-          delegate short_version: :bundle_version
+          sig { returns(T.nilable(String)) }
+          def short_version = bundle_version.short_version
 
           # The combined version and short version string.
           #
-          # @!attribute [r] nice_version
           # @api public
-          delegate nice_version: :bundle_version
+          sig { returns(String) }
+          def nice_version = bundle_version.nice_version
         end
 
         # Identifies version information from a Sparkle appcast.

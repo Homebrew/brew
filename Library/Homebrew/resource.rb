@@ -18,7 +18,7 @@ class Resource
   include OnSystem::MacOSAndLinux
   include Utils::Output::Mixin
 
-  Owner = T.type_alias { T.any(Cask::Cask, ::Formula, Resource, SoftwareSpec, Homebrew::FormulaCreator) }
+  Owner = T.type_alias { T.any(::Formula, Resource, SoftwareSpec, Homebrew::FormulaCreator) }
 
   sig { returns(T.nilable(Time)) }
   attr_reader :source_modified_time

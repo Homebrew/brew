@@ -87,7 +87,8 @@ RSpec.describe Formula do
       end
 
       it "adds the patch only on Linux" do
-        expect([f.patchlist.length, f.patchlist.first.strip, f.patchlist.first.url]).to eq([1, :p1, "patch_linux"])
+        patch = f.patchlist.grep(ExternalPatch).fetch(0)
+        expect([f.patchlist.length, patch.strip, patch.url]).to eq([1, :p1, "patch_linux"])
       end
     end
 

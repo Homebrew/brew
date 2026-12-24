@@ -68,12 +68,13 @@ module Cask
         [:arm, :intel].each do |arch|
           tag = ::Utils::Bottles::Tag.new(system: os, arch:)
           cask.refresh_for_tag(tag) do
-            if cask.depends_on.arch.blank?
+            arches = cask.depends_on.arch
+            if arches.blank?
               architectures = RUNNERS.keys.map { |r| r.fetch(:arch).to_sym }.uniq.sort
               next
             end
 
-            architectures = cask.depends_on.arch.map { |arch| arch[:type] }
+            architectures = arches.map { |arch| arch[:type] }
           end
         end
 

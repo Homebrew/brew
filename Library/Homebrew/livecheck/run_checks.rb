@@ -68,8 +68,8 @@ module Homebrew
         current = LivecheckVersion.create(formula_or_cask, current)
 
         head_only = formula&.head_only?
-        latest = if head_only && head
-          Version.new(head.downloader.fetch_last_commit)
+        latest = if head_only && (downloader = head&.downloader).is_a?(VCSDownloadStrategy)
+          Version.new(downloader.fetch_last_commit)
         else
           version_info = latest_version(formula_or_cask, referenced_formula_or_cask:, livecheck_references:,
                                         json:, full_name: use_full_name, verbose:, debug:)

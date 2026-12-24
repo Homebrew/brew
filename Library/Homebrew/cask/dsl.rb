@@ -141,8 +141,6 @@ module Cask
       :on_system_blocks_exist?,
       :on_os_blocks_exist?,
       :on_system_block_min_os,
-      :depends_on_set_in_block?,
-      *ARTIFACT_DSL_METHODS,
     ]).freeze, T::Set[Symbol])
 
     include OnSystem::MacOSAndLinux

@@ -6,17 +6,19 @@
 
 
 class Livecheck
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def url_options(*args, &block); end
-
   private
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def arch(*args, &block); end
+  sig { params(arm: T.nilable(::String), intel: T.nilable(::String)).returns(T.nilable(::String)) }
+  def arch(arm: T.unsafe(nil), intel: T.unsafe(nil)); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def os(*args, &block); end
+  sig { params(macos: T.nilable(::String), linux: T.nilable(::String)).returns(T.nilable(::String)) }
+  def os(macos: T.unsafe(nil), linux: T.unsafe(nil)); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
+  sig do
+    params(
+      args: T.anything,
+      block: T.untyped
+    ).returns(T.any(T.nilable(::Cask::DSL::Version), T.nilable(::Version)))
+  end
   def version(*args, &block); end
 end

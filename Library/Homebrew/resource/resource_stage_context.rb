@@ -15,8 +15,8 @@ class ResourceStageContext
   sig { returns(Mktemp) }
   attr_reader :staging
 
-  def_delegators :@resource, :version, :url, :mirrors, :specs, :using, :source_modified_time
-  def_delegators :@staging, :retain!, :quiet!
+  delegate [:version, :url, :mirrors, :specs, :using, :source_modified_time] => :@resource
+  delegate [:retain!, :quiet!] => :@staging
 
   sig { params(resource: Resource, staging: Mktemp).void }
   def initialize(resource, staging)

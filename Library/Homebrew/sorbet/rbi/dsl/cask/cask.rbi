@@ -6,246 +6,153 @@
 
 
 class Cask::Cask
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def app(*args, &block); end
+  sig { returns(T.any(::Pathname, ::String)) }
+  def appdir; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def app_image(*args, &block); end
+  sig { params(arm: T.nilable(::String), intel: T.nilable(::String)).returns(T.nilable(::String)) }
+  def arch(arm: T.unsafe(nil), intel: T.unsafe(nil)); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def appdir(*args, &block); end
+  sig { returns(Cask::ArtifactSet) }
+  def artifacts; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def arch(*args, &block); end
+  sig { params(auto_updates: T.nilable(T::Boolean)).returns(T.nilable(T::Boolean)) }
+  def auto_updates(auto_updates = T.unsafe(nil)); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def artifact(*args, &block); end
+  sig { returns(T::Boolean) }
+  def autobump?; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def artifacts(*args, &block); end
+  sig do
+    params(
+      strings: ::String,
+      block: T.nilable(T.proc.bind(::Cask::DSL::Caveats).returns(T.nilable(T.any(::String, ::Symbol))))
+    ).returns(T.any(::Cask::DSL::Caveats, ::String))
+  end
+  def caveats(*strings, &block); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def audio_unit_plugin(*args, &block); end
+  sig { params(kwargs: T.anything).returns(T.nilable(::Cask::DSL::ConflictsWith)) }
+  def conflicts_with(**kwargs); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def auto_updates(*args, &block); end
+  sig { params(nested: T.nilable(::String), type: T.nilable(::Symbol)).returns(T.nilable(::Cask::DSL::Container)) }
+  def container(nested: T.unsafe(nil), type: T.unsafe(nil)); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T::Boolean) }
-  def autobump?(*args, &block); end
+  sig { params(arg: T.nilable(::Symbol), kwargs: T.untyped).returns(::Cask::DSL::DependsOn) }
+  def depends_on(arg = T.unsafe(nil), **kwargs); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def bash_completion(*args, &block); end
+  sig do
+    params(
+      date: ::String,
+      because: T.any(::String, ::Symbol),
+      replacement: T.nilable(::String),
+      replacement_formula: T.nilable(::String),
+      replacement_cask: T.nilable(::String)
+    ).void
+  end
+  def deprecate!(date:, because:, replacement: T.unsafe(nil), replacement_formula: T.unsafe(nil), replacement_cask: T.unsafe(nil)); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def binary(*args, &block); end
+  sig { returns(T.nilable(T::Hash[::Symbol, T.nilable(T.any(::String, ::Symbol))])) }
+  def deprecate_args; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def caveats(*args, &block); end
+  sig { returns(T::Boolean) }
+  def deprecated?; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def colorpicker(*args, &block); end
+  sig { returns(T.nilable(::Date)) }
+  def deprecation_date; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def command_wrapper(*args, &block); end
+  sig { returns(T.nilable(T.any(::String, ::Symbol))) }
+  def deprecation_reason; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def conflicts_with(*args, &block); end
+  sig { returns(T.nilable(::String)) }
+  def deprecation_replacement_cask; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def container(*args, &block); end
+  sig { returns(T.nilable(::String)) }
+  def deprecation_replacement_formula; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def depends_on(*args, &block); end
+  sig { params(description: T.nilable(::String)).returns(T.nilable(::String)) }
+  def desc(description = T.unsafe(nil)); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T::Boolean) }
-  def depends_on_set_in_block?(*args, &block); end
+  sig do
+    params(
+      date: ::String,
+      because: T.any(::String, ::Symbol),
+      replacement: T.nilable(::String),
+      replacement_formula: T.nilable(::String),
+      replacement_cask: T.nilable(::String)
+    ).void
+  end
+  def disable!(date:, because:, replacement: T.unsafe(nil), replacement_formula: T.unsafe(nil), replacement_cask: T.unsafe(nil)); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def deprecate!(*args, &block); end
+  sig { returns(T.nilable(T::Hash[::Symbol, T.nilable(T.any(::String, ::Symbol))])) }
+  def disable_args; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def deprecate_args(*args, &block); end
+  sig { returns(T.nilable(::Date)) }
+  def disable_date; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T::Boolean) }
-  def deprecated?(*args, &block); end
+  sig { returns(T.nilable(T.any(::String, ::Symbol))) }
+  def disable_reason; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def deprecation_date(*args, &block); end
+  sig { returns(T.nilable(::String)) }
+  def disable_replacement_cask; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def deprecation_reason(*args, &block); end
+  sig { returns(T.nilable(::String)) }
+  def disable_replacement_formula; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def deprecation_replacement_cask(*args, &block); end
+  sig { returns(T::Boolean) }
+  def disabled?; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def deprecation_replacement_formula(*args, &block); end
+  sig { params(url: T.nilable(::String), browsed: T.nilable(::String)).returns(T.nilable(::String)) }
+  def homepage(url = T.unsafe(nil), browsed: T.unsafe(nil)); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def desc(*args, &block); end
+  sig { returns(T.nilable(::Date)) }
+  def homepage_browsed; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def dictionary(*args, &block); end
+  sig { params(block: T.nilable(T.proc.bind(::Livecheck).void)).returns(::Livecheck) }
+  def livecheck(&block); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def disable!(*args, &block); end
+  sig { returns(T::Boolean) }
+  def livecheck_defined?; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def disable_args(*args, &block); end
+  sig { params(args: T.any(::String, T::Array[::String])).returns(T::Array[::String]) }
+  def name(*args); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def disable_date(*args, &block); end
+  sig { params(because: T.any(::String, ::Symbol)).void }
+  def no_autobump!(because:); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def disable_reason(*args, &block); end
+  sig { returns(T.nilable(T.any(::String, ::Symbol))) }
+  def no_autobump_message; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def disable_replacement_cask(*args, &block); end
+  sig { returns(T::Boolean) }
+  def on_os_blocks_exist?; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def disable_replacement_formula(*args, &block); end
+  sig { returns(T.nilable(::MacOSVersion)) }
+  def on_system_block_min_os; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T::Boolean) }
-  def disabled?(*args, &block); end
+  sig { returns(T::Boolean) }
+  def on_system_blocks_exist?; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def fish_completion(*args, &block); end
+  sig { params(macos: T.nilable(::String), linux: T.nilable(::String)).returns(T.nilable(::String)) }
+  def os(macos: T.unsafe(nil), linux: T.unsafe(nil)); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def font(*args, &block); end
+  sig { params(from: T.nilable(::String), to: T.nilable(::String)).returns(T::Array[::Cask::DSL::Rename]) }
+  def rename(from = T.unsafe(nil), to = T.unsafe(nil)); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def generate_completions_from_executable(*args, &block); end
+  sig do
+    params(
+      arg: T.nilable(T.any(::String, ::Symbol)),
+      arm: T.nilable(::String),
+      intel: T.nilable(::String),
+      x86_64: T.nilable(::String),
+      x86_64_linux: T.nilable(::String),
+      arm64_linux: T.nilable(::String)
+    ).returns(T.nilable(T.any(::Checksum, ::Symbol)))
+  end
+  def sha256(arg = T.unsafe(nil), arm: T.unsafe(nil), intel: T.unsafe(nil), x86_64: T.unsafe(nil), x86_64_linux: T.unsafe(nil), arm64_linux: T.unsafe(nil)); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def generated_script(*args, &block); end
+  sig { returns(::Pathname) }
+  def staged_path; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def homepage(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def homepage_browsed(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def input_method(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def installer(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def internet_plugin(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def keyboard_layout(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def livecheck(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T::Boolean) }
-  def livecheck_defined?(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def manpage(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def mdimporter(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def name(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def no_autobump!(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def no_autobump_message(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T::Boolean) }
-  def on_os_blocks_exist?(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.nilable(MacOSVersion)) }
-  def on_system_block_min_os(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T::Boolean) }
-  def on_system_blocks_exist?(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def os(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def pkg(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def postflight(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def postflight_steps(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def preflight(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def preflight_steps(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def prefpane(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def pwsh_completion(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def qlplugin(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def rename(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def screen_saver(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def service(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def sha256(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def stage_only(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def staged_path(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def suite(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def uninstall(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def uninstall_postflight(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def uninstall_postflight_steps(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def uninstall_preflight(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def uninstall_preflight_steps(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.nilable(::Cask::URL)) }
+  sig { params(args: T.anything, block: T.untyped).returns(T.nilable(::Cask::URL)) }
   def url(*args, &block); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def version(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def vst3_plugin(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def vst_plugin(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def zap(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def zsh_completion(*args, &block); end
+  sig { params(arg: T.nilable(T.any(::String, ::Symbol))).returns(T.nilable(::Cask::DSL::Version)) }
+  def version(arg = T.unsafe(nil)); end
 end

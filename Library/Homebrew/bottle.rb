@@ -82,8 +82,7 @@ class Bottle
   sig { returns(Integer) }
   attr_reader :rebuild
 
-  def_delegators :resource, :url, :verify_download_integrity
-  def_delegators :resource, :cached_download, :downloader
+  delegate [:url, :verify_download_integrity, :cached_download, :downloader] => :resource
 
   sig {
     params(

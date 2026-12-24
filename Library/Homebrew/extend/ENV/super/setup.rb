@@ -92,7 +92,7 @@ module Superenv
       rescue FormulaUnavailableError
         nil
       else
-        library_paths << (f.opt_lib/"gcc"/f.version.major) if f.any_version_installed?
+        library_paths << (f.opt_lib/"gcc"/f.version.major.to_s) if f.any_version_installed?
       end
     end
     # Don't add `llvm` to library paths; this leads to undesired linkage to LLVM's `libunwind`

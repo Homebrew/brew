@@ -253,7 +253,7 @@ class Dependency
                                                  arg1: Dependency).returns(T.nilable(Symbol))),
       ).returns(T::Array[Dependency])
     }
-    def expand(dependent, deps = dependent.deps, cache_key: nil, root_cache_key: cache_key, cache_timestamp: nil,
+    def expand(dependent, deps = dependent.deps.to_a, cache_key: nil, root_cache_key: cache_key, cache_timestamp: nil,
                formula_cache: nil, &block)
       raise ArgumentError, "formula_cache requires cache_key" if formula_cache && cache_key.blank?
 

@@ -363,7 +363,7 @@ module Homebrew
             next if new_hash.is_a?(String) && old_hash.to_s == new_hash
 
             checksum_scope = cask_stanza_scope(contents, :sha256, [system, arch])
-            if tmp_cask.version.latest? || new_hash == :no_check
+            if tmp_cask.version&.latest? || new_hash == :no_check
               opoo "Ignoring specified `--sha256=` argument." if new_hash.is_a?(String)
               if old_hash != :no_check
                 contents = replace_cask_stanza_value(contents, :sha256, old_hash.to_s, :no_check,
@@ -459,7 +459,7 @@ module Homebrew
 
       sig { params(version: Cask::DSL::Version, cask: Cask::Cask).returns(Cask::DSL::Version) }
       def shortened_version(version, cask:)
-        if version.before_comma == cask.version.before_comma
+        if version.before_comma == cask.version&.before_comma
           version
         else
           version.before_comma

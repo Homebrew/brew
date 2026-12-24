@@ -74,10 +74,10 @@ RSpec.describe Cask::Upgrade, :cask do
 
     before do
       [old_cask, auto_updates].each do |cask|
-        cask.binary Pathname("bin/fancy")
-        cask.pkg "helper.pkg"
+        cask.artifacts.add(Cask::Artifact::Binary.from_args(cask, Pathname("bin/fancy")))
+        cask.artifacts.add(Cask::Artifact::Pkg.from_args(cask, "helper.pkg"))
       end
-      auto_updates.zap trash: "~/Library/Caches/fancy"
+      auto_updates.artifacts.add(Cask::Artifact::Zap.from_args(auto_updates, trash: "~/Library/Caches/fancy"))
       InstallHelper.stub_cask_installation(old_cask)
       (old_cask.staged_path/"bin").mkpath
       (old_cask.staged_path/"bin/fancy").write("installed binary")
@@ -154,7 +154,7 @@ RSpec.describe Cask::Upgrade, :cask do
     end
 
     it "keeps the installed definition when an install artifact changes" do
-      auto_updates.pkg "new.pkg"
+      auto_updates.artifacts.add(Cask::Artifact::Pkg.from_args(auto_updates, "new.pkg"))
       described_class.upgrade_casks!(args:)
 
       expect(old_cask.installed_version).to eq("2.57")

@@ -6,6 +6,6 @@
 
 
 class RuboCop::Cask::AST::CaskBlock
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
+  sig { params(args: T.anything, block: T.untyped).returns(T.untyped) }
   def cask_body(*args, &block); end
 end

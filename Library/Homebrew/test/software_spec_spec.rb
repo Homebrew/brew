@@ -6,7 +6,7 @@ require "software_spec"
 RSpec.describe SoftwareSpec do
   subject(:spec) { described_class.new }
 
-  let(:owner) { instance_double(Cask::Cask, name: "some_name", full_name: "some_name", tap: "homebrew/core") }
+  let(:owner) { instance_double(Formula, name: "some_name", full_name: "some_name", tap: "homebrew/core") }
 
   alias_matcher :have_defined_resource, :be_resource_defined
   alias_matcher :have_defined_option, :be_option_defined

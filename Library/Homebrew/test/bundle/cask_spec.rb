@@ -126,7 +126,8 @@ RSpec.describe Homebrew::Bundle::Cask do
     end
 
     shared_context "with recursive formula dependencies" do
-      let(:installed_cask) { instance_double(Cask::Cask, to_s: "editor", full_name: "editor", depends_on: {}) }
+      let(:installed_cask) { instance_double(Cask::Cask, to_s: "editor", full_name: "editor", depends_on:) }
+      let(:depends_on) { instance_double(Cask::DSL::DependsOn, formula: []) }
       let(:dependency_formula) do
         formula("backend", url: "backend-1.0")
       end
@@ -212,8 +213,10 @@ RSpec.describe Homebrew::Bundle::Cask do
     describe "#formula_dependencies when multiple casks have the same dependency" do
       before do
         described_class.reset!
-        foo = instance_double(Cask::Cask, to_s: "foo", full_name: "foo", depends_on: { formula: ["baz", "qux"] })
-        bar = instance_double(Cask::Cask, to_s: "bar", full_name: "bar", depends_on: {})
+        foo = instance_double(Cask::Cask, to_s: "foo", full_name: "foo",
+                                         depends_on: instance_double(Cask::DSL::DependsOn, formula: ["baz", "qux"]))
+        bar = instance_double(Cask::Cask, to_s: "bar", full_name: "bar",
+                                         depends_on: instance_double(Cask::DSL::DependsOn, formula: []))
         allow(Cask::Caskroom).to receive(:casks).and_return([foo, bar])
       end
 
@@ -230,7 +233,7 @@ RSpec.describe Homebrew::Bundle::Cask do
           Cask::Cask,
           to_s:       "tpack",
           full_name:  "tmuxpack/tpack/tpack",
-          depends_on: { formula: ["tmux"] },
+          depends_on: instance_double(Cask::DSL::DependsOn, formula: ["tmux"]),
         )
       end
 

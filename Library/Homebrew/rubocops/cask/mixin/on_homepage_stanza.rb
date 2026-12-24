@@ -23,8 +23,7 @@ module RuboCop
         sig { returns(T.nilable(RuboCop::Cask::AST::CaskBlock)) }
         attr_reader :cask_block
 
-        def_delegators :cask_block,
-                       :toplevel_stanzas
+        delegate toplevel_stanzas: :cask_block
       end
     end
   end

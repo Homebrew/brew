@@ -35,7 +35,7 @@ module Formulary
           stable do
             url(*formula_struct.stable_url_args)
             version formula_struct.stable_version
-            sha256 formula_struct.stable_checksum if formula_struct.stable_checksum
+            formula_struct.stable_checksum&.then { sha256 it }
 
             formula_struct.stable_patches.each do |patch_hash|
               patch patch_hash.fetch("strip", patch_hash[:strip]).to_sym do

@@ -6,15 +6,15 @@
 
 
 class Bottle
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def cached_download(*args, &block); end
+  sig { returns(::Pathname) }
+  def cached_download; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def downloader(*args, &block); end
+  sig { returns(::AbstractDownloadStrategy) }
+  def downloader; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def url(*args, &block); end
+  sig { params(val: T.nilable(::String), specs: T.anything).returns(T.nilable(::String)) }
+  def url(val = T.unsafe(nil), **specs); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def verify_download_integrity(*args, &block); end
+  sig { params(filename: ::Pathname).void }
+  def verify_download_integrity(filename); end
 end

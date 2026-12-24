@@ -319,9 +319,9 @@ module Homebrew
 
               supported_archs = loaded_cask.depends_on.arch&.filter_map { |dep| dep[:type] }&.uniq
               next if supported_archs.present? && supported_archs.exclude?(arch)
-              next unless loaded_cask.version
+              next unless (loaded_version = loaded_cask.version)
 
-              detected_versions[version_type] = Version.new(loaded_cask.version)
+              detected_versions[version_type] = Version.new(loaded_version)
               [os, arch, version_type]
             end
           end
@@ -337,15 +337,13 @@ module Homebrew
           SimulateSystem.with(os:, arch:) do
             if formula_or_cask.is_a?(Formula)
               loaded_formula_or_cask = formula_or_cask
-              stable = loaded_formula_or_cask.stable
-              raise "unexpected nil stable" unless stable
-
-              current_version_value = stable.version
+              current_version_value = loaded_formula_or_cask.stable&.version
+              raise "unexpected nil stable version" unless current_version_value
             else
               loaded_formula_or_cask = formula_or_cask.refresh_copy
-              next unless loaded_formula_or_cask.version
+              next unless (loaded_version = loaded_formula_or_cask.version)
 
-              current_version_value = Version.new(loaded_formula_or_cask.version)
+              current_version_value = Version.new(loaded_version)
             end
 
             deprecated[version_key] = loaded_formula_or_cask.deprecated?

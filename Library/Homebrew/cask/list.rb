@@ -52,10 +52,10 @@ module Cask
 
         ohai klass.english_name
         artifacts.each do |artifact|
-          puts artifact.summarize_installed if artifact.respond_to?(:summarize_installed)
-          next if artifact.respond_to?(:summarize_installed)
-
-          puts artifact
+          case artifact
+          when Artifact::Moved, Artifact::Symlinked then puts artifact.summarize_installed
+          else puts artifact
+          end
         end
       end
     end

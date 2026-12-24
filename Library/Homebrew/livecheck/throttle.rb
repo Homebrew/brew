@@ -94,10 +94,10 @@ module Homebrew
 
       sig { params(formula: Formula, tap: Tap).returns(T.nilable(Integer)) }
       def formula_last_version_update_timestamp(formula, tap:)
-        stable = formula.stable
-        return if stable.blank?
+        stable_version = formula.stable&.version
+        return if stable_version.nil?
 
-        version_update_revision = find_version_update_revision(formula, stable.version)
+        version_update_revision = find_version_update_revision(formula, stable_version)
         return if version_update_revision.nil?
 
         timestamp_for_revision(tap.path, version_update_revision)

@@ -684,6 +684,8 @@ module Homebrew
 
           tag_spec = Formula[formula.name].bottle_specification
                                           .tag_specification_for(bottle_tag, no_older_versions: true)
+          raise "No bottle specification for #{bottle_tag}" unless tag_spec
+
           relocatable = BottleSpecification::RELOCATABLE_CELLARS.include?(tag_spec.cellar)
           skip_relocation = tag_spec.cellar == BottleSpecification::ANY_SKIP_RELOCATION_CELLAR
           padded = tab.padded_prefix == true

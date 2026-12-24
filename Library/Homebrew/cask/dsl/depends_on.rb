@@ -20,14 +20,16 @@ module Cask
         :arch,
       ]).freeze, T::Set[Symbol])
 
+      Arch = T.type_alias { { type: Symbol, bits: Integer } }
+
       VALID_ARCHES = T.let({
         intel:  { type: :intel, bits: 64 },
         # specific
         x86_64: { type: :intel, bits: 64 },
         arm64:  { type: :arm, bits: 64 },
-      }.freeze, T::Hash[Symbol, T::Hash[Symbol, T.any(Symbol, Integer)]])
+      }.freeze, T::Hash[Symbol, Arch])
 
-      sig { returns(T.nilable(T::Array[T::Hash[Symbol, T.any(Symbol, Integer)]])) }
+      sig { returns(T.nilable(T::Array[Arch])) }
       attr_reader :arch
 
       sig { returns(T.nilable(MacOSRequirement)) }
@@ -42,7 +44,7 @@ module Cask
       sig { void }
       def initialize
         super({})
-        @arch = T.let(nil, T.nilable(T::Array[T::Hash[Symbol, T.any(Symbol, Integer)]]))
+        @arch = T.let(nil, T.nilable(T::Array[Arch]))
         @cask = T.let(nil, T.nilable(T::Array[String]))
         @formula = T.let(nil, T.nilable(T::Array[String]))
         @macos = T.let(nil, T.nilable(MacOSRequirement))

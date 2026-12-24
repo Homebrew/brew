@@ -271,7 +271,6 @@ class Livecheck
     T.cast(strategy_data[:matches], T::Hash[String, Version])
   end
 
-  delegate url_options: :@options
   delegate arch: :@package_or_resource
   delegate os: :@package_or_resource
   delegate version: :@package_or_resource

@@ -26,7 +26,7 @@ module Homebrew
           package_or_resource.homepage unless package_or_resource.is_a?(Resource)
         end
 
-        if livecheck_url.is_a?(Symbol) && !livecheck_url_string
+        unless livecheck_url_string
           raise ArgumentError, "`url #{livecheck_url.inspect}` does not reference a checkable URL"
         end
 

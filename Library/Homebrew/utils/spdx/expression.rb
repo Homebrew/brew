@@ -6,11 +6,8 @@ module SPDX
 
   sig {
     params(
-      license_expression: T.any(
-        String,
-        Symbol,
-        T::Hash[T.any(Symbol, String), T.untyped],
-        T::Array[String],
+      license_expression: T.nilable(
+        T.any(String, Symbol, T::Hash[T.any(Symbol, String), T.untyped], T::Array[String]),
       ),
     ).returns(
       [
@@ -49,7 +46,7 @@ module SPDX
 
   sig {
     params(
-      license_expression: T.any(String, Symbol, T::Hash[T.nilable(T.any(Symbol, String)), T.untyped]),
+      license_expression: T.nilable(T.any(String, Symbol, T::Hash[T.nilable(T.any(Symbol, String)), T.untyped])),
       bracket:            T::Boolean,
       hash_type:          T.nilable(T.any(String, Symbol)),
     ).returns(T.nilable(String))
