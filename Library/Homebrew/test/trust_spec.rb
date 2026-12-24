@@ -246,6 +246,30 @@ RSpec.describe Homebrew::Trust, :trust_store do
     end
   end
 
+  describe ".replacement_changes" do
+    sig { returns(Tap) }
+    let(:test_tap) { Tap.fetch("thirdparty", "foo") }
+
+    before do
+      test_tap.path.mkpath
+      system "git", "-C", test_tap.path.to_s, "init"
+      system "git", "-C", test_tap.path.to_s, "remote", "add", "origin", "https://github.com/thirdparty/homebrew-foo"
+
+      described_class.trust!(:tap, "https://github.com/thirdparty/homebrew-foo.git")
+    end
+
+    it "ignores a remote URL for a tap that stays trusted by name" do
+      expect(described_class.replacement_changes([[:tap, "thirdparty/foo"]])).to eq([[], []])
+    end
+
+    it "lists a remote URL that another installed tap needs" do
+      FileUtils.cp_r test_tap.path, test_tap.path.dirname/"homebrew-other"
+
+      expect(described_class.replacement_changes([[:tap, "thirdparty/foo"]]))
+        .to eq([[[:tap, "https://github.com/thirdparty/homebrew-foo.git"]], []])
+    end
+  end
+
   it "untrusts third-party taps" do
     described_class.trust!(:tap, "thirdparty/foo")
 

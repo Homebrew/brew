@@ -91,8 +91,24 @@ module Homebrew
     def self.replacement_changes(entries)
       current = SETTING_KEYS.keys.flat_map { |type| trusted_entries(type).map { |name| [type, name] } }
       replacement = entries.map { |type, name| [type, normalise_name(name)] }
-      [current - replacement, replacement - current]
+      [entries_missing_from(replacement, current), entries_missing_from(current, replacement)]
     end
+
+    # A tap can be trusted by name or remote URL, so skip tap entries whose installed taps `others` also trusts.
+    sig {
+      params(others: T::Array[[Symbol, String]], entries: T::Array[[Symbol, String]])
+        .returns(T::Array[[Symbol, String]])
+    }
+    def self.entries_missing_from(others, entries)
+      other_taps = others.filter_map { |type, name| name if type == :tap }
+      (entries - others).reject do |type, name|
+        next false if type != :tap
+
+        taps = Tap.installed.select { |tap| tap.matches_reference?(name) }
+        taps.any? && taps.all? { |tap| other_taps.any? { |other| tap.matches_reference?(other) } }
+      end
+    end
+    private_class_method :entries_missing_from
 
     sig { params(entries: T::Array[[Symbol, String]]).void }
     def self.replace!(entries)
