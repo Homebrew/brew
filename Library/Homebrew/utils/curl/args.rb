@@ -98,7 +98,7 @@ module Utils
       # skips this check for a version probe: https://github.com/curl/curl/issues/17554
       # A missing Homebrew curl fails before any transfer, so its version doesn't matter.
       if retries && (!use_homebrew_curl || HOMEBREW_BREWED_CURL_PATH.exist?) &&
-         curl_version(use_homebrew_curl:).major_minor == Version.new("8.14")
+         curl_version(use_homebrew_curl:).major_minor == Version.new(HOMEBREW_CURL_RETRY_BUG_VERSION)
         args << "--retry" << 0
       elsif retries&.positive?
         args << "--retry" << retries

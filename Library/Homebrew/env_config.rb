@@ -295,9 +295,7 @@ module Homebrew
                      "Homebrew may prefer another executable for security or reliability.",
       },
       HOMEBREW_CURL_RETRIES:                     {
-        description: "Pass the given retry count to `--retry` when invoking `curl`(1). " \
-                     "curl 8.14 gets `--retry 0` because it can report failed transfers as successful " \
-                     "when retrying is enabled.",
+        description: "Pass the given retry count to `--retry` when invoking `curl`(1).",
         default:     3,
       },
       HOMEBREW_CURL_VERBOSE:                     {

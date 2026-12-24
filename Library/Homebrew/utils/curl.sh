@@ -9,6 +9,9 @@
 HOMEBREW_MINIMUM_CURL_VERSION="7.41.0"
 # odeprecated "Raise the minimum curl to 7.55 at the next major/minor release; remove this variable, export and check."
 HOMEBREW_CURL_HEADER_FILE_MIN_VERSION="7.55.0"
+# With `--retry` set, even by a curlrc, curl 8.14 returns success for a failed transfer it never retried,
+# so pass it `--retry 0`: https://github.com/curl/curl/issues/17554
+HOMEBREW_CURL_RETRY_BUG_VERSION="8.14"
 export HOMEBREW_GITHUB_PACKAGES_ANONYMOUS_BEARER="Bearer QQ=="
 
 # Timeout values to check for dead connections
@@ -53,11 +56,8 @@ setup_curl_args()
     CURL_DISABLE_CURLRC_ARGS=(-q --config "${HOMEBREW_CURLRC}")
   fi
 
-  # With `--retry` set, even by a curlrc, curl 8.14 returns success for a failed transfer it never retried,
-  # so pass it `--retry 0`: https://github.com/curl/curl/issues/17554
   local retries="${HOMEBREW_CURL_RETRIES:-3}"
-  local curl_8_14_version='^8\.14(\.|$)'
-  if [[ "${HOMEBREW_CURL_VERSION}" =~ ${curl_8_14_version} ]]
+  if [[ "${HOMEBREW_CURL_VERSION}." == "${HOMEBREW_CURL_RETRY_BUG_VERSION}."* ]]
   then
     CURL_DISABLE_CURLRC_ARGS+=(--retry 0)
   elif ((retries > 0))
