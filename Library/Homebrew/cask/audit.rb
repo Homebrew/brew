@@ -1369,6 +1369,7 @@ module Cask
 
     # Rewrites the cask's source file when `--fix` was passed, restoring it if
     # the rewrite doesn't load. Returns whether the problem was corrected.
+    # `Utils::AST::CaskAST.valid_bump?` must accept every correction made here.
     sig {
       params(
         message:  String,
