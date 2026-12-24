@@ -52,6 +52,12 @@ A new package cannot replace an existing project with a fork unless it meets a r
 * The original project or author has publicly designated the fork as its official successor.
 * At least two other major software distributions use the fork as the replacement for the original project.
 
+A major software distribution is a widely used project whose maintainers review packages before including them, such as Debian, Fedora or MacPorts.
+[Repology](https://repology.org/) can help find which distributions package a project, but not every repository it lists meets this definition.
+A distribution and its derivatives, such as Debian and Ubuntu, count as one.
+Language-specific package registries, such as npm, PyPI or Conan, do not count.
+This only applies to forks that replace an existing project: software published on those registries can still be submitted to Homebrew.
+
 The fork must meet every other acceptance requirement for its repository.
 A fork that does not qualify as a successor may still be proposed under a distinct name when the repository-specific policy permits it and users will not confuse it with the original project.
 
