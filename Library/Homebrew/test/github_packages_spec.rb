@@ -468,6 +468,17 @@ RSpec.describe GitHubPackages do
         expect { build_image([bundle]) }.not_to raise_error
       end
 
+      it "reports an OCI schema that fails to download" do
+        # Without `--fail`, curl succeeds and outputs the body of an HTTP error.
+        allow(Utils::Curl).to receive(:curl_output) do |*args|
+          instance_double(SystemCommand::Result, success?: args.exclude?("--fail"), stdout: "429: Too Many Requests",
+                                                 stderr: "curl: (22) The requested URL returned error: 429\n")
+        end
+
+        expect { github_packages.load_schemas! }
+          .to raise_error(RuntimeError, %r{https://.+/content-descriptor\.json download failed!\n.+ error: 429})
+      end
+
       it "records the size of a manifest holding a bundle with multi-byte characters in bytes" do
         # `actions/attest` writes the dash that opens a checkpoint signature line unescaped.
         allow(Homebrew::Attestation).to receive(:verify_bottle_bundles).and_return(["\u2014", {}])

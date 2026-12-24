@@ -594,8 +594,11 @@ class GitHubPackages
     # Going forward, this should probably be pinned to tags.
     # We currently use features newer than the last one (v1.0.2).
     url = "https://raw.githubusercontent.com/opencontainers/image-spec/170393e57ed656f7f81c3070bfa8c3346eaa0a5a/schema/#{basename}.json"
-    out = Utils::Curl.curl_output(url).stdout
-    json = JSON.parse(out)
+    # `--fail-with-body` would also output the bodies of any HTTP errors that curl retried.
+    result = Utils::Curl.curl_output("--fail", "--silent", url)
+    raise "#{url} download failed!\n#{result.stderr}" unless result.success?
+
+    json = JSON.parse(result.stdout)
 
     @schema_json ||= T.let({}, T.nilable(T::Hash[String, T::Hash[String, T.untyped]]))
     Array(uris).each do |uri|
