@@ -73,8 +73,7 @@ module RuboCop
           sha256_nodes = Hash.new { |hash, key| hash[key] = {} }
           sha256_on_arch_stanzas(cask_body) do |node, method, value|
             arch = method.to_s.delete_prefix("on_").to_sym
-            ast_node = T.cast(node, RuboCop::AST::Node)
-            sha256_nodes[ast_node.parent][arch] = { node: ast_node, value: }
+            sha256_nodes[node.parent][arch] = { node:, value: }
           end
 
           sha256_nodes.each_value do |nodes|
@@ -100,9 +99,8 @@ module RuboCop
           version_nodes = Hash.new { |hash, key| hash[key] = {} }
           version_and_sha256_on_arch_stanzas(cask_body) do |block_node, arch_method, version_value, sha256_value|
             arch = arch_method.to_s.delete_prefix("on_").to_sym
-            ast_block_node = T.cast(block_node, RuboCop::AST::Node)
-            version_nodes[ast_block_node.parent][arch] = {
-              node:          ast_block_node,
+            version_nodes[block_node.parent][arch] = {
+              node:          block_node,
               version_value:,
               sha256_value:,
             }

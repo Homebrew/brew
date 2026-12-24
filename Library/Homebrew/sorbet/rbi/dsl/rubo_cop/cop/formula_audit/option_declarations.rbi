@@ -6,13 +6,7 @@
 
 
 class RuboCop::Cop::FormulaAudit::OptionDeclarations
-  sig do
-    params(
-      node: RuboCop::AST::Node,
-      pattern: T.any(String, Symbol),
-      kwargs: T.untyped,
-      block: T.untyped
-    ).returns(T.untyped)
-  end
-  def depends_on_build_with(node, *pattern, **kwargs, &block); end
+  sig { params(node: ::RuboCop::AST::Node).returns(T::Enumerator[::RuboCop::AST::SendNode]) }
+  sig { params(node: ::RuboCop::AST::Node, block: T.proc.params(arg0: ::RuboCop::AST::SendNode).void).void }
+  def depends_on_build_with(node, &block); end
 end

@@ -1,82 +1,102 @@
 # typed: strict
 # frozen_string_literal: true
 
+require_relative "../extensions/node_pattern"
+require_relative "../node_pattern_types"
 require "rubocop"
 require_relative "../../../rubocops"
 
 module Tapioca
   module Compilers
+    # Generates signatures for the methods that RuboCop defines from node patterns.
+    #
+    # @see https://www.rubydoc.info/gems/rubocop-ast/RuboCop/AST/NodePattern/Macros
+    # @see https://github.com/rubocop/rubocop-ast/blob/HEAD/lib/rubocop/ast/node_pattern/method_definer.rb
     class RuboCop < Tapioca::Dsl::Compiler
       extend T::Generic
 
-      # This should be a module whose singleton class contains RuboCop::AST::NodePattern::Macros,
-      #   but I don't know how to express that in Sorbet.
       ConstantType = type_member { { fixed: T::Module[T.anything] } }
+
       sig { override.returns(T::Enumerable[T::Module[T.anything]]) }
       def self.gather_constants
-        all_modules.select do |klass|
-          next unless klass.singleton_class < ::RuboCop::AST::NodePattern::Macros
+        (Extensions::NodePattern.matchers.keys | Extensions::NodePattern.searches.keys).select do |mod|
+          next false if (name = mod.name).nil?
 
-          name = klass.name
-          next if name.nil?
-
-          source_location = Object.const_source_location(name)
-          next if source_location.nil?
-
-          path = source_location.fetch(0).to_s
           # exclude vendored code, to avoid contradicting their RBI files
-          !path.include?("/vendor/bundle/ruby/") &&
-            # exclude source code that already has an RBI file
-            !File.exist?("#{path}i") &&
-            # exclude source code that doesn't use the DSLs
-            File.readlines(path).any?(/def_node_/)
+          Object.const_source_location(name)&.first&.exclude?("/vendor/bundle/ruby/")
         end
       end
 
       sig { override.void }
       def decorate
         root.create_path(constant) do |klass|
-          constant.instance_methods(false).each do |method_name|
-            dsl_method = constant.instance_method(method_name)
-            source_location = dsl_method.source_location
-            next if source_location.nil?
+          Extensions::NodePattern.matchers.fetch(constant, {}).each do |name, (pattern, defaults)|
+            types = Homebrew::Tapioca::NodePatternTypes.new(pattern)
+            captures = types.captures
+            return_type = captures.empty? ? "TrueClass" : tuple_or_type(captures)
+            create_pattern_method(
+              klass, name, types, defaults,
+              return_type:           as_nilable_type(return_type),
+              yielded:               captures,
+              block_result:          "returns(T.type_parameter(:U))",
+              return_type_for_block: "T.nilable(T.type_parameter(:U))"
+            )
+          end
 
-            source_file, source_line = source_location
-            source = File.readlines(source_file).fetch(source_line - 1).lstrip
-            # For more info on these DSLs:
-            #   https://www.rubydoc.info/gems/rubocop-ast/RuboCop/AST/NodePattern/Macros
-            #   https://github.com/rubocop/rubocop-ast/blob/HEAD/lib/rubocop/ast/node_pattern.rb
-            #   https://github.com/rubocop/rubocop-ast/blob/HEAD/lib/rubocop/ast/node_pattern/method_definer.rb
-            # The type signatures below could maybe be stronger, but I only wanted to avoid errors:
-            case source
-            when /\Adef_node_matcher/
-              # https://github.com/Shopify/tapioca/blob/3341a9b/lib/tapioca/rbi_ext/model.rb#L89
-              klass.create_method(
-                method_name.to_s,
-                parameters:  [
-                  create_param("node", type: "RuboCop::AST::Node"),
-                  # The node defaults to `self`, so a required parameter is a positional `%1` in the pattern.
-                  if dsl_method.parameters.any? { |type, _| type == :req }
-                    create_rest_param("pattern", type: "T.any(String, Symbol)")
-                  end,
-                  create_kw_rest_param("kwargs", type: "T.untyped"),
-                  create_block_param("block", type: "T.untyped"),
-                ].compact,
-                return_type: "T.untyped",
-              )
-            when /\Adef_node_search/
-              klass.create_method(
-                method_name.to_s,
-                parameters:  [
-                  create_param("node", type: "RuboCop::AST::Node"),
-                  create_rest_param("pattern", type: "T.any(String, Symbol)"),
-                  create_kw_rest_param("kwargs", type: "T.untyped"),
-                  create_block_param("block", type: "T.untyped"),
-                ],
-                return_type: method_name.to_s.end_with?("?") ? "T::Boolean" : "T.untyped",
-              )
+          Extensions::NodePattern.searches.fetch(constant, {}).each do |name, (pattern, defaults)|
+            types = Homebrew::Tapioca::NodePatternTypes.new(pattern)
+            if name.end_with?("?")
+              create_pattern_method(klass, name, types, defaults, return_type: "T.nilable(TrueClass)")
+            else
+              yielded = types.captures.presence || [types.match]
+              return_type = "T::Enumerator[#{tuple_or_type(yielded)}]"
+              create_pattern_method(klass, name, types, defaults, return_type:, yielded:)
             end
           end
+        end
+      end
+
+      private
+
+      sig { params(types: T::Array[T::Types::Base]).returns(String) }
+      def tuple_or_type(types)
+        names = types.map(&:name).join(", ")
+        types.one? ? names : "[#{names}]"
+      end
+
+      # Adds an overload that takes a block if given the types that are yielded to it, which may be none.
+      sig {
+        params(
+          klass: RBI::Scope, name: Symbol, types: Homebrew::Tapioca::NodePatternTypes, defaults: T::Array[Symbol],
+          return_type: String, yielded: T.nilable(T::Array[T::Types::Base]), block_result: String,
+          return_type_for_block: String
+        ).void
+      }
+      def create_pattern_method(klass, name, types, defaults, return_type:, yielded: nil, block_result: "void",
+                                return_type_for_block: "void")
+        positional, named = types.parameters.partition { |key, _| key.is_a?(Integer) }
+        optional, required = named.sort.partition { |key, _| defaults.include?(key.to_s.to_sym) }
+        parameters = [
+          create_param("node", type: "::RuboCop::AST::Node"),
+          *positional.sort.map { |index, type| create_param("param#{index}", type: type.name) },
+          *required.map { |keyword, type| create_kw_param(keyword.to_s, type: type.name) },
+          *optional.map do |keyword, type|
+            create_kw_opt_param(keyword.to_s, type: type.name, default: "T.unsafe(nil)")
+          end,
+        ]
+
+        klass.create_method(name.to_s, parameters:, return_type:) do |method|
+          # RuboCop does not pass a block on to matchers and searches that have defaults.
+          next if yielded.nil? || defaults.any?
+
+          block_params = yielded.each_with_index.map { |type, index| "arg#{index}: #{type.name}" }.join(", ")
+          block_type = ["T.proc", ("params(#{block_params})" if yielded.any?), block_result].compact.join(".")
+          method.add_block_param("block")
+          method.add_sig(
+            type_params: extract_type_parameters([return_type_for_block]),
+            params:      [*parameters.map(&:to_sig_param), RBI::SigParam.new("block", block_type)],
+            return_type: return_type_for_block,
+          )
         end
       end
     end

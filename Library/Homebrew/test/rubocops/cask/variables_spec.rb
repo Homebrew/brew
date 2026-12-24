@@ -103,6 +103,21 @@ RSpec.describe RuboCop::Cop::Cask::Variables, :config do
     RUBY
   end
 
+  it "reports an offense for an `if` without an `else`" do
+    expect_offense <<~RUBY
+      cask 'foo' do
+        folder = if Hardware::CPU.intel? then "amd64" end
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Use `folder = on_arch_conditional intel: "amd64"` instead of `folder = if Hardware::CPU.intel? then "amd64" end`.
+      end
+    RUBY
+
+    expect_correction <<~RUBY
+      cask 'foo' do
+        folder = on_arch_conditional intel: "amd64"
+      end
+    RUBY
+  end
+
   it "reports an offense for consecutive `arch` and non-`arch` variables" do
     expect_offense <<~RUBY
       cask 'foo' do

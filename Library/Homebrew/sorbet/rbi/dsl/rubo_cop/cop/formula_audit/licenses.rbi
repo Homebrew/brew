@@ -6,6 +6,13 @@
 
 
 class RuboCop::Cop::FormulaAudit::Licenses
-  sig { params(node: RuboCop::AST::Node, kwargs: T.untyped, block: T.untyped).returns(T.untyped) }
-  def license_exception?(node, **kwargs, &block); end
+  sig { params(node: ::RuboCop::AST::Node).returns(T.nilable(TrueClass)) }
+  sig do
+    type_parameters(:U)
+      .params(
+        node: ::RuboCop::AST::Node,
+        block: T.proc.returns(T.type_parameter(:U))
+      ).returns(T.nilable(T.type_parameter(:U)))
+  end
+  def license_exception?(node, &block); end
 end

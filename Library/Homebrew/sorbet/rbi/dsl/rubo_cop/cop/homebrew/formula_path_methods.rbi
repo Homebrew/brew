@@ -6,24 +6,73 @@
 
 
 class RuboCop::Cop::Homebrew::FormulaPathMethods
-  sig { params(node: RuboCop::AST::Node, kwargs: T.untyped, block: T.untyped).returns(T.untyped) }
-  def cask_block?(node, **kwargs, &block); end
+  sig { params(node: ::RuboCop::AST::Node).returns(T.nilable(TrueClass)) }
+  sig do
+    type_parameters(:U)
+      .params(
+        node: ::RuboCop::AST::Node,
+        block: T.proc.returns(T.type_parameter(:U))
+      ).returns(T.nilable(T.type_parameter(:U)))
+  end
+  def cask_block?(node, &block); end
 
-  sig { params(node: RuboCop::AST::Node, kwargs: T.untyped, block: T.untyped).returns(T.untyped) }
-  def cask_new_token_node(node, **kwargs, &block); end
+  sig { params(node: ::RuboCop::AST::Node).returns(T.nilable(::RuboCop::AST::Node)) }
+  sig do
+    type_parameters(:U)
+      .params(
+        node: ::RuboCop::AST::Node,
+        block: T.proc.params(arg0: ::RuboCop::AST::Node).returns(T.type_parameter(:U))
+      ).returns(T.nilable(T.type_parameter(:U)))
+  end
+  def cask_new_token_node(node, &block); end
 
-  sig { params(node: RuboCop::AST::Node, kwargs: T.untyped, block: T.untyped).returns(T.untyped) }
-  def formula_class?(node, **kwargs, &block); end
+  sig { params(node: ::RuboCop::AST::Node).returns(T.nilable(TrueClass)) }
+  sig do
+    type_parameters(:U)
+      .params(
+        node: ::RuboCop::AST::Node,
+        block: T.proc.returns(T.type_parameter(:U))
+      ).returns(T.nilable(T.type_parameter(:U)))
+  end
+  def formula_class?(node, &block); end
 
-  sig { params(node: RuboCop::AST::Node, kwargs: T.untyped, block: T.untyped).returns(T.untyped) }
-  def formula_lookup_name_node(node, **kwargs, &block); end
+  sig { params(node: ::RuboCop::AST::Node).returns(T.nilable(::RuboCop::AST::Node)) }
+  sig do
+    type_parameters(:U)
+      .params(
+        node: ::RuboCop::AST::Node,
+        block: T.proc.params(arg0: ::RuboCop::AST::Node).returns(T.type_parameter(:U))
+      ).returns(T.nilable(T.type_parameter(:U)))
+  end
+  def formula_lookup_name_node(node, &block); end
 
-  sig { params(node: RuboCop::AST::Node, kwargs: T.untyped, block: T.untyped).returns(T.untyped) }
-  def formula_path_name_node(node, **kwargs, &block); end
+  sig { params(node: ::RuboCop::AST::Node).returns(T.nilable(::RuboCop::AST::Node)) }
+  sig do
+    type_parameters(:U)
+      .params(
+        node: ::RuboCop::AST::Node,
+        block: T.proc.params(arg0: ::RuboCop::AST::Node).returns(T.type_parameter(:U))
+      ).returns(T.nilable(T.type_parameter(:U)))
+  end
+  def formula_path_name_node(node, &block); end
 
-  sig { params(node: RuboCop::AST::Node, kwargs: T.untyped, block: T.untyped).returns(T.untyped) }
-  def service_block?(node, **kwargs, &block); end
+  sig { params(node: ::RuboCop::AST::Node).returns(T.nilable(TrueClass)) }
+  sig do
+    type_parameters(:U)
+      .params(
+        node: ::RuboCop::AST::Node,
+        block: T.proc.returns(T.type_parameter(:U))
+      ).returns(T.nilable(T.type_parameter(:U)))
+  end
+  def service_block?(node, &block); end
 
-  sig { params(node: RuboCop::AST::Node, kwargs: T.untyped, block: T.untyped).returns(T.untyped) }
-  def utils_path?(node, **kwargs, &block); end
+  sig { params(node: ::RuboCop::AST::Node).returns(T.nilable(TrueClass)) }
+  sig do
+    type_parameters(:U)
+      .params(
+        node: ::RuboCop::AST::Node,
+        block: T.proc.returns(T.type_parameter(:U))
+      ).returns(T.nilable(T.type_parameter(:U)))
+  end
+  def utils_path?(node, &block); end
 end

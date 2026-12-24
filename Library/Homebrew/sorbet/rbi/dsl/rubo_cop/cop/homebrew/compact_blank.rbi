@@ -6,9 +6,23 @@
 
 
 class RuboCop::Cop::Homebrew::CompactBlank
-  sig { params(node: RuboCop::AST::Node, kwargs: T.untyped, block: T.untyped).returns(T.untyped) }
-  def reject_with_block?(node, **kwargs, &block); end
+  sig { params(node: ::RuboCop::AST::Node).returns(T.nilable([::RuboCop::AST::ArgsNode, ::RuboCop::AST::VarNode])) }
+  sig do
+    type_parameters(:U)
+      .params(
+        node: ::RuboCop::AST::Node,
+        block: T.proc.params(arg0: ::RuboCop::AST::ArgsNode, arg1: ::RuboCop::AST::VarNode).returns(T.type_parameter(:U))
+      ).returns(T.nilable(T.type_parameter(:U)))
+  end
+  def reject_with_block?(node, &block); end
 
-  sig { params(node: RuboCop::AST::Node, kwargs: T.untyped, block: T.untyped).returns(T.untyped) }
-  def reject_with_block_pass?(node, **kwargs, &block); end
+  sig { params(node: ::RuboCop::AST::Node).returns(T.nilable(TrueClass)) }
+  sig do
+    type_parameters(:U)
+      .params(
+        node: ::RuboCop::AST::Node,
+        block: T.proc.returns(T.type_parameter(:U))
+      ).returns(T.nilable(T.type_parameter(:U)))
+  end
+  def reject_with_block_pass?(node, &block); end
 end

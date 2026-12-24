@@ -26,7 +26,7 @@ module RuboCop
 
           url_with_revision_and_sha256(body_node) do |url, specs, sha256|
             using_git = if (using = using_spec(specs))
-              using.sym_type? && using.value == :git
+              using.is_a?(RuboCop::AST::SymbolNode) && using.value == :git
             else
               string_content(url).match?(%r{^git://|\.git$})
             end

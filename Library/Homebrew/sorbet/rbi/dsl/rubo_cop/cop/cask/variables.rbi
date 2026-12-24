@@ -11,11 +11,14 @@ class RuboCop::Cop::Cask::Variables
 
   sig do
     params(
-      node: RuboCop::AST::Node,
-      pattern: T.any(String, Symbol),
-      kwargs: T.untyped,
-      block: T.untyped
-    ).returns(T.untyped)
+      node: ::RuboCop::AST::Node
+    ).returns(T::Enumerator[[::RuboCop::AST::AsgnNode, ::Symbol, ::Symbol, T.nilable(::RuboCop::AST::Node), T.nilable(::RuboCop::AST::Node)]])
   end
-  def variable_assignment(node, *pattern, **kwargs, &block); end
+  sig do
+    params(
+      node: ::RuboCop::AST::Node,
+      block: T.proc.params(arg0: ::RuboCop::AST::AsgnNode, arg1: ::Symbol, arg2: ::Symbol, arg3: T.nilable(::RuboCop::AST::Node), arg4: T.nilable(::RuboCop::AST::Node)).void
+    ).void
+  end
+  def variable_assignment(node, &block); end
 end

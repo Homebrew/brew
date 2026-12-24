@@ -6,33 +6,33 @@
 
 
 class RuboCop::Cop::FormulaAuditStrict::Text
+  sig { params(node: ::RuboCop::AST::Node, param1: T.anything).returns(T::Enumerator[::RuboCop::AST::DstrNode]) }
   sig do
     params(
-      node: RuboCop::AST::Node,
-      pattern: T.any(String, Symbol),
-      kwargs: T.untyped,
-      block: T.untyped
-    ).returns(T.untyped)
+      node: ::RuboCop::AST::Node,
+      param1: T.anything,
+      block: T.proc.params(arg0: ::RuboCop::AST::DstrNode).void
+    ).void
   end
-  def interpolated_bin_path_starts_with(node, *pattern, **kwargs, &block); end
+  def interpolated_bin_path_starts_with(node, param1, &block); end
 
+  sig { params(node: ::RuboCop::AST::Node, param1: T.anything).returns(T::Enumerator[::RuboCop::AST::DstrNode]) }
   sig do
     params(
-      node: RuboCop::AST::Node,
-      pattern: T.any(String, Symbol),
-      kwargs: T.untyped,
-      block: T.untyped
-    ).returns(T.untyped)
+      node: ::RuboCop::AST::Node,
+      param1: T.anything,
+      block: T.proc.params(arg0: ::RuboCop::AST::DstrNode).void
+    ).void
   end
-  def interpolated_share_path_starts_with(node, *pattern, **kwargs, &block); end
+  def interpolated_share_path_starts_with(node, param1, &block); end
 
+  sig { params(node: ::RuboCop::AST::Node, param1: T.anything).returns(T::Enumerator[::RuboCop::AST::SendNode]) }
   sig do
     params(
-      node: RuboCop::AST::Node,
-      pattern: T.any(String, Symbol),
-      kwargs: T.untyped,
-      block: T.untyped
-    ).returns(T.untyped)
+      node: ::RuboCop::AST::Node,
+      param1: T.anything,
+      block: T.proc.params(arg0: ::RuboCop::AST::SendNode).void
+    ).void
   end
-  def share_path_starts_with(node, *pattern, **kwargs, &block); end
+  def share_path_starts_with(node, param1, &block); end
 end

@@ -84,6 +84,18 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Test, :config do
     RUBY
   end
 
+  it "reports no offenses when a test call has no arguments" do
+    expect_no_offenses(<<~RUBY)
+      class Foo < Formula
+        url 'https://brew.sh/foo-1.0.tgz'
+
+        test do
+          system
+        end
+      end
+    RUBY
+  end
+
   it "reports an offense when there is an empty test block" do
     expect_offense(<<~RUBY)
       class Foo < Formula
