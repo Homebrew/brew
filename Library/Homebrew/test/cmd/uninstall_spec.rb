@@ -236,6 +236,18 @@ RSpec.describe Homebrew::Cmd::UninstallCmd do
         pinned = output(/testball is pinned.*test-cask is pinned/m).to_stderr
         expect { cmd.run }.to pinned.and not_to_output(/Would uninstall/).to_stdout
       end
+
+      it "fails", :aggregate_failures do
+        expect { cmd.run }.to output(/is pinned/).to_stderr
+        expect(Homebrew).to have_failed
+      end
+
+      it "previews the remaining packages before failing", :aggregate_failures do
+        allow(installed_cask).to receive(:pinned?).and_return(false)
+        allow(Homebrew::Cleanup).to receive(:autoremove)
+        expect { cmd.run }.to output(/Would uninstall Cask test-cask/).to_stdout.and output(/is pinned/).to_stderr
+        expect(Homebrew).to have_failed
+      end
     end
   end
 
@@ -253,6 +265,14 @@ RSpec.describe Homebrew::Cmd::UninstallCmd do
       expect(Homebrew::Cleanup).to receive(:autoremove)
 
       cmd.run
+    end
+
+    it "autoremoves before failing for a skipped cask", :aggregate_failures do
+      cmd = described_class.new(["test-cask"])
+      allow(cmd.args.named).to receive(:to_formulae_and_casks_and_unavailable).and_return([cask])
+      expect(Homebrew::Cleanup).to receive(:autoremove) { expect(Homebrew).not_to have_failed }
+      cmd.run
+      expect(Homebrew).to have_failed
     end
 
     it "doesn't autoremove with `HOMEBREW_NO_AUTOREMOVE`" do
