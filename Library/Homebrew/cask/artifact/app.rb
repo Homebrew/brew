@@ -42,20 +42,16 @@ module Cask
             break if !permissions.is_a?(String) || !permissions.match?(/\A0?[0-7]{3}\z/) || permissions.oct != 0755
 
             paths = step["paths"]
-            break unless paths.is_a?(Array)
-
-            first_spec = paths.first
-            break unless first_spec.is_a?(Hash)
+            break if !paths.is_a?(Array) || !paths.first.is_a?(Hash)
 
             step_app = cask.artifacts.grep(App).find do |app|
               app.target.dirname == cask.config.appdir && app.target.extname == ".app" &&
-                app.target.basename.to_s == first_spec.fetch("path").split("/", 2).first
+                app.target.basename.to_s == paths.fetch(0).fetch("path").split("/", 2).first
             end
             break unless step_app
 
             staged_paths = paths.filter_map do |spec|
-              next if !spec.is_a?(Hash) || spec["base"] != "appdir"
-              next if spec.fetch("path").match?(/[*?\[\]{}]/)
+              next if !spec.is_a?(Hash) || spec["base"] != "appdir" || spec.fetch("path").match?(/[*?\[\]{}]/)
 
               components = spec.fetch("path").split("/", -1)
               next if components.length < 2 || components.first != step_app.target.basename.to_s ||

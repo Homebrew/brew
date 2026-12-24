@@ -324,36 +324,13 @@ module Homebrew
       def each_advisory_batch(formulae, on_error: nil, &_blk)
         e = T.let(nil, T.nilable(OSV::Error))
         formulae.each_slice(BULK_CHUNK) do |chunk|
-          identities = T.let({}, T::Hash[Formula, Identity])
-          chunk.each do |formula|
-            next if skip_formula?(formula.name)
+          begin
+            identities, by_formula = query_advisories(chunk)
+          rescue OSV::Error => e
+            raise unless on_error
 
-            identities[formula] = identify(formula)
-          end
-          labelled = T.let([], T::Array[[OSV::Package, [Formula, Evidence]]])
-          identities.each do |f, identity|
-            next unless identity.identifiable?
-
-            build_osv_queries(identity, f.version.to_s).each do |query, evidence|
-              labelled << [query, [f, evidence]]
-            end
-          end
-
-          by_formula = T.let({}, T::Hash[Formula, T::Hash[String, T::Array[Evidence]]])
-          if labelled.any?
-            begin
-              responses = OSV.query_batch(labelled.map(&:first))
-            rescue OSV::Error => e
-              raise unless on_error
-
-              chunk.each { |formula| on_error.call(formula, e) }
-              next
-            end
-            responses.each_with_index do |stubs, i|
-              formula, evidence = labelled.fetch(i).last
-              id_evidence = by_formula[formula] ||= {}
-              stubs.each { |stub| (id_evidence[stub.fetch("id")] ||= []) << evidence }
-            end
+            chunk.each { |formula| on_error.call(formula, e) }
+            next
           end
 
           prefetch_vulnerabilities(by_formula.each_value.flat_map(&:keys))
@@ -374,6 +351,38 @@ module Homebrew
           end
         end
       end
+
+      sig {
+        params(chunk: T::Array[Formula])
+          .returns([T::Hash[Formula, Identity], T::Hash[Formula, T::Hash[String, T::Array[Evidence]]]])
+      }
+      def query_advisories(chunk)
+        identities = T.let({}, T::Hash[Formula, Identity])
+        chunk.each do |formula|
+          next if skip_formula?(formula.name)
+
+          identities[formula] = identify(formula)
+        end
+        labelled = T.let([], T::Array[[OSV::Package, [Formula, Evidence]]])
+        identities.each do |f, identity|
+          next unless identity.identifiable?
+
+          build_osv_queries(identity, f.version.to_s).each do |query, evidence|
+            labelled << [query, [f, evidence]]
+          end
+        end
+        by_formula = T.let({}, T::Hash[Formula, T::Hash[String, T::Array[Evidence]]])
+        if labelled.any?
+          responses = OSV.query_batch(labelled.map(&:first))
+          responses.each_with_index do |stubs, i|
+            formula, evidence = labelled.fetch(i).last
+            id_evidence = by_formula[formula] ||= {}
+            stubs.each { |stub| (id_evidence[stub.fetch("id")] ||= []) << evidence }
+          end
+        end
+        [identities, by_formula]
+      end
+      private :query_advisories
 
       sig {
         params(id_evidence: T::Hash[String, T::Array[Evidence]], identity: Identity, formula_name: T.nilable(String))

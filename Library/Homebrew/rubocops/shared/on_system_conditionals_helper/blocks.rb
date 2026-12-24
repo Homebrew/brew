@@ -32,41 +32,51 @@ module RuboCop
           end
 
           find_every_method_call_by_name(body_node, on_system_method).each do |on_system_node|
-            if_conditional = ""
-            if MACOS_VERSION_OPTIONS.include? on_system_option
-              on_macos_version_method_call(on_system_node, on_method: on_system_method) do |on_method_parameters|
-                if on_method_parameters.empty?
-                  if_conditional = " == :#{on_system_option}"
-                else
-                  if_condition_operator = MACOS_VERSION_CONDITIONALS.key(on_method_parameters.first)
-                  if_conditional = " #{if_condition_operator} :#{on_system_option}"
-                end
-              end
-            elsif on_system_option == :system
-              on_system_method_call(on_system_node) do |macos_symbol|
-                base_os, condition = macos_symbol.to_s.split(/_(?=or_)/).map(&:to_sym)
-                if_condition_operator = MACOS_VERSION_CONDITIONALS.key(condition)
-                if_conditional = " #{if_condition_operator} :#{base_os}"
-              end
-            end
-
-            @offensive_node = on_system_node
-            problem "Instead of using `#{on_system_node.source}` in `#{parent_string}`, " \
-                    "use `#{if_statement_string}#{if_conditional}`." do |corrector|
-              block_node = @offensive_node.parent
-              next if block_node.type != :block
-
-              # TODO: could fix corrector to handle this but punting for now.
-              next if block_node.single_line?
-
-              source_range = @offensive_node.source_range.join(@offensive_node.parent.loc.begin)
-              corrector.replace(source_range, "#{if_statement_string}#{if_conditional}")
-            end
+            check_system_call(on_system_node, on_system_option, parent_string, if_statement_string)
           end
         end
       end
 
       private
+
+      sig {
+        params(on_system_node: RuboCop::AST::SendNode, on_system_option: Symbol, parent_string: String,
+               if_statement_string: String)
+          .void
+      }
+      def check_system_call(on_system_node, on_system_option, parent_string, if_statement_string)
+        if_conditional = ""
+        if MACOS_VERSION_OPTIONS.include? on_system_option
+          on_macos_version_method_call(on_system_node,
+                                       on_method: on_system_node.method_name) do |on_method_parameters|
+            if on_method_parameters.empty?
+              if_conditional = " == :#{on_system_option}"
+            else
+              if_condition_operator = MACOS_VERSION_CONDITIONALS.key(on_method_parameters.first)
+              if_conditional = " #{if_condition_operator} :#{on_system_option}"
+            end
+          end
+        elsif on_system_option == :system
+          on_system_method_call(on_system_node) do |macos_symbol|
+            base_os, condition = macos_symbol.to_s.split(/_(?=or_)/).map(&:to_sym)
+            if_condition_operator = MACOS_VERSION_CONDITIONALS.key(condition)
+            if_conditional = " #{if_condition_operator} :#{base_os}"
+          end
+        end
+
+        @offensive_node = on_system_node
+        problem "Instead of using `#{on_system_node.source}` in `#{parent_string}`, " \
+                "use `#{if_statement_string}#{if_conditional}`." do |corrector|
+          block_node = @offensive_node.parent
+          next if block_node.type != :block
+
+          # TODO: could fix corrector to handle this but punting for now.
+          next if block_node.single_line?
+
+          source_range = @offensive_node.source_range.join(@offensive_node.parent.loc.begin)
+          corrector.replace(source_range, "#{if_statement_string}#{if_conditional}")
+        end
+      end
 
       sig {
         params(

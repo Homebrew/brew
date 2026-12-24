@@ -95,6 +95,23 @@ RSpec.describe Homebrew::DevCmd::PrPull do
     end
   end
 
+  describe "#pull_request!" do
+    it "rejects an invalid URL before changing the tap" do
+      expect { pr_pull.pull_request!("not-a-url", tap) }.to raise_error(SystemExit)
+    end
+  end
+
+  describe "#download_artifacts!" do
+    it "skips missing workflows only when requested" do
+      cmd = described_class.new(["--no-upload", "--ignore-missing-artifacts=tests.yml", "1"])
+      allow(GitHub).to receive(:get_workflow_run)
+        .and_return([[], "Homebrew", "foo", "1", "tests.yml", GitHub::CREATE_ISSUE_FORK_OR_PR_SCOPES, "bottles{,_*}"])
+      expect(GitHub).not_to receive(:get_artifact_urls)
+
+      cmd.download_artifacts!("Homebrew", "foo", "1", head_sha: "abc")
+    end
+  end
+
   describe "#run" do
     let(:third_party_tap) { Tap.fetch("someone", "foo") }
 

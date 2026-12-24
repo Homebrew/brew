@@ -33,88 +33,28 @@ module Homebrew
         if force
           if rack.directory?
             puts "Uninstalling #{rack.basename}... (#{rack.abv})" unless dry_run
-            kegs.each do |keg|
-              puts "Would uninstall #{keg.name} #{keg.version}" if dry_run
-              kegs_to_uninstall << keg
-              keg.unlink(dry_run:)
-              keg.uninstall(dry_run:)
-            end
+            kegs.each { |keg| uninstall_keg(keg, kegs_to_uninstall, dry_run:) }
+          end
+          rm_pin rack unless dry_run
+          next
+        end
+
+        kegs.each do |keg|
+          pinned_name = begin
+            formula = Formulary.from_rack(rack)
+            formula.full_name if formula.pinned?
+          rescue
+            keg.name if (HOMEBREW_PINNED_KEGS/keg.name).symlink?
+          end
+          if pinned_name
+            onoe "#{pinned_name} is pinned. You must unpin it to uninstall."
+            break # exit keg loop and move on to next rack
           end
 
-          rm_pin rack unless dry_run
-        else
-          kegs.each do |keg|
-            pinned_name = begin
-              f = Formulary.from_rack(rack)
-              f.full_name if f.pinned?
-            rescue
-              keg.name if (HOMEBREW_PINNED_KEGS/keg.name).symlink?
-            end
-            if pinned_name
-              onoe "#{pinned_name} is pinned. You must unpin it to uninstall."
-              break # exit keg loop and move on to next rack
-            end
-
-            keg.lock do
-              if dry_run
-                puts "Would uninstall #{keg.name} #{keg.version}"
-              else
-                puts "Uninstalling #{keg}... (#{keg.abv})"
-              end
-              kegs_to_uninstall << keg
-              keg.unlink(dry_run:)
-              keg.uninstall(dry_run:)
-              next if dry_run
-
-              rack = keg.rack
-              rm_pin rack
-
-              if rack.directory?
-                versions = rack.subdirs.map(&:basename)
-                verb = versions.one? ? "is" : "are"
-                puts <<~EOS
-                  #{keg.name} #{Utils::Text.to_sentence(versions)} #{verb} still installed.
-                  To remove all versions, run:
-                    brew uninstall --force #{keg.name}
-                EOS
-              end
-
-              next unless f
-
-              paths = f.pkgetc.find.map(&:to_s) if f.pkgetc.exist?
-              if paths.present?
-                puts
-                paths_list = paths.sort.uniq.join("\n  ")
-                opoo <<~EOS
-                  The following #{f.name} configuration files have not been removed.
-                  If desired, remove them manually with `rm -rf`:
-                    #{paths_list}
-                EOS
-              end
-
-              unversioned_name = f.name.gsub(/@.+$/, "")
-              maybe_paths = Dir.glob("#{f.etc}/#{unversioned_name}*")
-              excluded_names = if Homebrew::EnvConfig.no_install_from_api?
-                Formula.names
-              else
-                Homebrew::API.formula_names
-              end.to_set
-              maybe_paths.reject! do |path|
-                # Remove extension only if a file
-                # (e.g. directory with name "openssl@1.1" will be trimmed to "openssl@1")
-                excluded_names.include?(File.directory?(path) ? File.basename(path) : File.basename(path, ".*"))
-              end
-              maybe_paths -= paths if paths.present?
-              if maybe_paths.present?
-                puts
-                paths_list = maybe_paths.sort.uniq.join("\n  ")
-                opoo <<~EOS
-                  The following may be #{f.name} configuration files and have not been removed.
-                  If desired, remove them manually with `rm -rf`:
-                    #{paths_list}
-                EOS
-              end
-            end
+          keg.lock do
+            puts "Uninstalling #{keg}... (#{keg.abv})" unless dry_run
+            uninstall_keg(keg, kegs_to_uninstall, dry_run:)
+            report_remaining_files(keg, formula) unless dry_run
           end
         end
       end
@@ -131,6 +71,66 @@ module Homebrew
         end
       end
     end
+
+    sig { params(keg: Keg, kegs_to_uninstall: T::Array[Keg], dry_run: T::Boolean).void }
+    def self.uninstall_keg(keg, kegs_to_uninstall, dry_run:)
+      puts "Would uninstall #{keg.name} #{keg.version}" if dry_run
+      kegs_to_uninstall << keg
+      keg.unlink(dry_run:)
+      keg.uninstall(dry_run:)
+    end
+    private_class_method :uninstall_keg
+
+    sig { params(keg: Keg, formula: T.nilable(Formula)).void }
+    def self.report_remaining_files(keg, formula)
+      rack = keg.rack
+      rm_pin rack
+
+      if rack.directory?
+        versions = rack.subdirs.map(&:basename)
+        verb = versions.one? ? "is" : "are"
+        puts <<~EOS
+          #{keg.name} #{Utils::Text.to_sentence(versions)} #{verb} still installed.
+          To remove all versions, run:
+            brew uninstall --force #{keg.name}
+        EOS
+      end
+
+      return unless formula
+
+      paths = formula.pkgetc.find.map(&:to_s) if formula.pkgetc.exist?
+      warn_about_config_files(paths, "The following #{formula.name} configuration files") if paths.present?
+
+      unversioned_name = formula.name.gsub(/@.+$/, "")
+      maybe_paths = Dir.glob("#{formula.etc}/#{unversioned_name}*")
+      excluded_names = if Homebrew::EnvConfig.no_install_from_api?
+        Formula.names
+      else
+        Homebrew::API.formula_names
+      end.to_set
+      maybe_paths.reject! do |path|
+        # Remove extension only if a file
+        # (e.g. directory with name "openssl@1.1" will be trimmed to "openssl@1")
+        excluded_names.include?(File.directory?(path) ? File.basename(path) : File.basename(path, ".*"))
+      end
+      maybe_paths -= paths if paths.present?
+      return unless maybe_paths.present?
+
+      warn_about_config_files(maybe_paths, "The following may be #{formula.name} configuration files and")
+    end
+    private_class_method :report_remaining_files
+
+    sig { params(paths: T::Array[String], description: String).void }
+    def self.warn_about_config_files(paths, description)
+      puts
+      paths_list = paths.sort.uniq.join("\n  ")
+      opoo <<~EOS
+        #{description} have not been removed.
+        If desired, remove them manually with `rm -rf`:
+          #{paths_list}
+      EOS
+    end
+    private_class_method :warn_about_config_files
 
     sig { params(rack: Pathname).void }
     def self.rm_pin(rack)

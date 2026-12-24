@@ -256,6 +256,13 @@ RSpec.describe GitHubPackages do
     end
   end
 
+  it "rejects an unknown bottle architecture before building a manifest" do
+    tag = Utils::Bottles::Tag.from_symbol(:arm64_linux)
+
+    expect { described_class.new.bottle_platform(tag, { "arch" => "unknown" }) }
+      .to raise_error(TypeError, /unknown tab.*arch/)
+  end
+
   describe "#build_image" do
     subject(:image_builder) do
       described_class.new.tap { |packages| allow(packages).to receive(:validate_schema!) }

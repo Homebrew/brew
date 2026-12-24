@@ -70,47 +70,47 @@ module RuboCop
 
         sig { params(node: RuboCop::AST::SendNode).void }
         def on_send(node)
-          TARGET_METHODS.each do |target_class, target_method|
-            next unless node.method?(target_method)
+          target = TARGET_METHODS.find { |_, method| node.method?(method) }
+          return unless target
 
-            target_receivers = if target_class.nil?
-              [nil, s(:const, nil, :Kernel), s(:const, nil, :Homebrew)]
-            else
-              [s(:const, nil, target_class)]
-            end
-            next unless target_receivers.include?(node.receiver)
+          target_class, target_method = target
+          target_receivers = if target_class.nil?
+            [nil, s(:const, nil, :Kernel), s(:const, nil, :Homebrew)]
+          else
+            [s(:const, nil, target_class)]
+          end
+          return unless target_receivers.include?(node.receiver)
 
-            first_arg = node.first_argument
-            arg_count = node.arguments.count
-            if first_arg&.hash_type? # popen methods allow env hash
-              first_arg = node.arguments.second
-              arg_count -= 1
-            end
-            last_arg = node.last_argument
-            arg_count -= 1 if arg_count > 1 && last_arg.is_a?(RuboCop::AST::HashNode) && !last_arg.braces?
-            next if first_arg.nil? || arg_count >= 2
+          first_arg = node.first_argument
+          arg_count = node.arguments.count
+          if first_arg&.hash_type? # popen methods allow env hash
+            first_arg = node.arguments.second
+            arg_count -= 1
+          end
+          last_arg = node.last_argument
+          arg_count -= 1 if arg_count > 1 && last_arg.is_a?(RuboCop::AST::HashNode) && !last_arg.braces?
+          return if first_arg.nil? || arg_count >= 2
 
-            first_arg_str = string_content(first_arg)
-            stripped_first_arg_str = string_content(first_arg, strip_dynamic: true)
+          first_arg_str = string_content(first_arg)
+          stripped_first_arg_str = string_content(first_arg, strip_dynamic: true)
 
-            split_args = first_arg_str.shellsplit
-            next if split_args.count <= 1
+          split_args = first_arg_str.shellsplit
+          return if split_args.count <= 1
 
-            # Only separate when no shell metacharacters are present
-            command = split_args.first
-            next if SHELL_BUILTINS.any?(command)
-            next if command&.include?("=")
-            next if SHELL_METACHARACTERS.any? { |meta| stripped_first_arg_str.include?(meta) }
+          # Only separate when no shell metacharacters are present
+          command = split_args.first
+          return if SHELL_BUILTINS.any?(command)
+          return if command&.include?("=")
+          return if SHELL_METACHARACTERS.any? { |meta| stripped_first_arg_str.include?(meta) }
 
-            good_args = split_args.map { |arg| "\"#{arg}\"" }.join(", ")
-            method_string = if target_class
-              "#{target_class}.#{target_method}"
-            else
-              target_method.to_s
-            end
-            add_offense(first_arg, message: format(MSG, method: method_string, good_args:)) do |corrector|
-              corrector.replace(first_arg, good_args)
-            end
+          good_args = split_args.map { |arg| "\"#{arg}\"" }.join(", ")
+          method_string = if target_class
+            "#{target_class}.#{target_method}"
+          else
+            target_method.to_s
+          end
+          add_offense(first_arg, message: format(MSG, method: method_string, good_args:)) do |corrector|
+            corrector.replace(first_arg, good_args)
           end
         end
       end

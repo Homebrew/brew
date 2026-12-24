@@ -3,6 +3,7 @@
 
 require "abstract_command"
 require "api"
+require "api/generation"
 require "download_queue"
 require "executables_db"
 require "fileutils"
@@ -12,6 +13,8 @@ require "cask/cask"
 module Homebrew
   module DevCmd
     class GenerateInternalApi < AbstractCommand
+      include Homebrew::API::Generation
+
       cmd_args do
         description <<~EOS
           Generate internal API data files for <#{HOMEBREW_API_WWW}>.
@@ -51,69 +54,14 @@ module Homebrew
           Formula.generating_hash!
           Cask::Cask.generating_hash!
 
-          all_formulae = {}
-          all_casks = {}
-          bottle_manifests = {}
           latest_macos = MacOSVersion.new(HOMEBREW_MACOS_NEWEST_SUPPORTED).to_sym
-          Homebrew::SimulateSystem.with(os: latest_macos, arch: :arm) do
-            core_tap.formula_names.each do |name|
-              formula = Formulary.factory(name)
-              name = formula.name
-              all_formulae[name] = formula.to_hash_with_variations(include_compiler_variations: true)
-              all_formulae[name]["executables"] = executables[name] if executables.key?(name)
-
-              bottle_hash = all_formulae[name].dig("bottle", "stable")
-              next if bottle_hash.nil?
-              # Without one a client cannot pin the manifest that holds the bottle's attestation.
-              raise "Bottle block has no `manifest_sha256`." unless bottle_hash.key?("manifest_sha256")
-
-              # Any bottle will do: the block's digest is that of the index listing them all.
-              bottle_tag = Utils::Bottles::Tag.from_symbol(bottle_hash.fetch("files").keys.first)
-              bottle_manifests[name] = formula.bottle_for_tag(bottle_tag)&.github_packages_manifest_resource
-            rescue
-              onoe "Error while generating data for formula '#{name}'."
-              raise
-            end
-
-            # Clients fetch a bottle's own manifest by the digest its pinned index
-            # lists, so a missing or mismatched index must fail the run.
-            download_queue = Homebrew::DownloadQueue.new
-            bottle_manifests.compact!
-            bottle_manifests.each_value do |manifest|
-              download_queue.enqueue(manifest) unless manifest.downloaded_and_valid?
-            end
-            download_queue.fetch
-            download_queue.shutdown
-            odie "Failed to download bottle manifests." if download_queue.failed_downloads.present?
-            bottle_manifests.each do |name, manifest|
-              manifest_sha256s = manifest.platform_manifest_sha256s
-              all_formulae.fetch(name).dig("bottle", "stable", "files").each do |tag, file|
-                file["manifest_sha256"] = manifest_sha256s.fetch([manifest.image_ref(tag), file.fetch("sha256")])
-              end
-            end
-
-            cask_tap.cask_files.each do |path|
-              cask = Cask::CaskLoader.from_path(path)
-              name = cask.token
-              all_casks[name] = cask.to_hash_with_variations
-            rescue
-              onoe "Error while generating data for cask '#{path.stem}'."
-              raise
-            end
+          all_formulae, all_casks = Homebrew::SimulateSystem.with(os: latest_macos, arch: :arm) do
+            [formulae_with_manifests(core_tap, executables), cask_data(cask_tap)]
           end
 
           OnSystem::VALID_OS_ARCH_TAGS.each do |bottle_tag|
-            formulae = all_formulae.to_h do |name, hash|
-              hash = Homebrew::API::Formula::FormulaStructGenerator.generate_formula_struct_hash(hash, bottle_tag:)
-                                                                   .serialize(bottle_tag:)
-              [name, hash]
-            end
-
-            casks = all_casks.to_h do |token, hash|
-              hash = Homebrew::API::Cask::CaskStructGenerator.generate_cask_struct_hash(hash, bottle_tag:)
-                                                             .serialize
-              [token, hash]
-            end
+            formulae = serialise_formulae(all_formulae, bottle_tag)
+            casks = serialise_casks(all_casks, bottle_tag)
 
             json_contents = {
               metadata:               {
@@ -135,6 +83,45 @@ module Homebrew
             File.write("api/internal/packages.#{bottle_tag}.json", JSON.generate(json_contents)) unless args.dry_run?
           end
         end
+      end
+
+      private
+
+      sig { params(tap: Tap, executables: T::Hash[String, T::Array[String]]).returns(PackageData) }
+      def formulae_with_manifests(tap, executables)
+        bottle_manifests = {}
+        all_formulae = formula_data(tap, executables, include_compiler_variations: true) do |formula, data|
+          bottle_hash = case (bottle = data["bottle"])
+          when Hash
+            bottle["stable"]
+          end
+          next if bottle_hash.nil?
+          # Without one a client cannot pin the manifest that holds the bottle's attestation.
+          raise "Bottle block has no `manifest_sha256`." unless bottle_hash.key?("manifest_sha256")
+
+          # Any bottle will do: the block's digest is that of the index listing them all.
+          files = bottle_hash.fetch("files")
+          bottle_tag = Utils::Bottles::Tag.from_symbol(files.keys.first)
+          manifest = formula.bottle_for_tag(bottle_tag)&.github_packages_manifest_resource
+          bottle_manifests[manifest] = files if manifest
+        end
+
+        # Clients fetch a bottle's own manifest by the digest its pinned index
+        # lists, so a missing or mismatched index must fail the run.
+        download_queue = Homebrew::DownloadQueue.new
+        bottle_manifests.each_key do |manifest|
+          download_queue.enqueue(manifest) unless manifest.downloaded_and_valid?
+        end
+        download_queue.fetch
+        download_queue.shutdown
+        odie "Failed to download bottle manifests." if download_queue.failed_downloads.present?
+        bottle_manifests.each do |manifest, files|
+          manifest_sha256s = manifest.platform_manifest_sha256s
+          files.each do |tag, file|
+            file["manifest_sha256"] = manifest_sha256s.fetch([manifest.image_ref(tag), file.fetch("sha256")])
+          end
+        end
+        all_formulae
       end
     end
   end

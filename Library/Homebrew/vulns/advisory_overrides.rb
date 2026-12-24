@@ -47,17 +47,13 @@ module Homebrew
         @preserved_homebrew_ranges = T.let({}, T::Hash[String, T::Array[String]])
         @excluded_aliases = T.let({}, T::Hash[String, T::Hash[String, T::Array[String]]])
 
-        root = hash(data, "top level")
-        root.each do |formula_name, raw_formula|
+        hash(data, "top level").each do |formula_name, raw_formula|
           raise Error, "Formula names must be strings" unless formula_name.is_a?(String)
 
           formula = hash(raw_formula, formula_name)
           reject_unknown_keys(formula, %w[skip advisories registry_package], formula_name)
 
-          skip = formula.fetch("skip", false)
-          raise Error, "#{formula_name}.skip must be true or false" unless [true, false].include?(skip)
-
-          @skipped_formulae[formula_name] = true if skip
+          @skipped_formulae[formula_name] = true if boolean(formula, "skip", formula_name)
 
           if formula.key?("registry_package")
             location = "#{formula_name}.registry_package"
@@ -81,49 +77,7 @@ module Homebrew
           raw_advisories.each do |identifier, raw_entry|
             raise Error, "#{formula_name} advisory identifiers must be strings" unless identifier.is_a?(String)
 
-            entry = hash(raw_entry, "#{formula_name}.advisories.#{identifier}")
-            reject_unknown_keys(entry, %w[range_state upstream_fixed_in preserve_homebrew_ranges excluded_aliases],
-                                "#{formula_name}.advisories.#{identifier}")
-
-            excluded = entry.fetch("excluded_aliases", [])
-            if !excluded.is_a?(Array) || excluded.any? { |id| !id.is_a?(String) || !id.match?(/\S/) } ||
-               excluded.include?(identifier) || (entry.key?("excluded_aliases") && excluded.empty?)
-              raise Error, "#{formula_name}.advisories.#{identifier}.excluded_aliases must be a non-empty " \
-                           "array of other advisory identifiers"
-            end
-            if excluded.any?
-              (@excluded_aliases[formula_name] ||= {})[identifier] = excluded.uniq.freeze
-            end
-
-            preserve_ranges = entry.fetch("preserve_homebrew_ranges", false)
-            unless [true, false].include?(preserve_ranges)
-              raise Error, "#{formula_name}.advisories.#{identifier}.preserve_homebrew_ranges must be true or false"
-            end
-
-            (@preserved_homebrew_ranges[formula_name] ||= []) << identifier if preserve_ranges
-
-            state = T.let(nil, T.nilable(Symbol))
-            if entry.key?("range_state")
-              raw_state = entry.fetch("range_state")
-              state = raw_state.to_sym if raw_state.is_a?(String)
-              if state.nil? || VALID_STATES.exclude?(state)
-                raise Error, "#{formula_name}.advisories.#{identifier}.range_state must be " \
-                             "affected, fixed, or not_applicable"
-              end
-            end
-
-            fixed_in_overridden = entry.key?("upstream_fixed_in")
-            fixed_in = entry["upstream_fixed_in"]
-            if !fixed_in.nil? && !fixed_in.is_a?(String)
-              raise Error, "#{formula_name}.advisories.#{identifier}.upstream_fixed_in must be a string or null"
-            end
-            if state.nil? && !fixed_in_overridden && !preserve_ranges && excluded.empty?
-              raise Error, "#{formula_name}.advisories.#{identifier} must override at least one field"
-            end
-
-            if state || fixed_in_overridden
-              parsed[identifier] = Entry.new(state:, fixed_in:, fixed_in_overridden:)
-            end
+            parse_advisory(formula_name, identifier, raw_entry, parsed)
           end
           @advisories[formula_name] = parsed.freeze
         end
@@ -172,6 +126,64 @@ module Homebrew
       end
 
       private
+
+      sig {
+        params(formula_name: String, identifier: String, raw_entry: T.anything, parsed: T::Hash[String, Entry])
+          .void
+      }
+      def parse_advisory(formula_name, identifier, raw_entry, parsed)
+        location = "#{formula_name}.advisories.#{identifier}"
+        entry = hash(raw_entry, location)
+        reject_unknown_keys(entry, %w[range_state upstream_fixed_in preserve_homebrew_ranges excluded_aliases],
+                            location)
+
+        excluded = entry.fetch("excluded_aliases", [])
+        if !excluded.is_a?(Array) || excluded.any? { |id| !id.is_a?(String) || !id.match?(/\S/) } ||
+           excluded.include?(identifier) || (entry.key?("excluded_aliases") && excluded.empty?)
+          raise Error, "#{location}.excluded_aliases must be a non-empty " \
+                       "array of other advisory identifiers"
+        end
+        if excluded.any?
+          (@excluded_aliases[formula_name] ||= {})[identifier] = excluded.uniq.freeze
+        end
+
+        preserve_ranges = boolean(entry, "preserve_homebrew_ranges", location)
+        (@preserved_homebrew_ranges[formula_name] ||= []) << identifier if preserve_ranges
+
+        state = T.let(nil, T.nilable(Symbol))
+        if entry.key?("range_state")
+          raw_state = entry.fetch("range_state")
+          state = raw_state.to_sym if raw_state.is_a?(String)
+          if state.nil? || VALID_STATES.exclude?(state)
+            raise Error, "#{location}.range_state must be " \
+                         "affected, fixed, or not_applicable"
+          end
+        end
+
+        fixed_in_overridden = entry.key?("upstream_fixed_in")
+        fixed_in = entry["upstream_fixed_in"]
+        if !fixed_in.nil? && !fixed_in.is_a?(String)
+          raise Error, "#{location}.upstream_fixed_in must be a string or null"
+        end
+        if state.nil? && !fixed_in_overridden && !preserve_ranges && excluded.empty?
+          raise Error, "#{location} must override at least one field"
+        end
+
+        return if state.nil? && !fixed_in_overridden
+
+        parsed[identifier] = Entry.new(state:, fixed_in:, fixed_in_overridden:)
+      end
+
+      sig { params(mapping: T::Hash[String, T.anything], key: String, location: String).returns(T::Boolean) }
+      def boolean(mapping, key, location)
+        value = mapping.fetch(key, false)
+        case value
+        when TrueClass, FalseClass
+          return value
+        end
+
+        raise Error, "#{location}.#{key} must be true or false"
+      end
 
       sig { params(value: T.untyped, location: String).returns(T::Hash[T.untyped, T.untyped]) }
       def hash(value, location)

@@ -31,11 +31,11 @@ module Homebrew
           pyenv_versions = pyenv_root/"versions"
           pyenv_versions.mkpath
           FileUtils.touch pyenv_sync_running
+          executables = %w[python3 pip3 wheel3 idle3 pydoc3]
           HOMEBREW_CELLAR.glob("python{,@*}")
                          .flat_map(&:children)
                          .each do |path|
             version = Keg.new(path).version
-            major_version = version.major.to_i
             minor_version = version.minor.to_i
             patch_version = version.patch.to_i
 
@@ -50,7 +50,7 @@ module Homebrew
             end
 
             patch_version_range.each do |patch|
-              link_path = pyenv_versions/"#{major_version}.#{minor_version}.#{patch}"
+              link_path = pyenv_versions/"#{version.major.to_i}.#{minor_version}.#{patch}"
 
               # Don't clobber existing user installations.
               next if link_path.exist? && !link_path.symlink?
@@ -62,7 +62,6 @@ module Homebrew
               # This is what pyenv expects to find in ~/.pyenv/versions/___/bin'.
               # Without this, `python3`, `pip3` do not exist and pyenv falls back to system Python.
               # (eg. python3 -> python3.11, pip3 -> pip3.11)
-              executables = %w[python3 pip3 wheel3 idle3 pydoc3]
               executables.each do |executable|
                 major_link_path = link_path/"bin/#{executable}"
 

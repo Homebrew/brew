@@ -197,6 +197,13 @@ RSpec.describe Sandbox, :needs_macos do
     end
   end
 
+  describe ".privileged_group", :no_sandbox_run do
+    it "identifies the group that prevents relying on an outer sandbox" do
+      allow(Process).to receive(:groups).and_return([Etc.getgrnam("admin")&.gid].compact)
+      expect(described_class.privileged_group).to eq("admin")
+    end
+  end
+
   describe ".avoid_nested_sandboxing?", :no_sandbox_run do
     before do
       allow(Homebrew::EnvConfig).to receive(:avoid_nested_sandboxing?).and_return(true)

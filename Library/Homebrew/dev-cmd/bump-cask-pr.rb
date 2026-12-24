@@ -314,89 +314,100 @@ module Homebrew
         generate_system_options(cask, new_version).each do |os, arch, system, version_type|
           tag = Utils::Bottles::Tag.new(system: os, arch:)
           old_cask.refresh_for_tag(tag) do
-            next if tag.macos? && !old_cask.supports_macos?
-            next if tag.linux? && !old_cask.supports_linux?
+            contents = bump_for_tag(contents, cask, old_cask, tag, system:, version_type:, new_version:, new_hash:)
+          end
+        end
+        contents
+      end
 
-            # Skip archs excluded by the cask's `depends_on arch:`.
-            reloaded_archs = old_cask.depends_on.arch&.filter_map { |a| a[:type] }&.uniq
-            next if reloaded_archs.present? && reloaded_archs.exclude?(arch)
+      sig {
+        params(contents: String, cask: Cask::Cask, old_cask: Cask::Cask, tag: Utils::Bottles::Tag,
+               system: Symbol, version_type: Symbol, new_version: BumpVersionParser,
+               new_hash: T.nilable(T.any(String, Symbol))).returns(String)
+      }
+      def bump_for_tag(contents, cask, old_cask, tag, system:, version_type:, new_version:, new_hash:)
+        return contents if tag.macos? && !old_cask.supports_macos?
+        return contents if tag.linux? && !old_cask.supports_linux?
 
-            old_version = old_cask.version
-            next unless old_version
+        # Skip archs excluded by the cask's `depends_on arch:`.
+        arch = tag.arch
+        reloaded_archs = old_cask.depends_on.arch&.filter_map { |a| a[:type] }&.uniq
+        return contents if reloaded_archs.present? && reloaded_archs.exclude?(arch)
 
-            next if [system, arch].any? do |scope|
-              unsupported_nested_system_stanza?(contents, :version, scope) ||
-              unsupported_nested_system_stanza?(contents, :sha256, scope)
+        old_version = old_cask.version
+        return contents unless old_version
+
+        return contents if [system, arch].any? do |scope|
+          unsupported_nested_system_stanza?(contents, :version, scope) ||
+          unsupported_nested_system_stanza?(contents, :sha256, scope)
+        end
+
+        bump_version = new_version.public_send(version_type)
+        return contents unless bump_version
+
+        version_scope = cask_stanza_scope(contents, :version, [system, arch])
+        if version_scope == :"on_#{arch}" && new_version.general.nil? &&
+           cask.on_os_blocks_exist? && cask.supports_macos? && cask.supports_linux?
+          raise Cask::CaskError,
+                "Cannot update one platform because its `version` stanza is shared across operating systems."
+        end
+        if version_scope.nil? && new_version.general.nil?
+          raise Cask::CaskError,
+                "Platform-specific bumps require existing platform-scoped `version` stanzas."
+        end
+        contents = replace_cask_stanza_value(
+          contents, :version,
+          old_version.latest? ? :latest : old_version.to_s,
+          bump_version.latest? ? :latest : bump_version.to_s,
+          within: version_scope
+        )
+
+        tmp_cask = Cask::CaskLoader.from_content(contents)
+        old_hash = tmp_cask.sha256
+        if old_hash.nil?
+          raise Cask::CaskError, "#{cask}: No checksum is defined for #{tag.to_sym.inspect}. " \
+                                 "Add `depends_on arch:` or an operating system `depends_on` to " \
+                                 "declare unsupported platforms."
+        end
+        return contents if new_hash.is_a?(String) && old_hash.to_s == new_hash
+
+        checksum_scope = cask_stanza_scope(contents, :sha256, [system, arch])
+        if tmp_cask.version&.latest? || new_hash == :no_check
+          opoo "Ignoring specified `--sha256=` argument." if new_hash.is_a?(String)
+          if old_hash != :no_check
+            contents = replace_cask_stanza_value(contents, :sha256, old_hash.to_s, :no_check,
+                                                 within: checksum_scope)
+          end
+        elsif old_hash == :no_check && new_hash != :no_check
+          if new_hash.is_a?(String) && (!arch_specific_version_bump?(new_version) || checksum_scope)
+            contents = replace_cask_stanza_value(contents, :sha256, :no_check, new_hash, within: checksum_scope)
+          end
+        elsif new_hash && cask.languages.empty? &&
+              (!cask.on_system_blocks_exist? || checksum_scope || arch_specific_version_bump?(new_version))
+          contents = replace_cask_stanza_value(contents, :sha256, old_hash.to_s, new_hash.to_s,
+                                               within: checksum_scope)
+        elsif old_hash != :no_check
+          opoo "Multiple checksum replacements required; ignoring specified `--sha256` argument." if new_hash
+          languages = if cask.languages.empty?
+            [nil]
+          else
+            cask.languages
+          end
+          languages.each do |language|
+            new_cask        = Cask::CaskLoader.from_content(contents)
+            next unless new_cask.url
+
+            new_cask.config = if language.blank?
+              tmp_cask.config
+            else
+              tmp_cask.config.merge(Cask::Config.new(explicit: { languages: [language] }))
             end
+            download = Cask::Download.new(new_cask).fetch(verify_download_integrity: false)
+            Utils::Tar.validate_file(download)
 
-            bump_version = new_version.public_send(version_type)
-            next unless bump_version
-
-            version_scope = cask_stanza_scope(contents, :version, [system, arch])
-            if version_scope == :"on_#{arch}" && new_version.general.nil? &&
-               cask.on_os_blocks_exist? && cask.supports_macos? && cask.supports_linux?
-              raise Cask::CaskError,
-                    "Cannot update one platform because its `version` stanza is shared across operating systems."
-            end
-            if version_scope.nil? && new_version.general.nil?
-              raise Cask::CaskError,
-                    "Platform-specific bumps require existing platform-scoped `version` stanzas."
-            end
-            contents = replace_cask_stanza_value(
-              contents, :version,
-              old_version.latest? ? :latest : old_version.to_s,
-              bump_version.latest? ? :latest : bump_version.to_s,
-              within: version_scope
-            )
-
-            tmp_cask = Cask::CaskLoader.from_content(contents)
-            old_hash = tmp_cask.sha256
-            if old_hash.nil?
-              raise Cask::CaskError, "#{cask}: No checksum is defined for #{tag.to_sym.inspect}. " \
-                                     "Add `depends_on arch:` or an operating system `depends_on` to " \
-                                     "declare unsupported platforms."
-            end
-            next if new_hash.is_a?(String) && old_hash.to_s == new_hash
-
-            checksum_scope = cask_stanza_scope(contents, :sha256, [system, arch])
-            if tmp_cask.version&.latest? || new_hash == :no_check
-              opoo "Ignoring specified `--sha256=` argument." if new_hash.is_a?(String)
-              if old_hash != :no_check
-                contents = replace_cask_stanza_value(contents, :sha256, old_hash.to_s, :no_check,
-                                                     within: checksum_scope)
-              end
-            elsif old_hash == :no_check && new_hash != :no_check
-              if new_hash.is_a?(String) && (!arch_specific_version_bump?(new_version) || checksum_scope)
-                contents = replace_cask_stanza_value(contents, :sha256, :no_check, new_hash, within: checksum_scope)
-              end
-            elsif new_hash && cask.languages.empty? &&
-                  (!cask.on_system_blocks_exist? || checksum_scope || arch_specific_version_bump?(new_version))
-              contents = replace_cask_stanza_value(contents, :sha256, old_hash.to_s, new_hash.to_s,
+            if new_cask.sha256.to_s != download.sha256
+              contents = replace_cask_stanza_value(contents, :sha256, new_cask.sha256.to_s, download.sha256,
                                                    within: checksum_scope)
-            elsif old_hash != :no_check
-              opoo "Multiple checksum replacements required; ignoring specified `--sha256` argument." if new_hash
-              languages = if cask.languages.empty?
-                [nil]
-              else
-                cask.languages
-              end
-              languages.each do |language|
-                new_cask        = Cask::CaskLoader.from_content(contents)
-                next unless new_cask.url
-
-                new_cask.config = if language.blank?
-                  tmp_cask.config
-                else
-                  tmp_cask.config.merge(Cask::Config.new(explicit: { languages: [language] }))
-                end
-                download = Cask::Download.new(new_cask).fetch(verify_download_integrity: false)
-                Utils::Tar.validate_file(download)
-
-                if new_cask.sha256.to_s != download.sha256
-                  contents = replace_cask_stanza_value(contents, :sha256, new_cask.sha256.to_s, download.sha256,
-                                                       within: checksum_scope)
-                end
-              end
             end
           end
         end

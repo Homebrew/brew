@@ -262,58 +262,6 @@ module Homebrew
       begin
         stdout_print_and_flush_if_tty "#{Tty.hide_cursor}#{Tty.disable_line_wrap}"
 
-        output_message = lambda do |downloadable, future, newline, finished|
-          status = status_from_future(future)
-          exception = future.reason if future.rejected?
-          next 1 if exception.is_a?(CancelledDownloadError)
-
-          message = downloadable.download_queue_message
-          if tty_with_cursor_move_support?
-            message = message_with_progress(downloadable, future, message, message_length_max)
-            stdout_print_and_flush "\r#{status} #{message}#{Tty.clear_to_end}#{newline}"
-          elsif finished
-            $stderr.puts "#{status} #{message}"
-          end
-          # A download can finish while its pending row is drawn. The next redraw reports it.
-          next 1 unless finished
-
-          if future.rejected? && allow_failures
-            # Remove known-bad downloads so they cannot be reused, while
-            # staying non-fatal for tolerated metadata prefetches.
-            unlink_cached_download(downloadable) if exception.is_a?(ChecksumMismatchError)
-          elsif future.rejected?
-            if exception.is_a?(ChecksumMismatchError)
-              @failed_downloads << downloadable
-              actual_message, expected_message =
-                align_checksum_mismatch_message(downloadable.download_queue_message)
-
-              report_or_defer_failure do
-                ofail "#{actual_message} #{exception.expected}"
-                puts "#{expected_message} #{exception.actual}"
-              end
-              # Remove the known-bad download so it can never be staged later.
-              unlink_cached_download(downloadable)
-            elsif exception.is_a?(CannotInstallFormulaError) || bottle_manifest_error?(downloadable, exception)
-              # Fatal: unlike a missing blob (which then fails to stage), a
-              # stale blob would still pour without the manifest tab that
-              # drives relocation, so abort rather than stage a broken keg.
-              unlink_cached_download(downloadable) if exception.is_a?(CannotInstallFormulaError)
-              raise exception
-            else
-              failure_message = if exception.is_a?(DownloadError) && exception.cause.is_a?(ErrorDuringExecution)
-                cause = T.cast(exception.cause, ErrorDuringExecution)
-                "#{cause.stderr.presence}#{cause.message}"
-              else
-                future.reason.to_s
-              end
-              @failed_downloads << downloadable
-              report_or_defer_failure { ofail failure_message }
-            end
-          end
-
-          1
-        end
-
         until remaining_downloads.empty?
           begin
             stdout_print_and_flush_if_tty Tty.begin_synchronized_update
@@ -329,7 +277,7 @@ module Homebrew
 
             finished_downloads.each do |downloadable, future|
               previous_pending_line_count -= 1
-              output_message.call(downloadable, future, "\n", true)
+              output_message(downloadable, future, message_length_max, newline: "\n", finished: true, allow_failures:)
               stdout_print_and_flush_if_tty Tty.clear_to_end
             end
 
@@ -338,7 +286,8 @@ module Homebrew
               break if previous_pending_line_count >= max_lines
 
               newline = "\n" if i != max_lines - 1 && i != remaining_downloads.count - 1
-              previous_pending_line_count += output_message.call(downloadable, future, newline, false)
+              previous_pending_line_count += output_message(downloadable, future, message_length_max,
+                                                            newline:, finished: false, allow_failures:)
             end
 
             if (previous_pending_line_count - 1).zero?
@@ -468,6 +417,63 @@ module Homebrew
 
     private
 
+    sig {
+      params(downloadable: Downloadable, future: Concurrent::Promises::Future, message_length_max: Integer,
+             newline: T.nilable(String), finished: T::Boolean, allow_failures: T::Boolean)
+        .returns(Integer)
+    }
+    def output_message(downloadable, future, message_length_max, newline:, finished:, allow_failures:)
+      status = download_status(future.state)
+      exception = future.reason if future.rejected?
+      return 1 if exception.is_a?(CancelledDownloadError)
+
+      message = downloadable.download_queue_message
+      if tty_with_cursor_move_support?
+        message = message_with_progress(downloadable, future, message, message_length_max)
+        stdout_print_and_flush "\r#{status} #{message}#{Tty.clear_to_end}#{newline}"
+      elsif finished
+        $stderr.puts "#{status} #{message}"
+      end
+      # A download can finish while its pending row is drawn. The next redraw reports it.
+      return 1 unless finished
+
+      if future.rejected? && allow_failures
+        # Remove known-bad downloads so they cannot be reused, while
+        # staying non-fatal for tolerated metadata prefetches.
+        unlink_cached_download(downloadable) if exception.is_a?(ChecksumMismatchError)
+      elsif future.rejected?
+        if exception.is_a?(ChecksumMismatchError)
+          @failed_downloads << downloadable
+          actual_message, expected_message =
+            align_checksum_mismatch_message(downloadable.download_queue_message)
+
+          report_or_defer_failure do
+            ofail "#{actual_message} #{exception.expected}"
+            puts "#{expected_message} #{exception.actual}"
+          end
+          # Remove the known-bad download so it can never be staged later.
+          unlink_cached_download(downloadable)
+        elsif exception.is_a?(CannotInstallFormulaError) || bottle_manifest_error?(downloadable, exception)
+          # Fatal: unlike a missing blob (which then fails to stage), a
+          # stale blob would still pour without the manifest tab that
+          # drives relocation, so abort rather than stage a broken keg.
+          unlink_cached_download(downloadable) if exception.is_a?(CannotInstallFormulaError)
+          raise exception
+        else
+          failure_message = if exception.is_a?(DownloadError) && exception.cause.is_a?(ErrorDuringExecution)
+            cause = T.cast(exception.cause, ErrorDuringExecution)
+            "#{cause.stderr.presence}#{cause.message}"
+          else
+            future.reason.to_s
+          end
+          @failed_downloads << downloadable
+          report_or_defer_failure { ofail failure_message }
+        end
+      end
+
+      1
+    end
+
     sig { params(download_key: Pathname, downloaded_path: Pathname).void }
     def create_symlinks_for_shared_download(download_key, downloaded_path)
       # Copy the set, as `enqueue` can add to it while it is being iterated over.
@@ -565,17 +571,13 @@ module Homebrew
     # tolerates instead of raising.
     sig { params(downloadable: Downloadable).void }
     def report_tolerated_failure(downloadable)
-      status = if tty
-        "#{Tty.red}✘#{Tty.reset}"
-      else
-        "✘"
-      end
+      status = download_status(:rejected)
       $stderr.puts "#{status} #{downloadable.download_queue_message}"
     end
 
-    sig { params(future: Concurrent::Promises::Future).returns(T.nilable(String)) }
-    def status_from_future(future)
-      case future.state
+    sig { params(state: Symbol).returns(T.nilable(String)) }
+    def download_status(state)
+      case state
       when :fulfilled
         if tty
           "#{Tty.green}✔︎#{Tty.reset}"
@@ -591,7 +593,7 @@ module Homebrew
       when :pending, :processing
         "#{Tty.blue}#{spinner}#{Tty.reset}" if tty_with_cursor_move_support?
       else
-        raise future.state.to_s
+        raise state.to_s
       end
     end
 

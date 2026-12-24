@@ -53,30 +53,7 @@ module Cask
               odebug "Skipping '#{embedded_desktop_file.basename}' due to malformed `Exec`"
               next
             end
-
-            # The AppImage spec puts the icon `Icon` names at the root of the image.
-            # A path would point outside it, usually to the developer's machine.
-            icon_name = desktop_file.get("Icon").to_s
-            if icon_name.present? && icon_name.exclude?("/")
-              embedded_icon = extract_from_appimage("#{icon_name}.*", extract_root:, command:).find do |path|
-                path.file? && DESKTOP_ENTRY_ICON_EXTENSIONS.include?(path.extname)
-              end
-              icon_extension = embedded_icon&.extname
-            end
-            # Fall back to the spec's `.DirIcon`, the only icon in e.g. cask vscodium,
-            # typed by its contents as it has no extension.
-            embedded_icon ||= extract_from_appimage(".DirIcon", extract_root:, command:).find(&:file?)
-            icon_extension ||= case embedded_icon&.binread(DESKTOP_ENTRY_ICON_HEADER_BYTES)
-            when /\A\x89PNG/n then ".png"
-            when /<svg/ then ".svg"
-            when %r{\A/\* XPM \*/} then ".xpm"
-            end
-            if embedded_icon && icon_extension
-              # Name it after the entry, as `Icon` may be a path.
-              icon = cask.staged_path/"#{embedded_desktop_file.basename(".desktop")}#{icon_extension}"
-              FileUtils.cp embedded_icon, icon
-              desktop_file.update("Icon") { icon.to_s }
-            end
+            install_icon(desktop_file, embedded_desktop_file, extract_root, command:)
 
             entries[embedded_desktop_file.basename.to_s] = desktop_file
           end
@@ -182,6 +159,37 @@ module Cask
       end
 
       private
+
+      sig {
+        params(desktop_file: DesktopFileParser, embedded_desktop_file: Pathname, extract_root: Pathname,
+               command: T.class_of(SystemCommand))
+          .void
+      }
+      def install_icon(desktop_file, embedded_desktop_file, extract_root, command:)
+        # The AppImage spec puts the icon `Icon` names at the root of the image.
+        # A path would point outside it, usually to the developer's machine.
+        icon_name = desktop_file.get("Icon").to_s
+        if icon_name.present? && icon_name.exclude?("/")
+          embedded_icon = extract_from_appimage("#{icon_name}.*", extract_root:, command:).find do |path|
+            path.file? && DESKTOP_ENTRY_ICON_EXTENSIONS.include?(path.extname)
+          end
+          icon_extension = embedded_icon&.extname
+        end
+        # Fall back to the spec's `.DirIcon`, the only icon in e.g. cask vscodium,
+        # typed by its contents as it has no extension.
+        embedded_icon ||= extract_from_appimage(".DirIcon", extract_root:, command:).find(&:file?)
+        icon_extension ||= case embedded_icon&.binread(DESKTOP_ENTRY_ICON_HEADER_BYTES)
+        when /\A\x89PNG/n then ".png"
+        when /<svg/ then ".svg"
+        when %r{\A/\* XPM \*/} then ".xpm"
+        end
+        return if !embedded_icon || !icon_extension
+
+        # Name it after the entry, as `Icon` may be a path.
+        icon = cask.staged_path/"#{embedded_desktop_file.basename(".desktop")}#{icon_extension}"
+        FileUtils.cp embedded_icon, icon
+        desktop_file.update("Icon") { icon.to_s }
+      end
 
       DESKTOP_ENTRY_ICON_EXTENSIONS = %w[.svg .png .xpm].freeze
       private_constant :DESKTOP_ENTRY_ICON_EXTENSIONS

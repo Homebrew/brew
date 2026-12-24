@@ -23,6 +23,9 @@ module OS
       # expensive recursive search if possible.
       sig { params(file: MachOShim, bad_name: String).returns(String) }
       def fixed_name(file, bad_name)
+        # Don't fix absolute paths unless they are rooted in the build directory.
+        return bad_name if bad_name.start_with?("/") && !rooted_in_build_directory?(bad_name)
+
         if bad_name.start_with? ::Keg::PREFIX_PLACEHOLDER
           bad_name.sub(::Keg::PREFIX_PLACEHOLDER, HOMEBREW_PREFIX)
         elsif bad_name.start_with? ::Keg::CELLAR_PLACEHOLDER

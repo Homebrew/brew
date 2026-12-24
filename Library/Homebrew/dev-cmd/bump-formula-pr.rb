@@ -651,8 +651,7 @@ module Homebrew
           version_data = resource_versions[resource.name]
           next if version_data.blank?
 
-          current_version = version_data[:current_version]
-          latest_version = version_data[:latest_version]
+          current_version, latest_version = version_data.values_at(:current_version, :latest_version)
 
           if current_version.blank? || latest_version.blank?
             opoo "Could not determine versions for resource \"#{resource.name}\""

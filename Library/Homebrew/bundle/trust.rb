@@ -29,58 +29,65 @@ module Homebrew
           [entry.name.downcase, clone_target.to_s] if clone_target
         end.to_h
 
-        entries.flat_map do |entry|
-          trusted = entry.options[:trusted]
-          next [] if trusted.blank?
+        entries.flat_map { |entry| trusted_targets(entry, tap_remotes) }.uniq
+      end
 
-          targets = T.let([], T::Array[[Symbol, String, T.nilable(String)]])
-          case entry.type
-          when :tap
-            tap_remote = entry.options[:clone_target].presence&.to_s
-            if trusted == true
-              targets << [:tap, entry.name, tap_remote]
-            elsif trusted.is_a?(Hash)
-              unsupported_keys = trusted.keys - TRUSTED_ITEM_KEYS.values.flatten
-              if unsupported_keys.present?
-                raise UsageError,
-                      "Unsupported trusted keys: #{unsupported_keys.join(", ")}"
-              end
+      sig {
+        params(entry: Homebrew::Bundle::Dsl::Entry, tap_remotes: T::Hash[String, String])
+          .returns(T::Array[[Symbol, String]])
+      }
+      def self.trusted_targets(entry, tap_remotes)
+        trusted = entry.options[:trusted]
+        return [] if trusted.blank?
 
-              TRUSTED_ITEM_KEYS.each do |type, keys|
-                keys.each do |key|
-                  Array(trusted[key]).each do |item|
-                    item_name = case item
-                    when String, Symbol, Integer
-                      Utils.name_from_full_name(item.to_s)
-                    end
-                    next if item_name.blank?
+        targets = T.let([], T::Array[[Symbol, String, T.nilable(String)]])
+        case entry.type
+        when :tap
+          tap_remote = entry.options[:clone_target].presence&.to_s
+          if trusted == true
+            targets << [:tap, entry.name, tap_remote]
+          elsif trusted.is_a?(Hash)
+            unsupported_keys = trusted.keys - TRUSTED_ITEM_KEYS.values.flatten
+            if unsupported_keys.present?
+              raise UsageError,
+                    "Unsupported trusted keys: #{unsupported_keys.join(", ")}"
+            end
 
-                    targets << [type, "#{entry.name}/#{item_name}", tap_remote]
+            TRUSTED_ITEM_KEYS.each do |type, keys|
+              keys.each do |key|
+                Array(trusted[key]).each do |item|
+                  item_name = case item
+                  when String, Symbol, Integer
+                    Utils.name_from_full_name(item.to_s)
                   end
+                  next if item_name.blank?
+
+                  targets << [type, "#{entry.name}/#{item_name}", tap_remote]
                 end
               end
             end
-          when :brew, :cask
-            name = entry.options.fetch(:full_name, entry.name)
-            full_name = T.cast(name, String)
-            next [] if trusted != true
-            # Only fully-qualified names map to a tap, so unqualified names cannot be trusted.
-            next [] unless Utils.full_name?(full_name)
-
-            type = if entry.type == :brew
-              :formula
-            else
-              :cask
-            end
-            tap_name = Utils.tap_from_full_name(full_name)
-            canonical_tap_name = Dsl.sanitize_tap_name(tap_name) if tap_name
-            tap_remote = tap_remotes[canonical_tap_name] if canonical_tap_name
-            targets << [type, full_name, tap_remote]
           end
+        when :brew, :cask
+          name = entry.options.fetch(:full_name, entry.name)
+          full_name = name.to_s
+          return [] if trusted != true
+          # Only fully-qualified names map to a tap, so unqualified names cannot be trusted.
+          return [] unless Utils.full_name?(full_name)
 
-          targets.map { |type, name, tap_remote| Homebrew::Trust.target(name, type:, tap_remote:) }
-        end.uniq
+          type = if entry.type == :brew
+            :formula
+          else
+            :cask
+          end
+          tap_name = Utils.tap_from_full_name(full_name)
+          canonical_tap_name = Dsl.sanitize_tap_name(tap_name) if tap_name
+          tap_remote = tap_remotes[canonical_tap_name] if canonical_tap_name
+          targets << [type, full_name, tap_remote]
+        end
+
+        targets.map { |type, name, tap_remote| Homebrew::Trust.target(name, type:, tap_remote:) }
       end
+      private_class_method :trusted_targets
     end
   end
 end

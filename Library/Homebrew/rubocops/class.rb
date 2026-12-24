@@ -97,24 +97,7 @@ module RuboCop
 
               name = resource.send_node.first_argument
               next unless name&.str_type?
-              next if resource.parent != test && resource.parent != test.body
-              next if resource.single_line? || test.single_line?
-              if !resource.send_node.arguments.one? &&
-                 (resource.send_node.arguments.size != 2 || resource.send_node.last_argument&.source != ":test")
-                next
-              end
-
-              # Moving runtime expressions or multiline strings can change their meaning.
-              next if resource.each_descendant.any? do |node|
-                next false if node.boolean_type?
-
-                if node.is_a?(RuboCop::AST::SendNode)
-                  node.receiver || ![:resource, :url, :sha256, :mirror, :version, :patch].include?(node.method_name)
-                else
-                  ![:block, :args, :begin, :str, :sym, :int, :nil, :hash, :pair, :array].include?(node.type) ||
-                  (node.is_a?(RuboCop::AST::StrNode) && (node.multiline? || node.heredoc?))
-                end
-              end
+              next unless movable_resource?(test, resource)
 
               range = range_with_comments_and_lines(resource)
               next unless resource.source_range.source_line[0...resource.source_range.column].strip.empty?
@@ -132,6 +115,30 @@ module RuboCop
               corrector.insert_before(range_with_comments_and_lines(test), "#{source}\n")
               range = range.adjust(end_pos: 1) if range.source_buffer.source[range.end_pos] == "\n"
               corrector.remove(range)
+            end
+          end
+        end
+
+        private
+
+        sig { params(test: RuboCop::AST::BlockNode, resource: RuboCop::AST::BlockNode).returns(T::Boolean) }
+        def movable_resource?(test, resource)
+          return false if resource.parent != test && resource.parent != test.body
+          return false if resource.single_line? || test.single_line?
+          if !resource.send_node.arguments.one? &&
+             (resource.send_node.arguments.size != 2 || resource.send_node.last_argument&.source != ":test")
+            return false
+          end
+
+          # Moving runtime expressions or multiline strings can change their meaning.
+          resource.each_descendant.none? do |node|
+            next false if node.boolean_type?
+
+            if node.is_a?(RuboCop::AST::SendNode)
+              node.receiver || ![:resource, :url, :sha256, :mirror, :version, :patch].include?(node.method_name)
+            else
+              ![:block, :args, :begin, :str, :sym, :int, :nil, :hash, :pair, :array].include?(node.type) ||
+                (node.is_a?(RuboCop::AST::StrNode) && (node.multiline? || node.heredoc?))
             end
           end
         end

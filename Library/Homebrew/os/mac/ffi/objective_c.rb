@@ -11,6 +11,11 @@ module OS
 
         use_library "/usr/lib/libobjc.A.dylib"
 
+        sig { params(string: Fiddle::Pointer).returns(String) }
+        def self.utf8_string(string)
+          message_send(string, "UTF8String", [], Fiddle::TYPE_VOIDP).to_s
+        end
+
         sig { params(name: String).returns(Fiddle::Pointer) }
         def self.class_get(name)
           function("objc_getClass", [Fiddle::TYPE_CONST_STRING], Fiddle::TYPE_VOIDP).call(name)

@@ -89,25 +89,7 @@ module Homebrew
             next if !maintainer_below && !lead_below
 
             cells = if user_totals
-              gaps = []
-              if maintainer_below
-                remaining = MAINTAINER_ACTIVITY_THRESHOLD - user_totals.values.sum
-                gaps << "#{remaining} more for Maintainer activity"
-              end
-              if lead_below
-                below = user_totals.filter_map do |repository, total|
-                  next if total >= LEAD_REPOSITORY_ACTIVITY_THRESHOLD
-
-                  remaining = LEAD_REPOSITORY_ACTIVITY_THRESHOLD - total
-                  "#{repository_name(repository)}: #{remaining} more"
-                end
-                needed = LEAD_ACTIVITY_REPOSITORIES - (user_totals.length - below.length)
-                repository_label = Utils.pluralize("repositor", needed, plural: "ies", singular: "y")
-                gaps << "Lead: reach #{LEAD_REPOSITORY_ACTIVITY_THRESHOLD} in #{needed} more " \
-                        "#{repository_label} (#{below.join(", ")})"
-              end
-              gaps << "capped counts are lower bounds" if capped
-              [*user_totals.values, user_totals.values.sum, gaps.join("; ")]
+              activity_cells(user_totals, maintainer_below, lead_below, capped)
             else
               [*Array.new(PRIMARY_REPOS.length + 1, "unknown"), "Incomplete history"]
             end
@@ -133,6 +115,33 @@ module Homebrew
             "| --- |#{table_separator} --- |",
             *table,
           ]
+        end
+
+        sig {
+          params(user_totals: T::Hash[String, Integer], maintainer_below: T::Boolean, lead_below: T::Boolean,
+                 capped: T.nilable(T::Boolean))
+            .returns(T::Array[T.any(String, Integer)])
+        }
+        def activity_cells(user_totals, maintainer_below, lead_below, capped)
+          gaps = []
+          if maintainer_below
+            remaining = MAINTAINER_ACTIVITY_THRESHOLD - user_totals.values.sum
+            gaps << "#{remaining} more for Maintainer activity"
+          end
+          if lead_below
+            below = user_totals.filter_map do |repository, total|
+              next if total >= LEAD_REPOSITORY_ACTIVITY_THRESHOLD
+
+              remaining = LEAD_REPOSITORY_ACTIVITY_THRESHOLD - total
+              "#{repository_name(repository)}: #{remaining} more"
+            end
+            needed = LEAD_ACTIVITY_REPOSITORIES - (user_totals.length - below.length)
+            repository_label = Utils.pluralize("repositor", needed, plural: "ies", singular: "y")
+            gaps << "Lead: reach #{LEAD_REPOSITORY_ACTIVITY_THRESHOLD} in #{needed} more " \
+                    "#{repository_label} (#{below.join(", ")})"
+          end
+          gaps << "capped counts are lower bounds" if capped
+          [*user_totals.values, user_totals.values.sum, gaps.join("; ")]
         end
 
         sig { params(from: Date, to: Date).returns(String) }

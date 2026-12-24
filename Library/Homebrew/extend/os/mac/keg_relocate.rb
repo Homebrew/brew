@@ -89,13 +89,7 @@ module OS
             modified = change_dylib_id(dylib_id_for(file), file, write: false) if file.dylib?
 
             each_linkage_for(file, :dynamically_linked_libraries) do |bad_name|
-              # Don't fix absolute paths unless they are rooted in the build directory.
-              new_name = if bad_name.start_with?("/") && !rooted_in_build_directory?(bad_name)
-                bad_name
-              else
-                fixed_name(file, bad_name)
-              end
-              loader_name = loader_name_for(file, new_name)
+              loader_name = loader_name_for(file, fixed_name(file, bad_name))
               if loader_name != bad_name
                 modified = change_install_name(bad_name, loader_name, file,
                                                write: false) || modified

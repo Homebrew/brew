@@ -93,6 +93,18 @@ RSpec.describe Cask::Audit, :cask do
     end
   end
 
+  describe "#signing_failure?" do
+    let(:cask) { instance_double(Cask::Cask, staged_path: mktmpdir) }
+
+    it "skips unquarantined packages without invoking the signing tools" do
+      pkg = Cask::Artifact::Pkg.new(cask, "Example.pkg")
+      allow(Cask::Quarantine).to receive(:detect).and_return(false)
+      expect(audit).not_to receive(:system_command)
+
+      audit.signing_failure?(pkg, mktmpdir, expected: false)
+    end
+  end
+
   describe "#result" do
     subject { audit.result }
 

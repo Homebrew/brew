@@ -132,26 +132,7 @@ module Homebrew
 
         audit_formulae, audit_casks = Homebrew::API.with_no_api_env do # audit requires full Ruby source
           if args.changed?
-            tap = Tap.from_path(Dir.pwd)
-            odie "`brew audit --changed` must be run inside a tap!" if tap.blank?
-
-            audit_formulae = []
-            audit_casks = []
-
-            Utils::Git.changed_files(tap.path).each do |file|
-              next unless file.end_with?(".rb")
-
-              absolute_file = File.expand_path(file, tap.path)
-              next unless File.exist?(absolute_file)
-
-              if tap.formula_file?(file)
-                audit_formulae << Formulary.from_tap_path(absolute_file)
-              elsif tap.cask_file?(file) && (cask = cask_for_audit(absolute_file, cask_audit_os, cask_audit_arch))
-                audit_casks << cask
-              end
-            end
-
-            [audit_formulae, audit_casks]
+            changed_packages(cask_audit_os, cask_audit_arch)
           elsif tap_name
             Tap.fetch(tap_name).then do |tap|
               [
@@ -364,6 +345,33 @@ module Homebrew
       end
 
       private
+
+      sig {
+        params(cask_audit_os: Symbol, cask_audit_arch: Symbol)
+          .returns([T::Array[Formula], T::Array[Cask::Cask]])
+      }
+      def changed_packages(cask_audit_os, cask_audit_arch)
+        tap = Tap.from_path(Dir.pwd)
+        odie "`brew audit --changed` must be run inside a tap!" if tap.blank?
+
+        audit_formulae = []
+        audit_casks = []
+
+        Utils::Git.changed_files(tap.path).each do |file|
+          next unless file.end_with?(".rb")
+
+          absolute_file = File.expand_path(file, tap.path)
+          next unless File.exist?(absolute_file)
+
+          if tap.formula_file?(file)
+            audit_formulae << Formulary.from_tap_path(absolute_file)
+          elsif tap.cask_file?(file) && (cask = cask_for_audit(absolute_file, cask_audit_os, cask_audit_arch))
+            audit_casks << cask
+          end
+        end
+
+        [audit_formulae, audit_casks]
+      end
 
       sig { params(cask: Cask::Cask).returns(Cask::Cask) }
       def reload_cask(cask)

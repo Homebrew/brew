@@ -227,15 +227,13 @@ module Homebrew
         else
           args.named.filter_map do |name|
             entry = T.let(nil, T.nilable(String))
-            package_found = T.let(false, T::Boolean)
             package_name = T.let(nil, T.nilable(String))
 
             unless args.cask?
               rack = Formulary.to_rack(name)
               if rack.exist?
-                package_found = true
                 package_name = rack.basename.to_s
-                entry ||= pinned_formula_entry(rack.basename.to_s)
+                entry ||= pinned_formula_entry(package_name)
               end
             end
 
@@ -243,16 +241,14 @@ module Homebrew
               token = ::Utils.name_from_full_name(name).to_s
               caskroom_path = Cask::Caskroom.path/token
               if caskroom_path.exist? || caskroom_path.symlink?
-                package_found = true
                 package_name ||= token
                 entry ||= pinned_cask_entry(token)
               end
             end
 
-            if package_found && entry.nil?
-              display_name = package_name || name
-              opoo "#{display_name} not pinned"
-            elsif !package_found
+            if package_name
+              opoo "#{package_name} not pinned" unless entry
+            else
               Homebrew.failed = true
             end
             entry

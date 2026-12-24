@@ -92,29 +92,7 @@ module Utils
         ))
         deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + max_seconds
         Homebrew::API.with_no_api_env do
-          unless state.seeded
-            entries = if state.baseline.empty?
-              []
-            else
-              git("ls-tree", "-rz", state.baseline).split("\0")
-            end
-            pending = entries.filter_map do |entry|
-              metadata, path = entry.split("\t", 2)
-              next if path.nil? || !formula_path?(path) || state.packages.key?(path)
-              next unless metadata&.start_with?("100644 blob ", "100755 blob ")
-
-              Change.new(path:, old_path: path, blob: metadata.split.fetch(2), regular: true)
-            end
-            pending.each_slice(BATCH_SIZE) do |changes|
-              break if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
-
-              sources = sources(changes.map(&:blob))
-              changes.each { |change| apply(state, change, sources.fetch(change.blob), timestamp: 0) }
-              save(state)
-            end
-            state.seeded = pending.all? { |change| state.packages.key?(change.path) }
-            state.head = state.baseline if state.seeded
-          end
+          seed(state, deadline) unless state.seeded
           if state.seeded && state.head != target
             range = state.head.empty? ? target : "#{state.head}..#{target}"
             git("rev-list", "--first-parent", "--reverse",
@@ -177,6 +155,32 @@ module Utils
           end,
         }
       end
+
+      sig { params(state: Checkpoint, deadline: T.any(Float, Integer)).void }
+      def seed(state, deadline)
+        entries = if state.baseline.empty?
+          []
+        else
+          git("ls-tree", "-rz", state.baseline).split("\0")
+        end
+        pending = entries.filter_map do |entry|
+          metadata, path = entry.split("\t", 2)
+          next if path.nil? || !formula_path?(path) || state.packages.key?(path)
+          next unless metadata&.start_with?("100644 blob ", "100755 blob ")
+
+          Change.new(path:, old_path: path, blob: metadata.split.fetch(2), regular: true)
+        end
+        pending.each_slice(BATCH_SIZE) do |changes|
+          break if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+
+          sources = sources(changes.map(&:blob))
+          changes.each { |change| apply(state, change, sources.fetch(change.blob), timestamp: 0) }
+          save(state)
+        end
+        state.seeded = pending.all? { |change| state.packages.key?(change.path) }
+        state.head = state.baseline if state.seeded
+      end
+      private :seed
 
       sig { returns(T::Array[[Symbol, Symbol]]) }
       def targets

@@ -31,9 +31,7 @@ module Homebrew
           offset = batch_index * BATCH_SIZE
           pending = batch.map.with_index do |pkg, index|
             package = { name: pkg.fetch(:name), ecosystem: pkg.fetch(:ecosystem) }
-            query = T.let({ package: package }, T::Hash[Symbol, T.untyped])
-            query[:version] = pkg.fetch(:version) if pkg.fetch(:version)
-            { slot: offset + index, query: }
+            { slot: offset + index, query: { package:, version: pkg.fetch(:version) }.compact }
           end
 
           page = 0
@@ -47,23 +45,20 @@ module Homebrew
             batch_results = response["results"]
             if !batch_results.is_a?(Array) || batch_results.length != pending.length
               got = batch_results.is_a?(Array) ? batch_results.length : batch_results.class
-              raise ApiError,
-                    "OSV API querybatch: expected #{pending.length} results, got #{got}"
+              raise ApiError, "OSV API querybatch: expected #{pending.length} results, got #{got}"
             end
 
-            continued = []
-            batch_results.each_with_index do |result, index|
+            pending = batch_results.filter_map.with_index do |result, index|
               entry = pending.fetch(index)
               results.fetch(entry.fetch(:slot)).concat(Array(result["vulns"]))
               token = result["next_page_token"]
               next if token.to_s.empty?
 
-              continued << {
+              {
                 slot:  entry.fetch(:slot),
                 query: entry.fetch(:query).merge(page_token: token),
               }
             end
-            pending = continued
           end
         end
 

@@ -60,20 +60,9 @@ module Homebrew
         os_arch_combinations = args.os_arch_combinations
 
         formulae_or_casks.each do |formula_or_cask|
-          ref = formula_or_cask.reloadable_ref
-
           case formula_or_cask
           when Formula
-            os_arch_combinations.each do |os, arch|
-              SimulateSystem.with(os:, arch:) do
-                formula = if ref.is_a?(Pathname)
-                  Formulary.from_path(ref)
-                else
-                  Formulary.factory(ref)
-                end
-                print_formula_cache(formula, os:, arch:)
-              end
-            end
+            print_formula_cache(formula_or_cask.reloadable_ref, os_arch_combinations)
           when Cask::Cask
             combinations = os_arch_combinations
             host = [SimulateSystem.current_os, SimulateSystem.current_arch]
@@ -100,34 +89,41 @@ module Homebrew
 
       private
 
-      sig { params(formula: Formula, os: Symbol, arch: Symbol).void }
-      def print_formula_cache(formula, os:, arch:)
-        if fetch_bottle?(
-          formula,
-          force_bottle:               args.force_bottle?,
-          bottle_tag:                 args.bottle_tag&.to_sym,
-          build_from_source_formulae: args.build_from_source_formulae,
-          os:                         args.os&.to_sym,
-          arch:                       args.arch&.to_sym,
-        )
-          bottle_tag = Utils::Bottles::Tag.from_arg(args.bottle_tag&.to_sym, os:, arch:)
+      sig { params(ref: T.any(String, Pathname), combinations: T::Array[[Symbol, Symbol]]).void }
+      def print_formula_cache(ref, combinations)
+        combinations.each do |os, arch|
+          SimulateSystem.with(os:, arch:) do
+            formula = if ref.is_a?(Pathname)
+              Formulary.from_path(ref)
+            else
+              Formulary.factory(ref)
+            end
+            if fetch_bottle?(
+              formula,
+              force_bottle:               args.force_bottle?,
+              bottle_tag:                 args.bottle_tag&.to_sym,
+              build_from_source_formulae: args.build_from_source_formulae,
+              os:                         args.os&.to_sym,
+              arch:                       args.arch&.to_sym,
+            )
+              bottle_tag = Utils::Bottles::Tag.from_arg(args.bottle_tag&.to_sym, os:, arch:)
 
-          bottle = formula.bottle_for_tag(bottle_tag)
+              bottle = formula.bottle_for_tag(bottle_tag)
 
-          if bottle.nil?
-            opoo "Bottle for tag #{bottle_tag.to_sym.inspect} is unavailable."
-            return
+              if bottle.nil?
+                opoo "Bottle for tag #{bottle_tag.to_sym.inspect} is unavailable."
+                next
+              end
+
+              puts bottle.cached_download
+            elsif args.HEAD? && (head = formula.head)
+              puts head.cached_download
+            elsif args.HEAD?
+              opoo "No head is defined for #{formula.full_name}."
+            else
+              puts formula.cached_download
+            end
           end
-
-          puts bottle.cached_download
-        elsif args.HEAD?
-          if (head = formula.head)
-            puts head.cached_download
-          else
-            opoo "No head is defined for #{formula.full_name}."
-          end
-        else
-          puts formula.cached_download
         end
       end
     end

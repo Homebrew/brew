@@ -421,6 +421,15 @@ RSpec.describe Homebrew::DevCmd::BumpCaskPr do
     end
   end
 
+  it "keeps the version unchanged for an unsupported system" do
+    allow(c).to receive(:supports_linux?).and_return(false)
+    tag = Utils::Bottles::Tag.from_symbol(:arm64_linux)
+    version = Homebrew::BumpVersionParser.new(general: "2.0")
+
+    expect(bump_cask_pr.bump_for_tag("original", c, c, tag, system: :linux, version_type: :general,
+                                      new_version: version, new_hash: nil)).to eq("original")
+  end
+
   describe "#replace_version_and_checksum" do
     def old_hash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     def new_hash = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"

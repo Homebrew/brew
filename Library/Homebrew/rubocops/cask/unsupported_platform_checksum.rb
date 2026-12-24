@@ -61,16 +61,8 @@ module RuboCop
               argument.pairs.filter_map do |pair|
                 next unless (key = symbol_key(pair))
 
-                os = if key.end_with?("_linux")
-                  :linux
-                else
-                  :macos
-                end
-                arch = if key.start_with?("arm")
-                  :on_arm
-                else
-                  :on_intel
-                end
+                os = key.end_with?("_linux") ? :linux : :macos
+                arch = key.start_with?("arm") ? :on_arm : :on_intel
                 [pair, os, [arch]]
               end
             elsif blocks.include?(:on_linux)

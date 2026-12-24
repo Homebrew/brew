@@ -71,6 +71,27 @@ RSpec.describe Utils::Analytics::Influx do
     end
   end
 
+  describe "#query_category" do
+    it "rejects an empty formula installation report" do
+      command = described_class.new
+      allow(command).to receive(:each_influx_record)
+
+      expect { command.query_category(:formula_install, days_ago: 30, all_core_formulae_json: false) }
+        .to raise_error(SystemExit).and output(/No data returned/).to_stderr
+    end
+  end
+
+  describe "#record_dimension" do
+    it "stops following package renames when a name repeats" do
+      package_renames = { "homebrew/core/a" => "homebrew/core/b", "homebrew/core/b" => "homebrew/core/a" }
+      record = { "package" => "a", "tap_name" => "homebrew/core" }
+
+      expect(described_class.new.record_dimension(
+               record, :formula_install, Utils::Analytics::Influx::DEFAULT_CATEGORY_DIMENSIONS, package_renames:
+             )).to eq("a")
+    end
+  end
+
   describe "#query" do
     context "without preloaded tap classes" do
       before do

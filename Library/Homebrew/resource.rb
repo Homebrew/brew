@@ -166,11 +166,11 @@ class Resource
     ).void
   }
   def unpack(target = nil, debug_symbols: false, staging_path: nil, staged: false, &block)
-    current_working_directory = Pathname.pwd
+    target = Pathname.pwd/target if target
+    # A formula's `fetch` adds files to the shared staging directory, so
+    # record the unpacked source's modification time for the build phase.
+    source_modified_time_path = (staging_path/".source_modified_time" if staging_path)
     stage_resource(download_name, debug_symbols:, staging_path:) do |staging|
-      # A formula's `fetch` adds files to the shared staging directory, so
-      # record the unpacked source's modification time for the build phase.
-      source_modified_time_path = (staging_path/".source_modified_time" if staging_path)
       stage_unpacked = proc do
         source_modified_time = if staged && source_modified_time_path&.exist?
           Time.at(source_modified_time_path.read.to_i)
@@ -191,17 +191,13 @@ class Resource
         if block
           yield(ResourceStageContext.new(self, staging))
         elsif target
-          target = Pathname(target)
-          target = current_working_directory/target if target.relative?
           target.install Pathname.pwd.children
         end
       end
 
-      if staged
-        downloader.chdir(&stage_unpacked)
-      else
-        downloader.stage(&stage_unpacked)
-      end
+      next downloader.chdir(&stage_unpacked) if staged
+
+      downloader.stage(&stage_unpacked)
     end
   end
 
