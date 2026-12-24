@@ -4777,9 +4777,7 @@ For MDM configuration, package restrictions and policy ownership, see:
 
 `HOMEBREW_CURL_RETRIES`
 
-: Pass the given retry count to `--retry` when invoking `curl`(1). curl 8.14
-  gets `--retry 0` because it can report failed transfers as successful when
-  retrying is enabled.
+: Pass the given retry count to `--retry` when invoking `curl`(1).
   
   *Default:* `3`.
 
