@@ -99,7 +99,7 @@ module Homebrew
           end
 
           if only && files.blank?
-            raise UsageError, "The `--only` argument requires a valid file or folder name."
+            raise UsageError, "The `--only` argument requires a valid file or folder name!"
           end
 
           if args.changed? && files.blank?

@@ -39,11 +39,11 @@ module Homebrew
           # expected file extension so we do nothing
         when ".sh"
           raise UsageError, <<~EOS
-            `#{cmd}` is a Bash command.
+            `#{cmd}` is a Bash command!
             Try `brew benchmark --exec` for benchmarking instead.
           EOS
         else
-          raise UsageError, "`#{cmd}` is an unknown command."
+          raise UsageError, "`#{cmd}` is an unknown command!"
         end
 
         # `global.rb` deletes these but the profiled process loads it again.

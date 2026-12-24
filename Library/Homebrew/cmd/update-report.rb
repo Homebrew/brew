@@ -209,7 +209,7 @@ module Homebrew
         new_tag = nil
 
         revisions = [ENV["HOMEBREW_UPDATE_BEFORE"].to_s, ENV["HOMEBREW_UPDATE_AFTER"].to_s]
-        odie "update-report should not be called directly." unless revisions.all?(Reporter::REVISION_REGEX)
+        odie "update-report should not be called directly!" unless revisions.all?(Reporter::REVISION_REGEX)
         initial_revision, current_revision = revisions
 
         updated = initial_revision != current_revision

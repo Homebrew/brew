@@ -300,7 +300,7 @@ RSpec.describe GitHub do
         .and_return({ "commits_url" => "https://example.com/commits", "commits" => 2 }, [{ "sha" => "abc" }], [])
 
       expect { described_class.pull_request_commits("Homebrew", "brew", 1, per_page: 1) }
-        .to raise_error(GitHub::API::Error, "Expected 2 commits but actually got 1.")
+        .to raise_error(GitHub::API::Error, "Expected 2 commits but actually got 1!")
     end
 
     it "gets commit hashes for a pull request", :needs_network do

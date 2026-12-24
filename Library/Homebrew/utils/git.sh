@@ -15,7 +15,7 @@ setup_git()
   local system_git="/usr/bin/git"
   if [[ -n "${HOMEBREW_MACOS}" && -x /usr/bin/xcode-select ]]
   then
-    [[ -n "${XCODE_SELECT_PATH+set}" ]] || odie "XCODE_SELECT_PATH must be set before setup_git is called."
+    [[ -n "${XCODE_SELECT_PATH+set}" ]] || odie "XCODE_SELECT_PATH must be set before setup_git is called!"
     # /usr/bin/git opens an installation prompt without developer tools.
     system_git=""
     if [[ -n "${XCODE_SELECT_PATH}" && "${XCODE_SELECT_PATH}" != / ]]

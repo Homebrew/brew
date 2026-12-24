@@ -78,7 +78,7 @@ module SharedEnvExtension
       gcc_formula = gcc_version_formula(name)
     rescue FormulaUnavailableError => e
       raise <<~EOS
-        Homebrew GCC requested, but formula #{e.name} not found.
+        Homebrew GCC requested, but formula #{e.name} not found!
       EOS
     end
 

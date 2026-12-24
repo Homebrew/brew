@@ -57,10 +57,10 @@ class LocalPatch < EmbeddedPatch
   sig { override.returns(String) }
   def contents
     owner = self.owner
-    raise ArgumentError, "LocalPatch#contents called before owner was set." unless owner
+    raise ArgumentError, "LocalPatch#contents called before owner was set!" unless owner
 
     formula = T.cast(owner, SoftwareSpec).owner
-    raise ArgumentError, "LocalPatch#contents requires a formula owner." unless formula.is_a?(::Formula)
+    raise ArgumentError, "LocalPatch#contents requires a formula owner!" unless formula.is_a?(::Formula)
 
     formula_path = formula.specified_path || formula.path
     api_repository_path = api_source_repository_path(formula_path)

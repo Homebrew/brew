@@ -21,7 +21,7 @@ module Homebrew
         if formula_paths.blank? && args.named
                                        .to_paths(only: :cask)
                                        .any?(&:exist?)
-          odie "Found casks but did not find formulae."
+          odie "Found casks but did not find formulae!"
         end
         formula_paths.each { puts it }
       end

@@ -150,7 +150,7 @@ module Homebrew
             []
           end
           dsl = @dsl
-          raise ArgumentError, "dsl is unset." unless dsl
+          raise ArgumentError, "dsl is unset!" unless dsl
 
           cleanup_extensions = Homebrew::Bundle.extensions.select(&:cleanup_supported?).filter_map do |extension|
             next unless extension_types.fetch(extension.type, false)
@@ -269,7 +269,7 @@ module Homebrew
 
         sig { params(global: T::Boolean, file: T.nilable(String)).returns(T::Array[String]) }
         def self.casks_to_uninstall(global: false, file: nil)
-          raise ArgumentError, "@dsl is unset." unless @dsl
+          raise ArgumentError, "@dsl is unset!" unless @dsl
 
           require "bundle/cask"
           Homebrew::Bundle::Cask.cask_names - kept_casks(global:, file:)
@@ -277,7 +277,7 @@ module Homebrew
 
         sig { params(global: T::Boolean, file: T.nilable(String)).returns(T::Array[String]) }
         def self.formulae_to_uninstall(global: false, file: nil)
-          raise ArgumentError, "@dsl is unset." unless @dsl
+          raise ArgumentError, "@dsl is unset!" unless @dsl
 
           kept_formulae = self.kept_formulae(global:, file:)
 
@@ -295,7 +295,7 @@ module Homebrew
           require "bundle/cask"
 
           @kept_formulae ||= begin
-            raise ArgumentError, "dsl is unset." unless @dsl
+            raise ArgumentError, "dsl is unset!" unless @dsl
 
             kept_formulae = @dsl.entries.select { |e| e.type == :brew }.map(&:name)
             kept_formulae += Homebrew::Bundle::Cask.formula_dependencies(kept_casks)
@@ -326,7 +326,7 @@ module Homebrew
         sig { params(global: T::Boolean, file: T.nilable(String)).returns(T::Array[String]) }
         private_class_method def self.kept_casks(global: false, file: nil)
           return @kept_casks if @kept_casks
-          raise ArgumentError, "dsl is unset." unless @dsl
+          raise ArgumentError, "dsl is unset!" unless @dsl
 
           casks = @dsl.entries.select { |e| e.type == :cask }.map(&:name)
           @kept_casks = Homebrew::Bundle::Cask.casks_with_dependencies(casks)
@@ -336,7 +336,7 @@ module Homebrew
 
         sig { params(global: T::Boolean, file: T.nilable(String)).returns(T::Array[String]) }
         def self.taps_to_untap(global: false, file: nil)
-          raise ArgumentError, "@dsl is unset." unless @dsl
+          raise ArgumentError, "@dsl is unset!" unless @dsl
 
           require "bundle/tap"
 

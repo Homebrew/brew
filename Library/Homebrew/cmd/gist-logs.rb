@@ -71,7 +71,7 @@ module Homebrew
         end
 
         if GitHub::API.credentials_type == :none
-          odie "`brew gist-logs` requires `$HOMEBREW_GITHUB_API_TOKEN` to be set."
+          odie "`brew gist-logs` requires `$HOMEBREW_GITHUB_API_TOKEN` to be set!"
         end
 
         # Description formatted to work well as page title when viewing gist
@@ -92,7 +92,7 @@ module Homebrew
 
         if args.new_issue?
           tap = formula.tap
-          odie "Formula #{formula.name} is not associated with a tap." unless tap
+          odie "Formula #{formula.name} is not associated with a tap!" unless tap
           url = GitHub.create_issue(tap.full_name, "#{formula.name} failed to build on #{OS_VERSION}", url)
         end
 

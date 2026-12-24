@@ -8,11 +8,11 @@ require "utils"
 module OS
   # Helper module for querying system information on Linux.
   module Linux
-    raise "Loaded OS::Linux on generic OS." if ENV["HOMEBREW_TEST_GENERIC_OS"]
+    raise "Loaded OS::Linux on generic OS!" if ENV["HOMEBREW_TEST_GENERIC_OS"]
 
     # This check is the only acceptable or necessary one in this file.
     # rubocop:disable Homebrew/MoveToExtendOS
-    raise "Loaded OS::Linux on macOS." if OS.mac?
+    raise "Loaded OS::Linux on macOS!" if OS.mac?
     # rubocop:enable Homebrew/MoveToExtendOS
 
     extend Utils::Output::Mixin

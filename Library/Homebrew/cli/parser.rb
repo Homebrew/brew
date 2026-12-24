@@ -457,7 +457,7 @@ module Homebrew
 
       T::Sig::WithoutRuntime.sig { params(argv: T::Array[String], ignore_invalid_options: T::Boolean, formula: T.nilable(Formula)).returns(Args) }
       def parse(argv = ARGV.freeze, ignore_invalid_options: false, formula: nil)
-        raise "Arguments were already parsed" if @args_parsed
+        raise "Arguments were already parsed!" if @args_parsed
 
         # Parse the built-in options first to find the formulae supplying additional options.
         if @formula_options

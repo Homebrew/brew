@@ -257,7 +257,7 @@ module Homebrew
           modified_formulae = ["portable-ruby"]
         elsif modified_formulae.any? { |formula| formula.start_with?("portable-") } &&
               !(ENV["GITHUB_EVENT_NAME"] == "merge_group" && args.only_packages_detect?)
-          odie "Portable Ruby (and related formulae) cannot be tested in the same job as other formulae."
+          odie "Portable Ruby (and related formulae) cannot be tested in the same job as other formulae!"
         end
 
         @testing_formulae += @added_formulae + modified_formulae
@@ -268,7 +268,7 @@ module Homebrew
            @deleted_formulae.blank? && !args.only_packages_detect? &&
            diff_start_sha1 == diff_end_sha1 &&
            (ENV["GITHUB_EVENT_NAME"] != "push")
-          raise UsageError, "Did not find any formulae or commits to test."
+          raise UsageError, "Did not find any formulae or commits to test!"
         end
 
         # Remove all duplicates.

@@ -98,7 +98,7 @@ RSpec.describe Homebrew::Cmd::Uses do
     it "handles unavailable formula" do
       expect { cmd.run }
         .to output(/^(?:bar\noptional|optional\nbar)$/).to_stdout
-        .and output(/Error: Missing formulae should not have dependents\.\n/).to_stderr
+        .and output(/Error: Missing formulae should not have dependents!\n/).to_stderr
         .and raise_error SystemExit
     end
   end

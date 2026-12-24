@@ -62,7 +62,7 @@ module Utils
 
       def setup_gem_environment!(setup_path: true)
         require "rubygems"
-        raise "RubyGems too old" if Gem::Version.new(Gem::VERSION) < Gem::Version.new("2.2.0")
+        raise "RubyGems too old!" if Gem::Version.new(Gem::VERSION) < Gem::Version.new("2.2.0")
 
         ENV["BUNDLER_NO_OLD_RUBYGEMS_WARNING"] = "1"
 
@@ -309,7 +309,7 @@ module Utils
         write_user_gem_groups(groups)
         @bundle_installed_groups = groups
       else
-        message = "failed to run `#{bundle} #{command}`\n"
+        message = "failed to run `#{bundle} #{command}`!\n"
         if only_warn_on_failure
           opoo_if_defined message
         else

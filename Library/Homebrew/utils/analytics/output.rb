@@ -34,7 +34,7 @@ module Utils
       end
 
       if filter.present? && results.blank?
-        onoe "No results matching `#{filter}` found"
+        onoe "No results matching `#{filter}` found!"
         return
       end
 

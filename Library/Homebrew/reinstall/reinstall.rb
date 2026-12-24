@@ -107,7 +107,7 @@ module Homebrew
             FileUtils.rm_r(backup_keg) if backup_keg.exist?
           rescue Errno::EACCES, Errno::ENOTEMPTY
             odie <<~EOS
-              Could not remove #{backup_keg.parent.basename} backup keg. Do so manually:
+              Could not remove #{backup_keg.parent.basename} backup keg! Do so manually:
                 sudo rm -rf #{backup_keg}
             EOS
           end
@@ -127,7 +127,7 @@ module Homebrew
           keg.rename backup_path(keg)
         rescue Errno::EACCES, Errno::ENOTEMPTY
           odie <<~EOS
-            Could not rename #{keg.name} keg. Check/fix its permissions:
+            Could not rename #{keg.name} keg! Check/fix its permissions:
               sudo chown -R #{ENV.fetch("USER", "$(whoami)")} #{keg}
           EOS
         end

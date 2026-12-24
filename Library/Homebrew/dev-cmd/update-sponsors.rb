@@ -27,7 +27,7 @@ module Homebrew
       sig { override.void }
       def run
         tiers = GitHub.sponsorship_tiers("Homebrew")
-        odie "No sponsorship tiers found." if tiers.empty?
+        odie "No sponsorship tiers found!" if tiers.empty?
 
         sponsorships = GitHub.sponsorships("Homebrew").map do |s|
           {
@@ -48,7 +48,7 @@ module Homebrew
           "[Patreon](https://www.patreon.com/homebrew)"             => Sponsors.patreon,
         }
         unless sponsorships_by_platform.values.flatten.any? { |s| s[:monthly_amount].positive? }
-          odie "No sponsorship amounts found. Ensure you have sufficient permissions."
+          odie "No sponsorship amounts found! Ensure you have sufficient permissions!"
         end
         named_sponsors = []
         logo_sponsors = []

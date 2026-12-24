@@ -96,7 +96,7 @@ module Homebrew
 
           if failed_steps.present?
             failed_count = Utils.pluralize("failed step", failed_steps.count, include_count: true)
-            output_lines << "Error: #{failed_count}"
+            output_lines << "Error: #{failed_count}!"
             output_lines += failed_steps.map(&:command_trimmed)
           end
 

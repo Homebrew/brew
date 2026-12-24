@@ -150,7 +150,7 @@ module Homebrew
             next true if (actual_sha256 = bottle_path.sha256) == expected_sha256
 
             onoe <<~ERROR
-              Bottle checksum mismatch for #{bottle_path}
+              Bottle checksum mismatch for #{bottle_path}!
                 Expected: #{expected_sha256}
                 Actual:   #{actual_sha256}
             ERROR

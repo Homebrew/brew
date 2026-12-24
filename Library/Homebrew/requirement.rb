@@ -64,7 +64,7 @@ class Requirement
   sig { returns(String) }
   def message
     _, _, class_name = self.class.to_s.rpartition "::"
-    s = "#{class_name} unsatisfied.\n"
+    s = "#{class_name} unsatisfied!\n"
     if cask
       s += <<~EOS
         You can install the necessary cask with:

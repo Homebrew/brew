@@ -16,11 +16,11 @@ module OS
 
     @active_developer_dir = T.let(nil, T.nilable(String))
 
-    raise "Loaded OS::Mac on generic OS." if ENV["HOMEBREW_TEST_GENERIC_OS"]
+    raise "Loaded OS::Mac on generic OS!" if ENV["HOMEBREW_TEST_GENERIC_OS"]
 
     # This check is the only acceptable or necessary one in this file.
     # rubocop:disable Homebrew/MoveToExtendOS
-    raise "Loaded OS::Mac on Linux." if OS.linux?
+    raise "Loaded OS::Mac on Linux!" if OS.linux?
     # rubocop:enable Homebrew/MoveToExtendOS
 
     # Provide MacOS alias for backwards compatibility and nicer APIs.
