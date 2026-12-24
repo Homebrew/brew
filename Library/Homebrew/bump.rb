@@ -46,6 +46,17 @@ module Homebrew
       end
     end
 
+    sig { params(tap: Tap, name: String, type: String).void }
+    def self.check_not_autobumped!(tap, name, type:)
+      return if tap.allow_bump?(name)
+
+      odie <<~EOS
+        BrewTestBot opens version update pull requests for #{name} automatically.
+        To submit a manual update, choose a #{type} excluded from autobump, such as
+        one with `no_autobump!` or a `livecheck` block that uses `skip`.
+      EOS
+    end
+
     # Reuse a matching signed push from an earlier attempt or replace a branch pushed without a pull request.
     sig { params(tap: Tap).void }
     def self.sign_pr(tap)

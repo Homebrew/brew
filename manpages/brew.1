@@ -605,7 +605,7 @@ List all locally installable casks including short names\.
 Remove stale lock files and outdated downloads for all formulae and casks, and remove old versions of installed formulae\. If arguments are specified, only do this for the given formulae and casks\. Removes all downloads more than 120 days old\. This can be adjusted with \fB$HOMEBREW_CLEANUP_MAX_AGE_DAYS\fP\&\.
 .TP
 \fB\-\-prune\fP
-Remove cache files older than \fIdays\fP\&\. Use \fB\-\-prune=all\fP to remove all cached downloads\.
+Remove cache files older than \fIdays\fP, such as downloads and formula and cask files from the API\. Use \fB\-\-prune=all\fP to remove them regardless of age\.
 .TP
 \fB\-n\fP, \fB\-\-dry\-run\fP
 Show what would be removed without removing anything\.
@@ -757,6 +757,8 @@ Open Homebrew\[u2019]s online documentation at
 in a browser\.
 .SS "\fBdoctor\fP, \fBdr\fP \fR[\fB\-\-list\-checks\fP] \fR[\fB\-\-audit\-debug\fP] \fR[\fIdiagnostic_check\fP \.\.\.]"
 Check your system for potential problems\. Exit with a non\-zero status if any checks report problems\.
+.P
+These warnings help Homebrew\[u2019]s maintainers debug issues\. If everything is working, ignore them and please do not file an issue\.
 .TP
 \fB\-\-list\-checks\fP
 List available checks\. Pass their names to \fBbrew doctor\fP to run them individually\.
@@ -893,7 +895,7 @@ Homebrew upgrades a named \fIformula\fP if it is already installed and outdated\
 .P
 Homebrew upgrades outdated dependants and reinstalls those with broken library links\. Set \fBHOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1\fP to skip this check\.
 .P
-Homebrew runs \fBbrew cleanup\fP for the installed packages and every 30 days for all packages\. Set \fBHOMEBREW_NO_INSTALL_CLEANUP=1\fP to skip automatic cleanup\.
+Homebrew runs \fBbrew cleanup\fP for the installed packages and, every \fB$HOMEBREW_CLEANUP_PERIODIC_FULL_DAYS\fP days, for all packages\. Set \fBHOMEBREW_NO_INSTALL_CLEANUP=1\fP to skip automatic cleanup\.
 .P
 In a terminal, Homebrew asks for confirmation if the plan includes dependencies or dependants\. It skips the prompt in non\-interactive sessions\.
 .TP
@@ -1203,7 +1205,7 @@ Uninstall and then reinstall a \fIformula\fP or \fIcask\fP using the same option
 .P
 Homebrew upgrades outdated dependants and reinstalls those with broken library links\. Set \fBHOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1\fP to skip this check\.
 .P
-Homebrew runs \fBbrew cleanup\fP for the reinstalled packages and every 30 days for all packages\. Set \fBHOMEBREW_NO_INSTALL_CLEANUP=1\fP to skip automatic cleanup\.
+Homebrew runs \fBbrew cleanup\fP for the reinstalled packages and, every \fB$HOMEBREW_CLEANUP_PERIODIC_FULL_DAYS\fP days, for all packages\. Set \fBHOMEBREW_NO_INSTALL_CLEANUP=1\fP to skip automatic cleanup\.
 .P
 In a terminal, Homebrew asks for confirmation if the plan includes dependencies or dependants\. It skips the prompt in non\-interactive sessions\.
 .TP
@@ -1542,15 +1544,15 @@ Display a trace of all shell commands as they are executed\.
 .SS "\fBupdate\-if\-needed\fP"
 Runs \fBbrew update \-\-auto\-update\fP only if needed\. This is a good replacement for \fBbrew update\fP in scripts where you want the no\-op case to be both possible and really fast\.
 .SS "\fBupdate\-reset\fP \fR[\fIrepository\fP \.\.\.]"
-Fetch and reset the specified repositories\. With no arguments, reset Homebrew and all taps\. Homebrew itself may reset to a release tag\.
+Fetch and reset the specified repositories\. With no arguments, reset Homebrew and all taps\. Homebrew itself resets to its latest release tag, or to \fBorigin/HEAD\fP in developer mode\.
 .P
-\fISave your work first\.\fP This discards local changes and can remove commits from the branch being reset\.
+\fINote:\fP this discards uncommitted changes and commits on the branch being reset\. To keep them, commit them to a new branch first\.
 .SS "\fBupgrade\fP \fR[\fIoptions\fP] \fR[\fIinstalled_formula\fP|\fIinstalled_cask\fP \.\.\.]"
 Upgrade outdated, unpinned packages using their original installation options and any additional formula options\. Specify \fIformula\fP or \fIcask\fP names to limit the upgrade to those packages\. See \fBpin\fP and \fBunpin\fP\&\.
 .P
 Homebrew upgrades outdated dependants and reinstalls those with broken library links\. Set \fBHOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1\fP to skip this check\.
 .P
-Homebrew runs \fBbrew cleanup\fP for the upgraded packages and every 30 days for all packages\. Set \fBHOMEBREW_NO_INSTALL_CLEANUP=1\fP to skip automatic cleanup\.
+Homebrew runs \fBbrew cleanup\fP for the upgraded packages and, every \fB$HOMEBREW_CLEANUP_PERIODIC_FULL_DAYS\fP days, for all packages\. Set \fBHOMEBREW_NO_INSTALL_CLEANUP=1\fP to skip automatic cleanup\.
 .P
 In a terminal, Homebrew asks for confirmation if the plan includes packages you did not name\. With no names, it asks before any upgrades\. It skips the prompt in non\-interactive sessions\.
 .TP
@@ -1768,7 +1770,7 @@ List files in Homebrew\[u2019]s prefix not installed by Homebrew\.
 \fB\-\-installed\fP
 Outputs nothing and returns a failing status code if \fIformula\fP is not installed\.
 .SS "\fB\-\-repository\fP, \fB\-\-repo\fP \fR[\fItap\fP \.\.\.]"
-Show the location of Homebrew\[u2019]s Git repository\. With a tap name, show the directory for \fIuser\fP\fB/\fP\fIrepo\fP\&\.
+Show the location of Homebrew\[u2019]s \fBgit\fP(1) repository\. With a tap name, show the directory for \fIuser\fP\fB/\fP\fIrepo\fP\&\.
 .SS "\fB\-\-taps\fP"
 Display the path to Homebrew’s Taps directory\.
 .SS "\fB\-\-version\fP, \fB\-v\fP"

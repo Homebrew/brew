@@ -207,7 +207,7 @@ RSpec.describe Caveats do
       it "prints warning", :aggregate_failures do
         expect(Utils::Service).to receive(:launchctl?).and_return(false)
         expect(Utils::Service).to receive(:systemctl?).and_return(false)
-        expect(described_class.new(test_f).caveats).to include("Homebrew could not find launchctl or systemctl.")
+        expect(described_class.new(test_f).caveats).to include("Homebrew could not find `launchctl` or `systemctl`.")
       end
     end
 

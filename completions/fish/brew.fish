@@ -311,7 +311,7 @@ __fish_brew_complete_arg '--prefix' -l verbose -d 'Make some output more verbose
 __fish_brew_complete_arg '--prefix' -a '(__fish_brew_suggest_formulae_all)'
 
 
-__fish_brew_complete_cmd '--repository' 'Show the location of Homebrew\'s Git repository'
+__fish_brew_complete_cmd '--repository' 'Show the location of Homebrew\'s `git`(1) repository'
 __fish_brew_complete_arg '--repository' -l debug -d 'Display any debugging information'
 __fish_brew_complete_arg '--repository' -l help -d 'Show this message'
 __fish_brew_complete_arg '--repository' -l quiet -d 'Make some output more quiet'
@@ -847,7 +847,7 @@ __fish_brew_complete_cmd 'cleanup' 'Remove stale lock files and outdated downloa
 __fish_brew_complete_arg 'cleanup' -l debug -d 'Display any debugging information'
 __fish_brew_complete_arg 'cleanup' -l dry-run -d 'Show what would be removed without removing anything'
 __fish_brew_complete_arg 'cleanup' -l help -d 'Show this message'
-__fish_brew_complete_arg 'cleanup' -l prune -d 'Remove cache files older than days. Use `--prune=all` to remove all cached downloads'
+__fish_brew_complete_arg 'cleanup' -l prune -d 'Remove cache files older than days, such as downloads and formula and cask files from the API. Use `--prune=all` to remove them regardless of age'
 __fish_brew_complete_arg 'cleanup' -l prune-prefix -d 'Only prune the symlinks and directories from the prefix and remove no other files'
 __fish_brew_complete_arg 'cleanup' -l quiet -d 'Make some output more quiet'
 __fish_brew_complete_arg 'cleanup' -l scrub -d 'Remove cached downloads, including the latest versions. Keep downloads for installed formulae and casks. Use `--prune=all` to remove those too'

@@ -265,9 +265,9 @@ You don’t have to submit modifications back to `homebrew/core`, just edit the 
 Note that if you are editing a core formula or cask you must set `HOMEBREW_NO_INSTALL_FROM_API=1` before using `brew install` or `brew update` otherwise they will ignore your local changes and default to the API.
 
 To reset Homebrew and all taps, run `brew update-reset`.
-Save your work first.
-This discards local changes and can remove commits from the branch being reset.
-Homebrew itself may reset to a release tag.
+This discards uncommitted changes and commits on the branch being reset.
+To keep them, [commit them to a new branch](Common-Issues.md#local-changes-prevent-brew-update) first.
+Homebrew itself resets to its latest release tag, or to `origin/HEAD` in developer mode.
 
 ## Can I make new formulae?
 
@@ -305,7 +305,7 @@ Homebrew's creator @mxcl wasn't too concerned with the beer theme and didn't con
 ## What does "keg-only" mean?
 
 Homebrew installs a keg-only formula in the Cellar and skips linking it into the Homebrew prefix by default.
-This means most tools will not find it automatically.
+This means many tools will not find it automatically.
 Run `brew info <formula>` to see why it is keg-only and how to add its commands to your `PATH`.
 
 You can [configure a build to find keg-only dependencies](How-to-Build-Software-Outside-Homebrew-with-Homebrew-keg-only-Dependencies.md).

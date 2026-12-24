@@ -47,8 +47,9 @@ module Homebrew
           Homebrew upgrades outdated dependants and reinstalls those with broken library
           links. Set `HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1` to skip this check.
 
-          Homebrew runs `brew cleanup` for the upgraded packages and every 30 days
-          for all packages. Set `HOMEBREW_NO_INSTALL_CLEANUP=1` to skip automatic cleanup.
+          Homebrew runs `brew cleanup` for the upgraded packages and, every
+          `$HOMEBREW_CLEANUP_PERIODIC_FULL_DAYS` days, for all packages.
+          Set `HOMEBREW_NO_INSTALL_CLEANUP=1` to skip automatic cleanup.
 
           In a terminal, Homebrew asks for confirmation if the plan includes packages
           you did not name. With no names, it asks before any upgrades.

@@ -28,7 +28,7 @@ For example, a match can produce output similar to:
 
 ```console
 $ example-command
-'example-command' is not installed. To install it with Homebrew, run:
+`example-command` is not installed. To install it with Homebrew, run:
   brew install example-formula
 ```
 

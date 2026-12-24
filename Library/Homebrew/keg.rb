@@ -61,7 +61,7 @@ class Keg
     def suggestion
       conflict = Keg.for(dst)
     rescue NotAKegError, Errno::ENOENT
-      "already exists.\nBefore overwriting it, check what installed it and which files would be deleted.\n"
+      "already exists. To remove it, run:\n  rm '#{dst}'\n"
     else
       <<~EOS
         is a symlink belonging to #{conflict.name}. You can unlink it:
