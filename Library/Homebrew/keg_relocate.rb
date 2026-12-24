@@ -2,7 +2,7 @@
 # frozen_string_literal: true
 
 require "utils/output"
-require "sandbox"
+autoload :Sandbox, "sandbox"
 
 class Keg
   extend Utils::Output::Mixin

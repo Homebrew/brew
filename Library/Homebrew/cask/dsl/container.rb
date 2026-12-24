@@ -1,7 +1,7 @@
 # typed: strict
 # frozen_string_literal: true
 
-require "unpack_strategy"
+autoload :UnpackStrategy, "unpack_strategy"
 
 module Cask
   class DSL

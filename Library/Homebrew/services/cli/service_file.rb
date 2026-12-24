@@ -1,6 +1,8 @@
 # typed: strict
 # frozen_string_literal: true
 
+require "tempfile"
+
 module Homebrew
   module Services
     module Cli
