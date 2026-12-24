@@ -7,7 +7,6 @@ require "bump"
 require "bump_version_parser"
 require "livecheck/livecheck"
 require "release_cooldown"
-require "semver"
 require "utils/curl"
 require "utils/github/actions"
 require "utils/repology"
@@ -15,23 +14,8 @@ require "utils/repology"
 module Homebrew
   module DevCmd
     class Bump < AbstractCommand
-      DEFAULT_CURL_ARGS = [
-        "--compressed",
-        "--location",
-        "--max-redirs",
-        "5",
-        "--silent",
-      ].freeze
-      DEFAULT_CURL_OPTIONS = T.let({
-        connect_timeout: 15,
-        max_time:        55,
-        timeout:         60,
-        retries:         0,
-      }.freeze, { connect_timeout: Integer, max_time: Integer, timeout: Integer, retries: Integer })
       MAX_CONSECUTIVE_GITHUB_API_ERRORS = 5
       MAX_GITHUB_API_RETRIES = 3
-      PYPI_UNSTABLE_VERSION_REGEX = /^(?:\d+!)?\d+(?:\.\d+)*(?:a|b|rc)\d+|\.dev\d+$/i
-
       LIVECHECK_MESSAGE_REGEX = /^(?:error:|skipped|unable to get(?: throttled)? versions)/i
       NEWER_THAN_UPSTREAM_MSG = " (newer than upstream)"
 
@@ -780,111 +764,6 @@ module Homebrew
         value.match?(LIVECHECK_MESSAGE_REGEX)
       end
 
-      sig { params(strategy: T.nilable(String), left: String, right: String).returns(T.nilable(Integer)) }
-      def compare_versions_for_strategy(strategy, left, right)
-        return Semver.compare(left, right) if strategy == "Npm"
-
-        Version.new(left) <=> Version.new(right)
-      end
-
-      # Identifies the highest upstream version that has been released before
-      # the cooldown interval.
-      #
-      # @param version_info the return hash from `Livecheck.latest_version`
-      # @param current the current version
-      sig {
-        params(
-          version_info: T::Hash[Symbol, T.untyped],
-          current:      T.nilable(T.any(Version, Cask::DSL::Version)),
-        ).returns(T.nilable(Version))
-      }
-      def version_with_cooldown(version_info, current = nil)
-        return unless current
-
-        latest_str = version_info[:latest_throttled] || version_info[:latest]
-        latest = Version.new(latest_str) if latest_str
-        return unless latest
-
-        strategy = T.cast(version_info.dig(:meta, :strategy), T.nilable(String))
-        return unless compare_versions_for_strategy(strategy, latest.to_s, current.to_s)&.positive?
-
-        url = version_info.dig(:meta, :url, :strategy)
-        original_url = version_info.dig(:meta, :url, :original)
-        current_str = current.to_s
-        # Each strategy lists `[version, publish time]` pairs, without yanked
-        # releases or prereleases (unless the current version is one).
-        releases = case strategy
-        when "Crate"
-          return if (content = cooldown_content(url, version_info[:content])).blank?
-
-          current_is_prerelease = Semver.prerelease?(current_str)
-          content.each_line.filter_map do |line|
-            release = Homebrew::Livecheck::Strategy::Json.parse_json(line)
-            next if release["yanked"]
-            next if !current_is_prerelease && Semver.prerelease?(release["vers"])
-
-            [release["vers"], release["pubtime"]]
-          end
-        when "Npm"
-          return if (content = cooldown_content(url&.delete_suffix("/latest"))).blank?
-
-          current_is_prerelease = Semver.prerelease?(current_str)
-          json = Homebrew::Livecheck::Strategy::Json.parse_json(content)
-          json["time"].to_h.except("created", "modified").reject do |version_str, _|
-            !current_is_prerelease && Semver.prerelease?(version_str)
-          end
-        when "Pypi"
-          suffix = Homebrew::Livecheck::Strategy::Pypi::URL_MATCH_REGEX.match(original_url.to_s)&.[](:suffix)
-          return unless suffix
-          return if (content = cooldown_content(url, version_info[:content])).blank?
-
-          current_is_prerelease = current_str.match?(PYPI_UNSTABLE_VERSION_REGEX)
-          json = Homebrew::Livecheck::Strategy::Json.parse_json(content)
-          json["releases"].to_a.flat_map do |version_str, assets|
-            next [] if !current_is_prerelease && version_str.match?(PYPI_UNSTABLE_VERSION_REGEX)
-
-            assets.filter_map do |asset|
-              [version_str, asset["upload_time_iso_8601"]] if !asset["yanked"] && asset["url"]&.end_with?(suffix)
-            end
-          end
-        when "RubyGems"
-          match = Homebrew::Livecheck::Strategy::RubyGems::URL_MATCH_REGEX.match(original_url.to_s)
-          return unless match
-          return if (content = cooldown_content(url&.sub(%r{/latest\.json\z}, ".json"))).blank?
-
-          json = Homebrew::Livecheck::Strategy::Json.parse_json(content)
-          return unless json.is_a?(Array)
-
-          current_is_prerelease = Gem::Version.correct?(current_str) && Gem::Version.new(current_str).prerelease?
-          json.filter_map do |release|
-            next if release["platform"] != (match[:platform] || "ruby")
-            next if release["prerelease"] && !current_is_prerelease
-
-            [release["number"], release["created_at"]]
-          end
-        end
-        return if releases.blank?
-
-        latest_str = latest.to_s
-        cooldown_interval = (DateTime.now - Homebrew::RELEASE_COOLDOWN_DAYS)
-        cooldown_versions = releases.filter_map do |version_str, date_str|
-          next unless date_str
-
-          latest_comparison = compare_versions_for_strategy(strategy, version_str, latest_str)
-          next if latest_comparison.nil? || latest_comparison.positive?
-
-          current_comparison = compare_versions_for_strategy(strategy, version_str, current_str)
-          next if current_comparison.nil? || current_comparison.negative?
-
-          version_str if DateTime.parse(date_str) < cooldown_interval
-        end
-        cooldown_version = cooldown_versions.max do |left, right|
-          compare_versions_for_strategy(strategy, left, right) || 0
-        end
-        # Keep the current version when every newer release is in cooldown.
-        Version.new(cooldown_version || current_str)
-      end
-
       sig {
         params(
           formula_or_cask: T.any(Formula, Cask::Cask),
@@ -943,17 +822,6 @@ module Homebrew
         # value at this point, as this will allow us to surface an upstream
         # version that's lower than the current version.
         latest.is_a?(Version) ? latest : repology
-      end
-
-      # Returns release metadata already fetched by livecheck or fetches it.
-      sig { params(url: T.nilable(String), content: T.nilable(String)).returns(T.nilable(String)) }
-      def cooldown_content(url, content = nil)
-        return content if content
-        return unless url
-
-        stdout, _stderr, status = Utils::Curl.curl_output(*Utils::Curl.curl_fail_with_body_args, *DEFAULT_CURL_ARGS,
-                                                          url, **DEFAULT_CURL_OPTIONS).to_a
-        stdout.scrub if status.success?
       end
 
       sig { params(formula_or_cask: T.any(Formula, Cask::Cask)).returns(T::Boolean) }
@@ -1059,7 +927,7 @@ module Homebrew
       sig {
         params(
           formula_or_cask: T.any(Formula, Cask::Cask),
-          current:         T.nilable(T.any(Version, Cask::DSL::Version)),
+          current:         Version,
         ).returns([T.any(Version, String), T.nilable(Version)])
       }
       def livecheck_result(formula_or_cask, current)
@@ -1095,27 +963,13 @@ module Homebrew
           return "skipped - #{detail}", nil
         end
 
-        version_info = Livecheck.latest_version(
-          formula_or_cask,
-          referenced_formula_or_cask:,
-          json: true, full_name: false, verbose: true, debug: false
-        )
-        return "unable to get versions", nil if version_info.blank?
+        versions = Livecheck.bump_versions(formula_or_cask, current, referenced_formula_or_cask:)
+        return "unable to get versions", nil unless versions
 
-        # We ignore cooldown for patch-based throttle as we are replacing usage
-        # with time-based throttle. Throttle rate and days are mutually exclusive.
-        if version_info.key?(:latest_throttled)
-          return "unable to get throttled versions", nil if version_info[:latest_throttled].nil?
-          return Version.new(version_info[:latest_throttled]), nil if formula_or_cask.livecheck.throttle
-        end
-
-        latest = Version.new(version_info[:latest_throttled] || version_info[:latest])
-        cooldown_version = version_with_cooldown(version_info, current)
-        cooldown_skipped = if cooldown_version
-          strategy = version_info.dig(:meta, :strategy)
-          latest if compare_versions_for_strategy(strategy, cooldown_version.to_s, latest.to_s)&.negative?
-        end
-        [cooldown_version || latest, cooldown_skipped]
+        version, cooldown_skipped = versions
+        # Keep the current version when every eligible update is in cooldown.
+        version ||= current if cooldown_skipped
+        [version || "unable to get throttled versions", cooldown_skipped]
       rescue => e
         ["error: #{e}", nil]
       end

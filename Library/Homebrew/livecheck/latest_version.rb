@@ -59,7 +59,7 @@ module Homebrew
       end
 
       find_versions(formula_or_cask, reference_package: referenced_formula_or_cask,
-                     full_name:, json:, debug:, verbose:) do |matches, meta, content|
+                     full_name:, json:, debug:, verbose:) do |matches, meta, registry|
         latest = latest_match(formula_or_cask, matches)
         next unless latest
 
@@ -86,7 +86,7 @@ module Homebrew
           version_info[:meta][:throttle] = livecheck_throttle if livecheck_throttle
           version_info[:meta][:throttle_days] = livecheck_throttle_days if livecheck_throttle_days
 
-          version_info[:content] = content if content
+          version_info.merge!(registry)
         end
 
         return version_info

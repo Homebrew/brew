@@ -1328,9 +1328,22 @@ RSpec.describe Homebrew::DevCmd::Bump do
     end
   end
 
-  describe "::version_with_cooldown" do
-    def stub_gem_versions(content)
+  describe "#livecheck_result" do
+    before do
       allow(DateTime).to receive(:now).and_return(DateTime.parse("2026-04-04T12:00:00Z"))
+      allow(f_basic).to receive(:livecheck).and_return(f_basic.livecheck.dup)
+      bump.singleton_class.class_eval do
+        T.bind(self, T.class_of(Homebrew::DevCmd::Bump))
+        public :livecheck_result
+      end
+    end
+
+    def version_with_cooldown(version_info, current)
+      allow(Homebrew::Livecheck).to receive(:latest_version).and_return(version_info)
+      bump.livecheck_result(f_basic, current).first
+    end
+
+    def stub_gem_versions(content)
       allow(Utils::Curl).to receive(:curl_supports_fail_with_body?).and_return(true)
       allow(Utils::Curl).to receive(:curl_output)
         .with(
@@ -1380,7 +1393,7 @@ RSpec.describe Homebrew::DevCmd::Bump do
 
       stub_gem_versions(content)
 
-      expect(bump.version_with_cooldown(version_info, Version.new("1.2.2"))).to eq(Version.new("1.2.3"))
+      expect(version_with_cooldown(version_info, Version.new("1.2.2"))).to eq(Version.new("1.2.3"))
     end
 
     it "uses platform-specific RubyGems releases for native gems" do
@@ -1425,63 +1438,131 @@ RSpec.describe Homebrew::DevCmd::Bump do
 
       stub_gem_versions(content)
 
-      expect(bump.version_with_cooldown(version_info, Version.new("1.2.2"))).to eq(Version.new("1.2.3"))
+      expect(version_with_cooldown(version_info, Version.new("1.2.2"))).to eq(Version.new("1.2.3"))
     end
 
     it "uses crates.io index publish times" do
-      version_info = {
-        latest:  "1.2.5",
-        meta:    {
-          strategy: "Crate",
-          url:      { strategy: "https://index.crates.io/ex/am/example-crate" },
-        },
+      f_basic.livecheck.url "https://static.crates.io/crates/example-crate/example-crate-1.2.2.crate"
+      allow(Homebrew::Livecheck::Strategy).to receive(:page_content).and_return({
         content: <<~JSON,
           {"name":"example-crate","vers":"1.2.3","yanked":false,"pubtime":"2026-04-01T00:00:00Z"}
           {"name":"example-crate","vers":"1.2.4","yanked":true,"pubtime":"2026-04-02T00:00:00Z"}
           {"name":"example-crate","vers":"1.2.5","yanked":false,"pubtime":"2026-04-04T00:00:00Z"}
         JSON
-      }
-      allow(DateTime).to receive(:now).and_return(DateTime.parse("2026-04-04T12:00:00Z"))
+      })
 
-      expect(bump.version_with_cooldown(version_info, Version.new("1.2.2"))).to eq(Version.new("1.2.3"))
+      expect(bump.livecheck_result(f_basic, Version.new("1.2.2")).first).to eq(Version.new("1.2.3"))
     end
 
     it "keeps the current version when every newer release is in cooldown" do
-      version_info = {
-        latest:  "1.2.5",
-        meta:    {
-          strategy: "Crate",
-          url:      { strategy: "https://index.crates.io/ex/am/example-crate" },
-        },
+      f_basic.livecheck.url "https://static.crates.io/crates/example-crate/example-crate-1.2.2.crate"
+      allow(Homebrew::Livecheck::Strategy).to receive(:page_content).and_return({
         content: <<~JSON,
           {"name":"example-crate","vers":"1.2.5","yanked":false,"pubtime":"2026-04-04T00:00:00Z"}
         JSON
-      }
-      allow(DateTime).to receive(:now).and_return(DateTime.parse("2026-04-04T12:00:00Z"))
+      })
 
-      expect(bump.version_with_cooldown(version_info, Version.new("1.2.2"))).to eq(Version.new("1.2.2"))
+      expect(bump.livecheck_result(f_basic, Version.new("1.2.2")).first).to eq(Version.new("1.2.2"))
+    end
+
+    it "keeps the npm match when its cooldown expires and history only provides dates" do
+      f_basic.livecheck.strategy(:npm) { |json| json["version"] if json["name"] == "example-package" }
+      stub_npm_registry("1.2.4" => "2026-04-02T00:00:00Z")
+
+      expect(version_with_cooldown(npm_version_info("1.2.4"), Version.new("1.2.3"))).to eq(Version.new("1.2.4"))
+    end
+
+    it "returns an eligible latest npm match before running the block on older manifests" do
+      f_basic.livecheck.url "https://registry.npmjs.org/example-package/-/example-package-1.2.3.tgz"
+      f_basic.livecheck.strategy(:npm) { |json| json["version"] if json["engines"]["node"] == ">=18" }
+      allow(Homebrew::Livecheck::Strategy).to receive(:page_content).and_return({
+        content: '{"version":"1.2.5","engines":{"node":">=18"}}',
+      })
+      stub_npm_registry("1.2.4" => "2026-04-01T00:00:00Z", "1.2.5" => "2026-04-02T00:00:00Z")
+
+      expect(bump.livecheck_result(f_basic, Version.new("1.2.3"))).to eq([Version.new("1.2.5"), nil])
+    end
+
+    it "checks the npm publication date of the manifest that supplied the latest version" do
+      f_basic.livecheck.url "https://registry.npmjs.org/example-package/-/example-package-1.2.3.tgz"
+      f_basic.livecheck.strategy(:npm) { |json| json["appVersion"] }
+      allow(Homebrew::Livecheck::Strategy).to receive(:page_content).and_return({
+        content: '{"version":"1.2.5","appVersion":"1.2.4"}',
+      })
+      stub_npm_registry("1.2.4" => "2026-04-01T00:00:00Z", "1.2.5" => "2026-04-04T00:00:00Z")
+
+      expect(bump.livecheck_result(f_basic, Version.new("1.2.3"))).to eq([Version.new("1.2.3"), Version.new("1.2.4")])
+    end
+
+    context "with a PyPI strategy block" do
+      before do
+        allow(f_basic).to receive(:livecheck_defined?).and_return(true)
+        f_basic.livecheck.url "https://files.pythonhosted.org/packages/ab/cd/ef/example-1.2.3.tar.gz"
+      end
+
+      def stub_pypi_releases(info_version, dates)
+        releases = dates.to_h do |version, date|
+          [version, [{ "url" => "example-#{version}.tar.gz", "upload_time_iso_8601" => date }]]
+        end
+        content = { info: { version: info_version }, releases:, urls: releases.fetch(info_version) }.to_json
+        allow(Homebrew::Livecheck::Strategy).to receive(:page_content).and_return({ content: })
+      end
+
+      it "checks the selected prerelease even when the stable release is old enough" do
+        stub_pypi_releases("1.2.9", "1.2.9" => "2026-04-01", "1.3.0rc1" => "2026-04-02", "1.3.0rc2" => "2026-04-04")
+        f_basic.livecheck.strategy(:pypi) { |json| json["releases"].keys.grep(/rc/).max }
+        expect(bump.livecheck_result(f_basic, Version.new("1.3.0rc1")))
+          .to eq([Version.new("1.3.0rc1"), Version.new("1.3.0rc2")])
+      end
+
+      it "limits each historical lookup to that release" do
+        stub_pypi_releases("1.2.5", "1.2.3" => "2026-04-01", "1.2.4" => "2026-04-02", "1.2.5" => "2026-04-04")
+        f_basic.livecheck.strategy(:pypi) { |json| json["releases"].keys.max }
+        expect(bump.livecheck_result(f_basic, Version.new("1.2.3")))
+          .to eq([Version.new("1.2.4"), Version.new("1.2.5")])
+      end
+
+      it "uses the eligible info version before evaluating older releases" do
+        stub_pypi_releases("1.2.5", "1.2.4" => "2026-04-01", "1.2.5" => "2026-04-02", "1.2.6rc1" => "2026-04-04")
+        f_basic.livecheck.strategy(:pypi) do |json|
+          json["info"]["version"] if json["releases"].fetch("1.2.5")
+        end
+        expect(bump.livecheck_result(f_basic, Version.new("1.2.3"))).to eq([Version.new("1.2.5"), nil])
+      end
+
+      it "checks an eligible selected prerelease before older PyPI entries" do
+        stub_pypi_releases("1.2.9", "1.2.9" => "2026-04-01", "1.3.0rc2" => "2026-04-02")
+        f_basic.livecheck.strategy(:pypi) { |json| json["releases"].keys.grep(/rc/).fetch(0) }
+        expect(bump.livecheck_result(f_basic, Version.new("1.3.0rc1"))).to eq([Version.new("1.3.0rc2"), nil])
+      end
+
+      it "checks an extracted info version before older PyPI entries" do
+        stub_pypi_releases("1.2.5.post1", "1.2.4" => "2026-04-01", "1.2.5.post1" => "2026-04-02")
+        f_basic.livecheck.strategy(:pypi) do |json|
+          json["info"]["version"].delete_suffix(".post1") if json["releases"].fetch("1.2.5.post1")
+        end
+        expect(bump.livecheck_result(f_basic, Version.new("1.2.3"))).to eq([Version.new("1.2.5"), nil])
+      end
     end
 
     it "uses semver precedence for npm prerelease versions" do
-      allow(DateTime).to receive(:now).and_return(DateTime.parse("2026-04-04T12:00:00Z"))
       stub_npm_registry(
         "1.2.3-next.1" => "2026-02-01T00:00:00.000Z",
         "1.2.4-next.2" => "2026-03-01T00:00:00.000Z",
         "1.2.4"        => "2026-04-04T00:00:00.000Z",
       )
 
-      expect(bump.version_with_cooldown(npm_version_info("1.2.4"), Version.new("1.2.3-next.1")))
+      expect(version_with_cooldown(npm_version_info("1.2.4"), Version.new("1.2.3-next.1")))
         .to eq(Version.new("1.2.4-next.2"))
     end
 
     it "checks the npm cooldown when the current version is a prerelease of the latest" do
-      allow(DateTime).to receive(:now).and_return(DateTime.parse("2026-04-04T12:00:00Z"))
       stub_npm_registry(
         "1.2.3-next.1" => "2026-02-01T00:00:00.000Z",
         "1.2.3"        => "2026-04-02T00:00:00.000Z",
       )
 
-      expect(bump.version_with_cooldown(npm_version_info("1.2.3"), Version.new("1.2.3-next.1")))
+      expect(version_with_cooldown(npm_version_info("1.2.3"), Version.new("1.2.3-next.1")))
         .to eq(Version.new("1.2.3"))
     end
   end
