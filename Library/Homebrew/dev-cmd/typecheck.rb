@@ -121,14 +121,10 @@ module Homebrew
 
               srb_exec << flag.sub("--ignore=/", "--ignore=/Library/Homebrew/")
             end
-            # `.watchmanconfig` lists the directories outside `Library/Homebrew` and `.github/scripts`
-            # except `Library/Taps`: Watchman's `watch-project` resolves taps to this watch, so it must
-            # not hide them.
+            # `.watchmanconfig` lists the directories outside `Library/Homebrew` except `Library/Taps`:
+            # Watchman's `watch-project` resolves taps to this watch, so it must not hide them.
             ignored_dirs = JSON.parse(File.read("#{repository_root}/.watchmanconfig")).fetch("ignore_dirs")
             [".git", "Library/Taps", *ignored_dirs].each { |dir| srb_exec << "--ignore" << "/#{dir}" }
-          else
-            # Sorbet's LSP mode allows only one input directory.
-            cd("sorbet") { srb_exec << "--dir" << "../../.github/scripts" }
           end
 
           srb_exec += ["--ignore", args.ignore] if args.ignore.present?
