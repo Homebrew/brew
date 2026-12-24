@@ -5,6 +5,7 @@
     ".devcontainer",
     ".github/ISSUE_TEMPLATE",
     ".github/codeql",
+    ".github/scripts",
     ".github/workflows",
     ".oss-scanner",
     ".sublime",
