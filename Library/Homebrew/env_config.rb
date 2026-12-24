@@ -800,7 +800,7 @@ module Homebrew
       },
       HOMEBREW_VERIFY_ATTESTATIONS:              {
         description: "If set, Homebrew will verify cryptographic attestations of build provenance for bottles " \
-                     "from `homebrew/core`.",
+                     "from `homebrew/core`. It does so by default when `$HOMEBREW_DEVELOPER` is set.",
         boolean:     :set,
         disabled_by: :HOMEBREW_NO_VERIFY_ATTESTATIONS,
       },
@@ -863,6 +863,7 @@ module Homebrew
       :HOMEBREW_DOWNLOAD_CONCURRENCY,
       :HOMEBREW_FORBID_PACKAGES_FROM_PATHS,
       :HOMEBREW_MAKE_JOBS,
+      :HOMEBREW_VERIFY_ATTESTATIONS,
     ]).freeze, T::Set[Symbol])
 
     # Boolean env vars have two generated parsing modes. Use `boolean: true`

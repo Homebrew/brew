@@ -5233,7 +5233,8 @@ For MDM configuration, package restrictions and policy ownership, see:
 `HOMEBREW_VERIFY_ATTESTATIONS`
 
 : If set, Homebrew will verify cryptographic attestations of build provenance
-  for bottles from `homebrew/core`.
+  for bottles from `homebrew/core`. It does so by default when
+  `$HOMEBREW_DEVELOPER` is set.
 
 `SUDO_ASKPASS`
 

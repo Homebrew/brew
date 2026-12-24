@@ -1742,7 +1742,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
 
   sig { returns(T::Boolean) }
   def verify_bottle_attestation?
-    Homebrew::EnvConfig.verify_attestations? && formula.tap.present?
+    Homebrew::EnvConfig.verify_attestations? && formula.core_formula?
   end
 
   sig { returns(Downloadable) }
