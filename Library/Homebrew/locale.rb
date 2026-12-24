@@ -1,6 +1,8 @@
 # typed: strict
 # frozen_string_literal: true
 
+require "strscan"
+
 # Representation of a system locale.
 #
 # Used to compare the system language and languages defined using the cask `language` stanza.
