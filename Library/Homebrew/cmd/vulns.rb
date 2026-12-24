@@ -74,6 +74,7 @@ module Homebrew
 
         if untrusted_skipped.any?
           kegs = Utils.pluralize("installed keg", untrusted_skipped.size, include_count: true)
+          $stderr.puts
           opoo <<~EOS
             #{kegs} from an untrusted tap not scanned:
               #{untrusted_skipped.join("\n  ")}
@@ -91,6 +92,7 @@ module Homebrew
           Homebrew.failed = true
         end
         if unscanned_formulae.value?("resolution_error")
+          $stderr.puts
           ofail <<~EOS
             Some installed formulae could not be resolved.
             Reconcile scan coverage with `brew info --installed`.

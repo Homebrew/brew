@@ -301,6 +301,7 @@ RSpec.describe Homebrew::Cmd::Vulns do
 
     context "with unresolved installed formulae" do
       let(:out) { StringIO.new }
+      let(:err) { StringIO.new }
 
       before do
         cmd = described_class.new(["--json"])
@@ -310,7 +311,7 @@ RSpec.describe Homebrew::Cmd::Vulns do
         stub_scan([])
 
         allow($stdout).to receive(:puts) { |text| out.puts(text) }
-        allow($stderr).to receive(:write)
+        allow($stderr).to receive(:puts) { |text| err.puts(text) }
         cmd.run
       end
 
@@ -318,6 +319,14 @@ RSpec.describe Homebrew::Cmd::Vulns do
         expect([JSON.parse(out.string), Homebrew.failed?]).to match([
           hash_including("complete" => false, "unscanned_formulae" => { "missing" => "resolution_error" }), true
         ])
+      end
+
+      it "reports the unresolved formulae after a blank line" do
+        expect(err.string).to eq <<~EOS
+
+          Error: Some installed formulae could not be resolved.
+          Reconcile scan coverage with `brew info --installed`.
+        EOS
       end
     end
 
@@ -354,7 +363,12 @@ RSpec.describe Homebrew::Cmd::Vulns do
 
       it "reports the skipped keg and fails", :aggregate_failures do
         expect { described_class.new(["--json"]).run }
-          .to output(%r{untrusted tap.*not scanned.*someone/tap/foo.*brew trust}m).to_stderr
+          .to output(<<~EOS).to_stderr
+
+            Warning: 1 installed keg from an untrusted tap not scanned:
+              Refusing to load formula someone/tap/foo from untrusted tap someone/tap.
+            Run `brew trust` on the formula or tap to include it in future scans.
+          EOS
         expect(Homebrew.failed?).to be true
       end
     end
