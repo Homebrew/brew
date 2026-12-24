@@ -1,12 +1,15 @@
 # typed: strict
 # frozen_string_literal: true
 
+require "vulns/cvss/v4"
+
 module Homebrew
   module Vulns
     # CVSS v3.0/v3.1 base score and qualitative severity rating.
     # See https://www.first.org/cvss/v3-1/specification-document.
-    # v2 and v4.0 vectors return `nil` so callers fall through to the next
-    # available severity source.
+    # v4.0 vectors are scored by {V4}.
+    # v2 vectors return `nil` so callers fall through to the next available
+    # severity source.
     module CVSS
       AV = T.let({ "N" => 0.85, "A" => 0.62, "L" => 0.55, "P" => 0.2 }.freeze, T::Hash[String, Float])
       AC = T.let({ "L" => 0.77, "H" => 0.44 }.freeze, T::Hash[String, Float])
@@ -21,6 +24,8 @@ module Homebrew
 
       sig { params(vector: String).returns(T.nilable(Float)) }
       def self.base_score(vector)
+        return V4.base_score(vector) if vector.start_with?("CVSS:4.0/")
+
         metrics = parse(vector)
         return if metrics.nil?
 
