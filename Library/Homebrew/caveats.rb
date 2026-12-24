@@ -78,7 +78,7 @@ class Caveats
     else
       <<~EOS
         #{formula.name} is keg-only because #{formula.keg_only_reason.to_s.chomp}.
-        Homebrew does not link it into #{HOMEBREW_PREFIX} by default.
+        It is not symlinked into #{HOMEBREW_PREFIX} by default.
       EOS
     end.dup
 
@@ -105,7 +105,7 @@ class Caveats
          ((formula.lib/"pkgconfig").directory? || (formula.share/"pkgconfig").directory?)
         s << <<~EOS
 
-          If pkgconf cannot find #{formula.name}, set:
+          If `pkgconf` cannot find #{formula.name}, set:
         EOS
 
         if (formula.lib/"pkgconfig").directory?
@@ -122,7 +122,7 @@ class Caveats
         cmake_path = Utils::Shell.export_value("CMAKE_PREFIX_PATH", formula.opt_prefix.to_s)
         s << <<~EOS
 
-          If CMake cannot find #{formula.name}, set:
+          If `cmake` cannot find #{formula.name}, set:
             #{cmake_path}
         EOS
       end
@@ -316,7 +316,7 @@ class Caveats
 
     # Brew services only works with these two tools
     return <<~EOS if !Utils::Service.systemctl? && !Utils::Service.launchctl? && formula.service.command?
-      #{Formatter.warning("Warning:")} Homebrew could not find launchctl or systemctl.
+      #{Formatter.warning("Warning:")} Homebrew could not find `launchctl` or `systemctl`.
       To start #{formula.name} manually, run:
         #{formula.service.manual_command}
     EOS
@@ -343,7 +343,7 @@ class Caveats
     # check if this is being run under `tmux` to avoid failing
     if ENV.fetch("HOMEBREW_TMUX",
                  false) && File.executable?("/usr/bin/pbpaste") && !SystemCommand.quiet_system("/usr/bin/pbpaste")
-      s << "" << "Warning: `brew services` does not work under tmux. Run it outside this session."
+      s << "" << "Warning: `brew services` does not work under `tmux`. Run it outside this session."
     end
 
     "#{s.join("\n")}\n" unless s.empty?

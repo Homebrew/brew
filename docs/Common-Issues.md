@@ -41,10 +41,19 @@ git -C "$(brew --repository USER/REPOSITORY)" status --short
 Repeat the second command for each tap named in the error, replacing `USER/REPOSITORY` with its tap name.
 
 Unless you are a Homebrew or tap maintainer, any local changes are almost certainly unintentional and resetting is the right fix.
-Preserve any work you intentionally made in Homebrew or a tap before continuing.
 Do not run arbitrary `git clean` or `git reset --hard` commands copied from old issue reports.
 
-After preserving intentional changes, reset only the affected repositories:
+To keep any intentional changes, commit them to a new branch in each affected repository first:
+
+```sh
+cd "$(brew --repository USER/REPOSITORY)"
+git switch --create my-changes
+git add --all
+git commit
+```
+
+For Homebrew itself, use `cd "$(brew --repository)"` instead.
+Then reset only the affected repositories:
 
 ```sh
 brew update-reset "$(brew --repository)"
@@ -53,9 +62,8 @@ brew update-reset "$(brew --repository USER/REPOSITORY)"
 
 Run only the commands that apply, replacing `USER/REPOSITORY` with the affected tap name.
 `brew update-reset` fetches and resets each specified repository.
-Homebrew itself may reset to a release tag.
-Save your work first.
-A reset discards local changes and can remove commits from the branch being reset.
+Homebrew itself resets to its latest release tag, or to `origin/HEAD` in developer mode.
+A reset discards uncommitted changes and commits on the branch being reset.
 Running `brew update-reset` without a repository resets Homebrew and every tap.
 
 ## Installation and downloads

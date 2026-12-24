@@ -114,7 +114,7 @@ RSpec.describe Homebrew::API do
         target.write json
 
         expect { described_class.fetch_json_api_file("foo.jws.json", target:) }
-          .to raise_error(SystemExit).and output(/Homebrew could not verify the data/).to_stderr
+          .to raise_error(SystemExit).and output(/Failed to verify the data/).to_stderr
         expect(target.read).to eq json
       end
     end
@@ -571,7 +571,7 @@ RSpec.describe Homebrew::API do
     it "raises when the envelope signature does not verify" do
       target.write envelope_json('{"foo":"bar"}', signature: sign_payload('{"foo":"evil"}'))
       expect { fetch_target }.to raise_error(SystemExit)
-        .and output(/Homebrew could not verify the data \(signature mismatch\)/).to_stderr
+        .and output(/Failed to verify the data \(signature mismatch\)/).to_stderr
     end
   end
 

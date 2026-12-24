@@ -195,6 +195,7 @@ module Homebrew
           next if ENV[variable].blank?
 
           opoo "#{variable} has no effect and can be unset."
+          puts "All Homebrew Google Analytics code and data was destroyed."
         end
 
         unless args.quiet?
@@ -470,10 +471,10 @@ module Homebrew
         return if Utils::Analytics.no_message_output?
 
         if Utils::Analytics.disabled? && !Utils::Analytics.influx_message_displayed?
-          ohai "Homebrew analytics are disabled."
-          puts "They help our volunteer maintainers. Learn what Homebrew collects:"
+          ohai "Homebrew's analytics have entirely moved to our InfluxDB instance in the EU."
+          puts "We gather less data than before and have destroyed all Google Analytics data:"
           puts "  #{Formatter.url("https://docs.brew.sh/Analytics")}#{Tty.reset}"
-          puts "To enable them, run:"
+          puts "Please reconsider re-enabling analytics to help our volunteer maintainers with:"
           puts "  brew analytics on"
         elsif !Utils::Analytics.disabled?
           ENV["HOMEBREW_NO_ANALYTICS_THIS_RUN"] = "1"

@@ -86,27 +86,25 @@ RSpec.describe Homebrew::Diagnostic::Checks do
       ])
     end
 
-    it "limits the ownership instructions to users who own the installation" do
+    it "explains how to fix unwritable directories" do
       make_unwritable(HOMEBREW_CELLAR)
 
       expect(checks.check_access_directories&.remediation&.text).to eq <<~EOS
-        If you own this installation, run:
+        To fix this, run:
           sudo chown -R #{checks.current_user} #{HOMEBREW_CELLAR}
           chmod u+w #{HOMEBREW_CELLAR}
-        For a managed installation, contact your administrator.
       EOS
     end
 
-    it "limits the commands for missing directories to users who own the installation" do
+    it "explains how to create missing directories" do
       missing_dir = HOMEBREW_PREFIX/"missing"
       allow(Keg).to receive(:must_exist_directories).and_return([missing_dir])
       make_unwritable(HOMEBREW_PREFIX)
 
       expect(checks.check_exist_directories&.remediation&.text).to eq <<~EOS
-        If you own this installation, run:
+        To fix this, run:
           sudo mkdir -p #{missing_dir}
           sudo chown -R #{checks.current_user} #{missing_dir}
-        For a managed installation, contact your administrator.
       EOS
     end
 

@@ -98,7 +98,7 @@ module Homebrew
             if HOMEBREW_PREFIX.to_s == HOMEBREW_DEFAULT_PREFIX && formula.present? &&
                formula.keg_only_reason&.by_macos?
               hints = Caveats.new(formula).keg_only_text(skip_reason: true)&.strip
-              message = "Homebrew did not link #{keg.name} because it could override software supplied by macOS."
+              message = "Did not link #{keg.name} because it would override software provided by macOS."
               message += "\n#{hints}" if hints.present?
               opoo message
               next

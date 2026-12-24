@@ -62,7 +62,7 @@ RSpec.describe Homebrew::Cmd::WhichFormula do
           HOMEBREW_NO_EMOJI=1 check "non-emoji output" 0 $'foo\\n' "" homebrew-which-formula foo2
           check "missing executable" 1 "" "" homebrew-which-formula bar
           check "explained matches" 0 \\
-            $'\\'shared\\' is not installed. To install it with Homebrew, run one of:\\n  brew install baz\\n  brew install qux\\n' \\
+            $'`shared` is in these formulae:\\n  * baz\\n  * qux\\nTo install one, run `brew install <formula>`.\\n' \\
             "" homebrew-which-formula --explain shared
 
           long_verbose_option() {

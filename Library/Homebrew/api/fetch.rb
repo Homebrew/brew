@@ -121,9 +121,9 @@ module Homebrew
         unless success
           target.unlink unless read_only_cache
           odie <<~EOS
-            Homebrew could not verify the data (#{data}) from:
+            Failed to verify the data (#{data}) from:
               #{url}
-            The data may have been altered. Run `brew update` and try again.
+            This may be a man-in-the-middle (MITM) attack. Run `brew update` and try again.
           EOS
         end
         # Skip on insecure downloads: their pinned 1970 mtime would make the

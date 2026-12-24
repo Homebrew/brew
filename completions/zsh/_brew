@@ -161,7 +161,7 @@ __brew_internal_commands() {
     '--cellar:Show the Cellar this installation uses'
     '--env:Summarise Homebrew'\''s build environment as a plain list'
     '--prefix:Display Homebrew'\''s install path'
-    '--repository:Show the location of Homebrew'\''s Git repository'
+    '--repository:Show the location of Homebrew'\''s `git`(1) repository'
     '--taps:Display the path to Homebrew’s Taps directory'
     '--version:Print the version numbers of Homebrew, Homebrew/homebrew-core and Homebrew/homebrew-cask (if tapped) to standard output'
     'alias:Show an alias'\''s command'
@@ -1096,7 +1096,7 @@ _brew_cleanup() {
     '--debug[Display any debugging information]' \
     '--dry-run[Show what would be removed without removing anything]' \
     '--help[Show this message]' \
-    '--prune[Remove cache files older than days. Use `--prune=all` to remove all cached downloads]' \
+    '--prune[Remove cache files older than days, such as downloads and formula and cask files from the API. Use `--prune=all` to remove them regardless of age]' \
     '--prune-prefix[Only prune the symlinks and directories from the prefix and remove no other files]' \
     '--quiet[Make some output more quiet]' \
     '--scrub[Remove cached downloads, including the latest versions. Keep downloads for installed formulae and casks. Use `--prune=all` to remove those too]' \

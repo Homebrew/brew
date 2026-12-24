@@ -16,8 +16,9 @@ module Homebrew
           #{days} days old. This can be adjusted with `$HOMEBREW_CLEANUP_MAX_AGE_DAYS`.
         EOS
         flag   "--prune=",
-               description: "Remove cache files older than <days>. " \
-                            "Use `--prune=all` to remove all cached downloads."
+               description: "Remove cache files older than <days>, such as downloads and formula " \
+                            "and cask files from the API. Use `--prune=all` to remove them " \
+                            "regardless of age."
         switch "-n", "--dry-run",
                description: "Show what would be removed without removing anything."
         switch "-s", "--scrub",
@@ -63,7 +64,7 @@ module Homebrew
         return if cleanup.unremovable_kegs.empty?
 
         ofail <<~EOS
-          Homebrew could not remove these old kegs. Check their permissions:
+          Could not remove these old kegs. Make sure you can write to:
             #{cleanup.unremovable_kegs.join "\n  "}
         EOS
       end

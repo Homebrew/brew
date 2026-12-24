@@ -305,8 +305,10 @@ merge_or_rebase()
       stash save --include-untracked "${QUIET_ARGS[@]}"
     then
       odie <<EOS
-Homebrew could not stash changes in ${DIR}.
-Review your changes and stash or commit them before retrying.
+Could not \`git stash\` in ${DIR}.
+To keep your changes, stash or commit them. To discard them, run:
+  cd ${DIR}
+  git reset --hard origin/HEAD
 EOS
     fi
     git reset --hard "${QUIET_ARGS[@]}"
@@ -601,10 +603,8 @@ homebrew-update()
   if [[ -e "${HOMEBREW_CELLAR}" && ! -w "${HOMEBREW_CELLAR}" ]]
   then
     odie <<EOS
-Homebrew cannot write to ${HOMEBREW_CELLAR}.
-If you own this installation, run:
+${HOMEBREW_CELLAR} is not writable. To fix this, run:
   sudo chown -R ${USER-\$(whoami)} ${HOMEBREW_CELLAR}
-For a managed installation, contact your administrator.
 EOS
   fi
 
@@ -617,10 +617,8 @@ EOS
   if [[ ! -w "${HOMEBREW_REPOSITORY}" ]]
   then
     odie <<EOS
-Homebrew cannot write to ${HOMEBREW_REPOSITORY}.
-If you own this installation, run:
+${HOMEBREW_REPOSITORY} is not writable. To fix this, run:
   sudo chown -R ${USER-\$(whoami)} ${HOMEBREW_REPOSITORY}
-For a managed installation, contact your administrator.
 EOS
   fi
 
@@ -661,7 +659,12 @@ To \`brew update\`, first run:${HOMEBREW_CORE_SHALLOW:+
   git -C "${HOMEBREW_CORE_REPOSITORY}" fetch --unshallow}${HOMEBREW_CASK_SHALLOW:+
   git -C "${HOMEBREW_CASK_REPOSITORY}" fetch --unshallow}
 Fetching the full history may take several minutes.
-In CI, use a full clone to avoid repeating this step.
+This restriction has been made on GitHub's request because updating shallow
+clones is an extremely expensive operation due to the tree layout and traffic of
+Homebrew/homebrew-core and Homebrew/homebrew-cask. We don't do this for you
+automatically to avoid repeatedly performing an expensive unshallow operation in
+CI systems (which should instead be fixed to not use shallow clones). Sorry for
+the inconvenience!
 EOS
   fi
 

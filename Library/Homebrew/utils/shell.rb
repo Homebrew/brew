@@ -124,7 +124,12 @@ module Utils
         "PS1=\"\\[\\033[1;32m\\]#{type} \\[\\033[1;31m\\]\\w \\[\\033[1;34m\\]$\\[\\033[0m\\] \" #{preferred_path}"
       end
 
-      puts notice if notice.present?
+      if notice.present? && !Homebrew::EnvConfig.no_env_hints?
+        puts notice, <<~EOS
+          Hide these hints with `HOMEBREW_NO_ENV_HINTS=1` (see `man brew`).
+          Type `exit` to leave.
+        EOS
+      end
       $stdout.flush
 
       subshell

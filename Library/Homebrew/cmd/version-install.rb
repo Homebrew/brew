@@ -121,7 +121,8 @@ module Homebrew
           install_target = "#{tap}/#{versioned_name}"
 
           opoo <<~EOS
-            Homebrew does not update or support #{install_target}.
+            Homebrew does not update or support #{install_target}
+            because it cannot maintain every version of every formula.
             You need to apply bug fixes and security updates to it yourself.
           EOS
         end

@@ -152,11 +152,7 @@ module Homebrew
           retry
         end
 
-        odie <<~EOS unless tap.allow_bump?(formula.name)
-          BrewTestBot opens version update pull requests for #{formula.name} automatically.
-          To submit a manual update, choose a formula excluded from autobump, such as
-          one with `no_autobump!` or a `livecheck` block that uses `skip`.
-        EOS
+        Homebrew::Bump.check_not_autobumped!(tap, formula.name, type: "formula")
 
         if !args.write_only? && GitHub.too_many_open_prs?(tap)
           odie "You have too many PRs open: close or merge some first!"
