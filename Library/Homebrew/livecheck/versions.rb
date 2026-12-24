@@ -9,7 +9,7 @@ module Homebrew
              formula_latest: T.nilable(String), json: T::Boolean, full_name: T::Boolean, quiet: T::Boolean,
              debug: T::Boolean, verbose: T::Boolean,
              _block: T.proc.params(matches: T::Hash[String, Version], meta: T::Hash[Symbol, T.anything],
-                                   content: T.nilable(String)).void)
+                                   registry: T::Hash[Symbol, T.anything]).void)
         .returns(T.nilable(T::Hash[Symbol, T.anything]))
     }
     def self.find_versions(package, reference_package: nil, formula_latest: nil, json: false,
@@ -103,11 +103,18 @@ module Homebrew
           print_matches(matches, verbose:) if debug
 
           meta = {}
+          registry = {}
           if package.is_a?(Resource) || (json && verbose)
             meta = strategy_metadata(data, strategy_name:, strategies:, original_url:, url:,
                                      url_symbol:, url_options:, formula:)
+            if %w[Crate Pypi].include?(strategy_name)
+              registry = data.slice(:content)
+              registry[:releases] = data[:releases].select { |_, _, match| matches.key?(match) } if data[:releases]
+            elsif strategy_block && data[:content] && %w[Npm RubyGems].include?(strategy_name)
+              registry[:registry_latest] = Strategy::Json.parse_json(data[:content])["version"]
+            end
           end
-          yield matches, meta, (data[:content] if %w[Crate Pypi].include?(strategy_name))
+          yield matches, meta, registry
         rescue => e
           raise unless package.is_a?(Resource)
 

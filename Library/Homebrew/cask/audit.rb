@@ -871,7 +871,7 @@ module Cask
     def audit_livecheck_version
       return @livecheck_result unless @livecheck_result.nil?
       return unless online?
-      return unless cask.version
+      return unless (version = cask.version)
 
       odebug "Auditing livecheck version"
 
@@ -892,31 +892,17 @@ module Cask
         return @livecheck_result
       end
 
-      result = Homebrew::Livecheck.latest_version(
-        cask,
-        referenced_formula_or_cask: referenced_cask,
+      bump_version, cooldown_skipped = Homebrew::Livecheck.bump_versions(
+        cask, version, referenced_formula_or_cask: referenced_cask
       )
-      if result
-        throttle = cask.livecheck.throttle
-        throttle_days = cask.livecheck.throttle_days
-        if referenced_cask
-          throttle ||= referenced_cask.livecheck.throttle
-          throttle_days ||= referenced_cask.livecheck.throttle_days
-        end
 
-        latest_version = if throttle || throttle_days
-          result[:latest_throttled]
-        else
-          result[:latest]
-        end
-      end
-
-      if latest_version && (cask.version.to_s == latest_version.to_s)
+      if bump_version && (version.to_s == bump_version.to_s)
         @livecheck_result = :auto_detected
         return @livecheck_result
       end
 
-      add_error "Version '#{cask.version}' differs from '#{latest_version}' retrieved by livecheck."
+      latest_version = bump_version || cooldown_skipped
+      add_error "Version '#{version}' differs from '#{latest_version}' retrieved by livecheck."
 
       @livecheck_result = false
     end

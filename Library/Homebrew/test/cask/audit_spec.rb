@@ -1240,6 +1240,197 @@ RSpec.describe Cask::Audit, :cask do
       end
     end
 
+    context "when the latest npm release is in cooldown" do
+      let(:cask_token) { "basic-cask" }
+
+      before do
+        allow(DateTime).to receive(:now).and_return(DateTime.parse("2026-04-04T12:00:00Z"))
+        cask.livecheck.url "https://registry.npmjs.org/example/-/example-1.2.3.tgz"
+        allow(Homebrew::Livecheck::Strategy).to receive(:page_content).and_return({ content: '{"version":"1.2.10"}' })
+        allow(Utils::Curl).to receive_messages(
+          curl_supports_fail_with_body?: true,
+          curl_output:                   [<<~JSON, "", instance_double(Process::Status, success?: true)],
+            {
+              "time": {
+                "1.2.0": "2026-03-31T00:00:00Z",
+                "1.2.3": "2026-04-01T00:00:00Z",
+                "1.2.4": "2026-04-03T00:00:00Z",
+                "1.2.10": "2026-04-03T18:00:00Z"
+              }
+            }
+          JSON
+        )
+      end
+
+      it "accepts the bump-ready version" do
+        allow(DateTime).to receive(:now).and_return(DateTime.parse("2026-04-03T20:00:00Z"))
+        expect(run).to pass
+      end
+
+      it "accepts the highest release allowed by both cooldown and the inherited patch throttle" do
+        cask.livecheck.cask "livecheck-throttle"
+        allow(cask).to receive(:version).and_return(Cask::DSL::Version.new("1.2.0"))
+        expect(run).to pass
+      end
+
+      it "rejects a release excluded by the inherited patch throttle" do
+        cask.livecheck.cask "livecheck-throttle"
+        allow(cask).to receive(:version).and_return(Cask::DSL::Version.new("1.2.4"))
+        expect(run).to error_with("Version '1.2.4' differs from '1.2.10' retrieved by livecheck.")
+      end
+
+      it "rejects an unlisted version when every newer release is in cooldown" do
+        allow(cask).to receive(:version).and_return(Cask::DSL::Version.new("1.2.6"))
+        expect(run).to error_with("Version '1.2.6' differs from '1.2.10' retrieved by livecheck.")
+      end
+
+      it "reports the newer bump-ready version once its cooldown expires" do
+        expect(run).to error_with("Version '1.2.3' differs from '1.2.4' retrieved by livecheck.")
+      end
+
+      it "allows other patches when the local throttle interval has elapsed" do
+        cask.livecheck.cask "livecheck-throttle"
+        cask.livecheck.throttle days: 7
+        allow(Homebrew::Livecheck).to receive(:throttle_interval_elapsed?).and_return(true)
+        expect(run).to error_with("Version '1.2.3' differs from '1.2.4' retrieved by livecheck.")
+      end
+
+      it "rejects a historical release excluded by the strategy block" do
+        cask.livecheck.strategy(:npm) { |json| json["version"] if json["version"].end_with?(".10") }
+        allow(cask).to receive(:version).and_return(Cask::DSL::Version.new("1.2.4"))
+        expect(run).to error_with("Version '1.2.4' differs from '1.2.10' retrieved by livecheck.")
+      end
+
+      it "selects the highest eligible npm release with an explicit default block" do
+        cask.livecheck.strategy(:npm) { |json| json["version"] }
+        expect(run).to error_with("Version '1.2.3' differs from '1.2.4' retrieved by livecheck.")
+      end
+
+      it "uses the historical npm package metadata when filtering releases" do
+        cask.livecheck.strategy(:npm) { |json| json["version"] unless json["deprecated"] }
+        allow(Utils::Curl).to receive(:curl_output)
+          .and_return([<<~JSON, "", instance_double(Process::Status, success?: true)])
+            {
+              "time": {"1.2.3":"2026-04-01", "1.2.4":"2026-04-02", "1.2.10":"2026-04-04"},
+              "versions": {"1.2.3":{"version":"1.2.3"}, "1.2.4":{"version":"1.2.4","deprecated":"Withdrawn"}}
+            }
+          JSON
+        expect(run).to pass
+      end
+    end
+
+    context "when filtering historical PyPI and RubyGems releases" do
+      let(:cask_token) { "basic-cask" }
+
+      before do
+        cask.livecheck.regex(/^(\d+\.\d+\.\d*[13579])$/)
+        allow(DateTime).to receive(:now).and_return(DateTime.parse("2026-04-04T12:00:00Z"))
+      end
+
+      it "applies the PyPI regex to each release" do
+        cask.livecheck.url "https://files.pythonhosted.org/packages/ab/cd/ef/example-1.2.3.tar.gz"
+        allow(Homebrew::Livecheck::Strategy).to receive(:page_content).and_return({
+          content: <<~JSON,
+            {
+              "info": {"version": "1.2.5"},
+              "releases": {
+                "1.2.3": [{"url":"example-1.2.3.tar.gz","upload_time_iso_8601":"2026-04-01T00:00:00Z"}],
+                "1.2.4": [{"url":"example-1.2.4.tar.gz","upload_time_iso_8601":"2026-04-02T00:00:00Z"}],
+                "1.2.5": [{"url":"example-1.2.5.tar.gz","upload_time_iso_8601":"2026-04-04T00:00:00Z"}]
+              }
+            }
+          JSON
+        })
+        expect(run).to pass
+      end
+
+      it "uses the publication date of the PyPI release that supplied the captured version" do
+        cask.livecheck.regex(/^(\d+\.\d+\.\d+)\.post\d+$/)
+        cask.livecheck.url "https://files.pythonhosted.org/packages/ab/cd/ef/example-1.2.3.tar.gz"
+        allow(Homebrew::Livecheck::Strategy).to receive(:page_content).and_return({
+          content: <<~JSON,
+            {
+              "info": {"version": "1.2.5.post1"},
+              "releases": {
+                "1.2.4.post1": [{"url":"example-1.2.4.post1.tar.gz","upload_time_iso_8601":"2026-04-01T00:00:00Z"}],
+                "1.2.5.post1": [{"url":"example-1.2.5.post1.tar.gz","upload_time_iso_8601":"2026-04-04T00:00:00Z"}]
+              }
+            }
+          JSON
+        })
+        expect(run).to error_with("Version '1.2.3' differs from '1.2.4' retrieved by livecheck.")
+      end
+
+      it "passes each RubyGems release and the regex to the strategy block" do
+        cask.livecheck.url "https://rubygems.org/downloads/example-1.2.3.gem"
+        cask.livecheck.strategy(:ruby_gems) { |json, regex| json["version"][regex, 1] }
+        allow(Homebrew::Livecheck::Strategy).to receive(:page_content).and_return({ content: '{"version":"1.2.5"}' })
+        allow(Utils::Curl).to receive_messages(
+          curl_supports_fail_with_body?: true,
+          curl_output:                   [<<~JSON, "", instance_double(Process::Status, success?: true)],
+            [
+              {"number":"1.2.3","platform":"ruby","created_at":"2026-04-01T00:00:00Z"},
+              {"number":"1.2.4","platform":"ruby","created_at":"2026-04-02T00:00:00Z"},
+              {"number":"1.2.5","platform":"ruby","created_at":"2026-04-04T00:00:00Z"}
+            ]
+          JSON
+        )
+        expect(run).to pass
+      end
+    end
+
+    context "when the latest crate release is in cooldown" do
+      let(:cask_token) { "basic-cask" }
+
+      before do
+        allow(DateTime).to receive(:now).and_return(DateTime.parse("2026-04-04T12:00:00Z"))
+        cask.livecheck.url "https://static.crates.io/crates/example/example-1.2.3.crate"
+        allow(Homebrew::Livecheck::Strategy).to receive(:page_content).and_return({
+          content: <<~JSON,
+            {"vers":"1.2.3","pubtime":"2026-04-01T00:00:00Z"}
+            {"vers":"1.2.4","pubtime":"2026-04-04T00:00:00Z"}
+          JSON
+        })
+      end
+
+      it "rejects a release excluded by the livecheck regex" do
+        cask.livecheck.regex(/^(\d+\.\d+\.\d*[02468])$/)
+        expect(run).to error_with("Version '1.2.3' differs from '1.2.4' retrieved by livecheck.")
+      end
+
+      it "rejects a release excluded by the strategy block" do
+        cask.livecheck.strategy(:crate) { |json| json["vers"] if json["vers"].end_with?(".4") }
+        expect(run).to error_with("Version '1.2.3' differs from '1.2.4' retrieved by livecheck.")
+      end
+
+      it "accepts the previous release with the default Crate strategy" do
+        expect(run).to pass
+      end
+
+      it "applies cooldown to the releases that supplied the captured Crate versions" do
+        cask.livecheck.regex(/^(\d+\.\d+)\.\d+$/)
+        allow(cask).to receive(:version).and_return(Cask::DSL::Version.new("1.2"))
+        allow(Homebrew::Livecheck::Strategy).to receive(:page_content).and_return({
+          content: <<~JSON,
+            {"vers":"1.2.0","pubtime":"2026-04-01T00:00:00Z"}
+            {"vers":"1.3.0","pubtime":"2026-04-04T00:00:00Z"}
+          JSON
+        })
+        expect(run).to pass
+      end
+
+      it "keeps the release date when a block extracts the version of another registry entry" do
+        cask.livecheck.strategy(:crate) { |json| json["version"] }
+        allow(Homebrew::Livecheck::Strategy).to receive(:page_content).and_return({
+          content: <<~JSON,
+            {"vers":"1.2.4","version":"1.2.3","pubtime":"2026-04-01T00:00:00Z"}
+            {"vers":"1.2.5","version":"1.2.4","pubtime":"2026-04-04T00:00:00Z"}
+          JSON
+        })
+        expect(run).to pass
+      end
+    end
+
     context "when the Cask has a `livecheck` block using `throttle`" do
       let(:cask_token) { "livecheck-throttle" }
 

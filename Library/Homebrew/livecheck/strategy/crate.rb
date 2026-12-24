@@ -111,8 +111,15 @@ module Homebrew
           return match_data if content.blank?
 
           content.each_line do |line|
-            Json.versions_from_content(line, regex || DEFAULT_REGEX, &block || DEFAULT_BLOCK).each do |match_text|
+            next if line.blank?
+
+            release = Json.parse_json(line)
+            Json.versions_from_content(release, regex || DEFAULT_REGEX, &block || DEFAULT_BLOCK).each do |match_text|
               match_data[:matches][match_text] = Version.new(match_text)
+              next if release["yanked"]
+
+              # A regex or block can extract a different version from the index entry.
+              (match_data[:releases] ||= []) << [release["vers"], release["pubtime"], match_text]
             end
           end
 

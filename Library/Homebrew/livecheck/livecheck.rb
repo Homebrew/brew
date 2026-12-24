@@ -3,6 +3,7 @@
 
 require "api/env"
 require "livecheck/constants"
+require "livecheck/cooldown"
 require "livecheck/error"
 require "livecheck/progress"
 require "livecheck/packages"
@@ -29,6 +30,7 @@ module Homebrew
     extend Packages
     extend Output
     extend Throttle
+    extend Cooldown
 
     NO_CURRENT_VERSION_MSG = "Unable to identify current version"
     NO_VERSIONS_MSG = "Unable to get versions"

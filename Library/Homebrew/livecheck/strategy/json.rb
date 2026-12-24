@@ -59,17 +59,17 @@ module Homebrew
           end
         end
 
-        # Parses JSON text and identifies versions using a `strategy` block.
+        # Identifies versions in JSON data using a `strategy` block.
         # If the block has two parameters, the parsed JSON data will be used as
         # the first argument and the regex (if any) will be the second.
         # Otherwise, only the parsed JSON data will be passed to the block.
         #
-        # @param content [String] the JSON text to parse and check
+        # @param content [String, Hash] JSON text or a parsed release to check
         # @param regex [Regexp, nil] a regex for use in a strategy block
         # @return [Array]
         sig {
           params(
-            content: String,
+            content: T.any(String, T::Hash[String, T.anything]),
             regex:   T.nilable(Regexp),
             block:   T.nilable(Proc),
           ).returns(T::Array[String])
@@ -77,7 +77,7 @@ module Homebrew
         def self.versions_from_content(content, regex = nil, &block)
           return [] if content.blank? || !block_given?
 
-          json = parse_json(content)
+          json = content.is_a?(String) ? parse_json(content) : content
           return [] if json.blank?
 
           block_return_value = if block.arity == 2
