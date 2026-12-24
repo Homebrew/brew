@@ -399,20 +399,24 @@ module Homebrew
 
               # If we're trying to get a keg-like Cask, do our best to use the same cask
               # file that was used for installation, if possible.
-              if want_keg_like_cask && !untrusted_installed_cask &&
-                 (installed_caskfile = candidate_cask.installed_caskfile)&.exist?
-                cask = Cask::CaskLoader.load_from_installed_caskfile(installed_caskfile)
+              if want_keg_like_cask && !untrusted_installed_cask && candidate_cask.installed? &&
+                 (candidate_tap = candidate_cask.tap)
+                # Another tap's cask can be installed under this cask's new or old token.
+                installed_caskfile = [candidate_cask.token, *candidate_cask.old_tokens]
+                                     .filter_map { |token| Cask::Caskroom.cask_installed_caskfile(token) }
+                                     .find { |path| !candidate_cask.installed_name_from_other_tap(path) }
+                raise Cask::TapCaskUnavailableError.new(candidate_tap, candidate_cask.token) unless installed_caskfile
+
+                candidate_cask = Cask::CaskLoader.load_from_installed_caskfile(installed_caskfile)
 
                 requested_tap, requested_token = Tap.with_cask_token(name)
                 if requested_tap && requested_token &&
-                   (installed_cask_tap = cask.tab.tap) && installed_cask_tap != requested_tap
+                   (installed_cask_tap = candidate_cask.tab.tap) && installed_cask_tap != requested_tap
                   raise Cask::TapCaskUnavailableError.new(requested_tap, requested_token)
                 end
-
-                cask
-              else
-                candidate_cask
               end
+
+              candidate_cask
             rescue Homebrew::UntrustedTapError
               raise unless want_keg_like_cask
 
@@ -421,7 +425,7 @@ module Homebrew
               # If we're trying to get a keg-like Cask, do our best to handle it
               # not being readable and return something that can be used.
               if want_keg_like_cask
-                installed_cask_placeholder(name, config:, installed_caskfile: candidate_cask&.installed_caskfile)
+                installed_cask_placeholder(name, config:, installed_caskfile:)
               else
                 # Need to rescue before `CaskUnavailableError` (superclass of this)
                 # The cask was found, but there's a problem with its implementation
