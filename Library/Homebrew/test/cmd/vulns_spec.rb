@@ -162,10 +162,15 @@ RSpec.describe Homebrew::Cmd::Vulns do
 
     context "when installed versions could not be checked, even with --json" do
       let(:expected_warning) do
-        "\nWarning: The installed source of these formulae could not be determined:\n  libyaml\n  openssl@3\n" \
-          "They are older than the current formula and no SBOM was written at install time. " \
-          "Results above reflect the current formula version, not what is installed. " \
-          "Run `brew upgrade` for accurate results.\n"
+        <<~EOS
+
+          Warning: The installed source of these formulae could not be determined:
+            libyaml
+            openssl@3
+          They are older than the current formula and no SBOM was written at install time. \
+          Results above reflect the current formula version, not what is installed. \
+          Run `brew upgrade` for accurate results.
+        EOS
       end
 
       before do
