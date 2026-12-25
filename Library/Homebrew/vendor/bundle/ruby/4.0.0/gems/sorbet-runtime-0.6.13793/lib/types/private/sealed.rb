@@ -29,7 +29,11 @@ module T::Private::Sealed
 
     def extended(child)
       super
-      caller_loc = T::Private::CallerUtils.find_caller { |loc| loc.base_label != 'extended' }
+      caller_loc = T::Private::CallerUtils.find_caller do |loc|
+        # `mixes_in_class_methods` extends each class that includes the mixin from
+        # `T::Private::MixesInClassMethods#included`. Attribute that to the `include`.
+        loc.base_label != 'extended' && loc.path != T::Private::Mixins::FILE
+      end
       T::Private::Sealed.validate_inheritance(caller_loc, self, child, 'extended')
       @sorbet_sealed_module_all_subclasses << child
     end
@@ -66,6 +70,16 @@ module T::Private::Sealed
 
   def self.sealed_module?(mod)
     mod.instance_variable_defined?(:@sorbet_sealed_module_decl_file)
+  end
+
+  def self.validate_mixes_in_class_methods(mixin, class_methods)
+    return if !sealed_module?(class_methods)
+
+    decl_file = class_methods.instance_variable_get(:@sorbet_sealed_module_decl_file)
+    if mixin.instance_variable_get(:@sorbet_sealed_module_decl_file) != decl_file
+      raise "#{class_methods} is `sealed!`, so #{mixin} must also be declared `sealed!` in #{decl_file} " \
+        "before calling mixes_in_class_methods(#{class_methods})"
+    end
   end
 
   def self.validate_inheritance(caller_loc, parent, child, verb)
