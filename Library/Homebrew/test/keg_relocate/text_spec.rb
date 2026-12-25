@@ -55,6 +55,22 @@ RSpec.describe Keg do
     expect(described_class.text_matches_in_file(file, dir.to_s, [], [], nil).count).to eq 1
   end
 
+  specify "::text_matches_in_file finds paths set in embedded shell code" do
+    assignment = "set __extra_functionsdir #{file}"
+    file.binwrite("\0#{assignment}\nset missing #{dir}/missing\nSee #{file}\0")
+
+    expect(described_class.text_matches_in_file(file, dir.to_s, [], [], nil)).to eq [[assignment, "1"]]
+  end
+
+  specify "::text_matches_in_file finds a prefix assigned with an equals sign" do
+    assignment = "qt_prfxpath=#{dir}"
+    sibling = Pathname("#{dir}-other")
+    sibling.mkpath
+    file.binwrite("\0#{assignment}\0other=#{sibling}\0linked=#{file}\0")
+
+    expect(described_class.text_matches_in_file(file, dir.to_s, [], [file.to_s], nil)).to eq [[assignment, "1"]]
+  end
+
   describe ".text_matches_in_file" do
     before do
       ENV["LC_ALL"] = "en_US.UTF-8"
