@@ -6,14 +6,14 @@ require "time"
 module Homebrew
   RELEASE_COOLDOWN_DAYS = 1
 
-  # CI sets `HOMEBREW_RELEASE_COOLDOWN_NOW` to the same time for every job in a
-  # run so that all bottles of a formula resolve the same dependency versions.
   sig { returns(T.nilable(String)) }
   def self.release_cooldown_cutoff
-    now = ENV["HOMEBREW_RELEASE_COOLDOWN_NOW"].presence
-    return unless now
+    pinned_now = Homebrew::EnvConfig.release_cooldown_now
+    return unless pinned_now
 
+    pinned_now = "#{pinned_now}Z" unless pinned_now.match?(/(?:Z|T.*[+-]\d{2}(?::?\d{2})?)\z/i)
     seconds_per_day = 24 * 60 * 60
-    (Time.iso8601(now).utc - (RELEASE_COOLDOWN_DAYS * seconds_per_day)).iso8601
+    now = [Time.iso8601(pinned_now), Time.now].min
+    (now.utc - (RELEASE_COOLDOWN_DAYS * seconds_per_day)).iso8601
   end
 end
