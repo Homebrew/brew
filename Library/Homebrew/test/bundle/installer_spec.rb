@@ -232,6 +232,19 @@ RSpec.describe Homebrew::Bundle::Installer do
       end
     end
 
+    context "when a failed batch leaves every entry installed" do
+      before do
+        allow(Homebrew::Bundle).to receive(:brew).with("install", any_args).and_return(false)
+        allow(Homebrew::Bundle::Brew).to receive(:formula_installed_and_up_to_date?).and_return(true)
+      end
+
+      it "counts the batch as failed", :aggregate_failures do
+        expect do
+          expect(described_class.install!([formula_entry, second_formula_entry], quiet: true)).to be(false)
+        end.to output(/`brew install` of mysql, redis failed\./).to_stderr
+      end
+    end
+
     it "refreshes the cached view of what is installed before finishing each entry", :aggregate_failures do
       expect(Homebrew::Bundle::Brew).to receive(:reset!).and_call_original.ordered
       options = { preinstall: false, no_upgrade: false, verbose: false, force: false }
