@@ -9,8 +9,8 @@ module OS
         def formula_ignores(formula)
           ignores = super
 
-          cellar_regex = Regexp.escape(HOMEBREW_CELLAR)
-          prefix_regex = Regexp.escape(HOMEBREW_PREFIX)
+          cellar_regex = Regexp.escape(HOMEBREW_CELLAR.to_s)
+          prefix_regex = Regexp.escape(HOMEBREW_PREFIX.to_s)
 
           ignores << case formula.name
           # On Linux, GCC installation can be moved so long as the whole directory tree is moved together:

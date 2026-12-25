@@ -95,7 +95,7 @@ module OS
               FileUtils.chmod "u=rw,go-wx", ld_gcc_conf
 
               FileUtils.rm_f HOMEBREW_PREFIX/"etc/ld.so.cache"
-              ::Kernel.system HOMEBREW_PREFIX/"opt/glibc/sbin/ldconfig"
+              ::Kernel.system "#{HOMEBREW_PREFIX}/opt/glibc/sbin/ldconfig"
             end
           else
             Utils::Output.odie "#{HOMEBREW_PREFIX}/lib does not exist!" unless (HOMEBREW_PREFIX/"lib").readable?

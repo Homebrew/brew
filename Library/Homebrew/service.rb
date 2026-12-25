@@ -896,8 +896,8 @@ module Homebrew
     sig { params(string: T.any(String, Pathname)).returns(String) }
     def self.replace_placeholders(string)
       string.to_s
-            .gsub(HOMEBREW_PREFIX_PLACEHOLDER, HOMEBREW_PREFIX)
-            .gsub(HOMEBREW_CELLAR_PLACEHOLDER, HOMEBREW_CELLAR)
+            .gsub(HOMEBREW_PREFIX_PLACEHOLDER, HOMEBREW_PREFIX.to_s)
+            .gsub(HOMEBREW_CELLAR_PLACEHOLDER, HOMEBREW_CELLAR.to_s)
             .gsub(HOMEBREW_HOME_PLACEHOLDER, Dir.home)
     end
 

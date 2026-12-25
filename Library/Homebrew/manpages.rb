@@ -47,24 +47,28 @@ module Homebrew
     sig { params(quiet: T::Boolean).returns(String) }
     def self.build_man_page(quiet:)
       template = (SOURCE_PATH/"brew.1.md.erb").read
-      readme = HOMEBREW_REPOSITORY/"README.md"
+      readme = (HOMEBREW_REPOSITORY/"README.md").read
       variables = Variables.new(
         commands:              generate_cmd_manpages(Commands.internal_commands_paths),
         developer_commands:    generate_cmd_manpages(Commands.internal_developer_commands_paths),
         global_cask_options:   global_cask_options_manpage,
         global_options:        global_options_manpage,
         environment_variables: env_vars_manpage,
-        project_leader:        readme.read[/(Homebrew's \[Project Leader.*\.)/, 1]
-                                     .gsub(/\[([^\]]+)\]\([^)]+\)/, '\1'),
-        lead_maintainers:      readme.read[/(Homebrew's \[Lead Maintainers.*\.)/, 1]
-                                     .gsub(/\[([^\]]+)\]\([^)]+\)/, '\1'),
-        security_team:         readme.read[/(Homebrew's \[Security Team.*\.)/, 1]
-                                     .gsub(/\[([^\]]+)\]\([^)]+\)/, '\1'),
-        maintainers:           readme.read[/(Homebrew's other Maintainers .*\.)/, 1]
-                                     .gsub(/\[([^\]]+)\]\([^)]+\)/, '\1'),
+        project_leader:        readme_sentence(readme, /Homebrew's \[Project Leader.*\./),
+        lead_maintainers:      readme_sentence(readme, /Homebrew's \[Lead Maintainers.*\./),
+        security_team:         readme_sentence(readme, /Homebrew's \[Security Team.*\./),
+        maintainers:           readme_sentence(readme, /Homebrew's other Maintainers .*\./),
       )
 
       ERB.new(template, trim_mode: ">").result(variables.instance_eval { binding })
+    end
+
+    sig { params(readme: String, pattern: Regexp).returns(String) }
+    private_class_method def self.readme_sentence(readme, pattern)
+      sentence = readme[pattern]
+      raise "README.md does not match #{pattern.inspect}" unless sentence
+
+      sentence.gsub(/\[([^\]]+)\]\([^)]+\)/, '\1')
     end
 
     sig { returns(String) }

@@ -55,7 +55,7 @@ $LOAD_PATH.reject! { |path| path.start_with?(RbConfig::CONFIG["sitedir"]) }
 
 Homebrew::FastBootRequire.from_rubylibdir("pathname")
 dir = __dir__ || raise("__dir__ is not defined")
-HOMEBREW_LIBRARY_PATH = Pathname(dir).parent.realpath.freeze
+HOMEBREW_LIBRARY_PATH = Pathname.new(File.realpath("..", dir)).freeze
 HOMEBREW_USING_PORTABLE_RUBY = RbConfig.ruby.include?("/vendor/portable-ruby/").freeze
 
 HOMEBREW_BUNDLER_VERSION = ENV.fetch("HOMEBREW_BUNDLER_VERSION").freeze

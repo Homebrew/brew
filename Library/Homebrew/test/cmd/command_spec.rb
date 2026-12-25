@@ -27,7 +27,7 @@ RSpec.describe Homebrew::Cmd::Command do
 
   it "returns the file for a given command", :integration_test do
     expect { brew "command", "info" }
-      .to output(%r{#{Regexp.escape(HOMEBREW_LIBRARY_PATH)}/cmd/info.rb}o).to_stdout
+      .to output(%r{#{Regexp.escape(HOMEBREW_LIBRARY_PATH.to_s)}/cmd/info.rb}o).to_stdout
       .and be_a_success
   end
 end

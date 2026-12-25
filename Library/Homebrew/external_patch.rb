@@ -87,7 +87,7 @@ class ExternalPatch
       patch_files.each do |patch_file|
         ohai "Applying #{patch_file}"
         Patch.apply(
-          (patch_dir/patch_file).read.gsub("@@HOMEBREW_PREFIX@@", HOMEBREW_PREFIX), strip:, base: dir
+          (patch_dir/patch_file).read.gsub("@@HOMEBREW_PREFIX@@", HOMEBREW_PREFIX.to_s), strip:, base: dir
         )
       end
     end

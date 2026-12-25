@@ -240,7 +240,7 @@ default_remote: nil)
 
     let(:test_root) do
       (HOMEBREW_LIBRARY_PATH.parent.parent/"tmp").mkpath
-      Pathname(Dir.mktmpdir("brew-lgtm-cache-fallback-", HOMEBREW_LIBRARY_PATH.parent.parent/"tmp"))
+      Pathname(Dir.mktmpdir("brew-lgtm-cache-fallback-", "#{HOMEBREW_LIBRARY_PATH.parent.parent}/tmp"))
     end
 
     let(:read_only_cache) { test_root/"readonly-cache" }

@@ -166,12 +166,12 @@ module Homebrew
         opt = HOMEBREW_PREFIX/"opt/#{keg.name}"
         puts "\nTo put #{keg.name} first in your PATH, run:"
         if bin.directory?
-          bin_profile = Utils::Shell.prepend_path_in_profile(opt/"bin")
+          bin_profile = Utils::Shell.prepend_path_in_profile((opt/"bin").to_s)
           puts "  #{bin_profile}"
         end
         return unless sbin.directory?
 
-        sbin_profile = Utils::Shell.prepend_path_in_profile(opt/"sbin")
+        sbin_profile = Utils::Shell.prepend_path_in_profile((opt/"sbin").to_s)
         puts "  #{sbin_profile}"
       end
     end

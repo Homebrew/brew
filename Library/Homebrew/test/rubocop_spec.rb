@@ -38,8 +38,8 @@ RSpec.describe "RuboCop" do
 
           Open3.capture3(
             RUBY_PATH.to_s, "-W0", "-e", script,
-            HOMEBREW_LIBRARY_PATH/"standalone.rb",
-            HOMEBREW_LIBRARY_PATH/"utils/rubocop.rb",
+            "#{HOMEBREW_LIBRARY_PATH}/standalone.rb",
+            "#{HOMEBREW_LIBRARY_PATH}/utils/rubocop.rb",
             "-V",
             chdir: HOMEBREW_LIBRARY_PATH
           )

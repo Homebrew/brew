@@ -271,7 +271,7 @@ class Sandbox
     File.open(brew_file.dirname) do |brew_directory|
       brew_directory_mode = brew_directory.stat.mode & 07777
       symlink = brew_file.symlink?
-      contents = symlink ? brew_file.readlink.to_s : brew_file.binread
+      contents = (symlink ? brew_file.readlink : brew_file.binread).to_s
       brew_file_mode = brew_file.lstat.mode & 07777
 
       begin

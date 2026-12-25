@@ -43,7 +43,7 @@ class EmbeddedPatch
 
   sig { void }
   def apply
-    data = contents.gsub("@@HOMEBREW_PREFIX@@", HOMEBREW_PREFIX)
+    data = contents.gsub("@@HOMEBREW_PREFIX@@", HOMEBREW_PREFIX.to_s)
     dir = Pathname.pwd
     if (subdirectory = directory.presence)
       dir /= subdirectory

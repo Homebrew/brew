@@ -29,8 +29,8 @@ RSpec.describe Utils do
           system "cc", "-c", "-fpic", (dir/"bar.c").to_s, "-o", (dir/"bar.o").to_s
           dll_flag = OS.mac? ? "-dynamiclib" : "-shared"
           (HOMEBREW_PREFIX/"lib").mkdir
-          system "cc", dll_flag, "-o", HOMEBREW_PREFIX/"lib/libbrewfoo#{suffix}", (dir/"foo.o").to_s
-          system "cc", dll_flag, "-o", HOMEBREW_PREFIX/"lib/libbrewbar#{suffix}", (dir/"bar.o").to_s
+          system "cc", dll_flag, "-o", "#{HOMEBREW_PREFIX}/lib/libbrewfoo#{suffix}", (dir/"foo.o").to_s
+          system "cc", dll_flag, "-o", "#{HOMEBREW_PREFIX}/lib/libbrewbar#{suffix}", (dir/"bar.o").to_s
           rpath_flag = "-Wl,-rpath,#{HOMEBREW_PREFIX}/lib" if OS.linux?
           system "cc", "-o", dir/"brewtest", dir/"test.c", *rpath_flag, "-L#{HOMEBREW_PREFIX/"lib"}", "-lbrewfoo"
           (HOMEBREW_PREFIX/"bin").install dir/"brewtest"

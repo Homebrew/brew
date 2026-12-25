@@ -167,8 +167,6 @@ module Homebrew
 
       sig { params(repository: String).void }
       def clean_if_needed(repository)
-        return if repository == HOMEBREW_PREFIX && HOMEBREW_PREFIX != HOMEBREW_REPOSITORY
-
         clean_args = [
           "-dx",
           "--exclude=/*.bottle*.*",

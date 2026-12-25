@@ -40,9 +40,9 @@ module Homebrew
       if files.blank? || files == [HOMEBREW_REPOSITORY]
         files = [HOMEBREW_LIBRARY_PATH]
         base_dir = HOMEBREW_LIBRARY_PATH
-      elsif files.any? { |f| f.to_s.start_with?(HOMEBREW_REPOSITORY/"docs") || (f.basename.to_s == "docs") }
-        args << "--config" << (HOMEBREW_REPOSITORY/"docs/docs_rubocop_style.yml")
-      elsif files.any? { |f| f.to_s.start_with? HOMEBREW_LIBRARY_PATH }
+      elsif files.any? { |f| f.to_s.start_with?("#{HOMEBREW_REPOSITORY}/docs") || (f.basename.to_s == "docs") }
+        args << "--config" << "#{HOMEBREW_REPOSITORY}/docs/docs_rubocop_style.yml"
+      elsif files.any? { |f| f.to_s.start_with? HOMEBREW_LIBRARY_PATH.to_s }
         base_dir = HOMEBREW_LIBRARY_PATH
       elsif (tap_paths = single_tap_paths(files))
         # RuboCop roots its project index at the working directory for this
@@ -51,12 +51,12 @@ module Homebrew
         # cross-file cops pair one tap's constants and methods with another's as
         # reassignments and duplicates. Use installed paths so the shared
         # config's `Taps/...` exclusions keep matching a symlinked tap.
-        args << "--config" << (HOMEBREW_LIBRARY/"tap_rubocop_style.yml")
+        args << "--config" << "#{HOMEBREW_LIBRARY}/tap_rubocop_style.yml"
         base_dir, files = tap_paths
         rubocop_command.push("--tap-root", base_dir) if base_dir.symlink?
       else
-        args << "--config" << (HOMEBREW_LIBRARY/".rubocop.yml")
-        base_dir = HOMEBREW_LIBRARY if files.any? { |f| f.to_s.start_with? HOMEBREW_LIBRARY }
+        args << "--config" << "#{HOMEBREW_LIBRARY}/.rubocop.yml"
+        base_dir = HOMEBREW_LIBRARY if files.any? { |f| f.to_s.start_with? HOMEBREW_LIBRARY.to_s }
       end
 
       registry = RuboCop::Cop::Registry.global

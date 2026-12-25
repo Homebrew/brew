@@ -265,8 +265,8 @@ module Homebrew
           end
         when String
           value.gsub(HOMEBREW_HOME_PLACEHOLDER, Dir.home)
-               .gsub(HOMEBREW_PREFIX_PLACEHOLDER, HOMEBREW_PREFIX)
-               .gsub(HOMEBREW_CELLAR_PLACEHOLDER, HOMEBREW_CELLAR)
+               .gsub(HOMEBREW_PREFIX_PLACEHOLDER, HOMEBREW_PREFIX.to_s)
+               .gsub(HOMEBREW_CELLAR_PLACEHOLDER, HOMEBREW_CELLAR.to_s)
                .gsub(HOMEBREW_CASK_APPDIR_PLACEHOLDER, appdir)
         else
           value

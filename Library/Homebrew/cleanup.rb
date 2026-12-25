@@ -788,7 +788,7 @@ module Homebrew
       lockfiles.each do |file|
         next unless file.readable?
 
-        file.open(File::RDWR | File::NOFOLLOW) do |lockfile|
+        File.open(file, File::RDWR | File::NOFOLLOW) do |lockfile|
           next unless lockfile.flock(File::LOCK_EX | File::LOCK_NB)
           next unless File.identical?(file, lockfile)
 

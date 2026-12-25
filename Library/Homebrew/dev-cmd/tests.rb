@@ -245,7 +245,7 @@ module Homebrew
           homebrew_prefix_tmp = "/home/linuxbrew/tmp"
           ENV["HOMEBREW_TEMP"] = homebrew_prefix_tmp
           FileUtils.mkdir_p homebrew_prefix_tmp
-          system "chmod", "-R", "g-w,o-w", HOMEBREW_PREFIX, homebrew_prefix_tmp
+          system "chmod", "-R", "g-w,o-w", HOMEBREW_PREFIX.to_s, homebrew_prefix_tmp
         end
 
         ENV["HOMEBREW_TESTS"] = "1"

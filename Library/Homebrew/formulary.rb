@@ -137,7 +137,7 @@ module Formulary
 
       # Mimic a Cellar path to simulate relaxed deprecation behaviour shared with postinstalls.
       version = Utils::Bottles.resolve_version(@bottle_path)
-      cellar_formula_path = HOMEBREW_CELLAR/name/version/".brew"/"#{name}.rb"
+      cellar_formula_path = HOMEBREW_CELLAR/name/version.to_s/".brew"/"#{name}.rb"
       @cellar_formula_path = T.let(cellar_formula_path, Pathname)
 
       super name, Formulary.path(full_name), tap:

@@ -223,7 +223,7 @@ module RuboCop
 
           rest = lines[(start + 1)..] || []
           finish = rest.index { |line| line.start_with?("#") } || rest.length
-          rest[0, finish].filter_map { |line| line[/\A\|\s*`([^`]+)`/, 1] }.to_set
+          rest.first(finish).filter_map { |line| line[/\A\|\s*`([^`]+)`/, 1] }.to_set
         end
       end
     end

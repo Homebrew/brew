@@ -466,7 +466,7 @@ module Homebrew
 
         # HOMEBREW_LOGS can be a subdirectory of HOMEBREW_CACHE.
         # Preserve the logs in that case.
-        logs_are_in_cache = HOMEBREW_LOGS.ascend { |path| break true if path == HOMEBREW_CACHE }
+        logs_are_in_cache = HOMEBREW_LOGS.ascend.include?(HOMEBREW_CACHE)
         should_save_logs = logs_are_in_cache && HOMEBREW_LOGS.exist?
 
         test "mv", HOMEBREW_LOGS.to_s, (tmpdir = Dir.mktmpdir) if should_save_logs

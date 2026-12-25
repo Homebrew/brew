@@ -690,7 +690,7 @@ module Homebrew
         sbin = HOMEBREW_PREFIX/"sbin"
         return unless sbin.directory?
         return if sbin.children.empty?
-        return if sbin.children.one? && sbin.children.first.basename.to_s == ".keepme"
+        return if sbin.children.one? && sbin.children.first&.basename.to_s == ".keepme"
 
         Finding.new(
           <<~EOS,

@@ -125,7 +125,7 @@ class LinkageChecker
 
   sig { params(dylib: String).returns(T.nilable(String)) }
   def dylib_to_dep(dylib)
-    dylib =~ %r{#{Regexp.escape(HOMEBREW_PREFIX)}/(?:opt|Cellar)/(#{HOMEBREW_PACKAGE_NAME_REGEX.source})/}o
+    dylib =~ %r{#{Regexp.escape(HOMEBREW_PREFIX.to_s)}/(?:opt|Cellar)/(#{HOMEBREW_PACKAGE_NAME_REGEX.source})/}o
     Regexp.last_match(1)
   end
 

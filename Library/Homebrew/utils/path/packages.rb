@@ -12,7 +12,7 @@ module Utils
                           .select(&:directory?)
                           .uniq(&:realpath)
                           .flat_map(&:subdirs)
-                          .sort_by(&:basename)
+                          .sort_by { |prefix| prefix.basename.to_s }
     end
 
     # The current `PATH` with a formula's stable `bin` directory prepended.
