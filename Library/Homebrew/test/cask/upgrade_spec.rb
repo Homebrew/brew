@@ -100,9 +100,8 @@ RSpec.describe Cask::Upgrade, :cask do
           .to eq([[{ trash: "~/Library/Caches/fancy" }]])
       end
 
-      it "updates the receipt without reinstalling", :aggregate_failures do
-        receipt.fetch("source").merge!("version" => "2.61", "path" => auto_updates.sourcefile_path.to_s,
-                                       "tap" => auto_updates.tap&.name, "tap_git_head" => auto_updates.tap_git_head)
+      it "updates the receipt without reinstalling or changing its tap", :aggregate_failures do
+        receipt.fetch("source").merge!("version" => "2.61", "path" => auto_updates.sourcefile_path.to_s)
         receipt["uninstall_artifacts"] = JSON.parse(auto_updates.artifacts_list(uninstall_only: true).to_json)
         expect(JSON.parse(auto_updates.tab.tabfile.read)).to eq(receipt)
         expect(auto_updates.install_time).to eq(install_time)

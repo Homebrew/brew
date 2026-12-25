@@ -122,6 +122,30 @@ RSpec.describe Cask::Download, :cask do
     end
   end
 
+  describe "#staged_path_from_download_queue" do
+    def download(tap: CoreCaskTap.instance, digest: "a" * 64, source: "app")
+      described_class.new(Cask::Cask.new("example", tap:) do
+        version "1.0"
+        sha256 digest
+        url "https://example.com/#{source}.zip"
+      end)
+    end
+
+    let(:downloads) do
+      [
+        download,
+        download(digest: "b" * 64),
+        download(tap: Tap.fetch("user/repo")),
+        download(digest: :no_check),
+        download(digest: :no_check, source: "other"),
+      ]
+    end
+
+    it "queues and stages different taps, checksums and unchecked URLs separately" do
+      expect(downloads.uniq.map(&:staged_path_from_download_queue).uniq.size).to eq(downloads.size)
+    end
+  end
+
   describe "#stage_from_download_queue?" do
     it "does not mutate download state", :aggregate_failures do
       cask = Cask::CaskLoader.from_path(cask_path("local-caffeine"))

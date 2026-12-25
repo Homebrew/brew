@@ -542,10 +542,10 @@ RSpec.describe Homebrew::Cmd::Untap do
         expect(described_class.new(%w[arg1]).installed_casks_for(tap: subject)).to eq([currently_installed_cask])
       end
 
-      it "includes installed casks without a receipt" do
+      it "excludes installed casks without a receipt" do
         (currently_installed_cask.metadata_main_container_path/AbstractTab::FILENAME).unlink
 
-        expect(described_class.new(%w[arg1]).installed_casks_for(tap: subject)).to eq([currently_installed_cask])
+        expect(described_class.new(%w[arg1]).installed_casks_for(tap: subject)).to be_empty
       end
     end
 

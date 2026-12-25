@@ -247,6 +247,16 @@ RSpec.describe Cask::Tab, :cask do
     let(:cask_tab_path) { cask.metadata_main_container_path/AbstractTab::FILENAME }
     let(:cask_tab_content) { (TEST_FIXTURE_DIR/"cask_receipt.json").read }
 
+    it "leaves the tap unknown when the cask has no receipt" do
+      expect(described_class.for_cask(cask).tap).to be_nil
+    end
+
+    it "preserves an unknown tap when refreshing the caskfile" do
+      tab = described_class.empty
+      tab.update_caskfile(cask)
+      expect(tab.tap).to be_nil
+    end
+
     it "creates a Tab for a given cask" do
       tab = described_class.for_cask(cask)
       expect(tab.source["path"]).to eq(cask.sourcefile_path.to_s)

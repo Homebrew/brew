@@ -135,18 +135,12 @@ module Formulary
       name, full_name = Utils::Bottles.resolve_formula_names(@bottle_path)
       tap, = Tap.with_formula_name(full_name)
 
-      # We might not have tap information with --only-json-tab bottles.
-      # In this scenario we make a best effort guess, assuming Homebrew/core
-      # unless we find it in another tap we have installed.
-      fallback_path = Formulary.path(full_name)
-      tap ||= Tap.from_path(fallback_path)
-
       # Mimic a Cellar path to simulate relaxed deprecation behaviour shared with postinstalls.
       version = Utils::Bottles.resolve_version(@bottle_path)
       cellar_formula_path = HOMEBREW_CELLAR/name/version/".brew"/"#{name}.rb"
       @cellar_formula_path = T.let(cellar_formula_path, Pathname)
 
-      super name, fallback_path, tap:
+      super name, Formulary.path(full_name), tap:
     end
 
     sig {
@@ -168,13 +162,20 @@ module Formulary
           Unreadable formula in #{@bottle_path}:
           #{e}
         EOS
-        super
+        nil
       rescue BottleFormulaUnavailableError => e
         opoo <<~EOS
           #{e}
           Falling back to non-bottle formula.
         EOS
-        super
+        nil
+      end
+      unless formula
+        # Use the bottle's path so Formula does not infer a tap from the fallback definition.
+        alias_path = Pathname(alias_path) if alias_path.is_a?(String)
+        formula = klass(flags:, ignore_errors:).new(
+          name, @cellar_formula_path, spec, alias_path:, tap:, force_bottle:
+        )
       end
       formula.local_bottle_path = @bottle_path
       formula

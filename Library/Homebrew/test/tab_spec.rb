@@ -604,6 +604,11 @@ RSpec.describe Tab do
   end
 
   describe "::for_formula" do
+    it "leaves the tap unknown when the keg has no receipt" do
+      f.prefix.mkpath
+      expect(described_class.for_formula(f).tap).to be_nil
+    end
+
     it "creates a Tab for a given Formula" do
       tab = described_class.for_formula(f)
       expect(tab.source["path"]).to eq(f.path.to_s)

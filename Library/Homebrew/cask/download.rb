@@ -3,6 +3,7 @@
 
 require "utils/interrupts"
 
+require "digest/sha2"
 require "downloadable"
 require "fileutils"
 require "unpack_strategy"
@@ -144,7 +145,9 @@ module Cask
 
     sig { override.returns(Pathname) }
     def staged_path_from_download_queue
-      HOMEBREW_TEMP_CASKROOM/cask.staged_path.relative_path_from(Caskroom.path)
+      # Casks can use :no_check and each tap can rename files after extraction.
+      source = Digest::SHA256.hexdigest([cask.tap, cask.sha256, download_key].join("\0"))
+      HOMEBREW_TEMP_CASKROOM/source/cask.staged_path.relative_path_from(Caskroom.path)
     end
 
     sig { returns(Pathname) }
@@ -229,8 +232,7 @@ module Cask
     def eql?(other)
       case other
       when Download
-        # `checksum` is `nil` for both a missing checksum and `:no_check`.
-        super && cask.sha256 == other.cask.sha256
+        super && staged_path_from_download_queue == other.staged_path_from_download_queue
       else
         false
       end

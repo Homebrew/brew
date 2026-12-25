@@ -1817,6 +1817,27 @@ RSpec.describe FormulaInstaller do
     end
   end
 
+  describe "linking a local versioned bottle without a tap", :no_api do
+    subject(:installer) { described_class.new(local_formula, installed_on_request: true) }
+
+    let(:local_formula) do
+      formula "foo@1", path: HOMEBREW_CELLAR/"foo@1/1.0/.brew/foo@1.rb" do
+        T.bind(self, T.class_of(Formula))
+        url "foo-1.0"
+        keg_only :versioned_formula
+      end
+    end
+
+    it "links on first install when there are no installed siblings" do
+      expect(installer.link_keg).to be true
+    end
+
+    it "does not link when another version is installed only in the Cellar" do
+      write_test_file(HOMEBREW_CELLAR/"foo@2/2.0/INSTALL_RECEIPT.json", Tab.empty.to_json)
+      expect(installer.link_keg).to be false
+    end
+  end
+
   describe "versioned keg-only linking defaults" do
     let(:base_name) { "homebrew-versioned-formula" }
     let(:formula_name) { "#{base_name}@1.0" }

@@ -136,14 +136,12 @@ module Homebrew
           token = Utils.name_from_full_name(cask_token)
           next unless installed_cask_tokens.include?(token)
 
-          installed_tap = Cask::CaskLoader.load_installed_tab(token).tap
-          next if installed_tap && installed_tap != tap
+          next if Cask::CaskLoader.load_installed_tab(token).tap != tap
 
           cask = begin
             Cask::CaskLoader.load(cask_token)
           rescue Homebrew::UntrustedTapError
             next unless (installed_version = Cask::Caskroom.cask_installed_version(token))
-            raise if installed_tap != tap
 
             # The uninstaller reads the recorded artifacts after confirmation.
             Cask::Cask.new(token, tap:) { version installed_version }

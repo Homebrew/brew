@@ -124,6 +124,14 @@ RSpec.describe Bottle do
     content
   end
 
+  it "distinguishes bottles with the same download location and different checksums" do
+    first = cached_bottle(expected_checksum.hexdigest, valid_content)
+    other = cached_bottle("0" * 64, "other")
+    allow(other).to receive(:download_key).and_return(first.download_key)
+
+    expect([first, other].uniq.length).to eq(2)
+  end
+
   describe "#stage" do
     around do |example|
       Dir.mktmpdir("bottle", HOMEBREW_TEMP) { |destination| Dir.chdir(destination) { example.run } }
@@ -280,6 +288,13 @@ RSpec.describe Bottle do
 
     sig { returns(Bottle) }
     let(:bottle) { cached_bottle(expected_checksum.hexdigest, valid_content) }
+
+    it "ignores a keg staged for the same name and version with a different checksum" do
+      allow(UnpackStrategy).to receive(:detect).and_return(bottle_extractor)
+      bottle.stage_from_download_queue(bottle.cached_download, pour: true)
+
+      expect(cached_bottle(Digest::SHA256.hexdigest("other"), "other").staged_from_download_queue?).to be false
+    end
 
     context "with an existing marker and keg" do
       before do

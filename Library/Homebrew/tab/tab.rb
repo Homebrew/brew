@@ -253,19 +253,15 @@ class Tab < AbstractTab
       used_options = remap_deprecated_options(formula.deprecated_options, tab.used_options)
       tab.used_options = used_options.as_flags
     else
-      # Formula is not installed. Return a fake tab.
+      # Without a receipt the installation's tap is unknown.
       tab = empty
       tab.unused_options = formula.options.as_flags
-      tab.source = {
-        "path"         => formula.specified_path.to_s,
-        "tap"          => formula.tap&.name,
-        "tap_git_head" => formula.tap_git_head,
-        "spec"         => formula.active_spec_sym.to_s,
-        "versions"     => {
-          "stable"         => formula.stable&.version&.to_s,
-          "head"           => formula.head&.version&.to_s,
-          "version_scheme" => formula.version_scheme,
-        },
+      tab.source["path"] = formula.specified_path.to_s
+      tab.source["spec"] = formula.active_spec_sym.to_s
+      tab.source["versions"] = {
+        "stable"         => formula.stable&.version&.to_s,
+        "head"           => formula.head&.version&.to_s,
+        "version_scheme" => formula.version_scheme,
       }
     end
 

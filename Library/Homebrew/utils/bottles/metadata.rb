@@ -18,23 +18,44 @@ module Utils
     sig { params(bottle_file: Pathname).returns([String, String]) }
     def self.resolve_formula_names(bottle_file)
       name = bottle_file_list(bottle_file).first.to_s.split("/").fetch(0)
-      full_name = if (receipt_file_path = receipt_path(bottle_file))
+      tap = if (receipt_file_path = receipt_path(bottle_file))
         receipt_file = file_from_bottle(bottle_file, receipt_file_path)
-        tap = Tab.from_file_content(receipt_file, "#{bottle_file}/#{receipt_file_path}").tap
-        "#{tap}/#{name}" if tap.present? && !tap.core_tap?
+        Tab.from_file_content(receipt_file, "#{bottle_file}/#{receipt_file_path}").tap
       else
-        bottle_json_path = Pathname(bottle_file.sub(/\.(?:\d+\.)?tar\.gz$/, ".json"))
-        if bottle_json_path.exist? &&
-           (bottle_json_path_contents = bottle_json_path.read.presence) &&
-           (bottle_json = JSON.parse(bottle_json_path_contents).presence) &&
-           bottle_json.is_a?(Hash)
-          bottle_json.keys.first.presence
-        end
+        bottle_json_entry(bottle_file, name)&.first
       end
-      full_name ||= name
 
-      [name, full_name]
+      [name, tap ? "#{tap}/#{name}" : name]
     end
+
+    sig {
+      params(bottle_file: Pathname, name: String)
+        .returns(T.nilable([T.nilable(Tap), T.nilable(T::Hash[String, T.anything])]))
+    }
+    def self.bottle_json_entry(bottle_file, name)
+      json_path = bottle_file.sub(/\.(?:\d+\.)?tar\.gz$/, ".json")
+      return unless json_path.exist?
+      return unless (contents = json_path.read.presence)
+      return unless (metadata = JSON.parse(contents)).is_a?(Hash)
+
+      matches = metadata.select { |key, _| Utils.name_from_full_name(key) == name }
+      return unless matches.one?
+
+      full_name, entry = matches.first
+      return unless entry.is_a?(Hash)
+
+      # Core formulae have an unqualified key in the bottle JSON.
+      tap = if full_name == name
+        path = entry.dig("formula", "path")
+        CoreTap.instance if path.is_a?(String) && Tap.from_path(HOMEBREW_REPOSITORY/path)&.core_tap?
+      else
+        Tap.with_formula_name(full_name)&.first
+      end
+
+      _, tag, = extname_tag_rebuild(bottle_file.to_s)
+      [tap, entry.dig("bottle", "tags", tag, "tab")]
+    end
+    private_class_method :bottle_json_entry
 
     sig { params(bottle_file: Pathname).returns(PkgVersion) }
     def self.resolve_version(bottle_file)
@@ -69,9 +90,9 @@ module Utils
     def self.load_tab(formula)
       keg = Keg.new(formula.prefix)
       tabfile = keg/AbstractTab::FILENAME
-      bottle_json_path = formula.local_bottle_path&.sub(/\.(?:\d+\.)?tar\.gz$/, ".json")
+      bottle_file = formula.local_bottle_path
 
-      if bottle_json_path.nil? && (tab_attributes = formula.bottle_tab_attributes.presence)
+      if bottle_file.nil? && (tab_attributes = formula.bottle_tab_attributes.presence)
         tab = Tab.from_file_content(tab_attributes.to_json, tabfile)
         # Annotations are not covered by the bottle checksum, so derive the build prefix from
         # trusted sources: this tag's padded prefix, or the prefix the formula's cellar implies.
@@ -82,20 +103,13 @@ module Utils
           Pathname(cellar.to_s).parent.to_s if cellar.is_a?(String)
         end
         return tab if tab.built_on&.[]("os") == HOMEBREW_SYSTEM
-      elsif !tabfile.exist? && bottle_json_path&.exist?
-        _, tag, = Utils::Bottles.extname_tag_rebuild(formula.local_bottle_path.to_s)
-        bottle_hash = JSON.parse(File.read(bottle_json_path))
-        tab_json = bottle_hash[formula.full_name]["bottle"]["tags"][tag]["tab"].to_json
-        return Tab.from_file_content(tab_json, tabfile)
-      else
-        tab = keg.tab
+      elsif bottle_file && !tabfile.exist? && (entry = bottle_json_entry(bottle_file, formula.name))
+        tap, attributes = entry
+        return Tab.from_file_content(attributes.to_json, tabfile) if attributes && tap == formula.tap
       end
 
-      tab.runtime_dependencies = begin
-        f_runtime_deps = formula.runtime_dependencies(read_from_tab: false)
-        Tab.runtime_deps_hash(formula, f_runtime_deps)
-      end
-
+      tab ||= keg.tab
+      tab.runtime_dependencies = Tab.runtime_deps_hash(formula, formula.runtime_dependencies(read_from_tab: false))
       tab
     end
 
