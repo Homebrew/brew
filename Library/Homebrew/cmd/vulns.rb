@@ -74,6 +74,7 @@ module Homebrew
 
         if untrusted_skipped.any?
           kegs = Utils.pluralize("installed keg", untrusted_skipped.size, include_count: true)
+          $stderr.puts
           opoo <<~EOS
             #{kegs} from an untrusted tap not scanned:
               #{untrusted_skipped.join("\n  ")}
@@ -82,15 +83,19 @@ module Homebrew
           Homebrew.failed = true
         end
         if results.outdated_without_sbom.any?
-          package_names = results.outdated_without_sbom.sort.join(", ")
+          package_names = results.outdated_without_sbom.sort.join("\n  ")
+          $stderr.puts
           opoo <<~EOS
-            The installed source of #{package_names} could not be determined
-            (older than the current formula and no SBOM was written at install time). Results above reflect
-            the current formula version, not what is installed. Run `brew upgrade` for accurate results.
+            The installed source of these formulae could not be determined:
+              #{package_names}
+            They are older than the current formula and no SBOM was written at install time. \
+            Results above reflect the current formula version, not what is installed. \
+            Run `brew upgrade` for accurate results.
           EOS
           Homebrew.failed = true
         end
         if unscanned_formulae.value?("resolution_error")
+          $stderr.puts
           ofail <<~EOS
             Some installed formulae could not be resolved.
             Reconcile scan coverage with `brew info --installed`.
