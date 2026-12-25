@@ -226,15 +226,16 @@ module Homebrew
       # Maps formula names to the packages whose API data lists them as dependencies
       # that aren't only for building or testing.
       sig {
-        params(hashes: T::Hash[String, T::Hash[String, T.untyped]]).returns(T::Hash[String, T::Array[String]])
+        params(hashes: T::Hash[String, T::Hash[String, T.anything]]).returns(T::Hash[String, T::Array[String]])
       }
       def dependents_by_name(hashes)
         current_names = Homebrew::API::Internal.formula_aliases.merge(Homebrew::API::Internal.formula_renames)
         hashes.each_with_object({}) do |(dependent, hash), dependents|
           deps = hash.values_at(*DEPENDENCY_KEYS).flatten.flat_map do |dep|
-            next dep unless dep.is_a?(Hash)
-
-            dep.reject { |_, tags| (Array(tags) - [":build", ":test"]).empty? }.flatten(-1)
+            case dep
+            when Hash then dep.reject { |_, tags| (Array(tags) - [":build", ":test"]).empty? }.flatten(-1)
+            else dep
+            end
           end
           deps.grep(String) do |dep|
             name = Utils.name_from_full_name(dep)
