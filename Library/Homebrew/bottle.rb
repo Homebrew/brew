@@ -82,7 +82,7 @@ class Bottle
   sig { returns(Integer) }
   attr_reader :rebuild
 
-  delegate [:url, :verify_download_integrity, :cached_download, :downloader] => :resource
+  delegate [:url, :checksum, :verify_download_integrity, :cached_download, :downloader] => :resource
 
   sig {
     params(
@@ -337,7 +337,7 @@ class Bottle
   sig { override.returns(Pathname) }
   def staged_path_from_download_queue
     bottle_filename = filename
-    HOMEBREW_TEMP_CELLAR/bottle_filename.name/bottle_filename.version.to_s
+    HOMEBREW_TEMP_CELLAR/"#{bottle_filename.name}--#{checksum}"/bottle_filename.version.to_s
   end
 
   sig { returns(Pathname) }
@@ -355,7 +355,6 @@ class Bottle
     return unless pour
 
     bottle_tmp_keg = staged_path_from_download_queue
-    bottle_poured_file = staged_path_from_download_queue_marker
 
     # Stay quiet on the retry: the download queue is redrawing its own
     # progress lines while this runs in a worker thread.
@@ -365,14 +364,14 @@ class Bottle
       purge_staged_from_download_queue
 
       with_verified_snapshot(download) do |snapshot|
-        extract_snapshot(snapshot, cellar: HOMEBREW_TEMP_CELLAR)
+        extract_snapshot(snapshot, cellar: HOMEBREW_TEMP_CELLAR, destination: bottle_tmp_keg)
       end
 
       # Create a separate file to mark a completed extraction. This avoids
       # a potential race condition if a user interrupts the install.
       # We use a symlink to easily check that both this extra status file
       # and the real extracted directory exist via `Pathname#exist?`.
-      FileUtils.ln_s(bottle_tmp_keg, bottle_poured_file)
+      FileUtils.ln_s(bottle_tmp_keg, staged_path_from_download_queue_marker)
     # Catch any exception type here to clean up partial queued extractions.
     rescue Exception # rubocop:disable Lint/RescueException
       Utils::Interrupts.ignore { purge_staged_from_download_queue }
@@ -411,8 +410,8 @@ class Bottle
     end
   end
 
-  sig { params(snapshot: Pathname, cellar: Pathname, verbose: T::Boolean).void }
-  def extract_snapshot(snapshot, cellar:, verbose: false)
+  sig { params(snapshot: Pathname, cellar: Pathname, destination: T.nilable(Pathname), verbose: T::Boolean).void }
+  def extract_snapshot(snapshot, cellar:, destination: nil, verbose: false)
     staging = snapshot.dirname/"unpacked"
     UnpackStrategy.detect(snapshot, prioritize_extension: true, temporary_directory: snapshot.dirname)
                   .extract_nestedly(to: staging, basename: downloader.basename, prioritize_extension: true, verbose:)
@@ -424,7 +423,7 @@ class Bottle
       raise "Unexpected bottle contents: #{downloader.basename}"
     end
 
-    destination = cellar/bottle_filename.name/bottle_filename.version.to_s
+    destination ||= cellar/bottle_filename.name/bottle_filename.version.to_s
     # Publication runs in the parent, outside the extraction sandbox.
     Utils::Path.ensure_child_of!(cellar, destination,
                                  message: "Bottle destination escapes the Cellar: #{destination}")

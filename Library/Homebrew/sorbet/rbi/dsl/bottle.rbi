@@ -9,6 +9,9 @@ class Bottle
   sig { returns(::Pathname) }
   def cached_download; end
 
+  sig { returns(T.nilable(::Checksum)) }
+  def checksum; end
+
   sig { returns(::AbstractDownloadStrategy) }
   def downloader; end
 

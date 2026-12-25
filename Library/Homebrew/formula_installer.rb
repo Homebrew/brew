@@ -2094,6 +2094,11 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
     return false unless formula.keg_only?
     return false unless formula.keg_only_reason&.versioned_formula?
     return false if formula.any_version_installed?
+
+    if formula.tap.nil? && formula.link_overwrite_related_formula_names.intersect?(Formula.installed_formula_names)
+      # A sibling in the Cellar may no longer have a formula definition in a tap.
+      return false
+    end
     return false if formula.link_overwrite_formulae.any? do |related_formula|
       related_formula.any_version_installed? ||
       (related_formula.name == formula.unversioned_formula_name && related_formula.keg_only?)

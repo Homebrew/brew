@@ -766,7 +766,8 @@ class Formula # rubocop:disable Metrics/ClassLength
               .map { |path| path.basename(".rb").to_s }
               .sort
     else
-      raise "Either tap or path is required to list sibling formulae"
+      # A local bottle's formula path in the Cellar does not exist until it is poured.
+      Formula.installed_formula_names.select { |sibling| File.fnmatch?(glob, "#{sibling}.rb") }.sort
     end
   end
   private :formula_names_for_glob

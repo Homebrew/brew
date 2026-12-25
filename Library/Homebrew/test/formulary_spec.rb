@@ -517,6 +517,57 @@ RSpec.describe Formulary do
     context "when given a bottle" do
       subject(:formula) { described_class.from_bottle(bottle) }
 
+      let(:entry) do
+        { "bottle" => { "tags" => { Utils::Bottles.tag.to_s => { "tab" => { "built_prefix" => "/custom" } } } } }
+      end
+
+      it "does not inherit the tap of a fallback formula" do
+        path = write_test_file(Tap.fetch("homebrew/foo").new_formula_path(formula_name), formula_content)
+        allow(described_class).to receive(:path).with(formula_name).and_return(path)
+        allow(Utils::Bottles).to receive(:formula_contents)
+          .and_raise(BottleFormulaUnavailableError.new(bottle, formula_path))
+        expect(formula).to have_attributes(tap: nil, full_name: formula_name)
+      end
+
+      def load_bottle_json(metadata)
+        archive = write_test_file(mktmpdir/bottle.basename, bottle.binread)
+        archive.sub(/\.tar\.gz$/, ".json").write(metadata.to_json)
+        allow(Utils::Bottles).to receive_messages(receipt_path: nil, formula_contents: formula_content)
+        local_formula = described_class.from_bottle(archive)
+        local_formula.prefix.mkpath
+        [local_formula.tap, Utils::Bottles.load_tab(local_formula)]
+      end
+
+      it "reads the core tap from the formula path in the bottle JSON" do
+        path = formula_path.relative_path_from(HOMEBREW_REPOSITORY)
+        expect(load_bottle_json(formula_name => entry.merge("formula" => { "path" => path })))
+          .to match([CoreTap.instance, have_attributes(built_prefix: "/custom")])
+      end
+
+      it "reads the tap and receipt from a single matching qualified entry" do
+        expect(load_bottle_json("user/repo/other" => {}, "user/repo/#{formula_name}" => entry))
+          .to match([Tap.fetch("user/repo"), have_attributes(built_prefix: "/custom")])
+      end
+
+      it "ignores bottle JSON entries for other formulae" do
+        expect(load_bottle_json("user/repo/other" => entry))
+          .to match([nil, have_attributes(tap: nil, built_prefix: nil)])
+      end
+
+      it "uses neither tap nor receipt when multiple bottle JSON entries match" do
+        expect(load_bottle_json("user/repo/#{formula_name}" => entry, "other/tap/#{formula_name}" => entry))
+          .to match([nil, have_attributes(tap: nil, built_prefix: nil, runtime_dependencies: [])])
+      end
+
+      it "ignores an unqualified receipt when another bottle JSON entry matches" do
+        expect(load_bottle_json(formula_name => entry, "other/tap/#{formula_name}" => entry))
+          .to match([nil, have_attributes(tap: nil, built_prefix: nil)])
+      end
+
+      it "reads a unique unqualified receipt even without a tap" do
+        expect(load_bottle_json(formula_name => entry)).to match([nil, have_attributes(built_prefix: "/custom")])
+      end
+
       specify do
         expect(formula).to be_a(Formula).and have_attributes(local_bottle_path: eq(bottle.realpath))
       end

@@ -72,7 +72,7 @@ module Cask
       # The app's versions recorded at installation don't describe a refreshed cask version.
       self.source = source.except("bundle_short_version", "bundle_version")
                           .merge("version" => cask.version.to_s, "path" => cask.sourcefile_path.to_s,
-                                 "tap" => cask.tap&.name, "tap_git_head" => cask.tap_git_head)
+                                 "tap_git_head" => (cask.tap_git_head if source["tap"]))
     end
 
     # Returns a {Tab} for an already installed cask,
@@ -84,12 +84,8 @@ module Cask
       return from_file(path) if path.exist?
 
       tab = empty
-      tab.source = {
-        "path"         => cask.sourcefile_path.to_s,
-        "tap"          => cask.tap&.name,
-        "tap_git_head" => cask.tap_git_head,
-        "version"      => cask.version.to_s,
-      }
+      tab.source["path"] = cask.sourcefile_path.to_s
+      tab.source["version"] = cask.version.to_s
       tab.uninstall_artifacts = cask.artifacts_list(uninstall_only: true)
 
       tab

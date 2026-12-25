@@ -139,7 +139,7 @@ RSpec.describe Formulary, :no_api do
     RUBY
   end
 
-  it "loads an explicitly selected bottle" do
+  it "loads an explicitly selected bottle without guessing its missing tap" do
     ENV["HOMEBREW_FORBID_PACKAGES_FROM_PATHS"] = "1"
     allow(Utils::Bottles).to receive(:formula_contents).and_return <<~RUBY
       class TestballBottle < Formula
@@ -149,6 +149,6 @@ RSpec.describe Formulary, :no_api do
 
     expect(described_class.from_bottle(
              TEST_FIXTURE_DIR/"bottles/testball_bottle-0.1.#{Utils::Bottles.tag}.bottle.tar.gz",
-           )).to be_a(Formula)
+           )).to be_a(Formula).and have_attributes(tap: nil)
   end
 end
