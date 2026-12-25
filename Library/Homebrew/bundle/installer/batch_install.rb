@@ -56,6 +56,9 @@ module Homebrew
             failure += 1
           end
         end
+        # `brew install` also exits non-zero when every package ends up installed,
+        # e.g. after a failed `post_install`. Its output already says what went wrong.
+        failure = 1 if !batch_succeeded && failure.zero?
         [success, failure]
       end
       private_class_method :batch_install_homebrew!
