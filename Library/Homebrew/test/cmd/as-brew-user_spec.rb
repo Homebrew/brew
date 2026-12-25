@@ -28,7 +28,6 @@ RSpec.describe Homebrew::Cmd::AsBrewUser do
   it_behaves_like "a documented command", "as-brew-user", shell: true
   it_behaves_like "switching users without sudo", "as-brew-user"
   it_behaves_like "switching users without sudo", "as-brew-user" do
-    sig { returns(T::Boolean) }
     let(:macos) { false }
   end
 

@@ -56,10 +56,10 @@ RSpec.describe CurlGitHubPackagesDownloadStrategy do
     end
 
     it "calls curl with anonymous authentication headers", :aggregate_failures do
-      expect(strategy).to receive(:system_command) do |_command, options|
+      expect(strategy).to receive(:system_command).at_least(:once) do |_command, options|
         expect(options).to include({ input: "Authorization: Bearer QQ==\n", args: exclude("--max-redirs") })
         instance_double(SystemCommand::Result, success?: true, stdout: "", assert_success!: nil)
-      end.at_least(:once)
+      end
       strategy.fetch
     end
 
