@@ -5158,6 +5158,13 @@ For MDM configuration, package restrictions and policy ownership, see:
   
   *Default:* `https://pypi.org/simple`.
 
+`HOMEBREW_RELEASE_COOLDOWN_NOW`
+
+: If set to an ISO 8601 time, delay npm and PyPI packages published within the
+  day before it rather than before the current time, so every build in a CI run
+  resolves the same dependency versions. Times in the future use the current
+  time, so the delay is never shorter.
+
 `HOMEBREW_SIMULATE_MACOS_ON_LINUX`
 
 : If set, running Homebrew on Linux will simulate certain macOS code paths. This

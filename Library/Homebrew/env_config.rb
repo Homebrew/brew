@@ -684,6 +684,11 @@ module Homebrew
         odisabled:   true,
         replacement: "the default IRB backend (Pry is largely unmaintained upstream)",
       },
+      HOMEBREW_RELEASE_COOLDOWN_NOW:             {
+        description: "If set to an ISO 8601 time, delay npm and PyPI packages published within the day before " \
+                     "it rather than before the current time, so every build in a CI run resolves the same " \
+                     "dependency versions. Times in the future use the current time, so the delay is never shorter.",
+      },
       HOMEBREW_REQUIRE_TAP_TRUST:                {
         description: "Previously made Homebrew require non-official tap formulae, casks and commands to be trusted " \
                      "with `brew trust` before loading them. This is now the default unless " \
