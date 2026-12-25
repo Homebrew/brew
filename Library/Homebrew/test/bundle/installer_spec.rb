@@ -241,7 +241,7 @@ RSpec.describe Homebrew::Bundle::Installer do
       it "counts the batch as failed", :aggregate_failures do
         expect do
           expect(described_class.install!([formula_entry, second_formula_entry], quiet: true)).to be(false)
-        end.to output(/`brew install` of mysql, redis failed\./).to_stderr
+        end.to output(/1 Brewfile dependency failed to install\./).to_stderr
       end
     end
 

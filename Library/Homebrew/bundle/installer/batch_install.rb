@@ -56,13 +56,10 @@ module Homebrew
             failure += 1
           end
         end
-        return [success, failure] if batch_succeeded || failure.positive?
-
         # `brew install` also exits non-zero when every package ends up installed,
-        # e.g. after a failed `post_install`, so no entry stands out as the failure.
-        names = actionable.map(&:name).join(", ")
-        $stderr.puts Formatter.error("`brew install` of #{names} failed.")
-        [success, 1]
+        # e.g. after a failed `post_install`. Its output already says what went wrong.
+        failure = 1 if !batch_succeeded && failure.zero?
+        [success, failure]
       end
       private_class_method :batch_install_homebrew!
 
