@@ -217,7 +217,7 @@ class Vernier::Output::FilenameFilter
 end
 
 class Vernier::Output::Firefox
-  def initialize(profile); end
+  def initialize(profile, embed_sources: T.unsafe(nil)); end
 
   def output(gzip: T.unsafe(nil)); end
 
@@ -256,38 +256,60 @@ end
 
 Vernier::Output::Firefox::Categorizer::ORDERED_CATEGORIES = T.let(T.unsafe(nil), Array)
 Vernier::Output::Firefox::Categorizer::RAILS_COMPONENTS = T.let(T.unsafe(nil), Array)
+Vernier::Output::Firefox::FRAME_FLAG_HAS_CATEGORY = T.let(T.unsafe(nil), Integer)
+Vernier::Output::Firefox::FRAME_FLAG_HAS_LINE = T.let(T.unsafe(nil), Integer)
+Vernier::Output::Firefox::FUNC_FLAG_HAS_LINE = T.let(T.unsafe(nil), Integer)
+Vernier::Output::Firefox::FUNC_FLAG_HAS_SOURCE = T.let(T.unsafe(nil), Integer)
+Vernier::Output::Firefox::FUNC_FLAG_IS_JS = T.let(T.unsafe(nil), Integer)
+Vernier::Output::Firefox::FUNC_FLAG_RELEVANT_FOR_JS = T.let(T.unsafe(nil), Integer)
+Vernier::Output::Firefox::PROCESSED_PROFILE_VERSION = T.let(T.unsafe(nil), Integer)
 
-class Vernier::Output::Firefox::Thread
+class Vernier::Output::Firefox::Shared
   include ::Vernier::OutputHelpers
 
-  def initialize(ruby_thread_id, profile, categorizer, name:, tid:, samples:, weights:, markers:, started_at:, anonymous:, timestamps: T.unsafe(nil), sample_categories: T.unsafe(nil), stopped_at: T.unsafe(nil), allocations: T.unsafe(nil), is_main: T.unsafe(nil), is_start: T.unsafe(nil)); end
+  def initialize(profile, categorizer, embed_sources:); end
+
+  def categorized_stack(stack_idx, raw_category); end
+  def categorizer; end
+  def convert_stack(stack_idx); end
+  def data; end
+  def finalize; end
+  def intern(string); end
+
+  private
+
+  def build_sources(filenames); end
+  def categorize_filename(filename); end
+  def cfunc_category_and_subcategory; end
+  def find_category_and_subcategory(filename, categories); end
+  def frame_table_data(funcs, lines, categories, subcategories); end
+  def func_table_data(names, filenames, first_lines, sources); end
+  def read_source(filename); end
+  def ruby_category_and_subcategory; end
+  def stack_table_data(frames, parents); end
+  def string_table; end
+end
+
+Vernier::Output::Firefox::Shared::SAMPLE_CATEGORY_NAMES = T.let(T.unsafe(nil), Hash)
+
+class Vernier::Output::Firefox::Thread
+  def initialize(ruby_thread_id, profile, shared, name:, tid:, samples:, weights:, markers:, started_at:, anonymous:, timestamps: T.unsafe(nil), sample_categories: T.unsafe(nil), stopped_at: T.unsafe(nil), allocations: T.unsafe(nil), is_main: T.unsafe(nil), is_start: T.unsafe(nil)); end
 
   def allocations_table; end
   def anonymous; end
   def anonymous?; end
-  def categorize_filename(filename); end
-  def cfunc_category_and_subcategory; end
   def data; end
-  def filter_filenames(filenames); end
-  def find_category_and_subcategory(filename, categories); end
-  def frame_table; end
-  def func_table; end
   def is_main; end
   def is_start; end
   def markers_table; end
   def profile; end
-  def ruby_category_and_subcategory; end
   def samples_table; end
-  def stack_table; end
-  def string_table; end
 
   private
 
   def gc_category; end
   def thread_category; end
 end
-
-Vernier::Output::Firefox::Thread::SAMPLE_CATEGORY_NAMES = T.let(T.unsafe(nil), Hash)
 
 class Vernier::Output::Markdown
   def initialize(profile, top_n: T.unsafe(nil), lines_per_file: T.unsafe(nil)); end
@@ -323,6 +345,156 @@ end
 Vernier::Output::Markdown::DEFAULT_LINES_PER_FILE = T.let(T.unsafe(nil), Integer)
 Vernier::Output::Markdown::DEFAULT_TOP_N = T.let(T.unsafe(nil), Integer)
 
+class Vernier::Output::Pprof
+  include ::Vernier::OutputHelpers
+
+  def initialize(profile); end
+
+  def output(gzip: T.unsafe(nil)); end
+
+  private
+
+  def allocation_interval; end
+  def allocations?; end
+  def build_functions(frame_idxs); end
+  def build_locations; end
+  def build_sample_types; end
+  def build_samples; end
+  def comments; end
+  def default_sample_type(sample_types); end
+  def encode; end
+  def encode_function(func_idx); end
+  def encode_label(label); end
+  def encode_location(frame_idx); end
+  def encode_mapping; end
+  def encode_sample(sample); end
+  def encode_value_type(type, unit); end
+  def function_id(func_idx); end
+  def intern(string); end
+  def interval_nanos; end
+  def location_id(frame_idx); end
+  def location_ids_for(stack_idx); end
+  def mode; end
+  def profile; end
+end
+
+module Vernier::Output::Pprof::Fields; end
+module Vernier::Output::Pprof::Fields::Function; end
+Vernier::Output::Pprof::Fields::Function::FILENAME = T.let(T.unsafe(nil), Integer)
+Vernier::Output::Pprof::Fields::Function::ID = T.let(T.unsafe(nil), Integer)
+Vernier::Output::Pprof::Fields::Function::NAME = T.let(T.unsafe(nil), Integer)
+Vernier::Output::Pprof::Fields::Function::START_LINE = T.let(T.unsafe(nil), Integer)
+Vernier::Output::Pprof::Fields::Function::SYSTEM_NAME = T.let(T.unsafe(nil), Integer)
+module Vernier::Output::Pprof::Fields::Label; end
+Vernier::Output::Pprof::Fields::Label::KEY = T.let(T.unsafe(nil), Integer)
+Vernier::Output::Pprof::Fields::Label::NUM = T.let(T.unsafe(nil), Integer)
+Vernier::Output::Pprof::Fields::Label::NUM_UNIT = T.let(T.unsafe(nil), Integer)
+Vernier::Output::Pprof::Fields::Label::STR = T.let(T.unsafe(nil), Integer)
+module Vernier::Output::Pprof::Fields::Line; end
+Vernier::Output::Pprof::Fields::Line::FUNCTION_ID = T.let(T.unsafe(nil), Integer)
+Vernier::Output::Pprof::Fields::Line::LINE = T.let(T.unsafe(nil), Integer)
+module Vernier::Output::Pprof::Fields::Location; end
+Vernier::Output::Pprof::Fields::Location::ADDRESS = T.let(T.unsafe(nil), Integer)
+Vernier::Output::Pprof::Fields::Location::ID = T.let(T.unsafe(nil), Integer)
+Vernier::Output::Pprof::Fields::Location::LINE = T.let(T.unsafe(nil), Integer)
+Vernier::Output::Pprof::Fields::Location::MAPPING_ID = T.let(T.unsafe(nil), Integer)
+module Vernier::Output::Pprof::Fields::Mapping; end
+Vernier::Output::Pprof::Fields::Mapping::BUILD_ID = T.let(T.unsafe(nil), Integer)
+Vernier::Output::Pprof::Fields::Mapping::FILENAME = T.let(T.unsafe(nil), Integer)
+Vernier::Output::Pprof::Fields::Mapping::FILE_OFFSET = T.let(T.unsafe(nil), Integer)
+Vernier::Output::Pprof::Fields::Mapping::HAS_FILENAMES = T.let(T.unsafe(nil), Integer)
+Vernier::Output::Pprof::Fields::Mapping::HAS_FUNCTIONS = T.let(T.unsafe(nil), Integer)
+Vernier::Output::Pprof::Fields::Mapping::HAS_INLINE_FRAMES = T.let(T.unsafe(nil), Integer)
+Vernier::Output::Pprof::Fields::Mapping::HAS_LINE_NUMBERS = T.let(T.unsafe(nil), Integer)
+Vernier::Output::Pprof::Fields::Mapping::ID = T.let(T.unsafe(nil), Integer)
+Vernier::Output::Pprof::Fields::Mapping::MEMORY_LIMIT = T.let(T.unsafe(nil), Integer)
+Vernier::Output::Pprof::Fields::Mapping::MEMORY_START = T.let(T.unsafe(nil), Integer)
+module Vernier::Output::Pprof::Fields::Profile; end
+Vernier::Output::Pprof::Fields::Profile::COMMENT = T.let(T.unsafe(nil), Integer)
+Vernier::Output::Pprof::Fields::Profile::DEFAULT_SAMPLE_TYPE = T.let(T.unsafe(nil), Integer)
+Vernier::Output::Pprof::Fields::Profile::DURATION_NANOS = T.let(T.unsafe(nil), Integer)
+Vernier::Output::Pprof::Fields::Profile::FUNCTION = T.let(T.unsafe(nil), Integer)
+Vernier::Output::Pprof::Fields::Profile::LOCATION = T.let(T.unsafe(nil), Integer)
+Vernier::Output::Pprof::Fields::Profile::MAPPING = T.let(T.unsafe(nil), Integer)
+Vernier::Output::Pprof::Fields::Profile::PERIOD = T.let(T.unsafe(nil), Integer)
+Vernier::Output::Pprof::Fields::Profile::PERIOD_TYPE = T.let(T.unsafe(nil), Integer)
+Vernier::Output::Pprof::Fields::Profile::SAMPLE = T.let(T.unsafe(nil), Integer)
+Vernier::Output::Pprof::Fields::Profile::SAMPLE_TYPE = T.let(T.unsafe(nil), Integer)
+Vernier::Output::Pprof::Fields::Profile::STRING_TABLE = T.let(T.unsafe(nil), Integer)
+Vernier::Output::Pprof::Fields::Profile::TIME_NANOS = T.let(T.unsafe(nil), Integer)
+module Vernier::Output::Pprof::Fields::Sample; end
+Vernier::Output::Pprof::Fields::Sample::LABEL = T.let(T.unsafe(nil), Integer)
+Vernier::Output::Pprof::Fields::Sample::LOCATION_ID = T.let(T.unsafe(nil), Integer)
+Vernier::Output::Pprof::Fields::Sample::VALUE = T.let(T.unsafe(nil), Integer)
+module Vernier::Output::Pprof::Fields::ValueType; end
+Vernier::Output::Pprof::Fields::ValueType::TYPE = T.let(T.unsafe(nil), Integer)
+Vernier::Output::Pprof::Fields::ValueType::UNIT = T.let(T.unsafe(nil), Integer)
+
+class Vernier::Output::Pprof::Label < ::Struct
+  def key; end
+  def key=(_); end
+  def num; end
+  def num=(_); end
+  def str; end
+  def str=(_); end
+
+  class << self
+    def [](*_arg0); end
+    def inspect; end
+    def keyword_init?; end
+    def members; end
+    def new(*_arg0); end
+  end
+end
+
+Vernier::Output::Pprof::MAPPING_ID = T.let(T.unsafe(nil), Integer)
+
+module Vernier::Output::Pprof::Protobuf
+  private
+
+  def int_bits(value); end
+  def new_buffer; end
+  def varint(buf, value); end
+  def write_bool(buf, field, value); end
+  def write_bytes(buf, field, bytes); end
+  def write_int(buf, field, value); end
+  def write_packed_ints(buf, field, values); end
+  def write_string(buf, field, string); end
+
+  class << self
+    def int_bits(value); end
+    def new_buffer; end
+    def varint(buf, value); end
+    def write_bool(buf, field, value); end
+    def write_bytes(buf, field, bytes); end
+    def write_int(buf, field, value); end
+    def write_packed_ints(buf, field, values); end
+    def write_string(buf, field, string); end
+  end
+end
+
+Vernier::Output::Pprof::Protobuf::UINT64_MASK = T.let(T.unsafe(nil), Integer)
+Vernier::Output::Pprof::Protobuf::WIRE_LENGTH_DELIMITED = T.let(T.unsafe(nil), Integer)
+Vernier::Output::Pprof::Protobuf::WIRE_VARINT = T.let(T.unsafe(nil), Integer)
+Vernier::Output::Pprof::SAMPLE_STATES = T.let(T.unsafe(nil), Hash)
+
+class Vernier::Output::Pprof::Sample < ::Struct
+  def labels; end
+  def labels=(_); end
+  def location_ids; end
+  def location_ids=(_); end
+  def values; end
+  def values=(_); end
+
+  class << self
+    def [](*_arg0); end
+    def inspect; end
+    def keyword_init?; end
+    def members; end
+    def new(*_arg0); end
+  end
+end
+
 class Vernier::Output::Top
   include ::Vernier::OutputHelpers
 
@@ -351,6 +523,7 @@ class Vernier::ParsedProfile
 
   def data; end
   def main_thread; end
+  def stack_table; end
   def threads; end
 
   class << self
@@ -361,7 +534,7 @@ end
 class Vernier::ParsedProfile::StackTable
   include ::Vernier::StackTableHelpers
 
-  def initialize(thread_data); end
+  def initialize(stack_parents:, stack_frames:, frame_funcs:, frame_lines:, func_names:, func_filenames:, func_first_linenos:, strings:); end
 
   def frame_count; end
   def frame_func_idx(idx); end
@@ -372,14 +545,24 @@ class Vernier::ParsedProfile::StackTable
   def func_first_lineno(idx); end
   def func_name(idx); end
   def func_name_idx(idx); end
+  def func_path(idx); end
   def stack_count; end
   def stack_frame_idx(idx); end
   def stack_parent_idx(idx); end
   def strings; end
+
+  class << self
+    def from_shared(shared); end
+    def from_thread(thread_data); end
+  end
 end
 
+Vernier::ParsedProfile::StackTable::FRAME_FLAG_HAS_LINE = T.let(T.unsafe(nil), Integer)
+Vernier::ParsedProfile::StackTable::FUNC_FLAG_HAS_LINE = T.let(T.unsafe(nil), Integer)
+Vernier::ParsedProfile::StackTable::FUNC_FLAG_HAS_SOURCE = T.let(T.unsafe(nil), Integer)
+
 class Vernier::ParsedProfile::Thread
-  def initialize(data); end
+  def initialize(data, shared_stack_table = T.unsafe(nil)); end
 
   def [](name); end
   def data; end
@@ -409,9 +592,10 @@ class Vernier::Result
   def started_at; end
   def threads; end
   def to_cpuprofile; end
-  def to_firefox(gzip: T.unsafe(nil)); end
-  def to_gecko(gzip: T.unsafe(nil)); end
+  def to_firefox(gzip: T.unsafe(nil), embed_sources: T.unsafe(nil)); end
+  def to_gecko(gzip: T.unsafe(nil), embed_sources: T.unsafe(nil)); end
   def to_markdown(top_n: T.unsafe(nil), lines_per_file: T.unsafe(nil)); end
+  def to_pprof(gzip: T.unsafe(nil)); end
   def total_bytes; end
   def total_samples; end
   def total_unique_samples; end

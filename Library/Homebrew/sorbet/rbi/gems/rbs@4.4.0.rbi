@@ -30,7 +30,7 @@ class RBS::AST::Annotation
 end
 
 class RBS::AST::Comment
-  def initialize(string:, location:); end
+  def initialize(location:, string: T.unsafe(nil)); end
 
   def ==(other); end
   def eql?(other); end
@@ -38,12 +38,16 @@ class RBS::AST::Comment
   def location; end
   def string; end
   def to_json(state = T.unsafe(nil)); end
+
+  private
+
+  def string_from_location; end
 end
 
 module RBS::AST::Declarations; end
 
 class RBS::AST::Declarations::AliasDecl < ::RBS::AST::Declarations::Base
-  def initialize(new_name:, old_name:, location:, comment:, annotations: T.unsafe(nil)); end
+  def initialize(new_name:, old_name:, location:, comment:, annotations: T.unsafe(nil), unresolved_old_name: T.unsafe(nil)); end
 
   def ==(other); end
   def annotations; end
@@ -53,6 +57,7 @@ class RBS::AST::Declarations::AliasDecl < ::RBS::AST::Declarations::Base
   def location; end
   def new_name; end
   def old_name; end
+  def unresolved_old_name; end
 end
 
 class RBS::AST::Declarations::Base; end
@@ -174,6 +179,20 @@ class RBS::AST::Declarations::Module::Self
   def name; end
   def to_json(state = T.unsafe(nil)); end
   def to_s; end
+  def update(name: T.unsafe(nil), args: T.unsafe(nil), location: T.unsafe(nil)); end
+end
+
+class RBS::AST::Declarations::Module::SingletonSelf
+  def initialize(name:, location:); end
+
+  def ==(other); end
+  def eql?(other); end
+  def hash; end
+  def location; end
+  def name; end
+  def to_json(state = T.unsafe(nil)); end
+  def to_s; end
+  def update(name: T.unsafe(nil), location: T.unsafe(nil)); end
 end
 
 class RBS::AST::Declarations::ModuleAlias < ::RBS::AST::Declarations::AliasDecl
@@ -652,7 +671,7 @@ class RBS::AST::Ruby::Declarations::ClassDecl::SuperClass
 end
 
 class RBS::AST::Ruby::Declarations::ClassModuleAliasDecl < ::RBS::AST::Ruby::Declarations::Base
-  def initialize(buffer, node, new_name, infered_old_name, leading_comment, annotation); end
+  def initialize(buffer, node, new_name, infered_old_name, leading_comment, annotation, unresolved_old_name: T.unsafe(nil)); end
 
   def annotation; end
   def comment; end
@@ -664,6 +683,7 @@ class RBS::AST::Ruby::Declarations::ClassModuleAliasDecl < ::RBS::AST::Ruby::Dec
   def node; end
   def old_name; end
   def type_fingerprint; end
+  def unresolved_old_name; end
 end
 
 class RBS::AST::Ruby::Declarations::ConstantDecl < ::RBS::AST::Ruby::Declarations::Base
@@ -997,7 +1017,7 @@ class RBS::CLI; end
 class RBS::CLI::ColoredIO
   def initialize(stdout:); end
 
-  def puts(*_arg0, **_arg1, &_arg2); end
+  def puts(*, **, &); end
   def puts_green(string); end
   def puts_red(string); end
   def stdout; end
@@ -1090,6 +1110,7 @@ class RBS::Collection::Config::LockfileGenerator
   end
 end
 
+RBS::Collection::Config::LockfileGenerator::ALUMNI_GEM_NAMES = T.let(T.unsafe(nil), Hash)
 RBS::Collection::Config::LockfileGenerator::ALUMNI_STDLIBS = T.let(T.unsafe(nil), Hash)
 
 class RBS::Collection::Config::LockfileGenerator::GemfileLockMismatchError < ::StandardError
@@ -1257,7 +1278,7 @@ class RBS::CyclicTypeParameterBound < ::RBS::BaseError
 end
 
 class RBS::Definition
-  def initialize(type_name:, entry:, self_type:, ancestors:); end
+  def initialize(type_name:, entry:, self_type:, ancestors:, methods: T.unsafe(nil)); end
 
   def ancestors; end
   def class?; end
@@ -1293,12 +1314,13 @@ class RBS::Definition::Ancestor::Instance
 end
 
 class RBS::Definition::Ancestor::Singleton
-  def initialize(name:); end
+  def initialize(name:, source: T.unsafe(nil)); end
 
   def ==(other); end
   def eql?(other); end
   def hash; end
   def name; end
+  def source; end
 end
 
 class RBS::Definition::InstanceAncestors
@@ -1318,6 +1340,7 @@ class RBS::Definition::Method
   def alias_member; end
   def alias_of; end
   def annotations; end
+  def annotations=(annotations); end
   def comments; end
   def defined_in; end
   def defs; end
@@ -1338,7 +1361,7 @@ class RBS::Definition::Method
 end
 
 class RBS::Definition::Method::TypeDef
-  def initialize(type:, member:, defined_in:, implemented_in:, overload_annotations: T.unsafe(nil)); end
+  def initialize(type:, member:, defined_in:, implemented_in:, overload_annotations: T.unsafe(nil), subst: T.unsafe(nil)); end
 
   def ==(other); end
   def annotations; end
@@ -1350,10 +1373,61 @@ class RBS::Definition::Method::TypeDef
   def implemented_in; end
   def member; end
   def member_annotations; end
+  def member_annotations=(annotations); end
   def overload?; end
   def overload_annotations; end
+  def overload_annotations=(annotations); end
   def type; end
   def update(type: T.unsafe(nil), member: T.unsafe(nil), defined_in: T.unsafe(nil), implemented_in: T.unsafe(nil)); end
+end
+
+class RBS::Definition::MethodTable
+  include ::Enumerable
+
+  def initialize(source = T.unsafe(nil)); end
+
+  def ==(other); end
+  def [](name); end
+  def []=(name, method); end
+  def count(*args, &block); end
+  def each(&block); end
+  def each_key(&block); end
+  def each_pair(&block); end
+  def each_value; end
+  def empty?; end
+  def fetch(name, *default, &block); end
+  def filter(&block); end
+  def has_key?(name); end
+  def include?(name); end
+  def inspect; end
+  def key?(name); end
+  def keys; end
+  def length; end
+  def map_method(&block); end
+  def member?(name); end
+  def merge!(other); end
+  def reject(&block); end
+  def resolve_methods_into(methods); end
+  def resolved_methods; end
+  def select(&block); end
+  def size; end
+  def to_h(&block); end
+  def to_hash(&block); end
+  def transform_values(&block); end
+  def values; end
+
+  private
+
+  def lookup(name); end
+end
+
+class RBS::Definition::MethodTable::Mapped
+  def initialize(table, block); end
+
+  def method?(name); end
+  def method_names; end
+  def resolve_method(name); end
+  def resolve_methods(methods); end
 end
 
 class RBS::Definition::SingletonAncestors
@@ -1381,24 +1455,35 @@ class RBS::DefinitionBuilder
   def build_interface(type_name); end
   def build_singleton(type_name); end
   def build_singleton0(type_name); end
-  def define_instance(definition, type_name, subst, define_class_vars:); end
-  def define_interface(definition, type_name, subst); end
-  def define_method(methods, definition, method, subst, self_type_methods, defined_in:, implemented_in: T.unsafe(nil)); end
+  def class_subst(type_name); end
+  def default_self_types?(self_types); end
   def ensure_namespace!(namespace, location:); end
   def env; end
   def expand_alias(type_name); end
   def expand_alias1(type_name); end
   def expand_alias2(type_name, args); end
-  def import_methods(definition, module_name, module_methods, interfaces_methods, subst, self_type_methods); end
+  def generic_layers; end
   def insert_variable(type_name, variables, name:, type:, source:); end
   def instance_cache; end
+  def instance_layers(definition, layers, type_name, subst, define_class_vars:); end
+  def instance_template(type_name); end
+  def instance_templates; end
   def interface_cache; end
   def interface_methods(interface_ancestors); end
+  def interface_mixins(interfaces); end
+  def interface_template(type_name); end
+  def interface_templates; end
+  def layer(template, subst); end
   def method_builder; end
+  def mixin_substs(mixins); end
+  def object_self_type_prefix(definition); end
+  def plain_layers; end
+  def self_type_prefix_cache; end
   def singleton0_cache; end
   def singleton_cache; end
+  def singleton_template(type_name); end
+  def singleton_templates; end
   def source_location(source, decl); end
-  def special_accessibility(is_instance, method_name); end
   def tapp_subst(name, args); end
   def try_cache(type_name, cache:); end
   def update(env:, except:, ancestor_builder:); end
@@ -1459,6 +1544,84 @@ class RBS::DefinitionBuilder::AncestorBuilder::OneAncestors
   end
 end
 
+class RBS::DefinitionBuilder::Layer
+  def initialize(template, subst); end
+
+  def resolve(name, stack, index); end
+  def resolve_before(name, position, stack, index); end
+  def subst; end
+  def template; end
+
+  private
+
+  def build(entry, layer_method, stack, index); end
+  def construct(entry, existing_method, layer_method, original_method, stack); end
+  def entry_subst(entry); end
+  def self_type_method(name); end
+  def special_accessibility(is_instance, method_name); end
+end
+
+RBS::DefinitionBuilder::Layer::EMPTY_ANNOTATIONS = T.let(T.unsafe(nil), Array)
+
+class RBS::DefinitionBuilder::LayerStack
+  def initialize(type_name:, self_type:); end
+
+  def layers; end
+  def method?(name); end
+  def method_names; end
+  def parent; end
+  def parent_subst; end
+  def resolve(name, limit); end
+  def resolve_method(name); end
+  def resolve_methods(methods); end
+  def self_type; end
+  def set_parent(table, subst = T.unsafe(nil)); end
+  def type_name; end
+  def validate!; end
+
+  private
+
+  def index; end
+  def parent_method(name); end
+  def substitute(method); end
+
+  class << self
+    def closed_method_type?(method_type); end
+    def closed_type?(type); end
+  end
+end
+
+class RBS::DefinitionBuilder::LayerTemplate
+  def initialize(type_name:, methods:, interfaces:, self_types: T.unsafe(nil), included_modules: T.unsafe(nil), prepended_modules: T.unsafe(nil), extended_modules: T.unsafe(nil), variables: T.unsafe(nil)); end
+
+  def checks; end
+  def duplicated_interface_method; end
+  def entries; end
+  def extended_modules; end
+  def included_modules; end
+  def interface_substs; end
+  def prepended_modules; end
+  def self_types; end
+  def type_name; end
+  def variables; end
+
+  private
+
+  def defined_before?(name, position); end
+  def insert(entry); end
+end
+
+class RBS::DefinitionBuilder::LayerTemplate::Entry
+  def initialize(name:, definition:, defined_in:, implemented_in:, interface_index:, position:); end
+
+  def defined_in; end
+  def definition; end
+  def implemented_in; end
+  def interface_index; end
+  def name; end
+  def position; end
+end
+
 class RBS::DefinitionBuilder::MethodBuilder
   def initialize(env:); end
 
@@ -1480,10 +1643,14 @@ end
 class RBS::DefinitionBuilder::MethodBuilder::Methods
   def initialize(type:); end
 
-  def each; end
+  def each(&block); end
   def methods; end
   def type; end
   def validate!; end
+
+  private
+
+  def each_alias_first(defn, done, visiting, &block); end
 end
 
 class RBS::DefinitionBuilder::MethodBuilder::Methods::Definition < ::Struct
@@ -1495,20 +1662,35 @@ class RBS::DefinitionBuilder::MethodBuilder::Methods::Definition < ::Struct
   end
 end
 
-class RBS::DefinitionBuilder::MethodBuilder::Methods::Sorter
-  include ::TSort
+class RBS::DefinitionBuilder::SelfTypePrefix
+  def initialize(methods:); end
 
-  def initialize(methods); end
-
+  def class_variables; end
+  def instance_variables; end
   def methods; end
-  def tsort_each_child(defn); end
-  def tsort_each_node(&block); end
+end
+
+class RBS::DefinitionBuilder::SingletonMethods
+  def initialize(type_name:, type_params:, methods:, instance_methods:); end
+
+  def method?(name); end
+  def method_names; end
+  def resolve_method(name); end
+  def resolve_methods(methods); end
+
+  private
+
+  def build_new_methods; end
+  def build_typed_new(new_method, initialize); end
+  def new_methods; end
+  def replace(name, method, new_method, typed_new); end
+  def singleton_member?(member); end
 end
 
 class RBS::DefinitionError < ::RBS::BaseError; end
 
 module RBS::DetailedMessageable
-  def detailed_message(highlight: T.unsafe(nil), **_arg1); end
+  def detailed_message(highlight: T.unsafe(nil), **); end
 end
 
 class RBS::Diff
@@ -1603,13 +1785,14 @@ class RBS::Environment
   def normalized_module_entry(type_name); end
   def normalized_type_name!(name); end
   def normalized_type_name?(type_name); end
+  def record_dependencies(dependencies, resolver, source, only); end
   def resolve_declaration(resolver, map, decl, context:, prefix:); end
   def resolve_member(resolver, map, member, context:); end
   def resolve_method_type(resolver, map, type, context:); end
   def resolve_ruby_decl(resolver, decl, context:, prefix:); end
   def resolve_ruby_member(resolver, member, context:); end
   def resolve_signature(resolver, table, dirs, decls, only: T.unsafe(nil)); end
-  def resolve_type_names(only: T.unsafe(nil)); end
+  def resolve_type_names(only: T.unsafe(nil), dependencies: T.unsafe(nil)); end
   def resolve_type_params(resolver, map, params, context:); end
   def resolver_context(*nesting); end
   def sources; end
@@ -1674,6 +1857,32 @@ end
 
 class RBS::Environment::TypeAliasEntry < ::RBS::Environment::SingleEntry; end
 
+class RBS::Environment::TypeNameDependencies
+  def initialize; end
+
+  def affected_paths(old_env, new_env, except:); end
+  def changed_type_names(old_env, new_env); end
+  def delete(path); end
+  def keep(paths); end
+  def namespaces; end
+  def record(source, resolver, merge:); end
+  def resolver(env); end
+  def type_names; end
+
+  private
+
+  def add_changed_keys(old_decls, new_decls, names); end
+  def initialize_copy(other); end
+  def update(hash, path, value); end
+end
+
+class RBS::Environment::TypeNameDependencies::Recorder
+  def initialize(resolver); end
+
+  def resolve(type_name, context:); end
+  def type_names; end
+end
+
 class RBS::Environment::UseMap
   def initialize(table:); end
 
@@ -1696,13 +1905,15 @@ class RBS::EnvironmentLoader
 
   def initialize(core_root: T.unsafe(nil), repository: T.unsafe(nil)); end
 
-  def add(path: T.unsafe(nil), library: T.unsafe(nil), version: T.unsafe(nil), resolve_dependencies: T.unsafe(nil)); end
+  def add(path: T.unsafe(nil), library: T.unsafe(nil), version: T.unsafe(nil), resolve_dependencies: T.unsafe(nil), inline: T.unsafe(nil)); end
   def add_collection(lockfile); end
   def core_root; end
   def dirs; end
   def each_dir; end
+  def each_inline_source; end
   def each_signature; end
   def has_library?(library:, version:); end
+  def inline_dirs; end
   def libs; end
   def load(env:); end
   def repository; end
@@ -1782,7 +1993,7 @@ end
 
 module RBS::FileFinder
   class << self
-    def each_file(path, skip_hidden:, immediate: T.unsafe(nil), &block); end
+    def each_file(path, skip_hidden:, immediate: T.unsafe(nil), extension: T.unsafe(nil), &block); end
   end
 end
 
@@ -2410,8 +2621,6 @@ class RBS::Prototype::Runtime::StructGenerator < ::RBS::Prototype::Runtime::Valu
   end
 end
 
-RBS::Prototype::Runtime::StructGenerator::CAN_CALL_KEYWORD_INIT_P = T.let(T.unsafe(nil), TrueClass)
-
 class RBS::Prototype::Runtime::Todo
   def initialize(builder:); end
 
@@ -2522,19 +2731,33 @@ module RBS::Resolver; end
 class RBS::Resolver::ConstantResolver
   def initialize(builder:); end
 
+  def base_constants; end
   def builder; end
   def child_constants_cache; end
   def children(module_name); end
   def constants(context); end
-  def constants_from_ancestors(module_name, constants:); end
-  def constants_from_context(context, constants:); end
   def constants_itself(context, constants:); end
+  def context_constants(context); end
   def context_constants_cache; end
+  def inherited_constants(module_name); end
+  def inherited_constants_cache; end
+  def lexical_constants(context); end
   def load_child_constants(name); end
   def load_context_constants(context); end
   def resolve(name, context:); end
   def resolve_child(module_name, name); end
   def table; end
+end
+
+class RBS::Resolver::ConstantResolver::ContextConstants
+  def initialize(own:, lexical:, inherited:, base:); end
+
+  def [](name); end
+  def base; end
+  def inherited; end
+  def lexical; end
+  def own; end
+  def to_h; end
 end
 
 class RBS::Resolver::ConstantResolver::Table
@@ -2552,17 +2775,19 @@ end
 class RBS::Resolver::TypeNameResolver
   def initialize(all_names, aliases); end
 
-  def aliased_name?(type_name); end
+  def aliased_name?(type_name, names); end
   def aliases; end
   def all_names; end
   def cache; end
-  def has_type_name?(full_name); end
-  def normalize_namespace(type_name, rhs, context, visited); end
+  def has_type_name?(full_name, names); end
+  def normalize_namespace(type_name, rhs, context, visited, names); end
   def resolve(type_name, context:); end
-  def resolve_head_namespace(head, context); end
+  def resolve0(type_name, context); end
+  def resolve_head_namespace(head, context, names); end
   def resolve_namespace(type_name, context:); end
-  def resolve_namespace0(type_name, context, visited); end
-  def resolve_type_name(type_name, context); end
+  def resolve_namespace0(type_name, context, visited, names); end
+  def resolve_type_name(type_name, context, names); end
+  def resolve_with_dependencies(type_name, context:); end
   def try_cache(type_name, context); end
 
   class << self
@@ -2615,6 +2840,8 @@ class RBS::Substitution
   def [](ty); end
   def add(from:, to:); end
   def apply(ty); end
+  def class_type; end
+  def class_type=(_arg0); end
   def empty?; end
   def instance_type; end
   def instance_type=(_arg0); end
@@ -2622,7 +2849,7 @@ class RBS::Substitution
   def without(*vars); end
 
   class << self
-    def build(variables, types, instance_type: T.unsafe(nil), &block); end
+    def build(variables, types, instance_type: T.unsafe(nil), class_type: T.unsafe(nil), &block); end
   end
 end
 
@@ -2796,7 +3023,10 @@ end
 
 class RBS::Types::Bases::Bool < ::RBS::Types::Bases::Base; end
 class RBS::Types::Bases::Bottom < ::RBS::Types::Bases::Base; end
-class RBS::Types::Bases::Class < ::RBS::Types::Bases::Base; end
+
+class RBS::Types::Bases::Class < ::RBS::Types::Bases::Base
+  def sub(s); end
+end
 
 class RBS::Types::Bases::Instance < ::RBS::Types::Bases::Base
   def sub(s); end
@@ -2811,6 +3041,8 @@ class RBS::Types::Block
   def initialize(type:, required:, location: T.unsafe(nil), self_type: T.unsafe(nil)); end
 
   def ==(other); end
+  def eql?(other); end
+  def hash; end
   def location; end
   def map_type(&block); end
   def required; end
@@ -2987,7 +3219,7 @@ module RBS::Types::NoSubst
 end
 
 module RBS::Types::NoTypeName
-  def map_type_name(&_arg0); end
+  def map_type_name(&); end
 end
 
 class RBS::Types::Optional
