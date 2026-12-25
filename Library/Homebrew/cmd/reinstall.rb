@@ -155,7 +155,7 @@ module Homebrew
 
         casks = casks.filter_map do |cask|
           if cask.pinned?
-            onoe "#{cask.full_name} is pinned. You must unpin it to reinstall."
+            ofail "#{cask.full_name} is pinned. You must unpin it to reinstall."
             next
           end
           cask
@@ -172,7 +172,7 @@ module Homebrew
 
           reinstall_contexts = formulae.filter_map do |formula|
             if formula.pinned?
-              onoe "#{formula.full_name} is pinned. You must unpin it to reinstall."
+              ofail "#{formula.full_name} is pinned. You must unpin it to reinstall."
               next
             end
             Migrator.migrate_if_needed(formula, force:)

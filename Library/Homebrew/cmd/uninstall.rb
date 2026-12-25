@@ -135,12 +135,17 @@ module Homebrew
           ofail e
         end
 
+        # Pinned packages are skipped without stopping the others or autoremove,
+        # which removes nothing once `Homebrew.failed` is set.
+        skipped = (all_kegs - kegs_to_uninstall.to_a) + (casks - casks_to_uninstall.to_a)
+
         if dry_run
           if (kegs_to_uninstall.present? || casks_to_uninstall.present?) && !Homebrew::EnvConfig.no_autoremove?
             require "cleanup"
             Cleanup.autoremove(dry_run: true, removed_kegs: kegs_to_uninstall, removed_casks: casks_to_uninstall)
           end
 
+          Homebrew.failed = true if skipped.any?
           unavailable_errors.each { |e| ofail e } unless args.force?
           return
         end
@@ -161,6 +166,7 @@ module Homebrew
           Cleanup.autoremove
         end
 
+        Homebrew.failed = true if skipped.any?
         unavailable_errors.each { |e| ofail e } unless args.force?
       end
     end
