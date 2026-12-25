@@ -16,6 +16,6 @@ jobs:
     steps:
       - name: Check commit format
         if: github.event_name == 'pull_request'
-        uses: Homebrew/actions/check-commit-format@0b16b605ebbe8881267b416ec353d8c56db035f2 # 2026.12.16.1
+        uses: Homebrew/actions/check-commit-format@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
         with:
           check_package_commit_format: false
