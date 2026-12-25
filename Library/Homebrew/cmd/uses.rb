@@ -97,7 +97,8 @@ module Homebrew
       private
 
       DEPENDENCY_KEYS = %w[
-        stable_dependencies stable_uses_from_macos head_dependencies head_uses_from_macos depends_on_args
+        stable_dependencies stable_uses_from_macos head_dependencies head_uses_from_macos
+        depends_on_args language_variations
       ].freeze
       private_constant :DEPENDENCY_KEYS
 
@@ -223,24 +224,35 @@ module Homebrew
         end
       end
 
-      # Maps formula names to the packages whose API data lists them as dependencies
-      # that aren't only for building or testing.
+      # Maps formula names to the packages whose API data lists them as dependencies.
       sig {
         params(hashes: T::Hash[String, T::Hash[String, T.anything]]).returns(T::Hash[String, T::Array[String]])
       }
       def dependents_by_name(hashes)
         current_names = Homebrew::API::Internal.formula_aliases.merge(Homebrew::API::Internal.formula_renames)
         hashes.each_with_object({}) do |(dependent, hash), dependents|
-          deps = hash.values_at(*DEPENDENCY_KEYS).flatten.flat_map do |dep|
-            case dep
-            when Hash then dep.reject { |_, tags| (Array(tags) - [":build", ":test"]).empty? }.flatten(-1)
-            else dep
-            end
-          end
-          deps.grep(String) do |dep|
+          dependency_names(hash.values_at(*DEPENDENCY_KEYS)).each do |dep|
             name = Utils.name_from_full_name(dep)
             (dependents[current_names.fetch(name, name)] ||= []) << dependent
           end
+        end
+      end
+
+      # Every string in the API's dependency data, so a few aren't names, leaving out
+      # dependencies that are only for building or testing.
+      sig { params(data: T.anything).returns(T::Array[String]) }
+      def dependency_names(data)
+        case data
+        when String then [data]
+        when Array then data.flat_map { |value| dependency_names(value) }
+        when Hash
+          data.flat_map do |name, value|
+            tags = Array(value)
+            next [] if tags.any? && (tags - [":build", ":test"]).empty?
+
+            [name, *dependency_names(value)]
+          end
+        else []
         end
       end
 

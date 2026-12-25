@@ -75,15 +75,18 @@ RSpec.describe Homebrew::Cmd::Uses do
             "unrelated" => { "desc" => "foo", "stable_dependencies" => ["other", { "foo" => ":build" }] },
           },
           cask_hashes:     {
-            "app"   => { "depends_on_args" => { ":formula" => ["foo", "baz"] } },
-            "other" => { "depends_on_args" => { ":macos" => ":any" } },
+            "app"       => { "depends_on_args" => { ":formula" => ["foo", "baz"] } },
+            "localised" => { "language_variations" => [
+              { ":overrides" => { "depends_on_args" => { ":formula" => ["bar"] } } },
+            ] },
+            "other"     => { "depends_on_args" => { ":macos" => ":any" } },
           },
         )
       end
 
       it "loads only packages that lead to the used formula", :aggregate_failures do
         expect(Formula).to receive(:all).with(core_names: %w[bar baz head]).and_return([])
-        expect(Cask::Cask).to receive(:all).with(core_tokens: ["app"]).and_return([])
+        expect(Cask::Cask).to receive(:all).with(core_tokens: %w[app localised]).and_return([])
         cmd.run
       end
 
