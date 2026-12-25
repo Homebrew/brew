@@ -87,7 +87,7 @@ module Homebrew
       rm_pin rack
 
       if rack.directory?
-        versions = rack.subdirs.map(&:basename)
+        versions = rack.subdirs.map(&:basename).sort
         verb = versions.one? ? "is" : "are"
         puts <<~EOS
           #{keg.name} #{Utils::Text.to_sentence(versions)} #{verb} still installed.
