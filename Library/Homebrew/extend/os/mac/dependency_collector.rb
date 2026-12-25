@@ -4,10 +4,6 @@
 module OS
   module Mac
     module DependencyCollector
-      extend T::Helpers
-
-      requires_ancestor { ::DependencyCollector }
-
       sig { params(tags: T::Array[T.any(String, Symbol)]).returns(T.nilable(Dependency)) }
       def git_dep_if_needed(tags); end
 
