@@ -1,7 +1,7 @@
 # typed: strict
 # frozen_string_literal: true
 
-require "system_command"
+require "bump"
 
 require "abstract_command"
 require "formula"
@@ -42,12 +42,11 @@ module Homebrew
 
           if args.dry_run?
             unless args.quiet?
-              old_text = "revision #{current_revision}"
               new_text = "revision #{new_revision}"
               if current_revision.zero?
                 ohai "add #{new_text.inspect}"
               else
-                ohai "replace #{old_text.inspect} with #{new_text.inspect}"
+                ohai "replace \"revision #{current_revision}\" with #{new_text.inspect}"
               end
             end
           else
@@ -63,15 +62,10 @@ module Homebrew
             formula.path.atomic_write(formula_ast.process)
           end
 
-          message = "#{formula.name}: revision bump #{args.message}"
-          if args.dry_run?
-            ohai "git commit --no-edit --verbose --message=#{message} -- #{formula.path}"
-          elsif !args.write_only?
-            formula.path.parent.cd do
-              SystemCommand.safe_system "git", "commit", "--no-edit", "--verbose",
-                                        "--message=#{message}", "--", formula.path
-            end
-          end
+          next if args.write_only?
+
+          Homebrew::Bump.commit_stanza_bump(formula, "#{formula.name}: revision bump #{args.message}",
+                                            dry_run: args.dry_run?)
         end
       end
     end

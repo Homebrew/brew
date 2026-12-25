@@ -44,6 +44,14 @@ module Homebrew
         return true if body.nil?
         return false unless body.is_a?(Prism::StatementsNode)
 
+        allowed = case context
+        when :formula then FORMULA_CALLS
+        when :source then SOURCE_CALLS + [:depends_on, :uses_from_macos, :option]
+        when :resource then SOURCE_CALLS
+        when :patch then SOURCE_CALLS + [:resolves, :apply]
+        when :bottle then [:sha256, :sha1, :root_url, :cellar, :prefix, :rebuild]
+        else []
+        end
         body.body.all? do |node|
           # These methods and Formula.test's block are stored, never invoked by
           # loading or matching. No arbitrary helpers or metadata overrides.
@@ -60,32 +68,22 @@ module Homebrew
           end
           next false unless arguments.all? { |argument| literal?(argument) }
 
-          if block
-            next false if !block.is_a?(Prism::BlockNode) || !block.parameters.nil?
-            next true if context == :formula && node.name == :test && arguments.empty?
+          next allowed.include?(node.name) unless block
 
-            nested = case node.name
-            when :stable, :head then :source if context == :formula && arguments.empty?
-            when :bottle then :bottle if context == :formula && arguments.empty?
-            when :resource
-              :resource if [:formula, :source].include?(context) && arguments.one? &&
-                           arguments.first.is_a?(Prism::StringNode)
-            when :patch then :patch if [:formula, :source, :resource].include?(context)
-            end
-            next false unless nested
+          next false if !block.is_a?(Prism::BlockNode) || !block.parameters.nil?
+          next true if context == :formula && node.name == :test && arguments.empty?
 
-            body?(block.body, nested)
-          else
-            allowed = case context
-            when :formula then FORMULA_CALLS
-            when :source then SOURCE_CALLS + [:depends_on, :uses_from_macos, :option]
-            when :resource then SOURCE_CALLS
-            when :patch then SOURCE_CALLS + [:resolves, :apply]
-            when :bottle then [:sha256, :sha1, :root_url, :cellar, :prefix, :rebuild]
-            else []
-            end
-            allowed.include?(node.name)
+          nested = case node.name
+          when :stable, :head then :source if context == :formula && arguments.empty?
+          when :bottle then :bottle if context == :formula && arguments.empty?
+          when :resource
+            :resource if [:formula, :source].include?(context) && arguments.one? &&
+                         arguments.first.is_a?(Prism::StringNode)
+          when :patch then :patch if [:formula, :source, :resource].include?(context)
           end
+          next false unless nested
+
+          body?(block.body, nested)
         end
       end
 

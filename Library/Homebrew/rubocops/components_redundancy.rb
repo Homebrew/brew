@@ -6,7 +6,7 @@ require "rubocops/extend/formula_cop"
 module RuboCop
   module Cop
     module FormulaAudit
-      # This cop checks if redundant components are present and for other component errors.
+      # Checks if redundant components are present and for other component errors.
       #
       # - `url|checksum|mirror|version` should be inside `stable` block
       # - `head` and `head do` should not be simultaneously present
@@ -26,7 +26,7 @@ module RuboCop
 
           url_with_revision_and_sha256(body_node) do |url, specs, sha256|
             using_git = if (using = using_spec(specs))
-              using.sym_type? && using.value == :git
+              using.is_a?(RuboCop::AST::SymbolNode) && using.value == :git
             else
               string_content(url).match?(%r{^git://|\.git$})
             end

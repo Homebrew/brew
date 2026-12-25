@@ -365,10 +365,19 @@ RSpec.describe Utils::Shell do
         "PS1=\"\\[\\033[1;32m\\]#{prompt} \\[\\033[1;31m\\]\\w \\[\\033[1;34m\\]$\\[\\033[0m\\] \" #{preferred_path}"
     end
 
-    it "outputs notice when provided" do
-      notice = "Test Notice"
-      expect { described_class.shell_with_prompt("test", preferred_path: "/bin/bash", notice: notice) }
-        .to output("#{notice}\n").to_stdout
+    it "outputs the notice and how to hide it" do
+      expect { described_class.shell_with_prompt("test", preferred_path: "/bin/bash", notice: "Test Notice") }
+        .to output(<<~EOS).to_stdout
+          Test Notice
+          Hide these hints with `HOMEBREW_NO_ENV_HINTS=1` (see `man brew`).
+          Type `exit` to leave.
+        EOS
+    end
+
+    it "hides the notice when hints are disabled" do
+      ENV["HOMEBREW_NO_ENV_HINTS"] = "1"
+      expect { described_class.shell_with_prompt("test", preferred_path: "/bin/bash", notice: "Test Notice") }
+        .not_to output.to_stdout
     end
   end
 end

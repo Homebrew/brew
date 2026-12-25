@@ -184,7 +184,7 @@ class GitHubPackages
         if result
           current_index = result.last
           current_digest = Digest::SHA256.hexdigest(current_index) if current_index
-          odie "#{image.uri} changed while its image was being built." if current_digest != image.base_index_sha256
+          odie "#{image.uri} changed while its image was being built!" if current_digest != image.base_index_sha256
 
           upload_image(user, token, skopeo, image, dry_run:)
         end
@@ -248,7 +248,7 @@ class GitHubPackages
   sig { params(version_rebuild: String).returns(String) }
   def self.image_version_rebuild(version_rebuild)
     unless version_rebuild.match?(VALID_OCI_TAG_REGEX)
-      raise ArgumentError, "GitHub Packages versions must match #{VALID_OCI_TAG_REGEX.source}"
+      raise ArgumentError, "GitHub Packages versions must match #{VALID_OCI_TAG_REGEX.source}!"
     end
 
     version_rebuild
@@ -324,24 +324,23 @@ class GitHubPackages
       manifests = []
     end
 
-    processed_image_refs = Set.new
-    manifests.each do |manifest|
-      processed_image_refs << manifest["annotations"]["org.opencontainers.image.ref.name"]
+    processed_image_refs = manifests.to_set do |manifest|
+      manifest["annotations"]["org.opencontainers.image.ref.name"]
     end
 
     require "sbom"
 
+    pkg_version = PkgVersion.parse(bottle_hash["formula"]["pkg_version"]) if attestation_bundles
+    source_repo = source_org_repo unless formula_core_tap
     new_manifests = bottle_hash["bottle"]["tags"].map do |bottle_tag, tag_hash|
       bottle_tag = Utils::Bottles::Tag.from_symbol(bottle_tag.to_sym)
       all_bottle = bottle_tag.to_sym == :all
 
       tag = GitHubPackages.version_rebuild(version, rebuild, bottle_tag.to_s)
 
-      if processed_image_refs.include?(tag)
+      unless processed_image_refs.add?(tag)
         puts
-        odie "A bottle JSON for #{bottle_tag} is present, but it is already in the image index."
-      else
-        processed_image_refs << tag
+        odie "A bottle JSON for #{bottle_tag} is present, but it is already in the image index!"
       end
 
       local_file = tag_hash["local_filename"]
@@ -350,112 +349,40 @@ class GitHubPackages
       tar_gz_sha256 = Digest::SHA256.file(local_file).hexdigest
       FileUtils.ln local_file, blobs/tar_gz_sha256, force: true
 
-      attestation = if attestation_bundles
-        require "attestation"
-
-        puts "Verifying the attestation bundle for #{local_file}"
-        begin
-          Homebrew::Attestation.verify_bottle_bundles(
-            attestation_bundles, tar_gz_sha256,
-            Bottle::Filename.new(formula_name, PkgVersion.parse(bottle_hash["formula"]["pkg_version"]),
-                                 bottle_tag, rebuild),
-            # Homebrew/core is the only tap with a trust policy.
-            formula_core_tap ? Homebrew::Attestation::HOMEBREW_CORE_REPO : source_org_repo
-          ).first
-        rescue Homebrew::Attestation::InvalidAttestationError => e
-          odie "#{local_file} has no valid attestation bundle.\n#{e.message}"
-        end
+      if attestation_bundles && pkg_version
+        filename = Bottle::Filename.new(formula_name, pkg_version, bottle_tag, rebuild)
+        attestation = verify_attestation(attestation_bundles, tar_gz_sha256, filename, local_file, source_repo)
       end
 
       tab = tag_hash["tab"]
-      architecture = TAB_ARCH_TO_PLATFORM_ARCHITECTURE[tab["arch"].presence || bottle_tag.standardized_arch.to_s]
-      raise TypeError, "unknown tab['arch']: #{tab["arch"]}" if architecture.blank?
+      platform_hash, glibc_version, cpu_variant = bottle_platform(bottle_tag, tab)
 
-      os = if tab["built_on"].present? && tab["built_on"]["os"].present?
-        BUILT_ON_OS_TO_PLATFORM_OS[tab["built_on"]["os"]]
-      elsif bottle_tag.linux?
-        "linux"
-      else
-        "darwin"
-      end
-      raise TypeError, "unknown tab['built_on']['os']: #{tab.dig("built_on", "os")}" if os.blank?
-
-      os_version = tab["built_on"]["os_version"].presence if tab["built_on"].present?
-      case os
-      when "darwin"
-        os_version ||= "macOS #{bottle_tag.to_macos_version}"
-      when "linux"
-        os_version&.delete_suffix!(" LTS")
-        os_version ||= OS::LINUX_CI_OS_VERSION
-        glibc_version = tab["built_on"]["glibc_version"].presence if tab["built_on"].present?
-        glibc_version ||= OS::LINUX_GLIBC_CI_VERSION
-        cpu_variant = tab.dig("built_on", "oldest_cpu_family") || Hardware::CPU::INTEL_64BIT_OLDEST_CPU.to_s
-      end
-
-      platform_hash = {
-        architecture:,
-        os:,
-        "os.version" => os_version,
-      }.compact_blank
-
-      tar_sha256 = Digest::SHA256.new
-      Zlib::GzipReader.open(local_file) do |gz|
-        while (data = gz.read(Utils::Gzip::GZIP_BUFFER_SIZE))
-          tar_sha256 << data
-        end
-      end
-
-      image_config = platform_hash.merge({
-        rootfs: {
-          type:     "layers",
-          diff_ids: ["sha256:#{tar_sha256.hexdigest}"],
-        },
-      })
-      validate_schema!(IMAGE_CONFIG_SCHEMA_URI, image_config)
-      config_json_sha256, config_json_size = write_hash(blobs, image_config)
-
-      documentation = "https://formulae.brew.sh/formula/#{formula_name}" if formula_core_tap
-
-      local_file_size = File.size(local_file)
-
-      path_exec_files_string = if (path_exec_files = tag_hash["path_exec_files"].presence)
-        path_exec_files.join(",")
-      end
-      sbom_supplement_annotation = SBOM.github_packages_sbom_supplement_annotation(
-        tag_hash["sbom"],
-        formula_full_name:,
-        formula_name:,
-        version:,
-        tar_gz_sha256:,
-        root_url:          bottle_hash["bottle"]["root_url"],
-        license:,
-        created_date:,
-      )
-
+      config_json_sha256, config_json_size = write_image_config(blobs, platform_hash, local_file)
       descriptor_annotations_hash = {
         "org.opencontainers.image.ref.name" => tag,
         "sh.brew.bottle.cpu.variant"        => cpu_variant,
         "sh.brew.bottle.digest"             => tar_gz_sha256,
         "sh.brew.bottle.glibc.version"      => glibc_version,
-        "sh.brew.bottle.size"               => local_file_size.to_s,
+        "sh.brew.bottle.size"               => File.size(local_file).to_s,
         "sh.brew.bottle.installed_size"     => tag_hash["installed_size"].to_s,
         "sh.brew.license"                   => license,
         "sh.brew.tab"                       => (all_bottle ? tab.except("arch", "built_on") : tab).to_json,
-        "sh.brew.sbom.supplement"           => sbom_supplement_annotation,
-        "sh.brew.path_exec_files"           => path_exec_files_string,
+        "sh.brew.sbom.supplement"           => SBOM.github_packages_sbom_supplement_annotation(
+          tag_hash["sbom"], formula_full_name:, formula_name:, version:, tar_gz_sha256:,
+          root_url: bottle_hash["bottle"]["root_url"], license:, created_date:
+        ),
+        "sh.brew.path_exec_files"           => tag_hash["path_exec_files"]&.presence&.join(","),
       }.compact_blank
 
       # TODO: upload/add tag_hash["all_files"] somewhere.
 
-      annotations_hash = formula_annotations_hash.merge(descriptor_annotations_hash).merge(
-        {
-          "org.opencontainers.image.created"       => created_date,
-          "org.opencontainers.image.documentation" => documentation,
-          "org.opencontainers.image.title"         => "#{formula_full_name} #{tag}",
-          # Not in `descriptor_annotations_hash`, which the image index repeats for every bottle.
-          ATTESTATION_ANNOTATION                   => attestation,
-        },
-      ).compact_blank.sort.to_h
+      annotations_hash = formula_annotations_hash.merge(descriptor_annotations_hash).merge({
+        "org.opencontainers.image.created"       => created_date,
+        "org.opencontainers.image.documentation" => documentation,
+        "org.opencontainers.image.title"         => "#{formula_full_name} #{tag}",
+        # Not in `descriptor_annotations_hash`, which the image index repeats for every bottle.
+        ATTESTATION_ANNOTATION                   => attestation,
+      }).compact_blank.sort.to_h
 
       image_manifest = {
         schemaVersion: 2,
@@ -476,7 +403,7 @@ class GitHubPackages
       }
       validate_schema!(IMAGE_MANIFEST_SCHEMA_URI, image_manifest)
       manifest_json_sha256, manifest_json_size = write_hash(blobs, image_manifest)
-      raise "Image manifest too large." if manifest_json_size >= MANIFEST_SIZE_LIMIT
+      raise "Image manifest too large!" if manifest_json_size >= MANIFEST_SIZE_LIMIT
 
       {
         mediaType:   MANIFEST_MEDIA_TYPE,
@@ -494,7 +421,7 @@ class GitHubPackages
     }
     validate_schema!(IMAGE_INDEX_SCHEMA_URI, image_index)
     index_json_sha256, index_json_size = write_hash(blobs, image_index)
-    raise "Image index too large." if index_json_size >= MANIFEST_SIZE_LIMIT
+    raise "Image index too large!" if index_json_size >= MANIFEST_SIZE_LIMIT
 
     index_json = {
       schemaVersion: 2,
@@ -514,6 +441,43 @@ class GitHubPackages
     Image.new(root:, uri: image_uri, index_sha256: index_json_sha256, base_index_sha256:,
               new_manifest_digests: new_manifests.map { |manifest| manifest.fetch(:digest) },
               package_url: "https://github.com/orgs/#{org}/packages/container/package/#{package_name}")
+  end
+
+  sig {
+    params(bottle_tag: Utils::Bottles::Tag, tab: T::Hash[String, T.untyped])
+      .returns([T::Hash[T.any(String, Symbol), String], T.nilable(String), T.nilable(String)])
+  }
+  def bottle_platform(bottle_tag, tab)
+    architecture = TAB_ARCH_TO_PLATFORM_ARCHITECTURE[tab["arch"].presence || bottle_tag.standardized_arch.to_s]
+    raise TypeError, "unknown tab['arch']: #{tab["arch"]}" if architecture.blank?
+
+    os = if tab["built_on"].present? && tab["built_on"]["os"].present?
+      BUILT_ON_OS_TO_PLATFORM_OS[tab["built_on"]["os"]]
+    elsif bottle_tag.linux?
+      "linux"
+    else
+      "darwin"
+    end
+    raise TypeError, "unknown tab['built_on']['os']: #{tab.dig("built_on", "os")}" if os.blank?
+
+    os_version = tab["built_on"]["os_version"].presence if tab["built_on"].present?
+    case os
+    when "darwin"
+      os_version ||= "macOS #{bottle_tag.to_macos_version}"
+    when "linux"
+      os_version&.delete_suffix!(" LTS")
+      os_version ||= OS::LINUX_CI_OS_VERSION
+      glibc_version = tab["built_on"]["glibc_version"].presence if tab["built_on"].present?
+      glibc_version ||= OS::LINUX_GLIBC_CI_VERSION
+      cpu_variant = tab.dig("built_on", "oldest_cpu_family") || Hardware::CPU::INTEL_64BIT_OLDEST_CPU.to_s
+    end
+
+    platform_hash = {
+      architecture:,
+      os:,
+      "os.version" => os_version,
+    }.compact_blank
+    [platform_hash, glibc_version, cpu_variant]
   end
 
   sig { params(user: String, token: String, skopeo: Pathname, image: Image, dry_run: T::Boolean).void }
@@ -542,7 +506,7 @@ class GitHubPackages
         system_command!(skopeo, verbose: true, print_stdout: true, args:)
       rescue ErrorDuringExecution
         retry_count += 1
-        odie "Cannot perform an upload to registry after retrying multiple times." if retry_count >= 10
+        odie "Cannot perform an upload to registry after retrying multiple times!" if retry_count >= 10
         Utils.exponential_backoff_sleep(retry_count)
         retry
       end
@@ -550,6 +514,44 @@ class GitHubPackages
   end
 
   private
+
+  sig {
+    params(bundles: T::Array[String], digest: String, filename: Bottle::Filename, local_file: String,
+           source_repo: T.nilable(String))
+      .returns(String)
+  }
+  def verify_attestation(bundles, digest, filename, local_file, source_repo)
+    require "attestation"
+
+    puts "Verifying the attestation bundle for #{local_file}"
+    # Homebrew/core is the only tap with a trust policy.
+    repo = source_repo || Homebrew::Attestation::HOMEBREW_CORE_REPO
+    Homebrew::Attestation.verify_bottle_bundles(bundles, digest, filename, repo).first
+  rescue Homebrew::Attestation::InvalidAttestationError => e
+    odie "#{local_file} has no valid attestation bundle!\n#{e.message}"
+  end
+
+  sig {
+    params(blobs: Pathname, platform_hash: T::Hash[T.any(String, Symbol), String], local_file: String)
+      .returns([String, Integer])
+  }
+  def write_image_config(blobs, platform_hash, local_file)
+    tar_sha256 = Digest::SHA256.new
+    Zlib::GzipReader.open(local_file) do |gz|
+      while (data = gz.read(Utils::Gzip::GZIP_BUFFER_SIZE))
+        tar_sha256 << data
+      end
+    end
+
+    image_config = platform_hash.merge({
+      rootfs: {
+        type:     "layers",
+        diff_ids: ["sha256:#{tar_sha256.hexdigest}"],
+      },
+    })
+    validate_schema!(IMAGE_CONFIG_SCHEMA_URI, image_config)
+    write_hash(blobs, image_config)
+  end
 
   IMAGE_CONFIG_SCHEMA_URI = "https://opencontainers.org/schema/image/config"
   IMAGE_INDEX_SCHEMA_URI = "https://opencontainers.org/schema/image/index"
@@ -594,8 +596,11 @@ class GitHubPackages
     # Going forward, this should probably be pinned to tags.
     # We currently use features newer than the last one (v1.0.2).
     url = "https://raw.githubusercontent.com/opencontainers/image-spec/170393e57ed656f7f81c3070bfa8c3346eaa0a5a/schema/#{basename}.json"
-    out = Utils::Curl.curl_output(url).stdout
-    json = JSON.parse(out)
+    # `--fail-with-body` would also output the bodies of any HTTP errors that curl retried.
+    result = Utils::Curl.curl_output("--fail", "--silent", url)
+    raise "#{url} download failed!\n#{result.stderr}" unless result.success?
+
+    json = JSON.parse(result.stdout)
 
     @schema_json ||= T.let({}, T.nilable(T::Hash[String, T::Hash[String, T.untyped]]))
     Array(uris).each do |uri|
@@ -615,7 +620,7 @@ class GitHubPackages
     return if schema.valid?(json)
 
     puts
-    ofail "#{Formatter.url(schema_uri)} JSON schema validation failed."
+    ofail "#{Formatter.url(schema_uri)} JSON schema validation failed!"
     oh1 "Errors"
     puts schema.validate(json).to_a.inspect
     oh1 "JSON"
@@ -666,7 +671,7 @@ class GitHubPackages
           opoo "#{image_uri} inspection returned an error, skipping upload.\n#{inspect_result.stderr}"
           return
         else
-          odie "#{image_uri} inspection returned an error.\n#{inspect_result.stderr}"
+          odie "#{image_uri} inspection returned an error!\n#{inspect_result.stderr}"
         end
       elsif !keep_old && base_index
         # The tag already exists and we are not passing `--keep-old`.
@@ -683,7 +688,7 @@ class GitHubPackages
           yield Digest::SHA256.hexdigest(base_index) if block_given? && (bottles - listed).empty?
           return
         else
-          odie "#{image_uri} already exists."
+          odie "#{image_uri} already exists!"
         end
       end
     end

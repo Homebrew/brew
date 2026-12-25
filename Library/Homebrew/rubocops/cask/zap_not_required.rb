@@ -4,7 +4,7 @@
 module RuboCop
   module Cop
     module Cask
-      # This cop replaces the `# No zap stanza required` comment with the
+      # Replaces the `# No zap stanza required` comment with the
       # auditable `zap :not_required` stanza.
       #
       # Example

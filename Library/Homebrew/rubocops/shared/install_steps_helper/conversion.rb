@@ -10,13 +10,13 @@ module RuboCop
 
         block_node.each_descendant(:send).each do |node|
           send_node = T.cast(node, RuboCop::AST::SendNode)
-          next if send_node.receiver.present? || send_node.method_name != :run
+          next if send_node.receiver.present? || !send_node.method?(:run)
 
           command = send_node.first_argument
           next unless command&.str_type?
           next if command.str_content != "{{HOMEBREW_BREW_FILE}}"
 
-          options = send_node.arguments.last
+          options = send_node.last_argument
           next unless options&.hash_type?
 
           args = T.cast(options, RuboCop::AST::HashNode).pairs.find do |pair|
@@ -72,18 +72,18 @@ module RuboCop
         return unless node.send_type?
 
         send_node = T.cast(node, RuboCop::AST::SendNode)
-        if rebuild_actions && send_node.receiver.nil? && send_node.method_name == :system
+        if rebuild_actions && send_node.receiver.nil? && send_node.method?(:system)
           return REBUILD_ACTION_STEP_LINES[send_node.source.gsub(/\s+/, " ")]
         end
 
-        if send_node.method_name == :mkpath && send_node.arguments.empty? && send_node.receiver
+        if send_node.method?(:mkpath) && send_node.arguments.empty? && send_node.receiver
           path = install_step_path(send_node.receiver)
           return mkdir_step_line(path, default_base)
         end
 
         if [:write, :atomic_write].include?(send_node.method_name)
           if send_node.receiver&.const_type? && send_node.receiver&.const_name == "File"
-            return if send_node.method_name != :write || send_node.arguments.length != 2
+            return if !send_node.method?(:write) || send_node.arguments.length != 2
 
             return write_step_line(
               install_step_path(send_node.arguments.fetch(0)),
@@ -113,11 +113,11 @@ module RuboCop
         when :mkdir, :mkdir_p
           return if send_node.arguments.length != 1
 
-          mkdir_step_line(install_step_path(send_node.arguments.first), default_base)
+          mkdir_step_line(install_step_path(send_node.first_argument), default_base)
         when :touch
           return if send_node.arguments.length != 1
 
-          touch_step_line(install_step_path(send_node.arguments.first), default_base)
+          touch_step_line(install_step_path(send_node.first_argument), default_base)
         when :mv
           return if send_node.arguments.length != 2
 
@@ -127,7 +127,7 @@ module RuboCop
         when :ln_s, :ln_sf
           return if send_node.arguments.length != 2
 
-          symlink_step_line(send_node.method_name == :ln_sf,
+          symlink_step_line(send_node.method?(:ln_sf),
                             install_step_path(send_node.arguments.fetch(0)),
                             install_step_path(send_node.arguments.fetch(1)),
                             default_source_base, default_target_base)

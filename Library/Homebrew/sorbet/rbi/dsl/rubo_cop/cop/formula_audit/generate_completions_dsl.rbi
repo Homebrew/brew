@@ -8,21 +8,18 @@
 class RuboCop::Cop::FormulaAudit::GenerateCompletionsDSL
   sig do
     params(
-      node: RuboCop::AST::Node,
-      pattern: T.any(String, Symbol),
-      kwargs: T.untyped,
-      block: T.untyped
-    ).returns(T.untyped)
+      node: ::RuboCop::AST::Node
+    ).returns(T::Enumerator[[::RuboCop::AST::SendNode, ::Symbol, ::String, ::RuboCop::AST::SendNode, ::String]])
   end
-  def correctable_shell_completion_node(node, *pattern, **kwargs, &block); end
-
   sig do
     params(
-      node: RuboCop::AST::Node,
-      pattern: T.any(String, Symbol),
-      kwargs: T.untyped,
-      block: T.untyped
-    ).returns(T.untyped)
+      node: ::RuboCop::AST::Node,
+      block: T.proc.params(arg0: ::RuboCop::AST::SendNode, arg1: ::Symbol, arg2: ::String, arg3: ::RuboCop::AST::SendNode, arg4: ::String).void
+    ).void
   end
-  def shell_completion_node(node, *pattern, **kwargs, &block); end
+  def correctable_shell_completion_node(node, &block); end
+
+  sig { params(node: ::RuboCop::AST::Node).returns(T::Enumerator[::RuboCop::AST::SendNode]) }
+  sig { params(node: ::RuboCop::AST::Node, block: T.proc.params(arg0: ::RuboCop::AST::SendNode).void).void }
+  def shell_completion_node(node, &block); end
 end

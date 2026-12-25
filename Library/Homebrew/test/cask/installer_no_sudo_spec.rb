@@ -31,7 +31,7 @@ RSpec.describe Cask::Installer, :cask do
       allow(macos_requirement).to receive(:satisfied?).and_return(false)
 
       expect { described_class.new(cask).check_requirements }
-        .to raise_error(Cask::CaskError, "macos-only-pkg: #{macos_requirement.message(type: :cask)}")
+        .to raise_error(Cask::CaskError, "macos-only-pkg: #{macos_requirement&.message(type: :cask)}")
     end
   end
 

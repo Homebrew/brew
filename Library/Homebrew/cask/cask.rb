@@ -194,6 +194,12 @@ module Cask
       end
     end
 
+    # Old tokens this cask may still be installed under, leaving out any installed from another tap.
+    sig { returns(T::Array[String]) }
+    def own_old_tokens
+      old_tokens.reject { |old_token| installed_name_from_other_tap(Caskroom.cask_installed_caskfile(old_token)) }
+    end
+
     sig { params(config: Config).void }
     def config=(config)
       @config = config
@@ -367,11 +373,12 @@ module Cask
 
     sig { returns(T.nilable(Pathname)) }
     def installed_caskfile
-      Caskroom.cask_installed_caskfile(token, old_tokens:)
+      Caskroom.cask_installed_caskfile(token, old_tokens: own_old_tokens)
     end
 
     sig { params(caskfile: T.nilable(Pathname)).returns(T.nilable(String)) }
-    def installed_name_from_other_tap(caskfile = installed_caskfile)
+    def installed_name_from_other_tap(caskfile = installed_caskfile ||
+      Caskroom.cask_installed_caskfile(token, old_tokens:))
       return if caskfile.nil? || tap.nil?
 
       installed_token = CaskLoader.token_from_path(caskfile)
@@ -383,7 +390,7 @@ module Cask
       return if from_tap && installed_name_from_other_tap
 
       # <caskroom_path>/.metadata/<version>/<timestamp>/Casks/<token>.{rb,json} -> <version>
-      Caskroom.cask_installed_version(token, old_tokens:)
+      Caskroom.cask_installed_version(token, old_tokens: own_old_tokens)
     end
 
     sig { void }
@@ -511,6 +518,7 @@ module Cask
     # Whether the cask has a version that can be checked against a single self-updating app.
     sig { returns(T::Boolean) }
     def auto_updates_app?
+      version = self.version
       !!(auto_updates == true && version.present? && !version.latest? && artifacts.one?(Artifact::App))
     end
 
@@ -521,7 +529,7 @@ module Cask
     }
     def outdated_version(greedy: false, greedy_latest: false, greedy_auto_updates: false, &on_self_update)
       # special case: tap version is not available
-      return if version.nil?
+      return unless (version = self.version)
 
       if version.latest?
         return installed_version if (greedy || greedy_latest) && outdated_download_sha?
@@ -887,7 +895,7 @@ module Cask
     def bundle_version
       return @bundle_version if @bundle_version
 
-      bundle_version = if (bundle = artifacts.find { |a| a.is_a?(Artifact::App) }&.target) &&
+      bundle_version = if (bundle = artifacts.grep(Artifact::App).first&.target) &&
                           (plist = Pathname("#{bundle}/Contents/Info.plist")) && plist.exist? && plist.readable?
         Homebrew::BundleVersion.from_info_plist(plist)
       end
@@ -912,6 +920,8 @@ module Cask
 
     sig { params(installed_version: String).returns(T::Boolean) }
     def recorded_version_outdated?(installed_version)
+      return false unless (version = self.version)
+
       recorded_short, recorded_build = installed_version.split(",")
       tap_short, *tap_builds = version.csv
       if recorded_short.blank? || recorded_build.blank? || tap_short.blank? || tap_builds.empty?
@@ -931,7 +941,8 @@ module Cask
     }
     def auto_updates_bundle_outdated?(installed_version, &on_self_update)
       caskfile = installed_caskfile
-      return false unless caskfile
+      version = self.version
+      return false if caskfile.nil? || version.nil?
 
       installed_cask = begin
         CaskLoader.load_from_installed_caskfile(caskfile, api_fallback: false)

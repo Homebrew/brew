@@ -581,7 +581,7 @@ module Homebrew
 
         Finding.new(
           append_indented_list(not_writable_dirs, <<~EOS),
-            Homebrew cannot write to the following directories:
+            The following directories are not writable by your user:
           EOS
           remediation: ownership_remediation([
             "sudo chown -R #{current_user} #{not_writable_dirs.join(" ")}",
@@ -597,14 +597,20 @@ module Homebrew
         return if !prefix_cellar.directory? || !repository_cellar.directory?
         return if File.identical?(prefix_cellar, repository_cellar)
 
-        other_cellar = File.identical?(HOMEBREW_CELLAR, repository_cellar) ? prefix_cellar : repository_cellar
+        # `brew.sh` uses the repository Cellar whenever it exists.
+        commands = ["ls #{repository_cellar}", "rm -rf #{repository_cellar}"]
         Finding.new(
           <<~EOS,
-            Homebrew found two Cellars.
-            This installation uses #{HOMEBREW_CELLAR}.
-            The other Cellar is at #{other_cellar}.
+            There are two Cellars.
+            Homebrew is using #{repository_cellar} and ignoring #{prefix_cellar}.
           EOS
-          remediation: "Check both directories for installed software before moving or deleting files.",
+          remediation: Finding::Remediation.new(
+            text:     append_indented_list(commands, <<~EOS),
+              You should delete #{repository_cellar} so Homebrew uses #{prefix_cellar}.
+              This deletes the formulae Homebrew is using now, so list them first and reinstall any you still need afterwards:
+            EOS
+            commands:,
+          ),
         )
       end
 
@@ -1442,7 +1448,7 @@ module Homebrew
         Finding.new(
           <<~EOS,
             Some kegs in your Cellar are not linked.
-            Formulae that depend on them may fail to build or run.
+            Formulae that depend on them will fail to build or run.
           EOS
           affects:     unlinked.map(&:to_s),
           remediation: Finding::Remediation.new(
@@ -1692,7 +1698,7 @@ module Homebrew
         return if !path.exist? || path.writable?
 
         Finding.new(
-          "Homebrew cannot write to the staging directory #{user_tilde(path.to_s)}.",
+          "The staging directory #{user_tilde(path.to_s)} is not writable.",
           remediation: ownership_remediation(["sudo chown -R #{current_user} #{user_tilde(path.to_s)}"]),
         )
       end
@@ -1971,14 +1977,7 @@ module Homebrew
 
       sig { params(commands: T::Array[String]).returns(Finding::Remediation) }
       def ownership_remediation(commands)
-        Finding::Remediation.new(
-          text:     <<~EOS,
-            If you own this installation, run:
-              #{commands.join("\n  ")}
-            For a managed installation, contact your administrator.
-          EOS
-          commands:,
-        )
+        Finding::Remediation.new(text: append_indented_list(commands, "To fix this, run:\n"), commands:)
       end
 
       sig { params(path: String).returns(Finding::Remediation) }

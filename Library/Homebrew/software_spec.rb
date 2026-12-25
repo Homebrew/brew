@@ -28,7 +28,7 @@ class SoftwareSpec
   sig { returns(T.nilable(String)) }
   attr_reader :full_name
 
-  sig { returns(T.nilable(T.any(Formula, Cask::Cask))) }
+  sig { returns(T.nilable(Formula)) }
   attr_reader :owner
 
   sig { returns(BuildOptions) }
@@ -58,11 +58,11 @@ class SoftwareSpec
   sig { returns(T::Array[CompilerFailure]) }
   attr_reader :compiler_failures
 
-  def_delegators :@resource, :stage, :fetch, :verify_download_integrity, :source_modified_time,
-                 :cached_download, :clear_cache, :checksum, :mirrors, :specs, :using, :version, :mirror,
-                 :downloader, :download_queue_name, :download_queue_type
-
-  def_delegators :@resource, :sha256
+  delegate [
+    :stage, :fetch, :verify_download_integrity, :source_modified_time,
+    :cached_download, :clear_cache, :checksum, :mirrors, :specs, :using, :version, :mirror,
+    :downloader, :download_queue_name, :download_queue_type, :sha256
+  ] => :@resource
 
   sig { params(flags: T::Array[String]).void }
   def initialize(flags: [])
@@ -70,7 +70,7 @@ class SoftwareSpec
 
     @name = T.let(nil, T.nilable(String))
     @full_name = T.let(nil, T.nilable(String))
-    @owner = T.let(nil, T.nilable(T.any(Formula, Cask::Cask)))
+    @owner = T.let(nil, T.nilable(Formula))
     @on_system_blocks_exist = T.let(nil, T.nilable(TrueClass))
 
     # Ensure this is synced with `initialize_dup` and `freeze` (excluding simple objects like integers and booleans)
@@ -131,7 +131,7 @@ class SoftwareSpec
     super
   end
 
-  sig { params(owner: T.any(Formula, Cask::Cask)).void }
+  sig { params(owner: Formula).void }
   def owner=(owner)
     @name = owner.name
     @full_name = owner.full_name
@@ -141,7 +141,7 @@ class SoftwareSpec
     resources.each_value do |r|
       r.owner = self
       next if r.version
-      next if version.nil?
+      next unless (version = self.version)
 
       r.version(version.head? ? Version.new("HEAD") : version.dup)
     end

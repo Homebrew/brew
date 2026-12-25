@@ -1,6 +1,7 @@
 # typed: strict
 # frozen_string_literal: true
 
+require "utils/github/actions"
 require "utils/github/api"
 require "utils/output"
 require "cask/ci/runner_matrix/selection"
@@ -51,6 +52,9 @@ module Cask
 
         check_size!(cask_names.size)
         skip_install ||= labels.include?("ci-skip-install")
+        test_args = []
+        test_args << "--skip-install" if skip_install
+        test_args << "--skip-livecheck" if labels.include?("ci-skip-livecheck")
         audit_exceptions = {
           "ci-skip-homepage"         => %w[homepage_https_availability homepage_domain_age],
           "ci-skip-livecheck"        => LIVECHECK_AUDITS,
@@ -67,41 +71,30 @@ module Cask
           path = CaskLoader.find_cask_in_tap(cask_token, tap).relative_path_from(tap.path)
           testing_cask = tap.core_cask_tap? ? cask_token : "#{tap.name}/#{cask_token}"
 
-          audit_args = ["--online"]
           added = new_cask || added_casks.include?("#{tap.name}/#{cask_token}") ||
                   (tap == default_tap && added_casks.include?(cask_token))
-          audit_args << "--new" if added
 
           cask = CaskLoader.from_tap_path(tap.path/path)
 
           runners = runners(cask:)
-          puts "::warning file=#{path}::No CI runner supports this cask, so it will not be tested." if runners.empty?
-
-          # `macos-15` intermittently fails `signing` on notarized artifacts that other
-          # macOS runners accept, e.g. https://github.com/Homebrew/homebrew-cask/pull/294364,
-          # so skip it there when another macOS runner audits the same URL.
-          macos_urls = runners.reject { |runner| runner.fetch(:symbol) == :linux }.to_h do |runner|
-            tag = ::Utils::Bottles::Tag.new(system: runner.fetch(:symbol).to_sym, arch: runner.fetch(:arch).to_sym)
-            [runner.fetch(:symbol), cask.refresh_for_tag(tag) { cask.url.to_s }]
+          if runners.empty?
+            puts "::warning file=#{GitHub::Actions.escape_property(path.to_s)}::" \
+                 "No CI runner supports this cask, so it will not be tested."
           end
-          skip_sequoia_signing = macos_urls.except(:sequoia).value?(macos_urls[:sequoia])
 
+          skip_sequoia_signing = skip_sequoia_signing?(cask, runners)
           runners.map do |runner|
             runner_audit_exceptions = audit_exceptions.dup
             runner_audit_exceptions << "signing" if skip_sequoia_signing && runner.fetch(:symbol) == :sequoia
-            runner_audit_args = audit_args.dup
+            runner_audit_args = ["--online"]
+            runner_audit_args << "--new" if added
             runner_audit_args << "--except" << runner_audit_exceptions.join(",") if runner_audit_exceptions.any?
 
-            test_bot_args = ["--only-casks"]
-            test_bot_args << "--added-casks=#{testing_cask}" if added
-            test_bot_args << "--skip-install" if skip_install
-            if labels.include?("ci-skip-livecheck")
-              test_bot_args << "--skip-livecheck"
-              runner_audit_exceptions -= LIVECHECK_AUDITS
-            end
+            test_bot_args = ["--only-casks", ("--added-casks=#{testing_cask}" if added), *test_args].compact
+            runner_audit_exceptions -= LIVECHECK_AUDITS if labels.include?("ci-skip-livecheck")
             test_bot_args << "--except=#{runner_audit_exceptions.join(",")}" if runner_audit_exceptions.any?
 
-            runner_output = {
+            {
               name:          "test #{cask_token} (#{runner.fetch(:name)}, #{runner.fetch(:arch)})",
               tap:           tap.name,
               testing_casks: testing_cask,
@@ -115,20 +108,31 @@ module Cask
               fetch_args:    [],
               skip_install:,
               runner:        runner.fetch(:name),
-            }
-            if runner.fetch(:symbol) == :linux
-              runner_output[:container] = {
-                image:   "ghcr.io/homebrew/brew:main",
-                options: "--user=linuxbrew",
-              }
-            end
-
-            runner_output
+              container:     if runner.fetch(:symbol) == :linux
+                               {
+                                 image:   "ghcr.io/homebrew/brew:main",
+                                 options: "--user=linuxbrew",
+                               }
+              end,
+            }.compact
           end
         end
         check_size!(jobs.size)
         jobs
       end
+
+      sig { params(cask: Cask, runners: T::Array[Runner]).returns(T::Boolean) }
+      def self.skip_sequoia_signing?(cask, runners)
+        # `macos-15` intermittently fails `signing` on notarized artifacts that other
+        # macOS runners accept, e.g. https://github.com/Homebrew/homebrew-cask/pull/294364,
+        # so skip it there when another macOS runner audits the same URL.
+        macos_urls = runners.reject { |runner| runner.fetch(:symbol) == :linux }.to_h do |runner|
+          tag = ::Utils::Bottles::Tag.new(system: runner.fetch(:symbol).to_sym, arch: runner.fetch(:arch).to_sym)
+          [runner.fetch(:symbol), cask.refresh_for_tag(tag) { cask.url.to_s }]
+        end
+        macos_urls.except(:sequoia).value?(macos_urls[:sequoia])
+      end
+      private_class_method :skip_sequoia_signing?
     end
   end
 end

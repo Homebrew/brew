@@ -3,9 +3,7 @@
 
 require "rubocops/bottle"
 
-RSpec.describe RuboCop::Cop::FormulaAudit::BottleFormat do
-  subject(:cop) { described_class.new }
-
+RSpec.describe RuboCop::Cop::FormulaAudit::BottleFormat, :config do
   it "reports no offenses for `bottle :unneeded`" do
     expect_no_offenses(<<~RUBY)
       class Foo < Formula
@@ -23,7 +21,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::BottleFormat do
 
         bottle do
           sha256 "faceb00c" => :big_sur
-          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/BottleFormat: `sha256` should use new syntax
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `sha256` should use new syntax
         end
       end
     RUBY
@@ -45,9 +43,9 @@ RSpec.describe RuboCop::Cop::FormulaAudit::BottleFormat do
         bottle do
           rebuild 4
           sha256 "faceb00c" => :big_sur
-          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/BottleFormat: `sha256` should use new syntax
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `sha256` should use new syntax
           sha256 "deadbeef" => :monterey
-          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/BottleFormat: `sha256` should use new syntax
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `sha256` should use new syntax
         end
       end
     RUBY
@@ -72,15 +70,16 @@ RSpec.describe RuboCop::Cop::FormulaAudit::BottleFormat do
 
         bottle do
           cellar :any
-          ^^^^^^^^^^^ FormulaAudit/BottleFormat: `cellar` should be a parameter to `sha256`
+          ^^^^^^^^^^^ `cellar` should be a parameter to `sha256`
           rebuild 4
           sha256 "faceb00c" => :big_sur
-          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/BottleFormat: `sha256` should use new syntax
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `sha256` should use new syntax
           sha256 "deadbeef" => :monterey
-          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/BottleFormat: `sha256` should use new syntax
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `sha256` should use new syntax
         end
       end
     RUBY
+
     expect_correction(<<~RUBY)
       class Foo < Formula
         url "https://brew.sh/foo-1.0.tgz"
@@ -101,12 +100,13 @@ RSpec.describe RuboCop::Cop::FormulaAudit::BottleFormat do
 
         bottle do
           cellar :any
-          ^^^^^^^^^^^ FormulaAudit/BottleFormat: `cellar` should be a parameter to `sha256`
+          ^^^^^^^^^^^ `cellar` should be a parameter to `sha256`
           sha256 "faceb00c" => :big_sur
-          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/BottleFormat: `sha256` should use new syntax
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `sha256` should use new syntax
         end
       end
     RUBY
+
     expect_correction(<<~RUBY)
       class Foo < Formula
         url "https://brew.sh/foo-1.0.tgz"
@@ -125,15 +125,16 @@ RSpec.describe RuboCop::Cop::FormulaAudit::BottleFormat do
 
         bottle do
           cellar "/usr/local/Cellar"
-          ^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/BottleFormat: `cellar` should be a parameter to `sha256`
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^ `cellar` should be a parameter to `sha256`
           rebuild 4
           sha256 "faceb00c" => :big_sur
-          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/BottleFormat: `sha256` should use new syntax
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `sha256` should use new syntax
           sha256 "deadbeef" => :monterey
-          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/BottleFormat: `sha256` should use new syntax
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `sha256` should use new syntax
         end
       end
     RUBY
+
     expect_correction(<<~RUBY)
       class Foo < Formula
         url "https://brew.sh/foo-1.0.tgz"

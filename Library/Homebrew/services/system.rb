@@ -15,7 +15,7 @@ module Homebrew
       @user = T.let(nil, T.nilable(String))
 
       LAUNCHCTL_DOMAIN_ACTION_NOT_SUPPORTED = 125
-      MISSING_DAEMON_MANAGER_EXCEPTION_MESSAGE = "`brew services` is supported only on macOS or Linux (with systemd)."
+      MISSING_DAEMON_MANAGER_EXCEPTION_MESSAGE = "`brew services` is supported only on macOS or Linux (with systemd)!"
 
       # Path to launchctl binary.
       sig { returns(T.nilable(Pathname)) }

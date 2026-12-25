@@ -134,7 +134,7 @@ module Cask
 
     sig { params(cask: ::Cask::Cask).returns(T.nilable(String)) }
     def self.record_caveats(cask)
-      caveats = cask.caveats
+      caveats = cask.caveats.to_s
       return if caveats.empty?
 
       Homebrew.messages.record_caveats(cask.token, caveats)
@@ -245,12 +245,12 @@ module Cask
     # Installed casks to remove before exercising this cask in CI.
     sig { returns(T::Array[String]) }
     def installed_conflicts
-      @cask.conflicts_with&.dig(:cask).to_a.select { |token| installed_cask_conflict(token) }
+      @cask.conflicts_with.to_h.fetch(:cask, []).select { |token| installed_cask_conflict(token) }
     end
 
     sig { void }
     def check_conflicts
-      @cask.conflicts_with&.dig(:cask).to_a.each do |token|
+      @cask.conflicts_with.to_h.fetch(:cask, []).each do |token|
         conflict = installed_cask_conflict(token)
         raise CaskConflictError.new(@cask, conflict) if conflict
       end
@@ -367,7 +367,7 @@ module Cask
       end
 
       save_config_file
-      save_download_sha if @cask.version.latest?
+      save_download_sha if @cask.version&.latest?
     rescue => e
       # A failed rollback keeps what it restored: purging here would delete
       # the only remaining copy of the previously installed version.
@@ -434,16 +434,16 @@ module Cask
 
     sig { void }
     def check_arch_requirements
-      return if @cask.depends_on.arch.nil?
+      return if (arches = @cask.depends_on.arch).nil?
 
       @current_arch = T.let(@current_arch, T.nilable(T::Hash[Symbol, T.nilable(T.any(Symbol, Integer))]))
       @current_arch ||= { type: Hardware::CPU.type, bits: Hardware::CPU.bits }
-      return if @cask.depends_on.arch.any? do |arch|
+      return if arches.any? do |arch|
         arch[:type] == @current_arch[:type] &&
         Array(arch[:bits]).include?(@current_arch[:bits])
       end
 
-      architectures = @cask.depends_on.arch.join(", ")
+      architectures = arches.join(", ")
       raise CaskError,
             "#{@cask}: This cask depends on hardware architecture being one of " \
             "[#{architectures}], but you are running #{@current_arch}."
@@ -656,7 +656,7 @@ module Cask
       previous_metadata = cask.metadata_versioned_path/".previous"
       links = T.let({}, T::Hash[Pathname, Pathname])
       ::Utils::Interrupts.ignore do
-        installed.staged_path.rename(cask.staged_path)
+        installed.staged_path.rename(cask.staged_path.to_s)
         begin
           installed.artifacts.grep(Artifact::Symlinked).each do |artifact|
             target = artifact.target
@@ -676,7 +676,7 @@ module Cask
           Tab.clear_cache
           previous_metadata.rename(installed.metadata_versioned_path.to_s) if previous_metadata.exist?
           FileUtils.rm_rf(cask.metadata_versioned_path)
-          cask.staged_path.rename(installed.staged_path)
+          cask.staged_path.rename(installed.staged_path.to_s)
           links.each { |target, link| FileUtils.ln_sf(link, target) }
           raise
         end
@@ -708,12 +708,6 @@ module Cask
       completed = false
       load_installed_caskfile!
       oh1 "Uninstalling Cask #{Formatter.identifier(@cask)}"
-      if !reinstall? && !upgrade? && @installed_uninstall_artifacts_missing && artifacts.empty?
-        opoo <<~EOS
-          No uninstall artifact metadata is available for Cask '#{@cask}'.
-          Homebrew will remove its records, but files installed by the Cask may remain.
-        EOS
-      end
       uninstall_artifacts(clear: true, successor:)
       if !reinstall? && !upgrade?
         remove_tabfile
@@ -811,6 +805,13 @@ module Cask
         .void
     }
     def uninstall_artifacts(clear: false, successor: nil, quit: true, zap_stanzas: [])
+      if !reinstall? && !upgrade? && @installed_uninstall_artifacts_missing && artifacts.empty?
+        opoo <<~EOS
+          No uninstall artifact metadata is available for Cask '#{@cask}'.
+          Homebrew will remove its records, but files installed by the Cask may remain.
+        EOS
+      end
+
       odebug "Uninstalling artifacts"
       artifact_count = ::Utils.pluralize("artifact", artifacts.length, include_count: true)
       odebug "#{artifact_count} defined", artifacts
@@ -926,7 +927,7 @@ module Cask
       ohai "Purging files for version #{@cask.version} of Cask #{@cask}"
 
       # versioned staged distribution
-      gain_permissions_remove(@cask.staged_path) if @cask.staged_path&.exist?
+      gain_permissions_remove(@cask.staged_path) if @cask.staged_path.exist?
 
       # Cask metadata
       if @cask.metadata_versioned_path.directory?
@@ -1074,11 +1075,11 @@ module Cask
 
     sig { void }
     def prelude
-      # A conflicting cask may have been installed since, e.g. earlier in the same command.
-      return check_conflicts if @ran_prelude
+      # Check every time as a conflicting cask may have been installed since, e.g. earlier in the same command.
+      check_conflicts
+      return if @ran_prelude
 
       check_deprecate_disable
-      check_conflicts
       check_requirements
       # Dependencies need the downloaded container, so they are checked after
       # downloading rather than downloading outside the download queue here.
@@ -1196,12 +1197,9 @@ module Cask
 
     sig { params(installed_caskfile: Pathname).returns(T::Boolean) }
     def installed_uninstall_artifacts_missing?(installed_caskfile)
-      return false unless CaskLoader.installed_json_caskfile?(installed_caskfile)
+      return false if installed_caskfile.extname != ".json"
 
-      installed_json = CaskLoader.load_installed_json(installed_caskfile)
-      return false if installed_json.nil? || installed_json.key?("artifacts")
-
-      CaskLoader.load_installed_tab(@cask).uninstall_artifacts.blank?
+      !CaskLoader.load_installed_json(installed_caskfile)&.key?("artifacts")
     end
   end
 end

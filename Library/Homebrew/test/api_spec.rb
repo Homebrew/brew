@@ -114,7 +114,7 @@ RSpec.describe Homebrew::API do
         target.write json
 
         expect { described_class.fetch_json_api_file("foo.jws.json", target:) }
-          .to raise_error(SystemExit).and output(/Homebrew could not verify the data/).to_stderr
+          .to raise_error(SystemExit).and output(/Failed to verify the data/).to_stderr
         expect(target.read).to eq json
       end
     end
@@ -192,7 +192,9 @@ RSpec.describe Homebrew::API do
     def stub_curl(status:, etag: "")
       allow(Utils::Curl).to receive(:curl_download) do |*args, to:, **|
         curl_args.replace(args)
-        File.write(args.fetch(args.index("--etag-save") + 1), etag) if etag && args.include?("--etag-save")
+        if etag && args.include?("--etag-save")
+          File.write(args.drop_while { |arg| arg != "--etag-save" }.fetch(1), etag)
+        end
         to.write json if status == 200
         curl_result(status)
       end
@@ -361,7 +363,7 @@ RSpec.describe Homebrew::API do
         allow(described_class).to receive(:opoo)
         allow(Utils::Curl).to receive(:curl_download) do |*args, to:, **|
           to.write '{"partial":'
-          File.write(args.fetch(args.index("--etag-save") + 1), 'W/"partial"')
+          File.write(args.drop_while { |arg| arg != "--etag-save" }.fetch(1), 'W/"partial"')
           raise ErrorDuringExecution.new(["curl"], status: 18)
         end
 
@@ -571,7 +573,7 @@ RSpec.describe Homebrew::API do
     it "raises when the envelope signature does not verify" do
       target.write envelope_json('{"foo":"bar"}', signature: sign_payload('{"foo":"evil"}'))
       expect { fetch_target }.to raise_error(SystemExit)
-        .and output(/Homebrew could not verify the data \(signature mismatch\)/).to_stderr
+        .and output(/Failed to verify the data \(signature mismatch\)/).to_stderr
     end
   end
 

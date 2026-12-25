@@ -278,7 +278,7 @@ RSpec.describe Homebrew::TestBot::Formulae do
       it "writes a warning annotation" do
         expect { formulae.annotate_added_dependencies(test_formula) }.to output(<<~EOS).to_stdout
           ::warning file=#{test_formula.path.relative_path_from(repository)},line=7,\
-          title=foo: dependency impact::Recursive runtime dependencies on #{Utils::Bottles.tag}: \
+          title=foo%3A dependency impact::Recursive runtime dependencies on #{Utils::Bottles.tag}: \
           3 added, 0 removed (net change: 3). Installed size change: +1.9MB. \
           Added: `bar`, `baz`, `recommended`.
         EOS
@@ -339,7 +339,7 @@ RSpec.describe Homebrew::TestBot::Formulae do
       commit_impact_formulae
       warning = [
         "::warning file=Formula/foo.rb,line=4,",
-        "title=foo: dependency impact::Recursive runtime dependencies on #{Utils::Bottles.tag}: ",
+        "title=foo%3A dependency impact::Recursive runtime dependencies on #{Utils::Bottles.tag}: ",
         "1 added, 1 removed (net change: 0). Installed size change: +1MB. ",
         "Added: `openssl@4`. Removed: `openssl@3`.\n",
       ].join
@@ -352,7 +352,7 @@ RSpec.describe Homebrew::TestBot::Formulae do
       commit_impact_formulae
       warning = [
         "::warning file=Formula/foo.rb,line=3,",
-        "title=foo: dependency impact::Recursive runtime dependencies on #{Utils::Bottles.tag}: ",
+        "title=foo%3A dependency impact::Recursive runtime dependencies on #{Utils::Bottles.tag}: ",
         "1 added, 2 removed (net change: -1). Installed size change: unknown (1 unknown size). ",
         "Added: `openssl@4`. Removed: `libssh2`, `openssl@3`.\n",
       ].join
@@ -427,7 +427,7 @@ RSpec.describe Homebrew::TestBot::Formulae do
       it "finds a deleted dependency declared without its tap prefix" do
         warning = [
           "::warning file=Formula/foo.rb,line=3,",
-          "title=foo: dependency impact::",
+          "title=foo%3A dependency impact::",
           "Recursive runtime dependencies on #{Utils::Bottles.tag}: ",
           "1 added, 2 removed (net change: -1). Installed size change: unknown (1 unknown size). ",
           "Added: `homebrew/test-bot/openssl@4`. ",
@@ -509,7 +509,7 @@ RSpec.describe Homebrew::TestBot::Formulae do
     it "reports the replacement and net size without counting shared dependencies" do
       warning = [
         "::warning file=#{current.path.relative_path_from(repository)},line=3,",
-        "title=foo: dependency impact::Recursive runtime dependencies on #{Utils::Bottles.tag}: ",
+        "title=foo%3A dependency impact::Recursive runtime dependencies on #{Utils::Bottles.tag}: ",
         "1 added, 1 removed (net change: 0). Installed size change: +1MB. ",
         "Added: `openssl@4`. Removed: `openssl@3`.\n",
       ].join
@@ -575,7 +575,7 @@ RSpec.describe Homebrew::TestBot::Formulae do
       it "reports the combined growth without subtracting the retained dependency" do
         warning = [
           "::warning file=#{current.path.relative_path_from(repository)},line=3,",
-          "title=foo: dependency impact::Recursive runtime dependencies on #{Utils::Bottles.tag}: ",
+          "title=foo%3A dependency impact::Recursive runtime dependencies on #{Utils::Bottles.tag}: ",
           "2 added, 0 removed (net change: 2). Installed size change: +24.5MB. ",
           "Added: `consumer`, `openssl@4`.\n",
         ].join
@@ -670,7 +670,7 @@ RSpec.describe Homebrew::TestBot::Formulae do
       write_bottle_json(tap_path, alternative_tag(tag), "d" * 64)
       old_formula = all_bottle_formula(formula_path)
       warning = [
-        "::warning file=Formula/foo.rb,line=8,title=foo: missing :all bottle::",
+        "::warning file=Formula/foo.rb,line=8,title=foo%3A missing %3Aall bottle::",
         "This formula had an `:all` bottle but the #{tag} test-bot bottle is platform-specific ",
         "(cellar `any_skip_relocation`, sha256 `#{sha256}`). ",
         "If the final bottle merge cannot create a new `:all` bottle, expect publishing without one anyway; ",
@@ -698,7 +698,7 @@ RSpec.describe Homebrew::TestBot::Formulae do
       old_formula = all_bottle_formula(formula_path)
 
       expect { formulae.annotate_missing_all_bottle(old_formula, bottle_dir: tap_path) }
-        .to output(/title=foo: missing :all bottle::.*sha256 `#{sha256}`/).to_stdout
+        .to output(/title=foo%3A missing %3Aall bottle::.*sha256 `#{sha256}`/).to_stdout
     end
 
     it "does not write a warning annotation when platform bottles can become an all bottle" do
@@ -748,6 +748,7 @@ RSpec.describe Homebrew::TestBot::Formulae do
     it "keeps verifying the attestations of the bottles it installs" do
       allow(Formula).to receive(:[]).with("portable-zlib").and_return(instance_double(Formula))
       allow(Dependency).to receive(:expand).and_return([])
+      ENV["HOMEBREW_NO_VERIFY_ATTESTATIONS"] = nil
 
       formulae.portable_formula!("portable-zlib", args: instance_double(Homebrew::Cmd::TestBotCmd::Args))
 

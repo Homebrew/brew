@@ -125,6 +125,11 @@ RSpec.describe Cask::List, :cask do
         Missing App: #{caffeine_app}
       EOS
     end
+
+    it "warns about a Cask whose installed caskfile cannot be loaded" do
+      expect { described_class.list_casks(Cask::Cask.new("local-caffeine")) }
+        .to output(/Cask 'local-caffeine' is unreadable: try reinstalling it/).to_stderr
+    end
   end
 
   describe "TAP_AND_NAME_COMPARISON" do

@@ -22,7 +22,7 @@ RSpec.describe Homebrew::Cmd::Services::RestartSubcommand do
 
     it "starts if services are not loaded", :aggregate_failures do
       expect(Homebrew::Services::Cli).not_to receive(:run)
-      expect(Homebrew::Services::Cli).not_to receive(:stop)
+      expect(Homebrew::Services::Cli).not_to receive(:stop_service)
       expect(Homebrew::Services::Cli).to receive(:start).once
       expect { restart_service(loaded: false) }.not_to raise_error
     end
@@ -30,14 +30,14 @@ RSpec.describe Homebrew::Cmd::Services::RestartSubcommand do
     it "starts if services are loaded with file", :aggregate_failures do
       expect(Homebrew::Services::Cli).not_to receive(:run)
       expect(Homebrew::Services::Cli).to receive(:start).once
-      expect(Homebrew::Services::Cli).to receive(:stop).once
+      expect(Homebrew::Services::Cli).to receive(:stop_service).once
       expect { restart_service(loaded: true, file: true) }.not_to raise_error
     end
 
     it "runs if services are loaded without file", :aggregate_failures do
       expect(Homebrew::Services::Cli).not_to receive(:start)
       expect(Homebrew::Services::Cli).to receive(:run).once
-      expect(Homebrew::Services::Cli).to receive(:stop).once
+      expect(Homebrew::Services::Cli).to receive(:stop_service).once
       expect { restart_service(loaded: true, file: false) }.not_to raise_error
     end
   end

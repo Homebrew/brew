@@ -24,8 +24,9 @@ module Homebrew
           Homebrew upgrades outdated dependants and reinstalls those with broken library
           links. Set `HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1` to skip this check.
 
-          Homebrew runs `brew cleanup` for the reinstalled packages and every 30 days
-          for all packages. Set `HOMEBREW_NO_INSTALL_CLEANUP=1` to skip automatic cleanup.
+          Homebrew runs `brew cleanup` for the reinstalled packages and, every
+          `$HOMEBREW_CLEANUP_PERIODIC_FULL_DAYS` days, for all packages.
+          Set `HOMEBREW_NO_INSTALL_CLEANUP=1` to skip automatic cleanup.
 
           In a terminal, Homebrew asks for confirmation if the plan includes
           dependencies or dependants. It skips the prompt in non-interactive sessions.
@@ -154,7 +155,7 @@ module Homebrew
 
         casks = casks.filter_map do |cask|
           if cask.pinned?
-            onoe "#{cask.full_name} is pinned. You must unpin it to reinstall."
+            ofail "#{cask.full_name} is pinned. You must unpin it to reinstall."
             next
           end
           cask
@@ -171,7 +172,7 @@ module Homebrew
 
           reinstall_contexts = formulae.filter_map do |formula|
             if formula.pinned?
-              onoe "#{formula.full_name} is pinned. You must unpin it to reinstall."
+              ofail "#{formula.full_name} is pinned. You must unpin it to reinstall."
               next
             end
             Migrator.migrate_if_needed(formula, force:)

@@ -351,11 +351,10 @@ module Homebrew
           dependents.sort!
 
           dependents -= @tested_formulae
-          dependents = dependents.map { |d| Formulary.factory(d) }
-
-          dependents = dependents.zip(dependents.map do |f|
-            f.deps.reject { |dependency| dependency.implicit? || dependency.optional? }
-          end)
+          dependents = dependents.map do |d|
+            f = Formulary.factory(d)
+            [f, f.deps.reject { |dependency| dependency.implicit? || dependency.optional? }]
+          end
 
           # Defer formulae which could be tested later
           # i.e. formulae that also depend on something else yet to be built in this test run.

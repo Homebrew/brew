@@ -3,9 +3,7 @@
 
 require "rubocops/deprecate_disable"
 
-RSpec.describe RuboCop::Cop::FormulaAudit::DeprecateDisableReason do
-  subject(:cop) { described_class.new }
-
+RSpec.describe RuboCop::Cop::FormulaAudit::DeprecateDisableReason, :config do
   context "when auditing `deprecate!`" do
     it "reports no offenses if `reason` is acceptable" do
       expect_no_offenses(<<~RUBY)
@@ -48,7 +46,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::DeprecateDisableReason do
         class Foo < Formula
           url 'https://brew.sh/foo-1.0.tgz'
           deprecate!
-          ^^^^^^^^^^ FormulaAudit/DeprecateDisableReason: Add a reason for deprecation: `deprecate! because: "..."`
+          ^^^^^^^^^^ Add a reason for deprecation: `deprecate! because: "..."`
         end
       RUBY
     end
@@ -58,7 +56,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::DeprecateDisableReason do
         class Foo < Formula
           url 'https://brew.sh/foo-1.0.tgz'
           deprecate! date: "2020-08-28"
-          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/DeprecateDisableReason: Add a reason for deprecation: `deprecate! because: "..."`
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Add a reason for deprecation: `deprecate! because: "..."`
         end
       RUBY
     end
@@ -68,7 +66,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::DeprecateDisableReason do
         class Foo < Formula
           url 'https://brew.sh/foo-1.0.tgz'
           deprecate! because: "it is broken"
-                              ^^^^^^^^^^^^^^ FormulaAudit/DeprecateDisableReason: Do not start the reason with `it`
+                              ^^^^^^^^^^^^^^ Do not start the reason with `it`
         end
       RUBY
 
@@ -85,7 +83,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::DeprecateDisableReason do
         class Foo < Formula
           url 'https://brew.sh/foo-1.0.tgz'
           deprecate! date: "2020-08-28", because: "it is broken"
-                                                  ^^^^^^^^^^^^^^ FormulaAudit/DeprecateDisableReason: Do not start the reason with `it`
+                                                  ^^^^^^^^^^^^^^ Do not start the reason with `it`
         end
       RUBY
 
@@ -102,7 +100,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::DeprecateDisableReason do
         class Foo < Formula
           url 'https://brew.sh/foo-1.0.tgz'
           deprecate! because: "is broken."
-                              ^^^^^^^^^^^^ FormulaAudit/DeprecateDisableReason: Do not end the reason with a punctuation mark
+                              ^^^^^^^^^^^^ Do not end the reason with a punctuation mark
         end
       RUBY
 
@@ -119,7 +117,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::DeprecateDisableReason do
         class Foo < Formula
           url 'https://brew.sh/foo-1.0.tgz'
           deprecate! because: "is broken!"
-                              ^^^^^^^^^^^^ FormulaAudit/DeprecateDisableReason: Do not end the reason with a punctuation mark
+                              ^^^^^^^^^^^^ Do not end the reason with a punctuation mark
         end
       RUBY
 
@@ -136,7 +134,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::DeprecateDisableReason do
         class Foo < Formula
           url 'https://brew.sh/foo-1.0.tgz'
           deprecate! because: "is broken?"
-                              ^^^^^^^^^^^^ FormulaAudit/DeprecateDisableReason: Do not end the reason with a punctuation mark
+                              ^^^^^^^^^^^^ Do not end the reason with a punctuation mark
         end
       RUBY
 
@@ -153,7 +151,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::DeprecateDisableReason do
         class Foo < Formula
           url 'https://brew.sh/foo-1.0.tgz'
           deprecate! date: "2020-08-28", because: "is broken."
-                                                  ^^^^^^^^^^^^ FormulaAudit/DeprecateDisableReason: Do not end the reason with a punctuation mark
+                                                  ^^^^^^^^^^^^ Do not end the reason with a punctuation mark
         end
       RUBY
 
@@ -208,7 +206,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::DeprecateDisableReason do
         class Foo < Formula
           url 'https://brew.sh/foo-1.0.tgz'
           disable!
-          ^^^^^^^^ FormulaAudit/DeprecateDisableReason: Add a reason for disabling: `disable! because: "..."`
+          ^^^^^^^^ Add a reason for disabling: `disable! because: "..."`
         end
       RUBY
     end
@@ -218,7 +216,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::DeprecateDisableReason do
         class Foo < Formula
           url 'https://brew.sh/foo-1.0.tgz'
           disable! date: "2020-08-28"
-          ^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/DeprecateDisableReason: Add a reason for disabling: `disable! because: "..."`
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^ Add a reason for disabling: `disable! because: "..."`
         end
       RUBY
     end
@@ -228,7 +226,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::DeprecateDisableReason do
         class Foo < Formula
           url 'https://brew.sh/foo-1.0.tgz'
           disable! because: "it is broken"
-                            ^^^^^^^^^^^^^^ FormulaAudit/DeprecateDisableReason: Do not start the reason with `it`
+                            ^^^^^^^^^^^^^^ Do not start the reason with `it`
         end
       RUBY
 
@@ -245,7 +243,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::DeprecateDisableReason do
         class Foo < Formula
           url 'https://brew.sh/foo-1.0.tgz'
           disable! date: "2020-08-28", because: "it is broken"
-                                                ^^^^^^^^^^^^^^ FormulaAudit/DeprecateDisableReason: Do not start the reason with `it`
+                                                ^^^^^^^^^^^^^^ Do not start the reason with `it`
         end
       RUBY
 
@@ -262,7 +260,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::DeprecateDisableReason do
         class Foo < Formula
           url 'https://brew.sh/foo-1.0.tgz'
           disable! because: "is broken."
-                            ^^^^^^^^^^^^ FormulaAudit/DeprecateDisableReason: Do not end the reason with a punctuation mark
+                            ^^^^^^^^^^^^ Do not end the reason with a punctuation mark
         end
       RUBY
 
@@ -279,7 +277,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::DeprecateDisableReason do
         class Foo < Formula
           url 'https://brew.sh/foo-1.0.tgz'
           disable! because: "is broken!"
-                            ^^^^^^^^^^^^ FormulaAudit/DeprecateDisableReason: Do not end the reason with a punctuation mark
+                            ^^^^^^^^^^^^ Do not end the reason with a punctuation mark
         end
       RUBY
 
@@ -296,7 +294,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::DeprecateDisableReason do
         class Foo < Formula
           url 'https://brew.sh/foo-1.0.tgz'
           disable! because: "is broken?"
-                            ^^^^^^^^^^^^ FormulaAudit/DeprecateDisableReason: Do not end the reason with a punctuation mark
+                            ^^^^^^^^^^^^ Do not end the reason with a punctuation mark
         end
       RUBY
 
@@ -313,7 +311,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::DeprecateDisableReason do
         class Foo < Formula
           url 'https://brew.sh/foo-1.0.tgz'
           disable! date: "2020-08-28", because: "is broken."
-                                                ^^^^^^^^^^^^ FormulaAudit/DeprecateDisableReason: Do not end the reason with a punctuation mark
+                                                ^^^^^^^^^^^^ Do not end the reason with a punctuation mark
         end
       RUBY
 

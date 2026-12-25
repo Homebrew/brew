@@ -14,7 +14,7 @@ module Homebrew
 
       cmd_args do
         description <<~EOS
-          Show the location of Homebrew's Git repository.
+          Show the location of Homebrew's `git`(1) repository.
           With a tap name, show the directory for <user>`/`<repo>.
         EOS
 

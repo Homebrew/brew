@@ -15,10 +15,9 @@ lock()
   if [[ ! -w "${lock_dir}" ]]
   then
     odie <<EOS
-Homebrew cannot create a lock for \`brew ${command_name_and_args}\` in ${lock_dir}.
-If you own this installation, run:
+Cannot create a lock for \`brew ${command_name_and_args}\` in ${lock_dir}.
+To fix this, run:
   sudo chown -R ${USER-\$(whoami)} ${HOMEBREW_PREFIX}/var/homebrew
-For a managed installation, contact your administrator.
 EOS
   fi
   # 200 is the file descriptor (FD) used in the lock.

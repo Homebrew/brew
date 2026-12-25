@@ -35,7 +35,7 @@ module Cask
           auto_updates:      cask.auto_updates == true,
         ),
         shadowed_by:         shadowed_by&.name,
-        conflicts:           cask.conflicts_with&.dig(:cask).to_a.sort,
+        conflicts:           cask.conflicts_with.to_h.fetch(:cask, []).sort,
         installed_conflicts:,
         installation_status: [installation_info(cask, installed:)],
         source_url:          repo_url(cask),
@@ -139,7 +139,7 @@ module Cask
     def self.deps_info(cask, mark_uninstalled: true)
       depends_on = cask.depends_on
 
-      formula_deps = Array(depends_on[:formula]).map do |dep|
+      formula_deps = depends_on.formula.map do |dep|
         name = dep.to_s
         decorate_dependency(
           name,
@@ -148,7 +148,7 @@ module Cask
         )
       end
 
-      cask_deps = Array(depends_on[:cask]).map do |dep|
+      cask_deps = depends_on.cask.map do |dep|
         name = dep.to_s
         decorate_dependency(
           "#{name} (cask)",

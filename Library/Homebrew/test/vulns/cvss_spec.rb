@@ -34,12 +34,6 @@ RSpec.describe Homebrew::Vulns::CVSS do
       expect(described_class.base_score(vector)).to eq 9.8
     end
 
-    it "returns nil for CVSS v4.0 vectors" do
-      expect(described_class.base_score(
-               "CVSS:4.0/AV:N/AC:L/AT:N/PR:H/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N",
-             )).to be_nil
-    end
-
     it "returns nil for CVSS v2 vectors" do
       expect(described_class.base_score("AV:N/AC:L/Au:N/C:C/I:C/A:C")).to be_nil
     end
@@ -84,9 +78,7 @@ RSpec.describe Homebrew::Vulns::CVSS do
     end
 
     it "returns nil for an unsupported version" do
-      expect(described_class.severity(
-               "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N",
-             )).to be_nil
+      expect(described_class.severity("AV:N/AC:L/Au:N/C:C/I:C/A:C")).to be_nil
     end
 
     it "returns nil for an unparseable vector" do

@@ -33,12 +33,12 @@ module RuboCop
         return unless file_path_allowed?
         return unless formula_class?(node)
 
-        class_node, parent_class_node, body = *node
-        @body = T.let(body, T.nilable(RuboCop::AST::Node))
+        @body = T.let(node.body, T.nilable(RuboCop::AST::Node))
 
         formula_name = Pathname.new(@file_path).basename(".rb").to_s
         @formula_name = T.let(formula_name, T.nilable(String))
-        audit_formula(FormulaNodes.new(node:, class_node:, parent_class_node:, body_node: body))
+        audit_formula(FormulaNodes.new(node:, class_node: node.identifier, parent_class_node: node.parent_class,
+                                       body_node: node.body))
       end
 
       sig { abstract.params(formula_nodes: FormulaNodes).void }
@@ -120,14 +120,14 @@ module RuboCop
           name_match ||= dependency_name_hash_match?(node, name) if type_match
         when :any
           type_match = true
-          name_match ||= required_dependency_name?(node, name) || false
-          name_match ||= dependency_name_hash_match?(node, name) || false
+          name_match ||= required_dependency_name?(node, name)
+          name_match ||= dependency_name_hash_match?(node, name)
         else
           type_match = false
         end
 
         @offensive_node = node if type_match || name_match
-        type_match && name_match
+        (type_match && name_match) || false
       end
 
       def_node_search :required_dependency?, <<~EOS
@@ -271,9 +271,9 @@ module RuboCop
 
       private
 
-      sig { params(node: RuboCop::AST::Node).returns(T::Boolean) }
+      sig { params(node: RuboCop::AST::ClassNode).returns(T::Boolean) }
       def formula_class?(node)
-        _, class_node, = *node
+        parent_class_node = node.parent_class
         class_names = %w[
           Formula
           GithubGistFormula
@@ -281,7 +281,7 @@ module RuboCop
           AmazonWebServicesFormula
         ]
 
-        !!(class_node && class_names.include?(string_content(class_node)))
+        !!(parent_class_node && class_names.include?(string_content(parent_class_node)))
       end
 
       sig { returns(T::Boolean) }

@@ -3,16 +3,14 @@
 
 require "rubocops/urls"
 
-RSpec.describe RuboCop::Cop::FormulaAudit::HttpUrls do
-  subject(:cop) { described_class.new }
-
+RSpec.describe RuboCop::Cop::FormulaAudit::HttpUrls, :config do
   context "when auditing HTTP URLs" do
     it "reports an offense for http:// URLs in homebrew-core" do
       expect_offense(<<~RUBY, "/homebrew-core/")
         class Foo < Formula
           desc "foo"
           url "http://example.com/foo-1.0.tar.gz"
-              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/HttpUrls: Formulae in homebrew/core should not use http:// URLs
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Formulae in homebrew/core should not use http:// URLs
         end
       RUBY
     end
@@ -22,7 +20,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::HttpUrls do
         class Foo < Formula
           desc "foo"
           url "http://example.com/foo-1.0.tar.gz"
-              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/HttpUrls: Formulae in homebrew/core should not use http:// URLs
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Formulae in homebrew/core should not use http:// URLs
         end
       RUBY
 
@@ -142,7 +140,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::HttpUrls do
         class Foo < Formula
           desc "foo"
           url "http://example.com/foo-1.0.tar.gz"
-              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/HttpUrls: Formulae in homebrew/core should not use http:// URLs
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Formulae in homebrew/core should not use http:// URLs
 
           livecheck do
             url "http://example.com/releases"

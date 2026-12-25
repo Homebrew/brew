@@ -17,12 +17,7 @@ module OS
             error[0, Fiddle::SIZEOF_VOIDP] = [0].pack("J")
 
             success = ObjectiveC.message_send(
-              ObjectiveC.message_send(
-                ObjectiveC.class_get("NSFileManager"),
-                "defaultManager",
-                [],
-                Fiddle::TYPE_VOIDP,
-              ),
+              ObjectiveC.message_send(ObjectiveC.class_get("NSFileManager"), "defaultManager", [], Fiddle::TYPE_VOIDP),
               "trashItemAtURL:resultingItemURL:error:",
               [Fiddle::TYPE_VOIDP, Fiddle::TYPE_VOIDP, Fiddle::TYPE_VOIDP],
               Fiddle::TYPE_BOOL,
@@ -38,12 +33,7 @@ module OS
             )
             next unless success
 
-            ObjectiveC.message_send(
-              ObjectiveC.message_send(result_url.ptr, "path", [], Fiddle::TYPE_VOIDP),
-              "UTF8String",
-              [],
-              Fiddle::TYPE_VOIDP,
-            ).to_s
+            ObjectiveC.utf8_string(ObjectiveC.message_send(result_url.ptr, "path", [], Fiddle::TYPE_VOIDP))
           end
         end
 

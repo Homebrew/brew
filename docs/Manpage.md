@@ -940,8 +940,8 @@ old. This can be adjusted with `$HOMEBREW_CLEANUP_MAX_AGE_DAYS`.
 
 `--prune`
 
-: Remove cache files older than *`days`*. Use `--prune=all` to remove all cached
-  downloads.
+: Remove cache files older than *`days`*, such as downloads and formula and cask
+  files from the API. Use `--prune=all` to remove them regardless of age.
 
 `-n`, `--dry-run`
 
@@ -1172,6 +1172,9 @@ Open Homebrew's online documentation at <https://docs.brew.sh> in a browser.
 Check your system for potential problems. Exit with a non-zero status if any
 checks report problems.
 
+These warnings help Homebrew's maintainers debug issues. If everything is
+working, ignore them and please do not file an issue.
+
 `--list-checks`
 
 : List available checks. Pass their names to `brew doctor` to run them
@@ -1391,8 +1394,9 @@ Set `HOMEBREW_NO_INSTALL_UPGRADE=1` to skip this upgrade.
 Homebrew upgrades outdated dependants and reinstalls those with broken library
 links. Set `HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1` to skip this check.
 
-Homebrew runs `brew cleanup` for the installed packages and every 30 days for
-all packages. Set `HOMEBREW_NO_INSTALL_CLEANUP=1` to skip automatic cleanup.
+Homebrew runs `brew cleanup` for the installed packages and, every
+`$HOMEBREW_CLEANUP_PERIODIC_FULL_DAYS` days, for all packages. Set
+`HOMEBREW_NO_INSTALL_CLEANUP=1` to skip automatic cleanup.
 
 In a terminal, Homebrew asks for confirmation if the plan includes dependencies
 or dependants. It skips the prompt in non-interactive sessions.
@@ -1897,8 +1901,9 @@ was originally installed with, plus any appended options specific to a
 Homebrew upgrades outdated dependants and reinstalls those with broken library
 links. Set `HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1` to skip this check.
 
-Homebrew runs `brew cleanup` for the reinstalled packages and every 30 days for
-all packages. Set `HOMEBREW_NO_INSTALL_CLEANUP=1` to skip automatic cleanup.
+Homebrew runs `brew cleanup` for the reinstalled packages and, every
+`$HOMEBREW_CLEANUP_PERIODIC_FULL_DAYS` days, for all packages. Set
+`HOMEBREW_NO_INSTALL_CLEANUP=1` to skip automatic cleanup.
 
 In a terminal, Homebrew asks for confirmation if the plan includes dependencies
 or dependants. It skips the prompt in non-interactive sessions.
@@ -2438,10 +2443,11 @@ really fast.
 ### `update-reset` \[*`repository`* ...\]
 
 Fetch and reset the specified repositories. With no arguments, reset Homebrew
-and all taps. Homebrew itself may reset to a release tag.
+and all taps. Homebrew itself resets to its latest release tag, or to
+`origin/HEAD` in developer mode.
 
-*Save your work first.* This discards local changes and can remove commits from
-the branch being reset.
+*Note:* this discards uncommitted changes and commits on the branch being reset.
+To keep them, commit them to a new branch first.
 
 ### `upgrade` \[*`options`*\] \[*`installed_formula`*\|*`installed_cask`* ...\]
 
@@ -2452,8 +2458,9 @@ limit the upgrade to those packages. See `pin` and `unpin`.
 Homebrew upgrades outdated dependants and reinstalls those with broken library
 links. Set `HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1` to skip this check.
 
-Homebrew runs `brew cleanup` for the upgraded packages and every 30 days for all
-packages. Set `HOMEBREW_NO_INSTALL_CLEANUP=1` to skip automatic cleanup.
+Homebrew runs `brew cleanup` for the upgraded packages and, every
+`$HOMEBREW_CLEANUP_PERIODIC_FULL_DAYS` days, for all packages. Set
+`HOMEBREW_NO_INSTALL_CLEANUP=1` to skip automatic cleanup.
 
 In a terminal, Homebrew asks for confirmation if the plan includes packages you
 did not name. With no names, it asks before any upgrades. It skips the prompt in
@@ -2795,7 +2802,7 @@ Only use `sudo` if you trust the prefix owner.
 
 ### `--repository`, `--repo` \[*`tap`* ...\]
 
-Show the location of Homebrew's Git repository. With a tap name, show the
+Show the location of Homebrew's `git`(1) repository. With a tap name, show the
 directory for *`user`*`/`*`repo`*.
 
 ### `--taps`
@@ -4777,9 +4784,7 @@ For MDM configuration, package restrictions and policy ownership, see:
 
 `HOMEBREW_CURL_RETRIES`
 
-: Pass the given retry count to `--retry` when invoking `curl`(1). curl 8.14
-  gets `--retry 0` because it can report failed transfers as successful when
-  retrying is enabled.
+: Pass the given retry count to `--retry` when invoking `curl`(1).
   
   *Default:* `3`.
 
@@ -5112,8 +5117,8 @@ For MDM configuration, package restrictions and policy ownership, see:
 
 `HOMEBREW_NO_PATH_SHADOW_CHECK`
 
-: If set, `brew info` and `brew install` will not warn when a formula's
-  executables are shadowed by other commands earlier on `$PATH`.
+: If set, `brew info`, `brew install` and `brew pin` will not warn when a
+  formula's executables are shadowed by other commands earlier on `$PATH`.
 
 `HOMEBREW_NO_RELOCATE_BUILD_PREFIX`
 
@@ -5229,11 +5234,6 @@ For MDM configuration, package restrictions and policy ownership, see:
 : If set, verbose output will print a `.` no more than once a minute. This can
   be useful to avoid long-running Homebrew commands being killed due to no
   output.
-
-`HOMEBREW_VERIFY_ATTESTATIONS`
-
-: If set, Homebrew will verify cryptographic attestations of build provenance
-  for bottles from `homebrew/core`.
 
 `SUDO_ASKPASS`
 

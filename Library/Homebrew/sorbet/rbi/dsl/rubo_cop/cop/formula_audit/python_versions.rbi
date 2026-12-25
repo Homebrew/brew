@@ -6,13 +6,7 @@
 
 
 class RuboCop::Cop::FormulaAudit::PythonVersions
-  sig do
-    params(
-      node: RuboCop::AST::Node,
-      pattern: T.any(String, Symbol),
-      kwargs: T.untyped,
-      block: T.untyped
-    ).returns(T.untyped)
-  end
-  def hardcoded_python_assignment(node, *pattern, **kwargs, &block); end
+  sig { params(node: ::RuboCop::AST::Node).returns(T::Enumerator[::RuboCop::AST::StrNode]) }
+  sig { params(node: ::RuboCop::AST::Node, block: T.proc.params(arg0: ::RuboCop::AST::StrNode).void).void }
+  def hardcoded_python_assignment(node, &block); end
 end

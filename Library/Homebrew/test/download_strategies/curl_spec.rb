@@ -171,6 +171,27 @@ RSpec.describe CurlDownloadStrategy do
     end
   end
 
+  context "when another download is still running after the wait limit" do
+    before do
+      stub_const("DownloadLock::MAX_WAIT_SECONDS", 0)
+      prepare_partial_download
+      allow(strategy).to receive(:system_command)
+        .and_return(instance_double(SystemCommand::Result, success?: true, stdout: "", assert_success!: nil))
+    end
+
+    it "continues if only the URL is the same" do
+      DownloadLock.new(strategy.cache_prefix).with_lock do
+        expect { strategy.fetch }.to output(/Waiting for another Homebrew process/).to_stderr
+      end
+    end
+
+    it "fails if the incomplete file is the same" do
+      DownloadLock.new(strategy.temporary_path).with_lock do
+        expect { strategy.fetch }.to raise_error(OperationInProgressError)
+      end
+    end
+  end
+
   describe "#fetch with a timeout and no cached download" do
     let(:start_time) { Time.at(1_700_000_000) }
 
@@ -360,7 +381,7 @@ RSpec.describe CurlDownloadStrategy do
 
     context "with a deferred HOMEBREW_ secret in a header" do
       let(:specs) { { headers: [header] } }
-      let(:token) { "PRIVATE-TOKEN: glpat-secret" }
+      let(:token_args) { [] }
       let(:header) do
         ENV["HOMEBREW_PRIVATE_TOKEN"] = "glpat-secret"
         ENV.clear_sensitive_environment_for_eval! { "PRIVATE-TOKEN: #{ENV.fetch("HOMEBREW_PRIVATE_TOKEN", nil)}" }
@@ -368,17 +389,19 @@ RSpec.describe CurlDownloadStrategy do
 
       before do
         strategy.allow_deferred_environment_expansion!
+        allow(strategy).to receive(:system_command) do |_command, options|
+          token_args << options[:args] if options[:args].include?("PRIVATE-TOKEN: glpat-secret")
+
+          instance_double(SystemCommand::Result, success?: true, stdout: "", assert_success!: nil)
+        end
       end
 
       after { ENV.delete("HOMEBREW_PRIVATE_TOKEN") }
 
-      it "keeps location handling but refuses redirects while sending caller-supplied headers", :aggregate_failures do
-        expect(strategy).to receive(:system_command) do |_command, options|
-          expect(options[:args]).to include("--location", "--max-redirs", "0") if options[:args].include?(token)
-
-          instance_double(SystemCommand::Result, success?: true, stdout: "", assert_success!: nil)
-        end.at_least(:once)
+      it "keeps location handling but refuses redirects while sending caller-supplied headers" do
         strategy.fetch
+
+        expect(token_args).to be_present.and all(include("--location", "--max-redirs", "0"))
       end
     end
 
@@ -388,10 +411,10 @@ RSpec.describe CurlDownloadStrategy do
       before { stub_cross_host_redirect }
 
       it "does not forward caller-supplied headers to the new host", :aggregate_failures do
-        expect(strategy).to receive(:system_command) do |_command, options|
+        expect(strategy).to receive(:system_command).at_least(:once) do |_command, options|
           expect(options[:args]).not_to include("PRIVATE-TOKEN: glpat-secret")
           instance_double(SystemCommand::Result, success?: true, stdout: "", assert_success!: nil)
-        end.at_least(:once)
+        end
 
         strategy.fetch
       end

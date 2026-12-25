@@ -1529,6 +1529,15 @@ RSpec.describe Homebrew::FormulaAuditor do
     end
   end
 
+  it "reports an unavailable dependency by name" do
+    auditor = formula_auditor("foo", test_formula_source(name: "foo"))
+    dependency = Dependency.new("missing")
+    allow(dependency).to receive(:to_formula).and_raise(FormulaUnavailableError, "missing")
+
+    auditor.check_dependency(dependency, auditor.formula.stable)
+    expect(auditor.problems.map { |problem| problem[:message] }).to include("Can't find dependency 'missing'.")
+  end
+
   describe "#audit_deps" do
     context "with a homebrew/core staging branch" do
       let(:auditor) { formula_auditor("foo", test_formula_source(name: "foo"), core_tap: true, tap_audit: true) }

@@ -647,21 +647,6 @@ RSpec.describe Homebrew::EnvConfig do
     end
   end
 
-  describe ".verify_attestations?" do
-    around do |example|
-      with_env(
-        HOMEBREW_VERIFY_ATTESTATIONS:    nil,
-        HOMEBREW_NO_VERIFY_ATTESTATIONS: nil,
-      ) { example.run }
-    end
-
-    it "returns false if HOMEBREW_NO_VERIFY_ATTESTATIONS is set" do
-      ENV["HOMEBREW_VERIFY_ATTESTATIONS"] = "1"
-      ENV["HOMEBREW_NO_VERIFY_ATTESTATIONS"] = "1"
-      expect(env_config.verify_attestations?).to be(false)
-    end
-  end
-
   describe ".eval_all?" do
     it "disables HOMEBREW_EVAL_ALL" do
       ENV["HOMEBREW_EVAL_ALL"] = "1"

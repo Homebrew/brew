@@ -97,39 +97,29 @@ module Homebrew
               ", \"#{tap_remote}\""
             end
             tapline = "tap \"#{tap.name}\"#{remote}"
-            trusted = if Homebrew::Trust.explicitly_trusted_tap?(tap)
-              true
-            else
-              tap_trust = T.let({}, T::Hash[Symbol, T::Array[String]])
-              {
-                formula: [:formulae, dumped_formulae],
-                cask:    [:casks, dumped_casks],
-                command: [:commands, []],
-              }.each do |type, values|
-                key, dumped_items = values
-                trusted_items = Homebrew::Trust.trusted_entries(type).filter_map do |entry|
-                  reference, _, item = entry.rpartition("/")
-                  next if reference.blank? || item.blank?
-                  next if reference != tap.name && !tap.matches_reference?(reference)
-                  next if dumped_items.include?("#{tap.name}/#{item}")
+            next "#{tapline}, trusted: true" if Homebrew::Trust.explicitly_trusted_tap?(tap)
 
-                  item
-                end.sort.uniq
-                tap_trust[key] = trusted_items if trusted_items.present?
-              end
-              tap_trust.presence
-            end
+            trusted_options = {
+              formula: [:formulae, dumped_formulae],
+              cask:    [:casks, dumped_casks],
+              command: [:commands, []],
+            }.filter_map do |type, (key, dumped_items)|
+              trusted_items = Homebrew::Trust.trusted_entries(type).filter_map do |entry|
+                reference, _, item = entry.rpartition("/")
+                next if reference.blank? || item.blank?
+                next if reference != tap.name && !tap.matches_reference?(reference)
+                next if dumped_items.include?("#{tap.name}/#{item}")
 
-            if trusted == true
-              tapline += ", trusted: true"
-            elsif trusted.present?
-              trusted_options = trusted.map do |key, values|
-                quoted_values = values.map(&:inspect).join(", ")
-                "#{key}: [#{quoted_values}]"
-              end.join(", ")
-              tapline += ", trusted: { #{trusted_options} }"
+                item
+              end.sort.uniq
+              next if trusted_items.empty?
+
+              quoted_values = trusted_items.map(&:inspect).join(", ")
+              "#{key}: [#{quoted_values}]"
             end
-            tapline
+            next tapline if trusted_options.empty?
+
+            "#{tapline}, trusted: { #{trusted_options.join(", ")} }"
           end.sort.uniq.join("\n")
         end
 

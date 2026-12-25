@@ -31,7 +31,7 @@ module RuboCop
             # Skip if the stanza outside of a block is not also in an `on_*` block.
             next unless stanzas_in_blocks.include?(stanza.stanza_name)
 
-            add_offense(stanza.source_range, message: format(message, stanza: stanza.stanza_name))
+            add_offense(stanza.stanza_node, message: format(message, stanza: stanza.stanza_name))
           end
         end
 
@@ -48,7 +48,7 @@ module RuboCop
           method_nodes.select(&:block_type?).each do |node|
             node.child_nodes.each do |child|
               child.each_node(:send) do |send_node|
-                next if send_node.receiver || send_node.method_name != :depends_on
+                next if send_node.receiver || !send_node.method?(:depends_on)
 
                 if (macos_pair = macos_dependency_pair(send_node))
                   macos_versions << macos_pair.value.source
@@ -66,9 +66,9 @@ module RuboCop
               child.each_node(:send) do |send_node|
                 # Skip (nested) `livecheck` block as its `url` is different
                 # from a download `url`.
-                next if send_node.method_name == :livecheck || inside_livecheck_defined?(send_node)
+                next if send_node.method?(:livecheck) || inside_livecheck_defined?(send_node)
                 # Skip string interpolations.
-                if send_node.ancestors.drop_while { |a| !a.begin_type? }.any? { |a| a.dstr_type? || a.regexp_type? }
+                if send_node.ancestors.drop_while { |a| !a.begin_type? }.any? { |a| a.type?(:dstr, :regexp) }
                   next
                 end
                 next if RuboCop::Cask::Constants::ON_SYSTEM_METHODS.include?(send_node.method_name)
@@ -79,9 +79,9 @@ module RuboCop
                    OnSystemConditionalsHelper::ON_SYSTEM_OPTIONS.map do |m|
                      :"on_#{m}"
                    end.include?(T.cast(node, RuboCop::AST::BlockNode).method_name) &&
-                   T.cast(node, RuboCop::AST::BlockNode).method_name != :on_macos && !allow_macos_depends_in_blocks
+                   !T.cast(node, RuboCop::AST::BlockNode).method?(:on_macos) && !allow_macos_depends_in_blocks
                   # Allow `depends_on macos:` in multiple `on_{system}` blocks for architecture-specific requirements
-                  add_offense(send_node.source_range, message:)
+                  add_offense(send_node, message:)
                 end
 
                 names.add(send_node.method_name)
@@ -93,7 +93,7 @@ module RuboCop
 
         sig { params(send_node: RuboCop::AST::SendNode).returns(T.nilable(RuboCop::AST::PairNode)) }
         def macos_dependency_pair(send_node)
-          return if send_node.method_name != :depends_on
+          return unless send_node.method?(:depends_on)
           return unless (hash = send_node.first_argument)&.hash_type?
 
           hash.pairs.find { |pair| pair.key.sym_type? && pair.key.value == :macos }
@@ -106,13 +106,13 @@ module RuboCop
 
         sig { params(node: RuboCop::AST::Node).returns(T::Boolean) }
         def single_stanza_livecheck_defined?(node)
-          !!(node.parent.block_type? && node.parent.method_name == :livecheck)
+          !!(node.parent.block_type? && node.parent.method?(:livecheck))
         end
 
         sig { params(node: RuboCop::AST::Node).returns(T::Boolean) }
         def multi_stanza_livecheck_defined?(node)
           grandparent_node = node.parent.parent
-          !!(node.parent.begin_type? && grandparent_node.block_type? && grandparent_node.method_name == :livecheck)
+          !!(node.parent.begin_type? && grandparent_node.block_type? && grandparent_node.method?(:livecheck))
         end
       end
     end

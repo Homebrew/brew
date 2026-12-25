@@ -589,7 +589,7 @@ RSpec.describe Homebrew::Cmd::Update do
     it "disables `--merge`" do
       _stdout, stderr, status = command_result
       expect([status.success?, stderr]).to eq(
-        [false, "Error: Calling the `--merge` switch is disabled. There is no replacement.\n"],
+        [false, "Error: Calling the `--merge` switch is disabled! There is no replacement.\n"],
       )
     end
   end

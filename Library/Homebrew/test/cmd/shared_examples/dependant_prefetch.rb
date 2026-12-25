@@ -17,8 +17,11 @@ RSpec.shared_context "with dependant prefetch" do
   def expect_prelude_fetch(formula_installer, download_queue, dependants, metadata_only: false)
     expect(Homebrew::DownloadQueue).to receive(:new).ordered.and_return(download_queue)
     expect(formula_installer).to receive(:download_queue=).with(download_queue).ordered
-    prelude = expect(formula_installer).to receive(:prelude_fetch).ordered
-    metadata_only ? prelude.with(metadata_only: true) : prelude.with(no_args)
+    if metadata_only
+      expect(formula_installer).to receive(:prelude_fetch).ordered.with(metadata_only: true)
+    else
+      expect(formula_installer).to receive(:prelude_fetch).ordered.with(no_args)
+    end
     expect(Homebrew::Upgrade).to receive(:dependants).ordered.and_return(dependants)
   end
 

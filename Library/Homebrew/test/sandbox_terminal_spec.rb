@@ -12,6 +12,12 @@ RSpec.describe Sandbox do
     end
   end
 
+  it "closes both pseudoterminal descriptors" do
+    streams = T.let([], T::Array[IO])
+    described_class.new.with_pty(passthrough_stdin: false) { |controller, worker| streams.push(controller, worker) }
+    expect(streams.map(&:closed?)).to eq([true, true])
+  end
+
   context "when running a sandbox command in a terminal" do
     sig { returns(NilClass) }
     subject(:run_in_terminal) do

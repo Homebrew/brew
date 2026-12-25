@@ -43,39 +43,26 @@ module Homebrew
         tap, item_name = tap_with_name
         next if tap.implicitly_trusted?
 
-        formula_name = if type == :cask
-          item_name
-        else
-          tap_formula_name(tap, item_name)
-        end
-        types = if type == :formula
-          tap.formula_files_by_name.key?(formula_name) ? [:formula] : []
-        elsif type == :cask
-          tap.cask_files_by_name.key?(item_name) ? [:cask] : []
-        elsif tap.formula_files_by_name.key?(formula_name)
-          [:formula]
-        elsif tap.cask_files_by_name.key?(item_name)
-          [:cask]
-        else
-          []
-        end
-        types.each do |item_type|
-          if item_type == :formula && formula_name != item_name &&
-             trusted?(:formula, "#{tap.name}/#{formula_name}")
-            next
-          end
+        if type != :cask && tap.formula_files_by_name.key?(formula_name = tap_formula_name(tap, item_name))
+          next if formula_name != item_name && trusted?(:formula, "#{tap.name}/#{formula_name}")
 
-          full_name = "#{tap.name}/#{item_name}"
-          entry = trust_name(item_type, name)
-          if ask && !trusted?(item_type, full_name)
-            require "ask"
+          item_type = :formula
+        elsif type != :formula && tap.cask_files_by_name.key?(item_name)
+          item_type = :cask
+        else
+          next
+        end
 
-            Ask.confirm?(action:  "trust change",
-                         message: "Homebrew will trust and load this #{item_type}.\n  #{entry}")
-          end
-          if trust!(item_type, entry)
-            $stderr.ohai "Trusted #{item_type} #{full_name}"
-          end
+        full_name = "#{tap.name}/#{item_name}"
+        entry = trust_name(item_type, name)
+        if ask && !trusted?(item_type, full_name)
+          require "ask"
+
+          Ask.confirm?(action:  "trust change",
+                       message: "Homebrew will trust and load this #{item_type}.\n  #{entry}")
+        end
+        if trust!(item_type, entry)
+          $stderr.ohai "Trusted #{item_type} #{full_name}"
         end
       rescue Tap::InvalidNameError
         nil

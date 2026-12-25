@@ -125,7 +125,7 @@ module Homebrew
           ENV.activate_extensions!
 
           command = args.first
-          raise UsageError, "No command to execute was specified." if command.blank?
+          raise UsageError, "No command to execute was specified!" if command.blank?
           raise UsageError, "`--sandbox` requires a writable path." if sandbox_path == ""
           raise UsageError, "`--deny-network` requires `--sandbox`." if deny_network && sandbox_path.blank?
 
@@ -270,13 +270,7 @@ module Homebrew
             return
           elsif subcommand == "sh"
             preferred_path = Utils::Shell.preferred_path(default: "/bin/bash")
-            notice = unless Homebrew::EnvConfig.no_env_hints?
-              <<~EOS
-                This shell uses the build environment from your `Brewfile`.
-                Hide these hints with `HOMEBREW_NO_ENV_HINTS=1` (see `man brew`).
-                Type `exit` to leave.
-              EOS
-            end
+            notice = "This shell uses Homebrew's build environment."
             ENV["HOMEBREW_FORCE_API_AUTO_UPDATE"] = nil
             args = [Utils::Shell.shell_with_prompt("brew bundle", preferred_path:, notice:)]
           end

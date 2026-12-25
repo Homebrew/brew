@@ -22,7 +22,10 @@ module Cask
         @command = command
       end
 
-      def_delegators :@cask, :token, :version, :caskroom_path, :staged_path, :appdir, :language, :arch
+      delegate [:token, :version, :caskroom_path, :staged_path, :appdir, :arch] => :@cask
+
+      sig { returns(T.nilable(String)) }
+      def language = cask.language
 
       sig {
         params(

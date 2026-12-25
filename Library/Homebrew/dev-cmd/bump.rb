@@ -7,7 +7,6 @@ require "bump"
 require "bump_version_parser"
 require "livecheck/livecheck"
 require "release_cooldown"
-require "semver"
 require "utils/curl"
 require "utils/github/actions"
 require "utils/repology"
@@ -15,23 +14,8 @@ require "utils/repology"
 module Homebrew
   module DevCmd
     class Bump < AbstractCommand
-      DEFAULT_CURL_ARGS = [
-        "--compressed",
-        "--location",
-        "--max-redirs",
-        "5",
-        "--silent",
-      ].freeze
-      DEFAULT_CURL_OPTIONS = T.let({
-        connect_timeout: 15,
-        max_time:        55,
-        timeout:         60,
-        retries:         0,
-      }.freeze, { connect_timeout: Integer, max_time: Integer, timeout: Integer, retries: Integer })
       MAX_CONSECUTIVE_GITHUB_API_ERRORS = 5
       MAX_GITHUB_API_RETRIES = 3
-      PYPI_UNSTABLE_VERSION_REGEX = /^(?:\d+!)?\d+(?:\.\d+)*(?:a|b|rc)\d+|\.dev\d+$/i
-
       LIVECHECK_MESSAGE_REGEX = /^(?:error:|skipped|unable to get(?: throttled)? versions)/i
       NEWER_THAN_UPSTREAM_MSG = " (newer than upstream)"
 
@@ -158,48 +142,7 @@ module Homebrew
             excluded_autobump.concat(autobumped_formulae_or_casks(CoreCaskTap.instance, casks: true)) if args.cask?
           end
 
-          formulae_and_casks = if args.auto?
-            raise UsageError, "`--formula` or `--cask` must be passed with `--auto`." if !args.formula? && !args.cask?
-
-            tap_arg = args.tap
-            raise UsageError, "`--tap=` must be passed with `--auto`." if tap_arg.blank?
-
-            tap = Tap.fetch(tap_arg)
-            autobump_list = tap.autobump
-            what = args.cask? ? "casks" : "formulae"
-            raise UsageError, "No autobumped #{what} found." if autobump_list.blank?
-
-            # Only run bump on the first formula in each synced group
-            if args.bump_synced? && args.formula?
-              synced_formulae = Set.new(tap.synced_versions_formulae.flat_map { it.drop(1) })
-            end
-
-            autobump_list.filter_map do |name|
-              qualified_name = "#{tap.name}/#{name}"
-              next Cask::CaskLoader.load(qualified_name) if args.cask?
-              next if synced_formulae&.include?(name)
-
-              Formulary.factory(qualified_name)
-            end
-          elsif args.tap
-            tap = Tap.fetch(args.tap)
-            raise UsageError, "`--tap` requires `--auto` for official taps." if tap.official?
-
-            formula_files = args.cask? ? [] : tap.formula_files
-            cask_files = args.formula? ? [] : tap.cask_files
-            formula_files.map { |path| Formulary.from_path(path) } +
-              cask_files.map { |path| Cask::CaskLoader.from_path(path) }
-          elsif args.installed?
-            formulae = args.cask? ? [] : Formula.installed
-            casks = args.formula? ? [] : Cask::Caskroom.casks
-            formulae + casks
-          elsif args.named.present?
-            T.cast(args.named.to_formulae_and_casks_with_taps, T::Array[T.any(Formula, Cask::Cask)])
-          else
-            formulae = args.cask? ? [] : Formula.all
-            casks = args.formula? ? [] : Cask::Cask.all
-            formulae + casks
-          end
+          formulae_and_casks = packages_to_bump
 
           if (start_with = args.start_with)
             formulae_and_casks.select! do |formula_or_cask|
@@ -224,6 +167,53 @@ module Homebrew
           handle_formulae_and_casks(formulae_and_casks)
         end
       end
+
+      sig { returns(T::Array[T.any(Formula, Cask::Cask)]) }
+      def packages_to_bump
+        if args.auto?
+          raise UsageError, "`--formula` or `--cask` must be passed with `--auto`." if !args.formula? && !args.cask?
+
+          tap_arg = args.tap
+          raise UsageError, "`--tap=` must be passed with `--auto`." if tap_arg.blank?
+
+          tap = Tap.fetch(tap_arg)
+          autobump_list = tap.autobump
+          what = args.cask? ? "casks" : "formulae"
+          raise UsageError, "No autobumped #{what} found." if autobump_list.blank?
+
+          # Only run bump on the first formula in each synced group
+          if args.bump_synced? && args.formula?
+            synced_formulae = Set.new(tap.synced_versions_formulae.flat_map { it.drop(1) })
+          end
+
+          autobump_list.filter_map do |name|
+            qualified_name = "#{tap.name}/#{name}"
+            next Cask::CaskLoader.load(qualified_name) if args.cask?
+            next if synced_formulae&.include?(name)
+
+            Formulary.factory(qualified_name)
+          end
+        elsif args.tap
+          tap = Tap.fetch(args.tap)
+          raise UsageError, "`--tap` requires `--auto` for official taps." if tap.official?
+
+          formula_files = args.cask? ? [] : tap.formula_files
+          cask_files = args.formula? ? [] : tap.cask_files
+          formula_files.map { |path| Formulary.from_path(path) } +
+            cask_files.map { |path| Cask::CaskLoader.from_path(path) }
+        elsif args.installed?
+          formulae = args.cask? ? [] : Formula.installed
+          casks = args.formula? ? [] : Cask::Caskroom.casks
+          formulae + casks
+        elsif args.named.present?
+          T.cast(args.named.to_formulae_and_casks_with_taps, T::Array[T.any(Formula, Cask::Cask)])
+        else
+          formulae = args.cask? ? [] : Formula.all
+          casks = args.formula? ? [] : Cask::Cask.all
+          formulae + casks
+        end
+      end
+      private :packages_to_bump
 
       sig {
         params(formula_or_cask: T.any(Formula, Cask::Cask)).returns(T::Boolean)
@@ -319,9 +309,9 @@ module Homebrew
 
               supported_archs = loaded_cask.depends_on.arch&.filter_map { |dep| dep[:type] }&.uniq
               next if supported_archs.present? && supported_archs.exclude?(arch)
-              next unless loaded_cask.version
+              next unless (loaded_version = loaded_cask.version)
 
-              detected_versions[version_type] = Version.new(loaded_cask.version)
+              detected_versions[version_type] = Version.new(loaded_version)
               [os, arch, version_type]
             end
           end
@@ -335,43 +325,22 @@ module Homebrew
 
         system_options.each do |os, arch, version_key|
           SimulateSystem.with(os:, arch:) do
-            if formula_or_cask.is_a?(Formula)
-              loaded_formula_or_cask = formula_or_cask
-              stable = loaded_formula_or_cask.stable
-              raise "unexpected nil stable" unless stable
+            loaded_formula_or_cask = formula_or_cask.is_a?(Formula) ? formula_or_cask : formula_or_cask.refresh_copy
+            current_version_value = case loaded_formula_or_cask
+            when Formula
+              loaded_formula_or_cask.stable&.version || raise("unexpected nil stable version")
+            when Cask::Cask
+              next unless (loaded_version = loaded_formula_or_cask.version)
 
-              current_version_value = stable.version
-            else
-              loaded_formula_or_cask = formula_or_cask.refresh_copy
-              next unless loaded_formula_or_cask.version
-
-              current_version_value = Version.new(loaded_formula_or_cask.version)
+              Version.new(loaded_version)
             end
 
             deprecated[version_key] = loaded_formula_or_cask.deprecated?
-            formula_or_cask_has_livecheck = loaded_formula_or_cask.livecheck_defined?
 
             livecheck_latest, cooldown_skipped = livecheck_result(loaded_formula_or_cask, current_version_value)
             cooldown_skipped_versions[version_key] = cooldown_skipped if cooldown_skipped
-            livecheck_latest_is_a_version = livecheck_latest.is_a?(Version)
-
-            new_version_value = if (livecheck_latest_is_a_version &&
-                                    Livecheck::LivecheckVersion.create(formula_or_cask, livecheck_latest) >=
-                                    Livecheck::LivecheckVersion.create(formula_or_cask, current_version_value)) ||
-                                   current_version_value == "latest" ||
-                                   message?(livecheck_latest)
-              livecheck_latest
-            elsif repology_latest_is_a_version &&
-                  !formula_or_cask_has_livecheck &&
-                  repology_latest > current_version_value
-              repology_latest
-            end.presence
-
-            # Fall back to the upstream version if there isn't a new version
-            # value at this point, as this will allow us to surface an upstream
-            # version that's lower than the current version.
-            new_version_value ||= livecheck_latest if livecheck_latest_is_a_version
-            new_version_value ||= repology_latest if repology_latest_is_a_version && !formula_or_cask_has_livecheck
+            repology = repology_latest if repology_latest_is_a_version && !loaded_formula_or_cask.livecheck_defined?
+            new_version_value = upstream_version(formula_or_cask, current_version_value, livecheck_latest, repology)
 
             # Store old and new versions
             current_versions[version_key] = current_version_value
@@ -619,7 +588,7 @@ module Homebrew
         end
 
         if GitHub.too_many_open_prs?(formula_or_cask.tap)
-          odie "You have too many PRs open: close or merge some first."
+          odie "You have too many PRs open: close or merge some first!"
         end
 
         if repology_latest.is_a?(Version) &&
@@ -795,111 +764,6 @@ module Homebrew
         value.match?(LIVECHECK_MESSAGE_REGEX)
       end
 
-      sig { params(strategy: T.nilable(String), left: String, right: String).returns(T.nilable(Integer)) }
-      def compare_versions_for_strategy(strategy, left, right)
-        return Semver.compare(left, right) if strategy == "Npm"
-
-        Version.new(left) <=> Version.new(right)
-      end
-
-      # Identifies the highest upstream version that has been released before
-      # the cooldown interval.
-      #
-      # @param version_info the return hash from `Livecheck.latest_version`
-      # @param current the current version
-      sig {
-        params(
-          version_info: T::Hash[Symbol, T.untyped],
-          current:      T.nilable(T.any(Version, Cask::DSL::Version)),
-        ).returns(T.nilable(Version))
-      }
-      def version_with_cooldown(version_info, current = nil)
-        return unless current
-
-        latest_str = version_info[:latest_throttled] || version_info[:latest]
-        latest = Version.new(latest_str) if latest_str
-        return unless latest
-
-        strategy = T.cast(version_info.dig(:meta, :strategy), T.nilable(String))
-        return unless compare_versions_for_strategy(strategy, latest.to_s, current.to_s)&.positive?
-
-        url = version_info.dig(:meta, :url, :strategy)
-        original_url = version_info.dig(:meta, :url, :original)
-        current_str = current.to_s
-        # Each strategy lists `[version, publish time]` pairs, without yanked
-        # releases or prereleases (unless the current version is one).
-        releases = case strategy
-        when "Crate"
-          return if (content = cooldown_content(url, version_info[:content])).blank?
-
-          current_is_prerelease = Semver.prerelease?(current_str)
-          content.each_line.filter_map do |line|
-            release = Homebrew::Livecheck::Strategy::Json.parse_json(line)
-            next if release["yanked"]
-            next if !current_is_prerelease && Semver.prerelease?(release["vers"])
-
-            [release["vers"], release["pubtime"]]
-          end
-        when "Npm"
-          return if (content = cooldown_content(url&.delete_suffix("/latest"))).blank?
-
-          current_is_prerelease = Semver.prerelease?(current_str)
-          json = Homebrew::Livecheck::Strategy::Json.parse_json(content)
-          json["time"].to_h.except("created", "modified").reject do |version_str, _|
-            !current_is_prerelease && Semver.prerelease?(version_str)
-          end
-        when "Pypi"
-          suffix = Homebrew::Livecheck::Strategy::Pypi::URL_MATCH_REGEX.match(original_url.to_s)&.[](:suffix)
-          return unless suffix
-          return if (content = cooldown_content(url, version_info[:content])).blank?
-
-          current_is_prerelease = current_str.match?(PYPI_UNSTABLE_VERSION_REGEX)
-          json = Homebrew::Livecheck::Strategy::Json.parse_json(content)
-          json["releases"].to_a.flat_map do |version_str, assets|
-            next [] if !current_is_prerelease && version_str.match?(PYPI_UNSTABLE_VERSION_REGEX)
-
-            assets.filter_map do |asset|
-              [version_str, asset["upload_time_iso_8601"]] if !asset["yanked"] && asset["url"]&.end_with?(suffix)
-            end
-          end
-        when "RubyGems"
-          match = Homebrew::Livecheck::Strategy::RubyGems::URL_MATCH_REGEX.match(original_url.to_s)
-          return unless match
-          return if (content = cooldown_content(url&.sub(%r{/latest\.json\z}, ".json"))).blank?
-
-          json = Homebrew::Livecheck::Strategy::Json.parse_json(content)
-          return unless json.is_a?(Array)
-
-          current_is_prerelease = Gem::Version.correct?(current_str) && Gem::Version.new(current_str).prerelease?
-          json.filter_map do |release|
-            next if release["platform"] != (match[:platform] || "ruby")
-            next if release["prerelease"] && !current_is_prerelease
-
-            [release["number"], release["created_at"]]
-          end
-        end
-        return if releases.blank?
-
-        latest_str = latest.to_s
-        cooldown_interval = (DateTime.now - Homebrew::RELEASE_COOLDOWN_DAYS)
-        cooldown_versions = releases.filter_map do |version_str, date_str|
-          next unless date_str
-
-          latest_comparison = compare_versions_for_strategy(strategy, version_str, latest_str)
-          next if latest_comparison.nil? || latest_comparison.positive?
-
-          current_comparison = compare_versions_for_strategy(strategy, version_str, current_str)
-          next if current_comparison.nil? || current_comparison.negative?
-
-          version_str if DateTime.parse(date_str) < cooldown_interval
-        end
-        cooldown_version = cooldown_versions.max do |left, right|
-          compare_versions_for_strategy(strategy, left, right) || 0
-        end
-        # Keep the current version when every newer release is in cooldown.
-        Version.new(cooldown_version || current_str)
-      end
-
       sig {
         params(
           formula_or_cask: T.any(Formula, Cask::Cask),
@@ -940,15 +804,24 @@ module Homebrew
 
       private
 
-      # Returns release metadata already fetched by livecheck or fetches it.
-      sig { params(url: T.nilable(String), content: T.nilable(String)).returns(T.nilable(String)) }
-      def cooldown_content(url, content = nil)
-        return content if content
-        return unless url
+      sig {
+        params(package: T.any(Formula, Cask::Cask), current: Version, latest: T.nilable(T.any(Version, String)),
+               repology: T.nilable(Version))
+          .returns(T.nilable(T.any(Version, String)))
+      }
+      def upstream_version(package, current, latest, repology)
+        if (latest.is_a?(Version) && Livecheck::LivecheckVersion.create(package, latest) >=
+                                       Livecheck::LivecheckVersion.create(package, current)) ||
+           current == "latest" || message?(latest)
+          return latest if latest.present?
+        elsif repology && repology > current
+          return repology
+        end
 
-        stdout, _stderr, status = Utils::Curl.curl_output(*Utils::Curl.curl_fail_with_body_args, *DEFAULT_CURL_ARGS,
-                                                          url, **DEFAULT_CURL_OPTIONS).to_a
-        stdout.scrub if status.success?
+        # Fall back to the upstream version if there isn't a new version
+        # value at this point, as this will allow us to surface an upstream
+        # version that's lower than the current version.
+        latest.is_a?(Version) ? latest : repology
       end
 
       sig { params(formula_or_cask: T.any(Formula, Cask::Cask)).returns(T::Boolean) }
@@ -983,56 +856,69 @@ module Homebrew
         end
 
         consecutive_github_api_errors = 0
-        downloads = HOMEBREW_CACHE/"downloads"
         formulae_and_casks.each_with_index do |formula_or_cask, i|
           puts if i.positive?
           next if skip_ineligible_package!(formula_or_cask)
 
           use_full_name = args.full_name? || ambiguous_names.include?(formula_or_cask)
           name = Livecheck.package_or_resource_name(formula_or_cask, full_name: use_full_name)
-          repository = if formula_or_cask.is_a?(Formula)
-            Repology::HOMEBREW_CORE
-          else
-            Repology::HOMEBREW_CASK
-          end
+          consecutive_github_api_errors = bump_package(
+            formula_or_cask, name, ambiguous_cask:     ambiguous_casks.include?(formula_or_cask),
+                                   consecutive_errors: consecutive_github_api_errors
+          )
+        end
+      end
 
-          package_data = Repology.single_package_query(name, repository:) unless skip_repology?(formula_or_cask)
+      sig {
+        params(formula_or_cask: T.any(Formula, Cask::Cask), name: String, ambiguous_cask: T::Boolean,
+               consecutive_errors: Integer)
+          .returns(Integer)
+      }
+      def bump_package(formula_or_cask, name, ambiguous_cask:, consecutive_errors:)
+        repository = if formula_or_cask.is_a?(Formula)
+          Repology::HOMEBREW_CORE
+        else
+          Repology::HOMEBREW_CASK
+        end
 
-          github_api_retries = 0
-          # Proposals don't need the downloads, which would otherwise fill the disk.
-          existing_downloads = downloads.glob("*") if args.write_pr_to
-          begin
-            retrieve_and_display_info_and_open_pr(
-              formula_or_cask,
-              name,
-              package_data&.values&.first || [],
-              ambiguous_cask: ambiguous_casks.include?(formula_or_cask),
-            )
-            consecutive_github_api_errors = 0
-          rescue GitHub::API::RateLimitExceededError => e
-            GitHub::API.sleep_for_rate_limit(e)
+        package_data = Repology.single_package_query(name, repository:) unless skip_repology?(formula_or_cask)
+
+        github_api_retries = 0
+        # Proposals don't need the downloads, which would otherwise fill the disk.
+        downloads = HOMEBREW_CACHE/"downloads"
+        existing_downloads = downloads.glob("*") if args.write_pr_to
+        begin
+          retrieve_and_display_info_and_open_pr(
+            formula_or_cask,
+            name,
+            package_data&.values&.first || [],
+            ambiguous_cask:,
+          )
+          0
+        rescue GitHub::API::RateLimitExceededError => e
+          GitHub::API.sleep_for_rate_limit(e)
+          retry
+        rescue GitHub::API::AuthenticationFailedError
+          # Retrying this for the remaining packages cannot succeed, so stop now.
+          raise
+        rescue GitHub::API::Error => e
+          github_api_retries += 1
+          if github_api_retries <= MAX_GITHUB_API_RETRIES
+            Utils.exponential_backoff_sleep(github_api_retries) do |wait|
+              onoe "#{name}: retrying in #{wait}s after a GitHub API error: #{e}"
+            end
             retry
-          rescue GitHub::API::AuthenticationFailedError
-            # Retrying this for the remaining packages cannot succeed, so stop now.
-            raise
-          rescue GitHub::API::Error => e
-            github_api_retries += 1
-            if github_api_retries <= MAX_GITHUB_API_RETRIES
-              Utils.exponential_backoff_sleep(github_api_retries) do |wait|
-                onoe "#{name}: retrying in #{wait}s after a GitHub API error: #{e}"
-              end
-              retry
-            end
-
-            consecutive_github_api_errors += 1
-            if consecutive_github_api_errors >= MAX_CONSECUTIVE_GITHUB_API_ERRORS
-              odie "Aborting after #{consecutive_github_api_errors} consecutive GitHub API errors: #{e}"
-            end
-
-            onoe "#{name}: skipped after a GitHub API error: #{e}"
-          ensure
-            (downloads.glob("*") - existing_downloads).each { FileUtils.rm_rf it } if existing_downloads
           end
+
+          consecutive_errors += 1
+          if consecutive_errors >= MAX_CONSECUTIVE_GITHUB_API_ERRORS
+            odie "Aborting after #{consecutive_errors} consecutive GitHub API errors: #{e}"
+          end
+
+          onoe "#{name}: skipped after a GitHub API error: #{e}"
+          consecutive_errors
+        ensure
+          (downloads.glob("*") - existing_downloads).each { FileUtils.rm_rf it } if existing_downloads
         end
       end
 
@@ -1041,7 +927,7 @@ module Homebrew
       sig {
         params(
           formula_or_cask: T.any(Formula, Cask::Cask),
-          current:         T.nilable(T.any(Version, Cask::DSL::Version)),
+          current:         Version,
         ).returns([T.any(Version, String), T.nilable(Version)])
       }
       def livecheck_result(formula_or_cask, current)
@@ -1077,27 +963,13 @@ module Homebrew
           return "skipped - #{detail}", nil
         end
 
-        version_info = Livecheck.latest_version(
-          formula_or_cask,
-          referenced_formula_or_cask:,
-          json: true, full_name: false, verbose: true, debug: false
-        )
-        return "unable to get versions", nil if version_info.blank?
+        versions = Livecheck.bump_versions(formula_or_cask, current, referenced_formula_or_cask:)
+        return "unable to get versions", nil unless versions
 
-        # We ignore cooldown for patch-based throttle as we are replacing usage
-        # with time-based throttle. Throttle rate and days are mutually exclusive.
-        if version_info.key?(:latest_throttled)
-          return "unable to get throttled versions", nil if version_info[:latest_throttled].nil?
-          return Version.new(version_info[:latest_throttled]), nil if formula_or_cask.livecheck.throttle
-        end
-
-        latest = Version.new(version_info[:latest_throttled] || version_info[:latest])
-        cooldown_version = version_with_cooldown(version_info, current)
-        cooldown_skipped = if cooldown_version
-          strategy = version_info.dig(:meta, :strategy)
-          latest if compare_versions_for_strategy(strategy, cooldown_version.to_s, latest.to_s)&.negative?
-        end
-        [cooldown_version || latest, cooldown_skipped]
+        version, cooldown_skipped = versions
+        # Keep the current version when every eligible update is in cooldown.
+        version ||= current if cooldown_skipped
+        [version || "unable to get throttled versions", cooldown_skipped]
       rescue => e
         ["error: #{e}", nil]
       end

@@ -28,6 +28,8 @@ module Utils
       end
     end
 
+    cmd_index = args.first.is_a?(Hash) ? 1 : 0
+    cmd = args[cmd_index]
     IO.popen("-", mode) do |pipe|
       if pipe
         return pipe.read unless block_given?
@@ -35,11 +37,6 @@ module Utils
         yield pipe
       else
         options[:err] ||= File::NULL unless ENV["HOMEBREW_STDERR"]
-        cmd = if args[0].is_a? Hash
-          args[1]
-        else
-          args[0]
-        end
         begin
           Process.setpgid(0, 0)
           exec(*args, options)

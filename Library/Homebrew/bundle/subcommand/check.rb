@@ -45,7 +45,7 @@ module Homebrew
                                       .split
 
           if check_result.work_to_be_done
-            $stderr.puts "Some Brewfile dependencies are not met." if check_missing_formulae.blank?
+            $stderr.puts "Some Brewfile entries are not satisfied." if check_missing_formulae.blank?
 
             if output_errors
               check_result.errors.each do |error|
@@ -57,7 +57,7 @@ module Homebrew
                 $stderr.puts "→ #{error}"
               end
             else
-              $stderr.puts "Rerun this check with `--verbose` for details."
+              $stderr.puts "Run `brew bundle check --verbose` to list them."
             end
 
             $stderr.puts "Run `brew bundle install` to install missing dependencies."

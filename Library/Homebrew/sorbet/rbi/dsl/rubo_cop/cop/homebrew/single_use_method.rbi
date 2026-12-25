@@ -6,26 +6,20 @@
 
 
 class RuboCop::Cop::Homebrew::SingleUseMethod
-  sig { params(node: RuboCop::AST::Node, kwargs: T.untyped, block: T.untyped).returns(T.untyped) }
-  def formula_class?(node, **kwargs, &block); end
-
+  sig { params(node: ::RuboCop::AST::Node).returns(T.nilable(TrueClass)) }
   sig do
-    params(
-      node: RuboCop::AST::Node,
-      pattern: T.any(String, Symbol),
-      kwargs: T.untyped,
-      block: T.untyped
-    ).returns(T.untyped)
+    type_parameters(:U)
+      .params(
+        node: ::RuboCop::AST::Node,
+        block: T.proc.returns(T.type_parameter(:U))
+      ).returns(T.nilable(T.type_parameter(:U)))
   end
-  def rescued_variable_names(node, *pattern, **kwargs, &block); end
+  def formula_class?(node, &block); end
 
-  sig do
-    params(
-      node: RuboCop::AST::Node,
-      pattern: T.any(String, Symbol),
-      kwargs: T.untyped,
-      block: T.untyped
-    ).returns(T::Boolean)
-  end
-  def unmovable?(node, *pattern, **kwargs, &block); end
+  sig { params(node: ::RuboCop::AST::Node).returns(T::Enumerator[::Symbol]) }
+  sig { params(node: ::RuboCop::AST::Node, block: T.proc.params(arg0: ::Symbol).void).void }
+  def rescued_variable_names(node, &block); end
+
+  sig { params(node: ::RuboCop::AST::Node).returns(T.nilable(TrueClass)) }
+  def unmovable?(node); end
 end

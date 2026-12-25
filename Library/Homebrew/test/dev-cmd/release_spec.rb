@@ -229,7 +229,7 @@ RSpec.describe Homebrew::DevCmd::Release do
       allow(GitHub::API).to receive(:open_rest).and_return({ "workflow_runs" => [] })
 
       expect { command.wait_for_release_workflow("release.yml", "release-sha", dispatch_time) }
-        .to raise_error(SystemExit).and output(/Unable to find workflow for commit: release-sha\n/).to_stderr
+        .to raise_error(SystemExit).and output(/Unable to find workflow for commit: release-sha!/).to_stderr
     end
   end
 

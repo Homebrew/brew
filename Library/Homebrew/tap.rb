@@ -826,7 +826,7 @@ class Tap # rubocop:disable Metrics/ClassLength
         formula_files: formula_files.select { Homebrew::Trust.trusted_formula_file?(it) },
         cask_files:    cask_files.select { Homebrew::Trust.trusted_cask_file?(it) },
       )
-        raise "Cannot tap #{name}: invalid syntax in tap"
+        raise "Cannot tap #{name}: invalid syntax in tap!"
       end
     rescue Interrupt, RuntimeError
       Utils::Interrupts.ignore do

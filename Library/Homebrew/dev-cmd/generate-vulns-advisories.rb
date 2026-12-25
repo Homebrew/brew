@@ -34,8 +34,8 @@ module Homebrew
         dir = args.named.fetch(0)
 
         Formulary.enable_factory_cache!
+        latest_macos = MacOSVersion.new((HOMEBREW_MACOS_NEWEST_UNSUPPORTED.to_i - 1).to_s).to_sym
         Homebrew::API.with_no_api_env do
-          latest_macos = MacOSVersion.new((HOMEBREW_MACOS_NEWEST_UNSUPPORTED.to_i - 1).to_s).to_sym
           Homebrew::SimulateSystem.with(os: latest_macos, arch: :arm) do
             annotated = tap.formula_names.filter_map do |name|
               formula = Formulary.factory(name)

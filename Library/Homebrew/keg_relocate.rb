@@ -2,7 +2,7 @@
 # frozen_string_literal: true
 
 require "utils/output"
-require "sandbox"
+autoload :Sandbox, "sandbox"
 
 class Keg
   extend Utils::Output::Mixin
@@ -380,8 +380,7 @@ class Keg
         binary_strings = binary.split(/#{NULL_BYTE}/o, -1)
         match_indices = binary_strings.each_index.select do |i|
           binary_string = binary_strings.fetch(i)
-          next false unless binary_string.include?(old_prefix)
-          next false if binary_string.bytesize > MAX_C_STRING_BYTESIZE
+          next false if binary_string.exclude?(old_prefix) || binary_string.bytesize > MAX_C_STRING_BYTESIZE
 
           text = String.new(binary_string, encoding: Encoding::UTF_8)
           text.valid_encoding? && text.match?(C_STRING_REGEX)
@@ -399,7 +398,7 @@ class Keg
         odebug "Replacing build prefix in: #{file}"
         if patched_binary.bytesize != binary.bytesize
           raise <<~EOS
-            Patching failed.  Original and patched binary sizes do not match.
+            Patching failed!  Original and patched binary sizes do not match.
             Original size: #{binary.bytesize}
             Patched size: #{patched_binary.bytesize}
           EOS

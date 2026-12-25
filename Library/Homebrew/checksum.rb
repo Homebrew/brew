@@ -18,7 +18,7 @@ class Checksum
     "#<Checksum #{hexdigest}>"
   end
 
-  delegate [:empty?, :to_s, :length, :[]] => :@hexdigest
+  delegate [:empty?, :to_s] => :@hexdigest
 
   sig { params(other: T.anything).returns(T::Boolean) }
   def ==(other)

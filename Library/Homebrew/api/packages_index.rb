@@ -278,18 +278,23 @@ module Homebrew
 
       private
 
+      # Loading a package reads both its struct and its source hash, so keep
+      # each frozen parse rather than parsing the same slice twice.
       sig { params(section: String, name: String).returns(T.nilable(T::Hash[String, T.untyped])) }
       def entry_value(section, name)
         location = @sections.fetch(section, {})[name]
         return if location.nil?
 
-        section_location = @top_level[section]
-        raise Invalid, "no #{section} span for the #{name} index entry" unless section_location.is_a?(Array)
+        @entry_values ||= T.let({}, T.nilable(T::Hash[[String, String], T::Hash[String, T.untyped]]))
+        @entry_values[[section, name]] ||= begin
+          section_location = @top_level[section]
+          raise Invalid, "no #{section} span for the #{name} index entry" unless section_location.is_a?(Array)
 
-        value = slice_value(name, location, within: section_location)
-        raise Invalid, "#{section} index entry for #{name} is not a hash" unless value.is_a?(Hash)
+          value = slice_value(name, location, within: section_location)
+          raise Invalid, "#{section} index entry for #{name} is not a hash" unless value.is_a?(Hash)
 
-        value
+          value
+        end
       end
 
       # Revalidates a recorded location against the verified payload bytes:

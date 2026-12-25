@@ -2,10 +2,11 @@
 # frozen_string_literal: true
 
 require "version"
-require "os/third_party_homebrew"
 
 # Helper functions for querying operating system information.
 module OS
+  autoload :ThirdPartyHomebrew, "os/third_party_homebrew"
+
   @kernel_version = T.let(nil, T.nilable(Version))
 
   # Check whether the operating system is macOS.

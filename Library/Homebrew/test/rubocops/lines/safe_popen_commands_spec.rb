@@ -3,17 +3,14 @@
 
 require "rubocops/lines"
 
-RSpec.describe RuboCop::Cop::FormulaAudit::SafePopenCommands do
-  sig { returns(RuboCop::Cop::FormulaAudit::SafePopenCommands) }
-  subject(:cop) { described_class.new }
-
+RSpec.describe RuboCop::Cop::FormulaAudit::SafePopenCommands, :config do
   context "when auditing popen commands" do
     it "reports and corrects `Utils.popen_read` usage" do
       expect_offense(<<~RUBY)
         class Foo < Formula
           def install
             Utils.popen_read "foo"
-            ^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/SafePopenCommands: Use `Utils.safe_popen_read` instead of `Utils.popen_read`
+            ^^^^^^^^^^^^^^^^^^^^^^ Use `Utils.safe_popen_read` instead of `Utils.popen_read`
           end
         end
       RUBY
@@ -32,7 +29,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::SafePopenCommands do
         class Foo < Formula
           def install
             Utils.popen_write "foo"
-            ^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/SafePopenCommands: Use `Utils.safe_popen_write` instead of `Utils.popen_write`
+            ^^^^^^^^^^^^^^^^^^^^^^^ Use `Utils.safe_popen_write` instead of `Utils.popen_write`
           end
         end
       RUBY

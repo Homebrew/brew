@@ -5,7 +5,7 @@ require "digest"
 require "extend/object/deep_dup"
 require "env_config"
 require "json"
-require "sandbox"
+autoload :Sandbox, "sandbox"
 require "tmpdir"
 require "utils/output"
 

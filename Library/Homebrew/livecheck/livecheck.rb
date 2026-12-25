@@ -3,6 +3,7 @@
 
 require "api/env"
 require "livecheck/constants"
+require "livecheck/cooldown"
 require "livecheck/error"
 require "livecheck/progress"
 require "livecheck/packages"
@@ -14,7 +15,7 @@ require "livecheck/strategy"
 require "livecheck/versions"
 require "livecheck/latest_version"
 require "livecheck/resource_version"
-require "livecheck/run_checks"
+require "livecheck/check_package"
 require "formula_versions"
 require "uri"
 require "utils/git"
@@ -29,6 +30,7 @@ module Homebrew
     extend Packages
     extend Output
     extend Throttle
+    extend Cooldown
 
     NO_CURRENT_VERSION_MSG = "Unable to identify current version"
     NO_VERSIONS_MSG = "Unable to get versions"
@@ -44,6 +46,43 @@ module Homebrew
       rc
     ].freeze
     private_constant :UNSTABLE_VERSION_KEYWORDS
+
+    # Executes the livecheck logic for each formula/cask in the
+    # `packages` array and prints the results.
+    sig {
+      params(packages: T::Array[T.any(Formula, Cask::Cask)], full_name: T::Boolean,
+             handle_name_conflict: T::Boolean, check_resources: T::Boolean, json: T::Boolean, newer_only: T::Boolean,
+             extract_plist: T::Boolean, debug: T::Boolean, quiet: T::Boolean, verbose: T::Boolean).void
+    }
+    def self.run_checks(packages, full_name: false, handle_name_conflict: false, check_resources: false,
+                        json: false, newer_only: false, extract_plist: false, debug: false, quiet: false,
+                        verbose: false)
+      load_other_tap_strategies(packages)
+
+      ambiguous_casks = []
+      ambiguous_casks = ambiguous_packages(packages, full_name: true).grep(Cask::Cask) if handle_name_conflict
+      ambiguous_names = []
+      ambiguous_names = ambiguous_packages(packages - ambiguous_casks) unless full_name
+
+      progress = Progress.new(total: packages.length, enabled: json && !quiet && $stderr.tty?)
+
+      # Allow ExtractPlist strategy if only one formula/cask is being checked.
+      extract_plist = true if packages.length == 1
+
+      results = packages.filter_map.with_index do |formula_or_cask, i|
+        check_package(formula_or_cask, full_name: full_name || ambiguous_names.include?(formula_or_cask),
+                     ambiguous_cask: ambiguous_casks.include?(formula_or_cask), first: i.zero?, progress:,
+                     check_resources:, json:, newer_only:, extract_plist:, debug:, quiet:, verbose:)
+      end
+
+      puts "No newer upstream versions." if newer_only && results.empty? && !debug && !json && !quiet
+
+      return unless json
+
+      progress.finish
+
+      puts JSON.pretty_generate(results)
+    end
 
     sig { params(strategy_class: T::Class[Strategic]).returns(String) }
     def self.livecheck_strategy_names(strategy_class)

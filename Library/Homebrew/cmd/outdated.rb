@@ -90,7 +90,7 @@ module Homebrew
             outdated_formulae_casks.flatten
           end
 
-          print_outdated(outdated)
+          outdated.each { |package| print_outdated(package) }
         end
 
         Homebrew.failed = args.named.present? && outdated.present?
@@ -119,63 +119,61 @@ module Homebrew
 
       private
 
-      sig { params(formulae_or_casks: T::Array[T.any(Formula, Cask::Cask)]).void }
-      def print_outdated(formulae_or_casks)
-        formulae_or_casks.each do |formula_or_cask|
-          unless formula_or_cask.is_a?(Formula)
-            c = formula_or_cask
+      sig { params(formula_or_cask: T.any(Formula, Cask::Cask)).void }
+      def print_outdated(formula_or_cask)
+        unless formula_or_cask.is_a?(Formula)
+          c = formula_or_cask
 
-            if minimum_version.present?
-              if verbose?
-                pinned_version = " [pinned at #{c.pinned_version}]" if c.pinned?
+          if minimum_version.present?
+            if verbose?
+              pinned_version = " [pinned at #{c.pinned_version}]" if c.pinned?
 
-                puts "#{c.token} (#{c.installed_version}) < #{minimum_version}#{pinned_version}"
-              else
-                puts c.token
-              end
+              puts "#{c.token} (#{c.installed_version}) < #{minimum_version}#{pinned_version}"
             else
-              puts c.outdated_info(upgrade_greedy_cask?(args.greedy?, formula_or_cask), verbose?,
-                                   false, args.greedy_latest?, args.greedy_auto_updates?)
+              puts c.token
             end
-
-            next
-          end
-
-          f = formula_or_cask
-
-          if verbose?
-            outdated_kegs = formula_outdated_kegs(f)
-            latest_formula = f.latest_formula
-
-            current_version = if minimum_version.present?
-              minimum_version
-            elsif f.alias_changed? && !latest_formula.latest_version_installed?
-              "#{latest_formula.name} (#{latest_formula.pkg_version})"
-            elsif f.head?
-              latest_head_version = f.latest_head_pkg_version(fetch_head: args.fetch_HEAD?)
-              if outdated_kegs.any? { |k| k.version.to_s == latest_head_version.to_s }
-                # There is a newer HEAD but the version number has not changed.
-                "latest HEAD"
-              else
-                latest_head_version.to_s
-              end
-            else
-              latest_formula.pkg_version.to_s
-            end
-
-            outdated_versions = outdated_kegs.group_by { |keg| Formulary.current_from_keg(keg).full_name }
-                                             .sort_by { |full_name, _kegs| full_name }
-                                             .map do |full_name, kegs|
-              versions = kegs.map(&:version).join(", ")
-              "#{full_name} (#{versions})"
-            end.join(", ")
-
-            pinned_version = " [pinned at #{f.pinned_version}]" if f.pinned?
-
-            puts "#{outdated_versions} < #{current_version}#{pinned_version}"
           else
-            puts f.full_installed_specified_name
+            puts c.outdated_info(upgrade_greedy_cask?(args.greedy?, formula_or_cask), verbose?,
+                                 false, args.greedy_latest?, args.greedy_auto_updates?)
           end
+
+          return
+        end
+
+        f = formula_or_cask
+
+        if verbose?
+          outdated_kegs = formula_outdated_kegs(f)
+          latest_formula = f.latest_formula
+
+          current_version = if minimum_version.present?
+            minimum_version
+          elsif f.alias_changed? && !latest_formula.latest_version_installed?
+            "#{latest_formula.name} (#{latest_formula.pkg_version})"
+          elsif f.head?
+            latest_head_version = f.latest_head_pkg_version(fetch_head: args.fetch_HEAD?)
+            if outdated_kegs.any? { |k| k.version.to_s == latest_head_version.to_s }
+              # There is a newer HEAD but the version number has not changed.
+              "latest HEAD"
+            else
+              latest_head_version.to_s
+            end
+          else
+            latest_formula.pkg_version.to_s
+          end
+
+          outdated_versions = outdated_kegs.group_by { |keg| Formulary.current_from_keg(keg).full_name }
+                                           .sort_by { |full_name, _kegs| full_name }
+                                           .map do |full_name, kegs|
+            versions = kegs.map(&:version).join(", ")
+            "#{full_name} (#{versions})"
+          end.join(", ")
+
+          pinned_version = " [pinned at #{f.pinned_version}]" if f.pinned?
+
+          puts "#{outdated_versions} < #{current_version}#{pinned_version}"
+        else
+          puts f.full_installed_specified_name
         end
       end
 

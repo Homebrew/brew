@@ -19,6 +19,20 @@ module Homebrew
         const :no_type_args, T::Boolean
         const :extensions, T::Array[T.class_of(Homebrew::Bundle::Extension)]
 
+        sig { params(parser: CLI::Parser, prefix: String).void }
+        def self.add_core_type_switches(parser, prefix)
+          action = { "dump" => "Dump", "cleanup" => "Clean up" }.fetch(prefix)
+          { brew: %w[formula formulae brews], cask: %w[cask casks], tap: %w[tap taps] }.each do |type, names|
+            description = "Homebrew #{names.fetch(0)} dependencies."
+            env = "bundle_#{prefix}_no_#{type}"
+            parser.switch(*names.map { |name| "--#{name}" }, description: "#{action} #{description}")
+            parser.switch(*names.map { |name| "--no-#{name}" },
+                          description: "#{action} without #{description} " \
+                                       "Enabled by default if `$HOMEBREW_#{env.upcase}` is set.")
+            parser.switch("--no-#{prefix}-#{type}", description: "#{action} without #{description}", env: env.to_sym)
+          end
+        end
+
         sig { params(args: CLI::Args, extension: T.class_of(Homebrew::Bundle::Extension)).returns(T::Boolean) }
         def extension_selected?(args, extension)
           args.public_send(extension.predicate_method)

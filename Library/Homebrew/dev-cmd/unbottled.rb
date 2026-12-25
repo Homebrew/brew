@@ -55,9 +55,9 @@ module Homebrew
 
         if args.lost?
           if args.named.present?
-            raise UsageError, "`brew unbottled --lost` cannot be used with formula arguments."
+            raise UsageError, "`brew unbottled --lost` cannot be used with formula arguments!"
           elsif !CoreTap.instance.installed?
-            raise UsageError, "`brew unbottled --lost` requires `homebrew/core` to be tapped locally."
+            raise UsageError, "`brew unbottled --lost` requires `homebrew/core` to be tapped locally!"
           else
             output_lost_bottles
             return
@@ -73,101 +73,94 @@ module Homebrew
           raise "Unknown arch #{@bottle_tag.arch}."
         end
 
-        Homebrew::SimulateSystem.with(os:, arch:) do
-          use_all_formulae = args.named.blank? && (args.total? || args.dependents?)
-
-          if args.named.blank?
-            ohai "Getting formulae..."
-          end
-
-          if args.named.present?
-            formulae = all_formulae = args.named.to_formulae
-          elsif args.dependents?
-            formulae = all_formulae = Formula.all
-
-            @sort = T.let(" (sorted by number of dependents)", T.nilable(String))
-          elsif use_all_formulae
-            formulae = all_formulae = Formula.all
-          else
-            formula_installs = {}
-
-            ohai "Getting analytics data..."
-            analytics = Homebrew::API::Analytics.fetch "install", 90
-
-            if analytics.blank?
-              raise UsageError,
-                    "default sort by analytics data requires " \
-                    "`$HOMEBREW_NO_GITHUB_API` and `$HOMEBREW_NO_ANALYTICS` to be unset."
-            end
-
-            formulae = analytics["items"].filter_map do |i|
-              f = i["formula"].split.first
-              next if f.include?("/")
-              next if formula_installs[f].present?
-
-              formula_installs[f] = i["count"]
-              begin
-                Formula[f]
-              rescue FormulaUnavailableError
-                nil
-              end
-            end
-            @sort = T.let(" (sorted by installs in the last 90 days; top 10,000 only)", T.nilable(String))
-
-            all_formulae = Formula.all
-          end
-
-          # Remove deprecated and disabled formulae as we do not care if they are unbottled
-          formulae = Array(formulae).reject { |f| f.deprecated? || f.disabled? } if formulae.present?
-          all_formulae = Array(all_formulae).reject { |f| f.deprecated? || f.disabled? } if all_formulae.present?
-
-          # Remove portable formulae as they are handled differently
-          formulae = formulae.reject { |f| PORTABLE_FORMULAE.include?(f.name) } if formulae.present?
-          all_formulae = all_formulae.reject { |f| PORTABLE_FORMULAE.include?(f.name) } if all_formulae.present?
-
-          ohai "Populating dependency tree..."
-
-          deps_hash = {}
-          uses_hash = {}
-
-          all_formulae.each do |f|
-            deps = Dependency.expand(f, cache_key: "unbottled") do |_, dep|
-              next Dependable::PRUNE if dep.optional?
-            end.map(&:to_formula)
-            deps_hash[f.name] = deps
-
-            deps.each do |dep|
-              uses_hash[dep.name] ||= []
-              uses_hash[dep.name] << f
-            end
-          end
-
-          if args.dependents?
-            formula_dependents = {}
-            formulae = formulae.sort_by do |f|
-              dependents = uses_hash[f.name]&.length || 0
-              formula_dependents[f.name] ||= dependents
-            end.reverse
-          elsif use_all_formulae
-            output_total(formulae)
-            return
-          end
-
-          noun, hash = if args.named.present?
-            [nil, {}]
-          elsif args.dependents?
-            ["dependents", formula_dependents]
-          else
-            ["installs", formula_installs]
-          end
-
-          return if hash.nil?
-
-          output_unbottled(formulae, deps_hash, noun, hash, args.named.present?)
-        end
+        Homebrew::SimulateSystem.with(os:, arch:) { report_unbottled }
       end
 
       private
+
+      sig { void }
+      def report_unbottled
+        use_all_formulae = args.named.blank? && (args.total? || args.dependents?)
+
+        ohai "Getting formulae..." if args.named.blank?
+
+        if args.named.present?
+          formulae = all_formulae = args.named.to_formulae
+        elsif use_all_formulae
+          formulae = all_formulae = Formula.all
+          @sort = T.let(" (sorted by number of dependents)", T.nilable(String)) if args.dependents?
+        else
+          formula_installs = {}
+
+          ohai "Getting analytics data..."
+          analytics = Homebrew::API::Analytics.fetch "install", 90
+
+          if analytics.blank?
+            raise UsageError,
+                  "default sort by analytics data requires " \
+                  "`$HOMEBREW_NO_GITHUB_API` and `$HOMEBREW_NO_ANALYTICS` to be unset."
+          end
+
+          formulae = analytics["items"].filter_map do |i|
+            f = i["formula"].split.first
+            next if f.include?("/")
+            next if formula_installs[f].present?
+
+            formula_installs[f] = i["count"]
+            begin
+              Formula[f]
+            rescue FormulaUnavailableError
+              nil
+            end
+          end
+          @sort = T.let(" (sorted by installs in the last 90 days; top 10,000 only)", T.nilable(String))
+
+          all_formulae = Formula.all
+        end
+
+        formulae = bottle_candidates(formulae)
+        all_formulae = bottle_candidates(all_formulae)
+
+        ohai "Populating dependency tree..."
+
+        deps_hash = {}
+        uses_hash = {}
+
+        all_formulae.each do |f|
+          deps = Dependency.expand(f, cache_key: "unbottled") do |_, dep|
+            next Dependable::PRUNE if dep.optional?
+          end.map(&:to_formula)
+          deps_hash[f.name] = deps
+
+          deps.each { |dep| (uses_hash[dep.name] ||= []) << f }
+        end
+
+        if args.dependents?
+          formula_dependents = {}
+          formulae = formulae.sort_by { |f| formula_dependents[f.name] = uses_hash[f.name]&.length || 0 }.reverse
+        elsif use_all_formulae
+          output_total(formulae)
+          return
+        end
+
+        noun, hash = if args.named.present?
+          [nil, {}]
+        elsif args.dependents?
+          ["dependents", formula_dependents]
+        else
+          ["installs", formula_installs]
+        end
+
+        return if hash.nil?
+
+        output_unbottled(formulae, deps_hash, noun, hash)
+      end
+
+      # Portable formulae are handled separately.
+      sig { params(formulae: T::Array[Formula]).returns(T::Array[Formula]) }
+      def bottle_candidates(formulae)
+        formulae.reject { |f| f.deprecated? || f.disabled? || PORTABLE_FORMULAE.include?(f.name) }
+      end
 
       sig { params(formulae: T::Array[Formula]).void }
       def output_total(formulae)
@@ -182,11 +175,10 @@ module Homebrew
       end
 
       sig {
-        params(formulae: T::Array[Formula], deps_hash: T::Hash[T.any(Symbol, String), T.untyped],
-               noun: T.nilable(String), hash: T::Hash[T.any(Symbol, String), T.untyped],
-               any_named_args: T::Boolean).void
+        params(formulae: T::Array[Formula], deps_hash: T::Hash[String, T::Array[Formula]],
+               noun: T.nilable(String), hash: T::Hash[String, T.any(String, Integer)]).void
       }
-      def output_unbottled(formulae, deps_hash, noun, hash, any_named_args)
+      def output_unbottled(formulae, deps_hash, noun, hash)
         return unless @bottle_tag
 
         ohai ":#{@bottle_tag} bottle status#{@sort}"
@@ -194,55 +186,16 @@ module Homebrew
 
         formulae.each do |f|
           name = f.name.downcase
-
           if f.disabled?
-            puts "#{Tty.bold}#{Tty.green}#{name}#{Tty.reset}: formula disabled" if any_named_args
+            puts "#{Tty.bold}#{Tty.green}#{name}#{Tty.reset}: formula disabled" if args.named.present?
             next
           end
-
-          requirements = f.recursive_requirements
-          if @bottle_tag.linux?
-            if requirements.any?(MacOSRequirement)
-              puts "#{Tty.bold}#{Tty.red}#{name}#{Tty.reset}: requires macOS" if any_named_args
-              next
-            elsif requirements.any? { |r| r.is_a?(ArchRequirement) && r.arch != @bottle_tag.arch }
-              if any_named_args
-                puts "#{Tty.bold}#{Tty.red}#{name}#{Tty.reset}: doesn't support #{@bottle_tag.arch} Linux"
-              end
-              next
-            end
-          elsif requirements.any?(LinuxRequirement)
-            puts "#{Tty.bold}#{Tty.red}#{name}#{Tty.reset}: requires Linux" if any_named_args
+          if (reason = unsupported_reason(f))
+            puts "#{Tty.bold}#{Tty.red}#{name}#{Tty.reset}: #{reason}" if args.named.present?
             next
-          else
-            macos_version = @bottle_tag.to_macos_version
-            macos_satisfied = requirements.all? do |r|
-              case r
-              when MacOSRequirement
-                next true unless r.version_specified?
-
-                macos_version.compare(r.comparator, T.cast(r.version, MacOSVersion))
-              when XcodeRequirement
-                next true unless r.version
-
-                Version.new(
-                  ::OS::Mac::Xcode.latest_version(macos: macos_version,
-                                                  arm64: @bottle_tag.standardized_arch == :arm64),
-                ) >= r.version
-              when ArchRequirement
-                r.arch == @bottle_tag.arch
-              else
-                true
-              end
-            end
-            unless macos_satisfied
-              puts "#{Tty.bold}#{Tty.red}#{name}#{Tty.reset}: doesn't support this macOS" if any_named_args
-              next
-            end
           end
-
           if f.bottle_specification.tag?(@bottle_tag, no_older_versions: true)
-            puts "#{Tty.bold}#{Tty.green}#{name}#{Tty.reset}: already bottled" if any_named_args
+            puts "#{Tty.bold}#{Tty.green}#{name}#{Tty.reset}: already bottled" if args.named.present?
             next
           end
 
@@ -250,20 +203,58 @@ module Homebrew
             dep.bottle_specification.tag?(@bottle_tag, no_older_versions: true)
           end
 
+          count = " (#{hash[f.name]} #{noun})" if noun
           if deps.blank?
-            count = " (#{hash[f.name]} #{noun})" if noun
             puts "#{Tty.bold}#{Tty.green}#{name}#{Tty.reset}#{count}: ready to bottle"
             next
           end
 
           any_found ||= true
-          count = " (#{hash[f.name]} #{noun})" if noun
           puts "#{Tty.bold}#{Tty.yellow}#{name}#{Tty.reset}#{count}: unbottled deps: #{deps.join(" ")}"
         end
         return if any_found
-        return if any_named_args
+        return if args.named.present?
 
         puts "No unbottled dependencies found."
+      end
+
+      sig { params(formula: Formula).returns(T.nilable(String)) }
+      def unsupported_reason(formula)
+        return unless @bottle_tag
+
+        requirements = formula.recursive_requirements
+        if @bottle_tag.linux?
+          return "requires macOS" if requirements.any?(MacOSRequirement)
+          if requirements.any? { |r| r.is_a?(ArchRequirement) && r.arch != @bottle_tag.arch }
+            return "doesn't support #{@bottle_tag.arch} Linux"
+          end
+        elsif requirements.any?(LinuxRequirement)
+          return "requires Linux"
+        else
+          macos_version = @bottle_tag.to_macos_version
+          macos_satisfied = requirements.all? do |r|
+            case r
+            when MacOSRequirement
+              next true unless r.version_specified?
+
+              macos_version.compare(r.comparator, T.cast(r.version, MacOSVersion))
+            when XcodeRequirement
+              next true unless r.version
+
+              Version.new(
+                ::OS::Mac::Xcode.latest_version(macos: macos_version,
+                                                arm64: @bottle_tag.standardized_arch == :arm64),
+              ) >= r.version
+            when ArchRequirement
+              r.arch == @bottle_tag.arch
+            else
+              true
+            end
+          end
+          return "doesn't support this macOS" unless macos_satisfied
+        end
+
+        nil
       end
 
       sig { void }

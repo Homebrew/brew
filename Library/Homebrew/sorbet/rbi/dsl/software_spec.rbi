@@ -6,51 +6,66 @@
 
 
 class SoftwareSpec
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def cached_download(*args, &block); end
+  sig { returns(::Pathname) }
+  def cached_download; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def checksum(*args, &block); end
+  sig { returns(T.nilable(::Checksum)) }
+  def checksum; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def clear_cache(*args, &block); end
+  sig { void }
+  def clear_cache; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def download_queue_name(*args, &block); end
+  sig { returns(::String) }
+  def download_queue_name; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def download_queue_type(*args, &block); end
+  sig { returns(::String) }
+  def download_queue_type; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def downloader(*args, &block); end
+  sig { returns(::AbstractDownloadStrategy) }
+  def downloader; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def fetch(*args, &block); end
+  sig do
+    params(
+      verify_download_integrity: T::Boolean,
+      timeout: T.nilable(T.any(::Float, ::Integer)),
+      quiet: T::Boolean,
+      skip_patches: T::Boolean
+    ).returns(::Pathname)
+  end
+  def fetch(verify_download_integrity: T.unsafe(nil), timeout: T.unsafe(nil), quiet: T.unsafe(nil), skip_patches: T.unsafe(nil)); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def mirror(*args, &block); end
+  sig { params(val: ::String).returns(T::Array[::String]) }
+  def mirror(val); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def mirrors(*args, &block); end
+  sig { returns(T::Array[::String]) }
+  def mirrors; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def sha256(*args, &block); end
+  sig { params(val: ::String).returns(::Checksum) }
+  def sha256(val); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def source_modified_time(*args, &block); end
+  sig { returns(T.nilable(::Time)) }
+  def source_modified_time; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def specs(*args, &block); end
+  sig { returns(T::Hash[::Symbol, T.untyped]) }
+  def specs; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def stage(*args, &block); end
+  sig do
+    params(
+      target: T.nilable(T.any(::Pathname, ::String)),
+      debug_symbols: T::Boolean,
+      staging_path: T.nilable(::Pathname),
+      staged: T::Boolean,
+      block: T.nilable(T.proc.params(arg0: ::ResourceStageContext).void)
+    ).void
+  end
+  def stage(target = T.unsafe(nil), debug_symbols: T.unsafe(nil), staging_path: T.unsafe(nil), staged: T.unsafe(nil), &block); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def using(*args, &block); end
+  sig { returns(T.nilable(T.any(::Symbol, T::Class[::AbstractDownloadStrategy]))) }
+  def using; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def verify_download_integrity(*args, &block); end
+  sig { params(filename: ::Pathname).void }
+  def verify_download_integrity(filename); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def version(*args, &block); end
+  sig { params(val: T.nilable(T.any(::String, ::Version))).returns(T.nilable(::Version)) }
+  def version(val = T.unsafe(nil)); end
 end

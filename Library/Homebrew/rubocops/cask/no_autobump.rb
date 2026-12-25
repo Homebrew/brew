@@ -7,7 +7,7 @@ require "rubocops/shared/no_autobump_helper"
 module RuboCop
   module Cop
     module Cask
-      # This cop audits `no_autobump!` reason.
+      # Audits `no_autobump!` reason.
       # See the {NoAutobumpHelper} module for details of the checks.
       class NoAutobump < Base
         extend Forwardable
@@ -19,7 +19,7 @@ module RuboCop
         def on_cask(cask_block)
           @cask_block = T.let(cask_block, T.nilable(RuboCop::Cask::AST::CaskBlock))
 
-          toplevel_stanzas.select(&:no_autobump?).each do |stanza|
+          toplevel_stanzas.select { |stanza| stanza.stanza_name == :no_autobump! }.each do |stanza|
             no_autobump_node = stanza.stanza_node
 
             reason_found = T.let(false, T::Boolean)
@@ -39,7 +39,7 @@ module RuboCop
         sig { returns(T.nilable(RuboCop::Cask::AST::CaskBlock)) }
         attr_reader :cask_block
 
-        def_delegators :cask_block, :toplevel_stanzas
+        delegate toplevel_stanzas: :cask_block
 
         def_node_search :reason, <<~EOS
           (pair (sym :because) ${str sym})

@@ -3,9 +3,7 @@
 
 require "rubocops/livecheck"
 
-RSpec.describe RuboCop::Cop::FormulaAudit::LivecheckRegexExtension do
-  subject(:cop) { described_class.new }
-
+RSpec.describe RuboCop::Cop::FormulaAudit::LivecheckRegexExtension, :config do
   it "reports an offense when the `regex` does not use `\\.t` for archive file extensions" do
     expect_offense(<<~RUBY)
       class Foo < Formula
@@ -14,7 +12,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::LivecheckRegexExtension do
         livecheck do
           url :stable
           regex(%r{href=.*?/formula[._-]v?(\\d+(?:\\.\\d+)+)\\.tgz}i)
-                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/LivecheckRegexExtension: Use `\\.t` instead of `\\.tgz`
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Use `\\.t` instead of `\\.tgz`
         end
       end
     RUBY

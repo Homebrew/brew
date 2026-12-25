@@ -61,15 +61,19 @@ RSpec.describe Homebrew::Livecheck::Strategy::Crate do
   describe "::find_versions" do
     let(:match_data) do
       base = {
-        matches: ["1.0.2", "1.1.0"].to_h { |v| [v, Version.new(v)] },
-        regex:   nil,
-        url:     generated[:url],
+        matches:  ["1.0.2", "1.1.0"].to_h { |v| [v, Version.new(v)] },
+        releases: [
+          ["1.0.2", "2023-12-06T19:55:15Z", "1.0.2"],
+          ["1.1.0", "2023-12-06T19:56:05Z", "1.1.0"],
+        ],
+        regex:    nil,
+        url:      generated[:url],
       }
 
       {
         fetched:        base.merge({ content: }),
         cached:         base.merge({ cached: true }),
-        cached_default: base.merge({ matches: {}, cached: true }),
+        cached_default: base.except(:releases).merge({ matches: {}, cached: true }),
       }
     end
 

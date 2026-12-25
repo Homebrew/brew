@@ -6,13 +6,6 @@
 
 
 class RuboCop::Cop::FormulaAudit::Patches
-  sig do
-    params(
-      node: RuboCop::AST::Node,
-      pattern: T.any(String, Symbol),
-      kwargs: T.untyped,
-      block: T.untyped
-    ).returns(T::Boolean)
-  end
-  def patch_data?(node, *pattern, **kwargs, &block); end
+  sig { params(node: ::RuboCop::AST::Node).returns(T.nilable(TrueClass)) }
+  def patch_data?(node); end
 end

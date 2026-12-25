@@ -6,7 +6,7 @@ require "rubocops/shared/helper_functions"
 module RuboCop
   module Cop
     module Cask
-      # This cop checks for the correct order of methods within the
+      # Checks for the correct order of methods within the
       # 'uninstall' and 'zap' stanzas and validates related metadata.
       class UninstallMethodsOrder < Base
         extend AutoCorrector
@@ -23,11 +23,13 @@ module RuboCop
 
         PARTIAL_METADATA_MSG = "`on_upgrade` lists %<symbols>s without matching `uninstall` directives"
 
+        # Cask DSL calls have no receiver, so they are never `csend` nodes.
+        # rubocop:disable InternalAffairs/OnSendWithoutOnCSend
         sig { params(node: AST::SendNode).void }
         def on_send(node)
           return unless [:zap, :uninstall].include?(node.method_name)
 
-          hash_node = node.arguments.first
+          hash_node = node.first_argument
           return unless hash_node.is_a?(AST::HashNode)
 
           comments = processed_source.comments
@@ -51,12 +53,13 @@ module RuboCop
               indentation = " " * (start_column(method) - line_start_column(method))
               new_code = build_uninstall_body(ordered_pairs, comments, indentation)
 
-              corrector.replace(hash_node.source_range, new_code)
+              corrector.replace(hash_node, new_code)
             end
           end
 
           check_metadata(hash_node, comments)
         end
+        # rubocop:enable InternalAffairs/OnSendWithoutOnCSend
 
         private
 
@@ -126,7 +129,7 @@ module RuboCop
             indentation = " " * (start_column(first_pair.key) - line_start_column(first_pair.key))
 
             new_code = build_uninstall_body(remaining_pairs, comments, indentation)
-            corrector.replace(hash_node.source_range, new_code)
+            corrector.replace(hash_node, new_code)
           end
         end
 

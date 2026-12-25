@@ -4,7 +4,7 @@
 module RuboCop
   module Cop
     module Cask
-      # This cop checks that a font cask's `font` stanzas are ordered alphabetically.
+      # Checks that a font cask's `font` stanzas are ordered alphabetically.
       #
       # ### Example
       #

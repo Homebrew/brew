@@ -38,10 +38,10 @@ module RuboCop
 
         sig { params(node: RuboCop::AST::IfNode).void }
         def on_if(node)
-          return unless safe_navigation_blank_in_conditional?(node)
-
-          add_offense(node) do |corrector|
-            corrector.replace(safe_navigation_blank_in_conditional?(node).location.dot, ".")
+          safe_navigation_blank_in_conditional?(node) do |blank_call|
+            add_offense(node) do |corrector|
+              corrector.replace(blank_call.location.dot, ".")
+            end
           end
         end
       end

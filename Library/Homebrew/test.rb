@@ -30,8 +30,8 @@ begin
   trap("INT", old_trap)
 
   if Homebrew::EnvConfig.developer? || ENV["CI"].present?
-    raise "Cannot find child processes without `pgrep`, please install." unless which("pgrep")
-    raise "Cannot kill child processes without `pkill`, please install." unless which("pkill")
+    raise "Cannot find child processes without `pgrep`, please install!" unless which("pgrep")
+    raise "Cannot kill child processes without `pkill`, please install!" unless which("pkill")
   end
 
   formula.extend(Homebrew::Assertions)

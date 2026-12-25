@@ -14,7 +14,7 @@ if ENV["HOMEBREW_STACKPROF"]
   StackProf.start(mode: :wall, raw: true)
 end
 
-raise "HOMEBREW_BREW_FILE was not exported. Please call bin/brew directly." unless ENV["HOMEBREW_BREW_FILE"]
+raise "HOMEBREW_BREW_FILE was not exported! Please call bin/brew directly!" unless ENV["HOMEBREW_BREW_FILE"]
 if $PROGRAM_NAME != __FILE__ && !$PROGRAM_NAME.end_with?("/bin/ruby-prof")
   raise "#{__FILE__} must not be loaded via `require`."
 end
@@ -202,8 +202,8 @@ rescue Exception => e # rubocop:disable Lint/RescueException
      (fetch_head = HOMEBREW_REPOSITORY/".git/FETCH_HEAD") &&
      (!fetch_head.exist? || (fetch_head.mtime.to_date < Date.today))
     $stderr.puts Utils::Output.issue_reporting_message || <<~EOS
-      #{Tty.bold}Automatic updates are off. Run `brew update` and try again
-      before reporting this issue.#{Tty.reset}
+      #{Tty.bold}Automatic updates are off and you have not updated today.
+      Run `brew update` and try again before reporting this issue.#{Tty.reset}
     EOS
   else
     destination = (e.source_tap if method_deprecated_error) || Utils::Backtrace.tap_for_error(e)

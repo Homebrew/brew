@@ -7,7 +7,7 @@ require "rubocops/shared/homepage_helper"
 module RuboCop
   module Cop
     module FormulaAudit
-      # This cop audits the `homepage` URL in formulae.
+      # Audits the `homepage` URL in formulae.
       class Homepage < FormulaCop
         include HomepageHelper
         extend AutoCorrector

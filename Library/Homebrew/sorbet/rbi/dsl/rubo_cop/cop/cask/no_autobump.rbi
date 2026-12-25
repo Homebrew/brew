@@ -6,6 +6,19 @@
 
 
 class RuboCop::Cop::Cask::NoAutobump
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def toplevel_stanzas(*args, &block); end
+  sig do
+    params(
+      node: ::RuboCop::AST::Node
+    ).returns(T::Enumerator[T.any(::RuboCop::AST::StrNode, ::RuboCop::AST::SymbolNode)])
+  end
+  sig do
+    params(
+      node: ::RuboCop::AST::Node,
+      block: T.proc.params(arg0: T.any(::RuboCop::AST::StrNode, ::RuboCop::AST::SymbolNode)).void
+    ).void
+  end
+  def reason(node, &block); end
+
+  sig { returns(T::Array[::RuboCop::Cask::AST::Stanza]) }
+  def toplevel_stanzas; end
 end

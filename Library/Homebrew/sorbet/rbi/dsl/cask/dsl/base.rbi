@@ -6,24 +6,21 @@
 
 
 class Cask::DSL::Base
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def appdir(*args, &block); end
+  sig { returns(T.any(::Pathname, ::String)) }
+  def appdir; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def arch(*args, &block); end
+  sig { params(arm: T.nilable(::String), intel: T.nilable(::String)).returns(T.nilable(::String)) }
+  def arch(arm: T.unsafe(nil), intel: T.unsafe(nil)); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def caskroom_path(*args, &block); end
+  sig { returns(::Pathname) }
+  def caskroom_path; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def language(*args, &block); end
+  sig { returns(::Pathname) }
+  def staged_path; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def staged_path(*args, &block); end
+  sig { returns(::String) }
+  def token; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def token(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def version(*args, &block); end
+  sig { params(arg: T.nilable(T.any(::String, ::Symbol))).returns(T.nilable(::Cask::DSL::Version)) }
+  def version(arg = T.unsafe(nil)); end
 end

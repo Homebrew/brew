@@ -133,54 +133,48 @@ module Homebrew
 
         # Setting `HOMEBREW_DISABLE_LOAD_FORMULA` probably doesn't do anything here but let's set it just to be safe.
         with_env(HOMEBREW_DISABLE_LOAD_FORMULA: "1") do
-          missing_bottles = @bottle_checksums.keys.reject do |bottle_path|
-            next true if bottle_path.exist?
-
-            what = if bottle_path.extname == ".json"
-              "JSON"
-            else
-              "tarball"
+          valid = T.let(true, T::Boolean)
+          files_to_delete = []
+          @bottle_checksums.each do |bottle_path, expected_sha256|
+            unless bottle_path.exist?
+              onoe "Missing bottle #{bottle_type(bottle_path)}: #{bottle_path}"
+              valid = false
+              next
             end
-            onoe "Missing bottle #{what}: #{bottle_path}"
-            false
-          end
-
-          mismatched_checksums = @bottle_checksums.reject do |bottle_path, expected_sha256|
-            next true unless bottle_path.exist?
-            next true if (actual_sha256 = bottle_path.sha256) == expected_sha256
+            next if (actual_sha256 = bottle_path.sha256) == expected_sha256
 
             onoe <<~ERROR
-              Bottle checksum mismatch for #{bottle_path}
+              Bottle checksum mismatch for #{bottle_path}!
                 Expected: #{expected_sha256}
                 Actual:   #{actual_sha256}
             ERROR
-            false
+            files_to_delete << bottle_path
           end
 
-          unexpected_bottles = bottle_glob(
-            "**/*", Pathname.pwd, ".{json,tar.gz}", bottle_tag: "*"
-          ).reject do |local_bottle|
-            next true if @bottle_checksums.key?(local_bottle.realpath)
+          bottle_glob("**/*", Pathname.pwd, ".{json,tar.gz}", bottle_tag: "*").each do |local_bottle|
+            next if @bottle_checksums.key?(local_bottle.realpath)
 
-            what = if local_bottle.extname == ".json"
-              "JSON"
-            else
-              "tarball"
-            end
-            onoe "Unexpected bottle #{what}: #{local_bottle}"
-            false
+            onoe "Unexpected bottle #{bottle_type(local_bottle)}: #{local_bottle}"
+            files_to_delete << local_bottle
           end
-
-          return true if missing_bottles.blank? && mismatched_checksums.blank? && unexpected_bottles.blank?
+          return true if valid && files_to_delete.empty?
 
           # Delete these files so we don't end up uploading them.
-          files_to_delete = mismatched_checksums.keys + unexpected_bottles
           files_to_delete += files_to_delete.select(&:symlink?).map(&:realpath)
           FileUtils.rm_rf files_to_delete
 
           test "false" # ensure that `test-bot` exits with an error.
 
           false
+        end
+      end
+
+      sig { params(path: Pathname).returns(String) }
+      def bottle_type(path)
+        if path.extname == ".json"
+          "JSON"
+        else
+          "tarball"
         end
       end
 
@@ -204,23 +198,23 @@ module Homebrew
         end
 
         new_line = T.let(nil, T.nilable(Integer))
-        Utils.safe_popen_read(
+        line = Utils.safe_popen_read(
           git, "-C", repository, "diff", "--no-ext-diff", "--unified=0", "origin/HEAD", "HEAD", "--",
           formula.path.relative_path_from(repository).to_s
-        ).each_line do |diff_line|
+        ).each_line.lazy.filter_map do |diff_line|
           if (match = diff_line.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/))
             new_line = match[1]&.to_i
             next
           end
 
-          line = new_line
-          next if line.nil?
+          number = new_line
+          next if number.nil?
 
           if diff_line.start_with?("+") && !diff_line.start_with?("+++")
             dependency_name = diff_line[/^\+\s*depends_on\s+["']([^"']+)["']/, 1]
-            new_line = line + 1
+            new_line = number + 1
           elsif !diff_line.start_with?("-") || diff_line.start_with?("---")
-            new_line = line + 1
+            new_line = number + 1
             next
           else
             next
@@ -231,70 +225,72 @@ module Homebrew
             dependency_name_match?(runtime_dependency, dependency_name)
           end
 
-          formula_tap = formula.tap!
-          previous_formula_paths = Utils.safe_popen_read(
-            git, "-C", repository, "diff", "--no-ext-diff", "--no-renames", "--name-only", "--diff-filter=MD",
-            "-z", "origin/HEAD", "HEAD"
-          ).split("\0").select { |path| formula_tap.formula_file?(path) }.to_h do |path|
-            [formula_tap.formula_file_to_name(repository/path), repository/path]
-          end
-          previous_dependency_names = recursive_runtime_dependency_names(
-            dependency_impact_formula(
-              formula.full_name, previous_formula_paths:, spec: formula.active_spec_sym
-            ).deps.to_a,
-            previous_formula_paths:,
-          )
-          current_dependency_names = recursive_runtime_dependency_names(direct_runtime_dependencies)
-          added_dependency_names = (current_dependency_names - previous_dependency_names).sort
-          removed_dependency_names = (previous_dependency_names - current_dependency_names).sort
-          break if added_dependency_names.empty? && removed_dependency_names.empty?
+          number
+        end.first
+        return unless line
 
-          size_changes = (added_dependency_names + removed_dependency_names).map do |formula_name|
-            installed_sizes = @dependency_impact_installed_sizes ||=
-              T.let({}, T.nilable(T::Hash[String, T.nilable(Integer)]))
-            unless installed_sizes.key?(formula_name)
-              installed_sizes[formula_name] =
-                if (bottle = Formulary.factory(formula_name).bottle_for_tag(Utils::Bottles.tag))
-                  bottle.fetch_tab(quiet: true)
-                  bottle.installed_size
-                end
-            end
-            size = installed_sizes[formula_name]
-            next if size.nil?
-
-            added_dependency_names.include?(formula_name) ? size : -size
-          rescue DownloadError, FormulaUnavailableError, Resource::BottleManifest::Error
-            nil
-          end
-          dependency_change = added_dependency_names.count - removed_dependency_names.count
-          message = "Recursive runtime dependencies on #{Utils::Bottles.tag}: " \
-                    "#{added_dependency_names.count} added, #{removed_dependency_names.count} removed " \
-                    "(net change: #{dependency_change}). Installed size change: "
-          unknown_size_count = size_changes.count(&:nil?)
-          message << if size_changes.drop(added_dependency_names.count).any?(&:nil?)
-            "unknown"
-          else
-            size = size_changes.compact.sum
-            size_qualifier = unknown_size_count.positive? ? "at least " : ""
-            size_sign = size.positive? ? "+" : ""
-            "#{size_qualifier}#{size_sign}#{Formatter.disk_usage_readable(size)}"
-          end
-          if unknown_size_count.positive?
-            unknown_sizes = Utils.pluralize("unknown size", unknown_size_count, include_count: true)
-            message << " (#{unknown_sizes})"
-          end
-          message << "."
-          message << " Added: `#{added_dependency_names.join("`, `")}`." if added_dependency_names.present?
-          message << " Removed: `#{removed_dependency_names.join("`, `")}`." if removed_dependency_names.present?
-          puts GitHub::Actions::Annotation.new(
-            :warning,
-            message,
-            file:  formula.path.to_s.delete_prefix("#{repository}/"),
-            line:,
-            title: "#{formula}: dependency impact",
-          )
-          break
+        formula_tap = formula.tap!
+        previous_formula_paths = Utils.safe_popen_read(
+          git, "-C", repository, "diff", "--no-ext-diff", "--no-renames", "--name-only", "--diff-filter=MD",
+          "-z", "origin/HEAD", "HEAD"
+        ).split("\0").select { |path| formula_tap.formula_file?(path) }.to_h do |path|
+          [formula_tap.formula_file_to_name(repository/path), repository/path]
         end
+        previous_dependency_names = recursive_runtime_dependency_names(
+          dependency_impact_formula(
+            formula.full_name, previous_formula_paths:, spec: formula.active_spec_sym
+          ).deps.to_a,
+          previous_formula_paths:,
+        )
+        current_dependency_names = recursive_runtime_dependency_names(direct_runtime_dependencies)
+        added_dependency_names = (current_dependency_names - previous_dependency_names).sort
+        removed_dependency_names = (previous_dependency_names - current_dependency_names).sort
+        return if added_dependency_names.empty? && removed_dependency_names.empty?
+
+        size_changes = (added_dependency_names + removed_dependency_names).map do |formula_name|
+          installed_sizes = @dependency_impact_installed_sizes ||=
+            T.let({}, T.nilable(T::Hash[String, T.nilable(Integer)]))
+          unless installed_sizes.key?(formula_name)
+            installed_sizes[formula_name] =
+              if (bottle = Formulary.factory(formula_name).bottle_for_tag(Utils::Bottles.tag))
+                bottle.fetch_tab(quiet: true)
+                bottle.installed_size
+              end
+          end
+          size = installed_sizes[formula_name]
+          next if size.nil?
+
+          added_dependency_names.include?(formula_name) ? size : -size
+        rescue DownloadError, FormulaUnavailableError, Resource::BottleManifest::Error
+          nil
+        end
+        dependency_change = added_dependency_names.count - removed_dependency_names.count
+        message = "Recursive runtime dependencies on #{Utils::Bottles.tag}: " \
+                  "#{added_dependency_names.count} added, #{removed_dependency_names.count} removed " \
+                  "(net change: #{dependency_change}). Installed size change: "
+        unknown_size_count = size_changes.count(&:nil?)
+        message << if size_changes.drop(added_dependency_names.count).any?(&:nil?)
+          "unknown"
+        else
+          size = size_changes.compact.sum
+          size_qualifier = unknown_size_count.positive? ? "at least " : ""
+          size_sign = size.positive? ? "+" : ""
+          "#{size_qualifier}#{size_sign}#{Formatter.disk_usage_readable(size)}"
+        end
+        if unknown_size_count.positive?
+          unknown_sizes = Utils.pluralize("unknown size", unknown_size_count, include_count: true)
+          message << " (#{unknown_sizes})"
+        end
+        message << "."
+        message << " Added: `#{added_dependency_names.join("`, `")}`." if added_dependency_names.present?
+        message << " Removed: `#{removed_dependency_names.join("`, `")}`." if removed_dependency_names.present?
+        puts GitHub::Actions::Annotation.new(
+          :warning,
+          message,
+          file:  formula.path.to_s.delete_prefix("#{repository}/"),
+          line:,
+          title: "#{formula}: dependency impact",
+        )
       rescue => e
         opoo "Failed to determine dependency impact for #{formula.full_name}: #{e}"
       end

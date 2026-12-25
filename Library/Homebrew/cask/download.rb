@@ -44,14 +44,15 @@ module Cask
 
     sig { override.returns(T.nilable(::Checksum)) }
     def checksum
-      @checksum ||= cask.sha256 if cask.sha256 != :no_check
+      sha256 = cask.sha256
+      @checksum ||= sha256 if sha256.is_a?(::Checksum)
     end
 
     sig { override.returns(T.nilable(Version)) }
     def version
-      return if cask.version.nil?
+      return unless (cask_version = cask.version)
 
-      @version ||= Version.new(cask.version)
+      @version ||= Version.new(cask_version)
     end
 
     sig {
@@ -62,8 +63,7 @@ module Cask
         .returns(Pathname)
     }
     def fetch(quiet: nil, verify_download_integrity: true, timeout: nil)
-      verify_has_sha if @require_sha ||
-                        (@cask.sha256.nil? && (@cask.on_system_blocks_exist? || @cask.loaded_from_api?))
+      verify_has_sha
       downloader.quiet! if quiet
 
       begin
@@ -215,12 +215,25 @@ module Cask
 
     sig { override.params(filename: Pathname).void }
     def verify_download_integrity(filename)
+      verify_has_sha
+
       if no_checksum_defined? && !official_cask_tap?
         opoo "No checksum defined for cask '#{@cask}', skipping verification."
         return
       end
 
       super
+    end
+
+    sig { params(other: T.anything).returns(T::Boolean) }
+    def eql?(other)
+      case other
+      when Download
+        # `checksum` is `nil` for both a missing checksum and `:no_check`.
+        super && cask.sha256 == other.cask.sha256
+      else
+        false
+      end
     end
 
     sig { override.returns(String) }
@@ -237,6 +250,9 @@ module Cask
     sig { void }
     def verify_has_sha
       return if @cask.sha256.is_a?(Checksum)
+
+      missing_for_platform = @cask.sha256.nil? && (@cask.on_system_blocks_exist? || @cask.loaded_from_api?)
+      return if !@require_sha && !missing_for_platform
 
       unless @require_sha
         raise CaskError, <<~EOS

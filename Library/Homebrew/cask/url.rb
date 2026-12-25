@@ -42,7 +42,7 @@ module Cask
 
     extend Forwardable
 
-    def_delegators :uri, :path, :scheme, :to_s
+    delegate to_s: :uri
 
     # Creates a `url` stanza.
     #

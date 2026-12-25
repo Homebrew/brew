@@ -46,7 +46,7 @@ Do not use this recovery procedure when the canonical checkout contains work tha
 
 ## Bottle publication rejected an attestation bundle
 
-`brew pr-upload` fails with `has no valid attestation bundle` when Homebrew's verifier rejects the attestation of a bottle it was asked to publish.
+`brew pr-upload` fails with `has no valid attestation bundle!` when Homebrew's verifier rejects the attestation of a bottle it was asked to publish.
 Nothing has been uploaded or committed at that point and installs are unaffected.
 
 If a single run fails, check that its workflow ran from `main`, as a bottle signed from another branch is rejected.
@@ -66,7 +66,7 @@ A failed run comments on the reporting issue and its summary lists what failed:
 
 - Bottles of many formulae failed alike: the registry, `brew` or the bottles can be at fault, so read the errors before ruling the bottles out.
   Re-run the workflow and, if the [canary](Homebrew-brew-Maintainer-Guide.md#when-the-canary-fails) of Homebrew/brew fails too, follow its steps.
-- A bottle has no attestation or one that does not verify: users who verify attestations cannot install it.
+- A bottle has no attestation or one that does not verify: users cannot install it.
   Rebottle its formula with the `dispatch-rebottle.yml` workflow, which publishes its bottles again with an attestation for the systems that Homebrew still builds bottles for and drops its bottles for older systems.
 - The JSON API names another bottle or manifest than the tap and the registry do, or has none for a bottle: installs from the API fetch what it names, which may hold no attestation or be gone from the registry.
   Open an issue at Homebrew/formulae.brew.sh, which generates the API.

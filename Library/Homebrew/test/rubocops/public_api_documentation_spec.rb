@@ -3,14 +3,12 @@
 
 require "rubocops/public_api_documentation"
 
-RSpec.describe RuboCop::Cop::Homebrew::PublicApiDocumentation do
-  subject(:cop) { described_class.new }
-
+RSpec.describe RuboCop::Cop::Homebrew::PublicApiDocumentation, :config do
   context "when a method has a bare `@api public` with no description" do
     it "reports an offense" do
       expect_offense(<<~RUBY)
         # @api public
-        ^^^^^^^^^^^^^ Homebrew/PublicApiDocumentation: `@api public` methods must have a descriptive YARD comment, not just the annotation.
+        ^^^^^^^^^^^^^ `@api public` methods must have a descriptive YARD comment, not just the annotation.
         sig { returns(String) }
         def foo; end
       RUBY
@@ -22,7 +20,7 @@ RSpec.describe RuboCop::Cop::Homebrew::PublicApiDocumentation do
       expect_offense(<<~RUBY)
         #
         # @api public
-        ^^^^^^^^^^^^^ Homebrew/PublicApiDocumentation: `@api public` methods must have a descriptive YARD comment, not just the annotation.
+        ^^^^^^^^^^^^^ `@api public` methods must have a descriptive YARD comment, not just the annotation.
         sig { returns(String) }
         def foo; end
       RUBY
@@ -34,7 +32,7 @@ RSpec.describe RuboCop::Cop::Homebrew::PublicApiDocumentation do
       expect_offense(<<~RUBY)
         # @return [String]
         # @api public
-        ^^^^^^^^^^^^^ Homebrew/PublicApiDocumentation: `@api public` methods must have a descriptive YARD comment, not just the annotation.
+        ^^^^^^^^^^^^^ `@api public` methods must have a descriptive YARD comment, not just the annotation.
         sig { returns(String) }
         def foo; end
       RUBY
@@ -95,11 +93,7 @@ RSpec.describe RuboCop::Cop::Homebrew::PublicApiDocumentation do
   end
 
   context "when a public API file is missing from `Style/Documentation.Include`" do
-    subject(:cop) do
-      described_class.new(
-        RuboCop::Config.new("Style/Documentation" => { "Include" => [] }),
-      )
-    end
+    let(:other_cops) { { "Style/Documentation" => { "Include" => [] } } }
 
     it "reports an offense" do
       expect_offense(<<~RUBY, "public_api.rb")
@@ -113,11 +107,7 @@ RSpec.describe RuboCop::Cop::Homebrew::PublicApiDocumentation do
   end
 
   context "when a documented API file has no public API annotations" do
-    subject(:cop) do
-      described_class.new(
-        RuboCop::Config.new("Style/Documentation" => { "Include" => ["stale.rb"] }),
-      )
-    end
+    let(:other_cops) { { "Style/Documentation" => { "Include" => ["stale.rb"] } } }
 
     it "reports an offense" do
       expect_offense(<<~RUBY, "stale.rb")

@@ -37,7 +37,7 @@ module Utils
         Could not link:
         #{conflicts.join("\n")}
 
-        Move these files aside, then run:
+        Delete these paths, then run:
           #{command}
       EOS
     end

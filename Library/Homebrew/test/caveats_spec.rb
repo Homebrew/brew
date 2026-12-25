@@ -207,7 +207,7 @@ RSpec.describe Caveats do
       it "prints warning", :aggregate_failures do
         expect(Utils::Service).to receive(:launchctl?).and_return(false)
         expect(Utils::Service).to receive(:systemctl?).and_return(false)
-        expect(described_class.new(test_f).caveats).to include("Homebrew could not find launchctl or systemctl.")
+        expect(described_class.new(test_f).caveats).to include("Homebrew could not find `launchctl` or `systemctl`.")
       end
     end
 
@@ -429,6 +429,14 @@ RSpec.describe Caveats do
       expect(described_class.new(f).shadowed_path_text).to be_nil
     end
 
+    it "has no pinned sibling text when PATH resolves to an unrelated command" do
+      shadower = Pathname.new("/usr/local/bin/foo")
+      allow_any_instance_of(Object).to receive(:which).with("foo", ORIGINAL_PATHS).and_return(shadower)
+      allow(shadower).to receive(:realpath).and_return(shadower)
+
+      expect(described_class.new(f).pinned_sibling_text).to be_nil
+    end
+
     context "with a keg-only formula" do
       let(:keg_only_f) do
         formula do
@@ -486,7 +494,9 @@ RSpec.describe Caveats do
       end
 
       let(:sibling_shadower) do
-        write_test_file(HOMEBREW_CELLAR/"foo@2.0/2.0/bin/foo", "#!/bin/sh\n")
+        linked_command = HOMEBREW_PREFIX/"bin/foo"
+        linked_command.make_relative_symlink(write_test_file(HOMEBREW_CELLAR/"foo@2.0/2.0/bin/foo", "#!/bin/sh\n"))
+        linked_command
       end
 
       before do
@@ -498,6 +508,8 @@ RSpec.describe Caveats do
                                               unversioned_formula_name: "foo",
                                               any_version_installed?:   true)
         allow_any_instance_of(Object).to receive(:which).with("foo", ORIGINAL_PATHS).and_return(sibling_shadower)
+        HOMEBREW_LINKED_KEGS.mkpath
+        (HOMEBREW_LINKED_KEGS/"foo@2.0").make_relative_symlink(HOMEBREW_CELLAR/"foo@2.0/2.0")
       end
 
       it "warns for a keg-only formula" do
@@ -506,6 +518,66 @@ RSpec.describe Caveats do
           "linked foo@2.0 commands from #{sibling_shadower.dirname} instead of foo@1.0's:\nfoo\n",
           "Run `brew link foo@1.0`",
         )
+      end
+
+      it "suggests removing the pin first for a pinned keg-only formula" do
+        expect(described_class.new(keg_only_f).pinned_sibling_text).to eq(<<~EOS)
+          foo@1.0 is pinned, but foo@2.0 (2.0) is the linked version.
+          To remove the pin, run:
+            brew unpin foo@1.0
+          Or to switch to foo@1.0, run:
+            brew link foo@1.0
+        EOS
+      end
+
+      it "suggests linking first for a pinned formula that is not keg-only" do
+        allow(keg_only_f).to receive(:keg_only?).and_return(false)
+
+        expect(described_class.new(keg_only_f).pinned_sibling_text).to eq(<<~EOS)
+          foo@1.0 is pinned, but foo@2.0 (2.0) is the linked version.
+          To switch to foo@1.0, run:
+            brew link foo@1.0
+          Or to remove the pin, run:
+            brew unpin foo@1.0
+        EOS
+      end
+
+      it "suggests only removing the pin when `brew link` would need `--force`" do
+        allow(keg_only_f).to receive(:keg_only_reason).and_return(KegOnlyReason.new("it conflicts with bar", ""))
+
+        expect(described_class.new(keg_only_f).pinned_sibling_text).to eq(<<~EOS)
+          foo@1.0 is pinned, but foo@2.0 (2.0) is the linked version.
+          To remove the pin, run:
+            brew unpin foo@1.0
+        EOS
+      end
+
+      it "suggests only removing the pin when a command is found through the sibling's `opt` directory" do
+        write_test_file(keg_only_f.opt_bin/"zoo", "").chmod(0755)
+        (HOMEBREW_PREFIX/"opt/foo@2.0").make_relative_symlink(HOMEBREW_CELLAR/"foo@2.0/2.0")
+        opt_command = write_test_file(HOMEBREW_PREFIX/"opt/foo@2.0/bin/zoo", "")
+        allow_any_instance_of(Object).to receive(:which).with("zoo", ORIGINAL_PATHS).and_return(opt_command)
+
+        expect(described_class.new(keg_only_f).pinned_sibling_text).to eq(<<~EOS)
+          foo@1.0 is pinned, but foo@2.0 (2.0) is the linked version.
+          To remove the pin, run:
+            brew unpin foo@1.0
+        EOS
+      end
+
+      it "has no pinned sibling text when the sibling is not linked" do
+        (HOMEBREW_LINKED_KEGS/"foo@2.0").unlink
+
+        expect(described_class.new(keg_only_f).pinned_sibling_text).to be_nil
+      end
+
+      it "skips an unlinked sibling that shadows an earlier executable" do
+        write_test_file(keg_only_f.opt_bin/"bar", "").chmod(0755)
+        unlinked_shadower = write_test_file(HOMEBREW_CELLAR/"foo@3.0/3.0/bin/bar", "")
+        allow(keg_only_f).to receive(:versioned_formulae_names).and_return(["foo@2.0", "foo@3.0"])
+        allow_any_instance_of(Object).to receive(:which).with("bar", ORIGINAL_PATHS).and_return(unlinked_shadower)
+
+        expect(described_class.new(keg_only_f).pinned_sibling_text).to include("but foo@2.0 (2.0) is the linked")
       end
     end
 

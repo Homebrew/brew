@@ -35,6 +35,10 @@ RSpec.describe Formula do
     expect(paths.map { |path| Testball.new("testball", path).tap }).to eq([CoreTap.instance, tap, nil])
   end
 
+  it "yields the resource staging context to the build in #brew" do
+    Testball.new.brew { |_, staging| expect(staging).to be_a(ResourceStageContext) }
+  end
+
   describe "#enqueue_resources_and_patches" do
     let(:f) do
       formula do

@@ -1,4 +1,4 @@
-# typed: true  # rubocop:disable Sorbet/StrictSigil
+# typed: strict
 # frozen_string_literal: true
 
 # Never `require` anything in this file (except English). It needs to be able to
@@ -62,7 +62,7 @@ module Utils
 
       def setup_gem_environment!(setup_path: true)
         require "rubygems"
-        raise "RubyGems too old" if Gem::Version.new(Gem::VERSION) < Gem::Version.new("2.2.0")
+        raise "RubyGems too old!" if Gem::Version.new(Gem::VERSION) < Gem::Version.new("2.2.0")
 
         ENV["BUNDLER_NO_OLD_RUBYGEMS_WARNING"] = "1"
 
@@ -188,7 +188,7 @@ module Utils
 
         # Write the file atomically, in case we're working parallel
         require "tempfile"
-        tmpfile = Tempfile.new([GEM_GROUPS_FILE.basename.to_s, "~"], GEM_GROUPS_FILE.dirname)
+        tmpfile = Tempfile.new([GEM_GROUPS_FILE.basename.to_s, "~"], GEM_GROUPS_FILE.dirname.to_s)
         path = tmpfile.path
         return if path.nil?
 
@@ -309,7 +309,7 @@ module Utils
         write_user_gem_groups(groups)
         @bundle_installed_groups = groups
       else
-        message = "failed to run `#{bundle} #{command}`\n"
+        message = "failed to run `#{bundle} #{command}`!\n"
         if only_warn_on_failure
           opoo_if_defined message
         else

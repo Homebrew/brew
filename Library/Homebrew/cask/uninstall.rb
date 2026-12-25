@@ -79,15 +79,17 @@ module Cask
       dependents = []
       requireds = Set.new
       all_installed = Caskroom.casks
-      remaining = all_installed - casks
+      # `Caskroom.casks` gives a renamed cask its new token even if it is still installed under its old one.
+      targets = casks.to_h { |cask| [cask.installed_caskfile, cask] }.except(nil)
+      remaining = (all_installed - casks).reject { |cask| targets.key?(cask.installed_caskfile) }
       installed = Caskroom.casks_by_name(casks + all_installed)
 
       remaining.each do |dependent|
         dependencies = dependent.depends_on.cask.filter_map { |ref| installed[ref.downcase] }
-        required = dependencies.intersection(casks)
+        required = dependencies - remaining
         next if required.empty?
 
-        requireds.merge(required.map(&:token))
+        requireds.merge(required.map { |cask| targets.fetch(cask.installed_caskfile, cask).token })
         dependents << dependent.token
       end
 

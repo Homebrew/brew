@@ -45,15 +45,17 @@ module Cask
 
     sig { params(cask: Cask).void }
     def self.list_artifacts(cask)
+      return opoo CaskUnreadableError.new(cask, "try reinstalling it.") unless cask.sourcefile_path
+
       cask.artifacts.group_by(&:class).sort_by { |klass, _| klass.english_name }.each do |klass, artifacts|
         next if [Artifact::Uninstall, Artifact::Zap].include? klass
 
         ohai klass.english_name
         artifacts.each do |artifact|
-          puts artifact.summarize_installed if artifact.respond_to?(:summarize_installed)
-          next if artifact.respond_to?(:summarize_installed)
-
-          puts artifact
+          case artifact
+          when Artifact::Moved, Artifact::Symlinked then puts artifact.summarize_installed
+          else puts artifact
+          end
         end
       end
     end

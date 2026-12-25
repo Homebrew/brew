@@ -16,6 +16,9 @@ module Homebrew
         description <<~EOS
           Check your system for potential problems. Exit with a non-zero status if
           any checks report problems.
+
+          These warnings help Homebrew's maintainers debug issues. If everything is
+          working, ignore them and please do not file an issue.
         EOS
         switch "--list-checks",
                description: "List available checks. Pass their names to `brew doctor` to run them individually."
@@ -69,8 +72,8 @@ module Homebrew
 
           if first_warning && !args.quiet?
             $stderr.puts <<~EOS
-              #{Tty.bold}These warnings help maintainers debug issues.
-              If Homebrew is working, you can ignore them.#{Tty.reset}
+              #{Tty.bold}These warnings help Homebrew's maintainers debug issues.
+              If everything is working, ignore them and please do not file an issue.#{Tty.reset}
             EOS
           end
 

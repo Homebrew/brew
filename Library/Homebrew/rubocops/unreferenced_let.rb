@@ -72,6 +72,8 @@ module RuboCop
           @dynamic_dispatch = @references = @subject_names = @include_calls = nil
         end
 
+        # `let` has no receiver, so it is never a `csend` node.
+        # rubocop:disable InternalAffairs/OnSendWithoutOnCSend
         sig { params(node: RuboCop::AST::SendNode).void }
         def on_send(node)
           name = let_name(node)
@@ -117,6 +119,7 @@ module RuboCop
                              ))
           end
         end
+        # rubocop:enable InternalAffairs/OnSendWithoutOnCSend
 
         private
 

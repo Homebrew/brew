@@ -137,6 +137,36 @@ RSpec.describe Homebrew::Cmd::FetchCmd do
     end
   end
 
+  context "with an unsupported OS requirement" do
+    let(:test_foo) do
+      formula("foo") do
+        T.bind(self, T.class_of(Formula))
+        url "foo-1.0"
+        depends_on OS.mac? ? :linux : :macos
+
+        sig { void }
+        def fetch; end
+      end
+    end
+
+    it "skips the formula's fetch hook" do
+      stub_formula_loader(test_foo)
+      expect(FormulaInstaller).not_to receive(:new)
+
+      described_class.new(["--build-from-source", "foo"]).run_fetch_hook(test_foo)
+    end
+
+    test_each([:optional, :test]) do |tag|
+      it "runs the formula's fetch hook when the requirement is #{tag}" do
+        test_foo.requirements.each { |requirement| requirement.tags << tag }
+        stub_formula_loader(test_foo)
+        expect(FormulaInstaller).to receive(:new).and_return(instance_double(FormulaInstaller, run_fetch: nil))
+
+        described_class.new(["--build-from-source", "foo"]).run_fetch_hook(test_foo)
+      end
+    end
+  end
+
   context "when using the API" do
     let(:cmd) { described_class.new(["--build-from-source", "foo"]) }
 

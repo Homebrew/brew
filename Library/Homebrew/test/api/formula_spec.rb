@@ -304,7 +304,8 @@ RSpec.describe Homebrew::API::Formula do
       end
 
       it "loads verified local patch files from the API source cache" do
-        expect(described_class.source_download_formula(f).patchlist.fetch(0).contents).to eq(patch_contents)
+        patch = described_class.source_download_formula(f).patchlist.grep(LocalPatch).fetch(0)
+        expect(patch.contents).to eq(patch_contents)
       end
 
       it "rejects a downloaded patch with a different checksum" do

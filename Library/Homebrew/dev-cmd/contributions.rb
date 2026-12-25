@@ -57,6 +57,7 @@ module Homebrew
         committer_name: 4, committer_email: 5, commit_message: 6
       }.freeze, T::Hash[Symbol, Integer])
 
+      require "contributions/activity"
       require "contributions/reporting"
       include Reporting
 
@@ -135,7 +136,7 @@ module Homebrew
         requested_users = args.user || []
         odie "`--user` must not contain empty values." if requested_users.compact.length != requested_users.length
 
-        odie "Cannot get contributions as `$HOMEBREW_NO_GITHUB_API` is set." if Homebrew::EnvConfig.no_github_api?
+        odie "Cannot get contributions as `$HOMEBREW_NO_GITHUB_API` is set!" if Homebrew::EnvConfig.no_github_api?
         Utils::GemSetup.install_bundler_gems!(groups: ["contributions"]) if args.csv? || maintainer_report_csv
 
         if maintainer_report_csv && !args.from && !args.to
@@ -178,7 +179,7 @@ module Homebrew
           organisation = team_sections.first.presence
           team_name = team_sections.last.presence
           if team_sections.length != 2 || organisation.nil? || team_name.nil?
-            odie "Team must be in the format `organisation/team`."
+            odie "Team must be in the format `organisation/team`!"
           end
 
           puts "Getting members for #{organisation}/#{team_name}..." if args.verbose?
@@ -207,7 +208,7 @@ module Homebrew
           end
         elsif (repos = args.repositories.presence)
           organisations = repos.map { |repository| repository.split("/").first }.uniq
-          odie "All repositories must be under the same user or organisation." if organisations.length > 1
+          odie "All repositories must be under the same user or organisation!" if organisations.length > 1
 
           repos
         else
@@ -263,9 +264,7 @@ module Homebrew
             times = Utils.pluralize("time", type_count, include_count: true)
             "#{count_prefix}#{times} (#{pretty_type})"
           end
-          qualifying_total = contribution_count(
-            grand_total.slice(*QUALIFYING_CONTRIBUTION_TYPES),
-          )
+          qualifying_total = contribution_count(grand_total.slice(*QUALIFYING_CONTRIBUTION_TYPES))
           total = Utils.pluralize("time", qualifying_total, include_count: true)
           total_prefix = ">=" if greater_than_total
           contributions << "#{total_prefix}#{total} (total)"
@@ -275,11 +274,7 @@ module Homebrew
             Utils::Text.to_sentence(contributions),
             "#{time_period(from:, to:)}.",
           ].join(" ")
-          if args.csv?
-            $stderr.puts contributions_string
-          else
-            puts contributions_string
-          end
+          (args.csv? ? $stderr : $stdout).puts contributions_string
         end
 
         return unless args.csv?
@@ -456,61 +451,27 @@ module Homebrew
         end
 
         merged_range = "#{from}..#{range_end}"
-        users.each_key do |user|
-          github_user = github_users.fetch(user)
-          next if github_user.nil?
-
-          merged_pull_requests = cached_github_request(Array, "merged-at", organisation, github_user, merged_range,
-                                                       to:) do
-            GitHub.search_issues("", is: "merged", user: organisation, author: github_user, merged: merged_range)
-          rescue GitHub::API::ValidationFailedError
-            opoo "Couldn't search GitHub for PRs authored by #{github_user}. Their profile might be private. " \
-                 "Defaulting to 0."
-            []
-          end
-          capped_merged_pull_requests = merged_pull_requests.length >= MAX_PR_SEARCH
-          if capped_merged_pull_requests
-            results.fetch(user).fetch(repositories.fetch(0))[:merged_pr_author_hit_cap] =
-              1
-          end
-          merged_pull_requests.each do |pull_request|
-            repository = pull_request.fetch("repository_url").delete_prefix("#{GitHub::API_URL}/repos/")
-            next unless repositories.include?(repository)
-
-            authored_pull_requests = git_authored_pull_requests.fetch(user).fetch(repository)
-            merged_pull_request_ids = git_merged_pull_requests.fetch(user).fetch(repository)
-            add_merged_pull_request_id(pull_request, authored_pull_requests, merged_pull_request_ids)
+        github_users.compact.each do |user, github_user|
+          merged_pull_requests = search_merged_prs(organisation, github_user, merged_range, to:)
+          user_results = results.fetch(user)
+          capped = merged_pull_requests.length >= MAX_PR_SEARCH
+          user_results.fetch(repositories.fetch(0))[:merged_pr_author_hit_cap] = 1 if capped
+          by_repository = merged_pull_requests.group_by do |pr|
+            pr.fetch("repository_url").to_s.delete_prefix("#{GitHub::API_URL}/repos/")
           end
           repositories.each do |repository|
-            counts = results.fetch(user).fetch(repository)
-            authored_pull_requests = git_authored_pull_requests.fetch(user).fetch(repository)
-            merged_pull_request_ids = git_merged_pull_requests.fetch(user).fetch(repository)
-            update_merged_pull_request_counts(counts, authored_pull_requests, merged_pull_request_ids)
+            record_merged_pull_requests(by_repository.fetch(repository, []), user_results.fetch(repository),
+                                        git_authored_pull_requests.fetch(user).fetch(repository),
+                                        git_merged_pull_requests.fetch(user).fetch(repository))
           end
-          next unless skip_reviews_if_lead_met
-          next unless capped_merged_pull_requests
-          next if lead_activity_met?(results.fetch(user))
+          next if !skip_reviews_if_lead_met || !capped
 
-          repositories.each do |repository|
-            break if lead_activity_met?(results.fetch(user))
-
-            repository_counts = results.fetch(user).fetch(repository)
-            repository_total = contribution_count(repository_counts.slice(*QUALIFYING_CONTRIBUTION_TYPES))
-            qualifying_total = contribution_count(total(results.fetch(user)).slice(*QUALIFYING_CONTRIBUTION_TYPES))
-            next if repository_total >= LEAD_REPOSITORY_ACTIVITY_THRESHOLD &&
-                    qualifying_total >= MAINTAINER_ACTIVITY_THRESHOLD
-
+          each_repository_below_threshold(user_results) do |repository, repository_counts|
             $stderr.puts "Querying merged-PR search for #{user} in #{repository}..." if progress
-            repository_pull_requests = cached_github_request(Array, "merged-at", repository, github_user,
-                                                             merged_range, to:) do
-              GitHub.search_issues("", is: "merged", repo: repository, author: github_user, merged: merged_range)
-            end
-            authored_pull_requests = git_authored_pull_requests.fetch(user).fetch(repository)
-            merged_pull_request_ids = git_merged_pull_requests.fetch(user).fetch(repository)
-            repository_pull_requests.each do |pull_request|
-              add_merged_pull_request_id(pull_request, authored_pull_requests, merged_pull_request_ids)
-            end
-            update_merged_pull_request_counts(repository_counts, authored_pull_requests, merged_pull_request_ids)
+            repository_pull_requests = search_merged_prs(repository, github_user, merged_range, to:, repo: true)
+            record_merged_pull_requests(repository_pull_requests, repository_counts,
+                                        git_authored_pull_requests.fetch(user).fetch(repository),
+                                        git_merged_pull_requests.fetch(user).fetch(repository))
           end
         end
 
@@ -534,19 +495,9 @@ module Homebrew
 
             increment_contribution_count(results.fetch(user).fetch(repository), :approved_pr_review)
           end
-          next unless skip_reviews_if_lead_met
-          next unless capped_reviews
-          next if lead_activity_met?(results.fetch(user))
+          next if !skip_reviews_if_lead_met || !capped_reviews
 
-          repositories.each do |repository|
-            break if lead_activity_met?(results.fetch(user))
-
-            repository_counts = results.fetch(user).fetch(repository)
-            repository_total = contribution_count(repository_counts.slice(*QUALIFYING_CONTRIBUTION_TYPES))
-            qualifying_total = contribution_count(total(results.fetch(user)).slice(*QUALIFYING_CONTRIBUTION_TYPES))
-            next if repository_total >= LEAD_REPOSITORY_ACTIVITY_THRESHOLD &&
-                    qualifying_total >= MAINTAINER_ACTIVITY_THRESHOLD
-
+          each_repository_below_threshold(results.fetch(user)) do |repository, repository_counts|
             $stderr.puts "Querying approved-review search for #{user} in #{repository}..." if progress
             repository_reviews = cached_github_request(Array, "approved", repository, github_user,
                                                        from, approved_to, to:) do
@@ -571,58 +522,34 @@ module Homebrew
       }
       def scan_maintainer_contributions(repositories, results, github_users, git_merged_pull_requests, from:, to:,
                                         skip_reviews_if_lead_met:, progress:)
-        github_users.each do |user, github_user|
-          next if github_user.nil?
+        each_maintainer_repository(github_users, repositories) do |user, github_user, repository|
+          merged_pull_requests = git_merged_pull_requests.fetch(user).fetch(repository)
+          next if merged_pull_requests.empty?
 
-          repositories.each do |repository|
-            merged_pull_requests = git_merged_pull_requests.fetch(user).fetch(repository)
-            next if merged_pull_requests.empty?
-
-            $stderr.puts "Excluding self-merges for #{user} in #{repository}..." if progress
-            counts = results.fetch(user).fetch(repository)
-            verified_merges = Set.new
-            numbers = merged_pull_requests.sort_by(&:to_i)
-            numbers.each_slice(MAX_PR_AUTHOR_BATCH) do |batch|
-              authors = cached_github_request(Hash, "pull-request-authors", repository, *batch, to:) do
-                owner, name = repository.split("/", 2)
-                pull_request_fields = batch.map do |number|
-                  "pr#{number}: pullRequest(number: #{number}) { author { login } }"
-                end.join(" ")
-                query = <<~GRAPHQL
-                  query($owner: String!, $name: String!) {
-                    repository(owner: $owner, name: $name) {
-                      #{pull_request_fields}
-                    }
-                  }
-                GRAPHQL
-                response = GitHub::API.open_graphql(query, variables: { owner:, name: }, raise_errors: false)
-                errors = response.fetch("errors", []).reject do |error|
-                  error["type"] == "NOT_FOUND" &&
-                    batch.any? { |number| error["path"] == ["repository", "pr#{number}"] }
-                end
-                raise GitHub::API::Error, errors.map { |error| error.fetch("message") }.join("\n") if errors.present?
-
-                response.fetch("data").fetch("repository")
+          $stderr.puts "Excluding self-merges for #{user} in #{repository}..." if progress
+          counts = results.fetch(user).fetch(repository)
+          verified_merges = Set.new
+          numbers = merged_pull_requests.sort_by(&:to_i)
+          numbers.each_slice(MAX_PR_AUTHOR_BATCH) do |batch|
+            authors = pull_request_authors(repository, batch, to:)
+            batch.each do |number|
+              author = authors.fetch(number)
+              if author.nil?
+                counts[:unverified_merges] = counts.fetch(:unverified_merges, 0) + 1
+                next
               end
-              batch.each do |number|
-                author = authors.fetch("pr#{number}")&.dig("author", "login")
-                if author.nil?
-                  counts[:unverified_merges] = counts.fetch(:unverified_merges, 0) + 1
-                  next
-                end
-                next if author.casecmp?(github_user)
+              next if author.casecmp?(github_user)
 
-                verified_merges << number
-              end
-              limit = skip_reviews_if_lead_met ? MAINTAINER_ACTIVITY_THRESHOLD : MAX_CONTRIBUTIONS
-              next if verified_merges.length < limit
-
-              counts[:merges_skipped] = 1 if batch.last != numbers.last
-              break
+              verified_merges << number
             end
-            merged_pull_requests.replace(verified_merges)
-            counts[:merged_pr_merger] = [verified_merges.length, MAX_CONTRIBUTIONS].min
+            limit = skip_reviews_if_lead_met ? MAINTAINER_ACTIVITY_THRESHOLD : MAX_CONTRIBUTIONS
+            next if verified_merges.length < limit
+
+            counts[:merges_skipped] = 1 if batch.last != numbers.last
+            break
           end
+          merged_pull_requests.replace(verified_merges)
+          counts[:merged_pr_merger] = [verified_merges.length, MAX_CONTRIBUTIONS].min
         end
 
         repositories.each do |repository|
@@ -636,52 +563,32 @@ module Homebrew
           end
         end
 
-        github_users.each do |user, github_user|
-          next if github_user.nil?
+        each_maintainer_repository(github_users, repositories) do |user, github_user, repository|
+          user_results = results.fetch(user)
+          counts = user_results.fetch(repository)
+          reviews_complete = -> { skip_reviews_if_lead_met && review_checks_complete?(user_results, repository) }
+          page = 1
+          until reviews_complete.call
+            $stderr.puts "Querying PR approvals for #{user} in #{repository}..." if progress && page == 1
+            numbers, incomplete, total_count = review_candidates(repository, github_user, page, from:, to:)
+            numbers.each do |number|
+              next if git_merged_pull_requests.fetch(user).fetch(repository).include?(number.to_s)
+              next unless approved_pull_request?(repository, number, github_user, from:, to:)
 
-          repositories.each do |repository|
-            counts = results.fetch(user).fetch(repository)
-            if skip_reviews_if_lead_met && review_checks_complete?(results.fetch(user), repository)
-              counts[:reviews_skipped] = 1
-              next
+              increment_contribution_count(counts, :approved_pr_review)
+              break if reviews_complete.call
             end
+            break if reviews_complete.call
+            break if counts.fetch(:approved_pr_review) >= MAX_CONTRIBUTIONS
 
-            $stderr.puts "Querying PR approvals for #{user} in #{repository}..." if progress
-            page = 1
-            loop do
-              matches = cached_github_request(Hash, "merged-review-candidates", repository, github_user, from, to,
-                                              page.to_s, to:) do
-                uri = GitHub.url_to("search", "issues")
-                range_end = Date.iso8601(to).prev_day.iso8601
-                search_query = GitHub.search_query_string("-author:#{github_user}", is: "merged", repo: repository,
-                                                         reviewed_by: github_user,
-                                                         merged: "#{from}..#{range_end}")
-                uri.query = "#{search_query}&page=#{page}"
-                GitHub::API.open_rest(uri)
-              end
-              matches.fetch("items").each do |pull_request|
-                number = pull_request.fetch("number")
-                next if git_merged_pull_requests.fetch(user).fetch(repository).include?(number.to_s)
-                next unless approved_pull_request?(repository, number, github_user, from:, to:)
-
-                increment_contribution_count(counts, :approved_pr_review)
-                break if skip_reviews_if_lead_met && review_checks_complete?(results.fetch(user), repository)
-              end
-              if skip_reviews_if_lead_met && review_checks_complete?(results.fetch(user), repository)
-                counts[:reviews_skipped] = 1
-                break
-              end
-              break if counts.fetch(:approved_pr_review) >= MAX_CONTRIBUTIONS
-
-              if matches["incomplete_results"] ||
-                 (page * MAX_PR_SEARCH >= MAX_SEARCH_RESULTS && page * MAX_PR_SEARCH < matches.fetch("total_count"))
-                odie "Incomplete review search for #{user} in #{repository}.\nUse a shorter reporting period."
-              end
-              break if page * MAX_PR_SEARCH >= matches.fetch("total_count")
-
-              page += 1
+            if incomplete || (page * MAX_PR_SEARCH >= MAX_SEARCH_RESULTS && page * MAX_PR_SEARCH < total_count)
+              odie "Incomplete review search for #{user} in #{repository}.\nUse a shorter reporting period."
             end
+            break if page * MAX_PR_SEARCH >= total_count
+
+            page += 1
           end
+          counts[:reviews_skipped] = 1 if reviews_complete.call
         end
 
         results.each do |user, user_results|
@@ -701,81 +608,7 @@ module Homebrew
       sig { params(repository: String, number: Integer, user: String, from: String, to: String).returns(T::Boolean) }
       def approved_pull_request?(repository, number, user, from:, to:)
         activity = cached_github_request(Hash, "merged-pr-activity", repository, number.to_s, to:) do
-          query = <<~GRAPHQL
-            query($owner: String!, $name: String!, $number: Int!, $after: String) {
-              repository(owner: $owner, name: $name) {
-                pullRequest(number: $number) {
-                  mergedAt
-                  author { login }
-                  timelineItems(itemTypes: [PULL_REQUEST_REVIEW, REVIEW_DISMISSED_EVENT], first: 100, after: $after) {
-                    nodes {
-                      ...ReviewFields
-                      ... on ReviewDismissedEvent {
-                        createdAt
-                        previousReviewState
-                        review { ...ReviewFields }
-                      }
-                    }
-                    pageInfo { hasNextPage endCursor }
-                  }
-                }
-              }
-            }
-            fragment ReviewFields on PullRequestReview {
-              id
-              author { login }
-              submittedAt
-              state
-              authorCanPushToRepository
-            }
-          GRAPHQL
-          owner, name = repository.split("/", 2)
-          merged_at = T.let("", String)
-          review_events = T.let([], T::Array[[String, String, String, String]])
-          GitHub::API.paginate_graphql(query, variables: { owner:, name:, number: }) do |result|
-            pull_request = result.fetch("repository").fetch("pullRequest")
-            merged_at = pull_request["mergedAt"].to_s
-            next({ "hasNextPage" => false }) if merged_at.empty?
-
-            timeline = pull_request.fetch("timelineItems")
-            timeline.fetch("nodes").each do |event|
-              review = event["review"] || event
-              reviewer = review.dig("author", "login")
-              date = review["submittedAt"]
-              next unless reviewer.is_a?(String)
-              next unless date.is_a?(String)
-              next if date > merged_at || reviewer.casecmp?(pull_request.dig("author", "login").to_s)
-              next unless review.fetch("authorCanPushToRepository")
-
-              state = event["previousReviewState"] || review.fetch("state")
-              next unless ["APPROVED", "CHANGES_REQUESTED"].include?(state)
-
-              review_events << [date, review.fetch("id"), reviewer.downcase, state]
-              if event["previousReviewState"] && event.fetch("createdAt") <= merged_at
-                review_events << [event.fetch("createdAt"), review.fetch("id"), reviewer.downcase, "DISMISSED"]
-              end
-            end
-            timeline.fetch("pageInfo")
-          end
-          approvals = T.let({}, T::Hash[String, [String, String]])
-          review_events.sort_by(&:first).each do |date, id, reviewer, state|
-            if state == "APPROVED"
-              approvals[id] = [reviewer, date]
-            elsif repository == "Homebrew/brew"
-              if state == "CHANGES_REQUESTED"
-                approvals.reject! { |_, (author, _)| author == reviewer }
-              elsif state == "DISMISSED"
-                approvals.delete(id)
-              end
-            end
-          end
-          approvers = if repository == "Homebrew/brew"
-            first_approval = approvals.values.min_by { |_, date| date }
-            first_approval ? [first_approval.first] : []
-          else
-            approvals.values.map(&:first).uniq
-          end
-          { "merged_at" => merged_at, "approvers" => approvers }
+          pull_request_activity(repository, number)
         end
         !!(activity.fetch("merged_at") >= "#{from}T00:00:00Z" &&
           activity.fetch("merged_at") < "#{to}T00:00:00Z" && activity.fetch("approvers").include?(user.downcase))
@@ -784,68 +617,7 @@ module Homebrew
       sig { params(repository: String, from: String, to: String).returns(T::Hash[String, Integer]) }
       def closed_issue_counts(repository, from:, to:)
         cached_github_request(Hash, "separate-issue-closures", repository, from, to, to:) do
-          query = <<~GRAPHQL
-            query($owner: String!, $name: String!, $since: DateTime!, $after: String) {
-              repository(owner: $owner, name: $name) {
-                issues(first: 100, after: $after, filterBy: {since: $since},
-                       orderBy: {field: CREATED_AT, direction: ASC}) {
-                  nodes {
-                    createdAt
-                    author { login }
-                    timelineItems(first: 100, itemTypes: [CLOSED_EVENT], since: $since) {
-                      nodes {
-                        ... on ClosedEvent {
-                          actor { login }
-                          createdAt
-                          closer {
-                            __typename
-                            ... on Commit { associatedPullRequests(first: 1) { nodes { merged } } }
-                          }
-                        }
-                      }
-                      pageInfo { hasNextPage }
-                    }
-                  }
-                  pageInfo { hasNextPage endCursor }
-                }
-              }
-            }
-          GRAPHQL
-          owner, name = repository.split("/", 2)
-          counts = T.let({}, T::Hash[String, Integer])
-          GitHub::API.paginate_graphql(query, variables: { owner:, name:, since: "#{from}T00:00:00Z" }) do |result|
-            issues = result.fetch("repository").fetch("issues")
-            nodes = issues.fetch("nodes")
-            relevant_issues = nodes.take_while { |issue| issue.fetch("createdAt") < "#{to}T00:00:00Z" }
-            relevant_issues.each do |issue|
-              timeline = issue.fetch("timelineItems")
-              if timeline.fetch("pageInfo").fetch("hasNextPage")
-                odie "Too many issue closures in #{repository}; use a shorter reporting period."
-              end
-              closers = timeline.fetch("nodes").filter_map do |event|
-                date = event.fetch("createdAt")
-                next if date < "#{from}T00:00:00Z" || date >= "#{to}T00:00:00Z"
-
-                next if event.dig("closer", "__typename") == "PullRequest"
-                next if event.dig("closer", "associatedPullRequests", "nodes")&.any? { |pr| pr.fetch("merged") }
-
-                user = event.dig("actor", "login")
-                next unless user.is_a?(String)
-                next if user.casecmp?(issue.dig("author", "login").to_s)
-
-                user.downcase
-              end
-              closers.uniq.each do |user|
-                counts[user] = counts.fetch(user, 0) + 1
-              end
-            end
-            if relevant_issues.length == nodes.length
-              issues.fetch("pageInfo")
-            else
-              { "hasNextPage" => false }
-            end
-          end
-          counts
+          issue_closures(repository, from:, to:)
         end
       end
 
@@ -995,13 +767,7 @@ module Homebrew
 
         # Map commit SHAs to their respective authors based on identity resolution
         commit_authors = records.to_h do |fields|
-          [fields.fetch(:commit_hash), user_for_git_identity(
-            fields.fetch(:author_name), fields.fetch(:author_email), identity_users
-          )]
-        end
-
-        # Coauthor contributions with "Co-authored-by" in body
-        records.each do |fields|
+          # Coauthor contributions with "Co-authored-by" in body
           coauthors = fields.fetch(:commit_message)
                             .scan(/^Co-authored-by:\s*(.*?)\s*<([^>]+)>/i)
                             .filter_map do |match|
@@ -1024,6 +790,12 @@ module Homebrew
             increment_contribution_count(counts.fetch(user), :coauthor)
           end
 
+          [fields.fetch(:commit_hash), user_for_git_identity(
+            fields.fetch(:author_name), fields.fetch(:author_email), identity_users
+          )]
+        end
+
+        records.each do |fields|
           parents = fields.fetch(:parent_hashes).split
           pull_request = fields.fetch(:commit_message).match(%r{\AMerge pull request #(\d+) from ([^/\s]+)/})
           next if parents.length < 2 || pull_request.nil?
@@ -1181,6 +953,105 @@ module Homebrew
 
       private
 
+      sig {
+        params(scope: String, github_user: String, merged_range: String, to: String, repo: T::Boolean)
+          .returns(T::Array[T::Hash[String, Object]])
+      }
+      def search_merged_prs(scope, github_user, merged_range, to:, repo: false)
+        cached_github_request(Array, "merged-at", scope, github_user, merged_range, to:) do
+          if repo
+            GitHub.search_issues("", is: "merged", repo: scope, author: github_user, merged: merged_range)
+          else
+            GitHub.search_issues("", is: "merged", user: scope, author: github_user, merged: merged_range)
+          end
+        rescue GitHub::API::ValidationFailedError
+          raise if repo
+
+          opoo "Couldn't search GitHub for PRs authored by #{github_user}. Their profile might be private. " \
+               "Defaulting to 0."
+          []
+        end
+      end
+
+      sig {
+        params(github_users: T::Hash[String, T.nilable(String)], repositories: T::Array[String],
+               _block: T.proc.params(user: String, github_user: String, repository: String).void)
+          .void
+      }
+      def each_maintainer_repository(github_users, repositories, &_block)
+        github_users.each do |user, github_user|
+          next if github_user.nil?
+
+          repositories.each { |repository| yield user, github_user, repository }
+        end
+      end
+
+      sig {
+        params(repository: String, batch: T::Array[String], to: String)
+          .returns(T::Hash[String, T.nilable(String)])
+      }
+      def pull_request_authors(repository, batch, to:)
+        requests = cached_github_request(Hash, "pull-request-authors", repository, *batch, to:) do
+          owner, name = repository.split("/", 2)
+          pull_request_fields = batch.map do |number|
+            "pr#{number}: pullRequest(number: #{number}) { author { login } }"
+          end.join(" ")
+          query = <<~GRAPHQL
+            query($owner: String!, $name: String!) {
+              repository(owner: $owner, name: $name) {
+                #{pull_request_fields}
+              }
+            }
+          GRAPHQL
+          response = GitHub::API.open_graphql(query, variables: { owner:, name: }, raise_errors: false)
+          errors = response.fetch("errors", []).reject do |error|
+            error["type"] == "NOT_FOUND" &&
+              batch.any? { |number| error["path"] == ["repository", "pr#{number}"] }
+          end
+          raise GitHub::API::Error, errors.map { |error| error.fetch("message") }.join("\n") if errors.present?
+
+          response.fetch("data").fetch("repository")
+        end
+        batch.to_h { |number| [number, requests.fetch("pr#{number}")&.dig("author", "login")] }
+      end
+
+      sig {
+        params(repository: String, github_user: String, page: Integer, from: String, to: String)
+          .returns([T::Array[Integer], T.nilable(T::Boolean), Integer])
+      }
+      def review_candidates(repository, github_user, page, from:, to:)
+        matches = cached_github_request(Hash, "merged-review-candidates", repository, github_user, from, to,
+                                        page.to_s, to:) do
+          uri = GitHub.url_to("search", "issues")
+          range_end = Date.iso8601(to).prev_day.iso8601
+          search_query = GitHub.search_query_string("-author:#{github_user}", is: "merged", repo: repository,
+                                                   reviewed_by: github_user,
+                                                   merged: "#{from}..#{range_end}")
+          uri.query = "#{search_query}&page=#{page}"
+          GitHub::API.open_rest(uri)
+        end
+        numbers = matches.fetch("items").map { |pr| pr.fetch("number") }
+        [numbers, matches["incomplete_results"], matches.fetch("total_count")]
+      end
+
+      sig {
+        params(results: T::Hash[String, T::Hash[Symbol, Integer]],
+               _block:  T.proc.params(repository: String, counts: T::Hash[Symbol, Integer]).void)
+          .void
+      }
+      def each_repository_below_threshold(results, &_block)
+        results.each do |repository, repository_counts|
+          break if lead_activity_met?(results)
+
+          repository_total = contribution_count(repository_counts.slice(*QUALIFYING_CONTRIBUTION_TYPES))
+          qualifying_total = contribution_count(total(results).slice(*QUALIFYING_CONTRIBUTION_TYPES))
+          next if repository_total >= LEAD_REPOSITORY_ACTIVITY_THRESHOLD &&
+                  qualifying_total >= MAINTAINER_ACTIVITY_THRESHOLD
+
+          yield repository, repository_counts
+        end
+      end
+
       sig { params(repositories: T::Array[String], required: T::Boolean).returns(T::Hash[String, [Pathname, String]]) }
       def prepare_contribution_repositories(repositories, required:)
         require "utils/git"
@@ -1219,28 +1090,21 @@ module Homebrew
 
       sig {
         params(
-          pull_request:           T::Hash[String, T.untyped],
+          pull_requests: T::Array[T::Hash[String, T.anything]], counts: T::Hash[Symbol, Integer],
+
           authored_pull_requests: T::Set[String],
-          merged_pull_requests:   T::Set[String],
+          merged_pull_requests:   T::Set[String]
         ).void
       }
-      def add_merged_pull_request_id(pull_request, authored_pull_requests, merged_pull_requests)
-        number = pull_request["number"]
-        return unless number.is_a?(Integer)
-
-        pull_request_id = number.to_s
-        authored_pull_requests << pull_request_id
-        merged_pull_requests << pull_request_id
-      end
-
-      sig {
-        params(
-          counts:                 T::Hash[Symbol, Integer],
-          authored_pull_requests: T::Set[String],
-          merged_pull_requests:   T::Set[String],
-        ).void
-      }
-      def update_merged_pull_request_counts(counts, authored_pull_requests, merged_pull_requests)
+      def record_merged_pull_requests(pull_requests, counts, authored_pull_requests, merged_pull_requests)
+        pull_requests.each do |pull_request|
+          number = pull_request["number"]
+          case number
+          when Integer
+            authored_pull_requests << number.to_s
+            merged_pull_requests << number.to_s
+          end
+        end
         unless authored_pull_requests.empty?
           counts[:merged_pr_author] = [authored_pull_requests.length, MAX_CONTRIBUTIONS].min
         end

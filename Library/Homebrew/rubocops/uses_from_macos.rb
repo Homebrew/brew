@@ -72,7 +72,7 @@ module RuboCop
         end
       end
 
-      # This cop audits `uses_from_macos` dependencies in formulae.
+      # Audits `uses_from_macos` dependencies in formulae.
       class UsesFromMacos < FormulaCop
         extend AutoCorrector
 
@@ -129,7 +129,7 @@ module RuboCop
 
             if depends_on_linux
               problem "`uses_from_macos` should not be used when Linux is required." do |corrector|
-                corrector.replace(method.source_range, "depends_on #{dep_arg.source}") if dep
+                corrector.replace(method, "depends_on #{dep_arg.source}") if dep
               end
               next
             end
@@ -142,7 +142,7 @@ module RuboCop
             next if ProvidedByMacos::PROVIDED_BY_MACOS_FORMULAE.include? dep_name
 
             problem "`uses_from_macos` should only be used for macOS dependencies, not '#{dep_name}'." do |corrector|
-              corrector.replace(method.source_range, "depends_on #{dep_arg.source}")
+              corrector.replace(method, "depends_on #{dep_arg.source}")
             end
           end
         end

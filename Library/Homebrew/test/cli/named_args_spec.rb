@@ -455,6 +455,91 @@ RSpec.describe Homebrew::CLI::NamedArgs do
 
       expect([kegs.map(&:name), casks]).to eq([["foo"], [baz]])
     end
+
+    context "when the installed caskfile contains invalid JSON", :cask, :no_api do
+      before do
+        cask = Cask::CaskLoader.from_path(cask_path("outdated/local-caffeine"))
+        InstallHelper.stub_cask_installation(cask)
+        cask.installed_caskfile&.write("not json")
+        write_receipt_tap("homebrew/cask")
+      end
+
+      def write_receipt_tap(tap)
+        tab = Cask::Cask.new("local-caffeine").tab
+        tab.source["tap"] = tap
+        tab.write
+      end
+
+      it "returns the installed version and tap" do
+        _, casks = described_class.new("homebrew/cask/local-caffeine").to_kegs_to_casks(only: :cask)
+
+        expect(casks.map { |cask| [cask.version.to_s, cask.tap] }).to eq([["1.2.2", CoreCaskTap.instance]])
+      end
+
+      it "finds a renamed cask installed under its old token" do
+        allow(CoreCaskTap.instance).to receive(:cask_reverse_renames).and_return("with-binary" => ["local-caffeine"])
+
+        _, casks = described_class.new("with-binary").to_kegs_to_casks(only: :cask)
+
+        expect(casks.map { |cask| [cask.token, cask.version.to_s] }).to eq([["local-caffeine", "1.2.2"]])
+      end
+
+      it "raises an error when it was installed from another tap" do
+        write_receipt_tap("third-party/tap")
+
+        expect { described_class.new("homebrew/cask/local-caffeine").to_kegs_to_casks(only: :cask) }
+          .to raise_error(Cask::TapCaskUnavailableError)
+      end
+
+      it "raises an error when the receipt also contains invalid JSON" do
+        Cask::Cask.new("local-caffeine").tab.tabfile&.write("not json")
+        Cask::Tab.clear_cache
+
+        expect { described_class.new("local-caffeine").to_kegs_to_casks(only: :cask) }
+          .to raise_error(JSON::ParserError)
+      end
+    end
+
+    context "when another tap's cask is installed under a renamed cask's new token", :cask, :no_api, :trust_store do
+      let(:tap) { Tap.fetch("user/apps") }
+
+      before do
+        write_test_file(tap.path/"cask_renames.json", JSON.generate("helper-old" => "helper-new"))
+        write_test_file(tap.cask_dir/"helper-new.rb", 'cask("helper-new") { version "2.0" }')
+        tap.clear_cache
+        Homebrew::Trust.trust!(:tap, tap.name)
+        stub_install("helper-new", Tap.fetch("other/apps"))
+      end
+
+      after { FileUtils.rm_rf tap.path.parent }
+
+      def stub_install(token, tap)
+        InstallHelper.stub_cask_installation(Cask::Cask.new(token, tap:, source: "stub") { version "1.0" })
+      end
+
+      test_each(%w[helper-old user/apps/helper-old]) do |name|
+        it "finds the renamed cask installed under its old token as #{name}" do
+          stub_install("helper-old", tap)
+
+          _, casks = described_class.new(name).to_kegs_to_casks(only: :cask)
+
+          expect(casks.map(&:full_name)).to eq(["user/apps/helper-old"])
+        end
+
+        it "raises an error for #{name} when the renamed cask is not installed" do
+          expect { described_class.new(name).to_kegs_to_casks(only: :cask) }
+            .to raise_error(Cask::TapCaskUnavailableError)
+        end
+      end
+
+      it "raises an error when only another tap's cask is installed under its old token" do
+        FileUtils.rm_rf Cask::Caskroom.path/"helper-new"
+        stub_install("helper-old", Tap.fetch("other/apps"))
+
+        expect { described_class.new("user/apps/helper-new").to_kegs_to_casks(only: :cask) }
+          .to raise_error(Cask::TapCaskUnavailableError)
+      end
+    end
   end
 
   describe "#homebrew_tap_cask_names" do

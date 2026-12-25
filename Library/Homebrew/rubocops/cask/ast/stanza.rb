@@ -43,13 +43,15 @@ module RuboCop
         sig { returns(Parser::Source::Range) }
         def source_range_with_comments
           comments.reduce(source_range) do |range, comment|
-            range.join(comment.loc.expression)
+            range.join(comment.source_range)
           end
         end
 
-        def_delegator :source_range, :source
-        def_delegator :source_range_with_comments, :source,
-                      :source_with_comments
+        sig { returns(String) }
+        def source = source_range.source
+
+        sig { returns(String) }
+        def source_with_comments = source_range_with_comments.source
 
         sig { returns(Symbol) }
         def stanza_name

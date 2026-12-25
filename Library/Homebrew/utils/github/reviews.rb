@@ -59,7 +59,7 @@ module GitHub
     # BrewTestBot can open as many PRs as it wants.
     return false if ENV["HOMEBREW_TEST_BOT_AUTOBUMP"].present?
 
-    odie "Cannot count PRs as `$HOMEBREW_NO_GITHUB_API` is set." if Homebrew::EnvConfig.no_github_api?
+    odie "Cannot count PRs as `$HOMEBREW_NO_GITHUB_API` is set!" if Homebrew::EnvConfig.no_github_api?
 
     query = <<~EOS
       query($after: String) {

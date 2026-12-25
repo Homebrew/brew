@@ -40,6 +40,8 @@ RSpec.describe Utils::AST::CaskAST do
     end
 
     let(:updated) { original.sub("1.0,10", "1.0.1,2").sub("a" * 64, "c" * 64).sub("b" * 64, "d" * 64) }
+    let(:without_minimum) { original.sub("  depends_on macos: :ventura\n\n", "") }
+    let(:hosts) { ["  host = \"example.org\"\n", "  host = \"brew.sh\"\n"] }
 
     it "accepts release data and rejects changes to the download or artifacts" do
       changes = [updated, updated.sub("brew.sh", "example.org"), updated.sub("Foo.app", "Bar.app")]
@@ -61,7 +63,7 @@ RSpec.describe Utils::AST::CaskAST do
         .to eq([false, false])
     end
 
-    it "accepts a bump of one architecture's version and checksum" do
+    it "accepts a bump of only one architecture's version and checksum" do
       checkout = <<~RUBY
         cask "foo" do
           on_arm do
@@ -76,8 +78,30 @@ RSpec.describe Utils::AST::CaskAST do
           url "https://brew.sh/foo-\#{version}.dmg"
         end
       RUBY
-      expect(described_class.valid_bump?(checkout, checkout.sub("1.0", "1.1").sub("a" * 64, "c" * 64),
-                                         version: "1.1")).to be(true)
+      source = checkout.sub("1.0", "1.1").sub("a" * 64, "c" * 64)
+      changes = [source, source.sub("b" * 64, "d" * 64)]
+      expect(changes.map { |change| described_class.valid_bump?(checkout, change, version: "1.1") })
+        .to eq([true, false])
+    end
+
+    it "accepts a bump of only one architecture nested in another block" do
+      checkout = <<~RUBY
+        cask "foo" do
+          on_macos do
+            on_arm do
+              version "1.0"
+            end
+            on_intel do
+              version "1.0"
+            end
+          end
+          sha256 arm: "#{"a" * 64}", intel: "#{"b" * 64}"
+        end
+      RUBY
+      source = checkout.sub("1.0", "1.1").sub("a" * 64, "c" * 64)
+      changes = [source, source.sub("b" * 64, "d" * 64)]
+      expect(changes.map { |change| described_class.valid_bump?(checkout, change, version: "1.1") })
+        .to eq([true, false])
     end
 
     it "accepts only the minimum macOS version edits made by `brew audit --fix`" do
@@ -86,6 +110,179 @@ RSpec.describe Utils::AST::CaskAST do
                  [original, without.call(updated)]]
       expect(changes.map { |checkout, source| described_class.valid_bump?(checkout, source, version: "1.0.1,2") })
         .to eq([true, true, false])
+    end
+
+    it "accepts only the artifact case edits made by `brew audit --fix`" do
+      changes = ["FOO.app", "Foo2.app"].map { |app| updated.sub("Foo.app", app) }
+      changes << updated.sub('app "Foo.app"', 'app "Foo.app", target: "FOO.app"')
+      expect(changes.map { |source| described_class.valid_bump?(original, source, version: "1.0.1,2") })
+        .to eq([true, false, false])
+    end
+
+    it "accepts only the case edits of manual installers" do
+      changes = %w[manual script].map do |type|
+        source = updated.sub("app \"Foo.app", "installer #{type}: \"FOO.app")
+        described_class.valid_bump?(original.sub("app \"", "installer #{type}: \""), source, version: "1.0.1,2")
+      end
+      expect(changes).to eq([true, false])
+    end
+
+    it "accepts only the stanza split made by a bump of one architecture" do
+      split = original.sub("  version \"1.0,10\"\n", "").sub("a" * 64, "c" * 64).sub("  url", <<-RUBY.chomp)
+  on_arm do
+    version "1.0.1,2"
+  end
+  on_intel do
+    version "1.0,10"
+  end
+
+  url
+      RUBY
+      changes = [split, split.sub("Foo.app", "Bar.app"), split.sub("1.0,10", "0.9,10"),
+                 split.sub("  end\n", "    depends_on :macos\n  end\n"), split.sub("b" * 64, "d" * 64),
+                 updated.sub("version ", 'version intel: "1.0,10", arm: ').sub("d" * 64, "b" * 64),
+                 *["puts", "__END__", "\0", "\x04", "\x1A"].map { |text| "#{split}#{text}\n" }]
+      expect(changes.map { |source| described_class.valid_bump?(original, source, version: "1.0.1,2") })
+        .to eq([true, *[false] * 10])
+    end
+
+    it "accepts only the checksum move `brew style --fix` makes after splitting a cask" do
+      checkout = <<~RUBY
+        cask "foo" do
+          # NOTE: comment
+          version "1.0"
+          sha256 "#{"b" * 64}"
+        end
+      RUBY
+      split = <<~RUBY
+        cask "foo" do
+          sha256 arm:   "#{"c" * 64}",
+                 intel: "#{"b" * 64}"
+
+          # NOTE: comment
+          on_arm do
+            version "1.1"
+          end
+          on_intel do
+            version "1.0"
+          end
+        end
+      RUBY
+      changes = [split, split.sub("\"#{"b" * 64}\"", ":no_check")]
+      expect(changes.map { |source| described_class.valid_bump?(checkout, source, version: "1.1") })
+        .to eq([true, false])
+    end
+
+    context "when `brew style --fix` merges architectures which converge on one version" do
+      let(:checkout) do
+        original.sub(/  version .*?\n\n/m, <<-RUBY)
+  on_arm do
+    version "1.0,10"
+    sha256 "#{"a" * 64}"
+  end
+  on_intel do
+    version "0.9,10"
+    sha256 "#{"b" * 64}"
+  end
+
+        RUBY
+      end
+
+      it "accepts the merged stanzas" do
+        expect(described_class.valid_bump?(checkout, updated, version: "1.0.1,2")).to be(true)
+      end
+
+      it "rejects reordered code" do
+        changes = [hosts, hosts.reverse].map { |lines| updated.sub("  url", "#{lines.join}  url") }
+        expect(changes.map do |source|
+          described_class.valid_bump?(checkout.sub("  url", "#{hosts.join}  url"), source, version: "1.0.1,2")
+        end).to eq([true, false])
+      end
+
+      it "rejects a version merged after the URL which uses it" do
+        release = updated[/  version .*?\n\n/m].to_s
+        source = updated.sub(release, "").sub("  name", "#{release}  name")
+        expect(described_class.valid_bump?(checkout, source, version: "1.0.1,2")).to be(false)
+      end
+
+      it "rejects code hidden in the checksum of another architecture" do
+        source = checkout.sub("1.0,10", "1.0.1,2")
+        changes = ['system("id")', "`id`"].map { |code| source.sub("#{"a" * 64}\"", "#{"c" * 64}\", intel: #{code}") }
+        expect(changes.map { |change| described_class.valid_bump?(checkout, change, version: "1.0.1,2") })
+          .to eq([false, false])
+      end
+
+      it "rejects code hidden in a merged stanza" do
+        changes = [updated.sub('"1.0.1,2"', '"1.0.1,2", puts'), updated.sub("intel:", "**puts, intel:")]
+        expect(changes.map { |source| described_class.valid_bump?(checkout, source, version: "1.0.1,2") })
+          .to eq([false, false])
+      end
+    end
+
+    it "rejects reordered code when a minimum macOS version is added" do
+      checkout = without_minimum.sub("  url", "#{hosts.join}  url")
+      changes = [hosts, hosts.reverse].map { |lines| updated.sub("  url", "#{lines.join}  url") }
+      expect(changes.map { |source| described_class.valid_bump?(checkout, source, version: "1.0.1,2") })
+        .to eq([true, false])
+    end
+
+    it "rejects a checksum moved before the version it reads" do
+      release = ["  version \"1.0\"\n", "  sha256 version ? \"#{"a" * 64}\" : :no_check\n"]
+      checkout, source = [release, release.reverse].map { |stanzas| "cask \"foo\" do\n#{stanzas.join}end\n" }
+      expect(described_class.valid_bump?(checkout.to_s, source.to_s.sub("1.0", "1.1"), version: "1.1")).to be(false)
+    end
+
+    it "rejects other stanzas moved out of architecture blocks" do
+      url = original[/^  url .*\n/].to_s
+      checkout = original.sub(url, "  on_arm do\n  #{url}  end\n  on_intel do\n  #{url}  end\n")
+      expect(described_class.valid_bump?(checkout, updated, version: "1.0.1,2")).to be(false)
+    end
+
+    it "rejects a magic comment moved to where it has no effect" do
+      comment = "# frozen_string_literal: true\n"
+      changes = ["#{comment}#{updated}", updated.sub("  version", "  #{comment}  version")]
+      expect(changes.map { |cask| described_class.valid_bump?("#{comment}#{original}", cask, version: "1.0.1,2") })
+        .to eq([true, false])
+    end
+
+    context "with a comment after a heredoc" do
+      let(:host) { "  host = <<~EOS\n    # brew.sh\n  EOS\n    # example.org\n" }
+
+      it "rejects heredoc contents changed when a minimum macOS version is added" do
+        hosts = [host, host.sub(/(  EOS\n)(.*\n)/, '\\2\\1'), host.sub("  EOS", "\n  EOS")]
+        changes = hosts.map { |changed| updated.sub("  url", "#{changed}  url") }
+        checkout = without_minimum.sub("  url", "#{host}  url")
+        expect(changes.map { |source| described_class.valid_bump?(checkout, source, version: "1.0.1,2") })
+          .to eq([true, false, false])
+      end
+    end
+
+    it "accepts only valid checksums nested in another block when the version is split" do
+      checkout = <<~RUBY
+        cask "foo" do
+          version "1.0"
+          on_sonoma :or_older do
+            sha256 arm: "#{"a" * 64}", intel: "#{"b" * 64}"
+          end
+        end
+      RUBY
+      split = checkout.sub("a" * 64, "c" * 64).sub("  version \"1.0\"\n", <<-RUBY)
+  on_arm do
+    version "1.1"
+  end
+  on_intel do
+    version "1.0"
+  end
+      RUBY
+      changes = [split, split.sub("c" * 64, "c" * 63)]
+      expect(changes.map { |source| described_class.valid_bump?(checkout, source, version: "1.1") })
+        .to eq([true, false])
+    end
+
+    it "accepts the order `brew style --fix` gives an added minimum macOS version" do
+      checkout = original.sub("macos: :ventura", "maximum_macos: :sequoia")
+      source = updated.sub("macos: :ventura", "macos: :ventura\n  depends_on maximum_macos: :sequoia")
+      expect(described_class.valid_bump?(checkout, source, version: "1.0.1,2")).to be(true)
     end
   end
 

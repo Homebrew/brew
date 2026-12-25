@@ -59,7 +59,7 @@ module Homebrew
       end
 
       find_versions(formula_or_cask, reference_package: referenced_formula_or_cask,
-                     full_name:, json:, debug:, verbose:) do |matches, meta, content|
+                     full_name:, json:, debug:, verbose:) do |matches, meta, registry|
         latest = latest_match(formula_or_cask, matches)
         next unless latest
 
@@ -76,15 +76,9 @@ module Homebrew
           version_info[:meta] = {}
 
           if livecheck_references.present?
-            version_info[:meta][:references] = livecheck_references.map do |ref_formula_or_cask|
-              case ref_formula_or_cask
-              when Formula
-                { formula: formula_name(ref_formula_or_cask, full_name:) }
-              when Cask::Cask
-                { cask: cask_name(ref_formula_or_cask, full_name:) }
-              else
-                T.absurd(ref_formula_or_cask) # simplecov:disable
-              end
+            version_info[:meta][:references] = livecheck_references.map do |ref|
+              key = ref.is_a?(Formula) ? :formula : :cask
+              { key => package_or_resource_name(ref, full_name:) }
             end
           end
 
@@ -92,7 +86,7 @@ module Homebrew
           version_info[:meta][:throttle] = livecheck_throttle if livecheck_throttle
           version_info[:meta][:throttle_days] = livecheck_throttle_days if livecheck_throttle_days
 
-          version_info[:content] = content if content
+          version_info.merge!(registry)
         end
 
         return version_info

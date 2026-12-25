@@ -65,7 +65,7 @@ class TestRunnerFormula
 
   sig { returns(T.nilable(MacOSRequirement)) }
   def versioned_macos_requirement
-    formula.requirements.find { |r| r.is_a?(MacOSRequirement) && r.version_specified? }
+    formula.requirements.grep(MacOSRequirement).find(&:version_specified?)
   end
 
   sig { params(macos_version: MacOSVersion).returns(T::Boolean) }

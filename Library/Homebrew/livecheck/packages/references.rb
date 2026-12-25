@@ -53,11 +53,9 @@ module Homebrew
         # Load the referenced formula or cask
         referenced_formula_or_cask = Homebrew::API.with_no_api_env do
           if livecheck_formula
-            Formulary.factory(livecheck_formula)
-          elsif livecheck_cask
-            Cask::CaskLoader.load(livecheck_cask)
+            Formulary.factory(livecheck_formula.to_s)
           else
-            raise "livecheck formula or cask not found"
+            Cask::CaskLoader.load(livecheck_cask)
           end
         end
 

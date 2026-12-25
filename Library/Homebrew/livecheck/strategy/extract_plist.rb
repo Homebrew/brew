@@ -32,19 +32,17 @@ module Homebrew
         Item = Struct.new(
           :bundle_version,
         ) do
-          extend Forwardable
-
           # The full version string from the bundle.
           #
-          # @!attribute [r] version
           # @api public
-          delegate version: :bundle_version
+          sig { returns(T.nilable(String)) }
+          def version = bundle_version.version
 
           # The short version string from the bundle.
           #
-          # @!attribute [r] short_version
           # @api public
-          delegate short_version: :bundle_version
+          sig { returns(T.nilable(String)) }
+          def short_version = bundle_version.short_version
 
           sig { returns(T::Hash[Symbol, T::Hash[Symbol, String]]) }
           def to_h

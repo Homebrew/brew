@@ -3,13 +3,11 @@
 
 require "rubocops/class"
 
-RSpec.describe RuboCop::Cop::FormulaAudit::Test do
-  subject(:cop) { described_class.new }
-
+RSpec.describe RuboCop::Cop::FormulaAudit::Test, :config do
   it "reports an offense when there is no test block" do
     expect_offense(<<~RUBY)
       class Foo < Formula
-      ^^^^^^^^^^^^^^^^^^^ FormulaAudit/Test: A `test do` test block should be added
+      ^^^^^^^^^^^^^^^^^^^ A `test do` test block should be added
         url 'https://brew.sh/foo-1.0.tgz'
       end
     RUBY
@@ -47,7 +45,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Test do
 
         test do
           system "/usr/local/bin/test"
-                 ^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/Test: Use `#{bin}` instead of `/usr/local/bin` in `system`
+                 ^^^^^^^^^^^^^^^^^^^^^ Use `#{bin}` instead of `/usr/local/bin` in `system`
         end
       end
     RUBY
@@ -70,7 +68,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Test do
 
         test do
           shell_output("#{bin}/test", 0)
-                                      ^ FormulaAudit/Test: Passing 0 to `shell_output` is redundant
+                                      ^ Passing 0 to `shell_output` is redundant
         end
       end
     RUBY
@@ -86,13 +84,25 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Test do
     RUBY
   end
 
+  it "reports no offenses when a test call has no arguments" do
+    expect_no_offenses(<<~RUBY)
+      class Foo < Formula
+        url 'https://brew.sh/foo-1.0.tgz'
+
+        test do
+          system
+        end
+      end
+    RUBY
+  end
+
   it "reports an offense when there is an empty test block" do
     expect_offense(<<~RUBY)
       class Foo < Formula
         url 'https://brew.sh/foo-1.0.tgz'
 
         test do
-        ^^^^^^^ FormulaAudit/Test: `test do` should not be empty
+        ^^^^^^^ `test do` should not be empty
         end
       end
     RUBY
@@ -104,7 +114,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Test do
         url 'https://brew.sh/foo-1.0.tgz'
 
         test do
-        ^^^^^^^ FormulaAudit/Test: `test do` should contain a real test
+        ^^^^^^^ `test do` should contain a real test
           true
         end
       end

@@ -8,7 +8,7 @@ require "rubocops/shared/homepage_helper"
 module RuboCop
   module Cop
     module Cask
-      # This cop audits the `homepage` URL in casks.
+      # Audits the `homepage` URL in casks.
       class HomepageUrlStyling < Base
         include OnHomepageStanza
         include HelperFunctions
@@ -41,8 +41,8 @@ module RuboCop
           # and 'https://example.org#path' into account.
           corrected_source = url_node.source.sub("://#{domain}", "://#{domain}/")
 
-          add_offense(url_node.loc.expression, message: format(MSG_NO_SLASH, url:)) do |corrector|
-            corrector.replace(url_node.source_range, corrected_source)
+          add_offense(url_node, message: format(MSG_NO_SLASH, url:)) do |corrector|
+            corrector.replace(url_node, corrected_source)
           end
         end
       end

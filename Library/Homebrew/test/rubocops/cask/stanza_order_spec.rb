@@ -29,7 +29,7 @@ RSpec.describe RuboCop::Cop::Cask::StanzaOrder, :config do
   end
 
   it "orders system conditionals before version and URL stanzas" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask 'foo' do
         version :latest
         ^^^^^^^^^^^^^^^ `version` stanza out of order
@@ -38,27 +38,27 @@ RSpec.describe RuboCop::Cop::Cask::StanzaOrder, :config do
         artifact = on_system_conditional macos: 'foo.dmg', linux: 'foo.AppImage'
         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `on_system_conditional` stanza out of order
       end
-    CASK
+    RUBY
 
-    expect_correction <<~CASK
+    expect_correction <<~RUBY
       cask 'foo' do
         artifact = on_system_conditional macos: 'foo.dmg', linux: 'foo.AppImage'
         version :latest
         url 'https://foo.brew.sh/foo.zip'
       end
-    CASK
+    RUBY
   end
 
   it "accepts a sole stanza" do
-    expect_no_offenses <<~CASK
+    expect_no_offenses <<~RUBY
       cask 'foo' do
         version :latest
       end
-    CASK
+    RUBY
   end
 
   it "accepts when all stanzas are in order" do
-    expect_no_offenses <<~CASK
+    expect_no_offenses <<~RUBY
       cask 'foo' do
         arch arm: "arm", intel: "x86_64"
         folder = on_arch_conditional arm: "darwin-arm64", intel: "darwin"
@@ -66,83 +66,83 @@ RSpec.describe RuboCop::Cop::Cask::StanzaOrder, :config do
         sha256 :no_check
         foo = "bar"
       end
-    CASK
+    RUBY
   end
 
   it "reports an offense when stanzas are out of order" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask 'foo' do
         sha256 :no_check
         ^^^^^^^^^^^^^^^^ `sha256` stanza out of order
         version :latest
         ^^^^^^^^^^^^^^^ `version` stanza out of order
       end
-    CASK
+    RUBY
 
-    expect_correction <<~CASK
+    expect_correction <<~RUBY
       cask 'foo' do
         version :latest
         sha256 :no_check
       end
-    CASK
+    RUBY
   end
 
   it "orders `app_image` after `app`" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask 'foo' do
         app_image 'Foo.AppImage'
         ^^^^^^^^^^^^^^^^^^^^^^^^ `app_image` stanza out of order
         app 'Foo.app'
         ^^^^^^^^^^^^^ `app` stanza out of order
       end
-    CASK
+    RUBY
 
-    expect_correction <<~CASK
+    expect_correction <<~RUBY
       cask 'foo' do
         app 'Foo.app'
         app_image 'Foo.AppImage'
       end
-    CASK
+    RUBY
   end
 
   it "orders `generated_script` before `installer`" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask 'foo' do
         installer script: 'installer.sh'
         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `installer` stanza out of order
         generated_script 'installer.sh', content: '#!/bin/sh'
         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `generated_script` stanza out of order
       end
-    CASK
+    RUBY
 
-    expect_correction <<~CASK
+    expect_correction <<~RUBY
       cask 'foo' do
         generated_script 'installer.sh', content: '#!/bin/sh'
         installer script: 'installer.sh'
       end
-    CASK
+    RUBY
   end
 
   it "orders `command_wrapper` after `binary`" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask 'foo' do
         command_wrapper 'foo', executable: 'Foo.app/Contents/MacOS/foo'
         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `command_wrapper` stanza out of order
         binary 'foo'
         ^^^^^^^^^^^^ `binary` stanza out of order
       end
-    CASK
+    RUBY
 
-    expect_correction <<~CASK
+    expect_correction <<~RUBY
       cask 'foo' do
         binary 'foo'
         command_wrapper 'foo', executable: 'Foo.app/Contents/MacOS/foo'
       end
-    CASK
+    RUBY
   end
 
   it "orders legacy flight blocks after matching install step blocks" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask 'foo' do
         version :latest
         sha256 :no_check
@@ -157,9 +157,9 @@ RSpec.describe RuboCop::Cop::Cask::StanzaOrder, :config do
           touch "foo"
         end
       end
-    CASK
+    RUBY
 
-    expect_correction <<~CASK
+    expect_correction <<~RUBY
       cask 'foo' do
         version :latest
         sha256 :no_check
@@ -172,11 +172,11 @@ RSpec.describe RuboCop::Cop::Cask::StanzaOrder, :config do
           next
         end
       end
-    CASK
+    RUBY
   end
 
   it "reports an offense when an `arch` stanza is out of order" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask 'foo' do
         os macos: ">= :big_sur"
         ^^^^^^^^^^^^^^^^^^^^^^^ `os` stanza out of order
@@ -187,20 +187,20 @@ RSpec.describe RuboCop::Cop::Cask::StanzaOrder, :config do
         arch arm: "arm", intel: "x86_64"
         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `arch` stanza out of order
       end
-    CASK
+    RUBY
 
-    expect_correction <<~CASK
+    expect_correction <<~RUBY
       cask 'foo' do
         arch arm: "arm", intel: "x86_64"
         os macos: ">= :big_sur"
         version :latest
         sha256 :no_check
       end
-    CASK
+    RUBY
   end
 
   it "reports an offense when an `on_arch_conditional` variable assignment is out of order" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask 'foo' do
         arch arm: "arm", intel: "x86_64"
         sha256 :no_check
@@ -209,20 +209,20 @@ RSpec.describe RuboCop::Cop::Cask::StanzaOrder, :config do
         folder = on_arch_conditional arm: "darwin-arm64", intel: "darwin"
         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `on_arch_conditional` stanza out of order
       end
-    CASK
+    RUBY
 
-    expect_correction <<~CASK
+    expect_correction <<~RUBY
       cask 'foo' do
         arch arm: "arm", intel: "x86_64"
         folder = on_arch_conditional arm: "darwin-arm64", intel: "darwin"
         version :latest
         sha256 :no_check
       end
-    CASK
+    RUBY
   end
 
   it "reports an offense when an `on_arch_conditional` variable assignment is above an `arch` stanza" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask 'foo' do
         folder = on_arch_conditional arm: "darwin-arm64", intel: "darwin"
         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `on_arch_conditional` stanza out of order
@@ -231,20 +231,20 @@ RSpec.describe RuboCop::Cop::Cask::StanzaOrder, :config do
         version :latest
         sha256 :no_check
       end
-    CASK
+    RUBY
 
-    expect_correction <<~CASK
+    expect_correction <<~RUBY
       cask 'foo' do
         arch arm: "arm", intel: "x86_64"
         folder = on_arch_conditional arm: "darwin-arm64", intel: "darwin"
         version :latest
         sha256 :no_check
       end
-    CASK
+    RUBY
   end
 
   it "reports an offense when multiple stanzas are out of order" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask 'foo' do
         url 'https://foo.brew.sh/foo.zip'
         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `url` stanza out of order
@@ -257,9 +257,9 @@ RSpec.describe RuboCop::Cop::Cask::StanzaOrder, :config do
         sha256 :no_check
         ^^^^^^^^^^^^^^^^ `sha256` stanza out of order
       end
-    CASK
+    RUBY
 
-    expect_correction <<~CASK
+    expect_correction <<~RUBY
       cask 'foo' do
         version :latest
         sha256 :no_check
@@ -268,11 +268,11 @@ RSpec.describe RuboCop::Cop::Cask::StanzaOrder, :config do
         uninstall :quit => 'com.example.foo',
                   :kext => 'com.example.foo.kext'
       end
-    CASK
+    RUBY
   end
 
   it "does not reorder multiple stanzas of the same type" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask 'foo' do
         name 'Foo'
         ^^^^^^^^^^ `name` stanza out of order
@@ -289,9 +289,9 @@ RSpec.describe RuboCop::Cop::Cask::StanzaOrder, :config do
         name 'FunkyFoo'
         ^^^^^^^^^^^^^^^ `name` stanza out of order
       end
-    CASK
+    RUBY
 
-    expect_correction <<~CASK
+    expect_correction <<~RUBY
       cask 'foo' do
         version :latest
         sha256 :no_check
@@ -301,75 +301,75 @@ RSpec.describe RuboCop::Cop::Cask::StanzaOrder, :config do
         name 'FunkyFoo'
         app 'Foo.app'
       end
-    CASK
+    RUBY
   end
 
   it "alphabetizes `depends_on` stanzas" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask "foo" do
         depends_on macos: :ventura
         ^^^^^^^^^^^^^^^^^^^^^^^^^^ `depends_on` stanza out of order
         depends_on arch: :arm64
         ^^^^^^^^^^^^^^^^^^^^^^^ `depends_on` stanza out of order
       end
-    CASK
+    RUBY
 
-    expect_correction <<~CASK
+    expect_correction <<~RUBY
       cask "foo" do
         depends_on arch: :arm64
         depends_on macos: :ventura
       end
-    CASK
+    RUBY
   end
 
   it "alphabetizes `depends_on` stanzas with the same key by value" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask "foo" do
         depends_on formula: "zlib"
         ^^^^^^^^^^^^^^^^^^^^^^^^^^ `depends_on` stanza out of order
         depends_on formula: "foo"
         ^^^^^^^^^^^^^^^^^^^^^^^^^ `depends_on` stanza out of order
       end
-    CASK
+    RUBY
 
-    expect_correction <<~CASK
+    expect_correction <<~RUBY
       cask "foo" do
         depends_on formula: "foo"
         depends_on formula: "zlib"
       end
-    CASK
+    RUBY
   end
 
   it "alphabetizes scalar and array-valued `depends_on` stanzas by value" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask "foo" do
         depends_on formula: "zebra"
         ^^^^^^^^^^^^^^^^^^^^^^^^^^^ `depends_on` stanza out of order
         depends_on formula: ["alpha"]
         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `depends_on` stanza out of order
       end
-    CASK
+    RUBY
 
-    expect_correction <<~CASK
+    expect_correction <<~RUBY
       cask "foo" do
         depends_on formula: ["alpha"]
         depends_on formula: "zebra"
       end
-    CASK
+    RUBY
   end
 
   it "does not sort `depends_on` stanzas that reference local variables" do
-    expect_no_offenses <<~CASK
+    expect_no_offenses <<~RUBY
       cask "foo" do
         depends_on macos: :ventura
         formula_name = "foo"
         depends_on formula: formula_name
       end
-    CASK
+    RUBY
   end
 
   it "alphabetizes `depends_on` stanzas inside an OS block" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask "foo" do
         on_macos do
           depends_on macos: :ventura
@@ -378,20 +378,20 @@ RSpec.describe RuboCop::Cop::Cask::StanzaOrder, :config do
           ^^^^^^^^^^^^^^^^^^^^^^^ `depends_on` stanza out of order
         end
       end
-    CASK
+    RUBY
 
-    expect_correction <<~CASK
+    expect_correction <<~RUBY
       cask "foo" do
         on_macos do
           depends_on arch: :arm64
           depends_on macos: :ventura
         end
       end
-    CASK
+    RUBY
   end
 
   it "keeps comments with alphabetized `depends_on` stanzas" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask "foo" do
         # macOS requirement
         depends_on macos: :ventura
@@ -400,56 +400,56 @@ RSpec.describe RuboCop::Cop::Cask::StanzaOrder, :config do
         depends_on arch: :arm64
         ^^^^^^^^^^^^^^^^^^^^^^^ `depends_on` stanza out of order
       end
-    CASK
+    RUBY
 
-    expect_correction <<~CASK
+    expect_correction <<~RUBY
       cask "foo" do
         # architecture requirement
         depends_on arch: :arm64
         # macOS requirement
         depends_on macos: :ventura
       end
-    CASK
+    RUBY
   end
 
   it "alphabetizes parenthesized `depends_on` stanzas" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask "foo" do
         depends_on(macos: :ventura)
         ^^^^^^^^^^^^^^^^^^^^^^^^^^^ `depends_on` stanza out of order
         depends_on(arch: :arm64)
         ^^^^^^^^^^^^^^^^^^^^^^^^ `depends_on` stanza out of order
       end
-    CASK
+    RUBY
 
-    expect_correction <<~CASK
+    expect_correction <<~RUBY
       cask "foo" do
         depends_on(arch: :arm64)
         depends_on(macos: :ventura)
       end
-    CASK
+    RUBY
   end
 
   it "alphabetizes mixed parenthesized and bare `depends_on` stanzas" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask "foo" do
         depends_on(macos: :ventura)
         ^^^^^^^^^^^^^^^^^^^^^^^^^^^ `depends_on` stanza out of order
         depends_on formula: "foo"
         ^^^^^^^^^^^^^^^^^^^^^^^^^ `depends_on` stanza out of order
       end
-    CASK
+    RUBY
 
-    expect_correction <<~CASK
+    expect_correction <<~RUBY
       cask "foo" do
         depends_on formula: "foo"
         depends_on(macos: :ventura)
       end
-    CASK
+    RUBY
   end
 
   it "keeps associated comments when auto-correcting" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask 'foo' do
         version :latest
         # comment with an empty line between
@@ -462,9 +462,9 @@ RSpec.describe RuboCop::Cop::Cask::StanzaOrder, :config do
         sha256 :no_check # comment on same line
         ^^^^^^^^^^^^^^^^ `sha256` stanza out of order
       end
-    CASK
+    RUBY
 
-    expect_correction <<~CASK, loop: false
+    expect_correction <<~RUBY, loop: false
       cask 'foo' do
         version :latest
         sha256 :no_check # comment on same line
@@ -475,11 +475,11 @@ RSpec.describe RuboCop::Cop::Cask::StanzaOrder, :config do
           puts 'We have liftoff!'
         end
       end
-    CASK
+    RUBY
   end
 
   it "reports an offense when an `on_arch_conditional` variable assignment with a comment is out of order" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask 'foo' do
         version :latest
         ^^^^^^^^^^^^^^^ `version` stanza out of order
@@ -495,9 +495,9 @@ RSpec.describe RuboCop::Cop::Cask::StanzaOrder, :config do
         folder = on_arch_conditional arm: "darwin-arm64", intel: "darwin" # comment on same line
         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `on_arch_conditional` stanza out of order
       end
-    CASK
+    RUBY
 
-    expect_correction <<~CASK
+    expect_correction <<~RUBY
       cask 'foo' do
         folder = on_arch_conditional arm: "darwin-arm64", intel: "darwin" # comment on same line
         version :latest
@@ -509,7 +509,7 @@ RSpec.describe RuboCop::Cop::Cask::StanzaOrder, :config do
           puts 'We have liftoff!'
         end
       end
-    CASK
+    RUBY
   end
 
   shared_examples "caveats" do |caveats|
@@ -517,7 +517,7 @@ RSpec.describe RuboCop::Cop::Cask::StanzaOrder, :config do
       # Indent all except the first line.
       interpolated_caveats = caveats.lines.map { |l| "  #{l}" }.join.strip
 
-      expect_offense <<~CASK
+      expect_offense <<~RUBY
         cask 'foo' do
           name 'Foo'
           ^^^^^^^^^^ `name` stanza out of order
@@ -530,12 +530,12 @@ RSpec.describe RuboCop::Cop::Cask::StanzaOrder, :config do
           sha256 :no_check
           ^^^^^^^^^^^^^^^^ `sha256` stanza out of order
         end
-      CASK
+      RUBY
 
       # Remove offense annotations.
       corrected_caveats = interpolated_caveats.gsub(/\n\s*\^+\s+.*$/, "")
 
-      expect_correction <<~CASK
+      expect_correction <<~RUBY
         cask 'foo' do
           version :latest
           sha256 :no_check
@@ -544,7 +544,7 @@ RSpec.describe RuboCop::Cop::Cask::StanzaOrder, :config do
           app 'Foo.app'
           #{corrected_caveats}
         end
-      CASK
+      RUBY
     end
   end
 
@@ -578,7 +578,7 @@ RSpec.describe RuboCop::Cop::Cask::StanzaOrder, :config do
   end
 
   it "reports an offense when the `postflight` stanza is out of order" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask 'foo' do
         name 'Foo'
         ^^^^^^^^^^ `name` stanza out of order
@@ -594,9 +594,9 @@ RSpec.describe RuboCop::Cop::Cask::StanzaOrder, :config do
         sha256 :no_check
         ^^^^^^^^^^^^^^^^ `sha256` stanza out of order
       end
-    CASK
+    RUBY
 
-    expect_correction <<~CASK
+    expect_correction <<~RUBY
       cask 'foo' do
         version :latest
         sha256 :no_check
@@ -607,11 +607,11 @@ RSpec.describe RuboCop::Cop::Cask::StanzaOrder, :config do
           puts 'We have liftoff!'
         end
       end
-    CASK
+    RUBY
   end
 
   it "supports `on_arch` blocks and their contents" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask 'foo' do
         on_intel do
         ^^^^^^^^^^^ `on_intel` stanza out of order
@@ -631,9 +631,9 @@ RSpec.describe RuboCop::Cop::Cask::StanzaOrder, :config do
           url "https://foo.brew.sh/foo-arm.zip"
         end
       end
-    CASK
+    RUBY
 
-    expect_correction <<~CASK
+    expect_correction <<~RUBY
       cask 'foo' do
         on_arm do
           version :latest
@@ -648,11 +648,11 @@ RSpec.describe RuboCop::Cop::Cask::StanzaOrder, :config do
           url "https://foo.brew.sh/foo-intel.zip"
         end
       end
-    CASK
+    RUBY
   end
 
   it "registers an offense when `on_os` stanzas and their contents are out of order" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask "foo" do
         on_ventura do
         ^^^^^^^^^^^^^ `on_ventura` stanza out of order
@@ -685,9 +685,9 @@ RSpec.describe RuboCop::Cop::Cask::StanzaOrder, :config do
           url "https://foo.brew.sh/foo-big-sur.zip"
         end
       end
-    CASK
+    RUBY
 
-    expect_correction <<~CASK
+    expect_correction <<~RUBY
       cask "foo" do
         on_big_sur do
           version :latest
@@ -711,6 +711,6 @@ RSpec.describe RuboCop::Cop::Cask::StanzaOrder, :config do
           url "https://foo.brew.sh/foo-sequoia.zip"
         end
       end
-    CASK
+    RUBY
   end
 end

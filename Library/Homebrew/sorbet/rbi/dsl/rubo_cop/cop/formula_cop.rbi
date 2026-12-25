@@ -8,41 +8,28 @@
 class RuboCop::Cop::FormulaCop
   sig do
     params(
-      node: RuboCop::AST::Node,
-      pattern: T.any(String, Symbol),
-      kwargs: T.untyped,
-      block: T.untyped
-    ).returns(T::Boolean)
+      node: ::RuboCop::AST::Node,
+      param1: T.any(::Proc, ::Regexp, ::String, ::Symbol, T::Module[T.anything], T::Range[T.anything], T::Set[T.anything])
+    ).returns(T.nilable(TrueClass))
   end
-  def dependency_name_hash_match?(node, *pattern, **kwargs, &block); end
+  def dependency_name_hash_match?(node, param1); end
 
   sig do
     params(
-      node: RuboCop::AST::Node,
-      pattern: T.any(String, Symbol),
-      kwargs: T.untyped,
-      block: T.untyped
-    ).returns(T::Boolean)
+      node: ::RuboCop::AST::Node,
+      param1: T.any(::Proc, ::Regexp, ::String, ::Symbol, T::Module[T.anything], T::Range[T.anything], T::Set[T.anything])
+    ).returns(T.nilable(TrueClass))
   end
-  def dependency_type_hash_match?(node, *pattern, **kwargs, &block); end
+  def dependency_type_hash_match?(node, param1); end
+
+  sig { params(node: ::RuboCop::AST::Node).returns(T.nilable(TrueClass)) }
+  def required_dependency?(node); end
 
   sig do
     params(
-      node: RuboCop::AST::Node,
-      pattern: T.any(String, Symbol),
-      kwargs: T.untyped,
-      block: T.untyped
-    ).returns(T::Boolean)
+      node: ::RuboCop::AST::Node,
+      param1: T.any(::Proc, ::Regexp, ::String, ::Symbol, T::Module[T.anything], T::Range[T.anything], T::Set[T.anything])
+    ).returns(T.nilable(TrueClass))
   end
-  def required_dependency?(node, *pattern, **kwargs, &block); end
-
-  sig do
-    params(
-      node: RuboCop::AST::Node,
-      pattern: T.any(String, Symbol),
-      kwargs: T.untyped,
-      block: T.untyped
-    ).returns(T::Boolean)
-  end
-  def required_dependency_name?(node, *pattern, **kwargs, &block); end
+  def required_dependency_name?(node, param1); end
 end

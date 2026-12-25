@@ -41,6 +41,8 @@ This is a Ruby repository with Bash scripts for faster execution that provides t
 - Never use `T.must` (enforced by `Sorbet/ForbidTMust`): bind the value to a local and branch on `nil`, use `fetch` or `first(n)` on collections, or raise an exception with a helpful message where `nil` is impossible.
 - Never use `T.unsafe` (enforced by `Sorbet/ForbidTUnsafe`): give DSL parameters `= nil` defaults with nilable types, narrow with `is_a?` or `case`, use `requires_ancestor` for typed modules and `public_send` behind a `respond_to?` guard for duck typing.
 - Avoid `T.cast`, `T.untyped` and `T.anything`: use precise types and APIs that return non-nil values. Use `T.let` where Sorbet requires an explicit annotation. If a generic top type is unavoidable, use `T.anything` rather than `T.untyped`.
+- Use `delegate name: :@target` rather than `def_delegator` or `def_delegators`: Sorbet infers `*args` and `&block` for the latter two, which conflicts with the generated RBI if the target method has a signature. `delegate` cannot rename methods, so forward those explicitly with a `sig` and `def foo = bar`.
+- When adding a delegation, run `./bin/brew typecheck --update` and check that the signature generated in `Library/Homebrew/sorbet/rbi/dsl/` matches the method it delegates to. If it does not, either update `Library/Homebrew/sorbet/tapioca/compilers/forwardables.rb` or forward explicitly with a `sig` and `def foo = bar`.
 - Never use `.send`: call methods directly, use `.public_send` only for dynamically-named public methods and make private methods public in tests (enforced by `Homebrew/NoSendInTests`). In tests, read and write state through public `attr_*` accessors rather than `instance_variable_get`/`instance_variable_set` (enforced by `Homebrew/NoInstanceVariableAccessInTests`).
 - Shell out via `HOMEBREW_BREW_FILE` instead of requiring `cmd/` or `dev-cmd` when composing brew commands.
 - Avoid calling `Homebrew::Cmd` or `Homebrew::DevCmd` methods from other code: put shared helpers under `Utils` or on the relevant class, e.g. a `Formula` class method.
@@ -62,6 +64,8 @@ This is a Ruby repository with Bash scripts for faster execution that provides t
 - Use at most one `:integration_test` per command: a fast happy-path test. Add another only for essential core functionality in essential non-developer commands.
 - Use a single `expect` per unit test; combine expectations only in integration tests or when the `before` setup is non-trivial.
 - Formula classes created in specs may be frozen, so stub instances rather than class methods.
+- Chain methods such as `with`, `at_least` and `and_return` on `receive(...)`, e.g. `expect(foo).to receive(:bar).at_least(:once) do |arg|`. Never chain them on the result of `to` or `not_to`, which is `void`.
+- Never put a `sig` inside an `it_behaves_like`, `include_examples` or `include_context` block, e.g. above a `let`: Sorbet applies it to the next `it`.
 - `Library/Homebrew/test/spec_helper.rb` snapshots and restores `ENV` around every example, so set environment variables directly without `with_env` or manual cleanup.
 
 ## Repository Structure

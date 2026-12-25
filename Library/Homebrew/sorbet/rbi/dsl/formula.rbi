@@ -6,131 +6,132 @@
 
 
 class Formula
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def allow_network_access!(*args, &block); end
+  sig { params(phases: T.any(::Symbol, T::Array[::Symbol])).void }
+  def allow_network_access!(phases = T.unsafe(nil)); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def api_source(*args, &block); end
+  sig { returns(T.nilable(T::Hash[::String, T.untyped])) }
+  def api_source; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T::Boolean) }
-  def autobump?(*args, &block); end
+  sig { returns(T::Boolean) }
+  def autobump?; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T::Boolean) }
-  def bottle_defined?(*args, &block); end
+  sig { returns(T::Boolean) }
+  def bottle_defined?; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def bottle_specification(*args, &block); end
+  sig { returns(::BottleSpecification) }
+  def bottle_specification; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T::Boolean) }
-  def bottle_tag?(*args, &block); end
+  sig { params(tag: T.nilable(T.any(::Symbol, ::Utils::Bottles::Tag))).returns(T::Boolean) }
+  def bottle_tag?(tag = T.unsafe(nil)); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T::Boolean) }
-  def bottled?(*args, &block); end
+  sig { params(tag: T.nilable(T.any(::Symbol, ::Utils::Bottles::Tag))).returns(T::Boolean) }
+  def bottled?(tag = T.unsafe(nil)); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def cached_download(*args, &block); end
+  sig { returns(::Pathname) }
+  def cached_download; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def clear_cache(*args, &block); end
+  sig { void }
+  def clear_cache; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def compiler_failures(*args, &block); end
+  sig { returns(T::Array[::CompilerFailure]) }
+  def compiler_failures; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def declared_deps(*args, &block); end
+  sig { returns(Dependencies) }
+  def declared_deps; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def deny_network_access!(*args, &block); end
+  sig { params(phases: T.any(::Symbol, T::Array[::Symbol])).void }
+  def deny_network_access!(phases = T.unsafe(nil)); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def deprecate_args(*args, &block); end
+  sig { returns(T.nilable(T::Hash[::Symbol, T.nilable(T.any(::String, ::Symbol))])) }
+  def deprecate_args; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T::Boolean) }
-  def deprecated?(*args, &block); end
+  sig { returns(T::Boolean) }
+  def deprecated?; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def deprecated_flags(*args, &block); end
+  sig { returns(T::Array[::DeprecatedOption]) }
+  def deprecated_flags; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def deprecated_options(*args, &block); end
+  sig { returns(T::Array[::DeprecatedOption]) }
+  def deprecated_options; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def deprecation_date(*args, &block); end
+  sig { returns(T.nilable(::Date)) }
+  def deprecation_date; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def deprecation_reason(*args, &block); end
+  sig { returns(T.nilable(T.any(::String, ::Symbol))) }
+  def deprecation_reason; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def deprecation_replacement_cask(*args, &block); end
+  sig { returns(T.nilable(::String)) }
+  def deprecation_replacement_cask; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def deprecation_replacement_formula(*args, &block); end
+  sig { returns(T.nilable(::String)) }
+  def deprecation_replacement_formula; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def deps(*args, &block); end
+  sig { params(name: T.nilable(T.any(::Regexp, ::String))).returns(Dependencies) }
+  def deps(name = T.unsafe(nil)); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def desc(*args, &block); end
+  sig { params(val: T.nilable(::String)).returns(T.nilable(::String)) }
+  def desc(val = T.unsafe(nil)); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def disable_args(*args, &block); end
+  sig { returns(T.nilable(T::Hash[::Symbol, T.nilable(T.any(::String, ::Symbol))])) }
+  def disable_args; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def disable_date(*args, &block); end
+  sig { returns(T.nilable(::Date)) }
+  def disable_date; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def disable_reason(*args, &block); end
+  sig { returns(T.nilable(T.any(::String, ::Symbol))) }
+  def disable_reason; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def disable_replacement_cask(*args, &block); end
+  sig { returns(T.nilable(::String)) }
+  def disable_replacement_cask; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def disable_replacement_formula(*args, &block); end
+  sig { returns(T.nilable(::String)) }
+  def disable_replacement_formula; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T::Boolean) }
-  def disabled?(*args, &block); end
+  sig { returns(T::Boolean) }
+  def disabled?; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def downloader(*args, &block); end
+  sig { returns(::AbstractDownloadStrategy) }
+  def downloader; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def env(*args, &block); end
+  sig { params(settings: ::Symbol).returns(T.nilable(::BuildEnvironment)) }
+  def env(*settings); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def homepage(*args, &block); end
+  sig { params(url: T.nilable(::String), browsed: T.nilable(::String)).returns(T.nilable(::String)) }
+  def homepage(url = T.unsafe(nil), browsed: T.unsafe(nil)); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def homepage_browsed(*args, &block); end
+  sig { returns(T.nilable(::Date)) }
+  def homepage_browsed; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def keg_only_reason(*args, &block); end
+  sig { returns(T.nilable(::KegOnlyReason)) }
+  def keg_only_reason; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def license(*args, &block); end
+  sig do
+    params(
+      args: T.nilable(T.any(::String, ::Symbol, T::Hash[T.any(::String, ::Symbol), T.anything]))
+    ).returns(T.nilable(T.any(::String, ::Symbol, T::Hash[T.any(::String, ::Symbol), T.anything])))
+  end
+  def license(args = T.unsafe(nil)); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def livecheck(*args, &block); end
+  sig { params(block: T.nilable(T.proc.bind(::Livecheck).void)).returns(::Livecheck) }
+  def livecheck(&block); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T::Boolean) }
-  def livecheck_defined?(*args, &block); end
+  sig { returns(T::Boolean) }
+  def livecheck_defined?; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T::Boolean) }
-  def livecheckable?(*args, &block); end
+  sig { returns(T::Boolean) }
+  def loaded_from_api?; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T::Boolean) }
-  def loaded_from_api?(*args, &block); end
+  sig { returns(T::Boolean) }
+  def loaded_from_internal_api?; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T::Boolean) }
-  def loaded_from_internal_api?(*args, &block); end
+  sig { params(phase: ::Symbol).returns(T::Boolean) }
+  def network_access_allowed?(phase); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T::Boolean) }
-  def network_access_allowed?(*args, &block); end
+  sig { params(because: T.any(::String, ::Symbol)).void }
+  def no_autobump!(because:); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def no_autobump!(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def no_autobump_message(*args, &block); end
+  sig { returns(T.nilable(T.any(::String, ::Symbol))) }
+  def no_autobump_message; end
 
   sig do
     type_parameters(:U)
@@ -255,47 +256,49 @@ class Formula
   end
   def on_ventura(or_condition = nil, &block); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T::Boolean) }
-  def option_defined?(*args, &block); end
+  sig { params(name: T.any(::Option, ::String)).returns(T::Boolean) }
+  def option_defined?(name); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def options(*args, &block); end
+  sig { returns(Options) }
+  def options; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def patchlist(*args, &block); end
+  sig { void }
+  def pin; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def pin(*args, &block); end
+  sig { returns(T::Boolean) }
+  def pinnable?; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T::Boolean) }
-  def pinnable?(*args, &block); end
+  sig { params(from_tap: T::Boolean).returns(T::Boolean) }
+  def pinned?(from_tap: T.unsafe(nil)); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T::Boolean) }
-  def pinned?(*args, &block); end
+  sig { returns(T.nilable(::PkgVersion)) }
+  def pinned_version; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def pinned_version(*args, &block); end
+  sig do
+    params(
+      steps: T::Hash[T.any(::String, ::Symbol), T.nilable(T.any(::Integer, ::Pathname, ::String, ::Symbol, T::Array[T.any(::Pathname, ::String, ::Symbol, T::Hash[T.any(::String, ::Symbol), T.nilable(T.any(::Pathname, ::String, ::Symbol))])], T::Boolean, T::Hash[T.any(::String, ::Symbol), T.nilable(T.any(::Pathname, ::String, ::Symbol))]))],
+      block: T.nilable(T.proc.bind(::Homebrew::InstallSteps::DSL).void)
+    ).returns(T::Array[T::Hash[::String, T.any(::Integer, ::String, T::Array[::String], T::Array[T::Hash[::String, ::String]], T::Boolean, T::Hash[::String, ::String])]])
+  end
+  def post_install_steps(*steps, &block); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def post_install_steps(*args, &block); end
+  sig { returns(T.nilable(::String)) }
+  def pour_bottle_check_unsatisfied_reason; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def pour_bottle_check_unsatisfied_reason(*args, &block); end
+  sig { returns(Requirements) }
+  def requirements; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def requirements(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
+  sig { params(args: T.anything, block: T.untyped).returns(T.untyped) }
   def resources(*args, &block); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T::Boolean) }
-  def service?(*args, &block); end
+  sig { returns(T::Boolean) }
+  def service?; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def unpin(*args, &block); end
+  sig { void }
+  def unpin; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def version(*args, &block); end
+  sig { params(val: T.nilable(T.any(::String, ::Version))).returns(::Version) }
+  def version(val = T.unsafe(nil)); end
 
   class << self
     sig do

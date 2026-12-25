@@ -237,6 +237,13 @@ RSpec.configure do |config| # rubocop:disable Metrics/BlockLength
     ensure_test_dependency!(which("systemctl") || which("launchctl"), "No LaunchCTL or SystemD found.")
   end
 
+  config.before(:each, :uses_sandbox) do
+    next if !Sandbox.available? || Sandbox.inherited_sandbox? || !Sandbox.nested_sandbox?
+
+    ensure_test_dependency!(Sandbox.privileged_group.nil?,
+                            "Relying on the outer sandbox requires an unprivileged user.")
+  end
+
   config.before do |example|
     next if example.metadata.key?(:needs_network)
     next if example.metadata.key?(:needs_utils_curl)
@@ -328,95 +335,21 @@ RSpec.configure do |config| # rubocop:disable Metrics/BlockLength
 
     TEST_DIRECTORIES.each(&:mkpath)
 
-    @__homebrew_failed = Homebrew.failed?
+    failed = Homebrew.failed?
+    begin
+      example.run
+    ensure
+      Homebrew.failed = failed
+    end
+  end
 
+  config.around do |example|
     initial_dirs = Keg.prefix_subdirectories
-    @__files_before_test = Test::Helper::Files.find_files
-
-    @__env = ENV.to_hash # dup doesn't work on ENV
-
-    @__stdout = $stdout.clone
-    @__stderr = $stderr.clone
-    @__stdin = $stdin.clone
-
-    # Link original API cache files to test cache directory.
-    source_api_cache = Pathname("#{ENV.fetch("HOMEBREW_CACHE")}/api")
-
-    source_api_cache.glob("*.json").each do |path|
-      target = HOMEBREW_CACHE/"api/#{path.basename}"
-      FileUtils.ln_s path, target unless target.exist?
-    end
-    source_api_cache.glob("*.txt").each do |path|
-      target = HOMEBREW_CACHE/"api/#{path.basename}"
-      FileUtils.cp path, target unless target.exist?
-    end
-
-    source_api_internal_cache = source_api_cache/"internal"
-    target_api_internal_cache = HOMEBREW_CACHE/"api/internal"
-    target_api_internal_cache.mkpath
-
-    # The real cache can hold package API files for multiple OS tags. Fan out
-    # from one source so generated test-cache aliases do not collide.
-    package_paths = source_api_internal_cache.glob("packages.*.jws.json")
-    package_path = package_paths.find do |path|
-      path.basename.to_s == "packages.#{Homebrew::SimulateSystem.current_tag}.jws.json"
-    end || package_paths.first
-
-    source_api_internal_cache.glob("*.{json,txt}").each do |path|
-      next if path.basename.to_s.start_with?("packages.")
-
-      target = target_api_internal_cache/path.basename
-      next if target.exist?
-
-      if path.extname == ".txt"
-        FileUtils.cp(path, target)
-      else
-        FileUtils.ln(path, target)
-      end
-    end
-
-    if package_path
-      if OS.mac?
-        # Clone the signed envelope and its verified cache together. The index
-        # checks the envelope's mtime, and tests may touch their own copy.
-        sidecars = source_api_internal_cache.glob("#{package_path.basename}.payload{,.index}")
-        Kernel.system("/bin/cp", "-cnp", package_path, *sidecars, target_api_internal_cache, exception: true)
-        package_path = target_api_internal_cache/package_path.basename
-      end
-
-      [:generic, :linux, :macos, *MacOSVersion::SYMBOLS.keys].product([:arm, :intel]).each do |system, arch|
-        tag = Utils::Bottles::Tag.new(system:, arch:)
-        target = target_api_internal_cache/"packages.#{tag}.jws.json"
-        FileUtils.ln package_path, target unless target.exist?
-      end
-    end
+    files_before_test = Test::Helper::Files.find_files
 
     begin
-      if example.metadata.keys.exclude?(:focus) && !ENV.key?("HOMEBREW_VERBOSE_TESTS")
-        $stdout.reopen(File::NULL)
-        $stderr.reopen(File::NULL)
-        $stdin.reopen(File::NULL)
-      end
-
-      Timeout.timeout(example.metadata.fetch(:timeout, 60)) { example.run }
-    rescue Timeout::Error, SystemExit => e
-      example.example.set_exception(e)
+      example.run
     ensure
-      ENV.replace(@__env)
-      Homebrew::SimulateSystem.clear
-      Context.current = Context::ContextStruct.new
-      # Shut down and drop any memoized download queue so an example that
-      # stubbed `DownloadQueue.new` cannot leak a double into later examples
-      # or the `at_exit` shutdown hook.
-      Homebrew::DownloadQueue.reset_default if defined?(Homebrew::DownloadQueue)
-
-      $stdout.reopen(@__stdout)
-      $stderr.reopen(@__stderr)
-      $stdin.reopen(@__stdin)
-      @__stdout.close
-      @__stderr.close
-      @__stdin.close
-
       Tap.all.each(&:clear_cache)
       Cacheable::Registry.clear_all_caches
 
@@ -461,15 +394,103 @@ RSpec.configure do |config| # rubocop:disable Metrics/BlockLength
 
       files_after_test = Test::Helper::Files.find_files
 
-      diff = Set.new(@__files_before_test) ^ Set.new(files_after_test)
+      diff = Set.new(files_before_test) ^ Set.new(files_after_test)
       changed_files = diff.map { |f| "  #{f}" }.join("\n")
       expect(diff).to be_empty, <<~EOS
         file leak detected:
         #{changed_files}
       EOS
-
-      Homebrew.failed = @__homebrew_failed
     end
+  end
+
+  config.around do |example|
+    env = ENV.to_hash # dup doesn't work on ENV
+    stdout = $stdout.clone
+    stderr = $stderr.clone
+    stdin = $stdin.clone
+
+    begin
+      example.run
+    ensure
+      ENV.replace(env)
+      Homebrew::SimulateSystem.clear
+      Context.current = Context::ContextStruct.new
+      # Shut down and drop any memoized download queue so an example that
+      # stubbed `DownloadQueue.new` cannot leak a double into later examples
+      # or the `at_exit` shutdown hook.
+      Homebrew::DownloadQueue.reset_default if defined?(Homebrew::DownloadQueue)
+
+      $stdout.reopen(stdout)
+      $stderr.reopen(stderr)
+      $stdin.reopen(stdin)
+      stdout.close
+      stderr.close
+      stdin.close
+    end
+  end
+
+  config.around do |example|
+    # Link original API cache files to test cache directory.
+    source_api_cache = Pathname("#{ENV.fetch("HOMEBREW_CACHE")}/api")
+    (HOMEBREW_CACHE/"api/internal").mkpath
+    source_api_cache.glob("{,internal/}*.{json,txt}").each do |path|
+      internal = path.parent != source_api_cache
+      next if internal && path.basename.to_s.start_with?("packages.")
+
+      target = HOMEBREW_CACHE/"api"/path.relative_path_from(source_api_cache)
+      next if target.exist?
+
+      if path.extname == ".txt"
+        FileUtils.cp path, target
+      elsif internal
+        FileUtils.ln path, target
+      else
+        FileUtils.ln_s path, target
+      end
+    end
+
+    example.run
+  end
+
+  config.around do |example|
+    source_api_internal_cache = Pathname("#{ENV.fetch("HOMEBREW_CACHE")}/api/internal")
+    target_api_internal_cache = HOMEBREW_CACHE/"api/internal"
+    # The real cache can hold package API files for multiple OS tags. Fan out
+    # from one source so generated test-cache aliases do not collide.
+    package_paths = source_api_internal_cache.glob("packages.*.jws.json")
+    package_path = package_paths.find do |path|
+      path.basename.to_s == "packages.#{Homebrew::SimulateSystem.current_tag}.jws.json"
+    end || package_paths.first
+
+    if package_path
+      if OS.mac?
+        # Clone the signed envelope and its verified cache together. The index
+        # checks the envelope's mtime, and tests may touch their own copy.
+        sidecars = source_api_internal_cache.glob("#{package_path.basename}.payload{,.index}")
+        Kernel.system("/bin/cp", "-cnp", package_path, *sidecars, target_api_internal_cache, exception: true)
+        package_path = target_api_internal_cache/package_path.basename
+      end
+
+      [:generic, :linux, :macos, *MacOSVersion::SYMBOLS.keys].product([:arm, :intel]).each do |system, arch|
+        tag = Utils::Bottles::Tag.new(system:, arch:)
+        target = target_api_internal_cache/"packages.#{tag}.jws.json"
+        FileUtils.ln package_path, target unless target.exist?
+      end
+    end
+
+    example.run
+  end
+
+  config.around do |example|
+    if example.metadata.keys.exclude?(:focus) && !ENV.key?("HOMEBREW_VERBOSE_TESTS")
+      $stdout.reopen(File::NULL)
+      $stderr.reopen(File::NULL)
+      $stdin.reopen(File::NULL)
+    end
+
+    Timeout.timeout(example.metadata.fetch(:timeout, 60)) { example.run }
+  rescue Timeout::Error, SystemExit => e
+    example.example.set_exception(e)
   end
 end
 

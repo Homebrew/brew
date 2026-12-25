@@ -23,7 +23,8 @@ module Cask
           loader.load(config: nil)
         end
         cask&.artifacts_list(uninstall_only: true) || []
-      rescue CaskError, MethodDeprecatedError, JSON::ParserError, KeyError, ErrorDuringExecution, SystemExit
+      rescue CaskError, Homebrew::UntrustedTapError, MethodDeprecatedError, JSON::ParserError, KeyError,
+             ErrorDuringExecution, SystemExit
         []
       end
     end
@@ -50,7 +51,7 @@ module Cask
 
       # Prefer exact receipt artifacts, then the current cask and finally the current source definition.
       artifacts = tab.uninstall_artifacts.presence
-      artifacts ||= fallback_cask.artifacts_list(uninstall_only: true) if fallback_cask
+      artifacts ||= fallback_cask.artifacts_list(uninstall_only: true).presence if fallback_cask
       artifacts ||= resolve_installed_artifacts(token, nil, tap: tab.tap)
 
       # Rebuild the installed version from its metadata directory and retain current source path information.

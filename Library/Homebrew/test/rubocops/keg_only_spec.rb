@@ -3,9 +3,7 @@
 
 require "rubocops/keg_only"
 
-RSpec.describe RuboCop::Cop::FormulaAudit::KegOnly do
-  subject(:cop) { described_class.new }
-
+RSpec.describe RuboCop::Cop::FormulaAudit::KegOnly, :config do
   it "reports and corrects an offense when the `keg_only` reason is capitalized" do
     expect_offense(<<~RUBY)
       class Foo < Formula
@@ -14,7 +12,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::KegOnly do
         homepage "https://brew.sh"
 
         keg_only "Because why not"
-                 ^^^^^^^^^^^^^^^^^ FormulaAudit/KegOnly: 'Because' from the `keg_only` reason should be 'because'.
+                 ^^^^^^^^^^^^^^^^^ 'Because' from the `keg_only` reason should be 'because'.
       end
     RUBY
 
@@ -36,7 +34,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::KegOnly do
         homepage "https://brew.sh"
 
         keg_only "ending with a period."
-                 ^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/KegOnly: `keg_only` reason should not end with a period.
+                 ^^^^^^^^^^^^^^^^^^^^^^^ `keg_only` reason should not end with a period.
       end
     RUBY
 

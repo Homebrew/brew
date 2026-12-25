@@ -110,7 +110,10 @@ module Homebrew
       def run
         if args.merge?
           Utils::GemSetup.install_bundler_gems!(groups: ["ast"])
-          return merge
+          merge_json_files(parse_json_files(args.named)).each do |formula_name, bottle_hash|
+            merge_bottle(formula_name, bottle_hash)
+          end
+          return
         end
 
         Utils::GemSetup.install_bundler_gems!(groups: ["bottle"])
@@ -250,144 +253,133 @@ module Homebrew
         utf8_match.scrub
       end
 
+      # The caller holds the keg lock until the original tab and paths are restored.
       sig {
-        params(formula: Formula, keg: Keg, tap: Tap, bottle_path: Pathname, tar_path: Pathname, padded: T::Boolean)
-          .returns(BottlingResult)
+        params(formula: Formula, keg: Keg, tap: Tap, bottle_path: Pathname, tar_path: Pathname, padded: T::Boolean,
+               runtime_names: T::Array[String]).returns(BottlingResult)
       }
-      def bottle_keg(formula, keg, tap, bottle_path, tar_path, padded:)
+      def bottle_keg(formula, keg, tap, bottle_path, tar_path, padded:, runtime_names:)
         prefix = HOMEBREW_PREFIX.to_s
         cellar = HOMEBREW_CELLAR.to_s
-        formula_and_runtime_deps_names = [formula.name] + formula.runtime_dependencies.map(&:name)
         binary_relocation_files = T.let([], T::Array[Pathname])
         binary_relocation_diagnostics = T.let([], T::Array[T::Hash[String, T.any(String, Integer)]])
-        tab = T.let(nil, T.nilable(Tab))
-        relocatable = T.let(false, T::Boolean)
-        skip_relocation = T.let(false, T::Boolean)
 
-        keg.lock do
-          original_tab = nil
-          changed_files = T.let(nil, T.nilable(T::Array[Pathname]))
-          linkage_files = T.let(nil, T.nilable(T::Array[Pathname]))
+        keg.delete_pyc_files!
+        keg.delete_node_gyp_debris!
+        keg.strip_node_gyp_addons!
+        keg.relativize_prefix_symlinks!
 
-          begin
-            keg.delete_pyc_files!
-            keg.delete_node_gyp_debris!
-            keg.strip_node_gyp_addons!
-            keg.relativize_prefix_symlinks!
-
-            unless args.skip_relocation?
-              changed_files, linkage_files = keg.replace_locations_with_placeholders
-            end
-
-            [Formula, Keg, Tab, Dependency, Requirement].each(&:clear_cache)
-
-            tab = keg.tab
-            original_tab = tab.dup
-            tab.built_prefix = prefix if tab.built_prefix
-            tab.poured_from_bottle = false
-            tab.time = nil
-            tab.changed_files = changed_files&.dup
-            tab.linkage_files = linkage_files&.sort
-
-            ohai "Detecting if #{bottle_path.basename} is relocatable..." if keg.disk_usage > 1 * 1024 * 1024
-
-            is_usr_local_prefix = prefix == "/usr/local"
-            prefix_check = is_usr_local_prefix ? "#{prefix}/opt" : prefix
-
-            # Ignore matches to source code, which is not required at run time.
-            # These matches may be caused by debugging symbols.
-            ignores = [%r{/include/|\.(?:c|cc|cpp|h|hpp)$}]
-
-            # Add additional workarounds to ignore
-            ignores += formula_ignores(formula)
-
-            repository_reference = if HOMEBREW_PREFIX == HOMEBREW_REPOSITORY
-              HOMEBREW_LIBRARY
-            else
-              HOMEBREW_REPOSITORY
-            end.to_s
-            if keg_contain?(repository_reference, keg, ignores + ALLOWABLE_HOMEBREW_REPOSITORY_LINKS)
-              odie "Bottle contains non-relocatable reference to #{repository_reference}"
-            end
-
-            relocatable = true
-            if args.skip_relocation?
-              skip_relocation = true
-            else
-              [prefix_check, cellar, HOMEBREW_LIBRARY.to_s].each do |path|
-                relocatable = false if keg_contain?(
-                  path, keg, ignores, formula_and_runtime_deps_names,
-                  binary_relocation_files:, binary_relocation_diagnostics:
-                )
-              end
-              if is_usr_local_prefix
-                relocatable = false if keg_contain_absolute_symlink_starting_with?(prefix, keg)
-                paths = if tap.disabled_new_usr_local_relocation_formulae.exclude?(formula.name)
-                  keg.new_usr_local_replacement_pairs.values.map { it.fetch(:old) }
-                else
-                  ["#{prefix}/etc", "#{prefix}/var", "#{prefix}/share/vim"]
-                end
-                paths.each do |path|
-                  relocatable = false if keg_contain?(
-                    path, keg, ignores,
-                    binary_relocation_files:, binary_relocation_diagnostics:
-                  )
-                end
-              end
-              skip_relocation = relocatable && !keg.require_relocation?
-            end
-            tab.padded_prefix = (true if padded && !relocatable)
-            tab.binary_relocation_files = args.skip_relocation? ? nil : binary_relocation_files.sort
-
-            if args.only_json_tab?
-              tab.changed_files&.delete(Pathname.new(AbstractTab::FILENAME))
-              tab.tabfile&.unlink
-            else
-              tab.write
-            end
-
-            SBOM.create(formula, tab).write(bottling: true)
-
-            keg.consistent_reproducible_symlink_permissions!
-
-            cd cellar do
-              sudo_purge
-              # Tar then gzip for reproducible bottles.
-              # GNU tar fails to create a bottle if modification time is unsigned integer
-              # (i.e. before 1970)
-              time_at_epoch = Time.at(1)
-              tab_source_modified_time = [time_at_epoch, tab.source_modified_time].max
-              tar_mtime = tab_source_modified_time.strftime("%Y-%m-%d %H:%M:%S")
-              tar, tar_args = setup_tar_and_args!(tar_mtime, default_tar: formula.name == "gnu-tar")
-              SystemCommand.safe_system tar, "--create", "--numeric-owner",
-                                        args: [*tar_args, "--file", tar_path,
-                                               "#{formula.name}/#{formula.pkg_version}"]
-              sudo_purge
-              # Set filename as it affects the tarball checksum.
-              relocatable_tar_path = "#{formula}-bottle.tar"
-              mv tar_path, relocatable_tar_path
-              # Use gzip, faster to compress than bzip2, faster to uncompress than bzip2
-              # or an uncompressed tarball (and more bandwidth friendly).
-              Utils::Gzip.compress_with_options(relocatable_tar_path,
-                                                mtime:     tab.source_modified_time,
-                                                orig_name: relocatable_tar_path,
-                                                output:    bottle_path)
-              sudo_purge
-            end
-
-            puts if !relocatable && args.verbose?
-          rescue Interrupt
-            Utils::Interrupts.ignore { bottle_path.unlink if bottle_path.exist? }
-            raise
-          ensure
-            Utils::Interrupts.ignore do
-              original_tab&.write
-              keg.replace_placeholders_with_locations(changed_files) if changed_files
-            end
-          end
+        unless args.skip_relocation?
+          changed_files, linkage_files = keg.replace_locations_with_placeholders
         end
 
+        [Formula, Keg, Tab, Dependency, Requirement].each(&:clear_cache)
+
+        tab = keg.tab
+        original_tab = tab.dup
+        tab.built_prefix = prefix if tab.built_prefix
+        tab.poured_from_bottle = false
+        tab.time = nil
+        tab.changed_files = changed_files&.dup
+        tab.linkage_files = linkage_files&.sort
+
+        ohai "Detecting if #{bottle_path.basename} is relocatable..." if keg.disk_usage > 1 * 1024 * 1024
+
+        is_usr_local_prefix = prefix == "/usr/local"
+        prefix_check = is_usr_local_prefix ? "#{prefix}/opt" : prefix
+
+        # Ignore matches to source code, which is not required at run time.
+        # These matches may be caused by debugging symbols.
+        ignores = [%r{/include/|\.(?:c|cc|cpp|h|hpp)$}]
+
+        # Add additional workarounds to ignore
+        ignores += formula_ignores(formula)
+
+        repository_reference = if HOMEBREW_PREFIX == HOMEBREW_REPOSITORY
+          HOMEBREW_LIBRARY
+        else
+          HOMEBREW_REPOSITORY
+        end.to_s
+        if keg_contain?(repository_reference, keg, ignores + ALLOWABLE_HOMEBREW_REPOSITORY_LINKS)
+          odie "Bottle contains non-relocatable reference to #{repository_reference}!"
+        end
+
+        relocatable = T.let(true, T::Boolean)
+        if args.skip_relocation?
+          skip_relocation = true
+        else
+          [prefix_check, cellar, HOMEBREW_LIBRARY.to_s].each do |path|
+            relocatable = false if keg_contain?(
+              path, keg, ignores, runtime_names,
+              binary_relocation_files:, binary_relocation_diagnostics:
+            )
+          end
+          if is_usr_local_prefix
+            relocatable = false if keg_contain_absolute_symlink_starting_with?(prefix, keg)
+            paths = if tap.disabled_new_usr_local_relocation_formulae.exclude?(formula.name)
+              keg.new_usr_local_replacement_pairs.values.map { it.fetch(:old) }
+            else
+              ["#{prefix}/etc", "#{prefix}/var", "#{prefix}/share/vim"]
+            end
+            paths.each do |path|
+              relocatable = false if keg_contain?(
+                path, keg, ignores,
+                binary_relocation_files:, binary_relocation_diagnostics:
+              )
+            end
+          end
+          skip_relocation = relocatable && !keg.require_relocation?
+        end
+        tab.padded_prefix = (true if padded && !relocatable)
+        tab.binary_relocation_files = args.skip_relocation? ? nil : binary_relocation_files.sort
+
+        if args.only_json_tab?
+          tab.changed_files&.delete(Pathname.new(AbstractTab::FILENAME))
+          tab.tabfile&.unlink
+        else
+          tab.write
+        end
+
+        SBOM.create(formula, tab).write(bottling: true)
+
+        keg.consistent_reproducible_symlink_permissions!
+
+        cd cellar do
+          sudo_purge
+          # Tar then gzip for reproducible bottles.
+          # GNU tar fails to create a bottle if modification time is unsigned integer
+          # (i.e. before 1970)
+          time_at_epoch = Time.at(1)
+          tab_source_modified_time = [time_at_epoch, tab.source_modified_time].max
+          tar_mtime = tab_source_modified_time.strftime("%Y-%m-%d %H:%M:%S")
+          tar, tar_args = setup_tar_and_args!(tar_mtime, default_tar: formula.name == "gnu-tar")
+          SystemCommand.safe_system tar, "--create", "--numeric-owner",
+                                    args: [*tar_args, "--file", tar_path,
+                                           "#{formula.name}/#{formula.pkg_version}"]
+          sudo_purge
+          # Set filename as it affects the tarball checksum.
+          relocatable_tar_path = "#{formula}-bottle.tar"
+          mv tar_path, relocatable_tar_path
+          # Use gzip, faster to compress than bzip2, faster to uncompress than bzip2
+          # or an uncompressed tarball (and more bandwidth friendly).
+          Utils::Gzip.compress_with_options(relocatable_tar_path,
+                                            mtime:     tab.source_modified_time,
+                                            orig_name: relocatable_tar_path,
+                                            output:    bottle_path)
+          sudo_purge
+        end
+
+        puts if !relocatable && args.verbose?
+
         BottlingResult.new(tab:, relocatable:, skip_relocation:, binary_relocation_diagnostics:)
+      rescue Interrupt
+        Utils::Interrupts.ignore { bottle_path.unlink if bottle_path.exist? }
+        raise
+      ensure
+        Utils::Interrupts.ignore do
+          original_tab&.write
+          keg.replace_placeholders_with_locations(changed_files) if changed_files
+        end
       end
 
       sig { params(filename: String, contents: String).void }
@@ -425,12 +417,12 @@ module Homebrew
 
       sig {
         params(string: String, keg: Keg, ignores: T::Array[Regexp],
-               formula_and_runtime_deps_names: T.nilable(T::Array[String]),
+               runtime_names: T.nilable(T::Array[String]),
                binary_relocation_files: T::Array[Pathname],
                binary_relocation_diagnostics: T::Array[T::Hash[String, T.any(String, Integer)]])
           .returns(T::Boolean)
       }
-      def keg_contain?(string, keg, ignores, formula_and_runtime_deps_names = nil,
+      def keg_contain?(string, keg, ignores, runtime_names = nil,
                        binary_relocation_files: [], binary_relocation_diagnostics: [])
         @put_string_exists_header, @put_filenames = nil
 
@@ -454,20 +446,18 @@ module Homebrew
           next if Metafiles::EXTENSIONS.include?(file.extname) # Skip document files.
 
           linked_libraries = Keg.file_linked_libraries(file, string)
-          result ||= !linked_libraries.empty?
+          text_matches = Keg.text_matches_in_file(file, string, ignores, linked_libraries, runtime_names)
+          next if linked_libraries.empty? && text_matches.empty?
 
+          result = true
           if args.verbose?
-            print_filename.call(string, file) unless linked_libraries.empty?
-            linked_libraries.each do |lib|
-              puts " #{Tty.bold}-->#{Tty.reset} links to #{lib}"
-            end
+            print_filename.call(string, file)
+            linked_libraries.each { |lib| puts " #{Tty.bold}-->#{Tty.reset} links to #{lib}" }
           end
 
-          text_matches = Keg.text_matches_in_file(file, string, ignores, linked_libraries,
-                                                  formula_and_runtime_deps_names)
-          result = true if text_matches.any?
+          next if text_matches.empty?
 
-          if text_matches.present? && keg.binary_file?(file)
+          if keg.binary_file?(file)
             relative_path = file.relative_path_from(keg.to_path)
             binary_relocation_files << relative_path unless binary_relocation_files.include?(relative_path)
             text_matches.each do |match, offset|
@@ -482,16 +472,15 @@ module Homebrew
             end
           end
 
-          next if !args.verbose? || text_matches.empty?
+          next unless args.verbose?
 
-          print_filename.call(string, file)
           text_matches.first(MAXIMUM_STRING_MATCHES).each do |match, offset|
             puts " #{Tty.bold}-->#{Tty.reset} match '#{match}' at offset #{Tty.bold}0x#{offset}#{Tty.reset}"
           end
 
-          if text_matches.size > MAXIMUM_STRING_MATCHES
-            puts "Only the first #{MAXIMUM_STRING_MATCHES} matches were output."
-          end
+          next if text_matches.size <= MAXIMUM_STRING_MATCHES
+
+          puts "Only the first #{MAXIMUM_STRING_MATCHES} matches were output."
         end
 
         keg_contain_absolute_symlink_starting_with?(string, keg) || result
@@ -626,16 +615,12 @@ module Homebrew
           _, tag_string, rebuild_string = Utils::Bottles.extname_tag_rebuild(local_bottle_path.to_s)
           raise "Cannot determine the bottle tag from #{local_bottle_path}" if tag_string.nil?
 
-          [tag_string.to_sym, rebuild_string.to_i]
-        end
-
-        bottle_tag = if bottle_tag
-          Utils::Bottles::Tag.from_symbol(bottle_tag)
+          [Utils::Bottles::Tag.from_symbol(tag_string.to_sym), rebuild_string.to_i]
         else
-          Utils::Bottles.tag
+          [Utils::Bottles.tag, nil]
         end
 
-        rebuild ||= if args.no_rebuild? || !tap
+        rebuild ||= if args.no_rebuild?
           0
         elsif args.keep_old?
           formula.bottle_specification.rebuild
@@ -655,21 +640,17 @@ module Homebrew
         bottle_path = Pathname.pwd/local_filename
         tar_path = Pathname.pwd/local_filename.sub(/.gz$/, "")
 
-        tab = nil
-        keg = nil
+        tab = T.let(nil, T.nilable(Tab))
 
         tap_path = tap.path
         tap_git_revision = tap.git_head
         tap_git_remote = tap.remote
 
-        root_url = args.root_url
-
         relocatable = T.let(false, T::Boolean)
         skip_relocation = T.let(false, T::Boolean)
 
-        prefix = HOMEBREW_PREFIX.to_s
         cellar = HOMEBREW_CELLAR.to_s
-        padded = prefix == bottle_tag.padded_prefix
+        padded = HOMEBREW_PREFIX.to_s == bottle_tag.padded_prefix
 
         if local_bottle_json && local_bottle_path
           bottle_path = local_bottle_path
@@ -684,17 +665,14 @@ module Homebrew
 
           tag_spec = Formula[formula.name].bottle_specification
                                           .tag_specification_for(bottle_tag, no_older_versions: true)
+          raise "No bottle specification for #{bottle_tag}" unless tag_spec
+
           relocatable = BottleSpecification::RELOCATABLE_CELLARS.include?(tag_spec.cellar)
           skip_relocation = tag_spec.cellar == BottleSpecification::ANY_SKIP_RELOCATION_CELLAR
           padded = tab.padded_prefix == true
 
-          unless relocatable
-            cellar = tag_spec.cellar.to_s
-            tab.built_prefix || Pathname(cellar).parent.to_s
-          end
+          cellar = tag_spec.cellar.to_s unless relocatable
         else
-          return if tar_path.blank?
-
           keg = Keg.new(formula.prefix)
         end
 
@@ -704,15 +682,19 @@ module Homebrew
         binary_relocation_diagnostics = T.let([], T::Array[T::Hash[String, T.any(String, Integer)]])
 
         if keg
-          result = bottle_keg(formula, keg, tap, bottle_path, tar_path, padded:)
-          tab = result.tab
-          relocatable = result.relocatable
-          skip_relocation = result.skip_relocation
-          binary_relocation_diagnostics = result.binary_relocation_diagnostics
+          runtime_names = [formula.name] + formula.runtime_dependencies.map(&:name)
+          keg.lock do
+            result = bottle_keg(formula, keg, tap, bottle_path, tar_path, padded:, runtime_names:)
+            tab = result.tab
+            relocatable = result.relocatable
+            skip_relocation = result.skip_relocation
+            binary_relocation_diagnostics = result.binary_relocation_diagnostics
+          end
         end
 
         bottle = BottleSpecification.new
         bottle.tap = tap
+        root_url = args.root_url
         bottle.root_url(root_url) if root_url
         bottle_cellar = if relocatable
           if skip_relocation
@@ -817,136 +799,132 @@ module Homebrew
         write_bottle_json(filename.json, JSON.pretty_generate(json))
       end
 
-      sig { returns(T::Hash[String, T.untyped]) }
-      def merge
-        bottles_hash = merge_json_files(parse_json_files(args.named))
-
+      sig { params(formula_name: String, bottle_hash: T::Hash[String, T.untyped]).void }
+      def merge_bottle(formula_name, bottle_hash)
+        ohai formula_name
         any_cellars = BottleSpecification::RELOCATABLE_CELLARS.map(&:to_s)
-        bottles_hash.each do |formula_name, bottle_hash|
-          ohai formula_name
 
-          bottle = BottleSpecification.new
-          bottle.root_url bottle_hash["bottle"]["root_url"]
-          bottle.rebuild bottle_hash["bottle"]["rebuild"]
+        bottle = BottleSpecification.new
+        bottle.root_url bottle_hash["bottle"]["root_url"]
+        bottle.rebuild bottle_hash["bottle"]["rebuild"]
 
-          formula = Utils::Bottles.formula_from_bottle_metadata(formula_name,
-                                                                bottle_hash.fetch("formula").fetch("path"))
-          path = formula.path
+        formula = Utils::Bottles.formula_from_bottle_metadata(formula_name,
+                                                              bottle_hash.fetch("formula").fetch("path"))
+        path = formula.path
 
-          old_bottle_spec = formula.bottle_specification
-          old_pkg_version = if formula.tap
-            FormulaVersions.new(formula).formula_at_revision("origin/HEAD", &:pkg_version)
+        old_bottle_spec = formula.bottle_specification
+        old_pkg_version = if formula.tap
+          FormulaVersions.new(formula).formula_at_revision("origin/HEAD", &:pkg_version)
+        end
+        old_pkg_version ||= formula.pkg_version
+
+        old_bottle_spec_matches = bottle_hash["formula"]["pkg_version"] == old_pkg_version.to_s &&
+                                  bottle.root_url == old_bottle_spec.root_url &&
+                                  old_bottle_spec.collector.tags.present?
+
+        # if all the cellars and checksums are the same: we can create an
+        # `all: $SHA256` bottle.
+        tag_hashes = bottle_hash["bottle"]["tags"].values
+        all_bottle = !args.no_all_checks? &&
+                     (!old_bottle_spec_matches || bottle.rebuild != old_bottle_spec.rebuild) &&
+                     tag_hashes.count > 1 &&
+                     tag_hashes.none? { it.dig("tab", "padded_prefix") == true } &&
+                     tag_hashes.uniq { |tag_hash| "#{tag_hash["cellar"]}-#{tag_hash["sha256"]}" }.one?
+
+        if !all_bottle && old_bottle_spec.tag?(Utils::Bottles.tag(:all)) && !args.no_all_checks?
+          warn_missing_all_bottle(formula.to_s, tag_hashes)
+        end
+
+        bottle_hash["bottle"]["tags"].each do |tag, tag_hash|
+          cellar = tag_hash["cellar"]
+          cellar = cellar.to_sym if any_cellars.include?(cellar)
+
+          bottle.sha256 cellar:, (all_bottle ? :all : tag.to_sym) => tag_hash["sha256"]
+
+          break if all_bottle
+        end
+
+        unless args.write?
+          puts bottle_output(bottle, args.root_url_using)
+          return
+        end
+
+        no_bottle_changes = if !args.no_all_checks? && old_bottle_spec_matches &&
+                               bottle.rebuild != old_bottle_spec.rebuild
+          bottle.collector.tags.all? do |tag|
+            tag_spec = bottle.tag_specification_for(tag)
+            old_tag_spec = old_bottle_spec.tag_specification_for(tag)
+            tag_spec && old_tag_spec && tag_spec.cellar == old_tag_spec.cellar &&
+              tag_spec.checksum.hexdigest == old_tag_spec.checksum.hexdigest
           end
-          old_pkg_version ||= formula.pkg_version
+        end
 
-          old_bottle_spec_matches = bottle_hash["formula"]["pkg_version"] == old_pkg_version.to_s &&
-                                    bottle.root_url == old_bottle_spec.root_url &&
-                                    old_bottle_spec.collector.tags.present?
+        all_bottle_hash = T.let(nil, T.nilable(T::Hash[String, T.untyped]))
+        bottle_pkg_version = PkgVersion.parse(bottle_hash["formula"]["pkg_version"])
+        bottle_hash["bottle"]["tags"].each do |tag, tag_hash|
+          filename = ::Bottle::Filename.new(formula_name, bottle_pkg_version,
+                                            Utils::Bottles::Tag.from_symbol(tag.to_sym), bottle.rebuild)
 
-          # if all the cellars and checksums are the same: we can create an
-          # `all: $SHA256` bottle.
-          tag_hashes = bottle_hash["bottle"]["tags"].values
-          all_bottle = !args.no_all_checks? &&
-                       (!old_bottle_spec_matches || bottle.rebuild != old_bottle_spec.rebuild) &&
-                       tag_hashes.count > 1 &&
-                       tag_hashes.none? { it.dig("tab", "padded_prefix") == true } &&
-                       tag_hashes.uniq { |tag_hash| "#{tag_hash["cellar"]}-#{tag_hash["sha256"]}" }.one?
+          if all_bottle && all_bottle_hash.nil?
+            all_bottle_tag_hash = tag_hash.dup
 
-          if !all_bottle && old_bottle_spec.tag?(Utils::Bottles.tag(:all)) && !args.no_all_checks?
-            warn_missing_all_bottle(formula.to_s, tag_hashes)
-          end
+            all_filename = ::Bottle::Filename.new(formula_name, bottle_pkg_version,
+                                                  Utils::Bottles::Tag.from_symbol(:all), bottle.rebuild)
 
-          bottle_hash["bottle"]["tags"].each do |tag, tag_hash|
-            cellar = tag_hash["cellar"]
-            cellar = cellar.to_sym if any_cellars.include?(cellar)
+            all_bottle_tag_hash["filename"] = all_filename.url_encode
+            all_bottle_tag_hash["local_filename"] = all_filename.to_s
+            sbom_tags = bottle_hash["bottle"]["tags"].filter_map do |tag, tag_hash|
+              [tag, tag_hash["sbom"]] if tag_hash["sbom"].present?
+            end.to_h
+            all_bottle_tag_hash["sbom"] = { "tags" => sbom_tags } if sbom_tags.present?
 
-            bottle.sha256 cellar:, (all_bottle ? :all : tag.to_sym) => tag_hash["sha256"]
+            bottle_hash["bottle"]["cellar"] = all_bottle_tag_hash.delete("cellar")
+            bottle_hash["bottle"]["tags"] = { all: all_bottle_tag_hash }
+            all_bottle_hash = { formula_name => bottle_hash }
 
-            break if all_bottle
-          end
+            puts "Copying #{filename} to #{all_filename}" if args.verbose?
+            FileUtils.rm_f all_filename.to_s
+            File.open(all_filename.to_s, "wx") { |file| IO.copy_stream(filename.to_s, file) }
 
-          unless args.write?
-            puts bottle_output(bottle, args.root_url_using)
-            next
-          end
-
-          no_bottle_changes = if !args.no_all_checks? && old_bottle_spec_matches &&
-                                 bottle.rebuild != old_bottle_spec.rebuild
-            bottle.collector.tags.all? do |tag|
-              tag_spec = bottle.tag_specification_for(tag)
-              old_tag_spec = old_bottle_spec.tag_specification_for(tag)
-              tag_spec && old_tag_spec && tag_spec.cellar == old_tag_spec.cellar &&
-                tag_spec.checksum.hexdigest == old_tag_spec.checksum.hexdigest
-            end
-          end
-
-          all_bottle_hash = T.let(nil, T.nilable(T::Hash[String, T.untyped]))
-          bottle_pkg_version = PkgVersion.parse(bottle_hash["formula"]["pkg_version"])
-          bottle_hash["bottle"]["tags"].each do |tag, tag_hash|
-            filename = ::Bottle::Filename.new(formula_name, bottle_pkg_version,
-                                              Utils::Bottles::Tag.from_symbol(tag.to_sym), bottle.rebuild)
-
-            if all_bottle && all_bottle_hash.nil?
-              all_bottle_tag_hash = tag_hash.dup
-
-              all_filename = ::Bottle::Filename.new(formula_name, bottle_pkg_version,
-                                                    Utils::Bottles::Tag.from_symbol(:all), bottle.rebuild)
-
-              all_bottle_tag_hash["filename"] = all_filename.url_encode
-              all_bottle_tag_hash["local_filename"] = all_filename.to_s
-              sbom_tags = bottle_hash["bottle"]["tags"].filter_map do |tag, tag_hash|
-                [tag, tag_hash["sbom"]] if tag_hash["sbom"].present?
-              end.to_h
-              all_bottle_tag_hash["sbom"] = { "tags" => sbom_tags } if sbom_tags.present?
-
-              bottle_hash["bottle"]["cellar"] = all_bottle_tag_hash.delete("cellar")
-              bottle_hash["bottle"]["tags"] = { all: all_bottle_tag_hash }
-              all_bottle_hash = { formula_name => bottle_hash }
-
-              puts "Copying #{filename} to #{all_filename}" if args.verbose?
-              FileUtils.rm_f all_filename.to_s
-              File.open(all_filename.to_s, "wx") { |file| IO.copy_stream(filename.to_s, file) }
-
-              write_bottle_json(all_filename.json, JSON.pretty_generate(all_bottle_hash))
-            end
-
-            if all_bottle || no_bottle_changes
-              puts "Removing #{filename} and #{filename.json}" if args.verbose?
-              FileUtils.rm_f [filename.to_s, filename.json]
-            end
+            write_bottle_json(all_filename.json, JSON.pretty_generate(all_bottle_hash))
           end
 
-          next if no_bottle_changes
-
-          require "utils/ast"
-          formula_ast = Utils::AST::FormulaAST.new(path.read)
-          checksums = old_checksums(formula, formula_ast, bottle_hash)
-
-          checksums&.each { |checksum| bottle.sha256(checksum) }
-          output = bottle_output(bottle, args.root_url_using)
-          puts output
-
-          if checksums
-            formula_ast.replace_bottle_block(output)
-          else
-            formula_ast.add_bottle_block(output)
+          if all_bottle || no_bottle_changes
+            puts "Removing #{filename} and #{filename.json}" if args.verbose?
+            FileUtils.rm_f [filename.to_s, filename.json]
           end
-          path.atomic_write(formula_ast.process)
+        end
 
-          next if args.no_commit?
+        return if no_bottle_changes
 
-          Utils::Git.set_name_email!
-          Utils::Git.setup_gpg!
+        require "utils/ast"
+        formula_ast = Utils::AST::FormulaAST.new(path.read)
+        checksums = old_checksums(formula, formula_ast, bottle_hash)
 
-          short_name = Utils.name_from_full_name(formula_name)
-          pkg_version = bottle_hash["formula"]["pkg_version"]
+        checksums&.each { |checksum| bottle.sha256(checksum) }
+        output = bottle_output(bottle, args.root_url_using)
+        puts output
 
-          path.parent.cd do
-            action = checksums ? "update" : "add"
-            SystemCommand.safe_system "git", "commit", "--no-edit", "--verbose",
-                                      "--message=#{short_name}: #{action} #{pkg_version} bottle.",
-                                      "--", path
-          end
+        if checksums
+          formula_ast.replace_bottle_block(output)
+        else
+          formula_ast.add_bottle_block(output)
+        end
+        path.atomic_write(formula_ast.process)
+
+        return if args.no_commit?
+
+        Utils::Git.set_name_email!
+        Utils::Git.setup_gpg!
+
+        short_name = Utils.name_from_full_name(formula_name)
+        pkg_version = bottle_hash["formula"]["pkg_version"]
+
+        path.parent.cd do
+          action = checksums ? "update" : "add"
+          SystemCommand.safe_system "git", "commit", "--no-edit", "--verbose",
+                                    "--message=#{short_name}: #{action} #{pkg_version} bottle.",
+                                    "--", path
         end
       end
 

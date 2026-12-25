@@ -185,7 +185,7 @@ module Cask
       if !Homebrew::EnvConfig.no_env_hints? && casks.empty? && !greedy && greedy_casks.empty?
         output_hint = false
         if !greedy_auto_updates && outdated_casks.any?(&:auto_updates)
-          puts "Homebrew will try to upgrade eligible self-updating apps."
+          puts "Also trying to upgrade casks that update themselves (`auto_updates true`)."
           puts "To skip these upgrades, set `HOMEBREW_NO_UPGRADE_AUTO_UPDATES_CASKS=1`."
           output_hint ||= true
         end
@@ -216,7 +216,7 @@ module Cask
 
         if loaded_cask.nil?
           message = <<~EOS
-            Homebrew could not load the installed metadata for #{c.token}.
+            Could not load the installed metadata for #{c.token}.
             To reinstall it, run:
               brew reinstall --cask --force #{c.token}
           EOS

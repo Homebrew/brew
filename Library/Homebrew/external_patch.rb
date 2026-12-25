@@ -18,9 +18,10 @@ class ExternalPatch
   sig { returns(T.any(String, Symbol)) }
   attr_reader :strip
 
-  def_delegators :resource,
-                 :url, :fetch, :patch_files, :verify_download_integrity,
-                 :cached_download, :downloaded?, :clear_cache, :on_system_blocks_exist?
+  delegate [
+    :url, :fetch, :patch_files, :verify_download_integrity,
+    :cached_download, :downloaded?, :clear_cache, :on_system_blocks_exist?
+  ] => :resource
 
   sig { params(strip: T.any(String, Symbol), block: T.nilable(T.proc.bind(Resource::Patch).void)).void }
   def initialize(strip, &block)

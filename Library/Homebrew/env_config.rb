@@ -295,9 +295,7 @@ module Homebrew
                      "Homebrew may prefer another executable for security or reliability.",
       },
       HOMEBREW_CURL_RETRIES:                     {
-        description: "Pass the given retry count to `--retry` when invoking `curl`(1). " \
-                     "curl 8.14 gets `--retry 0` because it can report failed transfers as successful " \
-                     "when retrying is enabled.",
+        description: "Pass the given retry count to `--retry` when invoking `curl`(1).",
         default:     3,
       },
       HOMEBREW_CURL_VERBOSE:                     {
@@ -623,8 +621,8 @@ module Homebrew
         boolean:     true,
       },
       HOMEBREW_NO_PATH_SHADOW_CHECK:             {
-        description: "If set, `brew info` and `brew install` will not warn when a formula's executables are " \
-                     "shadowed by other commands earlier on `$PATH`.",
+        description: "If set, `brew info`, `brew install` and `brew pin` will not warn when a formula's " \
+                     "executables are shadowed by other commands earlier on `$PATH`.",
         boolean:     true,
       },
       HOMEBREW_NO_RELOCATE_BUILD_PREFIX:         {
@@ -674,6 +672,7 @@ module Homebrew
         description: "If set, Homebrew will not verify cryptographic attestations of build provenance for bottles " \
                      "from `homebrew/core`.",
         boolean:     :set,
+        # odeprecated: true,
       },
       HOMEBREW_PIP_INDEX_URL:                    {
         description:  "If set, `brew install` <formula> will use this URL to download PyPI package resources.",
@@ -799,10 +798,11 @@ module Homebrew
         boolean:     true,
       },
       HOMEBREW_VERIFY_ATTESTATIONS:              {
-        description: "If set, Homebrew will verify cryptographic attestations of build provenance for bottles " \
-                     "from `homebrew/core`.",
+        description: "Ignored. Homebrew verifies cryptographic attestations of build provenance for bottles " \
+                     "from `homebrew/core` unless `$HOMEBREW_NO_VERIFY_ATTESTATIONS` is set.",
         boolean:     :set,
-        disabled_by: :HOMEBREW_NO_VERIFY_ATTESTATIONS,
+        hidden:      true,
+        # odeprecated: true,
       },
       SUDO_ASKPASS:                              {
         description: "If set, pass the `-A` option when calling `sudo`(8).",
@@ -915,29 +915,25 @@ module Homebrew
       method_name = env_method_name(env, hash)
       env = env.to_s
 
-      if hash[:boolean]
-        define_method(method_name) do
-          return false if hash[:disabled_by] &&
-                          Homebrew::EnvConfig.public_send(
-                            env_method_name(hash[:disabled_by], ENVS.fetch(hash[:disabled_by])),
-                          )
+      define_method(method_name) do
+        if hash[:boolean]
+          if (disabled_by = hash[:disabled_by])
+            disabled_method = env_method_name(disabled_by, ENVS.fetch(disabled_by))
+            return false if Homebrew::EnvConfig.public_send(disabled_method)
+          end
 
           env_value = env_value(env, hash)
           return true if hash[:default] == true && env_value.blank?
 
           env_value.present? && (hash[:boolean] == :set || FALSY_VALUES.exclude?(env_value.downcase))
-        end
-      elsif hash[:default].present?
-        define_method(method_name) do
+        elsif hash[:default].present?
           value = env_value(env, hash).presence
           next value if value
 
           default = hash.fetch(:default)
           default = default.call if default.respond_to?(:call)
           default.to_s
-        end
-      else
-        define_method(method_name) do
+        else
           env_value(env, hash).presence
         end
       end

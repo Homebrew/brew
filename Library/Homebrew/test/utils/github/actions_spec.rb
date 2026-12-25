@@ -53,6 +53,12 @@ RSpec.describe GitHub::Actions do
         expect(annotation.to_s).to eq "::warning file=file.txt,title=foo::lorem ipsum"
       end
 
+      it "escapes property delimiters" do
+        annotation = described_class.new(:warning, "lorem ipsum", file: "foo,bar.txt", title: "foo::bar:")
+
+        expect(annotation.to_s).to eq "::warning file=foo%2Cbar.txt,title=foo%3A%3Abar%3A::lorem ipsum"
+      end
+
       it "allows specifying the file and line" do
         annotation = described_class.new(:error, "lorem ipsum", file: "file.txt", line: 3)
 

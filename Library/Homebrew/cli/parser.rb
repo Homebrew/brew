@@ -457,7 +457,7 @@ module Homebrew
 
       T::Sig::WithoutRuntime.sig { params(argv: T::Array[String], ignore_invalid_options: T::Boolean, formula: T.nilable(Formula)).returns(Args) }
       def parse(argv = ARGV.freeze, ignore_invalid_options: false, formula: nil)
-        raise "Arguments were already parsed" if @args_parsed
+        raise "Arguments were already parsed!" if @args_parsed
 
         # Parse the built-in options first to find the formulae supplying additional options.
         if @formula_options
@@ -1138,37 +1138,33 @@ module Homebrew
         named_args.filter_map do |arg|
           next if arg.match?(HOMEBREW_CASK_TAP_CASK_REGEX)
 
-          begin
-            api_formula_name = arg[HOMEBREW_DEFAULT_TAP_FORMULA_REGEX, :name]
-            if install_from_api && api_formula_name
-              api_formula_pattern = /^#{Regexp.escape(api_formula_name)}(?:\||$)/
-              cached_api_formula = arg != api_formula_name || api_formula_cache_contents.any? do |contents|
-                contents.match?(api_formula_pattern)
-              end
-              cached_api_formula ||= Homebrew::API::Internal.formula_hashes_cached? &&
-                                     (Homebrew::API.formula_name?(api_formula_name) ||
-                                      Homebrew::API.formula_aliases.key?(api_formula_name) ||
-                                      Homebrew::API.formula_renames.key?(api_formula_name))
-              next if cached_api_formula
-            end
+          if install_from_api && (api_formula_name = arg[HOMEBREW_DEFAULT_TAP_FORMULA_REGEX, :name])
+            next if arg != api_formula_name
 
-            if @formula_options_bottles && HOMEBREW_BOTTLES_EXTNAME_REGEX.match?(arg)
-              Formulary.from_bottle(arg, spec, flags:)
-            elsif install_command && !option_passed?("dry_run")
-              Homebrew::Trust.with_formula_options(arg, ask: !option_passed?("no_ask")) do
-                Formulary.factory(arg, spec, flags:)
-              end
-            else
+            api_formula_pattern = /^#{Regexp.escape(api_formula_name)}(?:\||$)/
+            next if api_formula_cache_contents.any? { |contents| contents.match?(api_formula_pattern) }
+            next if Homebrew::API::Internal.formula_hashes_cached? &&
+                    (Homebrew::API.formula_name?(api_formula_name) ||
+                     Homebrew::API.formula_aliases.key?(api_formula_name) ||
+                     Homebrew::API.formula_renames.key?(api_formula_name))
+          end
+
+          if @formula_options_bottles && HOMEBREW_BOTTLES_EXTNAME_REGEX.match?(arg)
+            Formulary.from_bottle(arg, spec, flags:)
+          elsif install_command && !option_passed?("dry_run")
+            Homebrew::Trust.with_formula_options(arg, ask: !option_passed?("no_ask")) do
               Formulary.factory(arg, spec, flags:)
             end
-          rescue Homebrew::UntrustedTapError
-            next if help
-
-            Homebrew::Trust.print_incomplete_plan(named_args) if install_command && option_passed?("dry_run")
-            raise
-          rescue FormulaUnavailableError, FormulaSpecificationError
-            nil
+          else
+            Formulary.factory(arg, spec, flags:)
           end
+        rescue Homebrew::UntrustedTapError
+          next if help
+
+          Homebrew::Trust.print_incomplete_plan(named_args) if install_command && option_passed?("dry_run")
+          raise
+        rescue FormulaUnavailableError, FormulaSpecificationError
+          nil
         end.uniq(&:name)
       end
 

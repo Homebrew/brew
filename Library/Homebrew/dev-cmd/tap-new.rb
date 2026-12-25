@@ -37,7 +37,7 @@ module Homebrew
 
         tap = args.named.to_taps.fetch(0)
         odie "Invalid tap name '#{tap}'" unless tap.path.to_s.match?(HOMEBREW_TAP_PATH_REGEX)
-        odie "Tap is already installed" if tap.installed?
+        odie "Tap is already installed!" if tap.installed?
 
         titleized_user = tap.user.sub(/\A./, &:upcase)
         titleized_repository = tap.repository.sub(/\A./, &:upcase)

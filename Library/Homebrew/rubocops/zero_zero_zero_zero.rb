@@ -6,7 +6,7 @@ require "rubocops/extend/formula_cop"
 module RuboCop
   module Cop
     module FormulaAudit
-      # This cop audits the use of 0.0.0.0 in formulae.
+      # Audits the use of 0.0.0.0 in formulae.
       # 0.0.0.0 should not be used outside of test do blocks as it can be a security risk.
       class ZeroZeroZeroZero < FormulaCop
         sig { override.params(formula_nodes: FormulaNodes).void }

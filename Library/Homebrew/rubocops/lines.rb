@@ -94,7 +94,7 @@ module RuboCop
             problem "Use `assert_path_exists <path_to_file>` instead of `#{method.source}`" do |corrector|
               correct = "assert_path_exists #{args.fetch(0).source}"
               correct += ", #{args.fetch(2).source}" if args.length == 3
-              corrector.replace(@offensive_node.source_range, correct)
+              corrector.replace(@offensive_node, correct)
             end
           end
 
@@ -106,7 +106,7 @@ module RuboCop
             problem "Use `refute_path_exists <path_to_file>` instead of `#{method.source}`" do |corrector|
               correct = "refute_path_exists #{args.fetch(0).source}"
               correct += ", #{args.fetch(2).source}" if args.length == 3
-              corrector.replace(@offensive_node.source_range, correct)
+              corrector.replace(@offensive_node, correct)
             end
           end
         end
@@ -210,16 +210,16 @@ module RuboCop
 
           find_method_with_args(body_node, :local_npm_install_args) do |method|
             problem "Use `std_npm_args` instead of `#{method.method_name}`." do |corrector|
-              corrector.replace(method.source_range, "std_npm_args(prefix: false)")
+              corrector.replace(method, "std_npm_args(prefix: false)")
             end
           end
 
           find_method_with_args(body_node, :std_npm_install_args) do |method|
             problem "Use `std_npm_args` instead of `#{method.method_name}`." do |corrector|
               if (param = parameters(method).fetch(0).source) == "libexec"
-                corrector.replace(method.source_range, "std_npm_args")
+                corrector.replace(method, "std_npm_args")
               else
-                corrector.replace(method.source_range, "std_npm_args(prefix: #{param})")
+                corrector.replace(method, "std_npm_args(prefix: #{param})")
               end
             end
           end
@@ -248,7 +248,7 @@ module RuboCop
             correction = method.source.sub("jpeg", "jpeg-turbo")
             problem "Formulae in homebrew/core should use `depends_on \"jpeg-turbo\"` " \
                     "instead of `depends_on \"jpeg\"`." do |corrector|
-              corrector.replace(method.source_range, correction)
+              corrector.replace(method, correction)
             end
           end
         end
@@ -266,7 +266,7 @@ module RuboCop
             correction = method.source.sub("mpich", "open-mpi")
             problem "Formulae in homebrew/core should use `depends_on \"open-mpi\"` " \
                     "instead of `depends_on \"mpich\"`." do |corrector|
-              corrector.replace(method.source_range, correction)
+              corrector.replace(method, correction)
             end
           end
         end
@@ -284,7 +284,7 @@ module RuboCop
             correction = method.source.sub("quictls", "openssl@4")
             problem "Formulae in homebrew/core should use `depends_on \"openssl@4\"` " \
                     "instead of `depends_on \"quictls\"`." do |corrector|
-              corrector.replace(method.source_range, correction)
+              corrector.replace(method, correction)
             end
           end
         end
@@ -354,7 +354,7 @@ module RuboCop
           find_method_with_args(body_node, :depends_on, "rustup") do |method|
             problem "Formulae in homebrew/core should use `depends_on \"rust\"` " \
                     "instead of `#{method.source}`." do |corrector|
-              corrector.replace(method.source_range, "depends_on \"rust\"")
+              corrector.replace(method, "depends_on \"rust\"")
             end
           end
 
@@ -363,7 +363,7 @@ module RuboCop
               correction = method.source.sub("rustup", "rust")
               problem "Formulae in homebrew/core should use `#{correction}` " \
                       "instead of `#{method.source}`." do |corrector|
-                corrector.replace(method.source_range, correction)
+                corrector.replace(method, correction)
               end
             end
           end
@@ -435,7 +435,7 @@ module RuboCop
               good_args = "Utils.#{command}({ \"#{match[1]}\" => \"#{match[2]}\" }, \"#{match[3]}\")"
 
               problem "Use `#{good_args}` instead of `#{method.source}`" do |corrector|
-                corrector.replace(method.source_range, good_args)
+                corrector.replace(method, good_args)
               end
             end
           end
@@ -457,8 +457,7 @@ module RuboCop
           return unless license.array_type?
 
           problem "Use `license any_of: #{license.source}` instead of `license #{license.source}`" do |corrector|
-            corrector.replace(license_node.source_range,
-                              "license any_of: #{license.source}")
+            corrector.replace(license_node, "license any_of: #{license.source}")
           end
         end
       end
@@ -512,7 +511,6 @@ module RuboCop
           # e.g. Language::Java.overridable_java_home_env("25")
           java_home_method_call(body_node) do |java_home_node, method, args|
             java_version_node = args.first
-            java_version = nil
 
             case java_version_node
             when nil
@@ -528,7 +526,7 @@ module RuboCop
               if openjdk_version.nil?
                 offending_node(java_version_node)
                 problem "Argument is unnecessary when using unversioned OpenJDK" do |corrector|
-                  corrector.replace(java_home_node.source_range, "Language::Java.#{method}")
+                  corrector.replace(java_home_node, "Language::Java.#{method}")
                 end
               end
             end
@@ -538,44 +536,37 @@ module RuboCop
             correct += "(\"#{openjdk_version}\")" if openjdk_version
             offending_node(java_version_node || java_home_node)
             problem message do |corrector|
-              corrector.replace(java_home_node.source_range, correct)
+              corrector.replace(java_home_node, correct)
             end
           end
 
           # e.g. bin.write_jar_script libexec/"<name>.jar", "<name>", java_version: "25"
           find_instance_method_call(body_node, :bin, :write_jar_script) do |method|
-            params = parameters(method)
-            next unless (last_param = params.last)
+            next unless (last_param = parameters(method).last)
 
-            java_version = nil
-            java_version_node = nil
             if last_param.is_a?(RuboCop::AST::HashNode)
-              java_version_arg_node = last_param.pairs.find { |pair| pair.key.value == :java_version }
-              java_version_node = java_version_arg_node&.value
+              java_version_node = last_param.pairs.find { |pair| pair.key.value == :java_version }&.value
+            end
 
-              case java_version_node
-              when nil
-                java_version = nil
-              when RuboCop::AST::StrNode
-                java_version = string_content(java_version_node)
-              when RuboCop::AST::VarNode
-                variables << java_version_node.name
-                next
-              else
-                next unless java_version_node.nil_type?
-              end
+            if java_version_node.is_a?(RuboCop::AST::VarNode)
+              variables << java_version_node.name
+              next
+            elsif java_version_node.is_a?(RuboCop::AST::StrNode)
+              java_version = string_content(java_version_node)
+            elsif java_version_node && !java_version_node.nil_type?
+              next
             end
             next if openjdk_version == java_version
 
             offending_node(java_version_node || method)
             problem message do |corrector|
               if java_version_node.nil?
-                corrector.insert_after(last_param.source_range, ", java_version: \"#{openjdk_version}\"")
+                corrector.insert_after(last_param, ", java_version: \"#{openjdk_version}\"")
               elsif openjdk_version.nil?
                 range = range_with_surrounding_space(range: last_param.source_range, side: :left)
                 corrector.remove(range_with_surrounding_comma(range, :left))
               else
-                corrector.replace(java_version_node.source_range, "\"#{openjdk_version}\"")
+                corrector.replace(java_version_node, "\"#{openjdk_version}\"")
               end
             end
           end
@@ -591,7 +582,7 @@ module RuboCop
               correct = openjdk_version ? "\"#{openjdk_version}\"" : "nil"
               offending_node(java_version_node)
               problem message do |corrector|
-                corrector.replace(java_version_node.source_range, correct)
+                corrector.replace(java_version_node, correct)
               end
             end
           end
@@ -630,14 +621,14 @@ module RuboCop
               next unless (match = string_content(value).match(PYTHON_VERSION_REFERENCE_REGEX))
               next if match[1]
               next unless value.each_ancestor(:def, :block).any? do |node|
-                node.def_type? || (node.is_a?(RuboCop::AST::BlockNode) && node.method_name == :test)
+                node.def_type? || (node.is_a?(RuboCop::AST::BlockNode) && node.method?(:test))
               end
 
               assignment = value.parent
               offending_node(value)
               if assignment.children.first == :python
                 problem "Use `python = python3` instead of a hardcoded Python executable." do |corrector|
-                  corrector.replace(value.source_range, "python3")
+                  corrector.replace(value, "python3")
                 end
               else
                 problem "Use `python3` directly instead of assigning a hardcoded Python executable." do |corrector|
@@ -662,7 +653,7 @@ module RuboCop
             offending_node(str)
             problem "References to `#{content}` should " \
                     "match the specified python dependency (`#{fix}`)" do |corrector|
-              corrector.replace(str.source_range, "\"#{fix}\"")
+              corrector.replace(str, "\"#{fix}\"")
             end
           end
         end
@@ -744,24 +735,15 @@ module RuboCop
             # generate_completions_from_executable only applicable if shell is passed
             next unless shell_parameter.match?(/(bash|zsh|fish|pwsh)/)
 
-            base_name = base_name
-                        .delete_prefix("_")
-                        .delete_suffix(".fish")
-                        .delete_suffix(".ps1")
+            base_name = base_name.delete_prefix("_").delete_suffix(".fish").delete_suffix(".ps1")
             shell = shell.to_s.delete_suffix("_completion").to_sym
-            shell_parameter_stripped = shell_parameter
-                                       .delete_suffix("bash")
-                                       .delete_suffix("zsh")
-                                       .delete_suffix("fish")
-                                       .delete_suffix("pwsh")
-            shell_parameter_format = if shell_parameter_stripped.empty?
-              nil
-            elsif shell_parameter_stripped == "--"
-              :flag
-            elsif shell_parameter_stripped == "--shell="
-              :arg
-            else
-              shell_parameter_stripped
+            shell_parameter_stripped = shell_parameter.delete_suffix("bash").delete_suffix("zsh")
+            shell_parameter_stripped = shell_parameter_stripped.delete_suffix("fish").delete_suffix("pwsh")
+            shell_parameter_format = case shell_parameter_stripped
+            when "" then nil
+            when "--" then :flag
+            when "--shell=" then :arg
+            else shell_parameter_stripped
             end
 
             replacement_args = command.arguments.first(2).map(&:source)
@@ -775,7 +757,7 @@ module RuboCop
             replacement = "generate_completions_from_executable(#{replacement_args.join(", ")})"
 
             problem "Use `#{replacement}` instead of `#{@offensive_node.source}`." do |corrector|
-              corrector.replace(@offensive_node.source_range, replacement)
+              corrector.replace(@offensive_node, replacement)
             end
           end
 
@@ -890,7 +872,7 @@ module RuboCop
           return if install.blank?
 
           find_every_method_call_by_name(install, :generate_completions_from_executable).each do |method|
-            kwargs = method.arguments.last
+            kwargs = method.last_argument
             next unless kwargs&.hash_type?
 
             pairs = T.cast(kwargs, RuboCop::AST::HashNode).pairs
@@ -959,10 +941,10 @@ module RuboCop
             problem "`#{method.source}` should be `#{match[0]}`"
           end
 
+          system_calls = find_every_method_call_by_name(body_node, :system).select(&:arguments?)
+
           # Avoid hard-coding compilers
-          find_every_method_call_by_name(body_node, :system).each do |method|
-            audit_compiler(parameters(method).fetch(0))
-          end
+          system_calls.each { |method| audit_compiler(parameters(method).fetch(0)) }
 
           find_instance_method_call(body_node, "ENV", :[]=) do |method|
             audit_compiler(parameters(method).fetch(1))
@@ -996,7 +978,7 @@ module RuboCop
             problem "#{match[1]} modules should be vendored rather than using deprecated `#{method.source}`"
           end
 
-          find_every_method_call_by_name(body_node, :system).each do |method|
+          system_calls.each do |method|
             next unless (match = regex_match_group(parameters(method).fetch(0), /^(env|export)\s*/))
 
             problem "Use `ENV` instead of invoking `#{match[1]}` to modify the environment"
@@ -1004,10 +986,7 @@ module RuboCop
 
           find_every_method_call_by_name(body_node, :depends_on).each do |method|
             param = parameters(method).fetch(0)
-            dep, option_child_nodes = hash_dep(param)
-            next if dep.nil? || option_child_nodes.empty?
-
-            option_child_nodes.each do |option|
+            hash_dep(param) do |dep, option|
               find_strings(option).each do |dependency|
                 next unless (match = regex_match_group(dependency, /(?:with(?:out)?-\w+|c\+\+11)/))
 
@@ -1112,7 +1091,7 @@ module RuboCop
                      .map { |m| "(?-mix:^#{Regexp.escape(m)}$)" }
                      .join("|"),
           )
-          find_every_method_call_by_name(body_node, :system).each do |method|
+          system_calls.each do |method|
             next unless (match = regex_match_group(parameters(method).fetch(0), fileutils_methods))
 
             problem "Use the `#{match}` Ruby method instead of `#{method.source}`"
@@ -1144,7 +1123,7 @@ module RuboCop
         EOS
 
         def_node_matcher :hash_dep, <<~EOS
-          (hash (pair $(str _) $...))
+          (hash (pair $(str _) $_))
         EOS
 
         def_node_matcher :destructure_hash, <<~EOS

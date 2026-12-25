@@ -3,15 +3,15 @@
 
 module GitHub
   module API
-    # Gets the token from the GitHub CLI for github.com.
+    # Gets the token from the GitHub CLI for a host, github.com by default.
     sig {
-      params(executable: T.any(String, Pathname), timeout: T.nilable(T.any(Float, Integer)))
+      params(executable: T.any(String, Pathname), hostname: String, timeout: T.nilable(T.any(Float, Integer)))
         .returns(T.nilable(String))
     }
-    def self.github_cli_token(executable: "gh", timeout: nil)
+    def self.github_cli_token(executable: "gh", hostname: "github.com", timeout: nil)
       # Avoid `Formula["gh"].opt_bin` so this method works even with `HOMEBREW_DISABLE_LOAD_FORMULA`.
       gh_out, _, result = system_command(executable,
-                                         args:         ["auth", "token", "--hostname", "github.com"],
+                                         args:         ["auth", "token", "--hostname", hostname],
                                          env:          Utils::Path.formula_opt_bin_env("gh"),
                                          timeout:, print_stderr: false, debug: false, verbose: false).to_a
       return unless result.success?
@@ -101,7 +101,7 @@ module GitHub
       what = CREDENTIAL_NAMES.fetch(credentials_type)
       @credentials_error_message ||= begin
         error_message = <<~EOS
-          Your #{what} credentials do not have sufficient scope.
+          Your #{what} credentials do not have sufficient scope!
           Scopes required: #{needed_scopes}
           Scopes present:  #{credentials_scopes}
           #{github_permission_link}

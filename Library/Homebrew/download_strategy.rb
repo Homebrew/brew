@@ -3,7 +3,7 @@
 
 require "json"
 require "time"
-require "unpack_strategy"
+autoload :UnpackStrategy, "unpack_strategy"
 require "lock_file"
 require "system_command"
 require "utils/output"

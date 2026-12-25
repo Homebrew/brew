@@ -3,9 +3,7 @@
 
 require "rubocops/zero_zero_zero_zero"
 
-RSpec.describe RuboCop::Cop::FormulaAudit::ZeroZeroZeroZero do
-  subject(:cop) { described_class.new }
-
+RSpec.describe RuboCop::Cop::FormulaAudit::ZeroZeroZeroZero, :config do
   it "reports no offenses when 0.0.0.0 is used inside test do blocks" do
     expect_no_offenses(<<~RUBY, "/homebrew-core/")
       class Foo < Formula
@@ -81,7 +79,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ZeroZeroZeroZero do
 
         service do
           run [bin/"foo", "--host", "0.0.0.0"]
-                                    ^^^^^^^^^ FormulaAudit/ZeroZeroZeroZero: Do not use 0.0.0.0 as it can be a security risk.
+                                    ^^^^^^^^^ Do not use 0.0.0.0 as it can be a security risk.
         end
       end
     RUBY
@@ -95,7 +93,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ZeroZeroZeroZero do
 
         def install
           system "echo", "0.0.0.0"
-                         ^^^^^^^^^ FormulaAudit/ZeroZeroZeroZero: Do not use 0.0.0.0 as it can be a security risk.
+                         ^^^^^^^^^ Do not use 0.0.0.0 as it can be a security risk.
         end
       end
     RUBY
@@ -109,7 +107,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ZeroZeroZeroZero do
 
         def configure
           system "./configure", "--bind-address=0.0.0.0"
-                                ^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/ZeroZeroZeroZero: Do not use 0.0.0.0 as it can be a security risk.
+                                ^^^^^^^^^^^^^^^^^^^^^^^^ Do not use 0.0.0.0 as it can be a security risk.
         end
       end
     RUBY
@@ -123,12 +121,12 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ZeroZeroZeroZero do
 
         def install
           system "echo", "0.0.0.0"
-                         ^^^^^^^^^ FormulaAudit/ZeroZeroZeroZero: Do not use 0.0.0.0 as it can be a security risk.
+                         ^^^^^^^^^ Do not use 0.0.0.0 as it can be a security risk.
         end
 
         def post_install
           system "echo", "0.0.0.0"
-                         ^^^^^^^^^ FormulaAudit/ZeroZeroZeroZero: Do not use 0.0.0.0 as it can be a security risk.
+                         ^^^^^^^^^ Do not use 0.0.0.0 as it can be a security risk.
         end
       end
     RUBY

@@ -3,10 +3,7 @@
 
 require "rubocops/uses_from_macos"
 
-RSpec.describe RuboCop::Cop::FormulaAudit::UsesFromMacos do
-  sig { returns(RuboCop::Cop::FormulaAudit::UsesFromMacos) }
-  subject(:cop) { described_class.new }
-
+RSpec.describe RuboCop::Cop::FormulaAudit::UsesFromMacos, :config do
   context "when auditing `uses_from_macos` dependencies" do
     it "reports and corrects an offense when used on non-macOS dependency" do
       expect_offense(<<~RUBY)
@@ -15,7 +12,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::UsesFromMacos do
           homepage "https://brew.sh"
 
           uses_from_macos "postgresql"
-          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/UsesFromMacos: `uses_from_macos` should only be used for macOS dependencies, not 'postgresql'.
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `uses_from_macos` should only be used for macOS dependencies, not 'postgresql'.
         end
       RUBY
 
@@ -36,10 +33,10 @@ RSpec.describe RuboCop::Cop::FormulaAudit::UsesFromMacos do
           homepage "https://brew.sh"
 
           uses_from_macos "boost" => :build, since: :monterey
-          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/UsesFromMacos: `uses_from_macos` should only be used for macOS dependencies, not 'boost'.
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `uses_from_macos` should only be used for macOS dependencies, not 'boost'.
           uses_from_macos "bzip2"
           uses_from_macos "postgresql"
-          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/UsesFromMacos: `uses_from_macos` should only be used for macOS dependencies, not 'postgresql'.
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `uses_from_macos` should only be used for macOS dependencies, not 'postgresql'.
           uses_from_macos "zlib"
         end
       RUBY
@@ -65,7 +62,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::UsesFromMacos do
 
           depends_on :linux
           uses_from_macos "zlib"
-          ^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/UsesFromMacos: `uses_from_macos` should not be used when Linux is required.
+          ^^^^^^^^^^^^^^^^^^^^^^ `uses_from_macos` should not be used when Linux is required.
         end
       RUBY
 
@@ -89,7 +86,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::UsesFromMacos do
             url "https://brew.sh/foo-1.0.tgz"
             depends_on :linux
             uses_from_macos "bzip2"
-            ^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/UsesFromMacos: `uses_from_macos` should not be used when Linux is required.
+            ^^^^^^^^^^^^^^^^^^^^^^^ `uses_from_macos` should not be used when Linux is required.
           end
 
           head do
@@ -135,7 +132,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::UsesFromMacos do
             url "https://brew.sh/foo.git"
             depends_on :linux
             uses_from_macos "flex" => :build
-            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/UsesFromMacos: `uses_from_macos` should not be used when Linux is required.
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `uses_from_macos` should not be used when Linux is required.
           end
 
           uses_from_macos "zlib"
@@ -201,7 +198,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::UsesFromMacos do
 
           depends_on :linux
           uses_from_macos "postgresql#{version}"
-          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/UsesFromMacos: `uses_from_macos` should not be used when Linux is required.
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `uses_from_macos` should not be used when Linux is required.
         end
       RUBY
 

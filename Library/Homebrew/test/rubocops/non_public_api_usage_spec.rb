@@ -3,9 +3,7 @@
 
 require "rubocops/non_public_api_usage"
 
-RSpec.describe RuboCop::Cop::FormulaAudit::NonPublicApiUsage do
-  subject(:cop) { described_class.new }
-
+RSpec.describe RuboCop::Cop::FormulaAudit::NonPublicApiUsage, :config do
   before do
     allow(RuboCop::Cop::ApiAnnotationHelper).to receive(:methods_with_api_level).and_return(Set.new)
     allow(RuboCop::Cop::ApiAnnotationHelper).to receive(:methods_with_api_level)
@@ -22,7 +20,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::NonPublicApiUsage do
         class Foo < Formula
           def install
             puts tap
-                 ^^^ FormulaAudit/NonPublicApiUsage: Do not use `tap` in official tap formulae; it is an internal API (`@api internal`).
+                 ^^^ Do not use `tap` in official tap formulae; it is an internal API (`@api internal`).
           end
         end
       RUBY
@@ -33,7 +31,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::NonPublicApiUsage do
         class Foo < Formula
           def install
             puts stable
-                 ^^^^^^ FormulaAudit/NonPublicApiUsage: Do not use `stable` in official tap formulae; it is an internal API (`@api internal`).
+                 ^^^^^^ Do not use `stable` in official tap formulae; it is an internal API (`@api internal`).
           end
         end
       RUBY

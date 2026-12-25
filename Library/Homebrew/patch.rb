@@ -7,7 +7,7 @@ require "external_patch"
 require "string_patch"
 require "local_patch"
 require "utils/path"
-require "sandbox"
+autoload :Sandbox, "sandbox"
 
 # Helper module for creating patches.
 module Patch

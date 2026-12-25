@@ -8,27 +8,49 @@
 class RuboCop::Cop::FormulaAudit::Miscellaneous
   sig do
     params(
-      node: RuboCop::AST::Node,
-      pattern: T.any(String, Symbol),
-      kwargs: T.untyped,
-      block: T.untyped
-    ).returns(T.untyped)
+      node: ::RuboCop::AST::Node
+    ).returns(T::Enumerator[[::RuboCop::AST::IfNode, ::Symbol, ::RuboCop::AST::StrNode, T.any(::RuboCop::AST::StrNode, ::RuboCop::AST::SymbolNode)]])
   end
-  def conditional_dependencies(node, *pattern, **kwargs, &block); end
+  sig do
+    params(
+      node: ::RuboCop::AST::Node,
+      block: T.proc.params(arg0: ::RuboCop::AST::IfNode, arg1: ::Symbol, arg2: ::RuboCop::AST::StrNode, arg3: T.any(::RuboCop::AST::StrNode, ::RuboCop::AST::SymbolNode)).void
+    ).void
+  end
+  def conditional_dependencies(node, &block); end
 
-  sig { params(node: RuboCop::AST::Node, kwargs: T.untyped, block: T.untyped).returns(T.untyped) }
-  def destructure_hash(node, **kwargs, &block); end
+  sig { params(node: ::RuboCop::AST::Node).returns(T.nilable([::RuboCop::AST::StrNode, ::RuboCop::AST::SymbolNode])) }
+  sig do
+    type_parameters(:U)
+      .params(
+        node: ::RuboCop::AST::Node,
+        block: T.proc.params(arg0: ::RuboCop::AST::StrNode, arg1: ::RuboCop::AST::SymbolNode).returns(T.type_parameter(:U))
+      ).returns(T.nilable(T.type_parameter(:U)))
+  end
+  def destructure_hash(node, &block); end
 
   sig do
     params(
-      node: RuboCop::AST::Node,
-      pattern: T.any(String, Symbol),
-      kwargs: T.untyped,
-      block: T.untyped
-    ).returns(T.untyped)
+      node: ::RuboCop::AST::Node,
+      param1: T.any(::Proc, ::Regexp, ::Symbol, T::Module[T.anything], T::Range[T.anything], T::Set[T.anything])
+    ).returns(T::Enumerator[::RuboCop::AST::StrNode])
   end
-  def formula_path_strings(node, *pattern, **kwargs, &block); end
+  sig do
+    params(
+      node: ::RuboCop::AST::Node,
+      param1: T.any(::Proc, ::Regexp, ::Symbol, T::Module[T.anything], T::Range[T.anything], T::Set[T.anything]),
+      block: T.proc.params(arg0: ::RuboCop::AST::StrNode).void
+    ).void
+  end
+  def formula_path_strings(node, param1, &block); end
 
-  sig { params(node: RuboCop::AST::Node, kwargs: T.untyped, block: T.untyped).returns(T.untyped) }
-  def hash_dep(node, **kwargs, &block); end
+  sig { params(node: ::RuboCop::AST::Node).returns(T.nilable([::RuboCop::AST::StrNode, ::RuboCop::AST::Node])) }
+  sig do
+    type_parameters(:U)
+      .params(
+        node: ::RuboCop::AST::Node,
+        block: T.proc.params(arg0: ::RuboCop::AST::StrNode, arg1: ::RuboCop::AST::Node).returns(T.type_parameter(:U))
+      ).returns(T.nilable(T.type_parameter(:U)))
+  end
+  def hash_dep(node, &block); end
 end

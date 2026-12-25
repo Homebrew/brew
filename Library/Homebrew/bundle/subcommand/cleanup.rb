@@ -41,30 +41,7 @@ module Homebrew
                               "to the `Brewfile` values."
           switch "--all",
                  description: "Clean up all supported dependencies."
-          switch "--formula", "--formulae", "--brews",
-                 description: "Clean up Homebrew formula dependencies."
-          switch "--no-formula", "--no-formulae", "--no-brews",
-                 description: "Clean up without Homebrew formula dependencies. " \
-                              "Enabled by default if `$HOMEBREW_BUNDLE_CLEANUP_NO_BREW` is set."
-          switch "--no-cleanup-brew",
-                 description: "Clean up without Homebrew formula dependencies.",
-                 env:         :bundle_cleanup_no_brew
-          switch "--cask", "--casks",
-                 description: "Clean up Homebrew cask dependencies."
-          switch "--no-cask", "--no-casks",
-                 description: "Clean up without Homebrew cask dependencies. " \
-                              "Enabled by default if `$HOMEBREW_BUNDLE_CLEANUP_NO_CASK` is set."
-          switch "--no-cleanup-cask",
-                 description: "Clean up without Homebrew cask dependencies.",
-                 env:         :bundle_cleanup_no_cask
-          switch "--tap", "--taps",
-                 description: "Clean up Homebrew tap dependencies."
-          switch "--no-tap", "--no-taps",
-                 description: "Clean up without Homebrew tap dependencies. " \
-                              "Enabled by default if `$HOMEBREW_BUNDLE_CLEANUP_NO_TAP` is set."
-          switch "--no-cleanup-tap",
-                 description: "Clean up without Homebrew tap dependencies.",
-                 env:         :bundle_cleanup_no_tap
+          SubcommandContext.add_core_type_switches(self, "cleanup")
           Homebrew::Bundle.extensions.select(&:cleanup_supported?).each do |extension|
             env = "HOMEBREW_#{extension.cleanup_disable_env.to_s.upcase}"
             switch "--#{extension.flag}",
@@ -150,7 +127,7 @@ module Homebrew
             []
           end
           dsl = @dsl
-          raise ArgumentError, "dsl is unset." unless dsl
+          raise ArgumentError, "dsl is unset!" unless dsl
 
           cleanup_extensions = Homebrew::Bundle.extensions.select(&:cleanup_supported?).filter_map do |extension|
             next unless extension_types.fetch(extension.type, false)
@@ -269,7 +246,7 @@ module Homebrew
 
         sig { params(global: T::Boolean, file: T.nilable(String)).returns(T::Array[String]) }
         def self.casks_to_uninstall(global: false, file: nil)
-          raise ArgumentError, "@dsl is unset." unless @dsl
+          raise ArgumentError, "@dsl is unset!" unless @dsl
 
           require "bundle/cask"
           Homebrew::Bundle::Cask.cask_names - kept_casks(global:, file:)
@@ -277,7 +254,7 @@ module Homebrew
 
         sig { params(global: T::Boolean, file: T.nilable(String)).returns(T::Array[String]) }
         def self.formulae_to_uninstall(global: false, file: nil)
-          raise ArgumentError, "@dsl is unset." unless @dsl
+          raise ArgumentError, "@dsl is unset!" unless @dsl
 
           kept_formulae = self.kept_formulae(global:, file:)
 
@@ -295,7 +272,7 @@ module Homebrew
           require "bundle/cask"
 
           @kept_formulae ||= begin
-            raise ArgumentError, "dsl is unset." unless @dsl
+            raise ArgumentError, "dsl is unset!" unless @dsl
 
             kept_formulae = @dsl.entries.select { |e| e.type == :brew }.map(&:name)
             kept_formulae += Homebrew::Bundle::Cask.formula_dependencies(kept_casks)
@@ -326,7 +303,7 @@ module Homebrew
         sig { params(global: T::Boolean, file: T.nilable(String)).returns(T::Array[String]) }
         private_class_method def self.kept_casks(global: false, file: nil)
           return @kept_casks if @kept_casks
-          raise ArgumentError, "dsl is unset." unless @dsl
+          raise ArgumentError, "dsl is unset!" unless @dsl
 
           casks = @dsl.entries.select { |e| e.type == :cask }.map(&:name)
           @kept_casks = Homebrew::Bundle::Cask.casks_with_dependencies(casks)
@@ -336,7 +313,7 @@ module Homebrew
 
         sig { params(global: T::Boolean, file: T.nilable(String)).returns(T::Array[String]) }
         def self.taps_to_untap(global: false, file: nil)
-          raise ArgumentError, "@dsl is unset." unless @dsl
+          raise ArgumentError, "@dsl is unset!" unless @dsl
 
           require "bundle/tap"
 

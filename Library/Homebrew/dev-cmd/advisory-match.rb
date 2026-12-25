@@ -107,35 +107,29 @@ module Homebrew
 
             emitter = build_emitter(formula_names:)
             begin
-              on_error = if args.reconcile_history?
-                lambda do |formula, error|
-                  hold_upstream_formula(formula, error, emitter)
-                end
+              if args.reconcile_history?
+                on_error = ->(formula, error) { hold_upstream_formula(formula, error, emitter) }
               end
-              matcher.each_advisory_batch(
-                each_formula(formula_names:),
-                on_error:,
-              ) do |formula, hits|
+              matcher.each_advisory_batch(each_formula(formula_names:), on_error:) do |formula, hits|
                 if args.reconcile_history? && emitter.is_a?(DirEmitter)
                   reconcile_formula(matcher, formula, hits, emitter, latest_macos:)
-                  next
+                else
+                  emit_formula_records(matcher, formula, hits, emitter, overrides:, latest_macos:,
+                                       rejected_candidates:, prefiltered:)
                 end
-
-                emit_formula_records(matcher, formula, hits, emitter, overrides:, latest_macos:,
-                                     rejected_candidates:, prefiltered:)
               end
             rescue Homebrew::Vulns::OSV::Error => e
               onoe "OSV query failed: #{e.message}"
               Homebrew.failed = true
             end
             emitter.finish
-            if prefiltered.any?
-              puts "  #{prefiltered.length} rejected candidates skipped before history"
-              prefiltered.sort.each { |id| puts "    #{id}" }
-            end
             report_history_load_failures(matcher) if args.reconcile_history?
           end
         end
+        return if prefiltered.none?
+
+        puts "  #{prefiltered.length} rejected candidates skipped before history"
+        prefiltered.sort.each { |id| puts "    #{id}" }
       end
 
       sig {
@@ -182,35 +176,7 @@ module Homebrew
 
         new_histories = T.let({}, T::Hash[String, Homebrew::Vulns::Match::ReconciledHistory])
         actionable.each do |hit, status|
-          record_id = matcher.record_id(formula, hit)
-          next if emitter.alias_protected?(record_id)
-
-          reviewed_state = emitter.reviewed_range_state(record_id)
-          if reviewed_state && !status && matcher.current_prerelease_boundary?(hit)
-            opoo "#{record_id}: prerelease_boundary in current version; leaving reviewed record unchanged"
-            next
-          end
-          initial_introduction = !!(!args.no_history? && status && reviewed_state.nil?)
-          candidate = matcher.to_brew_record(formula, hit)
-          basis_changed = emitter.range_basis_changed?(candidate)
-          if basis_changed && !initial_introduction && (args.no_history? || !status&.fixed?)
-            emitter.emit(candidate)
-            next
-          end
-
-          override = overrides&.advisory_override(formula.name, hit.identifiers)
-          if initial_introduction && override&.state
-            upstream_state = matcher.aggregate_state_at(formula, hit)
-            if override.state != upstream_state
-              emitter.record_history_unavailable(formula.name)
-              comparison = upstream_state.nil? ? "cannot be checked against" : "disagrees with"
-              opoo "#{record_id}: reviewed state override #{comparison} upstream history; " \
-                   "skipping automatic update. Review its ranges and provenance together."
-              next
-            end
-          end
-
-          if initial_introduction
+          emit_record(matcher, formula, hit, status, emitter, overrides:) do |record_id|
             if new_histories.empty?
               new_hits = actionable.filter_map do |candidate_hit, candidate_status|
                 id = matcher.record_id(formula, candidate_hit)
@@ -220,82 +186,122 @@ module Homebrew
               end
               new_histories = new_record_histories(matcher, formula, new_hits, emitter, latest_macos:)
             end
-            history = new_histories.fetch(record_id)
-            next if history.state == :never_affected
-
-            if history.state != :range
-              emitter.record_history_unavailable(formula.name)
-              reason = if history.reasons.include?(:history_unavailable)
-                "formula history is unavailable"
-              else
-                "complete history requires review"
-              end
-              opoo "#{record_id}: #{reason} (#{history.reasons.join(", ")}); skipping automatic update"
-              next
-            end
-            candidate = matcher.to_brew_record(formula, hit, history:)
-            emitter.emit(candidate, revalidated:          !history.fixed.nil? && !override&.fixed_in_overridden,
-                                    initial_introduction: true)
-            next
+            new_histories.fetch(record_id)
           end
-
-          reintroduction = status&.affected? && reviewed_state == :terminal
-          if args.no_history? && ((status&.fixed? && reviewed_state == :open) || reintroduction)
-            opoo "#{record_id}: reviewed range transition needs history; leaving it unchanged"
-            next
-          end
-
-          walk_history = !args.no_history? && status&.fixed?
-          walk_history &&= basis_changed || emitter.history_required?(record_id) if args.new_history?
-          emitter.record_history_walk if walk_history
-          fixed_boundary = matcher.first_fixed_version(formula, hit) if walk_history
-          case fixed_boundary
-          when :never_affected
-            next
-          when :history_unavailable, :shared_fixed_version
-            emitter.record_history_unavailable(formula.name)
-            opoo({
-              history_unavailable:  "#{record_id}: formula history is unavailable; skipping automatic update",
-              shared_fixed_version: "#{record_id}: #{formula.pkg_version} also has an affected build; " \
-                                    "skipping automatic update until a later version",
-            }.fetch(fixed_boundary))
-            next
-          when Symbol
-            raise TypeError, "unexpected fixed-history result: #{fixed_boundary.inspect}"
-          end
-
-          if fixed_boundary && !emitter.fixed_boundary_valid?(record_id, fixed_boundary)
-            ofail "#{record_id}: fixed #{fixed_boundary} does not follow its reviewed range"
-            next
-          end
-
-          first_introduced = T.let(nil, T.nilable(String))
-          if reintroduction
-            emitter.record_history_walk
-            reintroduced = matcher.first_reintroduced_version(formula, hit)
-            if reintroduced == :history_unavailable
-              emitter.record_history_unavailable(formula.name)
-              opoo "#{record_id}: reintroduction history is unavailable; skipping automatic update"
-              next
-            end
-            unless reintroduced.is_a?(String)
-              ofail "#{record_id}: could not find a prior non-affected version for its reviewed fixed range"
-              next
-            end
-            unless emitter.reintroduction_boundary_valid?(record_id, reintroduced)
-              ofail "#{record_id}: reintroduction #{reintroduced} does not follow its reviewed range"
-              next
-            end
-            first_introduced = reintroduced
-          end
-
-          candidate = matcher.to_brew_record(formula, hit, first_fixed: fixed_boundary, first_introduced:)
-          # A metadata override does not replace the upstream constraints
-          # used by the history walk. Correct its reviewed ranges and
-          # provenance together instead of automatically certifying them.
-          emitter.emit(candidate, revalidated:          !fixed_boundary.nil? && !override&.fixed_in_overridden,
-                                  initial_introduction:)
         end
+      end
+
+      sig {
+        params(matcher: Homebrew::Vulns::Match, formula: Formula, hit: Homebrew::Vulns::Match::Hit,
+               status: T.nilable(Homebrew::Vulns::Vulnerability::RangeStatus), emitter: Emitter,
+               overrides: T.nilable(Homebrew::Vulns::AdvisoryOverrides),
+               _history: T.proc.params(id: String).returns(Homebrew::Vulns::Match::ReconciledHistory)).void
+      }
+      def emit_record(matcher, formula, hit, status, emitter, overrides:, &_history)
+        record_id = matcher.record_id(formula, hit)
+        return if emitter.alias_protected?(record_id)
+
+        reviewed_state = emitter.reviewed_range_state(record_id)
+        if reviewed_state && !status && matcher.current_prerelease_boundary?(hit)
+          opoo "#{record_id}: prerelease_boundary in current version; leaving reviewed record unchanged"
+          return
+        end
+        initial_introduction = !args.no_history? && !status.nil? && reviewed_state.nil?
+        candidate = matcher.to_brew_record(formula, hit)
+        basis_changed = emitter.range_basis_changed?(candidate)
+        if basis_changed && !initial_introduction && (args.no_history? || !status&.fixed?)
+          emitter.emit(candidate)
+          return
+        end
+
+        override = overrides&.advisory_override(formula.name, hit.identifiers)
+        if initial_introduction && override&.state
+          upstream_state = matcher.aggregate_state_at(formula, hit)
+          if override.state != upstream_state
+            emitter.record_history_unavailable(formula.name)
+            comparison = upstream_state.nil? ? "cannot be checked against" : "disagrees with"
+            opoo "#{record_id}: reviewed state override #{comparison} upstream history; " \
+                 "skipping automatic update. Review its ranges and provenance together."
+            return
+          end
+        end
+
+        if initial_introduction
+          history = yield record_id
+          return if history.state == :never_affected
+
+          if history.state != :range
+            emitter.record_history_unavailable(formula.name)
+            reason = if history.reasons.include?(:history_unavailable)
+              "formula history is unavailable"
+            else
+              "complete history requires review"
+            end
+            opoo "#{record_id}: #{reason} (#{history.reasons.join(", ")}); skipping automatic update"
+            return
+          end
+          candidate = matcher.to_brew_record(formula, hit, history:)
+          emitter.emit(candidate, revalidated:          !history.fixed.nil? && !override&.fixed_in_overridden,
+                                  initial_introduction: true)
+          return
+        end
+
+        reintroduction = status&.affected? && reviewed_state == :terminal
+        if args.no_history? && ((status&.fixed? && reviewed_state == :open) || reintroduction)
+          opoo "#{record_id}: reviewed range transition needs history; leaving it unchanged"
+          return
+        end
+
+        walk_history = !args.no_history? && status&.fixed?
+        walk_history &&= basis_changed || emitter.history_required?(record_id) if args.new_history?
+        emitter.record_history_walk if walk_history
+        fixed_boundary = matcher.first_fixed_version(formula, hit) if walk_history
+        case fixed_boundary
+        when :never_affected
+          return
+        when :history_unavailable, :shared_fixed_version
+          emitter.record_history_unavailable(formula.name)
+          opoo({
+            history_unavailable:  "#{record_id}: formula history is unavailable; skipping automatic update",
+            shared_fixed_version: "#{record_id}: #{formula.pkg_version} also has an affected build; " \
+                                  "skipping automatic update until a later version",
+          }.fetch(fixed_boundary))
+          return
+        when Symbol
+          raise TypeError, "unexpected fixed-history result: #{fixed_boundary.inspect}"
+        end
+
+        if fixed_boundary && !emitter.fixed_boundary_valid?(record_id, fixed_boundary)
+          ofail "#{record_id}: fixed #{fixed_boundary} does not follow its reviewed range"
+          return
+        end
+
+        first_introduced = T.let(nil, T.nilable(String))
+        if reintroduction
+          emitter.record_history_walk
+          reintroduced = matcher.first_reintroduced_version(formula, hit)
+          if reintroduced == :history_unavailable
+            emitter.record_history_unavailable(formula.name)
+            opoo "#{record_id}: reintroduction history is unavailable; skipping automatic update"
+            return
+          end
+          unless reintroduced.is_a?(String)
+            ofail "#{record_id}: could not find a prior non-affected version for its reviewed fixed range"
+            return
+          end
+          unless emitter.reintroduction_boundary_valid?(record_id, reintroduced)
+            ofail "#{record_id}: reintroduction #{reintroduced} does not follow its reviewed range"
+            return
+          end
+          first_introduced = reintroduced
+        end
+
+        candidate = matcher.to_brew_record(formula, hit, first_fixed: fixed_boundary, first_introduced:)
+        # A metadata override does not replace the upstream constraints
+        # used by the history walk. Correct its reviewed ranges and
+        # provenance together instead of automatically certifying them.
+        emitter.emit(candidate, revalidated:          !fixed_boundary.nil? && !override&.fixed_in_overridden,
+                                initial_introduction:)
       end
 
       # Query each platform once per formula. Stop visiting platforms for a
@@ -310,62 +316,79 @@ module Homebrew
         records = hits.to_h { |hit| [matcher.record_id(formula, hit), matcher.to_brew_record(formula, hit)] }
         outcomes = T.let({}, T::Hash[String, T::Array[Homebrew::Vulns::Match::ReconciledHistory]])
         records.each_key { |id| outcomes[id] = [] }
-        [[latest_macos, :arm], [latest_macos, :intel], [:linux, :arm], [:linux, :intel]]
-          .each_with_index do |(os, arch), index|
-          pending = hits.select do |hit|
-            outcomes.fetch(matcher.record_id(formula, hit))
-                    .all? { |result| [:range, :never_affected].include?(result.state) }
+        each_platform(matcher, formula, hits, outcomes, latest_macos:, independent:) do |view, platform_hits, pending|
+          hits.each do |hit|
+            id = matcher.record_id(formula, hit)
+            next unless pending.include?(id)
+
+            family = platform_hits.select { |other| other.identifiers.intersect?(hit.identifiers) }
+            # Missing query results alone never prove absence. A resource-only
+            # hit can reuse its upstream constraints when every subject is
+            # demonstrably absent; the full walk still checks older builds.
+            absent_resources = family.empty? && hit.evidence.present? && hit.evidence.all? do |evidence|
+              evidence.resource && !matcher.subject_version_at(view, evidence).first
+            end
+            if absent_resources
+              platform_hit = hit
+            elsif platform_provenance_changed?(matcher, emitter, records.fetch(id), view, family)
+              outcomes.fetch(id) << Homebrew::Vulns::Match::ReconciledHistory.new(
+                state: :unresolved, reasons: [:platform_provenance_changed],
+              )
+              next
+            else
+              platform_hit = family.fetch(0)
+            end
+            emitter.record_history_walk
+            outcomes.fetch(id) << matcher.reconcile_history(view, platform_hit, reuse_platforms: true)
           end
+        end
+        outcomes.transform_values { |results| Homebrew::Vulns::Match::ReconciledHistory.combine(results) }
+      end
+
+      sig { params(latest_macos: Symbol).returns(T::Array[[Symbol, Symbol]]) }
+      def platforms(latest_macos)
+        [[latest_macos, :arm], [latest_macos, :intel], [:linux, :arm], [:linux, :intel]]
+      end
+
+      sig {
+        params(matcher: Homebrew::Vulns::Match, formula: Formula, hits: T::Array[Homebrew::Vulns::Match::Hit],
+               outcomes: T::Hash[String, T::Array[Homebrew::Vulns::Match::ReconciledHistory]], latest_macos: Symbol,
+               independent: T::Boolean, resource_hits: T::Array[Homebrew::Vulns::Match::Hit],
+               _block: T.proc.params(view: Formula, platform_hits: T::Array[Homebrew::Vulns::Match::Hit],
+                                     pending: T::Set[String]).void).void
+      }
+      def each_platform(matcher, formula, hits, outcomes, latest_macos:, independent: false, resource_hits: [],
+                        &_block)
+        platforms(latest_macos).each_with_index do |(os, arch), index|
+          pending = outcomes.select do |_, results|
+            results.all? { |result| [:range, :never_affected].include?(result.state) }
+          end.keys.to_set
           break if pending.empty?
 
           Homebrew::SimulateSystem.with(os:, arch:) do
+            # Reload under each platform: resources and primary sources can differ.
             begin
-              view = if index.zero? || independent
-                formula
+              if index.zero? || independent
+                view = formula
+                platform_hits = hits
               else
-                Formulary.from_path(formula.path)
-              end
-              platform_hits = if index.zero? || independent
-                hits
-              else
-                matcher.dedup_by_aliases(matcher.advisories_for(view))
+                view = Formulary.from_path(formula.path)
+                platform_hits = matcher.dedup_by_aliases(matcher.advisories_for(view) + resource_hits)
               end
             rescue Homebrew::Vulns::OSV::Error
               raise
             rescue => e
-              pending.each do |hit|
-                outcomes.fetch(matcher.record_id(formula, hit)) << Homebrew::Vulns::Match::ReconciledHistory.new(
+              pending.each do |id|
+                outcomes.fetch(id) << Homebrew::Vulns::Match::ReconciledHistory.new(
                   state: :unresolved, reasons: [:platform_unavailable],
                 )
               end
               opoo "#{formula.name} (#{os}/#{arch}): #{e.message}"
               next
             end
-            pending.each do |hit|
-              id = matcher.record_id(formula, hit)
-              family = platform_hits.select { |other| other.identifiers.intersect?(hit.identifiers) }
-              # Missing query results alone never prove absence. A resource-only
-              # hit can reuse its upstream constraints when every subject is
-              # demonstrably absent; the full walk still checks older builds.
-              absent_resources = family.empty? && hit.evidence.present? && hit.evidence.all? do |evidence|
-                evidence.resource && !matcher.subject_version_at(view, evidence).first
-              end
-              if absent_resources
-                platform_hit = hit
-              elsif platform_provenance_changed?(matcher, emitter, records.fetch(id), view, family)
-                outcomes.fetch(id) << Homebrew::Vulns::Match::ReconciledHistory.new(
-                  state: :unresolved, reasons: [:platform_provenance_changed],
-                )
-                next
-              else
-                platform_hit = family.fetch(0)
-              end
-              emitter.record_history_walk
-              outcomes.fetch(id) << matcher.reconcile_history(view, platform_hit, reuse_platforms: true)
-            end
+            yield view, platform_hits, pending
           end
         end
-        outcomes.transform_values { |results| Homebrew::Vulns::Match::ReconciledHistory.combine(results) }
       end
 
       sig { params(matcher: Homebrew::Vulns::Match).void }
@@ -426,60 +449,32 @@ module Homebrew
 
         outcomes = T.let({}, T::Hash[String, T::Array[Homebrew::Vulns::Match::ReconciledHistory]])
         candidates.each_key { |id| outcomes[id] = [] }
-        platforms = T.let([[latest_macos, :arm], [latest_macos, :intel], [:linux, :arm], [:linux, :intel]],
-                          T::Array[[Symbol, Symbol]])
-        platforms.each_with_index do |(os, arch), index|
-          pending = candidates.select do |id, _|
-            outcomes.fetch(id).all? { |result| [:range, :never_affected].include?(result.state) }
-          end
-          break if pending.empty?
-
-          Homebrew::SimulateSystem.with(os:, arch:) do
-            # Reload under each platform: resources and primary sources can differ.
-            begin
-              view = index.zero? ? formula : Formulary.from_path(formula.path)
-              platform_hits = if index.zero?
-                hits
+        each_platform(matcher, formula, hits, outcomes, latest_macos:,
+resource_hits:) do |view, platform_hits, pending|
+          pending.each do |id|
+            record = candidates.fetch(id)
+            family = platform_hits.select { |hit| hit.identifiers.intersect?(record.fetch(:upstream)) }
+            if platform_provenance_changed?(matcher, emitter, record, view, family)
+              result = Homebrew::Vulns::Match::ReconciledHistory.new(
+                state: :unresolved, reasons: [:platform_provenance_changed],
+              )
+            else
+              hit = family.fetch(0)
+              result = if resource_records.any? { |stored| stored.upstream.intersect?(hit.identifiers) }
+                matcher.reconcile_history(view, hit, require_resource_presence: true)
               else
-                matcher.dedup_by_aliases(
-                  matcher.advisories_for(view) + resource_hits,
-                )
+                matcher.reconcile_history(view, hit)
               end
-            rescue Homebrew::Vulns::OSV::Error
-              raise
-            rescue => e
-              pending.each_key do |id|
-                outcomes.fetch(id) << Homebrew::Vulns::Match::ReconciledHistory.new(
-                  state: :unresolved, reasons: [:platform_unavailable],
-                )
-              end
-              opoo "#{formula.name} (#{os}/#{arch}): #{e.message}"
-              next
+              emitter.record_history_walk if result.state != :preserved
             end
-            pending.each do |id, record|
-              family = platform_hits.select { |hit| hit.identifiers.intersect?(record.fetch(:upstream)) }
-              if platform_provenance_changed?(matcher, emitter, record, view, family)
-                result = Homebrew::Vulns::Match::ReconciledHistory.new(
-                  state: :unresolved, reasons: [:platform_provenance_changed],
-                )
-              else
-                hit = family.fetch(0)
-                result = if resource_records.any? { |stored| stored.upstream.intersect?(hit.identifiers) }
-                  matcher.reconcile_history(view, hit, require_resource_presence: true)
-                else
-                  matcher.reconcile_history(view, hit)
-                end
-                emitter.record_history_walk if result.state != :preserved
-              end
-              outcomes.fetch(id) << result
-            end
+            outcomes.fetch(id) << result
           end
         end
         candidates.each do |id, record|
           results = outcomes.fetch(id)
           reasons = results.flat_map(&:reasons)
           reasons << :preserved if results.any? { |result| result.state == :preserved }
-          reasons << :platform_unavailable if results.length != platforms.length
+          reasons << :platform_unavailable if results.length != platforms(latest_macos).length
           if reasons.any?
             emitter.skip_reconciliation(id, reasons.uniq)
           else
@@ -727,60 +722,17 @@ module Homebrew
           generated_paths = T.let([], T::Array[String])
 
           groups.each do |canonical_id, record_ids|
-            record_ids.each do |record_id|
-              if (owner = identity_owners[record_id]) && owner != canonical_id
-                errors << "#{canonical_id}: identity also belongs to #{owner}; leaving both unchanged"
-              else
-                identity_owners[record_id] = canonical_id
-              end
-            end
+            check_alias_owners(record_ids, canonical_id, identity_owners, "identity", errors)
             paths = matching_alias_paths(record_ids)
-            paths.each do |path|
-              if (owner = owners[path]) && owner != canonical_id
-                errors << "#{canonical_id}: alias family also belongs to #{owner}; leaving both unchanged"
-              else
-                owners[path] = canonical_id
-              end
-            end
+            check_alias_owners(paths, canonical_id, owners, "alias family", errors)
 
             writable = T.let([], T::Array[String])
             generated = T.let([], T::Array[String])
             paths.each do |path|
-              existing = alias_record(path)
-              if existing == :malformed
-                errors << "#{canonical_id}: malformed alias #{path}; leaving family unchanged"
-                next
+              case alias_source(path, canonical_id, formula_name, errors)
+              when "generated" then generated << path
+              when "matched" then writable << path
               end
-              unless existing.is_a?(Hash)
-                errors << "#{canonical_id}: invalid alias #{path}; leaving family unchanged"
-                next
-              end
-              if existing["id"] != File.basename(path, ".json")
-                errors << "#{canonical_id}: #{path} has a mismatched id; leaving family unchanged"
-                next
-              end
-
-              affected = existing["affected"]
-              names = affected_formula_names(existing)
-              if !affected.is_a?(Array) || !affected.one? || names != [formula_name]
-                errors << "#{canonical_id}: #{path} has unsupported affected entries for " \
-                          "#{formula_name}; leaving family unchanged"
-                next
-              end
-
-              database_specific = existing["database_specific"]
-              source = database_specific["source"] if database_specific.is_a?(Hash)
-              if source == "generated"
-                generated << path
-                next
-              end
-              if source != "matched"
-                errors << "#{canonical_id}: #{path} has unsupported source " \
-                          "#{source.inspect}; leaving family unchanged"
-                next
-              end
-
-              writable << path
             end
 
             if generated.any?
@@ -794,12 +746,7 @@ module Homebrew
               next
             end
 
-            canonical_path = record_path(canonical_id)
-            targets[canonical_id] = if writable.one?
-              writable
-            else
-              [canonical_path]
-            end
+            targets[canonical_id] = writable.one? ? writable : [record_path(canonical_id)]
             protected[canonical_id] = false
           end
           return errors.uniq if errors.any?
@@ -809,6 +756,57 @@ module Homebrew
           @skipped_generated += generated_paths.uniq.length
           []
         end
+
+        sig {
+          params(path: String, canonical_id: String, formula_name: String, errors: T::Array[String])
+            .returns(T.nilable(String))
+        }
+        def alias_source(path, canonical_id, formula_name, errors)
+          existing = alias_record(path)
+          if existing == :malformed
+            errors << "#{canonical_id}: malformed alias #{path}; leaving family unchanged"
+            return
+          end
+          unless existing.is_a?(Hash)
+            errors << "#{canonical_id}: invalid alias #{path}; leaving family unchanged"
+            return
+          end
+          if existing["id"] != File.basename(path, ".json")
+            errors << "#{canonical_id}: #{path} has a mismatched id; leaving family unchanged"
+            return
+          end
+
+          affected = existing["affected"]
+          names = affected_formula_names(existing)
+          if !affected.is_a?(Array) || !affected.one? || names != [formula_name]
+            errors << "#{canonical_id}: #{path} has unsupported affected entries for " \
+                      "#{formula_name}; leaving family unchanged"
+            return
+          end
+
+          database_specific = existing["database_specific"]
+          source = database_specific["source"] if database_specific.is_a?(Hash)
+          return source if %w[generated matched].include?(source)
+
+          errors << "#{canonical_id}: #{path} has unsupported source " \
+                    "#{source.inspect}; leaving family unchanged"
+          nil
+        end
+        private :alias_source
+
+        sig {
+          params(keys: T::Array[String], canonical_id: String, owners: T::Hash[String, String],
+                 kind: String, errors: T::Array[String]).void
+        }
+        def check_alias_owners(keys, canonical_id, owners, kind, errors)
+          keys.each do |key|
+            owner = owners[key] ||= canonical_id
+            next if owner == canonical_id
+
+            errors << "#{canonical_id}: #{kind} also belongs to #{owner}; leaving both unchanged"
+          end
+        end
+        private :check_alias_owners
 
         sig { override.params(record_id: String).returns(T::Boolean) }
         def alias_protected?(record_id)
@@ -1038,29 +1036,7 @@ module Homebrew
             if existing.is_a?(Hash)
               candidate[:id] = existing.fetch("id")
               candidate[:upstream] = (Array(existing["upstream"]) + Array(candidate[:upstream])).uniq
-              existing_basis = range_basis(existing)
-              candidate_basis = range_basis(candidate)
-              if existing_basis != candidate_basis
-                ranges = JSON.parse(JSON.generate(candidate)).dig("affected", 0, "ranges")
-                existing_ranges = existing.dig("affected", 0, "ranges")
-                no_reviewed_ranges = Array(existing_ranges).none? do |range|
-                  Homebrew::Vulns::OsvExport.ranges_open?([range]) ||
-                    Homebrew::Vulns::OsvExport.ranges_terminal?([range])
-                end
-                compatible = ranges == existing_ranges || (@close_open_ranges && no_reviewed_ranges)
-                if !compatible || (!revalidated && !Homebrew::Vulns::OsvExport.ranges_open?(ranges))
-                  fields = (existing_basis.keys | candidate_basis.keys).reject do |key|
-                    existing_basis[key] == candidate_basis[key]
-                  end
-                  Utils::Output.onoe "#{candidate[:id]}: reviewed range basis changed (#{fields.join(", ")}); " \
-                                     "leaving it unchanged.\n" \
-                                     "Run advisory-match for this formula with --json and history enabled,\n" \
-                                     "then review and update its ranges and provenance together."
-                  @basis_changed += 1
-                  Homebrew.failed = true
-                  next
-                end
-              end
+              next unless compatible_ranges?(existing, candidate, revalidated:)
             elsif File.file?(path)
               candidate[:id] = File.basename(path, ".json")
             end
@@ -1080,6 +1056,40 @@ module Homebrew
             @written += 1
           end
         end
+
+        sig {
+          params(existing: T::Hash[String, T.anything], candidate: T::Hash[Symbol, T.anything], revalidated: T::Boolean)
+            .returns(T::Boolean)
+        }
+        def compatible_ranges?(existing, candidate, revalidated:)
+          existing_basis = range_basis(existing)
+          candidate_basis = range_basis(candidate)
+          return true if existing_basis == candidate_basis
+
+          ranges = JSON.parse(JSON.generate(candidate)).dig("affected", 0, "ranges")
+          existing_ranges = case (affected = existing["affected"])
+          when Array
+            affected.dig(0, "ranges")
+          end
+          no_reviewed_ranges = Array(existing_ranges).none? do |range|
+            Homebrew::Vulns::OsvExport.ranges_open?([range]) ||
+              Homebrew::Vulns::OsvExport.ranges_terminal?([range])
+          end
+          compatible = ranges == existing_ranges || (@close_open_ranges && no_reviewed_ranges)
+          return true if compatible && (revalidated || Homebrew::Vulns::OsvExport.ranges_open?(ranges))
+
+          fields = (existing_basis.keys | candidate_basis.keys).reject do |key|
+            existing_basis[key] == candidate_basis[key]
+          end
+          Utils::Output.onoe "#{candidate[:id]}: reviewed range basis changed (#{fields.join(", ")}); " \
+                             "leaving it unchanged.\n" \
+                             "Run advisory-match for this formula with --json and history enabled,\n" \
+                             "then review and update its ranges and provenance together."
+          @basis_changed += 1
+          Homebrew.failed = true
+          false
+        end
+        private :compatible_ranges?
 
         sig { override.params(record_id: String).returns(T::Boolean) }
         def history_required?(record_id)

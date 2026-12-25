@@ -85,115 +85,125 @@ module Homebrew
         # Needed when extracting the CI artifact.
         Utils::Executable.ensure!("unzip", reason: "extracting CI artifacts")
 
-        workflows = args.workflows.presence || ["tests.yml"]
-        artifact_pattern = args.artifact_pattern || "bottles{,_*}"
         tap = Tap.fetch(args.tap || CoreTap.instance.name)
         raise TapUnavailableError, tap.name unless tap.installed?
 
         Utils::Git.set_name_email!
         Utils::Git.setup_gpg!
 
-        args.named.uniq.each do |arg|
-          arg = "#{tap.default_remote}/pull/#{arg}" if arg.to_i.positive?
-          url_match = arg.match HOMEBREW_PULL_OR_COMMIT_URL_REGEX
-          _, user, repo, pr = *url_match
-          odie "Not a GitHub pull request: #{arg}" if !user || !repo || !pr
+        args.named.uniq.each { |arg| pull_request!(arg, tap) }
+      end
 
-          git_repo = tap.git_repository
-          if !git_repo.default_origin_branch? && !args.branch_okay? && !args.no_commit? && !args.no_cherry_pick?
-            origin_branch_name = git_repo.origin_branch_name
-            opoo "Current branch is #{git_repo.branch_name}: do you need to pull inside #{origin_branch_name}?"
-          end
+      sig { params(arg: String, tap: Tap).void }
+      def pull_request!(arg, tap)
+        arg = "#{tap.default_remote}/pull/#{arg}" if arg.to_i.positive?
+        url_match = arg.match HOMEBREW_PULL_OR_COMMIT_URL_REGEX
+        _, user, repo, pr = *url_match
+        odie "Not a GitHub pull request: #{arg}" if !user || !repo || !pr
 
-          pr_labels = GitHub.pull_request_labels(user, repo, pr)
-          if pr_labels.include?("autosquash") && !args.autosquash?
-            opoo "Pull request is labelled `autosquash`: do you need to pass `--autosquash`?"
-          end
+        git_repo = tap.git_repository
+        if !git_repo.default_origin_branch? && !args.branch_okay? && !args.no_commit? && !args.no_cherry_pick?
+          origin_branch_name = git_repo.origin_branch_name
+          opoo "Current branch is #{git_repo.branch_name}: do you need to pull inside #{origin_branch_name}?"
+        end
 
-          pull_request_commits = nil
-          head_sha = if (head_sha_arg = args.head_sha.presence)
-            head_sha_arg = head_sha_arg.downcase
-            ohai "Pull request ##{pr} expected head SHA: #{head_sha_arg}"
-            head_sha_arg
-          else
-            pull_request_commits = check_pull_request_head_sha!(user, repo, pr)
-            pull_request_commits.fetch(-1)
-          end
-          pr_check_conflicts("#{user}/#{repo}", pr)
+        pr_labels = GitHub.pull_request_labels(user, repo, pr)
+        if pr_labels.include?("autosquash") && !args.autosquash?
+          opoo "Pull request is labelled `autosquash`: do you need to pass `--autosquash`?"
+        end
 
-          ohai "Fetching #{tap} pull request ##{pr}"
-          dir = Dir.mktmpdir("pr-pull-#{pr}-", HOMEBREW_TEMP)
-          begin
-            cd dir do
-              current_branch_head = ENV["GITHUB_SHA"] || tap.git_head
-              original_commit = if args.no_cherry_pick?
-                Utils.safe_popen_read("git", "-C", tap.path, "merge-base", "origin/HEAD",
-                                      current_branch_head).strip
-              else
-                current_branch_head || odie("Failed to get current branch head")
-              end
-              odebug "Pull request merge-base: #{original_commit}"
+        pull_request_commits = nil
+        head_sha = if (head_sha_arg = args.head_sha.presence)
+          head_sha_arg = head_sha_arg.downcase
+          ohai "Pull request ##{pr} expected head SHA: #{head_sha_arg}"
+          head_sha_arg
+        else
+          pull_request_commits = check_pull_request_head_sha!(user, repo, pr)
+          pull_request_commits.fetch(-1)
+        end
+        pr_check_conflicts("#{user}/#{repo}", pr)
 
-              unless args.no_commit?
-                unless args.no_cherry_pick?
-                  cherry_pick_pr!(user, repo, pr, path:    tap.path,
-                                                  commits: pull_request_commits, head_sha:)
-                end
-                if args.autosquash? && !args.dry_run?
-                  autosquash!(original_commit, tap:, cherry_picked: !args.no_cherry_pick?,
-                              verbose: args.verbose?, resolve: args.resolve?, reason: args.message)
-                end
-                signoff!(git_repo, pull_request: pr, dry_run: args.dry_run?) unless args.clean?
-              end
-
-              unless formulae_need_bottles?(tap, original_commit, pr_labels)
-                ohai "Skipping artifacts for ##{pr} as the formulae don't need bottles"
-                next
-              end
-
-              workflows.each do |workflow|
-                workflow_run = GitHub.get_workflow_run(
-                  user, repo, pr, workflow_id: workflow, artifact_pattern:, head_sha:
-                )
-                if args.ignore_missing_artifacts.present? &&
-                   args.ignore_missing_artifacts&.include?(workflow) &&
-                   workflow_run.first.blank?
-                  # Ignore that workflow as it was not executed and we specified
-                  # that we could skip it.
-                  ohai "Ignoring workflow #{workflow} as requested by `--ignore-missing-artifacts`"
-                  next
-                end
-
-                ohai "Downloading bottles for workflow: #{workflow}"
-
-                urls = GitHub.get_artifact_urls(workflow_run)
-                urls.each { |url| GitHub.download_artifact(url, pr) }
-              end
-
-              next if args.no_upload?
-
-              upload_args = ["pr-upload"]
-              upload_args << "--debug" if args.debug?
-              upload_args << "--verbose" if args.verbose?
-              upload_args << "--no-commit" if args.no_commit?
-              upload_args << "--dry-run" if args.dry_run?
-              upload_args << "--keep-old" if args.keep_old?
-              upload_args << "--warn-on-upload-failure" if args.warn_on_upload_failure?
-              upload_args << "--root-url=#{args.root_url}" if args.root_url
-              upload_args << "--root-url-using=#{args.root_url_using}" if args.root_url_using
-              Utils::BrewCommand.run!(*upload_args)
-            end
-          ensure
-            if args.retain_bottle_dir? && GitHub::Actions.env_set?
-              ohai "Bottle files retained at:", dir
-              File.open(ENV.fetch("GITHUB_OUTPUT"), "a") do |f|
-                f.puts "bottle_path=#{dir}"
-              end
+        ohai "Fetching #{tap} pull request ##{pr}"
+        dir = Dir.mktmpdir("pr-pull-#{pr}-", HOMEBREW_TEMP)
+        begin
+          cd dir do
+            current_branch_head = ENV["GITHUB_SHA"] || tap.git_head
+            original_commit = if args.no_cherry_pick?
+              Utils.safe_popen_read("git", "-C", tap.path, "merge-base", "origin/HEAD",
+                                    current_branch_head).strip
             else
-              FileUtils.remove_entry dir
+              current_branch_head || odie("Failed to get current branch head")
             end
+            odebug "Pull request merge-base: #{original_commit}"
+
+            unless args.no_commit?
+              unless args.no_cherry_pick?
+                # `original_commit` is the same for every pull request in one invocation.
+                replayed_onto = git_repo.head_ref
+                cherry_pick_pr!(user, repo, pr, path:    tap.path,
+                                                commits: pull_request_commits, head_sha:)
+              end
+              if args.autosquash? && !args.dry_run?
+                autosquash!(original_commit, tap:, cherry_picked: !args.no_cherry_pick?, replayed_onto:,
+                            verbose: args.verbose?, resolve: args.resolve?, reason: args.message)
+              end
+              signoff!(git_repo, pull_request: pr, dry_run: args.dry_run?) unless args.clean?
+            end
+
+            unless formulae_need_bottles?(tap, original_commit, pr_labels)
+              ohai "Skipping artifacts for ##{pr} as the formulae don't need bottles"
+              next
+            end
+
+            download_artifacts!(user, repo, pr, head_sha:)
+          end
+        ensure
+          if args.retain_bottle_dir? && GitHub::Actions.env_set?
+            ohai "Bottle files retained at:", dir
+            File.open(ENV.fetch("GITHUB_OUTPUT"), "a") do |f|
+              f.puts "bottle_path=#{dir}"
+            end
+          else
+            FileUtils.remove_entry dir
           end
         end
+      end
+
+      sig { params(user: String, repo: String, pull_request: String, head_sha: String).void }
+      def download_artifacts!(user, repo, pull_request, head_sha:)
+        workflows = args.workflows.presence || ["tests.yml"]
+        artifact_pattern = args.artifact_pattern || "bottles{,_*}"
+        workflows.each do |workflow|
+          workflow_run = GitHub.get_workflow_run(
+            user, repo, pull_request, workflow_id: workflow, artifact_pattern:, head_sha:
+          )
+          if args.ignore_missing_artifacts.present? &&
+             args.ignore_missing_artifacts&.include?(workflow) &&
+             workflow_run.first.blank?
+            # Ignore that workflow as it was not executed and we specified
+            # that we could skip it.
+            ohai "Ignoring workflow #{workflow} as requested by `--ignore-missing-artifacts`"
+            next
+          end
+
+          ohai "Downloading bottles for workflow: #{workflow}"
+
+          urls = GitHub.get_artifact_urls(workflow_run)
+          urls.each { |url| GitHub.download_artifact(url, pull_request) }
+        end
+
+        return if args.no_upload?
+
+        upload_args = ["pr-upload"]
+        upload_args << "--debug" if args.debug?
+        upload_args << "--verbose" if args.verbose?
+        upload_args << "--no-commit" if args.no_commit?
+        upload_args << "--dry-run" if args.dry_run?
+        upload_args << "--keep-old" if args.keep_old?
+        upload_args << "--warn-on-upload-failure" if args.warn_on_upload_failure?
+        upload_args << "--root-url=#{args.root_url}" if args.root_url
+        upload_args << "--root-url-using=#{args.root_url_using}" if args.root_url_using
+        Utils::BrewCommand.run!(*upload_args)
       end
 
       # Separates a commit message into subject, body and trailers.
@@ -385,68 +395,57 @@ module Homebrew
 
       sig {
         params(original_commit: String, tap: Tap, reason: T.nilable(String), verbose: T::Boolean, resolve: T::Boolean,
-               cherry_picked: T::Boolean).void
+               cherry_picked: T::Boolean, replayed_onto: T.nilable(String)).void
       }
-      def autosquash!(original_commit, tap:, reason: "", verbose: false, resolve: false, cherry_picked: false)
+      def autosquash!(original_commit, tap:, reason: "", verbose: false, resolve: false, cherry_picked: false,
+                      replayed_onto: nil)
         git_repo = tap.git_repository
 
-        commits = Utils.safe_popen_read("git", "-C", tap.path, "rev-list",
-                                        "--reverse", "#{original_commit}..HEAD").lines.map(&:strip)
-
-        # Generate a bidirectional mapping of commits <=> formula/cask files.
+        # Validate the whole series before resetting the branch or loading any packages.
         files_to_commits = T.let({}, T::Hash[String, T::Array[String]])
-        commits_to_files = commits.to_h do |commit|
-          files = Utils.safe_popen_read("git", "-C", tap.path, "diff-tree", "--diff-filter=AMD",
-                                        "-r", "--name-only", "#{commit}^", commit).lines.map(&:strip)
-          files.each do |file|
-            files_to_commits[file] ||= []
-            files_to_commits.fetch(file) << commit
-            tap_file = (tap.path/file).to_s
-            if tap_file.start_with?("#{tap.formula_dir}/", "#{tap.cask_dir}/") &&
-               File.extname(file) == ".rb"
-              next
-            end
+        Utils.safe_popen_read("git", "-C", tap.path, "rev-list", "--reverse", "--parents",
+                              "#{original_commit}..HEAD").each_line do |line|
+          commit, parent, second_parent = line.split
+          odie "Autosquash cannot squash merge commit #{commit}." if second_parent
+          odie "Autosquash requires a parent for each commit." if !commit || !parent
 
+          files = Utils.safe_popen_read("git", "-C", tap.path, "diff-tree", "-r", "--no-renames",
+                                        "--name-only", "-z", parent, commit).split("\0")
+          unless files.one?
+            odie <<~EOS
+              Autosquash requires each commit to modify exactly one file.
+                Commit: #{commit}
+                Files:  #{files.join " "}
+            EOS
+          end
+
+          file = files.fetch(0)
+          if File.extname(file) != ".rb" ||
+             !(tap.path/file).to_s.start_with?("#{tap.formula_dir}/", "#{tap.cask_dir}/")
             odie <<~EOS
               Autosquash can only squash commits that modify formula or cask files.
                 File:   #{file}
                 Commit: #{commit}
             EOS
           end
-          [commit, files]
+
+          (files_to_commits[file] ||= []) << commit
         end
 
         # Reset to state before cherry-picking.
         SystemCommand.safe_system "git", "-C", tap.path, "reset", "--hard", original_commit
 
-        # Iterate over every commit in the pull request series, but if we have to squash
-        # multiple commits into one, ensure that we skip over commits we've already squashed.
-        processed_commits = T.let([], T::Array[String])
-        commits.each do |commit|
-          next if processed_commits.include? commit
-
-          files = commits_to_files.fetch(commit)
-          if files.length == 1 && files_to_commits.fetch(files.fetch(0)).length == 1
-            # If there's a 1:1 mapping of commits to files, just cherry pick and (maybe) reword.
-            reword_package_commit(
-              commit, files.fetch(0), git_repo:, reason:, verbose:, resolve:
-            )
-            processed_commits << commit
-          elsif files.length == 1 && files_to_commits.fetch(files.fetch(0)).length > 1
-            # If multiple commits modify a single file, squash them down into a single commit.
-            file = files.fetch(0)
-            commits = files_to_commits.fetch(file)
-            squash_package_commits(commits, file, git_repo:, reason:, verbose:, resolve:)
-            processed_commits += commits
+        files_to_commits.each do |file, file_commits|
+          if file_commits.one?
+            reword_package_commit(file_commits.fetch(0), file, git_repo:, reason:, verbose:, resolve:)
           else
-            # We can't split commits (yet) so just raise an error.
-            odie <<~EOS
-              Autosquash can't split commits that modify multiple files.
-                Commit: #{commit}
-                Files:  #{files.join " "}
-            EOS
+            squash_package_commits(file_commits, file, git_repo:, reason:, verbose:, resolve:)
           end
         end
+      rescue SystemExit
+        # A rejected series has already been replayed onto the target branch.
+        SystemCommand.safe_system "git", "-C", tap.path, "reset", "--keep", replayed_onto if replayed_onto
+        raise
       rescue
         original_head = git_repo&.head_ref
         return if original_head.nil?
@@ -496,8 +495,27 @@ module Homebrew
         SystemCommand.safe_system "git", "-C", path, "fetch", "--quiet", "--force", "origin", commits.last
         commit_count = Utils.pluralize("commit", commits.count, include_count: true)
         ohai "Using #{commit_count} from ##{pull_request}"
+        original_commit = Utils.safe_popen_read("git", "-C", path, "rev-parse", "--verify", "HEAD").chomp
         Utils::Git.cherry_pick!(path, "--ff", "--allow-empty", *commits, verbose: args.verbose?,
                                                                          resolve: args.resolve?)
+
+        # Changes that cancel out on the pull request branch may survive a replay onto a newer base.
+        merge = SystemCommand.run("git", args: ["-C", path, "merge-tree", "--write-tree", original_commit, head_sha])
+        reason = case merge.exit_status
+        when 0
+          return if Utils.popen_read("git", "-C", path, "rev-parse", "--verify", "HEAD^{tree}") == merge.stdout &&
+                    $CHILD_STATUS.success?
+
+          "The cherry-picked tree does not match the merge of pull request ##{pull_request}. " \
+            "Check that the target branch is up to date."
+        when 1
+          "Pull request ##{pull_request} conflicts with the target branch."
+        else
+          "Could not compute the merge of pull request ##{pull_request} (this needs Git 2.38 or later)."
+        end
+
+        SystemCommand.safe_system "git", "-C", path, "reset", "--keep", original_commit
+        odie reason
       end
 
       sig { params(tap: Tap, original_commit: String, labels: T::Array[String]).returns(T::Boolean) }

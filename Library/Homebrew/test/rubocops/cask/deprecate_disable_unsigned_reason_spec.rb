@@ -5,41 +5,41 @@ require "rubocops/rubocop-cask"
 
 RSpec.describe RuboCop::Cop::Cask::DeprecateDisableUnsignedReason, :config do
   it "flags and autocorrects deprecate! with :unsigned" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask "foo" do
         deprecate! date: "2024-01-01", because: :unsigned
                                                 ^^^^^^^^^ Use `:fails_gatekeeper_check` instead of `:unsigned` for deprecate!/disable! reason.
       end
-    CASK
+    RUBY
 
-    expect_correction <<~CASK
+    expect_correction <<~RUBY
       cask "foo" do
         deprecate! date: "2024-01-01", because: :fails_gatekeeper_check
       end
-    CASK
+    RUBY
   end
 
   it "flags and autocorrects disable! with :unsigned" do
-    expect_offense <<~CASK
+    expect_offense <<~RUBY
       cask "bar" do
         disable! because: :unsigned
                           ^^^^^^^^^ Use `:fails_gatekeeper_check` instead of `:unsigned` for deprecate!/disable! reason.
       end
-    CASK
+    RUBY
 
-    expect_correction <<~CASK
+    expect_correction <<~RUBY
       cask "bar" do
         disable! because: :fails_gatekeeper_check
       end
-    CASK
+    RUBY
   end
 
   it "ignores other reasons" do
-    expect_no_offenses <<~CASK
+    expect_no_offenses <<~RUBY
       cask "baz" do
         deprecate! date: "2024-01-01", because: :discontinued
         disable! because: :no_longer_available
       end
-    CASK
+    RUBY
   end
 end

@@ -6,12 +6,6 @@
 
 
 class Cask::URL
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def path(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def scheme(*args, &block); end
-
-  sig { params(args: T.untyped, block: T.untyped).returns(String) }
+  sig { params(args: T.anything, block: T.untyped).returns(String) }
   def to_s(*args, &block); end
 end

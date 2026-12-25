@@ -6,7 +6,7 @@ require "rubocops/shared/depends_on_helper"
 module RuboCop
   module Cop
     module Cask
-      # This cop disallows checksums for an operating system that the cask's
+      # Disallows checksums for an operating system that the cask's
       # `depends_on` stanzas exclude. `brew bump` and CI skip that operating
       # system, so its checksums are never used and would silently go stale.
       # This includes `:no_check`, which is just as unused.
@@ -61,16 +61,8 @@ module RuboCop
               argument.pairs.filter_map do |pair|
                 next unless (key = symbol_key(pair))
 
-                os = if key.end_with?("_linux")
-                  :linux
-                else
-                  :macos
-                end
-                arch = if key.start_with?("arm")
-                  :on_arm
-                else
-                  :on_intel
-                end
+                os = key.end_with?("_linux") ? :linux : :macos
+                arch = key.start_with?("arm") ? :on_arm : :on_intel
                 [pair, os, [arch]]
               end
             elsif blocks.include?(:on_linux)

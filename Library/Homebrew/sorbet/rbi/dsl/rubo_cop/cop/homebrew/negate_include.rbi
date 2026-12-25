@@ -6,6 +6,13 @@
 
 
 class RuboCop::Cop::Homebrew::NegateInclude
-  sig { params(node: RuboCop::AST::Node, kwargs: T.untyped, block: T.untyped).returns(T.untyped) }
-  def negate_include_call?(node, **kwargs, &block); end
+  sig { params(node: ::RuboCop::AST::Node).returns(T.nilable([::RuboCop::AST::Node, ::RuboCop::AST::Node])) }
+  sig do
+    type_parameters(:U)
+      .params(
+        node: ::RuboCop::AST::Node,
+        block: T.proc.params(arg0: ::RuboCop::AST::Node, arg1: ::RuboCop::AST::Node).returns(T.type_parameter(:U))
+      ).returns(T.nilable(T.type_parameter(:U)))
+  end
+  def negate_include_call?(node, &block); end
 end

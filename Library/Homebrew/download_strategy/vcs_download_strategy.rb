@@ -1,7 +1,7 @@
 # typed: strict
 # frozen_string_literal: true
 
-require "sandbox"
+autoload :Sandbox, "sandbox"
 
 # @abstract Abstract superclass for all download strategies downloading from a version control system.
 class VCSDownloadStrategy < AbstractDownloadStrategy

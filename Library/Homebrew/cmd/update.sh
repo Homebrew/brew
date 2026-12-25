@@ -67,7 +67,7 @@ curl()
     CURL_EXECUTABLE="$("${HOMEBREW_LIBRARY}/Homebrew/shims/shared/curl" --homebrew=print-path)"
     if [[ -z "${CURL_EXECUTABLE}" ]]
     then
-      odie "Can't find a working Curl."
+      odie "Can't find a working Curl!"
     fi
   fi
   "${CURL_EXECUTABLE}" "$@"
@@ -80,7 +80,7 @@ git()
     GIT_EXECUTABLE="$("${HOMEBREW_LIBRARY}/Homebrew/shims/shared/git" --homebrew=print-path)"
     if [[ -z "${GIT_EXECUTABLE}" ]]
     then
-      odie "Can't find a working Git."
+      odie "Can't find a working Git!"
     fi
   fi
   # Disable Git hooks (e.g. a core.hooksPath set by `git lfs install`),
@@ -250,7 +250,7 @@ simulate_from_current_branch()
   fi
   if ! git merge-base --is-ancestor "${INITIAL_REVISION}" "${CURRENT_REVISION}"
   then
-    odie "Your ${DIR} HEAD is not a descendant of ${UPSTREAM_BRANCH}."
+    odie "Your ${DIR} HEAD is not a descendant of ${UPSTREAM_BRANCH}!"
   fi
 }
 
@@ -305,8 +305,10 @@ merge_or_rebase()
       stash save --include-untracked "${QUIET_ARGS[@]}"
     then
       odie <<EOS
-Homebrew could not stash changes in ${DIR}.
-Review your changes and stash or commit them before retrying.
+Could not \`git stash\` in ${DIR}.
+To keep your changes, stash or commit them. To discard them, run:
+  cd ${DIR}
+  git reset --hard origin/HEAD
 EOS
     fi
     git reset --hard "${QUIET_ARGS[@]}"
@@ -443,7 +445,7 @@ fetch_api_file()
   local lock_path="${HOMEBREW_PREFIX}/var/homebrew/locks/${cache_path##*/}.download.lock"
   if ! { mkdir -p "${lock_path%/*}" && exec 201>"${lock_path}"; } || ! _create_lock 201 "API download ${filename}"
   then
-    echo "Cannot lock ${filename} for download." >>"${update_failed_file}"
+    echo "Cannot lock ${filename} for download!" >>"${update_failed_file}"
     exec 201>&-
     return 1
   fi
@@ -500,7 +502,7 @@ fetch_api_file()
       rm -f "${etag_path}" "${etag_path}.url"
       if ! mv -f "${new_cache_path}" "${cache_path}"
       then
-        echo "Failed to replace ${cache_path}." >>"${update_failed_file}"
+        echo "Failed to replace ${cache_path}!" >>"${update_failed_file}"
         rm -f "${new_cache_path}" "${new_etag_path}"
         exec 201>&-
         return 1
@@ -536,7 +538,7 @@ fetch_api_file()
       fi
     fi
   else
-    echo "Failed to download ${last_json_url}." >>"${update_failed_file}"
+    echo "Failed to download ${last_json_url}!" >>"${update_failed_file}"
   fi
   exec 201>&-
 }
@@ -561,7 +563,7 @@ homebrew-update()
     case "${option}" in
       # Keep in sync with the `Cmd::Update` parser in `cmd/update.rb`.
       --merge)
-        odie "Calling the \`--merge\` switch is disabled. There is no replacement."
+        odie "Calling the \`--merge\` switch is disabled! There is no replacement."
         ;;
       --force) HOMEBREW_UPDATE_FORCE=1 ;;
       --simulate-from-current-branch)
@@ -601,10 +603,8 @@ homebrew-update()
   if [[ -e "${HOMEBREW_CELLAR}" && ! -w "${HOMEBREW_CELLAR}" ]]
   then
     odie <<EOS
-Homebrew cannot write to ${HOMEBREW_CELLAR}.
-If you own this installation, run:
+${HOMEBREW_CELLAR} is not writable. To fix this, run:
   sudo chown -R ${USER-\$(whoami)} ${HOMEBREW_CELLAR}
-For a managed installation, contact your administrator.
 EOS
   fi
 
@@ -617,10 +617,8 @@ EOS
   if [[ ! -w "${HOMEBREW_REPOSITORY}" ]]
   then
     odie <<EOS
-Homebrew cannot write to ${HOMEBREW_REPOSITORY}.
-If you own this installation, run:
+${HOMEBREW_REPOSITORY} is not writable. To fix this, run:
   sudo chown -R ${USER-\$(whoami)} ${HOMEBREW_REPOSITORY}
-For a managed installation, contact your administrator.
 EOS
   fi
 
@@ -661,7 +659,12 @@ To \`brew update\`, first run:${HOMEBREW_CORE_SHALLOW:+
   git -C "${HOMEBREW_CORE_REPOSITORY}" fetch --unshallow}${HOMEBREW_CASK_SHALLOW:+
   git -C "${HOMEBREW_CASK_REPOSITORY}" fetch --unshallow}
 Fetching the full history may take several minutes.
-In CI, use a full clone to avoid repeating this step.
+This restriction has been made on GitHub's request because updating shallow
+clones is an extremely expensive operation due to the tree layout and traffic of
+Homebrew/homebrew-core and Homebrew/homebrew-cask. We don't do this for you
+automatically to avoid repeatedly performing an expensive unshallow operation in
+CI systems (which should instead be fixed to not use shallow clones). Sorry for
+the inconvenience!
 EOS
   fi
 
@@ -977,9 +980,9 @@ EOS
         if [[ "${UPSTREAM_SHA_HTTP_CODE}" == "404" ]]
         then
           TAP="${DIR#"${HOMEBREW_LIBRARY}"/Taps/}"
-          echo "${TAP} does not exist. Run \`brew untap ${TAP}\` to remove it." >>"${update_failed_file}"
+          echo "${TAP} does not exist! Run \`brew untap ${TAP}\` to remove it." >>"${update_failed_file}"
         else
-          echo "Fetching ${DIR} failed." >>"${update_failed_file}"
+          echo "Fetching ${DIR} failed!" >>"${update_failed_file}"
 
           if [[ -f "${tmp_failure_file}" ]] &&
             [[ "$(cat "${tmp_failure_file}")" == "fatal: couldn't find remote ref refs/heads/${UPSTREAM_BRANCH_DIR}" ]]

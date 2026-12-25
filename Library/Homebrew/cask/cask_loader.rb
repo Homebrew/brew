@@ -369,6 +369,51 @@ module Cask
         end
       end
 
+      sig { params(dsl: DSL, data: Homebrew::API::CaskStruct).void }
+      def apply_install_stanzas(dsl, data)
+        dsl.auto_updates data.auto_updates if data.auto_updates?
+        dsl.conflicts_with(**data.conflicts_with_args) if data.conflicts?
+
+        data.renames.each do |from, to|
+          dsl.rename from, to
+        end
+
+        if data.depends_on?
+          args = data.depends_on_args
+          begin
+            dsl.depends_on(**args)
+          rescue MacOSVersion::Error => e
+            odebug "Ignored invalid macOS version dependency in cask '#{token}': #{args.inspect} (#{e.message})"
+            nil
+          end
+        end
+
+        if data.container?
+          dsl.container(nested: data.container_args[:nested],
+                        type:   data.container_args[:type])
+        end
+
+        data.artifacts(appdir: dsl.appdir).each do |key, args, kwargs, block|
+          unless DSL::ARTIFACT_DSL_METHODS.include?(key)
+            odebug "Ignoring unsupported artifact stanza '#{key}' in cask '#{token}'"
+            next
+          end
+
+          dsl.public_send(key, *args, **kwargs, &block)
+        end
+
+        if (caveats_string = data.caveats(appdir: dsl.appdir).presence)
+          dsl.caveats caveats_string
+        end
+
+        return unless data.caveats_rosetta
+
+        dsl.caveats do
+          T.bind(self, DSL::Caveats)
+          requires_rosetta
+        end
+      end
+
       private
 
       sig {
@@ -398,71 +443,31 @@ module Cask
           cask_options[:tap] = Tap.fetch(tap_string)
         end
 
+        loader = self
         api_cask = Cask.new(token, **cask_options) do
-          localised_cask_struct = if cask_struct.language_variations.empty?
+          data = if cask_struct.language_variations.empty?
             cask_struct
           else
             cask_struct.localise(cask.config.languages)
           end
+          version data.version
+          sha256 data.sha256
 
-          version localised_cask_struct.version
-          sha256 localised_cask_struct.sha256
-
-          url(*localised_cask_struct.url_args, **localised_cask_struct.url_kwargs)
-          localised_cask_struct.names.each do |cask_name|
+          url(*data.url_args, **data.url_kwargs)
+          data.names.each do |cask_name|
             name cask_name
           end
-          desc localised_cask_struct.desc if localised_cask_struct.desc?
-          homepage localised_cask_struct.homepage if localised_cask_struct.homepage?
+          desc data.desc if data.desc?
+          homepage data.homepage if data.homepage?
 
-          deprecate!(**localised_cask_struct.deprecate_args) if localised_cask_struct.deprecate?
-          disable!(**localised_cask_struct.disable_args) if localised_cask_struct.disable?
+          deprecate!(**data.deprecate_args) if data.deprecate?
+          disable!(**data.disable_args) if data.disable?
 
-          if (reason = localised_cask_struct.no_autobump_message)
+          if (reason = data.no_autobump_message)
             set_no_autobump(because: reason, from_metadata: cask.loaded_from_metadata?)
           end
 
-          auto_updates localised_cask_struct.auto_updates if localised_cask_struct.auto_updates?
-          conflicts_with(**localised_cask_struct.conflicts_with_args) if localised_cask_struct.conflicts?
-
-          localised_cask_struct.renames.each do |from, to|
-            rename from, to
-          end
-
-          if localised_cask_struct.depends_on?
-            args = localised_cask_struct.depends_on_args
-            begin
-              depends_on(**args)
-            rescue MacOSVersion::Error => e
-              odebug "Ignored invalid macOS version dependency in cask '#{token}': #{args.inspect} (#{e.message})"
-              nil
-            end
-          end
-
-          if localised_cask_struct.container?
-            container(nested: localised_cask_struct.container_args[:nested],
-                      type:   localised_cask_struct.container_args[:type])
-          end
-
-          localised_cask_struct.artifacts(appdir:).each do |key, args, kwargs, block|
-            unless DSL::ARTIFACT_DSL_METHODS.include?(key)
-              odebug "Ignoring unsupported artifact stanza '#{key}' in cask '#{token}'"
-              next
-            end
-
-            public_send(key, *args, **kwargs, &block)
-          end
-
-          if (caveats_string = localised_cask_struct.caveats(appdir:).presence)
-            caveats caveats_string
-          end
-
-          if localised_cask_struct.caveats_rosetta
-            caveats do
-              T.bind(self, DSL::Caveats)
-              requires_rosetta
-            end
-          end
+          loader.apply_install_stanzas(self, data)
         end
         api_cask.populate_from_api!(cask_struct, tap_git_head:)
         api_cask

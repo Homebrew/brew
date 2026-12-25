@@ -6,6 +6,17 @@
 
 
 class RuboCop::Cop::Homebrew::Blank
-  sig { params(node: RuboCop::AST::Node, kwargs: T.untyped, block: T.untyped).returns(T.untyped) }
-  def nil_or_empty?(node, **kwargs, &block); end
+  sig do
+    params(
+      node: ::RuboCop::AST::Node
+    ).returns(T.nilable([T.nilable(::RuboCop::AST::Node), T.nilable(::RuboCop::AST::Node)]))
+  end
+  sig do
+    type_parameters(:U)
+      .params(
+        node: ::RuboCop::AST::Node,
+        block: T.proc.params(arg0: T.nilable(::RuboCop::AST::Node), arg1: T.nilable(::RuboCop::AST::Node)).returns(T.type_parameter(:U))
+      ).returns(T.nilable(T.type_parameter(:U)))
+  end
+  def nil_or_empty?(node, &block); end
 end

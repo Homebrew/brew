@@ -25,6 +25,11 @@ module OS
           T::Array[Integer],
         )
 
+        sig { params(name: String).returns(Fiddle::Function) }
+        private_class_method def self.security_function(name)
+          function(name, FUNCTION_ARGUMENT_TYPES, Fiddle::TYPE_INT)
+        end
+
         # Validate every architecture, nested code and strict bundle structure.
         # https://developer.apple.com/documentation/security/static-code-validation-flags
         validation_flags = ((1 << 0) | (1 << 3) | (1 << 4))
@@ -62,11 +67,7 @@ module OS
 
           retained_pointer(pool) do |result|
             # https://developer.apple.com/documentation/security/secstaticcodecreatewithpath%28_%3A_%3A_%3A%29
-            function(
-              "SecStaticCodeCreateWithPath",
-              FUNCTION_ARGUMENT_TYPES,
-              Fiddle::TYPE_INT,
-            ).call(path_url, 0, result)
+            security_function("SecStaticCodeCreateWithPath").call(path_url, 0, result)
           end
         end
 
@@ -81,37 +82,21 @@ module OS
 
             requirement = retained_pointer(pool) do |result|
               # https://developer.apple.com/documentation/security/seccodecopydesignatedrequirement%28_%3A_%3A_%3A%29
-              function(
-                "SecCodeCopyDesignatedRequirement",
-                FUNCTION_ARGUMENT_TYPES,
-                Fiddle::TYPE_INT,
-              ).call(code, 0, result)
+              security_function("SecCodeCopyDesignatedRequirement").call(code, 0, result)
             end
             next if requirement.nil?
 
             # Validate sealed content against its own identity before trusting it.
             # https://developer.apple.com/documentation/security/secstaticcodecheckvalidity%28_%3A_%3A_%3A%29
-            next unless function(
-              "SecStaticCodeCheckValidity",
-              FUNCTION_ARGUMENT_TYPES,
-              Fiddle::TYPE_INT,
-            ).call(code, VALIDATION_FLAGS, requirement).zero?
+            next unless security_function("SecStaticCodeCheckValidity").call(code, VALIDATION_FLAGS,
+                                                                             requirement).zero?
 
             requirement_string = retained_pointer(pool) do |result|
-              function(
-                "SecRequirementCopyString",
-                FUNCTION_ARGUMENT_TYPES,
-                Fiddle::TYPE_INT,
-              ).call(requirement, 0, result)
+              security_function("SecRequirementCopyString").call(requirement, 0, result)
             end
             next if requirement_string.nil?
 
-            ObjectiveC.message_send(
-              requirement_string,
-              "UTF8String",
-              [],
-              Fiddle::TYPE_VOIDP,
-            ).to_s
+            ObjectiveC.utf8_string(requirement_string)
           end
         end
 
@@ -126,19 +111,12 @@ module OS
 
             compiled_requirement = retained_pointer(pool) do |result|
               # https://developer.apple.com/documentation/security/1394522-secrequirementcreatewithstring
-              function(
-                "SecRequirementCreateWithString",
-                FUNCTION_ARGUMENT_TYPES,
-                Fiddle::TYPE_INT,
-              ).call(requirement_string, 0, result)
+              security_function("SecRequirementCreateWithString").call(requirement_string, 0, result)
             end
             next if compiled_requirement.nil?
 
-            status = function(
-              "SecStaticCodeCheckValidity",
-              FUNCTION_ARGUMENT_TYPES,
-              Fiddle::TYPE_INT,
-            ).call(code, VALIDATION_FLAGS, compiled_requirement)
+            status = security_function("SecStaticCodeCheckValidity").call(code, VALIDATION_FLAGS,
+                                                                          compiled_requirement)
             next true if status.zero?
 
             false if status == REQUIREMENT_FAILED_STATUS

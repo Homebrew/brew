@@ -51,6 +51,13 @@ RSpec.describe Homebrew::Cmd::UnlinkCmd do
     end
   end
 
+  it "fails for a cask whose installed caskfile cannot be loaded", :cask, :no_api do
+    InstallHelper.stub_cask_installation(cask)
+    cask.installed_caskfile&.write("not json")
+
+    expect { cmd.run }.to raise_error(Cask::CaskUnreadableError, /try reinstalling it/)
+  end
+
   context "with a linked formula" do
     before do
       setup_test_formula "testball", tab_attributes: { installed_on_request: true }

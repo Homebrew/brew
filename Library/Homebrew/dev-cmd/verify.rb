@@ -118,37 +118,13 @@ module Homebrew
         failures = {}
         # The bottle and manifest checksums that the tap and the registry give for each formula and tag.
         checksums = {}
-        # Its own manifest holds a bottle's attestation; a bottle block names only the
-        # index listing it, which has to be there before that manifest can be named.
-        manifest_resources = [:github_packages_manifest_resource, :github_packages_platform_manifest_resource]
         bottles.each_slice(BOTTLES_PER_FETCH) do |slice|
-          fetched_manifests = {}
           fetch_started = Time.now
-          manifest_resources.each do |manifest_resource|
-            slice.each do |bottle|
-              manifest = bottle.public_send(manifest_resource)
-              next if manifest.nil? || (!args.force? && manifest.downloaded_and_valid?)
-
-              download_queue.enqueue(manifest)
-              fetched_manifests[manifest.cached_download] = manifest
-            rescue Resource::BottleManifest::Error, ChecksumMismatchError
-              # Reported for the bottle below.
-              next
-            end
-            # A manifest that cannot be fetched fails its bottle below and not the run.
-            download_queue.fetch(allow_failures: true)
-          end
+          fetched_manifests = fetch_manifests(slice, download_queue)
           fetch_seconds += Time.now - fetch_started
 
           slice.each do |bottle|
-            manifest = bottle.github_packages_platform_manifest_resource
-            # Without its index, a bottle that a bottle block names has no manifest to name either.
-            if bottle.github_packages_manifest_resource && !manifest&.downloaded_and_valid?
-              raise Resource::BottleManifest::Error, "The manifest that holds its attestation could not be fetched."
-            end
-
-            checksums[[bottle.name, bottle.tag.to_sym]] = [bottle.resource.checksum.to_s, manifest&.checksum.to_s]
-            attestation = Homebrew::Attestation.check_formula_attestation(bottle)
+            attestation = verify_bottle(bottle, checksums)
             verified += 1
             # A catalogue of statements does not fit in memory either.
             attestations << attestation if tap.nil?
@@ -172,16 +148,11 @@ module Homebrew
 
               #{e}
             ERR
-          ensure
-            # A catalogue of manifests, each with its tab or bundle, does not fit in memory.
-            [manifest, bottle.github_packages_manifest_resource].each do |resource|
-              resource&.manifest_annotations = nil
-            end
           end
 
           manifests_fetched += fetched_manifests.count
           # Every lookup of a download lists the cache, which a catalogue of manifests makes slow.
-          fetched_manifests.each_value(&:clear_cache) if tap
+          fetched_manifests.each(&:clear_cache) if tap
         end
         download_queue.shutdown
 
@@ -223,6 +194,54 @@ module Homebrew
           EOS
         end
         Homebrew.failed = true if failures.any?
+      end
+
+      private
+
+      sig {
+        params(slice: T::Array[::Bottle], download_queue: Homebrew::DownloadQueue)
+          .returns(T::Array[Resource::BottleManifest])
+      }
+      def fetch_manifests(slice, download_queue)
+        # Its own manifest holds a bottle's attestation; a bottle block names only the
+        # index listing it, which has to be there before that manifest can be named.
+        manifest_resources = [:github_packages_manifest_resource, :github_packages_platform_manifest_resource]
+        fetched_manifests = {}
+        manifest_resources.each do |manifest_resource|
+          slice.each do |bottle|
+            manifest = bottle.public_send(manifest_resource)
+            next if manifest.nil? || (!args.force? && manifest.downloaded_and_valid?)
+
+            download_queue.enqueue(manifest)
+            fetched_manifests[manifest.cached_download] = manifest
+          rescue Resource::BottleManifest::Error, ChecksumMismatchError
+            # Reported for the bottle below.
+            next
+          end
+          # A manifest that cannot be fetched fails its bottle below and not the run.
+          download_queue.fetch(allow_failures: true)
+        end
+        fetched_manifests.values
+      end
+
+      sig {
+        params(bottle: ::Bottle, checksums: T::Hash[[String, Symbol], T.nilable([String, String])])
+          .returns(T::Hash[String, T.anything])
+      }
+      def verify_bottle(bottle, checksums)
+        manifest = bottle.github_packages_platform_manifest_resource
+        # Without its index, a bottle that a bottle block names has no manifest to name either.
+        if bottle.github_packages_manifest_resource && !manifest&.downloaded_and_valid?
+          raise Resource::BottleManifest::Error, "The manifest that holds its attestation could not be fetched."
+        end
+
+        checksums[[bottle.name, bottle.tag.to_sym]] = [bottle.resource.checksum.to_s, manifest&.checksum.to_s]
+        Homebrew::Attestation.check_formula_attestation(bottle)
+      ensure
+        # A catalogue of manifests, each with its tab or bundle, does not fit in memory.
+        [manifest, bottle.github_packages_manifest_resource].each do |resource|
+          resource&.manifest_annotations = nil
+        end
       end
     end
   end

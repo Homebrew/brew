@@ -3,9 +3,7 @@
 
 require "rubocops/uses_from_macos"
 
-RSpec.describe RuboCop::Cop::FormulaAudit::ProvidedByMacos do
-  subject(:cop) { described_class.new }
-
+RSpec.describe RuboCop::Cop::FormulaAudit::ProvidedByMacos, :config do
   it "fails for formulae not in PROVIDED_BY_MACOS_FORMULAE list" do
     expect_offense(<<~RUBY)
       class Baz < Formula
@@ -13,7 +11,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ProvidedByMacos do
         homepage "https://brew.sh"
 
         keg_only :provided_by_macos
-        ^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/ProvidedByMacos: Formulae that are `keg_only :provided_by_macos` should be added to the `PROVIDED_BY_MACOS_FORMULAE` list (in the Homebrew/brew repository)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^ Formulae that are `keg_only :provided_by_macos` should be added to the `PROVIDED_BY_MACOS_FORMULAE` list (in the Homebrew/brew repository)
       end
     RUBY
   end

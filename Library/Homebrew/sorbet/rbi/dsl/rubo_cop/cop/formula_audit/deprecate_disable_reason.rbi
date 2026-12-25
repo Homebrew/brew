@@ -8,11 +8,14 @@
 class RuboCop::Cop::FormulaAudit::DeprecateDisableReason
   sig do
     params(
-      node: RuboCop::AST::Node,
-      pattern: T.any(String, Symbol),
-      kwargs: T.untyped,
-      block: T.untyped
-    ).returns(T.untyped)
+      node: ::RuboCop::AST::Node
+    ).returns(T::Enumerator[T.any(::RuboCop::AST::StrNode, ::RuboCop::AST::SymbolNode)])
   end
-  def reason(node, *pattern, **kwargs, &block); end
+  sig do
+    params(
+      node: ::RuboCop::AST::Node,
+      block: T.proc.params(arg0: T.any(::RuboCop::AST::StrNode, ::RuboCop::AST::SymbolNode)).void
+    ).void
+  end
+  def reason(node, &block); end
 end

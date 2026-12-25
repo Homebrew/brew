@@ -256,6 +256,13 @@ RSpec.describe GitHubPackages do
     end
   end
 
+  it "rejects an unknown bottle architecture before building a manifest" do
+    tag = Utils::Bottles::Tag.from_symbol(:arm64_linux)
+
+    expect { described_class.new.bottle_platform(tag, { "arch" => "unknown" }) }
+      .to raise_error(TypeError, /unknown tab.*arch/)
+  end
+
   describe "#build_image" do
     subject(:image_builder) do
       described_class.new.tap { |packages| allow(packages).to receive(:validate_schema!) }
@@ -468,6 +475,17 @@ RSpec.describe GitHubPackages do
         expect { build_image([bundle]) }.not_to raise_error
       end
 
+      it "reports an OCI schema that fails to download" do
+        # Without `--fail`, curl succeeds and outputs the body of an HTTP error.
+        allow(Utils::Curl).to receive(:curl_output) do |*args|
+          instance_double(SystemCommand::Result, success?: args.exclude?("--fail"), stdout: "429: Too Many Requests",
+                                                 stderr: "curl: (22) The requested URL returned error: 429\n")
+        end
+
+        expect { github_packages.load_schemas! }
+          .to raise_error(RuntimeError, %r{https://.+/content-descriptor\.json download failed!\n.+ error: 429})
+      end
+
       it "records the size of a manifest holding a bundle with multi-byte characters in bytes" do
         # `actions/attest` writes the dash that opens a checkpoint signature line unescaped.
         allow(Homebrew::Attestation).to receive(:verify_bottle_bundles).and_return(["\u2014", {}])
@@ -481,7 +499,7 @@ RSpec.describe GitHubPackages do
         allow(Digest::SHA256).to receive(:file).and_call_original
 
         expect { build_image([bundle]) }.to raise_error(SystemExit).and output(
-          /gmp--6\.3\.0\.arm64_linux\.bottle\.1\.tar\.gz has no valid attestation bundle\.\n.*None of in-toto/m,
+          /gmp--6\.3\.0\.arm64_linux\.bottle\.1\.tar\.gz has no valid attestation bundle!\n.*None of in-toto/m,
         ).to_stderr
       end
 
@@ -502,7 +520,7 @@ RSpec.describe GitHubPackages do
       it "refuses a manifest too large for GitHub Packages" do
         stub_const("GitHubPackages::MANIFEST_SIZE_LIMIT", bundle.bytesize)
 
-        expect { build_image([bundle]) }.to raise_error(RuntimeError, "Image manifest too large.")
+        expect { build_image([bundle]) }.to raise_error(RuntimeError, "Image manifest too large!")
       end
     end
 

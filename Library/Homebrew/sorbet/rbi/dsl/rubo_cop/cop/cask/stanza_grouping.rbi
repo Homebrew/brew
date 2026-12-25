@@ -6,9 +6,9 @@
 
 
 class RuboCop::Cop::Cask::StanzaGrouping
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def cask_node(*args, &block); end
+  sig { returns(::RuboCop::AST::BlockNode) }
+  def cask_node; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def toplevel_stanzas(*args, &block); end
+  sig { returns(T::Array[::RuboCop::Cask::AST::Stanza]) }
+  def toplevel_stanzas; end
 end

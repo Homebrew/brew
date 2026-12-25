@@ -85,6 +85,49 @@ RSpec.describe Homebrew::TestBot::PackagesDetect do
     end
   end
 
+  describe "::changed_packages" do
+    sig { returns(Tap) }
+    let(:tap) { Tap.fetch("thirdparty/names") }
+
+    before do
+      allow(tap).to receive(:path).and_return(path)
+      commit_tap(tap, "Initial tap", initial: true, empty: true)
+    end
+
+    it "rejects file names containing control characters" do
+      write_test_file(tap.cask_dir/"app\nother.rb", "# cask")
+      commit_tap(tap, "Add a cask")
+
+      expect { described_class.changed_packages(tap, "HEAD~..HEAD") }.to raise_error(/Invalid file name/)
+    end
+
+    test_each(%w[Casks Formula]) do |directory|
+      it "rejects package names containing a comma in #{directory}" do
+        write_test_file(path/directory/"foo,bar.rb", "# package")
+        commit_tap(tap, "Add a package")
+
+        expect { described_class.changed_packages(tap, "HEAD~..HEAD") }.to raise_error(/Invalid package name/)
+      end
+    end
+
+    it "allows deleting a package with a comma in its name" do
+      write_test_file(path/"Casks/foo,bar.rb", "# package")
+      commit_tap(tap, "Add a package")
+      (path/"Casks/foo,bar.rb").unlink
+      commit_tap(tap, "Delete a package")
+
+      expect(described_class.changed_packages(tap, "HEAD~..HEAD")).to include(cask: [[], [], [/foo,bar\z/]])
+    end
+
+    it "escapes misplaced file names in annotations" do
+      write_test_file(path/"app,other.rb", "# misplaced")
+      commit_tap(tap, "Add a misplaced cask")
+
+      expect { described_class.changed_packages(tap, "HEAD~..HEAD", check_cask_paths: true) }
+        .to raise_error(/wrong directory/).and output(/^::error file=app%2Cother\.rb::/).to_stdout
+    end
+  end
+
   context "when origin/HEAD is missing" do
     sig { returns(Tap) }
     subject(:test_tap) { Tap.fetch("thirdparty/queued") }

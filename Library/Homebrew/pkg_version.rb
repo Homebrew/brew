@@ -17,7 +17,13 @@ class PkgVersion
   sig { returns(Integer) }
   attr_reader :revision
 
-  delegate [:major, :minor, :patch, :major_minor, :major_minor_patch] => :version
+  delegate [:major, :minor, :patch] => :version
+
+  sig { returns(Version) }
+  def major_minor = version.major_minor
+
+  sig { returns(Version) }
+  def major_minor_patch = version.major_minor_patch
 
   sig { params(path: String).returns(PkgVersion) }
   def self.parse(path)

@@ -818,7 +818,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
   end
 
   def expect_prefetched_cask_upgrade(cmd, casks, installers: [], errors: [], ordered: false)
-    expectation = expect(cmd).to receive(:upgrade_outdated_casks!)
+    expectation = receive(:upgrade_outdated_casks!)
                   .with(
                     casks,
                     skip_prefetch:              true,
@@ -828,7 +828,7 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
                     prefetched_cask_installers: installers,
                   )
     expectation.ordered if ordered
-    expectation.and_return(true)
+    expect(cmd).to expectation.and_return(true)
   end
 
   def expect_prefetched_formula_upgrade(cmd, formulae)

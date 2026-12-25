@@ -244,7 +244,7 @@ module GitHub
       rescue
         nil
       end
-      message = json&.[]("message") || "curl failed. #{errors}"
+      message = json&.[]("message") || "curl failed! #{errors}"
 
       meta = {}
       headers.lines.each do |l|

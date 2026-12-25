@@ -4,7 +4,7 @@
 module RuboCop
   module Cop
     module Cask
-      # This cop disallows bare operating-system dependencies inside OS blocks.
+      # Disallows bare operating-system dependencies inside OS blocks.
       # It also disallows Linux dependencies inside architecture-only blocks,
       # where the DSL ignores their platform restriction. macOS dependencies
       # remain allowed there because they change the cask's supported platforms.
@@ -18,6 +18,8 @@ module RuboCop
 
         RESTRICT_ON_SEND = [:depends_on].freeze
 
+        # Cask DSL calls have no receiver, so they are never `csend` nodes.
+        # rubocop:disable InternalAffairs/OnSendWithoutOnCSend
         sig { params(node: RuboCop::AST::SendNode).void }
         def on_send(node)
           return if node.receiver
@@ -26,6 +28,7 @@ module RuboCop
 
           add_offense(node, message: format(MSG, os_name: OS_DISPLAY_NAMES.fetch(os)))
         end
+        # rubocop:enable InternalAffairs/OnSendWithoutOnCSend
 
         private
 

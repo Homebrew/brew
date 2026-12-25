@@ -111,75 +111,12 @@ module Homebrew
         bucket.each do |formula_or_cask|
           case formula_or_cask
           when Formula
-            formula = formula_or_cask
-            ref = formula.reloadable_ref
+            ref = formula_or_cask.reloadable_ref
 
             os_arch_combinations.each do |os, arch|
               SimulateSystem.with(os:, arch:) do
-                spec = args.HEAD? ? :head : :stable
-                formula = if ref.is_a?(Pathname)
-                  Formulary.from_path(ref, spec)
-                else
-                  Formulary.factory(ref, spec)
-                end
-
-                formula.print_tap_action verb: "Fetching"
-
-                if args.test?
-                  formula = Homebrew::API::Formula.source_download_formula(formula) if formula.loaded_from_api?
-                  formula.enqueue_resources_and_patches(download_queue:, test: true)
-                end
-
-                fetched_bottle = false
-                if fetch_bottle?(
-                  formula,
-                  force_bottle:               args.force_bottle?,
-                  bottle_tag:                 args.bottle_tag&.to_sym,
-                  build_from_source_formulae: args.build_from_source_formulae,
-                  os:                         args.os&.to_sym,
-                  arch:                       args.arch&.to_sym,
-                )
-                  begin
-                    formula.clear_cache if args.force?
-
-                    bottle_tag = Utils::Bottles::Tag.from_arg(args.bottle_tag&.to_sym, os:, arch:)
-
-                    bottle = formula.bottle_for_tag(bottle_tag)
-
-                    if bottle.nil?
-                      message = "The loaded metadata for #{formula.full_name} has no bottle for tag #{bottle_tag}."
-                      message += "\nAPI metadata covers only the host platform." if formula.loaded_from_internal_api?
-                      opoo message
-                      next
-                    end
-
-                    if (manifest_resource = bottle.github_packages_manifest_resource)
-                      download_queue.enqueue(manifest_resource)
-                    end
-                    download_queue.enqueue(bottle)
-                  rescue Interrupt
-                    raise
-                  rescue => e
-                    raise if Homebrew::EnvConfig.developer?
-
-                    fetched_bottle = false
-                    onoe e.message
-                    opoo "Bottle fetch failed, fetching the source instead."
-                  else
-                    fetched_bottle = true
-                  end
-                end
-
-                next if fetched_bottle
-
-                formula = Homebrew::API::Formula.source_download_formula(formula) if formula.loaded_from_api?
-
-                if (resource = formula.resource)
-                  download_queue.enqueue(resource)
-                end
-
-                formula.enqueue_resources_and_patches(download_queue:)
-                fetch_hook_formulae << formula if [os, arch] == current_os_arch
+                formula = enqueue_formula(ref, os:, arch:)
+                fetch_hook_formulae << formula if formula && [os, arch] == current_os_arch
               end
             end
           when Cask::Cask
@@ -194,6 +131,65 @@ module Homebrew
         fetch_hook_formulae.each { |formula| run_fetch_hook(formula) }
       ensure
         download_queue.shutdown
+      end
+
+      sig { params(ref: T.any(String, Pathname), os: Symbol, arch: Symbol).returns(T.nilable(Formula)) }
+      def enqueue_formula(ref, os:, arch:)
+        spec = args.HEAD? ? :head : :stable
+        formula = if ref.is_a?(Pathname)
+          Formulary.from_path(ref, spec)
+        else
+          Formulary.factory(ref, spec)
+        end
+
+        formula.print_tap_action verb: "Fetching"
+
+        if args.test?
+          formula = Homebrew::API::Formula.source_download_formula(formula) if formula.loaded_from_api?
+          formula.enqueue_resources_and_patches(download_queue:, test: true)
+        end
+
+        if fetch_bottle?(
+          formula,
+          force_bottle:               args.force_bottle?,
+          bottle_tag:                 args.bottle_tag&.to_sym,
+          build_from_source_formulae: args.build_from_source_formulae,
+          os:                         args.os&.to_sym,
+          arch:                       args.arch&.to_sym,
+        )
+          begin
+            formula.clear_cache if args.force?
+
+            bottle_tag = Utils::Bottles::Tag.from_arg(args.bottle_tag&.to_sym, os:, arch:)
+
+            bottle = formula.bottle_for_tag(bottle_tag)
+
+            if bottle.nil?
+              message = "The loaded metadata for #{formula.full_name} has no bottle for tag #{bottle_tag}."
+              message += "\nAPI metadata covers only the host platform." if formula.loaded_from_internal_api?
+              opoo message
+              return
+            end
+
+            enqueue_bottle(bottle)
+          rescue => e
+            raise if Homebrew::EnvConfig.developer?
+
+            onoe e.message
+            opoo "Bottle fetch failed, fetching the source instead."
+          else
+            return
+          end
+        end
+
+        formula = Homebrew::API::Formula.source_download_formula(formula) if formula.loaded_from_api?
+
+        if (resource = formula.resource)
+          download_queue.enqueue(resource)
+        end
+
+        formula.enqueue_resources_and_patches(download_queue:)
+        formula
       end
 
       sig { params(cask: Cask::Cask).returns(T::Array[Cask::Download]) }
@@ -231,10 +227,8 @@ module Homebrew
               next
             end
 
-            languages = (loaded_cask.languages if args.all_platforms?)
-            languages = [nil] if languages.blank?
-
-            languages.each do |language|
+            languages = loaded_cask.languages if args.all_platforms?
+            (languages.presence || [nil]).each do |language|
               localized_cask = loaded_cask
               if language
                 # Copy per language: `Cask::Download` reads `sha256`/`url`
@@ -251,10 +245,7 @@ module Homebrew
 
               next unless enqueued_urls.add?(localized_cask.url.to_s)
 
-              downloads << Cask::Download.new(
-                localized_cask,
-                require_sha: Homebrew::EnvConfig.cask_opts_require_sha?,
-              )
+              downloads << Cask::Download.new(localized_cask, require_sha: Homebrew::EnvConfig.cask_opts_require_sha?)
             end
           end
         end
@@ -268,6 +259,17 @@ module Homebrew
       def run_fetch_hook(formula)
         formula = Homebrew::API::Formula.source_download_formula(formula) if formula.loaded_from_api?
         return unless formula.fetch_defined?
+
+        unsupported_os_requirement = formula.requirements.find do |requirement|
+          next if requirement.optional?
+          next if requirement.test? && !requirement.build?
+
+          (requirement.is_a?(MacOSRequirement) || requirement.is_a?(LinuxRequirement)) && !requirement.satisfied?
+        end
+        if unsupported_os_requirement
+          odebug "Not running #{formula.full_name}'s `fetch` as it requires #{unsupported_os_requirement.display_s}"
+          return
+        end
 
         missing_dependencies = formula.recursive_dependencies do |_dependent, dependency|
           next Dependable::PRUNE if dependency.implicit? || dependency.optional?
@@ -293,6 +295,14 @@ module Homebrew
       end
 
       private
+
+      sig { params(bottle: Bottle).void }
+      def enqueue_bottle(bottle)
+        if (manifest_resource = bottle.github_packages_manifest_resource)
+          download_queue.enqueue(manifest_resource)
+        end
+        download_queue.enqueue(bottle)
+      end
 
       sig { returns(T::Boolean) }
       def enqueue_api_formula_bottles?
@@ -329,10 +339,7 @@ module Homebrew
           ohai "Fetching #{name} from #{CoreTap.instance}"
           bottle.clear_cache if args.force?
 
-          if (manifest_resource = bottle.github_packages_manifest_resource)
-            download_queue.enqueue(manifest_resource)
-          end
-          download_queue.enqueue(bottle)
+          enqueue_bottle(bottle)
         end
         true
       end

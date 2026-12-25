@@ -218,6 +218,32 @@ RSpec.describe Cask::CaskLoader, :cask do
     end
   end
 
+  describe "::find_cask_in_tap" do
+    let(:tap) { CoreCaskTap.instance }
+
+    context "when using the API" do
+      before do
+        tokens = %w[local-caffeine font-foo]
+        allow(Homebrew::API).to receive(:cask_tokens).and_return(tokens)
+        allow(Homebrew::API).to receive(:cask_token?) { |token| tokens.include?(token) }
+        tap.clear_cache
+      end
+
+      after { tap.clear_cache }
+
+      it "returns the same paths as the tap's cask files", :aggregate_failures do
+        expect(described_class.find_cask_in_tap("local-caffeine", tap)).to eq tap.cask_dir/"l/local-caffeine.rb"
+        tap.cask_files_by_name.each do |token, path|
+          expect(described_class.find_cask_in_tap(token, tap)).to eq path
+        end
+      end
+
+      it "returns an unsharded path for an unknown cask" do
+        expect(described_class.find_cask_in_tap("missing", tap)).to eq tap.cask_dir/"missing.rb"
+      end
+    end
+  end
+
   describe "::load_from_installed_caskfile" do
     let(:caskfile) do
       (Cask::Caskroom.path/"stubbed/.metadata/1.0/20250101000000.000/Casks").tap(&:mkpath)/"stubbed.json"
@@ -787,6 +813,13 @@ RSpec.describe Cask::CaskLoader, :cask do
 
       expect(described_class.resolve_installed_artifacts(token, nil, tap:)).to eq([])
     end
+
+    it "returns empty artifacts when the recorded tap is untrusted" do
+      tap = Tap.fetch("thirdparty", "untrusted")
+      allow(described_class).to receive(:load).with("#{tap}/cask", warn: false).and_raise(Homebrew::UntrustedTapError)
+
+      expect(described_class.resolve_installed_artifacts("cask", nil, tap:)).to eq([])
+    end
   end
 
   describe "::recover_from_installed_caskfile" do
@@ -822,6 +855,15 @@ RSpec.describe Cask::CaskLoader, :cask do
           [{ app: ["Recoverable.app"] }],
         ])
       end
+    end
+
+    it "uses the current source when neither the receipt nor the fallback cask has artifacts" do
+      caskfile = caskroom/"no-receipt/.metadata/1.0/20250101000000.000/Casks/no-receipt.rb"
+      allow(described_class).to receive(:resolve_installed_artifacts).and_return([{ app: ["Current.app"] }])
+
+      recovered_cask = described_class.recover_from_installed_caskfile(caskfile, fallback_cask: Cask::Cask.new("no-receipt"))
+
+      expect(recovered_cask&.artifacts_list(uninstall_only: true)).to eq([{ app: ["Current.app"] }])
     end
 
     context "with missing uninstall flight blocks" do

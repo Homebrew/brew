@@ -27,7 +27,7 @@ module Homebrew
       sig { override.void }
       def run
         tiers = GitHub.sponsorship_tiers("Homebrew")
-        odie "No sponsorship tiers found." if tiers.empty?
+        odie "No sponsorship tiers found!" if tiers.empty?
 
         sponsorships = GitHub.sponsorships("Homebrew").map do |s|
           {
@@ -48,7 +48,7 @@ module Homebrew
           "[Patreon](https://www.patreon.com/homebrew)"             => Sponsors.patreon,
         }
         unless sponsorships_by_platform.values.flatten.any? { |s| s[:monthly_amount].positive? }
-          odie "No sponsorship amounts found. Ensure you have sufficient permissions."
+          odie "No sponsorship amounts found! Ensure you have sufficient permissions!"
         end
         named_sponsors = []
         logo_sponsors = []
@@ -76,12 +76,7 @@ module Homebrew
 
             next unless applicable_tiers.any? { |tier| tier[:description].match?(/\blogo\b/i) }
 
-            unless [s[:logo], s[:url]].all? do |url|
-              uri = URI.parse(url)
-              uri.is_a?(URI::HTTPS) && uri.host.present? && !url.match?(/[[:space:]()<>\\]/)
-            rescue URI::InvalidURIError
-              false
-            end
+            if !valid_link?(s[:logo]) || !valid_link?(s[:url])
               opoo "Invalid logo or profile URL for #{escaped_name}."
               next
             end
@@ -113,6 +108,16 @@ module Homebrew
         else
           puts "List of sponsors updated in the README."
         end
+      end
+
+      private
+
+      sig { params(url: String).returns(T::Boolean) }
+      def valid_link?(url)
+        uri = URI.parse(url)
+        uri.is_a?(URI::HTTPS) && uri.host.present? && !url.match?(/[[:space:]()<>\\]/)
+      rescue URI::InvalidURIError
+        false
       end
     end
   end

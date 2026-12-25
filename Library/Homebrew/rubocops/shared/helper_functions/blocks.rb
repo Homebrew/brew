@@ -12,7 +12,7 @@ module RuboCop
         return if node.nil?
 
         node.each_child_node(:block) do |block_node|
-          next if block_node.method_name != block_name
+          next unless block_node.method?(block_name)
 
           @offensive_node = block_node
           return block_node
@@ -80,8 +80,8 @@ module RuboCop
       sig { params(node: RuboCop::AST::BlockNode, method_name: Symbol).returns(T::Boolean) }
       def block_method_called_in_block?(node, method_name)
         node.body.each_child_node do |call_node|
-          next if !call_node.block_type? && !call_node.send_type?
-          next if call_node.method_name != method_name
+          next unless call_node.type?(:block, :send)
+          next unless call_node.method?(method_name)
 
           @offensive_node = call_node
           return true
@@ -93,12 +93,12 @@ module RuboCop
       # Check if the node itself is the method.
       sig { params(node: RuboCop::AST::Node, method_name: Symbol).returns(T::Boolean) }
       def method_called?(node, method_name)
-        if node.is_a?(RuboCop::AST::SendNode) && node.method_name == method_name
+        if node.is_a?(RuboCop::AST::SendNode) && node.method?(method_name)
           offending_node(node)
           return true
         end
         node.each_child_node(:send) do |call_node|
-          next if call_node.method_name != method_name
+          next unless call_node.method?(method_name)
 
           offending_node(call_node)
           return true

@@ -145,7 +145,7 @@ module Homebrew
       sig { params(cask: Cask::Cask).returns(T::Array[String]) }
       def resolve_patterns_from_cask(cask)
         app_artifact = cask.artifacts.find { |a| a.is_a?(Cask::Artifact::App) }
-        if app_artifact
+        if app_artifact.is_a?(Cask::Artifact::App)
           return patterns_from_app_paths([app_artifact.target])
         end
 

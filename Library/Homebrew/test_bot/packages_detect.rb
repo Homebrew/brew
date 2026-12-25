@@ -91,6 +91,8 @@ module Homebrew
         changes.split("\0").each_slice(2) do |entry|
           status = entry.fetch(0)
           file = entry.fetch(1)
+          # `GITHUB_OUTPUT` and workflow commands are line-based.
+          raise "Invalid file name: #{file.inspect}" if file.match?(/[[:cntrl:]]/)
 
           if tap.cask_file?(file)
             by_status = packages.fetch(:cask)
@@ -102,11 +104,18 @@ module Homebrew
           else
             next
           end
-          (by_status[status] ||= []) << tap.formula_file_to_name(Pathname(file))
+
+          name = tap.formula_file_to_name(Pathname(file))
+          # Package lists in `GITHUB_OUTPUT` are comma-separated.
+          raise "Invalid package name: #{name.inspect}" if status != "D" && name.include?(",")
+
+          (by_status[status] ||= []) << name
         end
 
         if misplaced.any?
-          misplaced.each { |file| puts "::error file=#{file}::File is in wrong directory." }
+          misplaced.each do |file|
+            puts "::error file=#{GitHub::Actions.escape_property(file)}::File is in wrong directory."
+          end
           raise "Found Ruby files in wrong directory:\n#{misplaced.join("\n")}"
         end
 
@@ -136,17 +145,19 @@ module Homebrew
 
         github_sha = ENV.fetch("GITHUB_SHA", nil)
         if github_repository.blank? || github_sha.blank? || github_ref.blank?
-          missing = %w[GITHUB_REPOSITORY GITHUB_SHA GITHUB_REF].select { |key| ENV[key].blank? }.join(", ")
+          missing = %w[GITHUB_REPOSITORY GITHUB_SHA GITHUB_REF].select { |key| ENV[key].blank? }
+          docker_flags = missing.map { |key| "--env #{key}" }.join(" ")
           if GitHub::Actions.env_set?
             odie <<~EOS
-              Missing GitHub Actions environment variables: #{missing}
-              If running in a container, pass these variables through to it.
+              Missing GitHub Actions environment variables: #{missing.join(", ")}
+              If running in a container, pass them through to it:
+                docker run #{docker_flags}
             EOS
           elsif ENV["CI"]
             onoe <<~EOS
               Unknown CI provider.
-              If this is GitHub Actions in a container, pass these variables through to it:
-                #{missing}
+              If this is GitHub Actions in a container, pass its variables through to it:
+                docker run #{docker_flags}
             EOS
           elsif @tap
             if @tap.git_repository.origin_branch_name
@@ -248,7 +259,7 @@ module Homebrew
           modified_formulae = ["portable-ruby"]
         elsif modified_formulae.any? { |formula| formula.start_with?("portable-") } &&
               !(ENV["GITHUB_EVENT_NAME"] == "merge_group" && args.only_packages_detect?)
-          odie "Portable Ruby (and related formulae) cannot be tested in the same job as other formulae."
+          odie "Portable Ruby (and related formulae) cannot be tested in the same job as other formulae!"
         end
 
         @testing_formulae += @added_formulae + modified_formulae
@@ -259,7 +270,7 @@ module Homebrew
            @deleted_formulae.blank? && !args.only_packages_detect? &&
            diff_start_sha1 == diff_end_sha1 &&
            (ENV["GITHUB_EVENT_NAME"] != "push")
-          raise UsageError, "Did not find any formulae or commits to test."
+          raise UsageError, "Did not find any formulae or commits to test!"
         end
 
         # Remove all duplicates.

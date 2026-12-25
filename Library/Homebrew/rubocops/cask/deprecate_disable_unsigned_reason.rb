@@ -4,7 +4,7 @@
 module RuboCop
   module Cop
     module Cask
-      # This cop checks for use of `because: :unsigned` in `deprecate!`/`disable!`
+      # Checks for use of `because: :unsigned` in `deprecate!`/`disable!`
       # and replaces it with the preferred `:fails_gatekeeper_check` reason.
       #
       # Example
@@ -36,7 +36,7 @@ module RuboCop
               next if !value_node.sym_type? || value_node.value != :unsigned
 
               add_offense(value_node, message: MESSAGE) do |corrector|
-                corrector.replace(value_node.source_range, ":fails_gatekeeper_check")
+                corrector.replace(value_node, ":fails_gatekeeper_check")
               end
             end
           end

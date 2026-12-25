@@ -101,63 +101,8 @@ module Homebrew
               tap.apply_redirected_remote!(redirected_remote, quiet: args.quiet?)
             rescue TapRedirectNotAllowedError => e
               denied_redirects << e.message
-              # update.sh may already have merged redirected content, so roll back every denied tap.
-              before_revision = ENV.fetch("HOMEBREW_UPDATE_BEFORE#{old_repository_var_suffix}", nil)
-              next if !before_revision&.match?(Reporter::REVISION_REGEX) || !tap.installed?
-
-              begin
-                git_args = ["-C", tap.path.to_s]
-                branch = ENV.fetch("HOMEBREW_UPDATE_BRANCH#{old_repository_var_suffix}", nil).presence ||
-                         tap.git_repository.origin_branch_name
-                raise "Cannot identify the updated branch for #{tap.name}." if branch.blank?
-
-                current_branch = Utils.popen_read("git", *git_args, "symbolic-ref", "--short", "-q",
-                                                  "HEAD").chomp
-                updated_branch_checked_out = current_branch.blank? || current_branch == branch
-                local_changes = updated_branch_checked_out &&
-                                Utils.popen_read("git", *git_args, "status", "--porcelain",
-                                                 "--untracked-files=all").present?
-                if local_changes
-                  if Utils.popen_read("git", *git_args, "ls-files", "-u").present?
-                    SystemCommand.safe_system "git", *git_args, "reset", "--mixed", "-q"
-                  end
-                  stash_before = Utils.popen_read("git", *git_args, "rev-parse", "-q", "--verify",
-                                                  "refs/stash").chomp
-                  SystemCommand.safe_system "git", *git_args, "-c", "core.hooksPath=#{File::NULL}",
-                                            "stash", "push", "--include-untracked", "-q"
-                  stash_after = Utils.popen_read("git", *git_args, "rev-parse", "-q", "--verify",
-                                                 "refs/stash").chomp
-                  if stash_after == stash_before
-                    raise "Could not stash local changes in #{tap.path} before redirect rollback."
-                  end
-                end
-                if updated_branch_checked_out
-                  SystemCommand.safe_system "git", *git_args, "reset", "--hard", "-q", before_revision
-                else
-                  SystemCommand.safe_system "git", *git_args, "update-ref", "refs/heads/#{branch}",
-                                            before_revision
-                end
-                SystemCommand.safe_system "git", *git_args, "update-ref", "refs/remotes/origin/#{branch}",
-                                          before_revision
-                if local_changes && !SystemCommand.run("git", args: [*git_args, "-c", "core.hooksPath=#{File::NULL}",
-                                                                     "stash", "pop", "-q"]).success?
-                  stash_message = "Could not restore local changes for #{tap.name}. " \
-                                  "Rollback stash #{stash_after} contains the interrupted working tree. "
-                  stash_message << if stash_before.present?
-                    "Earlier stash #{stash_before} may contain prior edits; " \
-                      "inspect both before applying either."
-                  else
-                    "Inspect it before applying."
-                  end
-                  denied_redirects << stash_message
-                end
-              rescue => rollback_error
-                denied_redirects << "Could not roll back #{tap.name}: #{rollback_error.message}\n" \
-                                    "Pre-update revision: #{before_revision}.\n" \
-                                    "Inspect its Git state and stash. " \
-                                    "After saving local changes, run " \
-                                    "`git -C #{tap.path.to_s.shellescape} reset --hard #{before_revision}` " \
-                                    "only if the updated branch is checked out."
+              if (rollback_error = rollback_redirect(tap, old_repository_var_suffix))
+                denied_redirects << rollback_error
               end
               next
             end
@@ -178,6 +123,67 @@ module Homebrew
         end
       end
 
+      # update.sh may already have merged redirected content, so roll back every denied tap.
+      sig { params(tap: Tap, old_repository_var_suffix: String).returns(T.nilable(String)) }
+      def rollback_redirect(tap, old_repository_var_suffix)
+        before_revision = ENV.fetch("HOMEBREW_UPDATE_BEFORE#{old_repository_var_suffix}", nil)
+        return if !before_revision&.match?(Reporter::REVISION_REGEX) || !tap.installed?
+
+        begin
+          git_args = ["-C", tap.path.to_s]
+          branch = ENV.fetch("HOMEBREW_UPDATE_BRANCH#{old_repository_var_suffix}", nil).presence ||
+                   tap.git_repository.origin_branch_name
+          raise "Cannot identify the updated branch for #{tap.name}." if branch.blank?
+
+          current_branch = Utils.popen_read("git", *git_args, "symbolic-ref", "--short", "-q",
+                                            "HEAD").chomp
+          updated_branch_checked_out = current_branch.blank? || current_branch == branch
+          local_changes = updated_branch_checked_out &&
+                          Utils.popen_read("git", *git_args, "status", "--porcelain",
+                                           "--untracked-files=all").present?
+          if local_changes
+            if Utils.popen_read("git", *git_args, "ls-files", "-u").present?
+              SystemCommand.safe_system "git", *git_args, "reset", "--mixed", "-q"
+            end
+            stash_before = Utils.popen_read("git", *git_args, "rev-parse", "-q", "--verify",
+                                            "refs/stash").chomp
+            SystemCommand.safe_system "git", *git_args, "-c", "core.hooksPath=#{File::NULL}",
+                                      "stash", "push", "--include-untracked", "-q"
+            stash_after = Utils.popen_read("git", *git_args, "rev-parse", "-q", "--verify",
+                                           "refs/stash").chomp
+            if stash_after == stash_before
+              raise "Could not stash local changes in #{tap.path} before redirect rollback."
+            end
+          end
+          if updated_branch_checked_out
+            SystemCommand.safe_system "git", *git_args, "reset", "--hard", "-q", before_revision
+          else
+            SystemCommand.safe_system "git", *git_args, "update-ref", "refs/heads/#{branch}",
+                                      before_revision
+          end
+          SystemCommand.safe_system "git", *git_args, "update-ref", "refs/remotes/origin/#{branch}",
+                                    before_revision
+          if local_changes && !SystemCommand.run("git", args: [*git_args, "-c", "core.hooksPath=#{File::NULL}",
+                                                               "stash", "pop", "-q"]).success?
+            stash_message = "Could not restore local changes for #{tap.name}. " \
+                            "Rollback stash #{stash_after} contains the interrupted working tree. "
+            stash_message << if stash_before.present?
+              "Earlier stash #{stash_before} may contain prior edits; " \
+                "inspect both before applying either."
+            else
+              "Inspect it before applying."
+            end
+          end
+        rescue => e
+          "Could not roll back #{tap.name}: #{e.message}\n" \
+          "Pre-update revision: #{before_revision}.\n" \
+          "Inspect its Git state and stash. " \
+          "After saving local changes, run " \
+          "`git -C #{tap.path.to_s.shellescape} reset --hard #{before_revision}` " \
+          "only if the updated branch is checked out."
+        end
+      end
+
       private
 
       sig { void }
@@ -195,6 +201,7 @@ module Homebrew
           next if ENV[variable].blank?
 
           opoo "#{variable} has no effect and can be unset."
+          puts "All Homebrew Google Analytics code and data was destroyed."
         end
 
         unless args.quiet?
@@ -209,7 +216,7 @@ module Homebrew
         new_tag = nil
 
         revisions = [ENV["HOMEBREW_UPDATE_BEFORE"].to_s, ENV["HOMEBREW_UPDATE_AFTER"].to_s]
-        odie "update-report should not be called directly." unless revisions.all?(Reporter::REVISION_REGEX)
+        odie "update-report should not be called directly!" unless revisions.all?(Reporter::REVISION_REGEX)
         initial_revision, current_revision = revisions
 
         updated = initial_revision != current_revision
@@ -470,10 +477,10 @@ module Homebrew
         return if Utils::Analytics.no_message_output?
 
         if Utils::Analytics.disabled? && !Utils::Analytics.influx_message_displayed?
-          ohai "Homebrew analytics are disabled."
-          puts "They help our volunteer maintainers. Learn what Homebrew collects:"
+          ohai "Homebrew's analytics have entirely moved to our InfluxDB instance in the EU."
+          puts "We gather less data than before and have destroyed all Google Analytics data:"
           puts "  #{Formatter.url("https://docs.brew.sh/Analytics")}#{Tty.reset}"
-          puts "To enable them, run:"
+          puts "Please reconsider re-enabling analytics to help our volunteer maintainers with:"
           puts "  brew analytics on"
         elsif !Utils::Analytics.disabled?
           ENV["HOMEBREW_NO_ANALYTICS_THIS_RUN"] = "1"

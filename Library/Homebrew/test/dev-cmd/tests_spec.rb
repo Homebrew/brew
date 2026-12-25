@@ -20,6 +20,19 @@ RSpec.describe Homebrew::DevCmd::Tests do
     end
   end
 
+  describe "#run_specs" do
+    include_context "with the test command environment"
+
+    let(:args) { ["--changed", "--no-parallel", "--seed=42"] }
+
+    it "runs the selected specs without rediscovering them" do
+      expect(tests).to receive(:system).with("bundle", "exec", "rspec", any_args, "--", "test/warnings_spec.rb")
+                                       .and_invoke(->(*) { system "/usr/bin/true" })
+
+      tests.run_specs(["test/warnings_spec.rb"])
+    end
+  end
+
   describe "#run" do
     include_context "with the test command environment"
 

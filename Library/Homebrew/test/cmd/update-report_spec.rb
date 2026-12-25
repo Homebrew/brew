@@ -65,7 +65,7 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
         HOMEBREW_UPDATE_TEST:   "1",
       ) { described_class.new(["--quiet"]).run }
     end.to raise_error(SystemExit)
-      .and output(/update-report should not be called directly\./).to_stderr_from_any_process
+      .and output(/update-report should not be called directly!/).to_stderr_from_any_process
   end
 
   context "with duplicate redirect records" do
@@ -101,6 +101,14 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
     expect(Utils.popen_read("git", "-C", tap.path, "rev-parse", "HEAD").chomp).to eq(revision)
     expect(Utils.popen_read("git", "-C", tap.path, "rev-parse", "refs/remotes/origin/#{branch}").chomp)
       .to eq(revision)
+  end
+
+  it "does not roll back a redirect without a valid pre-update revision" do
+    tap = Tap.fetch("foo/bar")
+    ENV["HOMEBREW_UPDATE_BEFORE#{tap.repository_var_suffix}"] = "not-a-revision"
+    expect(Utils).not_to receive(:popen_read)
+
+    described_class.new([]).rollback_redirect(tap, tap.repository_var_suffix)
   end
 
   context "with a redirect outside the allowlist" do
@@ -1006,6 +1014,13 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
       after do
         FileUtils.rm_r(tap.path.parent)
       end
+    end
+
+    it "ignores removed packages without a migration entry" do
+      allow(tap).to receive(:tap_migrations).and_return({})
+      expect(reporter).not_to receive(:system)
+
+      reporter.migrate_tap_entry("removed")
     end
 
     describe "#migrate_tap_migration with a formula renamed to a cask" do

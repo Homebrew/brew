@@ -218,7 +218,7 @@ module FormulaClassUnavailableErrorModule
     found_classes = if class_list.empty?
       "found no classes"
     elsif formula_class_list.empty?
-      "only found: #{format_list(class_list)} (not derived from Formula)"
+      "only found: #{format_list(class_list)} (not derived from Formula!)"
     else
       "only found: #{format_list(formula_class_list)}"
     end
@@ -404,12 +404,12 @@ class TapUnavailableError < RuntimeError
     if [CoreTap.instance.name, CoreCaskTap.instance.name].include?(name)
       command = "brew tap --force #{name}"
       message += <<~EOS
-        Run #{Formatter.identifier(command)} to tap #{name}.
+        Run #{Formatter.identifier(command)} to tap #{name}!
       EOS
     else
       command = "brew tap-new #{name}"
       message += <<~EOS
-        Run #{Formatter.identifier(command)} to create a new #{name} tap.
+        Run #{Formatter.identifier(command)} to create a new #{name} tap!
       EOS
     end
     super message.freeze

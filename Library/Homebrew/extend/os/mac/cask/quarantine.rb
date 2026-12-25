@@ -63,11 +63,7 @@ module OS
             odebug "Quarantining #{download_path}"
 
             MacOS::FFI::CoreFoundation.with_release_pool do |pool|
-              path_cf_string = pool.track(MacOS::FFI::CoreFoundation.string_create(download_path.to_s))
-              if path_cf_string.null?
-                Kernel.raise ::Cask::CaskQuarantineError.new(download_path,
-                                                             "Failed to create CFString for path")
-              end
+              path_cf_string = quarantine_string(pool, download_path, download_path.to_s, "path")
 
               path_cf_url = pool.track(MacOS::FFI::CoreFoundation.url_create_with_file_system_path(path_cf_string))
               if path_cf_url.null?
@@ -75,13 +71,9 @@ module OS
                                                              "Failed to create CFURL for path")
               end
 
-              quarantine_agent_name = pool.track(MacOS::FFI::CoreFoundation.string_create("Homebrew Cask"))
-              quarantine_data_url = pool.track(MacOS::FFI::CoreFoundation.string_create(cask.url.to_s))
-              quarantine_origin_url = pool.track(MacOS::FFI::CoreFoundation.string_create(cask.homepage.to_s))
-              if quarantine_agent_name.null? || quarantine_data_url.null? || quarantine_origin_url.null?
-                Kernel.raise ::Cask::CaskQuarantineError.new(download_path,
-                                                             "Failed to create CFString for quarantine properties")
-              end
+              quarantine_agent_name = quarantine_string(pool, download_path, "Homebrew Cask")
+              quarantine_data_url = quarantine_string(pool, download_path, cask.url.to_s)
+              quarantine_origin_url = quarantine_string(pool, download_path, cask.homepage.to_s)
 
               quarantine_properties = {
                 MacOS::FFI::LaunchServices.quarantine_agent_name_key => quarantine_agent_name,
@@ -106,6 +98,21 @@ module OS
               end
             end
           end
+
+          sig {
+            params(pool: MacOS::FFI::CoreFoundation::ReleasePool, path: ::Pathname, value: String, field: String)
+              .returns(Fiddle::Pointer)
+          }
+          def quarantine_string(pool, path, value, field = "quarantine properties")
+            string = pool.track(MacOS::FFI::CoreFoundation.string_create(value))
+            if string.null?
+              Kernel.raise ::Cask::CaskQuarantineError.new(path,
+                                                           "Failed to create CFString for #{field}")
+            end
+
+            string
+          end
+          private :quarantine_string
 
           sig { params(from: ::Pathname, to: ::Pathname, command: T.class_of(::SystemCommand)).void }
           def copy_xattrs(from, to, command:)

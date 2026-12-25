@@ -33,95 +33,97 @@ module Homebrew
         ENV["PATH"] = (ENV.fetch("PATH").split(":") | ENV.fetch("HOMEBREW_PATH", "").split(":")).join(":")
         ENV["BUNDLE_WITH"] = Utils::GemSetup.valid_gem_groups.join(":")
 
-        ohai "cd #{HOMEBREW_LIBRARY_PATH}"
-        HOMEBREW_LIBRARY_PATH.cd do
-          if GitHub::Actions.env_set?
-            # Bundler needs safe parent directories when reinstalling gems and native extensions.
-            spec = Gem::Specification.new
-            [spec.gems_dir, spec.extensions_dir].each do |dir|
-              FileUtils.mkdir_p(dir)
-              if File.world_writable?(dir) && !File.sticky?(dir)
-                SystemCommand.run! "chmod", args: ["+t", dir], sudo: nil
-              end
+        if GitHub::Actions.env_set?
+          # Bundler needs safe parent directories when reinstalling gems and native extensions.
+          spec = Gem::Specification.new
+          [spec.gems_dir, spec.extensions_dir].each do |dir|
+            FileUtils.mkdir_p(dir)
+            if File.world_writable?(dir) && !File.sticky?(dir)
+              SystemCommand.run! "chmod", args: ["+t", dir], sudo: nil
             end
           end
+        end
 
+        ohai "cd #{HOMEBREW_LIBRARY_PATH}"
+        HOMEBREW_LIBRARY_PATH.cd do
           if args.update
-            ohai "bundle update"
             run_bundle "update", *args.update
-
             unless args.no_commit?
               ohai "git add Gemfile.lock"
               system "git", "add", "Gemfile.lock"
             end
           end
 
-          standalone_groups = ["default", *Utils::GemSetup.valid_gem_groups]
-          ohai "bundle install --standalone #{standalone_groups.join(" ")}"
-          run_bundle "install", "--standalone", *standalone_groups
-          Utils::Inreplace.inreplace "vendor/bundle/bundler/setup.rb",
-                                     "/extensions/#{Gem::Platform.local}/", "/extensions/\#{Gem::Platform.local}/"
-
-          require "bundler"
-          definition = Bundler::Definition.build(Bundler.default_gemfile, Bundler.default_lockfile, false)
-          # Bundler ships with Ruby, outside the directory hashed by Bootsnap.
-          core_gem_names = definition.specs_for([:default])
-                                     .filter_map { |spec| spec.name if spec.name != "bundler" }
-                                     .sort
-          bootsnap_gem_names = Homebrew::Bootsnap.core_gem_names.sort
-          if core_gem_names != bootsnap_gem_names
-            raise <<~EOS
-              Bootsnap core gem list is out of date.
-              Expected: #{core_gem_names.join(", ")}
-              Actual: #{bootsnap_gem_names.join(", ")}
-            EOS
-          end
-
-          ohai "bundle pristine"
+          install_standalone_bundle
           run_bundle "pristine"
-
-          ohai "bundle clean"
           run_bundle "clean"
-
           system "git", "add", "Gemfile.lock" unless args.no_commit?
 
-          if args.non_bundler_gems?
-            %w[
-              mechanize
-            ].each do |gem|
-              (HOMEBREW_LIBRARY_PATH/"vendor/gems").cd do
-                Pathname.glob("#{gem}-*/").each { |path| FileUtils.rm_r(path) }
-              end
-              ohai "gem install #{gem}"
-              SystemCommand.safe_system "gem", "install", gem, "--install-dir", "vendor",
-                                        "--no-document", "--no-wrappers", "--ignore-dependencies", "--force"
-              (HOMEBREW_LIBRARY_PATH/"vendor/gems").cd do
-                source = Pathname.glob("#{gem}-*/").first
-                next unless source
+          install_standalone_gem("mechanize") if args.non_bundler_gems?
+          return if args.no_commit?
 
-                # We cannot use `#ln_sf` here because that has unintended consequences when
-                # the symlink we want to create exists and points to an existing directory.
-                FileUtils.rm_f gem
-                FileUtils.ln_s source, gem
-              end
-            end
-          end
+          ohai "git add vendor"
+          system "git", "add", "vendor"
 
-          unless args.no_commit?
-            ohai "git add vendor"
-            system "git", "add", "vendor"
+          Utils::Git.set_name_email!
+          Utils::Git.setup_gpg!
 
-            Utils::Git.set_name_email!
-            Utils::Git.setup_gpg!
+          ohai "git commit"
+          system "git", "commit", "--message", "brew vendor-gems: commit updates."
+        end
+      end
 
-            ohai "git commit"
-            system "git", "commit", "--message", "brew vendor-gems: commit updates."
-          end
+      private
+
+      sig { void }
+      def install_standalone_bundle
+        standalone_groups = ["default", *Utils::GemSetup.valid_gem_groups]
+        run_bundle "install", "--standalone", *standalone_groups
+        Utils::Inreplace.inreplace "vendor/bundle/bundler/setup.rb",
+                                   "/extensions/#{Gem::Platform.local}/", "/extensions/\#{Gem::Platform.local}/"
+
+        require "bundler"
+        definition = Bundler::Definition.build(Bundler.default_gemfile, Bundler.default_lockfile, false)
+        # Bundler ships with Ruby, outside the directory hashed by Bootsnap.
+        core_gem_names = definition.specs_for([:default])
+                                   .filter_map { |spec| spec.name if spec.name != "bundler" }
+                                   .sort
+        bootsnap_gem_names = Homebrew::Bootsnap.core_gem_names.sort
+        return if core_gem_names == bootsnap_gem_names
+
+        raise <<~EOS
+          Bootsnap core gem list is out of date.
+          Expected: #{core_gem_names.join(", ")}
+          Actual: #{bootsnap_gem_names.join(", ")}
+        EOS
+      end
+
+      sig { params(gem: String).void }
+      def install_standalone_gem(gem)
+        (HOMEBREW_LIBRARY_PATH/"vendor/gems").cd do
+          Pathname.glob("#{gem}-*/").each { |path| FileUtils.rm_r(path) }
+        end
+        ohai "gem install #{gem}"
+        SystemCommand.safe_system "gem", "install", gem, "--install-dir", "vendor",
+                                  "--no-document", "--no-wrappers", "--ignore-dependencies", "--force"
+        (HOMEBREW_LIBRARY_PATH/"vendor/gems").cd do
+          source = Pathname.glob("#{gem}-*/").first
+          next unless source
+
+          # We cannot use `#ln_sf` here because that has unintended consequences when
+          # the symlink we want to create exists and points to an existing directory.
+          FileUtils.rm_f gem
+          FileUtils.ln_s source, gem
         end
       end
 
       sig { params(args: String).void }
       def run_bundle(*args)
+        if args.first == "install"
+          ohai "bundle #{args.join(" ")}"
+        else
+          ohai "bundle #{args.first}"
+        end
         SystemCommand.safe_system "bundle", args:
       end
     end

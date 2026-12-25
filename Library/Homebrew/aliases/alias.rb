@@ -68,7 +68,7 @@ module Homebrew
 
       sig { params(opts: T::Hash[Symbol, T::Boolean]).void }
       def write(opts = {})
-        odie "'#{name}' is reserved. Choose another alias." if reserved?
+        odie "'#{name}' is reserved for a Homebrew command. Choose another alias." if reserved?
         odie "'brew #{name}' already exists. Choose another alias." if cmd_exists?
 
         return if !opts[:override] && script.exist?

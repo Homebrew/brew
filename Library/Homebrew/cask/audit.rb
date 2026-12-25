@@ -189,17 +189,20 @@ module Cask
       return unless online?
       return if download.nil? || @download_failed
 
-      artifacts = cask.artifacts.select do |artifact|
-        artifact.is_a?(Artifact::Pkg) ||
-          artifact.is_a?(Artifact::App) ||
-          artifact.is_a?(Artifact::Binary) ||
-          (include_manual_installers &&
-            artifact.is_a?(Artifact::Installer) &&
-            artifact.manual_install &&
-            [".app", ".pkg"].include?(artifact.path.extname.downcase)) ||
-          (include_all_signable_artifacts &&
-            [Artifact::Installer, Artifact::Suite, Artifact::Artifact, *GATEKEEPER_BUNDLE_ARTIFACTS]
-              .any? { artifact.is_a?(it) })
+      # `filter_map` rather than `select` so that Sorbet narrows the artifact types.
+      artifacts = cask.artifacts.filter_map do |artifact|
+        case artifact
+        when Artifact::Pkg, Artifact::App, Artifact::Binary
+          artifact
+        when Artifact::Installer
+          artifact if include_all_signable_artifacts ||
+                      (include_manual_installers &&
+                        artifact.manual_install &&
+                        [".app", ".pkg"].include?(artifact.path.extname.downcase))
+        when Artifact::Moved
+          artifact if include_all_signable_artifacts &&
+                      [Artifact::Suite, Artifact::Artifact, *GATEKEEPER_BUNDLE_ARTIFACTS].any? { artifact.is_a?(it) }
+        end
       end
 
       if @artifacts_extracted && @tmpdir
@@ -299,8 +302,7 @@ module Cask
       # `Sparkle` strategy blocks that use the `items` argument (instead of
       # `item`) contain arbitrary logic that ignores/overrides the strategy's
       # sorting, so we can't identify which item would be first/newest here.
-      return if livecheck.strategy_block.present? &&
-                livecheck.strategy_block.parameters[0] == [:opt, :items]
+      return if livecheck.strategy_block&.parameters&.first == [:opt, :items]
 
       url = Homebrew::Livecheck.livecheck_url_to_string(livecheck_url, cask)
       content = Homebrew::Livecheck::Strategy.page_content(url, options: livecheck.options)[:content]
@@ -386,11 +388,11 @@ module Cask
 
     sig { void }
     def audit_version_special_characters
-      return unless cask.version
+      return unless (version = cask.version)
 
-      return if cask.version.latest?
+      return if version.latest?
 
-      raw_version = cask.version.raw_version
+      raw_version = version.raw_version.to_s
       return if raw_version.exclude?(":") && raw_version.exclude?("/")
 
       add_error "version should not contain colons or slashes"
@@ -428,10 +430,10 @@ module Cask
 
     sig { void }
     def audit_no_string_version_latest
-      return unless cask.version
+      return unless (version = cask.version)
 
       odebug "Auditing version :latest does not appear as a string ('latest')"
-      return if cask.version.raw_version != "latest"
+      return if version.raw_version != "latest"
 
       add_error "you should use version :latest instead of version 'latest'"
     end
@@ -439,10 +441,10 @@ module Cask
     sig { void }
     def audit_sha256_no_check_if_latest
       return unless cask.sha256
-      return unless cask.version
+      return unless (version = cask.version)
 
       odebug "Auditing sha256 :no_check with version :latest"
-      return unless cask.version.latest?
+      return unless version.latest?
       return if cask.sha256 == :no_check
 
       add_error "you should use sha256 :no_check when version is :latest"
@@ -475,7 +477,7 @@ module Cask
 
       odebug "Auditing sha256 is not a known invalid value"
       empty_sha256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-      return if cask.sha256 != empty_sha256
+      return if cask.sha256.to_s != empty_sha256
 
       add_error "cannot use the sha256 for an empty string: #{empty_sha256}"
     end
@@ -623,11 +625,13 @@ module Cask
 
     sig { void }
     def audit_livecheck_unneeded_long_version
-      return if cask.version.nil? || (url = cask.url).nil?
+      return if (version = cask.version).nil? || (url = cask.url).nil?
       return if cask.livecheck.strategy != :sparkle
-      return unless cask.version.csv.second
-      return if cask.url.to_s.include? cask.version.csv.second
-      return if cask.version.csv.third.present? && cask.url.to_s.include?(cask.version.csv.third)
+
+      _, second, third = version.csv
+      return unless second
+      return if url.to_s.include? second
+      return if third.present? && url.to_s.include?(third)
 
       add_error "Download does not require additional version components. Use `&:short_version` in the livecheck",
                 location:    url.location,
@@ -665,113 +669,120 @@ module Cask
         end
 
         any_signing_failure = artifacts.any? do |artifact|
-          next false if artifact.is_a?(Artifact::Binary) && is_container == true
+          next false if artifact.is_a?(Artifact::Binary) && is_container
 
-          artifact_path = case artifact
-          when Artifact::Pkg, Artifact::Installer
-            artifact.path
-          else
-            artifact.source
-          end
-
-          artifact_path = artifact_path.relative_path_from(cask.staged_path) if artifact_path.absolute?
-          path = tmpdir/artifact_path
-
-          unless Quarantine.detect(path)
-            odebug "#{path} does not have quarantine attributes, skipping signing audit"
-            next false
-          end
-
-          result = case artifact
-          when Artifact::Pkg
-            package_assessment(path)
-          when Artifact::Installer
-            if artifact.path.extname.downcase == ".app"
-              gatekeeper_scan(path)
-            elsif artifact.path.extname.downcase == ".pkg"
-              package_assessment(path)
-            elsif !artifact.manual_install && BinaryPathname.wrap(path).binary_executable?
-              notarization_check(path)
-            else
-              next false
-            end
-          when Artifact::Binary
-            # Shell scripts cannot be signed, so we skip them
-            next false if ::Utils::Path.text_executable?(path)
-
-            notarization_check(path)
-          when Artifact::Suite, Artifact::Artifact
-            bundle_extnames = %w[
-              .app .bundle .colorpicker .component .mdimporter .plugin .prefpane .saver .service .vst .vst3
-            ]
-            # `gktool scan` fails any plain folder, so check the bundles and executables inside instead.
-            failed_path, failed_result = path.find do |found|
-              next if found.symlink?
-
-              bundle = found.directory? && bundle_extnames.include?(found.extname.downcase)
-              # Gatekeeper can reject quarantined resource-only bundles, so traverse them as plain folders.
-              if bundle && found.extname.downcase == ".bundle" &&
-                 !(found/"Contents/Info.plist").file? && !(found/"Info.plist").file?
-                bundle = found.find.any? do |child|
-                  # The outer traversal assesses nested bundles separately.
-                  Find.prune if child != found && child.directory? && bundle_extnames.include?(child.extname.downcase)
-                  next false unless child.file?
-
-                  binary = BinaryPathname.wrap(child)
-                  binary.binary_executable? || binary.dylib? || binary.mach_o_bundle?
-                end
-              end
-              found_result = if bundle
-                gatekeeper_scan(found)
-              elsif found.file? && found.executable? && BinaryPathname.wrap(found).binary_executable?
-                notarization_check(found)
-              end
-              break found, found_result if found_result&.success? == false
-
-              Find.prune if bundle
-            end
-            path = failed_path if failed_path
-            failed_result
-          when *GATEKEEPER_BUNDLE_ARTIFACTS
-            gatekeeper_scan(path)
-          else
-            add_error "Unknown artifact type: #{artifact.class}", location: url.location
-            next
-          end
-
-          next false if result.nil? || result.success?
-          next true if gatekeeper_failure_expected
-          next true if is_in_skiplist
-
-          signing_output = result.merged_output.gsub(%r{\r?Progress: \d+/\d+\n?}, "")
-          signing_failure_message = <<~EOS
-            Signature verification failed for #{path.relative_path_from(tmpdir)}:
-            #{signing_output}
-          EOS
-
-          if cask.tap&.official?
-            signing_failure_message += <<~EOS
-              The homebrew/cask tap requires all casks to be signed and notarized by Apple.
-              Please contact the upstream developer and ask them to sign and notarize their software.
-            EOS
-          end
-
-          add_error signing_failure_message
-
-          true
+          signing_failure?(artifact, tmpdir, expected: gatekeeper_failure_expected || !!is_in_skiplist)
         end
 
         return if any_signing_failure
 
-        add_error "Cask is in the signing audit skiplist, but does not need to be skipped" if is_in_skiplist
+        add_error "Cask is in the signing audit skiplist, but does not need to be skipped!" if is_in_skiplist
 
         return unless gatekeeper_failure_expected
 
         add_error <<~EOS
-          Cask is deprecated/disabled because it failed Gatekeeper checks but all artifacts now pass.
+          Cask is deprecated/disabled because it failed Gatekeeper checks but all artifacts now pass!
           Remove the deprecate/disable stanza or update the deprecate/disable reason.
         EOS
       end
+    end
+
+    sig {
+      params(artifact: T.any(Artifact::Installer, Artifact::Pkg, Artifact::Relocated), tmpdir: Pathname,
+             expected: T::Boolean).returns(T::Boolean)
+    }
+    def signing_failure?(artifact, tmpdir, expected:)
+      artifact_path = case artifact
+      when Artifact::Pkg, Artifact::Installer
+        artifact.path
+      else
+        artifact.source
+      end
+
+      artifact_path = artifact_path.relative_path_from(cask.staged_path) if artifact_path.absolute?
+      path = tmpdir/artifact_path
+
+      unless Quarantine.detect(path)
+        odebug "#{path} does not have quarantine attributes, skipping signing audit"
+        return false
+      end
+
+      result = case artifact
+      when Artifact::Pkg
+        package_assessment(path)
+      when Artifact::Installer
+        if artifact.path.extname.downcase == ".app"
+          gatekeeper_scan(path)
+        elsif artifact.path.extname.downcase == ".pkg"
+          package_assessment(path)
+        elsif !artifact.manual_install && BinaryPathname.wrap(path).binary_executable?
+          notarization_check(path)
+        else
+          return false
+        end
+      when Artifact::Binary
+        # Shell scripts cannot be signed, so we skip them
+        return false if ::Utils::Path.text_executable?(path)
+
+        notarization_check(path)
+      when Artifact::Suite, Artifact::Artifact
+        bundle_extnames = %w[
+          .app .bundle .colorpicker .component .mdimporter .plugin .prefpane .saver .service .vst .vst3
+        ]
+        # `gktool scan` fails any plain folder, so check the bundles and executables inside instead.
+        failed_path, failed_result = path.find do |found|
+          next if found.symlink?
+
+          bundle = found.directory? && bundle_extnames.include?(found.extname.downcase)
+          # Gatekeeper can reject quarantined resource-only bundles, so traverse them as plain folders.
+          if bundle && found.extname.downcase == ".bundle" &&
+             !(found/"Contents/Info.plist").file? && !(found/"Info.plist").file?
+            bundle = found.find.any? do |child|
+              # The outer traversal assesses nested bundles separately.
+              Find.prune if child != found && child.directory? && bundle_extnames.include?(child.extname.downcase)
+              next false unless child.file?
+
+              binary = BinaryPathname.wrap(child)
+              binary.binary_executable? || binary.dylib? || binary.mach_o_bundle?
+            end
+          end
+          found_result = if bundle
+            gatekeeper_scan(found)
+          elsif found.file? && found.executable? && BinaryPathname.wrap(found).binary_executable?
+            notarization_check(found)
+          end
+          break found, found_result if found_result&.success? == false
+
+          Find.prune if bundle
+        end
+        path = failed_path if failed_path
+        failed_result
+      when *GATEKEEPER_BUNDLE_ARTIFACTS
+        gatekeeper_scan(path)
+      else
+        add_error "Unknown artifact type: #{artifact.class}", location: cask.url&.location
+        return false
+      end
+
+      return false if result.nil? || result.success?
+      return true if expected
+
+      signing_output = result.merged_output.gsub(%r{\r?Progress: \d+/\d+\n?}, "")
+      signing_failure_message = <<~EOS
+        Signature verification failed for #{path.relative_path_from(tmpdir)}:
+        #{signing_output}
+      EOS
+
+      if cask.tap&.official?
+        signing_failure_message += <<~EOS
+          The homebrew/cask tap requires all casks to be signed and notarized by Apple.
+          Please contact the upstream developer and ask them to sign and notarize their software.
+        EOS
+      end
+
+      add_error signing_failure_message
+
+      true
     end
 
     sig { void }
@@ -798,23 +809,8 @@ module Cask
             source
           end
 
-          components = source.each_filename.to_a
-          current = tmpdir
-          on_disk = []
-          components.each do |component|
-            break unless current.directory?
-
-            children = current.children.map { |child| child.basename.to_s }
-            match = children.find { |name| name == component } ||
-                    children.find { |name| name.casecmp?(component) }
-            break if match.nil?
-
-            on_disk << match
-            current /= match
-          end
-
-          next if on_disk.length != components.length
-          next if on_disk == components
+          on_disk = path_components_on_disk(tmpdir, source)
+          next unless on_disk
 
           message = "Artifact #{source} does not match the case of the extracted " \
                     "#{File.join(on_disk)}; this fails on case-sensitive filesystems"
@@ -843,71 +839,29 @@ module Cask
         is_container = artifacts.any? { |a| a.is_a?(Artifact::App) || a.is_a?(Artifact::Pkg) }
 
         mentions_rosetta = cask.caveats_object.invoked?(:requires_rosetta) ||
-                           cask.caveats.include?("requires Rosetta 2")
+                           cask.caveats.to_s.include?("requires Rosetta 2")
         requires_intel = cask.depends_on.arch&.any? { |arch| arch[:type] == :intel }
 
-        artifacts_to_test = artifacts.filter do |artifact|
-          next false if !artifact.is_a?(Artifact::App) && !artifact.is_a?(Artifact::Binary)
-          next false if artifact.is_a?(Artifact::Binary) && is_container
-
-          true
-        end
-
-        next if artifacts_to_test.blank?
+        artifacts_to_test = artifacts.grep(Artifact::App)
+        artifacts_to_test = artifacts.grep(Artifact::Binary) unless is_container
+        next if artifacts_to_test.empty?
 
         unknown_architecture = T.let(false, T::Boolean)
         any_requires_rosetta = artifacts_to_test.any? do |artifact|
-          artifact = T.cast(artifact, T.any(Artifact::App, Artifact::Binary))
-          path = tmpdir/artifact.source.relative_path_from(cask.staged_path)
-
-          binary_path = case artifact
-          when Artifact::App
-            main_binary = get_plist_main_binary(path)
-            main_binary ||= Dir[path/"Contents/MacOS/*"].find do |f|
-              File.executable?(f) && !File.directory?(f) && !f.end_with?(".dylib")
-            end
-            unless main_binary
-              add_error "No binaries in App: #{artifact.source}", location: url.location
-              unknown_architecture = true
-              next false
-            end
-
-            main_binary
-          when Artifact::Binary
-            path.to_s.gsub(cask.appdir, tmpdir.to_s)
-          else
-            T.absurd(artifact)
-          end
-
-          result = system_command("lipo", args: ["-archs", binary_path], print_stderr: :debug)
-
-          # Scripts have no architecture and `command_wrapper`s only exist once
-          # installed, so we just continue if lipo fails.
-          unless result.success?
-            unknown_architecture = true
-            next false
-          end
-
-          odebug "Architectures: #{result.merged_output}"
-
-          unless /arm64|x86_64/.match?(result.merged_output)
-            add_error "Artifacts architecture is no longer supported by macOS",
-                      location: url.location
-            next
-          end
-
-          result.merged_output.exclude?("arm64") && result.merged_output.include?("x86_64")
+          requires_rosetta = rosetta_requirement(artifact, tmpdir, url)
+          unknown_architecture = true if requires_rosetta.nil?
+          requires_rosetta
         end
 
         if any_requires_rosetta
           if new_cask?
-            add_error "New casks must not require Rosetta 2", location: url.location
+            add_error "New casks must not require Rosetta 2!", location: url.location
           elsif !mentions_rosetta && !requires_intel
-            add_error "At least one artifact requires Rosetta 2 but this is not indicated by the caveats",
+            add_error "At least one artifact requires Rosetta 2 but this is not indicated by the caveats!",
                       location: url.location
           end
         elsif mentions_rosetta && !unknown_architecture
-          add_error "No artifacts require Rosetta 2 but the caveats say otherwise",
+          add_error "No artifacts require Rosetta 2 but the caveats say otherwise!",
                     location: url.location
         end
       end
@@ -917,7 +871,7 @@ module Cask
     def audit_livecheck_version
       return @livecheck_result unless @livecheck_result.nil?
       return unless online?
-      return unless cask.version
+      return unless (version = cask.version)
 
       odebug "Auditing livecheck version"
 
@@ -938,31 +892,17 @@ module Cask
         return @livecheck_result
       end
 
-      result = Homebrew::Livecheck.latest_version(
-        cask,
-        referenced_formula_or_cask: referenced_cask,
+      bump_version, cooldown_skipped = Homebrew::Livecheck.bump_versions(
+        cask, version, referenced_formula_or_cask: referenced_cask
       )
-      if result
-        throttle = cask.livecheck.throttle
-        throttle_days = cask.livecheck.throttle_days
-        if referenced_cask
-          throttle ||= referenced_cask.livecheck.throttle
-          throttle_days ||= referenced_cask.livecheck.throttle_days
-        end
 
-        latest_version = if throttle || throttle_days
-          result[:latest_throttled]
-        else
-          result[:latest]
-        end
-      end
-
-      if latest_version && (cask.version.to_s == latest_version.to_s)
+      if bump_version && (version.to_s == bump_version.to_s)
         @livecheck_result = :auto_detected
         return @livecheck_result
       end
 
-      add_error "Version '#{cask.version}' differs from '#{latest_version}' retrieved by livecheck."
+      latest_version = bump_version || cooldown_skipped
+      add_error "Version '#{version}' differs from '#{latest_version}' retrieved by livecheck."
 
       @livecheck_result = false
     end
@@ -1043,7 +983,7 @@ module Cask
       return if user.nil? || repo.nil?
 
       tag = SharedAudits.github_tag_from_url(url.to_s)
-      tag ||= cask.version
+      tag ||= cask.version.to_s
       error = SharedAudits.github_release(user, repo, tag, cask:)
       add_error error, location: url.location if error
     end
@@ -1058,7 +998,7 @@ module Cask
       odebug "Auditing GitLab prerelease"
 
       tag = SharedAudits.gitlab_tag_from_url(url.to_s)
-      tag ||= cask.version
+      tag ||= cask.version.to_s
       error = SharedAudits.gitlab_release(user, repo, tag, cask:)
       add_error error, location: url.location if error
     end
@@ -1072,7 +1012,7 @@ module Cask
       return if user.nil? || repo.nil?
 
       tag = SharedAudits.forgejo_tag_from_url(url.to_s)
-      tag ||= cask.version
+      tag ||= cask.version.to_s
       error = SharedAudits.forgejo_release(user, repo, tag, cask:)
       add_error error, location: url.location if error
     end
@@ -1188,10 +1128,10 @@ module Cask
 
     sig { void }
     def audit_conflicts_with
-      return if !cask.tap&.official? || cask.conflicts_with.nil?
+      return if !cask.tap&.official? || !(conflicts_with = cask.conflicts_with)
 
       Homebrew::API.with_no_api_env do
-        nonexisting_conflicting_casks = cask.conflicts_with.fetch(:cask, Set.new) - core_cask_tokens
+        nonexisting_conflicting_casks = conflicts_with.to_h.fetch(:cask, []) - core_cask_tokens
         nonexisting_conflicting_casks.each do |c|
           add_error("cask conflicts with non-existing cask `#{c}`")
         end
@@ -1323,6 +1263,68 @@ module Cask
 
     private
 
+    sig {
+      params(artifact: T.any(Artifact::App, Artifact::Binary), tmpdir: Pathname, url: URL)
+        .returns(T.nilable(T::Boolean))
+    }
+    def rosetta_requirement(artifact, tmpdir, url)
+      path = tmpdir/artifact.source.relative_path_from(cask.staged_path)
+
+      binary_path = case artifact
+      when Artifact::App
+        main_binary = get_plist_main_binary(path)
+        main_binary ||= Dir[path/"Contents/MacOS/*"].find do |f|
+          File.executable?(f) && !File.directory?(f) && !f.end_with?(".dylib")
+        end
+        unless main_binary
+          add_error "No binaries in App: #{artifact.source}", location: url.location
+          return
+        end
+
+        main_binary
+      when Artifact::Binary
+        path.to_s.gsub(cask.appdir.to_s, tmpdir.to_s)
+      else
+        T.absurd(artifact)
+      end
+
+      result = system_command("lipo", args: ["-archs", binary_path], print_stderr: :debug)
+
+      # Scripts have no architecture and `command_wrapper`s only exist once
+      # installed, so we just continue if lipo fails.
+      return unless result.success?
+
+      odebug "Architectures: #{result.merged_output}"
+
+      unless /arm64|x86_64/.match?(result.merged_output)
+        add_error "Artifacts architecture is no longer supported by macOS!",
+                  location: url.location
+        return false
+      end
+
+      result.merged_output.exclude?("arm64") && result.merged_output.include?("x86_64")
+    end
+
+    sig { params(tmpdir: Pathname, source: Pathname).returns(T.nilable(T::Array[String])) }
+    def path_components_on_disk(tmpdir, source)
+      components = source.each_filename.to_a
+      current = tmpdir
+      on_disk = []
+      components.each do |component|
+        break unless current.directory?
+
+        children = current.children.map { |child| child.basename.to_s }
+        match = children.find { |name| name == component } ||
+                children.find { |name| name.casecmp?(component) }
+        break if match.nil?
+
+        on_disk << match
+        current /= match
+      end
+
+      on_disk if on_disk.length == components.length && on_disk != components
+    end
+
     sig { params(path: Pathname).returns(T.nilable(SystemCommand::Result)) }
     def gatekeeper_scan(path)
       unless which("gktool")
@@ -1369,6 +1371,7 @@ module Cask
 
     # Rewrites the cask's source file when `--fix` was passed, restoring it if
     # the rewrite doesn't load. Returns whether the problem was corrected.
+    # `Utils::AST::CaskAST.valid_bump?` must accept every correction made here.
     sig {
       params(
         message:  String,
@@ -1405,7 +1408,7 @@ module Cask
     def cask_bundle_min_os
       return unless online?
 
-      min_os = T.let(nil, T.untyped)
+      min_os = T.let(nil, T.nilable(String))
       @staged_path ||= T.let(cask.staged_path, T.nilable(Pathname))
 
       extract_artifacts do |artifacts, tmpdir|
@@ -1435,61 +1438,57 @@ module Cask
             end
           end
 
-          info_plist_paths = Dir.glob("#{path}/**/Contents/Info.plist")
-
-          # Ensure the main `Info.plist` file is checked first, as this can
-          # sometimes use the min_os version from a framework instead
-          if info_plist_paths.delete("#{path}/Contents/Info.plist")
-            info_plist_paths.insert(0, "#{path}/Contents/Info.plist")
-          end
-
-          info_plist_paths.each do |plist_path|
-            next unless File.exist?(plist_path)
-
-            plist = system_command!("plutil", args: ["-convert", "xml1", "-o", "-", plist_path]).plist
-            min_os = plist["LSMinimumSystemVersion"].presence
-            break if min_os
-
-            # Get the app bundle path from the plist path
-            app_bundle_path = Pathname(plist_path).dirname.dirname
-            next unless (main_binary = get_plist_main_binary(app_bundle_path))
-            next if !File.exist?(main_binary) || File.open(main_binary, "rb") { |f| f.read(2) == "#!" }
-
-            require "macho"
-            macho = MachO.open(main_binary)
-            min_os = case macho
-            when MachO::MachOFile
-              [
-                macho[:LC_VERSION_MIN_MACOSX].first&.version_string,
-                macho[:LC_BUILD_VERSION].first&.minos_string,
-              ]
-            when MachO::FatFile
-              # Collect requirements by architecture
-              arch_min_os = { arm: [], intel: [] }
-              macho.machos.each do |slice|
-                macos_reqs = [
-                  slice[:LC_VERSION_MIN_MACOSX].first&.version_string,
-                  slice[:LC_BUILD_VERSION].first&.minos_string,
-                ]
-
-                case slice.cputype
-                when *Hardware::CPU::ARM_ARCHS
-                  arch_min_os[:arm].concat(macos_reqs)
-                when *Hardware::CPU::INTEL_ARCHS
-                  arch_min_os[:intel].concat(macos_reqs)
-                end
-              end
-
-              # Only use the requirements for the current architecture
-              arch_min_os.fetch(Homebrew::SimulateSystem.current_arch, [])
-            end.compact.max
-            break if min_os
-          end
+          min_os = bundle_min_os(path)
           break if min_os
         end
       end
 
       normalize_min_os(min_os)
+    end
+
+    sig { params(path: Pathname).returns(T.nilable(String)) }
+    def bundle_min_os(path)
+      info_plist_paths = Dir.glob("#{path}/**/Contents/Info.plist")
+
+      # Ensure the main `Info.plist` file is checked first, as this can
+      # sometimes use the min_os version from a framework instead
+      if info_plist_paths.delete("#{path}/Contents/Info.plist")
+        info_plist_paths.insert(0, "#{path}/Contents/Info.plist")
+      end
+
+      info_plist_paths.each do |plist_path|
+        next unless File.exist?(plist_path)
+
+        plist = system_command!("plutil", args: ["-convert", "xml1", "-o", "-", plist_path]).plist
+        min_os = plist["LSMinimumSystemVersion"].presence
+        return min_os if min_os
+
+        # Get the app bundle path from the plist path
+        app_bundle_path = Pathname(plist_path).dirname.dirname
+        next unless (main_binary = get_plist_main_binary(app_bundle_path))
+        next if !File.exist?(main_binary) || File.open(main_binary, "rb") { |f| f.read(2) == "#!" }
+
+        require "macho"
+        macho = MachO.open(main_binary)
+        slices = case macho
+        when MachO::MachOFile
+          [macho]
+        when MachO::FatFile
+          # Collect requirements by architecture
+          arch = Homebrew::SimulateSystem.current_arch
+          macho.machos.select do |slice|
+            case arch
+            when :arm then Hardware::CPU::ARM_ARCHS.include?(slice.cputype)
+            when :intel then Hardware::CPU::INTEL_ARCHS.include?(slice.cputype)
+            end
+          end
+        end
+        version = slices.flat_map do |slice|
+          [slice[:LC_VERSION_MIN_MACOSX].first&.version_string, slice[:LC_BUILD_VERSION].first&.minos_string]
+        end.compact.max
+        return version if version
+      end
+      nil
     end
 
     sig { params(path: Pathname).returns(T.nilable(String)) }
@@ -1537,7 +1536,7 @@ module Cask
       return unless online?
 
       _, user, repo = *regex.match(cask.url.to_s)
-      _, user, repo = *regex.match(cask.homepage) unless user
+      _, user, repo = *regex.match(cask.homepage.to_s) unless user
       return if !user || !repo
 
       repo.delete_suffix!(".git")

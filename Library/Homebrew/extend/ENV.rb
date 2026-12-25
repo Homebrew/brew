@@ -4,9 +4,10 @@
 require "hardware"
 require "diagnostic"
 require "extend/ENV/sensitive"
-require "extend/ENV/shared"
-require "extend/ENV/std"
-require "extend/ENV/super"
+
+autoload :SharedEnvExtension, "extend/ENV/shared"
+autoload :Stdenv, "extend/ENV/std"
+autoload :Superenv, "extend/ENV/super"
 
 # <!-- vale off -->
 # @!parse

@@ -101,7 +101,9 @@ class SystemCommand
   include Context
 
   sig { params(sandbox: T.nilable(Sandbox)).void }
-  attr_writer :sandbox
+  def sandbox=(sandbox)
+    @sandbox = T.let(sandbox, T.nilable(Sandbox))
+  end
 
   sig { params(sandbox_inheritance: IO).returns(IO) }
   attr_writer :sandbox_inheritance
@@ -354,7 +356,6 @@ class SystemCommand
     @secrets = T.let(resolved_secrets, T::Array[String])
     @chdir = chdir
     @timeout = timeout
-    @sandbox = T.let(nil, T.nilable(Sandbox))
     @sandbox_inheritance = T.let(nil, T.nilable(IO))
   end
 
@@ -370,7 +371,7 @@ class SystemCommand
       user_flags = []
       if Homebrew::EnvConfig.sudo_through_sudo_user?
         if homebrew_sudo_user.blank?
-          raise ArgumentError, "`$HOMEBREW_SUDO_THROUGH_SUDO_USER` set but `$SUDO_USER` unset"
+          raise ArgumentError, "`$HOMEBREW_SUDO_THROUGH_SUDO_USER` set but `$SUDO_USER` unset!"
         end
 
         user_flags += ["--prompt", "Password for %p:", "-u", homebrew_sudo_user,

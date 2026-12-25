@@ -339,113 +339,7 @@ module Homebrew
       @specs.each do |spec|
         # Check for things we don't like to depend on.
         # We allow non-Homebrew installs whenever possible.
-        spec.declared_deps.each do |dep|
-          begin
-            dep_f = dep.to_formula
-          rescue TapFormulaUnavailableError
-            # Don't complain about missing cross-tap dependencies
-            next
-          rescue FormulaUnavailableError
-            problem "Can't find dependency '#{dep.name}'."
-            next
-          rescue TapFormulaAmbiguityError
-            problem "Ambiguous dependency '#{dep.name}'."
-            next
-          end
-
-          if dep_f.oldnames.include?(Utils.name_from_full_name(dep.name))
-            problem "Dependency '#{dep.name}' was renamed; use new name '#{dep_f.name}'."
-          end
-
-          if @core_tap &&
-             @new_formula &&
-             !dep.uses_from_macos? &&
-             dep_f.keg_only? &&
-             dep_f.keg_only_reason.provided_by_macos? &&
-             formula.requirements.none?(LinuxRequirement) &&
-             !formula.tap&.audit_exception(:provided_by_macos_depends_on_allowlist, dep.name)
-            new_formula_problem(
-              "Dependency '#{dep.name}' is provided by macOS; " \
-              "please replace 'depends_on' with 'uses_from_macos'.",
-            )
-          end
-
-          dep.options.each do |opt|
-            next if @core_tap
-            next if dep_f.option_defined?(opt)
-            next if dep_f.requirements.find do |r|
-              if r.recommended?
-                opt.name == "with-#{r.name}"
-              elsif r.optional?
-                opt.name == "without-#{r.name}"
-              end
-            end
-
-            problem "Dependency '#{dep}' does not define option: #{opt.name.inspect}"
-          end
-
-          problem "Don't use 'git' as a dependency (it's always available)" if @new_formula && dep.name == "git"
-
-          dep.tags.each do |tag|
-            if [:run, :linked].include?(tag)
-              problem "Dependency '#{dep.name}' is marked as :#{tag}. Remove :#{tag}; it is a no-op."
-            elsif tag.is_a?(Symbol) && Dependable::RESERVED_TAGS.exclude?(tag)
-              problem "Dependency '#{dep.name}' is marked as :#{tag} which is not a valid tag."
-            end
-          end
-
-          next unless @core_tap
-
-          if dep_f.tap.nil?
-            problem <<~EOS
-              Dependency '#{dep.name}' does not exist in any tap.
-            EOS
-          elsif !dep_f.tap!.core_tap?
-            problem <<~EOS
-              Dependency '#{dep.name}' is not in homebrew/core. Formulae in homebrew/core
-              should not have dependencies in external taps.
-            EOS
-          end
-
-          if dep_f.disabled? && !formula.disabled?
-            problem <<~EOS
-              Dependency '#{dep.name}' is disabled but has un-disabled dependents. Either
-              un-disable '#{dep.name}' or disable it and all of its dependents.
-            EOS
-          elsif dep_f.deprecated? && !formula.deprecated? && !formula.disabled?
-            problem <<~EOS
-              Dependency '#{dep.name}' is deprecated but has un-deprecated dependents. Either
-              un-deprecate '#{dep.name}' or deprecate it and all of its dependents.
-            EOS
-          end
-
-          # we can only verify the OS requirement of the currently running platform
-          os_req = if Homebrew::SimulateSystem.simulating_or_running_on_linux? &&
-                      !dep_f.supports_linux? && !spec.requires_macos?
-            "macOS"
-          elsif Homebrew::SimulateSystem.simulating_or_running_on_macos? &&
-                !dep_f.supports_macos? && !spec.requires_linux?
-            "Linux"
-          end
-          problem <<~EOS if os_req
-            Dependency '#{dep.name}' has a #{os_req} requirement. Either move the
-            dependency inside an `on_#{os_req.downcase}` block or add `depends_on :#{os_req.downcase}`.
-          EOS
-
-          # we want to allow uses_from_macos for aliases but not bare dependencies.
-          # we also allow `pkg-config` for backwards compatibility in external taps.
-          if self.class.aliases.include?(dep.name) && !dep.uses_from_macos? && (dep.name != "pkg-config" || @core_tap)
-            problem "Dependency '#{dep.name}' is an alias; use the canonical name '#{dep_f.full_name}'."
-          end
-
-          if dep.tags.intersect?([:recommended, :optional])
-            problem "Formulae in homebrew/core should not have optional or recommended dependencies"
-          end
-
-          if Homebrew::SimulateSystem.simulating_or_running_on_linux? && dep.name == "libomp"
-            problem "Formulae in homebrew/core should not use 'libomp' on Linux"
-          end
-        end
+        spec.declared_deps.each { |dep| check_dependency(dep, spec) }
 
         next unless @core_tap
 
@@ -506,6 +400,116 @@ module Homebrew
           #{version_conflicts.to_a.join ", "}
         View these with `brew deps --tree #{formula.full_name}`.
       EOS
+    end
+
+    sig { params(dep: Dependency, spec: SoftwareSpec).void }
+    def check_dependency(dep, spec)
+      formula = self.formula
+      begin
+        dep_f = dep.to_formula
+      rescue TapFormulaUnavailableError
+        # Don't complain about missing cross-tap dependencies
+        return
+      rescue FormulaUnavailableError
+        problem "Can't find dependency '#{dep.name}'."
+        return
+      rescue TapFormulaAmbiguityError
+        problem "Ambiguous dependency '#{dep.name}'."
+        return
+      end
+
+      if dep_f.oldnames.include?(Utils.name_from_full_name(dep.name))
+        problem "Dependency '#{dep.name}' was renamed; use new name '#{dep_f.name}'."
+      end
+
+      if @core_tap &&
+         @new_formula &&
+         !dep.uses_from_macos? &&
+         dep_f.keg_only? &&
+         dep_f.keg_only_reason&.provided_by_macos? &&
+         formula.requirements.none?(LinuxRequirement) &&
+         !formula.tap&.audit_exception(:provided_by_macos_depends_on_allowlist, dep.name)
+        new_formula_problem(
+          "Dependency '#{dep.name}' is provided by macOS; " \
+          "please replace 'depends_on' with 'uses_from_macos'.",
+        )
+      end
+
+      dep.options.each do |opt|
+        next if @core_tap
+        next if dep_f.option_defined?(opt)
+        next if dep_f.requirements.find do |r|
+          if r.recommended?
+            opt.name == "with-#{r.name}"
+          elsif r.optional?
+            opt.name == "without-#{r.name}"
+          end
+        end
+
+        problem "Dependency '#{dep}' does not define option: #{opt.name.inspect}"
+      end
+
+      problem "Don't use 'git' as a dependency (it's always available)" if @new_formula && dep.name == "git"
+
+      dep.tags.each do |tag|
+        if [:run, :linked].include?(tag)
+          problem "Dependency '#{dep.name}' is marked as :#{tag}. Remove :#{tag}; it is a no-op."
+        elsif tag.is_a?(Symbol) && Dependable::RESERVED_TAGS.exclude?(tag)
+          problem "Dependency '#{dep.name}' is marked as :#{tag} which is not a valid tag."
+        end
+      end
+
+      return unless @core_tap
+
+      if dep_f.tap.nil?
+        problem <<~EOS
+          Dependency '#{dep.name}' does not exist in any tap.
+        EOS
+      elsif !dep_f.tap!.core_tap?
+        problem <<~EOS
+          Dependency '#{dep.name}' is not in homebrew/core. Formulae in homebrew/core
+          should not have dependencies in external taps.
+        EOS
+      end
+
+      if dep_f.disabled? && !formula.disabled?
+        problem <<~EOS
+          Dependency '#{dep.name}' is disabled but has un-disabled dependents. Either
+          un-disable '#{dep.name}' or disable it and all of its dependents.
+        EOS
+      elsif dep_f.deprecated? && !formula.deprecated? && !formula.disabled?
+        problem <<~EOS
+          Dependency '#{dep.name}' is deprecated but has un-deprecated dependents. Either
+          un-deprecate '#{dep.name}' or deprecate it and all of its dependents.
+        EOS
+      end
+
+      # we can only verify the OS requirement of the currently running platform
+      os_req = if Homebrew::SimulateSystem.simulating_or_running_on_linux? &&
+                  !dep_f.supports_linux? && !spec.requires_macos?
+        "macOS"
+      elsif Homebrew::SimulateSystem.simulating_or_running_on_macos? &&
+            !dep_f.supports_macos? && !spec.requires_linux?
+        "Linux"
+      end
+      problem <<~EOS if os_req
+        Dependency '#{dep.name}' has a #{os_req} requirement. Either move the
+        dependency inside an `on_#{os_req.downcase}` block or add `depends_on :#{os_req.downcase}`.
+      EOS
+
+      # we want to allow uses_from_macos for aliases but not bare dependencies.
+      # we also allow `pkg-config` for backwards compatibility in external taps.
+      if self.class.aliases.include?(dep.name) && !dep.uses_from_macos? && (dep.name != "pkg-config" || @core_tap)
+        problem "Dependency '#{dep.name}' is an alias; use the canonical name '#{dep_f.full_name}'."
+      end
+
+      if dep.tags.intersect?([:recommended, :optional])
+        problem "Formulae in homebrew/core should not have optional or recommended dependencies"
+      end
+
+      return if dep.name != "libomp" || !Homebrew::SimulateSystem.simulating_or_running_on_linux?
+
+      problem "Formulae in homebrew/core should not use 'libomp' on Linux"
     end
 
     sig { void }
@@ -610,8 +614,8 @@ module Homebrew
       return unless @core_tap
 
       if formula.keg_only?
-        return if formula.keg_only_reason.versioned_formula?
-        return if formula.name.start_with?("openssl", "libressl") && formula.keg_only_reason.by_macos?
+        return if formula.keg_only_reason&.versioned_formula?
+        return if formula.name.start_with?("openssl", "libressl") && formula.keg_only_reason&.by_macos?
       end
 
       return if formula.tap&.audit_exception :versioned_keg_only_allowlist, formula.name
@@ -858,26 +862,12 @@ module Homebrew
           except << "head_branch"
         end
 
-        ra = ResourceAuditor.new(
-          spec, spec_name,
-          online: @online, strict: @strict, only: @only, core_tap: @core_tap, except:,
-          use_homebrew_curl: spec.using == :homebrew_curl
-        ).audit
-        ra.problems.each do |message|
-          problem "#{name}: #{message}"
-        end
+        audit_spec_resource(spec, spec_name, name, except)
 
         spec.resources.each_value do |resource|
           problem "Resource name should be different from the formula name" if resource.name == formula.name
 
-          ra = ResourceAuditor.new(
-            resource, spec_name,
-            online: @online, strict: @strict, only: @only, except: @except, core_tap: @core_tap,
-            use_homebrew_curl: resource.using == :homebrew_curl
-          ).audit
-          ra.problems.each do |message|
-            problem "#{name} resource #{resource.name.inspect}: #{message}"
-          end
+          audit_spec_resource(resource, spec_name, "#{name} resource #{resource.name.inspect}", @except)
         end
 
         (spec.patches + spec.resources.values.flat_map(&:patches)).grep(ExternalPatch).each do |patch|
@@ -890,8 +880,7 @@ module Homebrew
           ra.problems.each { |message| problem "#{name} patch: #{message}" }
         end
 
-        next if spec.patches.empty?
-        next if !@new_formula || !@core_tap
+        next if spec.patches.empty? || !@new_formula || !@core_tap
 
         new_formula_problem(
           "Formulae should not require patches to build. " \
@@ -924,7 +913,7 @@ module Homebrew
       throttle_days = formula.livecheck.throttle_days
       if throttle_days.nil? &&
          !throttle_rate.nil? &&
-         !Livecheck.throttle_allows_bump?(formula, stable.version, throttle_rate:, throttle_days:)
+         !Livecheck.throttle_allows_bump?(formula, version, throttle_rate:, throttle_days:)
         problem "Should only be updated every #{throttle_rate} releases on multiples of #{throttle_rate}"
       end
 
@@ -937,7 +926,7 @@ module Homebrew
 
         problem "Stable: version URLs should not contain `#{matched}`"
       when %r{download\.gnome\.org/sources}, %r{ftp\.gnome\.org/pub/GNOME/sources}i
-        version_prefix = stable.version.major_minor
+        version_prefix = Version.new(version).major_minor
         return if formula.tap&.audit_exception :gnome_devel_allowlist, formula.name, version_prefix
         return if formula.tap&.audit_exception :gnome_devel_allowlist, formula.name, "all"
         return if stable_url_version < Version.new("1.0")
@@ -996,7 +985,8 @@ module Homebrew
     def audit_stable_version
       return unless (stable = formula.stable)
 
-      current_version = stable.version
+      return unless (current_version = stable.version)
+
       current_version_scheme = formula.version_scheme
 
       previous_version_info, base_ref_version_info = committed_version_info
@@ -1207,7 +1197,7 @@ module Homebrew
       return unless formula.tap!.tap_migrations.key?(formula.name)
 
       problem <<~EOS
-        #{formula.name} seems to be listed in tap_migrations.json.
+        #{formula.name} seems to be listed in tap_migrations.json!
         Please remove #{formula.name} from present tap & tap_migrations.json
         before submitting it to Homebrew/homebrew-#{formula.tap!.repository}.
       EOS
@@ -1354,6 +1344,19 @@ module Homebrew
 
     private
 
+    sig {
+      params(resource: T.any(Resource, SoftwareSpec), spec_name: Symbol, label: String, except: T.nilable(T::Array[String]))
+        .void
+    }
+    def audit_spec_resource(resource, spec_name, label, except)
+      ra = ResourceAuditor.new(
+        resource, spec_name,
+        online: @online, strict: @strict, only: @only, except:, core_tap: @core_tap,
+        use_homebrew_curl: resource.using == :homebrew_curl
+      ).audit
+      ra.problems.each { |message| problem "#{label}: #{message}" }
+    end
+
     sig { params(service: Symbol).void }
     def check_repository_notability(service)
       return unless @new_formula
@@ -1395,7 +1398,7 @@ module Homebrew
 
     sig { params(formula: Formula).returns(T::Boolean) }
     def linux_only_gcc_dep?(formula)
-      odie "`#linux_only_gcc_dep?` works only on Linux." if Homebrew::SimulateSystem.simulating_or_running_on_macos?
+      odie "`#linux_only_gcc_dep?` works only on Linux!" if Homebrew::SimulateSystem.simulating_or_running_on_macos?
       return false if formula.deps.none? { |dep| dep.name == "gcc" && !dep.implicit? }
 
       variations = formula.to_hash_with_variations["variations"]

@@ -41,6 +41,7 @@ module Homebrew
 
         casks.each do |cask|
           raise Cask::CaskNotInstalledError, cask unless cask.installed?
+          raise Cask::CaskUnreadableError.new(cask, "try reinstalling it.") unless cask.sourcefile_path
 
           puts "Would remove:" if args.dry_run?
           cask.artifacts.grep(Cask::Artifact::Symlinked).select(&:target_links_to_source?).each do |artifact|

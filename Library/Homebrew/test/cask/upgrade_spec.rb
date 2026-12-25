@@ -74,10 +74,10 @@ RSpec.describe Cask::Upgrade, :cask do
 
     before do
       [old_cask, auto_updates].each do |cask|
-        cask.binary Pathname("bin/fancy")
-        cask.pkg "helper.pkg"
+        cask.artifacts.add(Cask::Artifact::Binary.from_args(cask, Pathname("bin/fancy")))
+        cask.artifacts.add(Cask::Artifact::Pkg.from_args(cask, "helper.pkg"))
       end
-      auto_updates.zap trash: "~/Library/Caches/fancy"
+      auto_updates.artifacts.add(Cask::Artifact::Zap.from_args(auto_updates, trash: "~/Library/Caches/fancy"))
       InstallHelper.stub_cask_installation(old_cask)
       (old_cask.staged_path/"bin").mkpath
       (old_cask.staged_path/"bin/fancy").write("installed binary")
@@ -154,7 +154,7 @@ RSpec.describe Cask::Upgrade, :cask do
     end
 
     it "keeps the installed definition when an install artifact changes" do
-      auto_updates.pkg "new.pkg"
+      auto_updates.artifacts.add(Cask::Artifact::Pkg.from_args(auto_updates, "new.pkg"))
       described_class.upgrade_casks!(args:)
 
       expect(old_cask.installed_version).to eq("2.57")
@@ -550,7 +550,7 @@ RSpec.describe Cask::Upgrade, :cask do
 
       it "warns and skips", :aggregate_failures do
         expect { described_class.upgrade_casks!(dry_run: true, args:) }
-          .to output(/Homebrew could not load the installed metadata for auto-updates/).to_stderr
+          .to output(/Could not load the installed metadata for auto-updates/).to_stderr
         expect(Homebrew).not_to be_failed
       end
     end
@@ -565,7 +565,7 @@ RSpec.describe Cask::Upgrade, :cask do
 
       it "warns and skips" do
         expect { described_class.upgrade_casks!(dry_run: true, args:) }
-          .to output(/Homebrew could not load the installed metadata for auto-updates/).to_stderr
+          .to output(/Could not load the installed metadata for auto-updates/).to_stderr
       end
     end
 
@@ -583,7 +583,7 @@ RSpec.describe Cask::Upgrade, :cask do
 
       it "fails and skips an explicitly named cask that is not fully installed", :aggregate_failures do
         expect { described_class.upgrade_casks!(auto_updates, dry_run: true, args:) }
-          .to output(/Error: Homebrew could not load the installed metadata for auto-updates/).to_stderr
+          .to output(/Error: Could not load the installed metadata for auto-updates/).to_stderr
         expect(Homebrew).to be_failed
       end
     end
@@ -600,7 +600,7 @@ RSpec.describe Cask::Upgrade, :cask do
 
       it "warns and skips a cask passed to an upgrade", :aggregate_failures do
         expect { described_class.upgrade_casks!(auto_updates, dry_run: true, args:) }
-          .to output(/Warning: Homebrew could not load the installed metadata for auto-updates/).to_stderr
+          .to output(/Warning: Could not load the installed metadata for auto-updates/).to_stderr
         expect(Homebrew).not_to be_failed
       end
     end

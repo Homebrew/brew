@@ -221,7 +221,7 @@ check-run-command-as-root()
   [[ "${HOMEBREW_COMMAND}" == "--prefix" ]] && return
 
   odie <<EOS
-Homebrew does not support running as root. Run this command as a regular user.
+Most \`brew\` commands cannot run as root. Run this command as a regular user.
 As root, build scripts would have full access to your system.
 EOS
 }
@@ -435,6 +435,7 @@ export HOMEBREW_CURL_SUPPORTS_ETAGS
 export HOMEBREW_GIT
 export HOMEBREW_MINIMUM_CURL_VERSION
 export HOMEBREW_CURL_HEADER_FILE_MIN_VERSION
+export HOMEBREW_CURL_RETRY_BUG_VERSION
 export HOMEBREW_MINIMUM_GIT_VERSION
 export HOMEBREW_LINUX_MINIMUM_GLIBC_VERSION
 export HOMEBREW_PHYSICAL_PROCESSOR

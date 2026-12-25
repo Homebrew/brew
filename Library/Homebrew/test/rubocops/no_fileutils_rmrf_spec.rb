@@ -3,16 +3,14 @@
 
 require "rubocops/no_fileutils_rmrf"
 
-RSpec.describe RuboCop::Cop::Homebrew::NoFileutilsRmrf do
-  subject(:cop) { described_class.new }
-
+RSpec.describe RuboCop::Cop::Homebrew::NoFileutilsRmrf, :config do
   describe "rm_rf" do
     it "registers an offense" do
       expect_offense(<<~RUBY)
         rm_rf("path/to/directory")
-        ^^^^^^^^^^^^^^^^^^^^^^^^^^ Homebrew/NoFileutilsRmrf: #{RuboCop::Cop::Homebrew::NoFileutilsRmrf::MSG}
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^ #{RuboCop::Cop::Homebrew::NoFileutilsRmrf::MSG}
         FileUtils.rm_rf("path/to/directory")
-        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Homebrew/NoFileutilsRmrf: #{RuboCop::Cop::Homebrew::NoFileutilsRmrf::MSG}
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ #{RuboCop::Cop::Homebrew::NoFileutilsRmrf::MSG}
       RUBY
     end
 
@@ -33,9 +31,9 @@ RSpec.describe RuboCop::Cop::Homebrew::NoFileutilsRmrf do
     it "registers an offense" do
       expect_offense(<<~RUBY)
         rm_f("path/to/directory")
-        ^^^^^^^^^^^^^^^^^^^^^^^^^ Homebrew/NoFileutilsRmrf: #{RuboCop::Cop::Homebrew::NoFileutilsRmrf::MSG}
+        ^^^^^^^^^^^^^^^^^^^^^^^^^ #{RuboCop::Cop::Homebrew::NoFileutilsRmrf::MSG}
         FileUtils.rm_f("path/to/other/directory")
-        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Homebrew/NoFileutilsRmrf: #{RuboCop::Cop::Homebrew::NoFileutilsRmrf::MSG}
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ #{RuboCop::Cop::Homebrew::NoFileutilsRmrf::MSG}
       RUBY
     end
 
@@ -56,17 +54,17 @@ RSpec.describe RuboCop::Cop::Homebrew::NoFileutilsRmrf do
     it "registers an offense" do
       expect_offense(<<~RUBY)
         rmtree("path/to/directory")
-        ^^^^^^^^^^^^^^^^^^^^^^^^^^^ Homebrew/NoFileutilsRmrf: #{RuboCop::Cop::Homebrew::NoFileutilsRmrf::MSG}
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^ #{RuboCop::Cop::Homebrew::NoFileutilsRmrf::MSG}
         other_dir = Pathname("path/to/other/directory")
         other_dir.rmtree
-        ^^^^^^^^^^^^^^^^ Homebrew/NoFileutilsRmrf: #{RuboCop::Cop::Homebrew::NoFileutilsRmrf::MSG}
+        ^^^^^^^^^^^^^^^^ #{RuboCop::Cop::Homebrew::NoFileutilsRmrf::MSG}
         def buildpath
           Pathname("path/to/yet/another/directory")
         end
         buildpath.rmtree
-        ^^^^^^^^^^^^^^^^ Homebrew/NoFileutilsRmrf: #{RuboCop::Cop::Homebrew::NoFileutilsRmrf::MSG}
+        ^^^^^^^^^^^^^^^^ #{RuboCop::Cop::Homebrew::NoFileutilsRmrf::MSG}
         (path/"here").rmtree
-        ^^^^^^^^^^^^^^^^^^^^ Homebrew/NoFileutilsRmrf: #{RuboCop::Cop::Homebrew::NoFileutilsRmrf::MSG}
+        ^^^^^^^^^^^^^^^^^^^^ #{RuboCop::Cop::Homebrew::NoFileutilsRmrf::MSG}
       RUBY
     end
 

@@ -119,10 +119,10 @@ module Utils
           end
         end
 
-        raise "Could not find formula class." if class_node.nil?
+        raise "Could not find formula class!" if class_node.nil?
 
         children = body_children(class_node.body)
-        raise "Formula class is empty." if children.empty?
+        raise "Formula class is empty!" if children.empty?
 
         @processed_source = T.let(processed_source, ProcessedSource)
         @children = T.let(children, T::Array[Node])
@@ -374,7 +374,7 @@ module Utils
         resource = matching_stanzas(possible_resource_stanzas, :resource, type: :block_call).find do |resource_node|
           T.cast(resource_node, BlockNode).send_node.first_argument&.str_content == name
         end
-        raise "Could not find resource '#{name}' block." if resource.blank?
+        raise "Could not find resource '#{name}' block!" if resource.blank?
 
         T.cast(resource, BlockNode)
       end
@@ -402,7 +402,7 @@ module Utils
       sig { params(name: Symbol).void }
       def remove_stable_stanzas(name)
         stanza_nodes = matching_stanzas(stable_children, name)
-        raise "Could not find '#{name}' stanza." if stanza_nodes.empty?
+        raise "Could not find '#{name}' stanza!" if stanza_nodes.empty?
 
         stanza_nodes.each { |stanza_node| remove_stanza_node(stanza_node) }
       end
@@ -461,7 +461,7 @@ module Utils
         else
           stanza(after_name)
         end
-        raise "Could not find '#{after_name}' stanza." if preceding_component.blank?
+        raise "Could not find '#{after_name}' stanza!" if preceding_component.blank?
 
         preceding_expr = preceding_component.location.expression
         processed_source.comments.each do |comment|
@@ -556,7 +556,7 @@ module Utils
 
         install_node = children.find { |child| child.def_type? && T.cast(child, DefNode).method_name == :install }
         install_node = T.cast(install_node, T.nilable(DefNode))
-        raise "Could not find 'install' method." if install_node.blank?
+        raise "Could not find 'install' method!" if install_node.blank?
 
         tree_rewriter.insert_before(whole_line_range(install_node.source_range), resource_section)
         nil
@@ -575,7 +575,7 @@ module Utils
       sig { params(name: Symbol, type: T.nilable(Symbol)).void }
       def remove_stanza(name, type: nil)
         stanza_node = stanza(name, type:)
-        raise "Could not find '#{name}' stanza." if stanza_node.blank?
+        raise "Could not find '#{name}' stanza!" if stanza_node.blank?
 
         remove_stanza_node(stanza_node)
       end
@@ -683,7 +683,7 @@ module Utils
       sig { params(name: Symbol, replacement: T.any(Numeric, String, Symbol), type: T.nilable(Symbol)).void }
       def replace_stanza(name, replacement, type: nil)
         stanza_node = stanza(name, type:)
-        raise "Could not find '#{name}' stanza." if stanza_node.blank?
+        raise "Could not find '#{name}' stanza!" if stanza_node.blank?
 
         tree_rewriter.replace(stanza_node.source_range, stanza_text(name, replacement, indent: 2).lstrip)
       end
@@ -806,7 +806,7 @@ module Utils
       sig { params(name: Symbol).returns(Node) }
       def stable_stanza(name)
         stanza_node = matching_stanzas(stable_children, name).first
-        raise "Could not find '#{name}' stanza." if stanza_node.blank?
+        raise "Could not find '#{name}' stanza!" if stanza_node.blank?
 
         stanza_node
       end
@@ -822,7 +822,7 @@ module Utils
         stanza_node = matching_stanzas(body_children(resource(resource_name).body), name).find do |node|
           old_value.nil? || literal_value(T.cast(node, T.any(SendNode, BlockNode)).first_argument) == old_value
         end
-        raise "Could not find '#{name}' stanza in resource '#{resource_name}'." if stanza_node.blank?
+        raise "Could not find '#{name}' stanza in resource '#{resource_name}'!" if stanza_node.blank?
 
         stanza_node
       end
@@ -840,7 +840,7 @@ module Utils
       def replace_stanza_value(stanza_node, value)
         stanza_node = T.cast(stanza_node, T.any(SendNode, BlockNode))
         argument = stanza_node.first_argument
-        raise "Could not find '#{stanza_node.method_name}' stanza value." if argument.blank?
+        raise "Could not find '#{stanza_node.method_name}' stanza value!" if argument.blank?
 
         tree_rewriter.replace(argument.source_range, ruby_literal(value))
       end
@@ -851,7 +851,7 @@ module Utils
         pair = stanza_node.arguments.grep(RuboCop::AST::HashNode).flat_map(&:pairs).find do |hash_pair|
           literal_value(hash_pair.key) == key
         end
-        raise "Could not find '#{key}' value in '#{stanza_node.method_name}' stanza." if pair.blank?
+        raise "Could not find '#{key}' value in '#{stanza_node.method_name}' stanza!" if pair.blank?
 
         tree_rewriter.replace(pair.value.source_range, ruby_literal(value))
       end
@@ -949,6 +949,10 @@ module Utils
     class CaskAST
       include AST
 
+      # The `sha256` keys used on each architecture.
+      ARCHES = T.let({ arm: [:arm, :arm64_linux], intel: [:intel, :x86_64, :x86_64_linux] }.freeze,
+                     T::Hash[Symbol, T::Array[Symbol]])
+
       sig { params(cask_contents: String).void }
       def initialize(cask_contents)
         @cask_contents = cask_contents
@@ -959,7 +963,7 @@ module Utils
           root_node.children.find { |node| node.block_type? && node.method_name == :cask }
         end
 
-        raise "Could not find cask block." if cask_block.nil?
+        raise "Could not find cask block!" if cask_block.nil?
 
         @processed_source = T.let(processed_source, ProcessedSource)
         @cask_block = T.let(T.cast(cask_block, BlockNode), BlockNode)
@@ -977,17 +981,38 @@ module Utils
           return false
         end
 
-        old_values = checkout.blank_bump_values!
-        new_values = proposal.blank_bump_values!
-        return false if checkout.process != proposal.process
-        return false unless new_values.fetch(:sha256).all? { |checksum| checksum.match?(/\A\h{64}\z/) }
+        # `brew audit --fix` may also have corrected the case of artifacts.
+        [:app, :binary, :installer, :pkg].each do |name|
+          checkout.artifact_paths(name).zip(proposal.artifact_paths(name)).uniq.each do |current, corrected|
+            next if corrected.nil? || current == corrected || !current.casecmp?(corrected)
+
+            checkout.replace_stanza_value(name, current, corrected)
+          end
+        end
+
+        checkout = new(checkout.process)
+        [checkout, proposal].each(&:blank_bump_values!)
+        # `brew bump-cask-pr` splits stanzas by architecture and `brew style --fix` merges and moves them,
+        # so accept different source only if each architecture still evaluates the same statements.
+        if checkout.process != proposal.process &&
+           new(checkout.process).evaluated_statements != new(proposal.process).evaluated_statements
+          return false
+        end
+
+        releases = ARCHES.keys.map do |arch|
+          [checkout.evaluated_release_values(arch), proposal.evaluated_release_values(arch)]
+        end
+        # Checksums must not change without a version change.
+        return false if releases.any? { |old, new| old != new && old.fetch(:version) == new.fetch(:version) }
+        return false unless releases.flat_map { |_, new| new.fetch(:sha256) }.all?(/\A\h{64}\z/)
 
         require "livecheck/livecheck_version"
 
         livecheck_version = lambda do |value|
           Homebrew::Livecheck::LivecheckVersion.new(value.to_s.split(",").map { |part| Version.new(part) })
         end
-        bumps = old_values.fetch(:version).zip(new_values.fetch(:version)).reject { |current, bump| current == bump }
+        bumps = releases.flat_map { |old, new| old.fetch(:version).zip(new.fetch(:version)) }
+                        .reject { |current, bump| current == bump }
         bumps.any? { |_, bump| bump == version } && bumps.all? do |current, bump|
           bump.to_s.match?(/\A[[:alnum:]][[:alnum:].,:+_-]*\z/) &&
             livecheck_version.call(bump) > livecheck_version.call(current)
@@ -999,24 +1024,83 @@ module Utils
         tree_rewriter.process
       end
 
-      # Blank the version and checksum strings replaced by a bump and return them by stanza.
-      sig { returns(T::Hash[Symbol, T::Array[String]]) }
-      def blank_bump_values!
+      # The literal paths of artifact stanzas, including manual installers.
+      sig { params(name: Symbol).returns(T::Array[String]) }
+      def artifact_paths(name)
+        stanzas(name).filter_map do |stanza|
+          argument = stanza.first_argument
+          if argument.is_a?(RuboCop::AST::HashNode)
+            argument = argument.pairs.find { |pair| literal_value(pair.key) == :manual }&.value
+          end
+          argument.str_content if argument&.str_type?
+        end
+      end
+
+      # The statements evaluated on each architecture and around the cask, the comments without their positions
+      # and the source before and after all statements, as magic comments only work before them and parsing can
+      # stop before the end of the file.
+      sig { returns(T::Array[Object]) }
+      def evaluated_statements
+        statements = ARCHES.keys.map do |arch|
+          evaluated = arch_nodes(arch).map do |node|
+            # Other code may depend on its order and on whether it is in an `on_arm` or `on_intel` block.
+            # Only `sha256` accepts values keyed by architecture.
+            if !node.is_a?(SendNode) || node.receiver || [:version, :sha256].exclude?(node.method_name) ||
+               !node.each_descendant.all? do |argument|
+                 argument.type?(:str, :sym) || (node.method?(:sha256) && argument.type?(:hash, :pair))
+               end
+              next [node.each_ancestor(:any_block).count, node]
+            end
+
+            # A value for only this architecture is the same whether or not it is keyed by the architecture.
+            [node.method_name, *release_arguments(node, arch).map do |key, value|
+              [(key if key && literal_value(key) != arch), value]
+            end]
+          end
+          # The order of adjacent literal `version` and `sha256` stanzas has no effect.
+          evaluated.chunk_while { |*pair| pair.all? { |name, *| name.is_a?(Symbol) } }
+                   .flat_map { |chunk| chunk.sort_by { |name, *| name.to_s } }
+        end
+        root_node = processed_source.ast
+        surroundings = (root_node.begin_type? ? root_node.children : [root_node]).flat_map do |node|
+          node.equal?(cask_block) ? cask_block.children.first(2) : [node]
+        end
+        source = processed_source.buffer.source
+        [*statements, surroundings, processed_source.comments.map(&:text),
+         source[...root_node.source_range.begin_pos], source[root_node.source_range.end_pos..]]
+      end
+
+      # The version and checksum strings evaluated on an architecture.
+      sig { params(arch: Symbol).returns(T::Hash[Symbol, T::Array[String]]) }
+      def evaluated_release_values(arch)
+        other_blocks = [:on_arm, :on_intel] - [:"on_#{arch}"]
+        calls = arch_nodes(arch).flat_map { |node| node.each_node(:send).to_a }.grep(SendNode).reject do |call|
+          call.each_ancestor(:block).any? { |block| other_blocks.include?(block.method_name) }
+        end
         [:version, :sha256].to_h do |name|
+          values = calls.select { |call| call.receiver.nil? && call.method?(name) }
+                        .flat_map { |call| release_arguments(call, arch).map(&:last) }
+          [name, values.select(&:str_type?).map(&:str_content)]
+        end
+      end
+
+      # Blank the version and checksum strings replaced by a bump.
+      sig { void }
+      def blank_bump_values!
+        [:version, :sha256].each do |name|
           values = stanzas(name).flat_map do |stanza|
             stanza.arguments.flat_map do |argument|
               argument.is_a?(RuboCop::AST::HashNode) ? argument.pairs.map(&:value) : [argument]
             end
           end.select(&:str_type?)
           values.each { |value| tree_rewriter.replace(value.source_range, '""') }
-          [name, values.map(&:str_content)]
         end
       end
 
       sig { params(name: Symbol, value: T.any(Numeric, String, Symbol)).void }
       def replace_first_stanza_value(name, value)
         stanza_node = stanzas(name).first
-        raise "Could not find '#{name}' stanza." if stanza_node.blank?
+        raise "Could not find '#{name}' stanza!" if stanza_node.blank?
 
         replace_stanza_argument(stanza_node, value)
       end
@@ -1143,8 +1227,15 @@ module Utils
         new_stanza = "depends_on macos: #{ruby_literal(version)}"
 
         if (existing_stanza = top_level_stanzas(:depends_on).last)
+          line_range = whole_line_range(existing_stanza.source_range)
           indent = " " * existing_stanza.source_range.column
-          tree_rewriter.insert_after(whole_line_range(existing_stanza.source_range), "#{indent}#{new_stanza}\n")
+          new_line = "#{indent}#{new_stanza}\n"
+          # `Cask/StanzaOrder` sorts `macos:` before `maximum_macos:`.
+          if existing_stanza.source.start_with?("depends_on maximum_macos:")
+            tree_rewriter.insert_before(line_range, new_line)
+          else
+            tree_rewriter.insert_after(line_range, new_line)
+          end
           return true
         end
 
@@ -1159,6 +1250,35 @@ module Utils
       end
 
       private
+
+      # The top-level statements for an architecture, including those in its `on_arm` or `on_intel` blocks.
+      sig { params(arch: Symbol).returns(T::Array[Node]) }
+      def arch_nodes(arch)
+        body_children(cask_block.body).flat_map do |node|
+          next [node] if !node.is_a?(BlockNode) || node.send_node.receiver ||
+                         node.send_node.arguments.any? || node.arguments.any?
+
+          case node.method_name
+          when :"on_#{arch}" then body_children(node.body)
+          when :on_arm, :on_intel then []
+          else [node]
+          end
+        end
+      end
+
+      # The arguments of a `version` or `sha256` stanza with their keys, without those for the other architecture.
+      sig { params(stanza: SendNode, arch: Symbol).returns(T::Array[[T.nilable(Node), Node]]) }
+      def release_arguments(stanza, arch)
+        arguments = stanza.arguments.flat_map do |argument|
+          argument.is_a?(RuboCop::AST::HashNode) ? argument.children : [argument]
+        end
+        other_keys = ARCHES.except(arch).values.flatten
+        arguments.filter_map do |argument|
+          next [nil, argument] unless argument.is_a?(RuboCop::AST::PairNode)
+
+          [argument.key, argument.value] unless other_keys.include?(literal_value(argument.key))
+        end
+      end
 
       sig { returns(String) }
       attr_reader :cask_contents
@@ -1223,7 +1343,7 @@ module Utils
       sig { params(stanza_node: SendNode, value: T.any(Numeric, String, Symbol)).void }
       def replace_stanza_argument(stanza_node, value)
         argument = stanza_node.first_argument
-        raise "Could not find '#{stanza_node.method_name}' stanza value." if argument.blank?
+        raise "Could not find '#{stanza_node.method_name}' stanza value!" if argument.blank?
 
         tree_rewriter.replace(argument.source_range, ruby_literal(value))
       end

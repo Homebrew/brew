@@ -48,8 +48,6 @@ Most of these protections long predate the recent wave of supply-chain attacks a
 Every change to a Homebrew repository, including all our official taps (such as [homebrew/core](https://github.com/Homebrew/homebrew-core) and [homebrew/cask](https://github.com/Homebrew/homebrew-cask)), goes through a pull request that is reviewed and merged by a human maintainer.
 Upstream authors cannot publish directly into official Homebrew repositories.
 There is always a human in the loop between an upstream release and that release reaching Homebrew users.
-The stale lead maintainer PR approval workflow is a narrow `Homebrew/brew` exception that can approve only non-fork, non-draft PRs by lead maintainers after recent maintainer review activity, CodeRabbit review, passing CI, at least 48 hours open with no human review, a weekday approval window and a check that the PR does not modify sensitive paths.
-These laxer standards are acceptable in `Homebrew/brew` because most users run the stable branch and a human must still carry out a `Homebrew/brew` release before those changes reach stable Homebrew users.
 
 ### Maintainers, not package owners
 
@@ -126,15 +124,15 @@ When you deviate from these supported paths, such as building from source or ins
 Checksums prove that the downloaded bytes match the reviewed metadata.
 Bottle provenance attestations add a different check: who built those bytes and from what source.
 Homebrew CI emits an attestation with `actions/attest` for every bottle it publishes, binding the bottle's checksum to the GitHub Actions identity and build context that published it, and publishes it with the bottle on GitHub Packages.
-Homebrew ships bottle attestation verification in `Library/Homebrew/attestation.rb`; when `HOMEBREW_VERIFY_ATTESTATIONS` is set, Homebrew verifies `homebrew/core` bottle build provenance before installation.
+Homebrew verifies the build provenance of every `homebrew/core` bottle before installation, with the verifier it ships in `Library/Homebrew/attestation.rb`.
 It does so in Ruby and offline against the attestation in the manifest it fetches for every bottle, which needs neither a GitHub token nor the `gh` tool nor a request it would not otherwise make.
 A bottle is only installed if its attestation is for the checksum in the formula, was signed on a GitHub-hosted runner by one of the `Homebrew/homebrew-core` workflows that publish bottles, from its `main` branch, and was recorded in Sigstore's transparency log.
 One whose attestation is missing or does not verify is refused with a message that says what failed and what to do about it.
 `brew verify` makes the same check of any bottle without installing it and `HOMEBREW_NO_VERIFY_ATTESTATIONS` turns verification off.
+A `HOMEBREW_BOTTLE_DOMAIN` mirror has to serve each bottle's manifest or let `brew` fetch it from GitHub Packages: a bottle whose manifest cannot be fetched is refused.
 Bottles from third-party taps are not verified.
 On Intel macOS and on macOS versions Homebrew no longer builds bottles for, a bottle other than `portable-ruby`'s that has no attestation cannot be replaced by one that has, so it still installs.
 Third-party taps can attest their own bottles with `actions/attest` too.
-We hope to make attestation verification the default in future.
 
 The manifest that holds an attestation is itself checked against a checksum: one for each bottle in the signed JSON API or the [`manifest_sha256`](Bottles.md#manifest-checksum-manifest_sha256) of the formula's bottle block.
 Environments that would rather not trust the JSON API and its signing key can set `HOMEBREW_NO_INSTALL_FROM_API`, so that every checksum comes from the reviewed formulae in their `homebrew/core` checkout.
@@ -159,7 +157,6 @@ The checked-in [Dependabot configuration](https://github.com/Homebrew/brew/blob/
 Homebrew also keeps the number of GitHub organisation owners minimal and limits high-privilege 1Password access to the people and teams documented in [Homebrew Governance](Homebrew-Governance.md) and the [New Maintainer Checklist](New-Maintainer-Checklist.md).
 Privileged pull request events are used sparingly: the [pull request checker](https://github.com/Homebrew/brew/blob/HEAD/.github/workflows/check-prs.yml) is the only `pull_request_target` workflow in this repository, refuses to run after a checkout and only reads trusted base-branch files through the GitHub API.
 Most workflows avoid `actions/checkout` unless they need a checkout; when it is used, it is pinned and normally sets `persist-credentials: false`.
-The stale lead maintainer PR approval workflow can only approve non-fork, non-draft `Homebrew/brew` PRs that meet its review and CI requirements during a weekday approval window, and it refuses to approve changes to sensitive paths.
 
 ### Homebrew's own supply chain
 

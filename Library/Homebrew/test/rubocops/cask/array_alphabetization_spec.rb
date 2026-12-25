@@ -5,26 +5,26 @@ require "rubocops/rubocop-cask"
 
 RSpec.describe RuboCop::Cop::Cask::ArrayAlphabetization, :config do
   it "reports an offense when a single `zap trash` path is specified in an array" do
-    expect_offense(<<~CASK)
+    expect_offense(<<~RUBY)
       cask "foo" do
         url "https://example.com/foo.zip"
 
         zap trash: ["~/Library/Application Support/Foo"]
                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Avoid single-element arrays by removing the []
       end
-    CASK
+    RUBY
 
-    expect_correction(<<~CASK)
+    expect_correction(<<~RUBY)
       cask "foo" do
         url "https://example.com/foo.zip"
 
         zap trash: "~/Library/Application Support/Foo"
       end
-    CASK
+    RUBY
   end
 
   it "puts each element of a single-line array on its own line and sorts them" do
-    expect_offense(<<~CASK)
+    expect_offense(<<~RUBY)
       cask "foo" do
         url "https://example.com/foo.zip"
 
@@ -33,9 +33,9 @@ RSpec.describe RuboCop::Cop::Cask::ArrayAlphabetization, :config do
                   quit:      ["com.example.foo", "com.example.bar"]
                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Put each array element on its own line
       end
-    CASK
+    RUBY
 
-    expect_correction(<<~CASK)
+    expect_correction(<<~RUBY)
       cask "foo" do
         url "https://example.com/foo.zip"
 
@@ -48,20 +48,20 @@ RSpec.describe RuboCop::Cop::Cask::ArrayAlphabetization, :config do
                     "com.example.foo",
                   ]
       end
-    CASK
+    RUBY
   end
 
   it "puts each element of a single-line percent literal array on its own line" do
-    expect_offense(<<~CASK)
+    expect_offense(<<~RUBY)
       cask "foo" do
         url "https://example.com/foo.zip"
 
         conflicts_with cask: %w[foo-beta foo-nightly]
                              ^^^^^^^^^^^^^^^^^^^^^^^^ Put each array element on its own line
       end
-    CASK
+    RUBY
 
-    expect_correction(<<~CASK)
+    expect_correction(<<~RUBY)
       cask "foo" do
         url "https://example.com/foo.zip"
 
@@ -70,21 +70,21 @@ RSpec.describe RuboCop::Cop::Cask::ArrayAlphabetization, :config do
           foo-nightly
         ]
       end
-    CASK
+    RUBY
   end
 
   it "allows single-line arrays in `uninstall signal`" do
-    expect_no_offenses(<<~CASK)
+    expect_no_offenses(<<~RUBY)
       cask "foo" do
         url "https://example.com/foo.zip"
 
         uninstall signal: ["TERM", "com.example.foo"]
       end
-    CASK
+    RUBY
   end
 
   it "reports an offense when the `zap` stanza paths are not in alphabetical order" do
-    expect_offense(<<~CASK)
+    expect_offense(<<~RUBY)
       cask "foo" do
         url "https://example.com/foo.zip"
 
@@ -102,9 +102,9 @@ RSpec.describe RuboCop::Cop::Cask::ArrayAlphabetization, :config do
           "/Applications/foo/",
         ]
       end
-    CASK
+    RUBY
 
-    expect_correction(<<~CASK)
+    expect_correction(<<~RUBY)
       cask "foo" do
         url "https://example.com/foo.zip"
 
@@ -120,11 +120,11 @@ RSpec.describe RuboCop::Cop::Cask::ArrayAlphabetization, :config do
           "/Applications/foo/nested/blah",
         ]
       end
-    CASK
+    RUBY
   end
 
   it "sorts by element content regardless of inconsistent indentation" do
-    expect_offense(<<~CASK)
+    expect_offense(<<~RUBY)
       cask "foo" do
         url "https://example.com/foo.zip"
 
@@ -135,9 +135,9 @@ RSpec.describe RuboCop::Cop::Cask::ArrayAlphabetization, :config do
           "~/Library/Application Support/Foo",
         ]
       end
-    CASK
+    RUBY
 
-    expect_correction(<<~CASK)
+    expect_correction(<<~RUBY)
       cask "foo" do
         url "https://example.com/foo.zip"
 
@@ -147,11 +147,11 @@ RSpec.describe RuboCop::Cop::Cask::ArrayAlphabetization, :config do
              "~/Library/HTTPStorages/Foo",
         ]
       end
-    CASK
+    RUBY
   end
 
   it "autocorrects alphabetization in zap trash paths with interpolation" do
-    expect_offense(<<~CASK)
+    expect_offense(<<~RUBY)
       cask "foo" do
         url "https://example.com/foo.zip"
 
@@ -161,9 +161,9 @@ RSpec.describe RuboCop::Cop::Cask::ArrayAlphabetization, :config do
           "~/Library/Application Support/Bar\#{version.major}",
         ]
       end
-    CASK
+    RUBY
 
-    expect_correction(<<~CASK)
+    expect_correction(<<~RUBY)
       cask "foo" do
         url "https://example.com/foo.zip"
 
@@ -172,30 +172,30 @@ RSpec.describe RuboCop::Cop::Cask::ArrayAlphabetization, :config do
           "~/Library/Application Support/Foo",
         ]
       end
-    CASK
+    RUBY
   end
 
   it "reports an offense when a single cask is specified in an array" do
-    expect_offense(<<~CASK)
+    expect_offense(<<~RUBY)
       cask "foo" do
         url "https://example.com/foo.zip"
 
         conflicts_with cask: ["bar"]
                              ^^^^^^^ Avoid single-element arrays by removing the []
       end
-    CASK
+    RUBY
 
-    expect_correction(<<~CASK)
+    expect_correction(<<~RUBY)
       cask "foo" do
         url "https://example.com/foo.zip"
 
         conflicts_with cask: "bar"
       end
-    CASK
+    RUBY
   end
 
   it "reports an offense when a single cask is specified in a multi-line array" do
-    expect_offense(<<~CASK)
+    expect_offense(<<~RUBY)
       cask "foo" do
         url "https://example.com/foo.zip"
 
@@ -204,19 +204,19 @@ RSpec.describe RuboCop::Cop::Cask::ArrayAlphabetization, :config do
           "bar"
         ]
       end
-    CASK
+    RUBY
 
-    expect_correction(<<~CASK)
+    expect_correction(<<~RUBY)
       cask "foo" do
         url "https://example.com/foo.zip"
 
         conflicts_with cask: "bar"
       end
-    CASK
+    RUBY
   end
 
   it "autocorrects alphabetization in `conflicts_with` methods" do
-    expect_offense(<<~CASK)
+    expect_offense(<<~RUBY)
       cask "foo" do
         url "https://example.com/foo.zip"
 
@@ -226,9 +226,9 @@ RSpec.describe RuboCop::Cop::Cask::ArrayAlphabetization, :config do
           "other",
         ]
       end
-    CASK
+    RUBY
 
-    expect_correction(<<~CASK)
+    expect_correction(<<~RUBY)
       cask "foo" do
         url "https://example.com/foo.zip"
 
@@ -237,11 +237,11 @@ RSpec.describe RuboCop::Cop::Cask::ArrayAlphabetization, :config do
           "something",
         ]
       end
-    CASK
+    RUBY
   end
 
   it "autocorrects alphabetization in `uninstall` methods" do
-    expect_offense(<<~CASK)
+    expect_offense(<<~RUBY)
       cask "foo" do
         url "https://example.com/foo.zip"
 
@@ -255,9 +255,9 @@ RSpec.describe RuboCop::Cop::Cask::ArrayAlphabetization, :config do
           "differently",
         ]
       end
-    CASK
+    RUBY
 
-    expect_correction(<<~CASK)
+    expect_correction(<<~RUBY)
       cask "foo" do
         url "https://example.com/foo.zip"
 
@@ -270,11 +270,11 @@ RSpec.describe RuboCop::Cop::Cask::ArrayAlphabetization, :config do
           "differently",
         ]
       end
-    CASK
+    RUBY
   end
 
   it "ignores `uninstall` methods with commands" do
-    expect_no_offenses(<<~CASK)
+    expect_no_offenses(<<~RUBY)
       cask "foo" do
         url "https://example.com/foo.zip"
 
@@ -283,11 +283,11 @@ RSpec.describe RuboCop::Cop::Cask::ArrayAlphabetization, :config do
           executable: "thing",
         }
       end
-    CASK
+    RUBY
   end
 
   it "moves comments when autocorrecting" do
-    expect_offense(<<~CASK)
+    expect_offense(<<~RUBY)
       cask "foo" do
         url "https://example.com/foo.zip"
 
@@ -302,9 +302,9 @@ RSpec.describe RuboCop::Cop::Cask::ArrayAlphabetization, :config do
           "~/Library/Application Support/Baz", # in-line comment
         ]
       end
-    CASK
+    RUBY
 
-    expect_correction(<<~CASK)
+    expect_correction(<<~RUBY)
       cask "foo" do
         url "https://example.com/foo.zip"
 
@@ -318,6 +318,6 @@ RSpec.describe RuboCop::Cop::Cask::ArrayAlphabetization, :config do
           "~/Library/Application Support/Zoo",
         ]
       end
-    CASK
+    RUBY
   end
 end

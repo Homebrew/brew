@@ -107,25 +107,30 @@ Keep `HOMEBREW_TEMP` in a location accessible without those permissions, with en
 
 Prefer HTTPS source URLs and the `gh` credential helper for GitHub.
 [GitHub recommends `gh` for HTTPS authentication](https://docs.github.com/en/get-started/git-basics/caching-your-github-credentials-in-git).
-For sandboxed HTTPS downloads from `github.com` using the `gh` helper, Homebrew retrieves your GitHub CLI token before starting Git.
-It passes the token as `GH_TOKEN` only to top-level clones, fetches and remote branch discovery in Homebrew's built-in Git download strategies.
-Clone and fetch operations disable submodule recursion, even when Git configuration enables it.
+For sandboxed HTTPS downloads using the `gh` helper, Homebrew retrieves your GitHub CLI token for the download's host before starting Git.
+It passes the token as `GH_TOKEN` for `github.com` and `ghe.com` hosts, or `GH_ENTERPRISE_TOKEN` for a GitHub Enterprise Server host, only to top-level clones, fetches and remote branch discovery in Homebrew's built-in Git download strategies.
+Clone and fetch operations disable submodule recursion, even when Git configuration enables it, and clones check out in a separate step.
+Operations that receive `GH_ENTERPRISE_TOKEN` do not follow HTTP redirects, so a redirect cannot take the token to another host.
+Git configuration that sets `http.<url>.followRedirects` for the download URL overrides this.
 Submodule updates, checkouts and resets do not receive the token.
 Private submodules and partial clones that need to fetch missing objects during checkout therefore still require a credential helper that works inside the sandbox.
+Private Git LFS files download during checkout too, so they need such a helper as well.
 The retrieved token is not added to Homebrew's environment or exposed through environment variables during formula evaluation, local Git inspections, builds or tests.
 The download sandbox still blocks direct Keychain access.
 
 Token handoff requires `gh` on your original `PATH` and a helper configured for the download URL, which may be a wrapper that invokes `gh`.
 Homebrew uses its existing GitHub CLI token lookup outside the sandbox; configured helpers run inside it.
-To override the selected token for the same operations, set `HOMEBREW_GITHUB_API_TOKEN` explicitly:
+To override the selected token for the same operations on `github.com`, set `HOMEBREW_GITHUB_API_TOKEN` explicitly:
 
 ```sh
 HOMEBREW_GITHUB_API_TOKEN="$HOMEBREW_MY_TOKEN" brew fetch user/tap/formula
 ```
 
+For `ghe.com` hosts, the explicit token is only used when `gh` has no token for the host.
+
 Restrict the token to the required repositories: download subprocesses receive it, but local Git inspections, builds and tests do not.
 An explicitly supplied `HOMEBREW_GITHUB_API_TOKEN` remains readable during formula evaluation for compatibility with existing formulae; automatic retrieval does not set it.
-Automatic retrieval is not used for custom download strategies or other hosts.
+Automatic retrieval is not used for custom download strategies.
 
 Homebrew also supports SSH through an agent. Before downloading, check that the required key is listed, or load it:
 
@@ -260,9 +265,9 @@ You don’t have to submit modifications back to `homebrew/core`, just edit the 
 Note that if you are editing a core formula or cask you must set `HOMEBREW_NO_INSTALL_FROM_API=1` before using `brew install` or `brew update` otherwise they will ignore your local changes and default to the API.
 
 To reset Homebrew and all taps, run `brew update-reset`.
-Save your work first.
-This discards local changes and can remove commits from the branch being reset.
-Homebrew itself may reset to a release tag.
+This discards uncommitted changes and commits on the branch being reset.
+To keep them, [commit them to a new branch](Common-Issues.md#local-changes-prevent-brew-update) first.
+Homebrew itself resets to its latest release tag, or to `origin/HEAD` in developer mode.
 
 ## Can I make new formulae?
 
@@ -300,7 +305,7 @@ Homebrew's creator @mxcl wasn't too concerned with the beer theme and didn't con
 ## What does "keg-only" mean?
 
 Homebrew installs a keg-only formula in the Cellar and skips linking it into the Homebrew prefix by default.
-This means most tools will not find it automatically.
+This means many tools will not find it automatically.
 Run `brew info <formula>` to see why it is keg-only and how to add its commands to your `PATH`.
 
 You can [configure a build to find keg-only dependencies](How-to-Build-Software-Outside-Homebrew-with-Homebrew-keg-only-Dependencies.md).

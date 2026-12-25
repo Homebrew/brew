@@ -58,7 +58,7 @@ RSpec.describe Homebrew::Vulns::OSV, :needs_utils_curl do
       let(:batch_request) do
         receive(:curl_output) do |*args, **_options|
           posted["url"] = args.last
-          posted.merge!(JSON.parse(args[args.index("--json") + 1]))
+          posted.merge!(JSON.parse(args.drop_while { |arg| arg != "--json" }.fetch(1)))
           curl_result(stdout: { results: [{}, {}, {}] }.to_json)
         end
       end
@@ -150,7 +150,7 @@ RSpec.describe Homebrew::Vulns::OSV, :needs_utils_curl do
 
       let(:responses) do
         receive(:curl_output).twice do |*args, **_options|
-          posted << JSON.parse(args[args.index("--json") + 1])
+          posted << JSON.parse(args.drop_while { |arg| arg != "--json" }.fetch(1))
           curl_result(stdout: pages.fetch(posted.length - 1).to_json)
         end
       end

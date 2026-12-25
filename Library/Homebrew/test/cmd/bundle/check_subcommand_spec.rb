@@ -95,8 +95,8 @@ RSpec.describe Homebrew::Cmd::Bundle::CheckSubcommand, :no_api do
 
       it "raises an error and outputs to stderr" do
         expect { do_check }.to raise_error(SystemExit).and \
-          output(/Some Brewfile dependencies are not met/).to_stderr.and \
-            not_to_output(/Some Brewfile dependencies are not met/).to_stdout
+          output(/Some Brewfile entries are not satisfied/).to_stderr.and \
+            not_to_output(/Some Brewfile entries are not satisfied/).to_stdout
       end
     end
 
@@ -138,7 +138,7 @@ RSpec.describe Homebrew::Cmd::Bundle::CheckSubcommand, :no_api do
       allow(Formula["abc"]).to receive_messages(linked?: false, keg_only?: false)
 
       expect { do_check }.to raise_error(SystemExit).and \
-        output(/Rerun this check with `--verbose` for details\./).to_stderr
+        output(/Run `brew bundle check --verbose` to list them\./).to_stderr
     end
 
     it "raises an error for an implicitly unlinked non-keg-only formula" do
@@ -147,7 +147,7 @@ RSpec.describe Homebrew::Cmd::Bundle::CheckSubcommand, :no_api do
       allow(Formula["abc"]).to receive(:linked?).and_return(false)
 
       expect { do_check }.to raise_error(SystemExit).and \
-        output(/Rerun this check with `--verbose` for details\./).to_stderr
+        output(/Run `brew bundle check --verbose` to list them\./).to_stderr
     end
 
     it "does not raise an error when live link status satisfies an implicit check" do
@@ -195,7 +195,7 @@ RSpec.describe Homebrew::Cmd::Bundle::CheckSubcommand, :no_api do
       it "raises an error after install leaves a formula with the wrong link status" do
         expect { Homebrew::Cmd::Bundle.dispatch(args, extensions: Homebrew::Bundle.extensions) }
           .to raise_error(SystemExit).and \
-            output(/Rerun this check with `--verbose` for details\./).to_stderr
+            output(/Run `brew bundle check --verbose` to list them\./).to_stderr
       end
     end
   end
@@ -222,7 +222,7 @@ RSpec.describe Homebrew::Cmd::Bundle::CheckSubcommand, :no_api do
     let(:verbose) { true }
     let(:expected_output) do
       <<~MSG
-        Some Brewfile dependencies are not met.
+        Some Brewfile entries are not satisfied.
         → App foo needs to be installed or updated.
         → Service def needs to be started.
         Run `brew bundle install` to install missing dependencies.
@@ -278,7 +278,7 @@ RSpec.describe Homebrew::Cmd::Bundle::CheckSubcommand, :no_api do
   context "when app not installed and `no_upgrade` is true" do
     let(:expected_output) do
       <<~MSG
-        Some Brewfile dependencies are not met.
+        Some Brewfile entries are not satisfied.
         → App foo needs to be installed.
         Run `brew bundle install` to install missing dependencies.
       MSG
@@ -304,7 +304,7 @@ RSpec.describe Homebrew::Cmd::Bundle::CheckSubcommand, :no_api do
   context "when extension not installed" do
     let(:expected_output) do
       <<~MSG
-        Some Brewfile dependencies are not met.
+        Some Brewfile entries are not satisfied.
         → VSCode Extension foo needs to be installed.
         Run `brew bundle install` to install missing dependencies.
       MSG

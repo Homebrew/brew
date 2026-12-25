@@ -6,7 +6,7 @@ require "forwardable"
 module RuboCop
   module Cop
     module Cask
-      # This cop checks that a cask's stanzas are grouped correctly, including nested within `on_*` blocks.
+      # Checks that a cask's stanzas are grouped correctly, including nested within `on_*` blocks.
       # @see https://docs.brew.sh/Cask-Cookbook#stanza-order
       class StanzaGrouping < Base
         extend Forwardable
@@ -37,7 +37,7 @@ module RuboCop
         sig { returns(T.nilable(RuboCop::Cask::AST::CaskBlock)) }
         attr_reader :cask_block
 
-        def_delegators :cask_block, :cask_node, :toplevel_stanzas
+        delegate [:cask_node, :toplevel_stanzas] => :cask_block
 
         sig { params(stanzas: T::Array[RuboCop::Cask::AST::Stanza]).void }
         def add_offenses(stanzas)

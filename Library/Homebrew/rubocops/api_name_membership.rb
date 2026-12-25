@@ -38,16 +38,19 @@ module RuboCop
             {:include? :exclude?} $_)
         PATTERN
 
+        # `Homebrew::API` name lists are never `nil`, so they need no `&.`.
+        # rubocop:disable InternalAffairs/OnSendWithoutOnCSend
         sig { params(node: RuboCop::AST::SendNode).void }
         def on_send(node)
-          return unless (api, list, arg = api_name_membership?(node))
-
-          predicate = PREDICATES.fetch(list)
-          add_offense(node, message: format(MSG, predicate:, list:)) do |corrector|
-            negation = node.method?(:exclude?) ? "!" : ""
-            corrector.replace(node, "#{negation}#{api.source}.#{predicate}(#{arg.source})")
+          api_name_membership?(node) do |api, list, arg|
+            predicate = PREDICATES.fetch(list)
+            add_offense(node, message: format(MSG, predicate:, list:)) do |corrector|
+              negation = node.method?(:exclude?) ? "!" : ""
+              corrector.replace(node, "#{negation}#{api.source}.#{predicate}(#{arg.source})")
+            end
           end
         end
+        # rubocop:enable InternalAffairs/OnSendWithoutOnCSend
       end
     end
   end

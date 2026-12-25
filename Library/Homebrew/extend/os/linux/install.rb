@@ -39,7 +39,7 @@ module OS
           return if ::Hardware::CPU.intel? && ::Hardware::CPU.is_64_bit?
           return if ::Hardware::CPU.arm?
 
-          message = "Homebrew does not support this platform (#{RUBY_PLATFORM}).\n"
+          message = "Homebrew does not support your CPU architecture (#{RUBY_PLATFORM}).\n"
           if ::Hardware::CPU.ppc64le?
             message += <<~EOS
               For OpenPOWER Linux (PPC64LE) support, see:
@@ -98,7 +98,7 @@ module OS
               ::Kernel.system HOMEBREW_PREFIX/"opt/glibc/sbin/ldconfig"
             end
           else
-            Utils::Output.odie "#{HOMEBREW_PREFIX}/lib does not exist" unless (HOMEBREW_PREFIX/"lib").readable?
+            Utils::Output.odie "#{HOMEBREW_PREFIX}/lib does not exist!" unless (HOMEBREW_PREFIX/"lib").readable?
           end
 
           GCC_RUNTIME_LIBS.each do |library|

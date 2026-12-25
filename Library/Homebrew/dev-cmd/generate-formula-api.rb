@@ -3,6 +3,7 @@
 
 require "abstract_command"
 require "api"
+require "api/generation"
 require "executables_db"
 require "fileutils"
 require "formula"
@@ -12,6 +13,8 @@ require "vulns/advisory_database"
 module Homebrew
   module DevCmd
     class GenerateFormulaApi < AbstractCommand
+      include Homebrew::API::Generation
+
       FORMULA_JSON_TEMPLATE = <<~EOS
         ---
         layout: formula_json
@@ -62,39 +65,18 @@ module Homebrew
         end
 
         Homebrew::API.with_no_api_env do
-          tap_migrations_json = JSON.dump(tap.tap_migrations)
-          File.write("api/formula_tap_migrations.json", tap_migrations_json) unless args.dry_run?
+          File.write("api/formula_tap_migrations.json", JSON.dump(tap.tap_migrations)) unless args.dry_run?
 
           Formulary.enable_factory_cache!
           Formula.generating_hash!
 
-          all_formulae = {}
           latest_macos = MacOSVersion.new((HOMEBREW_MACOS_NEWEST_UNSUPPORTED.to_i - 1).to_s).to_sym
-          Homebrew::SimulateSystem.with(os: latest_macos, arch: :arm) do
-            tap.formula_names.each do |name|
-              formula = Formulary.factory(name)
-              name = formula.name
-              all_formulae[name] = formula.to_hash_with_variations
-              all_formulae[name]["executables"] = executables[name] if executables.key?(name)
-              if (vulns = advisories&.status_for(name, formula.pkg_version))
-                all_formulae[name]["vulnerabilities"] = vulns
-              end
+          all_formulae = Homebrew::SimulateSystem.with(os: latest_macos, arch: :arm) do
+            formula_data(tap, executables) do |formula, data|
+              vulns = advisories&.status_for(formula.name, formula.pkg_version)
+              data["vulnerabilities"] = vulns if vulns
 
-              unless args.dry_run?
-                File.write("_data/formula/#{name.tr("+", "_")}.json", "#{JSON.pretty_generate(all_formulae[name])}\n")
-                File.write("api/formula/#{name}.json", FORMULA_JSON_TEMPLATE)
-                File.write("formula/#{name}.html", <<~EOS)
-                  ---
-                  title: '#{name}'
-                  layout: formula
-                  redirect_from: /formula-linux/#{name}
-                  ---
-                  {{ content }}
-                EOS
-              end
-            rescue
-              onoe "Error while generating data for formula '#{name}'."
-              raise
+              write_package_page("formula", formula.name, data, FORMULA_JSON_TEMPLATE) unless args.dry_run?
             end
           end
 
@@ -110,11 +92,7 @@ module Homebrew
           end
 
           OnSystem::VALID_OS_ARCH_TAGS.each do |bottle_tag|
-            formulae = all_formulae.to_h do |name, hash|
-              hash = Homebrew::API::Formula::FormulaStructGenerator.generate_formula_struct_hash(hash, bottle_tag:)
-                                                                   .serialize(bottle_tag:)
-              [name, hash]
-            end
+            formulae = serialise_formulae(all_formulae, bottle_tag)
 
             json_contents = {
               formulae:,

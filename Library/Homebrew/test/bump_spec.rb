@@ -20,6 +20,14 @@ RSpec.describe Homebrew::Bump do
     end
   end
 
+  describe "::check_not_autobumped!" do
+    it "explains how to submit a manual update" do
+      tap = instance_double(Tap, allow_bump?: false)
+      expect { described_class.check_not_autobumped!(tap, "foo", type: "formula") }
+        .to raise_error(SystemExit).and output(/for foo automatically\.\n.*choose a formula excluded/).to_stderr
+    end
+  end
+
   context "with a third-party tap" do
     sig { returns(Tap) }
     subject(:tap) { Tap.fetch("user", "repo") }

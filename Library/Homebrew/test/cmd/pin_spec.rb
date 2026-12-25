@@ -37,6 +37,23 @@ RSpec.describe Homebrew::Cmd::Pin do
     cask.unpin
   end
 
+  context "with a Formula whose commands are shadowed by a linked sibling Formula" do
+    sig { returns(Homebrew::Cmd::Pin) }
+    let(:cmd) { described_class.new(["testball@1"]) }
+
+    before do
+      package = formula("testball@1", url: "testball-1.0")
+      caveats = instance_double(Caveats, pinned_sibling_text: "testball@1 is pinned, but testball (2.0) is linked.\n")
+      allow(package).to receive_messages(pinnable?: true, pin: nil)
+      allow(Caveats).to receive(:new).with(package).and_return(caveats)
+      allow(cmd.args.named).to receive(:to_resolved_formulae_to_casks).and_return([[package], []])
+    end
+
+    it "prints the pinned sibling warning" do
+      expect { cmd.run }.to output("Warning: testball@1 is pinned, but testball (2.0) is linked.\n").to_stderr
+    end
+  end
+
   it "fails with an uninstalled Formula", :aggregate_failures do
     package = instance_double(Formula, pinned?: false, pinnable?: false, full_name: "testball")
     cmd = described_class.new(["testball"])

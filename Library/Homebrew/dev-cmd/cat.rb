@@ -29,12 +29,8 @@ module Homebrew
       def run
         cd HOMEBREW_REPOSITORY do
           pager = if Homebrew::EnvConfig.bat?
-            if (bat_config_path = Homebrew::EnvConfig.bat_config_path)
-              ENV["BAT_CONFIG_PATH"] = bat_config_path
-            end
-            if (bat_theme = Homebrew::EnvConfig.bat_theme)
-              ENV["BAT_THEME"] = bat_theme
-            end
+            ENV["BAT_CONFIG_PATH"] = Homebrew::EnvConfig.bat_config_path if Homebrew::EnvConfig.bat_config_path
+            ENV["BAT_THEME"] = Homebrew::EnvConfig.bat_theme if Homebrew::EnvConfig.bat_theme
             require "formula"
             bat = Formula["bat"].ensure_installed!(
               reason:           "displaying <formula>/<cask> source",

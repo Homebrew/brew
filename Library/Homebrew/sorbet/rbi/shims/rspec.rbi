@@ -1,24 +1,5 @@
 # typed: strict
 
-class RSpec::Core::ExampleGroup
-  extend RSpec::Matchers::DSL
-  extend Test::Helper::TestEach
-
-  include CopHelper
-  include RSpec::SharedContext
-  include RSpec::Matchers
-  include RSpec::Mocks::ExampleMethods
-  include RuboCop::RSpec::ExpectOffense
-  include Test::Helper::Cask
-  include Test::Helper::Fixtures
-  include Test::Helper::Formula
-  include Test::Helper::VersionChange
-  include Test::Helper::IntegrationTest
-  include Test::Helper::MkTmpDir
-  include Test::Helper::Subcommand
-  include Test::Helper::Dependencies
-end
-
 module RSpec
   sig { params(block: T.proc.params(config: RSpec::Core::Configuration).void).void }
   def self.configure(&block); end
@@ -54,13 +35,48 @@ class RSpec::Core::Configuration
   def around(scope = nil, *meta, &block); end
 end
 
-# The rspec-mocks RBI defines `ExpectHost#expect(target)` with a required
-# argument and no block, which conflicts with the block form `expect { ... }`
-# required by matchers like `raise_error`, `output`, `change`, etc.
-# Override it to match the rspec-expectations signature.
-module RSpec::Mocks::ExampleMethods::ExpectHost
-  sig { params(value: T.untyped, block: T.nilable(T.proc.void)).returns(T.untyped) }
-  def expect(value = nil, &block); end
+class RSpec::Core::ExampleGroup
+  extend RSpec::Matchers::DSL
+  extend Test::Helper::TestEach
+
+  include CopHelper
+  include RSpec::SharedContext
+  include RSpec::Matchers
+  include RSpec::Mocks::ExampleMethods
+  include RuboCop::RSpec::ExpectOffense
+  include Test::Helper::Cask
+  include Test::Helper::Fixtures
+  include Test::Helper::Formula
+  include Test::Helper::VersionChange
+  include Test::Helper::IntegrationTest
+  include Test::Helper::MkTmpDir
+  include Test::Helper::Subcommand
+  include Test::Helper::Dependencies
+
+  # Defined by RuboCop's `:config` shared context.
+  sig { returns(RuboCop::Cop::Base) }
+  def cop; end
+end
+
+module RSpec::Expectations::ExpectationTarget::InstanceMethods
+  sig { params(matcher: T.anything, message: T.nilable(T.any(String, Proc)), block: T.nilable(Proc)).void }
+  def not_to(matcher = nil, message = nil, &block); end
+
+  sig { params(matcher: T.anything, message: T.nilable(T.any(String, Proc)), block: T.nilable(Proc)).void }
+  def to(matcher = nil, message = nil, &block); end
+end
+
+module RSpec::Matchers
+  sig { params(expected: T.anything).returns(RSpec::Matchers::BuiltIn::Output) }
+  def output(expected = nil); end
+end
+
+class RSpec::Matchers::BuiltIn::Output
+  sig { returns(T.self_type) }
+  def to_stderr; end
+
+  sig { returns(T.self_type) }
+  def to_stdout; end
 end
 
 # RSpec evaluates matcher definitions on the matcher's class and `match` blocks on a matcher instance.
@@ -85,9 +101,81 @@ end
 module RSpec::Matchers::DSL::Macros
   sig {
     params(
-      options:     T::Hash[Symbol, T.untyped],
+      options:     T::Hash[Symbol, T.anything],
       match_block: T.proc.bind(RSpec::Matchers::DSL::Matcher).params(actual: T.untyped).returns(T.anything),
     ).void
   }
   def match(options = {}, &match_block); end
+end
+
+class RSpec::Mocks::AllowanceTarget
+  sig { params(matcher: RSpec::Mocks::Matchers::Matcher, block: T.nilable(Proc)).void }
+  def to(matcher, &block); end
+end
+
+class RSpec::Mocks::AnyInstanceAllowanceTarget
+  sig { params(matcher: RSpec::Mocks::Matchers::Matcher, block: T.nilable(Proc)).void }
+  def to(matcher, &block); end
+end
+
+module RSpec::Mocks::ExampleMethods
+  sig { params(target: T.anything).returns(RSpec::Mocks::AllowanceTarget) }
+  def allow(target); end
+
+  sig { params(klass: T::Module[T.anything]).returns(RSpec::Mocks::AnyInstanceAllowanceTarget) }
+  def allow_any_instance_of(klass); end
+
+  sig { params(method_name: T.any(String, Symbol), block: T.nilable(Proc)).returns(RSpec::Mocks::Matchers::Receive) }
+  def receive(method_name, &block); end
+end
+
+# The rspec-mocks RBI defines `ExpectHost#expect(target)` with a required
+# argument and no block, which conflicts with the block form `expect { ... }`
+# required by matchers like `raise_error`, `output`, `change`, etc.
+# Override it to match the rspec-expectations signature.
+module RSpec::Mocks::ExampleMethods::ExpectHost
+  sig { params(value: T.anything, block: T.nilable(T.proc.void)).returns(RSpec::Expectations::ExpectationTarget) }
+  def expect(value = nil, &block); end
+end
+
+# RSpec defines these dynamically from the methods of `RSpec::Mocks::MessageExpectation`.
+class RSpec::Mocks::Matchers::Receive
+  sig { params(args: T.anything, kwargs: T.anything, block: T.nilable(Proc)).returns(T.self_type) }
+  def and_call_original(*args, **kwargs, &block); end
+
+  sig { params(args: T.anything, kwargs: T.anything, block: T.nilable(Proc)).returns(T.self_type) }
+  def and_invoke(*args, **kwargs, &block); end
+
+  sig { params(args: T.anything, kwargs: T.anything, block: T.nilable(Proc)).returns(T.self_type) }
+  def and_raise(*args, **kwargs, &block); end
+
+  sig { params(args: T.anything, kwargs: T.anything, block: T.nilable(Proc)).returns(T.self_type) }
+  def and_return(*args, **kwargs, &block); end
+
+  sig { params(args: T.anything, kwargs: T.anything, block: T.nilable(Proc)).returns(T.self_type) }
+  def and_wrap_original(*args, **kwargs, &block); end
+
+  sig { params(args: T.anything, kwargs: T.anything, block: T.nilable(Proc)).returns(T.self_type) }
+  def and_yield(*args, **kwargs, &block); end
+
+  sig { params(args: T.anything, kwargs: T.anything, block: T.nilable(Proc)).returns(T.self_type) }
+  def at_least(*args, **kwargs, &block); end
+
+  sig { params(args: T.anything, kwargs: T.anything, block: T.nilable(Proc)).returns(T.self_type) }
+  def exactly(*args, **kwargs, &block); end
+
+  sig { params(args: T.anything, kwargs: T.anything, block: T.nilable(Proc)).returns(T.self_type) }
+  def once(*args, **kwargs, &block); end
+
+  sig { params(args: T.anything, kwargs: T.anything, block: T.nilable(Proc)).returns(T.self_type) }
+  def ordered(*args, **kwargs, &block); end
+
+  sig { params(args: T.anything, kwargs: T.anything, block: T.nilable(Proc)).returns(T.self_type) }
+  def times(*args, **kwargs, &block); end
+
+  sig { params(args: T.anything, kwargs: T.anything, block: T.nilable(Proc)).returns(T.self_type) }
+  def twice(*args, **kwargs, &block); end
+
+  sig { params(args: T.anything, kwargs: T.anything, block: T.nilable(Proc)).returns(T.self_type) }
+  def with(*args, **kwargs, &block); end
 end

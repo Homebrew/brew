@@ -117,7 +117,7 @@ module RuboCop
 
           next if correction == match_data[:correction]
 
-          corrector.replace(offensive_node.source_range, "#{quote}#{correction}#{quote}")
+          corrector.replace(offensive_node, "#{quote}#{correction}#{quote}")
         end
       end
     end

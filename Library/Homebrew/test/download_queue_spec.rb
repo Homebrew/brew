@@ -1,6 +1,7 @@
 # typed: true
 # frozen_string_literal: true
 
+require "concurrent/atomic/atomic_fixnum"
 require "concurrent/atomic/count_down_latch"
 require "download_queue"
 
@@ -240,6 +241,143 @@ RSpec.describe Homebrew::DownloadQueue do
     end
   end
 
+  context "when downloads share a URL but not a checksum" do
+    let(:resources) do
+      [Digest::SHA256.hexdigest("archive"), "0" * 64].map do |sha256|
+        Resource.new("testball").tap do |resource|
+          resource.url "https://brew.sh/testball-0.1.tbz"
+          resource.sha256 sha256
+        end
+      end
+    end
+
+    before do
+      cache_prefix = resources.fetch(0).downloader.cache_prefix
+      write_test_file(Pathname("#{cache_prefix}--testball-0.1.tbz"), "archive")
+      resources.each { |resource| download_queue.enqueue(resource) }
+      download_queue.fetch
+    end
+
+    it "only fails the download whose checksum does not match", :aggregate_failures do
+      expect(download_queue.failed_downloads).to eq(resources.last(1))
+      expect(resources.fetch(0).cached_download).to exist
+    end
+
+    it "reports the verification result of each download" do
+      expect(resources.map { |resource| download_queue.downloaded_and_verified?(resource) }).to eq([true, false])
+    end
+
+    it "fails the download whose checksum does not match when it is queued again" do
+      resources.values_at(0, 1, 1).each { |resource| download_queue.enqueue(resource) }
+      download_queue.fetch
+
+      expect(download_queue.failed_downloads).to eq(resources.last(1))
+    end
+
+    context "when they share a staged path" do
+      before do
+        staged_path = HOMEBREW_TEMP_CELLAR/"testball/0.1"
+        resources.each do |resource|
+          allow(resource).to receive(:staged_path_from_download_queue).and_return(staged_path)
+        end
+      end
+
+      it "only fails the download whose checksum does not match" do
+        resources.each { |resource| download_queue.enqueue(resource, stage: true) }
+        download_queue.fetch
+
+        expect(download_queue.failed_downloads).to eq(resources.last(1))
+      end
+    end
+  end
+
+  context "when a download is queued while the file it shares is being symlinked" do
+    let(:user_agent) { :fake }
+    let(:symlinking) { Concurrent::CountDownLatch.new }
+    let(:queued) { Concurrent::CountDownLatch.new }
+
+    def testball(sha256, user_agent:, name: "testball")
+      Resource.new(name).tap do |resource|
+        resource.url("https://brew.sh/testball-0.1.tbz", user_agent:)
+        resource.sha256 sha256
+      end
+    end
+
+    def symlinks_when_queued_twice(resource)
+      symlinks = Concurrent::AtomicFixnum.new
+      allow(resource.downloader).to receive(:create_symlink_to_cached_download).and_wrap_original do |create, path|
+        symlinks.increment
+        # Give the other thread time to find that there is no symlink yet.
+        sleep 0.1
+        create.call(path)
+      end
+      2.times { download_queue.enqueue(resource) }
+      queued.count_down
+      download_queue.fetch
+      symlinks.value
+    end
+
+    before do
+      resource = testball(Digest::SHA256.hexdigest("archive"), user_agent:)
+      write_test_file(Pathname("#{resource.downloader.cache_prefix}--testball-0.1.tbz"), "archive")
+      allow(resource.downloader).to receive(:create_symlink_to_cached_download) do
+        symlinking.count_down
+        queued.wait(5)
+      end
+      download_queue.enqueue(resource)
+      raise "The shared file was not symlinked." unless symlinking.wait(5)
+    end
+
+    after { queued.count_down }
+
+    it "queues a download with the same key" do
+      expect { download_queue.enqueue(testball("0" * 64, user_agent: :fake)) }.not_to raise_error
+    end
+
+    it "symlinks the file once for a download with another name", :aggregate_failures do
+      other = testball(Digest::SHA256.hexdigest("archive"), user_agent:, name: "other")
+      expect(symlinks_when_queued_twice(other)).to eq(1)
+      expect(other.downloader.symlink_location).to exist
+    end
+
+    context "when the downloads have different keys" do
+      let(:user_agent) { nil }
+
+      it "queues the download" do
+        expect { download_queue.enqueue(testball("0" * 64, user_agent: :fake)) }.not_to raise_error
+      end
+    end
+  end
+
+  context "when downloads with different keys share a cached file" do
+    let(:downloader) { CurlDownloadStrategy.new("https://brew.sh/testball-0.1.tbz", "testball", "0.1") }
+    let(:other_downloadable) do
+      instance_double(
+        Downloadable,
+        download_key:                    HOMEBREW_CACHE/"downloads/testball",
+        checksum:                        nil,
+        downloaded_and_valid?:           false,
+        downloader:                      nil,
+        download_queue_message:          "Resource testball",
+        staged_path_from_download_queue: nil,
+      )
+    end
+
+    before do
+      allow(downloadable).to receive(:downloader).and_return(downloader)
+      allow(retryable_download).to receive(:fetch).and_return(cached_download)
+    end
+
+    it "creates each symlink once" do
+      symlink_targets = []
+      allow(downloader).to receive(:create_symlink_to_cached_download) { |target| symlink_targets << target }
+      [downloadable, other_downloadable].each { |download| download_queue.enqueue(download) }
+      download_queue.fetch
+
+      expect([symlink_targets, download_queue.failed_downloads]).to eq([[cached_download], []])
+    end
+  end
+
   context "when downloads share a cached file" do
     let(:shared_downloadable) do
       instance_double(
@@ -271,6 +409,42 @@ RSpec.describe Homebrew::DownloadQueue do
       expect { download_queue.fetch }.to output(/different checksum.*different checksum/m).to_stderr
       expect(cached_download).not_to exist
       expect(download_queue.failed_downloads).to contain_exactly(downloadable, shared_downloadable)
+    end
+  end
+
+  context "when downloads finish while a pending row is drawn", timeout: 5 do
+    def finish_while_drawing_first(*downloadables)
+      release = Queue.new
+      allow(retryable_download).to receive(:fetch) do
+        release.pop
+        yield
+      end
+      downloadables.each { |downloadable| download_queue.enqueue(downloadable) }
+
+      message = downloadables.first.download_queue_message
+      finish_downloads = lambda do
+        release.close
+        download_queue.downloads.each_value(&:wait)
+        message
+      end
+      # `fetch` reads each message once to align the rows before it draws them.
+      allow(downloadables.first).to receive(:download_queue_message)
+        .and_invoke(-> { message }, finish_downloads, -> { message })
+    end
+
+    it "reports a failure once", :aggregate_failures do
+      finish_while_drawing_first(downloadable) { raise checksum_mismatch }
+
+      expect { download_queue.fetch }
+        .to output(/\A✘ Bottle testball\nError: Bottle testball reports different checksum: .*\n\z/).to_stderr
+      expect(download_queue.failed_downloads).to eq([downloadable])
+    end
+
+    it "reports a success once" do
+      finish_while_drawing_first(bottle_manifest(downloaded: false), downloadable) { cached_download }
+
+      expect { download_queue.fetch }
+        .to output("✔︎ Bottle Manifest testball\n✔︎ Bottle testball\n").to_stderr
     end
   end
 

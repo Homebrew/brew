@@ -27,6 +27,7 @@ HOMEBREW_PHYSICAL_PROCESSOR = T.let(ENV.fetch("HOMEBREW_PHYSICAL_PROCESSOR").fre
 HOMEBREW_BREWED_CURL_PATH = Pathname.new(ENV.fetch("HOMEBREW_BREWED_CURL_PATH")).freeze
 # odeprecated "At the next major/minor release, require curl 7.55 and remove this constant and its version checks."
 HOMEBREW_CURL_HEADER_FILE_MIN_VERSION = T.let(ENV.fetch("HOMEBREW_CURL_HEADER_FILE_MIN_VERSION").freeze, String)
+HOMEBREW_CURL_RETRY_BUG_VERSION = T.let(ENV.fetch("HOMEBREW_CURL_RETRY_BUG_VERSION").freeze, String)
 curl_supports_etags = ENV["HOMEBREW_CURL_SUPPORTS_ETAGS"] == "1"
 HOMEBREW_CURL_SUPPORTS_ETAGS = T.let(curl_supports_etags.freeze, T::Boolean)
 HOMEBREW_USER_AGENT_CURL = T.let(ENV.fetch("HOMEBREW_USER_AGENT_CURL").freeze, String)
@@ -148,6 +149,9 @@ module Homebrew
     "brew #{@running_command_with_args}".strip
   end
 end
+
+# `Sandbox` is loaded on demand, but formulae may use its `PTY` dependency without requiring it.
+autoload :PTY, "pty"
 
 require "PATH"
 ENV["HOMEBREW_PATH"] ||= ENV.fetch("PATH")

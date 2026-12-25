@@ -6,27 +6,27 @@
 
 
 class ResourceStageContext
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def mirrors(*args, &block); end
+  sig { returns(T::Array[::String]) }
+  def mirrors; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def quiet!(*args, &block); end
+  sig { void }
+  def quiet!; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def retain!(*args, &block); end
+  sig { void }
+  def retain!; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def source_modified_time(*args, &block); end
+  sig { returns(T.nilable(::Time)) }
+  def source_modified_time; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def specs(*args, &block); end
+  sig { returns(T::Hash[::Symbol, T.untyped]) }
+  def specs; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def url(*args, &block); end
+  sig { params(val: T.nilable(::String), specs: T.anything).returns(T.nilable(::String)) }
+  def url(val = T.unsafe(nil), **specs); end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def using(*args, &block); end
+  sig { returns(T.nilable(T.any(::Symbol, T::Class[::AbstractDownloadStrategy]))) }
+  def using; end
 
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
-  def version(*args, &block); end
+  sig { params(val: T.nilable(T.any(::String, ::Version))).returns(T.nilable(::Version)) }
+  def version(val = T.unsafe(nil)); end
 end

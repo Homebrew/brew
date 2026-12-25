@@ -3,9 +3,7 @@
 
 require "rubocops/livecheck"
 
-RSpec.describe RuboCop::Cop::FormulaAudit::LivecheckRegexCaseInsensitive do
-  subject(:cop) { described_class.new }
-
+RSpec.describe RuboCop::Cop::FormulaAudit::LivecheckRegexCaseInsensitive, :config do
   it "reports an offense when the `regex` is not case-insensitive" do
     expect_offense(<<~RUBY)
       class Foo < Formula
@@ -14,7 +12,7 @@ RSpec.describe RuboCop::Cop::FormulaAudit::LivecheckRegexCaseInsensitive do
         livecheck do
           url :stable
           regex(%r{href=.*?/formula[._-]v?(\\d+(?:\\.\\d+)+)\\.t})
-                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ FormulaAudit/LivecheckRegexCaseInsensitive: Regexes should be case-insensitive unless sensitivity is explicitly required for proper matching.
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Regexes should be case-insensitive unless sensitivity is explicitly required for proper matching.
         end
       end
     RUBY

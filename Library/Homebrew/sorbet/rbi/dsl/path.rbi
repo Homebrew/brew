@@ -6,6 +6,6 @@
 
 
 class PATH
-  sig { params(args: T.untyped, block: T.untyped).returns(T.untyped) }
+  sig { params(args: T.anything, block: T.untyped).returns(T.untyped) }
   def each(*args, &block); end
 end

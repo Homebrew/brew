@@ -4,7 +4,6 @@
 require "utils/output"
 require "utils/shell"
 
-require "ipaddr"
 require "on_system"
 require "utils/path"
 require "utils/service"
@@ -306,6 +305,7 @@ module Homebrew
           raise TypeError, "Service#sockets a formatted socket definition as <type>://<host>:<port>"
         end
 
+        require "ipaddr"
         begin
           IPAddr.new(host)
         rescue IPAddr::InvalidAddressError
