@@ -79,30 +79,30 @@ class Keg
     patched_groups = T.let([], T::Array[T::Array[Pathname]])
     inode_groups.each do |group|
       file = group.fetch(0)
-      # Skip text files, which do not need length-preserving replacement.
-      next unless keg.binary_file?(file)
+      # Text files do not need length-preserving replacement and patching can break sharballs.
+      next if !keg.binary_file?(file) || Utils::Path.text_executable?(file)
 
-      # Skip sharballs, which appear to break if patched.
-      next if Utils::Path.text_executable?(file)
-
-      # Split binary by null characters into array and substitute new prefix for old prefix.
       Utils::Path.ensure_writable(file) do
         binary = File.binread file
-        binary_strings = binary.split(/#{NULL_BYTE}/o, -1)
-        match_indices = binary_strings.each_index.select do |i|
-          binary_string = binary_strings.fetch(i)
-          next false if binary_string.exclude?(old_prefix) || binary_string.bytesize > MAX_C_STRING_BYTESIZE
+        patched_binary = binary.split(NULL_BYTE, -1).map! do |binary_string|
+          next binary_string if binary_string.exclude?(old_prefix)
+
+          if binary_string.bytesize > MAX_C_STRING_BYTESIZE
+            binary_string.scan(Keg.prefix_assignment_regex(old_prefix.b)) do |assignment|
+              opoo <<~EOS
+                Cannot relocate `#{assignment.strip}` in #{file}
+                The enclosing string exceeds #{MAX_C_STRING_BYTESIZE} bytes.
+              EOS
+            end
+            next binary_string
+          end
 
           text = String.new(binary_string, encoding: Encoding::UTF_8)
-          text.valid_encoding? && text.match?(C_STRING_REGEX)
-        end
+          next binary_string if !text.valid_encoding? || !text.match?(C_STRING_REGEX)
 
-        match_indices.each do |i|
-          binary_strings[i] = Keg.replace_prefix_preserving_length(binary_strings.fetch(i), old_prefix, new_prefix)
-        end
+          Keg.replace_prefix_preserving_length(binary_string, old_prefix, new_prefix)
+        end.join(NULL_BYTE)
 
-        # Rejoin strings by null bytes.
-        patched_binary = binary_strings.join(NULL_BYTE)
         Keg.replace_x86_64_prefix!(patched_binary, old_prefix, new_prefix)
         next if patched_binary == binary
 

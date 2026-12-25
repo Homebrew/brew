@@ -246,6 +246,14 @@ RSpec.describe Keg do
       expect(binary_file.binread).to eq "\x00#{json}\x00"
     end
 
+    specify "warns for each assignment skipped in an oversized binary string" do
+      padding = "x" * 16 * 1024
+      binary_file.binwrite("\0#{padding}\nset functions #{dir}/share\nprefix=#{dir}\n\0")
+
+      expect { keg.relocate_build_prefix(keg, dir, newdir, files: [Pathname("file.bin")]) }
+        .to output(/set functions.*file\.bin.*16384 bytes.*prefix=.*file\.bin.*16384 bytes/m).to_stderr
+    end
+
     specify "does not rewrite recorded files without the old prefix" do
       binary_file.atomic_write "\x00unrelated\x00"
       inode = binary_file.stat.ino

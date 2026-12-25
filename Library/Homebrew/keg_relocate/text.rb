@@ -77,6 +77,13 @@ class Keg
     text_files
   end
 
+  # Match the assignment on each line only when its value starts with the complete prefix.
+  sig { params(prefix: String).returns(Regexp) }
+  def self.prefix_assignment_regex(prefix)
+    variable = /[a-zA-Z_]\w*/
+    %r{^[ \t]*(?:set[ \t]+#{variable}[ \t]+|#{variable}=)(?=#{Regexp.escape(prefix)}(?:[/:]|\r?$))}
+  end
+
   sig {
     params(file: Pathname, string: String, ignores: T::Array[Regexp], linked_libraries: T::Array[String],
            formula_and_runtime_deps_names: T.nilable(T::Array[String])).returns(T::Array[[String, String]])
@@ -84,6 +91,7 @@ class Keg
   def self.text_matches_in_file(file, string, ignores, linked_libraries, formula_and_runtime_deps_names)
     text_matches = []
     path_regex = Relocation.path_to_regex(string)
+    assignment = prefix_assignment_regex(string)
     each_candidate_string(file, string) do |(offset, match)|
       next if ignores.any? { |i| match.match?(i) }
       next unless match.match? path_regex
@@ -92,7 +100,7 @@ class Keg
       # e.g. `/usr/local/lib/foo:/usr/local/share/foo:/usr/lib/foo`
       # Each item in the list should be checked separately
       # A high byte just before a path can be reported as part of the same run.
-      match.split(":").map { it.b.sub(%r{\A[\x80-\xFF]+(?=/)}n, "") }.each do |sub_match|
+      match.sub(assignment, "").split(":").map { it.b.sub(%r{\A[\x80-\xFF]+(?=/)}n, "") }.each do |sub_match|
         # Not all items in the list may be matches
         next unless sub_match.match? path_regex
         next if linked_libraries.include? sub_match # Don't bother reporting a string if it was found by otool
