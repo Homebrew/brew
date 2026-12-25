@@ -1085,7 +1085,11 @@ module Homebrew
 
       require "uninstall"
 
-      kegs_by_rack = removable_formulae.filter_map(&:any_installed_keg).group_by(&:rack)
+      # Dependencies that only an older version needs are removed too, so remove
+      # every version that is known not to be installed on request.
+      racks = removable_formulae.filter_map(&:any_installed_keg).map(&:rack)
+      kegs = racks.flat_map { |rack| rack.subdirs.sort.map { |prefix| Keg.new(prefix) } }
+      kegs_by_rack = kegs.select { |keg| keg.tab.installed_as_dependency? }.group_by(&:rack)
       uninstalled_kegs = Uninstall.uninstall_kegs(kegs_by_rack)
 
       # The installed formula cache will be invalid after uninstalling.

@@ -180,6 +180,10 @@ class AbstractTab
   sig { returns(T::Boolean) }
   def installed_on_request_present? = @installed_on_request_present
 
+  # Whether the receipt records that this wasn't installed on request.
+  sig { returns(T::Boolean) }
+  def installed_as_dependency? = installed_on_request_present? && !installed_on_request
+
   sig { returns(T.nilable(Tap)) }
   def tap
     tap_name = source["tap"]

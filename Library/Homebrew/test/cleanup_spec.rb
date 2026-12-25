@@ -431,10 +431,11 @@ RSpec.describe Homebrew::Cleanup do
 
       def installed_formula(name, poured: false, usable_bottle: true, requested: false, pinned: false,
                             runtime: [], build: [])
-        tab = instance_double(Tab, poured_from_bottle: poured, installed_on_request: requested,
-                                   installed_on_request_present?: true)
+        tab = instance_double(Tab, poured_from_bottle: poured, installed_as_dependency?: !requested)
         deps = build.map { |dep| instance_double(Dependency, name: dep.name, build?: true, to_formula: dep) }
-        keg = instance_double(Keg, name:, tab:, rack: HOMEBREW_CELLAR/name)
+        rack = HOMEBREW_CELLAR/name
+        rack.mkpath
+        keg = instance_double(Keg, name:, tab:, rack:)
         instance_double(Formula, name:, full_name: name, possible_names: [name], aliases: [], deps:, pinned?: pinned,
                                  bottled?: usable_bottle, pour_bottle?: true,
                                  installed_runtime_formula_dependencies: [],
@@ -651,6 +652,43 @@ RSpec.describe Homebrew::Cleanup do
 
         expect { described_class.autoremove(dry_run: true, removed_kegs: [app.any_installed_keg]) }
           .not_to output.to_stdout
+      end
+    end
+
+    context "with the real autoremove logic when an unneeded formula has several installed versions" do
+      include_context "with the real autoremove logic"
+
+      let(:foo) { installed_formula("foo", poured: true) }
+      let(:alias_keg) { HOMEBREW_CELLAR/"foo@1/1.5" }
+
+      before do
+        ENV["HOMEBREW_NO_ENV_HINTS"] = "1"
+        active_keg = HOMEBREW_CELLAR/"foo/2.0"
+        requested = { HOMEBREW_CELLAR/"foo/1.0" => false, HOMEBREW_CELLAR/"foo/1.1" => true, alias_keg => false,
+                      active_keg => false, HOMEBREW_CELLAR/"foo/3.0" => true, HOMEBREW_CELLAR/"foo/4.0" => nil }
+        kegs = requested.map do |prefix, installed_on_request|
+          prefix.mkpath
+          tab = Tab.new(installed_on_request:)
+          tab.tabfile = prefix/AbstractTab::FILENAME
+          tab.write
+          Keg.new(prefix)
+        end
+        allow(foo).to receive_messages(any_installed_keg: Keg.new(active_keg), installed_kegs: kegs)
+        installed_formulae(foo)
+      end
+
+      it "uninstalls only known dependencies and keeps a keg named like an alias", :aggregate_failures do
+        abv = Keg.new(alias_keg).abv
+        expect { described_class.autoremove }.to output(<<~EOS).to_stdout
+          ==> Autoremoving 1 unneeded formula:
+          foo
+          Uninstalling #{HOMEBREW_CELLAR}/foo/1.0... (#{abv})
+          Uninstalling #{HOMEBREW_CELLAR}/foo/2.0... (#{abv})
+          foo 1.1, 3.0 and 4.0 are still installed.
+          To remove all versions, run:
+            brew uninstall --force foo
+        EOS
+        expect(alias_keg).to exist
       end
     end
   end

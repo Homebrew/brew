@@ -411,7 +411,7 @@ RSpec.describe Homebrew::Diagnostic::Checks do
 
     context "with an outdated dependent" do
       before do
-        tab = instance_double(Tab, installed_on_request_present?: true, installed_on_request: false)
+        tab = instance_double(Tab, installed_as_dependency?: true)
         keg = instance_double(Keg, tab:)
         deprecated = instance_double(Formula, deprecated?: true, disabled?: false, name: "testball",
                                               full_name: "testball", possible_names: ["testball"],
@@ -435,7 +435,7 @@ RSpec.describe Homebrew::Diagnostic::Checks do
 
     context "when nothing requires a deprecated formula any more" do
       before do
-        tab = instance_double(Tab, installed_on_request_present?: true, installed_on_request: false)
+        tab = instance_double(Tab, installed_as_dependency?: true)
         keg = instance_double(Keg, tab:)
         deprecated = instance_double(Formula, deprecated?: true, disabled?: false, name: "testball",
                                               full_name: "testball", possible_names: ["testball"],
@@ -573,8 +573,7 @@ RSpec.describe Homebrew::Diagnostic::Checks do
         ["openssl@1.1", "1.1.1t", CoreTap.instance],
       ].map do |name, version, tap|
         instance_double(Keg, name:, deleted_formula?: true, scheme_and_version: [0, PkgVersion.parse(version)],
-                             tab: instance_double(Tab, tap:, installed_on_request_present?: false,
-                                                          installed_on_request: false))
+                             tab: instance_double(Tab, tap:, installed_as_dependency?: false))
       end
       allow(Keg).to receive(:all).and_return([*deleted_kegs, instance_double(Keg, deleted_formula?: false)])
     end
@@ -609,8 +608,7 @@ RSpec.describe Homebrew::Diagnostic::Checks do
 
   context "with a deleted formula that `brew autoremove` removes" do
     before do
-      tab = instance_double(Tab, tap: CoreTap.instance, installed_on_request_present?: true,
-                                 installed_on_request: false)
+      tab = instance_double(Tab, tap: CoreTap.instance, installed_as_dependency?: true)
       keg = instance_double(Keg, name: "deleted-dep", deleted_formula?: true,
                                  scheme_and_version: [0, PkgVersion.parse("1.0")], tab:)
       autoremovable = formula("deleted-dep", url: "https://brew.sh/deleted-dep-1.0.tar.gz")
@@ -626,7 +624,7 @@ RSpec.describe Homebrew::Diagnostic::Checks do
   context "with dependents of a deleted formula" do
     before do
       tap = CoreTap.instance
-      tab = instance_double(Tab, tap:, installed_on_request_present?: true, installed_on_request: false)
+      tab = instance_double(Tab, tap:, installed_as_dependency?: true)
       keg = instance_double(Keg, name: "deleted-dep", deleted_formula?: true,
                                  scheme_and_version: [0, PkgVersion.parse("1.0")], tab:)
       dependency = instance_double(Dependency, name: "deleted-dep")

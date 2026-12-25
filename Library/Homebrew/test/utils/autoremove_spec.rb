@@ -37,7 +37,7 @@ RSpec.describe Utils::Autoremove do
 
     def formulae = [formula_with_deps, first_formula_dep, second_formula_dep, formula_is_build_dep]
 
-    let(:tab_from_keg) { instance_double(Tab) }
+    let(:tab_from_keg) { Tab.empty }
 
     before do
       allow(tab_from_keg).to receive(:runtime_dependencies).and_return(nil)
