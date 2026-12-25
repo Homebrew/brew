@@ -287,7 +287,7 @@ class Reporter
     return unless (dir = HOMEBREW_CELLAR/name).exist? # skip if formula is not installed.
 
     tabs = dir.subdirs.map { |d| Keg.new(d).tab }
-    return if tabs.first.tap != tap # skip if installed formula is not from this tap.
+    return if tabs.first&.tap != tap # skip if installed formula is not from this tap.
 
     new_tap = Tap.fetch(new_tap_name)
     # For formulae migrated to cask: Auto-install cask or provide install instructions.
