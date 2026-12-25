@@ -59,7 +59,7 @@ Once users launch installed upstream software directly, its behaviour is outside
 - Checked-in CI and release workflows: untrusted contributions reaching privileged code, credentials, trusted artefacts or release outputs.
 - Vendored code only where the finding is attributable to Homebrew-maintained integration or a Homebrew security boundary; standalone upstream defects belong to the upstream project.
 
-Attestation verification is configuration-dependent; do not assume it is always enabled.
+`homebrew/core` bottle attestations are verified unless `HOMEBREW_NO_VERIFY_ATTESTATIONS` is set; third-party tap bottles are not verified.
 Repository code does not establish the current state of hosted rulesets, secrets, signing keys or runner isolation.
 State any external-control assumption explicitly.
 

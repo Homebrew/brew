@@ -124,15 +124,15 @@ When you deviate from these supported paths, such as building from source or ins
 Checksums prove that the downloaded bytes match the reviewed metadata.
 Bottle provenance attestations add a different check: who built those bytes and from what source.
 Homebrew CI emits an attestation with `actions/attest` for every bottle it publishes, binding the bottle's checksum to the GitHub Actions identity and build context that published it, and publishes it with the bottle on GitHub Packages.
-Homebrew ships bottle attestation verification in `Library/Homebrew/attestation.rb`; when `HOMEBREW_VERIFY_ATTESTATIONS` or `HOMEBREW_DEVELOPER` is set, Homebrew verifies `homebrew/core` bottle build provenance before installation.
+Homebrew verifies the build provenance of every `homebrew/core` bottle before installation, with the verifier it ships in `Library/Homebrew/attestation.rb`.
 It does so in Ruby and offline against the attestation in the manifest it fetches for every bottle, which needs neither a GitHub token nor the `gh` tool nor a request it would not otherwise make.
 A bottle is only installed if its attestation is for the checksum in the formula, was signed on a GitHub-hosted runner by one of the `Homebrew/homebrew-core` workflows that publish bottles, from its `main` branch, and was recorded in Sigstore's transparency log.
 One whose attestation is missing or does not verify is refused with a message that says what failed and what to do about it.
 `brew verify` makes the same check of any bottle without installing it and `HOMEBREW_NO_VERIFY_ATTESTATIONS` turns verification off.
+A `HOMEBREW_BOTTLE_DOMAIN` mirror has to serve each bottle's manifest or let `brew` fetch it from GitHub Packages: a bottle whose manifest cannot be fetched is refused.
 Bottles from third-party taps are not verified.
 On Intel macOS and on macOS versions Homebrew no longer builds bottles for, a bottle other than `portable-ruby`'s that has no attestation cannot be replaced by one that has, so it still installs.
 Third-party taps can attest their own bottles with `actions/attest` too.
-We hope to make attestation verification the default in future.
 
 The manifest that holds an attestation is itself checked against a checksum: one for each bottle in the signed JSON API or the [`manifest_sha256`](Bottles.md#manifest-checksum-manifest_sha256) of the formula's bottle block.
 Environments that would rather not trust the JSON API and its signing key can set `HOMEBREW_NO_INSTALL_FROM_API`, so that every checksum comes from the reviewed formulae in their `homebrew/core` checkout.

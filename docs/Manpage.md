@@ -5235,12 +5235,6 @@ For MDM configuration, package restrictions and policy ownership, see:
   be useful to avoid long-running Homebrew commands being killed due to no
   output.
 
-`HOMEBREW_VERIFY_ATTESTATIONS`
-
-: If set, Homebrew will verify cryptographic attestations of build provenance
-  for bottles from `homebrew/core`. It does so by default when
-  `$HOMEBREW_DEVELOPER` is set.
-
 `SUDO_ASKPASS`
 
 : If set, pass the `-A` option when calling `sudo`(8).

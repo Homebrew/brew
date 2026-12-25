@@ -672,6 +672,7 @@ module Homebrew
         description: "If set, Homebrew will not verify cryptographic attestations of build provenance for bottles " \
                      "from `homebrew/core`.",
         boolean:     :set,
+        # odeprecated: true,
       },
       HOMEBREW_PIP_INDEX_URL:                    {
         description:  "If set, `brew install` <formula> will use this URL to download PyPI package resources.",
@@ -797,10 +798,11 @@ module Homebrew
         boolean:     true,
       },
       HOMEBREW_VERIFY_ATTESTATIONS:              {
-        description: "If set, Homebrew will verify cryptographic attestations of build provenance for bottles " \
-                     "from `homebrew/core`. It does so by default when `$HOMEBREW_DEVELOPER` is set.",
+        description: "Ignored. Homebrew verifies cryptographic attestations of build provenance for bottles " \
+                     "from `homebrew/core` unless `$HOMEBREW_NO_VERIFY_ATTESTATIONS` is set.",
         boolean:     :set,
-        disabled_by: :HOMEBREW_NO_VERIFY_ATTESTATIONS,
+        hidden:      true,
+        # odeprecated: true,
       },
       SUDO_ASKPASS:                              {
         description: "If set, pass the `-A` option when calling `sudo`(8).",
@@ -861,7 +863,6 @@ module Homebrew
       :HOMEBREW_DOWNLOAD_CONCURRENCY,
       :HOMEBREW_FORBID_PACKAGES_FROM_PATHS,
       :HOMEBREW_MAKE_JOBS,
-      :HOMEBREW_VERIFY_ATTESTATIONS,
     ]).freeze, T::Set[Symbol])
 
     # Boolean env vars have two generated parsing modes. Use `boolean: true`
