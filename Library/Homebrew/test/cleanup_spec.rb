@@ -668,9 +668,7 @@ RSpec.describe Homebrew::Cleanup do
                       active_keg => false, HOMEBREW_CELLAR/"foo/3.0" => true, HOMEBREW_CELLAR/"foo/4.0" => nil }
         kegs = requested.map do |prefix, installed_on_request|
           prefix.mkpath
-          tab = Tab.new(installed_on_request:)
-          tab.tabfile = prefix/AbstractTab::FILENAME
-          tab.write
+          (prefix/AbstractTab::FILENAME).write({ installed_on_request: }.to_json)
           Keg.new(prefix)
         end
         allow(foo).to receive_messages(any_installed_keg: Keg.new(active_keg), installed_kegs: kegs)
