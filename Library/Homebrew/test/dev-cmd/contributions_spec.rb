@@ -711,7 +711,7 @@ RSpec.describe Homebrew::DevCmd::Contributions do
       it "normalises former usernames" do
         report = Dir.chdir(mktmpdir) do
           command.run
-          CSV.read("brew-contributions-2026-11-01-to-2026-12-01.csv", headers: true).first
+          CSV.read("brew-contributions-2026-11-01-to-2026-12-01.csv", headers: true).grep(CSV::Row).first
         end
 
         expect(report&.values_at("maintainer exempt", "potential new role")).to eq(["true", "Maintainer"])
@@ -740,7 +740,7 @@ RSpec.describe Homebrew::DevCmd::Contributions do
       let(:report) do
         Dir.chdir(mktmpdir) do
           command.run
-          CSV.read("brew-contributions-2026-11-01-to-2026-12-01.csv", headers: true).first
+          CSV.read("brew-contributions-2026-11-01-to-2026-12-01.csv", headers: true).grep(CSV::Row).first
         end
       end
 
@@ -760,7 +760,7 @@ RSpec.describe Homebrew::DevCmd::Contributions do
               .write("username,brew first approvals,brew total,core total,cask total\nAlice,0,10,10,0\n")
           end
           command.run
-          CSV.read("brew-contributions-2026-11-01-to-2026-12-01.csv", headers: true).first
+          CSV.read("brew-contributions-2026-11-01-to-2026-12-01.csv", headers: true).grep(CSV::Row).first
         end
       end
 
@@ -773,10 +773,10 @@ RSpec.describe Homebrew::DevCmd::Contributions do
     it "omits recommendations when a month of the assessment quarter is missing" do
       report = Dir.chdir(mktmpdir) do
         command.run
-        CSV.read("brew-contributions-2026-11-01-to-2026-12-01.csv", headers: true)
+        CSV.read("brew-contributions-2026-11-01-to-2026-12-01.csv", headers: true).grep(CSV::Row).first
       end
 
-      expect(report.headers).not_to include("potential new role")
+      expect(report&.headers).not_to include("potential new role")
     end
 
     context "with an incomplete quarter" do
@@ -786,7 +786,7 @@ RSpec.describe Homebrew::DevCmd::Contributions do
           Pathname("brew-contributions-2026-06-01-to-2026-09-01.csv")
             .write("username,brew first approvals,brew total,core total,cask total\nalice,0,25,25,0\n")
           command.run
-          CSV.read("brew-contributions-2026-09-01-to-2026-10-01.csv", headers: true).first
+          CSV.read("brew-contributions-2026-09-01-to-2026-10-01.csv", headers: true).grep(CSV::Row).first
         end
       end
 
@@ -817,7 +817,7 @@ RSpec.describe Homebrew::DevCmd::Contributions do
           Pathname("brew-contributions-2026-11-01-to-2026-12-01.csv")
             .write("username,brew first approvals,brew total,core total,cask total\nalice,0,50,50,0\n")
           command.run
-          CSV.read("brew-contributions-2026-11-24-to-2026-12-01.csv", headers: true).first
+          CSV.read("brew-contributions-2026-11-24-to-2026-12-01.csv", headers: true).grep(CSV::Row).first
         end
       end
 
@@ -832,7 +832,7 @@ RSpec.describe Homebrew::DevCmd::Contributions do
       let(:report) do
         Dir.chdir(mktmpdir) do
           command.run
-          CSV.read("brew-contributions-2026-11-01-to-2026-12-01.csv", headers: true).first
+          CSV.read("brew-contributions-2026-11-01-to-2026-12-01.csv", headers: true).grep(CSV::Row).first
         end
       end
 

@@ -110,19 +110,19 @@ JSONSchemer::Draft201909::Vocab::APPLICATOR = T.let(T.unsafe(nil), Hash)
 module JSONSchemer::Draft201909::Vocab::Applicator; end
 
 class JSONSchemer::Draft201909::Vocab::Applicator::AdditionalItems < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def parse; end
   def validate(instance, instance_location, keyword_location, context); end
 end
 
 class JSONSchemer::Draft201909::Vocab::Applicator::Items < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def parse; end
   def validate(instance, instance_location, keyword_location, context); end
 end
 
 class JSONSchemer::Draft201909::Vocab::Applicator::UnevaluatedItems < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def parse; end
   def validate(instance, instance_location, keyword_location, context); end
 
@@ -170,44 +170,44 @@ JSONSchemer::Draft202012::Vocab::APPLICATOR = T.let(T.unsafe(nil), Hash)
 module JSONSchemer::Draft202012::Vocab::Applicator; end
 
 class JSONSchemer::Draft202012::Vocab::Applicator::AdditionalProperties < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
-  def false_schema_error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
+  def false_schema_error(formatted_instance_location:, **); end
   def parse; end
   def validate(instance, instance_location, keyword_location, context); end
 end
 
 class JSONSchemer::Draft202012::Vocab::Applicator::AllOf < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def parse; end
   def validate(instance, instance_location, keyword_location, context); end
 end
 
 class JSONSchemer::Draft202012::Vocab::Applicator::AnyOf < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def parse; end
   def validate(instance, instance_location, keyword_location, context); end
 end
 
 class JSONSchemer::Draft202012::Vocab::Applicator::Contains < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def parse; end
   def validate(instance, instance_location, keyword_location, context); end
 end
 
 class JSONSchemer::Draft202012::Vocab::Applicator::Dependencies < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def parse; end
   def validate(instance, instance_location, keyword_location, context); end
 end
 
 class JSONSchemer::Draft202012::Vocab::Applicator::DependentSchemas < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def parse; end
   def validate(instance, instance_location, keyword_location, context); end
 end
 
 class JSONSchemer::Draft202012::Vocab::Applicator::Else < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def parse; end
   def validate(instance, instance_location, keyword_location, context); end
 end
@@ -218,49 +218,49 @@ class JSONSchemer::Draft202012::Vocab::Applicator::If < ::JSONSchemer::Keyword
 end
 
 class JSONSchemer::Draft202012::Vocab::Applicator::Items < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def parse; end
   def validate(instance, instance_location, keyword_location, context); end
 end
 
 class JSONSchemer::Draft202012::Vocab::Applicator::Not < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def parse; end
   def validate(instance, instance_location, keyword_location, context); end
 end
 
 class JSONSchemer::Draft202012::Vocab::Applicator::OneOf < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def parse; end
   def validate(instance, instance_location, keyword_location, context); end
 end
 
 class JSONSchemer::Draft202012::Vocab::Applicator::PatternProperties < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def parse; end
   def validate(instance, instance_location, keyword_location, context); end
 end
 
 class JSONSchemer::Draft202012::Vocab::Applicator::PrefixItems < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def parse; end
   def validate(instance, instance_location, keyword_location, context); end
 end
 
 class JSONSchemer::Draft202012::Vocab::Applicator::Properties < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def parse; end
   def validate(instance, instance_location, keyword_location, context); end
 end
 
 class JSONSchemer::Draft202012::Vocab::Applicator::PropertyNames < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def parse; end
   def validate(instance, instance_location, keyword_location, context); end
 end
 
 class JSONSchemer::Draft202012::Vocab::Applicator::Then < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def parse; end
   def validate(instance, instance_location, keyword_location, context); end
 end
@@ -345,7 +345,7 @@ JSONSchemer::Draft202012::Vocab::FORMAT_ASSERTION = T.let(T.unsafe(nil), Hash)
 module JSONSchemer::Draft202012::Vocab::FormatAnnotation; end
 
 class JSONSchemer::Draft202012::Vocab::FormatAnnotation::Format < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def parse; end
   def validate(instance, instance_location, keyword_location, _context); end
 end
@@ -353,7 +353,7 @@ end
 module JSONSchemer::Draft202012::Vocab::FormatAssertion; end
 
 class JSONSchemer::Draft202012::Vocab::FormatAssertion::Format < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def parse; end
   def validate(instance, instance_location, keyword_location, _context); end
 end
@@ -362,12 +362,12 @@ JSONSchemer::Draft202012::Vocab::META_DATA = T.let(T.unsafe(nil), Hash)
 module JSONSchemer::Draft202012::Vocab::MetaData; end
 
 class JSONSchemer::Draft202012::Vocab::MetaData::ReadOnly < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def validate(instance, instance_location, keyword_location, context); end
 end
 
 class JSONSchemer::Draft202012::Vocab::MetaData::WriteOnly < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def validate(instance, instance_location, keyword_location, context); end
 end
 
@@ -375,8 +375,8 @@ JSONSchemer::Draft202012::Vocab::UNEVALUATED = T.let(T.unsafe(nil), Hash)
 module JSONSchemer::Draft202012::Vocab::Unevaluated; end
 
 class JSONSchemer::Draft202012::Vocab::Unevaluated::UnevaluatedItems < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
-  def false_schema_error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
+  def false_schema_error(formatted_instance_location:, **); end
   def parse; end
   def validate(instance, instance_location, keyword_location, context); end
 
@@ -386,8 +386,8 @@ class JSONSchemer::Draft202012::Vocab::Unevaluated::UnevaluatedItems < ::JSONSch
 end
 
 class JSONSchemer::Draft202012::Vocab::Unevaluated::UnevaluatedProperties < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
-  def false_schema_error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
+  def false_schema_error(formatted_instance_location:, **); end
   def parse; end
   def validate(instance, instance_location, keyword_location, context); end
 
@@ -400,98 +400,98 @@ JSONSchemer::Draft202012::Vocab::VALIDATION = T.let(T.unsafe(nil), Hash)
 module JSONSchemer::Draft202012::Vocab::Validation; end
 
 class JSONSchemer::Draft202012::Vocab::Validation::Const < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def validate(instance, instance_location, keyword_location, _context); end
 end
 
 class JSONSchemer::Draft202012::Vocab::Validation::DependentRequired < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def validate(instance, instance_location, keyword_location, _context); end
 end
 
 class JSONSchemer::Draft202012::Vocab::Validation::Enum < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def validate(instance, instance_location, keyword_location, _context); end
 end
 
 class JSONSchemer::Draft202012::Vocab::Validation::ExclusiveMaximum < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def validate(instance, instance_location, keyword_location, _context); end
 end
 
 class JSONSchemer::Draft202012::Vocab::Validation::ExclusiveMinimum < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def validate(instance, instance_location, keyword_location, _context); end
 end
 
 class JSONSchemer::Draft202012::Vocab::Validation::MaxContains < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def validate(instance, instance_location, keyword_location, context); end
 end
 
 class JSONSchemer::Draft202012::Vocab::Validation::MaxItems < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def validate(instance, instance_location, keyword_location, _context); end
 end
 
 class JSONSchemer::Draft202012::Vocab::Validation::MaxLength < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def validate(instance, instance_location, keyword_location, _context); end
 end
 
 class JSONSchemer::Draft202012::Vocab::Validation::MaxProperties < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def validate(instance, instance_location, keyword_location, _context); end
 end
 
 class JSONSchemer::Draft202012::Vocab::Validation::Maximum < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def validate(instance, instance_location, keyword_location, _context); end
 end
 
 class JSONSchemer::Draft202012::Vocab::Validation::MinContains < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def validate(instance, instance_location, keyword_location, context); end
 end
 
 class JSONSchemer::Draft202012::Vocab::Validation::MinItems < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def validate(instance, instance_location, keyword_location, _context); end
 end
 
 class JSONSchemer::Draft202012::Vocab::Validation::MinLength < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def validate(instance, instance_location, keyword_location, _context); end
 end
 
 class JSONSchemer::Draft202012::Vocab::Validation::MinProperties < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def validate(instance, instance_location, keyword_location, _context); end
 end
 
 class JSONSchemer::Draft202012::Vocab::Validation::Minimum < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def validate(instance, instance_location, keyword_location, _context); end
 end
 
 class JSONSchemer::Draft202012::Vocab::Validation::MultipleOf < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def validate(instance, instance_location, keyword_location, _context); end
 end
 
 class JSONSchemer::Draft202012::Vocab::Validation::Pattern < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def parse; end
   def validate(instance, instance_location, keyword_location, _context); end
 end
 
 class JSONSchemer::Draft202012::Vocab::Validation::Required < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, details:, **_arg2); end
+  def error(formatted_instance_location:, details:, **); end
   def validate(instance, instance_location, keyword_location, context); end
 end
 
 class JSONSchemer::Draft202012::Vocab::Validation::Type < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def validate(instance, instance_location, keyword_location, _context); end
 
   private
@@ -504,7 +504,7 @@ class JSONSchemer::Draft202012::Vocab::Validation::Type < ::JSONSchemer::Keyword
 end
 
 class JSONSchemer::Draft202012::Vocab::Validation::UniqueItems < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def validate(instance, instance_location, keyword_location, _context); end
 end
 
@@ -519,12 +519,12 @@ JSONSchemer::Draft4::Vocab::ALL = T.let(T.unsafe(nil), Hash)
 module JSONSchemer::Draft4::Vocab::Validation; end
 
 class JSONSchemer::Draft4::Vocab::Validation::ExclusiveMaximum < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def validate(instance, instance_location, keyword_location, _context); end
 end
 
 class JSONSchemer::Draft4::Vocab::Validation::ExclusiveMinimum < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def validate(instance, instance_location, keyword_location, _context); end
 end
 
@@ -553,18 +553,18 @@ JSONSchemer::Draft7::Vocab::ALL = T.let(T.unsafe(nil), Hash)
 module JSONSchemer::Draft7::Vocab::Validation; end
 
 class JSONSchemer::Draft7::Vocab::Validation::AdditionalItems < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def parse; end
   def validate(instance, instance_location, keyword_location, context); end
 end
 
 class JSONSchemer::Draft7::Vocab::Validation::ContentEncoding < ::JSONSchemer::Draft202012::Vocab::Content::ContentEncoding
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def validate(instance, instance_location, keyword_location, _context); end
 end
 
 class JSONSchemer::Draft7::Vocab::Validation::ContentMediaType < ::JSONSchemer::Draft202012::Vocab::Content::ContentMediaType
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def validate(instance, instance_location, keyword_location, context); end
 end
 
@@ -836,11 +836,11 @@ class JSONSchemer::OpenAPI31::Vocab::Base::AllOf < ::JSONSchemer::Draft202012::V
 end
 
 class JSONSchemer::OpenAPI31::Vocab::Base::AnyOf < ::JSONSchemer::Draft202012::Vocab::Applicator::AnyOf
-  def validate(*_arg0); end
+  def validate(*); end
 end
 
 class JSONSchemer::OpenAPI31::Vocab::Base::Discriminator < ::JSONSchemer::Keyword
-  def error(formatted_instance_location:, **_arg1); end
+  def error(formatted_instance_location:, **); end
   def mapping; end
   def skip_ref_once; end
   def skip_ref_once=(_arg0); end
@@ -851,7 +851,7 @@ end
 JSONSchemer::OpenAPI31::Vocab::Base::Discriminator::FIXED_FIELD_REGEX = T.let(T.unsafe(nil), Regexp)
 
 class JSONSchemer::OpenAPI31::Vocab::Base::OneOf < ::JSONSchemer::Draft202012::Vocab::Applicator::OneOf
-  def validate(*_arg0); end
+  def validate(*); end
 end
 
 module JSONSchemer::Output
@@ -940,15 +940,15 @@ class JSONSchemer::Schema
   def initialize(value, parent = T.unsafe(nil), root = T.unsafe(nil), keyword = T.unsafe(nil), configuration: T.unsafe(nil), base_uri: T.unsafe(nil), meta_schema: T.unsafe(nil), vocabulary: T.unsafe(nil), format: T.unsafe(nil), formats: T.unsafe(nil), content_encodings: T.unsafe(nil), content_media_types: T.unsafe(nil), keywords: T.unsafe(nil), before_property_validation: T.unsafe(nil), after_property_validation: T.unsafe(nil), insert_property_defaults: T.unsafe(nil), property_default_resolver: T.unsafe(nil), ref_resolver: T.unsafe(nil), regexp_resolver: T.unsafe(nil), output_format: T.unsafe(nil), resolve_enumerators: T.unsafe(nil), access_mode: T.unsafe(nil)); end
 
   def absolute_keyword_location; end
-  def after_property_validation(*args, **_arg1, &block); end
+  def after_property_validation(*, **, &); end
   def base_uri; end
   def base_uri=(_arg0); end
-  def before_property_validation(*args, **_arg1, &block); end
+  def before_property_validation(*, **, &); end
   def bundle; end
   def configuration; end
-  def content_encodings(*args, **_arg1, &block); end
-  def content_media_types(*args, **_arg1, &block); end
-  def custom_keywords(*args, **_arg1, &block); end
+  def content_encodings(*, **, &); end
+  def content_media_types(*, **, &); end
+  def custom_keywords(*, **, &); end
   def defs_keyword; end
   def error(formatted_instance_location:, **options); end
   def error_key; end
@@ -956,10 +956,10 @@ class JSONSchemer::Schema
   def fetch_content_encoding(content_encoding, *args, &block); end
   def fetch_content_media_type(content_media_type, *args, &block); end
   def fetch_format(format, *args, &block); end
-  def format(*args, **_arg1, &block); end
-  def formats(*args, **_arg1, &block); end
+  def format(*, **, &); end
+  def formats(*, **, &); end
   def id_keyword; end
-  def insert_property_defaults(*args, **_arg1, &block); end
+  def insert_property_defaults(*, **, &); end
   def inspect; end
   def keyword_order; end
   def keyword_order=(_arg0); end
@@ -983,7 +983,7 @@ class JSONSchemer::Schema
   def validate_instance(instance, instance_location, keyword_location, context); end
   def validate_schema(**options); end
   def value; end
-  def vocabulary(*args, **_arg1, &block); end
+  def vocabulary(*, **, &); end
 
   private
 

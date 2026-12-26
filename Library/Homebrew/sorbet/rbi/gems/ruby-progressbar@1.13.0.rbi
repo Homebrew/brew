@@ -16,7 +16,7 @@ class ProgressBar::Base
 
   def initialize(options = T.unsafe(nil)); end
 
-  def clear(*args, **_arg1, &block); end
+  def clear(*, **, &); end
   def decrement; end
   def finish; end
   def finished?; end
@@ -24,13 +24,13 @@ class ProgressBar::Base
   def format=(other); end
   def increment; end
   def inspect; end
-  def log(*args, **_arg1, &block); end
+  def log(*, **, &); end
   def pause; end
   def paused?; end
-  def progress(*args, **_arg1, &block); end
+  def progress(*, **, &); end
   def progress=(new_progress); end
   def progress_mark=(mark); end
-  def refresh(*args, **_arg1, &block); end
+  def refresh(*, **, &); end
   def remainder_mark=(mark); end
   def reset; end
   def resume; end
@@ -42,7 +42,7 @@ class ProgressBar::Base
   def title=(title); end
   def to_h; end
   def to_s(new_format = T.unsafe(nil)); end
-  def total(*args, **_arg1, &block); end
+  def total(*, **, &); end
   def total=(new_total); end
 
   protected
@@ -290,8 +290,8 @@ class ProgressBar::Outputs::NonTty < ::ProgressBar::Output
   def default_format; end
   def eol; end
   def last_update_length; end
-  def refresh_with_format_change(*_arg0); end
-  def resolve_format(*_arg0); end
+  def refresh_with_format_change(*); end
+  def resolve_format(*); end
 
   protected
 
