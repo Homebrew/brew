@@ -22,11 +22,12 @@ class ReadlineNonblock
   # Note that this method does not support the global line separator `$/`.
   # Also it does not modify `$_`.
   #
+  # @param partial [Boolean] return a partial line if reading more would block
   # @return the next line
   # @raise [IO::WaitReadable] if read would block
   # @raise [EOFError] on EOF
-  sig { returns(String) }
-  def read
+  sig { params(partial: T::Boolean).returns(String) }
+  def read(partial: false)
     begin
       loop do
         if (index = @buffer.index("\n"))
@@ -40,6 +41,8 @@ class ReadlineNonblock
       end
     rescue EOFError
       raise if @line.empty?
+    rescue IO::WaitReadable
+      raise if !partial || @line.empty?
     end
 
     line = @line.freeze

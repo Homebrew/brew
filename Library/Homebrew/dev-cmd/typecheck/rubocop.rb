@@ -1,0 +1,156 @@
+# typed: strict
+# frozen_string_literal: true
+
+module Homebrew
+  module DevCmd
+    class Typecheck
+      sig { params(path: T.any(String, Pathname)).void }
+      def trim_rubocop_rbi(path: HOMEBREW_LIBRARY_PATH/"sorbet/rbi/gems/rubocop@*.rbi")
+        rbi_file = Dir.glob(path).first
+        return if rbi_file.blank?
+        return unless (rbi_path = Pathname.new(rbi_file)).exist?
+
+        require "prism"
+        original_content = rbi_path.read
+        parsed = Prism.parse(original_content)
+        return unless parsed.success?
+
+        allowlist = %w[
+          CopHelper
+          Parser::Source
+          RuboCop::AST::Node
+          RuboCop::AST::NodePattern
+          RuboCop::AST::ProcessedSource
+          RuboCop::CLI
+          RuboCop::Config
+          RuboCop::Cop::AllowedPattern
+          RuboCop::Cop::AllowedMethods
+          RuboCop::Cop::AutoCorrector
+          RuboCop::Cop::AutocorrectLogic
+          RuboCop::Cop::Base
+          RuboCop::Cop::CommentsHelp
+          RuboCop::Cop::ConfigurableFormatting
+          RuboCop::Cop::ConfigurableNaming
+          RuboCop::Cop::Corrector
+          RuboCop::Cop::IgnoredMethods
+          RuboCop::Cop::IgnoredNode
+          RuboCop::Cop::IgnoredPattern
+          RuboCop::Cop::LazyLoader
+          RuboCop::Cop::MethodComplexity
+          RuboCop::Cop::MethodPreference
+          RuboCop::Cop::Metrics::BlockNesting
+          RuboCop::Cop::Metrics::CyclomaticComplexity
+          RuboCop::Cop::Metrics::PerceivedComplexity
+          RuboCop::Cop::Metrics::Utils
+          RuboCop::Cop::Offense
+          RuboCop::Cop::ProjectIndexHelp
+          RuboCop::Cop::RangeHelp
+          RuboCop::Cop::Registry
+          RuboCop::Cop::Util
+          RuboCop::DirectiveComment
+          RuboCop::Error
+          RuboCop::ExcludeLimit
+          RuboCop::Ext::Comment
+          RuboCop::Ext::ProcessedSource
+          RuboCop::Ext::Range
+          RuboCop::FileFinder
+          RuboCop::Formatter::TextUtil
+          RuboCop::Formatter::PathUtil
+          RuboCop::Options
+          RuboCop::ResultCache
+          RuboCop::RSpec::ExpectOffense
+          RuboCop::Runner
+          RuboCop::TargetFinder
+          RuboCop::Version
+        ].freeze
+
+        nodes_to_keep = Set.new
+
+        parsed.value.statements.body.each do |node|
+          case node
+          when Prism::ModuleNode, Prism::ClassNode
+            constant_path = node.constant_path
+            full_name = if constant_path.is_a?(Prism::ConstantReadNode)
+              constant_path.name.to_s
+            elsif constant_path.is_a?(Prism::ConstantPathNode)
+              extract_constant_path_parts(constant_path).join("::")
+            else
+              ""
+            end
+            # Keep if it's in our allowlist or is a top-level essential node.
+            nodes_to_keep << node if full_name.blank? || allowlist.any? { |name| full_name.start_with?(name) }
+          when Prism::ConstantWriteNode # Keep essential constants.
+            nodes_to_keep << node if node.name.to_s.match?(/^[[:digit:][:upper:]_]+$/)
+          else # Keep other top-level nodes (comments, etc.)
+            nodes_to_keep << node
+          end
+        end
+
+        new_content = generate_trimmed_rbi(original_content, nodes_to_keep, parsed)
+        rbi_path.write(new_content)
+      end
+
+      private
+
+      sig { params(constant_path: T.any(Prism::ConstantPathNode, Prism::Node)).returns(T::Array[String]) }
+      def extract_constant_path_parts(constant_path)
+        parts = []
+        current = T.let(constant_path, T.nilable(Prism::Node))
+
+        while current
+          case current
+          when Prism::ConstantPathNode
+            parts.unshift(current.name.to_s)
+            current = current.parent
+          when Prism::ConstantReadNode
+            parts.unshift(current.name.to_s)
+            break
+          else
+            break
+          end
+        end
+
+        parts
+      end
+
+      sig {
+        params(
+          original_content: String,
+          nodes_to_keep:    T::Set[Prism::Node],
+          parsed:           Prism::ParseResult,
+        ).returns(String)
+      }
+      def generate_trimmed_rbi(original_content, nodes_to_keep, parsed)
+        lines = original_content.lines
+        output_lines = []
+
+        first_node = parsed.value.statements.body.first
+        if first_node
+          first_line = first_node.location.start_line - 1
+          (0...first_line).each { |i| output_lines << lines[i] if lines[i] }
+        end
+
+        parsed.value.statements.body.each do |node|
+          next unless nodes_to_keep.include?(node)
+
+          start_line = node.location.start_line - 1
+          end_line = node.location.end_line - 1
+
+          (start_line..end_line).each { |i| output_lines << lines[i] if lines[i] }
+          output_lines << "\n"
+        end
+
+        header = <<~EOS.chomp
+          # typed: true
+
+          # This file is autogenerated. Do not edit it by hand.
+          # To regenerate, run `brew typecheck --update rubocop`.
+        EOS
+
+        return header if output_lines.empty?
+
+        output_lines.join
+      end
+    end
+  end
+end

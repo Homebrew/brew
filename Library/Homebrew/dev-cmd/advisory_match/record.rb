@@ -1,0 +1,121 @@
+# typed: strict
+# frozen_string_literal: true
+
+module Homebrew
+  module DevCmd
+    class AdvisoryMatch
+      sig {
+        params(matcher: Homebrew::Vulns::Match, formula: Formula, hit: Homebrew::Vulns::Match::Hit,
+               status: T.nilable(Homebrew::Vulns::Vulnerability::RangeStatus), emitter: Emitter,
+               overrides: T.nilable(Homebrew::Vulns::AdvisoryOverrides),
+               _history: T.proc.params(id: String).returns(Homebrew::Vulns::Match::ReconciledHistory)).void
+      }
+      def emit_record(matcher, formula, hit, status, emitter, overrides:, &_history)
+        record_id = matcher.record_id(formula, hit)
+        return if emitter.alias_protected?(record_id)
+
+        reviewed_state = emitter.reviewed_range_state(record_id)
+        if reviewed_state && !status && matcher.current_prerelease_boundary?(hit)
+          opoo "#{record_id}: prerelease_boundary in current version; leaving reviewed record unchanged"
+          return
+        end
+        initial_introduction = !args.no_history? && !status.nil? && reviewed_state.nil?
+        candidate = matcher.to_brew_record(formula, hit)
+        basis_changed = emitter.range_basis_changed?(candidate)
+        if basis_changed && !initial_introduction && (args.no_history? || !status&.fixed?)
+          emitter.emit(candidate)
+          return
+        end
+
+        override = overrides&.advisory_override(formula.name, hit.identifiers)
+        if initial_introduction && override&.state
+          upstream_state = matcher.aggregate_state_at(formula, hit)
+          if override.state != upstream_state
+            emitter.record_history_unavailable(formula.name)
+            comparison = upstream_state.nil? ? "cannot be checked against" : "disagrees with"
+            opoo "#{record_id}: reviewed state override #{comparison} upstream history; " \
+                 "skipping automatic update. Review its ranges and provenance together."
+            return
+          end
+        end
+
+        if initial_introduction
+          history = yield record_id
+          return if history.state == :never_affected
+
+          if history.state != :range
+            emitter.record_history_unavailable(formula.name)
+            reason = if history.reasons.include?(:history_unavailable)
+              "formula history is unavailable"
+            else
+              "complete history requires review"
+            end
+            opoo "#{record_id}: #{reason} (#{history.reasons.join(", ")}); skipping automatic update"
+            return
+          end
+          candidate = matcher.to_brew_record(formula, hit, history:)
+          emitter.emit(candidate, revalidated:          !history.fixed.nil? && !override&.fixed_in_overridden,
+                                  initial_introduction: true)
+          return
+        end
+
+        reintroduction = status&.affected? && reviewed_state == :terminal
+        if args.no_history? && ((status&.fixed? && reviewed_state == :open) || reintroduction)
+          opoo "#{record_id}: reviewed range transition needs history; leaving it unchanged"
+          return
+        end
+
+        walk_history = !args.no_history? && status&.fixed?
+        walk_history &&= basis_changed || emitter.history_required?(record_id) if args.new_history?
+        emitter.record_history_walk if walk_history
+        fixed_boundary = matcher.first_fixed_version(formula, hit) if walk_history
+        case fixed_boundary
+        when :never_affected
+          return
+        when :history_unavailable, :shared_fixed_version
+          emitter.record_history_unavailable(formula.name)
+          opoo({
+            history_unavailable:  "#{record_id}: formula history is unavailable; skipping automatic update",
+            shared_fixed_version: "#{record_id}: #{formula.pkg_version} also has an affected build; " \
+                                  "skipping automatic update until a later version",
+          }.fetch(fixed_boundary))
+          return
+        when Symbol
+          raise TypeError, "unexpected fixed-history result: #{fixed_boundary.inspect}"
+        end
+
+        if fixed_boundary && !emitter.fixed_boundary_valid?(record_id, fixed_boundary)
+          ofail "#{record_id}: fixed #{fixed_boundary} does not follow its reviewed range"
+          return
+        end
+
+        first_introduced = T.let(nil, T.nilable(String))
+        if reintroduction
+          emitter.record_history_walk
+          reintroduced = matcher.first_reintroduced_version(formula, hit)
+          if reintroduced == :history_unavailable
+            emitter.record_history_unavailable(formula.name)
+            opoo "#{record_id}: reintroduction history is unavailable; skipping automatic update"
+            return
+          end
+          unless reintroduced.is_a?(String)
+            ofail "#{record_id}: could not find a prior non-affected version for its reviewed fixed range"
+            return
+          end
+          unless emitter.reintroduction_boundary_valid?(record_id, reintroduced)
+            ofail "#{record_id}: reintroduction #{reintroduced} does not follow its reviewed range"
+            return
+          end
+          first_introduced = reintroduced
+        end
+
+        candidate = matcher.to_brew_record(formula, hit, first_fixed: fixed_boundary, first_introduced:)
+        # A metadata override does not replace the upstream constraints
+        # used by the history walk. Correct its reviewed ranges and
+        # provenance together instead of automatically certifying them.
+        emitter.emit(candidate, revalidated:          !fixed_boundary.nil? && !override&.fixed_in_overridden,
+                                initial_introduction:)
+      end
+    end
+  end
+end

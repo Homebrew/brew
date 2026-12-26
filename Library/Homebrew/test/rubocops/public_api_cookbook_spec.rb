@@ -5,10 +5,10 @@ require "rubocops/public_api_cookbook"
 
 RSpec.describe RuboCop::Cop::Homebrew::PublicApiCookbook, :config do
   let(:formula_path) { "formula.rb" }
-  let(:cask_dsl_path) { "cask/dsl.rb" }
+  let(:cask_dsl_path) { "cask/dsl/metadata.rb" }
   let(:helper_path) { "rubocops/shared/api_annotation_helper.rb" }
 
-  let(:service_path) { "service.rb" }
+  let(:service_path) { "service/lifecycle.rb" }
 
   context "when a cookbook-referenced method lacks `@api public`" do
     it "reports an offense for a formula method" do
@@ -138,7 +138,7 @@ RSpec.describe RuboCop::Cop::Homebrew::PublicApiCookbook, :config do
             # The new stanza.
             #
             # @api public
-            ^^^^^^^^^^^^^ Method `new_stanza` is annotated with `@api public` in `cask/dsl.rb` but is missing from `CASK_COOKBOOK_METHODS`.
+            ^^^^^^^^^^^^^ Method `new_stanza` is annotated with `@api public` in `cask/dsl/metadata.rb` but is missing from `CASK_COOKBOOK_METHODS`.
             def new_stanza; end
           end
         end
@@ -178,7 +178,7 @@ RSpec.describe RuboCop::Cop::Homebrew::PublicApiCookbook, :config do
           #
           # @api public
           def undocumented; end
-          ^^^^^^^^^^^^^^^^^^^^^ Method `undocumented` is annotated with `@api public` in `service.rb` but is missing from the Formula Cookbook's "Service block methods" table.
+          ^^^^^^^^^^^^^^^^^^^^^ Method `undocumented` is annotated with `@api public` in `service/lifecycle.rb` but is missing from the Formula Cookbook's "Service block methods" table.
         end
       RUBY
     end

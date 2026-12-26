@@ -66,86 +66,6 @@ module RuboCop
         end
       end
 
-      # Yields to block each `depends_on` node for dependency_name.
-      #
-      # @param dependency_name dependency's name
-      sig {
-        params(
-          dependency_name: T.any(String, Symbol),
-          types:           Symbol,
-          _block:          T.proc.params(method: RuboCop::AST::SendNode).void,
-        ).void
-      }
-      def audit_depends_on(dependency_name, *types, &_block)
-        return if @body.nil?
-
-        types = [:any] if types.empty?
-        dependency_nodes = find_every_method_call_by_name(@body, :depends_on)
-        dependency_nodes.each do |node|
-          next if types.none? { |type| depends_on_name_type?(node, dependency_name, type) }
-
-          offending_node(node)
-          yield node
-        end
-      end
-
-      # Returns if the formula depends on dependency_name.
-      #
-      # @param dependency_name dependency's name
-      sig { params(dependency_name: T.any(String, Symbol), types: Symbol).returns(T::Boolean) }
-      def depends_on?(dependency_name, *types)
-        audit_depends_on(dependency_name, *types) do
-          return true
-        end
-        false
-      end
-
-      # Returns true if given dependency name and dependency type exist in given dependency method call node.
-      sig {
-        params(
-          node: RuboCop::AST::Node, name: T.nilable(T.any(String, Symbol)), type: Symbol,
-        ).returns(
-          T::Boolean,
-        )
-      }
-      def depends_on_name_type?(node, name = nil, type = :required)
-        name_match = !name # Match only by type when name is nil
-
-        case type
-        when :required
-          type_match = required_dependency?(node)
-          name_match ||= required_dependency_name?(node, name) if type_match
-        when :build, :test, :optional, :recommended
-          type_match = dependency_type_hash_match?(node, type)
-          name_match ||= dependency_name_hash_match?(node, name) if type_match
-        when :any
-          type_match = true
-          name_match ||= required_dependency_name?(node, name)
-          name_match ||= dependency_name_hash_match?(node, name)
-        else
-          type_match = false
-        end
-
-        @offensive_node = node if type_match || name_match
-        (type_match && name_match) || false
-      end
-
-      def_node_search :required_dependency?, <<~EOS
-        (send nil? :depends_on ({str sym} _))
-      EOS
-
-      def_node_search :required_dependency_name?, <<~EOS
-        (send nil? :depends_on ({str sym} %1))
-      EOS
-
-      def_node_search :dependency_type_hash_match?, <<~EOS
-        (hash (pair ({str sym} _) {({str sym} %1) (array <({str sym} %1) ...>)}))
-      EOS
-
-      def_node_search :dependency_name_hash_match?, <<~EOS
-        (hash (pair ({str sym} %1) (...)))
-      EOS
-
       # Return all the caveats' string nodes in an array.
       sig { returns(T::Array[RuboCop::AST::Node]) }
       def caveats_strings
@@ -202,73 +122,6 @@ module RuboCop
         @formula_name.include?("@")
       end
 
-      # Returns the formula tap.
-      sig { returns(T.nilable(String)) }
-      def formula_tap
-        return unless (match_obj = @file_path&.match(%r{(?:/Taps/[\w-]+|^)/(homebrew-[\w-]+)/}))
-
-        match_obj[1]
-      end
-
-      # Returns the style exceptions directory from the file path.
-      sig { returns(T.nilable(String)) }
-      def style_exceptions_dir
-        file_directory = File.dirname(@file_path) if @file_path
-        return unless file_directory
-
-        # if we're in a sharded subdirectory, look below that.
-        directory_name = File.basename(file_directory)
-        formula_directory = if directory_name.length == 1 || directory_name == "lib"
-          File.dirname(file_directory)
-        else
-          file_directory
-        end
-
-        # if we're in a Formula or HomebrewFormula subdirectory, look below that.
-        formula_directory_names = ["Formula", "HomebrewFormula"].freeze
-        directory_name = File.basename(formula_directory)
-        tap_root_directory = if formula_directory_names.include?(directory_name)
-          File.dirname(formula_directory)
-        else
-          formula_directory
-        end
-
-        "#{tap_root_directory}/style_exceptions"
-      end
-
-      # Returns whether the given formula exists in the given style exception list.
-      # Defaults to the current formula being checked.
-      sig { params(list: Symbol, formula: T.nilable(String)).returns(T::Boolean) }
-      def tap_style_exception?(list, formula = nil)
-        return false if formula_tap.nil? || (exceptions_dir = style_exceptions_dir).nil?
-
-        @tap_style_exceptions = T.let(
-          @tap_style_exceptions,
-          T.nilable(T::Hash[String, T::Hash[Symbol, T::Array[String]]]),
-        )
-        @tap_style_exceptions ||= {}
-        unless @tap_style_exceptions.key?(exceptions_dir)
-          tap_style_exceptions = T.let({}, T::Hash[Symbol, T::Array[String]])
-          Pathname.glob("#{exceptions_dir}/*.json").each do |exception_file|
-            list_name = exception_file.basename.to_s.chomp(".json").to_sym
-            list_contents = begin
-              JSON.parse exception_file.read
-            rescue JSON::ParserError
-              nil
-            end
-            next if list_contents.nil? || list_contents.none?
-
-            tap_style_exceptions[list_name] = list_contents
-          end
-          @tap_style_exceptions[exceptions_dir] = tap_style_exceptions
-        end
-
-        tap_style_exceptions = @tap_style_exceptions.fetch(exceptions_dir)
-        return false unless tap_style_exceptions.key? list
-
-        tap_style_exceptions.fetch(list).include?(formula || @formula_name)
-      end
-
       private
 
       sig { params(node: RuboCop::AST::ClassNode).returns(T::Boolean) }
@@ -284,13 +137,6 @@ module RuboCop
         !!(parent_class_node && class_names.include?(string_content(parent_class_node)))
       end
 
-      sig { returns(T::Boolean) }
-      def file_path_allowed?
-        return true if @file_path.nil? # file_path is nil when source is directly passed to the cop, e.g. in specs
-
-        !@file_path.include?("/Library/Homebrew/test/")
-      end
-
       sig { returns(T::Array[Symbol]) }
       def on_system_methods
         return @on_system_methods if @on_system_methods
@@ -302,5 +148,8 @@ module RuboCop
         on_system_methods
       end
     end
+
+    require_relative "formula_cop/dependencies"
+    require_relative "formula_cop/exceptions"
   end
 end

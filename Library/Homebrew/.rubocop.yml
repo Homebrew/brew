@@ -90,8 +90,7 @@ Lint/HeredocMethodCallPosition:
 Lint/UnusedPrivateMethod:
   Enabled: true
 
-# TODO: Reduce the remaining elevated Metrics limits to their upstream
-# defaults as the code is refactored.
+# TODO: Restore the upstream ABC size, complexity and method length limits.
 Metrics:
   Enabled: true
   Exclude:
@@ -114,7 +113,6 @@ Metrics/BlockLength:
     - shared_context
 
 Metrics/ClassLength:
-  Max: 1000
   CountAsOne: [array, hash, heredoc]
 
 Metrics/CollectionLiteralLength:
@@ -216,16 +214,23 @@ Style/Documentation:
     - abstract_subcommand.rb
     - autobump_constants.rb
     - cask/cask.rb
-    - cask/dsl.rb
-    - cask/dsl/version.rb
+    - cask/dsl/artifacts.rb
+    - cask/dsl/languages.rb
+    - cask/dsl/metadata.rb
+    - cask/dsl/requirements.rb
+    - cask/dsl/source.rb
+    - cask/dsl/version/components.rb
     - cask/url.rb
     - dependency.rb
+    - dependency/installation.rb
     - development_tools.rb
+    - development_tools/compilers.rb
     - download_strategy/abstract_download_strategy.rb
     - download_strategy/abstract_file_download_strategy.rb
     - download_strategy/bazaar_download_strategy.rb
     - download_strategy/curl_apache_mirror_download_strategy.rb
     - download_strategy/curl_download_strategy.rb
+    - download_strategy/curl_download_strategy/fetch.rb
     - download_strategy/curl_github_packages_download_strategy.rb
     - download_strategy/curl_post_download_strategy.rb
     - download_strategy/cvs_download_strategy.rb
@@ -241,6 +246,9 @@ Style/Documentation:
     - extend/ENV/super.rb
     - extend/kernel.rb
     - extend/pathname.rb
+    - extend/pathname/files.rb
+    - extend/pathname/installation.rb
+    - extend/pathname/scripts.rb
     - formula.rb
     - formula_assertions.rb
     - formula_free_port.rb
@@ -268,14 +276,19 @@ Style/Documentation:
     - livecheck/strategy/pypi.rb
     - livecheck/strategy/ruby_gems.rb
     - livecheck/strategy/sourceforge.rb
-    - livecheck/strategy/sparkle.rb
+    - livecheck/strategy/sparkle/items.rb
     - livecheck/strategy/xml.rb
     - livecheck/strategy/xorg.rb
     - livecheck/strategy/yaml.rb
     - os.rb
     - os/mac/sdks.rb
     - resource.rb
-    - service.rb
+    - resource/staging.rb
+    - service/command.rb
+    - service/environment.rb
+    - service/lifecycle.rb
+    - service/names.rb
+    - service/schedule.rb
     - startup/config.rb
     - utils/gzip.rb
     - utils/inreplace.rb
@@ -286,6 +299,7 @@ Style/Documentation:
     - utils/shebang.rb
     - utils/string_inreplace_extension.rb
     - version.rb
+    - version/components.rb
     - tap.rb
 
 Style/OneClassPerFile:

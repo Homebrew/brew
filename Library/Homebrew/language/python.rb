@@ -342,9 +342,7 @@ module Language
         end
 
         sig { returns(Pathname) }
-        def root
-          @venv_root
-        end
+        def root = @venv_root
 
         sig { returns(Pathname) }
         def site_packages

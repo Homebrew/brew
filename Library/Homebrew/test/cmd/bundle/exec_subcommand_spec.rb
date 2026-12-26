@@ -394,4 +394,11 @@ RSpec.describe Homebrew::Cmd::Bundle::ExecSubcommand do
       end
     end
   end
+
+  it "removes Homebrew shims from the command environment" do
+    ENV.extend(Superenv)
+    ENV["TEST_PATH"] = "/opt/Homebrew/shims/mac/super:/opt/bin"
+    described_class.sanitise_paths!("/bin/sh")
+    expect(ENV.fetch("TEST_PATH")).to eq("/opt/bin")
+  end
 end

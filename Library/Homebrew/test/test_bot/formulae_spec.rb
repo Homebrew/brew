@@ -54,7 +54,7 @@ RSpec.describe Homebrew::TestBot::Formulae do
     subject(:formulae) do
       Class.new(described_class) do
         T.bind(self, T.class_of(Homebrew::TestBot::Formulae))
-        public :formula!
+        public :formula!, :test_linkage_and_formula
       end.new(
         tap: nil, git: "git", dry_run: true, fail_fast: false, verbose: false,
         output_paths: {
@@ -63,6 +63,13 @@ RSpec.describe Homebrew::TestBot::Formulae do
           skipped_or_failed_formulae: HOMEBREW_TEMP/"skipped.txt",
         }
       )
+    end
+
+    it "records linkage output even for formulae without tests" do
+      foo = formula("foo", url: "https://brew.sh/foo-1.0.tar.gz")
+      formulae.test_linkage_and_formula(foo, "foo", [], args:            Homebrew::Cmd::TestBotCmd.new([]).args,
+                                                        ignore_failures: false)
+      expect(formulae.steps.map(&:command)).to include(%w[brew linkage --cached foo])
     end
 
     context "for the bottle build" do

@@ -195,4 +195,11 @@ RSpec.describe Homebrew::TestBot::PackagesDetect do
       path.cd { Homebrew::TestBot::TestRunner.run!(local_tap, git: "git", args:) }
     end
   end
+
+  it "uses the current commit for both endpoints without a tap or CI" do
+    ENV.update("CI" => nil, "GITHUB_ACTIONS" => nil, "GITHUB_REPOSITORY" => nil)
+    detect = described_class.new("HEAD", tap: nil, git: "git", dry_run: true, fail_fast: false, verbose: false)
+    allow(detect).to receive(:current_sha1).and_return("abc")
+    expect(detect.revision_range).to eq([nil, "origin/HEAD", "abc", "abc"])
+  end
 end

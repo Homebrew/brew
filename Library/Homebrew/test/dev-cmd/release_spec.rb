@@ -279,4 +279,17 @@ RSpec.describe Homebrew::DevCmd::Release do
       expect(latest["id"]).to eq(4)
     end
   end
+
+  it "stops before dispatch if the local main reference is stale" do
+    allow(Utils).to receive(:safe_popen_read).and_return("old")
+    allow(GitHub::API).to receive(:commit).and_return({ "sha" => "new" })
+    expect { described_class.new([]).release_commit }.to raise_error(SystemExit)
+  end
+
+  it "checks both blocker labels for a minor release" do
+    allow(GitHub).to receive(:issues).and_return([])
+    expect(GitHub).to receive(:issues).with(repo: "Homebrew/brew", state: "open",
+                                            labels: "major/minor release blocker").and_return([])
+    described_class.new(["--minor"]).check_release_blockers
+  end
 end

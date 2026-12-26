@@ -148,11 +148,8 @@ module Homebrew
         key = [formula.full_name, revision, path, platform]
         return if @load_failures[key]
 
-        message = if error
-          error.message.lines.first.to_s.strip
-        else
-          "Formula could not be loaded"
-        end
+        message = error.message.lines.first.to_s.strip if error
+        message ||= "Formula could not be loaded"
         @load_failures[key] = LoadFailure.new(
           formula: formula.full_name, revision:, path:, platform:,
           error_class: error&.class&.name || "FormulaUnavailableError",

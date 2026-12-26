@@ -437,6 +437,20 @@ RSpec.describe SystemCommand do
       end.not_to raise_error
     end
 
+    context "when another writer keeps the output pipe open" do
+      let(:writers) { [] }
+
+      after { writers.each(&:close) }
+
+      it "captures an unterminated final line" do
+        allow(Process).to receive(:spawn).and_wrap_original do |spawn, *args, **options|
+          writers << options.fetch(:out).dup
+          spawn.call(*args, **options)
+        end
+        expect(described_class.run!("printf", args: ["partial"]).stdout).to eq("partial")
+      end
+    end
+
     it "uses `Process.spawn` rather than `fork`", :aggregate_failures do
       command = described_class.new("true")
       expect(command).not_to receive(:fork)

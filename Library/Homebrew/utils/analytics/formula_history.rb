@@ -69,11 +69,13 @@ module Utils
         target = git("rev-parse", "HEAD")
         saved = JSON.parse(@cache.read) if @cache.exist?
         start_year ||= saved&.fetch("start_year", nil) || (Time.now.utc.year - 5)
-        signature = Digest::SHA256.hexdigest([
-          __FILE__, HOMEBREW_LIBRARY_PATH/"formula_versions.rb", HOMEBREW_LIBRARY_PATH/"version.rb",
-          HOMEBREW_LIBRARY_PATH/"resource.rb", HOMEBREW_LIBRARY_PATH/"software_spec.rb",
-          HOMEBREW_LIBRARY_PATH/"vulns/platform_independence.rb"
-        ].map { |file| Digest::SHA256.file(file).hexdigest }.join + targets.to_s + start_year.to_s)
+        generator_files = %w[utils/analytics/formula_history formula_versions version resource software_spec
+                             vulns/platform_independence].flat_map do |name|
+          HOMEBREW_LIBRARY_PATH.glob("#{name}{.rb,/*.rb}")
+        end
+        signature = Digest::SHA256.hexdigest(
+          generator_files.map { |file| Digest::SHA256.file(file).hexdigest }.join + targets.to_s + start_year.to_s,
+        )
         if saved && saved["signature"] == signature
           # Sorbet's nested deserialiser resolves Utils against T::Props::Utils.
           saved.fetch("packages").transform_values! do |package|
@@ -156,176 +158,6 @@ module Utils
         }
       end
 
-      sig { params(state: Checkpoint, deadline: T.any(Float, Integer)).void }
-      def seed(state, deadline)
-        entries = if state.baseline.empty?
-          []
-        else
-          git("ls-tree", "-rz", state.baseline).split("\0")
-        end
-        pending = entries.filter_map do |entry|
-          metadata, path = entry.split("\t", 2)
-          next if path.nil? || !formula_path?(path) || state.packages.key?(path)
-          next unless metadata&.start_with?("100644 blob ", "100755 blob ")
-
-          Change.new(path:, old_path: path, blob: metadata.split.fetch(2), regular: true)
-        end
-        pending.each_slice(BATCH_SIZE) do |changes|
-          break if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
-
-          sources = sources(changes.map(&:blob))
-          changes.each { |change| apply(state, change, sources.fetch(change.blob), timestamp: 0) }
-          save(state)
-        end
-        state.seeded = pending.all? { |change| state.packages.key?(change.path) }
-        state.head = state.baseline if state.seeded
-      end
-      private :seed
-
-      sig { returns(T::Array[[Symbol, Symbol]]) }
-      def targets
-        macos = MacOSVersion.new((HOMEBREW_MACOS_NEWEST_UNSUPPORTED.to_i - 1).to_s).to_sym
-        [[macos, :arm], [macos, :intel], [:linux, :arm], [:linux, :intel]]
-      end
-
-      sig { params(path: String, source: String).returns(T::Hash[String, Build]) }
-      def builds(path, source)
-        independent = Homebrew::Vulns::PlatformIndependence.source?(source)
-        result = T.let({}, T::Hash[String, Build])
-        targets.each do |os, arch|
-          result["#{os}/#{arch}"] = if independent && (shared = result.values.first)
-            shared
-          else
-            Homebrew::SimulateSystem.with(os:, arch:) do
-              versions = FormulaVersions.new(@path/path, repository: @path, simulated_target: true)
-              versions.formula_at_revision(Digest::SHA256.hexdigest(source), path, source:) do |formula|
-                Build.new(version: formula.stable&.version&.to_s, revision: formula.revision,
-                          rebuild: formula.stable&.bottle_specification&.rebuild || 0)
-              end || Build.new(version: nil, error: versions.load_error&.class&.name || "Unavailable formula")
-            ensure
-              Formulary.clear_cache
-            end
-          end
-        end
-        result
-      end
-
-      sig { params(state: Checkpoint, change: Change, source: T.nilable(String), timestamp: Integer).void }
-      def apply(state, change, source, timestamp:)
-        previous = state.packages.delete(change.old_path)
-        counts = state.years[Time.at(timestamp).utc.year.to_s] ||= {} if timestamp.positive?
-        unless change.regular
-          counts["removed"] = counts.fetch("removed", 0) + 1 if counts && previous
-          return
-        end
-        current = if previous && previous.blob == change.blob
-          previous.builds
-        else
-          builds(change.path, source || raise("Missing Git blob #{change.blob}"))
-        end
-        package = previous || Package.new(blob: change.blob, builds: {})
-        observed = current.values.filter_map(&:version).uniq
-        events = T.let([], T::Array[String])
-        events << "added" unless previous
-        changed = current.filter_map do |platform, build|
-          old = package.builds[platform]
-          next if old.nil?
-
-          old_version = old.version
-          version = build.version
-          next if old_version.nil? || version.nil?
-
-          if old_version != version
-            before = Version.new(old_version)
-            after = Version.new(version)
-            if after > before
-              VERSION_PARTS.find { |part| before.public_send(part) != after.public_send(part) } || "other"
-            else
-              "other"
-            end
-          elsif build.revision > old.revision
-            "revision_bumps"
-          elsif build.revision == old.revision && build.rebuild > old.rebuild
-            "bottle_rebuilds"
-          end
-        end
-        if (version_change = (%w[major minor patch other] & changed).first)
-          events << version_change
-        end
-        events.concat(changed & %w[revision_bumps bottle_rebuilds])
-        if current.values.any?(&:error)
-          events << "unreadable"
-          package.unknown_at = [package.unknown_at, timestamp].max
-        end
-        if events.intersect?(%w[added major minor patch other revision_bumps])
-          package.updated_at = [package.updated_at, timestamp].max
-        end
-        if counts
-          events.compact.each { |event| counts[event] = counts.fetch(event, 0) + 1 }
-          counts["versions"] = counts.fetch("versions", 0) + (observed - package.versions).length
-        end
-        package.versions |= observed
-        package.blob = change.blob
-        package.builds = current
-        state.packages[change.path] = package
-      end
-
-      sig { params(range: String).returns(T::Array[Commit]) }
-      def commits(range)
-        tokens = git("log", "--first-parent", "--reverse", "--raw", "--root", "--no-abbrev",
-                     "--diff-merges=first-parent", "--find-renames=50%", "--format=%x00commit%x00%H%x00%ct",
-                     "-z", range).split("\0")
-        commits = T.let([], T::Array[Commit])
-        while (token = tokens.shift)
-          if token == "commit"
-            commits << Commit.new(revision: tokens.shift.to_s, timestamp: tokens.shift.to_i)
-          elsif token.lstrip.start_with?(":")
-            _, mode, _, blob, status = token.split
-            path = tokens.shift.to_s
-            new_path = status&.start_with?("R") ? tokens.shift.to_s : path
-            next if !formula_path?(path) && !formula_path?(new_path)
-
-            commits.fetch(-1).changes << Change.new(
-              path: new_path, old_path: path, blob: blob.to_s,
-              regular: %w[100644 100755].include?(mode) && formula_path?(new_path)
-            )
-          end
-        end
-        commits
-      end
-
-      # Fetch missing promisor objects together, avoiding one network fetch per old formula.
-      sig { params(objects: T::Array[String]).returns(T::Hash[String, String]) }
-      def sources(objects)
-        missing = SystemCommand.run!(
-          "git", args: ["-C", @path.to_s, "cat-file", "--batch-check"],
-          input: objects.map { |object| "#{object}\n" }, env: { "GIT_NO_LAZY_FETCH" => "1" }
-        ).stdout.lines.filter_map { |line| line.split.first if line.end_with?(" missing\n") }
-        missing.each_slice(500) do |batch|
-          Utils.safe_popen_write("git", "-C", @path.to_s, "-c", "fetch.negotiationAlgorithm=noop",
-                                 "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--filter=blob:none",
-                                 "--stdin", "origin") { |pipe| pipe.puts(batch) }
-        end
-        result = T.let({}, T::Hash[String, String])
-        Utils.safe_popen_write("git", "-C", @path.to_s, "cat-file", "--batch") do |pipe|
-          objects.each do |object|
-            pipe.puts(object)
-            pipe.flush
-            _, type, length = pipe.gets.to_s.split
-            raise "Missing Git blob #{object}" if type != "blob"
-
-            result[object] = pipe.read(Integer(length.to_s, 10)).to_s.force_encoding(Encoding::UTF_8)
-            pipe.read(1)
-          end
-        end
-        result
-      end
-
-      sig { params(path: String).returns(T::Boolean) }
-      def formula_path?(path)
-        path.match?(%r{\A(?:Library/)?Formula/(?:[^/]+/)?[^/]+\.rb\z})
-      end
-
       sig { params(state: Checkpoint).void }
       def save(state)
         @cache.dirname.mkpath
@@ -337,5 +169,8 @@ module Utils
         Utils.safe_popen_read("git", "-C", @path.to_s, args:).strip
       end
     end
+
+    require_relative "formula_history/changes"
+    require_relative "formula_history/revisions"
   end
 end

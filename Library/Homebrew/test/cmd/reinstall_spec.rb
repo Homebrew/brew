@@ -278,4 +278,13 @@ RSpec.describe Homebrew::Cmd::Reinstall do
       expect(formula_bin).to exist
     end
   end
+
+  it "uses the prefetched installers for a mixed reinstall" do
+    expect(Cask::Reinstall).to receive(:reinstall_casks)
+      .with(cask, hash_including(skip_prefetch: true, cask_installers: []))
+      .and_return([])
+    fetched = Homebrew::Install::FetchResult.new(formula_installers: [], dependent_formula_installers: [],
+                                                 cask_installers: [])
+    described_class.new(["foo"]).reinstall_casks([cask], fetched)
+  end
 end

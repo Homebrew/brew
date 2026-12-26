@@ -46,15 +46,11 @@ class Mktemp
 
   # True if the staged temporary files should be retained.
   sig { returns(T::Boolean) }
-  def retain?
-    @retain
-  end
+  def retain? = @retain
 
   # True if the source files should be retained.
   sig { returns(T::Boolean) }
-  def retain_in_cache?
-    @retain_in_cache
-  end
+  def retain_in_cache? = @retain_in_cache
 
   # Instructs this Mktemp to not emit messages when retention is triggered.
   sig { void }
@@ -63,9 +59,7 @@ class Mktemp
   end
 
   sig { returns(String) }
-  def to_s
-    "[Mktemp: #{tmpdir} retain=#{@retain} quiet=#{@quiet}]"
-  end
+  def to_s = "[Mktemp: #{tmpdir} retain=#{@retain} quiet=#{@quiet}]"
 
   sig {
     type_parameters(:U).params(
@@ -99,11 +93,7 @@ class Mktemp
       # Reference from `man 2 open`
       # > When a new file is created, it is given the group of the directory which
       # contains it.
-      group_id = if HOMEBREW_BREW_FILE.grpowned?
-        HOMEBREW_BREW_FILE.stat.gid
-      else
-        Process.gid
-      end
+      group_id = HOMEBREW_BREW_FILE.grpowned? ? HOMEBREW_BREW_FILE.stat.gid : Process.gid
       begin
         tmpdir.chown(nil, group_id)
       rescue Errno::EPERM

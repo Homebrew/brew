@@ -19,27 +19,25 @@ module Homebrew
           Only supports GitHub Actions as a CI provider. This is because Homebrew uses GitHub Actions and it's freely available for public and private use with macOS and Linux workers.
         EOS
 
-        switch "--dry-run",
-               description: "Print what would be done rather than doing it."
-        switch "--cleanup",
-               description: "Clean all state from the Homebrew directory. Use with care."
-        switch "--skip-setup",
-               description: "Don't check if the local system is set up correctly."
-        switch "--build-from-source",
-               description: "Build from source rather than building bottles."
-        switch "--build-dependents-from-source",
-               description: "Build a limited set of dependents from source in addition to testing bottles. " \
-                            "Up to 10 per formula per shard, prioritising popular dependents in a sharded group."
-        switch "--junit",
-               description: "generate a JUnit XML test results file."
-        switch "--keep-old",
-               description: "Run `brew bottle --keep-old` to build new bottles for a single platform."
-        switch "--skip-relocation",
-               description: "Run `brew bottle --skip-relocation` to build new bottles that don't require relocation."
-        switch "--only-json-tab",
-               description: "Run `brew bottle --only-json-tab` to build new bottles that do not contain a tab."
-        switch "--local",
-               description: "Ask Homebrew to write verbose logs under `./logs/` and set `$HOME` to `./home/`"
+        {
+          "--dry-run"                      => "Print what would be done rather than doing it.",
+          "--cleanup"                      => "Clean all state from the Homebrew directory. Use with care.",
+          "--skip-setup"                   => "Don't check if the local system is set up correctly.",
+          "--build-from-source"            => "Build from source rather than building bottles.",
+          "--build-dependents-from-source" => "Build a limited set of dependents from source in addition to " \
+                                              "testing bottles. " \
+                                              "Up to 10 per formula per shard, prioritising popular " \
+                                              "dependents in a sharded group.",
+          "--junit"                        => "generate a JUnit XML test results file.",
+          "--keep-old"                     => "Run `brew bottle --keep-old` to build new bottles for a single " \
+                                              "platform.",
+          "--skip-relocation"              => "Run `brew bottle --skip-relocation` to build new bottles that " \
+                                              "don't require relocation.",
+          "--only-json-tab"                => "Run `brew bottle --only-json-tab` to build new bottles that do not " \
+                                              "contain a tab.",
+          "--local"                        => "Ask Homebrew to write verbose logs under `./logs/` and set `$HOME` " \
+                                              "to `./home/`",
+        }.each { |name, description| switch name, description: }
         flag   "--tap=",
                description: "Use the given tap. Defaults to the current tap, or the core tap for syntax checking."
         switch "--fail-fast",
@@ -56,12 +54,11 @@ module Homebrew
                description: "Set the Git author/committer names to the given name."
         flag   "--git-email=",
                description: "Set the Git author/committer email to the given email."
-        switch "--publish",
-               description: "Publish the uploaded bottles."
-        switch "--skip-online-checks",
-               description: "Skip online audit checks and livecheck, including for new packages."
-        switch "--skip-new",
-               description: "Don't pass `--new` to `brew audit` for new packages."
+        {
+          "--publish"            => "Publish the uploaded bottles.",
+          "--skip-online-checks" => "Skip online audit checks and livecheck, including for new packages.",
+          "--skip-new"           => "Don't pass `--new` to `brew audit` for new packages.",
+        }.each { |name, description| switch name, description: }
         switch "--skip-new-strict",
                depends_on:  "--skip-new",
                description: "Don't pass `--strict` to `brew audit` for new packages."
@@ -73,20 +70,18 @@ module Homebrew
                description: "Only test the direct dependents (default: enabled).",
                replacement: "the default behaviour",
                odisabled:   true
-        switch "--skip-checksum-only-audit",
-               description: "Don't audit checksum-only changes."
-        switch "--skip-stable-version-audit",
-               description: "Don't audit the stable version."
-        switch "--skip-revision-audit",
-               description: "Don't audit the revision."
+        {
+          "--skip-checksum-only-audit"  => "Don't audit checksum-only changes.",
+          "--skip-stable-version-audit" => "Don't audit the stable version.",
+          "--skip-revision-audit"       => "Don't audit the revision.",
+        }.each { |name, description| switch name, description: }
         comma_array "--except=",
                     description: "Skip the listed `brew audit` methods for formulae and casks."
-        switch "--only-cleanup-before",
-               description: "Only run the pre-cleanup step. Needs `--cleanup`, except in GitHub Actions."
-        switch "--only-setup",
-               description: "Only run the local system setup check step."
-        switch "--only-tap-syntax",
-               description: "Only run the tap syntax check step."
+        {
+          "--only-cleanup-before" => "Only run the pre-cleanup step. Needs `--cleanup`, except in GitHub Actions.",
+          "--only-setup"          => "Only run the local system setup check step.",
+          "--only-tap-syntax"     => "Only run the tap syntax check step.",
+        }.each { |name, description| switch name, description: }
         switch "--stable",
                depends_on:  "--only-tap-syntax",
                description: "Only run the tap syntax checks needed on stable brew."
@@ -108,21 +103,17 @@ module Homebrew
                             "branch."
         switch "--only-cleanup-after",
                description: "Only run the post-cleanup step. Needs `--cleanup`, except in GitHub Actions."
-        comma_array "--testing-formulae=",
-                    description: "Use these testing formulae rather than running package detection."
-        comma_array "--added-formulae=",
-                    description: "Use these added formulae rather than running package detection."
-        comma_array "--deleted-formulae=",
-                    description: "Use these deleted formulae rather than running package detection."
-        comma_array "--testing-casks=",
-                    description: "Use these testing casks rather than running package detection."
-        comma_array "--added-casks=",
-                    description: "Treat these testing casks as newly added."
-        comma_array "--skipped-or-failed-formulae=",
-                    description: "Use these skipped or failed formulae from formulae steps for a " \
-                                 "formulae dependents step."
-        comma_array "--tested-formulae=",
-                    description: "Use these tested formulae from formulae steps for a formulae dependents step."
+        {
+          "--testing-formulae="           => "Use these testing formulae rather than running package detection.",
+          "--added-formulae="             => "Use these added formulae rather than running package detection.",
+          "--deleted-formulae="           => "Use these deleted formulae rather than running package detection.",
+          "--testing-casks="              => "Use these testing casks rather than running package detection.",
+          "--added-casks="                => "Treat these testing casks as newly added.",
+          "--skipped-or-failed-formulae=" => "Use these skipped or failed formulae from formulae steps for a " \
+                                             "formulae dependents step.",
+          "--tested-formulae="            => "Use these tested formulae from formulae steps for a formulae " \
+                                             "dependents step.",
+        }.each { |name, description| comma_array name, description: }
         switch "--print-padded-prefix",
                description: "Print the padded bottle prefix for the current platform.",
                hidden:      true
