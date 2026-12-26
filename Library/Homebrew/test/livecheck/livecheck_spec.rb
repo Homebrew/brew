@@ -122,6 +122,47 @@ RSpec.describe Homebrew::Livecheck do
   end
 
   describe "::resolve_livecheck_reference" do
+    context "when a third-party formula references a core formula" do
+      let(:cross_gcc) do
+        formula("cross-gcc", tap: Tap.fetch("user/tools"), url: stable_url) do
+          T.bind(self, T.class_of(Formula))
+          livecheck { formula "gcc" }
+        end
+      end
+
+      before do
+        source = write_test_file(mktmpdir/"gcc.rb", <<~RUBY)
+          class Gcc < Formula
+            url "#{stable_url}"
+            livecheck { url "#{livecheck_url}" }
+          end
+        RUBY
+        (Homebrew::API::HOMEBREW_CACHE_API_SOURCE/"Homebrew/homebrew-core/abc123/Formula/g/gcc.rb")
+          .make_relative_symlink(source)
+        api = Hash.new { {} }
+        api["formula_tap_git_head"] = "abc123"
+        api["formulae"] = {
+          "gcc" => { "desc" => "GCC", "homepage" => homepage_url, "license" => "GPL-3.0-or-later",
+                     "stable_version" => "0.0.1", "stable_url_args" => [stable_url],
+                     "ruby_source_checksum" => source.sha256 },
+        }
+        allow(Homebrew::API::Internal).to receive(:fetch_packages_api!).and_return([api, false])
+      end
+
+      it "uses the livecheck block from source when homebrew/core is not tapped" do
+        allow(CoreTap.instance).to receive(:installed?).and_return(false)
+
+        expect(livecheck.resolve_livecheck_reference(cross_gcc).first.livecheck.url).to eq(livecheck_url)
+      end
+
+      it "refuses an untrusted homebrew/core checkout", :trust_store do
+        allow(CoreTap.instance).to receive(:remote).and_return("https://example.com/other/homebrew-core")
+        write_test_file(CoreTap.instance.new_formula_path("gcc"), 'raise "should not be evaluated"')
+
+        expect { livecheck.resolve_livecheck_reference(cross_gcc) }.to raise_error(Homebrew::UntrustedTapError)
+      end
+    end
+
     context "when a formula/cask has a `livecheck` block without formula/cask methods" do
       it "returns [nil, []]" do
         expect([livecheck.resolve_livecheck_reference(f), livecheck.resolve_livecheck_reference(c)])

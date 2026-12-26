@@ -51,12 +51,21 @@ module Homebrew
         return [nil, references] if livecheck_formula.blank? && livecheck_cask.blank?
 
         # Load the referenced formula or cask
-        referenced_formula_or_cask = Homebrew::API.with_no_api_env do
-          if livecheck_formula
-            Formulary.factory(livecheck_formula.to_s)
-          else
-            Cask::CaskLoader.load(livecheck_cask)
+        referenced_formula_or_cask = if livecheck_formula
+          loader = Homebrew::API.with_no_api_env_if_needed(CoreTap.instance.installed?) do
+            Formulary.loader_for(livecheck_formula.to_s, warn: false)
           end
+          if loader.is_a?(Formulary::FromAPILoader)
+            # API metadata omits livecheck blocks. Keep download progress out of JSON output.
+            Formulary.with_context(quiet: true, verbose: false) do
+              Homebrew::API::Formula.source_download_formula(loader.get_formula(:stable))
+            end
+          else
+            # Check local tap trust against the checkout's actual remote.
+            Homebrew::API.with_no_api_env { loader.get_formula(:stable) }
+          end
+        else
+          Homebrew::API.with_no_api_env { Cask::CaskLoader.load(livecheck_cask) }
         end
 
         # Error if a `livecheck` block references a formula/cask that was already
