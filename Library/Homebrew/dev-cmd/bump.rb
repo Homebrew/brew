@@ -193,8 +193,8 @@ module Homebrew
 
             Formulary.factory(qualified_name)
           end
-        elsif args.tap
-          tap = Tap.fetch(args.tap)
+        elsif (tap_name = args.tap)
+          tap = Tap.fetch(tap_name)
           raise UsageError, "`--tap` requires `--auto` for official taps." if tap.official?
 
           formula_files = args.cask? ? [] : tap.formula_files

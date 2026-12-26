@@ -53,12 +53,9 @@ module Homebrew
         @table[name] = value
       end
 
-      sig { override.params(_blk: T.nilable(T.proc.params(x: T.untyped).void)).returns(T.untyped) }
-      def tap(&_blk)
-        return super if block_given? # Object#tap
-
-        @table[:tap]
-      end
+      # This needs its own method because `Kernel#tap` would be called otherwise.
+      sig { returns(T.nilable(String)) }
+      def tap = @table[:tap]
 
       sig { params(processed_options: OptionsType, env_options: T::Array[String]).void }
       def freeze_processed_options!(processed_options, env_options: [])

@@ -547,7 +547,7 @@ module Homebrew
                              installed:,
                            ))
             if installed
-              source = T.cast(formula_or_cask.tap, T.nilable(Tap))&.name ||
+              source = formula_or_cask.tap&.name ||
                        T.cast(tab.source["tap"], T.nilable(String)) ||
                        formula_or_cask.sourcefile_path&.to_s ||
                        T.cast(tab.source["path"], T.nilable(String)) ||

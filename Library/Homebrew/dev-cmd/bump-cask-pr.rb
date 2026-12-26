@@ -216,7 +216,7 @@ module Homebrew
 
         url = Homebrew::Bump.create_pr(
           Homebrew::Bump::BumpInfo.new(
-            package_tap: cask.tap,
+            package_tap: tap,
             branch_name:,
             pr_title:    commit_message,
             pr_message:,

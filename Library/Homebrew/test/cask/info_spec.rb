@@ -364,7 +364,7 @@ RSpec.describe Cask::Info, :cask do
       (Cask::Caskroom.path/"example/1.0").mkpath
       write_test_file(installed_cask.metadata_main_container_path/"1.0/20250101000000.000/Casks/example.json", "{}")
       (installed_cask.metadata_main_container_path/AbstractTab::FILENAME)
-        .write({ source: { tap: installed_cask.tap.name } }.to_json)
+        .write({ source: { tap: installed_cask.tap&.name } }.to_json)
       allow(Cask::Caskroom).to receive(:casks).and_return([installed_cask])
       allow(described_class).to receive(:repo_url).with(cask).and_return(nil)
     end

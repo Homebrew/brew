@@ -30,7 +30,9 @@ RSpec.describe Homebrew::Cmd::List do
   end
 
   def install_cask(token)
-    Cask::CaskLoader.load(token).tap { |cask| InstallHelper.stub_cask_installation(cask) }
+    cask = Cask::CaskLoader.load(token)
+    InstallHelper.stub_cask_installation(cask)
+    cask
   end
 
   def bash_list_env

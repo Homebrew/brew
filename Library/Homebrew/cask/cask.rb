@@ -99,18 +99,8 @@ module Cask
       end
     end
 
-    # This collides with Kernel#tap, complicating the type signature.
-    # Overload sigs are not supported by Sorbet, otherwise we would use:
-    #   sig { params(blk: T.proc.params(arg0: Cask).void).returns(T.self_type) }
-    #   sig { params(blk: NilClass).returns(T.nilable(Tap)) }
-    # Using a union type would require casts or type guards at call sites,
-    # so T.untyped is used as the return type instead.
-    sig { params(blk: T.nilable(T.proc.params(arg0: Cask).void)).returns(T.untyped) }
-    def tap(&blk)
-      return super if block_given? # Kernel#tap
-
-      @tap
-    end
+    sig { returns(T.nilable(Tap)) }
+    attr_reader :tap
 
     sig {
       params(

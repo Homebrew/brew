@@ -5,9 +5,9 @@ RSpec.describe Cask::Artifact::Symlinked, :cask do
   # Test the formula conflict detection functionality that applies to all symlinked artifacts
   describe "#conflicting_formula" do
     let(:cask) do
-      Cask::CaskLoader.from_path(cask_path("with-binary")).tap do |cask|
-        InstallHelper.install_without_artifacts(cask)
-      end
+      cask = Cask::CaskLoader.from_path(cask_path("with-binary"))
+      InstallHelper.install_without_artifacts(cask)
+      cask
     end
 
     let(:binary_artifact) { cask.artifacts.find { |a| a.is_a?(Cask::Artifact::Binary) } }
