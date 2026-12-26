@@ -307,7 +307,7 @@ module Homebrew
         #       where ideally install size should include recursive dependencies.
         [source_dependents, bottled_dependents].each do |dependent_array|
           texlive = dependent_array.find { |dependent| dependent.name == "texlive" }
-          next unless texlive.present?
+          next if texlive.blank?
 
           dependent_array.delete(texlive)
           dependent_array.unshift(texlive)

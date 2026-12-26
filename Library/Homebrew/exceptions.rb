@@ -707,7 +707,7 @@ class BuildError < RuntimeError
       puts issue_reporting_message(tap.official? ? :homebrew : tap, tier:), ""
     end
 
-    return unless issues.present?
+    return if issues.blank?
 
     puts "These open issues may also help:"
     puts issues.map { |i| "#{i["title"]} #{i["html_url"]}" }.join("\n")

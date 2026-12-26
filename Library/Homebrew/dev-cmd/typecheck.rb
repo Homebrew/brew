@@ -151,7 +151,7 @@ module Homebrew
       sig { params(path: T.any(String, Pathname)).void }
       def trim_rubocop_rbi(path: HOMEBREW_LIBRARY_PATH/"sorbet/rbi/gems/rubocop@*.rbi")
         rbi_file = Dir.glob(path).first
-        return unless rbi_file.present?
+        return if rbi_file.blank?
         return unless (rbi_path = Pathname.new(rbi_file)).exist?
 
         require "prism"

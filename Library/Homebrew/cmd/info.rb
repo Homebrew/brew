@@ -794,7 +794,7 @@ module Homebrew
 
         cask_sizes = casks.filter_map do |cask|
           installed_version = cask.installed_version(from_tap: true)
-          next unless installed_version.present?
+          next if installed_version.blank?
 
           versioned_staged_path = cask.caskroom_path.join(installed_version)
           next unless versioned_staged_path.exist?
