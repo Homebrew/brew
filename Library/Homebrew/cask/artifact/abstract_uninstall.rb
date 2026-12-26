@@ -157,7 +157,7 @@ module Cask
           begin
             Timeout.timeout(10) do
               Kernel.loop do
-                next unless quit(bundle_id).success?
+                quit(bundle_id)
 
                 next if running?(bundle_id)
 
