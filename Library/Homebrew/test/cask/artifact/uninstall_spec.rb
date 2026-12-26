@@ -506,6 +506,16 @@ RSpec.describe Cask::Artifact::Uninstall, :cask do
       expect(artifact.bundle_ids_to_reopen).to eq [bundle_id]
     end
 
+    it "tracks an app that has exited when the quit request fails" do
+      allow(artifact).to receive(:running?).with(bundle_id).and_return(true, false)
+      allow(artifact).to receive(:quit).with(bundle_id)
+                                       .and_return(instance_double(SystemCommand::Result, success?: false))
+
+      artifact.uninstall_quit(bundle_id, upgrade: true, command: fake_system_command)
+
+      expect(artifact.bundle_ids_to_reopen).to eq [bundle_id]
+    end
+
     it "does not track during regular uninstall" do
       allow(artifact).to receive(:running?).with(bundle_id).and_return(true, false)
       allow(artifact).to receive(:quit).with(bundle_id)

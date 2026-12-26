@@ -253,7 +253,7 @@ RSpec.shared_examples "uninstall/zap directive dispatch" do
 
       expect do
         dispatch_stanza(command: fake_system_command)
-      end.to output(/Application 'my.fancy.package.app' did not quit\./).to_stderr
+      end.to output(/Application 'my.fancy.package.app' did not quit\.$/).to_stderr
     end
   end
 
