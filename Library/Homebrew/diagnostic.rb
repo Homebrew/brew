@@ -1251,7 +1251,7 @@ module Homebrew
         installed_dependency_names = installed_formula_dependency_names(installed_formulae)
         dependency_formulae, replacement_formulae = deprecated_or_disabled.partition do |formula|
           tab = formula.any_installed_keg&.tab
-          tab && installed_as_dependency?(tab) &&
+          tab&.installed_as_dependency? &&
             installed_dependency_names.intersect?(formula.possible_names)
         end
 
@@ -1540,7 +1540,7 @@ module Homebrew
 
         kegs_by_tap = deleted_kegs.group_by { |keg| keg.tab.tap }
         official_taps, other_taps = kegs_by_tap.keys.sort_by(&:to_s).partition { |tap| tap&.official? }
-        potential_dependency_kegs = deleted_kegs.select { |keg| installed_as_dependency?(keg.tab) }
+        potential_dependency_kegs = deleted_kegs.select { |keg| keg.tab.installed_as_dependency? }
         installed_formulae = Formula.installed if potential_dependency_kegs.present?
         installed_dependency_names = installed_formula_dependency_names(installed_formulae || [])
         dependency_keg_names = potential_dependency_kegs.map(&:name) & installed_dependency_names.to_a
@@ -1926,11 +1926,6 @@ module Homebrew
       end
 
       private
-
-      sig { params(tab: AbstractTab).returns(T::Boolean) }
-      def installed_as_dependency?(tab)
-        tab.installed_on_request_present? && !tab.installed_on_request
-      end
 
       sig { params(formulae: T::Array[Formula]).returns(T::Set[String]) }
       def installed_formula_dependency_names(formulae)
