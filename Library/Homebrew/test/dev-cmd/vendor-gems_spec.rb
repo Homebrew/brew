@@ -3,13 +3,15 @@
 
 require "cmd/shared_examples/args_parse"
 require "dev-cmd/vendor-gems"
+require "resource"
+require "rubygems/package"
 
 RSpec.describe Homebrew::DevCmd::VendorGems do
   it_behaves_like "parseable arguments"
   it_behaves_like "a documented command", "vendor-gems"
 
-  sig { returns(Homebrew::DevCmd::VendorGems) }
-  def vendor_gems_command
+  sig { params(args: String).returns(Homebrew::DevCmd::VendorGems) }
+  def vendor_gems_command(*args)
     ENV["BUNDLE_GEMFILE"] = (HOMEBREW_LIBRARY_PATH/"Gemfile").to_s
     stub_const("HOMEBREW_LIBRARY_PATH", mktmpdir)
     allow(Gem).to receive(:dir).and_return((HOMEBREW_LIBRARY_PATH/"vendor/bundle").to_s)
@@ -19,11 +21,45 @@ RSpec.describe Homebrew::DevCmd::VendorGems do
       $LOAD_PATH.unshift File.expand_path("\#{__dir__}/../\#{RUBY_ENGINE}/\#{Gem.ruby_api_version}/extensions/#{Gem::Platform.local}/\#{Gem.extension_api_version}/json-3.0.2")
     RUBY
 
-    described_class.new(["--no-commit"]).tap do |command|
+    described_class.new(["--no-commit", *args]).tap do |command|
       allow(command).to receive(:run_bundle)
       allow(command).to receive(:ohai)
       allow(Utils::GemSetup).to receive(:setup_gem_environment!)
       allow(Utils::GemSetup).to receive(:valid_gem_groups).and_return([])
+    end
+  end
+
+  context "with --non-bundler-gems" do
+    sig { returns(Resource) }
+    subject(:resource) { Resource.new("mechanize") }
+
+    sig { returns(Homebrew::DevCmd::VendorGems) }
+    let!(:command) { vendor_gems_command("--non-bundler-gems") }
+
+    before do
+      (HOMEBREW_LIBRARY_PATH/"vendor/gems").mkpath
+      (HOMEBREW_LIBRARY_PATH/"Gemfile.lock").write "CHECKSUMS\n  mechanize (1.2.3) sha256=#{"a" * 64}\n"
+      allow(Resource).to receive(:new).with("mechanize").and_return(resource)
+      allow(resource).to receive(:fetch).and_return(Pathname("mechanize.gem"))
+      allow(Gem::Package).to receive(:new).with("mechanize.gem")
+                                          .and_return(instance_double(Gem::Package, extract_files: nil))
+      allow(SystemCommand).to receive(:safe_system).and_raise("unexpected gem install")
+    end
+
+    it "downloads the checksummed mechanize release from the lockfile" do
+      command.run
+      expect(resource).to have_attributes(url:      "https://rubygems.org/gems/mechanize-1.2.3.gem",
+                                          checksum: Checksum.new("a" * 64))
+    end
+
+    it "links the unpacked gem" do
+      command.run
+      expect((HOMEBREW_LIBRARY_PATH/"vendor/gems/mechanize").readlink.to_s).to eq("mechanize-1.2.3/")
+    end
+
+    it "refuses to vendor a release without a checksum" do
+      (HOMEBREW_LIBRARY_PATH/"Gemfile.lock").write "GEM\n  specs:\n    mechanize (1.2.3)\n"
+      expect { command.run }.to raise_error(RuntimeError, /Missing checksum for mechanize/)
     end
   end
 
