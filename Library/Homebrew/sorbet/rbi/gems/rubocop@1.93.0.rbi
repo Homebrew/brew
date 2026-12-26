@@ -869,7 +869,7 @@ class RuboCop::Cop::Base
 
   def active_support_extensions_enabled?; end
   def add_global_offense(message = T.unsafe(nil), severity: T.unsafe(nil)); end
-  def add_offense(node_or_range, **options, &block); end
+  def add_offense(node_or_range, message: T.unsafe(nil), severity: T.unsafe(nil), &block); end
   def always_autocorrect?; end
   def begin_investigation(processed_source, offset: T.unsafe(nil), original: T.unsafe(nil)); end
   def callbacks_needed; end
@@ -4793,8 +4793,6 @@ class RuboCop::Runner
   def aborting?; end
   def diffs; end
   def errors; end
-  def file_offense_cache(file, *, **, &); end
-  def get_processed_source(*, **, &); end
   def run(paths); end
   def warnings; end
 
@@ -4816,6 +4814,7 @@ class RuboCop::Runner
   def extract_ruby_sources(processed_source); end
   def file_finished(file, offenses); end
   def file_iterator(files, &block); end
+  def file_offense_cache(file); end
   def file_offenses(file); end
   def file_problems(file, errors, warnings); end
   def file_started(file); end
@@ -4824,6 +4823,7 @@ class RuboCop::Runner
   def finished_report(file, index, offenses, problems); end
   def forget_mobilized_cops; end
   def formatter_set; end
+  def get_processed_source(file, prism_result, source: T.unsafe(nil)); end
   def in_memory_corrections_possible?; end
   def initial_processed_source(file, source); end
   def inspect_and_correct(processed_source, offenses_by_iteration); end
@@ -4890,7 +4890,6 @@ class RuboCop::TargetFinder
 
   def find(args, mode); end
   def find_files(base_dir, flags); end
-  def ruby_file?(file, *, **, &); end
   def target_files_in_dir(base_dir = T.unsafe(nil)); end
 
   private
@@ -4910,6 +4909,7 @@ class RuboCop::TargetFinder
   def ruby_executable?(file); end
   def ruby_extension?(file); end
   def ruby_extensions; end
+  def ruby_file?(file); end
   def ruby_filename?(file); end
   def ruby_filenames; end
   def ruby_interpreters(file); end

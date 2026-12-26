@@ -200,38 +200,38 @@ class MachO::FatFile
   def initialize(filename, **opts); end
 
   def add_rpath(path, options = T.unsafe(nil)); end
-  def bundle?(*_arg0, **_arg1, &_arg2); end
+  def bundle?(*, **, &); end
   def change_dylib(old_name, new_name, options = T.unsafe(nil)); end
   def change_dylib_id(new_id, options = T.unsafe(nil)); end
   def change_install_name(old_name, new_name, options = T.unsafe(nil)); end
   def change_rpath(old_path, new_path, options = T.unsafe(nil)); end
   def codesign!(identifier: T.unsafe(nil)); end
-  def core?(*_arg0, **_arg1, &_arg2); end
+  def core?(*, **, &); end
   def delete_rpath(path, options = T.unsafe(nil)); end
-  def dsym?(*_arg0, **_arg1, &_arg2); end
-  def dylib?(*_arg0, **_arg1, &_arg2); end
-  def dylib_id(*_arg0, **_arg1, &_arg2); end
+  def dsym?(*, **, &); end
+  def dylib?(*, **, &); end
+  def dylib_id(*, **, &); end
   def dylib_id=(new_id, options = T.unsafe(nil)); end
   def dylib_load_commands; end
-  def dylinker?(*_arg0, **_arg1, &_arg2); end
-  def executable?(*_arg0, **_arg1, &_arg2); end
+  def dylinker?(*, **, &); end
+  def executable?(*, **, &); end
   def extract(cputype); end
   def fat_archs; end
   def filename; end
   def filename=(_arg0); end
-  def filetype(*_arg0, **_arg1, &_arg2); end
-  def fvmlib?(*_arg0, **_arg1, &_arg2); end
+  def filetype(*, **, &); end
+  def fvmlib?(*, **, &); end
   def header; end
   def initialize_from_bin(bin, opts); end
-  def kext?(*_arg0, **_arg1, &_arg2); end
+  def kext?(*, **, &); end
   def linked_dylibs; end
   def machos; end
-  def magic(*_arg0, **_arg1, &_arg2); end
+  def magic(*, **, &); end
   def magic_string; end
-  def object?(*_arg0, **_arg1, &_arg2); end
+  def object?(*, **, &); end
   def options; end
   def populate_fields; end
-  def preload?(*_arg0, **_arg1, &_arg2); end
+  def preload?(*, **, &); end
   def rpaths; end
   def serialize; end
   def to_h; end
@@ -835,53 +835,53 @@ class MachO::MachOFile
   def [](name); end
   def add_command(lc, options = T.unsafe(nil)); end
   def add_rpath(path, _options = T.unsafe(nil)); end
-  def alignment(*_arg0, **_arg1, &_arg2); end
-  def bundle?(*_arg0, **_arg1, &_arg2); end
+  def alignment(*, **, &); end
+  def bundle?(*, **, &); end
   def change_dylib(old_name, new_name, _options = T.unsafe(nil)); end
   def change_dylib_id(new_id, _options = T.unsafe(nil)); end
   def change_install_name(old_name, new_name, _options = T.unsafe(nil)); end
   def change_rpath(old_path, new_path, options = T.unsafe(nil)); end
   def codesign!(identifier: T.unsafe(nil)); end
   def command(name); end
-  def core?(*_arg0, **_arg1, &_arg2); end
+  def core?(*, **, &); end
   def cpusubtype; end
   def cputype; end
   def delete_command(lc, options = T.unsafe(nil)); end
   def delete_rpath(path, options = T.unsafe(nil)); end
-  def dsym?(*_arg0, **_arg1, &_arg2); end
-  def dylib?(*_arg0, **_arg1, &_arg2); end
+  def dsym?(*, **, &); end
+  def dylib?(*, **, &); end
   def dylib_id; end
   def dylib_id=(new_id, _options = T.unsafe(nil)); end
   def dylib_load_commands; end
-  def dylinker?(*_arg0, **_arg1, &_arg2); end
+  def dylinker?(*, **, &); end
   def endianness; end
-  def executable?(*_arg0, **_arg1, &_arg2); end
+  def executable?(*, **, &); end
   def filename; end
   def filename=(_arg0); end
   def filetype; end
-  def flags(*_arg0, **_arg1, &_arg2); end
-  def fvmlib?(*_arg0, **_arg1, &_arg2); end
+  def flags(*, **, &); end
+  def fvmlib?(*, **, &); end
   def header; end
   def initialize_from_bin(bin, opts); end
   def insert_command(offset, lc, options = T.unsafe(nil)); end
-  def kext?(*_arg0, **_arg1, &_arg2); end
+  def kext?(*, **, &); end
   def linked_dylibs; end
   def load_commands; end
-  def magic(*_arg0, **_arg1, &_arg2); end
-  def magic32?(*_arg0, **_arg1, &_arg2); end
-  def magic64?(*_arg0, **_arg1, &_arg2); end
+  def magic(*, **, &); end
+  def magic32?(*, **, &); end
+  def magic64?(*, **, &); end
   def magic_string; end
-  def ncmds(*_arg0, **_arg1, &_arg2); end
-  def object?(*_arg0, **_arg1, &_arg2); end
+  def ncmds(*, **, &); end
+  def object?(*, **, &); end
   def options; end
   def populate_fields; end
-  def preload?(*_arg0, **_arg1, &_arg2); end
+  def preload?(*, **, &); end
   def replace_command(old_lc, new_lc); end
   def rpaths; end
   def segment_alignment; end
   def segments; end
   def serialize; end
-  def sizeofcmds(*_arg0, **_arg1, &_arg2); end
+  def sizeofcmds(*, **, &); end
   def to_h; end
   def write(filename); end
   def write!; end

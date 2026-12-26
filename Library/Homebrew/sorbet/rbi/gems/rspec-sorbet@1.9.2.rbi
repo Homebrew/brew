@@ -17,7 +17,7 @@ module RSpec::Sorbet::Doubles
   sig { void }
   def allow_doubles!; end
 
-  def allow_instance_doubles!(*args, **_arg1, &blk); end
+  def allow_instance_doubles!(*args, **, &blk); end
 
   sig { params(clear_existing: T::Boolean).void }
   def reset!(clear_existing: T.unsafe(nil)); end
@@ -30,7 +30,8 @@ module RSpec::Sorbet::Doubles
   sig { returns(T.nilable(T::Boolean)) }
   def configured; end
 
-  def configured=(_arg0); end
+  sig { params(configured: T.nilable(T::Boolean)).returns(T.nilable(T::Boolean)) }
+  def configured=(configured); end
 
   sig { params(message: ::String).returns(T::Boolean) }
   def double_message_with_ellipsis?(message); end
@@ -38,12 +39,22 @@ module RSpec::Sorbet::Doubles
   sig { returns(T.nilable(T.proc.params(signature: T.untyped, opts: T::Hash[T.untyped, T.untyped]).void)) }
   def existing_call_validation_error_handler; end
 
-  def existing_call_validation_error_handler=(_arg0); end
+  sig do
+    params(
+      existing_call_validation_error_handler: T.nilable(T.proc.params(signature: T.untyped, opts: T::Hash[T.untyped, T.untyped]).void)
+    ).returns(T.nilable(T.proc.params(signature: T.untyped, opts: T::Hash[T.untyped, T.untyped]).void))
+  end
+  def existing_call_validation_error_handler=(existing_call_validation_error_handler); end
 
   sig { returns(T.nilable(T.proc.params(signature: ::Exception).void)) }
   def existing_inline_type_error_handler; end
 
-  def existing_inline_type_error_handler=(_arg0); end
+  sig do
+    params(
+      existing_inline_type_error_handler: T.nilable(T.proc.params(signature: ::Exception).void)
+    ).returns(T.nilable(T.proc.params(signature: ::Exception).void))
+  end
+  def existing_inline_type_error_handler=(existing_inline_type_error_handler); end
 
   sig { params(signature: T.untyped, opts: T.untyped).void }
   def handle_call_validation_error(signature, opts); end

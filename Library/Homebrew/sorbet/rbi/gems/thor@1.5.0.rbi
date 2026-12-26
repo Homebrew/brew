@@ -337,9 +337,9 @@ module Thor::Base::ClassMethods
   def allow_incompatible_default_type!; end
   def argument(name, options = T.unsafe(nil)); end
   def arguments; end
-  def attr_accessor(*_arg0); end
-  def attr_reader(*_arg0); end
-  def attr_writer(*_arg0); end
+  def attr_accessor(*); end
+  def attr_reader(*); end
+  def attr_writer(*); end
   def check_default_type; end
   def check_default_type!; end
   def check_unknown_options; end
@@ -489,8 +489,8 @@ class Thor::Group
     def invocations; end
     def invoke(*names, &block); end
     def invoke_from_option(*names, &block); end
-    def printable_commands(*_arg0); end
-    def printable_tasks(*_arg0); end
+    def printable_commands(*); end
+    def printable_tasks(*); end
     def remove_invocation(*names); end
 
     protected
@@ -733,7 +733,7 @@ class Thor::Shell::Basic
   def say(message = T.unsafe(nil), color = T.unsafe(nil), force_new_line = T.unsafe(nil)); end
   def say_error(message = T.unsafe(nil), color = T.unsafe(nil), force_new_line = T.unsafe(nil)); end
   def say_status(status, message, log_status = T.unsafe(nil)); end
-  def set_color(string, *_arg1); end
+  def set_color(string, *); end
   def yes?(statement, color = T.unsafe(nil)); end
 
   protected

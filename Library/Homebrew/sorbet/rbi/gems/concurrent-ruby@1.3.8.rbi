@@ -238,7 +238,7 @@ class Concurrent::Async::AwaitDelegator
 end
 
 module Concurrent::Async::ClassMethods
-  def new(*args, **_arg1, &block); end
+  def new(*args, **, &block); end
 end
 
 class Concurrent::Atom < ::Concurrent::Synchronization::Object

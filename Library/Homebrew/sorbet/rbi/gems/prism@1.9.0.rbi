@@ -28,6 +28,7 @@
 module Parser; end
 
 class Parser::Base; end
+class Parser::Diagnostic; end
 
 module Prism
   class << self
@@ -41,7 +42,7 @@ module Prism
     def lex_file(*_arg0); end
 
     sig { params(source: String, serialized: String, freeze: T.nilable(T::Boolean)).returns(Prism::ParseResult) }
-    def load(source, serialized, freeze = T.unsafe(nil)); end
+    def load(source, serialized, freeze = false); end
 
     def parse(*_arg0); end
     def parse_comments(*_arg0); end
@@ -58,7 +59,7 @@ module Prism
     def profile_file(*_arg0); end
 
     sig { params(locals: T::Array[Symbol], forwarding: T::Array[Symbol]).returns(Prism::Scope) }
-    def scope(locals: T.unsafe(nil), forwarding: T.unsafe(nil)); end
+    def scope(locals: [], forwarding: []); end
   end
 end
 
@@ -121,7 +122,7 @@ class Prism::AliasGlobalVariableNode < ::Prism::Node
       keyword_loc: Prism::Location
     ).returns(Prism::AliasGlobalVariableNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), new_name: T.unsafe(nil), old_name: T.unsafe(nil), keyword_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, new_name: self.new_name, old_name: self.old_name, keyword_loc: self.keyword_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -199,7 +200,7 @@ class Prism::AliasMethodNode < ::Prism::Node
       keyword_loc: Prism::Location
     ).returns(Prism::AliasMethodNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), new_name: T.unsafe(nil), old_name: T.unsafe(nil), keyword_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, new_name: self.new_name, old_name: self.old_name, keyword_loc: self.keyword_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -277,7 +278,7 @@ class Prism::AlternationPatternNode < ::Prism::Node
       operator_loc: Prism::Location
     ).returns(Prism::AlternationPatternNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), left: T.unsafe(nil), right: T.unsafe(nil), operator_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, left: self.left, right: self.right, operator_loc: self.operator_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -353,7 +354,7 @@ class Prism::AndNode < ::Prism::Node
       operator_loc: Prism::Location
     ).returns(Prism::AndNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), left: T.unsafe(nil), right: T.unsafe(nil), operator_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, left: self.left, right: self.right, operator_loc: self.operator_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -443,7 +444,7 @@ class Prism::ArgumentsNode < ::Prism::Node
       arguments: T::Array[Prism::Node]
     ).returns(Prism::ArgumentsNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), arguments: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, arguments: self.arguments); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -523,7 +524,7 @@ class Prism::ArrayNode < ::Prism::Node
       closing_loc: T.nilable(Prism::Location)
     ).returns(Prism::ArrayNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), elements: T.unsafe(nil), opening_loc: T.unsafe(nil), closing_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, elements: self.elements, opening_loc: self.opening_loc, closing_loc: self.closing_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -617,7 +618,7 @@ class Prism::ArrayPatternNode < ::Prism::Node
       closing_loc: T.nilable(Prism::Location)
     ).returns(Prism::ArrayPatternNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), constant: T.unsafe(nil), requireds: T.unsafe(nil), rest: T.unsafe(nil), posts: T.unsafe(nil), opening_loc: T.unsafe(nil), closing_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, constant: self.constant, requireds: self.requireds, rest: self.rest, posts: self.posts, opening_loc: self.opening_loc, closing_loc: self.closing_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -697,7 +698,7 @@ class Prism::AssocNode < ::Prism::Node
       operator_loc: T.nilable(Prism::Location)
     ).returns(Prism::AssocNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), key: T.unsafe(nil), value: T.unsafe(nil), operator_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, key: self.key, value: self.value, operator_loc: self.operator_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -771,7 +772,7 @@ class Prism::AssocSplatNode < ::Prism::Node
       operator_loc: Prism::Location
     ).returns(Prism::AssocSplatNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), value: T.unsafe(nil), operator_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, value: self.value, operator_loc: self.operator_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -834,7 +835,7 @@ class Prism::BackReferenceReadNode < ::Prism::Node
       name: Symbol
     ).returns(Prism::BackReferenceReadNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, name: self.name); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -922,7 +923,7 @@ class Prism::BeginNode < ::Prism::Node
       end_keyword_loc: T.nilable(Prism::Location)
     ).returns(Prism::BeginNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), begin_keyword_loc: T.unsafe(nil), statements: T.unsafe(nil), rescue_clause: T.unsafe(nil), else_clause: T.unsafe(nil), ensure_clause: T.unsafe(nil), end_keyword_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, begin_keyword_loc: self.begin_keyword_loc, statements: self.statements, rescue_clause: self.rescue_clause, else_clause: self.else_clause, ensure_clause: self.ensure_clause, end_keyword_loc: self.end_keyword_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -1005,7 +1006,7 @@ class Prism::BlockArgumentNode < ::Prism::Node
       operator_loc: Prism::Location
     ).returns(Prism::BlockArgumentNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), expression: T.unsafe(nil), operator_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, expression: self.expression, operator_loc: self.operator_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -1066,7 +1067,7 @@ class Prism::BlockLocalVariableNode < ::Prism::Node
       name: Symbol
     ).returns(Prism::BlockLocalVariableNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, name: self.name); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -1147,7 +1148,7 @@ class Prism::BlockNode < ::Prism::Node
       closing_loc: Prism::Location
     ).returns(Prism::BlockNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), locals: T.unsafe(nil), parameters: T.unsafe(nil), body: T.unsafe(nil), opening_loc: T.unsafe(nil), closing_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, locals: self.locals, parameters: self.parameters, body: self.body, opening_loc: self.opening_loc, closing_loc: self.closing_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -1224,7 +1225,7 @@ class Prism::BlockParameterNode < ::Prism::Node
       operator_loc: Prism::Location
     ).returns(Prism::BlockParameterNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), operator_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, name: self.name, name_loc: self.name_loc, operator_loc: self.operator_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -1312,7 +1313,7 @@ class Prism::BlockParametersNode < ::Prism::Node
       closing_loc: T.nilable(Prism::Location)
     ).returns(Prism::BlockParametersNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), parameters: T.unsafe(nil), locals: T.unsafe(nil), opening_loc: T.unsafe(nil), closing_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, parameters: self.parameters, locals: self.locals, opening_loc: self.opening_loc, closing_loc: self.closing_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -1390,7 +1391,7 @@ class Prism::BreakNode < ::Prism::Node
       keyword_loc: Prism::Location
     ).returns(Prism::BreakNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), arguments: T.unsafe(nil), keyword_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, arguments: self.arguments, keyword_loc: self.keyword_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -1477,7 +1478,7 @@ class Prism::CallAndWriteNode < ::Prism::Node
       value: Prism::Node
     ).returns(Prism::CallAndWriteNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), receiver: T.unsafe(nil), call_operator_loc: T.unsafe(nil), message_loc: T.unsafe(nil), read_name: T.unsafe(nil), write_name: T.unsafe(nil), operator_loc: T.unsafe(nil), value: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, receiver: self.receiver, call_operator_loc: self.call_operator_loc, message_loc: self.message_loc, read_name: self.read_name, write_name: self.write_name, operator_loc: self.operator_loc, value: self.value); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -1609,7 +1610,7 @@ class Prism::CallNode < ::Prism::Node
       block: T.nilable(T.any(Prism::BlockNode, Prism::BlockArgumentNode))
     ).returns(Prism::CallNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), receiver: T.unsafe(nil), call_operator_loc: T.unsafe(nil), name: T.unsafe(nil), message_loc: T.unsafe(nil), opening_loc: T.unsafe(nil), arguments: T.unsafe(nil), closing_loc: T.unsafe(nil), equal_loc: T.unsafe(nil), block: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, receiver: self.receiver, call_operator_loc: self.call_operator_loc, name: self.name, message_loc: self.message_loc, opening_loc: self.opening_loc, arguments: self.arguments, closing_loc: self.closing_loc, equal_loc: self.equal_loc, block: self.block); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -1746,7 +1747,7 @@ class Prism::CallOperatorWriteNode < ::Prism::Node
       value: Prism::Node
     ).returns(Prism::CallOperatorWriteNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), receiver: T.unsafe(nil), call_operator_loc: T.unsafe(nil), message_loc: T.unsafe(nil), read_name: T.unsafe(nil), write_name: T.unsafe(nil), binary_operator: T.unsafe(nil), binary_operator_loc: T.unsafe(nil), value: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, receiver: self.receiver, call_operator_loc: self.call_operator_loc, message_loc: self.message_loc, read_name: self.read_name, write_name: self.write_name, binary_operator: self.binary_operator, binary_operator_loc: self.binary_operator_loc, value: self.value); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -1859,7 +1860,7 @@ class Prism::CallOrWriteNode < ::Prism::Node
       value: Prism::Node
     ).returns(Prism::CallOrWriteNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), receiver: T.unsafe(nil), call_operator_loc: T.unsafe(nil), message_loc: T.unsafe(nil), read_name: T.unsafe(nil), write_name: T.unsafe(nil), operator_loc: T.unsafe(nil), value: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, receiver: self.receiver, call_operator_loc: self.call_operator_loc, message_loc: self.message_loc, read_name: self.read_name, write_name: self.write_name, operator_loc: self.operator_loc, value: self.value); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -1969,7 +1970,7 @@ class Prism::CallTargetNode < ::Prism::Node
       message_loc: Prism::Location
     ).returns(Prism::CallTargetNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), receiver: T.unsafe(nil), call_operator_loc: T.unsafe(nil), name: T.unsafe(nil), message_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, receiver: self.receiver, call_operator_loc: self.call_operator_loc, name: self.name, message_loc: self.message_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -2055,7 +2056,7 @@ class Prism::CapturePatternNode < ::Prism::Node
       operator_loc: Prism::Location
     ).returns(Prism::CapturePatternNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), value: T.unsafe(nil), target: T.unsafe(nil), operator_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, value: self.value, target: self.target, operator_loc: self.operator_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -2146,7 +2147,7 @@ class Prism::CaseMatchNode < ::Prism::Node
       end_keyword_loc: Prism::Location
     ).returns(Prism::CaseMatchNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), predicate: T.unsafe(nil), conditions: T.unsafe(nil), else_clause: T.unsafe(nil), case_keyword_loc: T.unsafe(nil), end_keyword_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, predicate: self.predicate, conditions: self.conditions, else_clause: self.else_clause, case_keyword_loc: self.case_keyword_loc, end_keyword_loc: self.end_keyword_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -2238,7 +2239,7 @@ class Prism::CaseNode < ::Prism::Node
       end_keyword_loc: Prism::Location
     ).returns(Prism::CaseNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), predicate: T.unsafe(nil), conditions: T.unsafe(nil), else_clause: T.unsafe(nil), case_keyword_loc: T.unsafe(nil), end_keyword_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, predicate: self.predicate, conditions: self.conditions, else_clause: self.else_clause, case_keyword_loc: self.case_keyword_loc, end_keyword_loc: self.end_keyword_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -2337,7 +2338,7 @@ class Prism::ClassNode < ::Prism::Node
       name: Symbol
     ).returns(Prism::ClassNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), locals: T.unsafe(nil), class_keyword_loc: T.unsafe(nil), constant_path: T.unsafe(nil), inheritance_operator_loc: T.unsafe(nil), superclass: T.unsafe(nil), body: T.unsafe(nil), end_keyword_loc: T.unsafe(nil), name: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, locals: self.locals, class_keyword_loc: self.class_keyword_loc, constant_path: self.constant_path, inheritance_operator_loc: self.inheritance_operator_loc, superclass: self.superclass, body: self.body, end_keyword_loc: self.end_keyword_loc, name: self.name); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -2426,7 +2427,7 @@ class Prism::ClassVariableAndWriteNode < ::Prism::Node
       value: Prism::Node
     ).returns(Prism::ClassVariableAndWriteNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), operator_loc: T.unsafe(nil), value: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, name: self.name, name_loc: self.name_loc, operator_loc: self.operator_loc, value: self.value); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -2517,7 +2518,7 @@ class Prism::ClassVariableOperatorWriteNode < ::Prism::Node
       binary_operator: Symbol
     ).returns(Prism::ClassVariableOperatorWriteNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), binary_operator_loc: T.unsafe(nil), value: T.unsafe(nil), binary_operator: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, name: self.name, name_loc: self.name_loc, binary_operator_loc: self.binary_operator_loc, value: self.value, binary_operator: self.binary_operator); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -2596,7 +2597,7 @@ class Prism::ClassVariableOrWriteNode < ::Prism::Node
       value: Prism::Node
     ).returns(Prism::ClassVariableOrWriteNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), operator_loc: T.unsafe(nil), value: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, name: self.name, name_loc: self.name_loc, operator_loc: self.operator_loc, value: self.value); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -2665,7 +2666,7 @@ class Prism::ClassVariableReadNode < ::Prism::Node
       name: Symbol
     ).returns(Prism::ClassVariableReadNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, name: self.name); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -2718,7 +2719,7 @@ class Prism::ClassVariableTargetNode < ::Prism::Node
       name: Symbol
     ).returns(Prism::ClassVariableTargetNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, name: self.name); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -2785,7 +2786,7 @@ class Prism::ClassVariableWriteNode < ::Prism::Node
       operator_loc: Prism::Location
     ).returns(Prism::ClassVariableWriteNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), value: T.unsafe(nil), operator_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, name: self.name, name_loc: self.name_loc, value: self.value, operator_loc: self.operator_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -3071,7 +3072,7 @@ class Prism::ConstantAndWriteNode < ::Prism::Node
       value: Prism::Node
     ).returns(Prism::ConstantAndWriteNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), operator_loc: T.unsafe(nil), value: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, name: self.name, name_loc: self.name_loc, operator_loc: self.operator_loc, value: self.value); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -3162,7 +3163,7 @@ class Prism::ConstantOperatorWriteNode < ::Prism::Node
       binary_operator: Symbol
     ).returns(Prism::ConstantOperatorWriteNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), binary_operator_loc: T.unsafe(nil), value: T.unsafe(nil), binary_operator: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, name: self.name, name_loc: self.name_loc, binary_operator_loc: self.binary_operator_loc, value: self.value, binary_operator: self.binary_operator); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -3241,7 +3242,7 @@ class Prism::ConstantOrWriteNode < ::Prism::Node
       value: Prism::Node
     ).returns(Prism::ConstantOrWriteNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), operator_loc: T.unsafe(nil), value: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, name: self.name, name_loc: self.name_loc, operator_loc: self.operator_loc, value: self.value); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -3322,7 +3323,7 @@ class Prism::ConstantPathAndWriteNode < ::Prism::Node
       value: Prism::Node
     ).returns(Prism::ConstantPathAndWriteNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), target: T.unsafe(nil), operator_loc: T.unsafe(nil), value: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, target: self.target, operator_loc: self.operator_loc, value: self.value); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -3402,7 +3403,7 @@ class Prism::ConstantPathNode < ::Prism::Node
       name_loc: Prism::Location
     ).returns(Prism::ConstantPathNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), parent: T.unsafe(nil), name: T.unsafe(nil), delimiter_loc: T.unsafe(nil), name_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, parent: self.parent, name: self.name, delimiter_loc: self.delimiter_loc, name_loc: self.name_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -3499,7 +3500,7 @@ class Prism::ConstantPathOperatorWriteNode < ::Prism::Node
       binary_operator: Symbol
     ).returns(Prism::ConstantPathOperatorWriteNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), target: T.unsafe(nil), binary_operator_loc: T.unsafe(nil), value: T.unsafe(nil), binary_operator: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, target: self.target, binary_operator_loc: self.binary_operator_loc, value: self.value, binary_operator: self.binary_operator); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -3571,7 +3572,7 @@ class Prism::ConstantPathOrWriteNode < ::Prism::Node
       value: Prism::Node
     ).returns(Prism::ConstantPathOrWriteNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), target: T.unsafe(nil), operator_loc: T.unsafe(nil), value: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, target: self.target, operator_loc: self.operator_loc, value: self.value); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -3651,7 +3652,7 @@ class Prism::ConstantPathTargetNode < ::Prism::Node
       name_loc: Prism::Location
     ).returns(Prism::ConstantPathTargetNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), parent: T.unsafe(nil), name: T.unsafe(nil), delimiter_loc: T.unsafe(nil), name_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, parent: self.parent, name: self.name, delimiter_loc: self.delimiter_loc, name_loc: self.name_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -3737,7 +3738,7 @@ class Prism::ConstantPathWriteNode < ::Prism::Node
       value: Prism::Node
     ).returns(Prism::ConstantPathWriteNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), target: T.unsafe(nil), operator_loc: T.unsafe(nil), value: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, target: self.target, operator_loc: self.operator_loc, value: self.value); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -3801,7 +3802,7 @@ class Prism::ConstantReadNode < ::Prism::Node
       name: Symbol
     ).returns(Prism::ConstantReadNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, name: self.name); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -3860,7 +3861,7 @@ class Prism::ConstantTargetNode < ::Prism::Node
       name: Symbol
     ).returns(Prism::ConstantTargetNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, name: self.name); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -3933,7 +3934,7 @@ class Prism::ConstantWriteNode < ::Prism::Node
       operator_loc: Prism::Location
     ).returns(Prism::ConstantWriteNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), value: T.unsafe(nil), operator_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, name: self.name, name_loc: self.name_loc, value: self.value, operator_loc: self.operator_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -3999,7 +4000,7 @@ module Prism::DSL
       keyword_loc: Prism::Location
     ).returns(Prism::AliasGlobalVariableNode)
   end
-  def alias_global_variable_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), new_name: T.unsafe(nil), old_name: T.unsafe(nil), keyword_loc: T.unsafe(nil)); end
+  def alias_global_variable_node(source: default_source, node_id: 0, location: default_location, flags: 0, new_name: global_variable_read_node(source: source), old_name: global_variable_read_node(source: source), keyword_loc: location); end
 
   sig do
     params(
@@ -4012,7 +4013,7 @@ module Prism::DSL
       keyword_loc: Prism::Location
     ).returns(Prism::AliasMethodNode)
   end
-  def alias_method_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), new_name: T.unsafe(nil), old_name: T.unsafe(nil), keyword_loc: T.unsafe(nil)); end
+  def alias_method_node(source: default_source, node_id: 0, location: default_location, flags: 0, new_name: symbol_node(source: source), old_name: symbol_node(source: source), keyword_loc: location); end
 
   sig do
     params(
@@ -4025,7 +4026,7 @@ module Prism::DSL
       operator_loc: Prism::Location
     ).returns(Prism::AlternationPatternNode)
   end
-  def alternation_pattern_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), left: T.unsafe(nil), right: T.unsafe(nil), operator_loc: T.unsafe(nil)); end
+  def alternation_pattern_node(source: default_source, node_id: 0, location: default_location, flags: 0, left: default_node(source, location), right: default_node(source, location), operator_loc: location); end
 
   sig do
     params(
@@ -4038,7 +4039,7 @@ module Prism::DSL
       operator_loc: Prism::Location
     ).returns(Prism::AndNode)
   end
-  def and_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), left: T.unsafe(nil), right: T.unsafe(nil), operator_loc: T.unsafe(nil)); end
+  def and_node(source: default_source, node_id: 0, location: default_location, flags: 0, left: default_node(source, location), right: default_node(source, location), operator_loc: location); end
 
   sig do
     params(
@@ -4049,7 +4050,7 @@ module Prism::DSL
       arguments: T::Array[Prism::Node]
     ).returns(Prism::ArgumentsNode)
   end
-  def arguments_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), arguments: T.unsafe(nil)); end
+  def arguments_node(source: default_source, node_id: 0, location: default_location, flags: 0, arguments: []); end
 
   sig { params(name: Symbol).returns(Integer) }
   def arguments_node_flag(name); end
@@ -4065,7 +4066,7 @@ module Prism::DSL
       closing_loc: T.nilable(Prism::Location)
     ).returns(Prism::ArrayNode)
   end
-  def array_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), elements: T.unsafe(nil), opening_loc: T.unsafe(nil), closing_loc: T.unsafe(nil)); end
+  def array_node(source: default_source, node_id: 0, location: default_location, flags: 0, elements: [], opening_loc: nil, closing_loc: nil); end
 
   sig { params(name: Symbol).returns(Integer) }
   def array_node_flag(name); end
@@ -4084,7 +4085,7 @@ module Prism::DSL
       closing_loc: T.nilable(Prism::Location)
     ).returns(Prism::ArrayPatternNode)
   end
-  def array_pattern_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), constant: T.unsafe(nil), requireds: T.unsafe(nil), rest: T.unsafe(nil), posts: T.unsafe(nil), opening_loc: T.unsafe(nil), closing_loc: T.unsafe(nil)); end
+  def array_pattern_node(source: default_source, node_id: 0, location: default_location, flags: 0, constant: nil, requireds: [], rest: nil, posts: [], opening_loc: nil, closing_loc: nil); end
 
   sig do
     params(
@@ -4097,7 +4098,7 @@ module Prism::DSL
       operator_loc: T.nilable(Prism::Location)
     ).returns(Prism::AssocNode)
   end
-  def assoc_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), key: T.unsafe(nil), value: T.unsafe(nil), operator_loc: T.unsafe(nil)); end
+  def assoc_node(source: default_source, node_id: 0, location: default_location, flags: 0, key: default_node(source, location), value: default_node(source, location), operator_loc: nil); end
 
   sig do
     params(
@@ -4109,7 +4110,7 @@ module Prism::DSL
       operator_loc: Prism::Location
     ).returns(Prism::AssocSplatNode)
   end
-  def assoc_splat_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), value: T.unsafe(nil), operator_loc: T.unsafe(nil)); end
+  def assoc_splat_node(source: default_source, node_id: 0, location: default_location, flags: 0, value: nil, operator_loc: location); end
 
   sig do
     params(
@@ -4120,7 +4121,7 @@ module Prism::DSL
       name: Symbol
     ).returns(Prism::BackReferenceReadNode)
   end
-  def back_reference_read_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil)); end
+  def back_reference_read_node(source: default_source, node_id: 0, location: default_location, flags: 0, name: :""); end
 
   sig do
     params(
@@ -4136,7 +4137,7 @@ module Prism::DSL
       end_keyword_loc: T.nilable(Prism::Location)
     ).returns(Prism::BeginNode)
   end
-  def begin_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), begin_keyword_loc: T.unsafe(nil), statements: T.unsafe(nil), rescue_clause: T.unsafe(nil), else_clause: T.unsafe(nil), ensure_clause: T.unsafe(nil), end_keyword_loc: T.unsafe(nil)); end
+  def begin_node(source: default_source, node_id: 0, location: default_location, flags: 0, begin_keyword_loc: nil, statements: nil, rescue_clause: nil, else_clause: nil, ensure_clause: nil, end_keyword_loc: nil); end
 
   sig do
     params(
@@ -4148,7 +4149,7 @@ module Prism::DSL
       operator_loc: Prism::Location
     ).returns(Prism::BlockArgumentNode)
   end
-  def block_argument_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), expression: T.unsafe(nil), operator_loc: T.unsafe(nil)); end
+  def block_argument_node(source: default_source, node_id: 0, location: default_location, flags: 0, expression: nil, operator_loc: location); end
 
   sig do
     params(
@@ -4159,7 +4160,7 @@ module Prism::DSL
       name: Symbol
     ).returns(Prism::BlockLocalVariableNode)
   end
-  def block_local_variable_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil)); end
+  def block_local_variable_node(source: default_source, node_id: 0, location: default_location, flags: 0, name: :""); end
 
   sig do
     params(
@@ -4174,7 +4175,7 @@ module Prism::DSL
       closing_loc: Prism::Location
     ).returns(Prism::BlockNode)
   end
-  def block_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), locals: T.unsafe(nil), parameters: T.unsafe(nil), body: T.unsafe(nil), opening_loc: T.unsafe(nil), closing_loc: T.unsafe(nil)); end
+  def block_node(source: default_source, node_id: 0, location: default_location, flags: 0, locals: [], parameters: nil, body: nil, opening_loc: location, closing_loc: location); end
 
   sig do
     params(
@@ -4187,7 +4188,7 @@ module Prism::DSL
       operator_loc: Prism::Location
     ).returns(Prism::BlockParameterNode)
   end
-  def block_parameter_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), operator_loc: T.unsafe(nil)); end
+  def block_parameter_node(source: default_source, node_id: 0, location: default_location, flags: 0, name: nil, name_loc: nil, operator_loc: location); end
 
   sig do
     params(
@@ -4201,7 +4202,7 @@ module Prism::DSL
       closing_loc: T.nilable(Prism::Location)
     ).returns(Prism::BlockParametersNode)
   end
-  def block_parameters_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), parameters: T.unsafe(nil), locals: T.unsafe(nil), opening_loc: T.unsafe(nil), closing_loc: T.unsafe(nil)); end
+  def block_parameters_node(source: default_source, node_id: 0, location: default_location, flags: 0, parameters: nil, locals: [], opening_loc: nil, closing_loc: nil); end
 
   sig do
     params(
@@ -4213,7 +4214,7 @@ module Prism::DSL
       keyword_loc: Prism::Location
     ).returns(Prism::BreakNode)
   end
-  def break_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), arguments: T.unsafe(nil), keyword_loc: T.unsafe(nil)); end
+  def break_node(source: default_source, node_id: 0, location: default_location, flags: 0, arguments: nil, keyword_loc: location); end
 
   sig do
     params(
@@ -4230,7 +4231,7 @@ module Prism::DSL
       value: Prism::Node
     ).returns(Prism::CallAndWriteNode)
   end
-  def call_and_write_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), receiver: T.unsafe(nil), call_operator_loc: T.unsafe(nil), message_loc: T.unsafe(nil), read_name: T.unsafe(nil), write_name: T.unsafe(nil), operator_loc: T.unsafe(nil), value: T.unsafe(nil)); end
+  def call_and_write_node(source: default_source, node_id: 0, location: default_location, flags: 0, receiver: nil, call_operator_loc: nil, message_loc: nil, read_name: :"", write_name: :"", operator_loc: location, value: default_node(source, location)); end
 
   sig do
     params(
@@ -4249,7 +4250,7 @@ module Prism::DSL
       block: T.nilable(T.any(Prism::BlockNode, Prism::BlockArgumentNode))
     ).returns(Prism::CallNode)
   end
-  def call_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), receiver: T.unsafe(nil), call_operator_loc: T.unsafe(nil), name: T.unsafe(nil), message_loc: T.unsafe(nil), opening_loc: T.unsafe(nil), arguments: T.unsafe(nil), closing_loc: T.unsafe(nil), equal_loc: T.unsafe(nil), block: T.unsafe(nil)); end
+  def call_node(source: default_source, node_id: 0, location: default_location, flags: 0, receiver: nil, call_operator_loc: nil, name: :"", message_loc: nil, opening_loc: nil, arguments: nil, closing_loc: nil, equal_loc: nil, block: nil); end
 
   sig { params(name: Symbol).returns(Integer) }
   def call_node_flag(name); end
@@ -4270,7 +4271,7 @@ module Prism::DSL
       value: Prism::Node
     ).returns(Prism::CallOperatorWriteNode)
   end
-  def call_operator_write_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), receiver: T.unsafe(nil), call_operator_loc: T.unsafe(nil), message_loc: T.unsafe(nil), read_name: T.unsafe(nil), write_name: T.unsafe(nil), binary_operator: T.unsafe(nil), binary_operator_loc: T.unsafe(nil), value: T.unsafe(nil)); end
+  def call_operator_write_node(source: default_source, node_id: 0, location: default_location, flags: 0, receiver: nil, call_operator_loc: nil, message_loc: nil, read_name: :"", write_name: :"", binary_operator: :"", binary_operator_loc: location, value: default_node(source, location)); end
 
   sig do
     params(
@@ -4287,7 +4288,7 @@ module Prism::DSL
       value: Prism::Node
     ).returns(Prism::CallOrWriteNode)
   end
-  def call_or_write_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), receiver: T.unsafe(nil), call_operator_loc: T.unsafe(nil), message_loc: T.unsafe(nil), read_name: T.unsafe(nil), write_name: T.unsafe(nil), operator_loc: T.unsafe(nil), value: T.unsafe(nil)); end
+  def call_or_write_node(source: default_source, node_id: 0, location: default_location, flags: 0, receiver: nil, call_operator_loc: nil, message_loc: nil, read_name: :"", write_name: :"", operator_loc: location, value: default_node(source, location)); end
 
   sig do
     params(
@@ -4301,7 +4302,7 @@ module Prism::DSL
       message_loc: Prism::Location
     ).returns(Prism::CallTargetNode)
   end
-  def call_target_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), receiver: T.unsafe(nil), call_operator_loc: T.unsafe(nil), name: T.unsafe(nil), message_loc: T.unsafe(nil)); end
+  def call_target_node(source: default_source, node_id: 0, location: default_location, flags: 0, receiver: default_node(source, location), call_operator_loc: location, name: :"", message_loc: location); end
 
   sig do
     params(
@@ -4314,7 +4315,7 @@ module Prism::DSL
       operator_loc: Prism::Location
     ).returns(Prism::CapturePatternNode)
   end
-  def capture_pattern_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), value: T.unsafe(nil), target: T.unsafe(nil), operator_loc: T.unsafe(nil)); end
+  def capture_pattern_node(source: default_source, node_id: 0, location: default_location, flags: 0, value: default_node(source, location), target: local_variable_target_node(source: source), operator_loc: location); end
 
   sig do
     params(
@@ -4329,7 +4330,7 @@ module Prism::DSL
       end_keyword_loc: Prism::Location
     ).returns(Prism::CaseMatchNode)
   end
-  def case_match_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), predicate: T.unsafe(nil), conditions: T.unsafe(nil), else_clause: T.unsafe(nil), case_keyword_loc: T.unsafe(nil), end_keyword_loc: T.unsafe(nil)); end
+  def case_match_node(source: default_source, node_id: 0, location: default_location, flags: 0, predicate: nil, conditions: [], else_clause: nil, case_keyword_loc: location, end_keyword_loc: location); end
 
   sig do
     params(
@@ -4344,7 +4345,7 @@ module Prism::DSL
       end_keyword_loc: Prism::Location
     ).returns(Prism::CaseNode)
   end
-  def case_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), predicate: T.unsafe(nil), conditions: T.unsafe(nil), else_clause: T.unsafe(nil), case_keyword_loc: T.unsafe(nil), end_keyword_loc: T.unsafe(nil)); end
+  def case_node(source: default_source, node_id: 0, location: default_location, flags: 0, predicate: nil, conditions: [], else_clause: nil, case_keyword_loc: location, end_keyword_loc: location); end
 
   sig do
     params(
@@ -4362,7 +4363,7 @@ module Prism::DSL
       name: Symbol
     ).returns(Prism::ClassNode)
   end
-  def class_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), locals: T.unsafe(nil), class_keyword_loc: T.unsafe(nil), constant_path: T.unsafe(nil), inheritance_operator_loc: T.unsafe(nil), superclass: T.unsafe(nil), body: T.unsafe(nil), end_keyword_loc: T.unsafe(nil), name: T.unsafe(nil)); end
+  def class_node(source: default_source, node_id: 0, location: default_location, flags: 0, locals: [], class_keyword_loc: location, constant_path: constant_read_node(source: source), inheritance_operator_loc: nil, superclass: nil, body: nil, end_keyword_loc: location, name: :""); end
 
   sig do
     params(
@@ -4376,7 +4377,7 @@ module Prism::DSL
       value: Prism::Node
     ).returns(Prism::ClassVariableAndWriteNode)
   end
-  def class_variable_and_write_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), operator_loc: T.unsafe(nil), value: T.unsafe(nil)); end
+  def class_variable_and_write_node(source: default_source, node_id: 0, location: default_location, flags: 0, name: :"", name_loc: location, operator_loc: location, value: default_node(source, location)); end
 
   sig do
     params(
@@ -4391,7 +4392,7 @@ module Prism::DSL
       binary_operator: Symbol
     ).returns(Prism::ClassVariableOperatorWriteNode)
   end
-  def class_variable_operator_write_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), binary_operator_loc: T.unsafe(nil), value: T.unsafe(nil), binary_operator: T.unsafe(nil)); end
+  def class_variable_operator_write_node(source: default_source, node_id: 0, location: default_location, flags: 0, name: :"", name_loc: location, binary_operator_loc: location, value: default_node(source, location), binary_operator: :""); end
 
   sig do
     params(
@@ -4405,7 +4406,7 @@ module Prism::DSL
       value: Prism::Node
     ).returns(Prism::ClassVariableOrWriteNode)
   end
-  def class_variable_or_write_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), operator_loc: T.unsafe(nil), value: T.unsafe(nil)); end
+  def class_variable_or_write_node(source: default_source, node_id: 0, location: default_location, flags: 0, name: :"", name_loc: location, operator_loc: location, value: default_node(source, location)); end
 
   sig do
     params(
@@ -4416,7 +4417,7 @@ module Prism::DSL
       name: Symbol
     ).returns(Prism::ClassVariableReadNode)
   end
-  def class_variable_read_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil)); end
+  def class_variable_read_node(source: default_source, node_id: 0, location: default_location, flags: 0, name: :""); end
 
   sig do
     params(
@@ -4427,7 +4428,7 @@ module Prism::DSL
       name: Symbol
     ).returns(Prism::ClassVariableTargetNode)
   end
-  def class_variable_target_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil)); end
+  def class_variable_target_node(source: default_source, node_id: 0, location: default_location, flags: 0, name: :""); end
 
   sig do
     params(
@@ -4441,7 +4442,7 @@ module Prism::DSL
       operator_loc: Prism::Location
     ).returns(Prism::ClassVariableWriteNode)
   end
-  def class_variable_write_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), value: T.unsafe(nil), operator_loc: T.unsafe(nil)); end
+  def class_variable_write_node(source: default_source, node_id: 0, location: default_location, flags: 0, name: :"", name_loc: location, value: default_node(source, location), operator_loc: location); end
 
   sig do
     params(
@@ -4455,7 +4456,7 @@ module Prism::DSL
       value: Prism::Node
     ).returns(Prism::ConstantAndWriteNode)
   end
-  def constant_and_write_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), operator_loc: T.unsafe(nil), value: T.unsafe(nil)); end
+  def constant_and_write_node(source: default_source, node_id: 0, location: default_location, flags: 0, name: :"", name_loc: location, operator_loc: location, value: default_node(source, location)); end
 
   sig do
     params(
@@ -4470,7 +4471,7 @@ module Prism::DSL
       binary_operator: Symbol
     ).returns(Prism::ConstantOperatorWriteNode)
   end
-  def constant_operator_write_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), binary_operator_loc: T.unsafe(nil), value: T.unsafe(nil), binary_operator: T.unsafe(nil)); end
+  def constant_operator_write_node(source: default_source, node_id: 0, location: default_location, flags: 0, name: :"", name_loc: location, binary_operator_loc: location, value: default_node(source, location), binary_operator: :""); end
 
   sig do
     params(
@@ -4484,7 +4485,7 @@ module Prism::DSL
       value: Prism::Node
     ).returns(Prism::ConstantOrWriteNode)
   end
-  def constant_or_write_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), operator_loc: T.unsafe(nil), value: T.unsafe(nil)); end
+  def constant_or_write_node(source: default_source, node_id: 0, location: default_location, flags: 0, name: :"", name_loc: location, operator_loc: location, value: default_node(source, location)); end
 
   sig do
     params(
@@ -4497,7 +4498,7 @@ module Prism::DSL
       value: Prism::Node
     ).returns(Prism::ConstantPathAndWriteNode)
   end
-  def constant_path_and_write_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), target: T.unsafe(nil), operator_loc: T.unsafe(nil), value: T.unsafe(nil)); end
+  def constant_path_and_write_node(source: default_source, node_id: 0, location: default_location, flags: 0, target: constant_path_node(source: source), operator_loc: location, value: default_node(source, location)); end
 
   sig do
     params(
@@ -4511,7 +4512,7 @@ module Prism::DSL
       name_loc: Prism::Location
     ).returns(Prism::ConstantPathNode)
   end
-  def constant_path_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), parent: T.unsafe(nil), name: T.unsafe(nil), delimiter_loc: T.unsafe(nil), name_loc: T.unsafe(nil)); end
+  def constant_path_node(source: default_source, node_id: 0, location: default_location, flags: 0, parent: nil, name: nil, delimiter_loc: location, name_loc: location); end
 
   sig do
     params(
@@ -4525,7 +4526,7 @@ module Prism::DSL
       binary_operator: Symbol
     ).returns(Prism::ConstantPathOperatorWriteNode)
   end
-  def constant_path_operator_write_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), target: T.unsafe(nil), binary_operator_loc: T.unsafe(nil), value: T.unsafe(nil), binary_operator: T.unsafe(nil)); end
+  def constant_path_operator_write_node(source: default_source, node_id: 0, location: default_location, flags: 0, target: constant_path_node(source: source), binary_operator_loc: location, value: default_node(source, location), binary_operator: :""); end
 
   sig do
     params(
@@ -4538,7 +4539,7 @@ module Prism::DSL
       value: Prism::Node
     ).returns(Prism::ConstantPathOrWriteNode)
   end
-  def constant_path_or_write_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), target: T.unsafe(nil), operator_loc: T.unsafe(nil), value: T.unsafe(nil)); end
+  def constant_path_or_write_node(source: default_source, node_id: 0, location: default_location, flags: 0, target: constant_path_node(source: source), operator_loc: location, value: default_node(source, location)); end
 
   sig do
     params(
@@ -4552,7 +4553,7 @@ module Prism::DSL
       name_loc: Prism::Location
     ).returns(Prism::ConstantPathTargetNode)
   end
-  def constant_path_target_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), parent: T.unsafe(nil), name: T.unsafe(nil), delimiter_loc: T.unsafe(nil), name_loc: T.unsafe(nil)); end
+  def constant_path_target_node(source: default_source, node_id: 0, location: default_location, flags: 0, parent: nil, name: nil, delimiter_loc: location, name_loc: location); end
 
   sig do
     params(
@@ -4565,7 +4566,7 @@ module Prism::DSL
       value: Prism::Node
     ).returns(Prism::ConstantPathWriteNode)
   end
-  def constant_path_write_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), target: T.unsafe(nil), operator_loc: T.unsafe(nil), value: T.unsafe(nil)); end
+  def constant_path_write_node(source: default_source, node_id: 0, location: default_location, flags: 0, target: constant_path_node(source: source), operator_loc: location, value: default_node(source, location)); end
 
   sig do
     params(
@@ -4576,7 +4577,7 @@ module Prism::DSL
       name: Symbol
     ).returns(Prism::ConstantReadNode)
   end
-  def constant_read_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil)); end
+  def constant_read_node(source: default_source, node_id: 0, location: default_location, flags: 0, name: :""); end
 
   sig do
     params(
@@ -4587,7 +4588,7 @@ module Prism::DSL
       name: Symbol
     ).returns(Prism::ConstantTargetNode)
   end
-  def constant_target_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil)); end
+  def constant_target_node(source: default_source, node_id: 0, location: default_location, flags: 0, name: :""); end
 
   sig do
     params(
@@ -4601,7 +4602,7 @@ module Prism::DSL
       operator_loc: Prism::Location
     ).returns(Prism::ConstantWriteNode)
   end
-  def constant_write_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), value: T.unsafe(nil), operator_loc: T.unsafe(nil)); end
+  def constant_write_node(source: default_source, node_id: 0, location: default_location, flags: 0, name: :"", name_loc: location, value: default_node(source, location), operator_loc: location); end
 
   sig do
     params(
@@ -4623,7 +4624,7 @@ module Prism::DSL
       end_keyword_loc: T.nilable(Prism::Location)
     ).returns(Prism::DefNode)
   end
-  def def_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), receiver: T.unsafe(nil), parameters: T.unsafe(nil), body: T.unsafe(nil), locals: T.unsafe(nil), def_keyword_loc: T.unsafe(nil), operator_loc: T.unsafe(nil), lparen_loc: T.unsafe(nil), rparen_loc: T.unsafe(nil), equal_loc: T.unsafe(nil), end_keyword_loc: T.unsafe(nil)); end
+  def def_node(source: default_source, node_id: 0, location: default_location, flags: 0, name: :"", name_loc: location, receiver: nil, parameters: nil, body: nil, locals: [], def_keyword_loc: location, operator_loc: nil, lparen_loc: nil, rparen_loc: nil, equal_loc: nil, end_keyword_loc: nil); end
 
   sig do
     params(
@@ -4637,7 +4638,7 @@ module Prism::DSL
       keyword_loc: Prism::Location
     ).returns(Prism::DefinedNode)
   end
-  def defined_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), lparen_loc: T.unsafe(nil), value: T.unsafe(nil), rparen_loc: T.unsafe(nil), keyword_loc: T.unsafe(nil)); end
+  def defined_node(source: default_source, node_id: 0, location: default_location, flags: 0, lparen_loc: nil, value: default_node(source, location), rparen_loc: nil, keyword_loc: location); end
 
   sig do
     params(
@@ -4650,7 +4651,7 @@ module Prism::DSL
       end_keyword_loc: T.nilable(Prism::Location)
     ).returns(Prism::ElseNode)
   end
-  def else_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), else_keyword_loc: T.unsafe(nil), statements: T.unsafe(nil), end_keyword_loc: T.unsafe(nil)); end
+  def else_node(source: default_source, node_id: 0, location: default_location, flags: 0, else_keyword_loc: location, statements: nil, end_keyword_loc: nil); end
 
   sig do
     params(
@@ -4663,7 +4664,7 @@ module Prism::DSL
       closing_loc: Prism::Location
     ).returns(Prism::EmbeddedStatementsNode)
   end
-  def embedded_statements_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), opening_loc: T.unsafe(nil), statements: T.unsafe(nil), closing_loc: T.unsafe(nil)); end
+  def embedded_statements_node(source: default_source, node_id: 0, location: default_location, flags: 0, opening_loc: location, statements: nil, closing_loc: location); end
 
   sig do
     params(
@@ -4675,7 +4676,7 @@ module Prism::DSL
       variable: T.any(Prism::InstanceVariableReadNode, Prism::ClassVariableReadNode, Prism::GlobalVariableReadNode, Prism::BackReferenceReadNode, Prism::NumberedReferenceReadNode)
     ).returns(Prism::EmbeddedVariableNode)
   end
-  def embedded_variable_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), operator_loc: T.unsafe(nil), variable: T.unsafe(nil)); end
+  def embedded_variable_node(source: default_source, node_id: 0, location: default_location, flags: 0, operator_loc: location, variable: instance_variable_read_node(source: source)); end
 
   sig { params(name: Symbol).returns(Integer) }
   def encoding_flag(name); end
@@ -4691,7 +4692,7 @@ module Prism::DSL
       end_keyword_loc: Prism::Location
     ).returns(Prism::EnsureNode)
   end
-  def ensure_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), ensure_keyword_loc: T.unsafe(nil), statements: T.unsafe(nil), end_keyword_loc: T.unsafe(nil)); end
+  def ensure_node(source: default_source, node_id: 0, location: default_location, flags: 0, ensure_keyword_loc: location, statements: nil, end_keyword_loc: location); end
 
   sig do
     params(
@@ -4701,7 +4702,7 @@ module Prism::DSL
       flags: Integer
     ).returns(Prism::FalseNode)
   end
-  def false_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil)); end
+  def false_node(source: default_source, node_id: 0, location: default_location, flags: 0); end
 
   sig do
     params(
@@ -4717,7 +4718,7 @@ module Prism::DSL
       closing_loc: T.nilable(Prism::Location)
     ).returns(Prism::FindPatternNode)
   end
-  def find_pattern_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), constant: T.unsafe(nil), left: T.unsafe(nil), requireds: T.unsafe(nil), right: T.unsafe(nil), opening_loc: T.unsafe(nil), closing_loc: T.unsafe(nil)); end
+  def find_pattern_node(source: default_source, node_id: 0, location: default_location, flags: 0, constant: nil, left: splat_node(source: source), requireds: [], right: splat_node(source: source), opening_loc: nil, closing_loc: nil); end
 
   sig do
     params(
@@ -4730,7 +4731,7 @@ module Prism::DSL
       operator_loc: Prism::Location
     ).returns(Prism::FlipFlopNode)
   end
-  def flip_flop_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), left: T.unsafe(nil), right: T.unsafe(nil), operator_loc: T.unsafe(nil)); end
+  def flip_flop_node(source: default_source, node_id: 0, location: default_location, flags: 0, left: nil, right: nil, operator_loc: location); end
 
   sig do
     params(
@@ -4741,7 +4742,7 @@ module Prism::DSL
       value: Float
     ).returns(Prism::FloatNode)
   end
-  def float_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), value: T.unsafe(nil)); end
+  def float_node(source: default_source, node_id: 0, location: default_location, flags: 0, value: 0.0); end
 
   sig do
     params(
@@ -4758,7 +4759,7 @@ module Prism::DSL
       end_keyword_loc: Prism::Location
     ).returns(Prism::ForNode)
   end
-  def for_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), index: T.unsafe(nil), collection: T.unsafe(nil), statements: T.unsafe(nil), for_keyword_loc: T.unsafe(nil), in_keyword_loc: T.unsafe(nil), do_keyword_loc: T.unsafe(nil), end_keyword_loc: T.unsafe(nil)); end
+  def for_node(source: default_source, node_id: 0, location: default_location, flags: 0, index: local_variable_target_node(source: source), collection: default_node(source, location), statements: nil, for_keyword_loc: location, in_keyword_loc: location, do_keyword_loc: nil, end_keyword_loc: location); end
 
   sig do
     params(
@@ -4768,7 +4769,7 @@ module Prism::DSL
       flags: Integer
     ).returns(Prism::ForwardingArgumentsNode)
   end
-  def forwarding_arguments_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil)); end
+  def forwarding_arguments_node(source: default_source, node_id: 0, location: default_location, flags: 0); end
 
   sig do
     params(
@@ -4778,7 +4779,7 @@ module Prism::DSL
       flags: Integer
     ).returns(Prism::ForwardingParameterNode)
   end
-  def forwarding_parameter_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil)); end
+  def forwarding_parameter_node(source: default_source, node_id: 0, location: default_location, flags: 0); end
 
   sig do
     params(
@@ -4789,7 +4790,7 @@ module Prism::DSL
       block: T.nilable(Prism::BlockNode)
     ).returns(Prism::ForwardingSuperNode)
   end
-  def forwarding_super_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), block: T.unsafe(nil)); end
+  def forwarding_super_node(source: default_source, node_id: 0, location: default_location, flags: 0, block: nil); end
 
   sig do
     params(
@@ -4803,7 +4804,7 @@ module Prism::DSL
       value: Prism::Node
     ).returns(Prism::GlobalVariableAndWriteNode)
   end
-  def global_variable_and_write_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), operator_loc: T.unsafe(nil), value: T.unsafe(nil)); end
+  def global_variable_and_write_node(source: default_source, node_id: 0, location: default_location, flags: 0, name: :"", name_loc: location, operator_loc: location, value: default_node(source, location)); end
 
   sig do
     params(
@@ -4818,7 +4819,7 @@ module Prism::DSL
       binary_operator: Symbol
     ).returns(Prism::GlobalVariableOperatorWriteNode)
   end
-  def global_variable_operator_write_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), binary_operator_loc: T.unsafe(nil), value: T.unsafe(nil), binary_operator: T.unsafe(nil)); end
+  def global_variable_operator_write_node(source: default_source, node_id: 0, location: default_location, flags: 0, name: :"", name_loc: location, binary_operator_loc: location, value: default_node(source, location), binary_operator: :""); end
 
   sig do
     params(
@@ -4832,7 +4833,7 @@ module Prism::DSL
       value: Prism::Node
     ).returns(Prism::GlobalVariableOrWriteNode)
   end
-  def global_variable_or_write_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), operator_loc: T.unsafe(nil), value: T.unsafe(nil)); end
+  def global_variable_or_write_node(source: default_source, node_id: 0, location: default_location, flags: 0, name: :"", name_loc: location, operator_loc: location, value: default_node(source, location)); end
 
   sig do
     params(
@@ -4843,7 +4844,7 @@ module Prism::DSL
       name: Symbol
     ).returns(Prism::GlobalVariableReadNode)
   end
-  def global_variable_read_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil)); end
+  def global_variable_read_node(source: default_source, node_id: 0, location: default_location, flags: 0, name: :""); end
 
   sig do
     params(
@@ -4854,7 +4855,7 @@ module Prism::DSL
       name: Symbol
     ).returns(Prism::GlobalVariableTargetNode)
   end
-  def global_variable_target_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil)); end
+  def global_variable_target_node(source: default_source, node_id: 0, location: default_location, flags: 0, name: :""); end
 
   sig do
     params(
@@ -4868,7 +4869,7 @@ module Prism::DSL
       operator_loc: Prism::Location
     ).returns(Prism::GlobalVariableWriteNode)
   end
-  def global_variable_write_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), value: T.unsafe(nil), operator_loc: T.unsafe(nil)); end
+  def global_variable_write_node(source: default_source, node_id: 0, location: default_location, flags: 0, name: :"", name_loc: location, value: default_node(source, location), operator_loc: location); end
 
   sig do
     params(
@@ -4881,7 +4882,7 @@ module Prism::DSL
       closing_loc: Prism::Location
     ).returns(Prism::HashNode)
   end
-  def hash_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), opening_loc: T.unsafe(nil), elements: T.unsafe(nil), closing_loc: T.unsafe(nil)); end
+  def hash_node(source: default_source, node_id: 0, location: default_location, flags: 0, opening_loc: location, elements: [], closing_loc: location); end
 
   sig do
     params(
@@ -4896,7 +4897,7 @@ module Prism::DSL
       closing_loc: T.nilable(Prism::Location)
     ).returns(Prism::HashPatternNode)
   end
-  def hash_pattern_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), constant: T.unsafe(nil), elements: T.unsafe(nil), rest: T.unsafe(nil), opening_loc: T.unsafe(nil), closing_loc: T.unsafe(nil)); end
+  def hash_pattern_node(source: default_source, node_id: 0, location: default_location, flags: 0, constant: nil, elements: [], rest: nil, opening_loc: nil, closing_loc: nil); end
 
   sig do
     params(
@@ -4912,7 +4913,7 @@ module Prism::DSL
       end_keyword_loc: T.nilable(Prism::Location)
     ).returns(Prism::IfNode)
   end
-  def if_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), if_keyword_loc: T.unsafe(nil), predicate: T.unsafe(nil), then_keyword_loc: T.unsafe(nil), statements: T.unsafe(nil), subsequent: T.unsafe(nil), end_keyword_loc: T.unsafe(nil)); end
+  def if_node(source: default_source, node_id: 0, location: default_location, flags: 0, if_keyword_loc: nil, predicate: default_node(source, location), then_keyword_loc: nil, statements: nil, subsequent: nil, end_keyword_loc: nil); end
 
   sig do
     params(
@@ -4923,7 +4924,7 @@ module Prism::DSL
       numeric: T.any(Prism::FloatNode, Prism::IntegerNode, Prism::RationalNode)
     ).returns(Prism::ImaginaryNode)
   end
-  def imaginary_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), numeric: T.unsafe(nil)); end
+  def imaginary_node(source: default_source, node_id: 0, location: default_location, flags: 0, numeric: float_node(source: source)); end
 
   sig do
     params(
@@ -4934,7 +4935,7 @@ module Prism::DSL
       value: T.any(Prism::LocalVariableReadNode, Prism::CallNode, Prism::ConstantReadNode, Prism::LocalVariableTargetNode)
     ).returns(Prism::ImplicitNode)
   end
-  def implicit_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), value: T.unsafe(nil)); end
+  def implicit_node(source: default_source, node_id: 0, location: default_location, flags: 0, value: local_variable_read_node(source: source)); end
 
   sig do
     params(
@@ -4944,7 +4945,7 @@ module Prism::DSL
       flags: Integer
     ).returns(Prism::ImplicitRestNode)
   end
-  def implicit_rest_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil)); end
+  def implicit_rest_node(source: default_source, node_id: 0, location: default_location, flags: 0); end
 
   sig do
     params(
@@ -4958,7 +4959,7 @@ module Prism::DSL
       then_loc: T.nilable(Prism::Location)
     ).returns(Prism::InNode)
   end
-  def in_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), pattern: T.unsafe(nil), statements: T.unsafe(nil), in_loc: T.unsafe(nil), then_loc: T.unsafe(nil)); end
+  def in_node(source: default_source, node_id: 0, location: default_location, flags: 0, pattern: default_node(source, location), statements: nil, in_loc: location, then_loc: nil); end
 
   sig do
     params(
@@ -4976,7 +4977,7 @@ module Prism::DSL
       value: Prism::Node
     ).returns(Prism::IndexAndWriteNode)
   end
-  def index_and_write_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), receiver: T.unsafe(nil), call_operator_loc: T.unsafe(nil), opening_loc: T.unsafe(nil), arguments: T.unsafe(nil), closing_loc: T.unsafe(nil), block: T.unsafe(nil), operator_loc: T.unsafe(nil), value: T.unsafe(nil)); end
+  def index_and_write_node(source: default_source, node_id: 0, location: default_location, flags: 0, receiver: nil, call_operator_loc: nil, opening_loc: location, arguments: nil, closing_loc: location, block: nil, operator_loc: location, value: default_node(source, location)); end
 
   sig do
     params(
@@ -4995,7 +4996,7 @@ module Prism::DSL
       value: Prism::Node
     ).returns(Prism::IndexOperatorWriteNode)
   end
-  def index_operator_write_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), receiver: T.unsafe(nil), call_operator_loc: T.unsafe(nil), opening_loc: T.unsafe(nil), arguments: T.unsafe(nil), closing_loc: T.unsafe(nil), block: T.unsafe(nil), binary_operator: T.unsafe(nil), binary_operator_loc: T.unsafe(nil), value: T.unsafe(nil)); end
+  def index_operator_write_node(source: default_source, node_id: 0, location: default_location, flags: 0, receiver: nil, call_operator_loc: nil, opening_loc: location, arguments: nil, closing_loc: location, block: nil, binary_operator: :"", binary_operator_loc: location, value: default_node(source, location)); end
 
   sig do
     params(
@@ -5013,7 +5014,7 @@ module Prism::DSL
       value: Prism::Node
     ).returns(Prism::IndexOrWriteNode)
   end
-  def index_or_write_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), receiver: T.unsafe(nil), call_operator_loc: T.unsafe(nil), opening_loc: T.unsafe(nil), arguments: T.unsafe(nil), closing_loc: T.unsafe(nil), block: T.unsafe(nil), operator_loc: T.unsafe(nil), value: T.unsafe(nil)); end
+  def index_or_write_node(source: default_source, node_id: 0, location: default_location, flags: 0, receiver: nil, call_operator_loc: nil, opening_loc: location, arguments: nil, closing_loc: location, block: nil, operator_loc: location, value: default_node(source, location)); end
 
   sig do
     params(
@@ -5028,7 +5029,7 @@ module Prism::DSL
       block: T.nilable(Prism::BlockArgumentNode)
     ).returns(Prism::IndexTargetNode)
   end
-  def index_target_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), receiver: T.unsafe(nil), opening_loc: T.unsafe(nil), arguments: T.unsafe(nil), closing_loc: T.unsafe(nil), block: T.unsafe(nil)); end
+  def index_target_node(source: default_source, node_id: 0, location: default_location, flags: 0, receiver: default_node(source, location), opening_loc: location, arguments: nil, closing_loc: location, block: nil); end
 
   sig do
     params(
@@ -5042,7 +5043,7 @@ module Prism::DSL
       value: Prism::Node
     ).returns(Prism::InstanceVariableAndWriteNode)
   end
-  def instance_variable_and_write_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), operator_loc: T.unsafe(nil), value: T.unsafe(nil)); end
+  def instance_variable_and_write_node(source: default_source, node_id: 0, location: default_location, flags: 0, name: :"", name_loc: location, operator_loc: location, value: default_node(source, location)); end
 
   sig do
     params(
@@ -5057,7 +5058,7 @@ module Prism::DSL
       binary_operator: Symbol
     ).returns(Prism::InstanceVariableOperatorWriteNode)
   end
-  def instance_variable_operator_write_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), binary_operator_loc: T.unsafe(nil), value: T.unsafe(nil), binary_operator: T.unsafe(nil)); end
+  def instance_variable_operator_write_node(source: default_source, node_id: 0, location: default_location, flags: 0, name: :"", name_loc: location, binary_operator_loc: location, value: default_node(source, location), binary_operator: :""); end
 
   sig do
     params(
@@ -5071,7 +5072,7 @@ module Prism::DSL
       value: Prism::Node
     ).returns(Prism::InstanceVariableOrWriteNode)
   end
-  def instance_variable_or_write_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), operator_loc: T.unsafe(nil), value: T.unsafe(nil)); end
+  def instance_variable_or_write_node(source: default_source, node_id: 0, location: default_location, flags: 0, name: :"", name_loc: location, operator_loc: location, value: default_node(source, location)); end
 
   sig do
     params(
@@ -5082,7 +5083,7 @@ module Prism::DSL
       name: Symbol
     ).returns(Prism::InstanceVariableReadNode)
   end
-  def instance_variable_read_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil)); end
+  def instance_variable_read_node(source: default_source, node_id: 0, location: default_location, flags: 0, name: :""); end
 
   sig do
     params(
@@ -5093,7 +5094,7 @@ module Prism::DSL
       name: Symbol
     ).returns(Prism::InstanceVariableTargetNode)
   end
-  def instance_variable_target_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil)); end
+  def instance_variable_target_node(source: default_source, node_id: 0, location: default_location, flags: 0, name: :""); end
 
   sig do
     params(
@@ -5107,7 +5108,7 @@ module Prism::DSL
       operator_loc: Prism::Location
     ).returns(Prism::InstanceVariableWriteNode)
   end
-  def instance_variable_write_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), value: T.unsafe(nil), operator_loc: T.unsafe(nil)); end
+  def instance_variable_write_node(source: default_source, node_id: 0, location: default_location, flags: 0, name: :"", name_loc: location, value: default_node(source, location), operator_loc: location); end
 
   sig { params(name: Symbol).returns(Integer) }
   def integer_base_flag(name); end
@@ -5121,7 +5122,7 @@ module Prism::DSL
       value: Integer
     ).returns(Prism::IntegerNode)
   end
-  def integer_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), value: T.unsafe(nil)); end
+  def integer_node(source: default_source, node_id: 0, location: default_location, flags: 0, value: 0); end
 
   sig do
     params(
@@ -5134,7 +5135,7 @@ module Prism::DSL
       closing_loc: Prism::Location
     ).returns(Prism::InterpolatedMatchLastLineNode)
   end
-  def interpolated_match_last_line_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), opening_loc: T.unsafe(nil), parts: T.unsafe(nil), closing_loc: T.unsafe(nil)); end
+  def interpolated_match_last_line_node(source: default_source, node_id: 0, location: default_location, flags: 0, opening_loc: location, parts: [], closing_loc: location); end
 
   sig do
     params(
@@ -5147,7 +5148,7 @@ module Prism::DSL
       closing_loc: Prism::Location
     ).returns(Prism::InterpolatedRegularExpressionNode)
   end
-  def interpolated_regular_expression_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), opening_loc: T.unsafe(nil), parts: T.unsafe(nil), closing_loc: T.unsafe(nil)); end
+  def interpolated_regular_expression_node(source: default_source, node_id: 0, location: default_location, flags: 0, opening_loc: location, parts: [], closing_loc: location); end
 
   sig do
     params(
@@ -5160,7 +5161,7 @@ module Prism::DSL
       closing_loc: T.nilable(Prism::Location)
     ).returns(Prism::InterpolatedStringNode)
   end
-  def interpolated_string_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), opening_loc: T.unsafe(nil), parts: T.unsafe(nil), closing_loc: T.unsafe(nil)); end
+  def interpolated_string_node(source: default_source, node_id: 0, location: default_location, flags: 0, opening_loc: nil, parts: [], closing_loc: nil); end
 
   sig { params(name: Symbol).returns(Integer) }
   def interpolated_string_node_flag(name); end
@@ -5176,7 +5177,7 @@ module Prism::DSL
       closing_loc: T.nilable(Prism::Location)
     ).returns(Prism::InterpolatedSymbolNode)
   end
-  def interpolated_symbol_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), opening_loc: T.unsafe(nil), parts: T.unsafe(nil), closing_loc: T.unsafe(nil)); end
+  def interpolated_symbol_node(source: default_source, node_id: 0, location: default_location, flags: 0, opening_loc: nil, parts: [], closing_loc: nil); end
 
   sig do
     params(
@@ -5189,7 +5190,7 @@ module Prism::DSL
       closing_loc: Prism::Location
     ).returns(Prism::InterpolatedXStringNode)
   end
-  def interpolated_x_string_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), opening_loc: T.unsafe(nil), parts: T.unsafe(nil), closing_loc: T.unsafe(nil)); end
+  def interpolated_x_string_node(source: default_source, node_id: 0, location: default_location, flags: 0, opening_loc: location, parts: [], closing_loc: location); end
 
   sig do
     params(
@@ -5199,7 +5200,7 @@ module Prism::DSL
       flags: Integer
     ).returns(Prism::ItLocalVariableReadNode)
   end
-  def it_local_variable_read_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil)); end
+  def it_local_variable_read_node(source: default_source, node_id: 0, location: default_location, flags: 0); end
 
   sig do
     params(
@@ -5209,7 +5210,7 @@ module Prism::DSL
       flags: Integer
     ).returns(Prism::ItParametersNode)
   end
-  def it_parameters_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil)); end
+  def it_parameters_node(source: default_source, node_id: 0, location: default_location, flags: 0); end
 
   sig do
     params(
@@ -5220,7 +5221,7 @@ module Prism::DSL
       elements: T::Array[T.any(Prism::AssocNode, Prism::AssocSplatNode)]
     ).returns(Prism::KeywordHashNode)
   end
-  def keyword_hash_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), elements: T.unsafe(nil)); end
+  def keyword_hash_node(source: default_source, node_id: 0, location: default_location, flags: 0, elements: []); end
 
   sig { params(name: Symbol).returns(Integer) }
   def keyword_hash_node_flag(name); end
@@ -5236,7 +5237,7 @@ module Prism::DSL
       operator_loc: Prism::Location
     ).returns(Prism::KeywordRestParameterNode)
   end
-  def keyword_rest_parameter_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), operator_loc: T.unsafe(nil)); end
+  def keyword_rest_parameter_node(source: default_source, node_id: 0, location: default_location, flags: 0, name: nil, name_loc: nil, operator_loc: location); end
 
   sig do
     params(
@@ -5252,7 +5253,7 @@ module Prism::DSL
       body: T.nilable(T.any(Prism::StatementsNode, Prism::BeginNode))
     ).returns(Prism::LambdaNode)
   end
-  def lambda_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), locals: T.unsafe(nil), operator_loc: T.unsafe(nil), opening_loc: T.unsafe(nil), closing_loc: T.unsafe(nil), parameters: T.unsafe(nil), body: T.unsafe(nil)); end
+  def lambda_node(source: default_source, node_id: 0, location: default_location, flags: 0, locals: [], operator_loc: location, opening_loc: location, closing_loc: location, parameters: nil, body: nil); end
 
   sig do
     params(
@@ -5267,7 +5268,7 @@ module Prism::DSL
       depth: Integer
     ).returns(Prism::LocalVariableAndWriteNode)
   end
-  def local_variable_and_write_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name_loc: T.unsafe(nil), operator_loc: T.unsafe(nil), value: T.unsafe(nil), name: T.unsafe(nil), depth: T.unsafe(nil)); end
+  def local_variable_and_write_node(source: default_source, node_id: 0, location: default_location, flags: 0, name_loc: location, operator_loc: location, value: default_node(source, location), name: :"", depth: 0); end
 
   sig do
     params(
@@ -5283,7 +5284,7 @@ module Prism::DSL
       depth: Integer
     ).returns(Prism::LocalVariableOperatorWriteNode)
   end
-  def local_variable_operator_write_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name_loc: T.unsafe(nil), binary_operator_loc: T.unsafe(nil), value: T.unsafe(nil), name: T.unsafe(nil), binary_operator: T.unsafe(nil), depth: T.unsafe(nil)); end
+  def local_variable_operator_write_node(source: default_source, node_id: 0, location: default_location, flags: 0, name_loc: location, binary_operator_loc: location, value: default_node(source, location), name: :"", binary_operator: :"", depth: 0); end
 
   sig do
     params(
@@ -5298,7 +5299,7 @@ module Prism::DSL
       depth: Integer
     ).returns(Prism::LocalVariableOrWriteNode)
   end
-  def local_variable_or_write_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name_loc: T.unsafe(nil), operator_loc: T.unsafe(nil), value: T.unsafe(nil), name: T.unsafe(nil), depth: T.unsafe(nil)); end
+  def local_variable_or_write_node(source: default_source, node_id: 0, location: default_location, flags: 0, name_loc: location, operator_loc: location, value: default_node(source, location), name: :"", depth: 0); end
 
   sig do
     params(
@@ -5310,7 +5311,7 @@ module Prism::DSL
       depth: Integer
     ).returns(Prism::LocalVariableReadNode)
   end
-  def local_variable_read_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), depth: T.unsafe(nil)); end
+  def local_variable_read_node(source: default_source, node_id: 0, location: default_location, flags: 0, name: :"", depth: 0); end
 
   sig do
     params(
@@ -5322,7 +5323,7 @@ module Prism::DSL
       depth: Integer
     ).returns(Prism::LocalVariableTargetNode)
   end
-  def local_variable_target_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), depth: T.unsafe(nil)); end
+  def local_variable_target_node(source: default_source, node_id: 0, location: default_location, flags: 0, name: :"", depth: 0); end
 
   sig do
     params(
@@ -5337,10 +5338,10 @@ module Prism::DSL
       operator_loc: Prism::Location
     ).returns(Prism::LocalVariableWriteNode)
   end
-  def local_variable_write_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), depth: T.unsafe(nil), name_loc: T.unsafe(nil), value: T.unsafe(nil), operator_loc: T.unsafe(nil)); end
+  def local_variable_write_node(source: default_source, node_id: 0, location: default_location, flags: 0, name: :"", depth: 0, name_loc: location, value: default_node(source, location), operator_loc: location); end
 
   sig { params(source: Prism::Source, start_offset: Integer, length: Integer).returns(Prism::Location) }
-  def location(source: T.unsafe(nil), start_offset: T.unsafe(nil), length: T.unsafe(nil)); end
+  def location(source: default_source, start_offset: 0, length: 0); end
 
   sig { params(name: Symbol).returns(Integer) }
   def loop_flag(name); end
@@ -5357,7 +5358,7 @@ module Prism::DSL
       unescaped: String
     ).returns(Prism::MatchLastLineNode)
   end
-  def match_last_line_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), opening_loc: T.unsafe(nil), content_loc: T.unsafe(nil), closing_loc: T.unsafe(nil), unescaped: T.unsafe(nil)); end
+  def match_last_line_node(source: default_source, node_id: 0, location: default_location, flags: 0, opening_loc: location, content_loc: location, closing_loc: location, unescaped: ""); end
 
   sig do
     params(
@@ -5370,7 +5371,7 @@ module Prism::DSL
       operator_loc: Prism::Location
     ).returns(Prism::MatchPredicateNode)
   end
-  def match_predicate_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), value: T.unsafe(nil), pattern: T.unsafe(nil), operator_loc: T.unsafe(nil)); end
+  def match_predicate_node(source: default_source, node_id: 0, location: default_location, flags: 0, value: default_node(source, location), pattern: default_node(source, location), operator_loc: location); end
 
   sig do
     params(
@@ -5383,7 +5384,7 @@ module Prism::DSL
       operator_loc: Prism::Location
     ).returns(Prism::MatchRequiredNode)
   end
-  def match_required_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), value: T.unsafe(nil), pattern: T.unsafe(nil), operator_loc: T.unsafe(nil)); end
+  def match_required_node(source: default_source, node_id: 0, location: default_location, flags: 0, value: default_node(source, location), pattern: default_node(source, location), operator_loc: location); end
 
   sig do
     params(
@@ -5395,7 +5396,7 @@ module Prism::DSL
       targets: T::Array[Prism::LocalVariableTargetNode]
     ).returns(Prism::MatchWriteNode)
   end
-  def match_write_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), call: T.unsafe(nil), targets: T.unsafe(nil)); end
+  def match_write_node(source: default_source, node_id: 0, location: default_location, flags: 0, call: call_node(source: source), targets: []); end
 
   sig do
     params(
@@ -5405,7 +5406,7 @@ module Prism::DSL
       flags: Integer
     ).returns(Prism::MissingNode)
   end
-  def missing_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil)); end
+  def missing_node(source: default_source, node_id: 0, location: default_location, flags: 0); end
 
   sig do
     params(
@@ -5421,7 +5422,7 @@ module Prism::DSL
       name: Symbol
     ).returns(Prism::ModuleNode)
   end
-  def module_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), locals: T.unsafe(nil), module_keyword_loc: T.unsafe(nil), constant_path: T.unsafe(nil), body: T.unsafe(nil), end_keyword_loc: T.unsafe(nil), name: T.unsafe(nil)); end
+  def module_node(source: default_source, node_id: 0, location: default_location, flags: 0, locals: [], module_keyword_loc: location, constant_path: constant_read_node(source: source), body: nil, end_keyword_loc: location, name: :""); end
 
   sig do
     params(
@@ -5436,7 +5437,7 @@ module Prism::DSL
       rparen_loc: T.nilable(Prism::Location)
     ).returns(Prism::MultiTargetNode)
   end
-  def multi_target_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), lefts: T.unsafe(nil), rest: T.unsafe(nil), rights: T.unsafe(nil), lparen_loc: T.unsafe(nil), rparen_loc: T.unsafe(nil)); end
+  def multi_target_node(source: default_source, node_id: 0, location: default_location, flags: 0, lefts: [], rest: nil, rights: [], lparen_loc: nil, rparen_loc: nil); end
 
   sig do
     params(
@@ -5453,7 +5454,7 @@ module Prism::DSL
       value: Prism::Node
     ).returns(Prism::MultiWriteNode)
   end
-  def multi_write_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), lefts: T.unsafe(nil), rest: T.unsafe(nil), rights: T.unsafe(nil), lparen_loc: T.unsafe(nil), rparen_loc: T.unsafe(nil), operator_loc: T.unsafe(nil), value: T.unsafe(nil)); end
+  def multi_write_node(source: default_source, node_id: 0, location: default_location, flags: 0, lefts: [], rest: nil, rights: [], lparen_loc: nil, rparen_loc: nil, operator_loc: location, value: default_node(source, location)); end
 
   sig do
     params(
@@ -5465,7 +5466,7 @@ module Prism::DSL
       keyword_loc: Prism::Location
     ).returns(Prism::NextNode)
   end
-  def next_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), arguments: T.unsafe(nil), keyword_loc: T.unsafe(nil)); end
+  def next_node(source: default_source, node_id: 0, location: default_location, flags: 0, arguments: nil, keyword_loc: location); end
 
   sig do
     params(
@@ -5475,7 +5476,7 @@ module Prism::DSL
       flags: Integer
     ).returns(Prism::NilNode)
   end
-  def nil_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil)); end
+  def nil_node(source: default_source, node_id: 0, location: default_location, flags: 0); end
 
   sig do
     params(
@@ -5487,7 +5488,7 @@ module Prism::DSL
       keyword_loc: Prism::Location
     ).returns(Prism::NoKeywordsParameterNode)
   end
-  def no_keywords_parameter_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), operator_loc: T.unsafe(nil), keyword_loc: T.unsafe(nil)); end
+  def no_keywords_parameter_node(source: default_source, node_id: 0, location: default_location, flags: 0, operator_loc: location, keyword_loc: location); end
 
   sig do
     params(
@@ -5498,7 +5499,7 @@ module Prism::DSL
       maximum: Integer
     ).returns(Prism::NumberedParametersNode)
   end
-  def numbered_parameters_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), maximum: T.unsafe(nil)); end
+  def numbered_parameters_node(source: default_source, node_id: 0, location: default_location, flags: 0, maximum: 0); end
 
   sig do
     params(
@@ -5509,7 +5510,7 @@ module Prism::DSL
       number: Integer
     ).returns(Prism::NumberedReferenceReadNode)
   end
-  def numbered_reference_read_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), number: T.unsafe(nil)); end
+  def numbered_reference_read_node(source: default_source, node_id: 0, location: default_location, flags: 0, number: 0); end
 
   sig do
     params(
@@ -5522,7 +5523,7 @@ module Prism::DSL
       value: Prism::Node
     ).returns(Prism::OptionalKeywordParameterNode)
   end
-  def optional_keyword_parameter_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), value: T.unsafe(nil)); end
+  def optional_keyword_parameter_node(source: default_source, node_id: 0, location: default_location, flags: 0, name: :"", name_loc: location, value: default_node(source, location)); end
 
   sig do
     params(
@@ -5536,7 +5537,7 @@ module Prism::DSL
       value: Prism::Node
     ).returns(Prism::OptionalParameterNode)
   end
-  def optional_parameter_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), operator_loc: T.unsafe(nil), value: T.unsafe(nil)); end
+  def optional_parameter_node(source: default_source, node_id: 0, location: default_location, flags: 0, name: :"", name_loc: location, operator_loc: location, value: default_node(source, location)); end
 
   sig do
     params(
@@ -5549,7 +5550,7 @@ module Prism::DSL
       operator_loc: Prism::Location
     ).returns(Prism::OrNode)
   end
-  def or_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), left: T.unsafe(nil), right: T.unsafe(nil), operator_loc: T.unsafe(nil)); end
+  def or_node(source: default_source, node_id: 0, location: default_location, flags: 0, left: default_node(source, location), right: default_node(source, location), operator_loc: location); end
 
   sig { params(name: Symbol).returns(Integer) }
   def parameter_flag(name); end
@@ -5569,7 +5570,7 @@ module Prism::DSL
       block: T.nilable(Prism::BlockParameterNode)
     ).returns(Prism::ParametersNode)
   end
-  def parameters_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), requireds: T.unsafe(nil), optionals: T.unsafe(nil), rest: T.unsafe(nil), posts: T.unsafe(nil), keywords: T.unsafe(nil), keyword_rest: T.unsafe(nil), block: T.unsafe(nil)); end
+  def parameters_node(source: default_source, node_id: 0, location: default_location, flags: 0, requireds: [], optionals: [], rest: nil, posts: [], keywords: [], keyword_rest: nil, block: nil); end
 
   sig do
     params(
@@ -5582,7 +5583,7 @@ module Prism::DSL
       closing_loc: Prism::Location
     ).returns(Prism::ParenthesesNode)
   end
-  def parentheses_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), body: T.unsafe(nil), opening_loc: T.unsafe(nil), closing_loc: T.unsafe(nil)); end
+  def parentheses_node(source: default_source, node_id: 0, location: default_location, flags: 0, body: nil, opening_loc: location, closing_loc: location); end
 
   sig { params(name: Symbol).returns(Integer) }
   def parentheses_node_flag(name); end
@@ -5599,7 +5600,7 @@ module Prism::DSL
       rparen_loc: Prism::Location
     ).returns(Prism::PinnedExpressionNode)
   end
-  def pinned_expression_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), expression: T.unsafe(nil), operator_loc: T.unsafe(nil), lparen_loc: T.unsafe(nil), rparen_loc: T.unsafe(nil)); end
+  def pinned_expression_node(source: default_source, node_id: 0, location: default_location, flags: 0, expression: default_node(source, location), operator_loc: location, lparen_loc: location, rparen_loc: location); end
 
   sig do
     params(
@@ -5611,7 +5612,7 @@ module Prism::DSL
       operator_loc: Prism::Location
     ).returns(Prism::PinnedVariableNode)
   end
-  def pinned_variable_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), variable: T.unsafe(nil), operator_loc: T.unsafe(nil)); end
+  def pinned_variable_node(source: default_source, node_id: 0, location: default_location, flags: 0, variable: local_variable_read_node(source: source), operator_loc: location); end
 
   sig do
     params(
@@ -5625,7 +5626,7 @@ module Prism::DSL
       closing_loc: Prism::Location
     ).returns(Prism::PostExecutionNode)
   end
-  def post_execution_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), statements: T.unsafe(nil), keyword_loc: T.unsafe(nil), opening_loc: T.unsafe(nil), closing_loc: T.unsafe(nil)); end
+  def post_execution_node(source: default_source, node_id: 0, location: default_location, flags: 0, statements: nil, keyword_loc: location, opening_loc: location, closing_loc: location); end
 
   sig do
     params(
@@ -5639,7 +5640,7 @@ module Prism::DSL
       closing_loc: Prism::Location
     ).returns(Prism::PreExecutionNode)
   end
-  def pre_execution_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), statements: T.unsafe(nil), keyword_loc: T.unsafe(nil), opening_loc: T.unsafe(nil), closing_loc: T.unsafe(nil)); end
+  def pre_execution_node(source: default_source, node_id: 0, location: default_location, flags: 0, statements: nil, keyword_loc: location, opening_loc: location, closing_loc: location); end
 
   sig do
     params(
@@ -5651,7 +5652,7 @@ module Prism::DSL
       statements: Prism::StatementsNode
     ).returns(Prism::ProgramNode)
   end
-  def program_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), locals: T.unsafe(nil), statements: T.unsafe(nil)); end
+  def program_node(source: default_source, node_id: 0, location: default_location, flags: 0, locals: [], statements: statements_node(source: source)); end
 
   sig { params(name: Symbol).returns(Integer) }
   def range_flag(name); end
@@ -5667,7 +5668,7 @@ module Prism::DSL
       operator_loc: Prism::Location
     ).returns(Prism::RangeNode)
   end
-  def range_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), left: T.unsafe(nil), right: T.unsafe(nil), operator_loc: T.unsafe(nil)); end
+  def range_node(source: default_source, node_id: 0, location: default_location, flags: 0, left: nil, right: nil, operator_loc: location); end
 
   sig do
     params(
@@ -5679,7 +5680,7 @@ module Prism::DSL
       denominator: Integer
     ).returns(Prism::RationalNode)
   end
-  def rational_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), numerator: T.unsafe(nil), denominator: T.unsafe(nil)); end
+  def rational_node(source: default_source, node_id: 0, location: default_location, flags: 0, numerator: 0, denominator: 0); end
 
   sig do
     params(
@@ -5689,7 +5690,7 @@ module Prism::DSL
       flags: Integer
     ).returns(Prism::RedoNode)
   end
-  def redo_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil)); end
+  def redo_node(source: default_source, node_id: 0, location: default_location, flags: 0); end
 
   sig { params(name: Symbol).returns(Integer) }
   def regular_expression_flag(name); end
@@ -5706,7 +5707,7 @@ module Prism::DSL
       unescaped: String
     ).returns(Prism::RegularExpressionNode)
   end
-  def regular_expression_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), opening_loc: T.unsafe(nil), content_loc: T.unsafe(nil), closing_loc: T.unsafe(nil), unescaped: T.unsafe(nil)); end
+  def regular_expression_node(source: default_source, node_id: 0, location: default_location, flags: 0, opening_loc: location, content_loc: location, closing_loc: location, unescaped: ""); end
 
   sig do
     params(
@@ -5718,7 +5719,7 @@ module Prism::DSL
       name_loc: Prism::Location
     ).returns(Prism::RequiredKeywordParameterNode)
   end
-  def required_keyword_parameter_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil)); end
+  def required_keyword_parameter_node(source: default_source, node_id: 0, location: default_location, flags: 0, name: :"", name_loc: location); end
 
   sig do
     params(
@@ -5729,7 +5730,7 @@ module Prism::DSL
       name: Symbol
     ).returns(Prism::RequiredParameterNode)
   end
-  def required_parameter_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil)); end
+  def required_parameter_node(source: default_source, node_id: 0, location: default_location, flags: 0, name: :""); end
 
   sig do
     params(
@@ -5742,7 +5743,7 @@ module Prism::DSL
       rescue_expression: Prism::Node
     ).returns(Prism::RescueModifierNode)
   end
-  def rescue_modifier_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), expression: T.unsafe(nil), keyword_loc: T.unsafe(nil), rescue_expression: T.unsafe(nil)); end
+  def rescue_modifier_node(source: default_source, node_id: 0, location: default_location, flags: 0, expression: default_node(source, location), keyword_loc: location, rescue_expression: default_node(source, location)); end
 
   sig do
     params(
@@ -5759,7 +5760,7 @@ module Prism::DSL
       subsequent: T.nilable(Prism::RescueNode)
     ).returns(Prism::RescueNode)
   end
-  def rescue_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), keyword_loc: T.unsafe(nil), exceptions: T.unsafe(nil), operator_loc: T.unsafe(nil), reference: T.unsafe(nil), then_keyword_loc: T.unsafe(nil), statements: T.unsafe(nil), subsequent: T.unsafe(nil)); end
+  def rescue_node(source: default_source, node_id: 0, location: default_location, flags: 0, keyword_loc: location, exceptions: [], operator_loc: nil, reference: nil, then_keyword_loc: nil, statements: nil, subsequent: nil); end
 
   sig do
     params(
@@ -5772,7 +5773,7 @@ module Prism::DSL
       operator_loc: Prism::Location
     ).returns(Prism::RestParameterNode)
   end
-  def rest_parameter_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), operator_loc: T.unsafe(nil)); end
+  def rest_parameter_node(source: default_source, node_id: 0, location: default_location, flags: 0, name: nil, name_loc: nil, operator_loc: location); end
 
   sig do
     params(
@@ -5782,7 +5783,7 @@ module Prism::DSL
       flags: Integer
     ).returns(Prism::RetryNode)
   end
-  def retry_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil)); end
+  def retry_node(source: default_source, node_id: 0, location: default_location, flags: 0); end
 
   sig do
     params(
@@ -5794,7 +5795,7 @@ module Prism::DSL
       arguments: T.nilable(Prism::ArgumentsNode)
     ).returns(Prism::ReturnNode)
   end
-  def return_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), keyword_loc: T.unsafe(nil), arguments: T.unsafe(nil)); end
+  def return_node(source: default_source, node_id: 0, location: default_location, flags: 0, keyword_loc: location, arguments: nil); end
 
   sig do
     params(
@@ -5804,7 +5805,7 @@ module Prism::DSL
       flags: Integer
     ).returns(Prism::SelfNode)
   end
-  def self_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil)); end
+  def self_node(source: default_source, node_id: 0, location: default_location, flags: 0); end
 
   sig do
     params(
@@ -5815,7 +5816,7 @@ module Prism::DSL
       write: T.any(Prism::ConstantWriteNode, Prism::ConstantAndWriteNode, Prism::ConstantOrWriteNode, Prism::ConstantOperatorWriteNode, Prism::ConstantPathWriteNode, Prism::ConstantPathAndWriteNode, Prism::ConstantPathOrWriteNode, Prism::ConstantPathOperatorWriteNode)
     ).returns(Prism::ShareableConstantNode)
   end
-  def shareable_constant_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), write: T.unsafe(nil)); end
+  def shareable_constant_node(source: default_source, node_id: 0, location: default_location, flags: 0, write: constant_write_node(source: source)); end
 
   sig { params(name: Symbol).returns(Integer) }
   def shareable_constant_node_flag(name); end
@@ -5834,7 +5835,7 @@ module Prism::DSL
       end_keyword_loc: Prism::Location
     ).returns(Prism::SingletonClassNode)
   end
-  def singleton_class_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), locals: T.unsafe(nil), class_keyword_loc: T.unsafe(nil), operator_loc: T.unsafe(nil), expression: T.unsafe(nil), body: T.unsafe(nil), end_keyword_loc: T.unsafe(nil)); end
+  def singleton_class_node(source: default_source, node_id: 0, location: default_location, flags: 0, locals: [], class_keyword_loc: location, operator_loc: location, expression: default_node(source, location), body: nil, end_keyword_loc: location); end
 
   sig { params(string: String).returns(Prism::Source) }
   def source(string); end
@@ -5847,7 +5848,7 @@ module Prism::DSL
       flags: Integer
     ).returns(Prism::SourceEncodingNode)
   end
-  def source_encoding_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil)); end
+  def source_encoding_node(source: default_source, node_id: 0, location: default_location, flags: 0); end
 
   sig do
     params(
@@ -5858,7 +5859,7 @@ module Prism::DSL
       filepath: String
     ).returns(Prism::SourceFileNode)
   end
-  def source_file_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), filepath: T.unsafe(nil)); end
+  def source_file_node(source: default_source, node_id: 0, location: default_location, flags: 0, filepath: ""); end
 
   sig do
     params(
@@ -5868,7 +5869,7 @@ module Prism::DSL
       flags: Integer
     ).returns(Prism::SourceLineNode)
   end
-  def source_line_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil)); end
+  def source_line_node(source: default_source, node_id: 0, location: default_location, flags: 0); end
 
   sig do
     params(
@@ -5880,7 +5881,7 @@ module Prism::DSL
       expression: T.nilable(Prism::Node)
     ).returns(Prism::SplatNode)
   end
-  def splat_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), operator_loc: T.unsafe(nil), expression: T.unsafe(nil)); end
+  def splat_node(source: default_source, node_id: 0, location: default_location, flags: 0, operator_loc: location, expression: nil); end
 
   sig do
     params(
@@ -5891,7 +5892,7 @@ module Prism::DSL
       body: T::Array[Prism::Node]
     ).returns(Prism::StatementsNode)
   end
-  def statements_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), body: T.unsafe(nil)); end
+  def statements_node(source: default_source, node_id: 0, location: default_location, flags: 0, body: []); end
 
   sig { params(name: Symbol).returns(Integer) }
   def string_flag(name); end
@@ -5908,7 +5909,7 @@ module Prism::DSL
       unescaped: String
     ).returns(Prism::StringNode)
   end
-  def string_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), opening_loc: T.unsafe(nil), content_loc: T.unsafe(nil), closing_loc: T.unsafe(nil), unescaped: T.unsafe(nil)); end
+  def string_node(source: default_source, node_id: 0, location: default_location, flags: 0, opening_loc: nil, content_loc: location, closing_loc: nil, unescaped: ""); end
 
   sig do
     params(
@@ -5923,7 +5924,7 @@ module Prism::DSL
       block: T.nilable(T.any(Prism::BlockNode, Prism::BlockArgumentNode))
     ).returns(Prism::SuperNode)
   end
-  def super_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), keyword_loc: T.unsafe(nil), lparen_loc: T.unsafe(nil), arguments: T.unsafe(nil), rparen_loc: T.unsafe(nil), block: T.unsafe(nil)); end
+  def super_node(source: default_source, node_id: 0, location: default_location, flags: 0, keyword_loc: location, lparen_loc: nil, arguments: nil, rparen_loc: nil, block: nil); end
 
   sig { params(name: Symbol).returns(Integer) }
   def symbol_flag(name); end
@@ -5940,7 +5941,7 @@ module Prism::DSL
       unescaped: String
     ).returns(Prism::SymbolNode)
   end
-  def symbol_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), opening_loc: T.unsafe(nil), value_loc: T.unsafe(nil), closing_loc: T.unsafe(nil), unescaped: T.unsafe(nil)); end
+  def symbol_node(source: default_source, node_id: 0, location: default_location, flags: 0, opening_loc: nil, value_loc: nil, closing_loc: nil, unescaped: ""); end
 
   sig do
     params(
@@ -5950,7 +5951,7 @@ module Prism::DSL
       flags: Integer
     ).returns(Prism::TrueNode)
   end
-  def true_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil)); end
+  def true_node(source: default_source, node_id: 0, location: default_location, flags: 0); end
 
   sig do
     params(
@@ -5962,7 +5963,7 @@ module Prism::DSL
       keyword_loc: Prism::Location
     ).returns(Prism::UndefNode)
   end
-  def undef_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), names: T.unsafe(nil), keyword_loc: T.unsafe(nil)); end
+  def undef_node(source: default_source, node_id: 0, location: default_location, flags: 0, names: [], keyword_loc: location); end
 
   sig do
     params(
@@ -5978,7 +5979,7 @@ module Prism::DSL
       end_keyword_loc: T.nilable(Prism::Location)
     ).returns(Prism::UnlessNode)
   end
-  def unless_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), keyword_loc: T.unsafe(nil), predicate: T.unsafe(nil), then_keyword_loc: T.unsafe(nil), statements: T.unsafe(nil), else_clause: T.unsafe(nil), end_keyword_loc: T.unsafe(nil)); end
+  def unless_node(source: default_source, node_id: 0, location: default_location, flags: 0, keyword_loc: location, predicate: default_node(source, location), then_keyword_loc: nil, statements: nil, else_clause: nil, end_keyword_loc: nil); end
 
   sig do
     params(
@@ -5993,7 +5994,7 @@ module Prism::DSL
       statements: T.nilable(Prism::StatementsNode)
     ).returns(Prism::UntilNode)
   end
-  def until_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), keyword_loc: T.unsafe(nil), do_keyword_loc: T.unsafe(nil), closing_loc: T.unsafe(nil), predicate: T.unsafe(nil), statements: T.unsafe(nil)); end
+  def until_node(source: default_source, node_id: 0, location: default_location, flags: 0, keyword_loc: location, do_keyword_loc: nil, closing_loc: nil, predicate: default_node(source, location), statements: nil); end
 
   sig do
     params(
@@ -6007,7 +6008,7 @@ module Prism::DSL
       statements: T.nilable(Prism::StatementsNode)
     ).returns(Prism::WhenNode)
   end
-  def when_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), keyword_loc: T.unsafe(nil), conditions: T.unsafe(nil), then_keyword_loc: T.unsafe(nil), statements: T.unsafe(nil)); end
+  def when_node(source: default_source, node_id: 0, location: default_location, flags: 0, keyword_loc: location, conditions: [], then_keyword_loc: nil, statements: nil); end
 
   sig do
     params(
@@ -6022,7 +6023,7 @@ module Prism::DSL
       statements: T.nilable(Prism::StatementsNode)
     ).returns(Prism::WhileNode)
   end
-  def while_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), keyword_loc: T.unsafe(nil), do_keyword_loc: T.unsafe(nil), closing_loc: T.unsafe(nil), predicate: T.unsafe(nil), statements: T.unsafe(nil)); end
+  def while_node(source: default_source, node_id: 0, location: default_location, flags: 0, keyword_loc: location, do_keyword_loc: nil, closing_loc: nil, predicate: default_node(source, location), statements: nil); end
 
   sig do
     params(
@@ -6036,7 +6037,7 @@ module Prism::DSL
       unescaped: String
     ).returns(Prism::XStringNode)
   end
-  def x_string_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), opening_loc: T.unsafe(nil), content_loc: T.unsafe(nil), closing_loc: T.unsafe(nil), unescaped: T.unsafe(nil)); end
+  def x_string_node(source: default_source, node_id: 0, location: default_location, flags: 0, opening_loc: location, content_loc: location, closing_loc: location, unescaped: ""); end
 
   sig do
     params(
@@ -6050,7 +6051,7 @@ module Prism::DSL
       rparen_loc: T.nilable(Prism::Location)
     ).returns(Prism::YieldNode)
   end
-  def yield_node(source: T.unsafe(nil), node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), keyword_loc: T.unsafe(nil), lparen_loc: T.unsafe(nil), arguments: T.unsafe(nil), rparen_loc: T.unsafe(nil)); end
+  def yield_node(source: default_source, node_id: 0, location: default_location, flags: 0, keyword_loc: location, lparen_loc: nil, arguments: nil, rparen_loc: nil); end
 
   private
 
@@ -6123,7 +6124,7 @@ class Prism::DefNode < ::Prism::Node
       end_keyword_loc: T.nilable(Prism::Location)
     ).returns(Prism::DefNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), receiver: T.unsafe(nil), parameters: T.unsafe(nil), body: T.unsafe(nil), locals: T.unsafe(nil), def_keyword_loc: T.unsafe(nil), operator_loc: T.unsafe(nil), lparen_loc: T.unsafe(nil), rparen_loc: T.unsafe(nil), equal_loc: T.unsafe(nil), end_keyword_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, name: self.name, name_loc: self.name_loc, receiver: self.receiver, parameters: self.parameters, body: self.body, locals: self.locals, def_keyword_loc: self.def_keyword_loc, operator_loc: self.operator_loc, lparen_loc: self.lparen_loc, rparen_loc: self.rparen_loc, equal_loc: self.equal_loc, end_keyword_loc: self.end_keyword_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -6246,7 +6247,7 @@ class Prism::DefinedNode < ::Prism::Node
       keyword_loc: Prism::Location
     ).returns(Prism::DefinedNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), lparen_loc: T.unsafe(nil), value: T.unsafe(nil), rparen_loc: T.unsafe(nil), keyword_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, lparen_loc: self.lparen_loc, value: self.value, rparen_loc: self.rparen_loc, keyword_loc: self.keyword_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -6933,7 +6934,7 @@ class Prism::ElseNode < ::Prism::Node
       end_keyword_loc: T.nilable(Prism::Location)
     ).returns(Prism::ElseNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), else_keyword_loc: T.unsafe(nil), statements: T.unsafe(nil), end_keyword_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, else_keyword_loc: self.else_keyword_loc, statements: self.statements, end_keyword_loc: self.end_keyword_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -7027,7 +7028,7 @@ class Prism::EmbeddedStatementsNode < ::Prism::Node
       closing_loc: Prism::Location
     ).returns(Prism::EmbeddedStatementsNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), opening_loc: T.unsafe(nil), statements: T.unsafe(nil), closing_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, opening_loc: self.opening_loc, statements: self.statements, closing_loc: self.closing_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -7099,7 +7100,7 @@ class Prism::EmbeddedVariableNode < ::Prism::Node
       variable: T.any(Prism::InstanceVariableReadNode, Prism::ClassVariableReadNode, Prism::GlobalVariableReadNode, Prism::BackReferenceReadNode, Prism::NumberedReferenceReadNode)
     ).returns(Prism::EmbeddedVariableNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), operator_loc: T.unsafe(nil), variable: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, operator_loc: self.operator_loc, variable: self.variable); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -7180,7 +7181,7 @@ class Prism::EnsureNode < ::Prism::Node
       end_keyword_loc: Prism::Location
     ).returns(Prism::EnsureNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), ensure_keyword_loc: T.unsafe(nil), statements: T.unsafe(nil), end_keyword_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, ensure_keyword_loc: self.ensure_keyword_loc, statements: self.statements, end_keyword_loc: self.end_keyword_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -7241,7 +7242,7 @@ class Prism::FalseNode < ::Prism::Node
   def compact_child_nodes; end
 
   sig { params(node_id: Integer, location: Prism::Location, flags: Integer).returns(Prism::FalseNode) }
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -7318,7 +7319,7 @@ class Prism::FindPatternNode < ::Prism::Node
       closing_loc: T.nilable(Prism::Location)
     ).returns(Prism::FindPatternNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), constant: T.unsafe(nil), left: T.unsafe(nil), requireds: T.unsafe(nil), right: T.unsafe(nil), opening_loc: T.unsafe(nil), closing_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, constant: self.constant, left: self.left, requireds: self.requireds, right: self.right, opening_loc: self.opening_loc, closing_loc: self.closing_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -7398,7 +7399,7 @@ class Prism::FlipFlopNode < ::Prism::Node
       operator_loc: Prism::Location
     ).returns(Prism::FlipFlopNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), left: T.unsafe(nil), right: T.unsafe(nil), operator_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, left: self.left, right: self.right, operator_loc: self.operator_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -7458,7 +7459,7 @@ class Prism::FloatNode < ::Prism::Node
   def compact_child_nodes; end
 
   sig { params(node_id: Integer, location: Prism::Location, flags: Integer, value: Float).returns(Prism::FloatNode) }
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), value: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, value: self.value); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -7534,7 +7535,7 @@ class Prism::ForNode < ::Prism::Node
       end_keyword_loc: Prism::Location
     ).returns(Prism::ForNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), index: T.unsafe(nil), collection: T.unsafe(nil), statements: T.unsafe(nil), for_keyword_loc: T.unsafe(nil), in_keyword_loc: T.unsafe(nil), do_keyword_loc: T.unsafe(nil), end_keyword_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, index: self.index, collection: self.collection, statements: self.statements, for_keyword_loc: self.for_keyword_loc, in_keyword_loc: self.in_keyword_loc, do_keyword_loc: self.do_keyword_loc, end_keyword_loc: self.end_keyword_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -7614,7 +7615,7 @@ class Prism::ForwardingArgumentsNode < ::Prism::Node
   def compact_child_nodes; end
 
   sig { params(node_id: Integer, location: Prism::Location, flags: Integer).returns(Prism::ForwardingArgumentsNode) }
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -7657,7 +7658,7 @@ class Prism::ForwardingParameterNode < ::Prism::Node
   def compact_child_nodes; end
 
   sig { params(node_id: Integer, location: Prism::Location, flags: Integer).returns(Prism::ForwardingParameterNode) }
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -7718,7 +7719,7 @@ class Prism::ForwardingSuperNode < ::Prism::Node
       block: T.nilable(Prism::BlockNode)
     ).returns(Prism::ForwardingSuperNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), block: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, block: self.block); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -7782,7 +7783,7 @@ class Prism::GlobalVariableAndWriteNode < ::Prism::Node
       value: Prism::Node
     ).returns(Prism::GlobalVariableAndWriteNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), operator_loc: T.unsafe(nil), value: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, name: self.name, name_loc: self.name_loc, operator_loc: self.operator_loc, value: self.value); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -7873,7 +7874,7 @@ class Prism::GlobalVariableOperatorWriteNode < ::Prism::Node
       binary_operator: Symbol
     ).returns(Prism::GlobalVariableOperatorWriteNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), binary_operator_loc: T.unsafe(nil), value: T.unsafe(nil), binary_operator: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, name: self.name, name_loc: self.name_loc, binary_operator_loc: self.binary_operator_loc, value: self.value, binary_operator: self.binary_operator); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -7952,7 +7953,7 @@ class Prism::GlobalVariableOrWriteNode < ::Prism::Node
       value: Prism::Node
     ).returns(Prism::GlobalVariableOrWriteNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), operator_loc: T.unsafe(nil), value: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, name: self.name, name_loc: self.name_loc, operator_loc: self.operator_loc, value: self.value); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -8021,7 +8022,7 @@ class Prism::GlobalVariableReadNode < ::Prism::Node
       name: Symbol
     ).returns(Prism::GlobalVariableReadNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, name: self.name); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -8074,7 +8075,7 @@ class Prism::GlobalVariableTargetNode < ::Prism::Node
       name: Symbol
     ).returns(Prism::GlobalVariableTargetNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, name: self.name); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -8141,7 +8142,7 @@ class Prism::GlobalVariableWriteNode < ::Prism::Node
       operator_loc: Prism::Location
     ).returns(Prism::GlobalVariableWriteNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), value: T.unsafe(nil), operator_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, name: self.name, name_loc: self.name_loc, value: self.value, operator_loc: self.operator_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -8227,7 +8228,7 @@ class Prism::HashNode < ::Prism::Node
       closing_loc: Prism::Location
     ).returns(Prism::HashNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), opening_loc: T.unsafe(nil), elements: T.unsafe(nil), closing_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, opening_loc: self.opening_loc, elements: self.elements, closing_loc: self.closing_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -8314,7 +8315,7 @@ class Prism::HashPatternNode < ::Prism::Node
       closing_loc: T.nilable(Prism::Location)
     ).returns(Prism::HashPatternNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), constant: T.unsafe(nil), elements: T.unsafe(nil), rest: T.unsafe(nil), opening_loc: T.unsafe(nil), closing_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, constant: self.constant, elements: self.elements, rest: self.rest, opening_loc: self.opening_loc, closing_loc: self.closing_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -8403,7 +8404,7 @@ class Prism::IfNode < ::Prism::Node
       end_keyword_loc: T.nilable(Prism::Location)
     ).returns(Prism::IfNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), if_keyword_loc: T.unsafe(nil), predicate: T.unsafe(nil), then_keyword_loc: T.unsafe(nil), statements: T.unsafe(nil), subsequent: T.unsafe(nil), end_keyword_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, if_keyword_loc: self.if_keyword_loc, predicate: self.predicate, then_keyword_loc: self.then_keyword_loc, statements: self.statements, subsequent: self.subsequent, end_keyword_loc: self.end_keyword_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -8494,7 +8495,7 @@ class Prism::ImaginaryNode < ::Prism::Node
       numeric: T.any(Prism::FloatNode, Prism::IntegerNode, Prism::RationalNode)
     ).returns(Prism::ImaginaryNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), numeric: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, numeric: self.numeric); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -8558,7 +8559,7 @@ class Prism::ImplicitNode < ::Prism::Node
       value: T.any(Prism::LocalVariableReadNode, Prism::CallNode, Prism::ConstantReadNode, Prism::LocalVariableTargetNode)
     ).returns(Prism::ImplicitNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), value: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, value: self.value); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -8606,7 +8607,7 @@ class Prism::ImplicitRestNode < ::Prism::Node
   def compact_child_nodes; end
 
   sig { params(node_id: Integer, location: Prism::Location, flags: Integer).returns(Prism::ImplicitRestNode) }
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -8670,7 +8671,7 @@ class Prism::InNode < ::Prism::Node
       then_loc: T.nilable(Prism::Location)
     ).returns(Prism::InNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), pattern: T.unsafe(nil), statements: T.unsafe(nil), in_loc: T.unsafe(nil), then_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, pattern: self.pattern, statements: self.statements, in_loc: self.in_loc, then_loc: self.then_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -8784,7 +8785,7 @@ class Prism::IndexAndWriteNode < ::Prism::Node
       value: Prism::Node
     ).returns(Prism::IndexAndWriteNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), receiver: T.unsafe(nil), call_operator_loc: T.unsafe(nil), opening_loc: T.unsafe(nil), arguments: T.unsafe(nil), closing_loc: T.unsafe(nil), block: T.unsafe(nil), operator_loc: T.unsafe(nil), value: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, receiver: self.receiver, call_operator_loc: self.call_operator_loc, opening_loc: self.opening_loc, arguments: self.arguments, closing_loc: self.closing_loc, block: self.block, operator_loc: self.operator_loc, value: self.value); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -8917,7 +8918,7 @@ class Prism::IndexOperatorWriteNode < ::Prism::Node
       value: Prism::Node
     ).returns(Prism::IndexOperatorWriteNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), receiver: T.unsafe(nil), call_operator_loc: T.unsafe(nil), opening_loc: T.unsafe(nil), arguments: T.unsafe(nil), closing_loc: T.unsafe(nil), block: T.unsafe(nil), binary_operator: T.unsafe(nil), binary_operator_loc: T.unsafe(nil), value: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, receiver: self.receiver, call_operator_loc: self.call_operator_loc, opening_loc: self.opening_loc, arguments: self.arguments, closing_loc: self.closing_loc, block: self.block, binary_operator: self.binary_operator, binary_operator_loc: self.binary_operator_loc, value: self.value); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -9039,7 +9040,7 @@ class Prism::IndexOrWriteNode < ::Prism::Node
       value: Prism::Node
     ).returns(Prism::IndexOrWriteNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), receiver: T.unsafe(nil), call_operator_loc: T.unsafe(nil), opening_loc: T.unsafe(nil), arguments: T.unsafe(nil), closing_loc: T.unsafe(nil), block: T.unsafe(nil), operator_loc: T.unsafe(nil), value: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, receiver: self.receiver, call_operator_loc: self.call_operator_loc, opening_loc: self.opening_loc, arguments: self.arguments, closing_loc: self.closing_loc, block: self.block, operator_loc: self.operator_loc, value: self.value); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -9152,7 +9153,7 @@ class Prism::IndexTargetNode < ::Prism::Node
       block: T.nilable(Prism::BlockArgumentNode)
     ).returns(Prism::IndexTargetNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), receiver: T.unsafe(nil), opening_loc: T.unsafe(nil), arguments: T.unsafe(nil), closing_loc: T.unsafe(nil), block: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, receiver: self.receiver, opening_loc: self.opening_loc, arguments: self.arguments, closing_loc: self.closing_loc, block: self.block); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -9207,7 +9208,7 @@ end
 
 class Prism::InspectVisitor < ::Prism::Visitor
   sig { params(indent: String).void }
-  def initialize(indent = T.unsafe(nil)); end
+  def initialize(indent = ""); end
 
   def commands; end
 
@@ -9424,7 +9425,7 @@ class Prism::InstanceVariableAndWriteNode < ::Prism::Node
       value: Prism::Node
     ).returns(Prism::InstanceVariableAndWriteNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), operator_loc: T.unsafe(nil), value: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, name: self.name, name_loc: self.name_loc, operator_loc: self.operator_loc, value: self.value); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -9515,7 +9516,7 @@ class Prism::InstanceVariableOperatorWriteNode < ::Prism::Node
       binary_operator: Symbol
     ).returns(Prism::InstanceVariableOperatorWriteNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), binary_operator_loc: T.unsafe(nil), value: T.unsafe(nil), binary_operator: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, name: self.name, name_loc: self.name_loc, binary_operator_loc: self.binary_operator_loc, value: self.value, binary_operator: self.binary_operator); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -9594,7 +9595,7 @@ class Prism::InstanceVariableOrWriteNode < ::Prism::Node
       value: Prism::Node
     ).returns(Prism::InstanceVariableOrWriteNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), operator_loc: T.unsafe(nil), value: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, name: self.name, name_loc: self.name_loc, operator_loc: self.operator_loc, value: self.value); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -9663,7 +9664,7 @@ class Prism::InstanceVariableReadNode < ::Prism::Node
       name: Symbol
     ).returns(Prism::InstanceVariableReadNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, name: self.name); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -9716,7 +9717,7 @@ class Prism::InstanceVariableTargetNode < ::Prism::Node
       name: Symbol
     ).returns(Prism::InstanceVariableTargetNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, name: self.name); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -9783,7 +9784,7 @@ class Prism::InstanceVariableWriteNode < ::Prism::Node
       operator_loc: Prism::Location
     ).returns(Prism::InstanceVariableWriteNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), value: T.unsafe(nil), operator_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, name: self.name, name_loc: self.name_loc, value: self.value, operator_loc: self.operator_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -9870,7 +9871,7 @@ class Prism::IntegerNode < ::Prism::Node
       value: Integer
     ).returns(Prism::IntegerNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), value: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, value: self.value); end
 
   sig { returns(T::Boolean) }
   def decimal?; end
@@ -9955,7 +9956,7 @@ class Prism::InterpolatedMatchLastLineNode < ::Prism::Node
       closing_loc: Prism::Location
     ).returns(Prism::InterpolatedMatchLastLineNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), opening_loc: T.unsafe(nil), parts: T.unsafe(nil), closing_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, opening_loc: self.opening_loc, parts: self.parts, closing_loc: self.closing_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -10075,7 +10076,7 @@ class Prism::InterpolatedRegularExpressionNode < ::Prism::Node
       closing_loc: Prism::Location
     ).returns(Prism::InterpolatedRegularExpressionNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), opening_loc: T.unsafe(nil), parts: T.unsafe(nil), closing_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, opening_loc: self.opening_loc, parts: self.parts, closing_loc: self.closing_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -10192,7 +10193,7 @@ class Prism::InterpolatedStringNode < ::Prism::Node
       closing_loc: T.nilable(Prism::Location)
     ).returns(Prism::InterpolatedStringNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), opening_loc: T.unsafe(nil), parts: T.unsafe(nil), closing_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, opening_loc: self.opening_loc, parts: self.parts, closing_loc: self.closing_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -10291,7 +10292,7 @@ class Prism::InterpolatedSymbolNode < ::Prism::Node
       closing_loc: T.nilable(Prism::Location)
     ).returns(Prism::InterpolatedSymbolNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), opening_loc: T.unsafe(nil), parts: T.unsafe(nil), closing_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, opening_loc: self.opening_loc, parts: self.parts, closing_loc: self.closing_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -10375,7 +10376,7 @@ class Prism::InterpolatedXStringNode < ::Prism::Node
       closing_loc: Prism::Location
     ).returns(Prism::InterpolatedXStringNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), opening_loc: T.unsafe(nil), parts: T.unsafe(nil), closing_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, opening_loc: self.opening_loc, parts: self.parts, closing_loc: self.closing_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -10435,7 +10436,7 @@ class Prism::ItLocalVariableReadNode < ::Prism::Node
   def compact_child_nodes; end
 
   sig { params(node_id: Integer, location: Prism::Location, flags: Integer).returns(Prism::ItLocalVariableReadNode) }
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -10478,7 +10479,7 @@ class Prism::ItParametersNode < ::Prism::Node
   def compact_child_nodes; end
 
   sig { params(node_id: Integer, location: Prism::Location, flags: Integer).returns(Prism::ItParametersNode) }
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -10536,7 +10537,7 @@ class Prism::KeywordHashNode < ::Prism::Node
       elements: T::Array[T.any(Prism::AssocNode, Prism::AssocSplatNode)]
     ).returns(Prism::KeywordHashNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), elements: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, elements: self.elements); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -10609,7 +10610,7 @@ class Prism::KeywordRestParameterNode < ::Prism::Node
       operator_loc: Prism::Location
     ).returns(Prism::KeywordRestParameterNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), operator_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, name: self.name, name_loc: self.name_loc, operator_loc: self.operator_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -10704,7 +10705,7 @@ class Prism::LambdaNode < ::Prism::Node
       body: T.nilable(T.any(Prism::StatementsNode, Prism::BeginNode))
     ).returns(Prism::LambdaNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), locals: T.unsafe(nil), operator_loc: T.unsafe(nil), opening_loc: T.unsafe(nil), closing_loc: T.unsafe(nil), parameters: T.unsafe(nil), body: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, locals: self.locals, operator_loc: self.operator_loc, opening_loc: self.opening_loc, closing_loc: self.closing_loc, parameters: self.parameters, body: self.body); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -10815,7 +10816,7 @@ class Prism::LexCompat::Token < ::BasicObject
   def ==(other); end
   def event; end
   def location; end
-  def method_missing(name, *_arg1, **_arg2, &_arg3); end
+  def method_missing(name, *, **, &); end
   def state; end
   def value; end
 
@@ -10887,7 +10888,7 @@ class Prism::LocalVariableAndWriteNode < ::Prism::Node
       depth: Integer
     ).returns(Prism::LocalVariableAndWriteNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name_loc: T.unsafe(nil), operator_loc: T.unsafe(nil), value: T.unsafe(nil), name: T.unsafe(nil), depth: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, name_loc: self.name_loc, operator_loc: self.operator_loc, value: self.value, name: self.name, depth: self.depth); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -10983,7 +10984,7 @@ class Prism::LocalVariableOperatorWriteNode < ::Prism::Node
       depth: Integer
     ).returns(Prism::LocalVariableOperatorWriteNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name_loc: T.unsafe(nil), binary_operator_loc: T.unsafe(nil), value: T.unsafe(nil), name: T.unsafe(nil), binary_operator: T.unsafe(nil), depth: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, name_loc: self.name_loc, binary_operator_loc: self.binary_operator_loc, value: self.value, name: self.name, binary_operator: self.binary_operator, depth: self.depth); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -11067,7 +11068,7 @@ class Prism::LocalVariableOrWriteNode < ::Prism::Node
       depth: Integer
     ).returns(Prism::LocalVariableOrWriteNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name_loc: T.unsafe(nil), operator_loc: T.unsafe(nil), value: T.unsafe(nil), name: T.unsafe(nil), depth: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, name_loc: self.name_loc, operator_loc: self.operator_loc, value: self.value, name: self.name, depth: self.depth); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -11149,7 +11150,7 @@ class Prism::LocalVariableReadNode < ::Prism::Node
       depth: Integer
     ).returns(Prism::LocalVariableReadNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), depth: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, name: self.name, depth: self.depth); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -11215,7 +11216,7 @@ class Prism::LocalVariableTargetNode < ::Prism::Node
       depth: Integer
     ).returns(Prism::LocalVariableTargetNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), depth: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, name: self.name, depth: self.depth); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -11287,7 +11288,7 @@ class Prism::LocalVariableWriteNode < ::Prism::Node
       operator_loc: Prism::Location
     ).returns(Prism::LocalVariableWriteNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), depth: T.unsafe(nil), name_loc: T.unsafe(nil), value: T.unsafe(nil), operator_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, name: self.name, depth: self.depth, name_loc: self.name_loc, value: self.value, operator_loc: self.operator_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -11377,7 +11378,7 @@ class Prism::Location
   def comments; end
 
   sig { params(source: Prism::Source, start_offset: Integer, length: Integer).returns(Prism::Location) }
-  def copy(source: T.unsafe(nil), start_offset: T.unsafe(nil), length: T.unsafe(nil)); end
+  def copy(source: self.source, start_offset: self.start_offset, length: self.length); end
 
   sig { params(keys: T.nilable(T::Array[Symbol])).returns(T::Hash[Symbol, T.untyped]) }
   def deconstruct_keys(keys); end
@@ -11389,10 +11390,10 @@ class Prism::Location
   def end_character_offset; end
 
   sig { params(encoding: Encoding).returns(Integer) }
-  def end_code_units_column(encoding = T.unsafe(nil)); end
+  def end_code_units_column(encoding = Encoding::UTF_16LE); end
 
   sig { params(encoding: Encoding).returns(Integer) }
-  def end_code_units_offset(encoding = T.unsafe(nil)); end
+  def end_code_units_offset(encoding = Encoding::UTF_16LE); end
 
   sig { returns(Integer) }
   def end_column; end
@@ -11436,10 +11437,10 @@ class Prism::Location
   def start_character_offset; end
 
   sig { params(encoding: Encoding).returns(Integer) }
-  def start_code_units_column(encoding = T.unsafe(nil)); end
+  def start_code_units_column(encoding = Encoding::UTF_16LE); end
 
   sig { params(encoding: Encoding).returns(Integer) }
-  def start_code_units_offset(encoding = T.unsafe(nil)); end
+  def start_code_units_offset(encoding = Encoding::UTF_16LE); end
 
   sig { returns(Integer) }
   def start_column; end
@@ -11550,7 +11551,7 @@ class Prism::MatchLastLineNode < ::Prism::Node
       unescaped: String
     ).returns(Prism::MatchLastLineNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), opening_loc: T.unsafe(nil), content_loc: T.unsafe(nil), closing_loc: T.unsafe(nil), unescaped: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, opening_loc: self.opening_loc, content_loc: self.content_loc, closing_loc: self.closing_loc, unescaped: self.unescaped); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -11658,7 +11659,7 @@ class Prism::MatchPredicateNode < ::Prism::Node
       operator_loc: Prism::Location
     ).returns(Prism::MatchPredicateNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), value: T.unsafe(nil), pattern: T.unsafe(nil), operator_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, value: self.value, pattern: self.pattern, operator_loc: self.operator_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -11734,7 +11735,7 @@ class Prism::MatchRequiredNode < ::Prism::Node
       operator_loc: Prism::Location
     ).returns(Prism::MatchRequiredNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), value: T.unsafe(nil), pattern: T.unsafe(nil), operator_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, value: self.value, pattern: self.pattern, operator_loc: self.operator_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -11811,7 +11812,7 @@ class Prism::MatchWriteNode < ::Prism::Node
       targets: T::Array[Prism::LocalVariableTargetNode]
     ).returns(Prism::MatchWriteNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), call: T.unsafe(nil), targets: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, call: self.call, targets: self.targets); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -11857,7 +11858,7 @@ class Prism::MissingNode < ::Prism::Node
   def compact_child_nodes; end
 
   sig { params(node_id: Integer, location: Prism::Location, flags: Integer).returns(Prism::MissingNode) }
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -11931,7 +11932,7 @@ class Prism::ModuleNode < ::Prism::Node
       name: Symbol
     ).returns(Prism::ModuleNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), locals: T.unsafe(nil), module_keyword_loc: T.unsafe(nil), constant_path: T.unsafe(nil), body: T.unsafe(nil), end_keyword_loc: T.unsafe(nil), name: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, locals: self.locals, module_keyword_loc: self.module_keyword_loc, constant_path: self.constant_path, body: self.body, end_keyword_loc: self.end_keyword_loc, name: self.name); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -12018,7 +12019,7 @@ class Prism::MultiTargetNode < ::Prism::Node
       rparen_loc: T.nilable(Prism::Location)
     ).returns(Prism::MultiTargetNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), lefts: T.unsafe(nil), rest: T.unsafe(nil), rights: T.unsafe(nil), lparen_loc: T.unsafe(nil), rparen_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, lefts: self.lefts, rest: self.rest, rights: self.rights, lparen_loc: self.lparen_loc, rparen_loc: self.rparen_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -12116,7 +12117,7 @@ class Prism::MultiWriteNode < ::Prism::Node
       value: Prism::Node
     ).returns(Prism::MultiWriteNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), lefts: T.unsafe(nil), rest: T.unsafe(nil), rights: T.unsafe(nil), lparen_loc: T.unsafe(nil), rparen_loc: T.unsafe(nil), operator_loc: T.unsafe(nil), value: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, lefts: self.lefts, rest: self.rest, rights: self.rights, lparen_loc: self.lparen_loc, rparen_loc: self.rparen_loc, operator_loc: self.operator_loc, value: self.value); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -12371,7 +12372,7 @@ class Prism::NextNode < ::Prism::Node
       keyword_loc: Prism::Location
     ).returns(Prism::NextNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), arguments: T.unsafe(nil), keyword_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, arguments: self.arguments, keyword_loc: self.keyword_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -12422,7 +12423,7 @@ class Prism::NilNode < ::Prism::Node
   def compact_child_nodes; end
 
   sig { params(node_id: Integer, location: Prism::Location, flags: Integer).returns(Prism::NilNode) }
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -12482,7 +12483,7 @@ class Prism::NoKeywordsParameterNode < ::Prism::Node
       keyword_loc: Prism::Location
     ).returns(Prism::NoKeywordsParameterNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), operator_loc: T.unsafe(nil), keyword_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, operator_loc: self.operator_loc, keyword_loc: self.keyword_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -12681,7 +12682,7 @@ class Prism::NumberedParametersNode < ::Prism::Node
       maximum: Integer
     ).returns(Prism::NumberedParametersNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), maximum: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, maximum: self.maximum); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -12742,7 +12743,7 @@ class Prism::NumberedReferenceReadNode < ::Prism::Node
       number: Integer
     ).returns(Prism::NumberedReferenceReadNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), number: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, number: self.number); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -12807,7 +12808,7 @@ class Prism::OptionalKeywordParameterNode < ::Prism::Node
       value: Prism::Node
     ).returns(Prism::OptionalKeywordParameterNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), value: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, name: self.name, name_loc: self.name_loc, value: self.value); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -12885,7 +12886,7 @@ class Prism::OptionalParameterNode < ::Prism::Node
       value: Prism::Node
     ).returns(Prism::OptionalParameterNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), operator_loc: T.unsafe(nil), value: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, name: self.name, name_loc: self.name_loc, operator_loc: self.operator_loc, value: self.value); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -12968,7 +12969,7 @@ class Prism::OrNode < ::Prism::Node
       operator_loc: Prism::Location
     ).returns(Prism::OrNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), left: T.unsafe(nil), right: T.unsafe(nil), operator_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, left: self.left, right: self.right, operator_loc: self.operator_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -13138,7 +13139,7 @@ class Prism::ParametersNode < ::Prism::Node
       block: T.nilable(Prism::BlockParameterNode)
     ).returns(Prism::ParametersNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), requireds: T.unsafe(nil), optionals: T.unsafe(nil), rest: T.unsafe(nil), posts: T.unsafe(nil), keywords: T.unsafe(nil), keyword_rest: T.unsafe(nil), block: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, requireds: self.requireds, optionals: self.optionals, rest: self.rest, posts: self.posts, keywords: self.keywords, keyword_rest: self.keyword_rest, block: self.block); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -13234,7 +13235,7 @@ class Prism::ParenthesesNode < ::Prism::Node
       closing_loc: Prism::Location
     ).returns(Prism::ParenthesesNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), body: T.unsafe(nil), opening_loc: T.unsafe(nil), closing_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, body: self.body, opening_loc: self.opening_loc, closing_loc: self.closing_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -13489,7 +13490,7 @@ class Prism::PinnedExpressionNode < ::Prism::Node
       rparen_loc: Prism::Location
     ).returns(Prism::PinnedExpressionNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), expression: T.unsafe(nil), operator_loc: T.unsafe(nil), lparen_loc: T.unsafe(nil), rparen_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, expression: self.expression, operator_loc: self.operator_loc, lparen_loc: self.lparen_loc, rparen_loc: self.rparen_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -13574,7 +13575,7 @@ class Prism::PinnedVariableNode < ::Prism::Node
       operator_loc: Prism::Location
     ).returns(Prism::PinnedVariableNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), variable: T.unsafe(nil), operator_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, variable: self.variable, operator_loc: self.operator_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -13657,7 +13658,7 @@ class Prism::PostExecutionNode < ::Prism::Node
       closing_loc: Prism::Location
     ).returns(Prism::PostExecutionNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), statements: T.unsafe(nil), keyword_loc: T.unsafe(nil), opening_loc: T.unsafe(nil), closing_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, statements: self.statements, keyword_loc: self.keyword_loc, opening_loc: self.opening_loc, closing_loc: self.closing_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -13746,7 +13747,7 @@ class Prism::PreExecutionNode < ::Prism::Node
       closing_loc: Prism::Location
     ).returns(Prism::PreExecutionNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), statements: T.unsafe(nil), keyword_loc: T.unsafe(nil), opening_loc: T.unsafe(nil), closing_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, statements: self.statements, keyword_loc: self.keyword_loc, opening_loc: self.opening_loc, closing_loc: self.closing_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -13825,7 +13826,7 @@ class Prism::ProgramNode < ::Prism::Node
       statements: Prism::StatementsNode
     ).returns(Prism::ProgramNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), locals: T.unsafe(nil), statements: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, locals: self.locals, statements: self.statements); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -13898,7 +13899,7 @@ class Prism::RangeNode < ::Prism::Node
       operator_loc: Prism::Location
     ).returns(Prism::RangeNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), left: T.unsafe(nil), right: T.unsafe(nil), operator_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, left: self.left, right: self.right, operator_loc: self.operator_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -13978,7 +13979,7 @@ class Prism::RationalNode < ::Prism::Node
       denominator: Integer
     ).returns(Prism::RationalNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), numerator: T.unsafe(nil), denominator: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, numerator: self.numerator, denominator: self.denominator); end
 
   sig { returns(T::Boolean) }
   def decimal?; end
@@ -14041,7 +14042,7 @@ class Prism::RedoNode < ::Prism::Node
   def compact_child_nodes; end
 
   sig { params(node_id: Integer, location: Prism::Location, flags: Integer).returns(Prism::RedoNode) }
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -14173,7 +14174,7 @@ class Prism::RegularExpressionNode < ::Prism::Node
       unescaped: String
     ).returns(Prism::RegularExpressionNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), opening_loc: T.unsafe(nil), content_loc: T.unsafe(nil), closing_loc: T.unsafe(nil), unescaped: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, opening_loc: self.opening_loc, content_loc: self.content_loc, closing_loc: self.closing_loc, unescaped: self.unescaped); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -14436,7 +14437,7 @@ class Prism::RequiredKeywordParameterNode < ::Prism::Node
       name_loc: Prism::Location
     ).returns(Prism::RequiredKeywordParameterNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, name: self.name, name_loc: self.name_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -14497,7 +14498,7 @@ class Prism::RequiredParameterNode < ::Prism::Node
       name: Symbol
     ).returns(Prism::RequiredParameterNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, name: self.name); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -14565,7 +14566,7 @@ class Prism::RescueModifierNode < ::Prism::Node
       rescue_expression: Prism::Node
     ).returns(Prism::RescueModifierNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), expression: T.unsafe(nil), keyword_loc: T.unsafe(nil), rescue_expression: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, expression: self.expression, keyword_loc: self.keyword_loc, rescue_expression: self.rescue_expression); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -14653,7 +14654,7 @@ class Prism::RescueNode < ::Prism::Node
       subsequent: T.nilable(Prism::RescueNode)
     ).returns(Prism::RescueNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), keyword_loc: T.unsafe(nil), exceptions: T.unsafe(nil), operator_loc: T.unsafe(nil), reference: T.unsafe(nil), then_keyword_loc: T.unsafe(nil), statements: T.unsafe(nil), subsequent: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, keyword_loc: self.keyword_loc, exceptions: self.exceptions, operator_loc: self.operator_loc, reference: self.reference, then_keyword_loc: self.then_keyword_loc, statements: self.statements, subsequent: self.subsequent); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -14751,7 +14752,7 @@ class Prism::RestParameterNode < ::Prism::Node
       operator_loc: Prism::Location
     ).returns(Prism::RestParameterNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), name: T.unsafe(nil), name_loc: T.unsafe(nil), operator_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, name: self.name, name_loc: self.name_loc, operator_loc: self.operator_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -14863,7 +14864,7 @@ class Prism::RetryNode < ::Prism::Node
   def compact_child_nodes; end
 
   sig { params(node_id: Integer, location: Prism::Location, flags: Integer).returns(Prism::RetryNode) }
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -14926,7 +14927,7 @@ class Prism::ReturnNode < ::Prism::Node
       arguments: T.nilable(Prism::ArgumentsNode)
     ).returns(Prism::ReturnNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), keyword_loc: T.unsafe(nil), arguments: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, keyword_loc: self.keyword_loc, arguments: self.arguments); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -14988,7 +14989,7 @@ class Prism::SelfNode < ::Prism::Node
   def compact_child_nodes; end
 
   sig { params(node_id: Integer, location: Prism::Location, flags: Integer).returns(Prism::SelfNode) }
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -15105,7 +15106,7 @@ class Prism::ShareableConstantNode < ::Prism::Node
       write: T.any(Prism::ConstantWriteNode, Prism::ConstantAndWriteNode, Prism::ConstantOrWriteNode, Prism::ConstantOperatorWriteNode, Prism::ConstantPathWriteNode, Prism::ConstantPathAndWriteNode, Prism::ConstantPathOrWriteNode, Prism::ConstantPathOperatorWriteNode)
     ).returns(Prism::ShareableConstantNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), write: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, write: self.write); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -15203,7 +15204,7 @@ class Prism::SingletonClassNode < ::Prism::Node
       end_keyword_loc: Prism::Location
     ).returns(Prism::SingletonClassNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), locals: T.unsafe(nil), class_keyword_loc: T.unsafe(nil), operator_loc: T.unsafe(nil), expression: T.unsafe(nil), body: T.unsafe(nil), end_keyword_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, locals: self.locals, class_keyword_loc: self.class_keyword_loc, operator_loc: self.operator_loc, expression: self.expression, body: self.body, end_keyword_loc: self.end_keyword_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -15251,7 +15252,7 @@ end
 
 class Prism::Source
   sig { params(source: String, start_line: Integer, offsets: T::Array[Integer]).void }
-  def initialize(source, start_line = T.unsafe(nil), offsets = T.unsafe(nil)); end
+  def initialize(source, start_line = 1, offsets = []); end
 
   def byte_offset(line, column); end
 
@@ -15339,7 +15340,7 @@ class Prism::SourceEncodingNode < ::Prism::Node
   def compact_child_nodes; end
 
   sig { params(node_id: Integer, location: Prism::Location, flags: Integer).returns(Prism::SourceEncodingNode) }
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -15397,7 +15398,7 @@ class Prism::SourceFileNode < ::Prism::Node
       filepath: String
     ).returns(Prism::SourceFileNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), filepath: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, filepath: self.filepath); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -15455,7 +15456,7 @@ class Prism::SourceLineNode < ::Prism::Node
   def compact_child_nodes; end
 
   sig { params(node_id: Integer, location: Prism::Location, flags: Integer).returns(Prism::SourceLineNode) }
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -15515,7 +15516,7 @@ class Prism::SplatNode < ::Prism::Node
       expression: T.nilable(Prism::Node)
     ).returns(Prism::SplatNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), operator_loc: T.unsafe(nil), expression: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, operator_loc: self.operator_loc, expression: self.expression); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -15587,7 +15588,7 @@ class Prism::StatementsNode < ::Prism::Node
       body: T::Array[Prism::Node]
     ).returns(Prism::StatementsNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), body: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, body: self.body); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -15673,7 +15674,7 @@ class Prism::StringNode < ::Prism::Node
       unescaped: String
     ).returns(Prism::StringNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), opening_loc: T.unsafe(nil), content_loc: T.unsafe(nil), closing_loc: T.unsafe(nil), unescaped: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, opening_loc: self.opening_loc, content_loc: self.content_loc, closing_loc: self.closing_loc, unescaped: self.unescaped); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -15737,9 +15738,14 @@ class Prism::StringQuery
   def string; end
 
   class << self
-    def constant?(_arg0); end
-    def local?(_arg0); end
-    def method_name?(_arg0); end
+    sig { params(string: String).returns(T::Boolean) }
+    def constant?(string); end
+
+    sig { params(string: String).returns(T::Boolean) }
+    def local?(string); end
+
+    sig { params(string: String).returns(T::Boolean) }
+    def method_name?(string); end
   end
 end
 
@@ -15791,7 +15797,7 @@ class Prism::SuperNode < ::Prism::Node
       block: T.nilable(T.any(Prism::BlockNode, Prism::BlockArgumentNode))
     ).returns(Prism::SuperNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), keyword_loc: T.unsafe(nil), lparen_loc: T.unsafe(nil), arguments: T.unsafe(nil), rparen_loc: T.unsafe(nil), block: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, keyword_loc: self.keyword_loc, lparen_loc: self.lparen_loc, arguments: self.arguments, rparen_loc: self.rparen_loc, block: self.block); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -15890,7 +15896,7 @@ class Prism::SymbolNode < ::Prism::Node
       unescaped: String
     ).returns(Prism::SymbolNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), opening_loc: T.unsafe(nil), value_loc: T.unsafe(nil), closing_loc: T.unsafe(nil), unescaped: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, opening_loc: self.opening_loc, value_loc: self.value_loc, closing_loc: self.closing_loc, unescaped: self.unescaped); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -16279,7 +16285,7 @@ class Prism::Translation::Parser::PrismDiagnostic < ::Parser::Diagnostic
 end
 
 Prism::Translation::Parser::Racc_debug_parser = T.let(T.unsafe(nil), FalseClass)
-Prism::Translation::ParserCurrent = Prism::Translation::Parser34
+Prism::Translation::ParserCurrent = Prism::Translation::Parser40
 
 class Prism::Translation::Ripper < ::Prism::Compiler
   def initialize(source, filename = T.unsafe(nil), lineno = T.unsafe(nil)); end
@@ -16681,9 +16687,14 @@ class Prism::Translation::Ripper < ::Prism::Compiler
     def lex(src, filename = T.unsafe(nil), lineno = T.unsafe(nil), raise_errors: T.unsafe(nil)); end
     def lex_state_name(state); end
     def parse(src, filename = T.unsafe(nil), lineno = T.unsafe(nil)); end
-    def sexp(src, filename = T.unsafe(nil), lineno = T.unsafe(nil), raise_errors: T.unsafe(nil)); end
-    def sexp_raw(src, filename = T.unsafe(nil), lineno = T.unsafe(nil), raise_errors: T.unsafe(nil)); end
-    def tokenize(*_arg0, **_arg1, &_arg2); end
+
+    sig { params(source: String, filename: String, lineno: Integer, raise_errors: T.untyped).returns(T.untyped) }
+    def sexp(source, filename = "-", lineno = 1, raise_errors: false); end
+
+    sig { params(source: String, filename: String, lineno: Integer, raise_errors: T.untyped).returns(T.untyped) }
+    def sexp_raw(source, filename = "-", lineno = 1, raise_errors: false); end
+
+    def tokenize(*, **, &); end
   end
 end
 
@@ -16727,8 +16738,8 @@ Prism::Translation::Ripper::LEX_STATE_NAMES = T.let(T.unsafe(nil), Hash)
 
 class Prism::Translation::Ripper::Lexer < ::Prism::Translation::Ripper
   def lex(raise_errors: T.unsafe(nil)); end
-  def parse(*_arg0, **_arg1, &_arg2); end
-  def scan(*_arg0, **_arg1, &_arg2); end
+  def parse(*, **, &); end
+  def scan(*, **, &); end
 end
 
 class Prism::Translation::Ripper::Lexer::Elem
@@ -17219,7 +17230,7 @@ class Prism::TrueNode < ::Prism::Node
   def compact_child_nodes; end
 
   sig { params(node_id: Integer, location: Prism::Location, flags: Integer).returns(Prism::TrueNode) }
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -17279,7 +17290,7 @@ class Prism::UndefNode < ::Prism::Node
       keyword_loc: Prism::Location
     ).returns(Prism::UndefNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), names: T.unsafe(nil), keyword_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, names: self.names, keyword_loc: self.keyword_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -17360,7 +17371,7 @@ class Prism::UnlessNode < ::Prism::Node
       end_keyword_loc: T.nilable(Prism::Location)
     ).returns(Prism::UnlessNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), keyword_loc: T.unsafe(nil), predicate: T.unsafe(nil), then_keyword_loc: T.unsafe(nil), statements: T.unsafe(nil), else_clause: T.unsafe(nil), end_keyword_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, keyword_loc: self.keyword_loc, predicate: self.predicate, then_keyword_loc: self.then_keyword_loc, statements: self.statements, else_clause: self.else_clause, end_keyword_loc: self.end_keyword_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -17468,7 +17479,7 @@ class Prism::UntilNode < ::Prism::Node
       statements: T.nilable(Prism::StatementsNode)
     ).returns(Prism::UntilNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), keyword_loc: T.unsafe(nil), do_keyword_loc: T.unsafe(nil), closing_loc: T.unsafe(nil), predicate: T.unsafe(nil), statements: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, keyword_loc: self.keyword_loc, do_keyword_loc: self.do_keyword_loc, closing_loc: self.closing_loc, predicate: self.predicate, statements: self.statements); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -18016,7 +18027,7 @@ class Prism::WhenNode < ::Prism::Node
       statements: T.nilable(Prism::StatementsNode)
     ).returns(Prism::WhenNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), keyword_loc: T.unsafe(nil), conditions: T.unsafe(nil), then_keyword_loc: T.unsafe(nil), statements: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, keyword_loc: self.keyword_loc, conditions: self.conditions, then_keyword_loc: self.then_keyword_loc, statements: self.statements); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -18109,7 +18120,7 @@ class Prism::WhileNode < ::Prism::Node
       statements: T.nilable(Prism::StatementsNode)
     ).returns(Prism::WhileNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), keyword_loc: T.unsafe(nil), do_keyword_loc: T.unsafe(nil), closing_loc: T.unsafe(nil), predicate: T.unsafe(nil), statements: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, keyword_loc: self.keyword_loc, do_keyword_loc: self.do_keyword_loc, closing_loc: self.closing_loc, predicate: self.predicate, statements: self.statements); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -18211,7 +18222,7 @@ class Prism::XStringNode < ::Prism::Node
       unescaped: String
     ).returns(Prism::XStringNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), opening_loc: T.unsafe(nil), content_loc: T.unsafe(nil), closing_loc: T.unsafe(nil), unescaped: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, opening_loc: self.opening_loc, content_loc: self.content_loc, closing_loc: self.closing_loc, unescaped: self.unescaped); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end
@@ -18303,7 +18314,7 @@ class Prism::YieldNode < ::Prism::Node
       rparen_loc: T.nilable(Prism::Location)
     ).returns(Prism::YieldNode)
   end
-  def copy(node_id: T.unsafe(nil), location: T.unsafe(nil), flags: T.unsafe(nil), keyword_loc: T.unsafe(nil), lparen_loc: T.unsafe(nil), arguments: T.unsafe(nil), rparen_loc: T.unsafe(nil)); end
+  def copy(node_id: self.node_id, location: self.location, flags: self.flags, keyword_loc: self.keyword_loc, lparen_loc: self.lparen_loc, arguments: self.arguments, rparen_loc: self.rparen_loc); end
 
   sig { override.returns(T::Array[T.nilable(Prism::Node)]) }
   def deconstruct; end

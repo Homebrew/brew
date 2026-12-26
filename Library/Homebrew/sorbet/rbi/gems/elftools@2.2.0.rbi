@@ -4490,11 +4490,11 @@ class ELFTools::ELFFile
   def section_by_name(name); end
   def section_name_table; end
   def sections; end
-  def sections_by_type(type, &_arg1); end
+  def sections_by_type(type, &); end
   def segment_at(n); end
   def segment_by_type(type); end
   def segments; end
-  def segments_by_type(type, &_arg1); end
+  def segments_by_type(type, &); end
   def stream; end
   def vma_from_offset(offset, size = T.unsafe(nil)); end
 
@@ -5016,8 +5016,6 @@ module ELFTools::Util::ClassMethods
   def constants_of(mod); end
   def values_of(mod); end
 end
-
-ELFTools::VERSION = T.let(T.unsafe(nil), String)
 
 class ELFTools::VersionTables
   def initialize(stream, strtab, endian:); end
