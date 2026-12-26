@@ -67,7 +67,7 @@ module OS
               # See https://software.intel.com/en-us/articles/intel-architecture-and-processor-identification-with-cpuid-model-and-family-numbers
               # and https://github.com/llvm/llvm-project/blob/main/llvm/lib/TargetParser/Host.cpp
               # and https://en.wikipedia.org/wiki/List_of_Intel_CPU_microarchitectures#Roadmap
-              vendor_id = cpuinfo[/^vendor_id\s*: (.*)/, 1]
+              vendor_id = cpuinfo[/^vendor_id\s*: (.*)/, 1]&.strip
               cpu_family = cpuinfo[/^cpu family\s*: ([0-9]+)/, 1].to_i
               cpu_model = cpuinfo[/^model\s*: ([0-9]+)/, 1].to_i
               unknown = :"unknown_0x#{cpu_family.to_s(HEX_BASE)}_0x#{cpu_model.to_s(HEX_BASE)}"
@@ -78,6 +78,9 @@ module OS
               # Hygon are rebranded AMD chips: https://en.wikipedia.org/wiki/Hygon_Information_Technology
               when "AuthenticAMD", "HygonGenuine"
                 amd_family(cpu_family, cpu_model)
+              # Zhaoxin report `  Shanghai  ` or, like VIA, `CentaurHauls`.
+              when "Shanghai", "CentaurHauls"
+                zhaoxin_family(cpu_family, cpu_model)
               end || unknown
             else
               :dunno
