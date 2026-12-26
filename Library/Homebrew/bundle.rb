@@ -93,8 +93,9 @@ module Homebrew
       @upgrade_formulae = T.let(nil, T.nilable(T::Array[String]))
     end
 
-    # Marks Brewfile formulae as installed_on_request to prevent autoremove
-    # from removing them when their dependents are uninstalled.
+    # Marks Brewfile formulae and the package managers of Brewfile extension entries
+    # as installed_on_request to prevent autoremove from removing them when their
+    # dependents are uninstalled.
     sig { params(entries: T::Array[Dsl::Entry]).void }
     def self.mark_as_installed_on_request!(entries)
       return if entries.empty?
@@ -106,10 +107,13 @@ module Homebrew
 
       use_brew_tab = T.let(false, T::Boolean)
 
-      formulae_to_update = entries.filter_map do |entry|
-        next if entry.type != :brew
+      names = entries.filter_map do |entry|
+        next entry.name if entry.type == :brew
 
-        name = Formulary.canonical_name(entry.name)
+        extension(entry.type)&.package_manager_name
+      end
+      formulae_to_update = names.uniq.filter_map do |name|
+        name = Formulary.canonical_name(name)
         next if installed_formulae.exclude?(name)
 
         tab = Tab.for_name(name)

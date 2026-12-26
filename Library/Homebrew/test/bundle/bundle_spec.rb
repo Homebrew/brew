@@ -120,6 +120,21 @@ RSpec.describe Homebrew::Bundle do
         mark_installed!
       end
     end
+
+    context "when the package manager of extension entries is not marked as installed_on_request" do
+      let(:brewfile_content) { "npm 'mypackage'\nnpm 'otherpackage'" }
+      let(:tab) { instance_double(Tab, installed_on_request: false, tabfile:, "installed_on_request=": true) }
+
+      before do
+        allow(Formula).to receive(:installed_formula_names).and_return(["node"])
+        allow(Tab).to receive(:for_name).with("node").and_return(tab)
+      end
+
+      it "marks the package manager once" do
+        expect(tab).to receive(:write).once
+        mark_installed!
+      end
+    end
   end
 
   describe ".mark_as_installed_on_request! with formula names", :no_api do

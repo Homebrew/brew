@@ -381,6 +381,24 @@ RSpec.describe Homebrew::Cmd::Bundle::CleanupSubcommand do
       end
     end
 
+    context "with an installed package manager of Brewfile extensions" do
+      before do
+        names = %w[mas uv]
+        installed = names.map { |name| { name:, full_name: name } }
+        allow(Homebrew::Bundle::Brew).to receive(:formulae).and_return(installed)
+        names.each do |name|
+          stub_formula_loader formula(name) {
+            T.bind(self, T.class_of(Formula))
+            url "#{name}-1.0"
+          }, name
+        end
+      end
+
+      it "keeps only the package manager of an extension with Brewfile entries" do
+        expect(described_class.formulae_to_uninstall).to eql(%w[uv])
+      end
+    end
+
     describe ".formulae_to_uninstall" do
       before do
         allow(Homebrew::Bundle::Brew).to receive(:formulae)
