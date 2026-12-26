@@ -17,31 +17,31 @@ RSpec.describe Homebrew::API::Cask::CaskStructGenerator do
     let(:depends_on_maximum_macos) { { maximum_macos: MacOSRequirement.new([:sequoia], comparator: "<=") } }
 
     it "keeps architecture and formula requirements" do
-      expect(described_class.process_depends_on(depends_on_non_macos)).to eq({ arch: :intel, formula: ["foo"] })
+      expect(described_class.process_depends_on(**depends_on_non_macos)).to eq({ arch: :intel, formula: ["foo"] })
     end
 
     it "accepts a bare Linux requirement" do
-      expect(described_class.process_depends_on({ linux: LinuxRequirement.new })).to eq({ linux: :any })
+      expect(described_class.process_depends_on(linux: LinuxRequirement.new)).to eq({ linux: :any })
     end
 
     it "preserves exact macOS versions" do
-      expect(described_class.process_depends_on(depends_on_macos_equals)).to eq({ macos: [:sequoia] })
+      expect(described_class.process_depends_on(**depends_on_macos_equals)).to eq({ macos: [:sequoia] })
     end
 
     it "keeps the minimum macOS version" do
-      expect(described_class.process_depends_on(depends_on_macos_greater)).to eq({ macos: :sequoia })
+      expect(described_class.process_depends_on(**depends_on_macos_greater)).to eq({ macos: :sequoia })
     end
 
     it "accepts a bare macOS requirement" do
-      expect(described_class.process_depends_on(depends_on_macos_bare)).to eq({ macos: :any })
+      expect(described_class.process_depends_on(**depends_on_macos_bare)).to eq({ macos: :any })
     end
 
     it "accepts an empty macOS requirement" do
-      expect(described_class.process_depends_on({ macos: {} })).to eq({ macos: :any })
+      expect(described_class.process_depends_on(macos: {})).to eq({ macos: :any })
     end
 
     it "keeps the maximum macOS version" do
-      expect(described_class.process_depends_on(depends_on_maximum_macos)).to eq({ maximum_macos: :sequoia })
+      expect(described_class.process_depends_on(**depends_on_maximum_macos)).to eq({ maximum_macos: :sequoia })
     end
   end
 
@@ -94,21 +94,16 @@ RSpec.describe Homebrew::API::Cask::CaskStructGenerator do
     input = {
       user_agent: ":fake",
       using:      "curl",
-      foo:        nil,
-      bar:        "baz",
+      tag:        nil,
+      headers:    ["X-Foo: bar"],
     }
     expected_output = {
       user_agent: :fake,
       using:      :curl,
-      bar:        "baz",
+      header:     ["X-Foo: bar"],
     }
-    output = described_class.process_url_specs(input)
+    output = described_class.process_url_specs(**input)
     expect(output).to eq expected_output
-  end
-
-  it "drops the deprecated verified URL spec from existing metadata" do
-    output = described_class.process_url_specs({ verified: "cdn.example.com/", bar: "baz" })
-    expect(output).to eq({ bar: "baz" })
   end
 
   describe "::generate_cask_struct_hash" do
@@ -120,6 +115,18 @@ RSpec.describe Homebrew::API::Cask::CaskStructGenerator do
         app "Example.app"
       end
       cask.to_hash_with_variations.merge("supported_platforms" => [:arm64_sonoma])
+    end
+
+    it "ignores the deprecated `verified` URL spec and unknown keys" do
+      hash["url_specs"] = { "verified" => "cdn.example.com/", "foo" => "bar", "tag" => "1.0" }
+      expect(described_class.generate_cask_struct_hash(hash).url_kwargs).to eq({ tag: "1.0" })
+    end
+
+    it "ignores unknown `depends_on` keys" do
+      depends_on = { "java" => "8", "cask" => ["foo"] }
+      struct = described_class.generate_cask_struct_hash(hash.merge("depends_on" => depends_on))
+
+      expect(struct.depends_on_args).to eq({ cask: ["foo"] })
     end
 
     test_each([[:arm64_sonoma, false], [:sonoma, true]]) do |(tag, incompatible)|

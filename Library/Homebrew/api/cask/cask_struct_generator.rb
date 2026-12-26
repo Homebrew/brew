@@ -39,7 +39,7 @@ module Homebrew
           end
 
           if (depends_on = hash["depends_on"])
-            hash["depends_on_args"] = process_depends_on(depends_on)
+            hash["depends_on_args"] = process_depends_on(**depends_on.slice(*::Cask::DSL::DependsOn::VALID_KEYS))
           end
 
           if (deprecate_args = hash["deprecate_args"])
@@ -87,7 +87,7 @@ module Homebrew
           hash["url_args"] = [hash["url"].to_s]
 
           if (url_specs = hash["url_specs"])
-            hash["url_kwargs"] = process_url_specs(url_specs)
+            hash["url_kwargs"] = process_url_specs(**url_specs.slice(*::Cask::URL::SPEC_KEYS))
           end
 
           # Should match CaskStruct::PREDICATES

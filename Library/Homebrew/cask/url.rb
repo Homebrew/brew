@@ -37,8 +37,21 @@ module Cask
     sig { returns(T.nilable(String)) }
     attr_reader :tag, :branch, :revision, :only_path, :verified
 
-    # URL kwargs still accepted from existing cask metadata but otherwise ignored.
-    DEPRECATED_URL_SPECS = [:verified].freeze
+    # The keys of `specs`, which cask metadata stores as `url_specs`.
+    SPEC_KEYS = [
+      :using,
+      :tag,
+      :branch,
+      :revisions,
+      :revision,
+      :trust_cert,
+      :cookies,
+      :referer,
+      :headers,
+      :user_agent,
+      :data,
+      :only_path,
+    ].freeze
 
     extend Forwardable
 

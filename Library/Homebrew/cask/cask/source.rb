@@ -3,6 +3,9 @@
 
 module Cask
   class Cask
+    # A stanza name and its arguments (`nil` for a flight block), with an optional `target` path.
+    ArtifactEntry = T.type_alias { T::Hash[Symbol, T.nilable(T.any(String, T::Array[T.anything]))] }
+
     sig { returns(T.nilable(String)) }
     def ruby_source_path
       return @ruby_source_path if defined?(@ruby_source_path)
@@ -62,7 +65,7 @@ module Cask
       json
     end
 
-    sig { params(install_only: T::Boolean, uninstall_only: T::Boolean).returns(T::Array[T::Hash[Symbol, T.untyped]]) }
+    sig { params(install_only: T::Boolean, uninstall_only: T::Boolean).returns(T::Array[ArtifactEntry]) }
     def artifacts_list(install_only: false, uninstall_only: false)
       artifacts.filter_map do |artifact|
         case artifact
@@ -81,10 +84,7 @@ module Cask
           uninstall_artifact = artifact.respond_to?(:uninstall_phase) || artifact.respond_to?(:post_uninstall_phase)
           next if uninstall_only && !zap_artifact && !uninstall_artifact
 
-          entry = T.let(
-            { artifact.class.dsl_key => artifact.to_args },
-            T::Hash[Symbol, T.any(String, T::Array[T.anything])],
-          )
+          entry = T.let({ artifact.class.dsl_key => artifact.to_args }, ArtifactEntry)
           entry[:target] = artifact.target.to_s if !uninstall_only && artifact.is_a?(Artifact::Relocated)
           entry
         end
