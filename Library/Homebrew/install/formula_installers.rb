@@ -99,7 +99,7 @@ module Homebrew
 
       # First unlink the currently active keg for this formula, otherwise the
       # existing build can interfere with the build we are about to do.
-      kegs.each(&:unlink) if kegs.present?
+      kegs&.each(&:unlink)
 
       formula_installer.install
       formula_installer.finish
