@@ -346,12 +346,12 @@ RSpec.describe Cask::DSL, :cask, :no_api do
   end
 
   describe "no_autobump! stanza when used in an unofficial tap" do
-    it "raises an error" do
-      expect do
-        Cask::Cask.new("test-cask", tap: Tap.fetch("someone", "repo")) do
-          no_autobump! because: "some reason"
-        end
-      end.to raise_error(Cask::CaskInvalidError, /official Homebrew taps/)
+    it "preserves an explicit autobump exclusion" do
+      cask = Cask::Cask.new("test-cask", tap: Tap.fetch("someone", "repo")) do
+        no_autobump! because: :bumped_by_upstream
+      end
+
+      expect(cask).to have_attributes(autobump?: false, no_autobump_message: :bumped_by_upstream)
     end
 
     context "with common DSL stanzas" do

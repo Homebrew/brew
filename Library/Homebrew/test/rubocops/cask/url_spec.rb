@@ -31,8 +31,8 @@ RSpec.describe RuboCop::Cop::Cask::Url, :config do
     RUBY
   end
 
-  it "allows `url do` blocks in a non-homebrew-cask tap" do
-    expect_no_offenses <<~RUBY, "/homebrew-tap/Casks/f/foo.rb"
+  it "allows `url do` blocks in a fork owned by a dotted name" do
+    expect_no_offenses <<~RUBY, "/Taps/example.dev/homebrew-cask/Casks/f/foo.rb"
       cask "foo" do
         url "https://example.com/download/foo-v1.2.0.dmg" do |url|
           url

@@ -18,7 +18,4 @@ class RuboCop::Cop::Cask::NoAutobump
     ).void
   end
   def reason(node, &block); end
-
-  sig { returns(T::Array[::RuboCop::Cask::AST::Stanza]) }
-  def toplevel_stanzas; end
 end
