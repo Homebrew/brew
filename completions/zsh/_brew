@@ -2127,7 +2127,7 @@ _brew_pr_pull() {
     '--no-upload[Download the bottles but don'\''t upload them]' \
     '--quiet[Make some output more quiet]' \
     '--resolve[When a patch fails to apply, leave in progress and allow user to resolve, instead of aborting]' \
-    '--retain-bottle-dir[Does not clean up the tmp directory for the bottle so it can be used later]' \
+    '--retain-bottle-dir[Does not clean up the tmp directory for the bottle so it can be used later, if it downloaded any]' \
     '--root-url[Use the specified URL as the root of the bottle'\''s URL instead of Homebrew'\''s default]' \
     '--root-url-using[Use the specified download strategy class for downloading the bottle'\''s URL instead of Homebrew'\''s default]' \
     '--tap[Target tap repository (default: `homebrew/core`)]' \
@@ -2590,9 +2590,11 @@ _brew_tap_new() {
   _arguments \
     '--branch[Initialise a Git repository and set up GitHub Actions workflows with the specified branch name (default: `main`)]' \
     '--debug[Display any debugging information]' \
-    '--github-packages[Upload bottles to GitHub Packages]' \
+    '(--github-releases)--github-packages[Upload bottles to GitHub Packages, each with a build provenance attestation. This is the default]' \
+    '(--github-packages)--github-releases[Upload bottles to GitHub Releases instead, without an attestation that `brew` can verify]' \
     '--help[Show this message]' \
     '--no-git[Don'\''t initialise a Git repository for the tap]' \
+    '--private[Generate workflows for a private repository, which attest nothing: `brew` cannot verify the attestations that GitHub signs for a private repository]' \
     '--quiet[Make some output more quiet]' \
     '--verbose[Make some output more verbose]' \
     - tap \

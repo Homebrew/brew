@@ -331,7 +331,11 @@ class GitHubPackages
     require "sbom"
 
     pkg_version = PkgVersion.parse(bottle_hash["formula"]["pkg_version"]) if attestation_bundles
-    source_repo = source_org_repo unless formula_core_tap
+    source_repo = if attestation_bundles && !formula_core_tap
+      require "attestation"
+      bottle_hash["formula"]["tap_git_remote"].to_s[Homebrew::Attestation::GITHUB_REPOSITORY_REGEX, 1] ||
+        source_org_repo
+    end
     new_manifests = bottle_hash["bottle"]["tags"].map do |bottle_tag, tag_hash|
       bottle_tag = Utils::Bottles::Tag.from_symbol(bottle_tag.to_sym)
       all_bottle = bottle_tag.to_sym == :all
