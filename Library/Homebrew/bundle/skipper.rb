@@ -30,7 +30,7 @@ module Homebrew
           # Check the name or ID particularly for Mac App Store entries where they
           # can have spaces in the names (and the `mas` output format changes on
           # occasion).
-          entry_ids = [entry.name, entry.options[:id]&.to_s].compact
+          entry_ids = [entry.name, full_name, entry.options[:id]&.to_s].compact
           return false unless entry_type_skips.intersect?(entry_ids)
 
           opoo_without_github_actions_annotation "Skipping #{entry.name}"
