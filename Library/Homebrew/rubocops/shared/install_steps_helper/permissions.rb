@@ -45,10 +45,10 @@ module RuboCop
 
           pairs = T.cast(options, RuboCop::AST::HashNode).pairs
           return if pairs.empty?
-          return unless pairs.all? do |pair|
-            pair.key.sym_type? && [:user, :group].include?(pair.key.value) && pair.value.str_type?
-          end
-          return if pairs.map { |pair| pair.key.value }.uniq.length != pairs.length
+          return unless pairs.all? { |pair| pair.value.str_type? }
+
+          keys = pairs.map { |pair| symbol_key(pair) }
+          return if keys.uniq != keys || !(keys - [:user, :group]).empty?
 
           kwargs.concat(pairs.map(&:source))
         end

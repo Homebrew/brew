@@ -15,14 +15,9 @@ module RuboCop
         sig { returns(T.all(RuboCop::AST::Node, RuboCop::AST::ParameterizedNode::RestArguments)) }
         attr_reader :method_node
 
-        sig { returns(Parser::Source::Range) }
-        def source_range
-          @source_range ||= T.let(method_node.source_range, T.nilable(Parser::Source::Range))
-        end
-
-        sig { returns(String) }
+        sig { returns(T.nilable(String)) }
         def cask_token
-          @cask_token ||= T.let(method_node.first_argument.str_content, T.nilable(String))
+          @cask_token ||= T.let(method_node.first_argument&.str_content, T.nilable(String))
         end
       end
     end

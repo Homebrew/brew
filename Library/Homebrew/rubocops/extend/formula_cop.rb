@@ -183,7 +183,8 @@ module RuboCop
       sig { params(_block: T.proc.params(arg0: String).void).void }
       def audit_comments(&_block)
         processed_source.comments.each do |comment_node|
-          @offensive_node = comment_node
+          @offensive_node = nil
+          @offensive_source_range = comment_node.source_range
           yield comment_node.text
         end
       end

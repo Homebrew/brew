@@ -46,15 +46,21 @@ module Utils
       value.inspect
     end
 
-    sig { params(node: Node).returns(T.untyped) }
+    sig { params(node: T.nilable(Node)).returns(T.untyped) }
     def literal_value(node)
+      return if node.nil?
       return node.str_content if node.str_type?
       return node.value if node.is_a?(RuboCop::AST::BasicLiteralNode) && (node.sym_type? || node.numeric_type?)
 
       nil
     end
 
-    sig { params(source: String).returns([ProcessedSource, Node]) }
+    sig { params(node: Node).returns(Parser::Source::Range) }
+    def node_range(node)
+      node.source_range || raise("`#{node.type}` node has no source range!")
+    end
+
+    sig { params(source: String).returns([ProcessedSource, T.nilable(Node)]) }
     def process_source(source)
       ruby_version = Version.new(HOMEBREW_REQUIRED_RUBY_VERSION).major_minor.to_f
       processed_source = ProcessedSource.new(source, ruby_version)
@@ -109,8 +115,8 @@ module Utils
         @formula_contents = formula_contents
         processed_source, root_node = process_source(formula_contents)
 
-        class_node = root_node if root_node.class_type?
-        if root_node.begin_type?
+        class_node = root_node if root_node&.class_type?
+        if root_node&.begin_type?
           nodes = root_node.children.select(&:class_type?)
           class_node = if nodes.count > 1
             nodes.find { |n| n.parent_class&.const_name == "Formula" }
@@ -200,7 +206,7 @@ module Utils
           return unless options.children.all? { |pair| pair.pair_type? && pair.key.sym_type? }
 
           keys.each do |key|
-            pair = options.pairs.rfind { |entry| entry.key.value == key }
+            pair = options.pairs.rfind { |entry| literal_value(entry.key) == key }
             next unless pair
             return nil unless pair.value.str_type?
 
@@ -241,8 +247,8 @@ module Utils
               call.method?(:version) && call.receiver.nil? && call.arguments.one? && call.first_argument&.str_type?
             end
             # PyPI regenerates the resource with just its URL and checksum.
-            source = node.source
-            source = source.sub(/^ +#{Regexp.escape(version.source)}\n/, "") if version
+            source = node.source.to_s
+            source = source.sub(/^ +#{Regexp.escape(version.source.to_s)}\n/, "") if version
             if PYPI_RESOURCE.match?(source)
               remove_stanza_node(node)
             else
@@ -256,11 +262,11 @@ module Utils
                ([:sha256, :version].include?(node.method_name) && value&.str_type?))
               remove_stanza_node(node)
             elsif [:url, :mirror].include?(node.method_name) && value&.str_type?
-              origin = value.str_content[BUMP_URL_ORIGIN]
+              origin = value.str_content&.slice(BUMP_URL_ORIGIN)
               tree_rewriter.replace(value.source_range, origin.inspect) if origin
               node.arguments.grep(RuboCop::AST::HashNode).each do |options|
                 options.pairs.each do |pair|
-                  next if !pair.key.sym_type? || [:tag, :revision].exclude?(pair.key.value) || !pair.value.str_type?
+                  next if [:tag, :revision].exclude?(literal_value(pair.key)) || !pair.value.str_type?
 
                   tree_rewriter.replace(pair.value.source_range, '""')
                 end
@@ -478,7 +484,7 @@ module Utils
           end
         end
         text = new_stanzas.map do |stanza_name, value|
-          stanza = stanza_text(stanza_name, value, indent: preceding_component.source_range.column)
+          stanza = stanza_text(stanza_name, value, indent: node_range(preceding_component).column)
           "\n#{stanza}"
         end.join
         tree_rewriter.insert_after(preceding_expr, text)
@@ -498,7 +504,7 @@ module Utils
           test_node = stanza(:test, type: :block_call)
           resource_nodes = stanzas(:resource, type: :block_call).filter_map do |node|
             node = T.cast(node, BlockNode)
-            next if test_node.present? && node.source_range.begin_pos > test_node.source_range.begin_pos
+            next if test_node.present? && node_range(node).begin_pos > node_range(test_node).begin_pos
 
             next if preserve_livecheck &&
                     matching_stanzas(body_children(node.body), :livecheck, type: :block_call).present?
@@ -510,8 +516,8 @@ module Utils
           resource_nodes.each do |resource_node|
             previous_group = groups.last
             if previous_group
-              previous_end = whole_line_range(previous_group.fetch(-1).source_range).end_pos
-              current_start = resource_node.source_range.begin_pos - resource_node.source_range.column
+              previous_end = whole_line_range(node_range(previous_group.fetch(-1))).end_pos
+              current_start = whole_line_range(node_range(resource_node)).begin_pos
               contiguous = formula_contents[previous_end...current_start].to_s.lines.all? do |line|
                 line.strip.empty? || line.strip.start_with?("# RESOURCE-ERROR:")
               end
@@ -527,7 +533,7 @@ module Utils
 
           if (group = groups.first)
             # Include any `# RESOURCE-ERROR:` comments directly above the first resource.
-            first_range = group.fetch(0).source_range
+            first_range = node_range(group.fetch(0))
             loop do
               line_start = first_range.begin_pos - first_range.column
               previous_comments = processed_source.comments.select do |comment|
@@ -544,7 +550,7 @@ module Utils
 
               first_range = T.cast(first_range.with(begin_pos: comment_range.begin_pos), Parser::Source::Range)
             end
-            last_range = whole_line_range(group.fetch(-1).source_range, include_following_blank_lines: true)
+            last_range = whole_line_range(node_range(group.fetch(-1)), include_following_blank_lines: true)
             group_range = first_range.with(
               begin_pos: first_range.begin_pos - first_range.column,
               end_pos:   last_range.end_pos,
@@ -558,7 +564,7 @@ module Utils
         install_node = T.cast(install_node, T.nilable(DefNode))
         raise "Could not find 'install' method!" if install_node.blank?
 
-        tree_rewriter.insert_before(whole_line_range(install_node.source_range), resource_section)
+        tree_rewriter.insert_before(whole_line_range(node_range(install_node)), resource_section)
         nil
       end
 
@@ -664,7 +670,7 @@ module Utils
           next if node.body.nil?
           next unless body_children(node.body).all? { |child| removals.any? { |removal| removal.equal?(child) } }
 
-          removals.reject! { |removal| node.source_range.contains?(removal.source_range) }
+          removals.reject! { |removal| node_range(node).contains?(removal.source_range) }
           removals << node
         end
         removals.each { |node| remove_stanza_node(node, remove_leading_comments: true) }
@@ -690,20 +696,12 @@ module Utils
 
       sig { params(name: Symbol, value: T.any(Numeric, String, Symbol), type: T.nilable(Symbol)).void }
       def add_stanza(name, value, type: nil)
-        preceding_component = if children.length > 1
-          children.reduce do |previous_child, current_child|
-            if formula_component_before_target?(current_child,
-                                                target_name: name,
-                                                target_type: type)
-              next current_child
-            else
-              break previous_child
-            end
-          end
-        else
-          children.first
+        preceding_component = children.drop(1).take_while do |child|
+          formula_component_before_target?(child, target_name: name, target_type: type)
+        end.last || children.fetch(0)
+        if preceding_component.is_a?(SendNode)
+          preceding_component = preceding_component.last_argument || preceding_component
         end
-        preceding_component = preceding_component.last_argument if preceding_component.is_a?(SendNode)
 
         preceding_expr = preceding_component.location.expression
         processed_source.comments.each do |comment|
@@ -766,8 +764,7 @@ module Utils
           next if node.receiver || !node.method?(:mirror) || !node.arguments.one?
 
           value = node.arguments.fetch(0)
-          origin = value.str_content[BUMP_URL_ORIGIN] if value.str_type?
-          [node, origin || node.source]
+          [node, value.str_content&.slice(BUMP_URL_ORIGIN) || node.source.to_s]
         end
       end
 
@@ -780,8 +777,8 @@ module Utils
         end
         return if branches.empty? || branches.first.equal?(patch)
 
-        remaining = patch.source.dup
-        offset = patch.source_range.begin_pos
+        remaining = patch.source.to_s.dup
+        offset = node_range(patch).begin_pos
         branches.reverse_each do |branch|
           range = stanza_removal_range(branch, remove_leading_comments: true)
           remaining[(range.begin_pos - offset)...(range.end_pos - offset)] = ""
@@ -863,7 +860,7 @@ module Utils
 
       sig { params(stanza_node: Node, remove_leading_comments: T::Boolean).returns(Parser::Source::Range) }
       def stanza_removal_range(stanza_node, remove_leading_comments:)
-        stanza_range = stanza_node.source_range
+        stanza_range = T.let(node_range(stanza_node), Parser::Source::Range)
         if remove_leading_comments
           processed_source.comments.reverse_each do |comment|
             comment_range = comment.location.expression
@@ -957,9 +954,9 @@ module Utils
       def initialize(cask_contents)
         @cask_contents = cask_contents
         processed_source, root_node = process_source(cask_contents)
-        cask_block = if root_node.block_type? && T.cast(root_node, BlockNode).method_name == :cask
-          T.cast(root_node, BlockNode)
-        elsif root_node.begin_type?
+        cask_block = if root_node.is_a?(BlockNode) && root_node.method_name == :cask
+          root_node
+        elsif root_node&.begin_type?
           root_node.children.find { |node| node.block_type? && node.method_name == :cask }
         end
 
@@ -1061,13 +1058,13 @@ module Utils
           evaluated.chunk_while { |*pair| pair.all? { |name, *| name.is_a?(Symbol) } }
                    .flat_map { |chunk| chunk.sort_by { |name, *| name.to_s } }
         end
-        root_node = processed_source.ast
-        surroundings = (root_node.begin_type? ? root_node.children : [root_node]).flat_map do |node|
+        root_node = processed_source.ast || cask_block
+        surroundings = body_children(root_node).flat_map do |node|
           node.equal?(cask_block) ? cask_block.children.first(2) : [node]
         end
         source = processed_source.buffer.source
         [*statements, surroundings, processed_source.comments.map(&:text),
-         source[...root_node.source_range.begin_pos], source[root_node.source_range.end_pos..]]
+         source[...node_range(root_node).begin_pos], source[node_range(root_node).end_pos..]]
       end
 
       # The version and checksum strings evaluated on an architecture.
@@ -1080,7 +1077,7 @@ module Utils
         [:version, :sha256].to_h do |name|
           values = calls.select { |call| call.receiver.nil? && call.method?(name) }
                         .flat_map { |call| release_arguments(call, arch).map(&:last) }
-          [name, values.select(&:str_type?).map(&:str_content)]
+          [name, values.filter_map(&:str_content)]
         end
       end
 
@@ -1166,7 +1163,7 @@ module Utils
         end
         return if stanza_node.blank?
 
-        indent = " " * stanza_node.source_range.column
+        indent = " " * node_range(stanza_node).column
         replacement = <<~EOS
           #{indent}on_arm do
           #{indent}  #{name} #{ruby_literal(old_value)}
@@ -1175,7 +1172,7 @@ module Utils
           #{indent}  #{name} #{ruby_literal(old_value)}
           #{indent}end
         EOS
-        tree_rewriter.replace(whole_line_range(stanza_node.source_range), replacement)
+        tree_rewriter.replace(whole_line_range(node_range(stanza_node)), replacement)
       end
 
       sig { returns(T::Boolean) }
@@ -1227,11 +1224,11 @@ module Utils
         new_stanza = "depends_on macos: #{ruby_literal(version)}"
 
         if (existing_stanza = top_level_stanzas(:depends_on).last)
-          line_range = whole_line_range(existing_stanza.source_range)
-          indent = " " * existing_stanza.source_range.column
+          line_range = whole_line_range(node_range(existing_stanza))
+          indent = " " * node_range(existing_stanza).column
           new_line = "#{indent}#{new_stanza}\n"
           # `Cask/StanzaOrder` sorts `macos:` before `maximum_macos:`.
-          if existing_stanza.source.start_with?("depends_on maximum_macos:")
+          if existing_stanza.source&.start_with?("depends_on maximum_macos:")
             tree_rewriter.insert_before(line_range, new_line)
           else
             tree_rewriter.insert_after(line_range, new_line)
@@ -1242,8 +1239,8 @@ module Utils
         successor = stanza_successor(:depends_on)
         return false if successor.nil?
 
-        indent = " " * successor.source_range.column
-        line_range = whole_line_range(successor.source_range)
+        indent = " " * node_range(successor).column
+        line_range = whole_line_range(node_range(successor))
         separator = "\n" unless cask_contents[0...line_range.begin_pos].to_s.match?(/(\n\n|do\n)\z/)
         tree_rewriter.insert_before(line_range, "#{separator}#{indent}#{new_stanza}\n\n")
         true

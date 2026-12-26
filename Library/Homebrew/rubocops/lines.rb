@@ -140,14 +140,14 @@ module RuboCop
           find_instance_method_call(body_node, :build, :without?) do |method|
             next unless unless_modifier?(method.parent)
 
-            correct = method.source.gsub("out?", "?")
+            correct = method.source.to_s.gsub("out?", "?")
             problem "Use `if #{correct}` instead of `unless #{method.source}`"
           end
 
           find_instance_method_call(body_node, :build, :with?) do |method|
             next unless unless_modifier?(method.parent)
 
-            correct = method.source.gsub("?", "out?")
+            correct = method.source.to_s.gsub("?", "out?")
             problem "Use `if #{correct}` instead of `unless #{method.source}`"
           end
 
@@ -184,12 +184,9 @@ module RuboCop
           end
         end
 
-        sig { params(node: RuboCop::AST::Node).returns(T::Boolean) }
+        sig { params(node: T.nilable(RuboCop::AST::Node)).returns(T::Boolean) }
         def unless_modifier?(node)
-          return false unless node.if_type?
-
-          node = T.cast(node, RuboCop::AST::IfNode)
-          !!(node.modifier_form? && node.unless?)
+          node.is_a?(RuboCop::AST::IfNode) && !!(node.modifier_form? && node.unless?)
         end
 
         # Finds `depends_on "foo" if build.with?("bar")` or `depends_on "foo" if build.without?("bar")`
@@ -228,7 +225,7 @@ module RuboCop
             first_param, second_param = parameters(method)
             next if !node_equals?(first_param, "npm") ||
                     !node_equals?(second_param, "install") ||
-                    method.source.match(/(?:std_npm_args|local_npm_install_args|std_npm_install_args)/)
+                    method.source&.match(/(?:std_npm_args|local_npm_install_args|std_npm_install_args)/)
 
             offending_node(method)
             problem "Use `std_npm_args` for npm install"
@@ -245,7 +242,7 @@ module RuboCop
           return if formula_tap != "homebrew-core"
 
           audit_depends_on("jpeg") do |method|
-            correction = method.source.sub("jpeg", "jpeg-turbo")
+            correction = method.source.to_s.sub("jpeg", "jpeg-turbo")
             problem "Formulae in homebrew/core should use `depends_on \"jpeg-turbo\"` " \
                     "instead of `depends_on \"jpeg\"`." do |corrector|
               corrector.replace(method, correction)
@@ -263,7 +260,7 @@ module RuboCop
           return if formula_tap != "homebrew-core"
 
           audit_depends_on("mpich") do |method|
-            correction = method.source.sub("mpich", "open-mpi")
+            correction = method.source.to_s.sub("mpich", "open-mpi")
             problem "Formulae in homebrew/core should use `depends_on \"open-mpi\"` " \
                     "instead of `depends_on \"mpich\"`." do |corrector|
               corrector.replace(method, correction)
@@ -281,7 +278,7 @@ module RuboCop
           return if formula_tap != "homebrew-core"
 
           audit_depends_on("quictls") do |method|
-            correction = method.source.sub("quictls", "openssl@4")
+            correction = method.source.to_s.sub("quictls", "openssl@4")
             problem "Formulae in homebrew/core should use `depends_on \"openssl@4\"` " \
                     "instead of `depends_on \"quictls\"`." do |corrector|
               corrector.replace(method, correction)
@@ -360,7 +357,7 @@ module RuboCop
 
           [:build, [:build, :test], [:test, :build]].each do |type|
             find_method_with_args(body_node, :depends_on, "rustup" => type) do |method|
-              correction = method.source.sub("rustup", "rust")
+              correction = method.source.to_s.sub("rustup", "rust")
               problem "Formulae in homebrew/core should use `#{correction}` " \
                       "instead of `#{method.source}`." do |corrector|
                 corrector.replace(method, correction)
@@ -470,7 +467,7 @@ module RuboCop
 
           license_node = find_node_method_by_name(body_node, :license)
           return unless license_node
-          return if license_node.source.include?("\n")
+          return if license_node.source&.include?("\n")
 
           parameters(license_node).fetch(0).each_descendant(:hash).each do |license_hash|
             next if license_exception? license_hash
@@ -545,7 +542,7 @@ module RuboCop
             next unless (last_param = parameters(method).last)
 
             if last_param.is_a?(RuboCop::AST::HashNode)
-              java_version_node = last_param.pairs.find { |pair| pair.key.value == :java_version }&.value
+              java_version_node = last_param.pairs.find { |pair| symbol_key(pair) == :java_version }&.value
             end
 
             if java_version_node.is_a?(RuboCop::AST::VarNode)
@@ -624,7 +621,8 @@ module RuboCop
                 node.def_type? || (node.is_a?(RuboCop::AST::BlockNode) && node.method?(:test))
               end
 
-              assignment = value.parent
+              next unless (assignment = value.parent)
+
               offending_node(value)
               if assignment.children.first == :python
                 problem "Use `python = python3` instead of a hardcoded Python executable." do |corrector|
@@ -762,8 +760,8 @@ module RuboCop
           end
 
           shell_completion_node(install) do |node|
-            next if node.source.include?("<<~") # skip heredoc completion scripts
-            next if node.source.match?(/{.*=>.*}/) # skip commands needing custom ENV variables
+            next if node.source&.include?("<<~") # skip heredoc completion scripts
+            next if node.source&.match?(/{.*=>.*}/) # skip commands needing custom ENV variables
 
             offending_node(node)
             problem "Use `generate_completions_from_executable` DSL instead of `#{node.source}`."
@@ -816,27 +814,30 @@ module RuboCop
             next if call.receiver || !call.parent&.begin_type? || !options.is_a?(RuboCop::AST::HashNode)
             next if options.braces? || options.children.any?(&:kwsplat_type?)
 
-            pair = options.pairs.find { |option| option.key.sym_type? && option.key.value == :shells }
-            next if !pair || !pair.value.array_type? || !pair.value.values.one?
-            next unless call.arguments[0...-1].all? { |arg| literal_command_argument?(arg) }
-            next unless (options.pairs - [pair]).all? { |option| option.key.sym_type? && option.value.basic_literal? }
+            pair = options.pairs.find { |option| symbol_key(option) == :shells }
+            shells = pair&.value
+            next if !pair || !shells.is_a?(RuboCop::AST::ArrayNode) || !shells.values.one?
+            next unless call.arguments[0...-1]&.all? { |arg| literal_command_argument?(arg) }
 
-            shell = pair.value.values.first
+            other_pairs = options.pairs - [pair]
+            next unless other_pairs.all? { |option| option.key.sym_type? && option.value.basic_literal? }
+
+            shell = shells.values.first
             next unless shell.sym_type?
             next unless [:bash, :zsh, :fish].include?(shell.value)
             next if call.any_descendant?(:str, :dstr, :xstr, &:heredoc?)
 
-            [call, pair]
+            [call, pair, other_pairs, shell.value]
           end
 
-          groups = calls.chunk_while do |(call, pair), (following, next_pair)|
-            call.right_sibling.equal?(following) && call.arguments[0...-1] == following.arguments[0...-1] &&
-              (pair.parent.pairs - [pair]) == (next_pair.parent.pairs - [next_pair])
+          groups = calls.chunk_while do |(call, _, other_pairs), (following, _, next_other_pairs)|
+            following.equal?(call.right_sibling) && call.arguments[0...-1] == following.arguments[0...-1] &&
+              other_pairs == next_other_pairs
           end
           groups.each do |group|
             next if group.one?
 
-            call, pair = group.fetch(-1)
+            call, pair, other_pairs = group.fetch(-1)
             group.take(group.size - 1).each do |entry|
               node = entry.first
               offending_node(node)
@@ -846,10 +847,10 @@ module RuboCop
               end
             end
 
-            shells = group.map { |_node, option| option.value.values.fetch(0).value }.uniq
+            shells = group.map(&:last).uniq
             offending_node(call)
             problem "Combine the specified shells in this call." do |corrector|
-              if pair.parent.pairs.one? && shells.sort == [:bash, :fish, :zsh]
+              if other_pairs.empty? && shells.sort == [:bash, :fish, :zsh]
                 range = range_with_surrounding_space(range: pair.source_range, side: :left, newlines: true)
                 corrector.remove(range_with_surrounding_comma(range, :left))
               else
@@ -876,19 +877,19 @@ module RuboCop
             next unless kwargs&.hash_type?
 
             pairs = T.cast(kwargs, RuboCop::AST::HashNode).pairs
-            shells_pair = pairs.find { |pair| pair.key.sym_type? && pair.key.value == :shells }
+            shells_pair = pairs.find { |pair| symbol_key(pair) == :shells }
             next if shells_pair.nil?
 
             shells_node = shells_pair.value
-            next unless shells_node.array_type?
+            next unless shells_node.is_a?(RuboCop::AST::ArrayNode)
             next unless shells_node.values.all?(&:sym_type?)
 
             # The default shells depend on `shell_parameter_format`, so skip non-literal values.
-            format_node = pairs.find { |pair| pair.key.sym_type? && pair.key.value == :shell_parameter_format }&.value
+            format_node = pairs.find { |pair| symbol_key(pair) == :shell_parameter_format }&.value
             next if format_node && !format_node.sym_type? && !format_node.str_type?
 
             shells = shells_node.values.map(&:value)
-            default_shells = ::Utils::ShellCompletion.default_completion_shells(format_node&.value)
+            default_shells = ::Utils::ShellCompletion.default_completion_shells(format_node&.children&.first)
             # Flag only when the passed shells are exactly the defaults for this format.
             next if (default_shells - shells).any? || (shells - default_shells).any?
 
@@ -1021,13 +1022,13 @@ module RuboCop
               if (method == :include? && regex_match_group(param, /^with-#{dep}$/)) ||
                  (method == :with? && regex_match_group(param, /^#{dep}$/))
                 offending_node(dep_node.parent)
-                problem "Replace `#{node.source}` with `#{dep_node.parent.source} => :optional`"
+                problem "Replace `#{node.source}` with `#{dep_node.parent&.source} => :optional`"
               end
             elsif node.unless?
               if (method == :include? && regex_match_group(param, /^without-#{dep}$/)) ||
                  (method == :without? && regex_match_group(param, /^#{dep}$/))
                 offending_node(dep_node.parent)
-                problem "Replace `#{node.source}` with `#{dep_node.parent.source} => :recommended`"
+                problem "Replace `#{node.source}` with `#{dep_node.parent&.source} => :recommended`"
               end
             end
           end
@@ -1107,11 +1108,9 @@ module RuboCop
           end
         end
 
-        sig { params(node: RuboCop::AST::Node).returns(T::Boolean) }
+        sig { params(node: T.nilable(RuboCop::AST::Node)).returns(T::Boolean) }
         def modifier?(node)
-          return false unless node.if_type?
-
-          T.cast(node, RuboCop::AST::IfNode).modifier_form?
+          node.is_a?(RuboCop::AST::IfNode) && node.modifier_form?
         end
 
         def_node_search :conditional_dependencies, <<~EOS

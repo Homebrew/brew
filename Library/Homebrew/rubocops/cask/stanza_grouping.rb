@@ -70,7 +70,7 @@ module RuboCop
           line_length = [processed_source[line_index].size, 1].max
           range = source_range(processed_source.buffer, line_index + 1, 0, line_length)
           @range = T.let(range, T.nilable(Parser::Source::Range))
-          super(@range, message:, &block)
+          super(range, message:, &block)
         end
       end
     end

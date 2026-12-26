@@ -32,13 +32,13 @@ module RuboCop
       # Returns the begin position of the node's line in source code.
       sig { params(node: RuboCop::AST::Node).returns(Integer) }
       def line_start_column(node)
-        node.source_range.source_buffer.line_range(node.loc.line).begin_pos
+        source_buffer(node).line_range(node.loc.line).begin_pos
       end
 
       # Returns the begin position of the node in source code.
       sig { params(node: RuboCop::AST::Node).returns(Integer) }
       def start_column(node)
-        node.source_range.begin_pos
+        node_range(node).begin_pos
       end
 
       # Returns the line number of the node.
@@ -50,7 +50,13 @@ module RuboCop
       # Source buffer is required as an argument to report style violations.
       sig { params(node: RuboCop::AST::Node).returns(Parser::Source::Buffer) }
       def source_buffer(node)
-        node.source_range.source_buffer
+        node_range(node).source_buffer
+      end
+
+      # Returns the range of the node in source code.
+      sig { params(node: RuboCop::AST::Node).returns(Parser::Source::Range) }
+      def node_range(node)
+        node.source_range || raise("`#{node.type}` node has no source range!")
       end
 
       # Returns the string representation if node is of type str(plain) or dstr(interpolated) or const.
@@ -58,7 +64,7 @@ module RuboCop
       def string_content(node, strip_dynamic: false)
         case node.type
         when :str
-          node.str_content
+          node.str_content.to_s
         when :dstr
           content = ""
           node.each_child_node(:str, :begin) do |child|
@@ -71,8 +77,9 @@ module RuboCop
           content
         when :send
           send_node = T.cast(node, RuboCop::AST::SendNode)
-          if send_node.method?(:+) && send_node.receiver.type?(:str, :dstr)
-            content = string_content(node.receiver)
+          receiver = send_node.receiver
+          if send_node.method?(:+) && receiver&.type?(:str, :dstr)
+            content = string_content(receiver)
             arg = send_node.first_argument
             content += string_content(arg) if arg
             content
@@ -80,7 +87,7 @@ module RuboCop
             ""
           end
         when :const
-          node.const_name
+          node.const_name.to_s
         when :sym
           node.children.first.to_s
         else
@@ -90,7 +97,13 @@ module RuboCop
 
       sig { params(msg: String, block: T.nilable(T.proc.params(corrector: RuboCop::Cop::Corrector).void)).void }
       def problem(msg, &block)
-        add_offense(@offensive_node, message: msg, &block)
+        add_offense(@offensive_node || offensive_source_range, message: msg, &block)
+      end
+
+      # Returns the source range of the last `regex_match_group` match.
+      sig { returns(Parser::Source::Range) }
+      def offensive_source_range
+        @offensive_source_range || raise("No offending node or source range has been set!")
       end
 
       # Returns all string nodes among the descendants of given node.
@@ -113,7 +126,7 @@ module RuboCop
       # Returns the ending position of the node in source code.
       sig { params(node: RuboCop::AST::Node).returns(Integer) }
       def end_column(node)
-        node.source_range.end_pos
+        node_range(node).end_pos
       end
     end
   end

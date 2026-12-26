@@ -47,9 +47,9 @@ module RuboCop
             args = if any_receiver_rmtree?(node)
               node.receiver&.source || node.first_argument&.source
             else
-              node.first_argument.source
+              node.first_argument&.source
             end
-            args = "(#{args})" unless args.start_with?("(")
+            args = "(#{args})" unless args&.start_with?("(")
             corrector.replace(node, "#{class_name}#{new_method}#{args}")
           end
         end

@@ -57,7 +57,7 @@ module RuboCop
           sha256_calls(cask_block.cask_node).each do |node|
             argument = node.first_argument
             blocks = enclosing_block_methods(node)
-            checksums = if argument.hash_type?
+            checksums = if argument.is_a?(RuboCop::AST::HashNode)
               argument.pairs.filter_map do |pair|
                 next unless (key = symbol_key(pair))
 

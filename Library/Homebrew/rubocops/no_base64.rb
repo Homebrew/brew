@@ -79,9 +79,9 @@ module RuboCop
 
         sig { params(corrector: RuboCop::Cop::Corrector, node: RuboCop::AST::SendNode).void }
         def autocorrect_base64_call(corrector, node)
-          return unless node.arguments.one?
+          arg, *others = node.arguments
+          return if arg.nil? || others.any?
 
-          arg = node.first_argument
           replacement = case node.method_name
           when :decode64, :strict_decode64
             directive = node.method?(:decode64) ? "m" : "m0"

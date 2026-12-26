@@ -71,26 +71,16 @@ module RuboCop
           return unless node.is_a?(RuboCop::AST::SendNode)
 
           argument = node.first_argument
-          return unless argument
-          return argument.value.to_s.downcase if argument.sym_type?
-          return unless argument.hash_type?
+          return argument.value.to_s.downcase if argument.is_a?(RuboCop::AST::SymbolNode)
+          return unless argument.is_a?(RuboCop::AST::HashNode)
+          return unless argument.pairs.all? { |pair| pair.key.sym_type? }
 
-          return unless argument.pairs.all? do |pair|
-            next false unless pair.key.sym_type?
-
-            values = pair.value.array_type? ? pair.value.values : [pair.value]
-            values.all? { |value| value.type?(:sym, :str) }
+          nodes = argument.pairs.flat_map do |pair|
+            [pair.key, *(pair.value.array_type? ? pair.value.child_nodes : [pair.value])]
           end
+          return unless nodes.all? { |value| value.type?(:sym, :str) }
 
-          sort_key = []
-          argument.pairs.each do |pair|
-            sort_key << pair.key.value.to_s.downcase
-            values = pair.value.array_type? ? pair.value.values : [pair.value]
-            values.each do |value|
-              sort_key << value.value.to_s.downcase
-            end
-          end
-          sort_key.join("\0")
+          nodes.map { |value| value.children.first.to_s.downcase }.join("\0")
         end
       end
     end

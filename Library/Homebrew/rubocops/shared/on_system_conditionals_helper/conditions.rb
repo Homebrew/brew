@@ -11,7 +11,7 @@ module RuboCop
         ).void
       }
       def audit_arch_conditionals(body_node, allowed_methods: [], allowed_blocks: [])
-        return unless body_node.source.include?("Hardware")
+        return unless body_node.source&.include?("Hardware")
 
         ARCH_OPTIONS.each do |arch_option|
           else_method = if arch_option == :arm
@@ -31,7 +31,7 @@ module RuboCop
           hardware_cpu_search(body_node, method:) do |method_node|
             # These should already be caught by `if_arch_node_search`
             parent = method_node.parent
-            next if method != :arch && parent.if_type? && parent.condition.equal?(method_node)
+            next if method != :arch && parent.is_a?(RuboCop::AST::IfNode) && parent.condition.equal?(method_node)
             next if node_is_allowed?(method_node, allowed_methods:, allowed_blocks:)
 
             offending_node(method_node)
@@ -47,7 +47,7 @@ module RuboCop
         ).void
       }
       def audit_base_os_conditionals(body_node, allowed_methods: [], allowed_blocks: [])
-        return unless body_node.source.include?("OS")
+        return unless body_node.source&.include?("OS")
 
         BASE_OS_OPTIONS.each do |base_os_option|
           os_method, else_method = if base_os_option == :macos
@@ -74,7 +74,7 @@ module RuboCop
       }
       def audit_macos_version_conditionals(body_node, allowed_methods: [], allowed_blocks: [],
                                            recommend_on_system: true)
-        return unless body_node.source.include?("MacOS")
+        return unless body_node.source&.include?("MacOS")
 
         MACOS_VERSION_OPTIONS.each do |macos_version_option|
           if_macos_version_node_search(body_node, os_version: macos_version_option) do |if_node, operator, else_node|
@@ -98,7 +98,7 @@ module RuboCop
           macos_version_comparison_search(body_node, os_version: macos_version_option) do |method_node|
             # These should already be caught by `if_macos_version_node_search`
             parent = method_node.parent
-            next if parent.if_type? && parent.condition.equal?(method_node)
+            next if parent.is_a?(RuboCop::AST::IfNode) && parent.condition.equal?(method_node)
             next if node_is_allowed?(method_node, allowed_methods:, allowed_blocks:)
 
             offending_node(method_node)
@@ -115,7 +115,7 @@ module RuboCop
         ).void
       }
       def audit_macos_references(body_node, allowed_methods: [], allowed_blocks: [])
-        return if !body_node.source.include?("MacOS") && !body_node.source.include?("OS")
+        return unless body_node.source&.include?("OS")
 
         MACOS_MODULE_NAMES.each do |macos_module_name|
           find_const(body_node, macos_module_name) do |node|

@@ -70,7 +70,7 @@ module RuboCop
 
         sig { params(node: RuboCop::AST::SendNode).void }
         def on_send(node)
-          target = TARGET_METHODS.find { |_, method| node.method?(method) }
+          target = TARGET_METHODS.find { |_, method| method && node.method?(method) }
           return unless target
 
           target_class, target_method = target
@@ -129,16 +129,18 @@ module RuboCop
         sig { params(node: RuboCop::AST::SendNode).void }
         def on_send(node)
           return if node.receiver.present? && node.receiver != s(:const, nil, :Kernel)
-          return if node.arguments.count != 1
 
-          stripped_arg_str = string_content(node.first_argument, strip_dynamic: true)
-          command = string_content(node.first_argument).shellsplit.first
+          argument, *others = node.arguments
+          return if argument.nil? || others.any?
+
+          stripped_arg_str = string_content(argument, strip_dynamic: true)
+          command = string_content(argument).shellsplit.first
 
           return if SHELL_BUILTINS.none?(command) &&
                     !command&.include?("=") &&
                     SHELL_METACHARACTERS.none? { |meta| stripped_arg_str.include?(meta) }
 
-          add_offense(node.first_argument)
+          add_offense(argument)
         end
         # rubocop:enable InternalAffairs/OnSendWithoutOnCSend
       end

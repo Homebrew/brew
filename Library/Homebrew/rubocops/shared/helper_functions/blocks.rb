@@ -76,10 +76,18 @@ module RuboCop
         nil
       end
 
+      # Returns the statements in the body of a block or method.
+      sig { params(body_node: T.nilable(RuboCop::AST::Node)).returns(T::Array[RuboCop::AST::Node]) }
+      def body_children(body_node)
+        return [] if body_node.nil?
+
+        body_node.begin_type? ? body_node.child_nodes : [body_node]
+      end
+
       # Check if a block method is called inside a block.
       sig { params(node: RuboCop::AST::BlockNode, method_name: Symbol).returns(T::Boolean) }
       def block_method_called_in_block?(node, method_name)
-        node.body.each_child_node do |call_node|
+        node.body&.each_child_node do |call_node|
           next unless call_node.type?(:block, :send)
           next unless call_node.method?(method_name)
 

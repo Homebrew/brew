@@ -138,7 +138,7 @@ module RuboCop
 
           offending_node(livecheck_regex_node)
           problem "The `regex` call should always use parentheses." do |corrector|
-            pattern = livecheck_regex_node.source.split[1..].join
+            pattern = livecheck_regex_node.source.to_s.split.drop(1).join
             corrector.replace(livecheck_regex_node, "regex(#{pattern})")
           end
         end
@@ -170,7 +170,7 @@ module RuboCop
           offending_node(regex_node)
           problem "Use `\\.t` instead of `#{match}`" do |corrector|
             node = find_strings(regex_node).fetch(0)
-            correct = node.source.gsub(TAR_PATTERN, "\\.t")
+            correct = node.source.to_s.gsub(TAR_PATTERN, "\\.t")
             corrector.replace(node, correct)
           end
         end
@@ -190,7 +190,7 @@ module RuboCop
           livecheck_strategy_node = find_every_method_call_by_name(livecheck_node, :strategy).first
           return if livecheck_strategy_node.blank?
 
-          strategy = livecheck_strategy_node.descendants.first.source
+          strategy = livecheck_strategy_node.descendants.first&.source
           return if strategy != ":page_match"
 
           livecheck_regex_node = find_every_method_call_by_name(livecheck_node, :regex).first
@@ -222,6 +222,8 @@ module RuboCop
           return if livecheck_regex_node.blank?
 
           regex_node = livecheck_regex_node.descendants.first
+          return unless regex_node.is_a?(RuboCop::AST::RegexpNode)
+
           options_node = regex_node.regopt
           return if options_node.source.include?("i")
 

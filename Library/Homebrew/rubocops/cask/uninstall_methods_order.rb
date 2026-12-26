@@ -46,7 +46,7 @@ module RuboCop
             next if method == expected_order[index]
 
             add_offense(method, message: format(MSG, method: method.children.first)) do |corrector|
-              ordered_pairs = expected_order.map do |expected_method|
+              ordered_pairs = expected_order.filter_map do |expected_method|
                 hash_node.pairs.find { |pair| pair.key == expected_method }
               end
 
@@ -70,7 +70,7 @@ module RuboCop
           ).void
         }
         def check_metadata(hash_node, comments)
-          on_upgrade_pair = hash_node.pairs.find { |p| p.key.value == :on_upgrade }
+          on_upgrade_pair = hash_node.pairs.find { |p| symbol_key(p) == :on_upgrade }
           return unless on_upgrade_pair
 
           on_upgrade_value = on_upgrade_pair.value
@@ -89,7 +89,7 @@ module RuboCop
           end
 
           available = []
-          available << :signal if hash_node.pairs.any? { |p| p.key.value == :signal }
+          available << :signal if hash_node.pairs.any? { |p| symbol_key(p) == :signal }
 
           valid_syms   = requested & available
           invalid_syms = requested - available

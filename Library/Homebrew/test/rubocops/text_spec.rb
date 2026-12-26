@@ -198,6 +198,16 @@ RSpec.describe RuboCop::Cop::FormulaAudit::Text, :config do
       RUBY
     end
 
+    it "does not report an offense for a path from another formula using `&.`" do
+      expect_no_offenses(<<~RUBY)
+        class Foo < Formula
+          def install
+            system Formula["tool"]&.bin + "tool-helper"
+          end
+        end
+      RUBY
+    end
+
     it 'reports an offense if `prefix + "bin"` is present' do
       expect_offense(<<~RUBY)
         class Foo < Formula

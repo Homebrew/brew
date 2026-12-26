@@ -74,8 +74,8 @@ module RuboCop
           on_system_blocks.each_value do |blocks|
             blocks.each do |on_system_block|
               on_system_body = on_system_block.body
-              branches = on_system_body.if_type? ? on_system_body.branches : [on_system_body]
-              on_system_bodies += branches.map { |branch| [on_system_block, branch] }
+              branches = on_system_body.is_a?(RuboCop::AST::IfNode) ? on_system_body.branches : [on_system_body]
+              on_system_bodies += branches.compact.map { |branch| [on_system_block, branch] }
             end
           end
 
@@ -91,15 +91,9 @@ module RuboCop
 
           on_system_bodies.each do |on_system_block, on_system_body|
             method_name = on_system_block.method_name
-            child_nodes = on_system_body.begin_type? ? on_system_body.child_nodes : [on_system_body]
+            child_nodes = body_children(on_system_body)
             if child_nodes.all? { |n| n.type?(:send, :block, :lvasgn) }
-              method_names = child_nodes.filter_map do |node|
-                next if node.lvasgn_type?
-                next if node.method?(:patch)
-                next if on_system_methods.include? node.method_name
-
-                node.method_name
-              end
+              method_names = child_nodes.filter_map { |node| format_component(node) } - [:patch, *on_system_methods]
               next if method_names.empty? || allowed_methods.include?(method_names)
             end
             offending_node(on_system_block)
@@ -138,12 +132,13 @@ module RuboCop
           ).void
         }
         def check_on_system_block_content(component_precedence_list, on_system_block)
-          if on_system_block.body.block_type? && !on_system_methods.include?(on_system_block.body.method_name) &&
-             !on_system_block.body.method?(:fails_with)
+          body = on_system_block.body
+          if body.is_a?(RuboCop::AST::BlockNode) && body.block_type? &&
+             !on_system_methods.include?(body.method_name) && !body.method?(:fails_with)
             offending_node(on_system_block)
-            problem "Nest `#{on_system_block.method_name}` blocks inside `#{on_system_block.body.method_name}` " \
+            problem "Nest `#{on_system_block.method_name}` blocks inside `#{body.method_name}` " \
                     "blocks when there is only one inner block." do |corrector|
-              original_source = on_system_block.source.split("\n")
+              original_source = on_system_block.source.to_s.split("\n")
               new_source = [original_source.second, original_source.first, *original_source.drop(2)]
               corrector.replace(on_system_block, new_source.join("\n"))
             end
@@ -161,23 +156,22 @@ module RuboCop
             pour_bottle?
           ]
           on_system_allowed_methods += on_system_methods.map(&:to_s)
-          @present_components, offensive_node = check_order(component_precedence_list, on_system_block.body)
+          @present_components, offensive_node = check_order(component_precedence_list, body)
           component_problem(*offensive_node) if offensive_node
-          child_nodes = on_system_block.body.begin_type? ? on_system_block.body.child_nodes : [on_system_block.body]
-          child_nodes.each do |child|
+          body_children(body).each do |child|
             valid_node = depends_on_node?(child)
             # Check for RuboCop::AST::SendNode and RuboCop::AST::BlockNode instances
             # only, as we are checking the method_name for `patch`, `resource`, etc.
-            method_type = child.type?(:send, :block)
-            next unless method_type
+            next unless child.type?(:send, :block)
 
-            valid_node ||= on_system_allowed_methods.include? child.method_name.to_s
+            child_method_name = format_component(child)
+            valid_node ||= on_system_allowed_methods.include? child_method_name.to_s
 
             @offensive_node = child
             next if valid_node
 
             allowed_methods = ::Utils::Text.to_sentence(on_system_allowed_methods.map { |m| "`#{m}`" })
-            problem "`#{on_system_block.method_name}` cannot include `#{child.method_name}`. " \
+            problem "`#{on_system_block.method_name}` cannot include `#{child_method_name}`. " \
                     "Only #{allowed_methods} are allowed."
           end
         end
@@ -197,7 +191,7 @@ module RuboCop
             node2 = preceding_comp_arr.fetch(curr_p_idx - 1)
             indentation = " " * (start_column(node2) - line_start_column(node2))
             line_breaks = node2.multiline? ? "\n\n" : "\n"
-            corrector.insert_after(node2, line_breaks + indentation + node1.source)
+            corrector.insert_after(node2, "#{line_breaks}#{indentation}#{node1.source}")
           else
             indentation = " " * (start_column(node2) - line_start_column(node2))
             # No line breaks up to version_scheme, order_idx == 8
@@ -206,7 +200,7 @@ module RuboCop
             else
               "\n"
             end
-            corrector.insert_before(node2, node1.source + line_breaks + indentation)
+            corrector.insert_before(node2, "#{node1.source}#{line_breaks}#{indentation}")
           end
           corrector.remove(range_with_surrounding_space(range: node1.source_range, side: :left))
         end
@@ -224,7 +218,7 @@ module RuboCop
         sig {
           params(
             component_precedence_list: T::Array[T::Array[{ name: Symbol, type: Symbol }]],
-            body_node:                 RuboCop::AST::Node,
+            body_node:                 T.nilable(RuboCop::AST::Node),
           ).returns(T.nilable([T::Array[T::Array[RuboCop::AST::Node]], [RuboCop::AST::Node, RuboCop::AST::Node]]))
         }
         def check_order(component_precedence_list, body_node)

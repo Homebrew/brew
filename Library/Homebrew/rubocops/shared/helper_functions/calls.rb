@@ -114,9 +114,9 @@ module RuboCop
       def find_instance_method_call(node, instance, method_name, &_block)
         methods = find_every_method_call_by_name(node, method_name)
         methods.each do |method|
-          next if method.receiver.nil?
-          next if method.receiver.const_name != instance &&
-                  !(method.receiver.send_type? && method.receiver.method?(instance))
+          next unless (receiver = method.receiver)
+          next if receiver.const_name != instance &&
+                  !(receiver.is_a?(RuboCop::AST::SendNode) && receiver.send_type? && receiver.method?(instance))
 
           @offensive_node = method
           return true unless block_given?
@@ -143,11 +143,11 @@ module RuboCop
       }
       def find_instance_call(node, name, &_block)
         HelperFunctions.descendant_send_nodes(processed_source, node).each do |method_node|
-          next if method_node.receiver.nil?
-          next if method_node.receiver.const_name != name &&
-                  !(method_node.receiver.send_type? && method_node.receiver.method?(name))
+          next unless (receiver = method_node.receiver)
+          next if receiver.const_name != name &&
+                  !(receiver.is_a?(RuboCop::AST::SendNode) && receiver.send_type? && receiver.method?(name))
 
-          @offensive_node = method_node.receiver
+          @offensive_node = receiver
           return true unless block_given?
 
           yield method_node

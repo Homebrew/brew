@@ -143,14 +143,15 @@ module RuboCop
           toplevel_stanzas.select { |stanza| stanza.stanza_name == :sha256 }.each do |stanza|
             sha256_node = stanza.stanza_node
             next if !sha256_node.is_a?(RuboCop::AST::SendNode) || sha256_node.arguments.count != 1
-            next unless sha256_node.first_argument.hash_type?
 
             hash_node = sha256_node.first_argument
-            values = hash_node.pairs.filter_map do |pair|
-              next unless pair.key.sym_type?
-              next unless pair.value.str_type?
+            next unless hash_node.is_a?(RuboCop::AST::HashNode)
 
-              [pair.key.value, pair.value.value]
+            values = hash_node.pairs.filter_map do |pair|
+              next unless (key = symbol_key(pair))
+              next unless (value = pair.value.str_content)
+
+              [key, value]
             end.to_h
 
             arm_sha = values[:arm]
@@ -281,7 +282,7 @@ module RuboCop
           identical_sha256_source = if macos_argument && linux_argument &&
                                        macos_argument.source == linux_argument.source &&
                                        (macos_argument.str_type? ||
-                                         (macos_argument.sym_type? && macos_argument.value == :no_check))
+                                         node_equals?(macos_argument, :no_check))
             macos_argument.source
           end
 
@@ -300,7 +301,7 @@ module RuboCop
             end
             width = pairs.map { |key, _value| key.length }.max.to_i
             prefix = "sha256 "
-            continuation = " " * (version_node.source_range.column + prefix.length)
+            continuation = " " * (node_range(version_node).column + prefix.length)
             pairs.each_with_index.map do |(key, value), index|
               key_with_padding = "#{key}:".ljust(width + 2)
               line_prefix = index.zero? ? prefix : continuation
@@ -309,7 +310,7 @@ module RuboCop
           end
 
           problem OS_SHA256_MESSAGE do |corrector|
-            indentation = " " * version_node.source_range.column
+            indentation = " " * node_range(version_node).column
             corrector.insert_after(range_by_whole_lines(version_node.source_range, include_final_newline: false),
                                    "\n#{indentation}#{replacement}")
             os_blocks_and_sha256 = [[macos_block, macos_sha256], [linux_block, linux_sha256]]
@@ -353,8 +354,7 @@ module RuboCop
             comment_range = comment.source_range
 
             nodes.any? do |node|
-              node_range = node.source_range
-              node_range.begin_pos <= comment_range.begin_pos && comment_range.end_pos <= node_range.end_pos
+              start_column(node) <= comment_range.begin_pos && comment_range.end_pos <= end_column(node)
             end
           end
         end
@@ -369,12 +369,7 @@ module RuboCop
 
         sig { params(block: RuboCop::AST::BlockNode).returns(T::Array[RuboCop::AST::SendNode]) }
         def direct_send_nodes(block)
-          body = block.block_body
-          return [] unless body
-
-          (body.begin_type? ? body.child_nodes : [body]).select do |node|
-            node.is_a?(RuboCop::AST::SendNode) && node.receiver.nil?
-          end
+          body_children(block.block_body).grep(RuboCop::AST::SendNode).select { |node| node.receiver.nil? }
         end
 
         sig {
@@ -388,14 +383,16 @@ module RuboCop
           argument = sha256_node.first_argument
           return unless argument
 
-          if argument.hash_type?
+          if argument.is_a?(RuboCop::AST::HashNode)
             allowed_keys = SHA256_KEYS.fetch(os).values.uniq
             allowed_keys << :x86_64 if os == :macos
-            return if argument.pairs.any? do |pair|
-              !pair.key.sym_type? || !pair.value.str_type? || !allowed_keys.include?(pair.key.value)
+            pairs = argument.pairs.filter_map do |pair|
+              key = symbol_key(pair)
+              [key, pair.value.source.to_s] if key && pair.value.str_type? && allowed_keys.include?(key)
             end
+            return if pairs.length != argument.pairs.length
 
-            return argument.pairs.map { |pair| [pair.key.value, pair.value.source] }
+            return pairs
           end
           return unless argument.str_type?
 
@@ -407,15 +404,16 @@ module RuboCop
             next unless node.method?(:depends_on)
 
             node.arguments.filter_map do |node_argument|
-              next unless node_argument.hash_type?
+              next unless node_argument.is_a?(RuboCop::AST::HashNode)
 
-              pair = node_argument.pairs.find { |candidate| candidate.key.sym_type? && candidate.key.value == :arch }
+              pair = node_argument.pairs.find { |candidate| symbol_key(candidate) == :arch }
               next unless pair
 
-              if pair.value.sym_type?
-                pair.value.value
-              elsif pair.value.array_type? && pair.value.values.all?(&:sym_type?)
-                pair.value.values.map(&:value)
+              value = pair.value
+              if value.is_a?(RuboCop::AST::SymbolNode)
+                value.value
+              elsif value.is_a?(RuboCop::AST::ArrayNode) && value.values.all?(&:sym_type?)
+                value.values.map(&:value)
               else
                 false
               end
@@ -431,7 +429,7 @@ module RuboCop
 
             symbol_arch_values.filter_map { |arch| SHA256_KEYS.fetch(os)[arch] }.uniq
           end
-          keys.map { |key| [key, argument.source] }
+          keys.map { |key| [key, argument.source.to_s] }
         end
 
         def_node_search :sha256_on_arch_stanzas, <<~PATTERN

@@ -44,8 +44,8 @@ module RuboCop
             end
 
             unless stable_block.body.nil?
-              child_nodes = stable_block.body.begin_type? ? stable_block.body.child_nodes : [stable_block.body]
-              if child_nodes.all? { |n| n.send_type? && STABLE_BLOCK_METHODS.include?(n.method_name) }
+              child_nodes = body_children(stable_block.body)
+              if child_nodes.all? { |n| n.send_type? && STABLE_BLOCK_METHODS.include?(format_component(n)) }
                 problem "`stable do` should not be present with only #{STABLE_BLOCK_METHODS.join("/")}"
               end
             end
@@ -53,9 +53,9 @@ module RuboCop
 
           head_block = find_block(body_node, :head)
           if head_block && !head_block.body.nil?
-            child_nodes = head_block.body.begin_type? ? head_block.body.child_nodes : [head_block.body]
+            child_nodes = body_children(head_block.body)
             shorthand_head_methods = [:url]
-            if child_nodes.all? { |n| n.send_type? && shorthand_head_methods.include?(n.method_name) }
+            if child_nodes.all? { |n| n.send_type? && shorthand_head_methods.include?(format_component(n)) }
               problem "`head do` should not be present with only #{shorthand_head_methods.join("/")}"
             end
           end

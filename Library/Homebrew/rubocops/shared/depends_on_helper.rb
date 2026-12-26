@@ -1,11 +1,14 @@
 # typed: strict
 # frozen_string_literal: true
 
+require "rubocops/shared/helper_functions"
+
 module RuboCop
   module Cop
     # This module reads `depends_on` stanzas in both formulae and casks.
     module DependsOnHelper
       extend NodePattern::Macros
+      include HelperFunctions
 
       sig { params(node: RuboCop::AST::SendNode).returns(T.nilable(Symbol)) }
       def required_os(node)
@@ -16,15 +19,7 @@ module RuboCop
 
       sig { params(node: RuboCop::AST::SendNode).returns(T::Array[RuboCop::AST::PairNode]) }
       def depends_on_pairs(node)
-        node.arguments.select(&:hash_type?).flat_map(&:pairs)
-      end
-
-      sig { params(pair: RuboCop::AST::PairNode).returns(T.nilable(Symbol)) }
-      def symbol_key(pair)
-        key = pair.key
-        return unless key.sym_type?
-
-        key.value
+        node.arguments.grep(RuboCop::AST::HashNode).flat_map(&:pairs)
       end
 
       def_node_matcher :macos_depends_on?, <<~PATTERN

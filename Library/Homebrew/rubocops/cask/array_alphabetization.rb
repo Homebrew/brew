@@ -39,7 +39,7 @@ module RuboCop
               indentation = if parent&.pair_type? && parent.right_sibling
                 " " * parent.loc.column
               else
-                array.source_range.source_line[/\A */]
+                array.source_range&.source_line.to_s[/\A */]
               end
               separator = array.percent_literal? ? "" : ","
               elements = array.children.map { |element| "#{indentation}  #{element.source}#{separator}\n" }.join
@@ -49,7 +49,7 @@ module RuboCop
             return
           end
 
-          sorted_array = sort_array(array.source.split("\n")).join("\n")
+          sorted_array = sort_array(array.source.to_s.split("\n")).join("\n")
 
           return if array.source == sorted_array
 
