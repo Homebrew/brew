@@ -49,7 +49,7 @@ class CoreTap < AbstractCoreTap
   def install(quiet: false, clone_target: nil,
               custom_remote: false, verify: false, force: false)
     remote = Homebrew::EnvConfig.core_git_remote # set by HOMEBREW_CORE_GIT_REMOTE
-    requested_remote = clone_target || remote
+    requested_remote = (clone_target || remote).to_s
 
     # The remote will changed again on `brew update` since remotes for homebrew/core are mismatched
     raise TapCoreRemoteMismatchError.new(name, remote, requested_remote) if requested_remote != remote

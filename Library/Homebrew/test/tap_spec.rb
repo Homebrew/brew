@@ -1533,6 +1533,13 @@ RSpec.describe Tap do
       end.to raise_error(TapCoreRemoteMismatchError)
     end
 
+    it "accepts a `Pathname` that matches HOMEBREW_CORE_GIT_REMOTE" do
+      ENV["HOMEBREW_CORE_GIT_REMOTE"] = path.to_s
+      core_tap = CoreTap.instance
+      allow(core_tap).to receive(:remote).and_return(path.to_s)
+      expect { core_tap.install clone_target: path }.to raise_error(TapAlreadyTappedError)
+    end
+
     def setup_worktree_tap(tap, source_repository)
       allow(Commands).to receive(:rebuild_commands_completion_list)
       allow(CacheStoreDatabase).to receive(:use).and_call_original
