@@ -282,6 +282,14 @@ module Homebrew
                 Homebrew::Bundle::Brew.formula_oldnames.fetch(f, f),
               )
             end
+            # Keep the installed package managers of Brewfile extension entries, as these entries need them.
+            entry_types = @dsl.entries.map(&:type)
+            package_managers = Homebrew::Bundle.extensions.filter_map do |extension|
+              extension.package_manager_name if entry_types.include?(extension.type)
+            end
+            kept_formulae += Homebrew::Bundle::Brew.formulae.filter_map do |f|
+              f[:full_name] if package_managers.include?(f[:name])
+            end
 
             # Keep formulae with keepme references and what `brew autoremove` keeps
             # for them and the Brewfile, as `brew uninstall` refuses to remove it.
