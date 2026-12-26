@@ -1,6 +1,7 @@
 # typed: strict
 # frozen_string_literal: true
 
+require "rubocops/shared/helper_functions"
 require "rubocops/shared/install_steps_compatibility"
 require "rubocops/shared/install_steps_helper/conversion"
 require "rubocops/shared/install_steps_helper/files"
@@ -12,6 +13,7 @@ require "rubocops/shared/install_steps_helper/validation"
 module RuboCop
   module Cop
     module InstallStepsHelper
+      include HelperFunctions
       include InstallStepsCompatibility
 
       OFFICIAL_HOMEBREW_TAP_PATH_REGEX = %r{(?:\A|/)Taps/homebrew/homebrew-[\w-]+/}i

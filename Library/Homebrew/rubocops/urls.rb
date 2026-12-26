@@ -94,7 +94,7 @@ module RuboCop
 
             offending_node(url_string_node)
             problem "Formulae in homebrew/core should not use http:// URLs" do |corrector|
-              corrector.replace(url_string_node, url_string_node.source.sub("http://", "https://"))
+              corrector.replace(url_string_node, url_string_node.source.to_s.sub("http://", "https://"))
             end
           end
         end

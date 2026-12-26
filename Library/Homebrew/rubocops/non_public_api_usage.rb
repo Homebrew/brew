@@ -86,7 +86,7 @@ module RuboCop
             find_every_method_call_by_name(body_node, method_name.to_sym).each do |node|
               # Only flag implicit receiver calls (i.e. `tap` not `foo.tap`)
               # to reduce false positives from local variables or other objects.
-              next if node.receiver && !node.receiver.self_type?
+              next if (receiver = node.receiver) && !receiver.self_type?
 
               @offensive_node = node
               problem format(msg, method: method_name)

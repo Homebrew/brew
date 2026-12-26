@@ -54,7 +54,7 @@ module RuboCop
         }
         def inner_stanzas(block_node, comments)
           block_contents = block_node.child_nodes.select(&:begin_type?)
-          inner_nodes = block_contents.map(&:child_nodes).flatten.select(&:send_type?)
+          inner_nodes = block_contents.flat_map(&:child_nodes).grep(RuboCop::AST::SendNode).select(&:send_type?)
           inner_nodes.map { |n| RuboCop::Cask::AST::Stanza.new(n, comments) }
         end
 

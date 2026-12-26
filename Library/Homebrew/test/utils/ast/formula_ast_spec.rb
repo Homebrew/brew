@@ -368,7 +368,7 @@ RSpec.describe Utils::AST::FormulaAST do
           end
         end
       RUBY
-      ast.remove_patches { |node| node.source.include?("first.patch") ? [node] : [] }
+      ast.remove_patches { |node| node.source&.include?("first.patch") ? [node] : [] }
 
       expect(ast.process).to eq <<~RUBY
         class Foo < Formula

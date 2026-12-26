@@ -40,7 +40,7 @@ module RuboCop
             dot = pair.fetch(1)
             next unless dot.same_line?(pair.fetch(0))
             # A newline after a heredoc opener would put the call inside the string.
-            next if processed_source.ast.each_node(:any_str).any? do |str|
+            next if processed_source.ast&.each_node(:any_str)&.any? do |str|
               str.heredoc? && str.first_line == dot.line && str.source_range.begin_pos < dot.begin_pos
             end
 

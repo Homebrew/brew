@@ -25,7 +25,7 @@ module RuboCop
             next unless WILDCARD_DIRECTIVES.include?(pair.key.value)
 
             id_values(pair.value).each do |value|
-              next unless too_broad_wildcard?(value.source)
+              next unless too_broad_wildcard?(value.source.to_s)
 
               add_offense(value, message: format(MESSAGE, minimum: MINIMUM_ID_PARTS))
             end

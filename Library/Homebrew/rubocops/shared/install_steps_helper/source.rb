@@ -22,22 +22,15 @@ module RuboCop
         ).void
       }
       def append_install_step_lines(corrector, block_node, step_lines)
-        block_indent = block_node.source_range.column
+        block_indent = node_range(block_node).column
         step_source = indented_install_step_lines(step_lines, block_indent + 2).join("\n")
         indentation = " " * block_indent
         corrector.insert_before(block_node.loc.end, "#{step_source.delete_prefix(indentation)}\n#{indentation}")
       end
 
-      sig { params(body_node: T.nilable(RuboCop::AST::Node)).returns(T::Array[RuboCop::AST::Node]) }
-      def direct_install_step_nodes(body_node)
-        return [] if body_node.nil?
-
-        body_node.begin_type? ? body_node.child_nodes : [body_node]
-      end
-
       sig { params(node: RuboCop::AST::Node).returns(String) }
       def normalised_install_step_source(node)
-        node.source.lines.reject { |line| line.lstrip.start_with?("#") }.join.gsub(/\s+/, " ").strip
+        node.source.to_s.lines.reject { |line| line.lstrip.start_with?("#") }.join.gsub(/\s+/, " ").strip
       end
 
       private

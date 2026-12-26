@@ -125,11 +125,11 @@ module RuboCop
 
         sig { params(node: RuboCop::AST::IfNode).returns(String) }
         def current(node)
-          if !node.ternary? && node.source.include?("\n")
+          if !node.ternary? && node.source&.include?("\n")
             condition = node.loc.keyword.with(end_pos: node.condition.loc.selector.end_pos).source
             "#{condition} ... end"
           else
-            node.source.gsub(/\n\s*/, " ")
+            node.source.to_s.gsub(/\n\s*/, " ")
           end
         end
 
@@ -145,8 +145,8 @@ module RuboCop
             if other.parenthesized? || other.method?("[]") || other.arithmetic_operation? || !other.arguments?
               " || #{other.source}"
             else
-              method_end_pos = other.first_argument.source_range.begin_pos - 1
-              method = range_between(other.source_range.begin_pos, method_end_pos).source
+              method_end_pos = other.arguments.fetch(0).source_range&.begin_pos&.pred
+              method = range_between(other.source_range&.begin_pos, method_end_pos).source
               arguments = other.arguments.map(&:source).join(", ")
 
               " || #{method}(#{arguments})"

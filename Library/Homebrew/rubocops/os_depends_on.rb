@@ -58,9 +58,8 @@ module RuboCop
           depends_on_pairs(node).each do |pair|
             key = symbol_key(pair)
             next unless MACOS_DEPENDENCY_STANZAS.include?(key)
-            next unless pair.value.str_type?
 
-            match = pair.value.value.match(/\A\s*(?<comparator>>=|<=)\s*:(?<version>\S+)\s*\z/)
+            match = pair.value.str_content&.match(/\A\s*(?<comparator>>=|<=)\s*:(?<version>\S+)\s*\z/)
             next unless match
 
             replacement_key = if match[:comparator] == "<="
@@ -91,19 +90,19 @@ module RuboCop
           end
           macos_pairs.each do |pair|
             value = pair.value
-            if value.array_type? && (value.values.one? || node.each_ancestor(:class).any?)
-              value = value.values.first
+            if value.array_type? && (value.child_nodes.one? || node.each_ancestor(:class).any?)
+              value = value.child_nodes.first
             end
-            next unless value&.sym_type?
+            next unless value.is_a?(RuboCop::AST::SymbolNode)
 
             version = MacOSVersion::RELEASES[value.value]
             next unless version
             next if MacOSVersion.new(version) > oldest_macos
 
             hash = pair.parent
-            next unless hash&.hash_type?
+            next unless hash.is_a?(RuboCop::AST::HashNode)
 
-            tagged_formula = pair.value.array_type? && !pair.value.values.one?
+            tagged_formula = pair.value.array_type? && !pair.value.child_nodes.one?
             message = if os_block
               "Remove the redundant minimum macOS dependency from this OS block."
             elsif !hash.pairs.one?
@@ -227,7 +226,7 @@ module RuboCop
             return MACOS_ONLY_CASK_STANZAS.include?(stanza.method_name) unless stanza.method?(:installer)
 
             stanza.arguments.any? do |argument|
-              argument.hash_type? && argument.pairs.any? { |pair| symbol_key(pair) == :manual }
+              argument.is_a?(RuboCop::AST::HashNode) && argument.pairs.any? { |pair| symbol_key(pair) == :manual }
             end
           else
             LINUX_ONLY_CASK_STANZAS.include?(stanza.method_name)
@@ -236,13 +235,9 @@ module RuboCop
 
         sig { params(node: RuboCop::AST::Node).returns(T::Array[RuboCop::AST::SendNode]) }
         def direct_stanzas(node)
-          (node.begin_type? ? node.child_nodes : [node]).filter_map do |child|
-            if child.send_type?
-              T.cast(child, RuboCop::AST::SendNode)
-            elsif child.any_block_type?
-              T.cast(child, RuboCop::AST::BlockNode).send_node
-            end
-          end
+          body_children(node).select { |child| child.type?(:send, :any_block) }
+                             .map { |child| child.is_a?(RuboCop::AST::BlockNode) ? child.send_node : child }
+                             .grep(RuboCop::AST::SendNode)
         end
 
         sig { params(stanza: RuboCop::AST::SendNode).returns(T::Array[RuboCop::AST::SendNode]) }
@@ -260,21 +255,21 @@ module RuboCop
         sig { params(stanza: RuboCop::AST::SendNode).returns(Parser::Source::Range) }
         def full_stanza_source_range(stanza)
           parent = stanza.parent
-          return parent.source_range if parent.is_a?(RuboCop::AST::BlockNode) && parent.send_node == stanza
+          return node_range(parent) if parent.is_a?(RuboCop::AST::BlockNode) && parent.send_node == stanza
 
-          stanza.source_range
+          node_range(stanza)
         end
 
         sig { params(node: RuboCop::AST::SendNode).returns(T::Array[RuboCop::AST::SendNode]) }
         def sibling_depends_on_calls(node)
           parent = node.parent
           siblings = parent&.begin_type? ? parent.child_nodes : [node]
-          siblings.select { |sibling| sibling.send_type? && sibling.method?(:depends_on) }
+          siblings.grep(RuboCop::AST::SendNode).select { |sibling| sibling.send_type? && sibling.method?(:depends_on) }
         end
 
         sig { params(node: RuboCop::AST::SendNode, os: Symbol).returns(T::Boolean) }
         def bare_os_depends_on?(node, os)
-          !!(node.first_argument&.sym_type? && node.first_argument.value == os)
+          node_equals?(node.first_argument, os)
         end
       end
     end

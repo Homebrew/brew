@@ -319,6 +319,23 @@ RSpec.describe RuboCop::Cop::Homebrew::Presence, :config do
     end
   end
 
+  context "when the `else` branch is a setter call" do
+    it "keeps the assignment when correcting" do
+      expect_offense(<<~RUBY)
+        if value.present?
+        ^^^^^^^^^^^^^^^^^ Use `value.presence || foo.bar =(baz)` instead of `if value.present? ... end`.
+          value
+        else
+          foo.bar = baz
+        end
+      RUBY
+
+      expect_correction(<<~RUBY)
+        value.presence || foo.bar =(baz)
+      RUBY
+    end
+  end
+
   context "when a right-hand side of the relational operator" do
     test_each(%w[< > <= >= == !=]) do |operator|
       it "registers an offense and corrects when `#{operator}`" do

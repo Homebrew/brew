@@ -23,14 +23,13 @@ module RuboCop
       }
       def audit_urls(urls, regex, &_block)
         urls.each_with_index do |url_node, index|
-          if @type == :cask
-            url_string_node = T.cast(url_node, RuboCop::AST::SendNode).first_argument
-            url_string = url_node.source
-          else
-            url_string_node = parameters(url_node).first
-            next unless url_string_node
+          url_string_node = parameters(url_node).first
+          next unless url_string_node
 
-            url_string = string_content(url_string_node)
+          url_string = if @type == :cask
+            url_node.source.to_s
+          else
+            string_content(url_string_node)
           end
 
           match_object = regex_match_group(url_string_node, regex)

@@ -114,6 +114,19 @@ RSpec.describe RuboCop::Cop::FormulaAudit::BottleOrder, :config do
     RUBY
   end
 
+  it "reports no offenses for a `sha256` without a tag above an arm bottle" do
+    expect_no_offenses(<<~RUBY)
+      class Foo < Formula
+        url "https://brew.sh/foo-1.0.tgz"
+
+        bottle do
+          sha256 "faceb00c"
+          sha256 arm64_big_sur: "aaaaaaaa"
+        end
+      end
+    RUBY
+  end
+
   it "reports and corrects arm bottles below intel bottles" do
     expect_offense(<<~RUBY)
       class Foo < Formula

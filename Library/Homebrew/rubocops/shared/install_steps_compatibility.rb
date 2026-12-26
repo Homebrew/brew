@@ -22,10 +22,10 @@ module RuboCop
 
           options = T.cast(options, RuboCop::AST::HashNode)
           options.pairs.each do |pair|
-            next unless pair.key.sym_type?
-            next unless (replacement = replacements[pair.key.value])
+            next unless (keyword = symbol_key(pair))
+            next unless (replacement = replacements[keyword])
 
-            message = Kernel.format(LEGACY_STEP_KEYWORD_MSG, keyword: pair.key.value, replacement:)
+            message = Kernel.format(LEGACY_STEP_KEYWORD_MSG, keyword:, replacement:)
             add_offense(pair.key, message:) do |corrector|
               correct_compatibility_step_keyword(corrector, send_node, options, pair, replacement)
             end
@@ -49,7 +49,7 @@ module RuboCop
           return unless legacy_pair.value.boolean_type?
 
           canonical_pair = options.pairs.find do |pair|
-            pair != legacy_pair && pair.key.sym_type? && pair.key.value == replacement
+            pair != legacy_pair && symbol_key(pair) == replacement
           end
           if legacy_pair.value.true_type? && canonical_pair.nil?
             corrector.replace(legacy_pair.key, replacement.to_s)
@@ -64,11 +64,11 @@ module RuboCop
           return if index.nil?
 
           range = if (next_pair = pairs[index + 1])
-            legacy_pair.source_range.begin.join(next_pair.source_range.begin)
+            node_range(legacy_pair).begin.join(node_range(next_pair).begin)
           elsif (previous_pair = pairs[index - 1]) && index.positive?
-            previous_pair.source_range.end.join(legacy_pair.source_range.end)
+            node_range(previous_pair).end.join(node_range(legacy_pair).end)
           else
-            send_node.arguments.fetch(-2).source_range.end.join(legacy_pair.source_range.end)
+            node_range(send_node.arguments.fetch(-2)).end.join(node_range(legacy_pair).end)
           end
           corrector.remove(range)
         end
@@ -86,7 +86,7 @@ module RuboCop
           when :write
             options = send_node.last_argument
             overwrite = options&.hash_type? && T.cast(options, RuboCop::AST::HashNode).pairs.any? do |pair|
-              pair.key.sym_type? && pair.key.value == :overwrite
+              symbol_key(pair) == :overwrite
             end
             keyword = "append_newline: true"
             keyword = "overwrite: false, #{keyword}" unless overwrite

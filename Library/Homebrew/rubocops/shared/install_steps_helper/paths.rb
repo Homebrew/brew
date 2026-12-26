@@ -9,13 +9,12 @@ module RuboCop
       sig { params(node: RuboCop::AST::DstrNode).returns(T.nilable(InstallStepPath)) }
       def dstr_permission_path(node)
         children = node.child_nodes
-        return if children.empty?
+        return unless (first_child = children.first)
 
-        base = interpolated_path_base(children.first)
+        base = interpolated_path_base(first_child)
         children = children.drop(1) if base
-        return if children.empty? || !children.first.str_type?
+        return unless (first_content = children.first&.str_content)
 
-        first_content = T.cast(children.first, RuboCop::AST::StrNode).str_content
         if base
           return unless first_content.start_with?("/")
 
@@ -27,8 +26,7 @@ module RuboCop
         path = +first_content
         source = +first_content.dump.delete_prefix('"').delete_suffix('"')
         valid_children = children.drop(1).all? do |child|
-          if child.str_type?
-            content = T.cast(child, RuboCop::AST::StrNode).str_content
+          if (content = child.str_content)
             path << content
             source << content.dump.delete_prefix('"').delete_suffix('"')
             true
@@ -52,8 +50,8 @@ module RuboCop
         return if node.child_nodes.length != 1
 
         value = node.child_nodes.first
-        return :homebrew_prefix if value.const_type? && value.const_name == "HOMEBREW_PREFIX"
-        return unless value.send_type?
+        return :homebrew_prefix if value&.const_type? && value.const_name == "HOMEBREW_PREFIX"
+        return unless value&.send_type?
 
         send_node = T.cast(value, RuboCop::AST::SendNode)
         return if send_node.receiver || send_node.arguments.present?
@@ -66,17 +64,18 @@ module RuboCop
         return if node.nil?
         return install_step_path(node.child_nodes.first) if node.begin_type? && node.child_nodes.length == 1
 
-        return InstallStepPath.new(path: T.cast(node, RuboCop::AST::StrNode).str_content, base: nil) if node.str_type?
+        if (path = node.str_content)
+          return InstallStepPath.new(path:, base: nil)
+        end
         return unless node.send_type?
 
         send_node = T.cast(node, RuboCop::AST::SendNode)
         return if !send_node.method?(:/) || send_node.arguments.length != 1
 
-        path_node = send_node.first_argument
-        return unless path_node&.str_type?
+        return unless (path = send_node.first_argument&.str_content)
         return unless (base = install_step_path_base(send_node.receiver))
 
-        InstallStepPath.new(path: T.cast(path_node, RuboCop::AST::StrNode).str_content, base:)
+        InstallStepPath.new(path:, base:)
       end
 
       sig { params(node: T.nilable(RuboCop::AST::Node)).returns(T.nilable(Symbol)) }

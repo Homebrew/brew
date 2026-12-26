@@ -48,9 +48,9 @@ module RuboCop
           api_public_comments = comments.select { |comment| api_public_comment?(comment) }
           relative_path = file_path.sub(%r{.*/Library/Homebrew/}, "")
           included = Array(documentation_include).include?(relative_path)
-          if api_public_comments.any? && !included
-            add_offense(api_public_comments.first, message: format(MISSING_INCLUDE_MSG, file: relative_path))
-          elsif api_public_comments.empty? && included
+          if (comment = api_public_comments.first)
+            add_offense(comment, message: format(MISSING_INCLUDE_MSG, file: relative_path)) unless included
+          elsif included
             add_offense(
               processed_source.ast || processed_source.buffer.source_range,
               message: format(EXTRA_INCLUDE_MSG, file: relative_path),

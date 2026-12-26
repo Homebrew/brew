@@ -35,16 +35,16 @@ module RuboCop
         sig { params(node: RuboCop::AST::SendNode).returns(T.nilable(Symbol)) }
         def os_dependency(node)
           argument = node.first_argument
-          return OS_DEPENDENCIES.find { |os| os == argument.value } if argument&.sym_type?
+          return OS_DEPENDENCIES.find { |os| os == argument.value } if argument.is_a?(RuboCop::AST::SymbolNode)
 
           node.arguments.each do |node_argument|
-            next unless node_argument.hash_type?
+            next unless node_argument.is_a?(RuboCop::AST::HashNode)
 
             node_argument.pairs.each do |pair|
               key = pair.key
               value = pair.value
-              next unless key.sym_type?
-              next unless value.sym_type?
+              next unless key.is_a?(RuboCop::AST::SymbolNode)
+              next unless value.is_a?(RuboCop::AST::SymbolNode)
               next if value.value != :any
 
               os = OS_DEPENDENCIES.find { |dependency| dependency == key.value }

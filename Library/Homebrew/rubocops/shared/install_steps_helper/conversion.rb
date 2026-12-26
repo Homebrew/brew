@@ -20,7 +20,7 @@ module RuboCop
           next unless options&.hash_type?
 
           args = T.cast(options, RuboCop::AST::HashNode).pairs.find do |pair|
-            pair.key.sym_type? && pair.key.value == :args
+            symbol_key(pair) == :args
           end&.value
           next unless args&.array_type?
 
@@ -73,7 +73,7 @@ module RuboCop
 
         send_node = T.cast(node, RuboCop::AST::SendNode)
         if rebuild_actions && send_node.receiver.nil? && send_node.method?(:system)
-          return REBUILD_ACTION_STEP_LINES[send_node.source.gsub(/\s+/, " ")]
+          return REBUILD_ACTION_STEP_LINES[send_node.source.to_s.gsub(/\s+/, " ")]
         end
 
         if send_node.method?(:mkpath) && send_node.arguments.empty? && send_node.receiver

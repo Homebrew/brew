@@ -63,7 +63,7 @@ module RuboCop
         def blank_node?(node)
           case node.type
           when :str
-            node.str_content.empty?
+            node.str_content.to_s.empty?
           when :nil
             true
           else

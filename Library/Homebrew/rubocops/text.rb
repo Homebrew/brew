@@ -43,7 +43,7 @@ module RuboCop
             end
 
             find_every_method_call_by_name(node, :env).each do |env|
-              next if env.receiver && !env.receiver.self_type?
+              next if (receiver = env.receiver) && !receiver.self_type?
               next if env.each_ancestor(:class, :module).first != node
 
               add_offense(env, message: "Do not use `env` in homebrew/core formulae.")
@@ -82,18 +82,16 @@ module RuboCop
           end
 
           find_every_method_call_by_name(body_node, :+).each do |plus_node|
-            next unless plus_node.receiver&.send_type?
-            next unless plus_node.first_argument&.str_type?
+            next unless (receiver = plus_node.receiver)&.send_type?
+            next unless (path_arg = plus_node.first_argument&.str_content)
 
-            receiver_method = plus_node.receiver.method_name
-            path_arg = plus_node.first_argument.str_content
-
+            receiver_method = format_component(receiver)
             case receiver_method
             when :prefix
               next unless (match = path_arg.match(%r{^(bin|include|libexec|lib|sbin|share|Frameworks)(?:/| |$)}))
 
               offending_node(plus_node)
-              problem "Use `#{match[1].downcase}` instead of `prefix + \"#{match[1]}\"`"
+              problem "Use `#{match[1]&.downcase}` instead of `prefix + \"#{match[1]}\"`"
             when :bin, :include, :libexec, :lib, :sbin, :share
               next if path_arg.empty?
 
@@ -137,12 +135,13 @@ module RuboCop
           end
 
           interpolated_bin_path_starts_with(body_node, "/#{@formula_name}") do |bin_node|
-            next if bin_node.ancestors.any?(&:array_type?)
+            next if bin_node.heredoc? || bin_node.ancestors.any?(&:array_type?)
 
             offending_node(bin_node)
-            cmd = bin_node.source.match(%r{\#{bin}/(\S+)})[1]&.delete_suffix('"') || @formula_name
-            problem "Use `bin/\"#{cmd}\"` instead of `\"\#{bin}/#{cmd}\"`" do |corrector|
-              corrector.replace(bin_node, "bin/\"#{cmd}\"")
+            cmd = bin_node.child_nodes.last&.str_content.to_s.delete_prefix("/")
+            preferred = "bin/#{cmd.inspect}"
+            problem "Use `#{preferred}` instead of `#{bin_node.source}`" do |corrector|
+              corrector.replace(bin_node, preferred)
             end
           end
         end

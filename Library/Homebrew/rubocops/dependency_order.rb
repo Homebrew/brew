@@ -123,7 +123,7 @@ module RuboCop
                     "`dependency \"#{dependency_name(node_2)}\"` (line #{l2})" do |corrector|
               indentation = " " * (start_column(node_2) - line_start_column(node_2))
               line_breaks = "\n"
-              corrector.insert_before(node_2, node_1.source + line_breaks + indentation)
+              corrector.insert_before(node_2, "#{node_1.source}#{line_breaks}#{indentation}")
               corrector.remove(range_with_surrounding_space(range: node_1.source_range, side: :left))
             end
           end

@@ -45,18 +45,19 @@ module RuboCop
             return
           end
 
-          if test.body.nil?
+          test_body = test.body
+          if test_body.nil?
             problem "`test do` should not be empty"
             return
           end
 
-          problem "`test do` should contain a real test" if test.body.single_line? && test.body.source.to_s == "true"
+          problem "`test do` should contain a real test" if test_body.single_line? && test_body.source == "true"
 
           test_calls(test) do |node, p1, params|
             if (match = string_content(p1).match(%r{(/usr/local/(s?bin))}))
               offending_node(p1)
               problem "Use `\#{#{match[2]}}` instead of `#{match[1]}` in `#{node}`" do |corrector|
-                corrector.replace(p1, p1.source.sub(match[1], "\#{#{match[2]}}"))
+                corrector.replace(p1, p1.source.to_s.sub(match[1].to_s, "\#{#{match[2]}}"))
               end
             end
 
@@ -100,9 +101,10 @@ module RuboCop
               next unless movable_resource?(test, resource)
 
               range = range_with_comments_and_lines(resource)
-              next unless resource.source_range.source_line[0...resource.source_range.column].strip.empty?
+              resource_range = node_range(resource)
+              next unless resource_range.source_line[0...resource_range.column].strip.empty?
 
-              trailing = range.source_buffer.source[resource.source_range.end_pos...range.end_pos].strip
+              trailing = range.source_buffer.source[resource_range.end_pos...range.end_pos].strip
               next if trailing.present? && !trailing.start_with?("#")
 
               source = range.source
@@ -110,7 +112,7 @@ module RuboCop
                 source.insert(name.source_range.end_pos - range.begin_pos,
                               ", :test")
               end
-              indent_difference = resource.source_range.column - test.source_range.column
+              indent_difference = resource_range.column - node_range(test).column
               source = source.gsub(/^ {#{indent_difference}}/, "")
               corrector.insert_before(range_with_comments_and_lines(test), "#{source}\n")
               range = range.adjust(end_pos: 1) if range.source_buffer.source[range.end_pos] == "\n"

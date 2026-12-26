@@ -103,8 +103,8 @@ module RuboCop
 
         heredoc_end = content_node.loc.heredoc_end
 
-        heredoc_source = ::Parser::Source::Range.new(content_node.source_range.source_buffer,
-                                                     content_node.source_range.end_pos, heredoc_end.end_pos).source
+        heredoc_source = ::Parser::Source::Range.new(source_buffer(content_node),
+                                                     end_column(content_node), heredoc_end.end_pos).source
         "#{content_node.source}#{install_step_kwargs(kwargs)}#{heredoc_source}"
       end
     end

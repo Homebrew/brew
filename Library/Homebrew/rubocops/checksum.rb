@@ -38,7 +38,7 @@ module RuboCop
 
           return unless regex_match_group(checksum, /[^a-f0-9]+/i)
 
-          add_offense(@offensive_source_range, message: "`sha256` contains invalid characters")
+          add_offense(offensive_source_range, message: "`sha256` contains invalid characters")
         end
       end
 
@@ -54,8 +54,8 @@ module RuboCop
             next if checksum.nil?
             next unless regex_match_group(checksum, /[A-F]+/)
 
-            add_offense(@offensive_source_range, message: "`sha256` should be lowercase") do |corrector|
-              correction = checksum.source.downcase
+            add_offense(offensive_source_range, message: "`sha256` should be lowercase") do |corrector|
+              correction = checksum.source.to_s.downcase
               corrector.insert_before(checksum, correction)
               corrector.remove(checksum)
             end

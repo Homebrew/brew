@@ -51,7 +51,7 @@ module RuboCop
                 next if send_node.receiver || !send_node.method?(:depends_on)
 
                 if (macos_pair = macos_dependency_pair(send_node))
-                  macos_versions << macos_pair.value.source
+                  macos_versions << macos_pair.value.source.to_s
                 elsif (argument = send_node.first_argument)&.sym_type? && argument.value == :macos
                   macos_versions << ":any"
                 end
@@ -75,7 +75,7 @@ module RuboCop
 
                 macos_pair = macos_dependency_pair(send_node)
                 # `depends_on macos: :any` declares no minimum version to hoist.
-                if macos_pair && !(macos_pair.value.sym_type? && macos_pair.value.value == :any) &&
+                if macos_pair && macos_pair.value != s(:sym, :any) &&
                    OnSystemConditionalsHelper::ON_SYSTEM_OPTIONS.map do |m|
                      :"on_#{m}"
                    end.include?(T.cast(node, RuboCop::AST::BlockNode).method_name) &&
@@ -94,9 +94,9 @@ module RuboCop
         sig { params(send_node: RuboCop::AST::SendNode).returns(T.nilable(RuboCop::AST::PairNode)) }
         def macos_dependency_pair(send_node)
           return unless send_node.method?(:depends_on)
-          return unless (hash = send_node.first_argument)&.hash_type?
+          return unless (hash = send_node.first_argument).is_a?(RuboCop::AST::HashNode)
 
-          hash.pairs.find { |pair| pair.key.sym_type? && pair.key.value == :macos }
+          hash.pairs.find { |pair| pair.key == s(:sym, :macos) }
         end
 
         sig { params(node: RuboCop::AST::Node).returns(T::Boolean) }
@@ -106,13 +106,14 @@ module RuboCop
 
         sig { params(node: RuboCop::AST::Node).returns(T::Boolean) }
         def single_stanza_livecheck_defined?(node)
-          !!(node.parent.block_type? && node.parent.method?(:livecheck))
+          parent = node.parent
+          parent.is_a?(RuboCop::AST::BlockNode) && parent.method?(:livecheck)
         end
 
         sig { params(node: RuboCop::AST::Node).returns(T::Boolean) }
         def multi_stanza_livecheck_defined?(node)
-          grandparent_node = node.parent.parent
-          !!(node.parent.begin_type? && grandparent_node.block_type? && grandparent_node.method?(:livecheck))
+          parent = node.parent
+          !!(parent&.begin_type? && single_stanza_livecheck_defined?(parent))
         end
       end
     end

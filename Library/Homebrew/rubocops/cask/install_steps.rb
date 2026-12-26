@@ -102,7 +102,7 @@ module RuboCop
                       message: format(SIMPLE_STEP_CONVERSION_MSG, steps_block:)) do |corrector|
             corrector.replace(
               block_node,
-              install_steps_block_source(steps_block, step_lines, block_node.source_range.column),
+              install_steps_block_source(steps_block, step_lines, node_range(block_node).column),
             )
           end
           true
@@ -110,7 +110,7 @@ module RuboCop
 
         sig { params(body_node: T.nilable(RuboCop::AST::Node)).returns(T.nilable(T::Array[String])) }
         def keychain_certificate_step_lines(body_node)
-          direct_nodes = direct_install_step_nodes(body_node)
+          direct_nodes = body_children(body_node)
           return fingerprint_keychain_step_lines(direct_nodes) if direct_nodes.length == 7
 
           if (name_node = keychain_delete_sequence_name(direct_nodes))&.str_type?
@@ -131,7 +131,7 @@ module RuboCop
           name_nodes = names_node.child_nodes
           return unless name_nodes.all?(&:str_type?)
 
-          sequence_name_node = keychain_delete_sequence_name(direct_install_step_nodes(block_node.body))
+          sequence_name_node = keychain_delete_sequence_name(body_children(block_node.body))
           return unless sequence_name_node&.lvar_type?
           return if sequence_name_node.children != [:cert_name]
 
@@ -199,7 +199,7 @@ module RuboCop
 
           pairs = T.cast(options, RuboCop::AST::HashNode).pairs
           return if pairs.length != 2 || pairs.any? { |pair| !pair.key.sym_type? }
-          return if pairs.map { |pair| pair.key.value } != [:args, :sudo]
+          return if pairs.map { |pair| symbol_key(pair) } != [:args, :sudo]
           return unless pairs.fetch(1).value.true_type?
 
           arguments = pairs.fetch(0).value

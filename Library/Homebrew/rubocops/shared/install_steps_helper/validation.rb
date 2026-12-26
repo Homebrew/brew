@@ -41,7 +41,7 @@ module RuboCop
           invalid_argument = invalid_step_argument_node(send_node)
           return invalid_argument if invalid_argument
 
-          direct_install_step_nodes(block_node.body).each do |child|
+          body_children(block_node.body).each do |child|
             offense_node = install_step_offense_node(child, allowed_methods)
             return offense_node if offense_node
           end
@@ -56,7 +56,7 @@ module RuboCop
         invalid_step_argument_node(send_node)
       end
 
-      sig { params(send_node: RuboCop::AST::SendNode).returns(T.nilable(RuboCop::AST::Node)) }
+      sig { params(send_node: RuboCop::AST::Node).returns(T.nilable(RuboCop::AST::Node)) }
       def invalid_step_argument_node(send_node)
         invalid_argument_node = send_node.each_descendant.find do |descendant|
           !allowed_step_argument_node?(descendant)
@@ -74,9 +74,8 @@ module RuboCop
       sig { params(node: RuboCop::AST::Node).returns(T::Boolean) }
       def allowed_step_template_node?(node)
         if node.begin_type?
-          return false if node.child_nodes.length != 1
-
-          return allowed_step_template_node?(node.child_nodes.first)
+          return node.child_nodes.length == 1 &&
+                 node.child_nodes.all? { |child| allowed_step_template_node?(child) }
         end
         return false unless node.send_type?
 

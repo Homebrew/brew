@@ -15,9 +15,10 @@ module RuboCop
         def on_cask_stanza_block(stanza_block)
           stanza_block.stanzas.select(&:caveats?).each do |stanza|
             find_discontinued_method_call(stanza.stanza_node) do |node|
-              if caveats_contains_only_discontinued?(node.parent)
-                add_offense(node.parent, message: MESSAGE) do |corrector|
-                  corrector.replace(node.parent, "deprecate! date: \"#{Date.today}\", because: :discontinued")
+              parent = node.parent
+              if parent && caveats_contains_only_discontinued?(parent)
+                add_offense(parent, message: MESSAGE) do |corrector|
+                  corrector.replace(parent, "deprecate! date: \"#{Date.today}\", because: :discontinued")
                 end
               else
                 add_offense(node, message: MESSAGE)

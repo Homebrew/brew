@@ -100,7 +100,8 @@ module RuboCop
           return if redundant_post_install
 
           converted_post_install = autocorrect_post_install_method?(post_install_method, post_install_steps_block,
-                                                                    body_node, formula_nodes.class_node.const_name)
+                                                                    body_node,
+                                                                    formula_nodes.class_node.const_name.to_s)
           return if post_install_method.nil? || converted_post_install
 
           add_offense(post_install_method, message: LEGACY_POST_INSTALL_MSG)
@@ -146,7 +147,7 @@ module RuboCop
           options = send_node.last_argument
           options = nil unless options&.hash_type?
           return if options && T.cast(options, RuboCop::AST::HashNode).pairs.any? do |pair|
-            pair.key.sym_type? && pair.key.value == :base
+            symbol_key(pair) == :base
           end
 
           add_offense(send_node, message: EXPLICIT_BASE_MSG) do |corrector|
@@ -173,7 +174,7 @@ module RuboCop
           return unless options&.hash_type?
 
           T.cast(options, RuboCop::AST::HashNode).pairs.each do |pair|
-            next if !pair.key.sym_type? || !RUN_PATH_KEYWORDS.include?(pair.key.value)
+            next unless RUN_PATH_KEYWORDS.include?(symbol_key(pair))
             next if explicit_formula_step_path?(pair.value)
 
             add_offense(pair.value, message: EXPLICIT_BASE_MSG) do |corrector|
@@ -191,9 +192,7 @@ module RuboCop
             paths = node.child_nodes
             return paths.present? && paths.all? { |path| explicit_formula_step_path?(path) }
           end
-          return false unless node.str_type?
-
-          path = T.cast(node, RuboCop::AST::StrNode).str_content
+          return false unless (path = node.str_content)
           return true if path.start_with?("/", "~")
 
           ABSOLUTE_PATH_TEMPLATE_TOKENS.any? { |token| path.start_with?("{{#{token}}}") }
@@ -217,7 +216,7 @@ module RuboCop
 
           step_nodes = T.let({}, T::Hash[RuboCop::AST::Node, T::Array[String]])
           removable_methods = T.let([], T::Array[RuboCop::AST::Node])
-          direct_nodes = direct_install_step_nodes(post_install_def.body)
+          direct_nodes = body_children(post_install_def.body)
           add_postgresql_step_nodes(direct_nodes, formula_body, step_nodes, removable_methods)
           if formula_class.match?(MYSQL_FORMULA_CLASS_REGEX)
             add_mysql_step_nodes(direct_nodes, formula_body, step_nodes)
@@ -251,14 +250,14 @@ module RuboCop
             RUBY
           end
           unless step_nodes.empty?
-            step_lines = step_nodes.sort_by { |node, _| node.source_range.begin_pos }.flat_map(&:last)
+            step_lines = step_nodes.sort_by { |node, _| start_column(node) }.flat_map(&:last)
             remaining_nodes = direct_nodes.reject { |node| step_nodes.key?(node) }
             add_offense(post_install_def,
                         message: format(SIMPLE_STEP_CONVERSION_MSG, steps_block: "post_install_steps")) do |corrector|
               if post_install_steps_block
                 append_install_step_lines(corrector, post_install_steps_block, step_lines)
               else
-                column = post_install_def.source_range.column
+                column = node_range(post_install_def).column
                 source = install_steps_block_source(:post_install_steps, step_lines, column)
                 if remaining_nodes.empty?
                   corrector.replace(post_install_def, source)
@@ -293,7 +292,7 @@ module RuboCop
                       message: format(SIMPLE_STEP_CONVERSION_MSG, steps_block: "post_install_steps")) do |corrector|
             corrector.replace(
               post_install_method,
-              install_steps_block_source(:post_install_steps, step_lines, post_install_method.source_range.column),
+              install_steps_block_source(:post_install_steps, step_lines, node_range(post_install_method).column),
             )
           end
           true
@@ -407,7 +406,7 @@ module RuboCop
         sig { params(nodes: T::Array[RuboCop::AST::Node]).returns(T::Boolean) }
         def nodes_in_source_order?(nodes)
           nodes.each_index.all? do |index|
-            index.zero? || nodes.fetch(index - 1).source_range.begin_pos < nodes.fetch(index).source_range.begin_pos
+            index.zero? || start_column(nodes.fetch(index - 1)) < start_column(nodes.fetch(index))
           end
         end
 

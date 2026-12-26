@@ -852,6 +852,19 @@ RSpec.describe RuboCop::Cop::FormulaAudit::ComponentsOrder, :config do
       RUBY
     end
 
+    it "reports no offenses when the inner block uses a numbered parameter" do
+      expect_no_offenses(<<~RUBY)
+        class Foo < Formula
+          url "https://brew.sh/foo-1.0.tgz"
+          on_linux do
+            ["bar"].each do
+              depends_on _1
+            end
+          end
+        end
+      RUBY
+    end
+
     it "reports no offenses when a single `on_arm` block is inside the `on_macos` block" do
       expect_no_offenses(<<~RUBY)
         class Foo < Formula

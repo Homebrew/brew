@@ -27,6 +27,13 @@ module RuboCop
         end
       end
 
+      # Returns the key of a hash pair if it is a symbol.
+      sig { params(pair: RuboCop::AST::PairNode).returns(T.nilable(Symbol)) }
+      def symbol_key(pair)
+        key = pair.key
+        key.value if key.is_a?(RuboCop::AST::SymbolNode)
+      end
+
       # Returns the array of arguments of the method_node.
       sig { params(method_node: RuboCop::AST::Node).returns(T::Array[RuboCop::AST::Node]) }
       def parameters(method_node)

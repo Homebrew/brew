@@ -6,7 +6,7 @@ module RuboCop
     module OnSystemConditionalsHelper
       sig { params(body_node: RuboCop::AST::Node, parent_name: Symbol).void }
       def audit_on_system_blocks(body_node, parent_name)
-        return unless body_node.source.include?("on_")
+        return unless body_node.source&.include?("on_")
 
         parent_string = if body_node.def_type?
           "def #{parent_name}"
@@ -67,13 +67,13 @@ module RuboCop
         @offensive_node = on_system_node
         problem "Instead of using `#{on_system_node.source}` in `#{parent_string}`, " \
                 "use `#{if_statement_string}#{if_conditional}`." do |corrector|
-          block_node = @offensive_node.parent
-          next if block_node.type != :block
+          block_node = on_system_node.parent
+          next unless block_node&.block_type?
 
           # TODO: could fix corrector to handle this but punting for now.
           next if block_node.single_line?
 
-          source_range = @offensive_node.source_range.join(@offensive_node.parent.loc.begin)
+          source_range = node_range(on_system_node).join(block_node.loc.begin)
           corrector.replace(source_range, "#{if_statement_string}#{if_conditional}")
         end
       end

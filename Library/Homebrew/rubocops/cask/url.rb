@@ -42,16 +42,16 @@ module RuboCop
           # TODO: Remove the deprecated/disabled check after Homebrew/cask has no more
           # deprecated/disabled casks using http:// URLs
           deprecated_or_disabled = toplevel_stanzas.any? { |s| [:deprecate!, :disable!].include?(s.stanza_name) }
-          if cask_tap == "homebrew-cask" && !deprecated_or_disabled && url_stanza.source.match?(%r{^"http://})
+          if cask_tap == "homebrew-cask" && !deprecated_or_disabled && url_stanza.source&.match?(%r{^"http://})
             add_offense(
               stanza_node,
               message: "Casks in homebrew/cask should not use http:// URLs",
             ) do |corrector|
-              corrector.replace(stanza_node, stanza_node.source.sub("http://", "https://"))
+              corrector.replace(stanza_node, stanza_node.source.to_s.sub("http://", "https://"))
             end
           end
 
-          return unless hash_node.hash_type?
+          return unless hash_node.is_a?(RuboCop::AST::HashNode)
 
           hash_node.each_child_node.each_cons(2) do |previous_parameter, parameter|
             next if parameter.first_line > previous_parameter.last_line
@@ -76,7 +76,7 @@ module RuboCop
           ) do |corrector|
             indentation = " " * url_stanza.loc.column
             corrector.replace(
-              range_between(url_stanza.source_range.end_pos, hash_node.source_range.begin_pos),
+              range_between(end_column(url_stanza), start_column(hash_node)),
               ",\n#{indentation}",
             )
           end
