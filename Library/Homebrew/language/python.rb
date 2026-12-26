@@ -56,7 +56,7 @@ module Language
         python = "python3.7"
       end
 
-      if (python == "pypy") || (python == "pypy3")
+      if ["pypy", "pypy3"].include?(python.to_s)
         "site-packages"
       else
         "lib/python#{major_minor_version python}/site-packages"

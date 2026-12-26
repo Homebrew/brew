@@ -174,6 +174,16 @@ RSpec.describe Homebrew::Cmd::Config do
     expect(output.string).to include("Landlock ABI: 6\n")
   end
 
+  it "omits the host Ruby when it is running `brew`", :needs_linux do
+    output = StringIO.new
+    stub_const("RUBY_PATH", Pathname("/usr/bin/ruby"))
+    allow(SystemConfig).to receive(:config_sections).and_return([:linux_config])
+
+    SystemConfig.dump_verbose_config(output)
+
+    expect(output.string).not_to include("/usr/bin/ruby:")
+  end
+
   describe "config sections" do
     let!(:output) { StringIO.new }
 
