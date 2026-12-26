@@ -626,6 +626,9 @@ class Keg
   def self.text_matches_in_file(file, string, ignores, linked_libraries, formula_and_runtime_deps_names)
     text_matches = []
     path_regex = Relocation.path_to_regex(string)
+    # Strip only assignments whose value starts with the complete prefix.
+    variable = /[a-zA-Z_]\w*/
+    assignment = %r{\A\s*(?:set\s+#{variable}\s+|#{variable}=)(?=#{Regexp.escape(string)}(?:[/:]|\z))}
     each_candidate_string(file, string) do |(offset, match)|
       next if ignores.any? { |i| match.match?(i) }
       next unless match.match? path_regex
@@ -634,7 +637,7 @@ class Keg
       # e.g. `/usr/local/lib/foo:/usr/local/share/foo:/usr/lib/foo`
       # Each item in the list should be checked separately
       # A high byte just before a path can be reported as part of the same run.
-      match.split(":").map { it.b.sub(%r{\A[\x80-\xFF]+(?=/)}n, "") }.each do |sub_match|
+      match.sub(assignment, "").split(":").map { it.b.sub(%r{\A[\x80-\xFF]+(?=/)}n, "") }.each do |sub_match|
         # Not all items in the list may be matches
         next unless sub_match.match? path_regex
         next if linked_libraries.include? sub_match # Don't bother reporting a string if it was found by otool
