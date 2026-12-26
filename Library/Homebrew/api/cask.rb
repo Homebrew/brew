@@ -3,6 +3,7 @@
 
 require "cacheable"
 require "api"
+require "api/source_download"
 require "api/cask/cask_struct_generator"
 
 module Homebrew
@@ -17,6 +18,24 @@ module Homebrew
       DEFAULT_API_FILENAME = "cask.jws.json"
 
       private_class_method :cache
+
+      # Load the Ruby definition for livecheck blocks omitted from the signed metadata.
+      sig { params(token: String).returns(::Cask::Cask) }
+      def self.source_download_cask(token)
+        cask = Internal.cask_struct(token)
+        path = cask.ruby_source_path
+        sha256 = cask.ruby_source_checksum[:sha256]
+        if path.blank? || sha256.blank?
+          raise ::Cask::CaskUnavailableError.new(token, "Missing Ruby source path or checksum in API metadata.")
+        end
+
+        ::Cask::CaskLoader.from_path(
+          SourceDownload.for_path(
+            tap: CoreCaskTap.instance.full_name, git_head: Internal.cask_tap_git_head,
+            path:, checksum: Checksum.new(sha256)
+          ).fetch_verified,
+        )
+      end
 
       sig { returns(Pathname) }
       def self.cached_json_file_path

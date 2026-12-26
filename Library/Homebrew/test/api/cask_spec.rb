@@ -20,6 +20,17 @@ RSpec.describe Homebrew::API::Cask do
     end
   end
 
+  describe "::source_download_cask" do
+    it "refuses to download Ruby source without a checksum" do
+      allow(Homebrew::API::Internal).to receive(:cask_struct).with("firefox") do
+        Homebrew::API::CaskStruct.new(version: "1.0", ruby_source_path: "Casks/f/firefox.rb")
+      end
+
+      expect { described_class.source_download_cask("firefox") }
+        .to raise_error(Cask::CaskUnavailableError, /checksum/)
+    end
+  end
+
   describe "::all_casks" do
     let(:casks_json) do
       <<~EOS
