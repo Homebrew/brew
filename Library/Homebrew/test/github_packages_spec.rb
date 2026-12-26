@@ -467,14 +467,6 @@ RSpec.describe GitHubPackages do
         expect(JSON.generate(index)).not_to include("sh.brew.attestation")
       end
 
-      it "generates manifests the OCI schemas accept", :needs_network do
-        require "json_schemer"
-        allow(github_packages).to receive(:validate_schema!).and_call_original
-        github_packages.load_schemas!
-
-        expect { build_image([bundle]) }.not_to raise_error
-      end
-
       it "reports an OCI schema that fails to download" do
         # Without `--fail`, curl succeeds and outputs the body of an HTTP error.
         allow(Utils::Curl).to receive(:curl_output) do |*args|
@@ -521,6 +513,25 @@ RSpec.describe GitHubPackages do
         stub_const("GitHubPackages::MANIFEST_SIZE_LIMIT", bundle.bytesize)
 
         expect { build_image([bundle]) }.to raise_error(RuntimeError, "Image manifest too large!")
+      end
+    end
+
+    context "with attestation bundles and OCI schema validation" do
+      include_context "with attestation bundles"
+
+      before do
+        require "json_schemer"
+        allow(Utils::Curl).to receive(:curl_output).with(
+          any_args, %r{/opencontainers/image-spec/170393e57ed656f7f81c3070bfa8c3346eaa0a5a/schema/}
+        ) do |*, url|
+          instance_double(SystemCommand::Result, success?: true, stdout: fixture("oci/#{File.basename(url)}").read)
+        end
+        allow(github_packages).to receive(:validate_schema!).and_call_original
+        github_packages.load_schemas!
+      end
+
+      it "generates manifests the OCI schemas accept" do
+        expect { build_image([bundle]) }.not_to raise_error
       end
     end
 
