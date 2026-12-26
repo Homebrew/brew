@@ -52,6 +52,16 @@ RSpec.describe Homebrew::Bundle::Skipper do
       end
     end
 
+    it "skips a cask by its full name without skipping the same token in another tap" do
+      skipper.skipped_entries = { cask: ["org/repo/testball"] }
+      entries = Homebrew::Bundle::Dsl.new(StringIO.new(<<~BREWFILE)).entries
+        cask "org/repo/testball"
+        cask "other/repo/testball"
+      BREWFILE
+
+      expect(entries.map { |entry| skipper.skip?(entry) }).to eq([true, false])
+    end
+
     context "with an unlisted cask", :needs_macos do
       let(:entry) { Homebrew::Bundle::Dsl::Entry.new(:cask, "java") }
 
