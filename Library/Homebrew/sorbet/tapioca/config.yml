@@ -8,25 +8,34 @@ gem:
     - base64
     - benchmark
     - bigdecimal
+    - csv
+    - drb
     - json
     - logger
     - racc
     - rexml
+    - tsort
     # These aren't needed:
     - diff-lcs
     - hana
     - language_server-protocol
     - netrc
     - parallel
+    - parallel_tests
+    - rainbow
+    - require-hooks
     - rspec-github
     - rspec_junit_formatter
     - rubocop-md
     - rubocop-performance
     - rubocop-sorbet
+    - ruby-lsp
     - ruby-prof
     - simpleidn
+    - test-prof
     - unicode-display_width
     - unicode-emoji
+    - vernier
     - yard-sorbet
     # Skipping rbi generation for parser results in a 7x performance
     # improvement in `brew typecheck --update--all`, so we just persist it
