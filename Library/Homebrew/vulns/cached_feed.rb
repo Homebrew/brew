@@ -41,7 +41,7 @@ module Homebrew
 
         refresh(cache_file)
       rescue ErrorDuringExecution, Error => e
-        raise unless cache_file.exist?
+        raise unless cache_file&.exist?
 
         error_message = e.message.lines.first&.strip
         opoo "Failed to refresh #{cache_filename} (#{error_message}); using cached copy from #{cache_file.mtime}."

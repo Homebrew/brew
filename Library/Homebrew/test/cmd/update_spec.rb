@@ -11,7 +11,7 @@ RSpec.describe Homebrew::Cmd::Update do
   def update_script = HOMEBREW_LIBRARY_PATH.parent.parent/"Library/Homebrew/cmd/update.sh"
   let(:test_root) do
     (HOMEBREW_LIBRARY_PATH.parent.parent/"tmp").mkpath
-    Pathname(Dir.mktmpdir("brew-update-", HOMEBREW_LIBRARY_PATH.parent.parent/"tmp"))
+    Pathname(Dir.mktmpdir("brew-update-", "#{HOMEBREW_LIBRARY_PATH.parent.parent}/tmp"))
   end
 
   after do

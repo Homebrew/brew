@@ -7,7 +7,7 @@ module OS
       sig { params(file: MachOShim, target: String).returns(String) }
       def loader_name_for(file, target)
         # Use @loader_path-relative install names for other Homebrew-installed binaries.
-        if ENV["HOMEBREW_RELOCATABLE_INSTALL_NAMES"] && target.start_with?(HOMEBREW_PREFIX)
+        if ENV["HOMEBREW_RELOCATABLE_INSTALL_NAMES"] && target.start_with?(HOMEBREW_PREFIX.to_s)
           dylib_suffix = find_dylib_suffix_from(target)
           target_dir = ::Pathname.new(target.delete_suffix(dylib_suffix)).cleanpath
 
@@ -27,9 +27,9 @@ module OS
         return bad_name if bad_name.start_with?("/") && !rooted_in_build_directory?(bad_name)
 
         if bad_name.start_with? ::Keg::PREFIX_PLACEHOLDER
-          bad_name.sub(::Keg::PREFIX_PLACEHOLDER, HOMEBREW_PREFIX)
+          bad_name.sub(::Keg::PREFIX_PLACEHOLDER, HOMEBREW_PREFIX.to_s)
         elsif bad_name.start_with? ::Keg::CELLAR_PLACEHOLDER
-          bad_name.sub(::Keg::CELLAR_PLACEHOLDER, HOMEBREW_CELLAR)
+          bad_name.sub(::Keg::CELLAR_PLACEHOLDER, HOMEBREW_CELLAR.to_s)
         elsif (file.dylib? || file.mach_o_bundle?) && (file.dirname/bad_name).exist?
           "@loader_path/#{bad_name}"
         elsif file.mach_o_executable? && (lib/bad_name).exist?

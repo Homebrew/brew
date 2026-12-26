@@ -68,10 +68,10 @@ RSpec.describe Homebrew::Cleanup do
 
     context "when a new lock is acquired after opening the original" do
       before do
-        allow(lock_file).to receive(:open).and_wrap_original do |original, *args, &block|
+        allow(File).to receive(:open).and_wrap_original do |original, *args, &block|
           original.call(*args) do |file|
             lock_file.unlink
-            original.call(File::RDWR | File::CREAT) do |replacement|
+            original.call(lock_file, File::RDWR | File::CREAT) do |replacement|
               replacement.flock(File::LOCK_EX | File::LOCK_NB)
               block.call(file)
             end
@@ -1705,7 +1705,7 @@ RSpec.describe Homebrew::Cleanup do
       api-source/thirdparty/homebrew-foo/abc123/Formula/untrusted.rb
     ])) do |(dry_run, name)|
       context "with an untrusted formula cache #{name} and dry_run=#{dry_run}" do
-        let(:cache_file) { HOMEBREW_CACHE/name }
+        let(:cache_file) { HOMEBREW_CACHE/name.to_s }
 
         before do
           ENV["HOMEBREW_REQUIRE_TAP_TRUST"] = "1"

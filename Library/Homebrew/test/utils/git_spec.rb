@@ -24,26 +24,26 @@ RSpec.describe Utils::Git do
       system git, "init"
 
       File.write("README.md", "README")
-      system git, "add", HOMEBREW_CACHE/"README.md"
+      system git, "add", "README.md"
       system git, "commit", "-m", "File added"
       commits[:readme_added] = Utils.popen_read("git", "rev-parse", "HEAD", err: :err)
 
       File.write("README.md", "# README")
-      system git, "add", HOMEBREW_CACHE/"README.md"
+      system git, "add", "README.md"
       system git, "commit", "-m", "written to File"
       commits[:readme_updated] = Utils.popen_read("git", "rev-parse", "HEAD", err: :err)
 
       File.write("LICENSE.txt", "LICENCE")
-      system git, "add", HOMEBREW_CACHE/"LICENSE.txt"
+      system git, "add", "LICENSE.txt"
       system git, "commit", "-m", "File added"
       commits[:licence_added] = Utils.popen_read("git", "rev-parse", "HEAD", err: :err)
 
       File.write("LICENSE.txt", "LICENSE")
-      system git, "add", HOMEBREW_CACHE/"LICENSE.txt"
+      system git, "add", "LICENSE.txt"
       system git, "commit", "-m", "written to File"
 
       File.write("LICENSE.txt", "test")
-      system git, "add", HOMEBREW_CACHE/"LICENSE.txt"
+      system git, "add", "LICENSE.txt"
       system git, "commit", "-m", "written to File"
       commits[:cherry_pick] = Utils.popen_read("git", "rev-parse", "HEAD", err: :err)
       system git, "reset", "--hard", "HEAD^"
@@ -117,7 +117,7 @@ RSpec.describe Utils::Git do
     test_each(%w[test.tar test.tar.gz]) do |filename|
       it "reads the commit from a git archive named #{filename}" do
         archive = mktmpdir/filename
-        system HOMEBREW_SHIMS_PATH/"shared/git", "-C", HOMEBREW_CACHE, "archive", "-o", archive.to_s, commit
+        system HOMEBREW_SHIMS_PATH/"shared/git", "-C", HOMEBREW_CACHE.to_s, "archive", "-o", archive.to_s, commit
 
         expect(described_class.get_tar_commit_id(archive)).to eq(commit)
       end
@@ -125,7 +125,7 @@ RSpec.describe Utils::Git do
 
     context "when input is a manual tarball" do
       before do
-        system "tar", "--create", "--file", archive, "--directory", HOMEBREW_CACHE, "."
+        system "tar", "--create", "--file", archive, "--directory", HOMEBREW_CACHE.to_s, "."
       end
 
       it { is_expected.to be_nil }

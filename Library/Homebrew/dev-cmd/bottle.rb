@@ -51,7 +51,7 @@ module Homebrew
       MAXIMUM_STRING_MATCHES = 100
 
       ALLOWABLE_HOMEBREW_REPOSITORY_LINKS = T.let([
-        %r{#{Regexp.escape(HOMEBREW_LIBRARY)}/Homebrew/os/(?:mac|linux)/pkgconfig},
+        %r{#{Regexp.escape(HOMEBREW_LIBRARY.to_s)}/Homebrew/os/(?:mac|linux)/pkgconfig},
       ].freeze, T::Array[Regexp])
 
       cmd_args do
@@ -581,7 +581,7 @@ module Homebrew
         end
         return [] unless any_go_deps
 
-        cellar_regex = Regexp.escape(HOMEBREW_CELLAR)
+        cellar_regex = Regexp.escape(HOMEBREW_CELLAR.to_s)
         go_regex = Version.formula_optionally_versioned_regex(:go, full: false)
         Array(%r{#{cellar_regex}/#{go_regex}/[\d.]+/libexec})
       end

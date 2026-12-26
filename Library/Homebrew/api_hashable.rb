@@ -35,8 +35,8 @@ module APIHashable
     when Array
       value.map { |v| deep_remove_placeholders(v) }
     when String
-      value.gsub(HOMEBREW_PREFIX_PLACEHOLDER, HOMEBREW_PREFIX)
-           .gsub(HOMEBREW_CELLAR_PLACEHOLDER, HOMEBREW_CELLAR)
+      value.gsub(HOMEBREW_PREFIX_PLACEHOLDER, HOMEBREW_PREFIX.to_s)
+           .gsub(HOMEBREW_CELLAR_PLACEHOLDER, HOMEBREW_CELLAR.to_s)
            .gsub(HOMEBREW_HOME_PLACEHOLDER, Dir.home)
     else
       value

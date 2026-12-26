@@ -41,7 +41,7 @@ module OS
       sig { params(paths: T::Array[String]).returns(T.nilable(::Pathname)) }
       private_class_method def self.find_library(paths)
         paths.each do |path|
-          next if path.start_with?(HOMEBREW_PREFIX)
+          next if path.start_with?(HOMEBREW_PREFIX.to_s)
 
           candidate = Pathname(path)/SONAME
           elf_candidate = ELFPathname.wrap(candidate)

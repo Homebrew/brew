@@ -446,7 +446,7 @@ RSpec.describe Homebrew::Style do
       it "roots RuboCop at the tap" do
         expect(described_class).to receive(:system_command).with(
           anything,
-          hash_including(args:  include("--config", HOMEBREW_LIBRARY/"tap_rubocop_style.yml", script),
+          hash_including(args:  include("--config", "#{HOMEBREW_LIBRARY}/tap_rubocop_style.yml", script),
                          chdir: tap_path),
         ).and_return(result)
 
@@ -477,7 +477,7 @@ RSpec.describe Homebrew::Style do
       it "uses the shared config" do
         expect(described_class).to receive(:system_command).with(
           anything,
-          hash_including(args: include("--config", HOMEBREW_LIBRARY/".rubocop.yml"), chdir: HOMEBREW_LIBRARY),
+          hash_including(args: include("--config", "#{HOMEBREW_LIBRARY}/.rubocop.yml"), chdir: HOMEBREW_LIBRARY),
         ).and_return(result)
 
         described_class.run_rubocop(scripts, :json)

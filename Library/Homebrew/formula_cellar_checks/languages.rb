@@ -100,7 +100,7 @@ module FormulaCellarChecks
 
     return if %w[pip3 wheel3].none? do |l|
       link = HOMEBREW_PREFIX/"bin"/l
-      link.exist? && File.realpath(link).start_with?(HOMEBREW_CELLAR/name)
+      link.exist? && File.realpath(link).start_with?("#{HOMEBREW_CELLAR}/#{name}")
     end
 
     "Python formulae that are keg-only should not create `pip3` and `wheel3` symlinks."

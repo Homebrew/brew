@@ -402,7 +402,7 @@ class Bottle
   sig { params(download: Pathname, _block: T.proc.params(snapshot: Pathname).void).void }
   def with_verified_snapshot(download, &_block)
     HOMEBREW_TEMP_CELLAR.mkpath
-    Dir.mktmpdir("verify-", HOMEBREW_TEMP_CELLAR) do |directory|
+    Dir.mktmpdir("verify-", HOMEBREW_TEMP_CELLAR.to_s) do |directory|
       snapshot = Pathname(directory)/download.basename
       FileUtils.copy_file(download, snapshot)
       verify_download_integrity(snapshot)

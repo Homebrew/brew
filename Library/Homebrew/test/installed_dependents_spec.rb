@@ -332,7 +332,7 @@ RSpec.describe InstalledDependents do
 
       specify "renamed dependency" do
         renamed_path = HOMEBREW_CELLAR/"foo-old"
-        (HOMEBREW_CELLAR/"foo").rename(renamed_path)
+        (HOMEBREW_CELLAR/"foo").rename(renamed_path.to_s)
         renamed_keg = Keg.new(renamed_path/keg.version.to_s)
 
         result = described_class.find_some_installed_dependents([renamed_keg])
@@ -353,7 +353,7 @@ RSpec.describe InstalledDependents do
 
       specify "renamed dependency" do
         renamed_path = HOMEBREW_CELLAR/"foo-old"
-        (HOMEBREW_CELLAR/"foo").rename(renamed_path)
+        (HOMEBREW_CELLAR/"foo").rename(renamed_path.to_s)
         renamed_keg = Keg.new(renamed_path/keg.version.to_s)
 
         result = described_class.find_some_installed_dependents([renamed_keg])

@@ -252,14 +252,14 @@ RSpec.describe Keg do
       around do |example|
         physical_prefix = HOMEBREW_PREFIX.parent/"physical-prefix"
         prefix_moved = false
-        HOMEBREW_PREFIX.rename physical_prefix
+        HOMEBREW_PREFIX.rename physical_prefix.to_s
         prefix_moved = true
         HOMEBREW_PREFIX.make_symlink physical_prefix
         example.run
       ensure
         if prefix_moved
           HOMEBREW_PREFIX.unlink if HOMEBREW_PREFIX.symlink?
-          physical_prefix.rename HOMEBREW_PREFIX
+          physical_prefix.rename HOMEBREW_PREFIX.to_s
         end
       end
 

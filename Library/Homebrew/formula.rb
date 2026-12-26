@@ -2100,9 +2100,9 @@ class Formula # rubocop:disable Metrics/ClassLength
     oldnames.select do |oldname|
       old_rack = HOMEBREW_CELLAR/oldname
       next false unless old_rack.directory?
-      next false if old_rack.subdirs.empty?
+      next false unless (old_prefix = old_rack.subdirs.min)
 
-      tap == Tab.for_keg(old_rack.subdirs.min).tap
+      tap == Tab.for_keg(old_prefix).tap
     end
   end
 
@@ -2543,7 +2543,7 @@ class Formula # rubocop:disable Metrics/ClassLength
   # @api public
   sig { params(source: Pathname, target: Pathname).returns(String) }
   def rpath(source: bin, target: lib)
-    unless target.to_s.start_with?(HOMEBREW_PREFIX)
+    unless target.to_s.start_with?(HOMEBREW_PREFIX.to_s)
       raise "rpath `target` should only be used for paths inside `$HOMEBREW_PREFIX`!"
     end
 
@@ -3520,8 +3520,8 @@ class Formula # rubocop:disable Metrics/ClassLength
 
   sig { returns(T.nilable(String)) }
   def caveats_with_placeholders
-    caveats&.gsub(HOMEBREW_PREFIX, HOMEBREW_PREFIX_PLACEHOLDER)
-           &.gsub(HOMEBREW_CELLAR, HOMEBREW_CELLAR_PLACEHOLDER)
+    caveats&.gsub(HOMEBREW_PREFIX.to_s, HOMEBREW_PREFIX_PLACEHOLDER)
+           &.gsub(HOMEBREW_CELLAR.to_s, HOMEBREW_CELLAR_PLACEHOLDER)
   end
 
   sig { returns(T::Hash[String, T.untyped]) }

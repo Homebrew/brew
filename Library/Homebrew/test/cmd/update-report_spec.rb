@@ -1023,6 +1023,14 @@ RSpec.describe Homebrew::Cmd::UpdateReport do
       reporter.migrate_tap_entry("removed")
     end
 
+    it "ignores packages with an empty rack" do
+      allow(tap).to receive(:tap_migrations).and_return({ "foo" => "homebrew/cask/foo" })
+      allow(reporter).to receive(:report).and_return({})
+      (HOMEBREW_CELLAR/"foo").mkpath
+
+      expect { reporter.migrate_tap_entry("foo") }.not_to raise_error
+    end
+
     describe "#migrate_tap_migration with a formula renamed to a cask" do
       include_context "with a migrating tap"
 

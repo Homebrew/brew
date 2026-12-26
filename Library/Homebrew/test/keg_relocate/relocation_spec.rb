@@ -11,7 +11,7 @@ RSpec.describe Keg::Relocation do
   let(:library) { HOMEBREW_LIBRARY.to_s }
   let(:escaped_cellar) { /(?:(?<=-F|-I|-L|-isystem)|(?<![a-zA-Z0-9]))#{HOMEBREW_CELLAR}/o }
 
-  def escaped_prefix = /(?:(?<=-F|-I|-L|-isystem)|(?<![a-zA-Z0-9]))#{Regexp.escape(HOMEBREW_PREFIX)}/o
+  def escaped_prefix = /(?:(?<=-F|-I|-L|-isystem)|(?<![a-zA-Z0-9]))#{Regexp.escape(HOMEBREW_PREFIX.to_s)}/o
 
   def setup_relocation
     relocation = Keg::Relocation.new
