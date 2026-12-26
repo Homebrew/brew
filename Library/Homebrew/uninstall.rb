@@ -114,7 +114,7 @@ module Homebrew
         excluded_names.include?(File.directory?(path) ? File.basename(path) : File.basename(path, ".*"))
       end
       maybe_paths -= paths if paths.present?
-      return unless maybe_paths.present?
+      return if maybe_paths.blank?
 
       warn_about_config_files(maybe_paths, "The following may be #{formula.name} configuration files and")
     end

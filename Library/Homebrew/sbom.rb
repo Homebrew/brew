@@ -601,13 +601,13 @@ class SBOM
     return [] if bottling || @runtime_dependencies.blank?
 
     @runtime_dependencies.compact.filter_map do |dependency|
-      next unless dependency.present?
+      next if dependency.blank?
 
       dependency_bottle = dependency["bottle"]
       next unless dependency_bottle.is_a?(Hash)
 
       bottle_info = get_bottle_info(dependency_bottle)
-      next unless bottle_info.present?
+      next if bottle_info.blank?
 
       dependency_name = dependency.fetch("name").to_s
       dependency_pkg_version = dependency.fetch("pkg_version").to_s
@@ -645,7 +645,7 @@ class SBOM
 
   sig { params(base: T.nilable(T::Hash[String, Object])).returns(T.nilable(T::Hash[String, String])) }
   def get_bottle_info(base)
-    return unless base.present?
+    return if base.blank?
 
     files = base["files"]
     return unless files.is_a?(Hash)
@@ -698,7 +698,7 @@ class SBOM
 
   sig { params(val: Object).returns(String) }
   def assert_value(val)
-    return :NOASSERTION.to_s unless val.present?
+    return :NOASSERTION.to_s if val.blank?
 
     val.to_s
   end

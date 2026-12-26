@@ -82,7 +82,7 @@ module Homebrew
           end
 
           parsed_output[:responses]&.each { |response| headers << response[:headers] }
-          next unless headers.present?
+          next if headers.blank?
 
           if i.positive?
             Utils::Output.odeprecated(

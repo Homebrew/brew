@@ -75,7 +75,7 @@ module PyPI
         end
       end
 
-      return unless package_error.present?
+      return if package_error.blank?
 
       # Leave a placeholder for formula author to investigate
       @errors << "  # RESOURCE-ERROR: Unable to resolve \"#{package}\" (#{package_error})\n"

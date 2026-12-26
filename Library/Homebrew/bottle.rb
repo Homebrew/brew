@@ -548,7 +548,7 @@ class Bottle
     specs[:using] ||= DownloadStrategyDetector.detect(val)
     specs[:bottle] = true
     @resource.url("#{val}/#{path}", **specs)
-    return unless resolved_basename.present?
+    return if resolved_basename.blank?
 
     downloader = @resource.downloader
     return unless downloader.is_a?(CurlGitHubPackagesDownloadStrategy)

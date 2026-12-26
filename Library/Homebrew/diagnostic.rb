@@ -1744,7 +1744,7 @@ module Homebrew
         add_info "Cask Taps:", taps_info
 
         taps_string = Utils.pluralize("tap", error_tap_paths.count)
-        return unless error_tap_paths.present?
+        return if error_tap_paths.blank?
 
         Finding.new("Unable to read from cask #{taps_string}: #{Utils::Text.to_sentence(error_tap_paths)}")
       end

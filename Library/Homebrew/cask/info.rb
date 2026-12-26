@@ -82,7 +82,7 @@ module Cask
     sig { params(cask: Cask, installed: T::Boolean).returns(String) }
     def self.installation_info(cask, installed:)
       return "Not installed" unless installed
-      return "No installed version" unless cask.installed_version.present?
+      return "No installed version" if cask.installed_version.blank?
 
       ::Utils::InfoDisplay.installation_status(Tab.for_cask(cask))
     end
@@ -104,7 +104,7 @@ module Cask
       end
       related_casks.sort_by(&:full_name).filter_map do |installed_cask|
         installed_version = installed_cask.installed_version(from_tap: true)
-        next unless installed_version.present?
+        next if installed_version.blank?
 
         versioned_staged_path = installed_cask.caskroom_path.join(installed_version)
         path_exists = versioned_staged_path.exist?

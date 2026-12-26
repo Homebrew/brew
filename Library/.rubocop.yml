@@ -553,6 +553,7 @@ Style/InvertibleUnlessCondition:
     # Unset this (prefer `unless a.zero?` over `if a.nonzero?`)
     :zero?:
     :blank?: :present?
+    :present?: :blank?
 
 # It's confusing to the ruby novice to support both `it` and `_1`
 Style/ItBlockParameter:

@@ -177,7 +177,7 @@ module Homebrew
 
       if url!.end_with? ".whl"
         path = URI(url!).path
-        return unless path.present?
+        return if path.blank?
 
         pypi_package_name = File.basename(path).split("-", 2).fetch(0)
       else
