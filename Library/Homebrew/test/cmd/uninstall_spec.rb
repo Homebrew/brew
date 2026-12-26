@@ -100,7 +100,9 @@ RSpec.describe Homebrew::Cmd::UninstallCmd do
 
     sig { returns(Cask::Cask) }
     let(:installed_cask) do
-      Cask::Cask.new("test-cask").tap { |cask| allow(cask).to receive(:installed?).and_return(true) }
+      cask = Cask::Cask.new("test-cask")
+      allow(cask).to receive(:installed?).and_return(true)
+      cask
     end
 
     sig { returns(Homebrew::Cmd::UninstallCmd) }
@@ -330,7 +332,8 @@ RSpec.describe Homebrew::Cmd::UninstallCmd do
     cask_file = copy_cask_to_tap(tap)
 
     Homebrew::Trust.trust!(:tap, tap)
-    cask = Cask::CaskLoader.load(full_name).tap { |loaded_cask| Cask::Installer.new(loaded_cask).install }
+    cask = Cask::CaskLoader.load(full_name)
+    Cask::Installer.new(cask).install
     Homebrew::Trust.untrust!(:tap, tap.name)
     cask_file.write <<~RUBY
       raise "untrusted tap cask evaluated"

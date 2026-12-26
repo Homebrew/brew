@@ -65,8 +65,8 @@ module Homebrew
         end
 
         formulae_and_casks_to_check = Homebrew::API.with_no_api_env do
-          if args.tap
-            tap = Tap.fetch(args.tap)
+          if (tap_name = args.tap)
+            tap = Tap.fetch(tap_name)
             formula_files = args.cask? ? [] : tap.formula_files
             cask_files = args.formula? ? [] : tap.cask_files
             formula_files.map { |path| Formulary.from_path(path) } +

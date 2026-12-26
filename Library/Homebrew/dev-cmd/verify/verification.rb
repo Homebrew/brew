@@ -6,7 +6,7 @@ module Homebrew
     class Verify
       sig { override.void }
       def run
-        tap = Tap.fetch(args.tap) if args.tap
+        tap = args.tap&.then { |name| Tap.fetch(name) }
         if tap.nil? == args.no_named?
           raise UsageError, "This command requires either a <formula> argument or `--tap`."
         end

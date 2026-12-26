@@ -48,6 +48,9 @@ module Cask
     sig { returns(T.nilable(CaskLoader::ILoader)) }
     attr_reader :loader
 
+    sig { returns(T.nilable(Tap)) }
+    attr_reader :tap
+
     sig { returns(T.nilable(Pathname)) }
     attr_accessor :download
 

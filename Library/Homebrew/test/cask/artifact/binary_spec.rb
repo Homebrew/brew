@@ -3,9 +3,9 @@
 
 RSpec.describe Cask::Artifact::Binary, :cask do
   let(:cask) do
-    Cask::CaskLoader.from_path(cask_path("with-binary")).tap do |cask|
-      InstallHelper.install_without_artifacts(cask)
-    end
+    cask = Cask::CaskLoader.from_path(cask_path("with-binary"))
+    InstallHelper.install_without_artifacts(cask)
+    cask
   end
   let(:artifacts) { cask.artifacts.grep(described_class) }
   let(:binarydir) { cask.config.binarydir }
@@ -41,9 +41,9 @@ RSpec.describe Cask::Artifact::Binary, :cask do
 
   context "when the binary is not executable" do
     let(:cask) do
-      Cask::CaskLoader.from_path(cask_path("with-non-executable-binary")).tap do |cask|
-        InstallHelper.install_without_artifacts(cask)
-      end
+      cask = Cask::CaskLoader.from_path(cask_path("with-non-executable-binary"))
+      InstallHelper.install_without_artifacts(cask)
+      cask
     end
 
     let(:expected_path) { cask.config.binarydir.join("naked_non_executable") }
@@ -109,9 +109,9 @@ RSpec.describe Cask::Artifact::Binary, :cask do
 
   context "when the binary is inside an app package" do
     let(:cask) do
-      Cask::CaskLoader.from_path(cask_path("with-embedded-binary")).tap do |cask|
-        InstallHelper.install_without_artifacts(cask)
-      end
+      cask = Cask::CaskLoader.from_path(cask_path("with-embedded-binary"))
+      InstallHelper.install_without_artifacts(cask)
+      cask
     end
 
     it "links the binary to the proper directory" do
