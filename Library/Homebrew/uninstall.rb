@@ -54,6 +54,7 @@ module Homebrew
           keg.lock do
             puts "Uninstalling #{keg}... (#{keg.abv})" unless dry_run
             uninstall_keg(keg, kegs_to_uninstall, dry_run:)
+            # Only after the last keg, so versions about to be uninstalled aren't listed.
             report_remaining_files(keg, formula) if !dry_run && keg == kegs.last
           end
         end
