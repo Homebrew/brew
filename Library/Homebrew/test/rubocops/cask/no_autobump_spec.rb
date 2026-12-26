@@ -80,14 +80,14 @@ RSpec.describe RuboCop::Cop::Cask::NoAutobump, :config do
   it "reports and corrects an offense if `reason` starts with 'it'" do
     expect_offense <<~RUBY
       cask 'foo' do
-        no_autobump! because: "it does something"
-                              ^^^^^^^^^^^^^^^^^^^ Do not start the reason with `it`
+        no_autobump! because: 'it needs "Example"' if OS.mac?
+                              ^^^^^^^^^^^^^^^^^^^^ Do not start the reason with `it`
       end
     RUBY
 
-    expect_correction <<~RUBY
+    expect_correction <<~'RUBY'
       cask 'foo' do
-        no_autobump! because: "does something"
+        no_autobump! because: "needs \"Example\"" if OS.mac?
       end
     RUBY
   end
@@ -95,14 +95,14 @@ RSpec.describe RuboCop::Cop::Cask::NoAutobump, :config do
   it "reports and corrects an offense if `reason` ends with a period" do
     expect_offense <<~RUBY
       cask 'foo' do
-        no_autobump! because: "does something."
-                              ^^^^^^^^^^^^^^^^^ Do not end the reason with a punctuation mark
+        no_autobump! because: 'needs "Example".'
+                              ^^^^^^^^^^^^^^^^^^ Do not end the reason with a punctuation mark
       end
     RUBY
 
-    expect_correction <<~RUBY
+    expect_correction <<~'RUBY'
       cask 'foo' do
-        no_autobump! because: "does something"
+        no_autobump! because: "needs \"Example\""
       end
     RUBY
   end
