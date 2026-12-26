@@ -3318,6 +3318,9 @@ If set, \fBbrew install\fP \fIformula\fP will use this URL to download PyPI pack
 \fIDefault:\fP \fBhttps://pypi\.org/simple\fP\&\.
 .RE
 .TP
+\fBHOMEBREW_RELEASE_COOLDOWN_NOW\fP
+If set to an ISO 8601 time, delay npm and PyPI packages published within the day before it rather than before the current time, so every build in a CI run resolves the same dependency versions\. Times in the future use the current time, so the delay is never shorter\.
+.TP
 \fBHOMEBREW_SIMULATE_MACOS_ON_LINUX\fP
 If set, running Homebrew on Linux will simulate certain macOS code paths\. This is useful when auditing macOS formulae while on Linux\.
 .TP

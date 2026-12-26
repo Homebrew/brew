@@ -90,6 +90,23 @@ RSpec.describe Language::Node do
         "--ignore-scripts",
       ])
     end
+
+    it "uses a fixed cutoff when the cooldown time is pinned" do
+      ENV["HOMEBREW_RELEASE_COOLDOWN_NOW"] = "2026-04-04T12:00:00Z"
+
+      expect(described_class.npm_install_security_args).to eq([
+        "--before=2026-04-03T12:00:00Z",
+        "--cache=#{HOMEBREW_CACHE}/npm_cache",
+        "--ignore-scripts",
+      ])
+    end
+
+    it "never shortens the cooldown when the pinned time is in the future" do
+      allow(Time).to receive(:now).and_return(Time.utc(2026, 4, 4, 12, 0, 0))
+      ENV["HOMEBREW_RELEASE_COOLDOWN_NOW"] = "2026-04-10T12:00:00Z"
+
+      expect(described_class.npm_install_security_args).to include("--before=2026-04-03T12:00:00Z")
+    end
   end
 
   describe "#local_npm_install_args" do
