@@ -1088,7 +1088,7 @@ module Homebrew
       # Dependencies that only an older version needs are removed too, so remove
       # every version that is known not to be installed on request.
       racks = removable_formulae.filter_map(&:any_installed_keg).map(&:rack)
-      kegs = racks.flat_map { |rack| rack.subdirs.sort.map { |prefix| Keg.new(prefix) } }
+      kegs = racks.flat_map { |rack| rack.subdirs.map { |prefix| Keg.new(prefix) }.sort_by(&:scheme_and_version) }
       kegs_by_rack = kegs.select { |keg| keg.tab.installed_as_dependency? }.group_by(&:rack)
       uninstalled_kegs = Uninstall.uninstall_kegs(kegs_by_rack)
 

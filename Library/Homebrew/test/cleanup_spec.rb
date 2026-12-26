@@ -663,9 +663,9 @@ RSpec.describe Homebrew::Cleanup do
 
       before do
         ENV["HOMEBREW_NO_ENV_HINTS"] = "1"
-        active_keg = HOMEBREW_CELLAR/"foo/2.0"
-        requested = { HOMEBREW_CELLAR/"foo/1.0" => false, HOMEBREW_CELLAR/"foo/1.1" => true, alias_keg => false,
-                      active_keg => false, HOMEBREW_CELLAR/"foo/3.0" => true, HOMEBREW_CELLAR/"foo/4.0" => nil }
+        active_keg = HOMEBREW_CELLAR/"foo/10.0"
+        requested = { HOMEBREW_CELLAR/"foo/9.0" => false, HOMEBREW_CELLAR/"foo/9.1" => true, alias_keg => false,
+                      active_keg => false, HOMEBREW_CELLAR/"foo/11.0" => true, HOMEBREW_CELLAR/"foo/100.0" => nil }
         kegs = requested.map do |prefix, installed_on_request|
           prefix.mkpath
           (prefix/AbstractTab::FILENAME).write({ installed_on_request: }.to_json)
@@ -680,9 +680,9 @@ RSpec.describe Homebrew::Cleanup do
         expect { described_class.autoremove }.to output(<<~EOS).to_stdout
           ==> Autoremoving 1 unneeded formula:
           foo
-          Uninstalling #{HOMEBREW_CELLAR}/foo/1.0... (#{abv})
-          Uninstalling #{HOMEBREW_CELLAR}/foo/2.0... (#{abv})
-          foo 1.1, 3.0 and 4.0 are still installed.
+          Uninstalling #{HOMEBREW_CELLAR}/foo/9.0... (#{abv})
+          Uninstalling #{HOMEBREW_CELLAR}/foo/10.0... (#{abv})
+          foo 9.1, 11.0 and 100.0 are still installed.
           To remove all versions, run:
             brew uninstall --force foo
         EOS
