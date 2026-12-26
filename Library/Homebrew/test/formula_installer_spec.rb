@@ -588,6 +588,12 @@ RSpec.describe FormulaInstaller do
 
       include_context "with a bottle"
 
+      def unfetchable_manifest
+        manifest = instance_double(Resource::BottleManifest, downloaded_and_valid?: false)
+        allow(manifest).to receive(:fetch).and_raise(DownloadError.new(downloadable, RuntimeError.new("timed out")))
+        manifest
+      end
+
       before do
         allow(installer).to receive(:verify_bottle_attestation?).and_return(true)
         allow(downloadable).to receive(:fetch_tab)
@@ -620,6 +626,21 @@ RSpec.describe FormulaInstaller do
         installer.pour
 
         expect(calls).to eq([:stage])
+      end
+
+      it "verifies and stages it when a tap that need not attest cannot fetch its manifest" do
+        allow(downloadable).to receive(:github_packages_platform_manifest_resource).and_return(unfetchable_manifest)
+        allow(Homebrew::Attestation).to receive(:attesting_tap?).with(downloadable).and_return(false)
+        installer.pour
+
+        expect(calls).to eq([:verify, :stage])
+      end
+
+      it "does not stage it when a tap that attests cannot fetch its manifest" do
+        allow(downloadable).to receive(:github_packages_platform_manifest_resource).and_return(unfetchable_manifest)
+        allow(Homebrew::Attestation).to receive(:attesting_tap?).with(downloadable).and_return(true)
+
+        expect { installer.pour }.to raise_error(DownloadError)
       end
     end
 
@@ -906,10 +927,10 @@ RSpec.describe FormulaInstaller do
         installer.enqueue_fetch
       end
 
-      it "enqueues a third-party tap's bottle unverified, sparing it a manifest that is not checked" do
+      it "enqueues a third-party tap's bottle with verification of whatever attestation it has" do
         allow(formula).to receive(:tap).and_return(Tap.fetch("thirdparty", "tap"))
         allow(installer).to receive(:fetch_dependencies)
-        expect(download_queue).to receive(:enqueue).with(bottle, check_attestation: false)
+        expect(download_queue).to receive(:enqueue).with(bottle, check_attestation: true)
 
         installer.enqueue_fetch
       end

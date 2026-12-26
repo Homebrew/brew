@@ -1740,7 +1740,7 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
 
   sig { returns(T::Boolean) }
   def verify_bottle_attestation?
-    !Homebrew::EnvConfig.no_verify_attestations? && formula.core_formula?
+    !Homebrew::EnvConfig.no_verify_attestations? && formula.tap.present?
   end
 
   sig { returns(Downloadable) }
@@ -1782,8 +1782,8 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
 
   sig { void }
   def pour
+    downloadable_object = downloadable
     HOMEBREW_CELLAR.cd do
-      downloadable_object = downloadable
       ohai "Pouring #{downloadable_object.downloader.basename}"
 
       formula.rack.mkpath
@@ -1804,7 +1804,12 @@ class FormulaInstaller # rubocop:disable Metrics/ClassLength
         if verify_bottle_attestation? && downloadable_object.phase != :verified
           downloadable_object.fetch_tab(quiet: true)
           platform_manifest = downloadable_object.github_packages_platform_manifest_resource
-          platform_manifest.fetch(quiet: true) if platform_manifest && !platform_manifest.downloaded_and_valid?
+          begin
+            platform_manifest.fetch(quiet: true) if platform_manifest && !platform_manifest.downloaded_and_valid?
+          rescue DownloadError
+            # As in the download queue, only a bottle of a tap that attests has to have an attestation.
+            raise if Homebrew::Attestation.attesting_tap?(downloadable_object)
+          end
           downloadable_object.verifying!
           Utils::Attestation.check_attestation(downloadable_object, quiet: true)
           downloadable_object.verified!

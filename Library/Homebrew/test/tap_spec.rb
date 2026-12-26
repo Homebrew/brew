@@ -1990,6 +1990,22 @@ RSpec.describe Tap do
     end
   end
 
+  describe "#attestations_required?" do
+    test_each_hash({ "says so"           => ['{ "required": true }', true],
+                     "says they are not" => ['{ "required": false }', false],
+                     "is a list"         => ["[]", false],
+                     "is null"           => ["null", false],
+                     "is not JSON"       => ['{ "required": true', false],
+                     "has no such file"  => [nil, false] }) do |file, (contents, required)|
+      it "is #{required} for a tap whose `attestations.json` #{file}" do
+        homebrew_foo_tap.path.mkpath
+        (homebrew_foo_tap.path/Tap::HOMEBREW_TAP_ATTESTATIONS_FILE).write(contents) if contents
+
+        expect(homebrew_foo_tap.attestations_required?).to be(required)
+      end
+    end
+  end
+
   describe "#formula_renames" do
     it "returns the formula_renames hash" do
       setup_tap_files

@@ -5,6 +5,7 @@ require "date"
 require "utils/popen"
 require "exceptions"
 require "utils/output"
+require "attestation/bottle"
 
 module Homebrew
   module Attestation
@@ -53,19 +54,6 @@ module Homebrew
     #
     # @api private
     class UnsupportedTapError < RuntimeError; end
-
-    # Whether a Homebrew/core bottle of `formula_name` for, or poured on, the system
-    # of `tag` must have an attestation. Homebrew no longer builds bottles for Intel
-    # macOS or for macOS versions it does not support, so there a bottle that
-    # was published without an attestation cannot be replaced by one that has
-    # one. `portable-ruby` is the exception: its bottles are still built for them.
-    #
-    # @api private
-    sig { params(tag: Utils::Bottles::Tag, formula_name: String).returns(T::Boolean) }
-    def self.required?(tag, formula_name)
-      formula_name == "portable-ruby" || !tag.macos? ||
-        (tag.standardized_arch == :arm64 && !tag.to_macos_version.outdated_release?)
-    end
 
     # Whether a verified attestation has a subject with the bottle's SHA-256 that names the bottle.
     #
@@ -208,31 +196,6 @@ module Homebrew
     rescue => e
       # Parser and OpenSSL messages can contain signature bytes.
       raise InvalidAttestationError.new("attestation verification failed: #{e.class}"), cause: nil
-    end
-
-    # Verifies a Homebrew/core bottle against the Sigstore bundle published in its own
-    # manifest on GitHub Packages. It makes no request and needs no token: the manifest
-    # is downloaded with the bottle.
-    #
-    # @return [Hash] the verified statement and signing time
-    # @raise [MissingAttestationError] when the bottle was published without a bundle
-    # @raise [InvalidAttestationError] on any verification failures
-    # @raise [UnsupportedTapError] when the bottle is not from Homebrew/core
-    #
-    # @api private
-    sig { params(bottle: Bottle).returns(T::Hash[String, T.untyped]) }
-    def self.check_formula_attestation(bottle)
-      formula = bottle.resource.owner
-      formula = formula.owner if formula.is_a?(SoftwareSpec)
-      tap = formula.tap if formula.is_a?(Formula)
-      unless tap&.core_tap?
-        raise UnsupportedTapError, "#{bottle.name} is not from Homebrew/core, the only tap with verified bottles."
-      end
-
-      bundle = bottle.attestation_bundle
-      raise MissingAttestationError, "attestation not found: none published with #{bottle.filename}" if bundle.nil?
-
-      verify_core_bottle_bundles([bundle], bottle).last
     end
   end
 end
