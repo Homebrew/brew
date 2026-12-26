@@ -167,7 +167,7 @@ module Cask
               end
             end
           rescue Timeout::Error
-            opoo "Application '#{bundle_id}' did not quit. #{automation_access_instructions}"
+            opoo "Application '#{bundle_id}' did not quit."
           end
 
           bundle_ids_to_reopen << bundle_id if upgrade && quit_succeeded
@@ -378,15 +378,6 @@ module Cask
           end
       end
 
-      sig { returns(String) }
-      def automation_access_instructions
-        <<~EOS
-          Enable Automation access for "Terminal → System Events" in:
-            #{::Cask::Utils.privacy_security_preference_pane("Automation")}
-          if you haven't already.
-        EOS
-      end
-
       sig { params(bundle_id: String).returns(T::Boolean) }
       def running?(bundle_id)
         script = <<~JAVASCRIPT
@@ -577,7 +568,13 @@ module Cask
             ],
           )
 
-          opoo "Removal of login item #{id} failed. #{automation_access_instructions}" unless result.success?
+          unless result.success?
+            opoo <<~EOS
+              Removal of login item #{id} failed. Enable Automation access for "Terminal → System Events" in:
+                #{::Cask::Utils.privacy_security_preference_pane("Automation")}
+              if you haven't already.
+            EOS
+          end
 
           sleep 1
         end
