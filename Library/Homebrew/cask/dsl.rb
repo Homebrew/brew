@@ -710,11 +710,6 @@ module Cask
     # @api public
     sig { params(because: T.any(String, Symbol)).void }
     def no_autobump!(because:)
-      tap = @cask.tap
-      if tap && !tap.official?
-        raise CaskInvalidError.new(cask, "'no_autobump!' can only be used in official Homebrew taps.")
-      end
-
       if !@cask.allow_reassignment && @no_autobump_defined
         raise CaskInvalidError.new(cask, "'no_autobump!' stanza may only appear once.")
       end

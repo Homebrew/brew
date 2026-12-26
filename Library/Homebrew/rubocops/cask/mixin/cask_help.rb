@@ -26,8 +26,6 @@ module RuboCop
 
           return unless block_node.cask_block?
 
-          @file_path = T.let(processed_source.file_path, T.nilable(String))
-
           cask_block = RuboCop::Cask::AST::CaskBlock.new(block_node, comments)
           on_cask(cask_block)
         end
@@ -58,11 +56,13 @@ module RuboCop
           inner_nodes.map { |n| RuboCop::Cask::AST::Stanza.new(n, comments) }
         end
 
-        sig { returns(T.nilable(String)) }
-        def cask_tap
-          return unless (match_obj = @file_path&.match(%r{(?:/Taps/[\w-]+|^)/(homebrew-[\w-]+)/}))
+        sig { params(component: Symbol).returns(T.nilable(String)) }
+        def cask_tap(component = :repository)
+          path = processed_source.file_path
+          tap = path.match(%r{(?:\A|/)Taps/(?<owner>[^/]+)/(?<repository>[^/]+)/})
+          return tap[component] if tap
 
-          match_obj[1]
+          path[%r{\A/(homebrew-[\w-]+)/}, 1] if component == :repository
         end
       end
     end
