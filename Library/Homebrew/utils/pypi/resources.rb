@@ -30,7 +30,7 @@ module PyPI
       @tests = T.let(tests.to_set(&:name), T::Set[String])
       by_name = resources.to_h { |resource| [resource.name, resource] }
       @resources = T.let(by_name, T::Hash[String, Resource])
-      @blocks = T.let(PyPI.resource_blocks_from_formula(formula.path.read), T::Hash[String, String])
+      @blocks = T.let(Utils::AST.resource_blocks_from_formula(formula.path.read), T::Hash[String, String])
       @stanzas = T.let(+"", String)
       @errors = T.let(+"", String)
     end
@@ -67,7 +67,7 @@ module PyPI
              (existing_block = @blocks[name]) &&
              ((existing_resource.url == url && existing_resource.checksum&.hexdigest == checksum) ||
               (existing_is_non_pypi && existing_resource.version.to_s == version) ||
-              (existing_block = PyPI.update_resource_block(name, existing_block, url:, checksum:)))
+              (existing_block = Utils::AST.update_resource_block(name, existing_block, url:, checksum:)))
             @dropped_patches.delete(name)
             @stanzas << "  #{existing_block}\n\n"
             return

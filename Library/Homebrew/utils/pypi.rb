@@ -299,37 +299,4 @@ module PyPI
                   resource: (stable.resource if stable.downloader.is_a?(VCSDownloadStrategy)))
     end
   end
-
-  sig { params(contents: String).returns(T::Hash[String, String]) }
-  def self.resource_blocks_from_formula(contents)
-    blocks = {}
-    _processed_source, root_node = Utils::AST.process_source(contents)
-    return blocks if root_node.nil?
-
-    root_node.each_node(:block) do |node|
-      next unless Utils::AST.call_node_match?(node, name: :resource, type: :block_call)
-
-      send_node = node.send_node
-      name_node = send_node.arguments.first
-      next if name_node.blank? || !name_node.str_type?
-
-      resource_name = name_node.str_content
-      blocks[resource_name] = node.location.expression.source
-    end
-
-    blocks
-  end
-
-  # Point a resource block at a new archive while keeping its patches, comments and other stanzas.
-  # Returns `nil` if the block would still describe the previous archive.
-  sig { params(name: String, block: String, url: String, checksum: String).returns(T.nilable(String)) }
-  def self.update_resource_block(name, block, url:, checksum:)
-    formula_ast = Utils::AST::FormulaAST.new("class Foo < Formula\n  #{block}\nend")
-    return unless [:url, :sha256].all? { |stanza| formula_ast.resource_stanza?(name, stanza) }
-    return if [:mirror, :version].any? { |stanza| formula_ast.resource_stanza?(name, stanza) }
-
-    formula_ast.replace_resource_stanza_value(name, :url, url)
-    formula_ast.replace_resource_stanza_value(name, :sha256, checksum)
-    resource_blocks_from_formula(formula_ast.process)[name]
-  end
 end
