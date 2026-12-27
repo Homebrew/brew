@@ -9,6 +9,20 @@ RSpec.describe Utils::Output do
     /(?:\e\[\d+m)*\e\[#{code}m/
   end
 
+  describe ".progress_stream" do
+    it "returns stdout when stdout is a TTY" do
+      allow($stdout).to receive(:tty?).and_return(true)
+
+      expect(described_class.progress_stream).to equal($stdout)
+    end
+
+    it "returns stderr when stdout is not a TTY" do
+      allow($stdout).to receive(:tty?).and_return(false)
+
+      expect(described_class.progress_stream).to equal($stderr)
+    end
+  end
+
   describe "#issue_reporting_message" do
     before do
       require "diagnostic"
