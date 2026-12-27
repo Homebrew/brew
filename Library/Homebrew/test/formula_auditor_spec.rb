@@ -1486,6 +1486,24 @@ RSpec.describe Homebrew::FormulaAuditor do
   end
 
   describe "#audit_deps" do
+    test_each([
+      ["homebrew/core", ["Dependency 'pkg-config' is an alias; use the canonical name 'pkgconf'."]],
+      ["thirdparty/tap", []],
+    ]) do |tap, messages|
+      it "checks the pkg-config dependency in #{tap}" do
+        f = formula("foo", tap: Tap.fetch(tap), url: "foo-1.0") do
+          T.bind(self, T.class_of(Formula))
+          depends_on "pkg-config" => :build
+        end
+        allow(described_class).to receive(:aliases).and_return(["pkg-config"])
+        allow(f.deps.first).to receive(:to_formula).and_return(formula("pkgconf", url: "pkgconf-1.0"))
+        auditor = described_class.new(f)
+
+        auditor.audit_deps
+        expect(auditor.problems.map { |problem| problem[:message] }).to eq(messages)
+      end
+    end
+
     context "with a homebrew/core staging branch" do
       let(:auditor) { formula_auditor("foo", test_formula_source(name: "foo"), core_tap: true, tap_audit: true) }
 

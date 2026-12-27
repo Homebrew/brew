@@ -98,9 +98,8 @@ module Homebrew
         dependency inside an `on_#{os_req.downcase}` block or add `depends_on :#{os_req.downcase}`.
       EOS
 
-      # we want to allow uses_from_macos for aliases but not bare dependencies.
-      # we also allow `pkg-config` for backwards compatibility in external taps.
-      if self.class.aliases.include?(dep.name) && !dep.uses_from_macos? && (dep.name != "pkg-config" || @core_tap)
+      # Only homebrew/core requires canonical dependency names, and `uses_from_macos` may use aliases.
+      if self.class.aliases.include?(dep.name) && !dep.uses_from_macos?
         problem "Dependency '#{dep.name}' is an alias; use the canonical name '#{dep_f.full_name}'."
       end
 

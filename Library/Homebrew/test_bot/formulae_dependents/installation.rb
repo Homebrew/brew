@@ -37,6 +37,7 @@ module Homebrew
 
         required_dependent_deps = dependent.deps.reject(&:optional?)
         bottled_on_current_version = bottled?(dependent, no_older_versions: true)
+        ignore_dependent_failures = !args.test_default_formula? && !bottled_on_current_version
         dependent_was_previously_installed = dependent.latest_version_installed?
 
         dependent_dependencies = Dependency.expand(
@@ -66,17 +67,12 @@ module Homebrew
                ignore_failures: !bottled_on_current_version,
                env:             { "HOMEBREW_DEVELOPER" => nil }
 
-          env = {}
-          env["HOMEBREW_GIT_PATH"] = nil if build_from_source && required_dependent_deps.any? do |d|
-            d.name == "git" && (!d.test? || d.build?)
-          end
+          env = build_from_source ? git_dependency_env(required_dependent_deps, testing: false) : {}
           test "brew", "install", *build_args,
                named_args:      dependent.full_name,
                env:             env.merge({ "HOMEBREW_DEVELOPER" => nil }),
-               ignore_failures: !args.test_default_formula? && !bottled_on_current_version
-          install_step = steps.fetch(-1)
-
-          return unless install_step.passed?
+               ignore_failures: ignore_dependent_failures
+          return unless steps.fetch(-1).passed?
         end
         return unless dependent.latest_version_installed?
 
@@ -87,7 +83,7 @@ module Homebrew
         test "brew", "install", "--only-dependencies", dependent.full_name
         test "brew", "linkage", "--test",
              named_args:      dependent.full_name,
-             ignore_failures: !args.test_default_formula? && !bottled_on_current_version
+             ignore_failures: ignore_dependent_failures
         linkage_step = steps.fetch(-1)
 
         if linkage_step.passed? && !build_from_source
@@ -110,23 +106,16 @@ module Homebrew
             test "brew", "link", dependency_f.full_name
           end
 
-          env = {}
-          env["HOMEBREW_GIT_PATH"] = nil if required_dependent_deps.any? do |d|
-            d.name == "git" && (!d.build? || d.test?)
-          end
           test "brew", "test", "--retry", "--verbose",
                named_args:      dependent.full_name,
-               env:,
-               ignore_failures: !args.test_default_formula? && !bottled_on_current_version
+               env:             git_dependency_env(required_dependent_deps, testing: true),
+               ignore_failures: ignore_dependent_failures
           test_step = steps.fetch(-1)
         end
 
         test "brew", "uninstall", "--force", "--ignore-dependencies", dependent.full_name
 
-        all_tests_passed = (dependent_was_previously_installed || install_step.passed?) &&
-                           linkage_step.passed? &&
-                           (testable_dependents.exclude?(dependent) || test_step&.passed?)
-
+        all_tests_passed = linkage_step.passed? && (testable_dependents.exclude?(dependent) || test_step&.passed?)
         @tested_dependents_list&.write("#{dependent.full_name}\n", mode: "a") if all_tests_passed
 
         return unless GitHub::Actions.env_set?

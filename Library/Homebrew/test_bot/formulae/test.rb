@@ -94,11 +94,6 @@ module Homebrew
 
           fetch(:formula, formula_name, args:)
 
-          env = {}
-          env["HOMEBREW_GIT_PATH"] = nil if deps.any? do |d|
-            d.name == "git" && (!d.test? || d.build?)
-          end
-
           install_step_passed = formula_installed_from_bottle =
             artifact_cache_valid?(formula) &&
             verify_local_bottles && # Checking the artifact cache loads formulae, so do this check second.
@@ -110,7 +105,7 @@ module Homebrew
           install_step_passed ||= begin
             test("brew", "install", *install_args,
                  named_args:      formula_name,
-                 env:             env.merge({ "HOMEBREW_DEVELOPER" => nil }),
+                 env:             git_dependency_env(deps, testing: false).merge("HOMEBREW_DEVELOPER" => nil),
                  ignore_failures:, report_analytics: true)
             steps.fetch(-1).passed?
           end

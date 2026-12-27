@@ -27,6 +27,20 @@ module Utils
         @author_identities = T.let({}, T::Hash[String, T::Array[String]])
       end
 
+      # Count current maintainers listed in a historical README.
+      sig { params(revision: String).returns(T.nilable(Integer)) }
+      def maintainer_count(revision)
+        readme = git("ls-tree", "--name-only", revision).lines(chomp: true).find do |file|
+          file.match?(/\AREADME(?:\.md)?\z/)
+        end
+        return unless readme
+
+        git("show", "#{revision}:#{readme}").split(/\n\s*\n/).select do |paragraph|
+          paragraph.match?(/\b(?:maintainers?|Project Leader|Technical Steering Committee)\b/i) &&
+            !paragraph.match?(/\bformer\b/i)
+        end.join("\n").scan(%r{\]\(https?://github\.com/([\w-]+)/?\)}).flatten.map(&:downcase).uniq.size.nonzero?
+      end
+
       # Count package files in a historical tree without following aliases.
       sig { params(revision: String, formula_repository: T::Boolean).returns(Integer) }
       def catalogue_count(revision, formula_repository:)
@@ -47,15 +61,12 @@ module Utils
       def pull_request_numbers(message)
         subject = message.lines.first.to_s.chomp
         numbers = [subject[/\AMerge pull request #(\d+)\b/, 1], subject[/\(#(\d+)\)\z/, 1]].compact
-        message.scan(/^Closes (.+?)\.?$/i).flatten.each do |reference|
-          number = reference[/\A#(\d+)\z/, 1] ||
-                   reference[/\A#{Regexp.escape(@name)}#(\d+)\z/i, 1] ||
-                   reference[%r{\Ahttps://github\.com/#{Regexp.escape(@name)}/pull/(\d+)\z}i, 1]
-          numbers << number if number
-        end
-        if @name == "Homebrew/legacy-homebrew"
-          numbers.reject! { |number| number.to_i < FIRST_LEGACY_PULL_REQUEST }
-        end
+        numbers.concat(message.scan(/^Closes (.+?)\.?$/i).flatten.filter_map do |reference|
+          reference[/\A#(\d+)\z/, 1] ||
+            reference[/\A#{Regexp.escape(@name)}#(\d+)\z/i, 1] ||
+            reference[%r{\Ahttps://github\.com/#{Regexp.escape(@name)}/pull/(\d+)\z}i, 1]
+        end)
+        numbers.reject! { |number| number.to_i < FIRST_LEGACY_PULL_REQUEST } if @name == "Homebrew/legacy-homebrew"
         numbers.uniq
       end
 
@@ -70,6 +81,14 @@ module Utils
         Time.at(timestamp.to_i).utc.year.to_s
       end
       private :timestamp_year
+
+      sig { params(counts: T::Hash[String, Integer], period: String).returns(Integer) }
+      def period_count(counts, period)
+        return counts.values.sum if period == "current"
+
+        counts.fetch(period, 0)
+      end
+      private :period_count
 
       sig { params(changes: T::Hash[String, T::Hash[String, Integer]], period: String, metric: String).returns(Integer) }
       def change_count(changes, period, metric)
@@ -176,25 +195,16 @@ module Utils
             catalogues[revision] ||= catalogue_count(revision, formula_repository:)
           end
           if @name == "Homebrew/brew" && revision && !maintainers.key?(revision)
-            readme = git("ls-tree", "--name-only", revision).lines(chomp: true).find do |file|
-              file.match?(/\AREADME(?:\.md)?\z/)
-            end
-            identities = if readme
-              git("show", "#{revision}:#{readme}").split(/\n\s*\n/).select do |paragraph|
-                paragraph.match?(/\b(?:maintainers?|Project Leader|Technical Steering Committee)\b/i) &&
-                  !paragraph.match?(/\bformer\b/i)
-              end.join("\n").scan(%r{\]\(https?://github\.com/([\w-]+)/?\)}).flatten.map(&:downcase).uniq
-            end
-            maintainers[revision] = identities&.presence&.size
+            maintainers[revision] = maintainer_count(revision)
           end
           contributors = (current ? authors.values.flatten : authors.fetch(period, [])).uniq.size
           {
             "period"               => period,
             "revision"             => revision,
             "contributors"         => contributors,
-            "new_contributors"     => current ? contributors : first_years.fetch(period, 0),
+            "new_contributors"     => period_count(first_years, period),
             "maintainers"          => maintainers[revision],
-            "pull_requests_merged" => current ? pull_requests.size : merged_years.fetch(period, 0),
+            "pull_requests_merged" => period_count(merged_years, period),
             "added"                => if cask_repository
                                         change_count(changes, period, "added")
             end,
@@ -203,13 +213,7 @@ module Utils
             end,
             "formulae"             => formula_repository ? catalogue : nil,
             "casks"                => cask_repository ? catalogue : nil,
-            "releases"             => if release_repository
-                                        if current
-                                          release_years.values.sum
-                                        else
-                                          release_years.fetch(period, 0)
-                                        end
-            end,
+            "releases"             => (period_count(release_years, period) if release_repository),
           }
         end
         cache.dirname.mkpath

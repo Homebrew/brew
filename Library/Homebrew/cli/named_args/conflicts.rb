@@ -46,6 +46,15 @@ module Homebrew
         true
       end
 
+      sig { params(ref: String, type: String, error: StandardError).void }
+      def report_package_error(ref, type, error)
+        onoe <<~EOS
+          Failed to load #{type}: #{ref}
+          #{error}
+        EOS
+        opoo "Treating #{ref} as a cask." if type == "formula"
+      end
+
       sig { params(ref: String, loaded_type: String).void }
       def warn_if_cask_conflicts(ref, loaded_type)
         return if prefer_formula_to_tapped_cask?(ref)
@@ -63,23 +72,14 @@ module Homebrew
           require "cask/cask_loader"
         end
 
-        available = true
-        cask = begin
-          Cask::CaskLoader.load(ref, warn: false)
+        begin
+          cask = load_cask(ref)
+          return unless cask
         rescue Cask::CaskUnreadableError => e
           # Need to rescue before `CaskUnavailableError` (superclass of this)
           # The cask was found, but there's a problem with its implementation
-          onoe <<~EOS
-            Failed to load cask: #{ref}
-            #{e}
-          EOS
-          nil
-        rescue Cask::CaskUnavailableError
-          # No ref conflict with a cask, do nothing
-          available = false
-          nil
+          report_package_error(ref, "cask", e)
         end
-        return unless available
         return if Context.current.quiet?
         return if cask&.old_tokens&.include?(ref)
 

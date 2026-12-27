@@ -8,50 +8,19 @@ module Homebrew
       formula = self.formula
       problem "HEAD-only (no stable download)" if head_only?(formula) && @core_tap
 
-      { "Stable" => formula.stable, "HEAD" => formula.head }.each do |name, spec|
-        next unless spec
-
-        spec_name = name.downcase.to_sym
-        except = @except.to_a
-        if spec_name == :head &&
-           formula.tap&.audit_exception(:head_non_default_branch_allowlist, formula.name, spec.specs[:branch])
-          except << "head_branch"
-        end
-
-        audit_spec_resource(spec, spec_name, name, except)
-
-        spec.resources.each_value do |resource|
-          problem "Resource name should be different from the formula name" if resource.name == formula.name
-
-          audit_spec_resource(resource, spec_name, "#{name} resource #{resource.name.inspect}", @except)
-        end
-
-        (spec.patches + spec.resources.values.flat_map(&:patches)).grep(ExternalPatch).each do |patch|
-          ra = ResourceAuditor.new(patch.resource, spec_name, core_tap: @core_tap)
-          %w[checksum download_strategy].freeze.each do |audit|
-            next if @except&.include?(audit) || (@only.present? && @only.exclude?(audit))
-
-            ra.public_send(:"audit_#{audit}")
-          end
-          ra.problems.each { |message| problem "#{name} patch: #{message}" }
-        end
-
-        next if spec.patches.empty? || !@new_formula || !@core_tap
-
-        new_formula_problem(
-          "Formulae should not require patches to build. " \
-          "Patches should be submitted and accepted upstream first.",
-        )
-      end
+      stable = formula.stable
+      head = formula.head
+      check_spec(stable, "Stable") if stable
+      check_spec(head, "HEAD") if head
 
       return unless @core_tap
 
-      if formula.head && @versioned_formula &&
+      if head && @versioned_formula &&
          !formula.tap&.audit_exception(:versioned_head_spec_allowlist, formula.name)
         problem "Versioned formulae should not have a `head` spec"
       end
 
-      return unless (stable = formula.stable)
+      return unless stable
       return unless (url = stable.url)
 
       version = stable.version.to_s
@@ -97,39 +66,76 @@ module Homebrew
         problem "Stable: version (#{stable.version}) is a development release"
 
       when %r{https?://gitlab\.com/([\w-]+)/([\w-]+)}
-        owner = Regexp.last_match(1)
-        repo = Regexp.last_match(2)
-        raise "Could not determine the GitLab owner and repository from #{url}" if owner.nil? || repo.nil?
+        return unless @online
 
+        owner, repo = release_repository(Regexp.last_match, "GitLab", url)
         tag = SharedAudits.gitlab_tag_from_url(url) || stable.specs[:tag] || version
 
-        if @online
-          error = SharedAudits.gitlab_release(owner, repo, tag, formula:)
-          problem error if error
-        end
+        problem_if_output SharedAudits.gitlab_release(owner, repo, tag, formula:)
       when %r{^https://github\.com/([\w-]+)/([\w-]+)}
-        owner = Regexp.last_match(1)
-        repo = Regexp.last_match(2)
-        raise "Could not determine the GitHub owner and repository from #{url}" if owner.nil? || repo.nil?
+        return unless @online
 
+        owner, repo = release_repository(Regexp.last_match, "GitHub", url)
         tag = SharedAudits.github_tag_from_url(url) || stable.specs[:tag]
 
-        if @online && !tag.nil?
-          error = SharedAudits.github_release(owner, repo, tag, formula:)
-          problem error if error
-        end
-      when %r{^https://codeberg\.org/([\w-]+)/([\w-]+)}
-        owner = Regexp.last_match(1)
-        repo = Regexp.last_match(2)
-        raise "Could not determine the Codeberg owner and repository from #{url}" if owner.nil? || repo.nil?
+        return if tag.nil?
 
+        problem_if_output SharedAudits.github_release(owner, repo, tag, formula:)
+      when %r{^https://codeberg\.org/([\w-]+)/([\w-]+)}
+        return unless @online
+
+        owner, repo = release_repository(Regexp.last_match, "Codeberg", url)
         tag = SharedAudits.forgejo_tag_from_url(url) || stable.specs[:tag]
 
-        if @online && !tag.nil?
-          error = SharedAudits.forgejo_release(owner, repo, tag, formula:)
-          problem error if error
-        end
+        return if tag.nil?
+
+        problem_if_output SharedAudits.forgejo_release(owner, repo, tag, formula:)
       end
+    end
+
+    private
+
+    sig { params(match: T.nilable(MatchData), forge: String, url: String).returns([String, String]) }
+    def release_repository(match, forge, url)
+      owner, repo = match&.captures
+      raise "Could not determine the #{forge} owner and repository from #{url}" if owner.nil? || repo.nil?
+
+      [owner, repo]
+    end
+
+    sig { params(spec: SoftwareSpec, name: String).void }
+    def check_spec(spec, name)
+      spec_name = name.downcase.to_sym
+      except = @except.to_a
+      if spec_name == :head &&
+         formula.tap&.audit_exception(:head_non_default_branch_allowlist, formula.name, spec.specs[:branch])
+        except << "head_branch"
+      end
+
+      audit_spec_resource(spec, spec_name, name, except)
+
+      spec.resources.each_value do |resource|
+        problem "Resource name should be different from the formula name" if resource.name == formula.name
+
+        audit_spec_resource(resource, spec_name, "#{name} resource #{resource.name.inspect}", @except)
+      end
+
+      (spec.patches + spec.resources.values.flat_map(&:patches)).grep(ExternalPatch).each do |patch|
+        ra = ResourceAuditor.new(patch.resource, spec_name, core_tap: @core_tap)
+        %w[checksum download_strategy].freeze.each do |audit|
+          next if @except&.include?(audit) || (@only.present? && @only.exclude?(audit))
+
+          ra.public_send(:"audit_#{audit}")
+        end
+        ra.problems.each { |message| problem "#{name} patch: #{message}" }
+      end
+
+      return if spec.patches.empty? || !@new_formula || !@core_tap
+
+      new_formula_problem(
+        "Formulae should not require patches to build. " \
+        "Patches should be submitted and accepted upstream first.",
+      )
     end
   end
 end

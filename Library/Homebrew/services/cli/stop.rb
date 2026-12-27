@@ -21,8 +21,7 @@ module Homebrew
       }
       def self.stop_service(service, no_wait: false, max_wait: 0, keep: false)
         loaded = service.loaded?
-        running = !loaded && service.pid?
-        if !loaded && !running
+        if !loaded && !service.pid?
           remove_service_files(service) unless keep
           if service.service_file_present?
             sudo = System.root? ? "" : "sudo "
@@ -44,7 +43,7 @@ module Homebrew
         systemctl_stop_results = T.let([], T::Array[T::Boolean])
         disabled_units = T.let([], T::Array[String])
         loaded_service_names = service.loaded_service_names
-        loaded_service_names = [service.active_service_name] if loaded_service_names.empty? && running
+        loaded_service_names = [service.active_service_name] if loaded_service_names.empty? && !loaded
         message = "Stopping `#{service.name}`..."
         puts no_wait ? message : "#{message} (might take a while)"
 
