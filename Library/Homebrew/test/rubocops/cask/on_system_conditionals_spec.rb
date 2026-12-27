@@ -4,6 +4,13 @@
 require "rubocops/rubocop-cask"
 
 RSpec.describe RuboCop::Cop::Cask::OnSystemConditionals, :config do
+  it "accepts an empty cask" do
+    expect_no_offenses <<~RUBY
+      cask "foo" do
+      end
+    RUBY
+  end
+
   context "when auditing nested `on_*` blocks" do
     it "reports an offense when identical `on_*` blocks are nested" do
       expect_offense <<~RUBY

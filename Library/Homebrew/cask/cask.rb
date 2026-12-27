@@ -114,7 +114,7 @@ module Cask
     sig { returns(T.nilable(T::Hash[String, T.untyped])) }
     attr_reader :api_source
 
-    def_delegators :@dsl, *(::Cask::DSL::DSL_METHODS - [:language])
+    delegate (::Cask::DSL::DSL_METHODS - [:language]) => :@dsl
 
     sig {
       params(

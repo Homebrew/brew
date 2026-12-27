@@ -51,7 +51,7 @@ module RuboCop
         sig { returns(T::Array[Symbol]) }
         def linux_arches
           # A scalar also covers omitted Linux architectures, unless dependencies exclude them.
-          linux_arches = cask_body.each_node(:send).filter_map do |node|
+          linux_arches = cask_body&.each_node(:send).to_a.filter_map do |node|
             next if !node.method?(:depends_on) || !node.receiver.nil?
             next unless (argument = node.first_argument)&.hash_type?
 
