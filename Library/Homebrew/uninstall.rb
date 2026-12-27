@@ -54,7 +54,8 @@ module Homebrew
           keg.lock do
             puts "Uninstalling #{keg}... (#{keg.abv})" unless dry_run
             uninstall_keg(keg, kegs_to_uninstall, dry_run:)
-            report_remaining_files(keg, formula) unless dry_run
+            # Only after the last keg, so versions about to be uninstalled aren't listed.
+            report_remaining_files(keg, formula) if !dry_run && keg == kegs.last
           end
         end
       end
@@ -87,7 +88,8 @@ module Homebrew
       rm_pin rack
 
       if rack.directory?
-        versions = rack.subdirs.map(&:basename)
+        kegs = rack.subdirs.map { |prefix| Keg.new(prefix) }
+        versions = kegs.sort_by(&:scheme_and_version).map(&:version)
         verb = versions.one? ? "is" : "are"
         puts <<~EOS
           #{keg.name} #{Utils::Text.to_sentence(versions)} #{verb} still installed.
