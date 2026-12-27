@@ -40,10 +40,8 @@ class Resource
   sig { params(download_strategy: T.nilable(T::Class[AbstractDownloadStrategy])).void }
   attr_writer :download_strategy
 
-  # Formula name must be set after the DSL, as we have no access to the
-  # formula name before initialization of the formula.
-  sig { returns(T.nilable(String)) }
-  attr_accessor :name
+  sig { params(name: String).returns(String) }
+  attr_writer :name
 
   sig { params(name: T.nilable(String), test: T::Boolean, block: T.nilable(T.proc.bind(Resource).void)).void }
   def initialize(name = nil, test: false, &block)
@@ -58,6 +56,12 @@ class Resource
     @livecheck = T.let(Livecheck.new(self), Livecheck)
     @insecure = T.let(false, T::Boolean)
     instance_eval(&block) if block
+  end
+
+  # The main download of a formula or bottle has no name of its own, so it uses its owner's.
+  sig { returns(String) }
+  def name
+    @name || owner&.name || raise("Resource name and owner name are both nil")
   end
 
   # Whether this resource is only needed for formula tests.

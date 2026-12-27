@@ -58,7 +58,7 @@ module Homebrew
             return :revision_unresolved
           end
 
-          resource_name = resource.name.to_s
+          resource_name = resource.name
           formula_ast = Utils::AST::FormulaAST.new(formula.path.read)
           formula_ast.replace_resource_stanza_hash_value(resource_name, :url, :tag, tag) if tag
           if old_revision.present?
@@ -97,7 +97,7 @@ module Homebrew
         Utils::Tar.validate_file(resource_path)
         new_hash = resource_path.sha256
 
-        resource_name = resource.name.to_s
+        resource_name = resource.name
         formula_ast = Utils::AST::FormulaAST.new(formula.path.read)
         formula_ast.replace_resource_stanza_value(resource_name, :url, new_url, old_value: old_url)
 
