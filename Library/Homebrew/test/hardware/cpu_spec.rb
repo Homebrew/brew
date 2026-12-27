@@ -144,6 +144,7 @@ RSpec.describe Hardware::CPU do
         "Zhaoxin KX-7000"                        => ["vendor_id :   Shanghai  \ncpu family : 7\nmodel : 107",
                                                      :shijidadao],
         "Apple M3"                               => ["CPU implementer : 0x61\nCPU part : 0x049", :arm_ibiza],
+        "HiSilicon Kunpeng 920"                  => ["CPU implementer : 0x48\nCPU part : 0xd01", :armv8_2_a],
         "an unknown part of a known implementer" => ["CPU implementer : 0x41\nCPU part : 0xfff", :unknown_0x41_0xfff],
         "an unknown implementer"                 => ["CPU implementer : 0x4e\nCPU part : 0x004", :unknown_0x4e],
       }) do |cpu, (cpuinfo, family)|

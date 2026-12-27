@@ -26,17 +26,15 @@ module OS
               armv9_2_a: [0xd80, 0xd81, 0xd82, 0xd83, 0xd84, 0xd85, 0xd88, 0xd89, 0xd8e, 0xd8f, 0xd87],
               armv9_3_a: [0xd8a, 0xd90, 0xd8b, 0xd8c],
             },
+            0x48 => { # HiSilicon
+              armv8_2_a: [0xd01],
+            },
             0x51 => { # Qualcomm
               armv8_0_a: [0x800, 0x801, 0xc00],
               armv8_2_a: [0x802, 0x803, 0x804, 0x805],
               armv8_6_a: [0x001],
             },
-            # TODO: Move this to shared config with the macOS cpu.rb
-            0x61 => { # Apple
-              arm_firestorm_icestorm: [0x022, 0x023, 0x024, 0x025, 0x028, 0x029],
-              arm_blizzard_avalanche: [0x032, 0x033, 0x034, 0x035, 0x038, 0x039],
-              arm_ibiza:              [0x048, 0x049],
-            },
+            0x61 => ::Hardware::CPU::APPLE_SILICON_FAMILIES.transform_values { |ids| ids.fetch(:parts, []) },
             0xc0 => { # Ampere
               armv8_6_a: [0xac3, 0xac4],
               armv8_7_a: [0xac5],
