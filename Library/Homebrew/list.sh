@@ -265,7 +265,8 @@ homebrew-list()
       echo "${cask_output}"
     fi
 
-    # Keep in sync with Homebrew::Cmd::List#run in Library/Homebrew/cmd/list.rb.
+    # Keep in sync with Homebrew::Cmd::List#list_installation_directories
+    # in Library/Homebrew/cmd/list.rb.
     local broken_cask_symlinks=()
     local cask_path
     for cask_path in "${HOMEBREW_CASKROOM}"/*

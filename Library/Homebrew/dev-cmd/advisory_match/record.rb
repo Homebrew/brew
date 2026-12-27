@@ -22,7 +22,8 @@ module Homebrew
         initial_introduction = !args.no_history? && !status.nil? && reviewed_state.nil?
         candidate = matcher.to_brew_record(formula, hit)
         basis_changed = emitter.range_basis_changed?(candidate)
-        if basis_changed && !initial_introduction && (args.no_history? || !status&.fixed?)
+        walk_history = !args.no_history? && status&.fixed?
+        if basis_changed && !initial_introduction && !walk_history
           emitter.emit(candidate)
           return
         end
@@ -65,10 +66,11 @@ module Homebrew
           return
         end
 
-        walk_history = !args.no_history? && status&.fixed?
         walk_history &&= basis_changed || emitter.history_required?(record_id) if args.new_history?
-        emitter.record_history_walk if walk_history
-        fixed_boundary = matcher.first_fixed_version(formula, hit) if walk_history
+        if walk_history
+          emitter.record_history_walk
+          fixed_boundary = matcher.first_fixed_version(formula, hit)
+        end
         case fixed_boundary
         when :never_affected
           return
@@ -91,22 +93,8 @@ module Homebrew
 
         first_introduced = T.let(nil, T.nilable(String))
         if reintroduction
-          emitter.record_history_walk
-          reintroduced = matcher.first_reintroduced_version(formula, hit)
-          if reintroduced == :history_unavailable
-            emitter.record_history_unavailable(formula.name)
-            opoo "#{record_id}: reintroduction history is unavailable; skipping automatic update"
-            return
-          end
-          unless reintroduced.is_a?(String)
-            ofail "#{record_id}: could not find a prior non-affected version for its reviewed fixed range"
-            return
-          end
-          unless emitter.reintroduction_boundary_valid?(record_id, reintroduced)
-            ofail "#{record_id}: reintroduction #{reintroduced} does not follow its reviewed range"
-            return
-          end
-          first_introduced = reintroduced
+          first_introduced = reintroduced_version(matcher, formula, hit, emitter, record_id)
+          return unless first_introduced
         end
 
         candidate = matcher.to_brew_record(formula, hit, first_fixed: fixed_boundary, first_introduced:)
@@ -115,6 +103,31 @@ module Homebrew
         # provenance together instead of automatically certifying them.
         emitter.emit(candidate, revalidated:          !fixed_boundary.nil? && !override&.fixed_in_overridden,
                                 initial_introduction:)
+      end
+
+      private
+
+      sig {
+        params(matcher: Homebrew::Vulns::Match, formula: Formula, hit: Homebrew::Vulns::Match::Hit,
+               emitter: Emitter, record_id: String).returns(T.nilable(String))
+      }
+      def reintroduced_version(matcher, formula, hit, emitter, record_id)
+        emitter.record_history_walk
+        reintroduced = matcher.first_reintroduced_version(formula, hit)
+        if reintroduced == :history_unavailable
+          emitter.record_history_unavailable(formula.name)
+          opoo "#{record_id}: reintroduction history is unavailable; skipping automatic update"
+          return
+        end
+        unless reintroduced.is_a?(String)
+          ofail "#{record_id}: could not find a prior non-affected version for its reviewed fixed range"
+          return
+        end
+        unless emitter.reintroduction_boundary_valid?(record_id, reintroduced)
+          ofail "#{record_id}: reintroduction #{reintroduced} does not follow its reviewed range"
+          return
+        end
+        reintroduced
       end
     end
   end

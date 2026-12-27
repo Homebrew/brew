@@ -49,29 +49,7 @@ module Homebrew
         # install is not already installed.
 
         installed_version = head ? installed_head_version : formula.pkg_version
-        linked_version = formula.linked_version
-        if linked_version && linked_version != installed_version && formula.linked?
-          unless quiet
-            opoo <<~EOS
-              #{formula.full_name} #{installed_version} is already installed.
-              The currently linked version is: #{linked_version}
-            EOS
-          end
-        elsif only_dependencies || (!formula.linked? && overwrite)
-          return true
-        elsif !formula.linked?
-          if formula.keg_only? && !formula.keg_only_reason&.versioned_formula?
-            opoo <<~EOS
-              #{formula.full_name} #{installed_version} is already installed and is keg-only.
-              To see how to use it, run:
-                brew info #{formula.full_name}
-            EOS
-          else
-            warn_unlinked(formula, installed_version)
-          end
-        elsif !quiet
-          warn_reinstall(formula, installed_version)
-        end
+        return true if install_existing_version?(formula, installed_version, only_dependencies:, overwrite:, quiet:)
       elsif !installed && (old_formula = formula.old_installed_formulae.first)
         if !old_formula.linked? && !old_formula.keg_only?
           warn_unlinked(old_formula, old_formula.any_installed_version)
@@ -108,6 +86,38 @@ module Homebrew
 
       false
     end
+
+    sig {
+      params(formula: Formula, installed_version: T.nilable(PkgVersion), only_dependencies: T::Boolean,
+             overwrite: T::Boolean, quiet: T::Boolean).returns(T::Boolean)
+    }
+    def self.install_existing_version?(formula, installed_version, only_dependencies:, overwrite:, quiet:)
+      linked_version = formula.linked_version
+      if linked_version && linked_version != installed_version
+        opoo <<~EOS unless quiet
+          #{formula.full_name} #{installed_version} is already installed.
+          The currently linked version is: #{linked_version}
+        EOS
+        return false
+      end
+      return true if only_dependencies
+
+      if linked_version
+        warn_reinstall(formula, installed_version) unless quiet
+      elsif overwrite
+        return true
+      elsif formula.keg_only? && !formula.keg_only_reason&.versioned_formula?
+        opoo <<~EOS
+          #{formula.full_name} #{installed_version} is already installed and is keg-only.
+          To see how to use it, run:
+            brew info #{formula.full_name}
+        EOS
+      else
+        warn_unlinked(formula, installed_version)
+      end
+      false
+    end
+    private_class_method :install_existing_version?
 
     sig {
       params(formula: Formula, optlinked: T::Boolean, only_dependencies: T::Boolean, quiet: T::Boolean,

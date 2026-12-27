@@ -22,50 +22,20 @@ module FormulaCellarChecks
       next true if file.extname == ".node"
       next false unless binary_program?(file)
 
-      if expected.is_a?(Array) &&
-         expected.any? { |pattern| file.fnmatch?("#{formula.prefix.realpath}/#{pattern}", glob_flags) }
-        next false
-      end
+      next true unless expected.is_a?(Array)
 
-      true
+      expected.none? { |pattern| file.fnmatch?("#{formula.prefix.realpath}/#{pattern}", glob_flags) }
     end
     return if candidates.all? { |file| file.extname == ".node" }
 
     cache = Homebrew::PackageManagerCache.path("npm_cache")/"_cacache"
     return unless cache.directory?
 
-    # npm keys a cached response by where it came from: make-fetch-happen uses
-    # `request-cache:<url>` and pacote `tarball:<spec>`, so a key ending in an
-    # HTTP(S) URL is what it downloaded, while `npm pack` output installed from
-    # disk is keyed `file:` and is the formula's own build. Records are appended,
-    # so the last one for a key wins and a deletion appends a null integrity.
-    records = {}
-    (cache/"index-v5").glob("**/*").each do |index|
-      next unless index.file?
-
-      index.each_line do |line|
-        entry = JSON.parse(line.split("\t", 2).last.to_s)
-        next unless entry.is_a?(Hash)
-
-        key = entry["key"].to_s
-        url = key[%r{:(https?://\S+)\z}, 1]
-        next if url.nil?
-
-        integrity = entry["integrity"]
-        records[key] = integrity.is_a?(String) ? [integrity, url] : nil
-      rescue JSON::ParserError, TypeError
-        next
-      end
-    end
-
     # An integrity is `<algorithm>-<base64 digest>` and names the content file,
     # which is stored under the first two byte pairs of that digest in hex.
     hashes = { "sha512" => Digest::SHA512, "sha256" => Digest::SHA256, "sha1" => Digest::SHA1 }
     archives = {}
-    records.each_value do |record|
-      next if record.nil?
-
-      integrity, url = record
+    npm_downloads(cache).each do |integrity, url|
       algorithm, _, encoded = integrity.partition("-")
       hash = hashes[algorithm]
       next if hash.nil?
@@ -91,7 +61,7 @@ module FormulaCellarChecks
     prebuilt = {}
     archives.each do |archive, (package, hash, hex)|
       next if archive.size < smallest_gzip_stream
-      next if archive.binread(gzip_magic.length)&.unpack("C#{gzip_magic.length}") != gzip_magic
+      next if archive.binread(gzip_magic.length).to_s.bytes != gzip_magic
 
       uncompressed_size = archive.binread(gzip_size_bytes, archive.size - gzip_size_bytes)
       next if uncompressed_size.to_s.unpack1("V").to_i < minimum_size
@@ -128,5 +98,35 @@ module FormulaCellarChecks
       The offending files are:
         #{prebuilts}
     EOS
+  end
+
+  private
+
+  sig { params(cache: Pathname).returns(T::Array[[String, String]]) }
+  def npm_downloads(cache)
+    # npm keys a cached response by where it came from: make-fetch-happen uses
+    # `request-cache:<url>` and pacote `tarball:<spec>`, so a key ending in an
+    # HTTP(S) URL is what it downloaded, while `npm pack` output installed from
+    # disk is keyed `file:` and is the formula's own build. Records are appended,
+    # so the last one for a key wins and a deletion appends a null integrity.
+    records = {}
+    (cache/"index-v5").glob("**/*").each do |index|
+      next unless index.file?
+
+      index.each_line do |line|
+        entry = JSON.parse(line.split("\t", 2).last.to_s)
+        next unless entry.is_a?(Hash)
+
+        key = entry["key"].to_s
+        url = key[%r{:(https?://\S+)\z}, 1]
+        next if url.nil?
+
+        integrity = entry["integrity"]
+        records[key] = integrity.is_a?(String) ? [integrity, url] : nil
+      rescue JSON::ParserError, TypeError
+        next
+      end
+    end
+    records.values.compact
   end
 end

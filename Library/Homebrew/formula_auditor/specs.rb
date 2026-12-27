@@ -65,16 +65,22 @@ module Homebrew
 
         problem "Stable: version (#{stable.version}) is a development release"
 
-      when %r{https?://gitlab\.com/([\w-]+)/([\w-]+)}
-        return unless @online
+      else
+        check_release(stable, url, version) if @online
+      end
+    end
 
+    private
+
+    sig { params(stable: SoftwareSpec, url: String, version: String).void }
+    def check_release(stable, url, version)
+      case url
+      when %r{https?://gitlab\.com/([\w-]+)/([\w-]+)}
         owner, repo = release_repository(Regexp.last_match, "GitLab", url)
         tag = SharedAudits.gitlab_tag_from_url(url) || stable.specs[:tag] || version
 
         problem_if_output SharedAudits.gitlab_release(owner, repo, tag, formula:)
       when %r{^https://github\.com/([\w-]+)/([\w-]+)}
-        return unless @online
-
         owner, repo = release_repository(Regexp.last_match, "GitHub", url)
         tag = SharedAudits.github_tag_from_url(url) || stable.specs[:tag]
 
@@ -82,8 +88,6 @@ module Homebrew
 
         problem_if_output SharedAudits.github_release(owner, repo, tag, formula:)
       when %r{^https://codeberg\.org/([\w-]+)/([\w-]+)}
-        return unless @online
-
         owner, repo = release_repository(Regexp.last_match, "Codeberg", url)
         tag = SharedAudits.forgejo_tag_from_url(url) || stable.specs[:tag]
 
@@ -92,8 +96,6 @@ module Homebrew
         problem_if_output SharedAudits.forgejo_release(owner, repo, tag, formula:)
       end
     end
-
-    private
 
     sig { params(match: T.nilable(MatchData), forge: String, url: String).returns([String, String]) }
     def release_repository(match, forge, url)

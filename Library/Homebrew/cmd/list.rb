@@ -111,41 +111,12 @@ module Homebrew
         if args.pinned?
           list_pinned
         elsif filter_flags.any?
-          list_formulae(filter_flags)
+          list_filtered_formulae(filter_flags)
         elsif args.full_name? || args.versions? || args.multiple?
           list_formulae unless args.cask?
           list_casks if args.cask? || (!args.formula? && args.no_named? && !args.multiple?)
         elsif args.no_named?
-          ENV["CLICOLOR"] = nil
-
-          ls_args = []
-          ls_args << "-1" if one_per_line
-          ls_args << "-l" if args.l?
-          ls_args << "-r" if args.r?
-          ls_args << "-t" if args.t?
-
-          show_headings = $stdout.tty? && !args.formula? && !args.cask?
-          if !args.cask? && HOMEBREW_CELLAR.exist? && HOMEBREW_CELLAR.children.any?
-            ohai "Formulae" if show_headings
-            system_command! "ls", args: [*ls_args, HOMEBREW_CELLAR], print_stdout: true
-            puts if show_headings
-          end
-          unless args.formula?
-            if Cask::Caskroom.any_casks_installed?
-              ohai "Casks" if show_headings
-              system_command! "ls", args: [*ls_args, Cask::Caskroom.path], print_stdout: true
-            end
-
-            # A broken symlink in the Caskroom (e.g. a dangling cask rename alias) lists
-            # like an installed cask but cannot load or uninstall, so flag it.
-            # Keep in sync with the broken-symlink warning in `homebrew-list` in
-            # Library/Homebrew/list.sh.
-            broken_symlinks = Cask::Caskroom.path.glob("*").select { |child| child.symlink? && !child.exist? }
-            unless broken_symlinks.empty?
-              symlinks = broken_symlinks.map(&:basename).sort.join(", ")
-              opoo "Broken Caskroom symlinks (`brew cleanup` removes them): #{symlinks}"
-            end
-          end
+          list_installation_directories(one_per_line:)
         else
           kegs, casks = args.named.to_kegs_to_casks
 
@@ -215,6 +186,40 @@ module Homebrew
 
       private
 
+      sig { params(one_per_line: T::Boolean).void }
+      def list_installation_directories(one_per_line:)
+        ENV["CLICOLOR"] = nil
+
+        ls_args = []
+        ls_args << "-1" if one_per_line
+        ls_args << "-l" if args.l?
+        ls_args << "-r" if args.r?
+        ls_args << "-t" if args.t?
+
+        show_headings = $stdout.tty? && !args.formula? && !args.cask?
+        if !args.cask? && HOMEBREW_CELLAR.exist? && HOMEBREW_CELLAR.children.any?
+          ohai "Formulae" if show_headings
+          system_command! "ls", args: [*ls_args, HOMEBREW_CELLAR], print_stdout: true
+          puts if show_headings
+        end
+        return if args.formula?
+
+        if Cask::Caskroom.any_casks_installed?
+          ohai "Casks" if show_headings
+          system_command! "ls", args: [*ls_args, Cask::Caskroom.path], print_stdout: true
+        end
+
+        # A broken symlink in the Caskroom (e.g. a dangling cask rename alias) lists
+        # like an installed cask but cannot load or uninstall, so flag it.
+        # Keep in sync with the broken-symlink warning in `homebrew-list` in
+        # Library/Homebrew/list.sh.
+        broken_symlinks = Cask::Caskroom.path.glob("*").select { |child| child.symlink? && !child.exist? }
+        return if broken_symlinks.empty?
+
+        symlinks = broken_symlinks.map(&:basename).sort.join(", ")
+        opoo "Broken Caskroom symlinks (`brew cleanup` removes them): #{symlinks}"
+      end
+
       sig { params(name: String).returns(T.nilable(String)) }
       def pinned_formula_entry(name)
         pin_path = HOMEBREW_PINNED_KEGS/name
@@ -245,36 +250,39 @@ module Homebrew
       end
 
       sig { params(filter_flags: T::Array[String]).void }
-      def list_formulae(filter_flags = [])
-        if filter_flags.any?
-          raise UsageError, "Cannot use #{filter_flags.join(", ")} with formula arguments." unless args.no_named?
+      def list_filtered_formulae(filter_flags)
+        raise UsageError, "Cannot use #{filter_flags.join(", ")} with formula arguments." unless args.no_named?
 
-          formulae = if args.t?
-            Formula.installed.sort_by { |formula| formula.rack.mtime }.reverse!
-          elsif args.full_name?
-            Formula.installed.sort { |a, b| Cask::List::TAP_AND_NAME_COMPARISON.call(a.full_name, b.full_name) }
-          else
-            Formula.installed.sort
-          end
-          formulae.reverse! if args.r?
-          formulae.each do |formula|
-            tab = Tab.for_formula(formula)
-
-            statuses = []
-            statuses << "installed on request" if args.installed_on_request? && tab.installed_on_request
-            statuses << "installed as dependency" if args.no_installed_on_request? && !tab.installed_on_request
-            statuses << "poured from bottle" if args.poured_from_bottle? && tab.poured_from_bottle
-            statuses << "built from source" if args.built_from_source? && !tab.poured_from_bottle
-            next if statuses.empty?
-
-            name = args.full_name? ? formula.full_name : formula.name
-            if filter_flags.count > 1
-              puts "#{name}: #{statuses.join(", ")}"
-            else
-              puts name
-            end
-          end
+        formulae = if args.t?
+          Formula.installed.sort_by { |formula| formula.rack.mtime }.reverse!
         elsif args.full_name?
+          Formula.installed.sort { |a, b| Cask::List::TAP_AND_NAME_COMPARISON.call(a.full_name, b.full_name) }
+        else
+          Formula.installed.sort
+        end
+        formulae.reverse! if args.r?
+        formulae.each do |formula|
+          tab = Tab.for_formula(formula)
+
+          statuses = []
+          statuses << "installed on request" if args.installed_on_request? && tab.installed_on_request
+          statuses << "installed as dependency" if args.no_installed_on_request? && !tab.installed_on_request
+          statuses << "poured from bottle" if args.poured_from_bottle? && tab.poured_from_bottle
+          statuses << "built from source" if args.built_from_source? && !tab.poured_from_bottle
+          next if statuses.empty?
+
+          name = args.full_name? ? formula.full_name : formula.name
+          if filter_flags.count > 1
+            puts "#{name}: #{statuses.join(", ")}"
+          else
+            puts name
+          end
+        end
+      end
+
+      sig { void }
+      def list_formulae
+        if args.full_name?
           names = if args.no_named?
             Formula.racks.map do |rack|
               name = rack.basename.to_s

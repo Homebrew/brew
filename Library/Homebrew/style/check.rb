@@ -20,41 +20,7 @@ module Homebrew
                               reset_cache: false, debug: false, verbose: false)
       raise ArgumentError, "Invalid output type: #{output_type.inspect}" if [:print, :json].exclude?(output_type)
 
-      ruby_files = T.let([], T::Array[Pathname])
-      shell_files = T.let([], T::Array[Pathname])
-      actionlint_files = T.let([], T::Array[Pathname])
-      Array(files).map { Pathname(it) }
-                  .each do |path|
-        # Check an explicitly named formula alias at its target under the installed tap.
-        if (tap = Tap.from_path(path)) && path.dirname.expand_path == tap.alias_dir && path.symlink? && path.file?
-          target = path.realpath.relative_path_from(tap.path.realpath)
-          path = tap.path/target if target.each_filename.first != ".."
-        end
-
-        case path.extname
-        when ".rb"
-          ruby_files << path
-        when ".sh"
-          shell_files << path
-        when ".yml"
-          actionlint_files << path if path.realpath.to_s.include?("/.github/workflows/")
-        else
-          if shell_scripts.include?(path)
-            shell_files << path
-            next
-          end
-
-          ruby_files << path
-          shell_files += if [HOMEBREW_PREFIX, HOMEBREW_REPOSITORY].include?(path)
-            shell_scripts
-          else
-            path.glob("**/*.sh")
-                .reject { |file_path| file_path.to_s.include?("/vendor/") || file_path.directory? }
-          end
-          actionlint_files += (path/".github/workflows").glob("*.y{,a}ml")
-        end
-      end
-
+      ruby_files, shell_files, actionlint_files = style_files(files)
       rubocop_needed = files.blank? || ruby_files.any?
       shell_needed = files.blank? || shell_files.any?
 
@@ -130,5 +96,45 @@ module Homebrew
         !!(rubocop_result && shellcheck_result && shfmt_result && actionlint_result)
       end
     end
+
+    sig { params(files: T::Array[Pathname]).returns([T::Array[Pathname], T::Array[Pathname], T::Array[Pathname]]) }
+    def self.style_files(files)
+      ruby_files = T.let([], T::Array[Pathname])
+      shell_files = T.let([], T::Array[Pathname])
+      actionlint_files = T.let([], T::Array[Pathname])
+      Array(files).map { Pathname(it) }.each do |path|
+        # Check an explicitly named formula alias at its target under the installed tap.
+        if (tap = Tap.from_path(path)) && path.dirname.expand_path == tap.alias_dir && path.symlink? && path.file?
+          target = path.realpath.relative_path_from(tap.path.realpath)
+          path = tap.path/target if target.each_filename.first != ".."
+        end
+
+        case path.extname
+        when ".rb"
+          ruby_files << path
+        when ".sh"
+          shell_files << path
+        when ".yml"
+          actionlint_files << path if path.realpath.to_s.include?("/.github/workflows/")
+        else
+          if shell_scripts.include?(path)
+            shell_files << path
+            next
+          end
+
+          ruby_files << path
+          shell_files += if [HOMEBREW_PREFIX, HOMEBREW_REPOSITORY].include?(path)
+            shell_scripts
+          else
+            path.glob("**/*.sh")
+                .reject { |file_path| file_path.to_s.include?("/vendor/") || file_path.directory? }
+          end
+          actionlint_files += (path/".github/workflows").glob("*.y{,a}ml")
+        end
+      end
+
+      [ruby_files, shell_files, actionlint_files]
+    end
+    private_class_method :style_files
   end
 end

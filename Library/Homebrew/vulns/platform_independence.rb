@@ -73,17 +73,22 @@ module Homebrew
           next false if !block.is_a?(Prism::BlockNode) || !block.parameters.nil?
           next true if context == :formula && node.name == :test && arguments.empty?
 
-          nested = case node.name
-          when :stable, :head then :source if context == :formula && arguments.empty?
-          when :bottle then :bottle if context == :formula && arguments.empty?
-          when :resource
-            :resource if [:formula, :source].include?(context) && arguments.one? &&
-                         arguments.first.is_a?(Prism::StringNode)
-          when :patch then :patch if [:formula, :source, :resource].include?(context)
-          end
+          nested = block_context(node.name, context, arguments)
           next false unless nested
 
           body?(block.body, nested)
+        end
+      end
+
+      sig { params(name: Symbol, context: Symbol, arguments: T::Array[Prism::Node]).returns(T.nilable(Symbol)) }
+      def self.block_context(name, context, arguments)
+        case name
+        when :stable, :head then :source if context == :formula && arguments.empty?
+        when :bottle then :bottle if context == :formula && arguments.empty?
+        when :resource
+          :resource if [:formula, :source].include?(context) && arguments.one? &&
+                       arguments.first.is_a?(Prism::StringNode)
+        when :patch then :patch if [:formula, :source, :resource].include?(context)
         end
       end
 
@@ -103,7 +108,7 @@ module Homebrew
           false
         end
       end
-      private_class_method :body?, :literal?
+      private_class_method :body?, :block_context, :literal?
     end
   end
 end

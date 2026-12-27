@@ -103,7 +103,9 @@ Lint/UnusedPrivateMethod:
 # For each metric, track the highest score and the sum of the amounts by
 # which methods exceed the target. Splitting a method can increase the
 # offence count even when both measures improve.
-# Reassess whether perceived complexity catches issues the other checks miss.
+# At these targets, every method flagged for perceived complexity also
+# exceeds another limit. While the limits are higher, perceived complexity
+# still catches methods that cyclomatic complexity misses.
 Metrics:
   Enabled: true
   Exclude:
@@ -139,7 +141,7 @@ Metrics/CollectionLiteralLength:
   Max: 100
 
 Metrics/CyclomaticComplexity:
-  Max: 50
+  Max: 40
 
 Metrics/MethodLength:
   Max: 100
@@ -154,7 +156,7 @@ Metrics/ParameterLists:
   CountKeywordArgs: false
 
 Metrics/PerceivedComplexity:
-  Max: 50
+  Max: 40
 
 Naming/InclusiveLanguage:
   Enabled: true

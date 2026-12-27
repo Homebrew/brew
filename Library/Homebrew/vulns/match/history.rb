@@ -51,16 +51,7 @@ module Homebrew
           reasons << :upstream_override_requires_review
         end
 
-        intervals = T.let([], T::Array[Interval])
-        observations.sort_by(&:version).chunk_while { |left, right| left.version == right.version }.each do |builds|
-          version = builds.fetch(0).version
-          previous = intervals.last
-          if builds.any? { |build| build.state == :affected }
-            intervals << Interval.new(introduced: version.to_s) if previous.nil? || previous.fixed
-          elsif previous && previous.fixed.nil?
-            intervals[-1] = previous.with(fixed: version.to_s)
-          end
-        end
+        intervals = affected_intervals(observations)
         if intervals.last&.fixed.nil? && intervals.any? &&
            observations.none? { |row| row.version == formula.pkg_version && row.state == :affected }
           reasons << :unrepresentable_interval
@@ -118,6 +109,23 @@ module Homebrew
         return :fixed if results.include?(:fixed)
 
         :not_applicable
+      end
+
+      private
+
+      sig { params(observations: T::Array[HistoricalObservation]).returns(T::Array[Interval]) }
+      def affected_intervals(observations)
+        intervals = T.let([], T::Array[Interval])
+        observations.sort_by(&:version).chunk_while { |left, right| left.version == right.version }.each do |builds|
+          version = builds.fetch(0).version
+          previous = intervals.last
+          if builds.any? { |build| build.state == :affected }
+            intervals << Interval.new(introduced: version.to_s) if previous.nil? || previous.fixed
+          elsif previous && previous.fixed.nil?
+            intervals[-1] = previous.with(fixed: version.to_s)
+          end
+        end
+        intervals
       end
     end
   end

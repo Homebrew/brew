@@ -22,6 +22,35 @@ module Homebrew
       false
     end
 
+    sig {
+      params(source: T.any(Formula, Cask::Cask, Resource), livecheck: ::Livecheck,
+             reference: T.nilable(::Livecheck), parent: T::Boolean)
+        .returns([Options, T.nilable(T.any(Symbol, String)), T::Array[String]])
+    }
+    def self.version_sources(source, livecheck, reference, parent:)
+      options = reference ? reference.options.merge(livecheck.options) : livecheck.options.deep_dup
+      url_spec = livecheck.url || reference&.url
+      url = livecheck_url_to_string(url_spec, source) if url_spec
+      urls = if parent
+        ["None"]
+      elsif url
+        [url]
+      else
+        checkable_urls(source).dup
+      end
+      [options, url_spec, urls]
+    end
+    private_class_method :version_sources
+
+    sig { params(resource: Resource, full_name: T::Boolean, debug: T::Boolean).returns(T.nilable(String)) }
+    def self.parent_formula_name(resource, full_name:, debug:)
+      owner = resource.owner || raise("Resource owner is nil")
+      name = owner.is_a?(Formula) ? formula_name(owner, full_name:) : owner.name
+      puts "Formula Ref:      #{name} (parent)" if debug
+      name
+    end
+    private_class_method :parent_formula_name
+
     # Packages use the first matching URL. Resources can try further URLs after an error.
     sig {
       params(package: T.any(Formula, Cask::Cask, Resource), reference_package: T.nilable(T.any(Formula, Cask::Cask)),
@@ -36,15 +65,11 @@ module Homebrew
       livecheck = package.livecheck
       reference = reference_package&.livecheck
       source = reference_package || package
-      options = reference ? reference.options.merge(livecheck.options) : livecheck.options.deep_dup
-      url_options = options.url_options.compact
-      url_spec = livecheck.url || reference&.url
-      regex, strategy_block, livecheck_strategy = matching_options(livecheck, reference)
-      resource = package if package.is_a?(Resource)
+      resource = package.is_a?(Resource)
       parent = resource && livecheck.formula == :parent
-      remaining_urls = [livecheck_url_to_string(url_spec, source)] if url_spec
-      remaining_urls = ["None"] if parent
-      remaining_urls ||= checkable_urls(source).dup
+      options, url_spec, remaining_urls = version_sources(source, livecheck, reference, parent:)
+      url_options = options.url_options.compact
+      regex, strategy_block, livecheck_strategy = matching_options(livecheck, reference)
       checked_urls = []
       cask = package if package.is_a?(Cask::Cask)
       url_symbol = url_spec if url_spec.is_a?(Symbol)
@@ -69,12 +94,7 @@ module Homebrew
             print_strategy_info(original_url:, url:, url_spec:, url_options:, strategies:, strategy:, regex:,
                                 verbose:)
           end
-          if parent
-            owner = resource.owner || raise("Resource owner is nil")
-
-            formula = owner.is_a?(Formula) ? formula_name(owner, full_name:) : owner.name
-            puts "Formula Ref:      #{formula} (parent)" if debug
-          end
+          formula = parent_formula_name(package, full_name:, debug:) if parent
 
           next unless strategy_applicable?(strategy, strategies, livecheck_strategy, url_spec:)
 

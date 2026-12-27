@@ -124,38 +124,10 @@ module Homebrew
         # seeds being output when running parallel tests.
         seed = args.seed || rand(0xFFFF).to_i
 
-        bundle_args = %W[
-          -I #{HOMEBREW_LIBRARY_PATH/"test"}
-          --seed #{seed}
-          --color
-          --require spec_helper
-        ]
-        bundle_args << "--fail-fast" if args.fail_fast?
-        bundle_args << "--dry-run" if args.load_only?
-        profile = args.profile
-        bundle_args << "--profile" << profile if profile
-        bundle_args << "--tag" << "~needs_network" unless args.online?
-        bundle_args << "--tag" << "~needs_ci" unless ENV["CI"]
-
-        bundle_args = os_bundle_args(bundle_args)
+        bundle_args = rspec_args(seed)
         files = os_files(files)
         if (shard = args.shard)
-          match = shard.match(%r{\A(\d+)/(\d+)\z})
-          raise UsageError, "Invalid `--shard` argument: #{shard}" unless match
-
-          shard_index = match[1].to_i
-          shard_count = match[2].to_i
-          if shard_count <= 1 || shard_index < 1 || shard_index > shard_count
-            raise UsageError, "Invalid `--shard` argument: #{shard}"
-          end
-
-          files = ParallelTests::RSpec::Runner.tests_in_groups(
-            files, shard_count, runtime_log: parallel_rspec_log_path
-          ).fetch(shard_index - 1)
-
-          # Each job can have different cached timings. Use its shard log only
-          # to balance workers after the shared file partition is fixed.
-          worker_log_path = "#{parallel_rspec_log_path}.shard-#{shard_index}-of-#{shard_count}"
+          files, worker_log_path = shard_files(files, shard, parallel_rspec_log_path)
         end
         if files.blank?
           raise UsageError, "No tests are available to run on this operating system." unless args.changed?
@@ -322,6 +294,48 @@ module Homebrew
       end
 
       private
+
+      sig { params(seed: T.any(Integer, String)).returns(T::Array[String]) }
+      def rspec_args(seed)
+        bundle_args = %W[
+          -I #{HOMEBREW_LIBRARY_PATH/"test"}
+          --seed #{seed}
+          --color
+          --require spec_helper
+        ]
+        bundle_args << "--fail-fast" if args.fail_fast?
+        bundle_args << "--dry-run" if args.load_only?
+        profile = args.profile
+        bundle_args << "--profile" << profile if profile
+        bundle_args << "--tag" << "~needs_network" unless args.online?
+        bundle_args << "--tag" << "~needs_ci" unless ENV["CI"]
+
+        os_bundle_args(bundle_args)
+      end
+
+      sig {
+        params(files: T::Array[String], shard: String, parallel_rspec_log_path: String)
+          .returns([T::Array[String], String])
+      }
+      def shard_files(files, shard, parallel_rspec_log_path)
+        match = shard.match(%r{\A(\d+)/(\d+)\z})
+        raise UsageError, "Invalid `--shard` argument: #{shard}" unless match
+
+        shard_index = match[1].to_i
+        shard_count = match[2].to_i
+        if shard_count <= 1 || shard_index < 1 || shard_index > shard_count
+          raise UsageError, "Invalid `--shard` argument: #{shard}"
+        end
+
+        files = ParallelTests::RSpec::Runner.tests_in_groups(
+          files, shard_count, runtime_log: parallel_rspec_log_path
+        ).fetch(shard_index - 1)
+
+        # Each job can have different cached timings. Use its shard log only
+        # to balance workers after the shared file partition is fixed.
+        worker_log_path = "#{parallel_rspec_log_path}.shard-#{shard_index}-of-#{shard_count}"
+        [files, worker_log_path]
+      end
 
       sig { params(bundle_args: T::Array[String]).returns(T::Array[String]) }
       def os_bundle_args(bundle_args)

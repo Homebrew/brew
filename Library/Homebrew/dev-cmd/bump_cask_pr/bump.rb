@@ -21,27 +21,7 @@ module Homebrew
         # Use the user's browser, too.
         ENV["BROWSER"] = EnvConfig.browser
 
-        @cask_retried = T.let(false, T.nilable(T::Boolean))
-        cask = begin
-          args.named.to_casks.fetch(0)
-        rescue Cask::CaskUnavailableError
-          raise if @cask_retried
-
-          CoreCaskTap.instance.install(force: true)
-          @cask_retried = true
-          retry
-        end
-
-        tap = cask.tap
-        odie "This cask is not in a tap!" if tap.nil?
-
-        odie "This cask's tap is not a Git repository!" unless tap.git?
-
-        Homebrew::Bump.check_not_autobumped!(tap, cask.token, type: "cask")
-
-        if !args.write_only? && GitHub.too_many_open_prs?(cask.tap)
-          odie "You have too many PRs open: close or merge some first!"
-        end
+        cask, tap = cask_to_bump
 
         new_version = BumpVersionParser.new(
           general:     args.version,
@@ -51,11 +31,7 @@ module Homebrew
           linux_intel: args.version_linux_intel,
         )
 
-        new_hash = unless (new_hash = args.sha256).nil?
-          raise UsageError, "`--sha256` must not be empty." if new_hash.blank?
-
-          ["no_check", ":no_check"].include?(new_hash) ? :no_check : new_hash
-        end
+        new_hash = new_checksum
 
         new_base_url = new_download_url
 
@@ -165,6 +141,45 @@ module Homebrew
         else
           Utils::Browser.open url
         end
+      end
+
+      private
+
+      sig { returns([Cask::Cask, Tap]) }
+      def cask_to_bump
+        retried = T.let(false, T::Boolean)
+        cask = begin
+          args.named.to_casks.fetch(0)
+        rescue Cask::CaskUnavailableError
+          raise if retried
+
+          CoreCaskTap.instance.install(force: true)
+          retried = true
+          retry
+        end
+
+        tap = cask.tap
+        odie "This cask is not in a tap!" if tap.nil?
+
+        odie "This cask's tap is not a Git repository!" unless tap.git?
+
+        Homebrew::Bump.check_not_autobumped!(tap, cask.token, type: "cask")
+
+        if !args.write_only? && GitHub.too_many_open_prs?(tap)
+          odie "You have too many PRs open: close or merge some first!"
+        end
+
+        [cask, tap]
+      end
+
+      sig { returns(T.nilable(T.any(String, Symbol))) }
+      def new_checksum
+        checksum = args.sha256
+        return unless checksum
+
+        raise UsageError, "`--sha256` must not be empty." if checksum.blank?
+
+        ["no_check", ":no_check"].include?(checksum) ? :no_check : checksum
       end
     end
   end

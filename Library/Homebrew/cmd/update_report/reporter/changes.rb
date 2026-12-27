@@ -49,87 +49,41 @@ class Reporter
       end
     end
 
-    renamed_casks = Set.new
-    @report[:DC].each do |old_full_name|
-      old_name = Utils.name_from_full_name(old_full_name)
-      new_name = tap.cask_renames[old_name]
-      next unless new_name
-
-      new_full_name = if tap.core_cask_tap?
-        new_name
-      else
-        "#{tap}/#{new_name}"
-      end
-
-      renamed_casks << [old_full_name, new_full_name] if @report[:AC].include?(new_full_name)
+    if @report[:AC].any? || @report[:DC].any?
+      reconcile_changes(@report[:AC], @report[:DC], @report[:RC], tap.cask_renames, core: tap.core_cask_tap?)
     end
-
-    @report[:AC].each do |new_full_name|
-      new_name = Utils.name_from_full_name(new_full_name)
-      old_name = tap.cask_renames.key(new_name)
-      next unless old_name
-
-      old_full_name = if tap.core_cask_tap?
-        old_name
-      else
-        "#{tap}/#{old_name}"
-      end
-
-      renamed_casks << [old_full_name, new_full_name]
+    if @report[:A].any? || @report[:D].any?
+      reconcile_changes(@report[:A], @report[:D], @report[:R], tap.formula_renames, core: tap.core_tap?)
     end
-
-    if renamed_casks.any?
-      @report[:AC] -= renamed_casks.map(&:last)
-      @report[:DC] -= renamed_casks.map(&:first)
-      @report[:RC] = renamed_casks.to_a
-    end
-
-    renamed_formulae = Set.new
-    @report[:D].each do |old_full_name|
-      old_name = Utils.name_from_full_name(old_full_name)
-      new_name = tap.formula_renames[old_name]
-      next unless new_name
-
-      new_full_name = if tap.core_tap?
-        new_name
-      else
-        "#{tap}/#{new_name}"
-      end
-
-      renamed_formulae << [old_full_name, new_full_name] if @report[:A].include? new_full_name
-    end
-
-    @report[:A].each do |new_full_name|
-      new_name = Utils.name_from_full_name(new_full_name)
-      old_name = tap.formula_renames.key(new_name)
-      next unless old_name
-
-      old_full_name = if tap.core_tap?
-        old_name
-      else
-        "#{tap}/#{old_name}"
-      end
-
-      renamed_formulae << [old_full_name, new_full_name]
-    end
-
-    if renamed_formulae.any?
-      @report[:A] -= renamed_formulae.map(&:last)
-      @report[:D] -= renamed_formulae.map(&:first)
-      @report[:R] = renamed_formulae.to_a
-    end
-
-    # If any formulae/casks are marked as added and deleted, remove them from
-    # the report as we've not detected things correctly.
-    if (added_and_deleted_formulae = (@report[:A] & @report[:D]).presence)
-      @report[:A] -= added_and_deleted_formulae
-      @report[:D] -= added_and_deleted_formulae
-    end
-    if (added_and_deleted_casks = (@report[:AC] & @report[:DC]).presence)
-      @report[:AC] -= added_and_deleted_casks
-      @report[:DC] -= added_and_deleted_casks
-    end
-
     @report
+  end
+
+  private
+
+  sig {
+    params(added: T::Array[String], deleted: T::Array[String], renamed: T::Array[[String, String]],
+           renames: T::Hash[String, String], core: T::Boolean).void
+  }
+  def reconcile_changes(added, deleted, renamed, renames, core:)
+    prefix = core ? "" : "#{tap}/"
+    deleted.each do |old_name|
+      new_name = renames[Utils.name_from_full_name(old_name)]
+      next unless new_name
+
+      full_name = "#{prefix}#{new_name}"
+      renamed << [old_name, full_name] if added.include?(full_name)
+    end
+    added.each do |new_name|
+      old_name = renames.key(Utils.name_from_full_name(new_name))
+      renamed << ["#{prefix}#{old_name}", new_name] if old_name
+    end
+    renamed.uniq!
+    added.replace(added - renamed.map(&:last))
+    deleted.replace(deleted - renamed.map(&:first))
+
+    # Ignore formulae or casks incorrectly reported as both added and deleted.
+    both = added & deleted
+    added.replace(added - both)
+    deleted.replace(deleted - both)
   end
 end

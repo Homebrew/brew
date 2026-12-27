@@ -48,31 +48,7 @@ module Homebrew
           end
 
           if args.graph?
-            dep_graph = {}
-            dependents.each { graph_deps(it, dep_graph:, recursive:) }
-
-            edges = dep_graph.map do |d, deps|
-              deps.map do |dep|
-                attributes = []
-                attributes << "style = dotted" if dep.build?
-                attributes << "arrowhead = empty" if dep.test?
-                if dep.optional?
-                  attributes << "color = red"
-                elsif dep.recommended?
-                  attributes << "color = green"
-                end
-                tags = dep.tags.map(&:inspect)
-                comment = " # #{tags.join(", ")}" if tags.any?
-                attribute_list = attributes.any? ? " [#{attributes.join(", ")}]" : ""
-                "  \"#{d.name}\" -> \"#{dep}\"#{attribute_list}#{comment}"
-              end
-            end.flatten.join("\n")
-            dot_code = "digraph {\n#{edges}\n}"
-            if args.dot?
-              puts dot_code
-            else
-              Utils::Browser.open "https://dreampuf.github.io/GraphvizOnline/##{ERB::Util.url_encode(dot_code)}"
-            end
+            display_graph(dependents, recursive:)
             return
           end
 
@@ -106,6 +82,37 @@ module Homebrew
         all_deps.map! { dep_display_name(it) }.uniq!
         all_deps.sort! unless args.topological?
         puts all_deps
+      end
+
+      private
+
+      sig { params(dependents: T::Array[T.any(Formula, CaskDependent)], recursive: T::Boolean).void }
+      def display_graph(dependents, recursive:)
+        dep_graph = {}
+        dependents.each { graph_deps(it, dep_graph:, recursive:) }
+
+        edges = dep_graph.flat_map do |d, deps|
+          deps.map do |dep|
+            attributes = []
+            attributes << "style = dotted" if dep.build?
+            attributes << "arrowhead = empty" if dep.test?
+            if dep.optional?
+              attributes << "color = red"
+            elsif dep.recommended?
+              attributes << "color = green"
+            end
+            tags = dep.tags.map(&:inspect)
+            comment = " # #{tags.join(", ")}" if tags.any?
+            attribute_list = " [#{attributes.join(", ")}]" if attributes.any?
+            "  \"#{d.name}\" -> \"#{dep}\"#{attribute_list}#{comment}"
+          end
+        end.join("\n")
+        dot_code = "digraph {\n#{edges}\n}"
+        if args.dot?
+          puts dot_code
+        else
+          Utils::Browser.open "https://dreampuf.github.io/GraphvizOnline/##{ERB::Util.url_encode(dot_code)}"
+        end
       end
     end
   end

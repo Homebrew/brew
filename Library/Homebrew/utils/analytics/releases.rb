@@ -16,15 +16,7 @@ module Utils
           raise "Release analytics require complete brew Git history"
         end
 
-        tags = git("for-each-ref", "--merged=HEAD",
-                   "--format=%(refname:strip=2)%09%(objectname)%09%(*objectname)%09" \
-                   "%(committerdate:unix)%09%(*committerdate:unix)", "refs/tags").lines.filter_map do |line|
-          name, revision, annotated_revision, timestamp, annotated_timestamp = line.chomp.split("\t", -1)
-          next if name.nil? || revision.nil? || timestamp.nil?
-          next unless name.match?(/\Av?\d+(?:\.\d+){1,2}\z/)
-
-          [name, annotated_revision.presence || revision, annotated_timestamp.presence || timestamp]
-        end
+        tags = release_tags
         signature = Digest::SHA256.hexdigest([
           Digest::SHA256.file(__FILE__).hexdigest, git("ls-tree", "HEAD", "--", ".mailmap")
         ].join("\n"))
@@ -139,6 +131,21 @@ module Utils
       sig { params(args: String).returns(String) }
       def git(*args)
         Utils.safe_popen_read("git", "-C", @path.to_s, args:).chomp
+      end
+
+      private
+
+      sig { returns(T::Array[[String, String, String]]) }
+      def release_tags
+        git("for-each-ref", "--merged=HEAD",
+            "--format=%(refname:strip=2)%09%(objectname)%09%(*objectname)%09" \
+            "%(committerdate:unix)%09%(*committerdate:unix)", "refs/tags").lines.filter_map do |line|
+          name, revision, annotated_revision, timestamp, annotated_timestamp = line.chomp.split("\t", -1)
+          next if name.nil? || revision.nil? || timestamp.nil?
+          next unless name.match?(/\Av?\d+(?:\.\d+){1,2}\z/)
+
+          [name, annotated_revision.presence || revision, annotated_timestamp.presence || timestamp]
+        end
       end
     end
   end

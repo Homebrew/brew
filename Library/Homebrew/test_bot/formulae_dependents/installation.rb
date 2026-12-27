@@ -40,23 +40,13 @@ module Homebrew
         ignore_dependent_failures = !args.test_default_formula? && !bottled_on_current_version
         dependent_was_previously_installed = dependent.latest_version_installed?
 
-        dependent_dependencies = Dependency.expand(
-          dependent,
-          cache_key: "test-bot-dependent-dependencies-#{dependent.full_name}",
-        ) do |dep_dependent, dependency|
-          next if !dependency.build? && !dependency.test? && !dependency.optional?
-          next if dependency.test? &&
-                  dep_dependent == dependent &&
-                  !dependency.optional? &&
-                  testable_dependents.include?(dependent)
-
-          next Dependable::PRUNE
-        end
+        testable = testable_dependents.include?(dependent)
+        dependent_dependencies = dependencies_for_dependent(dependent, testable:)
 
         unless dependent_was_previously_installed
           fetch_formulae = dependent_dependencies.reject(&:satisfied?).map(&:name)
           return unless fetch_dependent?(dependent, fetch_formulae,
-                                         testable: testable_dependents.include?(dependent), build_from_source:)
+                                         testable:, build_from_source:)
 
           build_args = build_from_source ? ["--build-from-source"] : []
 
@@ -94,7 +84,7 @@ module Homebrew
                ignore_failures: !args.test_default_formula?
         end
 
-        if testable_dependents.include? dependent
+        if testable
           test "brew", "install", "--only-dependencies", "--include-test", dependent.full_name
 
           dependent_dependencies.each do |dependency|
@@ -115,7 +105,7 @@ module Homebrew
 
         test "brew", "uninstall", "--force", "--ignore-dependencies", dependent.full_name
 
-        all_tests_passed = linkage_step.passed? && (testable_dependents.exclude?(dependent) || test_step&.passed?)
+        all_tests_passed = linkage_step.passed? && (!testable || test_step.passed?)
         @tested_dependents_list&.write("#{dependent.full_name}\n", mode: "a") if all_tests_passed
 
         return unless GitHub::Actions.env_set?
@@ -131,6 +121,22 @@ module Homebrew
             file:  dependent.path.to_s.delete_prefix("#{repository}/"),
             title: "#{dependent} should be bottled for #{Homebrew::TestBot.runner_os_title}",
           )
+        end
+      end
+
+      sig { params(dependent: Formula, testable: T::Boolean).returns(T::Array[Dependency]) }
+      def dependencies_for_dependent(dependent, testable:)
+        Dependency.expand(
+          dependent,
+          cache_key: "test-bot-dependent-dependencies-#{dependent.full_name}",
+        ) do |dep_dependent, dependency|
+          next if !dependency.build? && !dependency.test? && !dependency.optional?
+          next if dependency.test? &&
+                  dep_dependent == dependent &&
+                  !dependency.optional? &&
+                  testable
+
+          Dependable::PRUNE
         end
       end
     end

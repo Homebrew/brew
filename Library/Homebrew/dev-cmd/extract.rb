@@ -139,27 +139,7 @@ module Homebrew
         path.dirname.mkpath
         path.write result
 
-        patches = formula.patchlist + formula.resources.flat_map(&:patches)
-        patches.grep(LocalPatch).map { |patch| Pathname(patch.file).cleanpath }.uniq.each do |patch_file|
-          patch_contents = Utils::Git.file_at_commit(repo, patch_file, rev)
-          odie "Could not find #{patch_file} at revision #{rev}!" if patch_contents.blank?
-
-          patch_path = destination_tap.path/patch_file
-          if patch_path.exist?
-            next if patch_path.read == patch_contents
-
-            odie <<~EOS unless args.force?
-              Destination patch already exists: #{patch_path}
-              To overwrite it and continue anyways, run:
-                brew extract --force --version=#{version} #{name} #{destination_tap.name}
-            EOS
-            odebug "Overwriting existing patch at #{patch_path}"
-            patch_path.delete
-          end
-          ohai "Writing #{patch_file} from revision #{rev} to:", patch_path
-          patch_path.dirname.mkpath
-          patch_path.write patch_contents
-        end
+        write_local_patches(formula, repo, rev, destination_tap, version: version.to_s, name:)
       end
 
       private
@@ -257,6 +237,34 @@ module Homebrew
           end
         end
         DependencyCollector.clear_cache
+      end
+
+      sig {
+        params(formula: Formula, repo: Pathname, rev: String, destination_tap: Tap, version: String,
+               name: String).void
+      }
+      def write_local_patches(formula, repo, rev, destination_tap, version:, name:)
+        patches = formula.patchlist + formula.resources.flat_map(&:patches)
+        patches.grep(LocalPatch).map { |patch| Pathname(patch.file).cleanpath }.uniq.each do |patch_file|
+          patch_contents = Utils::Git.file_at_commit(repo, patch_file, rev)
+          odie "Could not find #{patch_file} at revision #{rev}!" if patch_contents.blank?
+
+          patch_path = destination_tap.path/patch_file
+          if patch_path.exist?
+            next if patch_path.read == patch_contents
+
+            odie <<~EOS unless args.force?
+              Destination patch already exists: #{patch_path}
+              To overwrite it and continue anyways, run:
+                brew extract --force --version=#{version} #{name} #{destination_tap.name}
+            EOS
+            odebug "Overwriting existing patch at #{patch_path}"
+            patch_path.delete
+          end
+          ohai "Writing #{patch_file} from revision #{rev} to:", patch_path
+          patch_path.dirname.mkpath
+          patch_path.write patch_contents
+        end
       end
     end
   end

@@ -36,7 +36,7 @@ module Homebrew
         return
       end
 
-      message_length_max = fetchable_downloads.each_key.map { it.download_queue_message.length }.max || 0
+      message_length_max = fetchable_downloads.each_key.map { it.download_queue_message.length }.max.to_i
       remaining_downloads = fetchable_downloads.to_a
       previous_pending_line_count = 0
       max_lines = [concurrency, Tty.height].min
@@ -61,7 +61,8 @@ module Homebrew
             stdout_print_and_flush_if_tty Tty.begin_synchronized_update
             # Terminals rewrap the frame already on screen when their width
             # changes, so clear any rows the next frame won't overwrite.
-            if frame_width && (width = Tty.width) && width != frame_width && (frame_width = width)
+            if frame_width && (width = Tty.width) && width != frame_width
+              frame_width = width
               stdout_print_and_flush Tty.clear_to_end_of_screen
             end
 
