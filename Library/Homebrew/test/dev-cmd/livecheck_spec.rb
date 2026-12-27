@@ -19,9 +19,25 @@ RSpec.describe Homebrew::DevCmd::LivecheckCmd do
     RUBY
     setup_test_formula("test", content)
 
-    expect { brew "livecheck", "test", "latest-with-livecheck-skip" }
+    # Skip the autobump list check, which downloads the formula and cask APIs.
+    expect { brew "livecheck", "--autobump", "test", "latest-with-livecheck-skip" }
       .to output(/latest-with-livecheck-skip: skipped.*test: skipped - integration test/m).to_stdout
       .and not_to_output.to_stderr.and be_a_success
+  end
+
+  context "with an autobumped formula" do
+    before do
+      allow(Utils::GemSetup).to receive(:install_bundler_gems!)
+      allow(CoreTap.instance).to receive(:autobump).and_return(["autobumped"])
+    end
+
+    it "only checks the other formula" do
+      autobumped, other = %w[autobumped other].map { formula(it, tap: CoreTap.instance, url: "foo-1.0") }
+      cmd = described_class.new(["autobumped", "other"])
+      allow(cmd.args.named).to receive(:to_formulae_and_casks_with_taps).and_return([autobumped, other])
+      expect(Homebrew::Livecheck).to receive(:run_checks).with([other], any_args)
+      cmd.run
+    end
   end
 
   it "gives an error when no arguments are given and there's no watchlist" do
