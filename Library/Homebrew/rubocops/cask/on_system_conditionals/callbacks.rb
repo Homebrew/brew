@@ -8,6 +8,8 @@ module RuboCop
         sig { override.params(cask_block: RuboCop::Cask::AST::CaskBlock).void }
         def on_cask(cask_block)
           @cask_block = T.let(cask_block, T.nilable(RuboCop::Cask::AST::CaskBlock))
+          cask_body = cask_block.cask_body
+          return if cask_body.nil?
 
           toplevel_stanzas.each do |stanza|
             next unless FLIGHT_STANZA_NAMES.include? stanza.stanza_name

@@ -1,6 +1,7 @@
 # typed: true
 # frozen_string_literal: true
 
+require "cask/upgrade"
 require "cmd/shared_examples/args_parse"
 require "cmd/upgrade"
 require "cmd/shared_examples/reinstall_pkgconf_if_needed"

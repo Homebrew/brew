@@ -313,6 +313,19 @@ RSpec.describe Resource do
     end
   end
 
+  describe "#name" do
+    subject(:unnamed_resource) { described_class.new }
+
+    it "uses the owner's name when it has none of its own" do
+      unnamed_resource.owner = resource
+      expect(unnamed_resource.name).to eq("test")
+    end
+
+    it "raises an error when the owner has no name either" do
+      expect { unnamed_resource.name }.to raise_error("Resource name and owner name are both nil")
+    end
+  end
+
   describe "#owner" do
     let(:owner) { described_class.new("test-owner") }
 

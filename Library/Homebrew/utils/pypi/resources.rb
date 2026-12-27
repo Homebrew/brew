@@ -18,7 +18,7 @@ module PyPI
       resources = formula.resources
       tests, packages = resources.reject(&:livecheck_defined?).partition(&:test?)
       non_pypi = packages.reject do |resource|
-        resource.url.start_with?(PYTHONHOSTED_URL_PREFIX)
+        resource.url&.start_with?(PYTHONHOSTED_URL_PREFIX)
       end
       @non_pypi_resource_names = T.let(non_pypi.to_set(&:name), T::Set[String])
       @tests = T.let(tests.to_set(&:name), T::Set[String])

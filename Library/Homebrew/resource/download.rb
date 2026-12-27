@@ -83,19 +83,15 @@ class Resource
 
   sig { override.returns(String) }
   def download_name
-    owner_name = owner&.name
-    resource_name = name
-    if resource_name.nil?
-      raise "Resource name and owner name are both nil" if owner_name.nil?
+    resource_name = @name
+    return name if resource_name.nil?
 
-      owner_name
-    else
-      # Removes /s from resource names; this allows Go package names
-      # to be used as resource names without confusing software that
-      # interacts with {download_name}, e.g. `github.com/foo/bar`.
-      escaped_name = resource_name.tr("/", "-")
-      owner_name ? "#{owner_name}--#{escaped_name}" : escaped_name
-    end
+    # Removes /s from resource names; this allows Go package names
+    # to be used as resource names without confusing software that
+    # interacts with {download_name}, e.g. `github.com/foo/bar`.
+    escaped_name = resource_name.tr("/", "-")
+    owner_name = owner&.name
+    owner_name ? "#{owner_name}--#{escaped_name}" : escaped_name
   end
 
   sig { override.returns(T::Array[String]) }

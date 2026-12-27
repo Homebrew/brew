@@ -91,12 +91,12 @@ module CPAN
     ).returns(T::Boolean)
   }
   def self.update_perl_resources!(formula, print_only: false, quiet: false, verbose: false, ignore_errors: false)
-    cpan_resources = formula.resources.select { |resource| resource.url.start_with?(METACPAN_URL_PREFIX) }
+    cpan_resources = formula.resources.select { |resource| resource.url&.start_with?(METACPAN_URL_PREFIX) }
 
     odie "\"#{formula.name}\" has no CPAN resources to update." if cpan_resources.empty?
 
     non_cpan_resource_names = formula.resources.filter_map do |resource|
-      resource.name unless resource.url.start_with?(METACPAN_URL_PREFIX)
+      resource.name unless resource.url&.start_with?(METACPAN_URL_PREFIX)
     end
     livecheck_resource_names = cpan_resources.filter_map do |resource|
       resource.name if resource.livecheck_defined?
@@ -122,7 +122,7 @@ module CPAN
     updated_count = 0
 
     cpan_resources.each do |resource|
-      package = Package.new(resource.name, resource.url)
+      package = Package.new(resource.name, resource.url.to_s)
 
       unless package.valid_cpan_package?
         message = "\"#{resource.name}\" is not a valid CPAN resource"

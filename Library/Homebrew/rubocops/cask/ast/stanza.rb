@@ -30,10 +30,10 @@ module RuboCop
         sig { returns(T::Array[T.any(Parser::Source::Comment, String)]) }
         attr_reader :all_comments
 
-        def_delegator :stanza_node, :parent, :parent_node
-        def_delegator :stanza_node, :arch_variable?
-        def_delegator :stanza_node, :system_variable?
-        def_delegator :stanza_node, :on_system_block?
+        delegate [:arch_variable?, :system_variable?, :on_system_block?] => :stanza_node
+
+        sig { returns(T.nilable(RuboCop::AST::Node)) }
+        def parent_node = stanza_node.parent
 
         sig { returns(Parser::Source::Range) }
         def source_range

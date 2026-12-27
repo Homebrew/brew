@@ -1,8 +1,6 @@
 # typed: strict
 # frozen_string_literal: true
 
-require "forwardable"
-
 module RuboCop
   module Cask
     module AST
@@ -48,14 +46,13 @@ module RuboCop
       # definition. It includes various helper methods to aid cops in their
       # analysis.
       class CaskBlock < StanzaBlock
-        extend Forwardable
-
         sig { returns(RuboCop::AST::BlockNode) }
         def cask_node
           block_node
         end
 
-        def_delegator :cask_node, :block_body, :cask_body
+        sig { returns(T.nilable(RuboCop::AST::Node)) }
+        def cask_body = cask_node.block_body
 
         sig { returns(CaskHeader) }
         def header
@@ -65,18 +62,18 @@ module RuboCop
         # TODO: Use `StanzaBlock#stanzas` for all cops, where possible.
         sig { returns(T::Array[Stanza]) }
         def stanzas
-          return [] unless cask_body
+          return [] unless (body = cask_body)
 
-          @stanzas ||= cask_body.each_node
-                                .select(&:stanza?)
-                                .map { |node| Stanza.new(node, comments) }
+          @stanzas ||= body.each_node
+                           .select(&:stanza?)
+                           .map { |node| Stanza.new(node, comments) }
         end
 
         sig { returns(T::Array[Stanza]) }
         def toplevel_stanzas
           # If a `cask` block only contains one stanza, it is that stanza's direct parent,
           # otherwise stanzas are grouped in a block and `cask` is that block's parent.
-          is_toplevel_stanza = if cask_body.begin_block?
+          is_toplevel_stanza = if cask_body&.begin_block?
             ->(stanza) { stanza.parent_node.parent.cask_block? }
           else
             ->(stanza) { stanza.parent_node.cask_block? }

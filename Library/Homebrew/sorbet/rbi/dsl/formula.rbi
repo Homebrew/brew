@@ -288,9 +288,6 @@ class Formula
   sig { returns(Requirements) }
   def requirements; end
 
-  sig { params(args: T.anything, block: T.untyped).returns(T.untyped) }
-  def resources(*args, &block); end
-
   sig { returns(T::Boolean) }
   def service?; end
 

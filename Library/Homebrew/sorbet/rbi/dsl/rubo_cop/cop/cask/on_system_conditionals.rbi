@@ -6,8 +6,8 @@
 
 
 class RuboCop::Cop::Cask::OnSystemConditionals
-  sig { params(args: T.anything, block: T.untyped).returns(T.untyped) }
-  def cask_body(*args, &block); end
+  sig { returns(T.nilable(::RuboCop::AST::Node)) }
+  def cask_body; end
 
   sig { params(node: ::RuboCop::AST::Node).returns(T::Enumerator[[::RuboCop::AST::BlockNode, ::Symbol, ::String]]) }
   sig do

@@ -51,7 +51,7 @@ module Homebrew
         when Cask::Cask
           cask_name(package_or_resource, full_name:)
         when Resource
-          package_or_resource.name.to_s
+          package_or_resource.name
         else
           T.absurd(package_or_resource)
         end
