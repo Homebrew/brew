@@ -107,33 +107,48 @@ RSpec.describe Homebrew::API::Cask::CaskStructGenerator do
   end
 
   describe "::generate_cask_struct_hash" do
-    let(:hash) do
+    let(:cask_args) do
       cask = Cask::Cask.new("example") do
         version "1.0"
         sha256 "67cdb8a02803ef37fdbf7e0be205863172e41a561ca446cd84f0d7ab35a99d94"
         url "https://brew.sh/example-1.0.zip"
-        app "Example.app"
+        app "Example.app", target: "Renamed.app"
       end
-      cask.to_hash_with_variations.merge("supported_platforms" => [:arm64_sonoma])
+      cask.to_hash_with_variations.deep_transform_keys(&:to_sym).merge(supported_platforms: [:arm64_sonoma])
+    end
+
+    it "keeps artifact options for every language" do
+      language_variations = %w[en zh].map { |language| { languages: [language], default: language == "en" } }
+      struct = described_class.generate_cask_struct_hash(**cask_args, language_variations:)
+
+      expect(struct.language_variations.map { |variation| variation[:overrides] }).to eq([{}, {}])
+    end
+
+    it "applies the variation for the bottle tag" do
+      variations = { sonoma: { version: "0.9" } }
+      bottle_tag = Utils::Bottles::Tag.from_symbol(:sonoma)
+
+      expect(described_class.generate_cask_struct_hash(**cask_args, variations:, bottle_tag:).version).to eq("0.9")
     end
 
     it "ignores the deprecated `verified` URL spec and unknown keys" do
-      hash["url_specs"] = { "verified" => "cdn.example.com/", "foo" => "bar", "tag" => "1.0" }
-      expect(described_class.generate_cask_struct_hash(hash).url_kwargs).to eq({ tag: "1.0" })
+      url_specs = { verified: "cdn.example.com/", foo: "bar", tag: "1.0" }
+      struct = described_class.generate_cask_struct_hash(**cask_args, url_specs:, unknown: "key")
+
+      expect(struct.url_kwargs).to eq({ tag: "1.0" })
     end
 
     it "ignores unknown `depends_on` keys" do
-      depends_on = { "java" => "8", "cask" => ["foo"] }
-      struct = described_class.generate_cask_struct_hash(hash.merge("depends_on" => depends_on))
+      struct = described_class.generate_cask_struct_hash(**cask_args, depends_on: { java: "8", cask: ["foo"] })
 
       expect(struct.depends_on_args).to eq({ cask: ["foo"] })
     end
 
     test_each([[:arm64_sonoma, false], [:sonoma, true]]) do |(tag, incompatible)|
       it "sets incompatible to #{incompatible} on #{tag}" do
-        struct = described_class.generate_cask_struct_hash(hash, bottle_tag: Utils::Bottles::Tag.from_symbol(tag))
+        bottle_tag = Utils::Bottles::Tag.from_symbol(tag)
 
-        expect(struct.incompatible).to be(incompatible)
+        expect(described_class.generate_cask_struct_hash(**cask_args, bottle_tag:).incompatible).to be(incompatible)
       end
     end
   end

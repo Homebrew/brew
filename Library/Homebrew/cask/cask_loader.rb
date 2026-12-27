@@ -362,7 +362,7 @@ module Cask
 
           tap_git_head = api_source["tap_git_head"]
           cask_struct = Homebrew::API::Cask::CaskStructGenerator.generate_cask_struct_hash(
-            api_source, ignore_types: @from_installed_caskfile
+            **api_source.deep_transform_keys(&:to_sym), ignore_types: @from_installed_caskfile,
           )
 
           load_from_struct(config:, cask_struct:, api_source:, tap_git_head:)

@@ -1166,7 +1166,7 @@ RSpec.describe Cask::Installer, :cask do
 
       let(:cask_struct) do
         Homebrew::API::Cask::CaskStructGenerator.generate_cask_struct_hash(
-          source_cask.to_hash_with_variations,
+          **source_cask.to_hash_with_variations.deep_transform_keys(&:to_sym),
         )
       end
 

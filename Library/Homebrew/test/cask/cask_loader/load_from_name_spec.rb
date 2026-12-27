@@ -58,7 +58,7 @@ RSpec.describe Cask::CaskLoader, :cask do
     context "when using the API" do
       before do
         cask_json = described_class.load("local-transmission").to_hash_with_variations
-        cask_struct = Homebrew::API::Cask::CaskStructGenerator.generate_cask_struct_hash(cask_json)
+        cask_struct = Homebrew::API::Cask::CaskStructGenerator.generate_cask_struct_hash(**cask_json.deep_transform_keys(&:to_sym))
         allow(Homebrew::API).to receive(:cask_token?).with("local-transmission").and_return(true)
         allow(Homebrew::API::Internal).to receive(:cask_hash).with("local-transmission")
                                                              .and_return(cask_struct.serialize)

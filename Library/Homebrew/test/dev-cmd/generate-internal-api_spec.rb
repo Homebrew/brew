@@ -108,7 +108,7 @@ RSpec.describe Homebrew::DevCmd::GenerateInternalApi do
           ),
         )
       allow(Homebrew::API::Cask::CaskStructGenerator).to receive(:generate_cask_struct_hash)
-        .with({ "token" => "c" }, bottle_tag:)
+        .with(token: "c", bottle_tag:)
         .and_return(instance_double(Homebrew::API::CaskStruct, serialize: { "token" => "c" }))
       allow(Time).to receive(:now).and_return(Time.at(1_714_056_000))
       stub_const("HOMEBREW_VERSION", "4.2.18")
@@ -119,7 +119,7 @@ RSpec.describe Homebrew::DevCmd::GenerateInternalApi do
         .with({ "name" => "old", "executables" => ["foo-tool", "food"] }, bottle_tag:)
         .and_return(instance_double(Homebrew::API::FormulaStruct, serialize: { "name" => "old" }))
       allow(Homebrew::API::Cask::CaskStructGenerator).to receive(:generate_cask_struct_hash)
-        .with({ "token" => "old" }, bottle_tag:)
+        .with(token: "old", bottle_tag:)
         .and_return(instance_double(Homebrew::API::CaskStruct, serialize: { "token" => "old" }))
     end
 

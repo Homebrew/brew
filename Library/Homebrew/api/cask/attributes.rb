@@ -79,7 +79,8 @@ module Homebrew
             args = [args] if args.is_a?(String)
             kwargs = case (last_arg = args.last)
             when Hash
-              args.pop
+              # Language variations share these arrays, so do not modify them.
+              args = args.first(args.size - 1)
               last_arg
             else
               {}

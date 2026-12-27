@@ -18,90 +18,121 @@ module Homebrew
 
         # NOTE: this will be used to load installed cask JSON files,
         # so it must never fail with older JSON API versions
-        sig { params(hash: T::Hash[String, T.untyped], bottle_tag: Utils::Bottles::Tag, ignore_types: T::Boolean).returns(CaskStruct) }
-        def generate_cask_struct_hash(hash, bottle_tag: Homebrew::SimulateSystem.current_tag, ignore_types: false)
-          hash = Homebrew::API.merge_variations(hash, bottle_tag:).dup.deep_symbolize_keys.transform_keys(&:to_s)
-          language_variations = T.cast(
-            hash.delete("language_variations"),
-            T.nilable(T::Array[T::Hash[Symbol, T.untyped]]),
-          )
-          language_structs = language_variations&.map do |variation|
-            language_hash = hash.merge(variation.except(:languages, :default, :value).transform_keys(&:to_s))
-            [variation, generate_cask_struct_hash(language_hash, bottle_tag:, ignore_types:)]
+        sig {
+          params(
+            artifacts:            T.nilable(T::Array[::Cask::Cask::ArtifactEntry]),
+            auto_updates:         T.nilable(T::Boolean),
+            caveats:              T.nilable(String),
+            caveats_rosetta:      T.nilable(T::Boolean),
+            conflicts_with:       T.nilable(T.any(T::Hash[Symbol, T::Array[String]], ::Cask::DSL::ConflictsWith)),
+            container:            T.nilable(T::Hash[Symbol, T.any(String, Symbol)]),
+            depends_on:           T.nilable(T.any(T::Hash[Symbol, T.untyped], ::Cask::DSL::DependsOn)),
+            deprecate_args:       T.nilable(T::Hash[Symbol, T.nilable(T.any(String, Symbol))]),
+            desc:                 T.nilable(String),
+            disable_args:         T.nilable(T::Hash[Symbol, T.nilable(T.any(String, Symbol))]),
+            homepage:             T.nilable(String),
+            language_variations:  T.nilable(T::Array[T::Hash[Symbol, T.untyped]]),
+            languages:            T.nilable(T::Array[String]),
+            name:                 T.nilable(T::Array[String]),
+            no_autobump_message:  T.nilable(T.any(String, Symbol)),
+            rename:               T.nilable(T::Array[T::Hash[Symbol, String]]),
+            ruby_source_checksum: T.nilable(T::Hash[Symbol, T.nilable(String)]),
+            ruby_source_path:     T.nilable(String),
+            sha256:               T.nilable(T.any(String, Symbol, Checksum)),
+            supported_platforms:  T.nilable(T::Array[T.any(String, Symbol)]),
+            tap:                  T.nilable(String),
+            url:                  T.nilable(T.any(String, ::Cask::URL)),
+            url_specs:            T.nilable(T::Hash[Symbol, T.untyped]),
+            variations:           T.nilable(T::Hash[Symbol, T::Hash[Symbol, T.untyped]]),
+            version:              T.nilable(T.any(String, Symbol)),
+            bottle_tag:           Utils::Bottles::Tag,
+            ignore_types:         T::Boolean,
+            _unused:              T.anything,
+          ).returns(CaskStruct)
+        }
+        def generate_cask_struct_hash(
+          artifacts: nil, auto_updates: nil, caveats: nil, caveats_rosetta: nil, conflicts_with: nil,
+          container: nil, depends_on: nil, deprecate_args: nil, desc: nil, disable_args: nil, homepage: nil,
+          language_variations: nil, languages: nil, name: nil, no_autobump_message: nil, rename: nil,
+          ruby_source_checksum: nil, ruby_source_path: nil, sha256: nil, supported_platforms: nil, tap: nil,
+          url: nil, url_specs: nil, variations: nil, version: nil,
+          bottle_tag: Homebrew::SimulateSystem.current_tag, ignore_types: false, **_unused
+        )
+          cask_args = {
+            artifacts:, auto_updates:, caveats:, caveats_rosetta:, conflicts_with:, container:, depends_on:,
+            deprecate_args:, desc:, disable_args:, homepage:, languages:, name:, no_autobump_message:, rename:,
+            ruby_source_checksum:, ruby_source_path:, sha256:, supported_platforms:, tap:, url:, url_specs:, version:
+          }
+
+          if (variation = variations&.fetch(bottle_tag.to_sym, nil).presence)
+            cask_args[:language_variations] = language_variations
+            return generate_cask_struct_hash(**cask_args, **variation, bottle_tag:, ignore_types:)
           end
 
-          hash["conflicts_with_args"] = hash["conflicts_with"]&.to_h
+          language_structs = language_variations&.map do |language_variation|
+            overrides = language_variation.except(:languages, :default, :value)
+            [language_variation, generate_cask_struct_hash(**cask_args, **overrides, bottle_tag:, ignore_types:)]
+          end
 
-          hash["container_args"] = hash["container"]&.to_h do |key, value|
+          conflicts_with_args = conflicts_with&.to_h
+          container_args = container&.to_h do |key, value|
             next [key, value.to_sym] if key == :type
 
             [key, value]
           end
-
-          if (depends_on = hash["depends_on"])
-            hash["depends_on_args"] = process_depends_on(**depends_on.slice(*::Cask::DSL::DependsOn::VALID_KEYS))
+          depends_on_args = if depends_on
+            process_depends_on(**depends_on.slice(*::Cask::DSL::DependsOn::VALID_KEYS))
           end
 
-          if (deprecate_args = hash["deprecate_args"])
-            deprecate_args = deprecate_args.dup
-            deprecate_args[:because] =
-              DeprecateDisable.to_reason_string_or_symbol(deprecate_args[:because], type: :cask)
-            hash["deprecate_args"] = deprecate_args
+          if deprecate_args
+            because = DeprecateDisable.to_reason_string_or_symbol(deprecate_args[:because]&.to_s, type: :cask)
+            deprecate_args = deprecate_args.merge(because:)
           end
 
-          if (disable_args = hash["disable_args"])
-            disable_args = disable_args.dup
-            disable_args[:because] = DeprecateDisable.to_reason_string_or_symbol(disable_args[:because], type: :cask)
-            hash["disable_args"] = disable_args
+          if disable_args
+            because = DeprecateDisable.to_reason_string_or_symbol(disable_args[:because]&.to_s, type: :cask)
+            disable_args = disable_args.merge(because:)
           end
 
-          hash["incompatible"] = hash["supported_platforms"]&.map(&:to_sym)&.exclude?(bottle_tag.to_sym)
+          sha256 = sha256.to_s
+          sha256 = :no_check if sha256 == "no_check"
 
-          hash["names"] = hash["name"]
+          cask_struct = CaskStruct.from_hash({
+            "auto_updates"         => auto_updates,
+            "caveats_rosetta"      => caveats_rosetta,
+            "conflicts_with_args"  => conflicts_with_args,
+            "container_args"       => container_args,
+            "depends_on_args"      => depends_on_args,
+            "deprecate_args"       => deprecate_args,
+            "desc"                 => desc,
+            "disable_args"         => disable_args,
+            "homepage"             => homepage,
+            "incompatible"         => supported_platforms&.map(&:to_sym)&.exclude?(bottle_tag.to_sym),
+            "languages"            => languages,
+            "names"                => name,
+            "no_autobump_message"  => (Autobump.reason_from_api(no_autobump_message) if no_autobump_message),
+            "raw_artifacts"        => (process_artifacts(artifacts) if artifacts),
+            "raw_caveats"          => caveats,
+            "renames"              => rename&.map { |operation| [operation[:from], operation[:to]] },
+            "ruby_source_checksum" => { sha256: ruby_source_checksum&.fetch(:sha256, nil) }.compact,
+            "ruby_source_path"     => ruby_source_path,
+            "sha256"               => sha256,
+            "tap_string"           => tap,
+            "url_args"             => [url.to_s],
+            "url_kwargs"           => (process_url_specs(**url_specs.slice(*::Cask::URL::SPEC_KEYS)) if url_specs),
+            "version"              => version,
 
-          if (reason = hash["no_autobump_message"])
-            hash["no_autobump_message"] = Autobump.reason_from_api(reason)
-          end
-
-          if (artifacts = hash["artifacts"])
-            hash["raw_artifacts"] = process_artifacts(artifacts)
-          end
-
-          hash["raw_caveats"] = hash["caveats"]
-
-          hash["renames"] = hash["rename"]&.map do |operation|
-            [operation[:from], operation[:to]]
-          end
-
-          hash["ruby_source_checksum"] = {
-            sha256: hash.dig("ruby_source_checksum", :sha256),
-          }.compact
-
-          hash["ruby_source_path"] = hash["ruby_source_path"]&.to_s
-
-          hash["sha256"] = hash["sha256"].to_s
-          hash["sha256"] = :no_check if hash["sha256"] == "no_check"
-
-          hash["tap_string"] = hash["tap"]
-
-          hash["url_args"] = [hash["url"].to_s]
-
-          if (url_specs = hash["url_specs"])
-            hash["url_kwargs"] = process_url_specs(**url_specs.slice(*::Cask::URL::SPEC_KEYS))
-          end
-
-          # Should match CaskStruct::PREDICATES
-          hash["auto_updates_present"] = hash["auto_updates"].present?
-          hash["caveats_present"] = hash["caveats"].present?
-          hash["conflicts_present"] = hash["conflicts_with"].present?
-          hash["container_present"] = hash["container"].present?
-          hash["depends_on_present"] = hash["depends_on_args"].present?
-          hash["deprecate_present"] = hash["deprecate_args"].present?
-          hash["desc_present"] = hash["desc"].present?
-          hash["disable_present"] = hash["disable_args"].present?
-          hash["homepage_present"] = hash["homepage"].present?
-
-          cask_struct = CaskStruct.from_hash(hash, ignore_types:)
+            # Should match CaskStruct::PREDICATES
+            "auto_updates_present" => auto_updates.present?,
+            "caveats_present"      => caveats.present?,
+            "conflicts_present"    => conflicts_with_args.present?,
+            "container_present"    => container.present?,
+            "depends_on_present"   => depends_on_args.present?,
+            "deprecate_present"    => deprecate_args.present?,
+            "desc_present"         => desc.present?,
+            "disable_present"      => disable_args.present?,
+            "homepage_present"     => homepage.present?,
+          }, ignore_types:)
           return cask_struct if language_structs.blank?
 
           serialised_cask = cask_struct.serialize

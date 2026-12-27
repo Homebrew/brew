@@ -29,7 +29,7 @@ RSpec.describe Cask::CaskLoader::FromAPILoader, :cask do
     # Load the cask and generate its hash first before we enable internal API mode for the test body
     let!(:cask_internal_struct) do
       hash_with_variations = Cask::CaskLoader.load(local_token.to_s).to_hash_with_variations
-      Homebrew::API::Cask::CaskStructGenerator.generate_cask_struct_hash(hash_with_variations)
+      Homebrew::API::Cask::CaskStructGenerator.generate_cask_struct_hash(**hash_with_variations.deep_transform_keys(&:to_sym))
     end
 
     let(:internal_api_token) { "#{local_token}-internal-api" }
@@ -219,7 +219,7 @@ RSpec.describe Cask::CaskLoader::FromAPILoader, :cask do
 
       it "preserves the reasons through the internal API" do
         json = package_json(autobump_reason, lifecycle_reason)
-        struct = Homebrew::API::Cask::CaskStructGenerator.generate_cask_struct_hash(json)
+        struct = Homebrew::API::Cask::CaskStructGenerator.generate_cask_struct_hash(**json.deep_transform_keys(&:to_sym))
         internal_json = JSON.parse(JSON.generate(struct.serialize))
         loader = described_class.new("test-cask", from_json: internal_json, from_internal_json: true)
         expect_reasons(loader, autobump_reason, lifecycle_reason)

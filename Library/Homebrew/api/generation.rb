@@ -66,10 +66,14 @@ module Homebrew
         end
       end
 
-      sig { params(casks: PackageData, bottle_tag: ::Utils::Bottles::Tag).returns(PackageData) }
+      sig {
+        params(casks: T::Hash[String, T::Hash[String, T.untyped]], bottle_tag: ::Utils::Bottles::Tag)
+          .returns(PackageData)
+      }
       def serialise_casks(casks, bottle_tag)
         casks.transform_values do |hash|
-          Cask::CaskStructGenerator.generate_cask_struct_hash(hash, bottle_tag:).serialize
+          cask_args = hash.deep_transform_keys(&:to_sym)
+          Cask::CaskStructGenerator.generate_cask_struct_hash(**cask_args, bottle_tag:).serialize
         end
       end
     end
