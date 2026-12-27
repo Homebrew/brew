@@ -435,7 +435,7 @@ RSpec.describe Homebrew::Cleanup do
         deps = build.map { |dep| instance_double(Dependency, name: dep.name, build?: true, to_formula: dep) }
         rack = HOMEBREW_CELLAR/name
         rack.mkpath
-        keg = instance_double(Keg, name:, tab:, rack:)
+        keg = instance_double(Keg, name:, tab:, rack:, scheme_and_version: [0, PkgVersion.parse("1.0")])
         instance_double(Formula, name:, full_name: name, possible_names: [name], aliases: [], deps:, pinned?: pinned,
                                  bottled?: usable_bottle, pour_bottle?: true,
                                  installed_runtime_formula_dependencies: [],
@@ -658,31 +658,43 @@ RSpec.describe Homebrew::Cleanup do
     context "with the real autoremove logic when an unneeded formula has several installed versions" do
       include_context "with the real autoremove logic"
 
-      let(:foo) { installed_formula("foo", poured: true) }
+      let(:foo) do
+        formula("foo", tap: Tap.fetch("first/tools")) do
+          T.bind(self, T.class_of(Formula))
+          url "foo-10.0"
+        end
+      end
       let(:alias_keg) { HOMEBREW_CELLAR/"foo@1/1.5" }
 
       before do
         ENV["HOMEBREW_NO_ENV_HINTS"] = "1"
-        active_keg = HOMEBREW_CELLAR/"foo/10.0"
+        # Another tap only owns a keg while it still provides the formula.
+        write_test_file(Tap.fetch("second/tools").new_formula_path("foo"), "")
+        other_tap_keg = HOMEBREW_CELLAR/"foo/9.2"
         requested = { HOMEBREW_CELLAR/"foo/9.0" => false, HOMEBREW_CELLAR/"foo/9.1" => true, alias_keg => false,
-                      active_keg => false, HOMEBREW_CELLAR/"foo/11.0" => true, HOMEBREW_CELLAR/"foo/100.0" => nil }
-        kegs = requested.map do |prefix, installed_on_request|
+                      other_tap_keg => false, HOMEBREW_CELLAR/"foo/10.0" => false,
+                      HOMEBREW_CELLAR/"foo/11.0" => true, HOMEBREW_CELLAR/"foo/100.0" => nil }
+        requested.each do |prefix, installed_on_request|
           prefix.mkpath
-          (prefix/AbstractTab::FILENAME).write({ installed_on_request: }.to_json)
-          Keg.new(prefix)
+          tap = "first/tools"
+          tap = "second/tools" if prefix == other_tap_keg
+          (prefix/AbstractTab::FILENAME).write({ installed_on_request:, source: { tap: } }.to_json)
         end
-        allow(foo).to receive_messages(any_installed_keg: Keg.new(active_keg), installed_kegs: kegs)
+        Keg.new(HOMEBREW_CELLAR/"foo/10.0").optlink
+        allow(foo).to receive(:aliases).and_return(["foo@1"])
         installed_formulae(foo)
       end
 
-      it "uninstalls only known dependencies and keeps a keg named like an alias", :aggregate_failures do
+      after { FileUtils.rm_rf HOMEBREW_TAP_DIRECTORY/"second" }
+
+      it "uninstalls only known dependencies from its tap and keeps a keg named like an alias", :aggregate_failures do
         abv = Keg.new(alias_keg).abv
         expect { described_class.autoremove }.to output(<<~EOS).to_stdout
           ==> Autoremoving 1 unneeded formula:
-          foo
+          first/tools/foo
           Uninstalling #{HOMEBREW_CELLAR}/foo/9.0... (#{abv})
           Uninstalling #{HOMEBREW_CELLAR}/foo/10.0... (#{abv})
-          foo 9.1, 11.0 and 100.0 are still installed.
+          foo 9.1, 9.2, 11.0 and 100.0 are still installed.
           To remove all versions, run:
             brew uninstall --force foo
         EOS
