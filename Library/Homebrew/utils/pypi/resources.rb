@@ -9,6 +9,10 @@ module PyPI
     sig { returns(T::Set[String]) }
     attr_reader :non_pypi_resource_names
 
+    # Patched resources that were removed, renamed or need a new block.
+    sig { returns(T::Array[String]) }
+    attr_reader :dropped_patches
+
     sig { returns(String) }
     attr_reader :errors
 
@@ -21,6 +25,8 @@ module PyPI
         resource.url.start_with?(PYTHONHOSTED_URL_PREFIX)
       end
       @non_pypi_resource_names = T.let(non_pypi.to_set(&:name), T::Set[String])
+      patched = packages.reject { |resource| resource.patches.empty? }
+      @dropped_patches = T.let(patched.map(&:name), T::Array[String])
       @tests = T.let(tests.to_set(&:name), T::Set[String])
       by_name = resources.to_h { |resource| [resource.name, resource] }
       @resources = T.let(by_name, T::Hash[String, Resource])
@@ -60,7 +66,9 @@ module PyPI
           if (existing_resource = @resources[name]) &&
              (existing_block = @blocks[name]) &&
              ((existing_resource.url == url && existing_resource.checksum&.hexdigest == checksum) ||
-              (existing_is_non_pypi && existing_resource.version.to_s == version))
+              (existing_is_non_pypi && existing_resource.version.to_s == version) ||
+              (existing_block = PyPI.update_resource_block(name, existing_block, url:, checksum:)))
+            @dropped_patches.delete(name)
             @stanzas << "  #{existing_block}\n\n"
             return
           end
@@ -131,7 +139,6 @@ module PyPI
       missing_msg = "formulae required to update \"#{formula_name}\" resources: #{missing_dependencies.join(", ")}"
       odie "Missing #{missing_msg}" unless install_dependencies
       ohai "Installing #{missing_msg}"
-      require "formula"
       missing_dependencies.each { |dep| Formula[dep].ensure_installed! }
     end
 
@@ -202,6 +209,8 @@ module PyPI
     end
 
     odie "Excluded superfluous packages: #{exclude_packages.join(", ")}" if exclude_packages.any?
+
+    opoo "Patches not kept for resources: #{section.dropped_patches.join(", ")}" if section.dropped_patches.any?
 
     if print_only
       puts section.to_s.chomp

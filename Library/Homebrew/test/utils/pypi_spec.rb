@@ -523,6 +523,22 @@ RSpec.describe PyPI do
     end
   end
 
+  describe ".update_resource_block" do
+    it "declines blocks that would keep the previous version" do
+      block = <<~RUBY
+        resource "bar" do
+          url "https://files.pythonhosted.org/packages/bar-0.9.tar.gz"
+          version "0.9"
+          sha256 "#{"b" * 64}"
+        end
+      RUBY
+
+      url = "https://files.pythonhosted.org/packages/bar-1.0.tar.gz"
+
+      expect(described_class.update_resource_block("bar", block, url:, checksum: "d" * 64)).to be_nil
+    end
+  end
+
   describe ".update_python_resources!" do
     subject(:non_pypi_formula) do
       path.write <<~RUBY
@@ -880,6 +896,63 @@ RSpec.describe PyPI do
             end
           end
         RUBY
+      end
+    end
+
+    context "with patched resources" do
+      let(:contents) do
+        <<~RUBY
+          class Foo < Formula
+            url "https://files.pythonhosted.org/packages/foo-1.0.tar.gz"
+            sha256 "#{"a" * 64}"
+
+            resource "bar" do
+              url "https://files.pythonhosted.org/packages/bar-0.9.tar.gz"
+              sha256 "#{"b" * 64}"
+
+              # Avoid a vulnerable dependency
+              patch do
+                file "Patches/foo/bar.patch"
+              end
+
+              # Fix the build
+              patch do
+                url "https://github.com/example/bar/commit/#{"e" * 40}.patch?full_index=1"
+                sha256 "#{"f" * 64}"
+              end
+
+              patch :DATA
+            end
+
+            def install
+              bin.install "foo"
+            end
+          end
+        RUBY
+      end
+
+      let(:formula) { Formulary.from_contents("foo", path, contents) }
+      let(:package) { PyPI::Package.new("bar==1.0") }
+
+      before do
+        path.write(contents)
+        allow(described_class).to receive(:pip_report).and_return([PyPI::Package.new("foo==1.0"), package])
+        allow(package).to receive(:pypi_info)
+          .and_return(["bar", "https://files.pythonhosted.org/packages/bar-1.0.tar.gz", "d" * 64, "1.0", nil])
+      end
+
+      it "keeps patches when the version changes", :aggregate_failures do
+        described_class.update_python_resources!(formula, package_name: "foo", quiet: true)
+
+        expect(path.read).to eq(contents.sub("bar-0.9", "bar-1.0").sub("b" * 64, "d" * 64))
+        expect(Utils::AST::FormulaAST.valid_bump?(contents, path.read)).to be(true)
+      end
+
+      it "warns about patches for resources that are no longer required" do
+        allow(described_class).to receive(:pip_report).and_return([PyPI::Package.new("foo==1.0")])
+
+        expect { described_class.update_python_resources!(formula, package_name: "foo", quiet: true) }
+          .to output(/Patches not kept for resources: bar$/).to_stderr
       end
     end
 
